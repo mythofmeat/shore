@@ -8,6 +8,7 @@ import { DEFAULT_IMAGE_CACHE_BYTES } from "../storage/image_cache.ts";
 import { parseToolsUser } from "../tools/character_user.ts";
 import { normalizeWorkspacePath, pathComponents } from "../tools/workspace_path.ts";
 import { TEXTS as TEXT_LIST } from "../texts/registry.ts";
+import { RETIRED_TEXTS } from "../texts/retired.ts";
 import type { TextSetting } from "../texts/texts.ts";
 import {
   API_MAX_IMAGE_EDGE,
@@ -49,6 +50,7 @@ export interface ConfigTypeInfo {
   kind: ConfigTypeKind;
   optional?: boolean;
   variants?: readonly string[];
+  retiredVariants?: readonly string[];
   width?: "usize" | "u32" | "u64";
   item?: ConfigTypeInfo;
   table?: () => TableShape;
@@ -60,6 +62,7 @@ export interface TableShape {
   name: string;
   fields: Record<string, ConfigTypeInfo>;
   others?: { into: string; item: ConfigTypeInfo };
+  retired?: readonly string[];
 }
 
 const READER_TYPES = new WeakMap<Reader<never>, ConfigTypeInfo>();
@@ -104,7 +107,7 @@ function shapeOf<T extends object>(spec: StructSpec<T>): TableShape {
     fields[key] = typeOf(read as Reader<unknown>);
   }
   const others = typeof spec.others === "object" ? { into: spec.others.into, item: typeOf(spec.others.read) } : undefined;
-  return { name: spec.name, fields, ...(others === undefined ? {} : { others }) };
+  return { name: spec.name, fields, ...(others === undefined ? {} : { others }), ...(spec.retired === undefined ? {} : { retired: spec.retired }) };
 }
 
 function struct<T extends object>(spec: StructSpec<T>): Reader<T> {
@@ -116,6 +119,7 @@ interface StructSpec<T> {
   fields: { [K in keyof T]?: Reader<T[K]> };
   required?: readonly (keyof T & string)[];
   alsoAccepted?: readonly string[];
+  retired?: readonly string[];
   others?: "read elsewhere" | { into: keyof T & string; read: Reader<unknown> };
   make: () => T;
 }
@@ -123,8 +127,8 @@ interface StructSpec<T> {
 function readStruct<T extends object>(spec: StructSpec<T>, value: TomlValue): ParseResult<T> {
   if (!isTable(value)) return { err: invalidType(value, "table") };
 
-  const elsewhere = new Set<string>(spec.alsoAccepted ?? []);
-  const known = [...Object.keys(spec.fields), ...elsewhere];
+  const elsewhere = new Set<string>([...spec.alsoAccepted ?? [], ...spec.retired ?? []]);
+  const known = [...Object.keys(spec.fields), ...spec.alsoAccepted ?? []];
   const out = spec.make();
   const seen = new Set<string>();
 
@@ -326,15 +330,6 @@ const DAEMON: StructSpec<DaemonConfig> = {
   },
 };
 
-export type BackgroundTask = "wake";
-
-export function resolveBackgroundModelName(
-  app: Pick<AppConfig, "wakes">,
-  task: BackgroundTask,
-): string | undefined {
-  return { wake: app.wakes }[task].model;
-}
-
 export function resolveDisplayName(
   chat: Pick<ChatConfig, "display_name">,
   env: Record<string, string | undefined> = process.env,
@@ -348,30 +343,19 @@ const USER_TIMESTAMP_MODES: readonly UserTimestampMode[] = ["auto", "always", "n
 
 export interface WakesConfig {
   enabled: boolean;
-  model: string | undefined;
-  wake_cooldown: ConfigDuration;
   check_time_limit: ConfigDuration;
-  max_wake_limit: ConfigDuration;
-  max_wrap_up_rounds: number;
-  max_idle_wakes: number;
-  idle_timeout: ConfigDuration;
-  folders: string[];
+  time_limit: ConfigDuration;
 }
 
 export const defaultWakesConfig = (): WakesConfig => ({
   enabled: false,
-  model: undefined,
-  wake_cooldown: ConfigDuration.fromSecs(3600),
   check_time_limit: ConfigDuration.fromSecs(60),
-  max_wake_limit: ConfigDuration.fromSecs(7200),
-  max_wrap_up_rounds: 3,
-  max_idle_wakes: 3,
-  idle_timeout: ConfigDuration.fromSecs(172_800),
-  folders: [],
+  time_limit: ConfigDuration.fromSecs(1800),
 });
 
 export function validateWakes(wakes: WakesConfig): string | undefined {
   if (wakes.check_time_limit.asMillisExact() <= 0n) return "wakes.check_time_limit must be greater than zero";
+  if (wakes.time_limit.asMillisExact() <= 0n) return "wakes.time_limit must be greater than zero";
   return undefined;
 }
 
@@ -380,15 +364,10 @@ const WAKES: StructSpec<WakesConfig> = {
   make: defaultWakesConfig,
   fields: {
     enabled: readBool,
-    model: optional(readChatModelName),
-    wake_cooldown: readDuration,
     check_time_limit: readDuration,
-    max_wake_limit: readDuration,
-    max_wrap_up_rounds: readU32,
-    max_idle_wakes: readU32,
-    idle_timeout: readDuration,
-    folders: readStringSeq,
+    time_limit: readDuration,
   },
+  retired: ["model", "wake_cooldown", "max_wake_limit", "max_wrap_up_rounds", "max_idle_wakes", "idle_timeout", "folders"],
 };
 
 export interface MarksConfig {
@@ -782,8 +761,6 @@ export interface NotificationsConfig {
   topic: string;
   token_env?: string;
   command: string[];
-  push_topic: string;
-  push_every: ConfigDuration;
 }
 
 export const defaultNotificationsConfig = (): NotificationsConfig => ({
@@ -793,8 +770,6 @@ export const defaultNotificationsConfig = (): NotificationsConfig => ({
   url: "https://ntfy.sh",
   topic: "",
   command: [],
-  push_topic: "",
-  push_every: ConfigDuration.fromSecs(86_400),
 });
 
 const NOTIFICATIONS: StructSpec<NotificationsConfig> = {
@@ -808,9 +783,8 @@ const NOTIFICATIONS: StructSpec<NotificationsConfig> = {
     topic: readString,
     token_env: optional(readString),
     command: readStringSeq,
-    push_topic: readString,
-    push_every: readDuration,
   },
+  retired: ["push_topic", "push_every"],
 };
 
 export type UsageBudgetPeriod = "hour" | "day" | "week" | "month";
@@ -1015,9 +989,21 @@ export function mcpBearerToken(
   return typeof token === "string" && token !== "" ? token : undefined;
 }
 
-export const SHORE_PROMPT_PARTS = ["thread", "thread_pins"] as const;
+export const SHORE_PROMPT_PARTS = ["overview", "project"] as const;
 
 export type ShorePromptPart = (typeof SHORE_PROMPT_PARTS)[number];
+
+const OLD_PROMPT_PARTS: Readonly<Record<string, ShorePromptPart>> = { thread: "overview", thread_pins: "project" };
+
+const readShorePart: Reader<ShorePromptPart> = typed(
+  (v) => {
+    const part = typeof v === "string" ? OLD_PROMPT_PARTS[v] ?? v : v;
+    if (typeof part !== "string") return { err: invalidType(v, typeWords({ kind: "enum", variants: SHORE_PROMPT_PARTS })) };
+    if (!(SHORE_PROMPT_PARTS as readonly string[]).includes(part)) return { err: `unknown variant \`${part}\`, expected ${expectedList(SHORE_PROMPT_PARTS)}` };
+    return { ok: part as ShorePromptPart };
+  },
+  { kind: "enum", variants: SHORE_PROMPT_PARTS, retiredVariants: Object.keys(OLD_PROMPT_PARTS) },
+);
 
 interface PromptPartFields {
   file: string | undefined;
@@ -1060,7 +1046,7 @@ const PROMPT_PART: StructSpec<PromptPartFields> = {
   fields: {
     file: optional(readString),
     workspace: optional(readPromptWorkspacePath),
-    shore: optional(readEnum(SHORE_PROMPT_PARTS)),
+    shore: optional(readShorePart),
     model: optional(readModelPattern),
   },
 };
@@ -1101,6 +1087,7 @@ const TEXTS: StructSpec<Record<string, TextSetting | undefined>> = {
   name: "Texts",
   make: () => ({}),
   fields: Object.fromEntries(TEXT_LIST.map((spec) => [spec.name, spec.required ? readNeededText : readTextOrOff])),
+  retired: RETIRED_TEXTS,
 };
 
 export interface AppConfig {

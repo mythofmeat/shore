@@ -1,0 +1,1 @@
+- "{{#if label}}{{label}}{{else}}{{thread}}{{/if}}"{{#if label}} ({{thread}}){{/if}}{{#if project}}, in {{project}}{{/if}}{{#if when}}, last {{when}}{{/if}}

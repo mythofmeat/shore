@@ -92,21 +92,14 @@ export function deriveContentFromBlocks(
   return parts.join("\n");
 }
 
-type OneStatus = { status: string; set_at: string };
+type Retired = "heartbeat_running" | "wake_running" | "schedules_told" | "presence" | "responds_to";
 
-function toldPresence(told: NonNullable<Message["presence"]> | OneStatus): NonNullable<Message["presence"]> {
-  if ("statuses" in told) return told;
-  return { statuses: told.status === "" ? [] : [told], changed_at: told.set_at };
-}
-
-export function normalizeMessage(msg: Omit<Message, "presence"> & { heartbeat_running?: Message["wake_running"]; presence?: Message["presence"] | OneStatus }): Message {
-  const { heartbeat_running: runningUnderItsOldName, presence: told, ...current } = msg;
+export function normalizeMessage(msg: Message & Partial<Record<Retired, unknown>>): Message {
+  const { heartbeat_running: _heartbeat, wake_running: _running, schedules_told: _told, presence: _presence, responds_to: _responds, ...current } = msg;
   const m: Message = {
     ...current,
     content: deriveContentFromBlocks(msg.content_blocks, true),
   };
-  if (runningUnderItsOldName !== undefined) m.wake_running = runningUnderItsOldName;
-  if (told !== undefined) m.presence = toldPresence(told);
 
   if (m.alternatives !== undefined && m.alternatives.length > 0) {
     m.alternatives = m.alternatives.map(normalizeAlternative);
@@ -164,13 +157,9 @@ function serializeForStorage(msg: Message): string {
   if (msg.model !== undefined) ordered.push(["model", msg.model]);
   if (msg.origin !== undefined) ordered.push(["origin", msg.origin]);
   if (msg.last_elsewhere !== undefined) ordered.push(["last_elsewhere", msg.last_elsewhere]);
-  if (msg.wake_running !== undefined) ordered.push(["wake_running", msg.wake_running]);
-  if (msg.schedules_told !== undefined) ordered.push(["schedules_told", msg.schedules_told]);
-  if (msg.presence !== undefined) ordered.push(["presence", msg.presence]);
   if (msg.shown_later !== undefined) ordered.push(["shown_later", msg.shown_later]);
   if (msg.notes !== undefined) ordered.push(["notes", msg.notes]);
   if (msg.wake !== undefined) ordered.push(["wake", msg.wake]);
-  if (msg.responds_to !== undefined) ordered.push(["responds_to", msg.responds_to]);
 
   const contentAt = 2;
   ordered[contentAt] = required(ordered.pop());

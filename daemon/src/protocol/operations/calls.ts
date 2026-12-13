@@ -1,6 +1,6 @@
 import { Type, type Static } from "typebox";
 import { Enum, F64, I64, Nullable, Omittable, Ref, Tuple, U32, U64, Usize } from "../schema.ts";
-import { TranscriptSource, DiagnosticUsage } from "./status.ts";
+import { DiagnosticUsage } from "./status.ts";
 
 export const CallSummary = Type.Object({
   id: I64(),
@@ -88,31 +88,3 @@ export type CallInspection = Static<typeof CallInspection>;
 export const CallLogResult = Type.Union([Ref(CallListing), Ref(CallInspection)]);
 export type CallLogResult = Static<typeof CallLogResult>;
 
-export const TranscriptRow = Type.Object({
-  id: I64(),
-  ts: Type.String(),
-  source: Type.String(),
-  character: Nullable(Type.String()),
-  call_type: Nullable(Type.String()),
-  iteration: Usize(),
-  model: Nullable(Type.String()),
-  provider: Nullable(Type.String()),
-  finish_reason: Nullable(Type.String()),
-  usage: Ref(DiagnosticUsage),
-  entry: Type.Unknown(),
-});
-export type TranscriptRow = Static<typeof TranscriptRow>;
-
-export const TranscriptResult = Type.Object({
-  enabled: Type.Boolean(),
-  source: Ref(TranscriptSource),
-  character: Omittable(Type.String()),
-  entries: Type.Array(Ref(TranscriptRow)),
-});
-export type TranscriptResult = Static<typeof TranscriptResult>;
-
-export const WakeControlStatus = Enum(["queued", "dormant", "active"]);
-export type WakeControlStatus = Static<typeof WakeControlStatus>;
-
-export const WakeControlResult = Type.Object({ status: Ref(WakeControlStatus), character: Type.String(), warning: Omittable(Type.String()) });
-export type WakeControlResult = Static<typeof WakeControlResult>;

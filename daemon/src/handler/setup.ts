@@ -54,48 +54,12 @@ export class ImagesUnsupportedError extends Error {
   }
 }
 
-export class WakesThreadError extends Error {
-  readonly code: ErrorCode = "invalid_request";
-
-  constructor(character: string, thread: string) {
-    super(`"${thread}" is where Shore keeps the working from ${character}'s wakes, so you can read it but not write there. Write to ${character} in another thread.`);
-    this.name = "WakesThreadError";
-  }
-}
-
-export class FeedThreadError extends Error {
-  readonly code: ErrorCode = "invalid_request";
-
-  constructor(character: string, thread: string) {
-    super(`"${thread}" is one of ${character}'s scheduled conversations, so you can read it but not write there. To answer one of its messages, respond to it in a chat thread.`);
-    this.name = "FeedThreadError";
-  }
-}
-
-export class RespondsToError extends Error {
-  readonly code: ErrorCode = "invalid_request";
-
-  constructor(why: string) {
-    super(why);
-    this.name = "RespondsToError";
-  }
-}
-
 export class ArchivedThreadError extends Error {
   readonly code: ErrorCode = "invalid_request";
 
   constructor(character: string, thread: string) {
     super(`"${thread}" is archived, so you can read it but not write there. Unarchive it to write to ${character} there again.`);
     this.name = "ArchivedThreadError";
-  }
-}
-
-export class WakeTurnError extends Error {
-  readonly code: ErrorCode = "invalid_request";
-
-  constructor(character: string) {
-    super(`The last turn here is a wake of ${character}'s own, not a reply to you, so there is nothing to regenerate. Write to ${character} instead.`);
-    this.name = "WakeTurnError";
   }
 }
 

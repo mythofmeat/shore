@@ -1,0 +1,1 @@
+Alarm #{{id}} is set for {{when}}{{#if every}}, and then every {{every}}{{/if}}{{#if project}}, in {{project}}{{/if}}.{{#if check}} Each time, `{{check}}` runs first, and wakes you only when it prints something.{{/if}}

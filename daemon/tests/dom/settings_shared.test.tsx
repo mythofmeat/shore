@@ -331,20 +331,20 @@ describe("pages and banners", () => {
     const view = await mount(<DebugPage state={{ ...snapshot, character: null }} />);
     expect(view.host.textContent).toContain("Choose a character");
     const results: Record<string, unknown> = {
-      wake_now: { status: "queued", character: "ada" }, set_dormant: { status: "dormant", character: "ada" }, set_active: { status: "active", character: "ada" },
-      keepalive_ping_now: { status: "skipped", character: "ada", reason: "cold" }, session_activate: { character: "ada", registered: true, keepalive: { status: "off" }, triggers: null },
+      keepalive_ping_now: { status: "skipped", character: "ada", reason: "cold" }, session_activate: { character: "ada", registered: true, keepalive: { status: "off" } },
     };
     app.answer((request) => results[request["name"] as string]);
     await view.update(<DebugPage state={{ ...snapshot, character: "ada" }} />);
-    expect(view.host.querySelector(".settings-description")?.textContent).toBe("Controls for ada’s wakes and prompt cache. Each acts as soon as you press it.");
-    for (const title of ["Start a wake", "Set dormant", "Set awake", "Ping", "Start"]) {
+    expect(view.host.querySelector(".settings-description")?.textContent).toBe("Controls for ada’s prompt cache. Each acts as soon as you press it.");
+    for (const title of ["Ping", "Start"]) {
       await click(button(view.host, title));
       await acting(() => Bun.sleep(5));
     }
     expect(view.host.querySelector(".settings-section:last-child h2")?.textContent).toBe("Last result: Start");
-    results["wake_now"] = { status: "queued", character: "ada", warning: "Nothing to do" };
-    await click(button(view.host, "Start a wake"));
+    results["keepalive_ping_now"] = { status: "skipped", character: "ada", reason: "warm" };
+    await click(button(view.host, "Ping"));
     await acting(() => Bun.sleep(5));
-    expect(shown.mock.calls.map(([text]) => text)).toEqual(["Wake queued", "ada is dormant", "ada is awake", "Keepalive skipped", "Schedules and keepalive started", "Nothing to do"]);
+    expect(view.host.querySelector(".settings-section:last-child h2")?.textContent).toBe("Last result: Ping");
+    expect(shown.mock.calls.map(([text]) => text)).toEqual(["Keepalive skipped", "Keepalive started", "Keepalive skipped"]);
   });
 });

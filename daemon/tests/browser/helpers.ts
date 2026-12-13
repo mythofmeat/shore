@@ -32,11 +32,18 @@ export async function createCharacter(page: Page, name: string): Promise<void> {
 
 export async function createThread(page: Page, character: string, name: string): Promise<void> {
   await page.getByRole("button", { name: "New thread", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: `New thread with ${character}` });
-  await dialog.getByLabel("Name").fill(name);
+  await expect(page.locator(".empty-title")).toHaveText(`New thread with ${character}`);
+  await send(page, name);
+  await expect(page.locator(".topbar-thread")).toHaveText(name);
+}
+
+export async function createProject(page: Page, name: string): Promise<void> {
+  await page.getByRole("button", { name: "New project", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "New project" });
+  await dialog.getByLabel("Name", { exact: true }).fill(name);
   await dialog.getByRole("button", { name: "Create", exact: true }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.locator(".topbar-thread")).toHaveText(name);
+  await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
 }
 
 export async function send(page: Page, text: string): Promise<void> {

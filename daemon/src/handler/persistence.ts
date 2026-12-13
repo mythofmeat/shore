@@ -63,6 +63,7 @@ export interface PersistParams {
   toolIntermediateMessages: Message[];
   replaceGeneratedTail?: boolean;
   wallClockMs: number;
+  wake?: boolean;
   regenAlt?: PendingAlt;
   pictures?: PictureSender;
   attempt?: string;
@@ -115,12 +116,7 @@ export async function persistAndNotify(
   }, engine.thread);
   ctx.autonomy.notifyAssistantMessage(charName, engine.userTurnCount());
 
-  ctx.notifier.notifyMessageComplete(
-    `Shore - ${charName}`,
-    notifyContent,
-    params.wallClockMs,
-    firstSentPicture(sentImages),
-  );
+  if (params.wake !== true) ctx.notifier.notifyMessageComplete(`Shore - ${charName}`, notifyContent, params.wallClockMs, firstSentPicture(sentImages));
   await emitUsageBudgetWarnings(ctx, charName, request.rid);
   if (params.plan !== undefined) {
     const warned = emitPlanLimitWarnings(ctx, charName, params.plan, request.rid);

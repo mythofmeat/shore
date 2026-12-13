@@ -132,35 +132,34 @@ describe("thread actions", () => {
     expect(toasts()).toEqual([["read failed", "error"]]);
   });
 
-  test("putting a thread on hold or resuming it shows the daemon's listing, or relists with the reason", async () => {
+  test("pinning a thread shows the daemon's listing, or relists with the reason", async () => {
     const { actions, state, toasts } = await load();
-    state.workspace.applyThreadListing({ ...LISTING, threads });
-    const held = { ...LISTING, threads: [story, { ...side, on_hold: true }] };
-    answer = (request) => request["name"] === "thread_hold" ? held : catalogue(request);
+    const pinned = { ...LISTING, threads: [{ ...side, pinned: "2026-11-27T10:00:00Z" }, story] };
+    answer = (request) => request["name"] === "thread_pin" ? pinned : catalogue(request);
     const before = socket.sent.length;
-    await actions.holdThread(side, true);
-    expect(sentSince(before)).toMatchObject([{ name: "thread_hold", args: { name: "side", on_hold: true } }]);
-    expect(state.workspace.getSnapshot().threads.find((thread) => thread.id === "side")?.on_hold).toBe(true);
-    answer = (request) => { if (request["name"] === "thread_hold") throw new Error("hold failed"); return catalogue(request); };
+    await actions.pinThread({ id: "side" }, true);
+    expect(sentSince(before)).toMatchObject([{ name: "thread_pin", args: { name: "side", pinned: true } }]);
+    expect([state.workspace.getSnapshot().threads.find((thread) => thread.id === "side")?.pinned, toasts()]).toEqual(["2026-11-27T10:00:00Z", []]);
+    answer = (request) => { if (request["name"] === "thread_pin") throw new Error("pin failed"); return catalogue(request); };
     const failed = socket.sent.length;
-    await actions.holdThread(side, false);
-    expect(sentSince(failed)).toMatchObject([{ name: "thread_hold", args: { name: "side", on_hold: false } }, { name: "list_threads" }]);
-    expect(toasts()).toEqual([["hold failed", "error"]]);
+    await actions.pinThread(side, false);
+    expect(sentSince(failed).map((request) => [request["name"], request["args"]])).toEqual([["thread_pin", { name: "side", pinned: false }], ["list_threads", {}]]);
+    expect(toasts().at(-1)).toEqual(["pin failed", "error"]);
   });
 
-  test("making a thread a favorite shows the daemon's listing, or relists with the reason", async () => {
-    const { actions, state, toasts } = await load();
-    const starred = { ...LISTING, threads: [{ ...side, favorite: "2026-11-27T10:00:00Z" }, story] };
-    answer = (request) => request["name"] === "thread_favorite" ? starred : catalogue(request);
+  test("moving a thread into a project or out of one shows the daemon's listing", async () => {
+    const { actions, state } = await load();
+    const moved = { ...LISTING, threads: [{ ...side, project: "stories" }, story] };
+    answer = (request) => request["name"] === "thread_project" ? moved : catalogue(request);
     const before = socket.sent.length;
-    await actions.favoriteThread({ id: "side" }, true);
-    expect(sentSince(before)).toMatchObject([{ name: "thread_favorite", args: { name: "side", favorite: true } }]);
-    expect([state.workspace.getSnapshot().threads.find((thread) => thread.id === "side")?.favorite, toasts()]).toEqual(["2026-11-27T10:00:00Z", []]);
-    answer = (request) => { if (request["name"] === "thread_favorite") throw new Error("favorite failed"); return catalogue(request); };
-    const failed = socket.sent.length;
-    await actions.favoriteThread(side, false);
-    expect(sentSince(failed).map((request) => [request["name"], request["args"]])).toEqual([["thread_favorite", { name: "side", favorite: false }], ["list_threads", {}]]);
-    expect(toasts().at(-1)).toEqual(["favorite failed", "error"]);
+    await actions.moveThread({ id: "side" }, "stories");
+    expect(sentSince(before)).toMatchObject([{ name: "thread_project", args: { name: "side", project: "stories" } }]);
+    expect(state.workspace.getSnapshot().threads.find((thread) => thread.id === "side")?.project).toBe("stories");
+    answer = (request) => request["name"] === "thread_project" ? { ...LISTING, threads } : catalogue(request);
+    const after = socket.sent.length;
+    await actions.moveThread({ id: "side" }, null);
+    expect(sentSince(after)).toMatchObject([{ name: "thread_project", args: { name: "side", project: null } }]);
+    expect(state.workspace.getSnapshot().threads.find((thread) => thread.id === "side")).not.toHaveProperty("project");
   });
 
   test("unarchiving a thread shows the daemon's listing, or relists with the reason", async () => {

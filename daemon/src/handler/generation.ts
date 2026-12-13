@@ -1,15 +1,8 @@
-import type { Words } from "../autonomy/asked_list.ts";
-import { hostZone } from "../ledger/zoned.ts";
-import { wordsFor } from "../tools/list_triggers.ts";
-import { noteResponse, quotedPart } from "../autonomy/feed_responses.ts";
 import { noteTurnCommits } from "../tools/turn_commits.ts";
 import { turnOf } from "../storage/footprints.ts";
 import { withLogFields } from "../log.ts";
 import { withConversation } from "../engine/lifecycle.ts";
 import { markReplyRunning } from "../engine/interrupted_reply.ts";
-import { noteSeen, presence, unshownPresence } from "../autonomy/presence.ts";
-import type { RunningWake } from "../autonomy/runner.ts";
-import { withoutWakeWorking } from "../autonomy/wake_working.ts";
 import { characterDataDir, threadDataDir } from "../config/dirs.ts";
 import { isToolResultOnly, MessageStore } from "../engine/message_store.ts";
 import { cacheTtlSecs, thinkingEnabled } from "../llm/request.ts";
@@ -27,7 +20,7 @@ import {
 } from "../llm/image_support.ts";
 import type { ConversationEngine } from "../engine/conversation.ts";
 import type { SegmentRecord } from "../engine/segments.ts";
-import type { ContentBlock, Message, RespondsTo } from "../engine/types.ts";
+import type { ContentBlock, Message } from "../engine/types.ts";
 import type { FallbackEvent } from "../llm/fallback.ts";
 import { describeError } from "../llm/errors.ts";
 import { runGeneration as runModelGeneration } from "../llm/generate.ts";
@@ -56,10 +49,6 @@ import {
   ImagesUnsupportedError,
   resolveGenerationModel,
   ArchivedThreadError,
-  FeedThreadError,
-  RespondsToError,
-  WakesThreadError,
-  WakeTurnError,
   type SetupEngine,
 } from "./setup.ts";
 import {
@@ -71,8 +60,9 @@ import {
 } from "./persistence.ts";
 import { failedReplyBlocks, unansweredToolResults } from "./failed_reply.ts";
 import type { GenerationParams, RunGeneration } from "./router.ts";
-import { homeThreadOf, isWakeOpener, threadActivities, threadChoiceOf, threadsTheCharacterSees, type ThreadRecord } from "../engine/threads.ts";
+import { awaitsAutoLabel, homeThreadOf, isWakeOpener, threadActivities, threadChoiceOf, threadsTheCharacterSees, type ThreadRecord } from "../engine/threads.ts";
 import { liveThread } from "./commands.ts";
+import type { ThreadTitles } from "./thread_title.ts";
 import {
   appendUserTurn,
   archiveTrimmedTurns,
@@ -125,8 +115,7 @@ export interface GenerationRegistry {
   getOrCreate(name: string, thread?: string): Promise<GenerationEngine>;
   effectiveConfig(name: string): LoadedConfig;
   listThreads(name: string): readonly ThreadRecord[];
-  wakesThread?(name: string): string | undefined;
-  resumeThread?(name: string, thread: string): Promise<void>;
+  noticeThread?(name: string, thread: string): Promise<void>;
 }
 
 interface GenerationDiagnostics {
@@ -151,13 +140,12 @@ export interface GenerationDeps {
   dataDir: string;
   providers: Partial<Record<SidecarRequest["sdk"], SidecarProvider>>;
   autonomy: TurnAutonomy & PersistContext["autonomy"];
-  runningWake?: (character: string) => RunningWake | undefined;
-  scheduleNews?: (character: string, words: Words) => Promise<string[]>;
   notifier: PersistContext["notifier"];
   diagnostics: GenerationDiagnostics;
   emitEvent: (message: ServerMessage) => void;
   mcpRegistry: Pick<McpRegistry, "toolDefsFiltered" | "call">;
   compaction: CompactionRunner;
+  threadTitles?: Pick<ThreadTitles, "name">;
   newlyCrossedUsageBudgetWarnings: PersistContext["newlyCrossedUsageBudgetWarnings"];
   newlyCrossedPlanLimitWarnings: PersistContext["newlyCrossedPlanLimitWarnings"];
   ledgerPath?: string;
@@ -214,11 +202,10 @@ export async function runGeneration(
   const engine = await deps.registry.getOrCreate(
     params.charName, liveThread(deps.registry, params.charName, params.meta.session.selectedThread),
   );
-  if (engine.thread === deps.registry.wakesThread?.(params.charName)) throw new WakesThreadError(params.charName, engine.thread);
-  if (deps.registry.listThreads(params.charName).some((thread) => thread.id === engine.thread && thread.feed === true)) throw new FeedThreadError(params.charName, engine.thread);
-  if (deps.registry.listThreads(params.charName).some((thread) => thread.id === engine.thread && thread.archived !== undefined)) throw new ArchivedThreadError(params.charName, engine.thread);
-  if (deps.registry.listThreads(params.charName).some((thread) => thread.id === engine.thread && thread.on_hold === true)) {
-    await deps.registry.resumeThread?.(params.charName, engine.thread);
+  const record = deps.registry.listThreads(params.charName).find((thread) => thread.id === engine.thread);
+  if (record?.archived !== undefined) throw new ArchivedThreadError(params.charName, engine.thread);
+  if (record?.quiet === true && params.body.autonomous !== true && !params.regen) {
+    await deps.registry.noticeThread?.(params.charName, engine.thread);
     deps.emitEvent({ type: "threads_changed", character: params.charName, thread: engine.thread });
   }
   return await withLogFields({ character: params.charName, thread: engine.thread }, async () => await withConversation(threadDataDir(deps.dataDir, params.charName, engine.thread), "turn", async (signal) => {
@@ -255,12 +242,7 @@ async function runGenerationCore(
   const { charName, regen } = params;
 
   const config = deps.registry.effectiveConfig(charName);
-  if (regen) {
-    const all = engine.messages();
-    const asked = all[all.length - engine.messagesAfterLastUserTurn().length - 1];
-    if (asked !== undefined && isWakeOpener(asked)) throw new WakeTurnError(charName);
-    if (engine.messagesAfterLastUserTurn().some((message) => message.wake !== undefined)) throw new WakeTurnError(charName);
-  }
+  const autonomous = !regen && params.body.autonomous === true;
   const scope = { data: deps.dataDir, character: charName, thread: engine.thread };
   const plan = await planAttempt(engine, scope, regen ? params.body.regen ?? { kind: "reroll" } : undefined, {
     tags: config.app.marks.dislike_tags,
@@ -341,22 +323,13 @@ async function runGenerationCore(
     const arrival = regen || !bodyHasContent(body)
       ? { cold: false, annotations: {} }
       : await threadArrival(deps, engine, charName, home, resolved, now());
-    if (!regen && bodyHasContent(body)) noteSeen(deps.dataDir, Date.parse(now()));
-    const running = wakeNotTold(deps.runningWake?.(charName), engine.thread, engine.messages());
-    const status = unshownPresence(presence(deps.dataDir), engine.messages());
-    const news = regen || !bodyHasContent(body) ? [] : await deps.scheduleNews?.(charName, wordsFor(Texts.of(config), resolveDisplayName(config.app.chat), hostZone())) ?? [];
-    const wanted = params.body.responds_to;
-    const responds = regen || wanted === undefined ? undefined : await respondedTo(deps.registry, charName, wanted);
     await ensureAndBackfillAutonomy(turnCtx, engine, charName, config);
     const regenAlt = await appendUserTurn(turnCtx, engine, config.dirs.cache, charName, body, regen, Texts.of(config), params.rid, imageSettingsFor(config.app.images, "upload"), {
       ...arrival.annotations,
-      ...(running === undefined ? {} : { wake_running: running }),
-      ...(news.length === 0 ? {} : { schedules_told: news }),
-      ...(status === undefined ? {} : { presence: status }),
-      ...(responds === undefined ? {} : { responds_to: responds }),
+      ...(autonomous ? { origin: "autonomous" as const } : {}),
     });
-    const said = responds === undefined ? undefined : engine.messages().findLast((each) => each.responds_to?.msg_id === responds.msg_id);
-    if (said?.responds_to !== undefined) noteResponse(characterDataDir(deps.dataDir, charName), said.responds_to.thread, { thread: engine.thread, msg_id: said.msg_id });
+    const named = deps.registry.listThreads(charName).find((record) => record.id === engine.thread);
+    if (!regen && awaitsAutoLabel(named)) deps.threadTitles?.name(charName, engine.thread, named?.wake?.note ?? params.body.text);
     if (arrival.cold) {
       try {
         await deps.compaction.applyDeferredEdits(characterDataDir(deps.dataDir, charName), workspace, engine.thread);
@@ -380,7 +353,7 @@ async function runGenerationCore(
       ...built.request,
       ...(imageSupport === undefined ? {} : { supports_images: imageSupport }),
       messages: withAttemptNote(built.request.messages, plan.note),
-      context: { ...callContext(deps, config, charName, engine.thread, params.rid, keepaliveWindowSecs(built.keepalive_interval_ms, built.keepalive_pings), (built.request.provider_options === undefined
+      context: { ...callContext(deps, config, charName, engine.thread, params.rid, autonomous, keepaliveWindowSecs(built.keepalive_interval_ms, built.keepalive_pings), (built.request.provider_options === undefined
           ? {}
           : { options: built.request.provider_options })), attempt: plan.attempt },
     };
@@ -487,6 +460,7 @@ async function runGenerationCore(
       toolIntermediateMessages: intermediate,
       replaceGeneratedTail: intermediatePersisted,
       wallClockMs: clock() - startedAt,
+      wake: autonomous,
       ...(regenAlt === undefined ? {} : { regenAlt }),
       pictures: { workspace, dir: sentPicturesDir(deps.dataDir, charName) },
       attempt: plan.attempt,
@@ -503,7 +477,7 @@ async function runGenerationCore(
 
   const compaction = config.app.compaction;
   const active = engine.messages();
-  const crowded = nearMessageBudget(withoutWakeWorking(Texts.of(config), active), built.messageBudget, imageTierForModel(resolved.modelId)) &&
+  const crowded = nearMessageBudget(active, built.messageBudget, imageTierForModel(resolved.modelId)) &&
     canArchiveTurns(active, compaction.keep_recent_turns);
   if (deps.registry.listThreads(charName).find((thread) => thread.id === engine.thread)?.compaction === false) {
     if (crowded) await archiveTrimmedTurns(deps.dataDir, engine, charName, workspace, compaction.keep_recent_turns, now, deps.compaction);
@@ -519,23 +493,6 @@ async function runGenerationCore(
     deps.compaction,
     crowded,
   );
-}
-
-async function respondedTo(registry: GenerationRegistry, character: string, wanted: { thread: string; msg_id: string }): Promise<RespondsTo> {
-  const record = registry.listThreads(character).find((each) => each.id === wanted.thread);
-  if (record?.feed !== true) throw new RespondsToError(`"${wanted.thread}" isn't one of ${character}'s scheduled conversations, so there is nothing there to respond to.`);
-  const message = (await registry.getOrCreate(character, wanted.thread)).messages().find((each) => each.msg_id === wanted.msg_id);
-  if (message === undefined) throw new RespondsToError(`The message you are responding to is no longer in "${record.label ?? record.id}".`);
-  return { thread: record.id, msg_id: message.msg_id, feed: record.label ?? record.id, at: message.timestamp, text: quotedPart(message.content.trim()) };
-}
-
-function wakeNotTold(running: RunningWake | undefined, here: string, active: readonly Message[]): Message["wake_running"] {
-  if (running === undefined || running.thread === here) return undefined;
-  const startedAt = new Date(running.startedAt).toISOString();
-  if (active.some((message) => message.wake_running?.started_at === startedAt)) return undefined;
-  const first = running.firings?.[0];
-  const what = first?.from !== undefined ? { asked: true as const } : first?.file !== undefined ? { schedule: first.name } : {};
-  return { started_at: startedAt, thread: running.thread, ...what };
 }
 
 const MARKED_GAP_SECS = 1_800;
@@ -762,6 +719,7 @@ function callContext(
   charName: string,
   thread: string,
   rid: string | null,
+  autonomous: boolean,
   keepaliveWindow: number,
   call: { options?: ProviderOptions },
 ): CallContext {
@@ -771,7 +729,7 @@ function callContext(
     ...(deps.ledgerPath === undefined ? {} : { ledger: deps.ledgerPath }),
     character: charName,
     thread,
-    call_type: "message",
+    call_type: autonomous ? "wake" : "message",
     thinking_enabled: thinkingEnabled(call.options),
     ...(call.options?.cache_ttl === undefined ? {} : { cache_ttl: call.options.cache_ttl }),
     ...(effort === undefined ? {} : { reasoning_effort: effort }),

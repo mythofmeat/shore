@@ -1,5 +1,6 @@
 import type { ConversationEngine } from "../engine/conversation.ts";
 import { threadActivities } from "../engine/threads.ts";
+import { readProjects } from "../engine/projects.ts";
 import { internalError } from "./errors.ts";
 import type { CommandDeps, CommandSession } from "./dispatch.ts";
 import type { ThreadContext } from "./threads.ts";
@@ -41,7 +42,10 @@ export async function threadListingContext(
   engine: ConversationEngine,
   session: CommandSession,
 ): Promise<ThreadContext> {
-  const base = threadContext(deps, engine, session.signal);
+  const base = {
+    ...threadContext(deps, engine, session.signal),
+    projects: (character: string) => readProjects(session.dataDir, character).projects.filter((project) => project.archived === undefined).map((project) => project.id),
+  };
   const warm = deps.keepalive?.keepalive.warmThread(base.character);
   const archive = deps.archive;
   return {

@@ -32,13 +32,17 @@ export async function makeHome(thread: Pick<ThreadView, "id" | "label">): Promis
   }
 }
 
-export async function holdThread(thread: Pick<ThreadView, "id">, onHold: boolean): Promise<void> {
+export async function pinThread(thread: Pick<ThreadView, "id">, pinned: boolean): Promise<void> {
   try {
-    workspace.applyThreadListing(await workspace.actions.run("thread_hold", { name: thread.id, on_hold: onHold }));
+    workspace.applyThreadListing(await workspace.actions.run("thread_pin", { name: thread.id, pinned }));
   } catch (error) {
     await workspace.refreshThreads();
     toasts.show(errorText(error), "error");
   }
+}
+
+export async function moveThread(thread: Pick<ThreadView, "id">, project: string | null): Promise<void> {
+  workspace.applyThreadListing(await workspace.actions.run("thread_project", { name: thread.id, project }));
 }
 
 export async function unarchiveThread(thread: Pick<ThreadView, "id" | "archived_name">): Promise<void> {
@@ -48,15 +52,6 @@ export async function unarchiveThread(thread: Pick<ThreadView, "id" | "archived_
     const name = thread.archived_name;
     const open = workspace.getSnapshot().thread === thread.id;
     if (name !== undefined && open && !listing.threads.some((each) => each.id === thread.id)) await workspace.openThread(name);
-  } catch (error) {
-    await workspace.refreshThreads();
-    toasts.show(errorText(error), "error");
-  }
-}
-
-export async function favoriteThread(thread: Pick<ThreadView, "id">, favorite: boolean): Promise<void> {
-  try {
-    workspace.applyThreadListing(await workspace.actions.run("thread_favorite", { name: thread.id, favorite }));
   } catch (error) {
     await workspace.refreshThreads();
     toasts.show(errorText(error), "error");

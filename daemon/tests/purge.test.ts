@@ -4,7 +4,6 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 
-import { keepWakeRecord, wakeRecord } from "../src/autonomy/wake_record.ts";
 import { CallStore, ZERO_USAGE } from "../src/call_store.ts";
 import { purge, type PurgeContext } from "../src/commands/purge.ts";
 import { onPurge } from "../src/commands/purge_listeners.ts";
@@ -16,7 +15,7 @@ import { bookPathIn, readBook, writeBook } from "../src/llm/providers/agent_sess
 import { agyTurnFootprint, readAgyStore, writeAgyStore, type AgyThread } from "../src/llm/providers/agy_sessions.ts";
 import { footprintsOf, messageFootprint, noteFootprint, wakeTurn } from "../src/storage/footprints.ts";
 import { shoreLog } from "../src/log.ts";
-import { closeStorageConnections, insertEvent, pack, withStorage } from "../src/storage/store.ts";
+import { closeStorageConnections, pack, withStorage } from "../src/storage/store.ts";
 import { Texts } from "../src/texts/texts.ts";
 import type { TurnCommit } from "../src/tools/turn_commits.ts";
 import { workspaceTurnsFor } from "../src/tools/workspace_turns.ts";
@@ -152,7 +151,7 @@ test("a reply goes with its sessions, their stored transcripts and Claude Code's
   expect([closes, garden.removed]).toEqual([1, [["g2"]]]);
   expect(result).toStrictEqual({
     threads: [{ thread: "main", deleted: ["r2", "r2t", "r2b"], segment: null }],
-    removed: { messages: 4, wake_log: 0, sessions: 2, transcript_entries: 4, claude_code_files: 6, captures: 6, pictures: 0, commits: 0 },
+    removed: { messages: 4, sessions: 2, transcript_entries: 4, claude_code_files: 6, captures: 6, pictures: 0, commits: 0 },
     pushed: [], moved: [], readers: [],
   });
   expect(main.engine.messages().map((message) => message.msg_id)).toEqual(["u1", "r1", "u2", "u3"]);
@@ -173,40 +172,27 @@ test("your message goes with the replies to it, up to your next message", async 
   expect(main.engine.messages().map((message) => message.msg_id)).toEqual(["u1", "r1", "u3", "r3"]);
 });
 
-test("a wake picked by any of its messages goes from the thread it ran in and the wakes thread, with its wake log lines, its agy sessions and copies made after it began, and what reads it is listed", async () => {
+test("a wake kept from before alarms goes whole when its opening is picked, with its agy sessions and the copies made after it began, and what read it is listed", async () => {
   const w = await world();
   const main = fake("main", [
     user("u1", 0, "hello"), reply("r1", 1, "hi"),
     opening("w1", 10), woke("s1", 11, "I wrote the new rule into NOTES.md and pushed it.", 10),
-    user("u2", 20, "when is the next wake?"),
-    asked("q1", 21, "bash", { command: "sqlite3 chat_logs.db 'select * from wake_events'" }), answered("q1r", 21, "q1", "12:11 message_sent I wrote the new rule into NOTES.md and pushed it."),
-    asked("q2", 22, "bash", { command: "date" }), answered("q2r", 22, "q2", "Wed Dec 9 12:22:00 UTC 2026"),
-    reply("r2", 23, "Soon."),
+    user("u2", 20, "what did you do?"),
+    asked("q1", 21, "bash", { command: "grep rule NOTES.md" }), answered("q1r", 21, "q1", "I wrote the new rule into NOTES.md and pushed it."),
+    reply("r2", 23, "That."),
   ], w.data);
-  const wakes = fake("wakes", [opening("k1", 10), asked("c1", 10, "bash", { command: "git push" }), answered("c1r", 10, "c1", "pushed"), woke("f1", 11, "Done.", 10)].map((message) => ({ ...message, wake: { at: minute(10), thread: "main" } })), w.data);
-  const turn = wakeTurn(minute(10));
-  withStorage(w.data, (db) => {
-    insertEvent(db, { character: "ada", kind: "wake", key: `main ${minute(10)}`, timestamp: minute(10), content: JSON.stringify({ timestamp: minute(10), kind: "tick_fired", detail: 'Woken in "main" by notes' }) });
-    insertEvent(db, { character: "ada", kind: "wake", key: `main ${minute(10)}`, timestamp: minute(11), content: JSON.stringify({ timestamp: minute(11), kind: "message_sent", detail: "Autonomous message sent: I wrote" }) });
-  });
   const agyPath = join(w.data, "agy.json");
   const copy = (sessionId: string, count: number): AgyThread => ({ sessionId, agent: "a", count, chain: `c${String(count)}` });
   const key = "ada\u0000shore.db\u0000main\u0000wake";
   writeAgyStore(agyPath, { threads: { [key]: copy("after", 4), other: copy("elsewhere", 9) }, snapshots: { [key]: [copy("before", 1), copy("later", 3)] } });
-  noteFootprint(w.data, { character: "ada", thread: "main", turn }, "agy", agyTurnFootprint(key, 1), minute(10));
-  for (const thread of ["main", "wakes"]) keepWakeRecord(join(w.data, "ada"), thread, { through: Date.parse(minute(11)) });
+  noteFootprint(w.data, { character: "ada", thread: "main", turn: wakeTurn(minute(10)) }, "agy", agyTurnFootprint(key, 1), minute(10));
   const ended: string[] = [];
-  const result = await purge(w.ctx(wakes, [main, wakes], { agy: { path: agyPath, end: (id) => ended.push(id) } }), { refs: "c1r" });
-  expect(result.threads).toEqual([
-    { thread: "main", deleted: ["w1", "s1"], segment: null },
-    { thread: "wakes", deleted: ["k1", "c1", "c1r", "f1"], segment: null },
-  ]);
-  expect([result.removed.wake_log, result.removed.sessions]).toEqual([2, 2]);
+  const result = await purge(w.ctx(main, [main], { agy: { path: agyPath, end: (id) => ended.push(id) } }), { refs: "w1" });
+  expect(result.threads).toEqual([{ thread: "main", deleted: ["w1", "s1"], segment: null }]);
+  expect(result.removed.sessions).toBe(2);
   expect(ended.toSorted()).toEqual(["after", "later"]);
   expect(readAgyStore(agyPath)).toEqual({ threads: { other: copy("elsewhere", 9) }, snapshots: { [key]: [copy("before", 1)] } });
   expect(result.readers).toEqual([{ thread: "main", msg_id: "q1", at: minute(21), tool: "bash", matched: "text" }]);
-  expect(withStorage(w.data, (db) => db.query("SELECT count(*) AS n FROM events").get())).toEqual({ n: 0 });
-  expect([wakeRecord(join(w.data, "ada"), "main"), wakeRecord(join(w.data, "ada"), "wakes")]).toEqual([{}, { through: Date.parse(minute(11)) }]);
 });
 
 test("a whole segment is emptied and kept out of search, and a rollback takes every turn from a time on in every thread, segments too", async () => {
@@ -273,45 +259,6 @@ test("a local time is read in the given zone, and a time with an offset as writt
   expect(await ids("2026-12-09T13:30")).toEqual([["u2", "r2"]]);
   expect(await ids("2026-12-09T12:30:00+00:00")).toEqual([["u2", "r2"]]);
   expect(await ids("2026-12-09T13:00:00+01:00")).toEqual([["u1", "r1", "u2", "r2"]]);
-});
-
-test("a wake in a thread since archived goes from that thread's segment and the wakes thread", async () => {
-  const w = await world();
-  const store = HistoryStore.open(join(w.data, HISTORY_DB_FILE));
-  store.putSegment("ada/old", 0, { file: "0", compacted_at: minute(40) }, [user("o1", 0, "hi"), opening("ow", 10, "old"), woke("os", 11, "Found it.", 10, "old")]);
-  store.putSegment("ada/old", 1, { file: "1", compacted_at: minute(40) }, [user("o3", 30, "later"), reply("o4", 31, "yes")]);
-  store.close();
-  const tagged = { wake: { at: minute(10), thread: "old" } };
-  const wakes = fake("wakes", [opening("k1", 10, "old"), { ...asked("c1", 10, "bash", { command: "ls" }), ...tagged }, { ...answered("c1r", 10, "c1", "ok"), ...tagged }, woke("f1", 11, "Done.", 10, "old")], w.data);
-  withStorage(w.data, (db) => {
-    insertEvent(db, { character: "ada", kind: "wake", key: `old ${minute(10)}`, timestamp: minute(10), content: JSON.stringify({ timestamp: minute(10), kind: "tick_fired", detail: 'Woken in "old"' }) });
-  });
-  const result = await purge(w.ctx(wakes, [wakes], { archived: ["old"] }), { refs: "f1" });
-  expect(result.threads).toEqual([
-    { thread: "old", deleted: ["ow", "os"], segment: 0 },
-    { thread: "wakes", deleted: ["k1", "c1", "c1r", "f1"], segment: null },
-  ]);
-  expect(result.removed.wake_log).toBe(1);
-  const read = HistoryStore.open(join(w.data, HISTORY_DB_FILE));
-  expect([0, 1].map((idx) => read.readSegment("ada/old", idx).map((message) => message.msg_id))).toEqual([["o1"], ["o3", "o4"]]);
-  read.close();
-});
-
-test("a wake kept before wakes were tagged is found by the line it was kept under, from either thread", async () => {
-  const w = await world();
-  const texts = new Texts();
-  const untagged = (id: string, at: number): Message => said(id, at, "user", words("[wake]"), { origin: "autonomous" });
-  const kept = (id: string, at: number, thread: string): Message => said(id, at, "user", words(`${texts.always("wake_opener_kept", { thread })}\n\n[wake]`), { origin: "autonomous" });
-  const main = fake("main", [user("u1", 0, "hello"), untagged("w1", 10), reply("s1", 11, "Morning."), user("u2", 20, "hi"), untagged("w3", 30), reply("s3", 31, "Evening.")], w.data);
-  const wakes = fake("wakes", [kept("k1", 10, "main"), reply("k2", 10, "working"), kept("k3", 30, "main"), reply("k4", 30, "again"), kept("k5", 35, "garden"), reply("k6", 35, "elsewhere")], w.data);
-  withStorage(w.data, (db) => {
-    for (const at of [10, 30]) insertEvent(db, { character: "ada", kind: "wake", key: `main ${minute(at)}`, timestamp: minute(at), content: JSON.stringify({ timestamp: minute(at), kind: "tick_fired", detail: "Woken" }) });
-  });
-  const fromMain = await purge(w.ctx(main, [main, wakes]), { refs: "s3" });
-  expect([fromMain.threads.map((each) => [each.thread, each.deleted]), fromMain.removed.wake_log]).toEqual([[["main", ["w3", "s3"]], ["wakes", ["k3", "k4"]]], 1]);
-  const fromWakes = await purge(w.ctx(wakes, [main, wakes]), { refs: "k2" });
-  expect([fromWakes.threads.map((each) => [each.thread, each.deleted]), fromWakes.removed.wake_log]).toEqual([[["main", ["w1", "s1"]], ["wakes", ["k1", "k2"]]], 1]);
-  expect(wakes.engine.messages().map((message) => message.msg_id)).toEqual(["k5", "k6"]);
 });
 
 test("a sent picture goes with a purged reply or its other takes unless something kept still shows it, and its other takes' turns are swept too", async () => {

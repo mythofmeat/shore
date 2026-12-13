@@ -16,44 +16,33 @@ import {
   type ForkResult,
   type ForkThreadOptions,
 } from "./engine/fork.ts";
-import { openDueSeals, sealThread, type NewSealedThread } from "./engine/sealed.ts";
 import { interruptedReplyNote, replyWasInterrupted } from "./engine/interrupted_reply.ts";
-import { sealedIn, sealedThreads, type SealedThread } from "./engine/sealed_list.ts";
 import { tryBeginCompaction } from "./memory/compaction/manager.ts";
 import { KeyedMutex } from "./util/keyed_mutex.ts";
 import {
   archiveThread,
   createThread,
-  editThreadAsCharacter,
   ensureThreads,
-  ensureFeedThread,
-  feedIdFor,
   homeThread,
-  wakesThread,
-  refuseCommandPins,
-  requireEditableByCharacter,
-  resolveThreadPins,
+  noticeThread,
   setHomeThread,
-  setThreadPins,
+  setAutoLabel,
   setThreadLabel,
   setThreadCompaction,
-  setThreadLocked,
   setThreadModel,
   setThreadEffort,
-  setThreadFavorite,
-  setThreadTags,
-  setThreadOnHold,
+  setThreadPinned,
+  setThreadProject,
   unarchiveThread,
-  setThreadPurpose,
   threadRecord,
   threadRefusal,
   writeThreadsIndex,
   type ArchiveThreadOptions,
   type NewThread,
-  type ThreadEdit,
   type ThreadRecord,
   type ThreadsIndex,
 } from "./engine/threads.ts";
+import { refuseCommandFiles, resolveProjectFiles } from "./engine/projects.ts";
 import {
   resetActivePromptSnapshotIfEmpty,
 } from "./memory/deferred_edits.ts";
@@ -206,22 +195,6 @@ export class CharacterRegistry {
     return this.#threads.get(name)?.threads ?? [];
   }
 
-  wakesThread(name: string): string | undefined {
-    return wakesThread(this.#threads.get(name));
-  }
-
-  feedThread(name: string, schedule: string | undefined): string {
-    return feedIdFor(this.#threads.get(name), schedule);
-  }
-
-  async ensureFeedThread(name: string, schedule: string | undefined, files?: readonly string[]): Promise<{ thread: string; changed: boolean }> {
-    return await this.#withThreadIndex(name, async () => {
-      const { index, thread, changed } = await ensureFeedThread(this.#dataDir, name, schedule, new Date().toISOString(), files);
-      this.#remember(name, index);
-      return { thread, changed };
-    });
-  }
-
   async getOrCreate(name: string, thread?: string): Promise<ConversationEngine> {
     if (!this.hasCharacter(name)) throw new EngineCharacterNotFound(name);
 
@@ -244,31 +217,6 @@ export class CharacterRegistry {
     }
   }
 
-  sealedThreads(name: string): SealedThread[] {
-    return sealedThreads(characterDataDir(this.#dataDir, name));
-  }
-
-  async sealThread(name: string, request: NewSealedThread): Promise<SealedThread> {
-    return await this.#withThreadIndex(name, async () => await sealThread(this.#dataDir, name, request, Date.now()));
-  }
-
-  async openDueSeals(name: string, now: number): Promise<SealedThread[]> {
-    return await this.#withThreadIndex(name, async () => {
-      const { opened, index } = await openDueSeals(this.#dataDir, name, now);
-      if (index !== undefined) this.#remember(name, index);
-      for (const sealed of opened) this.#drop(engineKey(name, sealed.id));
-      return opened;
-    });
-  }
-
-  async sealedEngine(name: string, thread: string): Promise<ConversationEngine | undefined> {
-    if (sealedIn(characterDataDir(this.#dataDir, name), thread) === undefined) return undefined;
-    const key = engineKey(name, thread);
-    const loading = this.#engines.get(key) ?? this.#load(name, thread, false);
-    this.#engines.set(key, loading);
-    return await loading;
-  }
-
   #drop(key: string): void {
     const loading = this.#engines.get(key);
     this.#engines.delete(key);
@@ -281,8 +229,8 @@ export class CharacterRegistry {
     }
   }
 
-  async #load(name: string, thread: string, heard = true): Promise<ConversationEngine> {
-    const engine = await ConversationEngine.load(name, this.#dataDir, heard ? this.#onHistory : undefined, thread);
+  async #load(name: string, thread: string): Promise<ConversationEngine> {
+    const engine = await ConversationEngine.load(name, this.#dataDir, this.#onHistory, thread);
     const recovered = await engine.recoverInterruptedToolLoop("Tool execution was interrupted by a Shore daemon restart before it returned a result.");
     if (replyWasInterrupted(this.#dataDir, name, thread)) await engine.appendMessage(interruptedReplyNote(new Date().toISOString()));
     if (recovered > 0) {
@@ -299,36 +247,24 @@ export class CharacterRegistry {
     options: NewThread = {},
     signal?: AbortSignal,
   ): Promise<ThreadsIndex> {
-    const pins = options.pins === undefined ? undefined : await this.#threadPins(name, options.pins, options.created_by === "character", signal);
-    if (pins !== undefined && options.created_by === "character" && !this.#runsCommands(name)) refuseCommandPins(pins, []);
     return await this.#withThreadIndex(
       name,
-      async () =>
-        this.#remember(
-          name,
-          await createThread(this.#dataDir, name, this.#unsealed(name, id), new Date().toISOString(), {
-            ...options,
-            ...(pins === undefined ? {} : { pins }),
-          }),
-        ),
+      async () => this.#remember(name, await createThread(this.#dataDir, name, id, new Date().toISOString(), options)),
       signal,
     );
-  }
-
-  #unsealed(name: string, id: string): string {
-    if (sealedIn(characterDataDir(this.#dataDir, name), id) === undefined) return id;
-    throw threadRefusal("exists", "threads_exists", { thread: JSON.stringify(id), character: name });
   }
 
   #runsCommands(name: string): boolean {
     return toolEnabled(this.effectiveConfig(name).app.tools, "bash");
   }
 
-  async #threadPins(name: string, pins: readonly string[], forCharacter: boolean, signal?: AbortSignal): Promise<string[]> {
+  async resolveProjectFiles(name: string, files: readonly string[], forCharacter: boolean, kept: readonly string[] = [], signal?: AbortSignal): Promise<string[]> {
     const workspace = characterWorkspace(this.#globalConfig, name);
     const texts = forCharacter ? workspace.texts : new Texts();
-    return await resolveThreadPins(texts, pins, async (requested) =>
+    const resolved = await resolveProjectFiles(texts, files, async (requested) =>
       await workspace.call("locateFiles", { workspaceDir: workspace.dir, files: requested, texts: texts.overrides() }, signal), workspace.promptFiles);
+    if (forCharacter && !this.#runsCommands(name)) refuseCommandFiles(resolved, kept);
+    return resolved;
   }
 
   async archiveThread(
@@ -407,39 +343,15 @@ export class CharacterRegistry {
     );
   }
 
-  async setThreadPurpose(
+  async setAutoLabel(
     name: string,
     id: string,
-    purpose: string | undefined,
-    signal?: AbortSignal,
-  ): Promise<ThreadsIndex> {
-    return await this.#withThreadIndex(
-      name,
-      async () =>
-        this.#remember(
-          name,
-          await setThreadPurpose(this.#dataDir, name, id, purpose, new Date().toISOString()),
-        ),
-      signal,
-    );
-  }
-
-  async setThreadPins(
-    name: string,
-    id: string,
-    pins: readonly string[],
-    signal?: AbortSignal,
-  ): Promise<ThreadsIndex> {
-    const resolved = await this.#threadPins(name, pins, false, signal);
-    return await this.#withThreadIndex(
-      name,
-      async () =>
-        this.#remember(
-          name,
-          await setThreadPins(this.#dataDir, name, id, resolved, new Date().toISOString()),
-        ),
-      signal,
-    );
+    label: string,
+  ): Promise<ThreadsIndex | undefined> {
+    return await this.#withThreadIndex(name, async () => {
+      const next = await setAutoLabel(this.#dataDir, name, id, label, new Date().toISOString());
+      return next === undefined ? undefined : this.#remember(name, next);
+    });
   }
 
   async setThreadModel(
@@ -476,46 +388,19 @@ export class CharacterRegistry {
     );
   }
 
-  async setThreadLocked(
-    name: string,
-    id: string,
-    locked: boolean,
-    signal?: AbortSignal,
-  ): Promise<ThreadsIndex> {
-    return await this.#withThreadIndex(
-      name,
-      async () =>
-        this.#remember(
-          name,
-          await setThreadLocked(this.#dataDir, name, id, locked, new Date().toISOString()),
-        ),
-      signal,
-    );
+  async setThreadPinned(name: string, id: string, pinned: boolean, signal?: AbortSignal): Promise<ThreadsIndex> {
+    return await this.#withThreadIndex(name, async () => this.#remember(name, await setThreadPinned(this.#dataDir, name, id, pinned, new Date().toISOString())), signal);
   }
 
-  async setThreadOnHold(
-    name: string,
-    id: string,
-    onHold: boolean,
-    signal?: AbortSignal,
-  ): Promise<ThreadsIndex> {
-    return await this.#withThreadIndex(
-      name,
-      async () =>
-        this.#remember(
-          name,
-          await setThreadOnHold(this.#dataDir, name, id, onHold, new Date().toISOString()),
-        ),
-      signal,
-    );
+  async setThreadProject(name: string, id: string, project: string | undefined, signal?: AbortSignal): Promise<ThreadsIndex> {
+    return await this.#withThreadIndex(name, async () => this.#remember(name, await setThreadProject(this.#dataDir, name, id, project, new Date().toISOString())), signal);
   }
 
-  async setThreadTags(name: string, id: string, tags: readonly string[], signal?: AbortSignal): Promise<ThreadsIndex> {
-    return await this.#withThreadIndex(name, async () => this.#remember(name, await setThreadTags(this.#dataDir, name, id, tags, new Date().toISOString())), signal);
-  }
-
-  async setThreadFavorite(name: string, id: string, favorite: boolean, signal?: AbortSignal): Promise<ThreadsIndex> {
-    return await this.#withThreadIndex(name, async () => this.#remember(name, await setThreadFavorite(this.#dataDir, name, id, favorite, new Date().toISOString())), signal);
+  async noticeThread(name: string, id: string): Promise<void> {
+    await this.#withThreadIndex(name, async () => {
+      const next = await noticeThread(this.#dataDir, name, id, new Date().toISOString());
+      if (next !== undefined) this.#remember(name, next);
+    });
   }
 
   async setThreadCompaction(
@@ -547,29 +432,6 @@ export class CharacterRegistry {
         await writeThreadsIndex(this.#dataDir, name, next);
         return this.#remember(name, next);
       },
-      signal,
-    );
-  }
-
-  async editThreadAsCharacter(
-    name: string,
-    id: string,
-    edit: ThreadEdit,
-    signal?: AbortSignal,
-  ): Promise<ThreadsIndex> {
-    const known = this.#threads.get(name);
-    if (known !== undefined) requireEditableByCharacter(known, name, id);
-    const pins = edit.pins === undefined ? undefined : await this.#threadPins(name, edit.pins, true, signal);
-    return await this.#withThreadIndex(
-      name,
-      async () =>
-        this.#remember(
-          name,
-          await editThreadAsCharacter(this.#dataDir, name, id, {
-            ...edit,
-            ...(pins === undefined ? {} : { pins }),
-          }, new Date().toISOString(), this.#runsCommands(name)),
-        ),
       signal,
     );
   }

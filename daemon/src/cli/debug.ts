@@ -1,5 +1,5 @@
 import type { OperationInput, OperationName, OperationResult } from "../operations/types.ts";
-import type { KeepaliveActivation, KeepalivePingResult, RunToolResult, SessionActivated, ToolDescription, ToolRunReport, WakeControlResult } from "../protocol/operations.ts";
+import type { KeepaliveActivation, KeepalivePingResult, RunToolResult, SessionActivated, ToolDescription, ToolRunReport } from "../protocol/operations.ts";
 import { formatDurationMs, painted, screenOf, textLines, wrapLine, type Screen } from "./drawing.ts";
 import { isRecord, natural } from "./fields.ts";
 import { connect } from "./session.ts";
@@ -28,10 +28,6 @@ export const jsonObject: Check = (value) => {
   return isRecord(parsed) ? undefined : "must be a JSON object, e.g. '{\"path\":\"notes.md\"}'";
 };
 
-export function wakeNowText(screen: Screen, data: WakeControlResult): string {
-  return `Started a wake for ${data.character}\n${data.warning === undefined ? "" : `${painted(screen, "warn", data.warning)}\n`}`;
-}
-
 function cacheTokens(tokens: number): string {
   return `${String(tokens)} cache ${tokens === 1 ? "token" : "tokens"}`;
 }
@@ -55,8 +51,7 @@ export function keepaliveText(keepalive: KeepaliveActivation): string {
 }
 
 export function sessionText(data: SessionActivated): string {
-  const triggers = data.triggers === null ? "couldn't start" : data.triggers.toLowerCase();
-  return `${data.registered ? `Started ${data.character}'s schedules and cache keepalive` : `${data.character}'s schedules were already running`}\n  keepalive  ${keepaliveText(data.keepalive)}\n  schedules  ${triggers}\n`;
+  return `${data.registered ? `Started ${data.character}'s cache keepalive` : `${data.character}'s cache keepalive was already running`}\n  keepalive  ${keepaliveText(data.keepalive)}\n`;
 }
 
 export function pingText(data: KeepalivePingResult): string {
@@ -135,29 +130,8 @@ async function debugTool(invocation: Invocation): Promise<void> {
   });
 }
 
-async function dormancy(invocation: Invocation): Promise<void> {
-  const { terminal } = invocation;
-  const { connection } = await connect(invocation);
-  const awake = flag(invocation, "off");
-  const data = awake ? await connection.operation("set_active", {}, terminal) : await connection.operation("set_dormant", {}, terminal);
-  terminal.out(`${data.character} is now ${awake ? "awake" : "dormant"}\n`);
-}
-
 export const CONTROL: readonly CommandSpec[] = [
-  {
-    name: "wake",
-    about: "Start a wake in the character's home thread now",
-    more: "A wake is a turn the character takes on its own, without a message from you. Its schedules start wakes; this starts one by hand.",
-    run: plain("wake_now", {}, wakeNowText),
-  },
-  {
-    name: "dormant",
-    about: "Make the character dormant, so nothing wakes it until your next message, or awake again",
-    examples: ["shore dormant", "shore dormant --off"],
-    options: [{ long: "off", help: "Make it awake again, so its schedules can wake it" }],
-    run: dormancy,
-  },
-  { name: "start-wakes", about: "Start the character's schedules and cache keepalive without sending a message", run: plain("session_activate", {}, (_screen, data) => sessionText(data)) },
+  { name: "start-keepalive", about: "Start the character's cache keepalive without sending a message", run: plain("session_activate", {}, (_screen, data) => sessionText(data)) },
 ];
 
 export const DEBUG: CommandSpec = {

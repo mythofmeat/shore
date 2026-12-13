@@ -63,7 +63,7 @@ export interface GenerateDeps {
   providers: Partial<Record<SidecarRequest["sdk"], SidecarProvider>>;
   config: LoadedConfig;
   callStore?: CallRecorder;
-  env?: NodeJS.ProcessEnv;
+  env?: NodeJS.ProcessEnv | undefined;
   sleep?: Sleep;
   retry?: RetrySettings;
   now?: () => number;

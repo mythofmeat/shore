@@ -1,5 +1,5 @@
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { AlternativeListing, MessageCopy } from "../../protocol/operations.ts";
+import type { AlternativeListing, MessageCopy, ThreadWakeView } from "../../protocol/operations.ts";
 import type { CharacterAvatar, Message, MessageNote, NotePlace, StreamMetadata } from "../../protocol/types.ts";
 import type { ViewValues } from "../preferences.ts";
 import { copyText } from "../clipboard.ts";
@@ -20,7 +20,8 @@ import { INTERRUPTED_REPLY_NOTE } from "../../engine/interrupted_note.ts";
 import { activityHeadline, blockViews, bodyItems, chatLogMessageId, formatToolInput, isChatLogTool, messageCopyLabel, swipeState, timeLabel, toolSummary, type BlockView, type StepView } from "./transcript.ts";
 import { showWorkspaceNote, swipe as swipeTo } from "./actions.ts";
 import { askPurge } from "./purge.tsx";
-import { excerptOf, RespondDialog } from "./respond.tsx";
+import { everyWords } from "../pages/ActivityPage.tsx";
+import { threadLabel } from "../sidebar/order.ts";
 
 const OPENER = /^\[(?:wake|heartbeat)(?: in "([^"\n]+)")?\]/;
 
@@ -215,28 +216,6 @@ function DeleteConfirm({ message, done }: { message: Message; done: () => void }
   </div>;
 }
 
-function WakeDeleteConfirm({ message, done }: { message: Message; done: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const here = useWorkspaceValue((live) => live.thread);
-  const confirm = useRef<HTMLButtonElement>(null);
-  useEffect(() => { confirm.current?.focus(); }, []);
-  const remove = async () => {
-    setBusy(true);
-    try {
-      const { threads, archived } = await workspace.actions.run("delete_wake", { ref: message.msg_id });
-      const elsewhere = threads.filter((each) => each.thread !== here && each.deleted.length > 0).map((each) => `“${each.thread}”`);
-      const deleted = elsewhere.length === 0 ? "Wake deleted" : `Wake deleted here and in ${elsewhere.join(" and ")}`;
-      toasts.show(archived === undefined ? deleted : `${deleted}. It ran in “${archived}”, which is archived, so its part there stays in that thread's archive`);
-      for (const each of threads) showWorkspaceNote(each.workspace);
-    } catch (error) { toasts.show(errorText(error), "error"); done(); }
-  };
-  return <div className="confirm-bar" role="group" aria-label="Confirm deleting the wake">
-    <span>Delete this wake? It goes from the thread it ran in and from the wakes thread: its opening, its working, its notes and what it sent there. Its lines in the wake log go too.</span>
-    <button type="button" className="button" onClick={done}>Cancel</button>
-    <button type="button" className="button" title="Delete it with everything it left behind" disabled={busy} onClick={() => { done(); askPurge({ kind: "wake", ref: message.msg_id }); }}>Purge…</button>
-    <button type="button" ref={confirm} className="button danger" disabled={busy} onClick={() => void remove()}>{busy ? "Deleting…" : "Delete wake"}</button>
-  </div>;
-}
 
 function AlternativesDialog({ message, scope, close }: { message: Message; scope: string; close: () => void }) {
   const attempts = replyMarks.attempts(message);
@@ -306,13 +285,6 @@ function Notes({ notes, places }: { notes: readonly MessageNote[]; places: reado
   </div>;
 }
 
-function RespondedQuote({ responds }: { responds: NonNullable<Message["responds_to"]> }) {
-  const open = () => { openMessage({ thread: responds.thread, msgId: responds.msg_id }); };
-  return <button type="button" className="responded-quote" title={`Open “${responds.feed}”`} onClick={open}>
-    <span className="responded-head"><Icon name="reply" size={12} />{`Responding to “${responds.feed}”`}{timeLabel(responds.at) === "" ? null : <time dateTime={responds.at}>{timeLabel(responds.at)}</time>}</span>
-    <span className="responded-text">{excerptOf(responds.text)}</span>
-  </button>;
-}
 
 function SystemNote({ text, carryOn, busy, notes }: { text: string; carryOn: boolean; busy: boolean; notes: readonly MessageNote[] }) {
   const resume = () => { void conversation.continueReply(streamReplies()).catch((error: unknown) => toasts.show(errorText(error), "error")); };
@@ -323,14 +295,32 @@ function SystemNote({ text, carryOn, busy, notes }: { text: string; carryOn: boo
   </div>;
 }
 
+const wakeDay = new Intl.DateTimeFormat(undefined, { weekday: "long", hour: "numeric", minute: "2-digit" });
+const setDay = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "long" });
+
+function WakeCard({ wake, character, text }: { wake: ThreadWakeView; character: string; text: string }) {
+  const from = useWorkspaceValue((live) => wake.from === undefined ? undefined : live.threads.find((thread) => thread.id === wake.from));
+  const every = everyWords(wake.every);
+  const set = wake.set;
+  return <details className="wake-card">
+    <summary>
+      <Icon name="alarm" size={18} />
+      <span className="wake-card-text">
+        <span className="wake-card-head"><b>{`${character}’s alarm`}</b>{` · ${wakeDay.format(Date.parse(wake.at))}`}{every === undefined ? "" : ` · ${every}`}{set === undefined ? null : <>{` · set ${setDay.format(Date.parse(set))}`}{wake.from === undefined ? null : <>{" in "}{from === undefined ? wake.from : <button type="button" className="link-button" onClick={(event) => { event.preventDefault(); openMessage({ thread: from.id, askedAt: set }); }}>{threadLabel(from)}</button>}</>}</>}</span>
+        <span className="wake-card-note">“{wake.note}”</span>
+      </span>
+    </summary>
+    <div className="wake-card-body"><Markdown text={text} /></div>
+  </details>;
+}
+
 export const MessageRow = memo(function MessageRow({ message, character, avatar, last, lastUser = false, metadata, display, busy, mobile, openImage, readOnly = false }: {
   message: Message; character: string; avatar: CharacterAvatar | null | undefined; last: boolean; lastUser?: boolean; metadata: StreamMetadata | undefined;
   display: ViewValues; busy: boolean; mobile: boolean; openImage: OpenImage; readOnly?: boolean;
 }) {
-  const [mode, setMode] = useState<"view" | "edit" | "delete" | "respond">("view");
+  const [mode, setMode] = useState<"view" | "edit" | "delete">("view");
   const scope = useWorkspaceValue((live) => markScope(live.character, live.thread));
-  const feed = useWorkspaceValue((live) => live.threads.find((thread) => thread.id === live.thread && thread.feed === true));
-  const ranIn = useWorkspaceValue((live) => message.wake === undefined || message.wake.thread === live.thread ? undefined : live.threads.find((thread) => thread.id === message.wake?.thread && thread.feed === true));
+  const woken = useWorkspaceValue((live) => live.threads.find((thread) => thread.id === live.thread)?.wake);
   useReplyMarks();
   const body = useRef<HTMLDivElement>(null);
   const shown = message.role === "assistant" ? shownAttempt(replyMarks.attempts(message)) : undefined;
@@ -348,6 +338,7 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
   const reply = () => { void conversation.regenerate({}, streamReplies()).catch((error: unknown) => toasts.show(errorText(error), "error")); };
   const answer = last && !assistant;
   const take = last && assistant;
+  if (message.origin === "autonomous" && message.role === "user" && woken !== undefined) return <WakeCard wake={woken} character={character} text={message.content} />;
   if (message.origin === "autonomous" && !assistant) {
     const opener = message.role === "user" ? OPENER.exec(message.content) ?? undefined : undefined;
     if (opener === undefined && truncatedLine(message.content) === message.content.trim()) return <div className="system-note"><Markdown text={message.content} /><Notes notes={notes} places={EVERY_PLACE} /></div>;
@@ -360,15 +351,10 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
       {asked === undefined ? null : <p><button type="button" className="tag tag-link" title={`Open “${asked.thread}” where it was asked for`} onClick={() => openMessage({ thread: asked.thread, askedAt: asked.at })}>{`asked for in “${asked.thread}”`}</button></p>}
       <Markdown text={opener === undefined ? message.content : message.content.slice(opener[0].length).trim()} />
       <Notes notes={notes} places={EVERY_PLACE} />
-      {opener === undefined || readOnly ? null : mode === "delete"
-        ? <WakeDeleteConfirm message={message} done={() => setMode("view")} />
-        : <button type="button" className="button" onClick={() => setMode("delete")}>Delete wake…</button>}
     </details>;
   }
   if (message.role === "system") return <SystemNote text={message.content} carryOn={last && !readOnly && message.content === INTERRUPTED_REPLY_NOTE} busy={busy} notes={notes} />;
-  const respondable = feed !== undefined && assistant && message.content.trim() !== "";
-  const respond: MenuItem[] = respondable ? [{ label: "Respond in…", icon: "reply", onSelect: () => setMode("respond") }] : [];
-  const actions: MenuItem[] = readOnly ? [{ label: "Copy", icon: "copy", onSelect: copy }, ...respond] : [
+  const actions: MenuItem[] = readOnly ? [{ label: "Copy", icon: "copy", onSelect: copy }] : [
     { label: "Copy", icon: "copy", onSelect: copy },
     { label: "Edit", icon: "edit", onSelect: () => setMode("edit") },
     ...(answer ? [{ label: "Generate reply", icon: "send" as const, onSelect: reply, disabled: busy }] : []),
@@ -381,7 +367,6 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
     data-msg-id={message.msg_id} data-alt-index={message.alt_index ?? 0} data-alt-count={message.alt_count ?? 1}>
     {mode === "view" && !mobile ? <div className="message-actions" role="toolbar" aria-label="Message actions">
       <IconButton icon="copy" label="Copy" onClick={copy} />
-      {respondable ? <IconButton icon="reply" label="Respond in…" onClick={() => setMode("respond")} /> : null}
       {readOnly ? null : <>
         <IconButton icon="edit" label="Edit" onClick={() => setMode("edit")} />
         {answer ? <IconButton icon="send" label="Generate reply" disabled={busy} onClick={reply} /> : null}
@@ -394,13 +379,11 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
       <Notes notes={notes} places={["before"]} />
       <div className="message-meta">
         <span className="message-name">{assistant ? character : "You"}</span>
-        {message.origin === "autonomous" ? ranIn === undefined ? <span className="tag" title="Written in a wake, without a message from you">wake</span>
-          : <button type="button" className="tag tag-link" title={`Open the run in “${ranIn.label ?? ranIn.id}”`} onClick={() => openMessage({ thread: ranIn.id, wakeAt: message.wake?.at ?? "" })}>{`from a run of “${ranIn.label ?? ranIn.id}”`}</button> : null}
+        {message.origin === "autonomous" ? <span className="tag" title="Written in a wake, without a message from you">wake</span> : null}
         {time === "" ? null : <time dateTime={message.timestamp}>{time}</time>}
         {mobile && mode === "view" ? <span className="message-menu"><Menu label="Message actions" items={actions} /></span> : null}
       </div>
       <Notes notes={notes} places={["start", "instead"]} />
-      {message.responds_to === undefined ? null : <RespondedQuote responds={message.responds_to} />}
       {mode === "edit" ? <EditBox message={message} done={() => setMode("view")} /> : <div className="message-body" ref={body}><MessageBody message={message} display={display} openImage={openImage} embeds={assistant} /></div>}
       {message.failed !== undefined ? <p className="reply-failed" role="note">This reply failed partway through: {message.failed}</p> : null}
       <Notes notes={notes} places={["end", "after"]} />
@@ -414,7 +397,6 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
         <RowMarkEditor message={message} scope={scope} attempt={shown} position={position} />
       </> : null}
       {mode === "delete" ? <DeleteConfirm message={message} done={() => setMode("view")} /> : null}
-      {mode === "respond" && feed !== undefined ? <RespondDialog message={message} feed={feed} character={character} close={() => setMode("view")} /> : null}
     </div>
   </article>;
 });

@@ -146,8 +146,6 @@ describe("the app's state", () => {
     const { FONT_SIZE_STORAGE_KEY } = await import("../../src/browser/font_size.ts");
     localStorage.setItem(THEME_STORAGE_KEY, "fog");
     localStorage.setItem(FONT_SIZE_STORAGE_KEY, "large");
-    localStorage.setItem("shore.threads.open", JSON.stringify({ ada: ["archived"] }));
-    localStorage.setItem("shore.threads.filter", JSON.stringify({ ada: { show: ["work"], hide: [] } }));
     const { PREFERENCE_STORAGE_KEY } = await import("../../src/browser/preferences.ts");
     const { NOTIFY_KEY } = await import("../../src/browser/notifications.ts");
     expect(state.display.getSnapshot().values.metadata).toBe("off");
@@ -160,7 +158,6 @@ describe("the app's state", () => {
     expect(vim.current()[0]).toBe(true);
     await vim.unmount();
     expect([state.themes.getSnapshot(), state.fontSizes.getSnapshot()]).toEqual(["fog", "large"]);
-    expect([[...state.openGroups.of("ada")], state.threadFilters.of("ada")]).toEqual([["archived"], { show: ["work"], hide: [] }]);
     expect(state.display.getSnapshot().values.metadata).toBe("on");
     expect(state.notifier.getSnapshot().enabled).toBe(true);
   });
@@ -190,11 +187,64 @@ describe("the app's state", () => {
 
 const EVERYWHERE = {
   "shore.theme": "fog", "shore.font-size": "large", "shore.stream": "false", "shore.enter-sends": "false", "shore.vim-mode": "true",
-  "shore.threads.open": JSON.stringify({ ada: ["archived"] }), "shore.characters.pinned": JSON.stringify(["bo"]),
+  "shore.characters.pinned": JSON.stringify(["bo"]), "shore.projects.open-folders": JSON.stringify({ ada: ["rp"] }),
   "shore.view.v1.timestamps": "off", "shore.view.v1.thinking": "off", "shore.view.v1.tools": "off",
   "shore.view.v1.images": "off", "shore.view.v1.metadata": "on", "shore.view.v1.usage": "always", "shore.view.v1.budget": "pace", "shore.view.v1.notes": "off",
 };
-const PER_BROWSER = { "shore.notify": "true", "shore.sidebar": "false", "shore.settings-page": "usage", "shore.threads.filter": JSON.stringify({ ada: { show: ["work"], hide: [] } }) };
+const PER_BROWSER = { "shore.notify": "true", "shore.sidebar": "false", "shore.settings-page": "usage" };
+
+describe("which project folders are open", () => {
+  const storage = (raw: string | null) => {
+    const values = new Map<string, string>(raw === null ? [] : [["shore.projects.open-folders", raw]]);
+    return { values, getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); } };
+  };
+
+  test("are read from storage when made, kept per character by the folder's name in lower case, and written back", async () => {
+    const { OpenFolders } = await load();
+    const kept = storage(JSON.stringify({ ada: ["rp"], bo: ["games"] }));
+    const folders = new OpenFolders(kept);
+    expect([folders.of("ada"), folders.of("bo"), folders.of("cy"), folders.isOpen("ada", "RP"), folders.isOpen("ada", "games")]).toEqual([["rp"], ["games"], [], true, false]);
+    folders.set("ada", "Games", true);
+    folders.set("bo", "games", false);
+    expect(kept.values.get("shore.projects.open-folders")).toBe(JSON.stringify({ ada: ["rp", "games"] }));
+  });
+
+  test("are read again only when storage changed, telling each listener until it stops listening", async () => {
+    const { OpenFolders } = await load();
+    const kept = storage(null);
+    const folders = new OpenFolders(kept);
+    let told = 0;
+    const stop = folders.subscribe(() => { told += 1; });
+    folders.reload();
+    expect(told, "nothing changed").toBe(0);
+    kept.values.set("shore.projects.open-folders", JSON.stringify({ ada: ["rp"] }));
+    folders.reload();
+    folders.reload();
+    expect([told, folders.of("ada")]).toEqual([1, ["rp"]]);
+    stop();
+    kept.values.set("shore.projects.open-folders", JSON.stringify({ ada: [] }));
+    folders.reload();
+    expect([told, folders.of("ada")]).toEqual([1, []]);
+  });
+
+  test("leave out what isn't a list of names under a character, and anything unreadable opens nothing", async () => {
+    const { OpenFolders } = await load();
+    const read = (raw: string) => {
+      const kept = storage(raw);
+      const folders = new OpenFolders(kept);
+      folders.set("cy", "x", true);
+      return kept.values.get("shore.projects.open-folders");
+    };
+    expect([read(JSON.stringify({ ada: ["rp", 3, null], bo: "games" })), read(JSON.stringify(["rp"])), read(JSON.stringify("rp")), read("null"), read("{")]).toEqual([
+      JSON.stringify({ ada: ["rp"], bo: [], cy: ["x"] }), JSON.stringify({ cy: ["x"] }), JSON.stringify({ cy: ["x"] }), JSON.stringify({ cy: ["x"] }), JSON.stringify({ cy: ["x"] }),
+    ]);
+    const kept = storage(JSON.stringify({ ada: ["rp"] }));
+    const folders = new OpenFolders(kept);
+    kept.values.set("shore.projects.open-folders", "{");
+    folders.reload();
+    expect(folders.of("ada"), "storage that can no longer be read opens nothing").toEqual([]);
+  });
+});
 
 describe("settings the daemon keeps", () => {
   test("a browser at a new address starts with them once it is signed in, and shows them without a reload", async () => {
@@ -211,7 +261,7 @@ describe("settings the daemon keeps", () => {
     expect(Object.fromEntries(Object.keys({ ...EVERYWHERE, ...PER_BROWSER }).map((key) => [key, localStorage.getItem(key)]))).toEqual({ ...EVERYWHERE, ...PER_BROWSER });
     expect([state.themes.getSnapshot(), document.documentElement.dataset["theme"], state.fontSizes.getSnapshot(), vim.current()[0]]).toEqual(["fog", "fog", "large", true]);
     expect(state.display.getSnapshot().values).toEqual({ timestamps: "off", thinking: "off", tools: "off", images: "off", metadata: "on", usage: "always", budget: "pace", notes: "off" });
-    expect([state.streamReplies(), state.enterSends(), state.notifier.getSnapshot().enabled, [...state.openGroups.of("ada")], state.threadFilters.of("ada"), state.pinnedCharacters.names()]).toEqual([false, false, true, ["archived"], { show: ["work"], hide: [] }, ["bo"]]);
+    expect([state.streamReplies(), state.enterSends(), state.notifier.getSnapshot().enabled, state.pinnedCharacters.names(), state.openFolders.of("ada")]).toEqual([false, false, true, ["bo"], ["rp"]]);
     expect(keptSettings.saves).toEqual([]);
     await vim.unmount();
   });
@@ -231,13 +281,11 @@ describe("settings the daemon keeps", () => {
     state.themes.select("fog");
     state.fontSizes.select("small");
     state.display.change("metadata", "on");
-    state.openGroups.toggle("ada", "archived");
-    state.threadFilters.choose("ada", { show: ["work"], hide: [] });
     state.notifier.disable();
     writeStored(state.SIDEBAR_KEY, "false");
     writeStored("shore.device-address", "box:7340");
     await Bun.sleep(5);
-    expect(keptSettings.values).toEqual({ "shore.theme": "fog", "shore.font-size": "small", "shore.view.v1.metadata": "on", "shore.threads.open": JSON.stringify({ ada: ["archived"] }), "shore.threads.filter": JSON.stringify({ ada: { show: ["work"], hide: [] } }), "shore.notify": "false", "shore.sidebar": "false" });
+    expect(keptSettings.values).toEqual({ "shore.theme": "fog", "shore.font-size": "small", "shore.view.v1.metadata": "on", "shore.notify": "false", "shore.sidebar": "false" });
     socket.receive({ type: "stream_chunk", rid: "r_1", text: "hi", content_type: "text" });
     await Bun.sleep(5);
     expect(keptSettings.lists, "replies arriving don't ask again").toBe(1);
@@ -271,124 +319,6 @@ describe("settings the daemon keeps", () => {
     state.themes.select("default");
     await Bun.sleep(5);
     expect([state.themes.getSnapshot(), state.themes.error, failures]).toEqual(["default", "", []]);
-  });
-});
-
-describe("open groups", () => {
-  test("start from what was stored before the page loaded", async () => {
-    localStorage.setItem("shore.threads.open", JSON.stringify({ ada: ["archived"] }));
-    const { openGroups } = await load();
-    expect([...openGroups.of("ada")]).toEqual(["archived"]);
-  });
-
-  test("are kept per character, toggled, stored, and told to subscribers until they leave", async () => {
-    const { openGroups } = await load();
-    let heard = 0;
-    const leave = openGroups.subscribe(() => { heard += 1; });
-    expect([...openGroups.of("ada")]).toEqual([]);
-    expect(openGroups.of("ada")).toBe(openGroups.of("ada"));
-    openGroups.toggle("ada", "archived");
-    openGroups.toggle("ada", "chips");
-    expect([...openGroups.of("ada")]).toEqual(["archived", "chips"]);
-    openGroups.toggle("ada", "archived");
-    expect([...openGroups.of("ada")]).toEqual(["chips"]);
-    expect(JSON.parse(localStorage.getItem("shore.threads.open") ?? "null")).toEqual({ ada: ["chips"] });
-    expect(heard).toBe(3);
-    leave();
-    openGroups.toggle("bo", "x");
-    expect(heard).toBe(3);
-    expect([...openGroups.of(null)]).toEqual([]);
-  });
-
-  test("are read again only when what is stored changed, and anything unreadable counts as none", async () => {
-    const { openGroups } = await load();
-    let heard = 0;
-    openGroups.subscribe(() => { heard += 1; });
-    openGroups.reload();
-    expect(heard).toBe(0);
-    localStorage.setItem("shore.threads.open", JSON.stringify({ ada: ["a"], "": ["none"], bo: "not a list" }));
-    openGroups.reload();
-    expect(heard).toBe(1);
-    expect([[...openGroups.of("ada")], [...openGroups.of(null)], [...openGroups.of("bo")]]).toEqual([["a"], ["none"], []]);
-    const kept = openGroups.of("ada");
-    openGroups.reload();
-    expect(openGroups.of("ada")).toBe(kept);
-    for (const raw of ["not json", "5", "null"]) {
-      localStorage.setItem("shore.threads.open", raw);
-      openGroups.reload();
-      expect([...openGroups.of("ada")], raw).toEqual([]);
-    }
-  });
-
-  test("still toggle when storage refuses to keep them, cannot be read, or is blocked from the start", async () => {
-    let written = 0;
-    swap(globalThis, "localStorage", { getItem: () => null, setItem: () => { written += 1; throw new Error("quota"); } });
-    const full = await load();
-    full.openGroups.toggle("ada", "archived");
-    expect([...full.openGroups.of("ada")]).toEqual(["archived"]);
-    expect(written).toBe(1);
-    restores.pop()?.();
-
-    swap(globalThis, "localStorage", { getItem: () => { throw new Error("denied"); }, setItem: () => { written += 1; } });
-    const unreadable = await load();
-    unreadable.openGroups.toggle("ada", "archived");
-    expect([...unreadable.openGroups.of("ada")]).toEqual(["archived"]);
-    expect(written, "it kept them in memory instead").toBe(1);
-    restores.pop()?.();
-
-    restores.push(blockStorage());
-    const blocked = await load();
-    blocked.openGroups.toggle("ada", "archived");
-    blocked.openGroups.reload();
-    expect([...blocked.openGroups.of("ada")], "kept in memory across a reload").toEqual(["archived"]);
-  });
-});
-
-describe("thread filters", () => {
-  const work = { show: ["work"], hide: [] };
-  const play = { show: [], hide: ["play"] };
-  const none = { show: [], hide: [] };
-
-  test("are chosen per character, stored, cleared by choosing none, and told to subscribers until they leave", async () => {
-    localStorage.setItem("shore.threads.filter", JSON.stringify({ ada: { show: ["kept"], hide: ["out"] } }));
-    const { threadFilters } = await load();
-    let heard = 0;
-    const leave = threadFilters.subscribe(() => { heard += 1; });
-    expect([threadFilters.of("ada"), threadFilters.of("bo"), threadFilters.of(null)]).toEqual([{ show: ["kept"], hide: ["out"] }, none, none]);
-    expect(threadFilters.of("ada"), "the same until it changes").toBe(threadFilters.of("ada"));
-    threadFilters.choose("ada", work);
-    threadFilters.choose("bo", play);
-    expect([JSON.parse(localStorage.getItem("shore.threads.filter") ?? "null"), threadFilters.of("ada")]).toEqual([{ ada: work, bo: play }, work]);
-    threadFilters.choose("ada", none);
-    expect([threadFilters.of("ada"), threadFilters.of("bo"), JSON.parse(localStorage.getItem("shore.threads.filter") ?? "null"), heard]).toEqual([none, play, { bo: play }, 3]);
-    leave();
-    threadFilters.choose("bo", none);
-    expect(heard).toBe(3);
-  });
-
-  test("are read again only when what is stored changed, and anything unreadable counts as none", async () => {
-    const { threadFilters } = await load();
-    let heard = 0;
-    threadFilters.subscribe(() => { heard += 1; });
-    threadFilters.reload();
-    expect([heard, threadFilters.of("ada")]).toEqual([0, none]);
-    localStorage.setItem("shore.threads.filter", JSON.stringify({ ada: { show: ["a", 5], hide: "b" }, "": { hide: ["c"] }, bo: "work", cy: { show: [5] }, dee: null }));
-    threadFilters.reload();
-    threadFilters.reload();
-    expect([heard, threadFilters.of("ada"), threadFilters.of(null), threadFilters.of("bo"), threadFilters.of("cy"), threadFilters.of("dee"), threadFilters.of("eve")]).toEqual([1, { show: ["a"], hide: [] }, { show: [], hide: ["c"] }, none, none, none, none]);
-    expect([threadFilters.of("constructor"), threadFilters.of("__proto__")], "only what was stored for the character").toEqual([none, none]);
-    for (const raw of ["not json", "5", "null"]) {
-      localStorage.setItem("shore.threads.filter", raw);
-      threadFilters.reload();
-      expect(threadFilters.of("ada"), raw).toEqual(none);
-    }
-  });
-
-  test("still choose when storage refuses to keep them", async () => {
-    swap(globalThis, "localStorage", { getItem: () => null, setItem: () => { throw new Error("quota"); } });
-    const { threadFilters } = await load();
-    threadFilters.choose("ada", work);
-    expect(threadFilters.of("ada")).toEqual(work);
   });
 });
 
@@ -452,13 +382,12 @@ describe("the app's hooks", () => {
     await hook.unmount();
   });
 
-
   test("follow the workspace, its chrome, a chosen value and the settings stores", async () => {
     const state = await load();
     const hook = await renderHook(() => ({
       workspace: state.useWorkspace(), chrome: state.useChrome(), status: state.useWorkspaceValue((snapshot) => snapshot.status),
       theme: state.useTheme(), size: state.useFontSize(), notifications: state.useNotifications(), display: state.useDisplay(),
-      active: state.useActiveRequests(), busy: state.useConversationActive({ character: "ada", thread: "story" }), groups: state.useOpenGroups("ada"), filter: state.useThreadFilter("ada"),
+      active: state.useActiveRequests(), busy: state.useConversationActive({ character: "ada", thread: "story" }),
     }), undefined);
     expect(hook.current()).toMatchObject({ status: "idle", theme: "default", size: "default", notifications: { enabled: false }, busy: false });
     expect(hook.current().workspace).toBe(state.workspace.getSnapshot());
@@ -469,8 +398,7 @@ describe("the app's hooks", () => {
     expect(hook.current().chrome).not.toBe(chrome);
     expect(hook.current().chrome.error).toBe("visible");
     const steady = hook.current().chrome;
-    await acting(() => { state.openGroups.toggle("ada", "archived"); state.threadFilters.choose("ada", { show: ["work"], hide: [] }); });
-    expect([[...hook.current().groups], hook.current().filter]).toEqual([["archived"], { show: ["work"], hide: [] }]);
+    await acting(() => { state.pinnedCharacters.toggle("bo"); });
     expect(hook.current().chrome, "an unrelated change keeps the same chrome").toBe(steady);
     await hook.unmount();
   });

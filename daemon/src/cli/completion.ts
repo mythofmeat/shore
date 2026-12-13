@@ -143,8 +143,8 @@ export function daemonLookup(terminal: Terminal, fetcher: Fetch = fetch): Lookup
       if (completes === "config-sections" || completes === "config-keys" || completes === "config-values") return configCandidates(completes, await connection.operation("config_schema", {}, terminal), line.given);
       if (completes === "texts") return (await connection.operation("texts", {}, terminal)).texts.map((entry) => ({ value: entry.name, help: entry.place }));
       if (completes === "sections") return (await connection.operation("status", {}, terminal)).sections.map((value) => ({ value }));
-      if (completes === "statuses") return (await connection.operation("presence", {}, terminal)).history.map((value) => ({ value }));
-      if (completes === "statuses-on") return (await connection.operation("presence", {}, terminal)).statuses.map((status) => ({ value: status.status }));
+      if (completes === "projects") return (await connection.operation("list_projects", {}, terminal)).projects.filter((project) => project.archived === undefined).map((project) => ({ value: project.id, help: project.name }));
+      if (completes === "project-folders") return [...new Set((await connection.operation("list_projects", {}, terminal)).projects.flatMap((project) => project.folder === undefined ? [] : [project.folder]))].map((value) => ({ value }));
       if (completes === "usage-providers" || completes === "usage-api-keys" || completes === "usage-models" || completes === "call-types") return await usageCandidates(connection, terminal, completes);
       if (completes === "tools") return toolCandidates(await connection.operation("tools", {}, terminal));
       if (completes === "tool-arguments") {
@@ -154,7 +154,6 @@ export function daemonLookup(terminal: Terminal, fetcher: Fetch = fetch): Lookup
       if (completes === "calls") return callCandidates(await connection.operation("call_log", { count: RECENT_CALLS }, terminal));
       if (completes === "workspace-files") return (await connection.operation("workspace_files", {}, terminal)).files.map((value) => ({ value }));
       const listing = await connection.operation("list_threads", {}, terminal);
-      if (completes === "tags") return [...new Set(listing.threads.flatMap((thread) => thread.tags ?? []))].toSorted().map((value) => ({ value }));
       return listing.threads.map((thread) => ({ value: thread.id, help: thread.label ?? undefined }));
     } catch {
       return [];
@@ -209,7 +208,7 @@ function usageGroups(rows: readonly GroupedUsageRow[], underProvider: boolean): 
 }
 
 function settingsTarget(given: ReadonlyMap<string, string>): OperationInput<"model_settings"> {
-  return { ...optional("name", given.get("model")), ...optional("background_task", given.has("wake") ? ("wake" as const) : undefined) };
+  return optional("name", given.get("model"));
 }
 
 function settingCandidates(completes: "setting-keys" | "setting-values", settings: ModelSettingsResult, given: ReadonlyMap<string, string>): Candidate[] {

@@ -1,10 +1,10 @@
 import { painted, type Screen, screenOf } from "./drawing.ts";
 import { decimal, field, isRecord, listed, natural, present, signed, text, whole } from "./fields.ts";
 import { connect } from "./session.ts";
-import { flag, list, optional, text as given, type CommandSpec, type Invocation } from "./spec.ts";
+import { flag, text as given, type CommandSpec, type Invocation } from "./spec.ts";
 import { printJson, type Tone } from "./terminal.ts";
-import { formatTime, parseTimestamp } from "./transcript.ts";
-import { count, empty, fixed, note, padEnd, Rows, row, section, type Tint, warning } from "./vocab.ts";
+import { parseTimestamp } from "./transcript.ts";
+import { count, empty, fixed, note, Rows, row, section, type Tint, warning } from "./vocab.ts";
 
 const SECONDS_PER_MINUTE = 60;
 const SECONDS_PER_HOUR = 3_600;
@@ -14,28 +14,12 @@ const FAINT = 0.05;
 const BLOCKS = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
 const SHADE = "░";
 const HOUR_COLUMN = 15;
-const TIME_COLUMN = 16;
-const KIND_COLUMN = 17;
-const RAW_TIME_CHARS = 8;
 const DOT = "·";
 
 const NOT_STARTED: Readonly<Record<string, string>> = {
-  autonomy: `not started ${DOT} schedules start with your first message`,
   activity: `nothing recorded yet ${DOT} activity is learned from your messages`,
   history_index: "no history index for this character",
   mcp: "no MCP servers configured",
-};
-
-const KIND_TONES: Readonly<Record<string, Tone>> = {
-  tick_fired: "active",
-  message_sent: "good",
-  wake: "good",
-  message_skipped: "muted",
-  dormant: "bad",
-  call_failed: "bad",
-  dormant_ping: "thinking",
-  timeout: "warn",
-  budget_paused: "warn",
 };
 
 export function compactDuration(seconds: number): string {
@@ -91,89 +75,22 @@ export function activitySection(screen: Screen, activity: unknown): string {
   ].join("");
 }
 
-export function autonomyRows(rows: Rows, autonomy: unknown): void {
-  const seconds = signed(autonomy, "seconds_since_user");
-  if (seconds !== undefined) {
-    const at = field(autonomy, "last_user_at");
-    const absolute = typeof at === "string" ? localTimestamp(at) : "";
-    const relative = `${compactDuration(seconds)} ago`;
-    rows.add("last active", absolute === "" ? relative : `${relative}  (${absolute})`);
-  }
-  const state = field(autonomy, "state");
-  if (typeof state === "string" && state.toLowerCase() === "dormant") {
-    rows.add("wakes", "dormant until you write");
-    return;
-  }
-  const most = whole(autonomy, "dormant_after_wakes");
-  rows.add("wakes", `${String(Math.max(most - whole(autonomy, "wakes_without_user"), 0))} of ${String(most)} left before going dormant`);
+export function alarmsRow(alarms: readonly unknown[], now: Date): readonly [string, Tint] {
+  if (alarms.length === 0) return ["none", "plain"];
+  const at = parseTimestamp(text(alarms[0], "at"));
+  const next = at === undefined || at <= now ? "next due now" : `next in ${compactDuration(Math.trunc((at.getTime() - now.getTime()) / 1000))}`;
+  return [`${String(alarms.length)} ${DOT} ${next}`, "plain"];
 }
 
-function recentEvents(autonomy: unknown): readonly unknown[] {
-  return listed(autonomy, "recent_events").filter((event) => field(event, "kind") !== "tool_use");
-}
-
-export function autonomyEvents(screen: Screen, autonomy: unknown): string {
-  const events = recentEvents(autonomy);
-  if (events.length === 0) return "";
-  let previous: string | undefined;
-  const lines = events.toReversed().map((event) => {
-    const stamp = text(event, "timestamp");
-    const kind = typeof field(event, "kind") === "string" ? text(event, "kind") : "?";
-    const date = parseTimestamp(stamp);
-    let time = Array.from(stamp).slice(0, RAW_TIME_CHARS).join("");
-    if (date !== undefined) {
-      time = formatTime(date, previous);
-      previous = date.toDateString();
-    }
-    return `${painted(screen, "muted", `    ${padEnd(time, TIME_COLUMN)}`)}${painted(screen, KIND_TONES[kind] ?? "heading", padEnd(kind, KIND_COLUMN))}${text(event, "detail")}\n`;
-  });
-  return `${painted(screen, "muted", "  Recent events:")}\n${lines.join("")}`;
-}
-
-export function autonomySection(screen: Screen, autonomy: unknown): string {
+export function alarmsSection(screen: Screen, alarms: readonly unknown[], character: string): string {
+  const drawn = section(screen, "alarms");
+  if (alarms.length === 0) return drawn + empty(screen, `none, so ${character} only works while you're there`);
   const rows = new Rows();
-  autonomyRows(rows, autonomy);
-  const events = autonomyEvents(screen, autonomy);
-  return `${section(screen, "autonomy")}${rows.drawn(screen)}${events === "" ? "" : `\n${events}`}`;
-}
-
-function nextWake(next: unknown, now: Date): string {
-  const thread = field(next, "thread");
-  const name = typeof thread === "string" ? `wake asked for in "${thread}"` : text(next, "trigger");
-  const at = parseTimestamp(text(next, "at"));
-  if (at === undefined || at <= now) return `next ${name} due now`;
-  return `next ${name} in ${compactDuration(Math.trunc((at.getTime() - now.getTime()) / 1000))}`;
-}
-
-export function triggersRow(triggers: unknown, character: string, now: Date): readonly [string, Tint] {
-  const total = listed(triggers, "triggers").length;
-  const notRunning = listed(triggers, "not_running").length;
-  if (field(triggers, "enabled") === false) return [`switched off ${DOT} nothing runs`, "warn"];
-  if (total === 0 && notRunning === 0 && listed(triggers, "asked").length === 0) return [`none ${DOT} nothing wakes ${character}`, "warn"];
-  const next = field(triggers, "next_wake");
-  const due = next === undefined ? "none due" : nextWake(next, now);
-  if (notRunning === 0) return [`${String(total)} ${DOT} ${due}`, "plain"];
-  return [`${String(total)} ${DOT} ${due} ${DOT} ${String(notRunning)} not running`, "warn"];
-}
-
-export function triggersSection(screen: Screen, triggers: unknown, character: string, dormant: boolean): string {
-  let drawn = section(screen, "schedules", `${character}'s files with a scheduled section`);
-  if (field(triggers, "enabled") === false) drawn += warning(screen, "switched off, so nothing runs");
-  else if (dormant) drawn += warning(screen, `${character} is dormant, so nothing runs until you write`);
-  const each = listed(triggers, "triggers");
-  const notRunning = listed(triggers, "not_running");
-  const asked = listed(triggers, "asked");
-  if (each.length === 0 && notRunning.length === 0 && asked.length === 0) return drawn + empty(screen, `none, so nothing wakes ${character} on its own`);
-  const rows = new Rows();
-  for (const trigger of each) {
-    rows.add(text(trigger, "name"), text(trigger, "does"));
-    rows.add("", text(trigger, "status"), { tone: "muted" });
+  for (const alarm of alarms) {
+    const every = text(alarm, "every");
+    rows.add(`#${String(whole(alarm, "id"))}`, `${localTimestamp(text(alarm, "at"))}${every === "" ? "" : ` ${DOT} every ${every}`}`, { note: text(alarm, "note").split("\n")[0] ?? "" });
   }
-  for (const wake of asked) {
-    rows.add(`"${text(wake, "thread")}"`, text(wake, "does"));
-    rows.add("", text(wake, "status"), { tone: "muted" });
-  }
-  return drawn + rows.drawn(screen) + notRunning.map((problem) => warning(screen, typeof problem === "string" ? problem : "")).join("");
+  return drawn + rows.drawn(screen);
 }
 
 function elapsed(item: unknown): string {
@@ -264,16 +181,13 @@ export function statusView(screen: Screen, data: unknown, character: string, now
   const name = character === "" ? text(data, "character") : character;
   const rows = new Rows();
   const since = field(data, "halted_since");
-  if (typeof since === "string") rows.add("stopped", `since ${localTimestamp(since)}: no model calls, wakes or schedule checks until \`shore resume\``, { tone: "bad" });
+  if (typeof since === "string") rows.add("stopped", `since ${localTimestamp(since)}: no model calls or alarms until \`shore resume\``, { tone: "bad" });
   const model = text(data, "active_model");
   rows.add("model", model === "" ? "(none set)" : model, { tone: model === "" ? "warn" : "plain" });
   rows.add("session", sessionLine(data));
-  const autonomy = present(data, "autonomy");
-  if (autonomy !== undefined) autonomyRows(rows, autonomy);
-  const triggers = field(data, "triggers");
-  if (triggers !== undefined) {
-    const [line, tone] = triggersRow(triggers, name, now);
-    rows.add("schedules", line, { tone });
+  if (field(data, "alarms") !== undefined) {
+    const [line, tone] = alarmsRow(listed(data, "alarms"), now);
+    rows.add("alarms", line, { tone });
   }
   const pending = whole(data, "pending_deferred_edit_count");
   if (pending > 0) rows.add("pending edits", String(pending), { tone: "warn" });
@@ -287,8 +201,6 @@ export function statusView(screen: Screen, data: unknown, character: string, now
   let drawn = section(screen, name) + rows.drawn(screen);
   const halts = listed(data, "keepalive_halts");
   if (halts.length > 0) drawn += `\n${halts.map((halt) => warning(screen, halted(halt))).join("")}`;
-  const events = autonomy === undefined ? "" : autonomyEvents(screen, autonomy);
-  if (events !== "") drawn += `\n${events}`;
   const index = present(data, "history_index");
   if (index !== undefined) drawn += `\n${historySection(screen, index)}`;
   return drawn;
@@ -322,29 +234,17 @@ export function statusSection(screen: Screen, data: unknown, name: string): stri
   if (raw === undefined) return undefined;
   if (raw === null) return section(screen, name) + empty(screen, NOT_STARTED[name] ?? "not started");
   if (name === "activity") return activitySection(screen, raw);
-  if (name === "autonomy") return autonomySection(screen, raw);
+  if (name === "alarms") return alarmsSection(screen, listed(data, "alarms"), text(data, "character"));
   if (name === "history_index") return historySection(screen, raw);
   if (name === "mcp") return mcpSection(screen, raw);
   if (name === "running") return runningSection(screen, raw);
-  if (name === "triggers") return triggersSection(screen, raw, text(data, "character"), text(field(data, "autonomy"), "state") === "Dormant");
   return otherSection(screen, name, raw);
 }
 
 export function haltText(data: unknown): string {
-  if (field(data, "halted") !== true) return "Running: Shore can call models and start wakes and schedule checks again";
+  if (field(data, "halted") !== true) return "Running: Shore can call models and ring alarms again";
   const at = field(data, "since");
-  return `Stopped${typeof at === "string" ? ` since ${localTimestamp(at)}` : ""}: no model calls, wakes or schedule checks until \`shore resume\``;
-}
-
-export function presenceText(data: unknown): string {
-  const on = listed(data, "statuses").flatMap((status) => {
-    const name = field(status, "status");
-    const at = field(status, "set_at");
-    return typeof name === "string" && typeof at === "string" ? [[name, at] as const] : [];
-  });
-  const used = listed(data, "history").filter((name): name is string => typeof name === "string" && !on.some(([status]) => status === name));
-  const now = on.length === 0 ? "No status is on" : `On: ${on.map(([status, at]) => `"${status}" since ${localTimestamp(at)}`).join(", ")}`;
-  return used.length === 0 ? now : `${now}\nUsed before: ${used.join(", ")}`;
+  return `Stopped${typeof at === "string" ? ` since ${localTimestamp(at)}` : ""}: no model calls or alarms until \`shore resume\``;
 }
 
 async function showStatus(invocation: Invocation): Promise<void> {
@@ -365,20 +265,6 @@ async function showStatus(invocation: Invocation): Promise<void> {
   else terminal.out(statusSection(screenOf(terminal), data, asked) ?? "");
 }
 
-async function setPresence(invocation: Invocation): Promise<void> {
-  const { terminal } = invocation;
-  const { connection } = await connect(invocation);
-  const nonEmpty = (name: string): string[] | undefined => (list(invocation, name).length === 0 ? undefined : [...list(invocation, name)]);
-  const data = await connection.operation("presence", {
-    ...optional("on", nonEmpty("status")),
-    ...optional("off", nonEmpty("off")),
-    ...optional("clear", flag(invocation, "clear") || undefined),
-    ...optional("forget", nonEmpty("forget")),
-  }, terminal);
-  if (flag(invocation, "json")) printJson(terminal, data);
-  else terminal.out(`${presenceText(data)}\n`);
-}
-
 async function setHalt(invocation: Invocation, on: boolean): Promise<void> {
   const { terminal } = invocation;
   const { connection } = await connect(invocation);
@@ -396,24 +282,9 @@ export const STATUS: CommandSpec = {
   run: showStatus,
 };
 
-export const PRESENCE: CommandSpec = {
-  name: "presence",
-  about: "Show or change the statuses your characters see for you",
-  more: "A status is a word or two about what you're up to, such as \"at work\". Your characters see the ones that are on.",
-  examples: ["shore presence", "shore presence 'at work'", "shore presence --off 'at work' asleep"],
-  args: [{ name: "STATUS", help: "Statuses to turn on; one already on keeps its time", optional: true, many: true, completes: "statuses" }],
-  options: [
-    { long: "off", value: "STATUS", help: "A status to turn off; repeat for more", repeats: true, completes: "statuses-on" },
-    { long: "clear", help: "Turn every status off, apart from any this command turns on" },
-    { long: "forget", value: "STATUS", help: "A status to stop suggesting, such as a typo; repeat for more", repeats: true, completes: "statuses" },
-    JSON_OPTION,
-  ],
-  run: setPresence,
-};
-
 export const STOP: CommandSpec = {
   name: "stop",
-  about: "Stop all model calls, wakes and schedule checks until `shore resume`",
+  about: "Stop all model calls and alarms until `shore resume`",
   more: "Model calls in flight are cut off, and none starts until you resume.",
   options: [JSON_OPTION],
   run: (invocation) => setHalt(invocation, true),
@@ -421,9 +292,9 @@ export const STOP: CommandSpec = {
 
 export const RESUME: CommandSpec = {
   name: "resume",
-  about: "Start model calls, wakes and schedule checks again after `shore stop`",
+  about: "Start model calls and alarms again after `shore stop`",
   options: [JSON_OPTION],
   run: (invocation) => setHalt(invocation, false),
 };
 
-export const STATUS_COMMANDS: readonly CommandSpec[] = [STATUS, PRESENCE, STOP, RESUME];
+export const STATUS_COMMANDS: readonly CommandSpec[] = [STATUS, STOP, RESUME];

@@ -249,7 +249,6 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     let shutdownWindow: ShutdownWindowState | undefined;
     const running = () => runningReport({
       generations: () => handler?.activeGenerations() ?? [],
-      wakes: () => runtime.autonomy.runningWakes(),
       shutdown: () => shutdownWindow,
     });
 
@@ -278,6 +277,8 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     teardown.push(["clocks", () => clocks.stop()]);
 
     handler = new MessageHandler(buildMessageHandlerDeps(assembly));
+    const wakes = handler;
+    runtime.wakeWith(async (character, thread, text, limitMs) => { await wakes.startWake(character, thread, text, limitMs); });
     runtime.halt.onChange((state) => {
       broadcast({ type: "halt_changed", ...state });
       if (state.halted) void handler?.cancelAllGenerations("Shore was stopped");

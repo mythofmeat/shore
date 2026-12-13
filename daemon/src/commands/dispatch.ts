@@ -10,8 +10,6 @@ import type { ConversationEngine } from "../engine/conversation.ts";
 import type { CallStore } from "../call_store.ts";
 import type { Diagnostics } from "../diagnostics.ts";
 import type { AutonomyService } from "../autonomy/service.ts";
-import type { TriggerService } from "../autonomy/trigger_service.ts";
-import type { FeedSource } from "../autonomy/scheduled_feed.ts";
 import { CommandError, internalError, invalidRequest } from "./errors.ts";
 import {
   type ConfigRuntime,
@@ -38,7 +36,6 @@ export interface CommandSession {
   thread?: string;
   threadModel?: string;
   threadEffort?: string;
-  homeThreadModel?: string;
   runtime: ConfigRuntime;
   signal?: AbortSignal;
   env?: NodeJS.ProcessEnv;
@@ -48,11 +45,8 @@ export interface CommandSession {
 export interface CommandDeps {
   threads?: ThreadRegistry;
   reads?: ThreadReads;
-  presenceChanged?: () => Promise<void>;
-  feed?: FeedSource;
   halt?: Pick<Halt, "halted" | "set" | "state">;
   autonomy: AutonomyService;
-  triggers?: Pick<TriggerService, "page" | "pause" | "resume" | "runOnce" | "callOff" | "stopWake">;
   diagnostics: Diagnostics;
   callStore: CallStore | undefined;
   ledgerPath: string | undefined;
@@ -69,6 +63,7 @@ export interface CommandDeps {
   archive?: ArchiveContext;
   onCharacterCreated?: (character: string) => Promise<void>;
   threadsChanged?: (character: string, thread: string) => void;
+  characterChanged?: (character: string, what: "projects" | "alarms") => void;
 }
 
 export async function runCommand(

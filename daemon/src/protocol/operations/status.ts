@@ -1,6 +1,7 @@
 import { Type, type Static } from "typebox";
 import { Enum, F64, I64, Nullable, Omittable, Ref, U32, U64, Usize } from "../schema.ts";
 import { TokenCounts } from "../types.ts";
+import { AlarmView } from "./projects.ts";
 
 export const RunningWorkKind = Enum(["message", "wake"]);
 export type RunningWorkKind = Static<typeof RunningWorkKind>;
@@ -34,33 +35,6 @@ export const CallLogArgs = Type.Object({
 }, { additionalProperties: false });
 export type CallLogArgs = Static<typeof CallLogArgs>;
 
-export const TranscriptSource = Enum(["wake"]);
-export type TranscriptSource = Static<typeof TranscriptSource>;
-
-export const TranscriptArgs = Type.Object({
-  source: Type.Optional(Nullable(Ref(TranscriptSource))),
-  count: Type.Optional(Nullable(U32())),
-}, { additionalProperties: false });
-export type TranscriptArgs = Static<typeof TranscriptArgs>;
-
-export const WakeEventKind = Enum(["tick_fired", "call_failed", "message_sent", "message_skipped", "tool_use", "dormant", "wake", "timeout", "dormant_ping", "budget_paused", "recap_written", "recap_missing"]);
-export type WakeEventKind = Static<typeof WakeEventKind>;
-
-export const WakeSetOff = Type.Object({
-  thread: Type.String(),
-  schedules: Type.Array(Type.String()),
-  asked: Omittable(U32()),
-  asked_from: Omittable(Type.String()),
-  by_hand: Omittable(Type.Boolean()),
-});
-export type WakeSetOff = Static<typeof WakeSetOff>;
-
-export const WakeEvent = Type.Object({ timestamp: Type.String(), kind: Ref(WakeEventKind), detail: Type.String(), set_off: Omittable(Ref(WakeSetOff)) });
-export type WakeEvent = Static<typeof WakeEvent>;
-
-export const WakeLogResult = Type.Object({ events: Type.Array(Ref(WakeEvent)) });
-export type WakeLogResult = Static<typeof WakeLogResult>;
-
 export const DiagnosticErrorEntry = Type.Object({
   timestamp: Type.String(),
   error_type: Type.String(),
@@ -92,40 +66,8 @@ export type DiagnosticKeyFallbackRing = Static<typeof DiagnosticKeyFallbackRing>
 export const ErrorLogResult = Type.Object({ errors: Ref(DiagnosticErrorRing), key_fallbacks: Ref(DiagnosticKeyFallbackRing) });
 export type ErrorLogResult = Static<typeof ErrorLogResult>;
 
-export const AutonomyState = Enum(["Active", "Dormant"]);
-export type AutonomyState = Static<typeof AutonomyState>;
-
 export const ActivityHourClass = Enum(["peak", "trough", "normal"]);
 export type ActivityHourClass = Static<typeof ActivityHourClass>;
-
-export const AutonomyStatusReport = Type.Object({
-  state: Ref(AutonomyState),
-  wakes_without_user: U64(),
-  dormant_after_wakes: U64(),
-  last_user_at: Omittable(Type.String()),
-  seconds_since_user: Omittable(U64()),
-  dormant_after_idle_time_secs: U64(),
-  recent_events: Type.Array(Ref(WakeEvent)),
-});
-export type AutonomyStatusReport = Static<typeof AutonomyStatusReport>;
-
-export const TriggerStatusReport = Type.Object({ name: Type.String(), does: Type.String(), status: Type.String() });
-export type TriggerStatusReport = Static<typeof TriggerStatusReport>;
-
-export const NextWakeReport = Type.Object({ trigger: Type.String(), thread: Omittable(Type.String()), at: Type.String() });
-export type NextWakeReport = Static<typeof NextWakeReport>;
-
-export const AskedWakeReport = Type.Object({ thread: Type.String(), does: Type.String(), status: Type.String() });
-export type AskedWakeReport = Static<typeof AskedWakeReport>;
-
-export const TriggersStatusReport = Type.Object({
-  enabled: Type.Boolean(),
-  next_wake: Omittable(Ref(NextWakeReport)),
-  triggers: Type.Array(Ref(TriggerStatusReport)),
-  not_running: Type.Array(Type.String()),
-  asked: Type.Array(Ref(AskedWakeReport), { default: [] }),
-});
-export type TriggersStatusReport = Static<typeof TriggersStatusReport>;
 
 export const ActivityStatusReport = Type.Object({
   hour_histogram: Type.Array(F64()),
@@ -196,8 +138,7 @@ export const StatusReport = Type.Object({
   pending_deferred_edit_count: Usize(),
   pending_deferred_edits: Type.Array(Type.String()),
   tokens: Ref(TokenCounts),
-  autonomy: Nullable(Ref(AutonomyStatusReport)),
-  triggers: Omittable(Ref(TriggersStatusReport)),
+  alarms: Omittable(Type.Array(Ref(AlarmView))),
   activity: Nullable(Ref(ActivityStatusReport)),
   history_index: Nullable(Ref(HistoryIndexResult)),
   mcp: Omittable(Ref(McpStatusReport)),

@@ -240,7 +240,6 @@ function characterSession(
   const threads = deps.registry.listThreads(character);
   const threadModel = threadModelOf(threads, thread);
   const threadEffort = threads.find((record) => record.id === thread)?.reasoning_effort;
-  const homeThreadModel = threadModelOf(threads, deps.dispatchRuntime.homeThread(character));
 
   return {
     config,
@@ -251,7 +250,6 @@ function characterSession(
     thread,
     ...(threadModel === undefined ? {} : { threadModel }),
     ...(threadEffort === undefined ? {} : { threadEffort }),
-    ...(homeThreadModel === undefined ? {} : { homeThreadModel }),
     runtime: deps.runtime,
     signal,
     ...(deps.env === undefined ? {} : { env: deps.env }),

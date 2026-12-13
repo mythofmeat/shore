@@ -4,18 +4,10 @@ import { localWallClock } from "./activity.ts";
 import { homeThreadOf, threadActivityNow } from "../engine/threads.ts";
 import { hostZone } from "../ledger/zoned.ts";
 import type { LoadedConfig } from "../config/loader.ts";
-import type { AutonomyRunnerConfig, CompactionRunnerConfig, RestoredIdle } from "./runner.ts";
-import type { DormancyConfig } from "./dormancy.ts";
+import type { AutonomyRunnerConfig, RestoredIdle } from "./runner.ts";
 import type { AutonomyService, RegisterCharacter } from "./service.ts";
 
 export function runnerConfigFor(config: LoadedConfig): AutonomyRunnerConfig {
-  return {
-    autonomyEnabled: config.app.wakes.enabled,
-    ...compactionConfigFor(config),
-  };
-}
-
-function compactionConfigFor(config: LoadedConfig): CompactionRunnerConfig {
   const compaction = config.app.compaction;
   return {
     compactionEnabled: compaction.enabled,
@@ -24,14 +16,6 @@ function compactionConfigFor(config: LoadedConfig): CompactionRunnerConfig {
     idleTriggerSecs: Number(compaction.idle_after.asSecs()),
     archiveAfterSecs: Number(compaction.archive_after.asSecs()),
     maxContextTokens: compaction.max_context_tokens,
-  };
-}
-
-export function dormancyConfigFor(config: LoadedConfig): DormancyConfig {
-  const { wakes } = config.app;
-  return {
-    maxIdleWakes: wakes.max_idle_wakes,
-    maxSilentMs: Number(wakes.idle_timeout.asMillisExact()),
   };
 }
 
@@ -54,7 +38,6 @@ export function registrationFor(character: string, config: LoadedConfig): Regist
     character,
     data_dir: `${config.dirs.data}/${character}`,
     config: runnerConfigFor(config),
-    dormancy: dormancyConfigFor(config),
     restoreIdle: async () => await restoredIdle(config.dirs.data, character),
   };
 }
@@ -63,7 +46,6 @@ type ServiceSlice = Pick<
   AutonomyService,
   | "register"
   | "setRunnerConfig"
-  | "setDormancyConfig"
   | "backfillActivity"
   | "onUserMessage"
   | "onUserActivityElsewhere"
@@ -106,11 +88,9 @@ export class TurnAutonomyBridge {
 
   backfillActivity(character: string, timestamps: readonly Date[]): void {
     this.#activityBackfilled.add(character);
-    const instants = timestamps.map((t) => t.getTime());
-    const localStamps = instants.map((at) => localWallClock(at, this.#zone));
-    const latestUserAt = instants.length === 0 ? undefined : Math.max(...instants);
+    const localStamps = timestamps.map((t) => localWallClock(t.getTime(), this.#zone));
     this.#after(character, () => {
-      this.#service.backfillActivity(character, localStamps, latestUserAt);
+      this.#service.backfillActivity(character, localStamps);
     });
   }
 
@@ -138,7 +118,6 @@ export class TurnAutonomyBridge {
       this.#after(character, () => {
         const config = effectiveConfig(character);
         this.#service.setRunnerConfig(character, runnerConfigFor(config));
-        this.#service.setDormancyConfig(character, dormancyConfigFor(config));
       });
     }
   }

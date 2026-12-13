@@ -47,10 +47,10 @@ test("a text is Shore's wording until config points it at a file, which is read 
   const dir = await mkdtemp(testTmp("texts-"));
   await mkdir(join(dir, "mine"));
   await writeFile(join(dir, "mine", "time.md"), "[it is {{now}}]\n\n");
-  const texts = new Texts({ time: "mine/time.md", status: false, wake_running: undefined }, dir);
+  const texts = new Texts({ time: "mine/time.md", overview_more: false, alarm_wake: undefined }, dir);
   expect(texts.wording("time")).toBe("[it is {{now}}]\n");
-  expect(texts.wording("status")).toBeUndefined();
-  expect(texts.wording("wake_running")).toBe(required(TEXT_SPECS.get("wake_running")).shipped);
+  expect(texts.wording("overview_more")).toBeUndefined();
+  expect(texts.wording("alarm_wake")).toBe(required(TEXT_SPECS.get("alarm_wake")).shipped);
   await writeFile(join(dir, "mine", "time.md"), "changed\n");
   expect(texts.render("time", { now: "noon" })).toBe("[it is noon]\n");
   expect(Texts.of({ app: { texts: { time: "mine/time.md" } }, dirs: { config: dir } }).render("time")).toBe("changed");
@@ -59,21 +59,21 @@ test("a text is Shore's wording until config points it at a file, which is read 
 test("texts sent elsewhere as their overrides alone come back with the same wording, switched off where they were", async () => {
   const dir = await mkdtemp(testTmp("texts-overrides-"));
   await writeFile(join(dir, "time.md"), "[at {{now}}]\n");
-  const overrides = new Texts({ time: "time.md", status: false }, dir).overrides();
-  expect(overrides).toEqual({ time: "[at {{now}}]", status: null });
+  const overrides = new Texts({ time: "time.md", overview_more: false }, dir).overrides();
+  expect(overrides).toEqual({ time: "[at {{now}}]", overview_more: null });
   const back = Texts.from(overrides);
-  expect([back.render("time", { now: "noon" }), back.render("status"), back.wording("wake_running")]).toEqual(["[at noon]", undefined, required(TEXT_SPECS.get("wake_running")).shipped]);
+  expect([back.render("time", { now: "noon" }), back.render("overview_more"), back.wording("alarm_wake")]).toEqual(["[at noon]", undefined, required(TEXT_SPECS.get("alarm_wake")).shipped]);
 });
 
 test("a text is given its values, a value left unset reads as empty, and a text that comes out blank is left out, or refused where Shore needs it", async () => {
   const dir = await mkdtemp(testTmp("texts-"));
   await writeFile(join(dir, "blank.md"), "{{#if now}}{{now}}{{/if}}  \n");
-  const texts = new Texts({ time: "blank.md", earlier_not_shown: "blank.md", status: false }, dir);
+  const texts = new Texts({ time: "blank.md", earlier_not_shown: "blank.md", overview_more: false }, dir);
   expect(texts.render("time", { now: "noon" })).toBe("noon  ");
   expect(texts.render("time", { now: undefined })).toBeUndefined();
-  expect(texts.render("status")).toBeUndefined();
+  expect(texts.render("overview_more")).toBeUndefined();
   expect(() => texts.always("earlier_not_shown")).toThrow("text \"earlier_not_shown\" came out empty, and Shore can't leave it out");
-  expect(() => texts.always("status")).toThrow("text \"status\" came out empty, and Shore can't leave it out");
+  expect(() => texts.always("overview_more")).toThrow("text \"overview_more\" came out empty, and Shore can't leave it out");
   expect(new Texts().render("wake_turn", { at: undefined })).toBe("[wake]");
   expect(new Texts().always("wake_turn", { at: "noon" })).toBe("[wake · noon]");
 });
@@ -94,9 +94,9 @@ async function configWith(body: string): Promise<{ dir: string; load: () => Retu
   return { dir, load: () => loadConfig(join(dir, "config.toml"), { env: { SHORE_CONFIG_DIR: dir, SHORE_DATA_DIR: join(dir, "data"), SHORE_CACHE_DIR: join(dir, "cache") }, onWarn: () => {} }) };
 }
 
-test("config points a text at a file or switches it off, and refuses a name Shore has none for and a needed text switched off", async () => {
-  const fine = await configWith('[texts]\ntime = "texts/time.md"\nstatus = false\nlabel = "texts/label.md"\n');
-  expect(fine.load().app.texts).toEqual({ time: "texts/time.md", status: false, label: "texts/label.md" });
+test("config points a text at a file or switches it off, passes over a text Shore no longer has, and refuses a name Shore never had and a needed text switched off", async () => {
+  const fine = await configWith('[texts]\ntime = "texts/time.md"\noverview_more = false\nlabel = "texts/label.md"\nstatus = false\n');
+  expect(fine.load().app.texts).toEqual({ time: "texts/time.md", overview_more: false, label: "texts/label.md" });
   const refused = async (body: string): Promise<string> => {
     const { dir, load } = await configWith(body);
     try {
@@ -114,15 +114,15 @@ test("config points a text at a file or switches it off, and refuses a name Shor
 test("the list names every text with whose wording is in use, a file of the user's that can't be read with why, and the CLI's own texts", async () => {
   const dir = await mkdtemp(testTmp("texts-list-"));
   await writeFile(join(dir, "time.md"), "[now: {{now}}]\n");
-  const listed = listTexts({ app: { texts: { time: "time.md", status: false, label: "gone.md" } }, dirs: { config: dir } }, undefined).texts;
+  const listed = listTexts({ app: { texts: { time: "time.md", overview_more: false, label: "gone.md" } }, dirs: { config: dir } }, undefined).texts;
   const row = (name: string) => required(listed.find((entry) => entry.name === name));
   expect(row("time")).toEqual({
     name: "time", place: required(TEXT_SPECS.get("time")).where, group: "Messages", owner: "yours", required: false, wording: "[now: {{now}}]", shipped: "[{{now}}]",
     file: join(dir, "time.md"), error: null, values: [{ name: "now", about: "the time, like Friday 2026-10-30 · 12:00 PM, with the day named as weekday has it" }], changed: false, previous: null,
   });
-  expect([row("status").owner, row("status").wording, row("status").shipped]).toEqual(["off", null, "[Their status: {{statuses}}]"]);
+  expect([row("overview_more").owner, row("overview_more").wording, row("overview_more").shipped]).toEqual(["off", null, "- and {{count}} more"]);
   expect([row("label").owner, row("label").wording, row("label").required, row("label").error]).toEqual(["yours", null, true, `text "label" could not be read at ${join(dir, "gone.md")}: ENOENT: no such file or directory, open '${join(dir, "gone.md")}'`]);
-  expect([row("wake").owner, row("wake").wording === row("wake").shipped, row("wake").file, row("wake").changed, row("wake").previous]).toEqual(["shore", true, null, false, null]);
+  expect([row("alarm_wake").owner, row("alarm_wake").wording === row("alarm_wake").shipped, row("alarm_wake").file, row("alarm_wake").changed, row("alarm_wake").previous]).toEqual(["shore", true, null, false, null]);
   expect([row("output_cut").owner, row("output_cut").wording, row("output_cut").values]).toEqual(["shore", "[process output truncated]", []]);
   const { place, ...identity } = row("cli_identity");
   expect(place).toStartWith("The first line of the system prompt on claude_agent.");
@@ -140,23 +140,23 @@ test("every text of Shore's is in exactly one group, the list goes group by grou
   const listed = listTexts({ app: { texts: {} }, dirs: { config: "/nowhere" } }, undefined).texts;
   const order = [...new Set(listed.map((entry) => entry.group))];
   expect(order).toEqual([...TEXT_GROUPS.map(([group]) => group), "Written by the Claude CLI"]);
-  expect(listed.filter((entry) => entry.group === "Prompt files").map((entry) => entry.name)).toEqual(PIN_TEXTS.map((spec) => spec.name));
-  expect(listed.find((entry) => entry.name === "guide_wakes")?.group).toBe("The guide");
+  expect(listed.filter((entry) => entry.group === "Project files").map((entry) => entry.name)).toEqual(PIN_TEXTS.map((spec) => spec.name));
+  expect(listed.find((entry) => entry.name === "alarm_wake")?.group).toBe("The system prompt");
 });
 
 test("a text of Shore's whose wording changed since it was last marked seen says so with the wording before, a new one says it is new, and one the user replaced or switched off says nothing", async () => {
   const dir = await mkdtemp(testTmp("texts-seen-"));
   await writeFile(join(dir, "time.md"), "[now: {{now}}]\n");
   const seen = Object.fromEntries(TEXTS.filter((spec) => spec.name !== "wake_turn").map((spec) => [spec.name, spec.shipped]));
-  const listed = listTexts({ app: { texts: { time: "time.md", status: false } }, dirs: { config: dir } }, {
-    ...seen, wake: "Wake up.", time: "[old {{now}}]", status: "[old status]",
+  const listed = listTexts({ app: { texts: { time: "time.md", overview_more: false } }, dirs: { config: dir } }, {
+    ...seen, alarm_wake: "Wake up.", time: "[old {{now}}]", overview_more: "[old more]",
   }).texts;
   const row = (name: string) => required(listed.find((entry) => entry.name === name));
-  expect([row("wake").changed, row("wake").previous]).toEqual([true, "Wake up."]);
+  expect([row("alarm_wake").changed, row("alarm_wake").previous]).toEqual([true, "Wake up."]);
   expect([row("wake_turn").changed, row("wake_turn").previous]).toEqual([true, null]);
-  expect([row("time").changed, row("time").previous, row("status").changed, row("status").previous]).toEqual([false, null, false, null]);
+  expect([row("time").changed, row("time").previous, row("overview_more").changed, row("overview_more").previous]).toEqual([false, null, false, null]);
   expect([row("picture").changed, row("picture").previous, row("cli_identity").changed]).toEqual([false, null, false]);
-  expect(listed.filter((entry) => entry.changed).map((entry) => entry.name).sort()).toEqual(["wake", "wake_turn"]);
+  expect(listed.filter((entry) => entry.changed).map((entry) => entry.name).sort()).toEqual(["alarm_wake", "wake_turn"]);
 });
 
 test("Shore keeps the wording it first runs with, keeps it until the user marks the list seen, and then keeps the wording it has now", async () => {
@@ -179,7 +179,7 @@ test("each text's key in config says where the text goes, and whether it can be 
   const described = (key: string): string | undefined => entries.find((entry) => entry.key === key)?.description;
   expect(described("texts.time")).toBe(required(TEXT_SPECS.get("time")).where);
   expect(described("texts.label")).toBe(`${required(TEXT_SPECS.get("label")).where} It can't be switched off.`);
-  expect(described("texts.thread")).toBe(required(TEXT_SPECS.get("thread")).where);
+  expect(described("texts.overview")).toBe(required(TEXT_SPECS.get("overview")).where);
   expect(described("mcp.time.command")).toBe("Program that starts this server, for a server spoken to over stdio.");
 });
 

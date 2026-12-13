@@ -91,14 +91,14 @@ const DOING = { message: "Replying", wake: "In a wake" } as const;
 
 function Now({ report }: { report: StatusReport }) {
   const work = report.running?.work.filter((item) => item.character === report.character) ?? [];
-  const autonomy = report.autonomy;
+  const alarms = report.alarms ?? [];
+  const next = alarms[0];
   return <SettingsSection title="Right now">
     <div className="rows padded diagnosis">
       {work.length === 0 ? <p>Not replying or in a wake.</p> : work.map((item, index) => <p key={index}>{DOING[item.kind]}{item.thread === null ? "" : ` in “${item.thread}”`} for {seconds(item.running_secs * 1000)}, since {formatTime(item.started_at)}.</p>)}
       {report.running?.shutdown === null || report.running?.shutdown === undefined ? null : <p className="status-text wait">The daemon is stopping. Work already running has until {formatTime(report.running.shutdown.deadline)} to finish.</p>}
-      {autonomy === null ? null : autonomy.state === "Dormant"
-        ? <p>Dormant: {report.character} won’t wake on its own again until you write.</p>
-        : <p>Awake: {report.character} wakes on its own, and goes dormant after {formatNumber(autonomy.dormant_after_wakes)} wakes in a row without you. That count is at {formatNumber(autonomy.wakes_without_user)}.</p>}
+      {next === undefined ? <p>No alarms set: {report.character} only works while you’re both here.</p>
+        : <p>{alarms.length === 1 ? "One alarm set" : `${formatNumber(alarms.length)} alarms set`}. The next rings {formatTime(next.at)}: “{next.note}”</p>}
     </div>
   </SettingsSection>;
 }
@@ -151,7 +151,7 @@ export function DiagnosticsPage({ state }: { state: ChromeSnapshot }) {
   return <>
     <div className="settings-section-head"><p className="settings-description">What {state.character} is doing, and how its recent calls to the model went.</p>
       <button type="button" className="button" onClick={refresh}>Refresh</button></div>
-    <p className="settings-description wakes-pointer">Its schedules, and what each run did, are on <button type="button" className="link-button" onClick={() => navigate({ view: "scheduled", tab: "schedules" })}>the Scheduled page</button>.</p>
+    <p className="settings-description wakes-pointer">Its alarms, and what each wake did, are on <button type="button" className="link-button" onClick={() => navigate({ view: "activity" })}>the Activity page</button>.</p>
     <Loading error={status.error} ready={status.data !== undefined}>{status.data === undefined ? null : <>
       <Now report={status.data} />
     </>}</Loading>

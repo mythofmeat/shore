@@ -138,7 +138,7 @@ function NewKey({ state, made }: { state: ChromeSnapshot; made: () => void }) {
       <div className="actions-row tight"><button type="button" className="button primary" disabled={busy || name.trim() === "" || chosen.length === 0} onClick={create}>Make key</button></div>
       {key === undefined ? null : <div className="new-key" role="status">
         <p className="setting-description">Copy the key for {key.device.name} now; it isn’t shown again. Send it as <code>Authorization: Bearer</code>, for example:</p>
-        <pre className="key-example">{`curl -X POST ${location.origin}/api/op/${key.device.operations?.[0] ?? "presence"} \\\n  -H "Authorization: Bearer ${key.token}" \\\n  -H "Content-Type: application/json" -d '{}'`}</pre>
+        <pre className="key-example">{`curl -X POST ${location.origin}/api/op/${key.device.operations?.[0] ?? "status"} \\\n  -H "Authorization: Bearer ${key.token}" \\\n  -H "Content-Type: application/json" -d '{}'`}</pre>
         <div className="actions-row tight"><button type="button" className="button" onClick={() => void run(async () => { await copyText(key.token); return "Key copied"; })}>Copy key</button>
           <button type="button" className="button" onClick={() => setKey(undefined)}>Done</button></div>
       </div>}

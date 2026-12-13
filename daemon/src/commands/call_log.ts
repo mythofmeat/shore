@@ -104,22 +104,6 @@ export function callLog(ctx: CallLogContext, args: Args): OperationResult<"call_
   return { enabled: true, entries: [...newestFirst].reverse() };
 }
 
-export function transcript(ctx: CallLogContext, args: OperationInput<"transcript">): OperationResult<"transcript"> {
-  const source = args.source ?? "wake";
-  const store = ctx.callStore;
-  if (store === undefined) return { enabled: false, source, entries: [] };
-
-  const rows = query("transcript query failed", () =>
-    store.queryTranscripts(source, ctx.characterName, countArg(args, 20)),
-  );
-  return {
-    enabled: true,
-    source,
-    character: ctx.characterName,
-    entries: [...rows].reverse(),
-  };
-}
-
 function query<T>(prefix: string, run: () => T): T {
   try {
     return run();

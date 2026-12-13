@@ -7,49 +7,21 @@ const app = useApp();
 
 const settle = async () => { await acting(() => Bun.sleep(5)); };
 
-test("the sidebar heads the open character's threads with its name, and under them come the user's status, settings and the connection", async () => {
-  app.answer((request) => request["name"] === "presence" ? { statuses: [{ status: "busy", set_at: "2026-10-30T12:00:00.000Z" }], history: ["asleep", "busy"] } : undefined);
+test("the sidebar heads the open character's threads with its name, and under them come settings and the connection", async () => {
   const { Sidebar } = await import("../../src/browser/sidebar/Sidebar.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
   const state = chromeOf(undefined, app.state().workspace.getSnapshot());
   expect(state.status).toBe("ready");
-  const since = app.socket().sent.length;
-  const view = await mount(<Sidebar state={state} mobile={false} close={() => {}} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => {}} openCharacters={() => {}} />);
+  const view = await mount(<Sidebar newProject={() => {}} state={state} mobile={false} close={() => {}} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => {}} openCharacters={() => {}} />);
   await settle();
 
   const sidebar = view.host.querySelector("aside.sidebar");
   expect(sidebar?.getAttribute("aria-label")).toBe("Characters and threads");
   expect([sidebar?.querySelector(".sidebar-character-name")?.textContent, sidebar?.querySelector(".sidebar-character > .sr-only")?.textContent, sidebar?.querySelector(".sidebar-character")?.getAttribute("aria-haspopup")]).toEqual(["ada", " (switch character)", "menu"]);
-  expect([...(sidebar?.querySelector(".sidebar-footer")?.children ?? [])].map((part) => part.textContent)).toEqual(["busy", "Settings", "Connected"]);
-  expect(app.sent(since).filter((request) => request["name"] === "presence").map((request) => request["args"])).toEqual([{}]);
-});
-
-test("a status the daemon refuses is shown to the user as an error", async () => {
-  app.answer((request) => {
-    if (request["name"] !== "presence") return undefined;
-    const asked = (request["args"] as { on?: string[] }).on;
-    if (asked !== undefined) throw new Error("\"busy\" can't be a status");
-    return { statuses: [], history: ["asleep", "busy"] };
-  });
-  const { Sidebar } = await import("../../src/browser/sidebar/Sidebar.tsx");
-  const { chromeOf } = await import("../../src/browser/chrome.ts");
-  const { toasts, Toasts } = await import("../../src/browser/ui/toast.tsx");
-  const view = await mount(<div><Sidebar state={chromeOf(undefined, app.state().workspace.getSnapshot())} mobile={false} close={() => {}} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => {}} openCharacters={() => {}} /><Toasts /></div>);
-  await settle();
-  const row = [...view.host.querySelectorAll("button")].find((button) => button.getAttribute("aria-label") === "Set status");
-  expect(row?.textContent).toBe("Set status");
-  await acting(() => { row?.click(); });
-  const busy = [...view.host.querySelectorAll<HTMLButtonElement>(".status-pick")].find((item) => item.textContent === "busy");
-  await acting(() => { busy?.click(); });
-  await settle();
-  const refusals = [...view.host.querySelectorAll(".toast.error")].filter((toast) => toast.textContent.includes("can't be a status"));
-  expect(refusals.map((toast) => toast.getAttribute("role"))).toEqual(["alert"]);
-  expect(row?.textContent).toBe("Set status");
-  await acting(() => { for (const shown of toasts.getSnapshot()) toasts.dismiss(shown.id); });
+  expect([...(sidebar?.querySelector(".sidebar-footer")?.children ?? [])].map((part) => part.textContent)).toEqual(["Settings", "Connected"]);
 });
 
 test("Settings in the sidebar reopens the settings page last looked at, and on a phone it closes the drawer as well", async () => {
-  app.answer((request) => request["name"] === "presence" ? { statuses: [], history: [] } : undefined);
   const { Sidebar } = await import("../../src/browser/sidebar/Sidebar.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
   const { navigate } = await import("../../src/browser/app/route.ts");
@@ -61,7 +33,7 @@ test("Settings in the sidebar reopens the settings page last looked at, and on a
   navigate({ view: "chat" });
   expect(location.hash).toBe("");
 
-  const desk = await mount(<Sidebar state={state} mobile={false} close={() => { closed.push("desk"); }} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => {}} openCharacters={() => {}} />);
+  const desk = await mount(<Sidebar newProject={() => {}} state={state} mobile={false} close={() => { closed.push("desk"); }} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => {}} openCharacters={() => {}} />);
   await acting(() => { settings(desk.host)?.click(); });
   expect(location.hash).toBe("#settings/usage");
   expect(closed).toEqual([]);
@@ -69,7 +41,7 @@ test("Settings in the sidebar reopens the settings page last looked at, and on a
 
   await acting(() => { navigate({ view: "chat" }); });
   expect(location.hash).toBe("");
-  const phone = await mount(<Sidebar state={state} mobile close={() => { closed.push("phone"); }} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => {}} openCharacters={() => {}} />);
+  const phone = await mount(<Sidebar newProject={() => {}} state={state} mobile close={() => { closed.push("phone"); }} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => {}} openCharacters={() => {}} />);
   await acting(() => { settings(phone.host)?.click(); });
   expect(location.hash).toBe("#settings/usage");
   expect(closed).toEqual(["phone"]);
@@ -79,7 +51,6 @@ async function sideBar(over: Record<string, unknown>, mobile = false, close: () 
   app.answer((request) => {
     const name = (request["args"] as { name?: string } | undefined)?.name ?? "";
     switch (request["name"]) {
-      case "presence": return { statuses: [], history: [] };
       case "switch_character": return { character: name, changed: true };
       case "switch_thread": return { character: "ada", thread: name, changed: true };
       default: return undefined;
@@ -90,7 +61,7 @@ async function sideBar(over: Record<string, unknown>, mobile = false, close: () 
   const threads = [{ id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, home: true, current: true }, { id: "side", created_at: "2026-11-02T00:00:00Z", compaction: false, home: false, current: false }];
   const state = { ...chromeOf(undefined, app.state().workspace.getSnapshot()), status: "ready", character: "ada", thread: "story", threads, characters: [{ name: "ada" }, { name: "bo" }], ...over };
   const called: string[] = [];
-  const view = await mount(<Sidebar state={state} mobile={mobile} close={close} collapse={() => called.push("collapse")} newCharacter={() => called.push("new character")} newThread={() => called.push("new thread")} openSwitcher={() => {}} openCharacters={() => called.push("characters")} />);
+  const view = await mount(<Sidebar newProject={() => {}} state={state} mobile={mobile} close={close} collapse={() => called.push("collapse")} newCharacter={() => called.push("new character")} newThread={() => called.push("new thread")} openSwitcher={() => {}} openCharacters={() => called.push("characters")} />);
   await settle();
   const header = () => view.host.querySelector<HTMLButtonElement>(".sidebar-character");
   const items = () => [...document.body.querySelectorAll<HTMLButtonElement>("[role=menu][aria-label='Characters'] [role=menuitem]")];
@@ -156,7 +127,7 @@ test("the header names the shown character, or the one being opened with a spinn
   expect([nobody.header()?.querySelector(".character-more-icon svg")?.getAttribute("width"), (await nobody.shown()).map((item) => item[0]), document.body.querySelector("[role=menu] [role=separator]")], "no characters, no line").toEqual(["18", ["All characters…", "New character…"], null]);
   await nobody.unmount();
   expect(await empty({ characters: [], character: null, status: "reconnecting" })).toEqual([null, "Shore (choose a character)", []]);
-  expect((await empty({}))[0]).toBeNull();
+  expect((await empty({}))[0], "a character with no projects says so, not that there are no characters").toBe("No projects yet.");
 });
 
 test("a reply starting elsewhere shows on its thread without the sidebar being drawn again", async () => {
@@ -215,12 +186,11 @@ test("the header starts a thread with its +, collapses the sidebar or closes the
 });
 
 test("the sidebar's search names the palette's keys as they are now, and none once it has none", async () => {
-  app.answer((request) => request["name"] === "presence" ? { statuses: [], history: [] } : undefined);
   app.restores.push(() => { localStorage.clear(); });
   const { Sidebar } = await import("../../src/browser/sidebar/Sidebar.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
   const { storedChanged } = await import("../../src/browser/stored.ts");
-  const view = await mount(<Sidebar state={chromeOf(undefined, app.state().workspace.getSnapshot())} mobile={false} close={() => {}} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => {}} openCharacters={() => {}} />);
+  const view = await mount(<Sidebar newProject={() => {}} state={chromeOf(undefined, app.state().workspace.getSnapshot())} mobile={false} close={() => {}} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => {}} openCharacters={() => {}} />);
   const hint = () => view.host.querySelector("button.sidebar-search kbd")?.textContent ?? null;
   expect(hint()).toBe("Ctrl K");
   await acting(() => { localStorage.setItem("shore.key-bindings", JSON.stringify({ palette: ["Alt+Shift+P", "Mod+K"] })); storedChanged(); });
@@ -230,13 +200,12 @@ test("the sidebar's search names the palette's keys as they are now, and none on
 });
 
 test("the search at the top of the sidebar opens the switcher, closing the phone drawer first", async () => {
-  app.answer((request) => request["name"] === "presence" ? { statuses: [], history: [] } : undefined);
   const { Sidebar } = await import("../../src/browser/sidebar/Sidebar.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
   const state = { ...chromeOf(undefined, app.state().workspace.getSnapshot()), characters: [{ name: "ada" }, { name: "bo" }] };
   const steps: string[] = [];
   const open = async (mobile: boolean) => {
-    const view = await mount(<Sidebar state={state} mobile={mobile} close={() => steps.push("close")} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => steps.push("switcher")} openCharacters={() => steps.push("characters")} />);
+    const view = await mount(<Sidebar newProject={() => {}} state={state} mobile={mobile} close={() => steps.push("close")} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => steps.push("switcher")} openCharacters={() => steps.push("characters")} />);
     const search = view.host.querySelector<HTMLButtonElement>("button.sidebar-search");
     const shown = [search?.querySelector(".sidebar-search-text")?.textContent, search?.querySelector("kbd")?.textContent ?? null];
     await acting(() => { search?.click(); });
@@ -251,12 +220,11 @@ test("the search at the top of the sidebar opens the switcher, closing the phone
 });
 
 test("the connection at the foot of the sidebar says whether it is connected, offline, waiting on an update or reconnecting", async () => {
-  app.answer((request) => request["name"] === "presence" ? { statuses: [], history: [] } : undefined);
   const { Sidebar } = await import("../../src/browser/sidebar/Sidebar.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
   const seen: unknown[] = [];
   for (const status of ["ready", "error", "reload_required", "reconnecting"] as const) {
-    const view = await mount(<Sidebar state={{ ...chromeOf(undefined, app.state().workspace.getSnapshot()), status }} mobile={false} close={() => {}} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => {}} openCharacters={() => {}} />);
+    const view = await mount(<Sidebar newProject={() => {}} state={{ ...chromeOf(undefined, app.state().workspace.getSnapshot()), status }} mobile={false} close={() => {}} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => {}} openCharacters={() => {}} />);
     await settle();
     const connection = view.host.querySelector(".connection");
     seen.push([connection?.textContent, connection?.getAttribute("data-tone"), connection?.getAttribute("title")]);

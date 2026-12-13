@@ -4,7 +4,7 @@ import { required } from "../util/required.ts";
 import { helloDeadline, type Connection } from "./connection.ts";
 import { screenOf, textLines, type Screen } from "./drawing.ts";
 import { connect } from "./session.ts";
-import { clearable, cleared, flag, list, switched, text, toggle, U32_MAX, wholeNumber, type ArgSpec, type CommandSpec, type Invocation, type OptionSpec } from "./spec.ts";
+import { clearable, cleared, flag, switched, text, toggle, U32_MAX, wholeNumber, type ArgSpec, type CommandSpec, type Invocation, type OptionSpec } from "./spec.ts";
 import { clearActiveThread, readActiveThread, writeActiveThread } from "./state.ts";
 import { printError, printJson, printWarning, type Terminal } from "./terminal.ts";
 import { turns } from "./transcript.ts";
@@ -21,33 +21,28 @@ function filled(value: string | null | undefined): string {
 }
 
 export function threadFacts(thread: ThreadView): string {
-  const pins = thread.pins?.length ?? 0;
-  const tags = thread.tags ?? [];
   const model = filled(thread.chat_model);
   const source = filled(thread.forked_from?.source);
+  const project = filled(thread.project);
   const unread = thread.unread ?? 0;
   return [
     thread.home ? ["home"] : [],
-    thread.favorite === undefined ? [] : ["favorite"],
-    tags.length === 0 ? [] : [`tagged ${tags.join(", ")}`],
+    thread.pinned === undefined ? [] : ["pinned"],
+    project === "" ? [] : [`in ${project}`],
+    thread.wake === undefined ? [] : [`woken by alarm ${String(thread.wake.alarm)}${thread.quiet === true ? ", kept quiet" : ""}`],
     unread > 0 ? [`${String(unread)} new`] : [],
     thread.turns === undefined || thread.turns === null ? [] : [threadTurns(thread.turns, typeof thread.last_active === "string")],
     thread.warm === true ? ["cache warm"] : [],
     [thread.compaction ? "compacts at limits" : "compacts when full"],
     model === "" ? [] : [model],
     source === "" ? [] : [`forked from ${source}`],
-    pins > 0 ? [`${String(pins)} prompt file${pins === 1 ? "" : "s"}`] : [],
-    thread.locked === true ? ["locked"] : [],
-    thread.on_hold === true ? ["on hold"] : [],
     typeof thread.archived === "string" ? ["archived"] : [],
   ].flat().join(DOT);
 }
 
-export function threadNote(thread: Pick<ThreadView, "label" | "purpose">): string {
+export function threadNote(thread: Pick<ThreadView, "label" | "wake">): string {
   const label = filled(thread.label);
-  const purpose = filled(thread.purpose);
-  if (purpose === "") return label;
-  return label === "" ? purpose : `${label} — ${purpose}`;
+  return label === "" && thread.wake !== undefined ? thread.wake.note.split("\n")[0] ?? "" : label;
 }
 
 function forkNote(data: ThreadListing | ThreadForkResult): string | undefined {
@@ -75,7 +70,7 @@ function size(bytes: number): string {
   return tenths % 10 === 0 ? `${whole} KB` : `${whole}.${String(tenths % 10)} KB`;
 }
 
-const PAST_LIMIT = "past what a thread's prompt files can take together";
+const PAST_LIMIT = "past what a project's files can take together";
 const CHANGED = "changed in the workspace since; --refresh shows the new version";
 
 const PIN_STATES: Readonly<Record<Exclude<PinShown, "nothing">, { readonly words: string; readonly tone: Tint }>> = {
@@ -101,7 +96,7 @@ export function threadPrompt(screen: Screen, view: ThreadPromptView): string {
     const { words, tone } = pinState(pin);
     rows.add(pin.pin, words, pin.changed ? { note: CHANGED, tone } : { tone });
   }
-  shown += `\n${section(screen, "prompt files")}${rows.drawn(screen)}`;
+  shown += `\n${section(screen, "project files")}${rows.drawn(screen)}`;
   return shown;
 }
 
@@ -162,15 +157,12 @@ async function prompt(invocation: Invocation): Promise<void> {
 }
 
 function created(invocation: Invocation): OperationInput<"create_thread"> {
-  const purpose = text(invocation, "purpose");
-  const pins = list(invocation, "file");
   return {
     name: named(invocation),
     label: text(invocation, "label") ?? null,
+    project: text(invocation, "project") ?? null,
     model: text(invocation, "model") ?? null,
     compaction: flag(invocation, "compaction"),
-    ...(purpose === undefined ? {} : { purpose }),
-    ...(pins.length === 0 ? {} : { pins: [...pins] }),
   };
 }
 
@@ -189,22 +181,14 @@ function threadChanges(invocation: Invocation): Change[] {
   if (flag(invocation, "no-archive")) changes.push(change("unarchive_thread", { name }));
   const label = cleared(invocation, "label");
   if (label !== undefined) changes.push(change("thread_label", { name, label }));
-  const purpose = cleared(invocation, "purpose");
-  if (purpose !== undefined) changes.push(change("thread_purpose", { name, purpose }));
-  const files = list(invocation, "file");
-  if (files.length > 0 || flag(invocation, "no-files")) changes.push(change("thread_pins", { name, pins: [...files] }));
+  const project = cleared(invocation, "project");
+  if (project !== undefined) changes.push(change("thread_project", { name, project }));
+  const pinned = switched(invocation, "pin");
+  if (pinned !== undefined) changes.push(change("thread_pin", { name, pinned }));
   const model = cleared(invocation, "model");
   if (model !== undefined) changes.push(change("thread_model", { name, model }));
   const compaction = switched(invocation, "compaction");
   if (compaction !== undefined) changes.push(change("thread_compaction", { name, compaction }));
-  const locked = switched(invocation, "lock");
-  if (locked !== undefined) changes.push(change("thread_lock", { name, locked }));
-  const held = switched(invocation, "hold");
-  if (held !== undefined) changes.push(change("thread_hold", { name, on_hold: held }));
-  const tags = list(invocation, "tag");
-  if (tags.length > 0 || flag(invocation, "no-tags")) changes.push(change("thread_tags", { name, tags: [...tags] }));
-  const favorite = switched(invocation, "favorite");
-  if (favorite !== undefined) changes.push(change("thread_favorite", { name, favorite }));
   if (flag(invocation, "home")) changes.push(change("thread_home", { name }));
   if (flag(invocation, "archive")) changes.push(change("archive_thread", { name }));
   return changes;
@@ -229,24 +213,12 @@ function forked(invocation: Invocation): OperationInput<"fork_thread"> {
 }
 
 const THREAD: ArgSpec = { name: "NAME", help: "The thread's id, as `shore thread` lists it", completes: "threads" };
-const TAG: ArgSpec = { name: "TAG", help: "The tag, in any case", completes: "tags" };
 const NEW_NAME = "The new thread's id: letters, digits, dots, dashes or underscores";
 
 const LABEL: OptionSpec = { long: "label", value: "LABEL", help: "The name the thread list shows" };
-const PURPOSE: OptionSpec = { long: "purpose", value: "PURPOSE", help: "What the thread is for, in a line or two; the character sees it in the thread's prompt" };
-const FILE: OptionSpec = { long: "file", value: "FILE", repeats: true, help: "A prompt file: a workspace path, a [[link]], or a command starting with !; repeat for more", completes: "workspace-files" };
+const PROJECT: OptionSpec = { long: "project", value: "PROJECT", help: "The project it is in, as `shore project` lists it", completes: "projects" };
 const MODEL: OptionSpec = { long: "model", value: "MODEL", help: "A chat model for this thread alone", completes: "models" };
 const COMPACTION = "Compact at the [compaction] limits, as the home thread does, not only when the context fills up";
-
-const TAGS: CommandSpec = {
-  name: "tag",
-  about: "Rename a tag, or take it off every thread",
-  more: "To tag a thread, use `shore thread set NAME --tag TAG`.",
-  commands: [
-    { name: "rename", about: "Rename a tag on every thread that has it", more: "Renaming it to another tag's name merges the two.", args: [TAG, { name: "TO", help: "The new name" }], run: changing("thread_tag_rename", (invocation) => ({ name: text(invocation, "tag") ?? "", to: text(invocation, "to") ?? "" })) },
-    { name: "delete", about: "Take a tag off every thread", more: "The threads stay as they are otherwise.", args: [TAG], run: changing("thread_tag_delete", (invocation) => ({ name: text(invocation, "tag") ?? "" })) },
-  ],
-};
 
 export const THREADS: CommandSpec = {
   name: "thread",
@@ -257,28 +229,24 @@ export const THREADS: CommandSpec = {
     {
       name: "new",
       about: "Start a new, empty thread",
-      examples: ["shore thread new garden --label 'The garden' --file '[[garden/]]'"],
+      examples: ["shore thread new garden --label 'The garden' --project garden"],
       args: [{ name: "NAME", help: NEW_NAME }],
-      options: [LABEL, PURPOSE, FILE, MODEL, { long: "compaction", help: COMPACTION }],
+      options: [LABEL, PROJECT, MODEL, { long: "compaction", help: COMPACTION }],
       run: changing("create_thread", created),
     },
     {
       name: "set",
-      about: "Change a thread's label, purpose, prompt files, tags, model, or whether it is a favorite, locked, on hold or archived",
-      more: "Prompt files are workspace files, and the output of commands, kept in the thread's prompt. Give as many changes as you like.",
-      examples: ["shore thread set side --label 'Side quests' --hold", "shore thread set garden --tag outdoors --tag plans --favorite", "shore thread set main --file notes.md --file '!git log --oneline -5'", "shore thread set old --archive"],
+      about: "Change a thread's label, project, model, or whether it is pinned or archived",
+      more: "Give as many changes as you like.",
+      examples: ["shore thread set side --label 'Side quests' --pin", "shore thread set garden --project garden", "shore thread set old --archive"],
       args: [THREAD],
       options: [
         ...clearable(LABEL, "Clear the label"),
-        ...clearable(PURPOSE, "Clear the purpose"),
-        ...clearable({ ...FILE, help: "A prompt file to replace the ones it has: a workspace path, a [[link]], or a command starting with !; repeat for more" }, "Clear the prompt files", "no-files"),
-        ...clearable({ long: "tag", value: "TAG", repeats: true, help: "A tag to replace the ones it has, for narrowing the thread list in the browser; repeat for more", completes: "tags" }, "Clear the tags", "no-tags"),
-        ...toggle("favorite", "Keep it at the top of the thread list, under home, whatever tag the list is narrowed to", "Stop keeping it there"),
+        ...clearable(PROJECT, "Take it out of its project"),
+        ...toggle("pin", "Keep it at the top of the thread list", "Stop keeping it there"),
         ...clearable(MODEL, "Go back to the character's chat model"),
         ...toggle("compaction", COMPACTION, "Compact only when the context nearly fills up"),
-        ...toggle("lock", "Stop the character changing the label, purpose, prompt files and tags; it can still edit the files themselves", "Let the character change them again"),
-        ...toggle("hold", "Put it on hold: the character no longer sees it, and no wake runs in it, until you write in it", "Take it off hold"),
-        { long: "home", help: "Make it the home thread, which a wake is for unless its schedule names another" },
+        { long: "home", help: "Make it the home thread, which Shore starts in" },
         ...toggle("archive", "Archive it: it stays listed and searchable, but can't be written in", "Bring it back from the archive"),
       ],
       run: setThread,
@@ -291,7 +259,6 @@ export const THREADS: CommandSpec = {
       options: [{ long: "refresh", help: "Read the prompt files and run their commands again first; the next message then misses the prompt cache" }],
       run: prompt,
     },
-    TAGS,
     {
       name: "fork",
       about: "Start a new thread with a copy of another one's conversation",

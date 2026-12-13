@@ -122,14 +122,13 @@ describe("forking a thread", () => {
     expect(existsSync(join(root, "ada", "threads", "spin", FORK_MARKER_FILE))).toBe(false);
   });
 
-  test("a fork of a side thread keeps its purpose, pins and tags as they are, a pin that can't be loaded any more too, but doesn't keep its label, lock, favorite or hold", async () => {
-    const root = await character({ main: ["q", "a"], side: ["q", "a"], other: ["q", "a"], bare: ["q", "a"] });
-    const pins = ["notes/route.md", "!git -C notes log --oneline -3", "notes/never-written.md"];
+  test("a fork of a side thread stays in its project, but doesn't keep its label, pin, archive or what woke it", async () => {
+    const root = await character({ main: ["q", "a"], side: ["q", "a"], bare: ["q", "a"] });
     const index = await readThreadsIndex(root, "ada");
     if (index === undefined) throw new Error("no threads");
     await writeThreadsIndex(root, "ada", {
       ...index,
-      threads: index.threads.map((thread) => thread.id === "side" ? { ...thread, label: "Side", purpose: "Planning the walk.", pins, locked: true as const, tags: ["Trips"], favorite: NOW, on_hold: true as const } : thread),
+      threads: index.threads.map((thread) => thread.id === "side" ? { ...thread, label: "Side", project: "walk", pinned: NOW, wake: { alarm: 2, note: "Plan the walk.", at: NOW, set: NOW }, created_by: "character" as const } : thread),
     });
 
     const forked = await forkThread(root, "ada", "side", "spin", { now: () => NOW, newForkId: () => "fk_side" });
@@ -137,9 +136,7 @@ describe("forking a thread", () => {
       id: "spin",
       created_at: NOW,
       compaction: false,
-      purpose: "Planning the walk.",
-      pins,
-      tags: ["Trips"],
+      project: "walk",
       forked_from: { fork_id: "fk_side", source: "side", created_at: NOW, turns: 1 },
     });
 
@@ -152,21 +149,6 @@ describe("forking a thread", () => {
     });
   });
 
-  test("a fork of the home thread keeps its pins, but not a purpose or tags left from before it was home, since home's prompt shows no purpose and the list keeps home at the top", async () => {
-    const root = await character({ main: ["q", "a"] });
-    const index = await readThreadsIndex(root, "ada");
-    if (index === undefined) throw new Error("no threads");
-    await writeThreadsIndex(root, "ada", { ...index, threads: index.threads.map((thread) => ({ ...thread, purpose: "Planning the walk.", pins: ["notes/route.md"], tags: ["Old"] })) });
-
-    const result = await forkThread(root, "ada", "main", "spin", { now: () => NOW, newForkId: () => "fk_home" });
-    expect(result.child).toStrictEqual({
-      id: "spin",
-      created_at: NOW,
-      compaction: true,
-      pins: ["notes/route.md"],
-      forked_from: { fork_id: "fk_home", source: "main", created_at: NOW, turns: 1 },
-    });
-  });
 
   test("a fork recorded with the stored row count of an earlier version reads back with its turns alone", async () => {
     const root = await character({ main: ["q", "a"] });

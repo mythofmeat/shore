@@ -11,7 +11,6 @@ import { resolveStartup, resolveWebConfig, StartupError } from "../src/daemon/st
 import { defaultWebConfig } from "../src/config/app.ts";
 import { ConfigDuration } from "../src/config/duration.ts";
 import { shoreLog } from "../src/log.ts";
-import type { ToolContext } from "../src/tools/dispatch.ts";
 import { buildToolContext } from "../src/handler/tool_context.ts";
 import { mcpConfigView } from "../src/runtime.ts";
 import { buildSessionHistorySnapshot, type HandshakeRegistry } from "../src/swp/handshake.ts";
@@ -82,20 +81,17 @@ test("[marks] is read from the file, and a section with nothing under its headin
 
   await writeFile(join(root, "config.toml"), "[wakes]\n[compaction]\n[marks]\n");
   const bare = loadConfig(join(root, "config.toml"), { env: { SHORE_CONFIG_DIR: root }, onWarn: () => {} }).app;
-  expect([bare.wakes.enabled, bare.compaction.enabled, bare.marks]).toEqual([
-    false, true, { like_tags: [], dislike_tags: ["didn't look hard enough", "out of character", "too long", "repetitive"] },
+  expect([bare.wakes.enabled, bare.wakes.check_time_limit.asMillis(), bare.wakes.time_limit.asMillis(), bare.compaction.enabled, bare.marks]).toEqual([
+    false, 60_000, 1_800_000, true, { like_tags: [], dislike_tags: ["didn't look hard enough", "out of character", "too long", "repetitive"] },
   ]);
 });
 
-test("a model named in [chat] or [wakes] that can't be found is warned about under that section's key", async () => {
+test("a model named in [chat] that can't be found is warned about under its key, and one left in [wakes] is not read at all", async () => {
   const root = await mkdtemp(testTmp("shore-config-sections-"));
-  await writeFile(join(root, "config.toml"), '[chat]\nmodel = "nope"\n[wakes]\nmodel = "ghost:nope-a"\n');
+  await writeFile(join(root, "config.toml"), '[chat]\nmodel = "ghost:nope"\n[wakes]\nmodel = "ghost:nope-a"\n');
   const warned: (readonly (readonly [string, string])[])[] = [];
   loadConfig(join(root, "config.toml"), { env: { SHORE_CONFIG_DIR: root }, onWarn: (_message, fields) => { warned.push(fields); } });
-  expect(warned).toEqual([
-    [["field", "chat.model"], ["name", "nope"]],
-    [["field", "wakes.model"], ["name", "ghost:nope-a"], ["provider", "ghost"]],
-  ]);
+  expect(warned).toEqual([[["field", "chat.model"], ["name", "ghost:nope"], ["provider", "ghost"]]]);
 });
 
 test("the browser listener's address is checked only while it is on, and image settings that can't work are refused, each naming its key", async () => {
@@ -237,14 +233,15 @@ test("[mcp.<name>] is read under the names in the file, and a server starts in i
 test("[notifications] is read under the names in the file: how to deliver, which events, and a new install delivers nothing", async () => {
   const { load } = await sections();
   const read = async (toml: string): Promise<unknown[]> => {
-    const { via, events, min_generation_duration: least, url, topic, token_env: tokenEnv, command, push_topic: pushTopic, push_every: pushEvery } = (await load(toml)).app.notifications;
-    return [via, events, least.asMillis(), url, topic, tokenEnv, command, pushTopic, pushEvery.asMillis()];
+    const { via, events, min_generation_duration: least, url, topic, token_env: tokenEnv, command } = (await load(toml)).app.notifications;
+    return [via, events, least.asMillis(), url, topic, tokenEnv, command];
   };
-  expect(await read("[notifications]\n")).toEqual(["off", ["autonomous_message", "message_complete"], 0, "https://ntfy.sh", "", undefined, [], "", 86_400_000]);
+  expect(await read("[notifications]\n")).toEqual(["off", ["autonomous_message", "message_complete"], 0, "https://ntfy.sh", "", undefined, []]);
   expect(await read([
     "[notifications]", 'via = "ntfy"', 'events = ["usage_warning", "error", "error"]', 'min_generation_duration = "30s"', 'url = "https://ntfy.example"', 'topic = "shore"',
     'token_env = "NTFY_TOKEN"', 'command = ["say", "{title}"]', 'push_topic = "ada"', 'push_every = "2h"', "",
-  ].join("\n"))).toEqual(["ntfy", ["error", "usage_warning"], 30_000, "https://ntfy.example", "shore", "NTFY_TOKEN", ["say", "{title}"], "ada", 7_200_000]);
+  ].join("\n"))).toEqual(["ntfy", ["error", "usage_warning"], 30_000, "https://ntfy.example", "shore", "NTFY_TOKEN", ["say", "{title}"]]);
+  expect((await load('[notifications]\npush_topic = 5\npush_every = "2h"\n')).app.notifications).not.toHaveProperty("push_topic");
   expect((await read("[notifications]\nevents = []\n"))[1]).toEqual([]);
 
   expect(await outcomeOf(load('[notifications]\nvia = "pigeon"\n'))).toThrow("notifications.via must be off, notify_send, ntfy, command");
@@ -267,17 +264,16 @@ test("the tools a reply runs are given whatever the caller offers, and nothing i
   const bare = await load("");
   const plain = await buildToolContext({ ...bare, dirs: { ...bare.dirs, data: join(root, "data"), cache: join(root, "cache") } }, join(root, "data"), "ada", {});
 
-  const offered = ["dryRun", "historyUpToDate", "deferEdit", "sendMessage"] as const;
+  const offered = ["dryRun", "historyUpToDate", "deferEdit"] as const;
   expect(offered.filter((key) => key in plain)).toEqual([]);
   const asked: string[] = [];
   const upToDate = async (character: string): Promise<void> => { asked.push(character); };
   const defer = async (): Promise<void> => {};
-  const send: NonNullable<ToolContext["sendMessage"]> = async () => "queued";
   const loaded = await load("");
   const given = await buildToolContext({ ...loaded, dirs: { ...loaded.dirs, data: join(root, "data"), cache: join(root, "cache") } }, join(root, "data"), "ada", {
-    dryRun: true, historyUpToDate: upToDate, deferEdit: defer, sendMessage: send,
+    dryRun: true, historyUpToDate: upToDate, deferEdit: defer,
   });
-  expect([given.dryRun, given.deferEdit, given.sendMessage]).toEqual([true, defer, send]);
+  expect([given.dryRun, given.deferEdit]).toEqual([true, defer]);
   await given.historyUpToDate?.();
   expect(asked).toEqual(["ada"]);
 });
@@ -560,4 +556,20 @@ test("a daemon that can't read its config says so, and why, and no longer makes 
   await writeFile(fine, "");
   expect(Object.keys(resolveStartup({ config: fine }, env)).sort()).toEqual(["configPath", "loaded", "web", "webSource"]);
   expect(await readdir(join(dir, "config")), "nothing is written beside the config").toEqual(["config.toml"]);
+});
+
+test("a config written for the wakes Shore had still loads: the old prompt parts are read under their new names and the settings wakes no longer have are passed over", async () => {
+  const { load, warned } = await sections();
+  const loaded = await load([
+    "prompt = [",
+    '  { workspace = "SOUL.md" },',
+    '  { shore = "thread" },',
+    '  { shore = "thread_pins" },',
+    "]",
+    "[wakes]", "enabled = true", "max_idle_wakes = 256", 'model = "anthropic:claude-x"', 'wake_cooldown = "10m"',
+    "[notifications]", 'push_topic = "ada"', 'push_every = "3h"', "",
+  ].join("\n"));
+  expect([loaded.app.prompt, loaded.app.wakes.enabled, warned]).toEqual([[{ workspace: "SOUL.md" }, { shore: "overview" }, { shore: "project" }], true, []]);
+  expect(await outcomeOf(load('[[prompt]]\nshore = "memory"\n'))).toThrow("prompt[0].shore must be overview, project");
+  expect(await outcomeOf(load("[wakes]\nmax_idle = 4\n"))).toThrow("unknown field `wakes.max_idle`");
 });

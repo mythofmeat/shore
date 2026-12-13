@@ -35,9 +35,9 @@ const dialog = () => document.body.querySelector("dialog");
 const title = () => dialog()?.querySelector("h2")?.textContent;
 const texts = () => [...dialog()?.querySelectorAll("p.form-text") ?? []].map((each) => each.textContent);
 const submit = () => document.body.querySelector<HTMLButtonElement>("dialog button[type=submit]");
-const LEFT_BEHIND = "what it posted in other threads, the commits it made that weren't pushed, the model sessions that held it, Claude Code's files for them, the calls captured from then on in its thread, sent pictures nothing else shows, and its lines in the wake log and the chat log database. Freed space is wiped, and this can't be undone.";
+const LEFT_BEHIND = "what it posted in other threads, the commits it made that weren't pushed, the model sessions that held it, Claude Code's files for them, the calls captured from then on in its thread, sent pictures nothing else shows, and its lines in the chat log database. Freed space is wiped, and this can't be undone.";
 
-const NOTHING_ELSE: Purged["removed"] = { messages: 1, wake_log: 0, sessions: 0, transcript_entries: 0, claude_code_files: 0, captures: 0, pictures: 0, commits: 0 };
+const NOTHING_ELSE: Purged["removed"] = { messages: 1, sessions: 0, transcript_entries: 0, claude_code_files: 0, captures: 0, pictures: 0, commits: 0 };
 
 test("each kind of purge asks first in its own words, can be called off, and says what to purge", async () => {
   const held = hold();
@@ -56,8 +56,7 @@ test("each kind of purge asks first in its own words, can be called off, and say
   await view.ask({ kind: "message", ref: "m2" });
   expect([title(), texts()]).toEqual(["Purge your message and the replies to it?", [`Your message goes with the replies to it, up to your next message, and everything they left behind: ${LEFT_BEHIND}`]]);
   await purgeIt();
-  await view.ask({ kind: "wake", ref: "m3" });
-  expect([title(), texts()]).toEqual(["Purge this wake?", [`The wake goes from the thread it ran in and from the wakes thread, with everything it left behind: ${LEFT_BEHIND}`]]);
+  await view.ask({ kind: "reply", ref: "m3" });
   await purgeIt();
   await view.ask({ kind: "segment", thread: "old", index: 2 });
   expect([title(), texts()]).toEqual(["Purge segment 2?", [`Every message in it goes, with everything they left behind: ${LEFT_BEHIND} The segment stays in the list, empty and excluded from search.`]]);
@@ -110,7 +109,7 @@ test("what was purged is listed with what was left and the later turns that read
       { thread: "old", deleted: ["o1"], segment: 0 },
       { thread: "side", deleted: [], segment: null },
     ],
-    removed: { messages: 4, wake_log: 1, sessions: 2, transcript_entries: 0, claude_code_files: 3, captures: 1, pictures: 2, commits: 1 },
+    removed: { messages: 4, sessions: 2, transcript_entries: 0, claude_code_files: 3, captures: 1, pictures: 2, commits: 1 },
     pushed: [pushed],
     moved: [{ repo: "/home/ada/notes", ref: "refs/heads/dev", from: "c".repeat(40), to: "d".repeat(40) }],
     readers: [
@@ -124,7 +123,7 @@ test("what was purged is listed with what was left and the later turns that read
   const items = (root: Element | null | undefined) => [...root?.querySelectorAll("li") ?? []].map((each) => each.textContent);
   expect([title(), items(dialog()?.querySelector(".purge-result > ul")), texts()[0]]).toEqual([
     "Purged", ["2 messages from “story”", "1 message from segment 0 of “old”", "1 message it posted in other threads"],
-    "Also removed 1 wake log line, 2 model sessions, 3 Claude Code files, 1 captured call, 2 sent pictures, 1 commit.",
+    "Also removed 2 model sessions, 3 Claude Code files, 1 captured call, 2 sent pictures, 1 commit.",
   ]);
   expect([section("Pushed commits")?.querySelector("h3")?.textContent, items(section("Pushed commits")), section("Pushed commits")?.querySelector("code")?.textContent]).toEqual([
     "Pushed, so left in place", [`/home/ada/notes · origin/main · aaaaaaaaaaaa..bbbbbbbbbbbb${String(pushUndo(pushed))}`], pushUndo(pushed),
@@ -150,8 +149,8 @@ test("a purge that took only what was asked lists just that, Done closes it, and
   await click(submit());
   await held[0]?.finish({ threads: [{ thread: "story", deleted: ["m1"], segment: null }], removed: NOTHING_ELSE, pushed: [], moved: [], readers: [] } satisfies Purged);
   expect([title(), dialog()?.querySelector(".purge-result")?.textContent]).toEqual(["Purged", "1 message from “story”"]);
-  await view.ask({ kind: "wake", ref: "m2" });
-  expect(title()).toBe("Purge this wake?");
+  await view.ask({ kind: "message", ref: "m2" });
+  expect(title()).toBe("Purge your message and the replies to it?");
   await click(submit());
   await held[1]?.finish({ threads: [{ thread: "story", deleted: ["m2"], segment: null }], removed: NOTHING_ELSE, pushed: [], moved: [], readers: [] } satisfies Purged);
   await click(button(document.body, "Done"));

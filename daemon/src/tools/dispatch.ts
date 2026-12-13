@@ -9,19 +9,11 @@ import { measuredSize, type ResultMeasure } from "./result_measure.ts";
 import type { ProcessStreams } from "./process.ts";
 import { decodeToolValue } from "./workspace_ops.ts";
 import { InvalidArgs, NotImplemented, ToolIoError, ToolTimedOut } from "./errors.ts";
-import type { TriggersView } from "../autonomy/trigger_loop.ts";
-import type { StartedSealedThread } from "./start_sealed_thread.ts";
-import type { StartThreadRequest } from "./start_thread.ts";
-import type { SendMessage } from "./send_message.ts";
-import type { CalledOff, Words } from "../autonomy/asked_list.ts";
-import type { WakeAsked, WakeInThreadRequest } from "./wake_in_thread.ts";
-import type { EditThreadRequest } from "./edit_thread.ts";
+import type { SelfActions } from "./self_actions.ts";
 import type { ToolInput } from "./workspace.ts";
 import { McpCancelled } from "../mcp/client.ts";
 import type { ImagesConfig, ToolsConfig } from "../config/app.ts";
 import type { MediaSupport } from "../llm/media_support.ts";
-import type { NewSealedThread } from "../engine/sealed.ts";
-import type { ThreadRecord } from "../engine/threads.ts";
 import type { Texts } from "../texts/texts.ts";
 import { selfRunner } from "./self_commands.ts";
 import { selfDesk, selfLauncherDir, type OpenSelfTurn } from "./self_desk.ts";
@@ -55,21 +47,7 @@ export interface ToolContext {
 
   mcpCall?: (name: string, input: unknown, signal?: AbortSignal) => Promise<unknown>;
 
-  triggers?: () => Promise<TriggersView>;
-
-  sendMessage?: SendMessage;
-
-  guide?: (input: ToolInput) => string;
-
-  wakeInThread?: (request: WakeInThreadRequest, words: Words) => WakeAsked;
-
-  callOffWake?: (number: number, words: Words) => CalledOff;
-
-  startThread?: (request: StartThreadRequest) => Promise<ThreadRecord>;
-
-  sealThread?: (request: NewSealedThread) => Promise<StartedSealedThread>;
-
-  editThread?: (request: EditThreadRequest) => Promise<ThreadRecord | undefined>;
+  self?: SelfActions;
 
   signal?: AbortSignal;
 }

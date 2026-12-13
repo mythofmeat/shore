@@ -187,8 +187,12 @@ describe("settings read by the rest of the daemon", () => {
 
 describe("the prompt list", () => {
   test("keeps its parts in order, each as the one thing it names, with workspace paths made plain and any model pattern kept", () => {
-    expect((parsed('[[prompt]]\nshore = "thread"\n[[prompt]]\nworkspace = "./workspace/notes//MAP.md"\nmodel = "gemini-4"\n[[prompt]]\nfile = "prompts/x.md"\nmodel = "^claude_agent:claude-(opus|fable)-5"\n') as { prompt: unknown }).prompt)
-      .toStrictEqual([{ shore: "thread" }, { workspace: "notes/MAP.md", model: "gemini-4" }, { file: "prompts/x.md", model: "^claude_agent:claude-(opus|fable)-5" }]);
+    expect((parsed('[[prompt]]\nshore = "overview"\n[[prompt]]\nworkspace = "./workspace/notes//MAP.md"\nmodel = "gemini-4"\n[[prompt]]\nfile = "prompts/x.md"\nmodel = "^claude_agent:claude-(opus|fable)-5"\n[[prompt]]\nshore = "project"\n') as { prompt: unknown }).prompt)
+      .toStrictEqual([{ shore: "overview" }, { workspace: "notes/MAP.md", model: "gemini-4" }, { file: "prompts/x.md", model: "^claude_agent:claude-(opus|fable)-5" }, { shore: "project" }]);
+  });
+
+  test("reads a part under its old name as the part it became: thread as the overview and thread_pins as the project", () => {
+    expect((parsed('[[prompt]]\nshore = "thread"\n[[prompt]]\nshore = "thread_pins"\n') as { prompt: unknown }).prompt).toStrictEqual([{ shore: "overview" }, { shore: "project" }]);
   });
 
   test("sends a part with a model pattern only to the models it matches somewhere in their provider:model_id", () => {
@@ -213,7 +217,8 @@ describe("the prompt list", () => {
     }
     expect(refusal("[[prompt]]\nworkspace = 3\n")).toEqual({ err: "invalid type: integer `3`, expected string", at: ["prompt", 0, "workspace"] });
     expect(refusal("[[prompt]]\nfile = 3\n")).toEqual({ err: "invalid type: integer `3`, expected string", at: ["prompt", 0, "file"] });
-    expect(refusal('[[prompt]]\nshore = "memory"\n')).toEqual({ err: "unknown variant `memory`, expected `thread` or `thread_pins`", at: ["prompt", 0, "shore"] });
+    expect(refusal("[[prompt]]\nshore = 3\n")).toEqual({ err: "invalid type: integer `3`, expected overview | project", at: ["prompt", 0, "shore"] });
+    expect(refusal('[[prompt]]\nshore = "memory"\n')).toEqual({ err: "unknown variant `memory`, expected `overview` or `project`", at: ["prompt", 0, "shore"] });
     expect(refusal('[[prompt]]\nfile = "a.md"\nwhen = "home"\n')).toEqual({ err: "unknown field `when`, expected one of `file`, `workspace`, `shore`, `model`", at: ["prompt", 0] });
     expect(refusal('[[prompt]]\nfile = "a.md"\nmodel = "gemini-(4"\n')).toEqual({ err: "`gemini-(4` is not a regular expression: missing )", at: ["prompt", 0, "model"] });
     expect(refusal('[[prompt]]\nfile = "a.md"\nmodel = 4\n')).toEqual({ err: "invalid type: integer `4`, expected string", at: ["prompt", 0, "model"] });

@@ -6,7 +6,9 @@ import {
   MAIN_THREAD,
   threadDirIn,
 } from "../config/dirs.ts";
-import { homeThreadIn, pinnedCommand, readThreadsIndexIn, threadRecord } from "../engine/threads.ts";
+import { homeThreadIn } from "../engine/threads.ts";
+import { pinnedCommand } from "../engine/projects.ts";
+import { isOverview, overviewOf, type Overview } from "../engine/overview.ts";
 
 import { asCharacterWorkspace, type CharacterWorkspace } from "../tools/character_workspace.ts";
 import { cutToBytes, MAX_THREAD_PINS_BYTES, byteSize, threadFilePromptText } from "../tools/thread_file_text.ts";
@@ -17,6 +19,7 @@ import { required } from "../util/required.ts";
 
 const THREAD_PINS_DIR = "thread_pins";
 const SNAPSHOT_MARK = ".snapshot";
+const OVERVIEW = ".overview";
 
 function snapshotFile(characterDir: string, thread: string, name: string): string | undefined {
   const { data, character } = characterScope(characterDir);
@@ -143,22 +146,61 @@ async function copyPromptVisibleFile(
   thread: string,
 ): Promise<void> {
   if (seedOnly && snapshotFile(characterDataDir, thread, path) !== undefined) return;
-  const pin = pinOf(path);
-  const content = pin === undefined
-    ? await workspaceFile(workspace, path)
-    : await pinContent(characterDataDir, workspace, pin);
+  const content = await workspaceFile(workspace, path);
   if (content !== undefined) keepSnapshotFile(characterDataDir, thread, path, content);
   else dropSnapshotFile(characterDataDir, thread, path);
 }
 
-async function snapshotFiles(characterDataDir: string, workspace: CharacterWorkspace, thread: string): Promise<string[]> {
-  const index = await readThreadsIndexIn(characterDataDir);
-  const pins = index === undefined ? [] : threadRecord(index, thread)?.pins ?? [];
-  return [...workspace.promptFiles, ...pins.map((pin) => `${THREAD_PINS_DIR}/${pin}`)];
+async function liveOverview(characterDataDir: string, thread: string): Promise<Overview> {
+  const { data, character } = characterScope(characterDataDir);
+  return await overviewOf(data, character, thread, Date.now());
 }
 
-function pinOf(snapshotPath: string): string | undefined {
-  return snapshotPath.startsWith(`${THREAD_PINS_DIR}/`) ? snapshotPath.slice(THREAD_PINS_DIR.length + 1) : undefined;
+function keptOverview(characterDataDir: string, thread: string): Overview | undefined {
+  try {
+    const parsed: unknown = JSON.parse(snapshotFile(characterDataDir, thread, OVERVIEW) ?? "");
+    return isOverview(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function writeOverview(characterDataDir: string, thread: string, seedOnly: boolean): Promise<Overview> {
+  const kept = seedOnly ? keptOverview(characterDataDir, thread) : undefined;
+  if (kept !== undefined) return kept;
+  const overview = await liveOverview(characterDataDir, thread);
+  keepSnapshotFile(characterDataDir, thread, OVERVIEW, JSON.stringify(overview));
+  return overview;
+}
+
+export async function loadOverview(characterDataDir: string, thread: string, refreshing: boolean): Promise<Overview> {
+  if (!refreshing && await activePromptSnapshotExists(characterDataDir, thread)) {
+    const kept = keptOverview(characterDataDir, thread);
+    if (kept !== undefined) return kept;
+  }
+  return await liveOverview(characterDataDir, thread);
+}
+
+async function copyProjectFile(
+  characterDataDir: string,
+  workspace: CharacterWorkspace,
+  pin: string,
+  seedOnly: boolean,
+  thread: string,
+): Promise<void> {
+  const path = `${THREAD_PINS_DIR}/${pin}`;
+  if (seedOnly && snapshotFile(characterDataDir, thread, path) !== undefined) return;
+  const content = await pinContent(characterDataDir, workspace, pin);
+  if (content !== undefined) keepSnapshotFile(characterDataDir, thread, path, content);
+  else dropSnapshotFile(characterDataDir, thread, path);
+}
+
+async function copySnapshot(characterDataDir: string, workspace: CharacterWorkspace, thread: string, seedOnly: boolean): Promise<void> {
+  const overview = await writeOverview(characterDataDir, thread, seedOnly);
+  await Promise.all([
+    ...workspace.promptFiles.map(async (path) => { await copyPromptVisibleFile(characterDataDir, workspace, path, seedOnly, thread); }),
+    ...(overview.here.project?.files ?? []).map(async (pin) => { await copyProjectFile(characterDataDir, workspace, pin, seedOnly, thread); }),
+  ]);
 }
 
 export async function ensureActivePromptSnapshot(
@@ -166,8 +208,7 @@ export async function ensureActivePromptSnapshot(
   workspace: CharacterWorkspace,
   thread = MAIN_THREAD,
 ): Promise<void> {
-  const paths = await snapshotFiles(characterDataDir, workspace, thread);
-  await Promise.all(paths.map(async (path) => { await copyPromptVisibleFile(characterDataDir, workspace, path, true, thread); }));
+  await copySnapshot(characterDataDir, workspace, thread, true);
   keepSnapshotFile(characterDataDir, thread, SNAPSHOT_MARK, "1");
 }
 
@@ -177,8 +218,7 @@ export async function refreshActivePromptSnapshot(
   thread = MAIN_THREAD,
 ): Promise<void> {
   keepSnapshotFile(characterDataDir, thread, SNAPSHOT_MARK, "1");
-  const paths = await snapshotFiles(characterDataDir, workspace, thread);
-  await Promise.all(paths.map(async (path) => { await copyPromptVisibleFile(characterDataDir, workspace, path, false, thread); }));
+  await copySnapshot(characterDataDir, workspace, thread, false);
 }
 
 export interface ThreadPin {

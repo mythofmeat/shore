@@ -89,11 +89,11 @@ async function lines(response: Response): Promise<Record<string, unknown>[]> {
 describe("running an operation over HTTP", () => {
   test("an automation key runs the operations it was given, with no Origin header, and nothing else", async () => {
     const place = await daemon();
-    const key = await automationKey(place, ["presence"]);
+    const key = await automationKey(place, ["halt"]);
 
-    const set = await post(place, "/api/op/presence", key.token, { on: ["at home"] });
+    const set = await post(place, "/api/op/halt", key.token, { on: true });
     expect(set.status).toBe(200);
-    expect(((await set.json()) as { statuses: { status: string }[] }).statuses.map((entry) => entry.status)).toEqual(["at home"]);
+    expect(((await set.json()) as { halted: boolean }).halted).toBe(true);
 
     for (const [path, body] of [["/api/op/status", {}], ["/api/devices/list", undefined], ["/api/login-code", undefined], ["/api/devices/automation", { name: "more", operations: ["status"] }]] as const) {
       const refused = await post(place, path, key.token, body);
@@ -104,13 +104,13 @@ describe("running an operation over HTTP", () => {
     expect(socket.status).toBe(403);
 
     expect((await post(place, "/api/devices/revoke", TOKEN, { id: key.id })).status).toBe(204);
-    const revoked = await post(place, "/api/op/presence", key.token, {});
+    const revoked = await post(place, "/api/op/halt", key.token, {});
     expect(revoked.status).toBe(401);
   });
 
   test("keys are kept on disk as digests, owner-only, and survive a restart of their store", async () => {
     const place = await daemon();
-    const key = await automationKey(place, ["presence", "status"], "Home Assistant");
+    const key = await automationKey(place, ["halt", "status"], "Home Assistant");
     const path = join(place.dataDir, DEVICES_FILE);
     const stored = await readFile(path, "utf8");
     expect(stored).not.toContain(key.token);
@@ -123,9 +123,9 @@ describe("running an operation over HTTP", () => {
     const place = await daemon();
     const refusals: [unknown, string][] = [
       [{ name: "Phone", operations: [] }, "Choose at least one operation the key may run"],
-      [{ name: "Phone", operations: ["no_such_operation", "presence"] }, "A key can't run no_such_operation"],
+      [{ name: "Phone", operations: ["no_such_operation", "halt"] }, "A key can't run no_such_operation"],
       [{ name: "Phone", operations: ["switch_thread"] }, "A key can't run switch_thread"],
-      [{ name: " ", operations: ["presence"] }, "Give the device a name of 1 to 64 characters, without control characters"],
+      [{ name: " ", operations: ["halt"] }, "Give the device a name of 1 to 64 characters, without control characters"],
       [{ name: "Phone" }, "Name the key and list the operations it may run"],
     ];
     for (const [body, message] of refusals) {
@@ -146,12 +146,12 @@ describe("running an operation over HTTP", () => {
 
   test("the device list marks only the asker as this one, and leaves out when a device was used until it has been", async () => {
     const place = await daemon();
-    const key = await automationKey(place, ["presence"]);
+    const key = await automationKey(place, ["halt"]);
     const listed = async (credential: string) => (await (await post(place, "/api/devices/list", credential)).json() as { devices: Record<string, unknown>[] }).devices;
     const byCli = await listed(TOKEN);
     expect(byCli.map((device) => [device["kind"], device["name"], device["current"]])).toEqual([["cli", "Test CLI", true], ["automation", "Phone", false]]);
-    expect(byCli[1]).toEqual({ id: key.id, kind: "automation", name: "Phone", created_at: byCli[1]?.["created_at"], operations: ["presence"], current: false });
-    expect((await post(place, "/api/op/presence", key.token, {})).status).toBe(200);
+    expect(byCli[1]).toEqual({ id: key.id, kind: "automation", name: "Phone", created_at: byCli[1]?.["created_at"], operations: ["halt"], current: false });
+    expect((await post(place, "/api/op/halt", key.token, {})).status).toBe(200);
     const after = (await listed(TOKEN))[1];
     expect([typeof after?.["last_used_at"], after?.["current"]]).toEqual(["number", false]);
     const signed = await post(place, "/api/login-code", TOKEN);
@@ -278,7 +278,7 @@ describe("what else a signed-in device can do", () => {
     const place = await daemon();
     const exported = await (await post(place, "/api/op/export_character", TOKEN, { character: "ada" })).json() as { transfer: string; bytes: number };
     const download = (credential: string) => fetch(`${place.origin}/api/transfers/${exported.transfer}`, { headers: { authorization: `Bearer ${credential}` } });
-    const key = await automationKey(place, ["presence"]);
+    const key = await automationKey(place, ["halt"]);
     expect((await download(key.token)).status).toBe(403);
     const got = await download(TOKEN);
     expect([got.status, got.headers.get("content-type")]).toEqual([200, "application/x-tar"]);
@@ -316,7 +316,7 @@ describe("what else a signed-in device can do", () => {
     }
     expect(heard()[0]).toEqual({ type: "ping" });
     await reader.cancel();
-    const key = await automationKey(place, ["presence"]);
+    const key = await automationKey(place, ["halt"]);
     for (const path of ["/api/events", "/api/hello"]) expect((await fetch(`${place.origin}${path}`, { headers: { authorization: `Bearer ${key.token}` } })).status).toBe(403);
     expect((await fetch(`${place.origin}/api/transfers`, { method: "POST", body: "x", headers: { authorization: `Bearer ${key.token}`, "content-type": "application/octet-stream" } })).status).toBe(403);
   });

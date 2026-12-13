@@ -1,0 +1,1 @@
+- #{{id}} {{when}}{{#if every}}, every {{every}}{{/if}}{{#if project}}, {{project}}{{/if}}: {{note}}

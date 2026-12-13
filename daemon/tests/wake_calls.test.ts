@@ -22,7 +22,7 @@ async function install(): Promise<{ data: string; path: string }> {
   return { data, path: databasePath(data) };
 }
 
-test("a ledger from before calls recorded their trigger gains the column when it is opened, and records with it", async () => {
+test("a ledger from before calls recorded what woke them gains the column when it is opened, so the history index can still read it, and records go on", async () => {
   const { path } = await install();
   const old = new Database(path);
   old.run("ALTER TABLE calls DROP COLUMN wake_trigger");
@@ -30,14 +30,14 @@ test("a ledger from before calls recorded their trigger gains the column when it
   const ledger = Ledger.open(path);
   try {
     ledger.record({
-      provider: "anthropic", model: "claude-x", call_type: "wake", character: "ada", finish_reason: "end_turn", thinking_enabled: false, trigger: "lamp",
+      provider: "anthropic", model: "claude-x", call_type: "wake", character: "ada", finish_reason: "end_turn", thinking_enabled: false,
       usage: { input_tokens: 1, output_tokens: 1, cache_read_tokens: 0, cache_creation_tokens: 0 }, timing: { total_ms: 1, time_to_first_token_ms: 1 },
     });
     ledger.record({
       provider: "anthropic", model: "claude-x", call_type: "message", character: "ada", finish_reason: "end_turn", thinking_enabled: false,
       usage: { input_tokens: 1, output_tokens: 1, cache_read_tokens: 0, cache_creation_tokens: 0 }, timing: { total_ms: 1, time_to_first_token_ms: 1 },
     });
-    expect(ledger.database.query("SELECT call_type, wake_trigger FROM calls ORDER BY id").values()).toEqual([["wake", "lamp"], ["message", null]]);
+    expect(ledger.database.query("SELECT call_type, wake_trigger FROM calls ORDER BY id").values()).toEqual([["wake", null], ["message", null]]);
   } finally {
     ledger.close();
   }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { BackgroundModelTarget, ModelInfoResult, ModelPreferenceScope, ModelSettingSchemaEntry, ModelSettingsDetail } from "../../protocol/operations.ts";
+import type { ModelInfoResult, ModelPreferenceScope, ModelSettingSchemaEntry, ModelSettingsDetail } from "../../protocol/operations.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { modelSettingControl } from "../model_forms.ts";
 import { IconButton, Spinner } from "../ui/controls.tsx";
@@ -11,20 +11,14 @@ import { SettingRow, SettingsSection } from "./layout.tsx";
 import { NeedsCharacter, useAction, useOperation } from "./shared.tsx";
 import { sourceLabel } from "./format.ts";
 
-type Inspect = ModelTarget | { kind: "model"; name: string };
+type Inspect = { kind: "character" } | { kind: "model"; name: string };
 
-function inspectArgs(target: Inspect): { name?: string; background_task?: BackgroundModelTarget } {
-  return target.kind === "model" ? { name: target.name } : targetArgs(target);
+function inspectArgs(target: Inspect): { name?: string } {
+  return target.kind === "model" ? { name: target.name } : {};
 }
 
-function targetArgs(target: ModelTarget): { background_task?: BackgroundModelTarget } {
-  return target.kind === "background" ? { background_task: target.task } : {};
-}
-
-
-function targetKey(target: Inspect): string {
-  if (target.kind === "model") return `model:${target.name}`;
-  return target.kind === "background" ? `background:${target.task}` : target.kind;
+function inspectValue(target: Inspect): string {
+  return target.kind === "model" ? `model:${target.name}` : "character";
 }
 
 const SETTING_LABELS: Readonly<Record<string, string>> = {
@@ -52,7 +46,7 @@ function ModelDetails({ info }: { info: ModelInfoResult }) {
   return <dl className="kv">{rows.filter(([, value]) => value !== null && value !== undefined).map(([label, value]) => <div key={label} className="kv-row"><dt>{label}</dt><dd className={label === "Model ID" || label === "Base URL" || label === "API key variable" ? "mono" : ""}>{display(value)}</dd></div>)}</dl>;
 }
 
-function SamplerRow({ entry, detail, scope, target, saved }: { entry: ModelSettingSchemaEntry; detail: ModelSettingsDetail; scope: ModelPreferenceScope; target: ModelTarget; saved: () => void }) {
+function SamplerRow({ entry, detail, scope, saved }: { entry: ModelSettingSchemaEntry; detail: ModelSettingsDetail; scope: ModelPreferenceScope; saved: () => void }) {
   const stored = (scope === "global" ? detail.saved_global : detail.saved_character)?.[entry.key];
   const [value, setValue] = useState<unknown>(stored);
   const [busy, setBusy] = useState(false);
@@ -64,14 +58,14 @@ function SamplerRow({ entry, detail, scope, target, saved }: { entry: ModelSetti
   const save = async (next: unknown) => {
     setBusy(true);
     try {
-      const result = await workspace.actions.run("set_model_setting", { key: entry.key, scope, value: next === undefined ? null : next, name: detail.model, ...targetArgs(target) });
+      const result = await workspace.actions.run("set_model_setting", { key: entry.key, scope, value: next === undefined ? null : next, name: detail.model });
       if (result.warning !== undefined) toasts.show(result.warning, "error"); else toasts.show(next === undefined ? `${settingLabel(entry.key)} reset` : `${settingLabel(entry.key)} saved`);
       saved();
     } catch (failure) { toasts.show(errorText(failure), "error"); } finally { setBusy(false); }
   };
   const [scopes, setScopes] = useState<string>();
   const where = () => void run(async () => {
-    const result = await workspace.actions.run("model_settings", { key: entry.key, name: detail.model, ...targetArgs(target) });
+    const result = await workspace.actions.run("model_settings", { key: entry.key, name: detail.model });
     if (!("setting_schema" in result)) return undefined;
     const global = result.saved_global?.[entry.key];
     const own = result.saved_character?.[entry.key];
@@ -91,10 +85,10 @@ function savedFor(detail: ModelSettingsDetail, scope: ModelPreferenceScope, key:
   return (scope === "global" ? detail.saved_global : detail.saved_character)?.[key] !== undefined;
 }
 
-function ModelSettings({ target, state }: { target: ModelTarget; state: ChromeSnapshot }) {
+function ModelSettings({ state }: { state: ChromeSnapshot }) {
   const [scope, setScope] = useState<ModelPreferenceScope>("character");
   const [version, setVersion] = useState({});
-  const { data, error } = useOperation(state, "model_settings", targetArgs(target), [targetKey(target), version]);
+  const { data, error } = useOperation(state, "model_settings", {}, [version]);
   const detail = data !== undefined && "setting_schema" in data ? data : undefined;
   return <SettingsSection title={detail === undefined ? "Model settings" : `Settings for ${shortModel(detail.model)}`} description="Only the settings this model’s provider uses. Empty fields use the model’s configured value."
     actions={<div className="segmented" role="radiogroup" aria-label="Save settings for">
@@ -103,7 +97,7 @@ function ModelSettings({ target, state }: { target: ModelTarget; state: ChromeSn
     </div>}>
     {error === "" ? null : <p className="form-error" role="alert">{error}</p>}
     {detail === undefined ? error === "" ? <Spinner label="Loading model settings" /> : null : <div className="rows">
-      {detail.setting_schema.filter((entry) => entry.applicability !== "rejected" && (entry.applicability !== "ignored" || savedFor(detail, scope, entry.key))).map((entry) => <SamplerRow key={`${entry.key}:${scope}`} entry={entry} detail={detail} scope={scope} target={target} saved={() => { setVersion({}); }} />)}
+      {detail.setting_schema.filter((entry) => entry.applicability !== "rejected" && (entry.applicability !== "ignored" || savedFor(detail, scope, entry.key))).map((entry) => <SamplerRow key={`${entry.key}:${scope}`} entry={entry} detail={detail} scope={scope} saved={() => { setVersion({}); }} />)}
     </div>}
   </SettingsSection>;
 }
@@ -113,12 +107,12 @@ export function ModelsPage({ state }: { state: ChromeSnapshot }) {
   const changed = async () => { workspace.noteActiveModel((await reload()).active ?? null); };
   const [picker, setPicker] = useState<{ target: ModelTarget; current: string | null } | null>(null);
   const [inspect, setInspect] = useState<Inspect>({ kind: "character" });
-  const info = useOperation(state, "model_info", inspectArgs(inspect), [targetKey(inspect), listing]);
+  const info = useOperation(state, "model_info", inspectArgs(inspect), [listing]);
   if (state.character === null) return <NeedsCharacter />;
   const thread = state.threads.find((item) => item.id === state.thread);
   const role = (name: string) => listing?.roles.find((item) => item.role === name);
   const chat = role("chat");
-  const row = (target: ModelTarget, model: string | null | undefined, source: string | null | undefined) => <SettingRow key={targetKey(target)} label={targetLabel(target, state.character)} description={sourceLabel(source, state.character)}>
+  const row = (target: ModelTarget, model: string | null | undefined, source: string | null | undefined) => <SettingRow key={target.kind} label={targetLabel(target, state.character)} description={sourceLabel(source, state.character)}>
     <button type="button" className="select-button" onClick={() => setPicker({ target, current: model ?? null })}><span className="mono">{model ?? "Not set"}</span></button>
   </SettingRow>;
   return <>
@@ -129,22 +123,17 @@ export function ModelsPage({ state }: { state: ChromeSnapshot }) {
         {state.thread === null ? null : row({ kind: "thread" }, thread?.chat_model ?? null, thread?.chat_model === undefined ? `thread-default` : `thread ${state.thread}`)}
       </div>
     </SettingsSection>
-    <SettingsSection title="Wakes" description="Wakes can use a different model or settings from chat.">
-      <div className="rows">
-        {(["wake"] as const).map((task) => { const item = role(task); return row({ kind: "background", task }, item?.model, item?.source); })}
-      </div>
-    </SettingsSection>
-    <SettingsSection title="Model details" actions={<select className="select" aria-label="Show details for" value={targetKey(inspect)} onChange={(event) => {
+    <SettingsSection title="Model details" actions={<select className="select" aria-label="Show details for" value={inspectValue(inspect)} onChange={(event) => {
       const value = event.target.value;
-      setInspect(value === "character" ? { kind: "character" } : value.startsWith("background:") ? { kind: "background", task: value.slice(11) as "wake" } : { kind: "model", name: value.slice(6) });
+      setInspect(value === "character" ? { kind: "character" } : { kind: "model", name: value.slice(6) });
     }}>
-      <option value="character">Chat</option><option value="background:wake">Wakes</option>
+      <option value="character">Chat</option>
       <optgroup label="Any model">{flattenModels(listing).map((model) => <option key={model.qualified_name} value={`model:${model.qualified_name}`}>{model.qualified_name}</option>)}</optgroup>
     </select>}>
       {info.error === "" ? null : <p className="form-error" role="alert">{info.error}</p>}
       {info.data === undefined ? info.error === "" ? <Spinner label="Loading model details" /> : null : <div className="rows padded"><p className="setting-label mono">{info.data.qualified_name}</p><ModelDetails info={info.data} /></div>}
     </SettingsSection>
-    {inspect.kind === "model" ? null : <ModelSettings key={targetKey(inspect)} target={inspect} state={state} />}
+    {inspect.kind === "model" ? null : <ModelSettings state={state} />}
     {picker === null ? null : <ModelPicker state={state} target={picker.target} current={picker.current} scopes={false} close={() => setPicker(null)} changed={changed} />}
   </>;
 }

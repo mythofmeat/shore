@@ -3,30 +3,14 @@ import { abbreviateModel, formatDurationMs, painted, screenOf, type Screen } fro
 import { field, listed, natural, present, signed, text, textOr, whole } from "./fields.ts";
 import { connect } from "./session.ts";
 import { flag, optional, text as given, U32_MAX, wholeNumber, type CommandSpec, type Invocation, type OptionSpec } from "./spec.ts";
-import { printJson, type Tone } from "./terminal.ts";
-import { formatTime, parseTimestamp } from "./transcript.ts";
+import { printJson } from "./terminal.ts";
+import { parseTimestamp } from "./transcript.ts";
 import { bytes, count, empty, note, padEnd, section } from "./vocab.ts";
 
 const CALL_BODY_PREVIEW = 4000;
 const DIFF_CHUNK_PREVIEW = 1200;
-const TOOL_INPUT_PREVIEW = 200;
-const RESULT_PREVIEW = 600;
-const ENTRY = " ".repeat(16);
 const ID_LIMIT = Number.MAX_SAFE_INTEGER;
 const DIFF_FILLER = /^[,[\] \n]*$/;
-
-const EVENT_TONES: Readonly<Record<string, Tone>> = {
-  tick_fired: "active",
-  message_sent: "good",
-  wake: "good",
-  recap_written: "good",
-  message_skipped: "muted",
-  tool_use: "active",
-  dormant: "bad",
-  call_failed: "bad",
-  recap_missing: "warn",
-  budget_paused: "warn",
-};
 
 const MERGED_FIELDS: ReadonlyMap<string, string> = new Map([
   ["text", "text"],
@@ -41,17 +25,6 @@ function cut(body: string, max: number): string {
 
 function flattened(body: string, max: number): string {
   return cut(body.replaceAll("\n", " "), max);
-}
-
-function stamper(raw: number): (stamp: string) => string {
-  let previous: string | undefined;
-  return (stamp) => {
-    const date = parseTimestamp(stamp);
-    if (date === undefined) return Array.from(stamp).slice(0, raw).join("");
-    const shown = formatTime(date, previous);
-    previous = date.toDateString();
-    return shown;
-  };
 }
 
 function served(data: unknown): string {
@@ -184,43 +157,6 @@ export function callLogText(screen: Screen, data: unknown): string {
     + note(screen, "`shore trace calls <id>` shows one in full");
 }
 
-function transcriptEntry(screen: Screen, entry: unknown, stamp: (stamp: string) => string): string {
-  const inner = field(entry, "entry");
-  let drawn = `${painted(screen, "muted", `  ${padEnd(stamp(text(entry, "ts")), 14)}`)}${painted(screen, "active", `${textOr(entry, "call_type", "?")}#${String(whole(entry, "iteration"))}`)}${painted(screen, "thinking", `  ${served(entry)}`)}\n`
-    + `${painted(screen, "muted", `${ENTRY}${text(entry, "finish_reason")} · ${tokens(field(entry, "usage"))}`)}\n`;
-  for (const block of listed(inner, "reasoning")) {
-    if (typeof block === "string") drawn += `${painted(screen, "active", `${ENTRY}reasoning: `)}${block.trim()}\n`;
-  }
-  const said = text(inner, "text").trim();
-  if (said !== "") drawn += `${painted(screen, "heading", `${ENTRY}text: `)}${said}\n`;
-  for (const tool of listed(inner, "tool_calls")) {
-    const failed = field(tool, "is_error") === true;
-    drawn += `${painted(screen, failed ? "bad" : "active", `${ENTRY}tool ${textOr(tool, "name", "?")}${failed ? " (error)" : ""}: `)}${flattened(JSON.stringify(field(tool, "input") ?? null), TOOL_INPUT_PREVIEW)}\n`
-      + `${painted(screen, "muted", `${ENTRY}  → ${flattened(text(tool, "output"), RESULT_PREVIEW)}`)}\n`;
-  }
-  return `${drawn}\n`;
-}
-
-export function transcriptText(screen: Screen, data: unknown): string {
-  const heading = section(screen, `${textOr(data, "source", "wake")} transcript`, textOr(data, "character", "?"));
-  if (field(data, "enabled") === false) return heading + empty(screen, "call capture is turned off");
-  const entries = listed(data, "entries");
-  if (entries.length === 0) return heading + empty(screen, "no wakes recorded yet");
-  const stamp = stamper(16);
-  return heading + entries.map((entry) => transcriptEntry(screen, entry, stamp)).join("");
-}
-
-export function wakeLogText(screen: Screen, data: unknown): string {
-  const events = listed(data, "events");
-  if (events.length === 0) return section(screen, "wake events") + empty(screen, "no wake events");
-  const stamp = stamper(8);
-  const rows = events.map((event) => {
-    const kind = textOr(event, "kind", "?");
-    return `${painted(screen, "muted", `  ${padEnd(stamp(text(event, "timestamp")), 16)}`)}${painted(screen, EVENT_TONES[kind] ?? "heading", padEnd(kind, 18))}${text(event, "detail")}\n`;
-  });
-  return `${section(screen, "wake events", events.length === 1 ? "1 event" : `${String(events.length)} events`)}${rows.join("")}`;
-}
-
 function clockTime(stamp: string): string {
   const date = parseTimestamp(stamp);
   if (date === undefined) return Array.from(stamp).slice(0, 8).join("");
@@ -285,7 +221,7 @@ const JSON_OPTION: OptionSpec = { long: "json", help: "Output raw JSON" };
 
 export const TRACE: CommandSpec = {
   name: "trace",
-  about: "Show model calls, wakes and errors",
+  about: "Show model calls and errors",
   commands: [
     {
       name: "calls",
@@ -301,18 +237,6 @@ export const TRACE: CommandSpec = {
         JSON_OPTION,
       ],
       run: traceCalls,
-    },
-    {
-      name: "wakes",
-      about: "Show what each wake thought and did, and the model it ran on",
-      options: [countOption("How many entries to show"), JSON_OPTION],
-      run: (invocation) => show(invocation, "transcript", { source: "wake", count: counted(invocation) }, transcriptText),
-    },
-    {
-      name: "events",
-      about: "Show when the character woke, went dormant, or saw you come back",
-      options: [countOption("How many events to show"), JSON_OPTION],
-      run: (invocation) => show(invocation, "wake_log", { count: counted(invocation) }, wakeLogText),
     },
     {
       name: "errors",

@@ -1,1 +1,0 @@
-- `{{thread}}` "{{label}}", opens {{opens}}

@@ -24,11 +24,11 @@ export async function runIdleCompaction(
       `shore: idle compaction for ${character} failed, will retry on the next idle tick: ` +
         String(e),
     );
-    return { events: [], failed: e instanceof Error ? e.message : String(e) };
+    return { failed: e instanceof Error ? e.message : String(e) };
   }
 
-  if (completion.kind !== "completed") return { events: [], failed: `Compaction skipped: ${completion.reason}` };
+  if (completion.kind !== "completed") return { failed: `Compaction skipped: ${completion.reason}` };
   const retained = completion.retained;
   shoreLog.info(`shore: idle compaction complete for ${character}, state reset (retained=${retained})`);
-  return { turnCount: retained, events: [] };
+  return { turnCount: retained };
 }

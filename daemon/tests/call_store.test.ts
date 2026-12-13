@@ -9,6 +9,7 @@ import { CallStore, ZERO_USAGE, type CallRecord, type HttpExchangeRecord, type P
 import { required } from "../src/util/required.ts";
 import { transparentPng } from "./support/test_images.ts";
 import { testTmp } from "./support/tmp.ts";
+import { oldTranscript } from "./support/old_transcripts.ts";
 
 const MIB_32 = 33_554_432;
 const at = (second: number): Date => new Date(Date.UTC(2026, 10, 17, 12, 0, second));
@@ -100,9 +101,8 @@ describe("recording", () => {
   test("each record gives back the id it is listed under", () => {
     const store = CallStore.openInMemory();
     const call = recorded(store);
-    const transcript = store.recordTranscript({ ts: at(1), source: "wake", character: "ada", iteration: 0, usage: ZERO_USAGE, entry_json: "{}" });
     const wire = [store.recordHttpCall(exchange()), store.recordHttpCall(exchange({ seq: 1 }))];
-    expect([store.getCall(call)?.id, store.queryTranscripts("wake", "ada", 0).map((row) => row.id), store.httpCallsFor("call-1").map((row) => row.id)]).toEqual([call, [transcript], wire]);
+    expect([store.getCall(call)?.id, store.httpCallsFor("call-1").map((row) => row.id)]).toEqual([call, wire]);
     expect(wire[1]).toBe((wire[0] ?? 0) + 1);
   });
 
@@ -124,14 +124,6 @@ describe("recording", () => {
     expect([store.getCall(odd)?.usage, store.getCall(odd)?.duration_ms, store.getCall(quick)?.duration_ms, store.getCall(late)?.duration_ms]).toEqual([
       { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 5 }, null, 0, 0,
     ]);
-  });
-
-  test("a transcript entry reads back parsed with its usage, or as its text when it isn't JSON", () => {
-    const store = CallStore.openInMemory();
-    const usage = { input_tokens: 1, output_tokens: 2, cache_read_tokens: 3, cache_write_tokens: 4 };
-    store.recordTranscript({ ts: at(1), source: "wake", character: "ada", iteration: 0, usage, entry_json: '{"said":"hi"}' });
-    store.recordTranscript({ ts: at(2), source: "wake", character: "ada", iteration: 1, usage: ZERO_USAGE, entry_json: "not json" });
-    expect(store.queryTranscripts("wake", "ada", 0).map((row) => [row.entry, row.usage])).toEqual([["not json", ZERO_USAGE], [{ said: "hi" }, usage]]);
   });
 
   test("an exchange that got no reply lists no reply headers or body", () => {
@@ -323,7 +315,7 @@ describe("forgetting a character", () => {
   test("removes its calls, transcripts and exchanges, says how many, and clears the payloads and chunks only they used", () => {
     const store = CallStore.openInMemory();
     recorded(store, { request_body: request(["ada's own"]) });
-    store.recordTranscript({ ts: at(1), source: "wake", character: "ada", iteration: 0, usage: ZERO_USAGE, entry_json: "{}" });
+    oldTranscript(store, { ts: at(1), source: "wake", character: "ada", iteration: 0, entry_json: "{}" });
     store.recordHttpCall(exchange({ request_body: encode("ada's wire") }));
     recorded(store, { call_id: "call-2", character: "bo", request_body: request(["bo's"]) });
     expect(store.forgetCharacter("ada")).toBe(3);

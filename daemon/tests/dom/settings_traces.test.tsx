@@ -18,8 +18,6 @@ const exchange = (id: number, extra: Record<string, unknown> = {}) => ({
 });
 const message = (id: string, role: string, content: string) => ({ msg_id: id, role, content, images: [], content_blocks: [], timestamp: DAY });
 const page = (messages: unknown[], total: number) => ({ messages, cursor: 0, next_before: 0, has_more_before: false, total_turns: total, segment: null, previous_segment: null, next_segment: null });
-const transcript = (source: string, entries: unknown[], enabled = true) => ({ enabled, source, entries });
-const row = (id: number, extra: Record<string, unknown> = {}) => ({ id, ts: DAY, source: "wake", character: "ada", call_type: "wake", iteration: 2, model: "opus", provider: "anthropic", finish_reason: "end_turn", usage, entry: { said: "hello" }, ...extra });
 
 async function traces(character: string | null = "ada", thread: string | null = "story") {
   const { TracesPage } = await import("../../src/browser/settings/Traces.tsx");
@@ -53,8 +51,8 @@ describe("the traces page", () => {
     const none = await traces(null);
     expect([none.host.textContent, asked(before)]).toEqual(["Choose a character in the sidebar first; these settings belong to a character.", []]);
     const view = await traces();
-    expect(view.host.querySelector(":scope > .settings-description")?.textContent).toBe("Stored diagnostics for ada: model calls, background activity and errors.");
-    const names = ["Model calls", "Thread log", "Wake transcript", "Wake events", "Errors"];
+    expect(view.host.querySelector(":scope > .settings-description")?.textContent).toBe("Stored diagnostics for ada: model calls, the thread log and errors.");
+    const names = ["Model calls", "Thread log", "Errors"];
     expect([...view.host.querySelectorAll("[role=tab]")].map((item) => item.textContent)).toEqual(names);
     const selected = () => names.map((name) => button(view.host, name).getAttribute("aria-selected"));
     expect(names.map((name) => button(view.host, name).hasAttribute("aria-checked")), "a tab is selected, not checked").toEqual(names.map(() => false));
@@ -67,8 +65,7 @@ describe("the traces page", () => {
     }
     expect(selected().at(-1)).toBe("true");
     expect(reads).toEqual([
-      [["call_log", { count: 25 }]], [["log", { turns: 10 }]], [["transcript", { count: 25 }]],
-      [["wake_log", { count: 25 }]], [["error_log", { count: 25 }]],
+      [["call_log", { count: 25 }]], [["log", { turns: 10 }]], [["error_log", { count: 25 }]],
     ]);
   });
 
@@ -195,31 +192,11 @@ describe("the traces page", () => {
     expect(asked(before)).toEqual([["log", { turns: 10 }], ["log", { turns: 25 }], ["log", { turns: 25, role: "assistant" }], ["log", { turns: 25, role: "assistant" }]]);
   });
 
-  test("wake transcripts show each round, or say they are off or empty", async () => {
-    const time = await formats();
-    const answers: unknown[] = [transcript("wake", [row(1), row(2, { model: null, finish_reason: null })]), transcript("wake", [], false), transcript("wake", [row(3)])];
-    app.answer((request) => request["name"] === "transcript" ? answers.shift() : undefined);
-    const view = await traces();
-    const before = app.socket().sent.length;
-    const rounds = () => [...view.host.querySelectorAll(".settings-section details.payload")].map((item) => [item.querySelector("summary")?.textContent, item.querySelector("dd")?.textContent]);
-    await tab(view.host, "Wake transcript");
-    expect([rounds(), empty(view.host)]).toEqual([[[`${time(DAY)} · round 2 · opus · end_turn`, "hello"], [`${time(DAY)} · round 2 · ? · `, "hello"]], []]);
-    const count = () => view.host.querySelector("select[aria-label='Entries to show']");
-    await type(count(), "10");
-    await settle();
-    expect([rounds(), empty(view.host)]).toEqual([[], ["Wake transcripts are off.", "No wake calls yet."]]);
-    await type(count(), "50");
-    await settle();
-    expect([rounds().length, empty(view.host)]).toEqual([1, []]);
-    expect(asked(before)).toEqual([["transcript", { count: 25 }], ["transcript", { count: 10 }], ["transcript", { count: 50 }]]);
-  });
-
-  test("wake events and errors are tables, with API key fallbacks only when there were some", async () => {
+  test("errors are a table, with API key fallbacks only when there were some", async () => {
     const time = await formats();
     const error = (text: string) => ({ timestamp: DAY, error_type: "provider", message: text, context: "turn 4" });
     const fallback = (extra: Record<string, unknown> = {}) => ({ timestamp: DAY, provider: "anthropic", model: "opus", character: "ada", from_key: "main", kind: "rate_limit", reason: "429", ...extra });
     const answers: Record<string, unknown[]> = {
-      wake_log: [{ events: [{ timestamp: DAY, kind: "message_sent", detail: "said hi" }] }, { events: [] }],
       error_log: [
         { errors: { count: 1, recent: [error("boom")] }, key_fallbacks: { count: 2, recent: [fallback({ to_key: "spare" }), fallback()] } },
         { errors: { count: 0, recent: [] }, key_fallbacks: { count: 0, recent: [] } },
@@ -228,13 +205,8 @@ describe("the traces page", () => {
     };
     app.answer((request) => answers[String(request["name"])]?.shift());
     const view = await traces();
-    await tab(view.host, "Wake events");
     const heads = () => [...view.host.querySelectorAll(".settings-section thead")].map((head) => head.textContent);
-    expect([heads(), cells(view.host), empty(view.host)]).toEqual([["WhenEventDetail"], [[time(DAY), "message sent", "said hi"]], []]);
     const count = () => view.host.querySelector("select[aria-label='Entries to show']");
-    await type(count(), "10");
-    await settle();
-    expect([cells(view.host), empty(view.host)]).toEqual([[], ["No wake events yet."]]);
     await tab(view.host, "Errors");
     expect([heads(), view.host.querySelector(".tool-label")?.textContent, empty(view.host)]).toEqual([["WhenTypeMessageContext", "WhenProviderModelFrom → toReason"], "API key fallbacks", []]);
     const tables = () => [...view.host.querySelectorAll(".settings-section .table-wrap")].map((wrap) => cells(wrap));
@@ -254,10 +226,10 @@ describe("the traces page", () => {
     app.answer((request) => { if (!["list_threads", "discover_operations", "list_characters"].includes(String(request["name"]))) throw new Error(`no ${String(request["name"])}`); return undefined; });
     const view = await traces();
     const alerts: unknown[] = [view.host.querySelector("[role=alert]")?.textContent];
-    for (const name of ["Thread log", "Wake transcript", "Wake events", "Errors"]) {
+    for (const name of ["Thread log", "Errors"]) {
       await tab(view.host, name);
       alerts.push(view.host.querySelector("[role=alert]")?.textContent);
     }
-    expect(alerts).toEqual(["no call_log", "no log", "no transcript", "no wake_log", "no error_log"]);
+    expect(alerts).toEqual(["no call_log", "no log", "no error_log"]);
   });
 });

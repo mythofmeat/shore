@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { afterCommand, type DispatchContext } from "../src/handler/command_dispatch.ts";
 import { CharacterConfigError } from "../src/characters.ts";
-import { ArchivedThreadError, FeedThreadError, ImagesUnsupportedError, NoModelError, RespondsToError, WakesThreadError, WakeTurnError } from "../src/handler/setup.ts";
+import { ArchivedThreadError, ImagesUnsupportedError, NoModelError } from "../src/handler/setup.ts";
 import { NothingToReplaceError, UnknownTagError } from "../src/handler/attempts.ts";
 import { MessageHandler, withRid, type GenerationParams, type HandlerRegistry, type MessageHandlerDeps } from "../src/handler/router.ts";
 import type { ClientMessage, Command } from "../src/protocol/client.ts";
@@ -656,10 +656,6 @@ describe("replies", () => {
     const failures: Array<readonly [unknown, ErrorCode, string, number | undefined]> = [
       [new NoModelError("no model chosen"), "invalid_request", "no model chosen", undefined],
       [new ImagesUnsupportedError("chat.x", 2), "invalid_request", "chat.x does not accept images, so the 2 attachments were not sent. Switch to a vision-capable model and send again.", undefined],
-      [new WakeTurnError("ada"), "invalid_request", "The last turn here is a wake of ada's own, not a reply to you, so there is nothing to regenerate. Write to ada instead.", undefined],
-      [new WakesThreadError("ada", "wakes"), "invalid_request", "\"wakes\" is where Shore keeps the working from ada's wakes, so you can read it but not write there. Write to ada in another thread.", undefined],
-      [new FeedThreadError("ada", "lamp"), "invalid_request", "\"lamp\" is one of ada's scheduled conversations, so you can read it but not write there. To answer one of its messages, respond to it in a chat thread.", undefined],
-      [new RespondsToError("That message is gone."), "invalid_request", "That message is gone.", undefined],
       [new ArchivedThreadError("ada", "garden"), "invalid_request", "\"garden\" is archived, so you can read it but not write there. Unarchive it to write to ada there again.", undefined],
       [new NothingToReplaceError(), "invalid_request", "There's no reply here to give a reason about. Regenerate without one, or write to the character instead.", undefined],
       [new UnknownTagError("rude", [], "dislike_tags"), "invalid_request", "\"rude\" isn't one of your dislike tags: marks.dislike_tags in your config is empty. Add it to marks.dislike_tags to use it.", undefined],
@@ -1243,5 +1239,32 @@ describe("commands", () => {
     await h.handler.run(routes());
     expect(names(required(h.frames.get(1)))).toEqual(["status", "tools"]);
     expect(h.handler.queuedSessionCount).toBe(0);
+  });
+});
+
+describe("wakes", () => {
+  test("a wake is the character's own message in its thread, shows as a wake while it runs, and ends when its reply does", async () => {
+    const { promise: replied, resolve: reply } = Promise.withResolvers<void>();
+    const h = harness(["ada"], 1, async () => { await replied; });
+    let ended = false;
+    const waking = h.handler.startWake("ada", "garden", "It's time to water the beans", 60_000).then(() => { ended = true; });
+    await Bun.sleep(5);
+    const [params] = h.started;
+    expect([params?.body, params?.regen, params?.charName, params?.meta.session.selectedThread, params?.meta.session.clientType]).toEqual([
+      { rid: null, text: "It's time to water the beans", stream: true, images: [], image_data: [], autonomous: true }, false, "ada", "garden", "wake",
+    ]);
+    expect(h.handler.activeGenerations()).toEqual([{ character: "ada", thread: "garden", startedAt: expect.any(Number) as number, wake: true }]);
+    expect(ended).toBe(false);
+    reply();
+    await waking;
+    expect(h.handler.activeGenerations()).toEqual([]);
+  });
+
+  test("a wake that runs past its time limit is stopped", async () => {
+    const h = harness(["ada"], 1);
+    const started = performance.now();
+    await h.handler.startWake("ada", "garden", "It's time", 30);
+    expect(performance.now() - started).toBeGreaterThanOrEqual(25);
+    expect(h.started[0]?.signal.aborted).toBe(true);
   });
 });

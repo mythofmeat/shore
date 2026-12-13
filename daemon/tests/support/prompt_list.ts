@@ -4,9 +4,9 @@ export const PROMPT_LIST: readonly PromptPart[] = [
   { workspace: "TOOLS.md" },
   { workspace: "SOUL.md" },
   { workspace: "USER.md" },
-  { shore: "thread" },
+  { shore: "overview" },
   { workspace: "MEMORY.md" },
-  { shore: "thread_pins" },
+  { shore: "project" },
 ];
 
 export const PROMPT_LIST_TOML = PROMPT_LIST.map((part) => {

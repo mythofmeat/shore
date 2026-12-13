@@ -7,11 +7,10 @@ import { Dialog, Spinner } from "../ui/controls.tsx";
 import { workspace } from "../app/state.ts";
 import { SettingsSection } from "./layout.tsx";
 import { formatNumber, formatTime, Loading, NeedsCharacter, useAction, useOperation } from "./shared.tsx";
-import { Tree } from "./tree.tsx";
 import { callTypeLabel } from "./format.ts";
 
-type Tab = "calls" | "log" | "wakes" | "events" | "errors";
-const TABS: readonly [Tab, string][] = [["calls", "Model calls"], ["log", "Thread log"], ["wakes", "Wake transcript"], ["events", "Wake events"], ["errors", "Errors"]];
+type Tab = "calls" | "log" | "errors";
+const TABS: readonly [Tab, string][] = [["calls", "Model calls"], ["log", "Thread log"], ["errors", "Errors"]];
 
 function Count({ value, change }: { value: number; change: (value: number) => void }) {
   return <select className="select" aria-label="Entries to show" value={value} onChange={(event) => change(Number(event.target.value))}>{[10, 25, 50, 100].map((count) => <option key={count} value={count}>Last {count}</option>)}</select>;
@@ -102,30 +101,18 @@ function ConversationLog({ state }: { state: ChromeSnapshot }) {
   </>;
 }
 
-function Diagnostic({ state, tab }: { state: ChromeSnapshot; tab: "wakes" | "events" | "errors" }) {
+function Errors({ state }: { state: ChromeSnapshot }) {
   const [count, setCount] = useState(25);
-  const wakes = useOperation(state, "transcript", { count }, [], tab === "wakes");
-  const events = useOperation(state, "wake_log", { count }, [], tab === "events");
-  const errors = useOperation(state, "error_log", { count }, [], tab === "errors");
+  const errors = useOperation(state, "error_log", { count }, []);
   return <>
     <div className="usage-controls"><Count value={count} change={setCount} /></div>
-    {tab === "wakes" ? <Loading error={wakes.error} ready={wakes.data !== undefined}>
-      {wakes.data?.enabled === false ? <p className="settings-empty">Wake transcripts are off.</p> : null}
-      {wakes.data?.entries.map((row) => <details key={row.id} className="disclosure payload"><summary>{formatTime(row.ts)} · round {row.iteration} · {row.model ?? "?"} · {row.finish_reason ?? ""}</summary><Tree value={row.entry} /></details>)}
-      {wakes.data?.entries.length === 0 ? <p className="settings-empty">No wake calls yet.</p> : null}
-    </Loading> : null}
-    {tab === "events" ? <Loading error={events.error} ready={events.data !== undefined}>
-      <div className="table-wrap"><table className="data-table"><thead><tr><th>When</th><th>Event</th><th>Detail</th></tr></thead>
-        <tbody>{events.data?.events.map((event, index) => <tr key={index}><td>{formatTime(event.timestamp)}</td><td>{event.kind.replaceAll("_", " ")}</td><td>{event.detail}</td></tr>)}</tbody></table></div>
-      {events.data?.events.length === 0 ? <p className="settings-empty">No wake events yet.</p> : null}
-    </Loading> : null}
-    {tab === "errors" ? <Loading error={errors.error} ready={errors.data !== undefined}>
+    <Loading error={errors.error} ready={errors.data !== undefined}>
       <div className="table-wrap"><table className="data-table"><thead><tr><th>When</th><th>Type</th><th>Message</th><th>Context</th></tr></thead>
         <tbody>{errors.data?.errors.recent.map((entry, index) => <tr key={index}><td>{formatTime(entry.timestamp)}</td><td>{entry.error_type}</td><td>{entry.message}</td><td className="mono">{entry.context}</td></tr>)}</tbody></table></div>
       {errors.data?.errors.recent.length === 0 ? <p className="settings-empty">No errors recorded.</p> : null}
       {errors.data === undefined || errors.data.key_fallbacks.recent.length === 0 ? null : <><div className="tool-label">API key fallbacks</div><div className="table-wrap"><table className="data-table"><thead><tr><th>When</th><th>Provider</th><th>Model</th><th>From → to</th><th>Reason</th></tr></thead>
         <tbody>{errors.data.key_fallbacks.recent.map((entry, index) => <tr key={index}><td>{formatTime(entry.timestamp)}</td><td>{entry.provider}</td><td className="mono">{entry.model}</td><td>{entry.from_key} → {entry.to_key ?? "none"}</td><td>{entry.reason}</td></tr>)}</tbody></table></div></>}
-    </Loading> : null}
+    </Loading>
   </>;
 }
 
@@ -133,10 +120,10 @@ export function TracesPage({ state }: { state: ChromeSnapshot }) {
   const [tab, setTab] = useState<Tab>("calls");
   if (state.character === null) return <NeedsCharacter />;
   return <>
-    <p className="settings-description">Stored diagnostics for {state.character}: model calls, background activity and errors.</p>
+    <p className="settings-description">Stored diagnostics for {state.character}: model calls, the thread log and errors.</p>
     <SettingsSection title="Traces">
       <div className="segmented wrap" role="tablist" aria-label="Trace type">{TABS.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>
-      {tab === "calls" ? <Calls state={state} /> : tab === "log" ? <ConversationLog state={state} /> : <Diagnostic key={tab} state={state} tab={tab} />}
+      {tab === "calls" ? <Calls state={state} /> : tab === "log" ? <ConversationLog state={state} /> : <Errors state={state} />}
     </SettingsSection>
   </>;
 }

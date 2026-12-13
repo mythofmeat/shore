@@ -1,5 +1,5 @@
 import { accumulateMetadata } from "./metadata.ts";
-import type { CharacterThreads, ConversationPage, HaltState, OperationDescriptor, SegmentSummary, ThreadListing, ThreadUnread, ThreadView } from "../protocol/operations.ts";
+import type { AlarmView, CharacterThreads, ConversationPage, HaltState, OperationDescriptor, ProjectView, SegmentSummary, ThreadListing, ThreadUnread, ThreadView } from "../protocol/operations.ts";
 import type { History, SendImage, ServerMessage } from "../protocol/server.ts";
 import type { CharacterInfo, ContentBlock, Message, StreamMetadata } from "../protocol/types.ts";
 import type { WebRequestList } from "../protocol/web.ts";
@@ -33,7 +33,7 @@ export interface WorkspaceSnapshot {
   config: unknown; error: string; status: string; detail: string;
   character: string | null; thread: string | null; previousSegment: SegmentSummary | null; segmentView: SegmentView | null; uncertain: UncertainRequest[];
   opening: OpeningTarget | null; spendingRequestsFinished: number;
-  allThreads: CharacterThreads[]; halt: HaltState | null;
+  allThreads: CharacterThreads[]; halt: HaltState | null; projects: ProjectView[]; alarms: AlarmView[];
 }
 
 export interface OpeningTarget { character: string | null; thread: string | null }
@@ -49,6 +49,7 @@ export const EVENT_POLICIES = {
   cache_warning: "warning", provider_warning: "warning", provider_fallback_warning: "warning",
   usage_warning: "warning", plan_limit_warning: "warning", config_warning: "warning", request_accepted: "completion", request_finished: "completion",
   ping: "connection", shutdown: "connection", threads_changed: "navigation", thread_unread: "navigation", halt_changed: "navigation",
+  projects_changed: "navigation", alarms_changed: "navigation",
 } satisfies Record<ServerMessage["type"], string>;
 
 export function mergeHistory(previous: readonly Message[], history: History): Message[] | undefined {
@@ -93,11 +94,13 @@ export class Workspace {
   #threadListing: object = {};
   #allListing: object = {};
   #haltListing: object = {};
+  #projectListing: object = {};
+  #alarmListing: object = {};
   #eventId = 0;
   #segmentEpoch: object = {};
   #loadingEarlier = false;
   #unread = new Map<string, ThreadUnread>();
-  #state: WorkspaceSnapshot = { characters: [], threads: [], operations: [], requests: [], messages: [], metadata: {}, streams: [], media: [], mediaLimited: false, activity: [], config: {}, error: "", status: "idle", detail: "", character: null, thread: null, previousSegment: null, segmentView: null, uncertain: [], opening: null, spendingRequestsFinished: 0, allThreads: [], halt: null };
+  #state: WorkspaceSnapshot = { characters: [], threads: [], operations: [], requests: [], messages: [], metadata: {}, streams: [], media: [], mediaLimited: false, activity: [], config: {}, error: "", status: "idle", detail: "", character: null, thread: null, previousSegment: null, segmentView: null, uncertain: [], opening: null, spendingRequestsFinished: 0, allThreads: [], halt: null, projects: [], alarms: [] };
   constructor(readonly connection: BrowserConnection, readonly listRequests: () => Promise<WebRequestList>, frame: FrameScheduler = (callback) => { callback(); }) {
     this.#frame = frame;
     this.actions = new OperationClient(connection);
@@ -192,7 +195,7 @@ export class Workspace {
   async refreshNavigation(): Promise<void> {
     const generation = {};
     this.#navigation = generation;
-    await Promise.all([this.refreshThreads(), this.#refreshCatalogues(generation), this.#refreshAllThreads()]);
+    await Promise.all([this.refreshThreads(), this.refreshProjects(), this.refreshAlarms(), this.#refreshCatalogues(generation), this.#refreshAllThreads()]);
   }
   async #refreshHalt(): Promise<void> {
     const generation = {};
@@ -221,6 +224,22 @@ export class Workspace {
       if (generation === this.#navigation) this.#patch({ operations: catalogue.operations, requests: catalogue.requests, characters: characters.characters });
     } catch (error) { if (generation === this.#navigation && this.connection.status === "ready") this.report(error); }
   }
+  async refreshProjects(): Promise<void> {
+    const generation = {};
+    this.#projectListing = generation;
+    try {
+      const listing = this.#state.character === null ? undefined : await this.actions.run("list_projects", {});
+      if (generation === this.#projectListing) this.#patch({ projects: listing?.projects ?? [] });
+    } catch (error) { if (generation === this.#projectListing && this.connection.status === "ready") this.report(error); }
+  }
+  async refreshAlarms(): Promise<void> {
+    const generation = {};
+    this.#alarmListing = generation;
+    try {
+      const listing = this.#state.character === null ? undefined : await this.actions.run("list_alarms", {});
+      if (generation === this.#alarmListing) this.#patch({ alarms: listing?.alarms ?? [] });
+    } catch (error) { if (generation === this.#alarmListing && this.connection.status === "ready") this.report(error); }
+  }
   async refreshThreads(): Promise<void> {
     const generation = {};
     this.#threadListing = generation;
@@ -238,6 +257,10 @@ export class Workspace {
   applyThreadListing(listing: ThreadListing): void {
     this.#threadListing = {};
     this.#applyListing(listing, new Set(this.#unread.values()));
+  }
+  noteProjects(projects: ProjectView[]): void {
+    this.#projectListing = {};
+    this.#patch({ projects });
   }
   noteThreads(threads: ThreadView[]): void {
     this.#patch({ threads });
@@ -336,9 +359,9 @@ export class Workspace {
   }
   #receive(update: ConnectionUpdate): void {
     if (update.kind === "status") {
-      if (update.status !== "ready") { this.#navigation = {}; this.#threadListing = {}; this.#allListing = {}; this.#haltListing = {}; }
+      if (update.status !== "ready") { this.#navigation = {}; this.#threadListing = {}; this.#allListing = {}; this.#haltListing = {}; this.#projectListing = {}; this.#alarmListing = {}; }
       if (update.status === "signed_out") this.#segmentEpoch = {};
-      this.#patch({ status: update.status, detail: update.detail, streams: update.status === "ready" ? this.#state.streams : [], ...(update.status === "signed_out" ? { error: "", messages: [], metadata: {}, config: {}, media: [], mediaLimited: false, activity: [], operations: [], requests: [], threads: [], characters: [], uncertain: [], previousSegment: null, segmentView: null, opening: null, allThreads: [], halt: null } : {}) });
+      this.#patch({ status: update.status, detail: update.detail, streams: update.status === "ready" ? this.#state.streams : [], ...(update.status === "signed_out" ? { error: "", messages: [], metadata: {}, config: {}, media: [], mediaLimited: false, activity: [], operations: [], requests: [], threads: [], characters: [], uncertain: [], previousSegment: null, segmentView: null, opening: null, allThreads: [], halt: null, projects: [], alarms: [] } : {}) });
       if (update.status === "ready") { void this.refreshNavigation(); void this.#refreshHalt(); }
       if (update.status === "ready" || update.status === "error" || update.status === "reload_required") void this.#settleInterrupted();
       return;
@@ -404,6 +427,12 @@ export class Workspace {
         this.#activity(message.type, message); break;
       case "threads_changed":
         if (this.connection.status === "ready") void (message.character === this.#state.character ? this.refreshThreads() : this.#refreshAllThreads());
+        this.#activity(message.type, message); break;
+      case "projects_changed":
+        if (this.connection.status === "ready" && message.character === this.#state.character) void this.refreshProjects();
+        this.#activity(message.type, message); break;
+      case "alarms_changed":
+        if (this.connection.status === "ready" && message.character === this.#state.character) void this.refreshAlarms();
         this.#activity(message.type, message); break;
       case "halt_changed":
         this.#haltListing = {};

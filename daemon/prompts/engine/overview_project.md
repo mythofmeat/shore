@@ -1,0 +1,1 @@
+- {{name}}{{#if folder}} (folder {{folder}}){{/if}}: {{count}} {{#if one}}thread{{else}}threads{{/if}}{{#if newest}}, newest "{{newest}}"{{#if when}}, {{when}}{{/if}}{{/if}}

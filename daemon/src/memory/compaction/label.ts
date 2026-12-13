@@ -91,6 +91,37 @@ function cutMiddle(lines: readonly string[]): string[] {
   return [...lines.slice(0, first), CUT, ...lines.slice(end)];
 }
 
+export interface ShortReplyCall {
+  request: SidecarRequest;
+  model: ResolvedModel;
+}
+
+export async function shortReplyCall(
+  character: string,
+  thread: string,
+  effective: LoadedConfig,
+  content: readonly { type: "text"; text: string }[],
+  env: NodeJS.ProcessEnv | undefined,
+  options: { model?: string } = {},
+): Promise<ShortReplyCall> {
+  const view = configView(effective);
+  const find: FindEffectiveModel = (v, c, n, h) => findEffectiveModel(v, c, n, h);
+  if (options.model !== undefined && pinnedModel(view, options.model, find) === undefined) throw new Error(`no model named ${JSON.stringify(options.model)}`);
+  const pinned = options.model ?? await threadChatModel(effective.dirs.data, character, thread);
+  const resolved = required(resolveChatModelForCharacter(view, character, find, pinned === undefined ? {} : { model: pinned }));
+  const model = toRequestModel(resolved);
+  const entry = effective.providers.get(resolved.providerKey);
+  const { reasoning_budget_tokens: _budget, cache_ttl: _ttl, ...unthinking } = model;
+  const shortCache = acceptsCacheTtl(model.sdk, model.model_id) ? { cache_ttl: LABEL_CACHE_TTL } : {};
+  const { request } = buildRequestWithProviderKeys(model, entry === undefined ? undefined : credentialEntry(entry), {
+    texts: Texts.of(effective),
+    messages: [{ role: "user", content: [...content] }],
+    providerOptions: required(providerOptionsFor({ ...unthinking, ...shortCache, reasoning_effort: REASONING_OFF })),
+    replay: "none",
+  }, env);
+  return { request, model };
+}
+
 export async function prepareLabelCall(
   character: string,
   thread: string,
@@ -102,23 +133,8 @@ export async function prepareLabelCall(
   const names = { char: character, user: resolveDisplayName(effective.app.chat) };
   const conversation = labelConversation(messages, names);
   if (conversation.text === "") return undefined;
-  const view = configView(effective);
-  const find: FindEffectiveModel = (v, c, n, h) => findEffectiveModel(v, c, n, h);
-  if (options.model !== undefined && pinnedModel(view, options.model, find) === undefined) throw new Error(`no model named ${JSON.stringify(options.model)}`);
-  const pinned = options.model ?? await threadChatModel(effective.dirs.data, character, thread);
-  const resolved = required(resolveChatModelForCharacter(view, character, find, pinned === undefined ? {} : { model: pinned }));
-  const model = toRequestModel(resolved);
-  const entry = effective.providers.get(resolved.providerKey);
-  const texts = Texts.of(effective);
-  const prompt = texts.always("label", { ...names, cut: conversation.cut ? "yes" : undefined }).trim();
-  const { reasoning_budget_tokens: _budget, cache_ttl: _ttl, ...unthinking } = model;
-  const shortCache = acceptsCacheTtl(model.sdk, model.model_id) ? { cache_ttl: LABEL_CACHE_TTL } : {};
-  const { request } = buildRequestWithProviderKeys(model, entry === undefined ? undefined : credentialEntry(entry), {
-    texts,
-    messages: [{ role: "user", content: [{ type: "text", text: conversation.text }, { type: "text", text: prompt }] }],
-    providerOptions: required(providerOptionsFor({ ...unthinking, ...shortCache, reasoning_effort: REASONING_OFF })),
-    replay: "none",
-  }, deps.env);
+  const prompt = Texts.of(effective).always("label", { ...names, cut: conversation.cut ? "yes" : undefined }).trim();
+  const { request, model } = await shortReplyCall(character, thread, effective, [{ type: "text", text: conversation.text }, { type: "text", text: prompt }], deps.env, options);
   return async () => {
     const reply = await deps.generate(request, model, character);
     return reply.finish_reason === "refusal" ? undefined : labelFromReply(reply.content);

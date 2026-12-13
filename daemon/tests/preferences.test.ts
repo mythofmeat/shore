@@ -7,7 +7,6 @@ import { loadConfig } from "../src/config/loader.ts";
 import { catalogFromSections, type ResolvedModel } from "../src/config/models.ts";
 import {
   addFavorite,
-  applyBackgroundSettings,
   applySamplerOverlay,
   characterPreferencesPath,
   configView,
@@ -18,8 +17,6 @@ import {
   pinnedModel,
   removeFavorite,
   resolveActiveModelAndOverlay,
-  resolveBackgroundSampler,
-  resolveBackgroundScopes,
   resolveChatModelForCharacter,
   resolveSamplerScopes,
   resolveSamplerSettings,
@@ -111,9 +108,6 @@ describe("a preferences file", () => {
       '[models."anthropic:claude-x"]',
       "max_tool_rounds = 6",
       "",
-      "[background.wake]",
-      "zai_clear_reasoning = false",
-      "",
     ].join("\n");
     expect(serializePreferences(await preferences(text))).toBe(text);
   });
@@ -122,6 +116,7 @@ describe("a preferences file", () => {
     const empty = "[selected]\n\n[defaults.sampler]\n\n[models]\n";
     expect(serializePreferences(emptyPreferences())).toBe(empty);
     expect(serializePreferences(await preferences("[defaults]\n\n[background]\n"))).toBe(empty);
+    expect(serializePreferences(await preferences("[background.wake]\ntemperature = 0.9\n"))).toBe(empty);
   });
 
   test("keeps each favorite once, in order, and drops an empty one", async () => {
@@ -135,8 +130,8 @@ describe("a preferences file", () => {
       return refusal(() => loadPreferences(path)).replace(`PreferenceError: failed to parse ${path}: `, "");
     };
     for (const [text, why] of [
-      ["bogus = 1", "unknown field `bogus`, expected one of `selected`, `favorites`, `defaults`, `models`, `background`"],
-      ['[subagent_models."openai:gpt-x"]\nreasoning_budget_tokens = 2048', "unknown field `subagent_models`, expected one of `selected`, `favorites`, `defaults`, `models`, `background`"],
+      ["bogus = 1", "unknown field `bogus`, expected one of `selected`, `favorites`, `defaults`, `models`"],
+      ['[subagent_models."openai:gpt-x"]\nreasoning_budget_tokens = 2048', "unknown field `subagent_models`, expected one of `selected`, `favorites`, `defaults`, `models`"],
       ['favorites = "x"', "invalid type: expected an array for `favorites`"],
       ["favorites = [1]", "invalid type: integer `1`, expected a string"],
       ["selected = 5", "invalid type: expected a table for `selected`"],
@@ -154,9 +149,6 @@ describe("a preferences file", () => {
       ["models = 5", "invalid type: expected a table for `models`"],
       ["[models]\nx = 5", "invalid type: expected a table for `x`"],
       ['[models."a:b"]\nmax_output_tokens = 4294967296', "invalid value: integer `4294967296`, expected u32"],
-      ["background = 5", "invalid type: expected a table for `background`"],
-      ["[background]\nwake = 5", "invalid type: expected a table for `wake`"],
-      ["[background.wake]\nmax_output_tokens = -1", "invalid value: integer `-1`, expected u32"],
     ] as const) {
       expect(await refused(`${text}\n`)).toBe(why);
     }
@@ -246,23 +238,10 @@ describe("the settings a model runs with", () => {
     ]);
   });
 
-  test("for a background task come from the chat settings and then the task's own, everyone's and then the character's", async () => {
-    const global = await preferences("[defaults.sampler]\ntop_p = 0.4\n\n[background.wake]\ntemperature = 0.9\n");
-    const character = await preferences("[defaults.sampler]\ntemperature = 0.3\n\n[background.wake]\nmax_tool_rounds = 2\n");
-    expect([
-      resolveBackgroundSampler(global, character, "wake", "openai", "gpt-x", undefined),
-      resolveBackgroundScopes(global, character, "wake", "openai", "gpt-x", undefined),
-    ]).toEqual([
-      { topP: 0.4, temperature: 0.9, maxToolRounds: 2 },
-      { topP: "global_default", temperature: "global_background", maxToolRounds: "character_background" },
-    ]);
-  });
-
-  test("for a thread put the thread's own effort over the character's, say so, leave it out quietly when the model doesn't offer it, and give way to a wake's own", async () => {
+  test("for a thread put the thread's own effort over the character's, say so, and leave it out quietly when the model doesn't offer it", async () => {
     const agent = model("claude_agent:claude-opus-4-6");
     const none = emptyPreferences();
     const character = await preferences('[models."claude_agent:claude-opus-4-6"]\nreasoning_effort = "low"\n');
-    const waking = await preferences('[models."claude_agent:claude-opus-4-6"]\nreasoning_effort = "low"\n\n[background.wake]\nreasoning_effort = "medium"\n');
     const high = threadSampler({ model: "claude_agent:claude-opus-4-6", effort: "high" }, agent);
     const run = (thread?: Parameters<typeof resolveSamplerSettings>[5]) => [
       resolveSamplerSettings(none, character, "claude_agent", "claude-opus-4-6", agent, thread).reasoningEffort,
@@ -271,11 +250,8 @@ describe("the settings a model runs with", () => {
     expect(quietly(() => [
       [high, threadSampler({ effort: "turbo" }, agent), threadSampler({ model: "claude_agent:claude-opus-4-6" }, agent), threadSampler(undefined, agent)],
       run(high), run(threadSampler({ effort: "turbo" }, agent)), run(),
-      resolveBackgroundSampler(none, character, "wake", "claude_agent", "claude-opus-4-6", agent, high).reasoningEffort,
-      resolveBackgroundSampler(none, waking, "wake", "claude_agent", "claude-opus-4-6", agent, high).reasoningEffort,
-      resolveBackgroundSampler(none, character, "wake", "claude_agent", "claude-opus-4-6", agent).reasoningEffort,
     ])).toStrictEqual([
-      [[{ reasoningEffort: "high" }, {}, {}, {}], ["high", "thread"], ["low", "character_model"], ["low", "character_model"], "high", "medium", "low"],
+      [[{ reasoningEffort: "high" }, {}, {}, {}], ["high", "thread"], ["low", "character_model"], ["low", "character_model"]],
       [],
     ]);
   });
@@ -291,18 +267,6 @@ describe("the settings a model runs with", () => {
     );
   });
 
-  test("for a background task are the saved ones, or the model's own when the saved ones can't be read", async () => {
-    const view = await configured([]);
-    const gpt = model("openai:gpt-x");
-    await prefer(view, "global", "[background.wake]\ntemperature = 0.9\n");
-    expect(applyBackgroundSettings(view.dirs.data, CHARACTER, "wake", gpt).temperature).toBe(0.9);
-    await prefer(view, "character", '[models."openai:gpt-x"]\nreasoning_effort = "low"\n');
-    expect([applyBackgroundSettings(view.dirs.data, CHARACTER, "wake", gpt).reasoningEffort, applyBackgroundSettings(view.dirs.data, CHARACTER, "wake", gpt, { reasoningEffort: "high" }).reasoningEffort]).toEqual(["low", "high"]);
-    await prefer(view, "character", "x = [\n");
-    const [kept, said] = quietly(() => applyBackgroundSettings(view.dirs.data, CHARACTER, "wake", gpt));
-    expect(kept === gpt).toBe(true);
-    expect(said.map((line) => line.split(": failed")[0])).toEqual(["shore: preferences load failed for ada (wake); using raw model settings"]);
-  });
 });
 
 describe("the model a character runs", () => {

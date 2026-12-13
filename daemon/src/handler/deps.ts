@@ -1,8 +1,9 @@
 import { join } from "node:path";
 import { HISTORY_DB_FILE } from "../engine/history_store.ts";
-import { firstUnreadReply } from "../engine/threads.ts";
 import { onSegmentArchive } from "../memory/compaction/archive.ts";
 import { SegmentLabels } from "../memory/compaction/label.ts";
+import { ThreadTitles } from "./thread_title.ts";
+import { selfActions } from "./self_actions.ts";
 import { shoreLog } from "../log.ts";
 
 import { compactionGenerate } from "../autonomy/in_process.ts";
@@ -48,14 +49,11 @@ import {
 } from "../runtime.ts";
 import { McpRegistry } from "../tools/mcp_registry.ts";
 import { pluginsDir } from "../config/dirs.ts";
-import { startCharacterThread } from "./start_thread.ts";
-import { editCharacterThread } from "./edit_thread.ts";
 import { historyMessage, type HandshakeProvider } from "../swp/handshake.ts";
 import type { SessionRouter } from "../swp/session.ts";
 import { deferEditTo } from "../tools/dispatch.ts";
 import { makeDispatchCommand, type CommandPathDeps } from "./commands.ts";
 import type { DispatchRuntime, ReloadSummary } from "./command_dispatch.ts";
-import { replyMessages, type ReplyMessages } from "./reply_messages.ts";
 import {
   generationEngine,
   makeRunGeneration,
@@ -89,14 +87,13 @@ export function buildGenerationDeps(a: GenerationAssembly): GenerationDeps {
   const ledgerPath = rustJoin(dataDir, "shore.db");
   const usage = (character: string) =>
     usageConfigView(runtime.registry.effectiveConfig(character).app);
+  const titles = nameNewThreads(a);
 
   return {
     registry: generationRegistry(runtime.registry),
     dataDir,
     providers: a.providers,
     autonomy: turnAutonomy(a.autonomy, runtime.cache),
-    runningWake: (character) => runtime.autonomy.runningWake(character),
-    scheduleNews: async (character, words) => await runtime.triggers.news(character, words),
     notifier: runtime.notifier,
     diagnostics: a.diagnostics,
     emitEvent: a.emitEvent,
@@ -105,10 +102,11 @@ export function buildGenerationDeps(a: GenerationAssembly): GenerationDeps {
       ...runtime.mcp.callView(),
     },
     compaction: chatCompactionRunner(a),
+    threadTitles: titles,
     newlyCrossedUsageBudgetWarnings: usageBudgetWarnings(ledgerPath, usage, a.now),
     newlyCrossedPlanLimitWarnings: planLimitWarnings(ledgerPath, usage, a.now),
     ledgerPath,
-    tools: (charName, turn) => chatToolDeps(a, charName, turn),
+    tools: (charName, turn) => chatToolDeps(a, charName, turn, (character, thread, text) => { titles.name(character, thread, text); }),
     ...(a.env === undefined ? {} : { env: a.env }),
   };
 }
@@ -119,8 +117,7 @@ export function generationRegistry(registry: CharacterRegistry): GenerationRegis
       generationEngine(await registry.getOrCreate(name, thread)),
     effectiveConfig: (name) => registry.effectiveConfig(name),
     listThreads: (name) => registry.listThreads(name),
-    wakesThread: (name) => registry.wakesThread(name),
-    resumeThread: async (name, thread) => { await registry.setThreadOnHold(name, thread, false); },
+    noticeThread: async (name, thread) => { await registry.noticeThread(name, thread); },
   };
 }
 
@@ -164,18 +161,17 @@ export type ToolAssembly = Pick<
 
 function runtimeToolDeps(a: ToolAssembly, turn?: ToolTurn): ToolContextDeps {
   const { runtime } = a;
-  return sharedToolDeps(runtime.config, runtime.mcp, runtime.autonomy, {
-    registry: runtime.registry,
-    env: a.env,
+  return sharedToolDeps(runtime.mcp, {
     turn,
     historyIndex: () => runtime.historyIndex,
-  }, runtime.triggers);
+  });
 }
 
 export function chatToolDeps(
   a: ToolAssembly,
   charName: string,
   turn: ToolTurn,
+  nameThread?: (character: string, thread: string, text: string) => void,
 ): ToolContextDeps {
   const { runtime } = a;
   return {
@@ -184,16 +180,7 @@ export function chatToolDeps(
       characterDataDir(runtime.config.dirs.data, charName),
       (dir, path) => queueDeferredEdit(dir, path, turn.thread),
     ),
-    startThread: (character, request) => startCharacterThread(
-      { registry: runtime.registry, dataDir: runtime.config.dirs.data, emitEvent: a.emitEvent },
-      character,
-      request,
-    ),
-    editThread: (character, request) => editCharacterThread(
-      { registry: runtime.registry, emitEvent: a.emitEvent },
-      character,
-      request,
-    ),
+    self: (character, from) => selfActions({ registry: runtime.registry, dataDir: runtime.config.dirs.data, emitEvent: a.emitEvent, nameThread }, character, from),
   };
 }
 
@@ -223,6 +210,22 @@ export function labelNewSegments(a: GenerationAssembly): { stop: () => void; set
     ...(a.env === undefined ? {} : { env: a.env }),
   }));
   return { stop: onSegmentArchive(join(runtime.config.dirs.data, HISTORY_DB_FILE), labels.hook), settled: () => labels.settled() };
+}
+
+export function nameNewThreads(a: GenerationAssembly): ThreadTitles {
+  const { runtime } = a;
+  return new ThreadTitles(() => ({
+    config: (character) => runtime.registry.effectiveConfig(character),
+    generate: compactionGenerate({
+      providers: a.providers,
+      config: runtime.config,
+      env: a.env,
+    }),
+    label: async (character, thread, label) => {
+      if (await runtime.registry.setAutoLabel(character, thread, label) !== undefined) a.emitEvent({ type: "threads_changed", character, thread });
+    },
+    env: a.env,
+  }));
 }
 
 export function usageBudgetWarnings(
@@ -268,20 +271,7 @@ export interface HandlerAssembly
 }
 
 export function buildRunGeneration(a: GenerationAssembly): RunGeneration {
-  const deps = buildGenerationDeps(a);
-  return async (params) => {
-    const sent: ReplyMessages[] = [];
-    await makeRunGeneration({
-      ...deps,
-      tools: (charName, turn) => {
-        const tools = chatToolDeps(a, charName, turn);
-        const messages = replyMessages(a, charName, turn, tools.push);
-        sent.push(messages);
-        return { ...tools, sendMessage: messages.send };
-      },
-    })(params);
-    for (const messages of sent) await messages.deliver();
-  };
+  return makeRunGeneration(buildGenerationDeps(a));
 }
 
 const EXCLUSIVE_COMMANDS = new Set([
@@ -629,15 +619,8 @@ function commandDeps(a: CommandAssembly): CommandDeps {
   return {
     threads: runtime.registry,
     ...(a.reads === undefined ? {} : { reads: a.reads }),
-    presenceChanged: async () => { await runtime.triggers.statusChanged(); },
-    feed: {
-      threads: (character) => runtime.registry.listThreads(character),
-      messages: async (character, thread) => (await runtime.registry.getOrCreate(character, thread)).messages(),
-      firstUnread: (character, thread, messages) => firstUnreadReply(runtime.config.dirs.data, character, thread, messages),
-    },
     halt: runtime.halt,
     autonomy: runtime.autonomy,
-    triggers: runtime.triggers,
     diagnostics: a.diagnostics,
     callStore: runtime.callStore,
     ledgerPath,
@@ -694,7 +677,10 @@ function commandDeps(a: CommandAssembly): CommandDeps {
     },
     mcpStatus: () => runtime.mcp.current.serverStatus(),
     ...(a.running === undefined ? {} : { running: a.running }),
-    ...(a.emitEvent === undefined ? {} : { threadsChanged: (character: string, thread: string) => a.emitEvent?.({ type: "threads_changed", character, thread }) }),
+    ...(a.emitEvent === undefined ? {} : {
+      threadsChanged: (character: string, thread: string) => a.emitEvent?.({ type: "threads_changed", character, thread }),
+      characterChanged: (character: string, what: "projects" | "alarms") => a.emitEvent?.({ type: what === "projects" ? "projects_changed" : "alarms_changed", character }),
+    }),
     historyIndex: {
       progressFor: (character) => runtime.historyIndex.progress(character),
       noteMutation: (character) => {

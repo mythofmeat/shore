@@ -9,7 +9,7 @@ import type { LoadedConfig } from "../../config/loader.ts";
 import { HISTORY_DB_FILE, HistoryStore } from "../../engine/history_store.ts";
 import { loadCharacterConfig } from "../../config/loader.ts";
 import { archiveKey, characterDataDir } from "../../config/dirs.ts";
-import { readThreadsIndex, homeThreadOf, wakesThread } from "../../engine/threads.ts";
+import { homeThreadOf } from "../../engine/threads.ts";
 import type { Message } from "../../engine/types.ts";
 import type { LastRequestCache } from "../../cache/last_request.ts";
 import type { RebuildDeps } from "../../cache/rebuild.ts";
@@ -109,9 +109,6 @@ export async function runCompactionPass(
   const dataDir = deps.config.dirs.data;
 
   const thread = options.thread ?? (await homeThreadOf(dataDir, character));
-  if (thread === wakesThread(await readThreadsIndex(dataDir, character))) {
-    throw CompactionError.wakesThread(character, thread);
-  }
 
   const guard = tryBeginCompaction(dataDir, character);
   if (guard === undefined) throw CompactionError.busy(character);

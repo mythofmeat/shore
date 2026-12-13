@@ -27,6 +27,7 @@ import { promptedAppConfig } from "./support/prompt_list.ts";
 import { conversationOf, readConversation, writeConversation } from "../src/storage/conversations.ts";
 import { askedFor } from "../src/engine/marks.ts";
 import { required } from "../src/util/required.ts";
+import type { SelfActions } from "../src/tools/self_actions.ts";
 
 afterAll(restoreTestEnv);
 
@@ -664,11 +665,11 @@ describe("a reply's turn", () => {
     const run = await runTurn({
       history: [], regen: false, thread: "ring", events: answered, sideThreads: ["ring", "garden"],
       tools: ["bash"],
-      toolRound: [{ type: "tool_use", id: "tool_hand", name: "bash", input: { command: "shore self wake --to garden 'Carry on.'" } }],
+      toolRound: [{ type: "tool_use", id: "tool_hand", name: "bash", input: { command: "shore self alarm list" } }],
       adjust: (generation) => {
         generation.tools = (_character, turn) => {
           handed.push(turn.thread);
-          return { wakeInThread: (_name, thread) => { from.push(thread); return { answer: "queued" }; } };
+          return { self: (_name, thread) => { from.push(thread); return { alarms: () => [] } as unknown as SelfActions; } };
         };
       },
     });

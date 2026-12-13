@@ -1,17 +1,8 @@
 import { expect, test } from "bun:test";
 
 import { CallStore, ZERO_USAGE, type CallRecord } from "../src/call_store.ts";
-import { callLog, transcript } from "../src/commands/call_log.ts";
+import { callLog } from "../src/commands/call_log.ts";
 import type { CallInspection, CallListing, CallLogResult } from "../src/protocol/operations.ts";
-
-function stored(rounds: number): CallStore {
-  const store = CallStore.openInMemory();
-  for (let iteration = 0; iteration < rounds; iteration += 1) {
-    store.recordTranscript({ ts: new Date(Date.UTC(2026, 10, 17, 12, iteration)), source: "wake", character: "ada", call_type: "wake_tool_loop", iteration, usage: ZERO_USAGE, entry_json: "{}" });
-  }
-  store.recordTranscript({ ts: new Date(Date.UTC(2026, 10, 17, 13)), source: "wake", character: "bo", call_type: "wake", iteration: 0, usage: ZERO_USAGE, entry_json: "{}" });
-  return store;
-}
 
 const at = (minute: number): Date => new Date(Date.UTC(2026, 10, 17, 12, minute));
 
@@ -37,18 +28,6 @@ function failure(run: () => unknown): string {
   }
   return "no failure";
 }
-
-test("with call logging off the wake transcript says so and lists nothing", () => {
-  expect(transcript({ characterName: "ada", callStore: undefined }, {})).toEqual({ enabled: false, source: "wake", entries: [] });
-});
-
-test("the wake transcript lists the character's newest twenty rounds oldest first, or as many as asked for", () => {
-  const callStore = stored(25);
-  const listed = transcript({ characterName: "ada", callStore }, {});
-  expect([listed.enabled, listed.source, listed.character]).toEqual([true, "wake", "ada"]);
-  expect(listed.entries.map((row) => row.iteration)).toEqual(Array.from({ length: 20 }, (_unused, n) => n + 5));
-  expect(transcript({ characterName: "ada", callStore }, { source: "wake", count: 3 }).entries.map((row) => row.iteration)).toEqual([22, 23, 24]);
-});
 
 test("with call logging off the call log says so and lists nothing", () => {
   expect(callLog({ characterName: "ada", callStore: undefined }, { id: 1 })).toEqual({ enabled: false, entries: [] });

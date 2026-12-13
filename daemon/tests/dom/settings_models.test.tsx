@@ -9,7 +9,7 @@ const settle = async () => { await acting(() => Bun.sleep(5)); };
 const model = (qualified: string, extra: Record<string, unknown> = {}) => ({ name: qualified.slice(qualified.indexOf(":") + 1), qualified_name: qualified, sdk: "anthropic", model_id: qualified.slice(qualified.indexOf(":") + 1), source: "static", hidden: false, favorite: false, ...extra });
 const LISTING = {
   models: { anthropic: [model("anthropic:opus"), model("anthropic:haiku")] }, active: "anthropic:opus",
-  roles: [{ role: "chat", model: "anthropic:opus", source: "character" }, { role: "wake", model: "anthropic:haiku", source: "wakes.model" }],
+  roles: [{ role: "chat", model: "anthropic:opus", source: "character" }],
   include_hidden: false, favorites_only: false, favorite_count: 0, hidden_count: 0,
 };
 const info = (qualified: string, extra: Record<string, unknown> = {}) => ({
@@ -70,17 +70,15 @@ describe("the models page", () => {
     const view = await page();
     expect(view.host.querySelector(":scope > .settings-description")?.textContent).toBe("Which models ada uses. Changes apply to the next response.");
     expect(choices(section(view.host, "Chat"))).toEqual([["ada’s default", "anthropic:opus", "Chosen for ada"], ["This thread", "anthropic:haiku", "Chosen for thread story"]]);
-    expect(section(view.host, "Wakes")?.querySelector(".settings-section-head .settings-description")?.textContent).toBe("Wakes can use a different model or settings from chat.");
-    expect(choices(section(view.host, "Wakes"))).toEqual([["Wakes", "anthropic:haiku", "From the configuration (wakes.model)"]]);
-    expect([...view.host.querySelectorAll(".settings-section h2")].map((title) => title.textContent)).toEqual(["Chat", "Wakes", "Model details", "Settings for opus"]);
+    expect([...view.host.querySelectorAll(".settings-section h2")].map((title) => title.textContent)).toEqual(["Chat", "Model details", "Settings for opus"]);
     const plain = await page({ thread: "side" });
     expect(choices(section(plain.host, "Chat"))[1]).toEqual(["This thread", "Not set", "Uses ada’s default"]);
     const threadless = await page({ thread: null });
     expect(choices(section(threadless.host, "Chat")).length).toBe(1);
   });
 
-  test("model details follow the part chosen, or any model, and only a part has settings", async () => {
-    serve({ model_info: (args) => args["background_task"] === "wake" ? info("anthropic:haiku", { supports_images: null }) : args["name"] === "anthropic:haiku" ? info("anthropic:haiku", { supports_images: false, base_url: "https://proxy.example", top_p: 0.9 }) : info("anthropic:opus") });
+  test("model details follow the chat, or any model, and only the chat has settings", async () => {
+    serve({ model_info: (args) => args["name"] === "anthropic:haiku" ? info("anthropic:haiku", { supports_images: false, base_url: "https://proxy.example", top_p: 0.9 }) : info("anthropic:opus") });
     const before = app.socket().sent.length;
     const view = await page();
     const details = section(view.host, "Model details");
@@ -92,14 +90,10 @@ describe("the models page", () => {
     expect(details?.querySelector(".setting-label")?.className).toBe("setting-label mono");
     const select = view.host.querySelector<HTMLSelectElement>("select[aria-label='Show details for']");
     expect([...select?.querySelectorAll("option") ?? []].map((option) => [option.getAttribute("value"), option.textContent, option.parentElement?.tagName])).toEqual([
-      ["character", "Chat", "SELECT"], ["background:wake", "Wakes", "SELECT"], ["model:anthropic:haiku", "anthropic:haiku", "OPTGROUP"], ["model:anthropic:opus", "anthropic:opus", "OPTGROUP"],
+      ["character", "Chat", "SELECT"], ["model:anthropic:haiku", "anthropic:haiku", "OPTGROUP"], ["model:anthropic:opus", "anthropic:opus", "OPTGROUP"],
     ]);
     expect(select?.querySelector("optgroup")?.getAttribute("label")).toBe("Any model");
     const values = [select?.value];
-    await type(select, "background:wake");
-    await settle();
-    values.push(select?.value);
-    expect(facts().some((fact) => fact?.startsWith("Images") === true)).toBe(false);
     await type(select, "model:anthropic:haiku");
     await settle();
     values.push(select?.value);
@@ -108,9 +102,9 @@ describe("the models page", () => {
     await type(select, "character");
     await settle();
     values.push(select?.value);
-    expect(values).toEqual(["character", "background:wake", "model:anthropic:haiku", "character"]);
-    expect(named(before, "model_info"), "details are read again once the model list arrives").toEqual([{}, {}, { background_task: "wake" }, { name: "anthropic:haiku" }, {}]);
-    expect(named(before, "model_settings")).toEqual([{}, { background_task: "wake" }, {}]);
+    expect(values).toEqual(["character", "model:anthropic:haiku", "character"]);
+    expect(named(before, "model_info"), "details are read again once the model list arrives").toEqual([{}, {}, { name: "anthropic:haiku" }, {}]);
+    expect(named(before, "model_settings")).toEqual([{}, {}]);
     expect(named(before, "tools"), "the page no longer asks which sub-agents there are").toEqual([]);
   });
 
@@ -121,7 +115,7 @@ describe("the models page", () => {
     serve({ model_info: () => { throw new Error("unknown model"); }, model_settings: () => { throw new Error("no settings"); } });
     const failing = await page();
     expect([section(failing.host, "Model details")?.querySelector("[role=alert]")?.textContent, section(failing.host, "Model details")?.querySelector("[role=status]"), section(failing.host, "Model settings")?.querySelector("[role=alert]")?.textContent, section(failing.host, "Model settings")?.querySelector("[role=status]")]).toEqual(["unknown model", null, "no settings", null]);
-    serve({ model_settings: () => ({ overview: true, character: "ada", roles: [], inherited_count: 0 }) });
+    serve({ model_settings: () => ({ overview: true, character: "ada", roles: [] }) });
     const overview = await page();
     expect(section(overview.host, "Model settings")?.querySelector("[aria-label='Loading model settings']"), "an overview is not a model's settings").not.toBeNull();
   });
@@ -180,14 +174,14 @@ describe("the models page", () => {
     await click(button(settingRow(bare.host, "Thinking"), "Where is Thinking set?"));
     await settle();
     expect(settingRow(bare.host, "Thinking").querySelector(".setting-description")?.textContent).toBe("Not set for this character; not set for all characters; in effect: —");
-    serve({ model_settings: (args) => args["key"] === undefined ? settings : { overview: true, character: "ada", roles: [], inherited_count: 0 } });
+    serve({ model_settings: (args) => args["key"] === undefined ? settings : { overview: true, character: "ada", roles: [] } });
     const odd = await page();
     await click(button(settingRow(odd.host, "Temperature"), "Where is Temperature set?"));
     await settle();
     expect([settingRow(odd.host, "Temperature").querySelector(".setting-description")?.textContent, toasts().length], "an overview leaves the note alone").toEqual(["Current value: 0.7", 3]);
   });
 
-  test("settings for everyone show the shared values, and a part's settings go to that part", async () => {
+  test("settings for everyone show the shared values, and going back to the character saves for the character", async () => {
     serve({ set_model_setting: (args) => changed(String(args["key"])) });
     const view = await page();
     await click(button(view.host, "All characters"));
@@ -200,20 +194,18 @@ describe("the models page", () => {
     await click(button(settingRow(view.host, "Thinking"), "Save"));
     await settle();
     await click(button(view.host, "ada"));
-    await type(view.host.querySelector("select[aria-label='Show details for']"), "background:wake");
-    await settle();
     await type(settingRow(view.host, "Temperature").querySelector("input"), "0.2");
     await click(button(settingRow(view.host, "Temperature"), "Save"));
     await settle();
     await click(button(settingRow(view.host, "Temperature"), "Where is Temperature set?"));
     await settle();
     expect(named(before, "set_model_setting")).toEqual([
-      { key: "thinking", scope: "global", value: { type: "enabled" }, name: "anthropic:opus" }, { key: "temperature", scope: "character", value: 0.2, name: "anthropic:opus", background_task: "wake" },
+      { key: "thinking", scope: "global", value: { type: "enabled" }, name: "anthropic:opus" }, { key: "temperature", scope: "character", value: 0.2, name: "anthropic:opus" },
     ]);
-    expect(named(before, "model_settings").at(-1)).toEqual({ key: "temperature", name: "anthropic:opus", background_task: "wake" });
+    expect(named(before, "model_settings").at(-1)).toEqual({ key: "temperature", name: "anthropic:opus" });
   });
 
-  test("a part's model is changed in the picker, which then notes the chat's new model", async () => {
+  test("the chat's model is changed in the picker, which then notes the new model", async () => {
     const toasts = await toastSpy();
     let listing = LISTING;
     serve({ list_models: () => listing, switch_model: () => ({ target: "current", active: "anthropic:haiku" }) });
@@ -228,26 +220,35 @@ describe("the models page", () => {
     expect([dialog(), app.state().workspace.getSnapshot().config]).toMatchObject([null, { active_model: "anthropic:haiku" }]);
     expect(named(before, "switch_model")).toEqual([{ name: "anthropic:haiku", include_hidden: false }]);
     expect(named(before, "model_info").length, "the details follow the new listing").toBe(1);
-    await click(section(view.host, "Wakes")?.querySelector(".select-button"));
-    expect([dialog()?.querySelector("h2")?.textContent, dialog()?.querySelector(".form-text")?.textContent]).toEqual(["Model for wakes", "Currently using anthropic:haiku."]);
-    await click(button(dialog() ?? view.host, "Close"));
-    expect(dialog()).toBeNull();
     expect(toasts()).toEqual([["ada’s default now uses haiku", "info"]]);
   });
 
-  test("each part shown in the details starts its settings saving for this character again, whichever was chosen for the part before", async () => {
+  test("the details picker always shows the details being shown, even when the page is drawn again", async () => {
+    serve();
+    const { ModelsPage } = await import("../../src/browser/settings/Models.tsx");
+    const view = await page();
+    const select = () => view.host.querySelector<HTMLSelectElement>("select[aria-label='Show details for']");
+    await type(select(), "model:anthropic:haiku");
+    await settle();
+    const shown = select();
+    if (shown !== null) shown.value = "character";
+    await view.update(<ModelsPage state={{ ...app.state().workspace.getSnapshot(), character: "ada", thread: "story", threads: [] }} />);
+    await settle();
+    expect(select()?.value).toBe("model:anthropic:haiku");
+  });
+
+  test("coming back to the chat's details starts its settings saving for this character again, after any model was looked at", async () => {
     serve();
     const view = await page();
     const scopes = () => [...view.host.querySelectorAll("[aria-label='Save settings for'] [role=radio]")].map((radio) => radio.getAttribute("aria-checked"));
     const seen = [scopes()];
     await click(button(view.host, "All characters"));
     seen.push(scopes());
-    for (const part of ["background:wake", "character"]) {
+    for (const part of ["model:anthropic:haiku", "character"]) {
       await type(view.host.querySelector("select[aria-label='Show details for']"), part);
       await settle();
       seen.push(scopes());
-      await click(button(view.host, "All characters"));
     }
-    expect(seen).toEqual([["true", "false"], ["false", "true"], ["true", "false"], ["true", "false"]]);
+    expect(seen).toEqual([["true", "false"], ["false", "true"], [], ["true", "false"]]);
   });
 });

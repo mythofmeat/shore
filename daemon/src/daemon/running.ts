@@ -1,4 +1,3 @@
-import type { RunningView } from "../autonomy/service.ts";
 import { rfc3339 } from "../commands/status.ts";
 import type { GenerationView } from "../handler/router.ts";
 import type { RunningStatusReport, RunningWork, RunningWorkKind } from "../protocol/operations.ts";
@@ -10,7 +9,6 @@ export interface ShutdownWindowState {
 
 export interface RunningSources {
   readonly generations: () => readonly GenerationView[];
-  readonly wakes: () => readonly RunningView[];
   readonly shutdown: () => ShutdownWindowState | undefined;
   readonly now?: () => number;
 }
@@ -27,10 +25,7 @@ export function runningReport(sources: RunningSources): RunningStatusReport {
       running_secs: Math.max(0, Math.trunc((now - startedAt) / 1000)),
     } satisfies RunningWork,
   });
-  const work = [
-    ...sources.generations().map((g) => item("message", g.character, g.thread, g.startedAt)),
-    ...sources.wakes().map((w) => item("wake", w.character, null, w.startedAt)),
-  ]
+  const work = sources.generations().map((g) => item(g.wake === true ? "wake" : "message", g.character, g.thread, g.startedAt))
     .toSorted((a, b) => a.startedAt - b.startedAt)
     .map(({ report }) => report);
   const window = sources.shutdown();

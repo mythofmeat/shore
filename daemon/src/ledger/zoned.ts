@@ -8,7 +8,7 @@ export function asNaive(value: number): Naive {
 }
 
 export const SECOND_MS = 1000;
-const MINUTE_MS = 60 * SECOND_MS;
+export const MINUTE_MS = 60 * SECOND_MS;
 export const HOUR_MS = 60 * MINUTE_MS;
 export const DAY_MS = 24 * HOUR_MS;
 
@@ -31,6 +31,15 @@ function formatterFor(timeZone: string): Intl.DateTimeFormat {
     formatters.set(timeZone, f);
   }
   return f;
+}
+
+const LOCAL_MINUTE = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})$/;
+
+export function localDateTime(value: unknown): number | undefined {
+  const match = typeof value === "string" ? LOCAL_MINUTE.exec(value.trim()) : null;
+  const written = `${match?.[1] ?? ""}T${match?.[2] ?? ""}`;
+  const local = Date.parse(`${written}:00Z`);
+  return Number.isNaN(local) || new Date(local).toISOString().slice(0, 16) !== written ? undefined : local;
 }
 
 export function hostZone(): string {

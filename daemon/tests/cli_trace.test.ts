@@ -5,7 +5,7 @@ import { candidates, daemonLookup } from "../src/cli/completion.ts";
 import { renderHelp } from "../src/cli/help.ts";
 import { subcommand, type CommandSpec, type Path } from "../src/cli/spec.ts";
 import type { Screen } from "../src/cli/drawing.ts";
-import { callLogText, errorLogText, transcriptText, wakeLogText } from "../src/cli/trace.ts";
+import { callLogText, errorLogText } from "../src/cli/trace.ts";
 import { captured } from "./support/cli.ts";
 import { output, standIn, type Call, type StandIn } from "./support/cli_stand_in.ts";
 
@@ -80,13 +80,6 @@ function diff(entries: readonly unknown[]): Record<string, unknown> {
     call: { ts: "2026-11-20T09:00:00Z", call_type: "message" },
     diff: { from_call: 3, to_call: 5, source: "wire", chunks: { equal: 4, added: 2, removed: 1 }, bytes: { equal: 100, added: 20, removed: 3 }, entries },
     wire: null,
-  };
-}
-
-function round(more: Record<string, unknown> = {}): Record<string, unknown> {
-  return {
-    id: 1, ts: "dawn", source: "wake", character: "ada", call_type: "wake", iteration: 2, provider: "anthropic", model: "fixture", finish_reason: "end_turn", usage: USAGE,
-    entry: { reasoning: ["Check the lamp."], text: "The lamp is lit.", tool_calls: [] }, ...more,
   };
 }
 
@@ -288,66 +281,6 @@ describe("a call diff", () => {
   });
 });
 
-describe("the wake transcript", () => {
-  test("shows each round, or says there is none, or that capture is off", async () => {
-    const daemon = answering(() => ({ source: "wake", character: "ada", enabled: true, entries: [round()] }));
-    const ran = await daemon.run(["trace", "wakes", "-n", "3"]);
-    expect(under("wake transcript · ada", ran.stdout)).toEqual([
-      "dawn wake#2 anthropic:fixture",
-      "end_turn · in 10 · out 4 · cache read 1 · cache write 1",
-      "reasoning: Check the lamp.",
-      "text: The lamp is lit.",
-    ]);
-    expect(sent(daemon)).toEqual([["transcript", { source: "wake", count: 3 }]]);
-    expect(under("wake transcript · ada", transcriptText(PLAIN, { source: "wake", character: "ada", enabled: true, entries: [] }))).toEqual(["(no wakes recorded yet)"]);
-    expect(under("wake transcript · ada", transcriptText(PLAIN, { source: "wake", character: "ada", enabled: false, entries: [] }))).toEqual(["(call capture is turned off)"]);
-    expect(transcriptText(COLOURED, { entries: [round()] })).toContain(toned("muted", `  ${"dawn".padEnd(14)}`));
-    expect(lines(transcriptText(PLAIN, { entries: [round({ ts: "sometime in the afternoon" })] }))[1]).toBe("sometime in the wake#2 anthropic:fixture");
-  });
-
-  test("a round's tool calls show what went in and what came out, errors in their own tone", () => {
-    const tools = [{ name: "read", input: { path: "a.md" }, output: "line one\nline two" }, { name: "bash", input: "x".repeat(250), output: "boom", is_error: true }, {}, { name: "edit", input: "y".repeat(198), output: "z".repeat(650) }];
-    const entry = round({ ts: "2026-11-20T09:00:00Z", entry: { reasoning: ["  ", 3], text: "  ", tool_calls: tools } });
-    expect(lines(transcriptText(PLAIN, { entries: [entry, round({ ts: "2026-11-21T09:00:00Z" })] })).slice(0, 9)).toEqual([
-      "── wake transcript · ?",
-      `${new Date("2026-11-20T09:00:00Z").getHours() < 10 ? "0" : ""}${String(new Date("2026-11-20T09:00:00Z").getHours())}:00 wake#2 anthropic:fixture`,
-      "end_turn · in 10 · out 4 · cache read 1 · cache write 1",
-      "reasoning:",
-      "tool read: {\"path\":\"a.md\"}",
-      "→ line one line two",
-      `tool bash (error): "${"x".repeat(199)}… (+52 chars)`,
-      "→ boom",
-      "tool ?: null",
-    ]);
-    expect(lines(transcriptText(PLAIN, { entries: [entry] })).slice(10, 12)).toEqual([`tool edit: "${"y".repeat(198)}"`, `→ ${"z".repeat(600)}… (+50 chars)`]);
-    const drawn = transcriptText(COLOURED, { entries: [entry] });
-    expect(drawn).toContain(toned("bad", `${" ".repeat(16)}tool bash (error): `));
-    expect(drawn).toContain(toned("active", `${" ".repeat(16)}tool read: `));
-    expect(lines(transcriptText(PLAIN, { entries: [entry, round({ ts: "2026-11-21T09:00:00Z" })] }))[12]).toContain("Nov 21 · ");
-  });
-});
-
-describe("the wake events", () => {
-  test("are listed with how many there are", async () => {
-    const daemon = answering(() => ({ events: [{ timestamp: "dawn", kind: "tick_fired", detail: "lamp is due" }, { timestamp: "noon", kind: "message_sent", detail: "said hello" }] }));
-    const ran = await daemon.run(["trace", "events", "-n", "2"]);
-    expect(under("wake events · 2 events", ran.stdout)).toEqual(["dawn tick_fired lamp is due", "noon message_sent said hello"]);
-    expect(sent(daemon)).toEqual([["wake_log", { count: 2 }]]);
-    expect(under("wake events", wakeLogText(PLAIN, { events: [] }))).toEqual(["(no wake events)"]);
-  });
-
-  test("each kind of wake event is shown in its own colour", () => {
-    const kinds = [["tick_fired", "active"], ["message_sent", "good"], ["wake", "good"], ["recap_written", "good"], ["message_skipped", "muted"], ["tool_use", "active"], ["dormant", "bad"], ["call_failed", "bad"], ["recap_missing", "warn"], ["budget_paused", "warn"], ["dormant_ping", "heading"]] as const;
-    const drawn = wakeLogText(COLOURED, { events: kinds.map(([kind]) => ({ timestamp: "2026-11-17T09:00:00Z", kind, detail: "d" })) });
-    for (const [kind, tone] of kinds) expect(drawn).toContain(toned(tone, kind.padEnd(18)));
-    expect(wakeLogText(COLOURED, { events: [{ timestamp: "dawn", kind: "wake" }] })).toContain(toned("muted", `  ${"dawn".padEnd(16)}`));
-  });
-
-  test("a time that can't be read is cut to eight characters, and a kind left out is a question mark", () => {
-    expect(under("wake events · 1 event", wakeLogText(PLAIN, { events: [{ timestamp: "yesterday evening" }] }))).toEqual(["yesterda ?"]);
-  });
-});
-
 describe("the error log", () => {
   const LOG = {
     errors: { count: 3, recent: [{ timestamp: "2026-11-01T09:30:05Z", error_type: "provider", message: "overloaded", context: "turn 4" }] },
@@ -393,12 +326,10 @@ describe("trace on its own", () => {
   test("--json prints what the daemon sent, for every trace", async () => {
     const answers: Readonly<Record<string, unknown>> = {
       call_log: { enabled: true, entries: [] },
-      transcript: { source: "wake", enabled: true, entries: [] },
-      wake_log: { events: [] },
       error_log: { errors: { count: 0, recent: [] }, key_fallbacks: { count: 0, recent: [] } },
     };
     const daemon = answering((call) => answers[call.name]);
-    for (const [name, argv] of [["call_log", ["trace", "calls"]], ["transcript", ["trace", "wakes"]], ["wake_log", ["trace", "events"]], ["error_log", ["trace", "errors"]]] as const) {
+    for (const [name, argv] of [["call_log", ["trace", "calls"]], ["error_log", ["trace", "errors"]]] as const) {
       const ran = await daemon.run([...argv, "--json"]);
       expect([ran.code, JSON.parse(ran.stdout)]).toEqual([0, answers[name]]);
     }
@@ -425,7 +356,7 @@ describe("completing trace command lines", () => {
       const current = parts.pop() ?? "";
       return (await candidates(ROOT, parts.filter((word) => word !== ""), current, async (completes) => [{ value: completes }])).map((candidate) => candidate.value);
     };
-    expect(await offered("trace ")).toEqual(["calls", "wakes", "events", "errors"]);
+    expect(await offered("trace ")).toEqual(["calls", "errors"]);
     expect(await offered("trace calls ")).toEqual(["calls"]);
     expect(await offered("trace calls --call-type ")).toEqual(["call-types"]);
     expect(await offered("trace calls 5 --diff --against ")).toEqual(["calls"]);

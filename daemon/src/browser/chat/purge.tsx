@@ -8,7 +8,7 @@ import { showWorkspaceNote } from "./actions.ts";
 import { timeLabel } from "./transcript.ts";
 
 export type PurgeRequest =
-  | { kind: "reply" | "message" | "wake"; ref: string }
+  | { kind: "reply" | "message"; ref: string }
   | { kind: "segment"; thread: string; index: number }
   | { kind: "rollback" };
 
@@ -19,16 +19,14 @@ export function askPurge(request: PurgeRequest): void {
   dispatchEvent(new CustomEvent<PurgeRequest>(PURGE_EVENT, { detail: request }));
 }
 
-const LEFT_BEHIND = "what it posted in other threads, the commits it made that weren't pushed, the model sessions that held it, Claude Code's files for them, the calls captured from then on in its thread, sent pictures nothing else shows, and its lines in the wake log and the chat log database. Freed space is wiped, and this can't be undone.";
+const LEFT_BEHIND = "what it posted in other threads, the commits it made that weren't pushed, the model sessions that held it, Claude Code's files for them, the calls captured from then on in its thread, sent pictures nothing else shows, and its lines in the chat log database. Freed space is wiped, and this can't be undone.";
 
 const ASKED: Readonly<Record<Exclude<PurgeRequest["kind"], "rollback" | "segment">, { title: string; text: string }>> = {
   reply: { title: "Purge this reply?", text: `The reply goes with its tool calls and everything it left behind: ${LEFT_BEHIND}` },
   message: { title: "Purge your message and the replies to it?", text: `Your message goes with the replies to it, up to your next message, and everything they left behind: ${LEFT_BEHIND}` },
-  wake: { title: "Purge this wake?", text: `The wake goes from the thread it ran in and from the wakes thread, with everything it left behind: ${LEFT_BEHIND}` },
 };
 
 const REMOVED: readonly (readonly [keyof Omit<Purged["removed"], "messages">, string, string])[] = [
-  ["wake_log", "wake log line", "wake log lines"],
   ["sessions", "model session", "model sessions"],
   ["transcript_entries", "stored transcript entry", "stored transcript entries"],
   ["claude_code_files", "Claude Code file", "Claude Code files"],

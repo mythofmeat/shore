@@ -45,13 +45,13 @@ describe("registering with a shell", () => {
 
 describe("what is offered", () => {
   test("an empty word offers the commands, an argument's choices, and nothing hidden", async () => {
-    expect(await offered([], "")).toEqual(["msg", "compact", "segments", "character", "thread", "model", "provider", "config", "log", "export", "import", "status", "presence", "stop", "resume", "wake", "dormant", "start-wakes", "usage", "marks", "trace", "debug", "daemon", "completions", "sign-in", "devices"]);
-    expect(await offered([], "d")).toEqual(["dormant", "debug", "daemon", "devices"]);
+    expect(await offered([], "")).toEqual(["msg", "compact", "segments", "character", "thread", "project", "model", "provider", "config", "log", "export", "import", "status", "stop", "resume", "alarm", "start-keepalive", "usage", "marks", "trace", "debug", "daemon", "completions", "sign-in", "devices"]);
+    expect(await offered([], "d")).toEqual(["debug", "daemon", "devices"]);
     expect(await offered(["completions"], "")).toEqual(["bash", "fish", "zsh"]);
     expect(await offered(["completions"], "z")).toEqual(["zsh"]);
     expect(await offered(["devices"], "")).toEqual(["sign-out", "link"]);
     const hidden: CommandSpec = { ...ROOT, commands: [...(ROOT.commands ?? []), { name: "secret", about: "", hidden: true }] };
-    expect(await offered([], "s", hidden)).toEqual(["segments", "status", "stop", "start-wakes", "sign-in"]);
+    expect(await offered([], "s", hidden)).toEqual(["segments", "status", "stop", "start-keepalive", "sign-in"]);
   });
 
   test("flags are offered once a dash is typed, short where they have one, or when nothing else is left", async () => {
@@ -254,21 +254,20 @@ describe("one lookup per completion", () => {
   test("models are offered favourites first, described by their provider, and folders and workspace files by name", async () => {
     const summary = (name: string, favorite: boolean): Record<string, unknown> => ({ name, qualified_name: `x:${name}`, sdk: "x", model_id: name, source: "static", hidden: false, favorite });
     const models = { models: { anthropic: [summary("sonnet", false), summary("opus", true)], openrouter: [summary("qwen", false), summary("kimi", true)] }, active: null, roles: [], include_hidden: false, favorites_only: false, favorite_count: 2, hidden_count: 0 };
-    const tagged = (id: string, tags?: string[]) => ({ id, created_at: "2026-11-01T00:00:00Z", compaction: false, home: false, current: false, ...(tags === undefined ? {} : { tags }) });
-    const threads = { character: "ada", home: "main", current: "main", threads: [tagged("a", ["notes", "fiction"]), tagged("b", ["fiction"]), tagged("c")] };
-    const { fetcher, asked } = conversing({ list_models: models, workspace_files: { files: ["notes/plan.md", "SOUL.md"] }, list_threads: threads });
+    const project = (id: string, name: string, archived?: string, folder?: string) => ({ id, name, files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user", history: [], ...(archived === undefined ? {} : { archived }), ...(folder === undefined ? {} : { folder }) });
+    const projects = { character: "ada", projects: [project("garden", "Garden", undefined, "Home"), project("old", "Old", "2026-11-02T00:00:00Z", "Attic"), project("lamp", "Lamp", undefined, "Home"), project("rose", "Rose")] };
+    const { fetcher, asked } = conversing({ list_models: models, workspace_files: { files: ["notes/plan.md", "SOUL.md"] }, list_projects: projects });
     const lookup = daemonLookup(captured(home()), fetcher);
     expect(await lookup("models", { given: new Map() })).toEqual([{ value: "opus", help: "anthropic" }, { value: "kimi", help: "openrouter" }, { value: "sonnet", help: "anthropic" }, { value: "qwen", help: "openrouter" }]);
     expect(await lookup("workspace-files", { given: new Map() })).toEqual([{ value: "notes/plan.md" }, { value: "SOUL.md" }]);
-    expect(await lookup("tags", { given: new Map() })).toEqual([{ value: "fiction" }, { value: "notes" }]);
-    expect(asked).toEqual(["/api/hello", "/api/op/list_models", "/api/op/workspace_files", "/api/op/list_threads"]);
-    const untagged = conversing({ list_threads: { ...threads, threads: [tagged("c")] } });
-    expect(await daemonLookup(captured(home()), untagged.fetcher)("tags", { given: new Map() })).toEqual([]);
+    expect(await lookup("projects", { given: new Map() })).toEqual([{ value: "garden", help: "Garden" }, { value: "lamp", help: "Lamp" }, { value: "rose", help: "Rose" }]);
+    expect(await lookup("project-folders", { given: new Map() }), "each folder once, archived projects' included").toEqual([{ value: "Home" }, { value: "Attic" }]);
+    expect(asked).toEqual(["/api/hello", "/api/op/list_models", "/api/op/workspace_files", "/api/op/list_projects", "/api/op/list_projects"]);
   });
 
   test("a repeated option goes on offering its values", async () => {
     const lookup: Lookup = async (completes) => (completes === "workspace-files" ? [{ value: "SOUL.md" }] : [{ value: "main" }]);
-    expect(await offered(["thread", "set", "main", "--file", "a.md", "--file"], "", ROOT, lookup)).toEqual(["SOUL.md"]);
+    expect(await offered(["project", "new", "Garden", "--file", "a.md", "--file"], "", ROOT, lookup)).toEqual(["SOUL.md"]);
     expect(await offered(["thread", "set"], "", ROOT, lookup)).toEqual(["main"]);
   });
 
@@ -285,15 +284,15 @@ describe("one lookup per completion", () => {
       asked.push(JSON.parse(init.body as string));
       return new Response(`${JSON.stringify({ type: "command_output", name: "model_settings", data: detail })}\n`);
     };
-    const keys = await candidates(ROOT, ["model", "setting", "--wake"], "", daemonLookup(captured(home()), fetcher));
+    const keys = await candidates(ROOT, ["model", "setting"], "", daemonLookup(captured(home()), fetcher));
     expect(keys).toEqual([
       { value: "temperature", help: "0.7" }, { value: "top_p", help: "unset" }, { value: "reasoning_effort", help: "high" }, { value: "thinking", help: "true" }, { value: "stop", help: "[\"END\"]" },
     ]);
-    expect(await offered(["model", "setting", "--wake", "temperature"], "", ROOT, daemonLookup(captured(home()), fetcher))).toEqual(["0.7", "1"]);
-    expect(await offered(["model", "setting", "top_k"], "", ROOT, daemonLookup(captured(home()), fetcher))).toEqual(["--global", "--reset", "--chat", "--wake", "--model", "--json", "--help"]);
+    expect(await offered(["model", "setting", "temperature"], "", ROOT, daemonLookup(captured(home()), fetcher))).toEqual(["0.7", "1"]);
+    expect(await offered(["model", "setting", "top_k"], "", ROOT, daemonLookup(captured(home()), fetcher))).toEqual(["--global", "--reset", "--model", "--json", "--help"]);
     expect(await offered(["model", "setting", "--model", "opus", "nothing"], "", ROOT, daemonLookup(captured(home()), fetcher))).toContain("--global");
-    expect(asked).toEqual([{ background_task: "wake" }, { background_task: "wake" }, {}, { name: "opus" }]);
-    const overview = conversing({ model_settings: { overview: true, character: "ada", roles: [], inherited_count: 0 } });
+    expect(asked).toEqual([{}, {}, {}, { name: "opus" }]);
+    const overview = conversing({ model_settings: { overview: true, character: "ada", roles: [] } });
     expect(await daemonLookup(captured(home()), overview.fetcher)("setting-keys", { given: new Map() })).toEqual([]);
   });
 
@@ -359,17 +358,18 @@ describe("one lookup per completion", () => {
 
   test("flags are offered by their long names, or by the short one a flag has when a single dash is typed, and never with a value joined on", async () => {
     const forms = await offered(["model", "setting"], "--", ROOT, catalog);
-    expect(forms).toContain("--wake");
-    expect(forms.filter((form) => form.includes("background") || form.includes("="))).toEqual([]);
-    expect(await offered(["model", "use"], "-", ROOT, catalog)).toEqual(["--chat", "--wake", "--json", "-h"]);
-    expect(await offered(["model", "use"], "--", ROOT, catalog)).toEqual(["--chat", "--wake", "--json", "--help"]);
-    expect(await offered(["model", "use"], "--w", ROOT, catalog)).toEqual(["--wake"]);
-    expect(await offered(["model", "use", "--wake"], "", ROOT, catalog)).toEqual(["sonnet", "opus"]);
+    expect(forms).toContain("--global");
+    expect(forms.filter((form) => form.includes("=") || form.includes("wake"))).toEqual([]);
+    expect(await offered(["model", "list"], "-", ROOT, catalog)).toContain("-f");
+    expect(await offered(["model", "use"], "-", ROOT, catalog)).toEqual(["--json", "-h"]);
+    expect(await offered(["model", "use"], "--", ROOT, catalog)).toEqual(["--json", "--help"]);
+    expect(await offered(["model", "use"], "--j", ROOT, catalog)).toEqual(["--json"]);
+    expect(await offered(["model", "use"], "", ROOT, catalog)).toEqual(["sonnet", "opus"]);
   });
 
   test("a setting's values are those of the key named before it", async () => {
     expect(await offered(["model", "setting"], "", ROOT, catalog)).toEqual(["temperature"]);
     expect(await offered(["model", "setting", "temperature"], "", ROOT, catalog)).toEqual(["values of temperature"]);
-    expect(await offered(["model", "setting", "--wake", "top_p"], "", ROOT, catalog)).toEqual(["values of top_p"]);
+    expect(await offered(["model", "setting", "--global", "top_p"], "", ROOT, catalog)).toEqual(["values of top_p"]);
   });
 });

@@ -10,7 +10,6 @@ const settle = async (ms = 5) => { await acting(() => Bun.sleep(ms)); };
 const MESSAGE = { msg_id: "m1", role: "assistant", content: "hi", content_blocks: [], timestamp: "2026-11-25T10:00:00Z", images: [] };
 const answering = (request: Record<string, unknown>): unknown => {
   if (request["name"] === "list_threads") return { ...LISTING, threads: [{ ...LISTING.threads[0], unread: 1 }] };
-  if (request["name"] === "presence") return { statuses: [], history: [] };
   const known = catalogue(request);
   if (known !== undefined) return known;
   throw new Error(`no answer for ${String(request["name"])}`);
@@ -61,7 +60,7 @@ async function sleepAndWake(socket: FakeSocket, wake: number): Promise<FakeSocke
   expect(socket.sent.slice(asleep), `wake ${String(wake)}`).toEqual([]);
   await acting(() => { socket.fire("close", { code: 1006, reason: "" }); });
   const next = await opened(sockets);
-  expect(next.sent.some((request) => request["name"] === "presence"), "the status is asked for again once connected").toBe(true);
+  expect(next.sent.some((request) => request["name"] === "list_alarms"), "the alarms are asked for again once connected").toBe(true);
   return next;
 }
 

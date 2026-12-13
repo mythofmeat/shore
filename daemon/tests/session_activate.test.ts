@@ -2,7 +2,6 @@ import { beforeEach, expect, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
-import type { AutonomyService } from "../src/autonomy/service.ts";
 import { KeepaliveService } from "../src/cache/keepalive.ts";
 import { LastRequestCache } from "../src/cache/last_request.ts";
 import { sessionActivateCommand, type SessionActivateContext } from "../src/commands/activate.ts";
@@ -47,13 +46,12 @@ async function activation(answer: () => Promise<GenerateResponse>, cache?: (last
   cache?.(lastRequest);
   const ctx: SessionActivateContext = {
     keepalive, lastRequest, config, dataDir: config.dirs.data,
-    autonomy: { status: () => ({ state: "Active" }) } as unknown as AutonomyService,
     register: () => Promise.resolve(true),
     rebuild: { mcpRegistry: { toolDefsFiltered: () => [] } },
     now: () => T0,
   };
   const activated = await sessionActivateCommand("ada", ctx);
-  expect([activated.character, activated.registered, activated.triggers]).toEqual(["ada", true, "Active"]);
+  expect([activated.character, activated.registered]).toEqual(["ada", true]);
   return activated.keepalive;
 }
 

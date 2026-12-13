@@ -1,4 +1,3 @@
-import { presenceCommand } from "./presence.ts";
 import { haltCommand } from "./halt.ts";
 import { requestCatalogue } from "../operations/requests.ts";
 import { compact } from "./compact.ts";
@@ -8,9 +7,9 @@ import { markReport } from "./mark_report.ts";
 import { usageConfigView } from "../ledger/budget.ts";
 import { describeTool, runTool } from "./run_tool.ts";
 import { segments } from "./segments.ts";
-import { status, errorLog, wakeLog, wakeNow, setDormant, setActive } from "./status.ts";
+import { status, errorLog } from "./status.ts";
 import { statusContext } from "./status_context.ts";
-import { callLog, transcript } from "./call_log.ts";
+import { callLog } from "./call_log.ts";
 import { keepalivePingNowCommand } from "./keepalive.ts";
 import { sessionActivateCommand } from "./activate.ts";
 import type { OperationPrerequisite } from "../protocol/operations.ts";
@@ -23,25 +22,22 @@ import { internalError, invalidRequest } from "./errors.ts";
 import { characterInfo, createCharacter, listCharacters, switchCharacter } from "./navigation.ts";
 import { discoverCharacters } from "../config/dirs.ts";
 import { required } from "../util/required.ts";
-import { allThreads, archiveThread, forkThread, listThreads, markRead, newThread, switchThread, threadCompaction, threadFavorite, threadHold, threadHome, unarchiveThread, threadLabel, threadLock, threadModel, threadEffort, threadPins, threadPurpose, threadTagDelete, threadTagRename, threadTags } from "./threads.ts";
+import { allThreads, archiveThread, forkThread, listThreads, markRead, newThread, switchThread, threadCompaction, threadHome, unarchiveThread, threadLabel, threadModel, threadEffort, threadPin, threadProject } from "./threads.ts";
+import { cancelAlarm, createProject, editProject, listAlarms, listProjects, renameProjectFolder, type ProjectsContext } from "./projects.ts";
 import { archiveWithSignal, threadContext, threadListingContext } from "./thread_context.ts";
 import { contextUse, refreshThreadPrompt, threadPrompt, type ThreadPromptContext } from "./thread_prompt.ts";
 import { alt, deleteMessages, edit, get, historyPage, injectSystem, listAlternatives, log } from "./conversation.ts";
-import { deleteWake, type WakeDeleteContext } from "./delete_wake.ts";
-import { scheduledFeedPage, schedulePause, scheduleResume, scheduleRun, wakeCallOff, wakeStop, wakesView, type WakesContext } from "./wakes.ts";
 import { purge, type PurgeContext } from "./purge.ts";
 import { refreshHistoryIndex, scrubHistoryIndex, withHistoryIndexLock } from "../memory/history_index.ts";
 import { claudeConfigDirs } from "../ledger/plan_limits.ts";
 import { sharedAgyConnection } from "../llm/providers/agy_connection.ts";
 import { hostZone } from "../ledger/zoned.ts";
-import { characterDataDir } from "../config/dirs.ts";
 import { listMarks, mark, unmark, type MarkContext } from "./marks.ts";
 import { workspaceTurnsFor, type WorkspaceTurns } from "../tools/workspace_turns.ts";
 import { characterWorkspace } from "../tools/character_workspace.ts";
 import { config, configCheck, configSchemaCommand, configReload, tools } from "./config.ts";
 import { listTexts } from "../texts/listing.ts";
 import { markTextsSeen, seenWordings } from "../texts/seen.ts";
-import { Texts } from "../texts/texts.ts";
 import { listProviderModels, refreshProviderModels, refreshAllProviderModels, reportedNanoGptSubscription, type ProvidersContext } from "./providers.ts";
 import {
   addCredential, addProvider, cancelSignIn, finishSignIn, listProviderStatuses, orderCredentials, providerPresets, refreshedProviderDetail, removeCredential, removeProvider,
@@ -79,30 +75,17 @@ function workspaceTurnsOf(context: CommandOperationContext): WorkspaceTurns {
   return workspaceTurnsFor(context.session.config.dirs, character, characterWorkspace(context.session.config, character));
 }
 
-function wakeDeleteContext(context: CommandOperationContext): WakeDeleteContext {
+function purgeContext(context: CommandOperationContext): PurgeContext {
   const engine = engineOf(context);
   const { registry, character } = threadContext(context.deps, engine);
   const records = registry.listThreads(character);
+  const progress = context.deps.historyIndex?.progressFor(character);
   return {
     engine,
-    characterDir: characterDataDir(context.session.dataDir, character),
-    wakes: registry.wakesThread(character),
-    feeds: records.filter((record) => record.feed === true).map((record) => record.id),
     threads: records.filter((record) => record.archived === undefined).map((record) => record.id),
     archived: records.filter((record) => record.archived !== undefined).map((record) => record.id),
     engineFor: async (thread) => await registry.getOrCreate(character, thread),
-    texts: Texts.of(context.session.config),
     turns: workspaceTurnsOf(context),
-  };
-}
-
-function purgeContext(context: CommandOperationContext): PurgeContext {
-  const wake = wakeDeleteContext(context);
-  const character = wake.engine.characterName;
-  const progress = context.deps.historyIndex?.progressFor(character);
-  return {
-    ...wake,
-    turns: required(wake.turns),
     data: context.session.dataDir,
     character,
     captures: context.deps.callStore,
@@ -151,8 +134,15 @@ function adminContext({ session, deps }: CommandOperationContext): ProviderAdmin
   };
 }
 
-function wakesContext(context: CommandOperationContext): WakesContext {
-  return { character: engineOf(context).characterName, triggers: required(context.deps.triggers), now: context.deps.now ?? Date.now };
+function projectsContext(context: CommandOperationContext): ProjectsContext {
+  const { registry, character } = threadContext(context.deps, engineOf(context), context.session.signal);
+  return {
+    data: context.session.dataDir,
+    character,
+    resolveFiles: async (files) => registry.resolveProjectFiles === undefined ? [...files] : await registry.resolveProjectFiles(character, files, false),
+    changed: (what) => { context.deps.characterChanged?.(character, what); },
+    now: context.deps.now,
+  };
 }
 
 function register<N extends OperationName>(
@@ -169,13 +159,10 @@ const characterPresentation = {
 const diagnosticPresentation = { category: "Diagnostics", scope: "character", prerequisites: [], effects: ["read"], confirmation: "none" } as const;
 const diagnosticCount = { label: "Recent entries", hint: "Zero returns an empty list; omit for the command's default" } as const;
 const storedDiagnosticCount = { ...diagnosticCount, hint: "Zero returns all stored entries; omit for the command's default" } as const;
-const wakePresentation = { ...diagnosticPresentation, prerequisites: ["autonomy"], effects: ["runtime_write"] } as const;
-const schedulePresentation = { category: "Wakes", scope: "character", prerequisites: ["autonomy", "schedules"], effects: ["runtime_write"], confirmation: "none" } as const;
-const scheduleName = { label: "Schedule", hint: "Its name, as the Scheduled page lists it" } as const;
+const alarmPresentation = { category: "Alarms", scope: "character", prerequisites: ["threads"], effects: ["read"], confirmation: "none" } as const;
 const modelPresentation = { category: "Models", scope: "optional_character", prerequisites: [], effects: ["read"], confirmation: "none" } as const;
 const modelTargetFields = {
   name: { label: "Model", choices: "models", hint: "Omit for the active model; do not combine with role selectors" },
-  background_task: { label: "Wakes", hint: "all or wake; both mean the model wakes run on" },
 } as const;
 const modelHiddenField = { label: "Include hidden models", hint: "Allow a model excluded by discovery filters" } as const;
 const modelSettingField = { label: "Setting key", choices: "model_settings" } as const;
@@ -194,7 +181,7 @@ const threadPresentation = {
   category: "Threads", scope: "character", prerequisites: ["threads"], effects: ["read"], confirmation: "none",
 } as const;
 const threadName = { label: "Thread", choices: "threads" } as const;
-const tagName = { label: "Tag" } as const;
+const projectField = { label: "Project", hint: "Its id, as list_projects gives it" } as const;
 const conversationPresentation = {
   category: "Conversation", scope: "character", prerequisites: [], effects: ["read"], confirmation: "none",
 } as const;
@@ -286,8 +273,6 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     (context) => status(statusContext(engineOf(context), context.session, context.deps))),
   error_log: register("error_log", { ...diagnosticPresentation, label: "Errors and key fallbacks", fields: { count: diagnosticCount } },
     (context, args) => errorLog(statusContext(engineOf(context), context.session, context.deps), args)),
-  wake_log: register("wake_log", { ...diagnosticPresentation, label: "Wake events", fields: { count: diagnosticCount } },
-    (context, args) => wakeLog(statusContext(engineOf(context), context.session, context.deps), args)),
   call_log: register("call_log", { ...diagnosticPresentation, label: "Inspect model calls", fields: {
     id: { label: "Call ID", hint: "Omit to list recent calls" }, count: storedDiagnosticCount,
     call_type: { label: "Call type", hint: "Filter the listing by its ledger call type" },
@@ -295,43 +280,17 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     diff: { label: "Compare calls", hint: "Compare the chosen call with its previous call or an explicit comparison ID" },
     against: { label: "Compare against call ID" }, wire: { label: "Include full HTTP bodies", hint: "Inspect captured request/response bodies and redacted headers" },
   } }, (context, args) => callLog({ characterName: engineOf(context).characterName, callStore: context.deps.callStore }, args)),
-  transcript: register("transcript", { ...diagnosticPresentation, label: "Read transcripts", fields: { source: { label: "Transcript source", hint: "wake" }, count: storedDiagnosticCount } },
-    (context, args) => transcript({ characterName: engineOf(context).characterName, callStore: context.deps.callStore }, args)),
-  scheduled_feed: register("scheduled_feed", {
-    ...threadPresentation, label: "Read the runs of scheduled conversations, newest first",
-    fields: { before: { label: "Before", hint: "The opener of the last run already shown; omit for the newest" }, count: { label: "Runs", hint: "20 when omitted" }, thread: { label: "Conversation", hint: "Only this scheduled conversation's runs; omit for every one" } },
-  }, async (context, args) => await scheduledFeedPage(context.deps.feed, engineOf(context).characterName, args)),
-  wakes: register("wakes", { ...schedulePresentation, label: "Schedules and wakes", effects: ["read"], fields: {} },
-    async (context) => await wakesView(wakesContext(context))),
-  schedule_pause: register("schedule_pause", { ...schedulePresentation, label: "Pause a schedule", fields: { name: scheduleName, until: { label: "Until", hint: "A time, like 2026-12-13T08:00:00Z; omit to pause until it is resumed" } } },
-    async (context, args) => await schedulePause(wakesContext(context), args)),
-  schedule_resume: register("schedule_resume", { ...schedulePresentation, label: "Resume a schedule", fields: { name: scheduleName } },
-    async (context, args) => await scheduleResume(wakesContext(context), args)),
-  schedule_run: register("schedule_run", { ...schedulePresentation, label: "Run a schedule once now", effects: ["runtime_write", "provider_call"], fields: { name: scheduleName } },
-    async (context, args) => await scheduleRun(wakesContext(context), args)),
-  wake_call_off: register("wake_call_off", { ...schedulePresentation, label: "Call off an asked wake", fields: { number: { label: "Wake number" } } },
-    (context, args) => wakeCallOff(wakesContext(context), args)),
-  wake_stop: register("wake_stop", { ...schedulePresentation, label: "Stop the running wake", fields: {} },
-    (context) => wakeStop(wakesContext(context))),
-  wake_now: register("wake_now", { ...wakePresentation, label: "Start a wake now", effects: ["runtime_write", "provider_call"], fields: {} },
-    (context) => wakeNow(statusContext(engineOf(context), context.session, context.deps))),
-  presence: register("presence", { category: "Application", scope: "optional_character", prerequisites: [], effects: ["runtime_write"], confirmation: "none", label: "Your status", fields: {
-    on: { label: "Turn on", hint: "Statuses your characters then see for you, each with how long it has been on. One already on keeps its time" },
-    off: { label: "Turn off", hint: "Statuses to take off" },
-    clear: { label: "Turn all off", hint: "Take every status off, apart from any turned on in the same request" },
-    forget: { label: "Forget", hint: "Statuses to stop offering from the ones used before" },
-  } }, (context, args) => presenceCommand({ dataDir: context.session.dataDir, ...(context.deps.presenceChanged === undefined ? {} : { changed: context.deps.presenceChanged }) }, args)),
+  list_alarms: register("list_alarms", { ...alarmPresentation, label: "Alarms that are set", fields: {} },
+    (context) => listAlarms(projectsContext(context))),
+  cancel_alarm: register("cancel_alarm", { ...alarmPresentation, label: "Cancel an alarm", effects: ["runtime_write"], fields: { id: { label: "Alarm", hint: "Its number" } } },
+    async (context, args) => await cancelAlarm(projectsContext(context), args)),
   halt: register("halt", { category: "Application", scope: "global", prerequisites: [], effects: ["runtime_write"], confirmation: "none", label: "Stop or resume everything", fields: {
-    on: { label: "Stopped", hint: "On cuts off every model call in flight and starts none, nor any wake or schedule check, until it is turned off; omit to see whether Shore is stopped" },
+    on: { label: "Stopped", hint: "On cuts off every model call in flight and starts none, nor rings any alarm, until it is turned off; omit to see whether Shore is stopped" },
   }, policies: [{ condition: { kind: "absent", field: "on" }, effects: ["read"], confirmation: "none" }] }, (context, args) => haltCommand(context.deps.halt, args, context.deps.now?.())),
-  set_dormant: register("set_dormant", { ...wakePresentation, label: "Set dormant", fields: {} },
-    (context) => setDormant(statusContext(engineOf(context), context.session, context.deps))),
-  set_active: register("set_active", { ...wakePresentation, label: "Set awake", fields: {} },
-    (context) => setActive(statusContext(engineOf(context), context.session, context.deps))),
   keepalive_ping_now: register("keepalive_ping_now", { ...diagnosticPresentation, prerequisites: ["keepalive"], label: "Send cache keepalive ping", effects: ["runtime_write", "provider_call"], fields: {} },
     (context) => keepalivePingNowCommand(engineOf(context).characterName, { ...required(context.deps.keepalive), config: context.session.config, dataDir: context.session.dataDir })),
-  session_activate: register("session_activate", { ...diagnosticPresentation, prerequisites: ["keepalive", "session_activation"], label: "Start schedules and keepalive", effects: ["runtime_write", "provider_call"], fields: {} },
-    (context) => sessionActivateCommand(engineOf(context).characterName, { ...required(context.deps.keepalive), ...required(context.deps.activate), autonomy: context.deps.autonomy, config: context.session.config, dataDir: context.session.dataDir, ...(context.deps.now === undefined ? {} : { now: context.deps.now }) })),
+  session_activate: register("session_activate", { ...diagnosticPresentation, prerequisites: ["keepalive", "session_activation"], label: "Start keepalive", effects: ["runtime_write", "provider_call"], fields: {} },
+    (context) => sessionActivateCommand(engineOf(context).characterName, { ...required(context.deps.keepalive), ...required(context.deps.activate), config: context.session.config, dataDir: context.session.dataDir, ...(context.deps.now === undefined ? {} : { now: context.deps.now }) })),
 
   list_models: register("list_models", { ...modelPresentation, scope: "global", label: "Browse models", fields: { include_hidden: modelHiddenField, favorites_only: { label: "Favorites only" } } },
     ({ session }, args) => listModels(session, args)),
@@ -341,7 +300,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     ({ session }, args) => modelInfo(session, args)),
   switch_model: register("switch_model", { ...modelPresentation, label: "Select model", effects: ["model_selection", "config_write"], fields: { ...modelTargetFields, name: { ...modelTargetFields.name, hint: "Model to select. Chat selection sets the character's model, which every thread without its own model uses; roles write global configuration." }, include_hidden: modelHiddenField } },
     ({ session }, args) => switchModel(session, args)),
-  reset_model: register("reset_model", { ...modelPresentation, label: "Reset model selection", effects: ["model_selection", "config_write"], fields: { background_task: modelTargetFields.background_task } },
+  reset_model: register("reset_model", { ...modelPresentation, label: "Reset model selection", effects: ["model_selection", "config_write"], fields: {} },
     ({ session }, args) => resetModel(session, args)),
   model_settings: register("model_settings", { ...modelPresentation, label: "Inspect model settings", fields: { ...modelTargetFields, key: modelSettingField, overview: { label: "Role overview", hint: "Show saved settings across roles" } } },
     ({ session }, args) => modelSettings(session, args)),
@@ -449,12 +408,10 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     (context, args) => edit(engineOf(context), args, workspaceTurnsOf(context))),
   delete: register("delete", { ...conversationPresentation, label: "Delete messages", effects: ["history_write", "workspace_write"], confirmation: "delete", fields: { refs: { label: "Message references", hint: "One reference or a collection; each selected turn includes its tool loop" } } },
     (context, args) => deleteMessages(engineOf(context), args, workspaceTurnsOf(context))),
-  delete_wake: register("delete_wake", { ...conversationPresentation, prerequisites: ["threads"], label: "Delete a wake", effects: ["history_write", "workspace_write"], confirmation: "delete", fields: { ref: { ...messageRef, hint: "Any message of the wake. All it wrote goes from the thread it ran in, from the wakes thread and from the wake log, and the next wake there isn't told of it. For a wake from before Shore marked what wakes write, that is everything from its opening up to your next message" } } },
-    (context, args) => deleteWake(wakeDeleteContext(context), args)),
   purge: register("purge", { ...conversationPresentation, prerequisites: ["threads"], label: "Purge", effects: ["history_write", "workspace_write"], confirmation: "delete", fields: {
-    refs: { label: "Message references", hint: "A reply goes with its tool calls, your message with the replies to it, and any message of a wake with the whole wake" },
+    refs: { label: "Message references", hint: "A reply goes with its tool calls, and your message with the replies to it" },
     segment: { label: "Segment", hint: "A segment's index in this thread; every message in it goes" },
-    since: { label: "Since", hint: "A date and time; every reply and wake from then on goes, in every thread, with your messages among them" },
+    since: { label: "Since", hint: "A date and time; every reply from then on goes, in every thread, with your messages among them" },
     thread: { label: "Thread", choices: "threads", hint: "The thread the references or segment are in; omit for this conversation's thread" },
   } }, (context, args) => purge(purgeContext(context), args)),
   list_alternatives: register("list_alternatives", { ...conversationPresentation, label: "Browse alternative responses", fields: { ref: { ...messageRef, hint: "Omit for the latest assistant message" } } },
@@ -528,10 +485,9 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     ...threadPresentation, label: "Create thread", effects: ["history_write"],
     fields: {
       name: { label: "New thread ID" }, label: { label: "Label" },
-      purpose: { label: "Purpose", multiline: true, hint: "What the thread is for; the character sees it in this thread" },
-      pins: { label: "Prompt files", hint: "Workspace paths, [[links]] or !commands kept in this thread's prompt" },
+      auto_label: { label: "Name from first message", hint: "With no label, the thread's chat model names it from the first message sent in it" },
+      project: { ...projectField, hint: "The project it is in; omit for none" },
       model: { label: "Chat model", choices: "models" }, compaction: { label: "Enable scheduled compaction" },
-      from_schedule: { label: "Opened from", hint: "The scheduled conversation this thread answers, by ID" },
     },
   }, async (context, args) => newThread(await threadListingContext(context.deps, engineOf(context), context.session), args)),
   archive_thread: register("archive_thread", {
@@ -569,14 +525,6 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     ...threadPresentation, label: "Label thread", effects: ["history_write"],
     fields: { name: threadName, label: { label: "Label", hint: "Leave empty to clear" } },
   }, async (context, args) => threadLabel(await threadListingContext(context.deps, engineOf(context), context.session), args)),
-  thread_purpose: register("thread_purpose", {
-    ...threadPresentation, label: "Set thread purpose", effects: ["history_write"],
-    fields: { name: threadName, purpose: { label: "Purpose", multiline: true, hint: "Leave empty to clear" } },
-  }, async (context, args) => threadPurpose(await threadListingContext(context.deps, engineOf(context), context.session), args)),
-  thread_pins: register("thread_pins", {
-    ...threadPresentation, label: "Set thread prompt files", effects: ["history_write"],
-    fields: { name: threadName, pins: { label: "Prompt files", hint: "Workspace paths, [[links]] or !commands; leave empty to clear" } },
-  }, async (context, args) => threadPins(await threadListingContext(context.deps, engineOf(context), context.session), args)),
   thread_prompt: register("thread_prompt", {
     ...threadPresentation, label: "Show thread prompt", fields: { name: threadName },
   }, async (context, args) => threadPrompt(threadPromptContext(context), args)),
@@ -587,32 +535,45 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     ...threadPresentation, label: "Refresh thread prompt", effects: ["history_write"],
     fields: { name: threadName },
   }, async (context, args) => refreshThreadPrompt(threadPromptContext(context), args)),
-  thread_lock: register("thread_lock", {
-    ...threadPresentation, label: "Lock thread", effects: ["history_write"],
-    fields: { name: threadName, locked: { label: "Locked", hint: "Only you change a locked thread's label, purpose, prompt files and tags; the character can't" } },
-  }, async (context, args) => threadLock(await threadListingContext(context.deps, engineOf(context), context.session), args)),
-  thread_hold: register("thread_hold", {
-    ...threadPresentation, label: "Put a thread on hold", effects: ["history_write"],
-    fields: { name: threadName, on_hold: { label: "On hold", hint: "The character doesn't see a thread on hold, and no wake runs in it; writing in it resumes it" } },
-  }, async (context, args) => threadHold(await threadListingContext(context.deps, engineOf(context), context.session), args)),
   thread_compaction: register("thread_compaction", {
     ...threadPresentation, label: "Set whether a thread compacts", effects: ["history_write"],
     fields: { name: threadName, compaction: { label: "Compact", hint: "On: older turns are compacted at the compaction limits. Off: only when the thread nearly fills the model's context" } },
   }, async (context, args) => threadCompaction(await threadListingContext(context.deps, engineOf(context), context.session), args)),
-  thread_tags: register("thread_tags", {
-    ...threadPresentation, label: "Tag a thread", effects: ["history_write"],
-    fields: { name: threadName, tags: { label: "Tags", hint: "The tags it has from now on, for finding it in the thread list; leave empty to clear" } },
-  }, async (context, args) => threadTags(await threadListingContext(context.deps, engineOf(context), context.session), args)),
-  thread_favorite: register("thread_favorite", {
-    ...threadPresentation, label: "Make a thread a favorite", effects: ["history_write"],
-    fields: { name: threadName, favorite: { label: "Favorite", hint: "A favorite stays at the top of the thread list, under home, whatever tag it is filtered by" } },
-  }, async (context, args) => threadFavorite(await threadListingContext(context.deps, engineOf(context), context.session), args)),
-  thread_tag_rename: register("thread_tag_rename", {
-    ...threadPresentation, label: "Rename a tag", effects: ["history_write"], fields: { name: tagName, to: { label: "New name", hint: "Another tag's name merges the two" } },
-  }, async (context, args) => threadTagRename(await threadListingContext(context.deps, engineOf(context), context.session), args)),
-  thread_tag_delete: register("thread_tag_delete", {
-    ...threadPresentation, label: "Take a tag off every thread", effects: ["history_write"], fields: { name: tagName },
-  }, async (context, args) => threadTagDelete(await threadListingContext(context.deps, engineOf(context), context.session), args)),
+  thread_pin: register("thread_pin", {
+    ...threadPresentation, label: "Pin a thread", effects: ["history_write"],
+    fields: { name: threadName, pinned: { label: "Pinned", hint: "Pinned threads stay at the top of your list" } },
+  }, async (context, args) => threadPin(await threadListingContext(context.deps, engineOf(context), context.session), args)),
+  thread_project: register("thread_project", {
+    ...threadPresentation, label: "Move a thread to a project", effects: ["history_write"],
+    fields: { name: threadName, project: { ...projectField, hint: "Omit or leave empty to take it out of its project" } },
+  }, async (context, args) => threadProject(await threadListingContext(context.deps, engineOf(context), context.session), args)),
+  list_projects: register("list_projects", { ...threadPresentation, label: "List projects", fields: {} },
+    (context) => listProjects(projectsContext(context))),
+  create_project: register("create_project", {
+    ...threadPresentation, label: "Make a project", effects: ["history_write"],
+    fields: {
+      name: { label: "Name" }, folder: { label: "Folder", hint: "The folder it's listed in; omit for none" },
+      instructions: { label: "Instructions", multiline: true, hint: "Go into the prompt of every thread in it" },
+      files: { label: "Files", hint: "Workspace paths or !commands whose text goes into the prompt of every thread in it" },
+    },
+  }, async (context, args) => await createProject(projectsContext(context), args)),
+  edit_project: register("edit_project", {
+    ...threadPresentation, label: "Change a project", effects: ["history_write"],
+    fields: {
+      id: projectField, name: { label: "Name", hint: "Omit to keep it" },
+      folder: { label: "Folder", hint: "The folder it's listed in; omit to keep it, empty takes it out of its folder" },
+      instructions: { label: "Instructions", multiline: true, hint: "Omit to keep them; empty clears them" },
+      files: { label: "Files", hint: "The files it has from now on; omit to keep them" },
+      archived: { label: "Archived", hint: "An archived project leaves your list and the character's overview" },
+    },
+  }, async (context, args) => await editProject(projectsContext(context), args)),
+  rename_project_folder: register("rename_project_folder", {
+    ...threadPresentation, label: "Rename a folder of projects", effects: ["history_write"],
+    fields: {
+      from: { label: "Folder", hint: "The folder's name now" },
+      to: { label: "New name", hint: "Its new name, which may be another folder's to merge the two; empty takes its projects out of it" },
+    },
+  }, async (context, args) => await renameProjectFolder(projectsContext(context), args)),
   thread_model: register("thread_model", {
     ...threadPresentation, label: "Set thread model", effects: ["model_selection"],
     fields: { name: threadName, model: { label: "Chat model", choices: "models", hint: "Leave empty to inherit the character default" } },
@@ -646,8 +607,6 @@ const prerequisiteAvailable: Record<OperationPrerequisite, (context: CommandOper
   ledger: (context) => context.deps.ledgerPath !== undefined,
   compaction: (context) => context.deps.compaction !== undefined,
   threads: (context) => context.deps.threads !== undefined,
-  autonomy: (context) => context.engine !== undefined && context.deps.autonomy.status(context.engine.characterName) !== undefined,
-  schedules: (context) => context.deps.triggers !== undefined,
   keepalive: (context) => context.deps.keepalive !== undefined,
   session_activation: (context) => context.deps.activate !== undefined,
 };
@@ -662,25 +621,20 @@ export function runRegisteredOperation<N extends OperationName>(
   for (const requirement of registration.presentation.prerequisites) {
     if (prerequisiteAvailable[requirement](context)) continue;
     if (requirement === "ledger") throw internalError(LEDGER_UNAVAILABLE);
-    if (requirement === "autonomy") throw invalidRequest(`No autonomy state for character '${engineOf(context).characterName}'`);
     throw internalError(requirement === "threads" ? "thread commands need a character registry, and this one has none" : `${name} is not available in this build`);
   }
   const result = registration.invoke(context, args);
-  if (TAG_CHANGES.has(name)) return announced(context, {}, result);
-  return THREAD_CHANGES.has(name) ? announced(context, args, result) : result;
+  return THREAD_CHANGES.has(name) ? announced(context, (args as { name: string }).name, result) : result;
 }
 
 const THREAD_CHANGES: ReadonlySet<string> = new Set([
-  "create_thread", "unarchive_thread", "fork_thread", "thread_home", "thread_label", "thread_purpose", "thread_pins", "thread_prompt", "thread_prompt_refresh", "thread_lock", "thread_hold", "thread_compaction", "thread_model", "thread_effort",
-  "thread_tags", "thread_favorite",
+  "create_thread", "unarchive_thread", "fork_thread", "thread_home", "thread_label", "thread_prompt", "thread_prompt_refresh", "thread_compaction", "thread_model", "thread_effort",
+  "thread_pin", "thread_project",
 ]);
 
-const TAG_CHANGES: ReadonlySet<string> = new Set(["thread_tag_rename", "thread_tag_delete"]);
-
-async function announced<T>(context: CommandOperationContext, args: unknown, result: T | Promise<T>): Promise<T> {
+async function announced<T>(context: CommandOperationContext, thread: string, result: T | Promise<T>): Promise<T> {
   const settled = await result;
-  const name = typeof args === "object" && args !== null && "name" in args && typeof args.name === "string" ? args.name : context.session.thread;
-  if (name !== undefined && context.engine !== undefined) context.deps.threadsChanged?.(context.engine.characterName, name);
+  context.deps.threadsChanged?.(engineOf(context).characterName, thread);
   return settled;
 }
 

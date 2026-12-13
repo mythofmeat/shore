@@ -4,9 +4,11 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rename, rm, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { registrationFor } from "../src/autonomy/registration.ts";
 import { capturesPath, ZERO_USAGE } from "../src/call_store.ts";
-import { characterCacheDir, characterWorkspaceDir, pluginsDir } from "../src/config/dirs.ts";
+import { characterCacheDir, characterThreadsIndex, characterWorkspaceDir, pluginsDir } from "../src/config/dirs.ts";
+import { writeAlarms } from "../src/engine/alarms.ts";
+import { readProjects } from "../src/engine/projects.ts";
+import { writeDocument } from "../src/storage/documents.ts";
 import { historyIndexPath } from "../src/memory/history_index.ts";
 import { loadConfig, type LoadedConfig } from "../src/config/loader.ts";
 import { HistoryStore } from "../src/engine/history_store.ts";
@@ -155,6 +157,36 @@ function cachedPrefix(character: string, sdk: SidecarRequest["sdk"], intervalMs 
 }
 
 describe("a runtime coming up", () => {
+  test("moves each character's old threads to projects and alarms once, saying so, and leaves a character with nothing old alone", async () => {
+    const config = await install("", ["ada", "bo"]);
+    const made = "2026-10-01T00:00:00.000Z";
+    writeDocument(characterThreadsIndex(config.dirs.data, "ada"), JSON.stringify({ version: 1, home: "main", threads: [{ id: "main", created_at: made, compaction: true }, { id: "story", created_at: made, compaction: true, purpose: "Write it." }] }));
+    const said = spyOn(shoreLog, "info").mockImplementation(() => {});
+    const failed = spyOn(shoreLog, "error").mockImplementation(() => {});
+    try {
+      await start(config);
+      expect(said.mock.calls.map(([line]) => String(line)).filter((line) => line.includes("to projects"))).toEqual(["shore: moved ada to projects and alarms: 1 projects, 0 alarms, 0 threads archived"]);
+      expect(failed.mock.calls.map(([line]) => String(line)).filter((line) => line.includes("to projects"))).toEqual([]);
+    } finally {
+      said.mockRestore();
+      failed.mockRestore();
+    }
+    expect(readProjects(config.dirs.data, "ada").projects.map((project) => [project.id, project.instructions])).toEqual([["story", "Write it."]]);
+  });
+
+  test("an alarm that goes off before the runtime takes messages fails, saying why", async () => {
+    const config = await install("[wakes]\nenabled = true\n");
+    const runtime = await start(config);
+    writeAlarms(config.dirs.data, "ada", { version: 1, next_id: 2, alarms: [{ id: 1, at: "2026-01-01T00:00:00.000Z", note: "Water the beans", created_at: "2025-12-31T00:00:00.000Z", created_by: "character" }] });
+    const failed = spyOn(shoreLog, "error").mockImplementation(() => {});
+    try {
+      await runtime.alarms.ring("ada", Date.parse("2026-01-01T00:01:00.000Z"));
+      expect(failed.mock.calls.map(([line]) => String(line))).toEqual(["shore: alarm 1 for ada failed: Error: Shore can't start a wake before it takes messages"]);
+    } finally {
+      failed.mockRestore();
+    }
+  });
+
   test("makes the folders for its plugins and its runtime files", async () => {
     const config = await install();
     await start(config);
@@ -345,16 +377,6 @@ describe("a runtime's keepalive", () => {
     expect(sent.map((request) => [request.model, request.api_key])).toEqual([["claude-x", "sk-from-env"]]);
     expect(unsupported.status).toBe("failed");
     expect(unsupported.detail).toContain("unsupported sdk: openai");
-  });
-
-  test("puts each scheduled ping in the character's wake log", async () => {
-    const config = await install('[providers.anthropic]\napi_key_env = "SHORE_RUNTIME_KEY"\n');
-    const runtime = await start(config, { providers: { anthropic: recording([]) }, env: { SHORE_RUNTIME_KEY: "sk-from-env" } });
-    await runtime.autonomy.register(registrationFor("ada", runtime.registry.effectiveConfig("ada")));
-    runtime.keepalive.arm(cachedPrefix("ada", "anthropic", 1), true);
-    await Bun.sleep(5);
-    await runtime.keepalive.tick();
-    expect(runtime.autonomy.log("ada", 10).map((event) => event.kind)).toContain("dormant_ping");
   });
 });
 

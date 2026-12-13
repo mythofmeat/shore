@@ -6,6 +6,7 @@ import { join } from "node:path";
 
 import { CallStore, ZERO_USAGE } from "../src/call_store.ts";
 import { testTmp } from "./support/tmp.ts";
+import { oldTranscript } from "./support/old_transcripts.ts";
 
 const at = (minute: number): Date => new Date(Date.UTC(2026, 11, 9, 12, minute));
 const MARK = randomBytes(30_000).toString("hex");
@@ -32,8 +33,8 @@ test("purging a turn's captures takes its calls, their exchanges and transcripts
   call("loose", 8, null, null);
   call("early", 0, null, null);
   call("other", 7, "main", "at_2", "bo");
-  store.recordTranscript({ ts: at(1), source: "wake", character: "ada", thread: "main", turn: "at_2", iteration: 0, usage: ZERO_USAGE, entry_json: "{}" });
-  store.recordTranscript({ ts: at(0), source: "wake", character: "ada", thread: "main", turn: "at_1", iteration: 0, usage: ZERO_USAGE, entry_json: "{}" });
+  oldTranscript(store, { ts: at(1), source: "wake", character: "ada", thread: "main", turn: "at_2", iteration: 0, entry_json: "{}" });
+  oldTranscript(store, { ts: at(0), source: "wake", character: "ada", thread: "main", turn: "at_1", iteration: 0, entry_json: "{}" });
   const before = blobs(store);
   expect(store.purgeTurns({ character: "ada", thread: "main", turns: ["at_2"], since: at(5) })).toBe(7);
   const ids = (table: string): string[] => (store.database.query(`SELECT call_id FROM ${table} ORDER BY id`).all() as { call_id: string }[]).map((row) => row.call_id);

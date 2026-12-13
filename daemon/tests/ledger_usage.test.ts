@@ -185,7 +185,7 @@ test("a grouping by a dimension the ledger doesn't know is refused, naming the o
   const { path } = ledgerWith();
   const refusal = await rejectionOf(report(path, { group_by: "colour" }));
   expect(refusal).toBeInstanceOf(UsageArgumentError);
-  expect(refusal).toHaveProperty("message", "unknown usage dimension 'colour' (expected one of model, provider, call_type, kind, api_key, cost_source, schedule)");
+  expect(refusal).toHaveProperty("message", "unknown usage dimension 'colour' (expected one of model, provider, call_type, kind, api_key, cost_source)");
 });
 
 test("a ledger that can't be opened is named in the error", async () => {

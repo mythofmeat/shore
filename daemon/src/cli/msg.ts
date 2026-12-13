@@ -289,7 +289,7 @@ export const MSG: CommandSpec = {
     },
     {
       name: "purge", about: "Delete messages and everything they left behind", readsThread: true,
-      more: "A reply goes with its tool calls, your message with the replies to it, and any message of a wake with the whole wake, here and in the wakes thread. With them go what they posted in other threads, the commits they made that weren't pushed, the model sessions that held them, Claude Code's files for those sessions, the captured calls from then on in the thread, sent pictures nothing else shows, and their lines in the wake log and the character's chat log database. Freed space is wiped. Afterwards it lists later turns that read what was purged, which may still carry it.",
+      more: "A reply goes with its tool calls, and your message, or the note that opened a wake, with the replies to it. With them go what they posted in other threads, the commits they made that weren't pushed, the model sessions that held them, Claude Code's files for those sessions, the captured calls from then on in the thread, sent pictures nothing else shows, and their lines in the character's chat log database. Freed space is wiped. Afterwards it lists later turns that read what was purged, which may still carry it.",
       examples: ["shore msg purge -1", "shore msg purge m_3f9a2c"],
       args: [refArg("MSG_REFS", `The messages: ${MESSAGE_REFS}`, { many: true })],
       options: [JSON_OPTION],

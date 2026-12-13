@@ -15,6 +15,7 @@ import { EXPORT, IMPORT } from "./transfers.ts";
 import { USAGE } from "./usage.ts";
 import { MARKS } from "./marks.ts";
 import { AGY_HOOK } from "./agy_hook.ts";
+import { ALARM, PROJECT_COMMAND } from "./alarms.ts";
 import { SELF } from "./self.ts";
 import { THREADS } from "./threads.ts";
 
@@ -35,6 +36,7 @@ export const ROOT: CommandSpec = {
     SEGMENTS,
     CHARACTER,
     THREADS,
+    PROJECT_COMMAND,
     MODEL,
     PROVIDER,
     CONFIG,
@@ -42,6 +44,7 @@ export const ROOT: CommandSpec = {
     EXPORT,
     IMPORT,
     ...STATUS_COMMANDS,
+    ALARM,
     ...CONTROL,
     USAGE,
     MARKS,

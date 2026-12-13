@@ -61,6 +61,20 @@ describe("the page's route", () => {
     await hook.unmount();
   });
 
+  test("knows a route put in place of the current one at once, at the path it is given, without a new history entry", async () => {
+    const { navigate, replaceRoute, useRoute } = await routes();
+    const { act } = await import("react");
+    const hook = await renderHook(() => useRoute(), undefined);
+    act(() => { navigate({ view: "activity" }); });
+    const entries = history.length;
+    act(() => { replaceRoute({ view: "archived" }, "/workspace/ada/elsewhere"); });
+    expect([hook.current(), location.pathname, location.hash, history.length]).toEqual([{ view: "archived" }, "/workspace/ada/elsewhere", "#archived", entries]);
+    act(() => { replaceRoute({ view: "chat" }); });
+    expect([hook.current(), location.pathname, location.hash]).toEqual([{ view: "chat" }, "/workspace/ada/elsewhere", ""]);
+    await acting(drain);
+    await hook.unmount();
+  });
+
   test("follows a change of address made outside it", async () => {
     const { navigate, useRoute } = await routes();
     await acting(() => { navigate({ view: "chat" }); });

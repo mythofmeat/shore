@@ -7,7 +7,7 @@ import { errorText, perform, workspace } from "../app/state.ts";
 import { navigate } from "../app/route.ts";
 import { SettingsSection } from "./layout.tsx";
 import { turnCount } from "../chat/transcript.ts";
-import { threadLabel } from "../sidebar/Sidebar.tsx";
+import { threadLabel } from "../sidebar/order.ts";
 import { formatTime, Loading, NeedsCharacter, useAction } from "./shared.tsx";
 import { Form, useSubmit } from "../chat/dialogs.tsx";
 import { askPurge, PURGED_EVENT } from "../chat/purge.tsx";

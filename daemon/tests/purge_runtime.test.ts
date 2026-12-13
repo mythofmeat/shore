@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { decodeEvent } from "../src/autonomy/wake_log.ts";
+import { changeAlarms, withNewAlarm } from "../src/engine/alarms.ts";
 import { isWakeOpener } from "../src/engine/threads.ts";
 import { historyIndexPath } from "../src/memory/history_index.ts";
 import type { Purged } from "../src/protocol/operations.ts";
@@ -13,12 +13,12 @@ import type { ServerMessage } from "../src/protocol/server.ts";
 import * as agyConnectionModule from "../src/llm/providers/agy_connection.ts";
 import type { AgyConnection } from "../src/llm/providers/agy_connection.ts";
 import { agyTurnFootprint, readAgyStore, writeAgyStore } from "../src/llm/providers/agy_sessions.ts";
-import { footprintsOf, noteFootprint, wakeTurn } from "../src/storage/footprints.ts";
+import { footprintsOf, noteFootprint } from "../src/storage/footprints.ts";
 import { workspaceTurnsFor } from "../src/tools/workspace_turns.ts";
 import { unpack, withStorage } from "../src/storage/store.ts";
 import { required } from "../src/util/required.ts";
 import { restoreTestEnv } from "./support/env.ts";
-import { MINUTE, T0, at, withCharacter } from "./support/wakes.ts";
+import { MINUTE, T0, at, withCharacter } from "./support/character_world.ts";
 
 afterAll(restoreTestEnv);
 afterEach(() => setSystemTime());
@@ -48,11 +48,6 @@ function purged(reply: ServerMessage): Purged {
   return reply.data as Purged;
 }
 
-function wakeLines(data: string): string[] {
-  return withStorage(data, (db) => (db.query("SELECT content FROM events WHERE character = 'ada' AND kind = 'wake' ORDER BY id").all() as { content: Uint8Array }[])
-    .map((row) => required(decodeEvent(unpack(row.content))).detail));
-}
-
 function blobsWith(data: string, marker: string): Buffer[] {
   return withStorage(data, (db) => [
     ...db.query("SELECT content FROM conversation_lines WHERE character = 'ada'").all() as { content: Uint8Array }[],
@@ -69,41 +64,40 @@ function chatLog(data: string): string[] {
   }
 }
 
-test("purging a wake takes its working and the message it sent in its scheduled conversation, with the commit it made, its wake log lines and its place in the chat log, and lists the later reply that looked at its time", async () => {
-  await withCharacter(async ({ runtime, script, workspace, data, say, wakeNow, thread, command }) => {
+test("purging a wake takes what it wrote in its thread, with the commit it made and its place in the chat log, and lists the later reply that looked at its time", async () => {
+  await withCharacter(async ({ runtime, script, workspace, data, say, ring, thread, command }) => {
     const { repo, start } = notesRepo(workspace);
     await say("the keeper's name is Mara");
+    await changeAlarms(data, "ada", (index) => ({ index: withNewAlarm(index, { at: T0 + 10 * MINUTE, note: "Look in on the notes", by: "character" }, T0).index, value: undefined }));
     script.beatTool = { name: "bash", input: { command: COMMIT } };
-    script.sends = `The cat is called Pip. ${randomBytes(12_000).toString("base64")}`;
-    at(10);
-    await wakeNow();
-    const wakeAt = new Date(T0 + 10 * MINUTE).toISOString();
-    expect([git(repo, ["show", "HEAD:cat.md"]), footprintsOf(data, { character: "ada", thread: "one-offs", turns: [wakeTurn(wakeAt)], kinds: ["commit"] }).length]).toEqual(["Pip", 1]);
+    script.closing = `The cat is called Pip. ${randomBytes(12_000).toString("base64")}`;
+    await ring(10);
+    const woken = required(runtime.registry.listThreads("ada").find((record) => record.wake !== undefined)).id;
+    const attempt = required((await thread(woken)).find((message) => message.attempt !== undefined)?.attempt);
+    expect([git(repo, ["show", "HEAD:cat.md"]), footprintsOf(data, { character: "ada", thread: woken, turns: [attempt], kinds: ["commit"] }).length]).toEqual(["Pip", 1]);
     at(20);
     script.replyTool = { name: "bash", input: { command: "grep -r cat notes # what changed at 2026-10-30 12:10" } };
     await say("what did you find?");
     await runtime.historyIndex.reconcileAll();
+    const marker = script.closing.slice(-200, -100);
     expect(chatLog(data).filter((text) => text.includes("Pip")).length).toBeGreaterThan(0);
-    expect(readFileSync(historyIndexPath(join(dirname(data), "cache"), "ada")).includes(required(script.sends).slice(-200, -100))).toBe(true);
+    expect(readFileSync(historyIndexPath(join(dirname(data), "cache"), "ada")).includes(marker)).toBe(true);
     const blobs = blobsWith(data, "Pip");
-    expect(blobs.length).toBeGreaterThan(1);
-    const before = { main: (await thread("main")).length, feed: (await thread("one-offs")).length };
+    expect(blobs.length).toBeGreaterThan(0);
+    const before = { main: (await thread("main")).length, woken: (await thread(woken)).length };
 
-    const opening = required((await thread("one-offs")).find(isWakeOpener));
-    const result = purged(await command("purge", { refs: opening.msg_id }, "one-offs"));
-    expect(result.threads.map((each) => [each.thread, each.deleted.length, each.segment])).toEqual([["one-offs", 5, null]]);
-    expect(result.removed).toMatchObject({ messages: 5, commits: 1 });
-    expect(result.removed.wake_log).toBeGreaterThan(0);
+    const opening = required((await thread(woken)).find(isWakeOpener));
+    const result = purged(await command("purge", { refs: opening.msg_id }, woken));
+    expect(result.threads.map((each) => [each.thread, each.deleted.length, each.segment])).toEqual([[woken, before.woken, null]]);
+    expect(result.removed).toMatchObject({ messages: before.woken, commits: 1 });
     expect([result.pushed, result.moved]).toEqual([[], []]);
     expect(result.readers.map((reader) => [reader.thread, reader.tool, reader.matched])).toEqual([["main", "bash", "time"]]);
-    expect([(await thread("main")).length, (await thread("one-offs")).length]).toEqual([before.main, before.feed - 5]);
+    expect([(await thread("main")).length, (await thread(woken)).length]).toEqual([before.main, 0]);
     expect([git(repo, ["rev-parse", "main"]), existsSync(join(repo, "cat.md"))]).toEqual([start, false]);
-    expect(wakeLines(data).filter((line) => line.includes("Pip"))).toEqual([]);
     expect(chatLog(data).filter((text) => text.includes("Pip"))).toEqual([]);
-    const marker = required(script.sends).slice(-200, -100);
     const index = historyIndexPath(join(dirname(data), "cache"), "ada");
     expect([index, `${index}-wal`].filter(existsSync).filter((file) => readFileSync(file).includes(marker))).toEqual([]);
-    expect(footprintsOf(data, { character: "ada", thread: "one-offs", turns: [wakeTurn(wakeAt)] })).toEqual([]);
+    expect(footprintsOf(data, { character: "ada", thread: woken, turns: [attempt] })).toEqual([]);
     const files = [join(data, "shore.db"), join(data, "shore.db-wal")].filter(existsSync);
     expect(files.map((file) => file.endsWith("-wal") ? statSync(file).size : 0)).toEqual(files.map(() => 0));
     const bytes = files.map((file) => readFileSync(file));

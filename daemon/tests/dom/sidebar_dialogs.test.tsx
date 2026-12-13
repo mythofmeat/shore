@@ -48,7 +48,7 @@ test("a new character is created under its trimmed name and chosen, the chat com
     await Bun.sleep(5);
   });
   expect([asked(since).map(([name]) => name), asked(since).at(-1), location.hash, shown.mock.calls, closed]).toEqual([
-    ["create_character", "list_threads", "discover_operations", "list_characters", "all_threads", "switch_character"], ["switch_character", { name: "bo" }], "", [["Created bo"]], 1,
+    ["create_character", "list_threads", "list_projects", "list_alarms", "discover_operations", "list_characters", "all_threads", "switch_character"], ["switch_character", { name: "bo" }], "", [["Created bo"]], 1,
   ]);
   await view.unmount();
 });

@@ -1,4 +1,3 @@
-import type { AutonomyService } from "../autonomy/service.ts";
 import type { KeepaliveService } from "../cache/keepalive.ts";
 import type { LastRequestCache } from "../cache/last_request.ts";
 import type { RebuildDeps } from "../cache/rebuild.ts";
@@ -10,7 +9,6 @@ import { rfc3339, untilSecs } from "./status.ts";
 export interface SessionActivateContext {
   keepalive: KeepaliveService;
   lastRequest: LastRequestCache;
-  autonomy: AutonomyService;
   register: (character: string, config: LoadedConfig) => Promise<boolean>;
   config: LoadedConfig;
   dataDir: string;
@@ -84,5 +82,5 @@ export async function sessionActivateCommand(
 ): Promise<OperationResult<"session_activate">> {
   const registered = await ctx.register(character, ctx.config);
   const keepalive = await activateKeepalive(character, ctx);
-  return { character, registered, keepalive, triggers: ctx.autonomy.status(character)?.state ?? null };
+  return { character, registered, keepalive };
 }

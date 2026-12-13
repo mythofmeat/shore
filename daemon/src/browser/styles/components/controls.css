@@ -44,6 +44,13 @@
   border-color: transparent;
 }
 
+.button.small {
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  font-size: var(--text-sm);
+}
+
 .button.block {
   width: 100%;
   height: 40px;

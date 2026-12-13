@@ -1,28 +1,12 @@
-import type { OperationInput } from "../operations/types.ts";
-import type { BackgroundModelTarget, ModelFavorite, ModelInfoResult, ModelListing, ModelOverviewRole, ModelResetResult, ModelSettingChanged, ModelSettingsDetail, ModelSettingsOverview, ModelSettingsResult, ModelSummary, ModelSwitchResult, ThreadListing } from "../protocol/operations.ts";
+import type { ModelFavorite, ModelInfoResult, ModelListing, ModelOverviewRole, ModelResetResult, ModelSettingChanged, ModelSettingsDetail, ModelSettingsOverview, ModelSettingsResult, ModelSummary, ModelSwitchResult, ThreadListing } from "../protocol/operations.ts";
 import { abbreviateModel, screenOf, type Screen } from "./drawing.ts";
 import { connect } from "./session.ts";
 import { flag, optional, text, type ArgSpec, type CommandSpec, type Invocation, type OptionSpec } from "./spec.ts";
 import { printJson, printWarning } from "./terminal.ts";
 import { count, empty, hidden, note, Rows, section, Table } from "./vocab.ts";
 
-type Target = Pick<OperationInput<"reset_model">, "background_task">;
-
 export function modelsByProvider(listing: Pick<ModelListing, "models">): (ModelSummary & { readonly provider: string })[] {
   return Object.entries(listing.models).flatMap(([provider, models]) => models.map((model) => ({ ...model, provider }))).toSorted((a, b) => Number(!a.favorite) - Number(!b.favorite));
-}
-
-export function roleLabel(role: string): string {
-  return role === "background" ? "wakes" : role;
-}
-
-function plural(label: string): boolean {
-  return label === "wakes";
-}
-
-function joinNames(names: readonly string[]): string {
-  const last = names.at(-1);
-  return names.length < 2 ? (last ?? "") : `${names.slice(0, -1).join(", ")} and ${String(last)}`;
 }
 
 function scalar(value: unknown): string {
@@ -42,7 +26,7 @@ function roles(screen: Screen, data: ModelListing): string {
   const rows = new Rows();
   for (const role of data.roles) {
     const model = role.model ?? "";
-    rows.add(roleLabel(role.role), model === "" ? "(not set)" : model, { note: role.source ?? "", tone: model === "" ? "muted" : "plain" });
+    rows.add(role.role, model === "" ? "(not set)" : model, { note: role.source ?? "", tone: model === "" ? "muted" : "plain" });
   }
   return `${section(screen, "in use")}${rows.drawn(screen)}\n`;
 }
@@ -82,10 +66,10 @@ export function modelInfo(screen: Screen, data: ModelInfoResult): string {
 function overviewRole(screen: Screen, role: ModelOverviewRole): string {
   const tuned = role.settings.length > 0;
   const head = new Rows();
-  head.add(roleLabel(role.role), abbreviateModel(role.model ?? ""), { mark: tuned ? "active" : "off", tone: tuned ? "plain" : "muted" });
+  head.add(role.role, abbreviateModel(role.model ?? ""), { mark: tuned ? "active" : "off", tone: tuned ? "plain" : "muted" });
   const rows = new Rows(1);
   if ((role.source ?? "") !== "") rows.add("from", role.source ?? "");
-  rows.add("change with", `shore model setting ${role.flag}`, { tone: "muted" });
+  rows.add("change with", "shore model setting KEY VALUE", { tone: "muted" });
   if (role.error !== null) rows.add("unresolved", role.error, { tone: "bad" });
   const saved = new Rows(2);
   for (const setting of role.settings) saved.add(setting.key, scalar(setting.value), { note: setting.scope });
@@ -95,9 +79,7 @@ function overviewRole(screen: Screen, role: ModelOverviewRole): string {
 function settingsOverview(screen: Screen, data: ModelSettingsOverview): string {
   const heading = section(screen, "model settings", data.character ?? undefined);
   if (data.roles.length === 0) return `${heading}${empty(screen, "nothing resolves to a model yet")}`;
-  const others = data.inherited_count;
-  const inherited = others > 0 ? note(screen, others === 1 ? "1 more role has no settings of its own" : `${String(others)} more roles have no settings of their own`) : "";
-  return `${heading}${data.roles.map((role) => overviewRole(screen, role)).join("\n")}${inherited === "" ? "" : `\n${inherited}`}`;
+  return `${heading}${data.roles.map((role) => overviewRole(screen, role)).join("\n")}`;
 }
 
 function sourceOf(key: string, data: ModelSettingsDetail): string {
@@ -130,14 +112,9 @@ export function modelSettings(screen: Screen, data: ModelSettingsResult): string
   return "roles" in data ? settingsOverview(screen, data) : settingsDetail(screen, data);
 }
 
-function capitalized(words: string): string {
-  return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
-}
-
 export function modelSwitched(data: ModelSwitchResult): string {
   const model = abbreviateModel(data.active ?? "(none)");
   if (data.target === "current") return data.active === null ? "No chat model is set\n" : `The chat model is ${model}\n`;
-  if (data.target === "role") return `${capitalized(roleLabel(data.role))} now ${plural(roleLabel(data.role)) ? "run" : "runs"} on ${model}\n${data.cleared.length > 0 ? `  cleared ${joinNames(data.cleared)}\n` : ""}`;
   const shadowed = data.target === "character" ? data.shadowed_by_thread : undefined;
   const thread = shadowed === undefined ? "" : `  this thread${shadowed === null ? "" : ` (${shadowed})`} has its own model, so it keeps using that\n`;
   if (data.target === "thread") return `This thread now uses ${model}\n`;
@@ -153,26 +130,19 @@ export function modelFavorited(data: ModelFavorite): string {
 export function modelReset(data: ModelResetResult): string {
   const model = abbreviateModel(data.active ?? "(none)");
   if (data.target === "thread") return `This thread is back to the character's model${data.active === null ? "" : `, ${model}`}\n`;
-  if (data.target === "character") return `The chat model is back to ${model}\n`;
-  const label = roleLabel(data.role);
-  return `${capitalized(label)} ${plural(label) ? "are" : "is"} back to ${model} (${data.source ?? "config default"})\n`;
+  return `The chat model is back to ${model}\n`;
 }
 
 export function settingChanged(data: ModelSettingChanged): string {
   const model = abbreviateModel(data.model);
-  const where = `${data.background_task === undefined ? model : `wakes on ${model}`}, in ${data.scope === "global" ? "every character" : "this character"}`;
+  const where = `${model}, in ${data.scope === "global" ? "every character" : "this character"}`;
   if (data.value === null || data.value === undefined) return `Cleared ${data.key} for ${where}\n`;
   return `${data.key} = ${typeof data.value === "string" ? data.value : JSON.stringify(data.value)} for ${where}\n`;
 }
 
-function target(invocation: Invocation): Target & { readonly bare: boolean } {
-  const wakes: BackgroundModelTarget | undefined = flag(invocation, "wake") ? "wake" : undefined;
-  return { ...optional("background_task", wakes), bare: !flag(invocation, "chat") && wakes === undefined };
-}
-
-function namedThread(invocation: Invocation, chosen: Target): string | undefined {
+function namedThread(invocation: Invocation): string | undefined {
   const { thread } = invocation.leading;
-  return thread === undefined || thread === "" || chosen.background_task !== undefined ? undefined : thread;
+  return thread === undefined || thread === "" ? undefined : thread;
 }
 
 function threadFor(threads: ThreadListing, name: string): ThreadListing["threads"][number] | undefined {
@@ -188,12 +158,12 @@ async function pinned(invocation: Invocation, name: string, model: string | unde
   terminal.out(own === undefined ? `Thread ${name} now uses the character's model\n` : `Thread ${name} now has its own model: ${own}\n`);
 }
 
-async function reset(invocation: Invocation, chosen: Target): Promise<void> {
-  const thread = namedThread(invocation, chosen);
+async function reset(invocation: Invocation): Promise<void> {
+  const thread = namedThread(invocation);
   if (thread !== undefined) return pinned(invocation, thread, undefined);
   const { terminal } = invocation;
   const { connection } = await connect(invocation);
-  const data = await connection.operation("reset_model", optional("background_task", chosen.background_task), terminal);
+  const data = await connection.operation("reset_model", {}, terminal);
   if (flag(invocation, "json")) printJson(terminal, data);
   else terminal.out(modelReset(data));
 }
@@ -208,22 +178,20 @@ async function listModels(invocation: Invocation): Promise<void> {
 }
 
 async function use(invocation: Invocation): Promise<void> {
-  const chosen = target(invocation);
   const name = text(invocation, "name") ?? "";
-  const thread = namedThread(invocation, chosen);
+  const thread = namedThread(invocation);
   if (thread !== undefined) return pinned(invocation, thread, name);
   const { terminal } = invocation;
   const { connection } = await connect(invocation);
-  const data = await connection.operation("switch_model", { name, ...optional("background_task", chosen.background_task) }, terminal);
+  const data = await connection.operation("switch_model", { name }, terminal);
   if (flag(invocation, "json")) printJson(terminal, data);
   else terminal.out(modelSwitched(data));
 }
 
 async function info(invocation: Invocation): Promise<void> {
-  const chosen = target(invocation);
   const { terminal } = invocation;
   const { connection } = await connect(invocation);
-  const data = await connection.operation("model_info", { name: text(invocation, "name") ?? "", ...optional("background_task", chosen.background_task) }, terminal);
+  const data = await connection.operation("model_info", { name: text(invocation, "name") ?? "" }, terminal);
   if (flag(invocation, "json")) printJson(terminal, data);
   else terminal.out(modelInfo(screenOf(terminal), data));
 }
@@ -238,18 +206,17 @@ async function threadEffort(invocation: Invocation, name: string, effort: string
 }
 
 async function changeSetting(invocation: Invocation): Promise<void> {
-  const chosen = target(invocation);
   const key = text(invocation, "key");
   const value = text(invocation, "value");
   const clearing = flag(invocation, "reset");
   const model = text(invocation, "model");
-  const thread = namedThread(invocation, chosen);
+  const thread = namedThread(invocation);
   const forThread = thread !== undefined && key?.trim() === "reasoning_effort" && !flag(invocation, "global") && model === undefined && (clearing || value !== undefined);
   if (forThread) return threadEffort(invocation, thread, clearing ? undefined : value);
   const { terminal } = invocation;
   const { connection } = await connect(invocation);
   const json = flag(invocation, "json");
-  const aimed = { ...optional("name", model), ...optional("background_task", chosen.background_task) };
+  const aimed = optional("name", model);
   if (key !== undefined && (clearing || value !== undefined)) {
     const changed = await connection.operation("set_model_setting", { ...aimed, key, value: clearing ? null : value?.trim(), scope: flag(invocation, "global") ? "global" : "character" }, terminal);
     if (json) printJson(terminal, changed);
@@ -257,7 +224,7 @@ async function changeSetting(invocation: Invocation): Promise<void> {
     if (!json && changed.warning !== undefined) printWarning(terminal, changed.warning);
     return;
   }
-  const overview = key === undefined && chosen.bare && model === undefined;
+  const overview = key === undefined && model === undefined;
   const data = await connection.operation("model_settings", { ...aimed, ...optional("key", key), ...optional("overview", overview || undefined) }, terminal);
   if (json) printJson(terminal, data);
   else terminal.out(modelSettings(screenOf(terminal), data));
@@ -272,10 +239,6 @@ async function favorite(invocation: Invocation): Promise<void> {
 }
 
 const JSON_OPTION: OptionSpec = { long: "json", help: "Output raw JSON" };
-const TARGET: readonly OptionSpec[] = [
-  { long: "chat", help: "The chat model (the default)" },
-  { long: "wake", help: "The model wakes run on", conflicts: ["chat"] },
-];
 const MODEL_NAME: ArgSpec = { name: "NAME", help: "The model's name, or provider:model_id", completes: "models" };
 
 export const MODEL: CommandSpec = {
@@ -291,26 +254,26 @@ export const MODEL: CommandSpec = {
     {
       name: "use",
       about: "Switch the model something runs on",
-      more: "Without a flag, it sets the character's chat model, which every thread without a model of its own uses. With -t it gives only that thread its own model. --wake sets what wakes run on, in the config file, for every character.",
-      examples: ["shore model use opus", "shore model use openrouter:glm-5 --wake", "shore -t side model use sonnet"],
+      more: "Without -t, it sets the character's chat model, which every thread without a model of its own uses. With -t it gives only that thread its own model.",
+      examples: ["shore model use opus", "shore -t side model use sonnet"],
       args: [MODEL_NAME],
-      options: [...TARGET, JSON_OPTION],
+      options: [JSON_OPTION],
       run: use,
     },
     {
       name: "info",
       about: "Describe a model: its provider, SDK and limits",
-      more: "Without a name, it describes the chat model in use, or with --wake, the model wakes run on.",
-      examples: ["shore model info", "shore model info --wake"],
+      more: "Without a name, it describes the chat model in use.",
+      examples: ["shore model info"],
       args: [{ name: "NAME", help: "The model to describe", optional: true, completes: "models" }],
-      options: [...TARGET, JSON_OPTION],
+      options: [JSON_OPTION],
       run: info,
     },
     {
       name: "setting",
       about: "Show or change a model's settings, such as temperature",
-      more: "Without a key, it lists each role that has settings of its own. With a key and a value it saves that setting, and --reset with a key clears it. --wake changes only the model wakes run on. With -t, reasoning_effort is saved for that thread alone.\n\nKeys: temperature, top_p, reasoning_effort, reasoning_budget_tokens, max_output_tokens, cache_ttl, cache_keepalive (the time between cache pings, or off), cache_keepalive_pings, sdk, reasoning_replay, max_tool_rounds and supports_images, and for their providers openrouter_routing, gemini_thinking_mode and zai_clear_reasoning.",
-      examples: ["shore model setting temperature 0.8", "shore model setting reasoning_effort low --wake", "shore model setting temperature --reset"],
+      more: "Without a key, it lists each role that has settings of its own. With a key and a value it saves that setting, and --reset with a key clears it. With -t, reasoning_effort is saved for that thread alone.\n\nKeys: temperature, top_p, reasoning_effort, reasoning_budget_tokens, max_output_tokens, cache_ttl, cache_keepalive (the time between cache pings, or off), cache_keepalive_pings, sdk, reasoning_replay, max_tool_rounds and supports_images, and for their providers openrouter_routing, gemini_thinking_mode and zai_clear_reasoning.",
+      examples: ["shore model setting temperature 0.8", "shore model setting temperature --reset"],
       args: [
         { name: "KEY", help: "The setting, such as temperature or reasoning_effort", optional: true, completes: "setting-keys" },
         { name: "VALUE", help: "The value to save: true or false for switches, off or none to stop reasoning", optional: true, completes: "setting-values" },
@@ -318,8 +281,7 @@ export const MODEL: CommandSpec = {
       options: [
         { long: "global", help: "Save it for every character, not just this one" },
         { long: "reset", help: "Clear the saved value for KEY" },
-        ...TARGET,
-        { long: "model", value: "MODEL", help: "Tune a named model without switching to it", conflicts: ["chat", "wake"], completes: "models" },
+        { long: "model", value: "MODEL", help: "Tune a named model without switching to it", completes: "models" },
         JSON_OPTION,
       ],
       run: changeSetting,
@@ -336,9 +298,9 @@ export const MODEL: CommandSpec = {
     {
       name: "reset",
       about: "Go back to the model something would use if you hadn't chosen one",
-      more: "Without a flag, it clears the character's chat model, so chat.model in the config, or else the first model there is, is used. With -t it clears that thread's own model, so the thread uses the character's. --wake clears the model wakes run on.",
-      options: [...TARGET, JSON_OPTION],
-      run: (invocation) => reset(invocation, target(invocation)),
+      more: "Without -t, it clears the character's chat model, so chat.model in the config, or else the first model there is, is used. With -t it clears that thread's own model, so the thread uses the character's.",
+      options: [JSON_OPTION],
+      run: reset,
     },
   ],
 };
