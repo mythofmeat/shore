@@ -284,7 +284,7 @@ describe("a daemon coming up", () => {
       const daemon = await started(at, log);
       await daemon.settled;
       expect(fields("Seeded activity from history").map((given) => given["character"])).toEqual(["ada"]);
-      expect(daemon.runtime.autonomy.status("ada")?.last_user_at).toBe(Date.parse(userAt));
+      expect([daemon.runtime.autonomy.activityStats("ada", Date.now())?.messageCount, daemon.runtime.autonomy.activityStats("bo", Date.now())?.messageCount]).toEqual([1, 0]);
     } finally {
       seeding.mockRestore();
     }

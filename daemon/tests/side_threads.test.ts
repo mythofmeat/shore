@@ -1,32 +1,28 @@
 import { describe, expect, test } from "bun:test";
-import { mkdir, writeFile } from "node:fs/promises";
+import { Database } from "bun:sqlite";
+import { mkdtempSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
-import { lastWroteNote } from "../src/autonomy/wake.ts";
-
-import { CharacterRegistry } from "../src/characters.ts";
 import { segments } from "../src/commands/segments.ts";
-import { archiveKey, characterDataDir, threadDataDir } from "../src/config/dirs.ts";
+import { archiveKey, threadDataDir } from "../src/config/dirs.ts";
 import type { LoadedConfig } from "../src/config/loader.ts";
-import { emptyCatalog, type ResolvedModel } from "../src/config/models.ts";
+import { emptyCatalog } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
 import { ConversationEngine } from "../src/engine/conversation.ts";
 import { HISTORY_DB_FILE } from "../src/engine/history_store.ts";
 import { serializeMessages } from "../src/engine/message_store.ts";
 import { assemblePrompt } from "../src/engine/prompt.ts";
-import { NO_PRIOR_CONTEXT } from "../src/engine/segments.ts";
-import { createThread, readThreadsIndex, writeThreadsIndex, type ThreadsIndex } from "../src/engine/threads.ts";
+import { readProjects, withNewProject, withProjectEdit, writeProjects } from "../src/engine/projects.ts";
+import { archiveThread, createThread, noticeThread, readThreadsIndex, setAutoLabel, setThreadLabel, setThreadPinned, writeThreadsIndex, type ThreadsIndex } from "../src/engine/threads.ts";
 import type { Message } from "../src/engine/types.ts";
 import { generationEngine } from "../src/handler/generation.ts";
-import { buildGenerationRequest } from "../src/handler/setup.ts";
 import { archiveAndRetain } from "../src/memory/compaction/archive.ts";
-import { applyDeferredEdits } from "../src/memory/deferred_edits.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
-import { characterWorkspace } from "../src/tools/character_workspace.ts";
+import { HISTORY_INDEX_FILE, refreshHistoryIndex } from "../src/memory/history_index.ts";
 import { chatLogRows } from "./support/chat_logs.ts";
 import type { SidecarRequest } from "../src/llm/types.ts";
 import { outcomeOf } from "./support/outcome.ts";
-import { required } from "../src/util/required.ts";
 import { reliabilityGeneration } from "./support/reliability_generation.ts";
 import { testTmp } from "./support/tmp.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
@@ -61,187 +57,66 @@ async function setup(): Promise<LoadedConfig> {
   return { app: promptedAppConfig(), models: emptyCatalog(), providers: ProviderRegistry.empty(), dirs, rawTable: undefined };
 }
 
-const resolved = {
-  name: "fixture",
-  qualifiedName: "chat.fixture",
-  category: "chat",
-  providerKey: "anthropic",
-  sdk: "anthropic",
-  modelId: "claude-fixture",
-  apiKeyEnv: "SHORE_SIDE_THREAD_KEY",
-  maxContextTokens: 200_000,
-  maxOutputTokens: 4096,
-} as unknown as ResolvedModel;
-
-async function registryWith(config: LoadedConfig, files: Record<string, string>): Promise<CharacterRegistry> {
-  const workspace = characterWorkspace(config, "frank").dir;
-  for (const [path, content] of Object.entries({ "SOUL.md": "Frank", ...files })) {
-    await mkdir(join(workspace, path, ".."), { recursive: true });
-    await writeFile(join(workspace, path), content);
-  }
-  return await CharacterRegistry.create(config.dirs.config, config.dirs.data, config);
-}
-
-async function systemText(config: LoadedConfig, thread: string, messages: Message[]): Promise<string> {
-  const built = await buildGenerationRequest({
-    engine: { thread, messages: () => messages, messagesThroughLastUserTurn: () => messages, priorContext: () => NO_PRIOR_CONTEXT },
-    dataDir: config.dirs.data,
-    charName: "frank",
-    config,
-    resolved,
-    regen: false,
-    mcpRegistry: { toolDefsFiltered: () => [] },
-  });
-  return JSON.stringify(built.request.system);
-}
-
-describe("a thread's pinned files", () => {
-  test("a path that leaves the workspace is refused before the thread exists", async () => {
-    const config = await setup();
-    for (const files of [["../secrets.md"], ["notes/../../secrets.md"]]) {
-      expect(await outcomeOf(createThread(config.dirs.data, "frank", "story", NOW, { pins: files }))).toThrow("leaves the workspace");
-    }
-  });
-
-  test("a file the prompt list already sends, however it is named in the pin, is refused, and any other file can be pinned", async () => {
-    const config = await setup();
-    config.app.prompt = [{ workspace: "notes/MAP.md" }];
-    const registry = await registryWith(config, { "notes/MAP.md": "- places" });
-    for (const pins of [["notes/MAP.md"], ["./workspace/notes/MAP.md"], ["[[MAP]]"]]) {
-      expect(await outcomeOf(registry.createThread("frank", "story", { pins }))).toThrow("notes/MAP.md is already in every thread's prompt");
-    }
-    await registry.createThread("frank", "story", { pins: ["SOUL.md"] });
-    expect(registry.listThreads("frank").find((thread) => thread.id === "story")?.pins).toEqual(["SOUL.md"]);
-  });
-
-  test("stay as they were when the thread started until a refresh, so the cached prompt doesn't change mid-conversation", async () => {
-    const config = await setup();
-    const workspace = characterWorkspace(config, "frank").dir;
-    await mkdir(join(workspace, "stories"), { recursive: true });
-    await writeFile(join(workspace, "stories", "lighthouse.md"), "Mara keeps the light.");
-    await createThread(config.dirs.data, "frank", "story", NOW, {
-      label: "The lighthouse",
-      purpose: "A story we write a chapter at a time.",
-      pins: ["stories/lighthouse.md"],
-    });
-    const messages = [message("u1", "chapter two?", NOW)];
-
-    const first = await systemText(config, "story", messages);
-    expect(first).toContain("A story we write a chapter at a time.");
-    expect(first).toContain("Mara keeps the light.");
-    expect(await systemText(config, "main", messages)).not.toContain("side thread");
-
-    await writeFile(join(workspace, "stories", "lighthouse.md"), "Mara left the light.");
-    expect(await systemText(config, "story", messages)).toBe(first);
-
-    writeConversation(conversationOf(config.dirs.data, "frank", "story"), serializeMessages(messages));
-    await applyDeferredEdits(characterDataDir(config.dirs.data, "frank"), characterWorkspace(config, "frank"), "story");
-    expect(await systemText(config, "story", messages)).toContain("Mara left the light.");
-  });
-});
-
-describe("setting a thread's pins", () => {
-  test("a file that can't be found refuses the whole change and names each one, with the names read would suggest", async () => {
-    const config = await setup();
-    const registry = await registryWith(config, { "stories/lighthouse.md": "Mara keeps the light.", "city/market.md": "Stalls." });
-    const refused = await outcomeOf(registry.createThread("frank", "story", { pins: ["stories/lighthose.md", "[[city/]]", "stories/lighthouse.md"] }));
-    expect(refused).toThrow("stories/lighthose.md does not exist; tried as [[stories/lighthose.md]]: no file matches; did you mean [[lighthouse]]?");
-    expect(refused).toThrow("[[city/]]: city/ has no INDEX.md");
-    expect(registry.listThreads("frank").map((thread) => thread.id)).toEqual(["main"]);
-
-    await registry.createThread("frank", "story", { pins: ["stories/lighthouse.md"] });
-    expect(await outcomeOf(registry.setThreadPins("frank", "story", ["city"]))).toThrow("city is a folder");
-    expect((await readThreadsIndex(config.dirs.data, "frank"))?.threads.find((thread) => thread.id === "story")?.pins).toEqual(["stories/lighthouse.md"]);
-  });
-
-  test("links resolve the way read resolves them and are stored as plain paths", async () => {
-    const config = await setup();
-    const registry = await registryWith(config, {
-      "stories/lighthouse.md": "Mara keeps the light.",
-      "world/INDEX.md": "The coast.",
-      "city/market.md": "Stalls.",
-      "harbor/market.md": "Fish.",
-    });
-    expect(await outcomeOf(registry.createThread("frank", "story", { pins: ["[[market]]"] }))).toThrow("[[market]]: 2 files match: [[city/market]], [[harbor/market]]");
-    await registry.createThread("frank", "story", { pins: ["[[lighthouse]]", "[[world/]]", "[[city/market]]"] });
-    expect(registry.listThreads("frank").find((thread) => thread.id === "story")?.pins).toEqual(["stories/lighthouse.md", "world/INDEX.md", "city/market.md"]);
-  });
-});
-
-describe("what a pinned file can be", () => {
-  test("a picture, a file that isn't UTF-8 text, or one too big is refused, and the error says why", async () => {
-    const config = await setup();
-    const registry = await registryWith(config, { "stories/lighthouse.md": "Mara keeps the light." });
-    const workspace = characterWorkspace(config, "frank").dir;
-    await mkdir(join(workspace, "art"), { recursive: true });
-    await writeFile(join(workspace, "art", "map.png"), Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]));
-    await writeFile(join(workspace, "save.dat"), Buffer.from([0xc3, 0x28, 0xff, 0xfe]));
-    await writeFile(join(workspace, "run.log"), "x".repeat(40 * 1024));
-    for (const name of ["a", "b", "c", "d", "e"]) await writeFile(join(workspace, `${name}.md`), "y".repeat(30 * 1024));
-
-    const refused = await outcomeOf(registry.createThread("frank", "story", { pins: ["[[map]]", "save.dat", "run.log", "stories/lighthouse.md"] }));
-    expect(refused).toThrow("[[map]] (art/map.png) is a picture; a prompt file must be text");
-    expect(refused).toThrow("save.dat isn't UTF-8 text; a prompt file must be text");
-    expect(refused).toThrow("run.log is 40 KB; a prompt file can be at most 32 KB");
-    expect(await outcomeOf(registry.createThread("frank", "story", { pins: ["a.md", "b.md", "c.md", "d.md", "e.md"] })))
-      .toThrow("together these files are 150 KB; a thread's prompt files can be at most 128 KB together");
-    expect(registry.listThreads("frank").map((thread) => thread.id)).toEqual(["main"]);
-
-    await registry.createThread("frank", "story", { pins: ["stories/lighthouse.md"] });
-    expect(await outcomeOf(registry.setThreadPins("frank", "story", ["art/map.png"]))).toThrow("art/map.png is a picture");
-    expect(registry.listThreads("frank").find((thread) => thread.id === "story")?.pins).toEqual(["stories/lighthouse.md"]);
-  });
-
-  test("a file that grows too big or stops being text after it's set is cut or left out of the prompt, not sent whole", async () => {
-    const config = await setup();
-    const workspace = characterWorkspace(config, "frank").dir;
-    await mkdir(join(workspace, "notes"), { recursive: true });
-    await writeFile(join(workspace, "notes", "log.md"), "short");
-    await writeFile(join(workspace, "notes", "map.md"), "a map");
-    await createThread(config.dirs.data, "frank", "story", NOW, { pins: ["notes/log.md", "notes/map.md"] });
-    const messages = [message("u1", "go on", NOW)];
-    writeConversation(conversationOf(config.dirs.data, "frank", "story"), serializeMessages(messages));
-
-    await writeFile(join(workspace, "notes", "log.md"), "line of the log\n".repeat(64 * 1024));
-    await writeFile(join(workspace, "notes", "map.md"), Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]));
-    await applyDeferredEdits(characterDataDir(config.dirs.data, "frank"), characterWorkspace(config, "frank"), "story");
-    const system = await systemText(config, "story", messages);
-    expect(system).toContain("[Cut at 32 KB of 1.0 MB; `read` notes/log.md for the rest.]");
-    expect(system).toContain("(notes/map.md is a picture, so it isn't shown. A prompt file must be text.)");
-    expect(system.length).toBeLessThan(40 * 1024);
-  });
-});
-
-describe("who started a thread", () => {
-  test("a thread the character started tells her she started it", async () => {
-    const config = await setup();
-    await createThread(config.dirs.data, "frank", "lighthouse", NOW, { created_by: "character" });
-    await createThread(config.dirs.data, "frank", "harbor", NOW);
-    const messages = [message("u1", "hi", NOW)];
-    expect(await systemText(config, "lighthouse", messages)).toContain("which you started on Sunday 2026-11-01");
-    expect(await systemText(config, "harbor", messages)).not.toContain("which you started");
-  });
-});
-
 describe("listing threads", () => {
-  test("shows every thread, which is home, what each is for and when the user last wrote there", async () => {
+  test("shows every thread, which is home, its project, whether it is pinned or archived, and when the user last wrote there", async () => {
     const config = await setup();
     const data = config.dirs.data;
-    await createThread(data, "frank", "lighthouse", NOW, {
-      label: "The lighthouse",
-      purpose: "A story we write a chapter at a time.",
-      pins: ["stories/lighthouse.md"],
-      compaction: true,
-      created_by: "character",
-    });
+    writeProjects(data, "frank", withNewProject(readProjects(data, "frank"), { name: "Lighthouse", by: "user" }, NOW).index);
+    await createThread(data, "frank", "lighthouse", NOW, { label: "The lighthouse", project: "lighthouse", compaction: true, created_by: "character" });
+    await createThread(data, "frank", "pier", NOW);
+    await setThreadPinned(data, "frank", "lighthouse", true, NOW);
+    await archiveThread(data, "frank", "pier", { now: () => NOW });
     writeConversation(conversationOf(data, "frank", "lighthouse"), serializeMessages([message("u1", "chapter two?", "2026-11-01T09:57:00Z")]));
-    expect(await chatLogRows(data, "frank", "SELECT id, label, purpose, pins, kind, created_at, created_by, last_user_message_at FROM threads")).toEqual([
-      { id: "main", label: null, purpose: null, pins: "[]", kind: "home", created_at: expect.any(String) as string, created_by: null, last_user_message_at: null },
+    expect(await chatLogRows(data, "frank", "SELECT id, label, project, pinned, archived, kind, created_at, created_by, last_user_message_at FROM threads")).toEqual([
+      { id: "main", label: null, project: null, pinned: 0, archived: null, kind: "home", created_at: "2026-11-01 10:00:00", created_by: null, last_user_message_at: null },
       {
-        id: "lighthouse", label: "The lighthouse", purpose: "A story we write a chapter at a time.", pins: '["stories/lighthouse.md"]', kind: null,
+        id: "lighthouse", label: "The lighthouse", project: "lighthouse", pinned: 1, archived: null, kind: null,
         created_at: "2026-11-01 10:00:00", created_by: "character", last_user_message_at: "2026-11-01 09:57:00",
       },
+      { id: "pier", label: null, project: null, pinned: 0, archived: "2026-11-01 10:00:00", kind: null, created_at: "2026-11-01 10:00:00", created_by: null, last_user_message_at: null },
     ]);
+    expect(await chatLogRows(data, "frank", "SELECT id, name FROM projects")).toEqual([{ id: "lighthouse", name: "Lighthouse" }]);
+    const path = join(mkdtempSync(testTmp("chat-logs-")), HISTORY_INDEX_FILE);
+    const refresh = async () => { await refreshHistoryIndex({ character: "frank", dbPath: join(data, HISTORY_DB_FILE), mainConversationDir: threadDataDir(data, "frank", "main") }, path, { zone: "UTC" }); };
+    await refresh();
+    const both = withNewProject(readProjects(data, "frank"), { name: "Pier works", by: "user" }, NOW).index;
+    writeProjects(data, "frank", withProjectEdit(withProjectEdit(both, "pier-works", { archived: true }, "user", NOW).index, "lighthouse", { name: "Beacon" }, "user", NOW).index);
+    await refresh();
+    const db = new Database(path, { readonly: true });
+    try {
+      expect(db.query("SELECT id, name, archived FROM projects ORDER BY id").all(), "the same chat logs, refreshed, list the projects as they are now").toEqual([
+        { id: "lighthouse", name: "Beacon", archived: null }, { id: "pier-works", name: "Pier works", archived: "2026-11-01 10:00:00" },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe("a thread's name and quiet", () => {
+  const stored = async (data: string, id: string) => (await readThreadsIndex(data, "frank"))?.threads.find((each) => each.id === id);
+
+  test("a title lands only on a thread still waiting for one, a name the user gives is kept and ends the wait, and each is written down", async () => {
+    const data = (await setup()).dirs.data;
+    await createThread(data, "frank", "lamp", NOW, { auto_label: true });
+    expect(await setAutoLabel(data, "frank", "ghost", "Ghost", NOW)).toBeUndefined();
+    expect((await setAutoLabel(data, "frank", "lamp", "Lamp trip", NOW))?.threads.find((each) => each.id === "lamp")?.label).toBe("Lamp trip");
+    expect(await stored(data, "lamp")).toMatchObject({ label: "Lamp trip", auto_label: true });
+    expect(await setAutoLabel(data, "frank", "lamp", "A later title", NOW)).toBeUndefined();
+    expect((await stored(data, "lamp"))?.label).toBe("Lamp trip");
+    await setThreadLabel(data, "frank", "lamp", "Saturday", NOW);
+    const named = await stored(data, "lamp");
+    expect([named?.label, named?.auto_label]).toEqual(["Saturday", undefined]);
+  });
+
+  test("a wake's thread is quiet until it is noticed, once", async () => {
+    const data = (await setup()).dirs.data;
+    await createThread(data, "frank", "sky", NOW, { created_by: "character", wake: { alarm: 1, note: "Look at the sky", at: NOW, set: NOW } });
+    expect((await stored(data, "sky"))?.quiet).toBe(true);
+    expect(await noticeThread(data, "frank", "main", NOW)).toBeUndefined();
+    expect((await noticeThread(data, "frank", "sky", NOW))?.threads.find((each) => each.id === "sky")?.quiet).toBeUndefined();
+    expect((await stored(data, "sky"))?.quiet).toBeUndefined();
+    expect(await noticeThread(data, "frank", "sky", NOW)).toBeUndefined();
   });
 });
 
@@ -259,34 +134,23 @@ describe("an own-time thread kept from an older Shore, in the character's list o
     ]);
   });
 
-  test("lists the home thread first wherever it sits in the index, the others in the index's order, and says which are locked", async () => {
+  test("lists the home thread first wherever it sits in the index, the others in the index's order", async () => {
     const config = await setup();
     const data = config.dirs.data;
     await writeThreadsIndex(data, "frank", {
       version: 1, home: "harbor",
-      threads: [{ id: "main", created_at: NOW, compaction: true }, { id: "pier", created_at: NOW, compaction: true, locked: true }, { id: "harbor", created_at: NOW, compaction: true }],
+      threads: [{ id: "main", created_at: NOW, compaction: true }, { id: "pier", created_at: NOW, compaction: true, pinned: NOW }, { id: "harbor", created_at: NOW, compaction: true }],
     });
-    expect(await chatLogRows(data, "frank", "SELECT id, kind, locked FROM threads")).toEqual([
-      { id: "harbor", kind: "home", locked: 0 },
-      { id: "main", kind: null, locked: 0 },
-      { id: "pier", kind: null, locked: 1 },
+    expect(await chatLogRows(data, "frank", "SELECT id, kind, pinned FROM threads")).toEqual([
+      { id: "harbor", kind: "home", pinned: 0 },
+      { id: "main", kind: null, pinned: 0 },
+      { id: "pier", kind: null, pinned: 1 },
     ]);
   });
-
-  test("leaves out a thread the user put on hold", async () => {
-    const config = await setup();
-    const data = config.dirs.data;
-    await writeThreadsIndex(data, "frank", {
-      version: 1, home: "main",
-      threads: [{ id: "main", created_at: NOW, compaction: true }, { id: "pier", created_at: NOW, compaction: true, on_hold: true }, { id: "harbor", created_at: NOW, compaction: true }],
-    });
-    expect(await chatLogRows(data, "frank", "SELECT id FROM threads")).toEqual([{ id: "main" }, { id: "harbor" }]);
-  });
-
 });
 
 describe("a thread whose messages were archived", () => {
-  test("still knows when the user last wrote there, for the chat logs and a wake's note on where the user last wrote", async () => {
+  test("still knows when the user last wrote there, for the chat logs", async () => {
     const config = await setup();
     const data = config.dirs.data;
     const at = (day: number, time: string) => `2026-11-0${String(day)}T${time}:00Z`;
@@ -299,55 +163,11 @@ describe("a thread whose messages were archived", () => {
       message("a3", "sleep well", at(2, "02:17")),
       message("h1", "the house is quiet", at(2, "03:30"), { origin: "autonomous" }),
     ], 1);
-    const nowMs = Date.parse(at(2, "06:50"));
-
     expect(await chatLogRows(data, "frank", "SELECT id, last_user_message_at FROM threads")).toEqual([
       { id: "main", last_user_message_at: "2026-11-02 02:16:00" },
       { id: "lighthouse", last_user_message_at: "2026-11-01 17:58:00" },
       { id: "harbor", last_user_message_at: "2026-11-01 18:04:00" },
     ]);
-    const index = await readThreadsIndex(data, "frank");
-    expect(await lastWroteNote(new Texts(), data, "frank", index, "harbor", "sam", nowMs)).toBe('[sam last wrote to you 5 hours ago, in your home thread "main".]');
-    expect(await lastWroteNote(new Texts(), data, "frank", index, "main", "sam", nowMs)).toBe("[sam last wrote to you 5 hours ago, in this thread.]");
-    expect(await lastWroteNote(new Texts(), data, "frank", undefined, "main", "sam", nowMs)).toBeUndefined();
-
-    await archive(data, "lighthouse", [message("u4", "one more page", at(2, "05:00")), message("a4", "just one", at(2, "05:01"))]);
-    expect(await lastWroteNote(new Texts(), data, "frank", index, "main", "sam", nowMs)).toBe(
-      '[sam last wrote to you 2 hours ago, in the side thread "lighthouse" (The lighthouse), which isn\'t shown here.]',
-    );
-    expect(await lastWroteNote(new Texts(), data, "frank", index, "harbor", "sam", nowMs)).toBe(
-      '[sam last wrote to you 2 hours ago, in the side thread "lighthouse" (The lighthouse), which isn\'t shown here.]',
-    );
-    expect(await lastWroteNote(new Texts(), data, "frank", index, "lighthouse", "sam", nowMs)).toBe("[sam last wrote to you 2 hours ago, in this thread.]");
-  });
-
-  test("a wake's note on where the user last wrote is left out until they have written, counts the time to the second, and names the thread made first when two were written in at once", async () => {
-    const config = await setup();
-    const data = config.dirs.data;
-    await createThread(data, "frank", "harbor", NOW);
-    const index = await readThreadsIndex(data, "frank");
-    const nowMs = Date.parse("2026-11-02T06:50:00Z");
-    expect(await lastWroteNote(new Texts(), data, "frank", index, "main", "sam", nowMs)).toBeUndefined();
-
-    writeConversation(conversationOf(data, "frank", "harbor"), serializeMessages([message("u1", "fish market tomorrow", "2026-11-02T05:20:00Z")]));
-    expect(await lastWroteNote(new Texts(), data, "frank", index, "main", "sam", nowMs)).toBe('[sam last wrote to you 2 hours ago, in the side thread "harbor", which isn\'t shown here.]');
-    expect(await lastWroteNote(new Texts(), data, "frank", index, "main", "sam", nowMs - 1000)).toBe('[sam last wrote to you about an hour ago, in the side thread "harbor", which isn\'t shown here.]');
-
-    writeConversation(conversationOf(data, "frank", "main"), serializeMessages([message("u2", "goodnight", "2026-11-02T05:20:00Z")]));
-    expect(await lastWroteNote(new Texts(), data, "frank", index, "harbor", "sam", nowMs)).toBe('[sam last wrote to you 2 hours ago, in your home thread "main".]');
-  });
-
-  test("a wake's note on where the user last wrote passes over a thread on hold for the newest one she can see", async () => {
-    const config = await setup();
-    const data = config.dirs.data;
-    await createThread(data, "frank", "harbor", NOW);
-    writeConversation(conversationOf(data, "frank", "main"), serializeMessages([message("u1", "goodnight", "2026-11-02T04:20:00Z")]));
-    writeConversation(conversationOf(data, "frank", "harbor"), serializeMessages([message("u2", "fish market tomorrow", "2026-11-02T05:20:00Z")]));
-    const index = required(await readThreadsIndex(data, "frank"));
-    const held: ThreadsIndex = { ...index, threads: index.threads.map((thread) => thread.id === "harbor" ? { ...thread, on_hold: true } : thread) };
-    const nowMs = Date.parse("2026-11-02T06:50:00Z");
-    expect(await lastWroteNote(new Texts(), data, "frank", index, "main", "sam", nowMs)).toBe('[sam last wrote to you 2 hours ago, in the side thread "harbor", which isn\'t shown here.]');
-    expect(await lastWroteNote(new Texts(), data, "frank", held, "main", "sam", nowMs)).toBe("[sam last wrote to you 3 hours ago, in this thread.]");
   });
 });
 

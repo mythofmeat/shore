@@ -1,1 +1,0 @@
-[{{user}}'s status: {{statuses}}]

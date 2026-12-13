@@ -182,7 +182,6 @@ export interface RecordCall {
   output_tokens_estimated?: boolean | undefined;
   thinking_dropped?: number | undefined;
   attempt?: string | undefined;
-  trigger?: string | undefined;
   error?: string | undefined;
 }
 
@@ -239,7 +238,6 @@ export interface CallRow {
   thinking_dropped: number;
   cache_state_reason: string | null;
   attempt: string | null;
-  wake_trigger: string | null;
 }
 
 const INSERT_SQL = `INSERT INTO calls (
@@ -248,14 +246,14 @@ const INSERT_SQL = `INSERT INTO calls (
   cache_ttl, reasoning_effort, tool_surface, total_ms, ttft_ms, finish_reason,
   thinking_enabled, cache_state, cache_anomaly,
   input_cost, output_cost, cache_read_cost, cache_write_cost,
-  cost_source, total_cost, output_tokens_estimated, thinking_dropped, cache_state_reason, attempt, wake_trigger
+  cost_source, total_cost, output_tokens_estimated, thinking_dropped, cache_state_reason, attempt
 ) VALUES (
   $ts, $character, $provider, $api_key_name, $model, $call_type,
   $input_tokens, $output_tokens, $cache_read_tokens, $cache_write_tokens,
   $cache_ttl, $reasoning_effort, $tool_surface, $total_ms, $ttft_ms, $finish_reason,
   $thinking_enabled, $cache_state, $cache_anomaly,
   $input_cost, $output_cost, $cache_read_cost, $cache_write_cost,
-  $cost_source, $total_cost, $output_tokens_estimated, $thinking_dropped, $cache_state_reason, $attempt, $wake_trigger
+  $cost_source, $total_cost, $output_tokens_estimated, $thinking_dropped, $cache_state_reason, $attempt
 )`;
 
 const LAST_ANTHROPIC_CALL_SQL = `SELECT ts, provider, model, thinking_enabled, cache_read_tokens, tool_surface
@@ -385,7 +383,6 @@ export class Ledger {
       $thinking_dropped: row.thinking_dropped,
       $cache_state_reason: row.cache_state_reason,
       $attempt: row.attempt,
-      $wake_trigger: row.wake_trigger,
     });
     if (attemptId === undefined) {
       const result = insert();
@@ -548,7 +545,6 @@ export class Ledger {
       thinking_dropped: record.thinking_dropped ?? 0,
       cache_state_reason: classified.reason,
       attempt: record.attempt ?? null,
-      wake_trigger: record.trigger ?? null,
     };
   }
 }

@@ -1,11 +1,17 @@
 import { resolve } from "node:path";
 
-import { spanPhrase } from "../autonomy/wake_shape.ts";
 import { BASH_ARGS, bashEnvironment, chatLogsEnvironment } from "./bash.ts";
 import type { CharacterWorkspace } from "./character_workspace.ts";
 import type { ProcessOutput } from "./process.ts";
 import { byteSize, cutToBytes, MAX_THREAD_PIN_BYTES } from "./thread_file_text.ts";
-import type { Texts } from "../texts/texts.ts";
+import type { Texts, TextValues } from "../texts/texts.ts";
+
+export function exactLength(texts: Texts, ms: number): string {
+  const secs = Math.trunc(ms / 1000);
+  const counted = (unit: string, count: number): TextValues => ({ [unit]: String(count), one: count === 1 ? "yes" : undefined });
+  const values = secs < 60 ? counted("seconds", secs) : secs % 3600 === 0 ? counted("hours", secs / 3600) : counted("minutes", Math.trunc(secs / 60));
+  return texts.render("exact_length", values) ?? "";
+}
 
 function printed(texts: Texts, output: ProcessOutput): string {
   const said = [output.stdout, output.stderr].map((text) => text.trimEnd()).filter((text) => text !== "").join("\n");
@@ -29,7 +35,7 @@ export async function pinnedCommandText(workspace: CharacterWorkspace, character
   try {
     output = await workspace.run("bash", [...BASH_ARGS, command], { cwd: root, env: bashEnvironment(character, root, root, chatLogsEnvironment(workspace.tools.chatLogs)), signal: limit });
   } catch (error) {
-    if (limit.aborted) return texts.render("pin_timed_out", { limit: spanPhrase(texts, workspace.tools.checkLimitMs) }) ?? "";
+    if (limit.aborted) return texts.render("pin_timed_out", { limit: exactLength(texts, workspace.tools.checkLimitMs) }) ?? "";
     return texts.render("pin_not_run", { error: error instanceof Error ? error.message : String(error) }) ?? "";
   }
   const said = printed(texts, output);

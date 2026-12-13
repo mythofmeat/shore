@@ -2,7 +2,7 @@ import { afterAll, afterEach, expect, setSystemTime, spyOn, test } from "bun:tes
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import { changePresence } from "../src/autonomy/presence.ts";
+import { readProjects, withNewProject, writeProjects } from "../src/engine/projects.ts";
 import type { Message } from "../src/engine/types.ts";
 import type { SidecarRequest } from "../src/llm/types.ts";
 import { sizedImage } from "./support/sized_image.ts";
@@ -13,7 +13,8 @@ import { parameterText, TEXT_SPECS, TEXTS, toolText, type TextSpec } from "../sr
 import { seenWordings } from "../src/texts/seen.ts";
 import { writeDocument } from "../src/storage/documents.ts";
 import { ALL_TOOLS } from "../src/tools/registry.ts";
-import { MINUTE, SHOW, SOUL_READ, T0, at, fires, hold, withCharacter, withTriggers } from "./support/wakes.ts";
+import { MINUTE, SOUL_READ, T0, at, withCharacter } from "./support/character_world.ts";
+import { shellCall } from "./support/self.ts";
 
 afterAll(restoreTestEnv);
 afterEach(() => setSystemTime());
@@ -52,68 +53,55 @@ function requestTexts(request: SidecarRequest): string[] {
   ];
 }
 
-test("with every text Shore writes pointed at a marker, a reply carrying every kind of note and a wake hold nothing of Shore's but the markers, and each text is given the values the list names", async () => {
+test("with every text Shore writes pointed at a marker, replies and an alarm's wake hold nothing of Shore's but the markers, and each text is given the values the list names", async () => {
   const watching = spyOn(Texts.prototype, "render");
   const rendered: Parameters<Texts["render"]>[] = [];
   const enabled = ALL_TOOLS.map((tool) => tool.name);
   try {
-    await withCharacter(async ({ runtime, script, data, workspace, say, thread }) => {
+    await withCharacter(async ({ runtime, script, data, workspace, say, thread, ring }) => {
       const config = join(dirname(data), "config");
       await mkdir(join(config, "texts"), { recursive: true });
       for (const spec of MARKED) await writeFile(join(config, "texts", `${spec.name}.md`), `${marker(spec)}\n`);
       await writeFile(join(workspace, "notes.md"), "The fox is called Rue.");
       await writeFile(join(workspace, "lamp.png"), await sizedImage(8, 8));
-      await writeFile(join(workspace, "show.md"), SHOW);
-      await runtime.registry.createThread("ada", "ring", { label: "The ring", purpose: "A story in parts", pins: ["notes.md"] });
+      writeProjects(data, "ada", withNewProject(readProjects(data, "ada"), { name: "Ring", instructions: "A story in parts", files: ["notes.md", "!cat notes.md"], by: "user" }, new Date(T0).toISOString()).index);
+      await runtime.registry.createThread("ada", "ring", { label: "The ring", project: "ring" });
       const engine = await runtime.registry.getOrCreate("ada", "main");
       const message = (id: string, role: Message["role"], text: string, minutes: number, extra: Partial<Message> = {}): Message => ({
         msg_id: id, role, content: text, images: [], content_blocks: text === "" ? [] : [{ type: "text", text }], alternatives: [], timestamp: new Date(T0 + minutes * MINUTE).toISOString(), ...extra,
       });
       for (const each of [
         message("a0", "assistant", "I was waiting for you.", 0),
-        message("u1", "user", "here is the lamp", 1, { images: [{ path: join(workspace, "lamp.png") }, { path: join(workspace, "gone.png") }], presence: { statuses: [{ status: "home", set_at: new Date(T0).toISOString() }], changed_at: new Date(T0).toISOString() } }),
+        message("u1", "user", "here is the lamp", 1, { images: [{ path: join(workspace, "lamp.png") }, { path: join(workspace, "gone.png") }] }),
         message("a1", "assistant", "It glows: ![[nowhere.png]]", 2, { images: [{ path: "", embed: "![[nowhere.png]]", problem: "no picture matches" }, { path: join(workspace, "drawn.png"), caption: "a drawing" }] }),
         message("w1", "assistant", "I lit it while you were away.", 50, { origin: "autonomous" }),
-        message("u2", "user", "thank you", 120, { wake_running: { started_at: new Date(T0 + 110 * MINUTE).toISOString(), thread: "ring" }, last_elsewhere: { thread: "garden", at: new Date(T0 + 100 * MINUTE).toISOString() }, presence: { statuses: [], changed_at: new Date(T0 + 115 * MINUTE).toISOString() } }),
+        message("u2", "user", "thank you", 120, { last_elsewhere: { thread: "garden", at: new Date(T0 + 100 * MINUTE).toISOString() } }),
         message("a2", "assistant", "You're welcome.", 121),
-        message("u3", "user", "one from before", 122, { wake_running: { started_at: new Date(T0 + 110 * MINUTE).toISOString() } }),
-        message("a3", "assistant", "I remember.", 123),
       ]) await engine.appendMessage(each);
       at(124);
       await say("tell me a story in parts", "ring");
-      await runtime.triggers.tick();
+      script.replyTool = shellCall("alarm", "add", "in 10m", "--every", "1h", "--project", "Ring", "--check", "cat notes.md", "Trim the lamp");
       await say("go on");
       script.again = 1;
       script.aside = "Let me look.";
-      script.sends = "Part one.";
-      changePresence(data, { on: ["reading"] }, T0 + 130 * MINUTE);
-      const held = hold();
-      script.beatHeld = held;
-      const waking = fires(runtime, 135);
-      await held.started.promise;
-      at(136);
-      await say("wait, what is the fox called?", "ring");
-      held.release.resolve();
-      await waking;
-      at(150);
-      const part = (await thread("show")).find((each) => each.origin === "autonomous" && each.role === "assistant");
-      await say("and then?", "ring", { thread: "show", msg_id: part?.msg_id ?? "" });
-      await fires(runtime, 200);
+      await ring(140);
       await runtime.historyIndex.bringUpToDate("ada", 60_000);
 
       const theirs = [
-        "here is the lamp", "thank you", "one from before", "tell me a story in parts", "go on", "wait, what is the fox called?", "and then?",
-        "I was waiting for you.", "It glows: ![[nowhere.png]]", "I lit it while you were away.", "You're welcome.", "I remember.",
-        "reply to: tell me a story in parts", "reply to: go on", "reply to: wait, what is the fox called?", "reply to: thank you", "reply to: one from before",
-        "Let me look.", "Part one.", "Done.", "1\tAda", SOUL_READ, "Ada",
+        "here is the lamp", "thank you", "tell me a story in parts", "go on",
+        "I was waiting for you.", "It glows: ![[nowhere.png]]", "I lit it while you were away.", "You're welcome.",
+        "reply to: tell me a story in parts", "reply to: go on", "reply to: thank you",
+        "Let me look.", "Done.", "1\tAda", SOUL_READ, "Ada", "The fox is called Rue.", "A story in parts", "Trim the lamp",
+        "cat notes.md", "in 10m", "1h", "Ring", "The ring",
       ].sort((a, b) => b.length - a.length);
+      const woken = runtime.registry.listThreads("ada").find((record) => record.wake !== undefined);
+      expect(woken?.project).toBe("ring");
       const requests = [...script.replies, ...script.wakes];
-      expect(script.wakes.length).toBeGreaterThanOrEqual(3);
+      expect(script.wakes.length).toBeGreaterThanOrEqual(2);
       expect(requests.flatMap((request) => requestTexts(request).filter((text) => leftOver(text, theirs) !== ""))).toEqual([]);
-      expect((await thread("show")).flatMap((each) => each.role === "user" && each.origin === "autonomous" ? [leftOver(each.content, theirs)] : [])).toEqual(["", ""]);
-      expect((await thread("show")).flatMap((each) => each.role === "assistant" && each.origin === "autonomous" ? [each.content] : [])).toEqual(["Part one.", "Part one."]);
+      const wake = await thread(woken?.id ?? "");
+      expect(wake.flatMap((each) => each.role === "user" && each.origin === "autonomous" ? [leftOver(each.content, theirs)] : [])).toEqual([""]);
     }, (app) => {
-      withTriggers(app);
       app.tools.enabled = enabled;
       app.chat.user_timestamps = "always";
       app.texts = Object.fromEntries(MARKED.map((spec) => [spec.name, `texts/${spec.name}.md`]));
@@ -127,12 +115,10 @@ test("with every text Shore writes pointed at a marker, a reply carrying every k
 
   const toolTexts = ALL_TOOLS.flatMap((tool) => [toolText(tool.name), ...Object.keys((tool.parameters as { properties: Record<string, unknown> }).properties).map((parameter) => parameterText(tool.name, parameter))]);
   expect([...given.keys()].filter((name) => !toolTexts.includes(name)).sort()).toEqual([
-    "embed_not_sent", "exact_length", "feed_replies", "feed_reply", "fired_schedule", "last_wrote_home", "last_wrote_side", "length",
-    "opened_by_you", "output_bash", "output_cut", "picture", "picture_gone", "picture_send_problem", "pictures_not_sent", "pinned_file", "read_end", "read_line_cut", "read_lines",
-    "responds_to", "schedule_does_every", "schedule_does_posts", "schedule_file_slow", "schedule_file_unanswered", "schedule_status_next", "schedule_text", "send_queued", "sent_picture", "shell", "status", "status_cleared", "status_item",
-    "thread", "thread_pins", "time", "time_later", "user_wrote", "wake", "wake_opener", "wake_running", "wake_running_own_time",
-    "told_read", "wake_status", "wake_turn", "weekday",
-  ].sort());
+    "alarm_wake", "embed_not_sent", "length", "opened_by_you", "output_bash", "output_cut", "overview", "overview_alarm", "overview_project", "overview_thread",
+    "picture", "picture_gone", "picture_send_problem", "pictures_not_sent", "pinned_command", "pinned_file", "project", "read_end", "read_line_cut", "read_lines",
+    "self_alarm_set", "sent_picture", "shell", "thread_title", "time", "time_later", "wake_turn", "weekday",
+].sort());
   expect(toolTexts.filter((name) => !given.has(name))).toEqual([]);
   const mismatched = [...given].flatMap(([name, calls]) => {
     const spec = required(TEXT_SPECS.get(name));
@@ -145,31 +131,14 @@ test("with every text Shore writes pointed at a marker, a reply carrying every k
   expect([...new Set(mismatched)]).toEqual([]);
 });
 
-test("a wake whose text the user pointed at a file that can't be read is skipped before anything is sent or written, and the log says which and why", async () => {
-  await withCharacter(async ({ runtime, script, say, wakeNow, thread, data, reload }) => {
-    await say("hello");
-    const before = await thread("main");
-    runtime.config.app.texts = { wake: "texts/gone.md" };
-    await reload();
-    at(10);
-    await wakeNow();
-    expect(script.wakes).toHaveLength(0);
-    expect(await thread("main")).toEqual(before);
-    const missing = join(dirname(data), "config", "texts", "gone.md");
-    expect(runtime.autonomy.log("ada", 10).map((event) => [event.kind, event.detail]).at(-1)).toEqual([
-      "call_failed", `Wake skipped: text "wake" could not be read at ${missing}: ENOENT: no such file or directory, open '${missing}'`,
-    ]);
-  });
-});
-
 test("a runtime keeps the wording it first runs with, the list shows Shore's texts an update reworded until they are marked seen, and marking them seen answers with the list as it is now", async () => {
   await withCharacter(async ({ data, command }) => {
     expect(seenWordings(data)).toEqual(Object.fromEntries(TEXTS.map((spec) => [spec.name, spec.shipped])));
-    writeDocument(join(data, "texts_seen.json"), JSON.stringify({ ...seenWordings(data), wake: "Wake up." }));
+    writeDocument(join(data, "texts_seen.json"), JSON.stringify({ ...seenWordings(data), alarm_wake: "Wake up." }));
     const listed = async (name: string) => (await command(name, {}) as unknown as { data: { texts: { name: string; changed: boolean; previous: string | null }[] } }).data.texts;
-    expect((await listed("texts")).filter((text) => text.changed).map((text) => [text.name, text.previous])).toEqual([["wake", "Wake up."]]);
+    expect((await listed("texts")).filter((text) => text.changed).map((text) => [text.name, text.previous])).toEqual([["alarm_wake", "Wake up."]]);
     expect((await listed("texts_seen")).filter((text) => text.changed)).toEqual([]);
     expect((await listed("texts")).filter((text) => text.changed)).toEqual([]);
-    expect(seenWordings(data)?.["wake"]).toBe(required(TEXT_SPECS.get("wake")).shipped);
+    expect(seenWordings(data)?.["alarm_wake"]).toBe(required(TEXT_SPECS.get("alarm_wake")).shipped);
   });
 });

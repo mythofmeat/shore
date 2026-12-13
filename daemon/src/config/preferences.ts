@@ -138,7 +138,6 @@ export interface ModelPreferences {
   favorites: string[];
   defaults: PreferenceDefaults;
   models: Map<string, ModelPreference>;
-  background: Map<BackgroundTask, ModelPreference>;
 }
 
 export function emptyPreferences(): ModelPreferences {
@@ -147,7 +146,6 @@ export function emptyPreferences(): ModelPreferences {
     favorites: [],
     defaults: { sampler: {} },
     models: new Map(),
-    background: new Map(),
   };
 }
 
@@ -167,13 +165,6 @@ export function removeFavorite(prefs: ModelPreferences, qualifiedName: string): 
   if (at < 0) return false;
   prefs.favorites.splice(at, 1);
   return true;
-}
-
-export function backgroundPreference(
-  prefs: ModelPreferences,
-  task: BackgroundTask,
-): ModelPreference | undefined {
-  return prefs.background.get(task);
 }
 
 export function preferenceKey(provider: string, modelId: string): string {
@@ -306,21 +297,6 @@ export function resolveSamplerSettings(
   );
 }
 
-export function resolveBackgroundSampler(
-  global: ModelPreferences,
-  character: ModelPreferences | undefined,
-  task: BackgroundTask,
-  provider: string,
-  modelId: string,
-  staticDefault: ResolvedModel | undefined,
-  thread: SamplerSettings = {},
-): SamplerSettings {
-  return settingsFromLayers(
-    staticDefault,
-    backgroundLayers(global, character, task, provider, modelId, thread),
-  );
-}
-
 interface PreferenceLayer {
   sampler: SamplerSettings;
   scope: PreferenceScope;
@@ -353,24 +329,6 @@ function preferenceLayers(
   return layers;
 }
 
-function backgroundLayers(
-  global: ModelPreferences,
-  character: ModelPreferences | undefined,
-  task: BackgroundTask,
-  provider: string,
-  modelId: string,
-  thread: SamplerSettings,
-): PreferenceLayer[] {
-  const layers = preferenceLayers(global, character, provider, modelId, thread);
-  const own = (prefs: ModelPreferences | undefined, scope: PreferenceScope): void => {
-    const entry = prefs === undefined ? undefined : backgroundPreference(prefs, task);
-    if (entry !== undefined) layers.push({ sampler: entry.sampler, scope });
-  };
-  own(global, "global_background");
-  own(character, "character_background");
-  return layers;
-}
-
 function sanitizePersistedOverlay(layer: SamplerSettings): SamplerSettings {
   const cleaned: SamplerSettings = { ...layer };
   if (layer.sdk !== undefined && sdkFromWire(layer.sdk) === undefined) delete cleaned.sdk;
@@ -389,9 +347,7 @@ type PreferenceScope =
   | "character_default"
   | "global_model"
   | "character_model"
-  | "thread"
-  | "global_background"
-  | "character_background";
+  | "thread";
 
 export type SamplerScopes = Partial<Record<keyof SamplerSettings, PreferenceScope>>;
 
@@ -433,20 +389,6 @@ export function resolveSamplerScopes(
   return scopesFromLayers(staticDefault, preferenceLayers(global, character, provider, modelId, thread));
 }
 
-export function resolveBackgroundScopes(
-  global: ModelPreferences,
-  character: ModelPreferences | undefined,
-  task: BackgroundTask,
-  provider: string,
-  modelId: string,
-  staticDefault: ResolvedModel | undefined,
-): SamplerScopes {
-  return scopesFromLayers(
-    staticDefault,
-    backgroundLayers(global, character, task, provider, modelId, {}),
-  );
-}
-
 export function findStaticModel(
   catalog: ModelCatalog,
   provider: string,
@@ -464,10 +406,6 @@ export interface LoadedConfigView {
   dirs: { data: string; cache: string };
   app: Pick<AppConfig, "chat" | "wakes" | "compaction">;
 }
-
-export type BackgroundTask = Exclude<import("../protocol/operations.ts").BackgroundModelTarget, "all">;
-
-export const BACKGROUND_TASKS: readonly BackgroundTask[] = ["wake"];
 
 export function configView(config: LoadedConfigView): LoadedConfigView {
   return { models: config.models, providers: config.providers, dirs: config.dirs, app: config.app };
@@ -620,36 +558,6 @@ export function applySamplerOverlay(
   return patched;
 }
 
-export function applyBackgroundSettings(
-  dataDir: string,
-  character: string,
-  task: BackgroundTask,
-  base: ResolvedModel,
-  thread: SamplerSettings = {},
-): ResolvedModel {
-  let global: ModelPreferences;
-  let charPrefs: ModelPreferences;
-  try {
-    [global, charPrefs] = loadForCharacter(dataDir, character);
-  } catch (e) {
-    shoreLog.warn(
-      `shore: preferences load failed for ${character} (${task}); using raw model settings: ` +
-        (e as Error).message,
-    );
-    return base;
-  }
-  const overlay = resolveBackgroundSampler(
-    global,
-    charPrefs,
-    task,
-    base.providerKey,
-    base.modelId,
-    base,
-    thread,
-  );
-  return applySamplerOverlay(base, overlay);
-}
-
 export function pinnedModel(
   config: LoadedConfigView,
   pinned: string,
@@ -784,9 +692,9 @@ function isTable(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function unknownField(table: Record<string, unknown>, known: readonly string[]): string | undefined {
+function unknownField(table: Record<string, unknown>, known: readonly string[], retired: readonly string[] = []): string | undefined {
   for (const key of sortedKeys(table)) {
-    if (!known.includes(key)) {
+    if (!known.includes(key) && !retired.includes(key)) {
       return `unknown field \`${key}\`, expected ${expectedList(known)}`;
     }
   }
@@ -888,13 +796,7 @@ function readThinkingReplay(value: unknown): ReadResult<ThinkingReplay> {
 }
 
 function readPreferences(table: Record<string, unknown>): ReadResult<ModelPreferences> {
-  const unknown = unknownField(table, [
-    "selected",
-    "favorites",
-    "defaults",
-    "models",
-    "background",
-  ]);
+  const unknown = unknownField(table, ["selected", "favorites", "defaults", "models"], ["background"]);
   if (unknown !== undefined) return { err: unknown };
 
   const out = emptyPreferences();
@@ -953,21 +855,6 @@ function readPreferences(table: Record<string, unknown>): ReadResult<ModelPrefer
     }
   }
 
-  const background = table["background"];
-  if (background !== undefined) {
-    if (!isTable(background)) return { err: "invalid type: expected a table for `background`" };
-    const bad = unknownField(background, BACKGROUND_TASKS);
-    if (bad !== undefined) return { err: bad };
-    for (const task of BACKGROUND_TASKS) {
-      const value = background[task];
-      if (value === undefined) continue;
-      if (!isTable(value)) return { err: `invalid type: expected a table for \`${task}\`` };
-      const read = readSampler(value);
-      if ("err" in read) return read;
-      out.background.set(task, { sampler: read.ok });
-    }
-  }
-
   return { ok: out };
 }
 
@@ -995,11 +882,6 @@ export function serializePreferences(prefs: ModelPreferences): string {
     for (const [key, pref] of prefs.models) {
       blocks.push([`[models.${tomlString(key)}]`, ...samplerLines(pref.sampler)].join("\n"));
     }
-  }
-
-  for (const task of BACKGROUND_TASKS) {
-    const pref = prefs.background.get(task);
-    if (pref !== undefined) blocks.push([`[background.${task}]`, ...samplerLines(pref.sampler)].join("\n"));
   }
 
   return `${blocks.join("\n\n")}\n`;

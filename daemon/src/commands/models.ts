@@ -13,8 +13,6 @@ import { firstChatModel, resolvedModelToWire, sdkFromWire, type ResolvedModel, t
 import type { LoadedConfig } from "../config/loader.ts";
 import {
   applySamplerOverlay,
-  BACKGROUND_TASKS,
-  backgroundPreference,
   characterPreferencesPath,
   emptyPreferences,
   configView,
@@ -23,8 +21,6 @@ import {
   loadPreferences,
   modelPreference,
   preferenceKey,
-  resolveBackgroundSampler,
-  resolveBackgroundScopes,
   resolveChatModelForCharacter,
   resolveSamplerSettings,
   resolveSamplerScopes,
@@ -36,21 +32,14 @@ import {
   saveCharacterPreferences,
   saveGlobalPreferences,
   SAMPLER_KEYS,
-  type BackgroundTask,
   type ModelPreferences,
   type SamplerScopes,
   type SamplerSettings,
   type ThreadChoice,
 } from "../config/preferences.ts";
-import { resolveBackgroundModelName } from "../config/app.ts";
 import { SETTING_STORAGE_FIELDS, applySamplerValue, parsedSettingValue, samplerToWire, settingSchema } from "../llm/settings.ts";
 import type { Env } from "../config/dirs.ts";
-import {
-  clearConfigKey,
-  setConfigKey,
-  type ConfigContext,
-  type ConfigRuntime,
-} from "./config.ts";
+import type { ConfigRuntime } from "./config.ts";
 import { capabilityCheck } from "./model_settings.ts";
 import { internalError, invalidRequest, notFound, type CommandError } from "./errors.ts";
 
@@ -67,7 +56,6 @@ export interface ModelsContext {
   thread?: string;
   threadModel?: string;
   threadEffort?: string;
-  homeThreadModel?: string;
   configPath?: string;
   runtime?: ConfigRuntime;
   env?: Env;
@@ -151,42 +139,13 @@ function resolveActiveModel(ctx: ModelsContext): ResolvedModel {
   return first;
 }
 
-function backgroundTask(selector: string): BackgroundTask {
-  if (selector === "all" || selector === "wake") return "wake";
-  throw invalidRequest(`unknown background task: ${selector}; expected all or wake`);
+interface SettingTarget {
+  kind: "model";
+  model: ResolvedModel;
+  thread?: SamplerSettings;
 }
-
-function backgroundTargetModel(ctx: ModelsContext, task: BackgroundTask): ResolvedModel {
-  const pinned = resolveBackgroundModelName(ctx.config.app, task);
-  if (pinned !== undefined) return resolve(ctx, pinned, true);
-
-  const inherited = ctx.characterName === undefined
-    ? resolveActiveModel(ctx)
-    : resolveChatModelForCharacter(
-      configView(ctx.config), ctx.characterName, findEffective,
-      modelChoice(ctx.homeThreadModel), ctx.preferences,
-    );
-  if (inherited === undefined) {
-    throw notFound(
-      `${task} has no configured model and the catalog has no chat model to inherit`,
-    );
-  }
-  return inherited;
-}
-
-function backgroundSettingTarget(ctx: ModelsContext, selector: string): SettingTarget {
-  const task = backgroundTask(selector);
-  return { kind: "background", task, model: backgroundTargetModel(ctx, task) };
-}
-
-type SettingTarget =
-  | { kind: "model"; model: ResolvedModel; thread?: SamplerSettings }
-  | { kind: "background"; task: BackgroundTask; model: ResolvedModel };
 
 function settingTarget(ctx: ModelsContext, args: Args): SettingTarget {
-  const selector = asStr(args["background_task"]);
-  if (selector !== undefined) return backgroundSettingTarget(ctx, selector);
-
   const name = asName(args["name"]);
   if (name !== undefined) return { kind: "model", model: resolve(ctx, name, true) };
 
@@ -227,35 +186,8 @@ function chatRole(ctx: ModelsContext): ModelRole {
   return { role: "chat", model: null, source: null };
 }
 
-const BACKGROUND_MODEL_KEYS: Readonly<Record<BackgroundTask, string>> = { wake: "wakes.model" };
-
-function backgroundRole(ctx: ModelsContext, task: BackgroundTask, home?: ModelRole): ModelRole {
-  const perTask = resolveBackgroundModelName(ctx.config.app, task);
-  if (perTask !== undefined) {
-    return { role: task, model: qualify(ctx, perTask), source: BACKGROUND_MODEL_KEYS[task] };
-  }
-  const chat = home ?? homeChatRole(ctx);
-  return { role: task, model: chat.model, source: chat.model === null ? null : "inherits chat" };
-}
-
-function inheritedChatRole(ctx: ModelsContext): ModelRole {
-  const { threadModel: _threadModel, thread: _thread, ...character } = ctx;
-  return chatRole(character);
-}
-
-function homeChatRole(ctx: ModelsContext, character?: ModelRole): ModelRole {
-  if (ctx.homeThreadModel === undefined) return character ?? inheritedChatRole(ctx);
-  const { thread: _thread, ...home } = ctx;
-  return chatRole({ ...home, threadModel: ctx.homeThreadModel });
-}
-
 export function modelRoles(ctx: ModelsContext): ModelRole[] {
-  const inherited = inheritedChatRole(ctx);
-  const home = homeChatRole(ctx, inherited);
-  return [
-    chatRole(ctx),
-    ...BACKGROUND_TASKS.map((task) => backgroundRole(ctx, task, home)),
-  ];
+  return [chatRole(ctx)];
 }
 
 function effectiveModelToJson(entry: EffectiveModel, favorites: ReadonlySet<string>): ModelSummary {
@@ -403,17 +335,7 @@ function samplerJson(sampler: SamplerSettings): Record<string, unknown> {
   return samplerToWire(sampler, true);
 }
 
-function targetedRole(args: Args): boolean {
-  return asStr(args["background_task"]) !== undefined;
-}
-
 export function modelInfo(ctx: ModelsContext, args: OperationInput<"model_info">): OperationResult<"model_info"> {
-  const name = asName(args["name"]);
-  const byRole = targetedRole(args);
-  if (name !== undefined && byRole) {
-    throw invalidRequest("name a model or name a role, not both");
-  }
-
   const prepared = withPreferences(ctx);
   const target = settingTarget(prepared, args);
   const settings = modelSettingsDetail(prepared, args, target);
@@ -436,64 +358,11 @@ function loadPreferencesFor(
   }
 }
 
-function configContext(ctx: ModelsContext): ConfigContext {
-  if (ctx.configPath === undefined || ctx.runtime === undefined) {
-    throw internalError("background model changes need a config-backed session");
-  }
-  return ctx as ConfigContext & { configPath: string; runtime: ConfigRuntime };
-}
-
-function pinBackgroundModel(ctx: ModelsContext, selector: string, args: OperationInput<"switch_model">): OperationResult<"switch_model"> {
-  const name = asName(args["name"]);
-  if (name === undefined) throw invalidRequest("missing model name");
-
-  const includeHidden = asBool(args["include_hidden"]) ?? false;
-  const resolved = resolve(ctx, name, includeHidden);
-  const config = configContext(ctx);
-
-  const key = BACKGROUND_MODEL_KEYS[backgroundTask(selector)];
-  const written = setConfigKey(config, key, resolved.qualifiedName);
-
-  return {
-    target: "role",
-    active: resolved.qualifiedName,
-    qualified_name: resolved.qualifiedName,
-    provider: resolved.providerKey,
-    model_id: resolved.modelId,
-    changed: true,
-    role: selector === "all" ? "background" : selector,
-    config_key: key,
-    cleared: [],
-    file: written.file,
-    restart_required: written.restart_required,
-  };
-}
-
-function unpinBackgroundModel(ctx: ModelsContext, selector: string): OperationResult<"reset_model"> {
-  const config = configContext(ctx);
-  const task = backgroundTask(selector);
-  const key = BACKGROUND_MODEL_KEYS[task];
-  const removed = clearConfigKey(config, key);
-  const role = backgroundRole(ctx, task);
-  return {
-    target: "role",
-    active: role.model,
-    role: selector === "all" ? "background" : selector,
-    cleared: removed.action === "removed" ? [key] : [],
-    source: role.source,
-    file: removed.file,
-    reset_to: role.source ?? "config default",
-  };
-}
-
 export function qualifiedModelName(ctx: ModelsContext, name: string): string {
   return resolve(ctx, name, true).qualifiedName;
 }
 
 export function switchModel(ctx: ModelsContext, args: OperationInput<"switch_model">): OperationResult<"switch_model"> {
-  const selector = asStr(args["background_task"]);
-  if (selector !== undefined) return pinBackgroundModel(ctx, selector, args);
-
   const name = asStr(args["name"]);
   if (name === undefined) {
     return {
@@ -523,10 +392,7 @@ export function switchModel(ctx: ModelsContext, args: OperationInput<"switch_mod
   };
 }
 
-export function resetModel(ctx: ModelsContext, args: OperationInput<"reset_model"> = {}): OperationResult<"reset_model"> {
-  const selector = asStr(args["background_task"]);
-  if (selector !== undefined) return unpinBackgroundModel(ctx, selector);
-
+export function resetModel(ctx: ModelsContext, _args: OperationInput<"reset_model"> = {}): OperationResult<"reset_model"> {
   const character = requireCharacter(ctx);
   const prefs = loadCharacterPreferences(ctx, character);
   const previous = { ...prefs.selected };
@@ -596,14 +462,7 @@ export function setModelSetting(ctx: ModelsContext, args: OperationInput<"set_mo
     else slot.set(entryKey, entry);
   };
   const modelKey = preferenceKey(model.providerKey, model.modelId);
-  switch (target.kind) {
-    case "background":
-      write(prefs.background, target.task);
-      break;
-    case "model":
-      write(prefs.models, modelKey);
-      break;
-  }
+  write(prefs.models, modelKey);
 
   if (character === undefined) saveGlobal(ctx, prefs);
   else saveCharacter(ctx, character, prefs);
@@ -614,7 +473,6 @@ export function setModelSetting(ctx: ModelsContext, args: OperationInput<"set_mo
     model: model.qualifiedName,
     provider: model.providerKey,
     model_id: model.modelId,
-    ...(target.kind === "background" ? { background_task: target.task } : {}),
     key,
     value,
     ...(warning === undefined ? {} : { warning }),
@@ -660,23 +518,11 @@ const SETTINGS_SCOPE_FIELDS = SETTING_STORAGE_FIELDS.map(
   ([field, key]) => [key, field] as const,
 );
 
-interface OverviewSlot {
-  role: string;
-  flag: string;
-  source: string | null;
-  resolve: () => SettingTarget;
-}
-
 function preferenceEntryFor(
   target: SettingTarget,
   prefs: ModelPreferences,
 ): { sampler: SamplerSettings } | undefined {
-  switch (target.kind) {
-    case "background":
-      return backgroundPreference(prefs, target.task);
-    case "model":
-      return modelPreference(prefs, target.model.providerKey, target.model.modelId);
-  }
+  return modelPreference(prefs, target.model.providerKey, target.model.modelId);
 }
 
 function targetSampler(
@@ -685,12 +531,7 @@ function targetSampler(
   charPrefs: ModelPreferences | undefined,
 ): SamplerSettings {
   const { model } = target;
-  switch (target.kind) {
-    case "background":
-      return resolveBackgroundSampler(global, charPrefs, target.task, model.providerKey, model.modelId, model);
-    case "model":
-      return resolveSamplerSettings(global, charPrefs, model.providerKey, model.modelId, model, target.thread);
-  }
+  return resolveSamplerSettings(global, charPrefs, model.providerKey, model.modelId, model, target.thread);
 }
 
 function targetScopes(
@@ -699,12 +540,7 @@ function targetScopes(
   charPrefs: ModelPreferences | undefined,
 ): SamplerScopes {
   const { model } = target;
-  switch (target.kind) {
-    case "background":
-      return resolveBackgroundScopes(global, charPrefs, target.task, model.providerKey, model.modelId, model);
-    case "model":
-      return resolveSamplerScopes(global, charPrefs, model.providerKey, model.modelId, model, target.thread);
-  }
+  return resolveSamplerScopes(global, charPrefs, model.providerKey, model.modelId, model, target.thread);
 }
 
 function savedSettingsFor(
@@ -728,70 +564,27 @@ function savedSettingsFor(
   return [...found.keys()].sort().map((key) => required(found.get(key)));
 }
 
-function overviewSlots(ctx: ModelsContext): OverviewSlot[] {
-  const chat = chatRole(ctx);
-  const characterChat = inheritedChatRole(ctx);
-  const home = homeChatRole(ctx, characterChat);
-  const slots: OverviewSlot[] = [
-    {
-      role: "chat",
-      flag: "--chat",
-      source: chat.source,
-      resolve: () => chatTarget(ctx),
-    },
-  ];
-
-  for (const task of BACKGROUND_TASKS) {
-    slots.push({
-      role: task,
-      flag: `--${task}`,
-      source: backgroundRole(ctx, task, home).source,
-      resolve: () => ({ kind: "background", task, model: backgroundTargetModel(ctx, task) }),
-    });
-  }
-
-  return slots;
-}
-
 function modelSettingsOverview(ctx: ModelsContext): ModelSettingsOverview {
   const character = ctx.characterName;
   const [global, charPrefs] =
     character === undefined
       ? [loadGlobalPreferences(ctx), undefined]
       : loadPreferencesFor(ctx.dataDir, character);
-
-  const roles: OverviewRole[] = [];
-
-  for (const slot of overviewSlots(ctx)) {
-    let target: SettingTarget | undefined;
-    let error: string | null = null;
-    try {
-      target = slot.resolve();
-    } catch (e) {
-      error = e instanceof Error ? e.message : String(e);
-    }
-
-    roles.push({
-      role: slot.role,
-      flag: slot.flag,
-      model: target?.model.qualifiedName ?? null,
-      source: slot.source,
-      inherited: slot.source === null || slot.source.startsWith("inherits"),
-      settings: target === undefined ? [] : savedSettingsFor(target, global, charPrefs),
-      error,
-    });
+  let target: SettingTarget | undefined;
+  let error: string | null = null;
+  try {
+    target = chatTarget(ctx);
+  } catch (e) {
+    error = e instanceof Error ? e.message : String(e);
   }
-
-  const worthShowing = (row: OverviewRole): boolean =>
-    row.role === "chat" || row.error !== null || !row.inherited || row.settings.length > 0;
-
-  const shown = roles.filter(worthShowing);
-  return {
-    overview: true,
-    character: character ?? null,
-    roles: shown,
-    inherited_count: roles.length - shown.length,
+  const role: OverviewRole = {
+    role: "chat",
+    model: target?.model.qualifiedName ?? null,
+    source: chatRole(ctx).source,
+    settings: target === undefined ? [] : savedSettingsFor(target, global, charPrefs),
+    error,
   };
+  return { overview: true, character: character ?? null, roles: [role] };
 }
 
 function requestedKey(args: OperationInput<"model_settings">): string | undefined {

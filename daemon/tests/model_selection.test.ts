@@ -109,17 +109,13 @@ test("a home thread pinned while the character's saved model no longer resolves 
   });
 });
 
-test("from a thread with its own model, that model is the thread's chat model and a wake follows the home thread's own model", async () => {
+test("from a thread with its own model, that model is the thread's chat model", async () => {
   await withAda(async (runtime, run) => {
     await runtime.registry.createThread("ada", "side");
     await runtime.registry.setThreadModel("ada", "side", "chat.pinned");
-    await runtime.registry.setThreadModel("ada", "main", "chat.pinned");
     const listed = await run("list_models", {}, "side");
     const roles = listed.type === "command_output" ? (listed.data as { roles: { role: string; model: string | null; source: string | null }[] }).roles : [];
-    expect(roles.filter((role) => role.role === "chat" || role.role === "wake").map((role) => [role.role, role.model, role.source])).toEqual([
-      ["chat", "chat.pinned", "thread side"],
-      ["wake", "chat.pinned", "inherits chat"],
-    ]);
+    expect(roles.filter((role) => role.role === "chat").map((role) => [role.role, role.model, role.source])).toEqual([["chat", "chat.pinned", "thread side"]]);
   });
 });
 

@@ -6,8 +6,6 @@ import { conversationTokens } from "../ledger/conversation_spend.ts";
 import { estimateHistoryTokens } from "../engine/prompt.ts";
 import { imageTierForModel } from "../llm/image_tokens.ts";
 import { localWallClock } from "../autonomy/activity.ts";
-import { withoutWakeWorking } from "../autonomy/wake_working.ts";
-import { Texts } from "../texts/texts.ts";
 
 export function statusContext(
   engine: ConversationEngine,
@@ -20,6 +18,7 @@ export function statusContext(
     characterName: engine.characterName,
     turnCount: engine.turnCount(),
     activeModel: model?.qualifiedName,
+    dataDir: session.dataDir,
     config: { app: { defaults: { model: session.config.app.chat.model } }, dirs: session.config.dirs },
     conversationTokens: conversationTokens(
       deps.ledgerPath,
@@ -27,7 +26,7 @@ export function statusContext(
       engine.startedAt(),
     ),
     contextTokens: estimateHistoryTokens(
-      withoutWakeWorking(Texts.of(session.config), engine.messages()),
+      engine.messages(),
       model === undefined ? undefined : imageTierForModel(model.modelId),
     ),
     autonomy: deps.autonomy,

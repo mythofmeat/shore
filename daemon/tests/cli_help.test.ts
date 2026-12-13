@@ -28,40 +28,39 @@ describe("help", () => {
 Usage: shore [OPTIONS] <COMMAND>
 
 Conversation:
-  msg          Send, regenerate, edit, delete, purge or mark messages
-  log          Show the conversation
-  compact      Compact the conversation now
-  segments     List compacted segments, find messages in them, or change one
+  msg              Send, regenerate, edit, delete, purge or mark messages
+  log              Show the conversation
+  compact          Compact the conversation now
+  segments         List compacted segments, find messages in them, or change one
 
 Setup:
-  character    List, switch, create or delete characters
-  thread       List threads, switch to one, or change one
-  model        List models, switch the one in use, or change its settings
-  provider     List, add or change providers and their keys
-  config       Show or change the configuration
-  presence     Show or change the statuses your characters see for you
-  completions  Print the script that sets up completions for your shell
+  character        List, switch, create or delete characters
+  thread           List threads, switch to one, or change one
+  project          List projects, start one, or change one
+  model            List models, switch the one in use, or change its settings
+  provider         List, add or change providers and their keys
+  config           Show or change the configuration
+  completions      Print the script that sets up completions for your shell
 
 Inspection:
-  status       Show what the character and the daemon are doing
-  usage        Show token usage and costs
-  marks        Count how often replies were regenerated, liked or disliked, by model or by week
-  trace        Show model calls, wakes and errors
-  debug        Run a tool by hand, or ping the cache
+  status           Show what the character and the daemon are doing
+  usage            Show token usage and costs
+  marks            Count how often replies were regenerated, liked or disliked, by model or by week
+  trace            Show model calls and errors
+  debug            Run a tool by hand, or ping the cache
 
 Control:
-  stop         Stop all model calls, wakes and schedule checks until \`shore resume\`
-  resume       Start model calls, wakes and schedule checks again after \`shore stop\`
-  wake         Start a wake in the character's home thread now
-  dormant      Make the character dormant, so nothing wakes it until your next message, or awake again
-  start-wakes  Start the character's schedules and cache keepalive without sending a message
+  alarm            List the alarms the character has set, or cancel one
+  stop             Stop all model calls and alarms until \`shore resume\`
+  resume           Start model calls and alarms again after \`shore stop\`
+  start-keepalive  Start the character's cache keepalive without sending a message
 
 Daemon:
-  daemon       Run the daemon in the foreground
-  sign-in      Sign this CLI in to a daemon
-  devices      List what's signed in to the daemon, or sign one out
-  export       Export a character to a file, or back up everything
-  import       Import a character's export, or a backup
+  daemon           Run the daemon in the foreground
+  sign-in          Sign this CLI in to a daemon
+  devices          List what's signed in to the daemon, or sign one out
+  export           Export a character to a file, or back up everything
+  import           Import a character's export, or a backup
 
 Options:
   -c, --character <CHARACTER>  Character to talk to [env: SHORE_CHARACTER=ada]

@@ -12,11 +12,12 @@ import {
   type ResolvedModel,
 } from "../config/models.ts";
 import { assemblePrompt, buildSystemBlocks, type AssembledPrompt, type PromptSection, type ThreadPrompt } from "../engine/prompt.ts";
-import { homeThread, readThreadsIndexIn, threadRecord } from "../engine/threads.ts";
+import { homeThreadIn } from "../engine/threads.ts";
 import type { PriorContext } from "../engine/segments.ts";
 import type { Message } from "../engine/types.ts";
 import {
   ensureActivePromptSnapshot,
+  loadOverview,
   loadPromptFile,
   loadThreadPins,
   previewPromptFile,
@@ -34,8 +35,7 @@ import { resultCharsFor, timeoutFor, toolLimitsFrom, type ToolLimitsView } from 
 import { toCredentialsEntry } from "../config/providers.ts";
 import { characterWorkspace } from "../tools/character_workspace.ts";
 import { assembleToolSurface, renderToolDefs, shellText, toolEnabled } from "../tools/registry.ts";
-import { withoutWakeWorking } from "../autonomy/wake_working.ts";
-import { buildLlmMessages, inReadingOrder, type SentMessage } from "./wire_messages.ts";
+import { buildLlmMessages, type SentMessage } from "./wire_messages.ts";
 import { Texts } from "../texts/texts.ts";
 
 export interface PrepareChatContextParams {
@@ -57,17 +57,6 @@ export interface PreparedChatContext {
   toolDefs: ToolDefinition[] | undefined;
   prompt: AssembledPrompt;
   sent: SentMessage[];
-}
-
-function readInstead(stored: readonly Message[], seen: readonly Message[], sent: readonly SentMessage[]): SentMessage[] {
-  const own = new Map(stored.map((message) => [message.msg_id, message]));
-  const replaced = new Map(seen.filter((message) => own.get(message.msg_id) !== message).map((message) => [message.msg_id, message]));
-  return sent.map(({ msg_id, notes }) => {
-    const read = replaced.get(msg_id);
-    if (read === undefined) return { msg_id, notes };
-    const text = read.content_blocks.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n\n");
-    return { msg_id, notes: inReadingOrder([...notes, { place: "instead", text }]) };
-  });
 }
 
 async function configFile(config: LoadedConfig, file: string, setting: string): Promise<string> {
@@ -101,21 +90,12 @@ async function threadPrompt<P extends ThreadPin>(
   characterDataDir: string,
   workspace: CharacterWorkspace,
   thread: string | undefined,
+  refreshing: boolean,
   loadPins: PinLoader<P>,
-): Promise<(ThreadPrompt & { pins: P[] }) | undefined> {
-  if (thread === undefined) return undefined;
-  const index = await readThreadsIndexIn(characterDataDir);
-  const record = index === undefined ? undefined : threadRecord(index, thread);
-  if (record === undefined) return undefined;
-  return {
-    id: record.id,
-    home: homeThread(index),
-    created_at: record.created_at,
-    started_by_you: record.created_by === "character",
-    label: record.auto_label === true ? undefined : record.label,
-    purpose: record.purpose,
-    pins: await loadPins(texts, characterDataDir, workspace, record.id, record.pins ?? []),
-  };
+): Promise<ThreadPrompt & { pins: P[] }> {
+  const id = thread ?? await homeThreadIn(characterDataDir);
+  const overview = await loadOverview(characterDataDir, id, refreshing);
+  return { overview, pins: await loadPins(texts, characterDataDir, workspace, id, overview.here.project?.files ?? []) };
 }
 
 export interface ThreadPromptPreview {
@@ -141,9 +121,9 @@ export async function previewThreadPrompt(params: {
     if (file.changed) changed.add(path);
     return file.content;
   });
-  const prompt = await threadPrompt(texts, characterDataDir, workspace, thread, async (...args) => await previewThreadPins(...args, refreshing));
+  const prompt = await threadPrompt(texts, characterDataDir, workspace, thread, refreshing, async (...args) => await previewThreadPins(...args, refreshing));
   const system = buildSystemBlocks({ thread: prompt, character_name: character, display_name: resolveDisplayName(config.app.chat), sections, texts });
-  return { system, changed, pins: prompt?.pins ?? [] };
+  return { system, changed, pins: prompt.pins };
 }
 
 function withShellLimits(sdk: Sdk, defs: ToolDefinition[], limits: ToolLimitsView): ToolDefinition[] {
@@ -183,7 +163,6 @@ export async function prepareChatContext(
   }
 
   const texts = Texts.of(config);
-  const seen = withoutWakeWorking(texts, messages);
   const sections = await promptSections(config, resolved, async (path) => await loadPromptFile(
     characterDataDir,
     workspace,
@@ -192,13 +171,13 @@ export async function prepareChatContext(
   ));
 
   const promptParams = {
-    thread: await threadPrompt(texts, characterDataDir, workspace, params.thread, loadThreadPins),
+    thread: await threadPrompt(texts, characterDataDir, workspace, params.thread, false, loadThreadPins),
     character_name: character,
     display_name: displayName,
     sections,
     has_prior_context: params.prior.archived,
     archived_last_at: params.prior.lastAt,
-    messages: seen,
+    messages,
     max_context_tokens: resolved.maxContextTokens,
     max_output_tokens: resolved.maxOutputTokens,
     user_timestamp_mode: config.app.chat.user_timestamps,
@@ -225,7 +204,7 @@ export async function prepareChatContext(
       )
     : undefined;
 
-  return { llmMessages, system, toolDefs, prompt, sent: readInstead(messages, seen, sent) };
+  return { llmMessages, system, toolDefs, prompt, sent };
 }
 
 export async function buildChatShapeRequestFromDisk(

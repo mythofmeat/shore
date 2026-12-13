@@ -24,39 +24,6 @@ export function printed(result: unknown): string {
   return String(result).replace(/^bash: exit \d+\nworkdir: [^\n]*\n?/, "").replace(/^stderr:\n/, "");
 }
 
-function argWord(value: unknown): string {
-  return typeof value === "string" ? value : JSON.stringify(value) ?? "";
-}
-
-function optionWords(input: Record<string, unknown>, options: Record<string, string>): string[] {
-  return Object.entries(options).flatMap(([field, option]) => {
-    const value = input[field];
-    if (value === undefined || value === false) return [];
-    if (value === true) return [option];
-    if (Array.isArray(value)) return value.length === 0 ? [`--no-${option.slice(2)}s`] : value.flatMap((each) => [option, argWord(each)]);
-    return [option, argWord(value)];
-  });
-}
-
-function wordsFor(name: string, input: Record<string, unknown>): string[] {
-  switch (name) {
-    case "send_message":
-      return ["send", ...optionWords(input, { thread: "--to", push: "--push" }), "--", argWord(input["text"] ?? "")];
-    case "wake_in_thread":
-      return ["wake", ...optionWords(input, { thread: "--to", when: "--when", limit: "--limit", run: "--run", call_off: "--call-off" }), ...(input["reason"] === undefined ? [] : ["--", argWord(input["reason"])])];
-    case "threads": {
-      const { action, name: thread, ...rest } = input;
-      return ["thread", argWord(action), ...optionWords(rest, { label: "--label", purpose: "--purpose", pins: "--file", opening: "--opening", tags: "--tag", sealed_until: "--sealed-until" }), "--", argWord(thread ?? "")];
-    }
-    case "list_triggers":
-      return ["schedules"];
-    case "guide":
-      return ["guide", ...(input["topic"] === undefined ? [] : [argWord(input["topic"])])];
-    default:
-      throw new Error(`${name} is not one of the tools shore self took over`);
-  }
-}
-
-export function shellCall(name: string, input: Record<string, unknown>): { name: "bash"; input: { command: string } } {
-  return { name: "bash", input: { command: selfLine(...wordsFor(name, input)) } };
+export function shellCall(...words: string[]): { name: "bash"; input: { command: string } } {
+  return { name: "bash", input: { command: selfLine(...words) } };
 }

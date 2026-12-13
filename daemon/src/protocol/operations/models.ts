@@ -1,9 +1,6 @@
 import { Type, type Static } from "typebox";
 import { Dict, Enum, F64, Nullable, Omittable, OneOf, Ref, Tagged, Usize } from "../schema.ts";
 
-export const BackgroundModelTarget = Enum(["all", "wake"]);
-export type BackgroundModelTarget = Static<typeof BackgroundModelTarget>;
-
 export const ModelPreferenceScope = Enum(["character", "global"]);
 export type ModelPreferenceScope = Static<typeof ModelPreferenceScope>;
 
@@ -21,25 +18,20 @@ export type FavoriteModelArgs = Static<typeof FavoriteModelArgs>;
 
 export const ModelInfoArgs = Type.Object({
   name: Type.Optional(Nullable(Type.String())),
-  background_task: Type.Optional(Nullable(Ref(BackgroundModelTarget))),
 }, { additionalProperties: false });
 export type ModelInfoArgs = Static<typeof ModelInfoArgs>;
 
 export const SwitchModelArgs = Type.Object({
   name: Type.Optional(Nullable(Type.String())),
-  background_task: Type.Optional(Nullable(Ref(BackgroundModelTarget))),
   include_hidden: Type.Optional(Nullable(Type.Boolean())),
 }, { additionalProperties: false });
 export type SwitchModelArgs = Static<typeof SwitchModelArgs>;
 
-export const ResetModelArgs = Type.Object({
-  background_task: Type.Optional(Nullable(Ref(BackgroundModelTarget))),
-}, { additionalProperties: false });
+export const ResetModelArgs = Type.Object({}, { additionalProperties: false });
 export type ResetModelArgs = Static<typeof ResetModelArgs>;
 
 export const ModelSettingsArgs = Type.Object({
   name: Type.Optional(Nullable(Type.String())),
-  background_task: Type.Optional(Nullable(Ref(BackgroundModelTarget))),
   key: Type.Optional(Nullable(Type.String())),
   overview: Type.Optional(Nullable(Type.Boolean())),
 }, { additionalProperties: false });
@@ -47,7 +39,6 @@ export type ModelSettingsArgs = Static<typeof ModelSettingsArgs>;
 
 export const SetModelSettingArgs = Type.Object({
   name: Type.Optional(Nullable(Type.String())),
-  background_task: Type.Optional(Nullable(Ref(BackgroundModelTarget))),
   key: Type.String(),
   scope: Type.Optional(Nullable(Ref(ModelPreferenceScope))),
   value: Type.Optional(Type.Unknown()),
@@ -161,21 +152,10 @@ export type ModelSelected = Static<typeof ModelSelected>;
 export const CharacterModelSelected = Type.Object({ shadowed_by_thread: Type.Optional(Nullable(Type.String())), ...ModelSelected.properties });
 export type CharacterModelSelected = Static<typeof CharacterModelSelected>;
 
-export const RoleModelSelected = Type.Object({
-  role: Type.String(),
-  config_key: Type.String(),
-  cleared: Type.Array(Type.String()),
-  file: Type.String(),
-  restart_required: Type.Array(Type.String()),
-  ...ModelSelected.properties,
-});
-export type RoleModelSelected = Static<typeof RoleModelSelected>;
-
 export const ModelSwitchResult = OneOf([
   Tagged("target", "current", ModelActive),
   Tagged("target", "thread", ModelSelected),
   Tagged("target", "character", CharacterModelSelected),
-  Tagged("target", "role", RoleModelSelected),
 ]);
 export type ModelSwitchResult = Static<typeof ModelSwitchResult>;
 
@@ -195,20 +175,9 @@ export const CharacterModelReset = Type.Object({
 });
 export type CharacterModelReset = Static<typeof CharacterModelReset>;
 
-export const RoleModelReset = Type.Object({
-  active: Nullable(Type.String()),
-  role: Type.String(),
-  cleared: Type.Array(Type.String()),
-  source: Nullable(Type.String()),
-  file: Nullable(Type.String()),
-  reset_to: Type.String(),
-});
-export type RoleModelReset = Static<typeof RoleModelReset>;
-
 export const ModelResetResult = OneOf([
   Tagged("target", "thread", ThreadModelReset),
   Tagged("target", "character", CharacterModelReset),
-  Tagged("target", "role", RoleModelReset),
 ]);
 export type ModelResetResult = Static<typeof ModelResetResult>;
 
@@ -220,7 +189,6 @@ export const ModelSettingChanged = Type.Object({
   model_id: Type.String(),
   key: Type.String(),
   value: Type.Unknown(),
-  background_task: Omittable(Ref(BackgroundModelTarget)),
   invalidated: Omittable(Ref(ModelInvalidated)),
   warning: Omittable(Type.String()),
 });
@@ -231,10 +199,8 @@ export type SavedModelSetting = Static<typeof SavedModelSetting>;
 
 export const ModelOverviewRole = Type.Object({
   role: Type.String(),
-  flag: Type.String(),
   model: Nullable(Type.String()),
   source: Nullable(Type.String()),
-  inherited: Type.Boolean(),
   settings: Type.Array(Ref(SavedModelSetting)),
   error: Nullable(Type.String()),
 });
@@ -244,7 +210,6 @@ export const ModelSettingsOverview = Type.Object({
   overview: Type.Boolean(),
   character: Nullable(Type.String()),
   roles: Type.Array(Ref(ModelOverviewRole)),
-  inherited_count: Usize(),
 });
 export type ModelSettingsOverview = Static<typeof ModelSettingsOverview>;
 

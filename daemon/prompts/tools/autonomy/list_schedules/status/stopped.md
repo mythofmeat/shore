@@ -1,1 +1,0 @@
-waiting: Shore is stopped

@@ -13,32 +13,28 @@ import { InProcessAutonomyExecutor } from "./autonomy/in_process.ts";
 import { KeepaliveService, startKeepaliveTimer } from "./cache/keepalive.ts";
 import { LastRequestCache } from "./cache/last_request.ts";
 import { CachedRequestRefresher } from "./cache/refresh.ts";
-import { DEFAULT_WAKE_LIMIT_MS } from "./autonomy/runner.ts";
 import { AutonomyService, startAutonomyTimer } from "./autonomy/service.ts";
-import { startTriggerTimer, TriggerService } from "./autonomy/trigger_service.ts";
+import { AlarmClock, type AlarmClockDeps } from "./autonomy/alarm_clock.ts";
+import { deriveContentFromBlocks } from "./engine/message_store.ts";
 import { CallStore, capturesPath } from "./call_store.ts";
 import { CharacterRegistry } from "./characters.ts";
 import {
   characterCacheDir,
   characterWorkspaceDir,
   pluginsDir,
+  discoverCharacters,
   rustJoin,
   threadDataDir,
   MAIN_THREAD,
-  characterDataDir,
 } from "./config/dirs.ts";
+import { moveToProjects } from "./engine/move_to_projects.ts";
 import { HISTORY_DB_FILE } from "./engine/history_store.ts";
 import { mcpBearerToken, type McpServerConfig } from "./config/app.ts";
 import type { LoadedConfig } from "./config/loader.ts";
 import type { HistoryListener } from "./engine/conversation.ts";
 import type { Message } from "./engine/types.ts";
-import { feedOf, feedRenamed, scheduleFilesFollowed, threadAway, threadChoiceOf } from "./engine/threads.ts";
-import { wakeBudgetBlock } from "./autonomy/wake_budget.ts";
 import type { ServerMessage } from "./protocol/server.ts";
 import type { ToolTurn } from "./handler/generation.ts";
-import { startSealedThread } from "./handler/sealed_thread.ts";
-import { startCharacterThread } from "./handler/start_thread.ts";
-import { editCharacterThread } from "./handler/edit_thread.ts";
 import type { ToolContextDeps } from "./handler/tool_context.ts";
 import { Diagnostics } from "./diagnostics.ts";
 import { closeWorkspaceHelpers } from "./tools/character_workspace.ts";
@@ -59,8 +55,7 @@ import type { SidecarProvider, SidecarRequest } from "./llm/types.ts";
 import { installWireCapture } from "./llm/wire_capture.ts";
 import { prefixFingerprint } from "./cache/keepalive.ts";
 import { McpClient, type McpServerSpec } from "./mcp/client.ts";
-import { NotificationService, realSink, type BrowserPushes, type NotificationPicture } from "./notifications.ts";
-import { pushToUser } from "./autonomy/push.ts";
+import { NotificationService, realSink, type BrowserPushes } from "./notifications.ts";
 import {
   McpRegistry,
   type McpRegistryOptions,
@@ -109,12 +104,13 @@ export interface ShoreRuntime {
   readonly notifier: NotificationService;
   readonly keepalive: KeepaliveService;
   readonly autonomy: AutonomyService;
-  readonly triggers: TriggerService;
+  readonly alarms: AlarmClock;
   readonly historyIndex: HistoryIndexService;
   readonly snapshotGate: SnapshotGate;
   readonly halt: Halt;
   refreshHistoryIndexes(): Promise<void>;
   refreshMcpCaches(registry: McpRegistry): Promise<void>;
+  wakeWith(wake: AlarmClockDeps["wake"]): void;
   shutdown(): Promise<void>;
 }
 
@@ -128,6 +124,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
   useImageCacheFor(config.dirs.data, config.dirs.cache);
   useWorkspacesFor(config.dirs.data, (character) => characterWorkspaceDir(config.dirs.config, character, config.dirs.workspace));
   evictCachedImages(config.dirs.cache);
+  await moveCharactersToProjects(config);
 
   const notifier = new NotificationService(config.app.notifications, realSink, options.pushes);
   const snapshotGate = new SnapshotGate();
@@ -236,44 +233,44 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
     )),
   });
 
+  let wake: AlarmClockDeps["wake"] | undefined;
+  const emitEvent = options.emitEvent;
+  const alarms = new AlarmClock({
+    config: (character) => registry.effectiveConfig(character),
+    threads: (character) => registry.listThreads(character),
+    createThread: async (character, id, threadOptions) => { await registry.createThread(character, id, threadOptions); },
+    wake: async (character, thread, text, limitMs) => {
+      if (wake === undefined) throw new Error("Shore can't start a wake before it takes messages");
+      await wake(character, thread, text, limitMs);
+    },
+    wrote: async (character, thread) => {
+      const written = (await registry.getOrCreate(character, thread)).messages()
+        .filter((message) => message.role === "assistant")
+        .map((message) => deriveContentFromBlocks(message.content_blocks, false))
+        .filter((text) => text !== "");
+      return written.length === 0 ? undefined : written.join("\n\n");
+    },
+    notice: async (character, thread, wrote) => {
+      await registry.noticeThread(character, thread);
+      notifier.notify("autonomous_message", `Shore - ${character}`, wrote);
+    },
+    changed: (character, thread) => {
+      if (thread === undefined) emitEvent?.({ type: "alarms_changed", character });
+      else emitEvent?.({ type: "threads_changed", character, thread });
+    },
+    env: options.env,
+  });
   const autonomy: AutonomyService = new AutonomyService(
     new InProcessAutonomyExecutor({
       registry,
       cache,
-      providers,
-      tools: {
-        ...sharedToolDeps(config, mcp, {
-          activityStats: (character, localAt, days) => autonomy.activityStats(character, localAt, days),
-          wakesMayRun: (character) => autonomy.wakesMayRun(character),
-          requestWake: (character, asked, words) => autonomy.requestWake(character, asked, words),
-          callOffWake: (character, number, from, words) => autonomy.callOffWake(character, number, from, words),
-        }, {
-          registry,
-          env: options.env,
-          historyIndex: () => historyIndex,
-        }, { view: (character) => triggers.view(character) }),
-        startThread: (character, request) => startCharacterThread(
-          { registry, dataDir: config.dirs.data, emitEvent: options.emitEvent },
-          character,
-          request,
-        ),
-        editThread: (character, request) => editCharacterThread(
-          { registry, emitEvent: options.emitEvent },
-          character,
-          request,
-        ),
-      },
       rebuild: {
         env: options.env,
         mcpRegistry: {
           toolDefsFiltered: (patterns) => mcp.current.toolDefsFiltered(patterns),
         },
       },
-      callStore,
-      ...(options.emit === undefined ? {} : { emit: options.emit }),
-      ...(options.emitEvent === undefined ? {} : { emitEvent: options.emitEvent }),
-      ...(options.env === undefined ? {} : { env: options.env }),
-      notifyAutonomousMessage: autonomousMessageNotifier(notifier),
+      alarms,
       notifyCompactionComplete: compactionCompleteNotifier(notifier),
       beginForeground: () => historyIndex.beginForeground(),
       runActivity: async (run) => await snapshotGate.withActivity(run),
@@ -281,27 +278,6 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
   );
   autonomy.attachKeepalive(keepalive);
   autonomy.pauseWhile(() => halt.halted);
-  const triggers = new TriggerService({
-    autonomy,
-    config: (character) => registry.effectiveConfig(character),
-    halt,
-    threads: (character) => ({
-      home: registry.homeThread(character),
-      state: (id) => {
-        const record = registry.listThreads(character).find((each) => each.id === id);
-        return record === undefined ? "missing" : threadAway(record) ?? "open";
-      },
-      sealed: (id) => registry.sealedThreads(character).some((each) => each.id === id),
-      feed: (schedule) => feedOf(registry.threads(character), schedule),
-      renameFeed: async (was, is) => { await registry.changeThreads(character, (index) => feedRenamed(index, was, is)); },
-      followFiles: async (schedule, from, to) => { await registry.changeThreads(character, (index) => scheduleFilesFollowed(index, schedule, from, to)); },
-    }),
-    budget: (character, thread) => {
-      const blocked = wakeBudgetBlock(registry.effectiveConfig(character), character, thread, threadChoiceOf(registry.listThreads(character), thread), options.env, Date.now());
-      const until = blocked?.reset_at === undefined ? Number.NaN : Date.parse(blocked.reset_at);
-      return blocked === undefined ? undefined : { name: blocked.budget_name, ...(Number.isNaN(until) ? {} : { until }) };
-    },
-  });
 
   return {
     config,
@@ -316,14 +292,16 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
     notifier,
     keepalive,
     autonomy,
-    triggers,
+    alarms,
     historyIndex,
     snapshotGate,
     halt,
     refreshHistoryIndexes,
     refreshMcpCaches,
+    wakeWith(next) {
+      wake = next;
+    },
     async shutdown() {
-      triggers.stop();
       await cacheRefresh.stop();
       closeSignIns();
       closeAgy();
@@ -363,7 +341,6 @@ export function startRuntimeClocks(
   });
   const keepaliveTimer = startKeepaliveTimer(runtime.keepalive, intervals.keepaliveMs);
   const autonomyTimer = startAutonomyTimer(runtime.autonomy);
-  const triggerTimer = startTriggerTimer(runtime.triggers);
   const retention = startDiagnosticRetention(runtime.config.dirs.data, capturesPath(runtime.config.dirs.cache), runtime.snapshotGate, intervals.diagnosticRetentionMs);
   const costBackfill = startCostBackfill(
     rustJoin(runtime.config.dirs.data, "shore.db"),
@@ -375,23 +352,28 @@ export function startRuntimeClocks(
     stop: async () => {
       keepaliveTimer.stop();
       autonomyTimer.stop();
-      triggerTimer.stop();
       setCallObserver(undefined);
       await Promise.all([costBackfill.stop(), retention.stop()]);
     },
   };
 }
 
-export function autonomousMessageNotifier(
-  notifier: Pick<NotificationService, "notify">,
-): (title: string, body: string, picture?: NotificationPicture) => void {
-  return (title, body, picture) => notifier.notify("autonomous_message", title, body, picture);
-}
-
 export function compactionCompleteNotifier(
   notifier: Pick<NotificationService, "notify">,
 ): (title: string, body: string) => void {
   return (title, body) => notifier.notify("compaction_complete", title, body);
+}
+
+async function moveCharactersToProjects(config: LoadedConfig): Promise<void> {
+  for (const character of discoverCharacters(config.dirs.config)) {
+    try {
+      const moved = await moveToProjects(config.dirs.data, character);
+      if (moved === undefined) continue;
+      shoreLog.info(`shore: moved ${character} to projects and alarms: ${String(moved.projects)} projects, ${String(moved.alarms)} alarms, ${String(moved.archived.length)} threads archived${moved.skipped.length === 0 ? "" : `; left as they were: ${moved.skipped.join(", ")}`}`);
+    } catch (error) {
+      shoreLog.error(`shore: couldn't move ${character} to projects and alarms: ${String(error)}`);
+    }
+  }
 }
 
 function createRuntimeDirs(config: LoadedConfig): void {
@@ -498,54 +480,14 @@ async function refreshMcpPromptCaches(
 }
 
 export interface SharedToolDeps {
-  registry: Pick<CharacterRegistry, "effectiveConfig" | "listThreads" | "sealThread" | "sealedThreads" | "wakesThread" | "feedThread">;
   historyIndex?: (() => Pick<HistoryIndexService, "bringUpToDate"> | undefined) | undefined;
-  env?: NodeJS.ProcessEnv | undefined;
   turn?: ToolTurn | undefined;
 }
 
-export function sharedToolDeps(
-  config: LoadedConfig,
-  mcp: McpHolder,
-  autonomy: Pick<AutonomyService, "activityStats" | "wakesMayRun" | "requestWake" | "callOffWake">,
-  shared: SharedToolDeps,
-  triggers?: Pick<TriggerService, "view">,
-): ToolContextDeps {
-  const { registry, turn } = shared;
+export function sharedToolDeps(mcp: McpHolder, shared: SharedToolDeps): ToolContextDeps {
+  const { turn } = shared;
   return {
-    ...(triggers === undefined ? {} : { triggersView: (character: string) => triggers.view(character) }),
-    push: async (character, message) => {
-      const notifications = registry.effectiveConfig(character).app.notifications;
-      const env = shared.env ?? process.env;
-      return await pushToUser(characterDataDir(config.dirs.data, character), `Shore - ${character}`, message, {
-        url: notifications.url,
-        topic: notifications.push_topic,
-        token: notifications.token_env === undefined ? "" : env[notifications.token_env] ?? "",
-        everyMs: notifications.push_every.asMillis(),
-      }, Date.now(), async (delivery, title, body) => { await realSink.ntfy(delivery, title, body); });
-    },
     ...(shared.historyIndex === undefined ? {} : { historyUpToDate: async (character: string) => { await shared.historyIndex?.()?.bringUpToDate(character); } }),
-    wakeInThread: (character, from, request, words) => {
-      const sealed = registry.sealedThreads(character).map((each) => each.id);
-      const named = request.thread;
-      if (named !== undefined) {
-        if (!registry.listThreads(character).some((record) => record.id === named) && !sealed.includes(named)) return { kind: "no_thread" };
-        if (named === registry.wakesThread(character)) return { kind: "wakes_thread" };
-        if (!sealed.includes(named)) return { kind: "chat_thread" };
-      }
-      const thread = request.schedule !== undefined ? registry.feedThread(character, request.schedule) : named ?? (sealed.includes(from) ? from : registry.feedThread(character, undefined));
-      const most = registry.effectiveConfig(character).app.wakes.max_wake_limit.asMillis();
-      return autonomy.requestWake(character, {
-        text: request.text, thread, from, fromWake: request.fromWake === true, limitMs: Math.min(request.limitMs ?? DEFAULT_WAKE_LIMIT_MS, most),
-        ...(request.startsAt === undefined ? {} : { at: request.startsAt }),
-        ...(request.schedule === undefined ? {} : { schedule: request.schedule }),
-      }, words);
-    },
-    callOffWake: (character, from, number, words) => autonomy.callOffWake(character, number, from, words),
-    sealThread: async (character, request) => {
-      const { sealed, filesDir } = await startSealedThread(registry, character, request);
-      return { unsealAt: sealed.unseal_at, filesDir };
-    },
     ...(turn === undefined ? {} : { signal: turn.signal }),
     ...(turn?.thread === undefined ? {} : { thread: turn.thread }),
     mcpRegistry: mcp.callView(),

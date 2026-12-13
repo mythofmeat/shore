@@ -538,6 +538,15 @@ test("Enter sends unless Shift or Alt is held, Ctrl or Command and Enter always 
   expect([await sends(view, "Enter"), await sends(view, "Enter", { ctrlKey: true })], "with Enter sends off").toEqual([[false, 0], [true, 1]]);
 });
 
+test("a single picture goes on its own, with no words", async () => {
+  const view = await composer({ draft: { text: "", images: [PICTURE] } });
+  const since = app.socket().sent.length;
+  await view.press("Enter");
+  const [sent] = await outgoing(since);
+  expect(sent).toMatchObject({ type: "message", text: "", image_data: [PICTURE] });
+  await finish(sent?.["rid"], "completed");
+});
+
 test("a message goes with its words and pictures, streamed unless streaming is off, and the box empties for the next one", async () => {
   const view = await composer({ draft: { text: "Look at this", images: [PICTURE] } });
   const closed = spyOn(app.state().workspace, "closeSegment");
@@ -769,34 +778,4 @@ test("while another character or thread is opening, the box shows its draft but 
   expect([view.box()?.readOnly, view.box()?.value]).toEqual([true, "Wait"]);
   await view.rerender({ opening: null });
   expect(view.box()?.readOnly).toBe(false);
-});
-
-test("a message written while responding to one from a scheduled conversation carries the link, the note goes once the daemon takes it or when closed, and the next message carries none", async () => {
-  const { responding } = await import("../../src/browser/chat/respond.tsx");
-  app.restores.push(() => { responding.clear("ada", "story"); });
-  await acting(() => { responding.set("ada", "story", { feed: "lamp", label: "Lamp", msg_id: "m_sent", excerpt: "The lamp is low." }); });
-  const view = await composer();
-  const note = () => view.host.querySelector(".responding");
-  expect([note()?.querySelector(".responding-label")?.textContent, note()?.querySelector(".responding-excerpt")?.textContent]).toEqual(["Responding to “Lamp”", "The lamp is low."]);
-  expect([...(note()?.querySelectorAll("svg") ?? [])].map((icon) => icon.getAttribute("width"))).toEqual(["14", "14"]);
-  await view.type("Buy oil.");
-  let since = app.socket().sent.length;
-  await view.press("Enter");
-  const sent = (await outgoing(since))[0];
-  expect([sent?.["text"], sent?.["responds_to"]]).toEqual(["Buy oil.", { thread: "lamp", msg_id: "m_sent" }]);
-  expect(note(), "it stays until the daemon has taken the message").not.toBeNull();
-  await frame({ type: "request_accepted", rid: sent?.["rid"] });
-  expect(note()).toBeNull();
-  await finish(sent?.["rid"], "completed");
-
-  await acting(() => { responding.set("ada", "story", { feed: "lamp", label: "Lamp", msg_id: "m_other", excerpt: "Another." }); });
-  await acting(() => { responding.clear("ada", "story", "m_sent"); });
-  expect(note(), "letting go of another message leaves this one").not.toBeNull();
-  await click(note()?.querySelector("button[aria-label='Don’t respond to it']") ?? null);
-  expect(note()).toBeNull();
-  await view.type("Just a note.");
-  since = app.socket().sent.length;
-  await view.press("Enter");
-  const plain = (await outgoing(since))[0];
-  expect([plain?.["text"], plain !== undefined && "responds_to" in plain]).toEqual(["Just a note.", false]);
 });

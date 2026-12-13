@@ -1,14 +1,14 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { createCharacter, createThread, openNewThreadDialog, send, signIn, watchPage } from "./helpers.ts";
+import { createCharacter, createProject, createThread, send, signIn, watchPage } from "./helpers.ts";
 
 interface Spacing { lineHeight: string; paddingTop: string; paddingBottom: string; borderTopWidth: string; borderBottomWidth: string }
 interface TextBox { rows: number; offsetHeight: number; ownerDocument: { defaultView: { getComputedStyle: (box: TextBox) => Spacing } | null } }
 
 async function expectTextBoxesAsTallAsTheirRows(page: Page, where: string): Promise<void> {
   const boxes = await textBoxLines(page);
-  expect(boxes.map((box) => box.rows), `${where} has a purpose and a prompt files box`).toEqual([2, 3]);
-  expect(boxes.map((box) => box.lines), where).toEqual([2, 3]);
+  expect(boxes.map((box) => box.rows), `${where} has an instructions and a files box`).toEqual([4, 3]);
+  expect(boxes.map((box) => box.lines), where).toEqual([4, 3]);
 }
 
 async function textBoxLines(page: Page): Promise<{ rows: number; lines: number }[]> {
@@ -62,9 +62,9 @@ async function expectRowLaidOut(row: Locator, where: string): Promise<void> {
   const item = row.locator(".sidebar-item");
   expect(await item.evaluate(spill), `${where}: nothing spills out of the row`).toBe(0);
   const around = await edgesOf(item);
-  const selectors = [".sidebar-icon", ".sidebar-name", ".sidebar-tags", ".sidebar-locked", ".sidebar-draft"];
+  const selectors = [".sidebar-icon", ".sidebar-name", ".sidebar-draft", ".unread-dot"];
   const parts = await Promise.all(selectors.map((selector) => edgesOf(item.locator(selector))));
-  for (const selector of [".sidebar-icon", ".sidebar-locked", ".sidebar-draft"]) expect(await item.locator(selector).evaluate(spill), `${where}: ${selector} is not squeezed`).toBe(0);
+  for (const selector of [".sidebar-icon", ".sidebar-draft"]) expect(await item.locator(selector).evaluate(spill), `${where}: ${selector} is not squeezed`).toBe(0);
   for (const [index, part] of parts.entries()) {
     expect(part.left, `${where}: ${String(selectors[index])} starts inside the row`).toBeGreaterThanOrEqual(around.left);
     expect(part.right, `${where}: ${String(selectors[index])} ends inside the row`).toBeLessThanOrEqual(around.right);
@@ -73,40 +73,25 @@ async function expectRowLaidOut(row: Locator, where: string): Promise<void> {
     if (next !== undefined) expect(part.right, `${where}: ${String(selectors[index])} ends before the next starts`).toBeLessThanOrEqual(next.left);
   }
   await row.hover();
-  await expect(row.locator(".sidebar-tags"), `${where}: on hover the tags make way for the options button`).toBeHidden();
-  const [draft, more] = await Promise.all([edgesOf(item.locator(".sidebar-draft")), edgesOf(row.locator(".thread-more"))]);
-  expect(draft.right, `${where}: the options button leaves the row's marks showing`).toBeLessThanOrEqual(more.left);
+  const [dot, more] = await Promise.all([edgesOf(item.locator(".unread-dot")), edgesOf(row.locator(".thread-more"))]);
+  expect(dot.right, `${where}: the options button leaves the row's marks showing`).toBeLessThanOrEqual(more.left);
   expect(more.right, `${where}: the options button stays inside the row`).toBeLessThanOrEqual(around.right);
 }
 
 async function rowAction(page: Page, label: string, item: string): Promise<void> {
   await page.getByRole("button", { name: `Options for ${label}`, exact: true }).click();
-  await page.getByRole("menuitem", { name: item }).click();
+  await page.getByRole("menuitem", { name: item, exact: true }).click();
 }
 
-async function tagThread(page: Page, name: string, tags: readonly string[]): Promise<void> {
-  await rowAction(page, name, "Tags…");
-  const dialog = page.getByRole("dialog", { name: `Tags for “${name}”` });
-  for (const tag of tags) {
-    await dialog.getByLabel("Add a tag").fill(tag);
-    await dialog.getByLabel("Add a tag").press("Enter");
-  }
-  await dialog.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(dialog).toBeHidden();
-}
-
-test("a row's icon, name, tags, lock and unsent message sit on one line inside it, the icon orange while there are unread messages, and on hover the options button takes the tags' place without covering the marks, at the largest text and on the narrowest phone", async ({ page }) => {
+test("a pinned row's pin, name, unsent mark and unread dot sit on one line inside it, the dot only while there are unread messages, and on hover the options button leaves the marks showing, at the largest text and on the narrowest phone", async ({ page }) => {
   const finish = await watchPage(page);
   const long = "a-thread-whose-name-runs-on-well-past-the-sidebar";
   await signIn(page);
   await createCharacter(page, "kestrel");
   await createThread(page, "kestrel", long);
-  await tagThread(page, long, ["Shelf", "drafts"]);
-  await rowAction(page, long, "Thread settings…");
-  const settings = page.getByRole("dialog", { name: /Thread settings/ });
-  await settings.getByLabel("Lock the label, purpose, prompt files and tags").check();
-  await settings.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(settings).toBeHidden();
+  await rowAction(page, long, "Pin");
+  const row = page.locator(".sidebar-list .thread-row", { has: page.getByText(long, { exact: true }) });
+  await expect(row.locator(".sidebar-icon")).toBeVisible();
   await page.getByLabel("Message", { exact: true }).fill("words not sent yet");
   await createThread(page, "kestrel", "quiet");
   const other = await page.context().newPage();
@@ -114,17 +99,12 @@ test("a row's icon, name, tags, lock and unsent message sit on one line inside i
   await other.goto(`/workspace/kestrel/${long}`);
   await send(other, "written from another tab");
   await other.close();
-  const row = page.locator(".sidebar-list .thread-row", { has: page.getByText(long, { exact: true }) });
   await expect(row.locator(".sidebar-item > .sr-only")).toHaveText("(1 unread message)");
-  await expect(row.locator(".sidebar-tags")).toContainText("Shelf · drafts");
-  const accent = await page.evaluate<string>("(() => { const probe = document.createElement('span'); probe.style.color = 'var(--accent)'; document.body.append(probe); const color = getComputedStyle(probe).color; probe.remove(); return color; })()");
+  await expect(row.locator(".sidebar-draft")).toBeVisible();
   const quietRow = page.locator(".sidebar-list .thread-row", { has: page.getByText("quiet", { exact: true }) });
-  await expect(row.locator(".sidebar-icon"), "an unread thread's icon is orange").toHaveCSS("color", accent);
-  await expect(quietRow.locator(".sidebar-icon"), "a read thread's icon is not").not.toHaveCSS("color", accent);
+  await expect(row.locator(".unread-dot"), "an unread thread has its dot").toBeVisible();
+  await expect(quietRow.locator(".unread-dot"), "a read thread has none").toHaveCount(0);
   await expectRowLaidOut(row, "default text");
-  const names = page.locator(".sidebar-list .thread-row .sidebar-name");
-  const [home, quiet] = await Promise.all([edgesOf(names.filter({ hasText: "main" })), edgesOf(names.filter({ hasText: "quiet" }))]);
-  expect(quiet.left, "a row's name lines up with home's").toBe(home.left);
 
   await page.evaluate("localStorage.setItem('shore.font-size', 'larger')");
   await page.reload();
@@ -206,73 +186,43 @@ test("another character's unread replies light the header's chevron, count besid
   await finish();
 });
 
-interface Colored { ownerDocument: { defaultView: { getComputedStyle: (part: Colored) => { color: string } } | null } }
-const colorOf = async (part: Locator) => await part.evaluate((label: Colored) => label.ownerDocument.defaultView?.getComputedStyle(label).color);
-
-test("with nothing chosen threads on hold show among the rest, drawn dimmer; the filter shows a tag's threads or hides the ones on hold; archived threads wait below a line in a shut group that counts them; a long character name gives way to the header's buttons, and the filter, its panel and its pills never run off the side, at the largest text and on the narrowest phone", async ({ page }) => {
+test("pinned threads lead, then a row for each project, then the rest by day; the Archived entry counts archived threads and opens their page; and a long character name gives way to the header's buttons, at the largest text and on the narrowest phone", async ({ page }) => {
   const finish = await watchPage(page);
   const long = "a-character-whose-name-runs-on-past-the-sidebar";
   await signIn(page);
   await createCharacter(page, long);
-  for (const name of ["kept", "resting", "paused", "gone"]) await createThread(page, long, name);
-  for (const name of ["kept", "resting"]) await tagThread(page, name, ["Shelf"]);
-  for (const name of ["resting", "paused"]) await rowAction(page, name, "Put on hold");
-  await rowAction(page, "gone", "Archive…");
+  for (const name of ["kept", "shelved", "loose", "gone"]) await createThread(page, long, name);
+  await rowAction(page, "kept", "Pin");
+  await createProject(page, "Shelf");
+  await rowAction(page, "shelved", "Move to project…");
+  const move = page.getByRole("dialog", { name: "Move “shelved”" });
+  await move.getByLabel("Project").selectOption({ label: "Shelf" });
+  await move.getByRole("button", { name: "Move", exact: true }).click();
+  await expect(move).toBeHidden();
+  await rowAction(page, "gone", "Archive");
   const archive = page.getByRole("dialog", { name: "Archive “gone”?" });
   await archive.getByRole("button", { name: "Archive", exact: true }).click();
   await expect(archive).toBeHidden();
   const list = page.getByRole("navigation", { name: `${long} threads` });
-  const rows = () => list.locator(".thread-row .sidebar-item:not(.system) .sidebar-name");
-  const filter = page.getByRole("button", { name: "Filter threads" });
-  const panel = page.getByRole("dialog", { name: "Filter threads" });
-  const pills = page.getByRole("group", { name: "Filters" });
-  const clear = pills.getByRole("button", { name: "Clear", exact: true });
-  const choose = async (label: string, side: "show" | "hide") => {
-    await filter.click();
-    await panel.getByRole("button", { name: side === "show" ? new RegExp(`^${label}`) : `Hide ${label}` }).click();
-    await page.keyboard.press("Escape");
-  };
-  const archived = list.getByRole("group", { name: "Archived" }).locator("button.system");
-  await expect(rows(), "nothing chosen shows the threads on hold too, and the archived group starts shut").toHaveText(["main", "paused", "resting", "kept"]);
-  await expect(archived).toHaveAttribute("aria-expanded", "false");
+  const archived = list.locator("button.system");
+  await expect(list.locator(".thread-group-name")).toHaveText(["Pinned", "Projects", "Today"]);
+  await expect(list.locator(".thread-row .sidebar-name"), "a project's threads are left to its page").toHaveText(["kept", "loose", "main"]);
+  await expect(list.locator(".project-item .sidebar-name")).toHaveText(["Shelf"]);
   await expect(archived.locator(".sidebar-count")).toHaveText("1");
-  await filter.click();
-  await expect(panel.locator(".filter-label")).toHaveText(["Shelf", "On hold"]);
-  await page.keyboard.press("Escape");
-  await page.mouse.move(0, 0);
-  const held = list.locator(".thread-row", { has: page.getByText("resting", { exact: true }) }).locator(".sidebar-item");
-  await expect(held).toHaveAttribute("aria-description", "on hold");
-  expect(await colorOf(held.locator(".sidebar-name")), "the thread on hold is drawn dimmer than the others").not.toBe(await colorOf(list.locator(".thread-row", { has: page.getByText("kept", { exact: true }) }).locator(".sidebar-name")));
-  await choose("Shelf", "show");
-  await expect(rows()).toHaveText(["main", "resting", "kept"]);
-  await choose("On hold", "hide");
-  await expect(rows()).toHaveText(["main", "kept"]);
-  await clear.click();
-  await expect(rows()).toHaveText(["main", "paused", "resting", "kept"]);
-  await choose("On hold", "show");
-  await expect(rows()).toHaveText(["main", "paused", "resting"]);
-  await clear.click();
+
+  await list.locator(".project-item").click();
+  await expect(page.getByRole("heading", { name: "Shelf", level: 1 })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Threads" }).locator(".pg-row-name")).toHaveText(["shelved"]);
+  await archived.click();
+  await expect(page.getByRole("heading", { name: "Archived", level: 1 })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Archived threads" }).locator(".pg-row-name")).toHaveText(["gone"]);
 
   const measure = async (where: string) => {
     await page.mouse.move(0, 0);
-    const [last, line, group, icon, count] = await Promise.all([edgesOf(list.locator(".thread-row:has(.sidebar-item:not(.system))").last()), edgesOf(list.locator(".sidebar-divider")), edgesOf(archived), edgesOf(archived.locator("svg")), edgesOf(archived.locator(".sidebar-count"))]);
-    expect(line.top, `${where}: the line sits below the threads`).toBeGreaterThanOrEqual(last.bottom);
-    expect(line.bottom, `${where}: and above the archived group`).toBeLessThanOrEqual(group.top);
-    expect(Math.abs(line.left - icon.left), `${where}: the line starts where the rows' icons do`).toBeLessThanOrEqual(1);
-    expect(count.right, `${where}: the archived count stays inside its row`).toBeLessThanOrEqual(group.right);
-    const [side, search, button] = await Promise.all([edgesOf(list), edgesOf(page.locator(".sidebar-search")), edgesOf(filter)]);
-    expect(search.right, `${where}: the search box stops before the filter button`).toBeLessThanOrEqual(button.left);
-    expect(button.right, `${where}: the filter button ends where the list does`).toBeLessThanOrEqual(side.right + 1);
-    await filter.click();
-    const box = await edgesOf(panel);
-    expect([box.left >= side.left - 1, box.right <= side.right + 1], `${where}: the panel stays over the list`).toEqual([true, true]);
-    expect(await panel.evaluate(spill), `${where}: nothing in the panel runs off the side`).toBe(0);
-    for (const each of await panel.locator(".filter-hide").all()) expect((await edgesOf(each)).right, `${where}: every ⊘ is inside the panel`).toBeLessThanOrEqual(box.right);
-    await page.keyboard.press("Escape");
-    if (await pills.count() > 0) {
-      expect(await pills.evaluate(spill), `${where}: the pills don't run off the side`).toBe(0);
-      for (const each of await pills.getByRole("button").all()) expect((await edgesOf(each)).right, `${where}: every pill is inside the row`).toBeLessThanOrEqual(side.right + 1);
-    }
+    const [side, entry, count, project] = await Promise.all([edgesOf(list), edgesOf(archived), edgesOf(archived.locator(".sidebar-count")), edgesOf(list.locator(".project-item"))]);
+    expect(count.right, `${where}: the archived count stays inside its row`).toBeLessThanOrEqual(entry.right);
+    expect(entry.right, `${where}: the Archived entry stays inside the list`).toBeLessThanOrEqual(side.right + 1);
+    expect(project.right, `${where}: the project's row stays inside the list`).toBeLessThanOrEqual(side.right + 1);
     await expectHeaderLaidOut(page, where);
   };
   await measure("default text");
@@ -280,12 +230,6 @@ test("with nothing chosen threads on hold show among the rest, drawn dimmer; the
   await page.reload();
   await expect(archived.locator(".sidebar-count")).toHaveText("1");
   await measure("largest text");
-  await tagThread(page, "kept", ["a-tag-whose-name-runs-on", "notes", "ideas", "reading list"]);
-  for (const tag of ["a-tag-whose-name-runs-on", "notes", "ideas"]) await choose(tag, "show");
-  await choose("reading list", "hide");
-  await choose("On hold", "hide");
-  await expect(pills.locator(".filter-pill")).toHaveCount(5);
-  await measure("largest text with many tags");
   await page.setViewportSize({ width: 280, height: 653 });
   await page.getByRole("button", { name: /^Open sidebar/ }).click();
   await expect.poll(async () => (await edgesOf(page.locator("aside.sidebar"))).left, "the drawer has slid in").toBe(0);
@@ -301,13 +245,13 @@ test("with more threads than the sidebar holds and archived ones below them, whe
   await signIn(page);
   await createCharacter(page, "ada");
   for (const name of ["one", "two", "three", "four", "five", "six", "gone"]) await createThread(page, "ada", name);
-  await rowAction(page, "gone", "Archive…");
+  await rowAction(page, "gone", "Archive");
   const archive = page.getByRole("dialog", { name: "Archive “gone”?" });
   await archive.getByRole("button", { name: "Archive", exact: true }).click();
   await expect(archive).toBeHidden();
   await page.setViewportSize({ width: 1280, height: 420 });
   const list = page.getByRole("navigation", { name: "ada threads" });
-  await expect(list.getByRole("group", { name: "Archived" }).locator("button.system")).toHaveAttribute("aria-expanded", "false");
+  await expect(list.locator("button.system .sidebar-count")).toHaveText("1");
   expect(await list.evaluate((nav: { scrollHeight: number; clientHeight: number }) => nav.scrollHeight > nav.clientHeight), "the list is longer than the room it has").toBe(true);
   const window = async () => await page.evaluate("[document.scrollingElement.scrollHeight, innerHeight, scrollX, scrollY]");
   expect(await window(), "nothing in the page reaches past the window").toEqual([420, 420, 0, 0]);
@@ -447,24 +391,25 @@ test("a dialog's text boxes are as many lines tall as their rows, at the default
   const finish = await watchPage(page);
   await signIn(page);
   await createCharacter(page, "tern");
-  await createThread(page, "tern", "notes");
+  await createProject(page, "Notes");
   for (const size of ["default", "larger"]) {
     if (size === "larger") {
       await page.evaluate("localStorage.setItem('shore.font-size', 'larger')");
       await page.reload();
-      await expect(page.locator(".topbar-thread")).toHaveText("notes");
+      await expect(page.getByRole("heading", { name: "Notes", level: 1 })).toBeVisible();
     }
-    await openNewThreadDialog(page);
-    const fresh = page.getByRole("dialog", { name: "New thread with tern" });
+    await page.getByRole("button", { name: "New project", exact: true }).click();
+    const fresh = page.getByRole("dialog", { name: "New project" });
     await expect(fresh).toBeVisible();
-    await expectTextBoxesAsTallAsTheirRows(page, `New thread at the ${size} size`);
+    await expectTextBoxesAsTallAsTheirRows(page, `New project at the ${size} size`);
     await page.keyboard.press("Escape");
     await expect(fresh).toBeHidden();
-    await page.getByRole("button", { name: "Options for notes", exact: true }).click();
-    await page.getByRole("menuitem", { name: "Thread settings…" }).click();
-    await expect(page.getByRole("dialog", { name: /Thread settings/ })).toBeVisible();
-    await expectTextBoxesAsTallAsTheirRows(page, `Thread settings at the ${size} size`);
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    const editing = page.getByRole("dialog", { name: "Edit Notes" });
+    await expect(editing).toBeVisible();
+    await expectTextBoxesAsTallAsTheirRows(page, `Edit Notes at the ${size} size`);
     await page.keyboard.press("Escape");
+    await expect(editing).toBeHidden();
   }
   await finish();
 });

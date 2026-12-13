@@ -35,10 +35,9 @@ function pinning(): typeof import("../../src/browser/app/state.ts")["pinnedChara
 }
 
 async function sidebar(state: ChromeSnapshot, mobile = false) {
-  app.answer((request) => request["name"] === "presence" ? { statuses: [], history: [] } : undefined);
   const { Sidebar } = await import("../../src/browser/sidebar/Sidebar.tsx");
   const steps: string[] = [];
-  const view = await mount(<Sidebar state={state} mobile={mobile} close={() => steps.push("close")} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => {}} openCharacters={() => steps.push("characters")} />);
+  const view = await mount(<Sidebar newProject={() => {}} state={state} mobile={mobile} close={() => steps.push("close")} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => {}} openCharacters={() => steps.push("characters")} />);
   await settle();
   const items = async () => {
     const header = view.host.querySelector<HTMLButtonElement>(".sidebar-character");
@@ -181,7 +180,7 @@ test("choosing the character already open only closes the picker", async () => {
 test("the palette offers all characters, and choosing it closes the palette and opens the picker", async () => {
   const { Palette } = await import("../../src/browser/app/Palette.tsx");
   const steps: string[] = [];
-  const view = await mount(<Palette state={await chrome()} close={() => steps.push("closed")} newThread={() => {}} newThreadWithSettings={() => {}} newCharacter={() => {}} openCharacters={() => steps.push("characters")} />);
+  const view = await mount(<Palette state={await chrome()} close={() => steps.push("closed")} newThread={() => {}} newProject={() => {}} newCharacter={() => {}} openCharacters={() => steps.push("characters")} />);
   await type(view.host.querySelector("input[type=search]"), "all characters");
   await click([...view.host.querySelectorAll("[role=option]")].find((item) => item.querySelector(".palette-label")?.textContent === "All characters"));
   expect(steps).toEqual(["closed", "characters"]);

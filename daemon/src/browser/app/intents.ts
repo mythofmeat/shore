@@ -22,18 +22,10 @@ export function openEffortMenu(): void {
 
 export const THREAD_DIALOG_EVENT = "shore:thread-dialog";
 
-export type ThreadDialogKind = "settings" | "fork" | "archive" | "tags";
+export type ThreadDialogKind = "settings" | "fork" | "archive" | "rename" | "move";
 
 export interface ThreadDialogRequest { kind: ThreadDialogKind; thread: string }
 
 export function openThreadDialog(kind: ThreadDialogKind, thread: string): void {
   dispatchEvent(new CustomEvent<ThreadDialogRequest>(THREAD_DIALOG_EVENT, { detail: { kind, thread } }));
-}
-
-export const TAG_DIALOG_EVENT = "shore:tag-dialog";
-
-export interface TagDialogRequest { kind: "rename" | "delete"; tag: string }
-
-export function openTagDialog(request: TagDialogRequest): void {
-  dispatchEvent(new CustomEvent<TagDialogRequest>(TAG_DIALOG_EVENT, { detail: request }));
 }

@@ -283,13 +283,13 @@ describe("config set on disk", () => {
     const ctx = await world('[providers.anthropic]\napi_key_env = "ANTHROPIC_API_KEY"\n\n[chat."anthropic:claude-one"]\nmax_output_tokens = 100\n');
     const before = await readFile(ctx.configPath, "utf8");
     expect(refusalOf(() => config(ctx, { key: "chat.model", value: "nosuch:model" }))).toMatchObject({ code: "not_found", message: 'model "nosuch:model" not found in static catalog or discovered models' });
-    expect(refusalOf(() => config(ctx, { key: "wakes.model", value: " nosuch:model " }))).toMatchObject({ code: "not_found", message: 'model "nosuch:model" not found in static catalog or discovered models' });
+    expect(refusalOf(() => config(ctx, { key: "chat.model", value: " nosuch:model " }))).toMatchObject({ code: "not_found", message: 'model "nosuch:model" not found in static catalog or discovered models' });
     expect(await readFile(ctx.configPath, "utf8")).toBe(before);
     expect(config(ctx, { key: "chat.model", value: "claude-one" }), "a configured model may go by its bare name").toMatchObject({ value: "claude-one" });
     expect(config(ctx, { key: "tools.enabled", value: "read, nosuch" })).toMatchObject({ value: ["read", "nosuch"] });
     const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
     try {
-      expect(config(ctx, { key: "wakes.model", value: " " }), "a blank isn't a name to look up, so only the loader judges it").toMatchObject({ value: " " });
+      expect(config(ctx, { key: "chat.model", value: " " }), "a blank isn't a name to look up, so only the loader judges it").toMatchObject({ value: " " });
       const lines = warned.mock.calls.map(([line]) => String(line));
       expect([lines.length, lines[0]?.includes('configured default model " " was not found in the static catalog')]).toEqual([1, true]);
     } finally {
@@ -361,18 +361,15 @@ test("a setting is described by what its section says of it, a user by the secti
   const entries = configSchema({ instancesAt: (path) => path === "mcp" ? ["weather"] : [] });
   const described = (key: string): string | undefined => entries.find((entry) => entry.key === key)?.description;
   expect(described("plan_limits.five_hour.limit_fraction")).toBe("Share of a Claude or agy plan window at which limit_action applies; 1.0 is the whole window.");
-  expect(described("wakes.wake_cooldown")).toBe("Least time between two wakes from the same schedule, unless the schedule sets its own cooldown. A schedule that comes due sooner waits, and its check isn't run until then. Defaults to 1h.");
   expect(described("tools.user")).toStartWith("Unix user the character's tools run as: a name, uid or uid:gid. ");
   expect(described("mcp.weather.user")).toBe("Unix user this stdio server runs as: a name, uid or uid:gid. Unset runs it as the daemon's user. The daemon needs CAP_SETUID and CAP_SETGID.");
   expect(described("images.read.tell_model")).toBe("Tell the model when a workspace image it reads was reduced, with the original and sent size, format and token cost.");
   expect(described("chat.model")).toBe("Fallback model as provider:model_id. A model chosen for the character, or a thread's own model, comes first.");
-  expect(described("notifications.push_every")).toBe("Least time between two pushes from the character. Defaults to 1d.");
-  expect(described("notifications.push_topic")).toBe(
-    "ntfy topic a message the character sends with `push` goes to, on the server in notifications.url. Give it a topic of its own, apart from notifications.topic. Unset means the character can't push.",
-  );
+  expect(described("notifications.topic")).toBe("ntfy topic notifications go to when via is ntfy, on the server in notifications.url. ntfy needs one.");
+  expect(described("notifications.min_generation_duration")).toBe("Shortest time a reply must take to send a message_complete notification. 0, the default, notifies for every reply.");
   expect(described("usage.timezone")).toBe("Time zone that usage counts days, weeks and months in: local or utc. Defaults to local.");
   expect(described('budgets."<index>".period')).toBe("period for budgets.");
-  expect(described("notifications.push_every_sound")).toBeUndefined();
+  expect([described("notifications.push_every"), described("wakes.wake_cooldown")]).toEqual([undefined, undefined]);
 });
 
 test("every setting the configuration page lists says what it does, and a server's, a provider's, a model's or a tool's says it whatever the one it belongs to is called", () => {
@@ -381,7 +378,7 @@ test("every setting the configuration page lists says what it does, and a server
   const described = (key: string): string | undefined => entries.find((entry) => entry.key === key)?.description;
   const listed = entries.filter((entry) => entry.settable && !entry.key.includes("<"));
   const byName = (entry: { key: string }): string => { const path = parseConfigPath(entry.key); return `${(path.at(-1) ?? "").replaceAll("_", " ")} for ${path[0] ?? ""}.`; };
-  expect(listed.length).toBeGreaterThan(450);
+  expect(listed.length).toBeGreaterThan(350);
   expect(listed.filter((entry) => entry.description === byName(entry)).map((entry) => entry.key)).toEqual([]);
   expect(described("daemon.web.bind_addr")).toStartWith("Address and port the web server listens on, as host:port.");
   expect([described("compaction.max_context_tokens"), described('chat."local:llama".max_context_tokens'), described("providers.local.max_context_tokens")]).toEqual([
@@ -409,7 +406,7 @@ test("the prompt list and each kind of part are described as parts of the prompt
   expect(described("prompt")).toStartWith("The parts of the system prompt, in the order they are sent.");
   expect(described('prompt."<index>".file')).toStartWith("File in the config directory, relative to it; the character can't read it.");
   expect(described('prompt."<index>".workspace')).toStartWith("File in the character's workspace, relative to its root;");
-  expect(described('prompt."<index>".shore')).toStartWith("A part Shore writes: thread says which side thread this is");
+  expect(described('prompt."<index>".shore')).toStartWith("A part Shore writes: overview names the thread this is and lists the character's pinned threads, projects and alarms");
   expect(described('prompt."<index>".model')).toStartWith("Regular expression for the models this part is sent to, searched for in their provider:model_id");
 });
 

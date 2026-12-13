@@ -10,7 +10,7 @@ import { shoreLog } from "../src/log.ts";
 import { SnapshotGate } from "../src/snapshot_gate.ts";
 import { sharedAgyConnection } from "../src/llm/providers/agy_connection.ts";
 import { DIAGNOSTIC_RETENTION_MS, pruneDiagnostics, startDiagnosticRetention } from "../src/storage/retention.ts";
-import { closeStorageConnections, databasePath, insertEvent, readEvents, unpack, withStorage, pack } from "../src/storage/store.ts";
+import { closeStorageConnections, databasePath, unpack, withStorage, pack } from "../src/storage/store.ts";
 import { required } from "../src/util/required.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { bookPathIn, forgetThreadSessions, readBook, sessionKey, writeBook, SESSION_BOOK_VERSION, type SessionRecord } from "../src/llm/providers/agent_sessions.ts";
@@ -21,6 +21,8 @@ import { handlesUnder } from "./support/handles.ts";
 import { outcomeOf } from "./support/outcome.ts";
 import { until } from "./support/until.ts";
 import { legacyRow, readLegacyRow } from "./support/legacy_state.ts";
+import { oldTranscript } from "./support/old_transcripts.ts";
+import { insertEvent, readEvents } from "./support/old_events.ts";
 
 const NOW = Date.parse("2026-09-10T12:00:00Z");
 const cutoff = NOW - DIAGNOSTIC_RETENTION_MS;
@@ -199,13 +201,13 @@ test("old captures go at most 256 rows, payloads, chunks or pages at a time, wit
     kept.set(`live-${i}`, [request, response]);
   }
   store.recordHttpCall(exchange("live-0", recent, "a live exchange", "its reply"));
-  store.recordTranscript({ ts: recent, source: "sdk", iteration: 0, usage: ZERO_USAGE, entry_json: "{}" });
+  oldTranscript(store, { ts: recent, source: "sdk", iteration: 0, entry_json: "{}" });
   for (let i = 0; i < 300; i++) {
     store.recordCall({ call_id: `old-${i}`, ts: old, usage: ZERO_USAGE, request_body: i === 0 ? shared : noise(`old-${i}`, 8192), response_body: noise(`old-reply-${i}`, 8192) });
   }
   for (let i = 0; i < 20; i++) {
     store.recordHttpCall(exchange(`old-${i}`, old, noise(`old-exchange-${i}`, 8192), null));
-    store.recordTranscript({ ts: old, source: "sdk", iteration: i, usage: ZERO_USAGE, entry_json: JSON.stringify({ i }) });
+    oldTranscript(store, { ts: old, source: "sdk", iteration: i, entry_json: JSON.stringify({ i }) });
   }
   store.close();
 

@@ -1,12 +1,11 @@
 import { useSyncExternalStore } from "react";
 import type { DraftContent } from "../drafts.ts";
 import { browserDraft } from "../drafts.ts";
-import { navigate } from "../app/route.ts";
-import { routeHash } from "../app/routing.ts";
+import { replaceRoute } from "../app/route.ts";
+import { parseRoute } from "../app/routing.ts";
 import { workspace } from "../app/state.ts";
-import { threadIdFor } from "../sidebar/thread_names.ts";
-
-const ID_WORDS = 5;
+import { threadPath } from "../app/thread_url.ts";
+import { threadIdFromText } from "../../util/thread_names.ts";
 
 const firstMessages = new Set<string>();
 
@@ -41,24 +40,28 @@ export function takeFirstMessage(conversation: string): boolean {
 }
 
 export function newThreadId(text: string, taken: readonly string[]): string {
-  return threadIdFor(text.trim().split(/\s+/u).slice(0, ID_WORDS).join(" "), taken);
+  return threadIdFromText(text, taken);
 }
 
-export async function startThread(character: string, draft: DraftContent, taken: readonly string[]): Promise<void> {
+export async function startThread(character: string, draft: DraftContent, taken: readonly string[], project?: string): Promise<void> {
   const id = newThreadId(draft.text, taken);
   const choice = newThreadChoices.of(character);
-  await workspace.actions.run("create_thread", { name: id, auto_label: true, ...(choice.model === undefined ? {} : { model: choice.model }) });
+  await workspace.actions.run("create_thread", { name: id, auto_label: true, ...(project === undefined ? {} : { project }), ...(choice.model === undefined ? {} : { model: choice.model }) });
   if (choice.effort !== undefined) await workspace.actions.run("thread_effort", { name: id, effort: choice.effort });
   newThreadChoices.set(character, {});
   const conversation = JSON.stringify([character, id]);
   await browserDraft(conversation).save(draft);
   firstMessages.add(conversation);
+  const before = parseRoute(location.hash);
+  const from = location.pathname;
+  replaceRoute(before, threadPath(character, id));
   try {
     await workspace.openThread(id);
   } catch (error) {
     firstMessages.delete(conversation);
+    replaceRoute(before, from);
     throw error;
   }
-  if (location.hash === routeHash({ view: "new" })) navigate({ view: "chat" });
+  if (parseRoute(location.hash).view === "new") replaceRoute({ view: "chat" });
   await browserDraft(newThreadDraft(character)).save({ text: "", images: [] });
 }

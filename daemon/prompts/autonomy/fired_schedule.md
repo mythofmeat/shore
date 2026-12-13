@@ -1,1 +1,0 @@
-[{{#if asked_from}}You asked for this wake of your schedule "{{schedule}}" from "{{asked_from}}" at {{at}}{{else}}{{#if by_hand}}Your schedule "{{schedule}}" was started by hand at {{at}}, from the Scheduled page{{else}}Your schedule "{{schedule}}" came due at {{at}}{{/if}}{{/if}}{{#if printed}}, and its check printed: {{printed}}{{/if}}]

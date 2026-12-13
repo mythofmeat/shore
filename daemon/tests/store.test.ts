@@ -6,13 +6,12 @@ import { join } from "node:path";
 import {
   closeStorageConnections,
   databasePath,
-  insertEvent,
   openStorage,
-  readEvents,
   withStorage,
 } from "../src/storage/store.ts";
 import { handlesUnder } from "./support/handles.ts";
 import { testTmp } from "./support/tmp.ts";
+import { insertEvent, readEvents } from "./support/old_events.ts";
 
 afterEach(() => {
   closeStorageConnections();
@@ -93,15 +92,4 @@ test("a replaced database that can't be opened gives up its place among the open
   connection(dirs[31] ?? "");
 
   expect(isOpen(first)).toBe(true);
-});
-
-test("events are read oldest first, the last few when a count is given, and only the ones named when ids are", () => {
-  const data = freshData();
-  withStorage(data, (db) => {
-    for (const [key, content] of [["k1", "one"], ["k2", "two"], ["k3", "three"]] as const) insertEvent(db, { character: "ada", kind: "wake", key, timestamp: "", content });
-  });
-
-  expect(readEvents(data, "ada", "wake")).toEqual(["one", "two", "three"]);
-  expect(readEvents(data, "ada", "wake", 1)).toEqual(["three"]);
-  expect(readEvents(data, "ada", "wake", 0, ["k1", "k3"])).toEqual(["one", "three"]);
 });

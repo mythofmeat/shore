@@ -66,7 +66,7 @@ describe("a deep-idle archive", () => {
 
   test("archives, reloads the conversation, says so, and rebuilds the cached request", async () => {
     const w = await world([...TALK, WAKE]);
-    expect(await runDeepIdleArchive("ada", w.deps)).toEqual({ turnCount: 0, events: [], deepArchiveDone: true });
+    expect(await runDeepIdleArchive("ada", w.deps)).toEqual({ turnCount: 0, deepArchiveDone: true });
     expect(w.active()).toBe(`${JSON.stringify(WAKE)}\n`);
     expect(w.happened).toEqual([
       ["notify", "Shore - ada", "Idle conversation compacted (4 messages)"], ["invalidate", "ada", "deep_idle_archive"], ["reprime", "ada"],
@@ -76,7 +76,7 @@ describe("a deep-idle archive", () => {
   test("then applies the edits the character put off and lets the next compaction start", async () => {
     const w = await world([...TALK, WAKE]);
     await queueDeferredEdit(join(w.data, "ada"), "SOUL.md");
-    expect(await runDeepIdleArchive("ada", w.deps)).toEqual({ turnCount: 0, events: [], deepArchiveDone: true });
+    expect(await runDeepIdleArchive("ada", w.deps)).toEqual({ turnCount: 0, deepArchiveDone: true });
     expect(await pendingDeferredEditPaths(join(w.data, "ada"))).toEqual([]);
     const next = tryBeginCompaction(w.data, "ada");
     expect(next).toBeDefined();
@@ -85,7 +85,7 @@ describe("a deep-idle archive", () => {
 
   test("with nothing to archive is done without doing anything", async () => {
     const w = await world([WAKE]);
-    expect(await runDeepIdleArchive("ada", w.deps)).toEqual({ events: [], deepArchiveDone: true });
+    expect(await runDeepIdleArchive("ada", w.deps)).toEqual({ deepArchiveDone: true });
     expect(w.happened).toEqual([]);
   });
 
@@ -95,7 +95,7 @@ describe("a deep-idle archive", () => {
       const unread = await world();
       const reading = spyOn(MessageStore, "loadWithRaw").mockRejectedValue(new Error("unreadable"));
       try {
-        expect(await runDeepIdleArchive("ada", unread.deps)).toEqual({ events: [], failed: "unreadable", deepArchiveDone: false });
+        expect(await runDeepIdleArchive("ada", unread.deps)).toEqual({ failed: "unreadable", deepArchiveDone: false });
       } finally {
         reading.mockRestore();
       }
@@ -103,7 +103,7 @@ describe("a deep-idle archive", () => {
       const held = await world();
       const guard = tryBeginCompaction(held.data, "ada");
       try {
-        expect(await runDeepIdleArchive("ada", held.deps)).toEqual({ events: [], failed: "Compaction already running for ada", deepArchiveDone: false });
+        expect(await runDeepIdleArchive("ada", held.deps)).toEqual({ failed: "Compaction already running for ada", deepArchiveDone: false });
       } finally {
         guard?.release();
       }
@@ -113,7 +113,7 @@ describe("a deep-idle archive", () => {
         throw new Error("disk full");
       });
       try {
-        expect(await runDeepIdleArchive("ada", full.deps)).toEqual({ events: [], failed: "conversation: failed to write retained messages: disk full", deepArchiveDone: false });
+        expect(await runDeepIdleArchive("ada", full.deps)).toEqual({ failed: "conversation: failed to write retained messages: disk full", deepArchiveDone: false });
       } finally {
         write.mockRestore();
       }
@@ -129,11 +129,11 @@ describe("an idle compaction", () => {
     const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
     try {
       const empty = await world([]);
-      expect(await runIdleCompaction("ada", empty.deps)).toEqual({ events: [], failed: "Compaction skipped: empty_or_changed" });
+      expect(await runIdleCompaction("ada", empty.deps)).toEqual({ failed: "Compaction skipped: empty_or_changed" });
       const held = await world();
       const guard = tryBeginCompaction(held.data, "ada");
       try {
-        expect(await runIdleCompaction("ada", held.deps)).toEqual({ events: [], failed: "Compaction already running for ada" });
+        expect(await runIdleCompaction("ada", held.deps)).toEqual({ failed: "Compaction already running for ada" });
       } finally {
         guard?.release();
       }

@@ -32,116 +32,134 @@ async function messageText(invocation: Invocation): Promise<string> {
   return (await invocation.terminal.readInput()).replace(/\n$/, "");
 }
 
-const SEND: CommandSpec = {
-  name: "send",
-  about: "Send the user a message",
-  more: "From a wake the message is posted in the thread the wake ran in, once the wake ends. From a conversation it goes to another thread, so give --to. With no TEXT, or with -, the message is read from standard input.",
-  examples: ["shore self send 'The bread is out of the oven.'", "shore self send --to lighthouse --push < note.md"],
-  args: [{ name: "TEXT", help: "The message", optional: true, hyphens: true }],
-  options: [
-    { long: "to", value: "THREAD", help: "The thread to post it in, if not the one this turn is in" },
-    { long: "push", help: "Also send it to the user's phone as a notification" },
-  ],
-  run: async (invocation) => await ask(invocation, "send", {
-    text: await messageText(invocation),
-    ...optional("thread", text(invocation, "to")),
-    ...(flag(invocation, "push") ? { push: true } : {}),
-  }),
-};
-
-const FILE_HELP = "A prompt file for the thread: a workspace path, a [[link]], or !command; repeat for more";
-const TAG_HELP = "A tag the user's thread list can be narrowed to; repeat for more";
+const FILE_HELP = "A file the project adds to its threads' prompt: a workspace path, a [[link]], or !command for what a command prints; repeat for more";
 
 const THREAD: CommandSpec = {
   name: "thread",
-  about: "Start a side thread, or change one",
+  about: "Start a thread with the user",
   commands: [
     {
-      name: "start",
-      about: "Start a side thread",
-      more: "The thread shows up in the user's thread list; you stay in this one. With --sealed-until it is a sealed thread, which the user can't see until then; it takes only --label and --sealed-until.",
-      examples: ["shore self thread start lighthouse --label 'The lighthouse story' --opening 'Where were we?'"],
-      args: [{ name: "NAME", help: "The new thread's id: letters, digits, dot, dash or underscore" }],
+      name: "new",
+      about: "Start a thread with the user, with TEXT as your first message in it",
+      more: "The thread is marked new for the user, and you stay in this one. With no TEXT, or with -, the message is read from standard input.",
+      examples: ["shore self thread new 'I finished the lighthouse chapter. Want to read it?'", "shore self thread new --project saltmarsh < chapter-4.md"],
+      args: [{ name: "TEXT", help: "Your first message in it", optional: true, hyphens: true }],
       options: [
-        { long: "label", value: "LABEL", help: "The name shown in the thread list", hyphens: true },
-        { long: "purpose", value: "TEXT", help: "A line or two on what the thread is for", hyphens: true },
-        { long: "file", value: "FILE", help: FILE_HELP, repeats: true },
-        { long: "opening", value: "TEXT", help: "Your first message in the thread", hyphens: true },
-        { long: "tag", value: "TAG", help: TAG_HELP, repeats: true },
-        { long: "sealed-until", value: "TIME", help: "Seal it until this local time, like '2026-12-24 08:00'" },
+        { long: "project", value: "PROJECT", help: "The project to start it in, by name or id" },
+        { long: "label", value: "LABEL", help: "The name shown in the user's list; without it the thread is named from TEXT", hyphens: true },
       ],
-      run: async (invocation) => {
-        const files = list(invocation, "file");
-        const tags = list(invocation, "tag");
-        await ask(invocation, "thread", {
-          action: "start",
-          name: text(invocation, "name"),
-          ...optional("label", text(invocation, "label")),
-          ...optional("purpose", text(invocation, "purpose")),
-          ...(files.length === 0 ? {} : { pins: [...files] }),
-          ...optional("opening", text(invocation, "opening")),
-          ...(tags.length === 0 ? {} : { tags: [...tags] }),
-          ...optional("sealed_until", text(invocation, "sealed-until")),
-        });
-      },
-    },
-    {
-      name: "edit",
-      about: "Change a side thread's label, purpose, prompt files or tags",
-      more: "Give only what should change. --file and --tag replace the thread's whole list. It works on any side thread but the home thread and those the user has locked.",
-      examples: ["shore self thread edit lighthouse --purpose 'The second book' --file notes/lighthouse.md"],
-      args: [{ name: "NAME", help: "The thread's id" }],
-      options: [
-        { long: "label", value: "LABEL", help: "The name shown in the thread list", hyphens: true, conflicts: ["no-label"] },
-        { long: "no-label", help: "Clear the label" },
-        { long: "purpose", value: "TEXT", help: "A line or two on what the thread is for", hyphens: true, conflicts: ["no-purpose"] },
-        { long: "no-purpose", help: "Clear the purpose" },
-        { long: "file", value: "FILE", help: FILE_HELP, repeats: true, conflicts: ["no-files"] },
-        { long: "no-files", help: "Clear the prompt files" },
-        { long: "tag", value: "TAG", help: TAG_HELP, repeats: true, conflicts: ["no-tags"] },
-        { long: "no-tags", help: "Clear the tags" },
-      ],
-      run: async (invocation) => {
-        const files = list(invocation, "file");
-        const tags = list(invocation, "tag");
-        const label = cleared(invocation, "label");
-        const purpose = cleared(invocation, "purpose");
-        await ask(invocation, "thread", {
-          action: "edit",
-          name: text(invocation, "name"),
-          ...(label === undefined ? {} : { label: label ?? "" }),
-          ...(purpose === undefined ? {} : { purpose: purpose ?? "" }),
-          ...(files.length > 0 || flag(invocation, "no-files") ? { pins: [...files] } : {}),
-          ...(tags.length > 0 || flag(invocation, "no-tags") ? { tags: [...tags] } : {}),
-        });
-      },
+      run: async (invocation) => await ask(invocation, "thread", {
+        action: "new",
+        text: await messageText(invocation),
+        ...optional("project", text(invocation, "project")),
+        ...optional("label", text(invocation, "label")),
+      }),
     },
   ],
 };
 
-const WAKE: CommandSpec = {
-  name: "wake",
-  about: "Ask for one wake, or call one off",
-  more: "The wake is told TEXT and nothing else, so say what it is for. Without --when it starts once this turn is over. It runs in your scheduled conversation for one-offs, apart from your chat threads, and what it sends is posted there. Asked for in a sealed thread, or with --to naming one, it runs in that sealed thread.",
-  examples: ["shore self wake 'Finish the chapter and send it'", "shore self wake 'Ask how the interview went' --when '2026-12-11 18:00'", "shore self wake 'Draft the next scene' --limit 1h", "shore self wake --call-off 3"],
-  args: [
-    { name: "TEXT", help: "What the wake is for", optional: true, hyphens: true },
+const ALARM: CommandSpec = {
+  name: "alarm",
+  about: "Set alarms that wake you, list them, or cancel one",
+  commands: [
+    {
+      name: "add",
+      about: "Set an alarm that wakes you in a new thread of your own",
+      more: "WHEN is a local time: '18:00', '6pm', 'tomorrow 9:00', 'fri 18:00', '2026-12-24 08:00', or a length like 'in 2h' or '90m'. With --every it goes off again and again; days and weeks keep the same time of day. With --check, the command runs at each time first, and you are woken only when it prints something, which you are shown; a check that prints nothing is a chore that never wakes you.",
+      examples: ["shore self alarm add 'thu 18:00' 'Ask how the report went.'", "shore self alarm add 'sun 10:00' --every 1w --project 'Album club' 'Update listened.md from the week.'", "shore self alarm add 'in 10m' --every 10m --check ./new-mail 'Read the new mail it printed.'"],
+      args: [
+        { name: "WHEN", help: "When it goes off first" },
+        { name: "NOTE", help: "What you'll be told when it goes off, so say what it is for", optional: true, hyphens: true },
+      ],
+      options: [
+        { long: "every", value: "EVERY", help: "Go off again every so often, like 30m, 2h, 1d or 1w" },
+        { long: "project", value: "PROJECT", help: "Wake in a new thread in this project, by name or id" },
+        { long: "check", value: "COMMAND", help: "Run this first, and wake only if it prints something" },
+        { long: "in", value: "FOLDER", help: "The folder the check runs in, from your workspace; your workspace if not given" },
+      ],
+      run: async (invocation) => {
+        const note = text(invocation, "note");
+        await ask(invocation, "alarm", {
+          action: "add",
+          when: text(invocation, "when"),
+          note: note === undefined || note === "-" ? (await invocation.terminal.readInput()).replace(/\n$/, "") : note,
+          ...optional("every", text(invocation, "every")),
+          ...optional("project", text(invocation, "project")),
+          ...optional("check", text(invocation, "check")),
+          ...optional("cwd", text(invocation, "in")),
+        });
+      },
+    },
+    {
+      name: "list",
+      about: "List your alarms, soonest first",
+      run: async (invocation) => await ask(invocation, "alarm", { action: "list" }),
+    },
+    {
+      name: "cancel",
+      about: "Cancel an alarm",
+      args: [{ name: "ID", help: "The alarm's number, as alarm list shows it" }],
+      run: async (invocation) => await ask(invocation, "alarm", { action: "cancel", id: text(invocation, "id") }),
+    },
   ],
-  options: [
-    { long: "when", value: "TIME", help: "Start it at this local time, like '2026-12-11 18:00', or after a length like 2h" },
-    { long: "to", value: "THREAD", help: "A sealed thread to run it in" },
-    { long: "limit", value: "DURATION", help: "How long it may run, like 20m" },
-    { long: "run", value: "SCHEDULE", help: "Wake once now for this schedule instead, whether or not its check prints. TEXT, if given, is added to what the wake is told", conflicts: ["when", "to", "limit"] },
-    { long: "call-off", value: "N", help: "Call off the waiting wake with this number instead", conflicts: ["when", "to", "limit", "run"] },
+};
+
+const PROJECT: CommandSpec = {
+  name: "project",
+  about: "Make or change a project: threads that share instructions and files",
+  commands: [
+    {
+      name: "new",
+      about: "Make a project",
+      more: "A project's instructions and files go in the prompt of every thread in it. The user sees its threads on the project's page.",
+      examples: ["shore self project new Saltmarsh --instructions 'Stay in the story.' --file rp/saltmarsh/world.md --file rp/saltmarsh/cast.md"],
+      args: [{ name: "NAME", help: "Its name", hyphens: true }],
+      options: [
+        { long: "instructions", value: "TEXT", help: "What every thread in it should know or do", hyphens: true },
+        { long: "file", value: "FILE", help: FILE_HELP, repeats: true },
+      ],
+      run: async (invocation) => await ask(invocation, "project", {
+        action: "new",
+        name: text(invocation, "name"),
+        ...optional("instructions", text(invocation, "instructions")),
+        files: [...list(invocation, "file")],
+      }),
+    },
+    {
+      name: "edit",
+      about: "Change a project's name, instructions or files",
+      more: "Give only what should change. --file replaces the whole list; --add-file and --remove-file change one at a time. Threads already open see a change after a long pause or after they compact.",
+      examples: ["shore self project edit Saltmarsh --add-file rp/saltmarsh/so-far.md"],
+      args: [{ name: "PROJECT", help: "The project, by name or id", hyphens: true }],
+      options: [
+        { long: "name", value: "NAME", help: "A new name", hyphens: true },
+        { long: "instructions", value: "TEXT", help: "New instructions", hyphens: true, conflicts: ["no-instructions"] },
+        { long: "no-instructions", help: "Clear the instructions" },
+        { long: "file", value: "FILE", help: FILE_HELP, repeats: true, conflicts: ["no-files", "add-file", "remove-file"] },
+        { long: "no-files", help: "Clear the files" },
+        { long: "add-file", value: "FILE", help: "Add a file", repeats: true },
+        { long: "remove-file", value: "FILE", help: "Take a file away", repeats: true },
+      ],
+      run: async (invocation) => {
+        const files = list(invocation, "file");
+        const instructions = cleared(invocation, "instructions");
+        await ask(invocation, "project", {
+          action: "edit",
+          project: text(invocation, "project"),
+          ...optional("name", text(invocation, "name")),
+          ...(instructions === undefined ? {} : { instructions: instructions ?? "" }),
+          ...(files.length > 0 || flag(invocation, "no-files") ? { files: [...files] } : {}),
+          add: [...list(invocation, "add-file")],
+          remove: [...list(invocation, "remove-file")],
+        });
+      },
+    },
+    {
+      name: "list",
+      about: "List your projects with their instructions and files",
+      run: async (invocation) => await ask(invocation, "project", { action: "list" }),
+    },
   ],
-  run: async (invocation) => await ask(invocation, "wake", {
-    ...optional("text", text(invocation, "text")),
-    ...optional("when", text(invocation, "when")),
-    ...optional("to", text(invocation, "to")),
-    ...optional("limit", text(invocation, "limit")),
-    ...optional("run", text(invocation, "run")),
-    ...optional("call_off", text(invocation, "call-off")),
-  }),
 };
 
 export const SELF: CommandSpec = {
@@ -149,22 +167,5 @@ export const SELF: CommandSpec = {
   about: "What a character runs from its own shell",
   more: `These work only in a shell Shore started for a character's command, which has ${SELF_TURN_VAR} set; each one acts for the turn that ran the command.`,
   hidden: true,
-  commands: [
-    SEND,
-    THREAD,
-    WAKE,
-    {
-      name: "schedules",
-      about: "Show what Shore made of your schedule files",
-      more: "When each schedule is next due, how often it has woken you, the wakes you asked for that haven't started, and any schedule that isn't running and why.",
-      run: async (invocation) => await ask(invocation, "schedules", {}),
-    },
-    {
-      name: "guide",
-      about: "Print a topic of Shore's guide",
-      more: "Without TOPIC it prints the list of topics.",
-      args: [{ name: "TOPIC", help: "The topic", optional: true, choices: ["schedules", "wakes", "threads", "messages"] }],
-      run: async (invocation) => await ask(invocation, "guide", optional("topic", text(invocation, "topic"))),
-    },
-  ],
+  commands: [THREAD, ALARM, PROJECT],
 };

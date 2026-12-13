@@ -1,1 +1,1 @@
-({{path}} {{reason}}, so it isn't shown. A prompt file must be text.)
+({{path}} {{reason}}, so it isn't shown. A project's files must be text.)

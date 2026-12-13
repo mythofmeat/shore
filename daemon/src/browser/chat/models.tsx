@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import type { BackgroundModelTarget, ModelListing, ModelSummary } from "../../protocol/operations.ts";
+import type { ModelListing, ModelSummary } from "../../protocol/operations.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { Dialog, IconButton, Spinner } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
@@ -7,7 +7,7 @@ import { toasts } from "../ui/toast.tsx";
 import { CONVERSATION_DIALOG_EVENT } from "../app/intents.ts";
 import { errorText, workspace } from "../app/state.ts";
 
-export type ModelTarget = { kind: "thread"; id?: string } | { kind: "character" } | { kind: "background"; task: BackgroundModelTarget };
+export type ModelTarget = { kind: "thread"; id?: string } | { kind: "character" };
 
 export function useModelListing(state: ChromeSnapshot, includeHidden = false, favoritesOnly = false): { listing: ModelListing | undefined; refresh: () => void; reload: () => Promise<ModelListing>; error: string } {
   const [listing, setListing] = useState<ModelListing>();
@@ -86,7 +86,6 @@ export function targetLabel(target: ModelTarget, character: string | null): stri
   switch (target.kind) {
     case "thread": return target.id === undefined ? "This thread" : `Thread ${target.id}`;
     case "character": return `${character ?? "Character"}’s default`;
-    case "background": return "Wakes";
   }
 }
 
@@ -96,10 +95,6 @@ async function applyModel(state: ChromeSnapshot, target: ModelTarget, model: str
     case "character":
       if (model === null) await workspace.actions.run("reset_model", {});
       else await workspace.actions.run("switch_model", { name: model, include_hidden: includeHidden });
-      break;
-    case "background":
-      if (model === null) await workspace.actions.run("reset_model", { background_task: target.task });
-      else await workspace.actions.run("switch_model", { name: model, background_task: target.task, include_hidden: includeHidden });
       break;
   }
 }

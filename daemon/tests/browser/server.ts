@@ -64,7 +64,6 @@ enabled = false
 enabled = true
 bind_addr = ${JSON.stringify(process.env["SHORE_BROWSER_WEB_BIND"] ?? "127.0.0.1:0")}
 ${process.env["SHORE_BROWSER_USAGE_SEED"] === "true" ? USAGE_FIXTURE_CONFIG : ""}
-${process.env["SHORE_BROWSER_SCHEDULES"] === "true" ? "[wakes]\nenabled = true\n" : ""}
 ${process.env["SHORE_BROWSER_CALM_BUDGET"] === "true" ? '[[budgets]]\nname = "Quiet"\nperiod = "month"\ncost_usd = 10\nwarn_fractions = [0.5]\ncharacter = "quiet"\n' : ""}
 ${PROMPT_LIST_TOML}`);
 const PICTURE = (await sizedImage(48, 32)).toString("base64");
@@ -77,23 +76,6 @@ const provider: SidecarProvider = {
     if (question.includes("fail this reply")) throw Object.assign(new Error("Fixture reply failure"), { status: 400 });
     yield { type: "start", model: request.model };
     yield { type: "thinking", text: "Considering the question" };
-    const woken = request.context?.call_type === "wake" ? request.messages.flatMap((message) => message.content.flatMap((block) => block.type === "text" ? [block.text] : [])).join("\n") : "";
-    if (woken.includes("Keep the beacon lit")) {
-      yield { type: "text", text: "Watching the beacon." };
-      await new Promise<void>((resolve) => { if (signal?.aborted) resolve(); else signal?.addEventListener("abort", () => resolve(), { once: true }); });
-      throw new DOMException("The operation was aborted.", "AbortError");
-    }
-    if (woken.includes("Trim the lamp")) {
-      const usage = { input_tokens: 4, output_tokens: 2, cache_read_tokens: 0, cache_creation_tokens: 0 };
-      if (request.messages.at(-1)?.content.some((block) => block.type === "tool_result" && block.tool_use_id === "lamp-send") !== true) {
-        yield { type: "tool_use", id: "lamp-send", name: "bash", input: { command: "shore self send 'The wick is trimmed, and the oil should last until Thursday.'" } };
-        yield { type: "done", content: "", finish_reason: "tool_use", usage, timing: { total_ms: 1, time_to_first_token_ms: 1 } };
-        return;
-      }
-      yield { type: "text", text: "Sent." };
-      yield { type: "done", content: "Sent.", finish_reason: "end_turn", usage, timing: { total_ms: 1, time_to_first_token_ms: 1 } };
-      return;
-    }
     if (question.includes("long live preview fixture")) {
       yield { type: "text", text: "x".repeat(1024 * 1024) + "LIVE_PREVIEW_TAIL" };
       await new Promise<void>((resolve) => { if (signal?.aborted) resolve(); else signal?.addEventListener("abort", () => resolve(), { once: true }); });
@@ -190,7 +172,9 @@ const provider: SidecarProvider = {
       return;
     }
     const titling = request.context?.call_type === "label" && question.includes("Write a title for the thread");
-    const text = titling ? "“Sorting the lighthouse photos.”" : `Answer ${String(generation)}: ${question}`;
+    const first = request.messages.findLast((message) => message.role === "user")?.content.find((block) => block.type === "text");
+    const title = question.includes("lighthouse photos") ? "“Sorting the lighthouse photos.”" : first?.type === "text" ? first.text : "";
+    const text = titling ? title : `Answer ${String(generation)}: ${question}`;
     yield { type: "text", text };
     yield { type: "done", content: text, finish_reason: "end_turn", usage: { input_tokens: 4, output_tokens: 2, cache_read_tokens: 0, cache_creation_tokens: 0 }, timing: { total_ms: 1, time_to_first_token_ms: 1 } };
   },
@@ -203,7 +187,7 @@ try {
     SHORE_BROWSER_KEY: "test-key",
   }, providers: { anthropic: provider }, instancesPath: join(root, "instances.json"), watchConfig: false, autoDiscovery: false });
   await new PasswordStore(daemon.runtime.registry.globalConfig().dirs.data).choose("browser test password");
-  await seedDiagnosticFixture(daemon.runtime, "nova");
+  seedDiagnosticFixture(daemon.runtime, "nova");
   if (process.env["SHORE_BROWSER_USAGE_SEED"] === "true") await seedUsageFixture(daemon.runtime);
   seedArchivedSegment(daemon.runtime, "recovery");
   await seedOldChatLogSearch(daemon.runtime, "recovery");

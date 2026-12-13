@@ -2,152 +2,207 @@ import { afterEach, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, statSync } from "node:fs";
 import { join } from "node:path";
 
+import { AlarmError, type AlarmRecord } from "../src/engine/alarms.ts";
 import { HISTORY_DB_FILE } from "../src/engine/history_store.ts";
-import type { NewSealedThread } from "../src/engine/sealed.ts";
+import { ProjectError, type ProjectRecord } from "../src/engine/projects.ts";
+import { formatWallClock } from "../src/engine/wall_clock.ts";
+import { hostZone } from "../src/ledger/zoned.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { closeStorageConnections } from "../src/storage/store.ts";
-import { actionOf } from "../src/tools/actions.ts";
 import type { ToolContext } from "../src/tools/dispatch.ts";
-import type { EditThreadRequest } from "../src/tools/edit_thread.ts";
 import { argumentRejection } from "../src/tools/execute.ts";
 import { renderToolDefs } from "../src/tools/registry.ts";
+import type { SelfActions } from "../src/tools/self_actions.ts";
 import { runSelfCommand, selfRunner } from "../src/tools/self_commands.ts";
 import { closeSelfDesk, SELF_TURN_VAR, selfDesk, SelfDesk, selfLauncherDir, type SelfServe } from "../src/tools/self_desk.ts";
 import { outcomeOf } from "./support/outcome.ts";
 import { until } from "./support/until.ts";
-import type { StartThreadRequest } from "../src/tools/start_thread.ts";
 import { schemasFrom, type ToolSchemas } from "../src/tools/validate.ts";
 import { Texts } from "../src/texts/texts.ts";
 import { testTmp } from "./support/tmp.ts";
 
 afterEach(closeStorageConnections);
 
-async function refused(work: Promise<unknown> | (() => unknown)): Promise<string> {
-  try {
-    await (typeof work === "function" ? work() : work);
-  } catch (error) {
-    return error instanceof Error ? error.message : String(error);
-  }
-  return "";
-}
+const AT = "2026-11-20T09:00:00.000Z";
+const shown = (iso: string): string => formatWallClock(new Texts(), Date.parse(iso), hostZone());
 
-test("a command with actions takes one of them, and says which action a field given to the wrong one goes with", async () => {
-  const takes = { list: [], start: ["name", "label", "opening"], edit: ["name", "label"] } as const;
-  expect(actionOf(new Texts(), { action: "list" }, takes)).toBe("list");
-  expect(actionOf(new Texts(), { action: "start", name: "ring", label: "Ring", opening: "hello" }, takes)).toBe("start");
-  expect(actionOf(new Texts(), { action: "edit", name: "ring", colour: "red" }, takes)).toBe("edit");
-  const wrong = "invalid args: action must be one of list, start, edit";
-  expect(await refused(() => actionOf(new Texts(), {}, takes))).toBe(wrong);
-  expect(await refused(() => actionOf(new Texts(), { action: "remove" }, takes))).toBe(wrong);
-  expect(await refused(() => actionOf(new Texts(), { action: 5 }, takes))).toBe(wrong);
-  expect(await refused(() => actionOf(new Texts(), { action: "list", name: "ring" }, takes))).toBe("invalid args: `name` goes with `start` or `edit`, not `list`");
-  expect(await refused(() => actionOf(new Texts(), { action: "edit", name: "ring", opening: "hello" }, takes))).toBe("invalid args: `opening` goes with `start`, not `edit`");
-  expect(await refused(() => actionOf(new Texts(), { action: "list", label: "Ring", opening: "hello" }, takes))).toBe(
-    "invalid args: `label` goes with `start` or `edit`, not `list`; `opening` goes with `start`, not `list`",
-  );
-});
+const alarm = (id: number, more: Partial<AlarmRecord> = {}): AlarmRecord => ({ id, at: AT, note: "Trim the lamp", created_at: AT, created_by: "character", ...more });
+const project = (id: string, name: string, more: Partial<ProjectRecord> = {}): ProjectRecord => ({ id, name, created_at: AT, created_by: "user", history: [], ...more });
 
-function turn(dryRun = false): { ctx: ToolContext; asked: unknown[] } {
+function turn(self: Partial<SelfActions> | undefined, dryRun = false): { ctx: ToolContext; asked: unknown[] } {
   const data = mkdtempSync(testTmp("shore-self-commands-"));
   initializeDatabase(data);
   const asked: unknown[] = [];
+  const unasked = (name: string) => () => { throw new Error(`${name} wasn't expected`); };
   const ctx: ToolContext = {
     texts: new Texts(),
     workspaceDir: data, characterName: "ada", characterDataDir: join(data, "ada"), conversationDir: data,
     historyDbPath: join(data, HISTORY_DB_FILE), configDir: data, thread: "main", userName: "eve", dryRun,
-    startThread: async (request: StartThreadRequest) => {
-      asked.push(["start", request]);
-      return { id: request.name, created_at: "2026-11-01T00:00:00Z", compaction: true, label: request.label, ...(request.tags === undefined ? {} : { tags: request.tags }) };
-    },
-    sealThread: async (request: NewSealedThread) => {
-      asked.push(["seal", request]);
-      return { unsealAt: new Date(request.unsealAt).toISOString(), filesDir: "/sealed/gift" };
-    },
-    editThread: async (request: EditThreadRequest) => {
-      asked.push(["edit", request]);
-      return { id: request.name, created_at: "2026-11-01T00:00:00Z", compaction: true, label: "Ring" };
-    },
+    ...(self === undefined ? {} : {
+      self: {
+        newThread: unasked("newThread"), addAlarm: unasked("addAlarm"), alarms: unasked("alarms"), cancelAlarm: unasked("cancelAlarm"),
+        newProject: unasked("newProject"), editProject: unasked("editProject"), projects: unasked("projects"),
+        ...self,
+      },
+    }),
   };
   return { ctx, asked };
 }
 
-test("shore self thread starts, seals and edits, each under its action", async () => {
-  const { ctx, asked } = turn();
-  expect(await runSelfCommand("thread", { action: "start", name: "ring", label: "The ring", purpose: "A story.", opening: "Once." }, ctx)).toEqual({
-    output: 'Started the thread "ring" (The ring). Your opening message is waiting there. It\'s in eve\'s thread list, and eve decides when to switch to it; you\'re still in this thread.',
-    failed: false,
-  });
-  expect((await runSelfCommand("thread", { action: "start", name: "gift", label: "Something for you", sealed_until: "2099-12-24 08:00" }, ctx)).output).toStartWith(
-    'Sealed the thread "gift" (Something for you) until ',
-  );
-  expect(await runSelfCommand("thread", { action: "edit", name: "ring", label: "Ring" }, ctx)).toEqual({
-    output: 'Changed the thread "ring": label "Ring". You\'ll see the change from that thread\'s next turn, the same as when eve changes it.',
-    failed: false,
-  });
-  expect(asked.map((each) => (each as [string, { name?: string; id?: string; label?: string | null }])).map(([what, request]) => [what, request.name ?? request.id, request.label])).toEqual([
-    ["start", "ring", "The ring"],
-    ["seal", "gift", "Something for you"],
-    ["edit", "ring", "Ring"],
-  ]);
-  expect(await runSelfCommand("thread", {}, ctx)).toEqual({ output: "invalid args: action must be one of start, edit", failed: true });
-});
-
-test("a sealed thread is refused anything that would say what it is for, in the options the command takes, and nothing is started", async () => {
-  const { ctx, asked } = turn();
-  const failure = async (input: Record<string, unknown>) => (await runSelfCommand("thread", input, ctx));
-  expect(await failure({ action: "start", name: "gift", label: "G", sealed_until: "2099-12-24 08:00", opening: "Surprise!", pins: ["a.md"] })).toEqual({
-    output: "invalid args: a sealed thread takes only --label, not --file or --opening: this command stays where eve can read it, so say what the thread is for inside it, in your first wake there",
-    failed: true,
-  });
-  expect(await failure({ action: "start", name: "gift", label: "G", sealed_until: "2099-12-24 08:00", purpose: "A gift." })).toEqual({
-    output: "invalid args: a sealed thread takes only --label, not --purpose: this command stays where eve can read it, so say what the thread is for inside it, in your first wake there",
-    failed: true,
-  });
-  expect(await failure({ action: "start", name: "gift", label: "G", sealed_until: "2099-12-24 08:00", tags: ["gifts"] })).toEqual({
-    output: "invalid args: a sealed thread takes only --label, not --tag: this command stays where eve can read it, so say what the thread is for inside it, in your first wake there",
-    failed: true,
-  });
-  expect(await failure({ action: "start", name: "gift", label: "G", sealed_until: "soon" })).toEqual({
-    output: 'invalid args: --sealed-until must be a local date and 24-hour time, like "2026-12-24 08:00"',
-    failed: true,
-  });
-  expect(await failure({ action: "edit", name: "ring" })).toEqual({
-    output: "invalid args: give at least one of --label, --purpose, --file or --tag to change, or --no-label, --no-purpose, --no-files or --no-tags to clear one",
-    failed: true,
-  });
-  expect(asked).toEqual([]);
-});
-
-test("a dry run starts, seals and edits no thread, and asks for no wake", async () => {
-  const { ctx, asked } = turn(true);
-  const blocked = (action: string) => ({ output: `io: shore self thread ${action} blocked: dry-run tools cannot change files or external state`, failed: true });
-  expect(await runSelfCommand("thread", { action: "start", name: "ring", label: "Ring" }, ctx)).toEqual(blocked("start"));
-  expect(await runSelfCommand("thread", { action: "start", name: "gift", label: "G", sealed_until: "2099-12-24 08:00" }, ctx)).toEqual(blocked("start"));
-  expect(await runSelfCommand("thread", { action: "edit", name: "ring", label: "Ring" }, ctx)).toEqual(blocked("edit"));
-  expect(await runSelfCommand("wake", { thread: "ring", reason: "r" }, ctx)).toEqual({ output: "io: shore self wake blocked: dry-run tools cannot change files or external state", failed: true });
-  expect(asked).toEqual([]);
-});
-
-test("shore self send takes what to say, a thread's id and whether to push, and can't be used where no turn is there to send it", async () => {
-  const { ctx } = turn();
+test("shore self thread starts a thread with the message given, in a project and under a label when given, and needs a message", async () => {
   const asked: unknown[] = [];
-  const sending: ToolContext = { ...ctx, sendMessage: async (request) => { asked.push(request); return "queued"; } };
-  const send = async (input: Record<string, unknown>, from = sending) => await runSelfCommand("send", input, from);
-  expect(await send({ text: "  The lamp is lit.  " })).toEqual({ output: "queued", failed: false });
-  expect(await send({ text: "Hello.", thread: " garden ", push: true })).toEqual({ output: "queued", failed: false });
-  expect(asked).toEqual([{ text: "The lamp is lit.", push: false }, { text: "Hello.", thread: "garden", push: true }]);
-  expect(await send({ text: "   " })).toEqual({ output: "invalid args: the message is empty: give its text after the command or on standard input", failed: true });
-  expect(await send({ text: "Hello.", thread: "the garden" })).toEqual({ output: "invalid args: a thread is named by its id, as the `threads` view in your chat logs lists it", failed: true });
-  expect(await send({ text: "Hello." }, ctx)).toEqual({ output: "io: messages can't be sent from here", failed: true });
+  const { ctx } = turn({
+    newThread: async (request) => {
+      asked.push(request);
+      return { thread: { id: "the-lamp", created_at: AT, compaction: true, ...(request.label === undefined ? {} : { label: request.label }) }, project: request.project === undefined ? undefined : "Lighthouse" };
+    },
+  });
+  expect(await runSelfCommand("thread", { text: "  The lamp is lit.  " }, ctx)).toEqual({
+    output: 'Started "the-lamp" (the-lamp), with your message as its first. It is marked new for eve; you are still in this thread.',
+    failed: false,
+  });
+  expect((await runSelfCommand("thread", { text: "Hello.", project: "lighthouse", label: "Lamp" }, ctx)).output).toBe(
+    'Started "Lamp" (the-lamp) in Lighthouse, with your message as its first. It is marked new for eve; you are still in this thread.',
+  );
+  expect(asked).toEqual([{ text: "The lamp is lit.", project: undefined, label: undefined }, { text: "Hello.", project: "lighthouse", label: "Lamp" }]);
+  for (const input of [{}, { text: "   " }, { text: 5 }]) {
+    expect(await runSelfCommand("thread", input, ctx)).toEqual({ output: "io: Give your first message in the thread: shore self thread new TEXT, or send it on standard input.", failed: true });
+  }
   expect(asked).toHaveLength(2);
 });
 
-test("shore self guide prints a topic, says which topics there are for one it doesn't have, and the schedules command says when none are known", async () => {
-  const { ctx } = turn();
-  const run = selfRunner({ ...ctx, guide: (input) => `the ${String(input["topic"])} topic` });
-  expect(await run("guide", { topic: "wakes" })).toEqual({ output: "the wakes topic", failed: false });
-  expect(await runSelfCommand("guide", {}, ctx)).toEqual({ output: "io: the guide is not available in this context", failed: true });
-  expect(await runSelfCommand("schedules", {}, ctx)).toEqual({ output: "io: schedules are not available in this context", failed: true });
+test("shore self alarm add sets an alarm with what it was given, and needs a time", async () => {
+  const asked: unknown[] = [];
+  const { ctx } = turn({
+    addAlarm: async (request) => {
+      asked.push(request);
+      const every = request.every === undefined ? {} : { every: request.every };
+      return { alarm: alarm(3, { ...every, ...(request.check === undefined ? {} : { check: request.check }) }), project: request.project === undefined ? undefined : "Lighthouse" };
+    },
+  });
+  expect(await runSelfCommand("alarm", { action: "add", when: "9:00", note: "Trim the lamp" }, ctx)).toEqual({ output: `Alarm #3 is set for ${shown(AT)}.`, failed: false });
+  expect((await runSelfCommand("alarm", { when: "9:00", note: "Trim the lamp", every: "1d", project: "lighthouse", check: "cat oil.md", cwd: "notes" }, ctx)).output)
+    .toBe(`Alarm #3 is set for ${shown(AT)}, and then every 1d, in Lighthouse. Each time, \`cat oil.md\` runs first, and wakes you only when it prints something.`);
+  expect(asked).toEqual([
+    { when: "9:00", note: "Trim the lamp", every: undefined, project: undefined, check: undefined, cwd: undefined },
+    { when: "9:00", note: "Trim the lamp", every: "1d", project: "lighthouse", check: "cat oil.md", cwd: "notes" },
+  ]);
+  for (const input of [{ note: "x" }, { when: "  ", note: "x" }]) {
+    expect(await runSelfCommand("alarm", input, ctx)).toEqual({ output: "io: Give when the alarm goes off: shore self alarm add WHEN NOTE.", failed: true });
+  }
+  const { ctx: blank } = turn({ addAlarm: async (request) => { asked.push(request); return { alarm: alarm(4) }; } });
+  await runSelfCommand("alarm", { when: "9:00" }, blank);
+  expect(asked.at(-1)).toMatchObject({ note: "" });
+});
+
+test("shore self alarm list shows each alarm, a failing check under it, or says there are none", async () => {
+  const failing = alarm(2, { at: "2026-11-21T09:00:00.000Z", every: "1d", project: "lighthouse", check: "cat oil.md", note: "Check the oil", failed: { at: AT, text: "it exited 1" } });
+  const { ctx } = turn({ alarms: () => [{ alarm: alarm(1) }, { alarm: failing, project: "Lighthouse" }] });
+  expect(await runSelfCommand("alarm", { action: "list" }, ctx)).toEqual({
+    output: `#1 ${shown(AT)}: Trim the lamp\n#2 ${shown("2026-11-21T09:00:00.000Z")}, every 1d, in Lighthouse, check \`cat oil.md\`: Check the oil\n    Its check failed ${shown(AT)}: it exited 1`,
+    failed: false,
+  });
+  expect(await runSelfCommand("alarm", { action: "list" }, turn({ alarms: () => [] }).ctx)).toEqual({ output: "You have no alarms.", failed: false });
+});
+
+test("shore self alarm cancel takes the alarm's number, with or without its #, and says what it was for", async () => {
+  const asked: number[] = [];
+  const { ctx } = turn({ cancelAlarm: async (id) => { asked.push(id); return alarm(id); } });
+  expect(await runSelfCommand("alarm", { action: "cancel", id: "#7" }, ctx)).toEqual({ output: "Alarm #7 is cancelled. Its note was: Trim the lamp", failed: false });
+  expect((await runSelfCommand("alarm", { action: "cancel", id: "1" }, ctx)).failed).toBe(false);
+  for (const id of [undefined, "seven", "0", "-1", "1.5", "99999999999999999999"]) {
+    expect(await runSelfCommand("alarm", { action: "cancel", id }, ctx)).toEqual({ output: "io: Give the alarm's number, as shore self alarm list shows it.", failed: true });
+  }
+  expect(asked).toEqual([7, 1]);
+});
+
+test("shore self project new makes a project and lists its files, list shows each with its threads, and says when there are none", async () => {
+  const asked: unknown[] = [];
+  const { ctx } = turn({
+    newProject: async (request) => { asked.push(request); return project("lighthouse", request.name, request.files.length === 0 ? {} : { files: [...request.files] }); },
+    projects: () => [
+      { project: project("lighthouse", "Lighthouse", { instructions: "Keep the light.", files: ["notes.md", "!date"] }), threads: 1 },
+      { project: project("garden", "Garden", { archived: AT, files: [] }), threads: 0 },
+    ],
+  });
+  expect(await runSelfCommand("project", { name: "Lighthouse", files: ["notes.md", 3, "!date"] }, ctx)).toEqual({
+    output: "Made the project Lighthouse (lighthouse). Its files: notes.md, !date. Start a thread in it with shore self thread new --project lighthouse, or set an alarm in it with --project lighthouse.",
+    failed: false,
+  });
+  expect((await runSelfCommand("project", { action: "new", name: "Lighthouse", instructions: "Keep it." }, ctx)).output).toBe(
+    "Made the project Lighthouse (lighthouse). Start a thread in it with shore self thread new --project lighthouse, or set an alarm in it with --project lighthouse.",
+  );
+  await runSelfCommand("project", { action: "new" }, ctx);
+  expect(asked).toEqual([{ name: "Lighthouse", instructions: undefined, files: ["notes.md", "!date"] }, { name: "Lighthouse", instructions: "Keep it.", files: [] }, { name: "", instructions: undefined, files: [] }]);
+  expect(await runSelfCommand("project", { action: "list" }, ctx)).toEqual({
+    output: "Lighthouse (lighthouse): 1 thread\n  Instructions: Keep the light.\n  Files: notes.md, !date\nGarden (garden), archived: 0 threads",
+    failed: false,
+  });
+  expect(await runSelfCommand("project", { action: "list" }, turn({ projects: () => [] }).ctx)).toEqual({ output: "You have no projects.", failed: false });
+});
+
+test("shore self project edit names what changed, or says nothing did, and needs the project", async () => {
+  const before = project("lighthouse", "Lighthouse", { instructions: "Keep the light.", files: ["notes.md"] });
+  const asked: unknown[] = [];
+  const edited = (after: ProjectRecord, changed = true): Partial<SelfActions> => ({
+    projects: () => [{ project: before, threads: 0 }],
+    editProject: async (ref, edit) => { asked.push([ref, edit]); return { project: after, changed }; },
+  });
+  const edit = async (input: Record<string, unknown>, after: ProjectRecord, changed = true) => await runSelfCommand("project", { action: "edit", ...input }, turn(edited(after, changed)).ctx);
+  expect(await edit({ project: "LIGHTHOUSE ", name: "Beacon" }, { ...before, name: "Beacon" })).toEqual({
+    output: "Changed Beacon: renamed it Beacon. Threads already open in it see this after a long pause or after they compact.",
+    failed: false,
+  });
+  expect((await edit({ project: "lighthouse", instructions: "" }, project("lighthouse", "Lighthouse", { files: ["notes.md"] }))).output).toStartWith("Changed Lighthouse: cleared its instructions.");
+  expect((await edit({ project: "lighthouse", instructions: "Keep it lit." }, { ...before, instructions: "Keep it lit." })).output).toStartWith("Changed Lighthouse: changed its instructions.");
+  expect((await edit({ project: "lighthouse", files: ["a.md", 3], add: ["b.md"], remove: ["notes.md"] }, { ...before, files: [] })).output).toStartWith("Changed Lighthouse: it has no files now.");
+  expect((await edit({ project: "lighthouse", add: ["b.md"] }, { ...before, name: "Beacon", instructions: "New.", files: ["notes.md", "b.md"] })).output)
+    .toStartWith("Changed Beacon: renamed it Beacon; changed its instructions; its files are now notes.md, b.md.");
+  expect(await edit({ project: "lighthouse", name: "Lighthouse" }, before, false)).toEqual({ output: "Nothing changed in Lighthouse.", failed: false });
+  expect(asked).toEqual([
+    ["LIGHTHOUSE ", { name: "Beacon", instructions: undefined, files: undefined, add: [], remove: [] }],
+    ["lighthouse", { name: undefined, instructions: null, files: undefined, add: [], remove: [] }],
+    ["lighthouse", { name: undefined, instructions: "Keep it lit.", files: undefined, add: [], remove: [] }],
+    ["lighthouse", { name: undefined, instructions: undefined, files: ["a.md"], add: ["b.md"], remove: ["notes.md"] }],
+    ["lighthouse", { name: undefined, instructions: undefined, files: undefined, add: ["b.md"], remove: [] }],
+    ["lighthouse", { name: "Lighthouse", instructions: undefined, files: undefined, add: [], remove: [] }],
+  ]);
+  const plain = project("garden", "Garden");
+  const { ctx } = turn({ projects: () => [{ project: plain, threads: 0 }], editProject: async () => ({ project: { ...plain, instructions: "Water it." }, changed: true }) });
+  expect((await runSelfCommand("project", { action: "edit", project: "garden", instructions: "Water it." }, ctx)).output).toStartWith("Changed Garden: gave it instructions.");
+  const lamp = project("lamp", "The lamp", { instructions: "Keep it lit.", files: ["lamp.md"] });
+  const { ctx: two } = turn({ projects: () => [{ project: plain, threads: 0 }, { project: lamp, threads: 0 }], editProject: async () => ({ project: { ...lamp, instructions: "Trim the wick." }, changed: true }) });
+  expect((await runSelfCommand("project", { action: "edit", project: "lamp", instructions: "Trim the wick." }, two)).output, "the project named by its id, not the first that isn't").toStartWith("Changed The lamp: changed its instructions.");
+  const { ctx: one } = turn({ projects: () => [{ project: lamp, threads: 0 }], editProject: async () => ({ project: { ...lamp, files: ["wick.md"] }, changed: true }) });
+  expect((await runSelfCommand("project", { action: "edit", project: "lamp", files: ["wick.md"] }, one)).output).toStartWith("Changed The lamp: its files are now wick.md.");
+  const { ctx: unknown } = turn({ projects: () => [], editProject: async () => ({ project: plain, changed: true }) });
+  expect((await runSelfCommand("project", { action: "edit", project: "elsewhere", name: "Garden" }, unknown)).output).toStartWith("Changed Garden: .");
+  for (const input of [{}, { project: " " }]) {
+    expect(await runSelfCommand("project", { action: "edit", ...input }, ctx)).toEqual({ output: "io: Give the project to change, by name or id.", failed: true });
+  }
+});
+
+test("what the alarms and projects refuse is said in their own words, and anything else as an error", async () => {
+  const { ctx } = turn({
+    cancelAlarm: async (id) => { throw new AlarmError("not_found", "gone", { name: "alarms_not_found", values: { id: String(id) } }); },
+    newProject: async () => { throw new ProjectError("archived", "archived", { name: "projects_archived", values: { project: "Garden" } }); },
+    editProject: async () => { throw new ProjectError("invalid_files", "nothing changed, because of the files"); },
+    projects: () => [],
+    newThread: async () => { throw new Error("the disk is full"); },
+  });
+  expect(await runSelfCommand("alarm", { action: "cancel", id: "4" }, ctx)).toEqual({ output: "You have no alarm #4.", failed: true });
+  expect(await runSelfCommand("project", { name: "Garden" }, ctx)).toEqual({ output: "Garden is archived, so it can't be changed or used. Only eve can bring it back.", failed: true });
+  expect(await runSelfCommand("project", { action: "edit", project: "garden", add: ["x.md"] }, ctx)).toEqual({ output: "nothing changed, because of the files", failed: true });
+  expect((await runSelfCommand("thread", { text: "Hello." }, ctx)).output).toContain("the disk is full");
+});
+
+test("a shell Shore started without what self commands need can't run them, and a dry run changes nothing", async () => {
+  const { ctx } = turn(undefined);
+  for (const [command, input] of [["thread", { text: "Hello." }], ["alarm", { action: "list" }], ["project", { action: "list" }]] as const) {
+    expect(await runSelfCommand(command, input, ctx)).toEqual({ output: "io: This shell can't do that: Shore runs it without what that needs.", failed: true });
+  }
+  const { ctx: dry } = turn({ alarms: () => [] }, true);
+  expect(await selfRunner(dry)("alarm", { action: "list" })).toEqual({ output: "io: shore self blocked: dry-run tools cannot change files or external state", failed: true });
 });
 
 function deskOnly(): { desk: SelfDesk; served: { handler?: (request: Request) => Promise<Response>; closed: number; started: number } } {
@@ -173,18 +228,18 @@ test("the desk answers a command only for a turn still open, under that turn's o
     const answer = await served.handler?.(new Request(to, { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) }));
     return [answer?.status, answer?.status === 200 ? await answer.json() : null];
   };
-  expect(await post(url(one), { command: "send", input: { text: "hi" } })).toEqual([200, { output: "done", failed: false }]);
-  expect(await post(url(two), { command: "schedules" })).toEqual([200, { output: "no", failed: true }]);
+  expect(await post(url(one), { command: "thread", input: { text: "hi" } })).toEqual([200, { output: "done", failed: false }]);
+  expect(await post(url(two), { command: "alarm" })).toEqual([200, { output: "no", failed: true }]);
   expect(await post(url(one), { command: "rm", input: {} })).toEqual([400, null]);
   expect(await post(url(one), "not json")).toEqual([400, null]);
-  expect(await post(url(one), { command: "send", input: [] })).toEqual([400, null]);
-  expect(await post(url(one), { command: "send", input: "hi" })).toEqual([400, null]);
+  expect(await post(url(one), { command: "thread", input: [] })).toEqual([400, null]);
+  expect(await post(url(one), { command: "thread", input: "hi" })).toEqual([400, null]);
   expect(await post(url(one), { command: 7 })).toEqual([400, null]);
   expect((await served.handler?.(new Request(url(one))))?.status).toBe(405);
   one.close();
-  expect(await post(url(one), { command: "send", input: { text: "late" } })).toEqual([404, null]);
-  expect(await post("http://desk/guessed", { command: "send", input: {} })).toEqual([404, null]);
-  expect(calls).toEqual([["one", "send", { text: "hi" }], ["two", "schedules"]]);
+  expect(await post(url(one), { command: "thread", input: { text: "late" } })).toEqual([404, null]);
+  expect(await post("http://desk/guessed", { command: "thread", input: {} })).toEqual([404, null]);
+  expect(calls).toEqual([["one", "thread", { text: "hi" }], ["two", "alarm"]]);
   expect(desk.openTurns).toBe(1);
   desk.close();
   expect([desk.openTurns, served.closed]).toEqual([0, 1]);
@@ -195,7 +250,7 @@ test("the desk answers a command only for a turn still open, under that turn's o
 const answered = { output: "done", failed: false };
 
 async function sent(url: string): Promise<unknown> {
-  const response = await fetch(url, { method: "POST", body: JSON.stringify({ command: "send", input: { text: "hi" } }) });
+  const response = await fetch(url, { method: "POST", body: JSON.stringify({ command: "thread", input: { text: "hi" } }) });
   return await response.json();
 }
 

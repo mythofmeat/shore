@@ -1,4 +1,4 @@
-import { Database, type SQLQueryBindings } from "bun:sqlite";
+import { Database } from "bun:sqlite";
 import { chmodSync, existsSync, mkdirSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
@@ -164,31 +164,4 @@ export const unpack = (content: Uint8Array): string => zstdDecompressSync(conten
 
 export function characterScope(characterDir: string): { data: string; character: string } {
   return { data: dirname(characterDir), character: basename(characterDir) };
-}
-
-export interface StoredEvent {
-  character: string;
-  kind: string;
-  key?: string | undefined;
-  timestamp: string;
-  content: string;
-}
-
-export function insertEvent(db: Database, event: StoredEvent): void {
-  db.query(`INSERT INTO events(character, kind, event_key, timestamp, content)
-    VALUES (?1, ?2, ?3, ?4, ?5)`)
-    .run(event.character, event.kind, event.key ?? null, event.timestamp, pack(event.content));
-}
-
-export function readEvents(data: string, character: string, kind: string | readonly string[], count = 0, ids?: readonly string[]): string[] {
-  return withStorage(data, (db) => {
-    const params: SQLQueryBindings[] = [character, typeof kind === "string" ? kind : JSON.stringify(kind), count > 0 ? count : -1];
-    const kinds = typeof kind === "string" ? "kind = ?2" : "kind IN (SELECT value FROM json_each(?2))";
-    const filter = ids === undefined ? "" : " AND event_key IN (SELECT value FROM json_each(?4))";
-    if (ids !== undefined) params.push(JSON.stringify(ids));
-    const rows = db.query(`SELECT content FROM (
-      SELECT id, content FROM events WHERE character = ?1 AND ${kinds}${filter}
-      ORDER BY id DESC LIMIT ?3) ORDER BY id`).all(...params) as { content: Uint8Array }[];
-    return rows.map((row) => unpack(row.content));
-  });
 }

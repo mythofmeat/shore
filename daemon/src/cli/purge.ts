@@ -9,7 +9,6 @@ import { clock, parseTimestamp } from "./transcript.ts";
 import { section } from "./vocab.ts";
 
 const REMOVED: readonly (readonly [keyof Omit<PurgeRemoved, "messages">, string, string])[] = [
-  ["wake_log", "wake log line", "wake log lines"],
   ["sessions", "model session", "model sessions"],
   ["transcript_entries", "stored transcript entry", "stored transcript entries"],
   ["claude_code_files", "Claude Code file", "Claude Code files"],

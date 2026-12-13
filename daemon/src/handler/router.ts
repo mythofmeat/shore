@@ -8,7 +8,7 @@ import type { ClientMessage, Command } from "../protocol/client.ts";
 import type { Error as ProtocolError, RequestOutcome, ServerMessage } from "../protocol/server.ts";
 import type { ErrorCode } from "../protocol/types.ts";
 import { sanitiseRid } from "../swp/admission.ts";
-import { ArchivedThreadError, FeedThreadError, ImagesUnsupportedError, NoModelError, RespondsToError, WakesThreadError, WakeTurnError } from "./setup.ts";
+import { ArchivedThreadError, ImagesUnsupportedError, NoModelError } from "./setup.ts";
 import { CommandError } from "../commands/errors.ts";
 import {
   isControlRoutedMessage,
@@ -42,10 +42,6 @@ function generationErrorCode(error: unknown): ErrorCode {
     error instanceof NoModelError ||
     error instanceof CharacterConfigError ||
     error instanceof ImagesUnsupportedError ||
-    error instanceof WakeTurnError ||
-    error instanceof WakesThreadError ||
-    error instanceof FeedThreadError ||
-    error instanceof RespondsToError ||
     error instanceof ArchivedThreadError ||
     error instanceof CommandError
   ) {
@@ -113,7 +109,7 @@ export interface EngineBody {
   readonly images: readonly string[];
   readonly image_data: readonly unknown[];
   readonly absence_seconds?: number | null;
-  readonly responds_to?: { readonly thread: string; readonly msg_id: string };
+  readonly autonomous?: boolean;
   readonly regen?: RegenChoice;
 }
 
@@ -174,7 +170,10 @@ export interface GenerationView {
   readonly character: string;
   readonly thread: string | null;
   readonly startedAt: number;
+  readonly wake?: true;
 }
+
+const WAKE_SESSION = -1;
 
 interface ActiveGeneration extends GenerationView {
   readonly scope: string;
@@ -233,7 +232,7 @@ export class MessageHandler {
   }
 
   activeGenerations(): GenerationView[] {
-    return [...this.#generations.values()].map(({ character, thread, startedAt }) => ({ character, thread, startedAt }));
+    return [...this.#generations.values()].map(({ character, thread, startedAt, wake }) => ({ character, thread, startedAt, ...(wake === true ? { wake } : {}) }));
   }
 
   close(): void {
@@ -478,12 +477,46 @@ export class MessageHandler {
     await this.launchGeneration(meta, plan.body, plan.regen, resolved.name);
   }
 
+  async startWake(character: string, thread: string, text: string, limitMs: number): Promise<void> {
+    const meta: RequestMeta = {
+      session: {
+        clientId: WAKE_SESSION,
+        sessionId: WAKE_SESSION,
+        clientType: "wake",
+        clientName: "wake",
+        capabilities: [],
+        selectedCharacter: character,
+        selectedThread: thread,
+      },
+      rid: null,
+      kind: "message",
+    };
+    const body: EngineBody = { rid: null, text, stream: true, images: [], image_data: [], autonomous: true };
+    const { running, abort } = await this.#launch(meta, body, false, character, true);
+    const timer = setTimeout(abort, limitMs);
+    try {
+      await running;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async launchGeneration(
     meta: RequestMeta,
     body: EngineBody,
     regen: boolean,
     charName: string,
   ): Promise<void> {
+    await this.#launch(meta, body, regen, charName);
+  }
+
+  async #launch(
+    meta: RequestMeta,
+    body: EngineBody,
+    regen: boolean,
+    charName: string,
+    wake = false,
+  ): Promise<{ running: Promise<void>; abort: () => void }> {
     const issuer = meta.session.sessionId;
     const rid = sanitiseRid(body.rid);
     const scope = this.#scope(charName, meta.session.selectedThread);
@@ -509,6 +542,7 @@ export class MessageHandler {
       character: charName,
       thread,
       startedAt: (this.#deps.now ?? Date.now)(),
+      ...(wake ? { wake: true as const } : {}),
       abort: () => controller.abort(),
       rid,
       viewers,
@@ -580,7 +614,9 @@ export class MessageHandler {
       }
     })();
 
-    this.#track(this.#guard(running));
+    const guarded = this.#guard(running);
+    this.#track(guarded);
+    return { running: guarded, abort: () => controller.abort() };
   }
 
   async cancelGeneration(

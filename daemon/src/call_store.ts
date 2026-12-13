@@ -134,29 +134,12 @@ export interface CallRecord {
   response_body?: string | null;
 }
 
-export interface TranscriptRecord {
-  ts: Date;
-  source: string;
-  character?: string | null;
-  call_type?: string | null;
-  thread?: string | null;
-  turn?: string | null;
-  iteration: number;
-  model?: string | null;
-  provider?: string | null;
-  finish_reason?: string | null;
-  usage: Usage;
-  entry_json: string;
-}
-
 export type CallSummary = import("./protocol/operations.ts").CallSummary;
 
 export interface CallPayload extends CallSummary {
   request: string | null;
   response: string | null;
 }
-
-export type TranscriptRow = import("./protocol/operations.ts").TranscriptRow;
 
 export interface HttpExchangeRecord {
   call_id: string;
@@ -444,36 +427,6 @@ export class CallStore {
     return this.#lastInsertRowid();
   }
 
-  recordTranscript(entry: TranscriptRecord): number {
-    this.#db
-      .query(
-        `INSERT INTO capture_transcripts (
-            ts, ts_unix, source, character, call_type, iteration, model, provider,
-            finish_reason, input_tokens, output_tokens, cache_read_tokens,
-            cache_write_tokens, entry_zstd, thread, turn
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)`,
-      )
-      .run(
-        rfc3339(entry.ts),
-        unixSeconds(entry.ts),
-        entry.source,
-        opt(entry.character),
-        opt(entry.call_type),
-        entry.iteration,
-        opt(entry.model),
-        opt(entry.provider),
-        opt(entry.finish_reason),
-        entry.usage.input_tokens,
-        entry.usage.output_tokens,
-        entry.usage.cache_read_tokens,
-        entry.usage.cache_write_tokens,
-        zstdCompress(entry.entry_json),
-        opt(entry.thread),
-        opt(entry.turn),
-      );
-    return this.#lastInsertRowid();
-  }
-
   recordHttpCall(exchange: HttpExchangeRecord): number {
     this.#db
       .query(
@@ -609,33 +562,6 @@ export class CallStore {
       if (bytes !== null) return new TextDecoder("utf-8").decode(bytes);
     }
     return null;
-  }
-
-  queryTranscripts(source: string, character: string | null | undefined, limit: number): TranscriptRow[] {
-    const rows = this.#db
-      .query(
-        `SELECT id, ts, source, character, call_type, iteration, model, provider,
-                finish_reason, input_tokens, output_tokens, cache_read_tokens,
-                cache_write_tokens, entry_zstd
-         FROM capture_transcripts
-         WHERE source = ?1 AND (?2 IS NULL OR character = ?2)
-         ORDER BY ts_unix DESC, id DESC
-         LIMIT ?3`,
-      )
-      .all(source, opt(character), bound(limit)) as Row[];
-    return rows.map((row) => ({
-      id: row["id"] as number,
-      ts: text(row["ts"]),
-      source: text(row["source"]),
-      character: optText(row["character"]),
-      call_type: optText(row["call_type"]),
-      iteration: count(row["iteration"]),
-      model: optText(row["model"]),
-      provider: optText(row["provider"]),
-      finish_reason: optText(row["finish_reason"]),
-      usage: usageFrom(row),
-      entry: parseEntry(blobToText(row["entry_zstd"]) ?? ""),
-    }));
   }
 
   callCount(): number {
@@ -817,14 +743,6 @@ function usageFrom(row: Row): Usage {
     cache_read_tokens: count(row["cache_read_tokens"]),
     cache_write_tokens: count(row["cache_write_tokens"]),
   };
-}
-
-function parseEntry(json: string): unknown {
-  try {
-    return JSON.parse(json);
-  } catch {
-    return json;
-  }
 }
 
 function zstdCompress(data: Uint8Array | string): Uint8Array {

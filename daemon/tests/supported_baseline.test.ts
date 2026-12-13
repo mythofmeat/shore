@@ -9,12 +9,12 @@ import { loadConfig } from "../src/config/loader.ts";
 import { ConversationEngine } from "../src/engine/conversation.ts";
 import { HistoryStore } from "../src/engine/history_store.ts";
 import { readThreadsIndex } from "../src/engine/threads.ts";
-import { WakeLog } from "../src/autonomy/wake_log.ts";
 import { bookPathIn, readBook, sessionKey } from "../src/llm/providers/agent_sessions.ts";
-import { databasePath, readEvents, withStorage } from "../src/storage/store.ts";
+import { databasePath, withStorage } from "../src/storage/store.ts";
 import { initializeDatabase, OutdatedDatabaseError } from "../src/storage/database.ts";
 import { loadActivePromptFile } from "../src/memory/deferred_edits.ts";
 import { attachmentCacheDir } from "../src/storage/image_cache.ts";
+import { readEvents } from "./support/old_events.ts";
 
 test("the oldest supported release's archive restores current data through the character flow", async () => {
   const root = await mkdtemp(join(tmpdir(), "shore-supported-baseline-"));
@@ -59,7 +59,7 @@ test("the oldest supported release's archive restores current data through the c
   expect(readBook(bookPathIn(dirs.data))[sessionKey("ada", path, "main")]?.sessionId).toBe("ada-session");
   const character = join(dirs.data, "ada");
   expect(await loadActivePromptFile(character, "SOUL.md")).toBe("You are ada.\n");
-  expect((await WakeLog.load(join(character, "wakes.jsonl"))).recent(1)[0]?.detail).toBe("saved heartbeat");
+  expect(readEvents(dirs.data, "ada", "wake").map((line) => (JSON.parse(line) as { detail: string }).detail), "the old wake log comes along, for retention to remove").toEqual(["saved heartbeat"]);
   expect(readEvents(dirs.data, "ada", ["subagent", "subagent_result"]).map((run) => (JSON.parse(run) as { result: string }).result), "what a sub-agent left in the old archive comes along, for retention to remove").toEqual(["saved result"]);
   const currentArchive = join(root, "current.shore.tar");
   const staging = (): string[] => readdirSync("/proc/self/fd").flatMap((fd) => {

@@ -221,31 +221,27 @@ test("what was cut or archived before the first message shown still counts for h
   ]);
 });
 
-test("a message that arrived while a wake was running elsewhere says so above what the user wrote, in its text as well as its blocks", () => {
-  const running = '[A wake of yours in "ring" has been running since Friday 2026-10-30 · 11:55 AM. It can\'t see this conversation. It is only told that a message arrived.]';
-  const built = prompt([said("user", "hello", 0, { wake_running: { started_at: new Date(T0 - 5 * MINUTE).toISOString(), thread: "ring" } })]).messages;
-  expect(built[0]?.content).toBe(`${running}\n\nhello`);
-  expect(built[0]?.content_blocks).toEqual([{ type: "text", text: running }, { type: "text", text: "hello" }]);
-});
-
 test("the system prompt has a block for each listed part that has something in it, in the order listed", () => {
-  const thread = { id: "story", home: "main", created_at: new Date(T0).toISOString(), started_by_you: false, pins: [{ pin: "notes.md", content: "Chapter three." }] };
+  const overview = { written: new Date(T0).toISOString(), here: { id: "story", project: { id: "story", name: "Story", files: ["notes.md"] } }, pinned: [], projects: [], threads: [], more_threads: 0, alarms: [], more_alarms: 0 };
+  const thread = { overview, pins: [{ pin: "notes.md", content: "Chapter three." }] };
   const sections: PromptSection[] = [
-    { shore: "thread_pins" },
+    { shore: "project" },
     { label: "MAP.md", text: "- {{char}}'s notes", template: false },
     { label: "opening.md", text: "You are {{char}}, talking with {{user}}.", template: true },
     { label: "SOUL.md", text: undefined, template: false },
     { label: "USER.md", text: " \n", template: false },
-    { shore: "thread" },
+    { shore: "overview" },
   ];
   const full = prompt([said("user", "hi", 0)], { sections, thread }).system;
-  expect(full.map((block) => block.label)).toEqual(["thread_pins", "MAP.md", "opening.md", "thread"]);
+  expect(full.map((block) => block.label)).toEqual(["project", "MAP.md", "opening.md", "overview"]);
+  expect(full[0]?.content).toContain("This thread is in the project Story.");
   expect(full[1]?.content).toBe("- {{char}}'s notes");
   expect(full[2]?.content).toBe("You are ada, talking with eve.");
-  expect(full[3]?.content).toContain(`side thread "story"`);
+  expect(full[3]?.content).toContain(`You're in "story", in the project Story.`);
 
   expect(prompt([said("user", "hi", 0)], { sections }).system.map((block) => block.label)).toEqual(["MAP.md", "opening.md"]);
-  expect(prompt([said("user", "hi", 0)], { sections, thread: { ...thread, pins: [] } }).system.map((block) => block.label)).toEqual(["MAP.md", "opening.md", "thread"]);
+  const loose = { ...thread, overview: { ...overview, here: { id: "story" } } };
+  expect(prompt([said("user", "hi", 0)], { sections, thread: loose }).system.map((block) => block.label)).toEqual(["MAP.md", "opening.md", "overview"]);
 });
 
 test("the time line after a gap says how long in rough words, turning over at an hour and a half, eighteen hours and a day and a half", () => {
@@ -276,16 +272,15 @@ test("a length of time is told in whole minutes under an hour, never less than a
   expect([0, 29, 60, 90, 3_540].map((secs) => lengthPhrase(new Texts(), secs))).toEqual(["a minute", "a minute", "a minute", "2 minutes", "59 minutes"]);
 });
 
-test("the time line and statuses give lengths of time and day names in the user's words, and with day names off a time has none", () => {
+test("the time line gives lengths of time and day names in the user's words, and with day names off a time has none", () => {
   const back = said("user", "back", 150, {
     last_elsewhere: { thread: "garden", at: new Date(T0 + 140 * MINUTE).toISOString() },
-    presence: { statuses: [{ status: "home", set_at: new Date(T0).toISOString() }], changed_at: new Date(T0).toISOString() },
   });
   const notes = (texts: Texts): string[] | undefined => shown([said("user", "before", 0), back], { user_timestamp_mode: "always", texts }).at(-1)?.[1].split(/[|\n]/).filter((block) => block.startsWith("["));
   const theirs = Texts.from({
     length: "{{#if a_minute}}1 min{{/if}}{{#if minutes}}{{minutes}} min{{/if}}{{#if about_an_hour}}~1 h{{/if}}{{#if hours}}{{hours}} h{{/if}}{{#if about_a_day}}~1 d{{/if}}{{#if days}}{{days}} d{{/if}}",
     weekday: "{{#if thursday}}Thu{{/if}}{{#if friday}}Fri{{/if}}",
   });
-  expect(notes(theirs)).toEqual(['[Their status: "home" for 3 h]', "[3 h later · Fri 2026-10-30 · 2:30 PM · last in garden 10 min ago]"]);
-  expect(notes(Texts.from({ weekday: null }))).toEqual(['[Their status: "home" for 3 hours]', "[3 hours later · 2026-10-30 · 2:30 PM · last in garden 10 minutes ago]"]);
+  expect(notes(theirs)).toEqual(["[3 h later · Fri 2026-10-30 · 2:30 PM · last in garden 10 min ago]"]);
+  expect(notes(Texts.from({ weekday: null }))).toEqual(["[3 hours later · 2026-10-30 · 2:30 PM · last in garden 10 minutes ago]"]);
 });

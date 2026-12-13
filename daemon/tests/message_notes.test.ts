@@ -13,7 +13,8 @@ import { ConversationEngine } from "../src/engine/conversation.ts";
 import { HISTORY_DB_FILE, HistoryStore } from "../src/engine/history_store.ts";
 import { mergeToolLoopMessages } from "../src/engine/merge.ts";
 import { MessageStore } from "../src/engine/message_store.ts";
-import { assemblePrompt, formatWallClock, type PromptParams } from "../src/engine/prompt.ts";
+import { assemblePrompt, type PromptParams } from "../src/engine/prompt.ts";
+import { formatWallClock } from "../src/engine/wall_clock.ts";
 import type { History } from "../src/protocol/server.ts";
 import { archiveAndRetain } from "../src/memory/compaction/archive.ts";
 import { rejectionOf } from "./support/outcome.ts";
@@ -62,23 +63,18 @@ const texts = (message: WireMessage | undefined): string[] => (message?.content 
 const start = (text: string): MessageNote => ({ place: "start", text });
 
 test("each note Shore puts at the start of a user's message is recorded word for word, in the order the model reads them, and nothing for messages it adds nothing to", async () => {
-  const running = '[A wake of yours in "ring" has been running since Friday 2026-10-30 · 1:55 PM. It can\'t see this conversation. It is only told that a message arrived.]';
-  const status = '[Their status: "tired" for 30 minutes]';
   const later = "[2 hours later · Friday 2026-10-30 · 2:00 PM]";
   const { wire, sent } = await request([
     said("u1", "user", "hello", 0),
     said("a1", "assistant", "Here: ![[gone]]", 1, { images: [GONE] }),
-    said("u2", "user", "back", 120, {
-      wake_running: { started_at: at(115), thread: "ring" },
-      presence: { statuses: [{ status: "tired", set_at: at(90) }], changed_at: at(90) },
-    }),
+    said("u2", "user", "back", 120),
   ]);
 
-  expect(texts(wire[2])).toEqual([running, status, `${later}\n\n${NOT_SENT}`, "back"]);
+  expect(texts(wire[2])).toEqual([`${later}\n\n${NOT_SENT}`, "back"]);
   expect(sent).toEqual([
     { msg_id: "u1", notes: [] },
     { msg_id: "a1", notes: [] },
-    { msg_id: "u2", notes: [start(running), start(status), start(later), start(NOT_SENT)] },
+    { msg_id: "u2", notes: [start(later), start(NOT_SENT)] },
   ]);
 });
 
@@ -162,16 +158,15 @@ test("a picture's name is recorded ahead of the other notes, a missing one says 
   await writeFile(kept, await noisePng(8, 8));
   const missing = join(root, "dog.png");
   const messages = [
-    said("u1", "user", "look", 0, { images: [{ path: kept }, { path: missing }], presence: { statuses: [], changed_at: at(-5) } }),
+    said("u1", "user", "look", 0, { images: [{ path: kept }, { path: missing }] }),
     said("a1", "assistant", "Here is mine.", 1, { images: [{ path: kept, caption: "a cat" }, { path: missing }] }),
   ];
-  const cleared = "[Their status was cleared 5 minutes ago.]";
 
   const words = await request(messages);
-  expect(texts(words.wire[0])).toEqual([`[picture: ${kept}]`, "<image>", "[image omitted: dog.png — no longer cached]", cleared, "look"]);
+  expect(texts(words.wire[0])).toEqual([`[picture: ${kept}]`, "<image>", "[image omitted: dog.png — no longer cached]", "look"]);
   expect(texts(words.wire[1])).toEqual(["Here is mine.", "[sent an image: a cat]", "[sent an image]"]);
   expect(words.sent).toEqual([
-    { msg_id: "u1", notes: [start(`[picture: ${kept}]`), start("[image omitted: dog.png — no longer cached]"), start(cleared)] },
+    { msg_id: "u1", notes: [start(`[picture: ${kept}]`), start("[image omitted: dog.png — no longer cached]")] },
     { msg_id: "a1", notes: [{ place: "end", text: "[sent an image: a cat]" }, { place: "end", text: "[sent an image]" }] },
   ]);
 });
@@ -240,31 +235,6 @@ test("a reply's request is put together in the time zone it is given, or the hos
   expect(kiritimati.sent).toEqual([{ msg_id: "u1", notes: [start(there)] }]);
   const host = `[${formatWallClock(new Texts(), T0, hostZone())}]`;
   expect((await built()).sent).toEqual([{ msg_id: "u1", notes: [start(host)] }]);
-});
-
-test("where the model reads other words in place of a message, the words it reads are recorded on it", async () => {
-  const call: ContentBlock = { type: "tool_use", id: "t1", name: "read", input: {} };
-  const result: ContentBlock = { type: "tool_result", tool_use_id: "t1", content: "done" };
-  const later = "[wake]\n\n[Your trigger \"ring\" fired at noon: look around]";
-  const standIn = "[Your working in this wake isn't shown here: 1 tool call.]";
-  const { wire, sent } = await diskRequest([
-    said("u1", "user", "hello", 0),
-    said("a1", "assistant", "hi", 1),
-    said("o1", "user", "[wake]\n\n[Your trigger \"ring\" fired at noon: look around]\n\nThe whole of wake.md.", 2, { origin: "autonomous", shown_later: later }),
-    said("w1", "assistant", [call], 3),
-    said("w2", "user", [result], 4),
-    said("w3", "assistant", "Done looking.", 5),
-    said("u2", "user", "morning", 6),
-  ]);
-
-  expect(wire.map(texts)).toEqual([["hello"], ["hi"], [later], [standIn], ["morning"]]);
-  expect(sent).toEqual([
-    { msg_id: "u1", notes: [] },
-    { msg_id: "a1", notes: [] },
-    { msg_id: "o1", notes: [{ place: "instead", text: later }] },
-    { msg_id: "w3", notes: [{ place: "instead", text: standIn }] },
-    { msg_id: "u2", notes: [] },
-  ]);
 });
 
 const notedHello = [start("[noon]")];
@@ -381,13 +351,13 @@ test("notes are kept when their conversation is archived, and an archive made be
 
 test("notes saved from a request leave the next request as it was", async () => {
   const { engine } = await engineWith([
-    said("u1", "user", "hello", 0, { presence: { statuses: [{ status: "tired", set_at: at(-30) }], changed_at: at(-30) } }),
+    said("u1", "user", "hello", 0),
     said("a1", "assistant", "Here: ![[gone]]", 1, { images: [GONE] }),
     said("u2", "user", "back", 120),
   ]);
   const first = await diskRequest([...engine.messages()], "always");
   await engine.saveNotes(first.sent);
-  expect(engine.messages().map((message) => message.notes?.length ?? 0)).toEqual([2, 0, 2]);
+  expect(engine.messages().map((message) => message.notes?.length ?? 0)).toEqual([1, 0, 2]);
 
   const second = await diskRequest([...engine.messages()], "always");
   expect(JSON.stringify(second.wire)).toBe(JSON.stringify(first.wire));

@@ -69,7 +69,6 @@ const SETTINGS = { model: "anthropic:opus", provider: "anthropic", model_id: "op
 function serve(): void {
   app.answer((request) => {
     switch (request["name"]) {
-      case "presence": return { statuses: [], history: [] };
       case "list_models": return MODELS;
       case "model_settings": return SETTINGS;
       case "switch_thread": return { character: "ada", thread: (request["args"] as { name: string }).name, changed: false };
@@ -94,9 +93,8 @@ test("on a wide screen the sidebar shows until it is collapsed or hidden, and th
 
 test("on a narrow screen the sidebar is a drawer that the scrim, Escape, another thread or a wider screen closes", async () => {
   const size = screen(true);
-  const since = app.socket().sent.length;
   const view = await shell();
-  expect([view.layout(), app.sent(since).filter((request) => request["name"] === "presence")], "the sidebar was never drawn").toEqual([["mobile", "closed", false, false], []]);
+  expect(view.layout(), "the sidebar isn't drawn").toEqual(["mobile", "closed", false, false]);
   await press("\\", MOD);
   expect([view.layout(), view.host.querySelector(".scrim")?.getAttribute("tabindex"), localStorage.getItem("shore.sidebar")]).toEqual([["mobile", "open", true, true], "-1", null]);
   await press("\\", MOD);
@@ -181,16 +179,26 @@ test("the sidebar's search opens the switcher, where Enter goes back to the thre
   expect(switched(since)).toEqual([{ name: "side", resync: true }]);
 });
 
-test("a new thread waits for a character and the connection", async () => {
-  const reconnecting = await shell({ status: "reconnecting" });
-  await press("O", { ...MOD, shiftKey: true });
-  expect(reconnecting.dialog()).toBeUndefined();
-  await reconnecting.unmount();
-
+test("a new thread needs a character, and opens from the sidebar's drawer, which it closes", async () => {
   const nobody = await shell({ character: null, thread: null });
   await press("O", { ...MOD, shiftKey: true });
-  await nobody.rerender({});
-  expect(nobody.dialog(), "choosing a character later doesn't bring the dialog up").toBeUndefined();
+  expect(location.hash).toBe("");
+  await nobody.unmount();
+
+  screen(true);
+  const narrow = await shell();
+  await press("\\", MOD);
+  expect(narrow.layout()[1]).toBe("open");
+  await click(narrow.host.querySelector("[aria-label='New thread']"));
+  expect([location.hash, narrow.layout()]).toEqual(["#new", ["mobile", "closed", false, false]]);
+});
+
+test("the new project dialog goes when there is no longer a character to make it for", async () => {
+  const view = await shell();
+  await click(view.host.querySelector("[aria-label='New project']"));
+  expect(view.dialog()).toBe("New project");
+  await view.rerender({ character: null, thread: null });
+  expect(view.dialog()).toBeUndefined();
 });
 
 test("the help key is a key typed into a box while typing, and other keys are left to the page", async () => {
@@ -276,8 +284,8 @@ test("Alt, Shift and Down open the next thread with unread messages, or say ther
   expect([switched(since), toasts.getSnapshot().map((shown) => shown.text)]).toEqual([[], ["No unread messages in other threads"]]);
 });
 
-test("a thread or tag dialog asked for from elsewhere opens over the shell, and a shell that is gone stops listening", async () => {
-  const { TAG_DIALOG_EVENT, THREAD_DIALOG_EVENT, openTagDialog, openThreadDialog } = await import("../../src/browser/app/intents.ts");
+test("a thread dialog asked for from elsewhere opens over the shell, and a shell that is gone stops listening", async () => {
+  const { THREAD_DIALOG_EVENT, openThreadDialog } = await import("../../src/browser/app/intents.ts");
   const added = spyOn(window, "addEventListener");
   const removed = spyOn(window, "removeEventListener");
   app.restores.push(() => { added.mockRestore(); removed.mockRestore(); });
@@ -285,15 +293,9 @@ test("a thread or tag dialog asked for from elsewhere opens over the shell, and 
   await acting(() => { openThreadDialog("settings", "side"); });
   expect(threadView.dialog()).toBe("Thread settings");
   await threadView.unmount();
-  const tagView = await shell();
-  await acting(() => { openTagDialog({ kind: "rename", tag: "work" }); });
-  expect(tagView.dialog()).toBe("Rename the tag “work”");
-  await tagView.unmount();
-  for (const name of [THREAD_DIALOG_EVENT, TAG_DIALOG_EVENT]) {
-    const listening = (calls: readonly (readonly unknown[])[]) => calls.filter(([type]) => type === name).map(([, listener]) => listener);
-    expect(listening(added.mock.calls), name).not.toEqual([]);
-    expect(listening(added.mock.calls).filter((listener) => !listening(removed.mock.calls).includes(listener)), name).toEqual([]);
-  }
+  const listening = (calls: readonly (readonly unknown[])[]) => calls.filter(([type]) => type === THREAD_DIALOG_EVENT).map(([, listener]) => listener);
+  expect(listening(added.mock.calls)).not.toEqual([]);
+  expect(listening(added.mock.calls).filter((listener) => !listening(removed.mock.calls).includes(listener))).toEqual([]);
 });
 
 test("the sidebar's character menu, and with no characters its own button, open the new character dialog", async () => {
@@ -378,7 +380,6 @@ test("Back and Forward open the thread the address names, without adding to the 
     switch (request["name"]) {
       case "switch_thread": select(name); return { character: "ada", thread: name, changed: true };
       case "switch_character": select("main", name); return { character: name, changed: true };
-      case "presence": return { statuses: [], history: [] };
       default: return undefined;
     }
   });
@@ -411,7 +412,6 @@ test("Back pressed while the thread Forward asked for is still on its way opens 
   app.answer((request) => {
     switch (request["name"]) {
       case "switch_thread": held.push(request); return HOLD;
-      case "presence": return { statuses: [], history: [] };
       default: return undefined;
     }
   });
@@ -443,7 +443,7 @@ test("Back pressed while the thread Forward asked for is still on its way opens 
   expect(app.state().workspace.getSnapshot()).toMatchObject({ thread: "story", opening: null, error: "" });
 });
 
-test("the tab title names the thread and character, the Scheduled page, a schedule's page or settings, counts the unread replies the daemon counts, and goes back to Shore when the shell closes", async () => {
+test("the tab title names the thread and character, the new-thread page, Activity, Archived, a project's page or settings, counts the unread replies the daemon counts, and goes back to Shore when the shell closes", async () => {
   const { navigate } = await import("../../src/browser/app/route.ts");
   const view = await shell();
   expect(document.title).toBe("story · ada");
@@ -456,12 +456,21 @@ test("the tab title names the thread and character, the Scheduled page, a schedu
   await view.rerender({ character: null, thread: null });
   expect(document.title).toBe("Shore");
   await view.rerender({ character: "ada", thread: "story" });
-  await acting(() => { navigate({ view: "scheduled", tab: "runs" }); });
-  expect([document.title, location.hash, present(view.host.querySelector(".wakes [role=tabpanel]"))]).toEqual(["Scheduled · ada", "#scheduled/runs", true]);
-  await acting(() => { navigate({ view: "schedule", name: "lamp" }); });
-  expect([document.title, location.hash, present(view.host.querySelector(".wakes .sc-back"))]).toEqual(["lamp · ada", "#schedule/lamp", true]);
-  await acting(() => { navigate({ view: "schedule", name: "tide" }); });
-  expect(document.title, "the title follows from one schedule to another").toBe("tide · ada");
+  await acting(() => { navigate({ view: "activity" }); });
+  expect([document.title, location.hash, view.host.querySelector(".pg-title")?.textContent]).toEqual(["Activity · ada", "#activity", "Activity"]);
+  await acting(() => { navigate({ view: "archived" }); });
+  expect([document.title, location.hash, view.host.querySelector(".pg-title")?.textContent]).toEqual(["Archived · ada", "#archived", "Archived"]);
+  await view.rerender({ projects: [{ id: "stories", name: "Stories", files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user", history: [] }] });
+  await acting(() => { navigate({ view: "project", id: "stories" }); });
+  expect([document.title, location.hash, view.host.querySelector(".pg-title")?.textContent]).toEqual(["Stories · ada", "#project/stories", "Stories"]);
+  await acting(() => { navigate({ view: "project", id: "nowhere" }); });
+  expect(document.title, "a project not in the list goes by Project").toBe("Project · ada");
+  await acting(() => { navigate({ view: "new", project: "stories" }); });
+  expect([document.title, location.hash, view.host.querySelector(".empty-title")?.textContent, view.host.querySelector(".project-chip")?.textContent]).toEqual(["New thread in Stories · ada", "#new/stories", "New thread in Stories", "Stories"]);
+  await acting(() => { navigate({ view: "new", project: "nowhere" }); });
+  expect(document.title).toBe("New thread in nowhere · ada");
+  await acting(() => { navigate({ view: "new" }); });
+  expect(document.title).toBe("New thread · ada");
   await view.rerender({ character: null, thread: null });
   await acting(() => { navigate({ view: "settings", page: "usage" }); });
   expect([document.title, view.host.querySelector(".settings-nav") !== null]).toEqual(["Settings · Shore", true]);

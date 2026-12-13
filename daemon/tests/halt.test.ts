@@ -3,11 +3,11 @@ import { mkdirSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 
-import { TriggerService } from "../src/autonomy/trigger_service.ts";
 import { haltCommand } from "../src/commands/halt.ts";
 import { Halt, HALT_STATE, HALTED_MESSAGE, haltableProvider, haltableProviders, HaltedError } from "../src/halt.ts";
 import { classifyCredentialFailure, shouldRotate } from "../src/llm/credentials.ts";
 import { toLlmError } from "../src/llm/errors.ts";
+import { shoreLog } from "../src/log.ts";
 import { shouldRetryError } from "../src/llm/retry.ts";
 import type { GenerateResponse, SidecarProvider, SidecarRequest, StreamEvent } from "../src/llm/types.ts";
 import type { HaltState } from "../src/protocol/operations.ts";
@@ -82,6 +82,20 @@ test("Shore runs until it is stopped, and stays stopped from the same moment thr
   expect(readDocument(join(dir, HALT_STATE))).toBeUndefined();
   expect(Halt.load(dir).state()).toEqual({ halted: false });
   expect(heard).toEqual([{ halted: true, since: AT }]);
+});
+
+test("Shore that comes up stopped says so in its log, and one that comes up running says nothing", async () => {
+  const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+  try {
+    const dir = await data();
+    Halt.load(dir);
+    expect(warned.mock.calls).toEqual([]);
+    writeDocument(join(dir, HALT_STATE), JSON.stringify({ since: AT }));
+    Halt.load(dir);
+    expect(warned.mock.calls).toEqual([[`shore: STOPPED since ${AT}; no model calls or alarms until it is resumed`]]);
+  } finally {
+    warned.mockRestore();
+  }
 });
 
 test("a stop Shore can't make sense of on disk still starts it stopped, rather than letting it run", async () => {
@@ -198,28 +212,4 @@ test("stopping cuts off a call already under way through the signal its provider
   halt.set(false);
   expect(await required(guarded.anthropic).generate(request)).toBe(answered);
   expect(seen.signals[1]?.aborted).toBe(false);
-});
-
-test("while stopped the schedule clock looks at no character's schedules and a status change sets off none", async () => {
-  const halt = new Halt();
-  let looked = 0;
-  const schedules = new TriggerService({
-    autonomy: {
-      characters: () => { looked += 1; return []; },
-      status: () => undefined, wakeFor: () => undefined, activityStats: () => undefined, showTriggersFrom: () => {}, askedWakes: () => [], onEvents: () => {}, wakeAhead: () => undefined,
-      takeAskedNews: () => [], runningWake: () => undefined, pastWakes: () => [], callOffForUser: () => false, stopWake: () => false,
-    },
-    config: () => { throw new Error("no character is looked at"); },
-    halt,
-  });
-  await schedules.tick();
-  await schedules.statusChanged();
-  expect(looked).toBe(2);
-  halt.set(true);
-  await schedules.tick();
-  await schedules.statusChanged();
-  expect(looked).toBe(2);
-  halt.set(false);
-  await schedules.tick();
-  expect(looked).toBe(3);
 });

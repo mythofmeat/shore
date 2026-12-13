@@ -393,13 +393,6 @@ function validateConfig(
   onWarn: ConfigWarn = consoleConfigWarn,
 ): void {
   warnOnUnresolvableModelRef(catalog, providers, "chat.model", app.chat.model, onWarn);
-  warnOnUnresolvableModelRef(
-    catalog,
-    providers,
-    "wakes.model",
-    app.wakes.model,
-    onWarn,
-  );
 
   validateMcpServers(app, onWarn);
   validateUsageConfig(app);
@@ -411,8 +404,8 @@ function validateConfig(
   const compaction = validateCompaction(app.compaction);
   if (compaction !== undefined) throw validationError(compaction);
 
-  const triggers = validateWakes(app.wakes);
-  if (triggers !== undefined) throw validationError(triggers);
+  const wakes = validateWakes(app.wakes);
+  if (wakes !== undefined) throw validationError(wakes);
   const marks = validateMarks(app.marks);
   if (marks !== undefined) throw validationError(marks);
 

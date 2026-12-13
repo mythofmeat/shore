@@ -9,7 +9,7 @@ import type { LoadedConfig } from "../src/config/loader.ts";
 import { emptyCatalog, type ResolvedModel } from "../src/config/models.ts";
 import { configView } from "../src/config/preferences.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
-import { formatWallClock } from "../src/engine/prompt.ts";
+import { formatWallClock } from "../src/engine/wall_clock.ts";
 import { Texts } from "../src/texts/texts.ts";
 import { NO_PRIOR_CONTEXT } from "../src/engine/segments.ts";
 import type { Message } from "../src/engine/types.ts";

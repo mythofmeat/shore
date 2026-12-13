@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { ROOT } from "../src/cli/commands.ts";
 import { candidates, daemonLookup } from "../src/cli/completion.ts";
-import { DEBUG, keepaliveText, pingText, runToolText, sessionText, wakeNowText } from "../src/cli/debug.ts";
+import { DEBUG, keepaliveText, pingText, runToolText, sessionText } from "../src/cli/debug.ts";
 import { renderHelp } from "../src/cli/help.ts";
 import type { Screen } from "../src/cli/drawing.ts";
 import type { KeepaliveActivation, RunToolResult } from "../src/protocol/operations.ts";
@@ -65,52 +65,33 @@ const SEARCH = definition({
   },
 });
 
-describe("waking, dormancy and schedules by hand", () => {
-  test("starting a wake says so and passes on the daemon's warning", async () => {
-    const daemon = answering(() => ({ status: "queued", character: "ada" }));
-    expect(lines((await daemon.run(["wake"])).stdout)).toEqual(["Started a wake for ada"]);
-    expect(sent(daemon)).toEqual([["wake_now", {}]]);
-    const warning = { status: "queued", character: "ada", warning: "ada is dormant, so the wake waits." } as const;
-    expect(lines(wakeNowText(PLAIN, warning))).toEqual(["Started a wake for ada", "ada is dormant, so the wake waits."]);
-    expect(wakeNowText(COLOURED, warning)).toContain(toned("warn", "ada is dormant, so the wake waits."));
-  });
-
-  test("making a character dormant or awake says which it now is", async () => {
-    const daemon = answering((call) => ({ status: call.name === "set_dormant" ? "dormant" : "active", character: "ada" }));
-    expect(lines((await daemon.run(["dormant"])).stdout)).toEqual(["ada is now dormant"]);
-    expect(lines((await daemon.run(["dormant", "--off"])).stdout)).toEqual(["ada is now awake"]);
-    expect(sent(daemon)).toEqual([["set_dormant", {}], ["set_active", {}]]);
-  });
-
-  test("each command sends its operation, and the old debug spellings are gone", async () => {
+describe("the keepalive by hand", () => {
+  test("each command sends its operation, and the old spellings are gone", async () => {
     const daemon = answering((call) => {
       if (call.name === "keepalive_ping_now") return { status: "skipped", character: "ada", reason: "no request" };
-      if (call.name === "session_activate") return { character: "ada", registered: true, triggers: "Active", keepalive: { status: "off" } };
-      return { status: "active", character: "ada" };
+      return { character: "ada", registered: true, keepalive: { status: "off" } };
     });
-    for (const argv of [["wake"], ["dormant"], ["dormant", "--off"], ["debug", "keepalive-ping"], ["start-wakes"]]) expect((await daemon.run(argv)).code).toBe(0);
-    expect(daemon.calls.map((call) => call.name)).toEqual(["wake_now", "set_dormant", "set_active", "keepalive_ping_now", "session_activate"]);
-    for (const old of ["wake-now", "wake_now", "set-dormant", "set-awake", "set_active", "keepalive_ping_now", "start-triggers", "start-wakes", "session_activate"]) {
-      expect([old, (await daemon.run(["debug", old])).code]).toEqual([old, 2]);
+    for (const argv of [["debug", "keepalive-ping"], ["start-keepalive"]]) expect((await daemon.run(argv)).code).toBe(0);
+    expect(daemon.calls.map((call) => call.name)).toEqual(["keepalive_ping_now", "session_activate"]);
+    for (const old of [["wake"], ["dormant"], ["start-wakes"], ["debug", "wake-now"], ["debug", "start-wakes"], ["debug", "session_activate"]]) {
+      expect([old, (await daemon.run(old)).code]).toEqual([old, 2]);
     }
-    expect(daemon.calls).toHaveLength(5);
+    expect(daemon.calls).toHaveLength(2);
   });
 
-  test("starting schedules shows the keepalive and the state of the schedules", async () => {
+  test("starting the keepalive shows how it stands", async () => {
     const daemon = answering(() => ({
-      character: "ada", registered: true, triggers: "Active",
+      character: "ada", registered: true,
       keepalive: { status: "resumed", interval_secs: 270, next_ping_at: "2026-11-12T00:04:00Z", seconds_until_ping: 240 },
     }));
-    expect(lines((await daemon.run(["start-wakes"])).stdout)).toEqual(["Started ada's schedules and cache keepalive", "keepalive already warm; next ping in 4m", "schedules active"]);
-    expect(lines(sessionText({ character: "ada", registered: false, triggers: "Dormant", keepalive: { status: "off" } }))).toEqual([
-      "ada's schedules were already running",
+    expect(lines((await daemon.run(["start-keepalive"])).stdout)).toEqual(["Started ada's cache keepalive", "keepalive already warm; next ping in 4m"]);
+    expect(lines(sessionText({ character: "ada", registered: false, keepalive: { status: "off" } }))).toEqual([
+      "ada's cache keepalive was already running",
       "keepalive off; this character's model sets cache_keepalive = off",
-      "schedules dormant",
     ]);
-    expect(lines(sessionText({ character: "ada", registered: false, triggers: null, keepalive: { status: "off" } })).at(-1)).toBe("schedules couldn't start");
   });
 
-  test("starting schedules says what priming the cache cost and when the next ping is", () => {
+  test("starting the keepalive says what priming the cache cost and when the next ping is", () => {
     const scheduled = { interval_secs: 270, next_ping_at: "later" };
     const primed = (written: number, seconds: number): KeepaliveActivation => ({ status: "primed", input_tokens: 1, cache_read_tokens: 3000, cache_creation_tokens: written, wrote_cache: written > 0, ...scheduled, seconds_until_ping: seconds });
     const resumed = (seconds: number): KeepaliveActivation => ({ status: "resumed", ...scheduled, seconds_until_ping: seconds });

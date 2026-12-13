@@ -63,7 +63,6 @@ export async function runDeepIdleArchive(
         `shore: deep-idle archive for ${character} failed to read the active conversation: ${String(e)}`,
       );
       return {
-        events: [],
         failed: message(e),
         deepArchiveDone: false,
       };
@@ -76,7 +75,7 @@ export async function runDeepIdleArchive(
       shoreLog.debug(
         `shore: deep-idle archive for ${character} has nothing to archive (tail=${plan.tail})`,
       );
-      return { events: [], deepArchiveDone: true };
+      return { deepArchiveDone: true };
     }
 
     return await archiveIdle(character, thread, deps, loaded.raw, plan.tail, plan.archivable);
@@ -97,7 +96,6 @@ async function archiveIdle(
   if (guard === undefined) {
     shoreLog.debug(`shore: deep-idle archive for ${character} — a compaction is already in flight`);
     return {
-      events: [],
       failed: `Compaction already running for ${character}`,
       deepArchiveDone: false,
     };
@@ -120,7 +118,6 @@ async function archiveIdle(
         `archive_after window: ${String(e)}`,
     );
     return {
-      events: [],
       failed: message(e),
       deepArchiveDone: false,
     };
@@ -138,7 +135,7 @@ async function archiveIdle(
   );
   await repoint(character, deps, "deep_idle_archive");
 
-  return { turnCount: 0, events: [], deepArchiveDone: true };
+  return { turnCount: 0, deepArchiveDone: true };
 }
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));

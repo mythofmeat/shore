@@ -52,14 +52,6 @@ export interface MessageAlternative {
   failed?: string;
 }
 
-export interface RespondsTo {
-  thread: string;
-  msg_id: string;
-  feed: string;
-  at: string;
-  text: string;
-}
-
 export interface Message {
   msg_id: string;
   role: Role;
@@ -77,11 +69,7 @@ export interface Message {
   attempt?: string;
   failed?: string;
   last_elsewhere?: { thread: string; at: string };
-  wake_running?: { started_at: string; thread?: string | undefined; here?: true | undefined; schedule?: string | undefined; asked?: true | undefined };
-  schedules_told?: string[];
-  presence?: { statuses: { status: string; set_at: string }[]; changed_at: string };
   shown_later?: string;
   notes?: MessageNote[];
   wake?: { at: string; thread: string; set_off?: string; asked?: { thread: string; at: string } };
-  responds_to?: RespondsTo;
 }

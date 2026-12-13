@@ -1,6 +1,7 @@
 import { required } from "../util/required.ts";
 
-import { hostZone, naiveInZone, partsOf } from "../ledger/zoned";
+import { hostZone } from "../ledger/zoned";
+import { formatWallClock } from "./wall_clock.ts";
 import type { ContentBlock, ImageRef, Message, MessageNote, Role } from "./types";
 import { estimateTokens, withSafetyMargin } from "./tokens.ts";
 import type { Sent } from "./embeds.ts";
@@ -10,7 +11,9 @@ import { findModelCopy } from "../llm/images.ts";
 import { MEDIA_BYTES_PER_TOKEN } from "../llm/media_support.ts";
 import { base64Bytes } from "../util/base64.ts";
 import { isToolResultOnly } from "./message_store.ts";
-import { pinnedCommand } from "./threads.ts";
+import { pinnedCommand } from "./projects.ts";
+import { renderOverview, type Overview } from "./overview.ts";
+import type { ShorePromptPart } from "../config/app.ts";
 import { DEFAULT_MAX_CONTEXT_TOKENS, DEFAULT_MAX_OUTPUT_TOKENS } from "../config/model_defaults.ts";
 import { renderTemplate } from "../texts/template.ts";
 import type { Texts, TextValues } from "../texts/texts.ts";
@@ -57,18 +60,13 @@ export interface AssembledPrompt {
 }
 
 export interface ThreadPrompt {
-  id: string;
-  home: string;
-  created_at: string;
-  started_by_you: boolean;
-  label?: string | undefined;
-  purpose?: string | undefined;
+  overview: Overview;
   pins: readonly { pin: string; content: string | undefined }[];
 }
 
 export type PromptSection =
   | { label: string; text: string | undefined; template: boolean }
-  | { shore: "thread" | "thread_pins" };
+  | { shore: ShorePromptPart };
 
 export interface PromptParams {
   thread?: ThreadPrompt | undefined;
@@ -113,29 +111,16 @@ export function assemblePrompt(
   };
 }
 
-function threadBlock(texts: Texts, thread: ThreadPrompt, vars: ReadonlyMap<string, string>, timeZone: string): string | undefined {
-  const created = Date.parse(thread.created_at);
-  const started = Number.isNaN(created) ? thread.created_at : required(formatWallClock(texts, created, timeZone).split(" · ")[0]);
-  return texts.render("thread", {
-    user: vars.get("user"),
-    char: vars.get("char"),
-    thread: thread.id,
-    home: thread.home,
-    started,
-    starter: thread.started_by_you ? "you" : vars.get("user"),
-    label: thread.label,
-    purpose: thread.purpose,
-  })?.trim();
-}
-
 function pinSection(texts: Texts, pin: string, content: string | undefined): string | undefined {
   const command = pinnedCommand(pin);
   const shown = content?.trimEnd();
   return command === undefined ? texts.render("pinned_file", { path: pin, content: shown }) : texts.render("pinned_command", { command, output: shown });
 }
 
-function threadPinsBlock(texts: Texts, thread: ThreadPrompt): string {
-  const heading = texts.render("thread_pins", { home: thread.id === thread.home ? "yes" : undefined });
+function projectBlock(texts: Texts, thread: ThreadPrompt): string | undefined {
+  const project = thread.overview.here.project;
+  if (project === undefined) return undefined;
+  const heading = texts.render("project", { name: project.name, instructions: project.instructions, files: thread.pins.length === 0 ? undefined : "yes" });
   return [heading, ...thread.pins.map(({ pin, content }) => pinSection(texts, pin, content))].filter((part) => part !== undefined).join("\n\n");
 }
 
@@ -157,9 +142,9 @@ export function buildSystemBlocks(params: SystemParams, timeZone: string = hostZ
     }
     const thread = params.thread;
     if (thread === undefined) return [];
-    const content = section.shore === "thread"
-      ? thread.id === thread.home ? undefined : threadBlock(params.texts, thread, vars, timeZone)
-      : thread.pins.length === 0 ? undefined : threadPinsBlock(params.texts, thread);
+    const content = section.shore === "overview"
+      ? renderOverview(params.texts, thread.overview, params.display_name, timeZone)
+      : projectBlock(params.texts, thread);
     return content === undefined || content === "" ? [] : [{ label: section.shore, content }];
   });
 }
@@ -238,10 +223,6 @@ export function estimateHistoryTokens(
   return messages.reduce((total, message) => total + estimateMessageTokens(message, tier), 0);
 }
 
-const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
-
-const pad2 = (n: number): string => String(n).padStart(2, "0");
-
 function gapPhrase(texts: Texts, gapSecs: number): string {
   return lengthPhrase(texts, Math.max(gapSecs, SECS_PER_HOUR));
 }
@@ -280,39 +261,8 @@ function formatTimeMarker(
   return texts.render("time_later", { gap: gapPhrase(texts, gapSecs), now, ...lastElsewhere(texts, elsewhere, instantMs) });
 }
 
-export function statusesText(texts: Texts, presence: NonNullable<Message["presence"]>, at: number): string {
-  return presence.statuses.flatMap((status) => texts.render("status_item", { status: status.status, length: lengthPhrase(texts, gapSeconds(Date.parse(status.set_at), at)) }) ?? []).join(", ");
-}
-
-export function presenceText(texts: Texts, presence: NonNullable<Message["presence"]>, at: number): string | undefined {
-  if (presence.statuses.length === 0) return texts.render("status_cleared", { length: lengthPhrase(texts, gapSeconds(Date.parse(presence.changed_at), at)) });
-  return texts.render("status", { statuses: statusesText(texts, presence, at) });
-}
-
 export function quoted(text: string): string {
   return text.split("\n").map((line) => line.trim() === "" ? ">" : `> ${line}`).join("\n");
-}
-
-export function respondsToText(texts: Texts, responds: NonNullable<Message["responds_to"]>, timeZone: string): string | undefined {
-  const at = Date.parse(responds.at);
-  return texts.render("responds_to", { feed: responds.feed, at: Number.isNaN(at) ? responds.at : formatWallClock(texts, at, timeZone), quote: quoted(responds.text) });
-}
-
-export function wakeRunningText(texts: Texts, running: NonNullable<Message["wake_running"]>, timeZone: string): string | undefined {
-  const since = formatWallClock(texts, Date.parse(running.started_at), timeZone);
-  const what = { schedule: running.schedule, asked: running.asked === true ? "yes" : undefined };
-  if (running.here === true) return texts.render("wake_running_here", { since, ...what });
-  return running.thread === undefined ? texts.render("wake_running_own_time", { since }) : texts.render("wake_running", { thread: running.thread, since, ...what });
-}
-
-export function formatWallClock(texts: Texts, instantMs: number, timeZone: string): string {
-  const naive = naiveInZone(instantMs, timeZone);
-  const { year, month, day, hour } = partsOf(naive);
-  const d = new Date(naive);
-  const weekday = texts.render("weekday", Object.fromEntries(WEEKDAYS.map((name, index) => [name, index === d.getUTCDay() ? "yes" : undefined])));
-  const hour12 = hour % 12 === 0 ? 12 : hour % 12;
-  const meridiem = hour < 12 ? "AM" : "PM";
-  return `${weekday === undefined ? "" : `${weekday} `}${String(year).padStart(4, "0")}-${pad2(month)}-${pad2(day)} · ${hour12}:${pad2(d.getUTCMinutes())} ${meridiem}`;
 }
 
 function gapSeconds(fromMs: number, toMs: number): number {
@@ -343,7 +293,7 @@ function trimMessages(
   timeZone: string,
   imageTier: ImageTier,
 ): { pm: PromptMessage; source: PromptSource }[] {
-  const selected: { pm: PromptMessage; id: string; ts: string; wake: boolean; setOff: string | undefined; failed: boolean; elsewhere: Message["last_elsewhere"]; running: Message["wake_running"]; told: Message["schedules_told"]; presence: Message["presence"]; responds: Message["responds_to"] }[] = [];
+  const selected: { pm: PromptMessage; id: string; ts: string; wake: boolean; setOff: string | undefined; failed: boolean; elsewhere: Message["last_elsewhere"] }[] = [];
   let usedTokens = 0;
 
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -366,10 +316,6 @@ function trimMessages(
       setOff: msg.wake?.set_off,
       failed: msg.failed !== undefined,
       elsewhere: msg.last_elsewhere,
-      running: msg.wake_running,
-      told: msg.schedules_told,
-      presence: msg.presence,
-      responds: msg.responds_to,
     });
   }
   selected.reverse();
@@ -396,20 +342,13 @@ function trimMessages(
     return pm;
   };
 
-  for (const { pm, id, ts, wake, setOff, failed, elsewhere, running, told, presence, responds } of selected) {
+  for (const { pm, id, ts, wake, setOff, failed, elsewhere } of selected) {
     const currentMs = parseRfc3339(ts);
     const notes: MessageNote[] = [];
 
     if (wake) result.push(addedTurn(noticed(syntheticUserTurn(wakeMarker(texts, currentMs, mode, timeZone, setOff)), [])));
     const written = pm.role === "user" && !isToolLoopMessage(pm.role, pm.content_blocks);
     if (written) noticed(pm, notes);
-    const lead = (text: string | undefined): void => {
-      if (text === undefined) return;
-      pm.content = `${text}\n\n${pm.content}`;
-      pm.content_blocks = [{ type: "text", text }, ...pm.content_blocks];
-      notes.unshift({ place: "start", text });
-    };
-    lead(written && responds !== undefined ? respondsToText(texts, responds, timeZone) : undefined);
 
     const first = pm.content_blocks[0];
     if (written && currentMs !== undefined && first?.type === "text") {
@@ -429,9 +368,6 @@ function trimMessages(
       }
     }
 
-    lead(told === undefined || told.length === 0 ? undefined : told.join("\n"));
-    lead(presence === undefined || currentMs === undefined ? undefined : presenceText(texts, presence, currentMs));
-    lead(running === undefined ? undefined : wakeRunningText(texts, running, timeZone));
     const cut = failed ? texts.render("reply_failed", {}) : undefined;
     if (cut !== undefined) {
       pm.content = `${pm.content}\n\n${cut}`;

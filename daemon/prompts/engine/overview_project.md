@@ -1,0 +1,1 @@
+- {{name}}: {{count}} {{#if one}}thread{{else}}threads{{/if}}{{#if newest}}, newest "{{newest}}"{{#if when}}, {{when}}{{/if}}{{/if}}

@@ -13,7 +13,6 @@ import {
 } from "../config/dirs.ts";
 import { shoreLog } from "../log.ts";
 import { HISTORY_DB_FILE, HistoryStore, type ThreadForkRecord } from "./history_store.ts";
-import { sealedIn } from "./sealed_list.ts";
 import {
   MessageStore,
   serializeMessages,
@@ -22,7 +21,6 @@ import {
 import {
   ThreadError,
   assertThreadId,
-  homeThread,
   moveArchivedAside,
   readThreadsIndex,
   threadRecord,
@@ -151,7 +149,7 @@ async function forkThreadLocked(
     throw new ThreadError("not_found", `no thread ${JSON.stringify(source)} for ${character}`);
   }
   const taken = threadRecord(listed, child);
-  if ((taken !== undefined && (taken.archived === undefined || child === source)) || sealedIn(characterDataDir(data, character), child) !== undefined) {
+  if (taken !== undefined && (taken.archived === undefined || child === source)) {
     throw new ThreadError("exists", `thread ${JSON.stringify(child)} already exists for ${character}`);
   }
   const childDir = threadDataDir(data, character, child);
@@ -197,16 +195,13 @@ async function forkThreadLocked(
   }
   if (options.failAfter === "provenance") throw new Error("injected fork failure after provenance");
 
-  const fromHome = source === homeThread(index);
   const record: ThreadRecord = {
     id: child,
     created_at: marker.created_at,
     compaction: sourceRecord.compaction,
-    ...(sourceRecord.purpose === undefined || fromHome ? {} : { purpose: sourceRecord.purpose }),
-    ...(sourceRecord.pins === undefined ? {} : { pins: sourceRecord.pins }),
+    ...(sourceRecord.project === undefined ? {} : { project: sourceRecord.project }),
     ...(sourceRecord.chat_model === undefined ? {} : { chat_model: sourceRecord.chat_model }),
     ...(sourceRecord.reasoning_effort === undefined ? {} : { reasoning_effort: sourceRecord.reasoning_effort }),
-    ...(sourceRecord.tags === undefined || fromHome ? {} : { tags: sourceRecord.tags }),
     forked_from: {
       fork_id: marker.fork_id,
       source,

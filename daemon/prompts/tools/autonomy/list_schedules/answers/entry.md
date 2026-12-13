@@ -1,2 +1,0 @@
-{{name}} ({{file}}): {{does}}
-  {{status}}

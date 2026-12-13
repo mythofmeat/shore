@@ -1,1 +1,1 @@
-{{file}} is {{size}}; a prompt file can be at most {{limit}}
+{{file}} is {{size}}; one of a project's files can be at most {{limit}}

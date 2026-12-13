@@ -1,1 +1,1 @@
-{{file}} {{reason}}; a prompt file must be text
+{{file}} {{reason}}; a project's files must be text

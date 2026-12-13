@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 
 import { CommandError } from "../src/commands/errors.ts";
 import {
-  favoriteModel, listModels, modelInfo, modelSettings, qualifiedModelName, resetModel, setModelSetting, switchModel, threadEffortValue, type ModelsContext,
+  favoriteModel, listModels, modelInfo, modelSettings, qualifiedModelName, setModelSetting, switchModel, threadEffortValue, type ModelsContext,
 } from "../src/commands/models.ts";
 import { loadConfig } from "../src/config/loader.ts";
 import { addFavorite, characterPreferencesPath, emptyPreferences, globalPreferencesPath, loadPreferences, saveGlobalPreferences } from "../src/config/preferences.ts";
@@ -174,20 +174,9 @@ describe("the roles each model plays", () => {
     expect(listModels(await world(), {}).roles[0]).toEqual({ role: "chat", model: "anthropic:claude-x", source: "first in catalog" });
   });
 
-  test("wakes run on the home thread's model when it has one", async () => {
-    const ada = await world({ character: "ada", chat: "anthropic:claude-x" });
-    expect(listModels({ ...ada, homeThreadModel: "anthropic:claude-y" }, {}).roles).toEqual([
-      { role: "chat", model: "anthropic:claude-x", source: "character" },
-      { role: "wake", model: "anthropic:claude-y", source: "inherits chat" },
-    ]);
-  });
-
-  test("with no chat model at all, wakes have none either", async () => {
+  test("with no chat model at all, chat is the only role and has none", async () => {
     const bare = ["[providers.anthropic]", 'api_key_env = "K"'];
-    expect(listModels(await world({ providers: bare }), {}).roles).toEqual([
-      { role: "chat", model: null, source: null },
-      { role: "wake", model: null, source: null },
-    ]);
+    expect(listModels(await world({ providers: bare }), {}).roles).toEqual([{ role: "chat", model: null, source: null }]);
   });
 });
 
@@ -218,26 +207,15 @@ describe("favoriting a model", () => {
 });
 
 describe("inspecting a model", () => {
-  test("names a model or a role, not both, and shows the settings in effect and where each comes from", async () => {
-    const ctx = await world({ chat: "anthropic:claude-x", lines: ["[wakes]", 'model = "anthropic:claude-y"'] });
-    const both = { code: "invalid_request", message: "name a model or name a role, not both" };
-    expect(refusal(() => modelInfo(ctx, { name: "claude-y", background_task: "wake" }))).toEqual(both);
-    setModelSetting(ctx, { background_task: "wake", key: "max_tool_rounds", value: 3, scope: "global" });
-    const wake = modelInfo(ctx, { background_task: "wake" });
-    expect([wake["qualified_name"], wake["effective_sampler"], wake["scopes"]]).toMatchObject([
-      "anthropic:claude-y", { max_tool_rounds: 3 }, { max_tool_rounds: "global_background", temperature: null },
-    ]);
-    expect(modelInfo(ctx, {})).toMatchObject({ qualified_name: "anthropic:claude-x", effective_sampler: { max_tool_rounds: null } });
+  test("shows the chat model's settings in effect and where each comes from, or a named model's", async () => {
+    const ctx = await world({ chat: "anthropic:claude-x" });
+    setModelSetting(ctx, { key: "max_tool_rounds", value: 3, scope: "global" });
+    expect(modelInfo(ctx, {})).toMatchObject({ qualified_name: "anthropic:claude-x", effective_sampler: { max_tool_rounds: 3 }, scopes: { max_tool_rounds: "global_model" } });
+    expect(modelInfo(ctx, { name: "claude-y" })).toMatchObject({ qualified_name: "anthropic:claude-y", effective_sampler: { max_tool_rounds: null } });
   });
 });
 
-describe("pinning a role to a model", () => {
-  test("a role's pin needs a session that can write the config", async () => {
-    const ctx = await world({ chat: "anthropic:claude-x", configBacked: false });
-    expect(refusal(() => switchModel(ctx, { background_task: "wake", name: "claude-y" })))
-      .toEqual({ code: "internal_error", message: "background model changes need a config-backed session" });
-  });
-
+describe("naming a model", () => {
   test("a model is qualified as the catalog knows it, hidden or not", async () => {
     expect(qualifiedModelName(await world(), "claude-z")).toBe("anthropic:claude-z");
   });
@@ -255,13 +233,6 @@ describe("choosing the character's model", () => {
       target: "character", active: "anthropic:claude-z", qualified_name: "anthropic:claude-z", provider: "anthropic", model_id: "claude-z", changed: true,
     });
     expect(switchModel({ ...ada, thread: "side", threadModel: "anthropic:claude-y" }, { name: "claude-x" })).toMatchObject({ shadowed_by_thread: "side" });
-  });
-
-  test("resetting the model wakes run on leaves the character's pick alone", async () => {
-    const ada = await world({ character: "ada", chat: "anthropic:claude-x" });
-    switchModel(ada, { name: "claude-y" });
-    expect(resetModel(ada, { background_task: "wake" })).toMatchObject({ target: "role", role: "wake", cleared: [] });
-    expect(switchModel(ada, {}).active).toBe("anthropic:claude-y");
   });
 
   test("a character's preferences that can't be read or written are refused saying why", async () => {
@@ -300,27 +271,26 @@ describe("model settings", () => {
     expect(detail(ada).saved_character).toBeNull();
   });
 
-  test("the overview lists what was saved for a role by key, and a role that can't be resolved says why", async () => {
-    const ada = await world({ character: "ada", chat: "anthropic:claude-x", lines: ["[wakes]", 'model = "nowhere:nothing"'] });
+  test("the overview lists what was saved for the chat model by key", async () => {
+    const ada = await world({ character: "ada", chat: "anthropic:claude-x" });
     setModelSetting(ada, { key: "max_output_tokens", value: 2000, scope: "global" });
     setModelSetting(ada, { key: "max_tool_rounds", value: 4 });
     setModelSetting(ada, { key: "cache_ttl", value: "5m" });
     setModelSetting(ada, { key: "cache_keepalive_pings", value: 3 });
     const roles = overview(ada).roles;
     expect(roles[0]).toEqual({
-      role: "chat", flag: "--chat", model: "anthropic:claude-x", source: "character", inherited: false, error: null,
+      role: "chat", model: "anthropic:claude-x", source: "character", error: null,
       settings: [
         { key: "cache_keepalive_pings", value: 3, scope: "character" }, { key: "cache_ttl", value: "5m", scope: "character" },
         { key: "max_output_tokens", value: 2000, scope: "global" }, { key: "max_tool_rounds", value: 4, scope: "character" },
       ],
     });
-    expect(roles.slice(1)).toEqual([{ role: "wake", flag: "--wake", model: null, source: "wakes.model", inherited: false, settings: [], error: 'model "nowhere:nothing" not found in static catalog or discovered models' }]);
+    expect(roles).toHaveLength(1);
   });
 
-  test("with no chat model at all, the overview still shows the chat role, and the wake role that inherits it says why it has none", async () => {
+  test("with no chat model at all, the overview still shows the chat role and says why it has none", async () => {
     const bare = await world({ providers: ["[providers.anthropic]", 'api_key_env = "K"'] });
-    const none = { model: null, source: null, inherited: true, settings: [], error: "No model specified and no active model set" };
-    expect(overview(bare)).toEqual({ overview: true, character: null, inherited_count: 0, roles: [{ role: "chat", flag: "--chat", ...none }, { role: "wake", flag: "--wake", ...none }] });
+    expect(overview(bare)).toEqual({ overview: true, character: null, roles: [{ role: "chat", model: null, source: null, settings: [], error: "No model specified and no active model set" }] });
   });
 
   test("with no character the overview shows the global settings", async () => {

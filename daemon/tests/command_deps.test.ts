@@ -83,10 +83,6 @@ test("the commands' dependencies hand each command the runtime's parts, with the
     deps.threadsChanged?.("ada", "side");
     expect(emitted).toEqual([{ type: "threads_changed", character: "ada", thread: "side" }]);
 
-    const status = spyOn(runtime.triggers, "statusChanged");
-    await deps.presenceChanged?.();
-    expect(status).toHaveBeenCalledTimes(1);
-
     const noted = spyOn(runtime.historyIndex, "noteMutation");
     deps.historyIndex?.noteMutation?.("ada");
     expect(noted.mock.calls).toEqual([["ada"]]);
@@ -381,19 +377,22 @@ test("reloading the runtime's config hands autonomy each character's config as i
     const deps = buildCommandPathDeps(assembly);
     autonomy.ensureState("ada", runtime.registry.effectiveConfig("ada"));
     await autonomy.settled("ada");
-    const withIdleWakes = (wakes: number): LoadedConfig => {
+    const withMinTurns = (turns: number): LoadedConfig => {
       const config = runtime.registry.globalConfig();
-      return { ...config, app: { ...config.app, wakes: { ...config.app.wakes, max_idle_wakes: wakes } } };
+      return { ...config, app: { ...config.app, compaction: { ...config.app.compaction, min_turns: turns } } };
     };
-    deps.dispatchRuntime.setEffectiveConfig("ada", withIdleWakes(7));
-    expect(runtime.registry.effectiveConfig("ada").app.wakes.max_idle_wakes).toBe(7);
-    deps.dispatchRuntime.reloadRuntimeConfig(withIdleWakes(7));
+    const handed = spyOn(runtime.autonomy, "setRunnerConfig");
+    const lastHanded = (): unknown => handed.mock.calls.filter(([character]) => character === "ada").at(-1)?.[1].minTurns;
+    deps.dispatchRuntime.setEffectiveConfig("ada", withMinTurns(7));
+    expect(runtime.registry.effectiveConfig("ada").app.compaction.min_turns).toBe(7);
+    deps.dispatchRuntime.reloadRuntimeConfig(withMinTurns(7));
     await autonomy.settled("ada");
-    expect(runtime.autonomy.status("ada")?.max_idle_wakes).toBe(7);
-    runtime.registry.setRuntimeEffectiveConfig("ada", withIdleWakes(9));
-    deps.runtime.reloadRuntimeConfig(withIdleWakes(9));
+    expect(lastHanded()).toBe(7);
+    runtime.registry.setRuntimeEffectiveConfig("ada", withMinTurns(9));
+    deps.runtime.reloadRuntimeConfig(withMinTurns(9));
     await autonomy.settled("ada");
-    expect(runtime.autonomy.status("ada")?.max_idle_wakes).toBe(9);
+    expect(lastHanded()).toBe(9);
+    handed.mockRestore();
   });
 });
 
@@ -443,12 +442,14 @@ describe("applying a reloaded config", () => {
       await writeFile(join(configDir, "characters", "bo", "workspace", "SOUL.md"), "Bo");
       await writeFile(join(configDir, ".env"), `${PROBE}=applied\n`);
       setSubscriptionProviders([]);
-      const summary = await applyReloadedConfig(assembly, await load("[wakes]\nmax_idle_wakes = 7\n"));
+      const handed = spyOn(runtime.autonomy, "setRunnerConfig");
+      const summary = await applyReloadedConfig(assembly, await load("[compaction]\nmin_turns = 7\n"));
       await autonomy.settled("ada");
       expect(summary).toEqual({ characterDiscoveryChanged: true, droppedEngines: 0 });
-      expect([process.env[PROBE], DEFAULT_SUBSCRIPTION_PROVIDERS.map((provider) => isSubscriptionProvider(provider)), runtime.historyIndex.registeredCharacters().sort(), runtime.autonomy.status("ada")?.max_idle_wakes]).toEqual([
+      expect([process.env[PROBE], DEFAULT_SUBSCRIPTION_PROVIDERS.map((provider) => isSubscriptionProvider(provider)), runtime.historyIndex.registeredCharacters().sort(), handed.mock.calls.filter(([character]) => character === "ada").at(-1)?.[1].minTurns]).toEqual([
         "applied", DEFAULT_SUBSCRIPTION_PROVIDERS.map(() => true), ["ada", "bo"], 7,
       ]);
+      handed.mockRestore();
       await runtime.registry.getOrCreate("bo", "main");
       await rm(join(configDir, "characters", "bo"), { recursive: true });
       expect(await applyReloadedConfig(assembly, await load(""))).toEqual({ characterDiscoveryChanged: true, droppedEngines: 1 });

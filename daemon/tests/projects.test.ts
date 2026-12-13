@@ -1,0 +1,265 @@
+import { describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import {
+  changeProjects, cleanProjectName, findProject, MAX_PROJECT_FILES, MAX_PROJECT_NAME_LENGTH, newProjectId, pinnedCommand, ProjectError, projectErrorText, projectFiles,
+  projectsFile, readProjects, refuseCommandFiles, requireLiveProject, requireProject, resolveProjectFiles, withNewProject, withProjectEdit, writeProjects,
+  type LocateFiles, type ProjectChange, type ProjectRecord, type ProjectsIndex,
+} from "../src/engine/projects.ts";
+import { Texts } from "../src/texts/texts.ts";
+import { testTmp } from "./support/tmp.ts";
+
+const NOW = "2026-11-18T14:30:00.000Z";
+const LATER = "2026-11-19T09:00:00.000Z";
+
+function project(id: string, name: string, extra: Partial<ProjectRecord> = {}): ProjectRecord {
+  return { id, name, created_at: NOW, created_by: "user", history: [{ at: NOW, by: "user", made: true }], ...extra };
+}
+
+function index(...projects: ProjectRecord[]): ProjectsIndex {
+  return { version: 1, projects };
+}
+
+function refusal(run: () => unknown): { kind: string; message: string; name: string | undefined } | undefined {
+  try {
+    run();
+  } catch (error) {
+    if (!(error instanceof ProjectError)) throw error;
+    return { kind: error.kind, message: error.message, name: error.text?.name };
+  }
+  return undefined;
+}
+
+async function refusedAsync(run: () => Promise<unknown>): Promise<{ kind: string; message: string; name: string | undefined } | undefined> {
+  try {
+    await run();
+  } catch (error) {
+    if (!(error instanceof ProjectError)) throw error;
+    return { kind: error.kind, message: error.message, name: error.text?.name };
+  }
+  return undefined;
+}
+
+describe("a project's name", () => {
+  test("is trimmed with its runs of space made one, and refused when empty, too long or holding a control character", () => {
+    expect([cleanProjectName("  Garden \t  plans\n "), cleanProjectName("x".repeat(MAX_PROJECT_NAME_LENGTH)).length]).toEqual(["Garden plans", 80]);
+    expect(refusal(() => cleanProjectName(" \n\t "))).toEqual({ kind: "invalid_name", name: "projects_name_empty", message: "Give the project a name." });
+    expect(refusal(() => cleanProjectName("x".repeat(MAX_PROJECT_NAME_LENGTH + 1)))).toEqual({ kind: "invalid_name", name: "projects_name_long", message: "A project's name can be at most 80 characters." });
+    expect(refusal(() => cleanProjectName("a\u0007b"))).toEqual({ kind: "invalid_name", name: "projects_name_control", message: "A project's name can't have control characters in it." });
+    expect(cleanProjectName(`  ${"x".repeat(MAX_PROJECT_NAME_LENGTH)}  `).length).toBe(MAX_PROJECT_NAME_LENGTH);
+  });
+
+  test("gives its id: lower case letters and digits joined by dashes, at most 48 long, and numbered past an id in use", () => {
+    expect([
+      newProjectId(index(), "Garden Plans!"), newProjectId(index(), "--Café  über--"), newProjectId(index(), "日本"), newProjectId(index(), "   "),
+      newProjectId(index(), `${"a".repeat(47)} b c`), newProjectId(index(), "A1_b2"),
+    ]).toEqual(["garden-plans", "cafe-uber", "project", "project", "a".repeat(47), "a1-b2"]);
+    expect(newProjectId(index(project("garden", "Garden"), project("garden-2", "Garden 2")), "garden")).toBe("garden-3");
+    expect(newProjectId(index(project("garden-2", "Other")), "Garden")).toBe("garden");
+  });
+});
+
+describe("finding a project", () => {
+  const kept = index(project("garden", "Lawn"), project("lawn", "Garden"), project("old", "Old things", { archived: NOW }));
+
+  test("is by its id first, and then by its name in any case, with the space around either ignored", () => {
+    expect([findProject(kept, " lawn ")?.id, findProject(kept, "garden")?.id, findProject(kept, "OLD THINGS")?.id, findProject(kept, "Lawn")?.id, findProject(kept, "nope")]).toEqual([
+      "lawn", "garden", "old", "garden", undefined,
+    ]);
+  });
+
+  test("refuses one there isn't, and an archived one where a live one is needed, naming it", () => {
+    expect(requireProject(kept, "old").id).toBe("old");
+    expect(refusal(() => requireProject(kept, " nope "))).toEqual({ kind: "not_found", name: "projects_not_found", message: "You have no project \"nope\"." });
+    expect(requireLiveProject(kept, "Lawn").id).toBe("garden");
+    expect(refusal(() => requireLiveProject(kept, "old"))).toMatchObject({ kind: "archived", name: "projects_archived" });
+    let thrown: unknown;
+    try {
+      requireLiveProject(kept, "old");
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown instanceof Error ? thrown.name : undefined).toBe("ProjectError");
+    try {
+      requireLiveProject(kept, "old");
+    } catch (error) {
+      expect(projectErrorText(new Texts(), error as ProjectError, { user: "Mara", project: "ignored" })).toBe("\"Old things\" is archived, so it can't be changed or used. Only Mara can bring it back.");
+    }
+    expect(projectErrorText(new Texts(), new ProjectError("invalid_files", "plain words"))).toBe("plain words");
+  });
+});
+
+describe("a project's files", () => {
+  test("are paths in the workspace, made plain, or commands after a !, each kept once", () => {
+    expect(projectFiles([" notes/plan.md ", "/workspace/./notes//plan.md", "a\\b.md", "!  git log -3 ", "! git log -3", "!date"])).toEqual(["notes/plan.md", "a/b.md", "!git log -3", "!date"]);
+    expect([pinnedCommand("!git status"), pinnedCommand("!"), pinnedCommand("notes.md"), pinnedCommand(" !x")]).toEqual(["git status", "", undefined, undefined]);
+  });
+
+  test("refuse a command with nothing in it or over more than one line, an empty path, one leaving the workspace, and a file whose name starts with !", () => {
+    expect([
+      refusal(() => projectFiles(["!   "])), refusal(() => projectFiles(["!ls\nrm x"])), refusal(() => projectFiles(["!ls\0"])), refusal(() => projectFiles(["!ls\rx"])),
+      refusal(() => projectFiles(["./"])), refusal(() => projectFiles(["notes/../../etc"])), refusal(() => projectFiles(["notes/!x"])), refusal(() => projectFiles(["/!x"])),
+    ].map((each) => each?.message)).toEqual([
+      "a command in the project's files has nothing after its !",
+      "the command \"!ls\\nrm x\" in the project's files must be a single line",
+      "the command \"!ls\\u0000\" in the project's files must be a single line",
+      "the command \"!ls\\rx\" in the project's files must be a single line",
+      "one of the project's files has an empty path",
+      "the file \"notes/../../etc\" leaves the workspace",
+      undefined,
+      "!x can't be one of a project's files, because one that starts with ! is a command",
+    ]);
+    expect(projectFiles(["notes/!x"])).toEqual(["notes/!x"]);
+  });
+
+  test("are at most twenty, counted after repeats are dropped", () => {
+    const twenty = Array.from({ length: MAX_PROJECT_FILES }, (_, n) => `f${String(n)}.md`);
+    expect(projectFiles([...twenty, "f0.md"])).toEqual(twenty);
+    expect(refusal(() => projectFiles([...twenty, "!date"]))).toEqual({ kind: "invalid_files", name: "projects_files_too_many", message: "a project can have at most 20 files" });
+  });
+
+  test("a command that wasn't there before is refused to a character without bash, naming each one", () => {
+    expect(refuseCommandFiles(["a.md", "!date"], ["!date"])).toBeUndefined();
+    expect(refuseCommandFiles(["a.md"], [])).toBeUndefined();
+    expect(refusal(() => refuseCommandFiles(["!date", "!ls", "a.md", "!pwd"], ["!date"]))).toEqual({
+      kind: "invalid_files", name: "projects_files_no_bash",
+      message: "nothing changed, because a command in the project's files runs in a shell and you have no bash tool: !ls, !pwd",
+    });
+  });
+
+  test("are looked for in the workspace, links and commands included, and kept in the order given", async () => {
+    const asked: string[][] = [];
+    const locate: LocateFiles = async (files) => {
+      asked.push(files);
+      return { paths: files.map((file) => file.startsWith("[[") ? `found/${file.slice(2, -2)}.md` : `/workspace/${file}`), problems: [] };
+    };
+    expect(await resolveProjectFiles(new Texts(), [" [[plan]] ", "!date", "./notes/a.md", "! ls "], locate, [])).toEqual(["found/plan.md", "!date", "notes/a.md", "!ls"]);
+    expect(asked).toEqual([["[[plan]]", "notes/a.md"]]);
+    expect(await resolveProjectFiles(new Texts(), ["!date"], locate, [])).toEqual(["!date"]);
+    expect(asked.at(-1)).toEqual([]);
+  });
+
+  test("that can't be loaded are all named together, one alone said as a file, and nothing changes", async () => {
+    const locate: LocateFiles = async (files) => ({ paths: files.filter((file) => file !== "gone.md"), problems: files.includes("gone.md") ? ["gone.md doesn't exist"] : [] });
+    const one = await refusedAsync(() => resolveProjectFiles(new Texts(), ["gone.md", "a.md"], locate, []));
+    expect(one).toEqual({ kind: "invalid_files", name: "projects_files_unloadable", message: "nothing changed, because a file can't be loaded:\n- gone.md doesn't exist" });
+    const many = await refusedAsync(() => resolveProjectFiles(new Texts(), ["../out", "gone.md", "SOUL.md", "a.md", "workspace/SOUL.md"], locate, ["SOUL.md"]));
+    expect(many?.message).toBe([
+      "nothing changed, because these files can't be loaded:",
+      "- the file \"../out\" leaves the workspace",
+      "- gone.md doesn't exist",
+      "- SOUL.md is already in every thread's prompt",
+      "- SOUL.md is already in every thread's prompt",
+    ].join("\n"));
+  });
+});
+
+describe("making a project", () => {
+  test("keeps its cleaned name, its id, and only the instructions and files it was given, and records who made it", () => {
+    const first = project("garden", "Garden");
+    const made = withNewProject(index(first), { name: "  Garden   two ", instructions: "  Keep it short. ", files: ["a.md", "!date"], by: "character" }, NOW);
+    expect(made).toEqual({
+      index: index(first, made.project),
+      project: {
+        id: "garden-two", name: "Garden two", instructions: "Keep it short.", files: ["a.md", "!date"], created_at: NOW, created_by: "character",
+        history: [{ at: NOW, by: "character", made: true }],
+      },
+    });
+    expect(Object.keys(withNewProject(index(), { name: "Bare", instructions: "  ", files: [], by: "user" }, NOW).project)).toEqual(["id", "name", "created_at", "created_by", "history"]);
+    expect(Object.keys(withNewProject(index(), { name: "Bare", by: "user" }, NOW).project)).toEqual(["id", "name", "created_at", "created_by", "history"]);
+    expect(withNewProject(index(), { name: "Kept", by: "user", archived: LATER }, NOW).project.archived).toBe(LATER);
+  });
+
+  test("refuses a name another project has, in any case", () => {
+    expect(refusal(() => withNewProject(index(project("lawn", "Garden")), { name: "GARDEN", by: "user" }, NOW))).toEqual({
+      kind: "exists", name: "projects_exists", message: "There is already a project called \"Garden\".",
+    });
+  });
+});
+
+describe("editing a project", () => {
+  const garden = project("garden", "Garden", { instructions: "Be brief.", files: ["a.md", "b.md"] });
+  const other = project("lawn", "Lawn");
+  const kept = index(garden, other);
+
+  test("records each change by who made it, and changes nothing else", () => {
+    const edited = withProjectEdit(kept, "Garden", { name: " Big   garden ", instructions: "Be thorough.", files: ["b.md", "c.md"] }, "character", LATER);
+    const changes: ProjectChange[] = [
+      { at: LATER, by: "character", renamed: "Big garden" },
+      { at: LATER, by: "character", instructions: "changed" },
+      { at: LATER, by: "character", added: ["c.md"], removed: ["a.md"] },
+    ];
+    expect(edited).toEqual({
+      index: index(edited.project, other),
+      project: { ...garden, name: "Big garden", instructions: "Be thorough.", files: ["b.md", "c.md"], history: [...garden.history, ...changes] },
+      changes,
+    });
+  });
+
+  test("records nothing for a name, instructions or files the same as before, and a new order of the same files is a change of its own", () => {
+    expect(withProjectEdit(kept, "garden", { name: "Garden", instructions: " Be brief. ", files: ["a.md", "b.md"] }, "user", LATER).changes).toEqual([]);
+    expect(withProjectEdit(kept, "garden", {}, "user", LATER)).toEqual({ index: index({ ...garden }, other), project: garden, changes: [] });
+    expect(withProjectEdit(kept, "garden", { files: ["b.md", "a.md"] }, "user", LATER).changes).toEqual([{ at: LATER, by: "user", added: [], removed: [] }]);
+  });
+
+  test("sets, clears and changes instructions, and clears files when given none", () => {
+    const bare = index(project("bare", "Bare"));
+    expect(withProjectEdit(bare, "bare", { instructions: "New." }, "user", LATER)).toMatchObject({ project: { instructions: "New." }, changes: [{ instructions: "set" }] });
+    const cleared = withProjectEdit(kept, "garden", { instructions: null, files: [] }, "user", LATER);
+    expect([Object.keys(cleared.project), cleared.changes]).toEqual([
+      ["id", "name", "created_at", "created_by", "history"],
+      [{ at: LATER, by: "user", instructions: "cleared" }, { at: LATER, by: "user", added: [], removed: ["a.md", "b.md"] }],
+    ]);
+    expect(withProjectEdit(kept, "garden", { instructions: "  " }, "user", LATER).changes).toEqual([{ at: LATER, by: "user", instructions: "cleared" }]);
+    expect(withProjectEdit(bare, "bare", { instructions: null }, "user", LATER).changes).toEqual([]);
+  });
+
+  test("refuses a name another project has, but not its own in another case", () => {
+    expect(refusal(() => withProjectEdit(kept, "garden", { name: "lawn" }, "user", LATER))?.message).toBe("There is already a project called \"Lawn\".");
+    expect(withProjectEdit(kept, "garden", { name: "GARDEN" }, "user", LATER).changes).toEqual([{ at: LATER, by: "user", renamed: "GARDEN" }]);
+  });
+
+  test("archives and brings back, and an archived project can only be brought back", () => {
+    const archived = withProjectEdit(kept, "garden", { archived: true }, "user", LATER);
+    expect([archived.project.archived, archived.changes]).toEqual([LATER, [{ at: LATER, by: "user", archived: true }]]);
+    expect(withProjectEdit(kept, "garden", { archived: false }, "user", LATER).changes).toEqual([]);
+    expect(refusal(() => withProjectEdit(archived.index, "garden", { name: "New" }, "user", LATER))?.kind).toBe("archived");
+    expect(refusal(() => withProjectEdit(archived.index, "garden", { archived: true }, "user", LATER))?.kind).toBe("archived");
+    const back = withProjectEdit(archived.index, "garden", { archived: false, name: "Back" }, "user", NOW);
+    expect([back.project.archived, back.project.name, back.changes]).toEqual([undefined, "Back", [{ at: NOW, by: "user", renamed: "Back" }, { at: NOW, by: "user", archived: false }]]);
+    expect(refusal(() => withProjectEdit(kept, "nope", {}, "user", LATER))?.kind).toBe("not_found");
+  });
+});
+
+describe("the projects file", () => {
+  test("lives in the character's folder, and reads as empty when missing or unreadable", async () => {
+    const data = await mkdtemp(testTmp("projects-"));
+    expect(projectsFile(data, "ada")).toBe(join(data, "ada", "projects.json"));
+    expect(readProjects(data, "ada")).toEqual(index());
+    await mkdir(join(data, "ada"), { recursive: true });
+    for (const body of ["{", "null", "[]", "{\"projects\": 3}"]) {
+      await writeFile(projectsFile(data, "ada"), body);
+      expect(readProjects(data, "ada")).toEqual(index());
+    }
+  });
+
+  test("keeps only projects with an id, a name and a history", async () => {
+    const data = await mkdtemp(testTmp("projects-"));
+    const good = project("garden", "Garden");
+    writeProjects(data, "ada", { version: 1, projects: [good, { id: 3, name: "x", history: [] }, { id: "x", name: 3, history: [] }, { id: "x", name: "x" }, null, "x"] as unknown as ProjectRecord[] });
+    expect(readProjects(data, "ada")).toEqual(index(good));
+  });
+
+  test("is written as indented JSON ending in a newline, and changes made at once are each kept", async () => {
+    const data = await mkdtemp(testTmp("projects-"));
+    writeProjects(data, "ada", index());
+    expect(await readFile(projectsFile(data, "ada"), "utf8")).toBe("{\n  \"version\": 1,\n  \"projects\": []\n}\n");
+    const add = (name: string) => changeProjects(data, "ada", (current) => {
+      const made = withNewProject(current, { name, by: "user" }, NOW);
+      return { index: made.index, value: made.project.id };
+    });
+    expect(await Promise.all([add("One"), add("Two"), add("one!")])).toEqual(["one", "two", "one-2"]);
+    expect(readProjects(data, "ada").projects.map((each) => each.name)).toEqual(["One", "Two", "one!"]);
+  });
+});

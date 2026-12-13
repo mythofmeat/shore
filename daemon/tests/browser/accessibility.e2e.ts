@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { createCharacter, PASSWORD, send } from "./helpers.ts";
+import { createCharacter, createProject, PASSWORD, send } from "./helpers.ts";
 import { SETTINGS_PAGES } from "../../src/browser/app/routing.ts";
 import { THEME_STORAGE_KEY } from "../../src/browser/theme.ts";
 
@@ -36,6 +36,26 @@ for (const theme of ["default", "fog"]) {
     await createCharacter(page, "wren");
     await send(page, "hello there");
     await check("chat");
+    await page.getByRole("button", { name: "New thread", exact: true }).click();
+    await expect(page.locator(".empty-title")).toHaveText("New thread with wren");
+    await check("new thread page");
+    await send(page, "a thread to archive");
+    await expect(page.locator(".topbar-thread")).toHaveText("a thread to archive");
+    await page.getByRole("button", { name: "Thread options" }).click();
+    await page.getByRole("menuitem", { name: "Archive…" }).click();
+    await page.getByRole("dialog", { name: "Archive “a thread to archive”?" }).getByRole("button", { name: "Archive", exact: true }).click();
+    await expect(page.locator(".topbar-thread")).toHaveText("main");
+    await createProject(page, "Garden");
+    await check("project page");
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Edit Garden" })).toBeVisible();
+    await check("project dialog");
+    await page.keyboard.press("Escape");
+    for (const [hash, title] of [["#activity", "Activity"], ["#archived", "Archived"]] as const) {
+      await page.goto(`${new URL(page.url()).pathname}${hash}`);
+      await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
+      await check(title);
+    }
     for (const { id, label } of SETTINGS_PAGES) {
       await page.goto(`${new URL(page.url()).pathname}#settings/${id}`);
       await expect(page.getByRole("heading", { name: label, level: 1 })).toBeVisible();

@@ -6,7 +6,6 @@ import { join } from "node:path";
 
 import { archiveKey, threadDataDir } from "../src/config/dirs.ts";
 import { HISTORY_DB_FILE, HistoryStore, type SegmentEntry } from "../src/engine/history_store.ts";
-import { sealThread } from "../src/engine/sealed.ts";
 import { createThread, readThreadsIndex, writeThreadsIndex } from "../src/engine/threads.ts";
 import { recordAttempt, removeMark, setMark, type AttemptAsked, type MarkInput } from "../src/engine/marks.ts";
 import { serializeMessages } from "../src/engine/message_store.ts";
@@ -17,7 +16,6 @@ import { HistoryIndexService, type HistoryIndexRegistration } from "../src/memor
 import { shoreLog } from "../src/log.ts";
 import { conversationOf, forgetThreadState, writeConversation } from "../src/storage/conversations.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
-import { insertEvent, withStorage } from "../src/storage/store.ts";
 import { Texts, useCharacterTexts } from "../src/texts/texts.ts";
 import { required } from "../src/util/required.ts";
 import { handlesUnder } from "./support/handles.ts";
@@ -232,18 +230,18 @@ describe("what the chat logs hold", () => {
     expect(messageText(message("u2", "a picture", 1, { images: [{ path: kept, name: "lamp.png" }] }), new Texts())).toBe(`[picture: ${kept}]\na picture`);
   });
 
-  test("lists the threads, and a sealed thread by its label and opening time, holding nothing said in it until it opens", async () => {
+  test("lists the threads, the home first and a thread an alarm woke marked as a wake with its note, and when each was last written to by the user", async () => {
     const w = await archive();
     await createThread(w.data, "frank", "ring", "2026-11-01T00:00:00Z");
+    await createThread(w.data, "frank", "lamp", "2026-11-01T00:00:00Z", { wake: { alarm: 3, note: "Trim the lamp.", at: "2026-11-01T09:00:00Z", set: "2026-10-31T09:00:00Z" }, created_by: "character" });
     w.live("ring", [message("u1", "a ring", 0)]);
     await w.refresh();
     expect(record(w, "ring")).toEqual([["message", null, "u1", "a ring"]]);
-    await sealThread(w.data, "frank", { id: "gift", label: "Something for you", unsealAt: Date.parse("2026-12-24T08:00:00Z") }, Date.parse("2026-11-01T00:00:00Z"));
-    w.live("gift", [message("u2", "a secret", 1)]);
-    await w.refresh();
-    expect(w.rows("SELECT id, kind FROM threads ORDER BY id")).toEqual([{ id: "main", kind: "home" }, { id: "ring", kind: null }]);
-    expect(w.rows("SELECT id, label, unseal_at FROM sealed")).toEqual([{ id: "gift", label: "Something for you", unseal_at: "2026-12-24 08:00:00" }]);
-    expect(w.rows("SELECT count(*) AS n FROM entries WHERE thread = 'gift'")).toEqual([{ n: 0 }]);
+    expect(w.rows("SELECT id, kind, created_by, wake_note FROM threads ORDER BY id")).toEqual([
+      { id: "lamp", kind: "wake", created_by: "character", wake_note: "Trim the lamp." },
+      { id: "main", kind: "home", created_by: null, wake_note: null },
+      { id: "ring", kind: null, created_by: null, wake_note: null },
+    ]);
     expect(w.rows("SELECT last_user_message_at FROM threads WHERE id = 'ring'")).toEqual([{ last_user_message_at: "2026-11-01 09:00:00" }]);
   });
 
@@ -286,15 +284,14 @@ describe("what the chat logs hold", () => {
     expect(statSync(w.indexPath).mode & 0o777).toBe(0o644);
   });
 
-  test("says whether anything changed: what was said, the thread list, the ledger or the wake log", async () => {
+  test("says whether anything changed: what was said, the thread list or the ledger", async () => {
     const w = await archive();
     w.live("main", [message("u1", "one", 0)]);
     expect(await w.refresh()).toBe(true);
     expect(await w.refresh()).toBe(false);
     w.live("main", [message("u1", "one", 0), message("a1", "two", 1)]);
     expect(await w.refresh()).toBe(true);
-    await sealThread(w.data, "frank", { id: "gift", label: "For you", unsealAt: Date.parse("2099-12-24T08:00:00Z") }, Date.parse("2026-11-01T00:00:00Z"));
-    w.put("gift", 0, [message("u9", "a secret", 0)]);
+    await createThread(w.data, "frank", "gift", "2026-11-01T00:00:00Z");
     expect(await w.refresh()).toBe(true);
     expect(await w.refresh()).toBe(false);
     ledgerFor(w.ref.dbPath)?.record({
@@ -303,54 +300,6 @@ describe("what the chat logs hold", () => {
     }, () => new Date("2026-11-01T09:00:00Z"));
     expect(await w.refresh()).toBe(true);
     expect(await w.refresh()).toBe(false);
-    withStorage(w.data, (db) => { insertEvent(db, { character: "frank", kind: "wake", timestamp: "2026-11-01T09:00:00Z", content: JSON.stringify({ kind: "fired", detail: "Trim the lamp." }) }); });
-    expect(await w.refresh()).toBe(true);
-    expect(await w.refresh()).toBe(false);
-  });
-
-  test("holds the wake log's events, passing over any it can't make out", async () => {
-    const w = await archive();
-    withStorage(w.data, (db) => {
-      for (const content of [
-        JSON.stringify({ kind: "fired", detail: "Trim the lamp." }), "not json", JSON.stringify({ kind: "fired" }), JSON.stringify({ detail: "no kind" }),
-        JSON.stringify({ kind: 3, detail: "a number" }), JSON.stringify({ kind: "fired", detail: 4 }),
-      ]) insertEvent(db, { character: "frank", kind: "wake", timestamp: "2026-11-01T09:00:00Z", content });
-      insertEvent(db, { character: "ada", kind: "wake", timestamp: "2026-11-01T09:00:00Z", content: JSON.stringify({ kind: "fired", detail: "Not frank's." }) });
-    });
-    await w.refresh();
-    expect(w.rows("SELECT at, kind, detail FROM wake_events")).toEqual([{ at: "2026-11-01 09:00:00", kind: "fired", detail: "Trim the lamp." }]);
-  });
-
-  test("lets go of a wake log event no longer stored, as when its wake is deleted or it is past keeping, and counts that as a change", async () => {
-    const w = await archive();
-    const fired = (detail: string) => ({ character: "frank", kind: "wake", timestamp: "2026-11-01T09:00:00Z", content: JSON.stringify({ kind: "fired", detail }) });
-    withStorage(w.data, (db) => {
-      for (const detail of ["Trim the lamp.", "Feed the cat.", "Wind the clock."]) insertEvent(db, fired(detail));
-      insertEvent(db, { ...fired("Not frank's."), character: "ada" });
-    });
-    await w.refresh();
-    withStorage(w.data, (db) => db.run("DELETE FROM events WHERE id = (SELECT id FROM events WHERE character = 'frank' ORDER BY id LIMIT 1 OFFSET 1)"));
-    expect(await w.refresh()).toBe(true);
-    expect(w.rows("SELECT detail FROM wake_events ORDER BY id")).toEqual([{ detail: "Trim the lamp." }, { detail: "Wind the clock." }]);
-    expect(await w.refresh()).toBe(false);
-    withStorage(w.data, (db) => db.run("DELETE FROM events WHERE character = 'frank'"));
-    expect(await w.refresh()).toBe(true);
-    expect(w.rows("SELECT detail FROM wake_events")).toEqual([]);
-  });
-
-  test("a thread sealed after it was taken in is forgotten, and the list of sealed threads is replaced whole", async () => {
-    const w = await archive();
-    w.put("gift", 0, [message("u1", "a secret", 0)]);
-    await w.refresh();
-    expect(record(w, "gift")).toEqual([["message", 0, "u1", "a secret"]]);
-    await sealThread(w.data, "frank", { id: "gift", label: "For you", unsealAt: Date.parse("2099-12-24T08:00:00Z") }, Date.parse("2026-11-01T00:00:00Z"));
-    await w.refresh();
-    await sealThread(w.data, "frank", { id: "ring", label: "A ring", unsealAt: Date.parse("2099-12-25T08:00:00Z") }, Date.parse("2026-11-01T00:00:00Z"));
-    await w.refresh();
-    expect(w.rows("SELECT count(*) AS n FROM entries WHERE thread = 'gift'")).toEqual([{ n: 0 }]);
-    expect(w.rows("SELECT thread FROM conversations")).toEqual([]);
-    expect(w.rows("SELECT thread FROM sources WHERE thread = 'gift'")).toEqual([]);
-    expect(w.rows("SELECT id FROM sealed ORDER BY id")).toEqual([{ id: "gift" }, { id: "ring" }]);
   });
 
   test("a message archived in two conversations is held once, in the first", async () => {
@@ -520,7 +469,7 @@ describe("what the user thought of the character's replies", () => {
     expect(w.rows("SELECT effort, attempt FROM usage")).toEqual([{ effort: "high", attempt: "at_2" }, { effort: "low", attempt: "at_2" }]);
   });
 
-  test("each like and dislike, on a whole attempt or on words in it, with the attempt it is on, and none the character can't read the attempt of, or from a sealed thread or another character", async () => {
+  test("each like and dislike, on a whole attempt or on words in it, with the attempt it is on, and none the character can't read the attempt of, or from another character", async () => {
     const w = await archive();
     w.live("main", twoTries());
     asked(w, "main", "at_2", "with_reason", "at_1");
@@ -528,9 +477,6 @@ describe("what the user thought of the character's replies", () => {
     marked(w, "main", "at_2", { kind: "like", phrase: "Second" }, 31);
     marked(w, "main", "at_2", { kind: "dislike", phrase: "try" }, 32, "ada");
     marked(w, "main", "at_gone", { kind: "like" }, 33);
-    await sealThread(w.data, "frank", { id: "gift", label: "For you", unsealAt: Date.parse("2099-12-24T08:00:00Z") }, Date.parse("2026-11-01T00:00:00Z"));
-    asked(w, "gift", "at_9", "first");
-    marked(w, "gift", "at_9", { kind: "like" });
     await w.refresh("Europe/Paris");
     expect(w.rows("SELECT at, thread, message_id, attempt, position, shown, kind, phrase, reason, tags, asked, regenerated, model, failed, text FROM marks")).toEqual([
       { at: "2026-11-01 10:30:00", thread: "main", message_id: "a1", attempt: "at_1", position: 1, shown: 0, kind: "dislike", phrase: null, reason: "too long", tags: '["repetitive","out of character"]', asked: null, regenerated: 1, model: "claude-one", failed: 0, text: "First try." },

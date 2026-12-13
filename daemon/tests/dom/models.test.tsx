@@ -329,24 +329,21 @@ test("a choice for the chat closes the picker at once, while one for another thr
   expect(await choose({ kind: "thread" }, "openai:gpt")).toEqual({ waiting: { seen: ["closed"], options: shown(false) }, seen: ["closed", "changed"], asked: [["thread_model", { name: "story", model: "openai:gpt" }]] });
   expect(await choose({ kind: "character" }, null)).toEqual({ waiting: { seen: ["closed"], options: shown(false, "Use the configured default") }, seen: ["closed", "changed"], asked: [["reset_model", {}]] });
   expect(await choose({ kind: "thread", id: "side" }, "anthropic:haiku")).toEqual({ waiting: { seen: [], options: shown(true) }, seen: ["changed", "closed"], asked: [["thread_model", { name: "side", model: "anthropic:haiku" }]] });
-  expect(await choose({ kind: "background", task: "wake" }, "openai:gpt")).toEqual({ waiting: { seen: [], options: shown(true, "Use the configured default") }, seen: ["changed", "closed"], asked: [["switch_model", { name: "openai:gpt", background_task: "wake", include_hidden: true }]] });
-  expect(await choose({ kind: "background", task: "all" }, null)).toEqual({ waiting: { seen: [], options: shown(true, "Use the configured default") }, seen: ["changed", "closed"], asked: [["reset_model", { background_task: "all" }]] });
   expect(toasts()).toEqual([
-    ["This thread now uses gpt", "info"], ["ada’s default now uses the default model", "info"], ["Thread side now uses haiku", "info"], ["Wakes now uses gpt", "info"],
-    ["Wakes now uses the default model", "info"],
+    ["This thread now uses gpt", "info"], ["ada’s default now uses the default model", "info"], ["Thread side now uses haiku", "info"],
   ]);
 });
 
 test("a choice for elsewhere that fails says why and leaves the picker open to try again", async () => {
   const toasts = await toastSpy();
-  serve({ list_models: () => listing("anthropic:opus"), switch_model: () => { throw new Error("the wakes are paused"); } });
+  serve({ list_models: () => listing("anthropic:opus"), thread_model: () => { throw new Error("the thread is busy"); } });
   const { ModelPicker } = await import("../../src/browser/chat/models.tsx");
   let closed = 0;
-  const view = await mount(<ModelPicker state={await chrome()} target={{ kind: "background", task: "wake" }} close={() => { closed += 1; }} />);
+  const view = await mount(<ModelPicker state={await chrome()} target={{ kind: "thread", id: "side" }} close={() => { closed += 1; }} />);
   await settle();
   await click(option(view.host, "openai:gpt"));
   await settle();
-  expect([closed, toasts(), options(view.host).map(([, disabled]) => disabled)]).toEqual([0, [["the wakes are paused", "error"]], [false, false, false, false]]);
+  expect([closed, toasts(), options(view.host).map(([, disabled]) => disabled)]).toEqual([0, [["the thread is busy", "error"]], [false, false, false]]);
 });
 
 test("a picker that hands its choice back saves nothing, closes, offers the default, and marks the model it was given", async () => {

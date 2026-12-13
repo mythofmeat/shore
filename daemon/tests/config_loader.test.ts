@@ -133,21 +133,23 @@ describe("the models a config names", () => {
     "the daemon will attempt runtime resolution and per-character preferences can override this without editing config";
 
   test("a default model is warned about unless the catalog has it or it names a provider that is on, and the warning says what is wrong", () => {
-    expect(warningsOf({ providers, chat: { model: "ghost:m" }, wakes: { model: "moonshotai:kimi" } })).toEqual([
+    expect(warningsOf({ providers, chat: { model: "ghost:m" } })).toEqual([
       [
         'configured default model references provider "ghost" which is not configured under [providers.ghost]',
         [["field", "chat.model"], ["name", "ghost:m"], ["provider", "ghost"]],
       ],
+    ]);
+    expect(warningsOf({ providers, chat: { model: "moonshotai:kimi" } })).toEqual([
       [
         "configured default model references a disabled provider; a disabled provider is unreferenceable, but per-character preferences can override at runtime",
-        [["field", "wakes.model"], ["name", "moonshotai:kimi"], ["provider", "moonshotai"]],
+        [["field", "chat.model"], ["name", "moonshotai:kimi"], ["provider", "moonshotai"]],
       ],
     ]);
-    expect(warningsOf({ providers, chat: { model: "anthropic:", "moonshotai:static": {} }, wakes: { model: ":claude-x" } })).toEqual([
-      [notFound("anthropic:"), [["field", "chat.model"], ["name", "anthropic:"]]],
-      [notFound(":claude-x"), [["field", "wakes.model"], ["name", ":claude-x"]]],
+    expect([warningsOf({ providers, chat: { model: "anthropic:" } }), warningsOf({ providers, chat: { model: ":claude-x" } })]).toEqual([
+      [[notFound("anthropic:"), [["field", "chat.model"], ["name", "anthropic:"]]]],
+      [[notFound(":claude-x"), [["field", "chat.model"], ["name", ":claude-x"]]]],
     ]);
-    expect(warningsOf({ providers, chat: { model: "anthropic:claude-x", "moonshotai:static": {} }, wakes: { model: "static" } })).toEqual([]);
+    expect([warningsOf({ providers, chat: { model: "anthropic:claude-x" } }), warningsOf({ providers, chat: { model: "static", "moonshotai:static": {} } })]).toEqual([[], []]);
   });
 });
 

@@ -65,7 +65,7 @@ describe("the operations offered", () => {
     const field = (name: string, key: string): Record<string, unknown> => (operations.get(name)?.fields as Record<string, Record<string, unknown>> | undefined)?.[key] ?? {};
     expect([
       field("segments", "value")["multiline"], field("config", "value")["multiline"], field("edit", "content")["multiline"], field("inject_system", "text")["multiline"],
-      field("create_thread", "purpose")["multiline"], field("thread_purpose", "purpose")["multiline"],
+      field("create_project", "instructions")["multiline"], field("edit_project", "instructions")["multiline"],
     ]).toEqual([true, true, true, true, true, true]);
     expect([field("add_credential", "secret")["secret"], field("update_credential", "secret")["secret"], field("finish_sign_in", "code")["secret"]]).toEqual([true, true, true]);
     expect([operations.get("run_tool")?.policies, operations.get("add_credential")?.policies]).toEqual([
@@ -77,10 +77,10 @@ describe("the operations offered", () => {
   test("are available when what they need is there: a character for a character's operation, and each prerequisite", async () => {
     const b = await bare();
     const available = (context: CommandOperationContext) => Object.fromEntries(commandCatalogue(context)
-      .filter((operation) => ["list_models", "status", "run_tool", "wake_now"].includes(operation.name))
+      .filter((operation) => ["list_models", "status", "run_tool", "keepalive_ping_now"].includes(operation.name))
       .map((operation) => [operation.name, operation.available]));
-    expect(available({ session: b.session, deps: b.deps })).toEqual({ list_models: true, status: false, run_tool: false, wake_now: false });
-    expect(available({ session: b.session, deps: b.deps, engine: b.engine })).toEqual({ list_models: true, status: true, run_tool: false, wake_now: false });
+    expect(available({ session: b.session, deps: b.deps })).toEqual({ list_models: true, status: false, run_tool: false, keepalive_ping_now: false });
+    expect(available({ session: b.session, deps: b.deps, engine: b.engine })).toEqual({ list_models: true, status: true, run_tool: false, keepalive_ping_now: false });
     const tools = { ...b.deps, runTool: { tools: () => ({}), mcpTools: () => [] } };
     expect(available({ session: b.session, deps: tools, engine: b.engine })).toMatchObject({ run_tool: true });
     expect(commandCatalogue().every((operation) => !("available" in operation))).toBe(true);
@@ -210,21 +210,20 @@ describe("operations on a character's threads", () => {
     });
   });
 
-  test("a change to a thread tells clients which thread changed: the one named, else the one the request came from, else none", async () => {
+  test("a change to a thread tells clients the thread it changed, and a listing tells them nothing", async () => {
     await withAda(async ({ runtime, run, events, context }) => {
       await runtime.registry.createThread("ada", "side");
       await run("thread_label", { name: "side", label: "Side" });
-      await run("thread_tags", { name: "side", tags: ["Stories"] });
-      await run("thread_tag_rename", { name: "Stories", to: "Tales" }, "main");
-      expect(events.filter((event) => event.type === "threads_changed"), "a tag is not a thread").toEqual([
+      await run("thread_pin", { name: "side", pinned: true }, "main");
+      await run("thread_project", { name: "side" }, "main");
+      expect(events.filter((event) => event.type === "threads_changed")).toEqual([
         { type: "threads_changed", character: "ada", thread: "side" },
         { type: "threads_changed", character: "ada", thread: "side" },
-        { type: "threads_changed", character: "ada", thread: "main" },
+        { type: "threads_changed", character: "ada", thread: "side" },
       ]);
       events.length = 0;
-      await runRegisteredOperation("thread_tag_delete", await context(), { name: "Tales" });
+      await runRegisteredOperation("list_threads", await context(), {});
       expect(events).toEqual([]);
-      expect(runtime.registry.listThreads("ada").find((thread) => thread.id === "side")).not.toHaveProperty("tags");
     });
   });
 

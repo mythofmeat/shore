@@ -9,7 +9,7 @@ import { count, empty, Meter, money, note, Rows, section, Table, type RowExtra, 
 
 const DOT = " · ";
 const SPEND_COUNTS = ["call_count", "total_input", "total_output", "total_cache_read", "total_cache_write"] as const;
-const DIMENSIONS: readonly UsageDimension[] = ["model", "provider", "call_type", "kind", "api_key", "cost_source", "schedule"];
+const DIMENSIONS: readonly UsageDimension[] = ["model", "provider", "call_type", "kind", "api_key", "cost_source"];
 
 const BUDGET_ACTIONS: ReadonlyMap<string, string> = new Map([
   ["block", "blocks"],

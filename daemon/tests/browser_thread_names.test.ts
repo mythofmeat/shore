@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { namedThread, threadIdFor } from "../src/browser/sidebar/thread_names.ts";
+import { namedThread, threadIdFor } from "../src/util/thread_names.ts";
 import { isValidThreadId } from "../src/engine/threads.ts";
 
 test("a thread's id is made from its name, and the name is kept as its label when the two differ", () => {

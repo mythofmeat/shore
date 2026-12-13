@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 
 import { CallStore, capturesPath, ZERO_USAGE } from "../src/call_store.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
-import { closeStorageConnections, databasePath, insertEvent, pack, readEvents, withStorage } from "../src/storage/store.ts";
+import { closeStorageConnections, databasePath, pack, withStorage } from "../src/storage/store.ts";
 import { HistoryStore } from "../src/engine/history_store.ts";
 import { Ledger } from "../src/ledger/store.ts";
 import type { Message } from "../src/engine/types.ts";
@@ -19,6 +19,7 @@ import { bookPathIn, readBook, SESSION_BOOK_VERSION, sessionKey, writeBook } fro
 import { nativeHistoryStore } from "../src/llm/providers/claude_agent_history.ts";
 import { appendConversationLine, conversationOf, readConversation, writeConversation } from "../src/storage/conversations.ts";
 import { createLegacyTables, leftover, legacyLines, legacyPaths, legacyRow } from "./support/legacy_state.ts";
+import { insertEvent, readEvents } from "./support/old_events.ts";
 
 function dirs() {
   const root = mkdtempSync(join(tmpdir(), "shore-storage-"));

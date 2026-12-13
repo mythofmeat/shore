@@ -3,11 +3,9 @@ import { shoreLog } from "../log.ts";
 export type { ThreadListing, ThreadForkResult };
 import type { Args } from "./navigation.ts";
 import { busy, internalError, invalidRequest, notFound } from "./errors.ts";
-import { deleteTag, renameTag } from "../engine/thread_tags.ts";
 import {
   homeThread,
   threadActivities,
-  wakesThread,
   ThreadError,
   type ArchiveThreadOptions,
   type NewThread,
@@ -20,25 +18,11 @@ import type { ConversationEngine } from "../engine/conversation.ts";
 
 const asStr = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
 
-function pinList(value: unknown): string[] | undefined {
-  if (value === undefined || value === null) return undefined;
-  if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) {
-    throw invalidRequest("prompt files must be a list of workspace paths and !commands");
-  }
-  return value.map((item) => item.trim()).filter((item) => item !== "");
-}
-
 function optionalText(value: unknown, field: string): string | undefined {
   if (value === undefined || value === null) return undefined;
   if (typeof value !== "string") throw invalidRequest(`${field} must be a string`);
   const trimmed = value.trim();
   return trimmed === "" ? undefined : trimmed;
-}
-
-function requiredText(args: Args, field: string): string {
-  const value = asStr(args[field]);
-  if (value === undefined) throw invalidRequest(`Missing required argument: ${field}`);
-  return value;
 }
 
 function requiredFlag(args: Args, field: string): boolean {
@@ -81,32 +65,8 @@ export interface ThreadRegistry {
     effort: string | undefined,
     signal?: AbortSignal,
   ): Promise<ThreadsIndex>;
-  setThreadPurpose(
-    character: string,
-    id: string,
-    purpose: string | undefined,
-    signal?: AbortSignal,
-  ): Promise<ThreadsIndex>;
-  setThreadPins(
-    character: string,
-    id: string,
-    pins: readonly string[],
-    signal?: AbortSignal,
-  ): Promise<ThreadsIndex>;
-  setThreadLocked(
-    character: string,
-    id: string,
-    locked: boolean,
-    signal?: AbortSignal,
-  ): Promise<ThreadsIndex>;
-  setThreadOnHold(
-    character: string,
-    id: string,
-    onHold: boolean,
-    signal?: AbortSignal,
-  ): Promise<ThreadsIndex>;
-  setThreadTags(character: string, id: string, tags: readonly string[], signal?: AbortSignal): Promise<ThreadsIndex>;
-  setThreadFavorite(character: string, id: string, favorite: boolean, signal?: AbortSignal): Promise<ThreadsIndex>;
+  setThreadPinned(character: string, id: string, pinned: boolean, signal?: AbortSignal): Promise<ThreadsIndex>;
+  setThreadProject(character: string, id: string, project: string | undefined, signal?: AbortSignal): Promise<ThreadsIndex>;
   unarchiveThread(character: string, id: string, signal?: AbortSignal): Promise<ThreadsIndex>;
   setThreadCompaction(
     character: string,
@@ -115,11 +75,7 @@ export interface ThreadRegistry {
     signal?: AbortSignal,
   ): Promise<ThreadsIndex>;
   threads?(character: string): ThreadsIndex | undefined;
-  changeThreads(
-    character: string,
-    change: (index: ThreadsIndex) => ThreadsIndex,
-    signal?: AbortSignal,
-  ): Promise<ThreadsIndex>;
+  resolveProjectFiles?(character: string, files: readonly string[], forCharacter: boolean): Promise<string[]>;
   forkThread(
     character: string,
     source: string,
@@ -127,7 +83,6 @@ export interface ThreadRegistry {
     options?: ForkThreadOptions,
     signal?: AbortSignal,
   ): Promise<ForkResult>;
-  wakesThread(character: string): string | undefined;
   getOrCreate(character: string, thread: string): Promise<ConversationEngine>;
 }
 
@@ -135,6 +90,7 @@ export interface ThreadContext {
   registry: ThreadRegistry;
   character: string;
   current: string;
+  projects?: (character: string) => readonly string[];
   activity?: ReadonlyMap<string, ThreadActivity>;
   warm?: string;
   signal?: AbortSignal;
@@ -147,12 +103,11 @@ function threadCommandError(e: unknown): unknown {
   return e.kind === "not_found" ? notFound(e.message) : invalidRequest(e.message);
 }
 
-function view(ctx: ThreadContext, record: ThreadRecord, home: string, wakes: string | undefined, current: string): ThreadView {
+function view(ctx: ThreadContext, record: ThreadRecord, home: string, current: string): ThreadView {
   const activity = ctx.activity?.get(record.id);
   return {
     ...record,
     home: record.id === home,
-    ...(record.id === wakes ? { wakes: true } : {}),
     current: record.id === current,
     ...(ctx.activity === undefined ? {} : { turns: activity?.turns ?? 0, unread: activity?.unread ?? 0 }),
     ...(activity?.last_active === undefined ? {} : { last_active: activity.last_active }),
@@ -160,26 +115,24 @@ function view(ctx: ThreadContext, record: ThreadRecord, home: string, wakes: str
   };
 }
 
-function listedOrder(ctx: ThreadContext, records: readonly ThreadRecord[], home: string): ThreadRecord[] {
+function listedOrder(ctx: ThreadContext, records: readonly ThreadRecord[]): ThreadRecord[] {
   const recent = (record: ThreadRecord) => ctx.activity?.get(record.id)?.last_active ?? record.created_at;
-  const live = records.filter((record) => record.id !== home && record.archived === undefined);
+  const live = records.filter((record) => record.archived === undefined);
   return [
-    ...records.filter((record) => record.id === home),
-    ...live.filter((record) => record.favorite !== undefined).sort((a, b) => (a.favorite ?? "").localeCompare(b.favorite ?? "")),
-    ...live.filter((record) => record.favorite === undefined).sort((a, b) => recent(b).localeCompare(recent(a))),
-    ...records.filter((record) => record.id !== home && record.archived !== undefined).sort((a, b) => (b.archived ?? "").localeCompare(a.archived ?? "")),
+    ...live.filter((record) => record.pinned !== undefined).sort((a, b) => (a.pinned ?? "").localeCompare(b.pinned ?? "")),
+    ...live.filter((record) => record.pinned === undefined).sort((a, b) => recent(b).localeCompare(recent(a))),
+    ...records.filter((record) => record.archived !== undefined).sort((a, b) => (b.archived ?? "").localeCompare(a.archived ?? "")),
   ];
 }
 
 function listing(ctx: ThreadContext, index?: ThreadsIndex): ThreadListing {
   const known = index ?? ctx.registry.threads?.(ctx.character);
   const home = known === undefined ? ctx.registry.homeThread(ctx.character) : homeThread(known);
-  const wakes = wakesThread(known);
   const records = known?.threads ?? ctx.registry.listThreads(ctx.character);
   const current = records.some((t) => t.id === ctx.current) ? ctx.current : home;
   return {
     character: ctx.character,
-    threads: listedOrder(ctx, records, home).map((record) => view(ctx, record, home, wakes, current)),
+    threads: listedOrder(ctx, records).map((record) => view(ctx, record, home, current)),
     home,
     current,
   };
@@ -199,6 +152,12 @@ export async function allThreads(registry: ThreadRegistry, dataDir: string, char
       return { character, threads: listing({ registry, character, current: registry.homeThread(character), activity }).threads };
     })),
   };
+}
+
+function liveProject(ctx: ThreadContext, project: string | undefined): string | undefined {
+  if (project === undefined || ctx.projects === undefined) return project;
+  if (!ctx.projects(ctx.character).includes(project)) throw notFound(`Project not found: ${project}`);
+  return project;
 }
 
 function requiredId(args: Args): string {
@@ -221,18 +180,14 @@ export function switchThread(ctx: ThreadContext, args: Args): ThreadSwitch {
 export async function newThread(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
   const id = requiredId(args);
   const label = optionalText(args["label"], "label");
-  const purpose = optionalText(args["purpose"], "purpose");
-  const pins = pinList(args["pins"]);
+  const project = liveProject(ctx, optionalText(args["project"], "project"));
   const model = optionalText(args["model"], "model");
-  const fromSchedule = optionalText(args["from_schedule"], "from_schedule");
   const options: NewThread = {
     ...(label === undefined ? {} : { label }),
     ...(args["auto_label"] === true && label === undefined ? { auto_label: true as const } : {}),
-    ...(purpose === undefined ? {} : { purpose }),
-    ...(pins === undefined ? {} : { pins }),
+    ...(project === undefined ? {} : { project }),
     ...(model === undefined ? {} : { chat_model: model }),
     ...(args["compaction"] === true ? { compaction: true } : {}),
-    ...(fromSchedule === undefined ? {} : { from_schedule: fromSchedule }),
   };
   try {
     return listing(ctx, await ctx.registry.createThread(ctx.character, id, options, ctx.signal));
@@ -279,61 +234,20 @@ export async function threadLabel(ctx: ThreadContext, args: Args): Promise<Threa
   }
 }
 
-export async function threadPurpose(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
+export async function threadPin(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
   const id = requiredId(args);
-  const purpose = optionalText(args["purpose"], "purpose");
   try {
-    return listing(ctx, await ctx.registry.setThreadPurpose(ctx.character, id, purpose, ctx.signal));
+    return listing(ctx, await ctx.registry.setThreadPinned(ctx.character, id, requiredFlag(args, "pinned"), ctx.signal));
   } catch (e) {
     throw threadCommandError(e);
   }
 }
 
-export async function threadPins(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
+export async function threadProject(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
   const id = requiredId(args);
-  const pins = pinList(args["pins"]) ?? [];
+  const project = liveProject(ctx, optionalText(args["project"], "project"));
   try {
-    return listing(ctx, await ctx.registry.setThreadPins(ctx.character, id, pins, ctx.signal));
-  } catch (e) {
-    throw threadCommandError(e);
-  }
-}
-
-export async function threadLock(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
-  const id = requiredId(args);
-  const locked = args["locked"];
-  if (typeof locked !== "boolean") throw invalidRequest("locked must be true or false");
-  try {
-    return listing(ctx, await ctx.registry.setThreadLocked(ctx.character, id, locked, ctx.signal));
-  } catch (e) {
-    throw threadCommandError(e);
-  }
-}
-
-export async function threadTags(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
-  const id = requiredId(args);
-  const tags = args["tags"];
-  if (!Array.isArray(tags) || !tags.every((tag) => typeof tag === "string")) throw invalidRequest("tags must be a list of names");
-  try {
-    return listing(ctx, await ctx.registry.setThreadTags(ctx.character, id, tags, ctx.signal));
-  } catch (e) {
-    throw threadCommandError(e);
-  }
-}
-
-export async function threadFavorite(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
-  const id = requiredId(args);
-  try {
-    return listing(ctx, await ctx.registry.setThreadFavorite(ctx.character, id, requiredFlag(args, "favorite"), ctx.signal));
-  } catch (e) {
-    throw threadCommandError(e);
-  }
-}
-
-export async function threadHold(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
-  const id = requiredId(args);
-  try {
-    return listing(ctx, await ctx.registry.setThreadOnHold(ctx.character, id, args["on_hold"] === true, ctx.signal));
+    return listing(ctx, await ctx.registry.setThreadProject(ctx.character, id, project, ctx.signal));
   } catch (e) {
     throw threadCommandError(e);
   }
@@ -348,25 +262,6 @@ export async function threadCompaction(ctx: ThreadContext, args: Args): Promise<
   } catch (e) {
     throw threadCommandError(e);
   }
-}
-
-async function changeThreads(ctx: ThreadContext, change: (index: ThreadsIndex) => ThreadsIndex): Promise<ThreadListing> {
-  try {
-    return listing(ctx, await ctx.registry.changeThreads(ctx.character, change, ctx.signal));
-  } catch (e) {
-    throw threadCommandError(e);
-  }
-}
-
-export async function threadTagRename(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
-  const name = requiredId(args);
-  const to = requiredText(args, "to");
-  return await changeThreads(ctx, (index) => renameTag(index, ctx.character, name, to));
-}
-
-export async function threadTagDelete(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
-  const name = requiredId(args);
-  return await changeThreads(ctx, (index) => deleteTag(index, ctx.character, name));
 }
 
 export async function threadEffort(ctx: ThreadContext, args: Args): Promise<ThreadListing> {

@@ -1,24 +1,22 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { CharacterRegistry } from "../src/characters.ts";
 import { CommandError } from "../src/commands/errors.ts";
 import {
+  archiveThread,
   forkThread,
+  listThreads,
   markRead,
   newThread,
   switchThread,
   threadCompaction,
   threadEffort,
-  threadFavorite,
   threadLabel,
-  threadLock,
   threadModel,
-  threadPurpose,
-  threadTagDelete,
-  threadTagRename,
-  threadTags,
+  threadPin,
+  threadProject,
   type ThreadContext,
 } from "../src/commands/threads.ts";
 import { defaultAppConfig } from "../src/config/app.ts";
@@ -83,26 +81,43 @@ describe("switching threads", () => {
 });
 
 describe("changing a thread's settings", () => {
-  test("a purpose is kept, and set on a thread that isn't there is refused as not found", async () => {
+  test("a project is one the character has, or none when cleared, and set on a thread that isn't there is refused as not found", async () => {
     const { user } = await ada();
+    const projects = { ...user, projects: () => ["garden"] };
     await newThread(user, { name: "side" });
-    const listing = await threadPurpose(user, { name: "side", purpose: " Keep the light " });
-    expect(listing.threads.find((thread) => thread.id === "side")?.purpose).toBe("Keep the light");
-    expect(await refusal(() => threadPurpose(user, { name: "nowhere", purpose: "x" }))).toEqual(["not_found", 'no thread "nowhere" for ada']);
+    const project = (listing: { threads: readonly { id: string; project?: string }[] }) => listing.threads.find((thread) => thread.id === "side")?.project;
+    expect(project(await threadProject(projects, { name: "side", project: " garden " }))).toBe("garden");
+    expect(project(await threadProject(projects, { name: "side" }))).toBeUndefined();
+    expect(await refusal(() => threadProject(projects, { name: "side", project: "nowhere" }))).toEqual(["not_found", "Project not found: nowhere"]);
+    expect(project(await threadProject(user, { name: "side", project: "anything" })), "with no list of projects to check against, any is taken").toBe("anything");
+    expect(await refusal(() => threadProject(projects, { name: "nowhere", project: "garden" }))).toEqual(["not_found", 'no thread "nowhere" for ada']);
+    expect(await refusal(() => newThread(projects, { name: "more", project: "nowhere" }))).toEqual(["not_found", "Project not found: nowhere"]);
+    expect((await newThread(projects, { name: "more", project: "garden" })).threads.find((thread) => thread.id === "more")?.project).toBe("garden");
   });
 
-  test("a label that isn't text is refused by name", async () => {
+  test("a new thread named from its first message is marked so only when it is given no label", async () => {
+    const { user } = await ada();
+    const made = async (args: Record<string, unknown>) => (await newThread(user, args)).threads.find((thread) => thread.id === args["name"]);
+    expect(await made({ name: "a", auto_label: true })).toMatchObject({ auto_label: true });
+    expect(await made({ name: "b", auto_label: true, label: "B" })).not.toHaveProperty("auto_label");
+    expect(await made({ name: "c", auto_label: "yes" })).not.toHaveProperty("auto_label");
+    expect(await made({ name: "d", compaction: true, model: "chat.fixture" })).toMatchObject({ compaction: true, chat_model: "chat.fixture" });
+    expect(await made({ name: "e", compaction: "yes" })).toMatchObject({ compaction: false });
+  });
+
+  test("a label or project that isn't text is refused by name", async () => {
     const { user } = await ada();
     expect(await refusal(() => threadLabel(user, { name: "main", label: 5 }))).toEqual(["invalid_request", "label must be a string"]);
-    expect(await refusal(() => newThread(user, { name: "side", purpose: ["x"] }))).toEqual(["invalid_request", "purpose must be a string"]);
+    expect(await refusal(() => newThread(user, { name: "side", project: ["x"] }))).toEqual(["invalid_request", "project must be a string"]);
   });
 
-  test("a lock or compaction setting must be true or false, and is refused as not found for a thread that isn't there", async () => {
+  test("a pin or compaction setting must be true or false, and is refused as not found for a thread that isn't there", async () => {
     const { user } = await ada();
-    expect(await refusal(() => threadLock(user, { name: "main" }))).toEqual(["invalid_request", "locked must be true or false"]);
-    expect(await refusal(() => threadLock(user, { name: "main", locked: "yes" }))).toEqual(["invalid_request", "locked must be true or false"]);
-    expect(await refusal(() => threadLock(user, { name: "nowhere", locked: true }))).toEqual(["not_found", 'no thread "nowhere" for ada']);
-    expect((await threadLock(user, { name: "main", locked: true })).threads.find((thread) => thread.id === "main")?.locked).toBe(true);
+    expect(await refusal(() => threadPin(user, { name: "main" }))).toEqual(["invalid_request", "pinned must be true or false"]);
+    expect(await refusal(() => threadPin(user, { name: "main", pinned: "yes" }))).toEqual(["invalid_request", "pinned must be true or false"]);
+    expect(await refusal(() => threadPin(user, { name: "nowhere", pinned: true }))).toEqual(["not_found", 'no thread "nowhere" for ada']);
+    expect(typeof (await threadPin(user, { name: "main", pinned: true })).threads.find((thread) => thread.id === "main")?.pinned).toBe("string");
+    expect((await threadPin(user, { name: "main", pinned: false })).threads.find((thread) => thread.id === "main")?.pinned).toBeUndefined();
     expect(await refusal(() => threadCompaction(user, { name: "main" }))).toEqual(["invalid_request", "compaction must be true or false"]);
     expect((await threadCompaction(user, { name: "main", compaction: false })).threads.find((thread) => thread.id === "main")?.compaction).toBe(false);
   });
@@ -131,33 +146,25 @@ describe("changing a thread's settings", () => {
   });
 });
 
-describe("tags and favorites", () => {
-  const tagsOf = (listing: { threads: readonly { id: string; tags?: string[] }[] }) => Object.fromEntries(listing.threads.filter((thread) => thread.tags !== undefined).map((thread) => [thread.id, thread.tags]));
-
-  test("a thread's tags are set as a list of names, renamed and deleted across every thread, and refused as the engine refuses them", async () => {
+describe("the thread list", () => {
+  test("puts pinned threads first in the order they were pinned, then the rest newest first, then the archived, most recently archived first", async () => {
     const { user } = await ada();
-    for (const name of ["a", "b"]) await newThread(user, { name });
-    await threadTags(user, { name: "a", tags: ["Work", "Fiction"] });
-    expect(tagsOf(await threadTags(user, { name: "b", tags: ["work"] }))).toEqual({ a: ["Work", "Fiction"], b: ["Work"] });
-    expect(await refusal(() => threadTags(user, { name: "a", tags: "Work" }))).toEqual(["invalid_request", "tags must be a list of names"]);
-    expect(await refusal(() => threadTags(user, { name: "a", tags: ["Work", 3] }))).toEqual(["invalid_request", "tags must be a list of names"]);
-    expect(await refusal(() => threadTags(user, { name: "a", tags: ["All"] }))).toEqual(["invalid_request", '"All" can\'t be a tag, because the thread list uses that name itself']);
-    expect(await refusal(() => threadTags(user, { name: "nowhere", tags: [] }))).toEqual(["not_found", 'no thread "nowhere" for ada']);
-    expect(tagsOf(await threadTagRename(user, { name: "work", to: "Jobs" }))).toEqual({ a: ["Jobs", "Fiction"], b: ["Jobs"] });
-    expect(await refusal(() => threadTagRename(user, { name: "Jobs" }))).toEqual(["invalid_request", "Missing required argument: to"]);
-    expect(await refusal(() => threadTagRename(user, { name: "nowhere", to: "x" }))).toEqual(["not_found", 'none of ada\'s threads has the tag "nowhere"']);
-    expect(tagsOf(await threadTagDelete(user, { name: "jobs" }))).toEqual({ a: ["Fiction"] });
-    expect(await refusal(() => threadTagDelete(user, { name: "jobs" }))).toEqual(["not_found", 'none of ada\'s threads has the tag "jobs"']);
-  });
-
-  test("a favorite must be true or false, leads the list after home, and an archived thread can't be one", async () => {
-    const { user } = await ada();
-    for (const name of ["a", "b"]) await newThread(user, { name });
-    expect(await refusal(() => threadFavorite(user, { name: "a" }))).toEqual(["invalid_request", "favorite must be true or false"]);
-    const listing = await threadFavorite(user, { name: "a", favorite: true });
-    expect([ids(listing)[1], typeof listing.threads[1]?.favorite]).toEqual(["a", "string"]);
-    expect((await threadFavorite(user, { name: "a", favorite: false })).threads.find((thread) => thread.id === "a")?.favorite).toBeUndefined();
-    expect(await refusal(() => threadFavorite(user, { name: "nowhere", favorite: true }))).toEqual(["not_found", 'no thread "nowhere" for ada']);
+    for (const name of ["a", "b", "c", "d"]) await newThread(user, { name });
+    try {
+      setSystemTime(new Date(at(20)));
+      await threadPin(user, { name: "c", pinned: true });
+      setSystemTime(new Date(at(21)));
+      await threadPin(user, { name: "a", pinned: true });
+      setSystemTime(new Date(at(22)));
+      await archiveThread(user, { name: "b" });
+      setSystemTime(new Date(at(23)));
+      await archiveThread(user, { name: "d" });
+    } finally {
+      setSystemTime();
+    }
+    const activity = new Map([["main", { turns: 2, user_turns: 1, unread: 0, last_active: "2099-01-01T00:00:00.000Z" }]]);
+    expect(ids(listThreads({ ...user, activity }))).toEqual(["c", "a", "main", "d", "b"]);
+    expect(ids(listThreads(user)).slice(0, 2)).toEqual(["c", "a"]);
   });
 });
 
@@ -182,7 +189,7 @@ describe("forking a thread", () => {
   test("copies the whole thread it was asked for, or else the current one, and says what it made", async () => {
     const { user } = await ada();
     const whole = await forkThread(user, { name: "copy" });
-    expect(ids(whole)).toEqual(["main", "copy"]);
+    expect(ids(whole)).toEqual(["copy", "main"]);
     expect(whole.fork).toMatchObject({ thread: "copy", source: "main", turns: 2, scope: "full" });
     expect(Object.keys(whole.fork)).not.toContain("requested_turns");
     expect((await forkThread(user, { name: "again", from: "copy", turns: null })).fork).toMatchObject({ thread: "again", source: "copy", turns: 2, scope: "full" });

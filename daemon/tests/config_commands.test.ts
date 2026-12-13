@@ -10,7 +10,7 @@ import { ensureActivePromptSnapshot, loadActivePromptFile } from "../src/memory/
 import { initializeDatabase } from "../src/storage/database.ts";
 import { characterWorkspace } from "../src/tools/character_workspace.ts";
 import { outcomeOf } from "./support/outcome.ts";
-import { listModels, modelInfo, modelSettings, resetModel, setModelSetting, switchModel } from "../src/commands/models.ts";
+import { listModels, modelInfo, modelSettings, setModelSetting } from "../src/commands/models.ts";
 import { describeTool, type RunToolContext } from "../src/commands/run_tool.ts";
 import { Texts } from "../src/texts/texts.ts";
 import { loadConfig } from "../src/config/loader.ts";
@@ -76,11 +76,11 @@ async function build(
   };
 }
 
-describe("the switch for a character's triggers", () => {
-  test("is shown under [wakes], on or off, beside what else the user set there", async () => {
-    const on = await build(undefined, "[wakes]\nenabled = true\nmax_idle_wakes = 9\n");
+describe("the switch for a character's alarms", () => {
+  test("is shown under [wakes], on or off, and a setting from the old wakes is read past without being one", async () => {
+    const on = await build(undefined, '[wakes]\nenabled = true\nmax_idle_wakes = 9\nmodel = "anthropic:gone"\n[texts]\nwake = "Wake up."\n');
     expect(config(on.ctx, { key: "wakes.enabled" })).toMatchObject({ key: "wakes.enabled", config: true });
-    expect(config(on.ctx, { key: "wakes.max_idle_wakes" })).toMatchObject({ config: 9 });
+    expect(() => config(on.ctx, { key: "wakes.max_idle_wakes" })).toThrow("Config section not found: wakes.max_idle_wakes");
     const off = await build(undefined, '[chat]\ndisplay_name = "eve"\n');
     expect(config(off.ctx, { key: "wakes.enabled" })).toMatchObject({ key: "wakes.enabled", config: false });
   });
@@ -404,76 +404,6 @@ describe("a model's settings in the model commands", () => {
   });
 });
 
-describe("the models wakes run on", () => {
-  const TOML = (pins: string[]): string => [
-    "[chat]", 'model = "anthropic:claude-x"', ...pins, "[providers.anthropic]", 'api_key_env = "K"',
-    '[chat."anthropic:claude-x"]', "max_output_tokens = 4000", '[chat."anthropic:claude-y"]', "max_output_tokens = 4000", "",
-  ].join("\n");
-  const PINNED = ["[wakes]", 'model = "anthropic:claude-y"'];
-  const reading = async (pins: string[], character?: string) => {
-    const w = await build(character, TOML(pins));
-    return { w, models: { ...w.ctx, dataDir: w.ctx.config.dirs.data } };
-  };
-
-  test("unpinning wakes clears their key, and they go back to the chat model", async () => {
-    const { w, models } = await reading(PINNED);
-    expect(resetModel(models, { background_task: "wake" })).toEqual({
-      target: "role", active: "anthropic:claude-x", role: "wake", cleared: ["wakes.model"], source: "inherits chat", file: w.ctx.configPath,
-      reset_to: "inherits chat",
-    });
-    expect(Bun.TOML.parse(readFileSync(w.ctx.configPath, "utf8"))).toMatchObject({ wakes: {} });
-  });
-
-  test("a character's wakes with no model pinned for them take their settings to the character's own chat model", async () => {
-    const own = await reading([], "ada");
-    expect((modelSettings({ ...own.models, homeThreadModel: "anthropic:claude-y" }, { background_task: "wake" }) as ModelSettingsDetail).model).toBe("anthropic:claude-y");
-  });
-
-  test("wakes with no model of their own and none to inherit are refused, naming them", async () => {
-    const w = await build("ada", ["[providers.anthropic]", 'api_key_env = "K"', ""].join("\n"));
-    expect(() => modelSettings({ ...w.ctx, dataDir: w.ctx.config.dirs.data }, { background_task: "wake" }))
-      .toThrow("wake has no configured model and the catalog has no chat model to inherit");
-  });
-
-  test("unpinning every background task clears the key that was set", async () => {
-    const { models } = await reading(PINNED);
-    expect(resetModel(models, { background_task: "all" })).toMatchObject({
-      active: "anthropic:claude-x", role: "background", cleared: ["wakes.model"], source: "inherits chat", reset_to: "inherits chat",
-    });
-  });
-});
-
-describe("the settings wakes run with", () => {
-  const TOML = ["[chat]", 'model = "anthropic:claude-x"', "[providers.anthropic]", 'api_key_env = "K"', '[chat."anthropic:claude-x"]', "max_output_tokens = 4000", ""].join("\n");
-  const wakes = (models: Parameters<typeof modelSettings>[0]): ModelSettingsDetail => modelSettings(models, { background_task: "wake" }) as ModelSettingsDetail;
-
-  test("are kept under [background.wake], and the task is named wake wherever it is asked for", async () => {
-    const w = await build("ada", TOML);
-    const models = { ...w.ctx, dataDir: w.ctx.config.dirs.data };
-    expect(setModelSetting(models, { key: "max_tool_rounds", value: 6, scope: "character", background_task: "wake" })).toMatchObject({ changed: true, key: "max_tool_rounds" });
-    expect(readFileSync(characterPreferencesPath(models.dataDir, "ada"), "utf8")).toContain("[background.wake]\nmax_tool_rounds = 6\n");
-    expect(wakes(models).saved_character).toMatchObject({ max_tool_rounds: 6 });
-    expect(() => setModelSetting(models, { key: "max_tool_rounds", value: 6, scope: "character", background_task: "heartbeat" as never }))
-      .toThrow("unknown background task: heartbeat; expected all or wake");
-  });
-
-  test("a preferences file is read as it stands, and a [background] table Shore doesn't have is refused", async () => {
-    const w = await build("ada", TOML);
-    const models = { ...w.ctx, dataDir: w.ctx.config.dirs.data };
-    const path = characterPreferencesPath(models.dataDir, "ada");
-    await mkdir(dirname(path), { recursive: true });
-    const byHand = "# tuned by hand\n[background.wake]\nmax_tool_rounds = 7\n";
-    await writeFile(path, byHand);
-    expect(wakes(models).saved_character).toMatchObject({ max_tool_rounds: 7 });
-    expect(readFileSync(path, "utf8")).toBe(byHand);
-
-    for (const name of ["compaction", "heartbeat"]) {
-      await writeFile(path, `[background.${name}]\nmax_tool_rounds = 2\n`);
-      expect(() => wakes(models)).toThrow(`unknown field \`${name}\`, expected \`wake\``);
-    }
-  });
-});
-
 describe("secrets in config output", () => {
   const SECRETS = `
 [notifications]
@@ -609,7 +539,7 @@ describe("reloading the config", () => {
   });
 });
 
-describe("the models and settings for wakes", () => {
+describe("the models and their settings", () => {
   const TOML = [
     "[chat]", 'model = "anthropic:claude-x"',
     "[providers.anthropic]", 'api_key_env = "K"', "discover = true", 'ignore_models = ["claude-z"]', "[providers.nanogpt]", 'api_key_env = "K"',
@@ -626,18 +556,6 @@ describe("the models and settings for wakes", () => {
   const NO_KEEPALIVE = "cache_keepalive is not shorter than this model's 5m cache TTL, so each ping will land after the cache has already expired";
   const CLAUDE_X = { model: "anthropic:claude-x", provider: "anthropic", model_id: "claude-x" };
 
-  test("pinning wakes to a model writes wakes.model, all means wakes, and a model has to be named", async () => {
-    const { w, models } = await world();
-    const pinned: ReturnType<typeof switchModel> = { target: "role", active: "anthropic:claude-y", qualified_name: "anthropic:claude-y", provider: "anthropic", model_id: "claude-y", changed: true, role: "wake", config_key: "wakes.model", cleared: [], file: w.ctx.configPath, restart_required: [] };
-    expect(switchModel(models, { background_task: "wake", name: "anthropic:claude-y" })).toEqual(pinned);
-    expect(Bun.TOML.parse(readFileSync(w.ctx.configPath, "utf8"))).toMatchObject({ wakes: { model: "anthropic:claude-y" } });
-    expect(switchModel(models, { background_task: "all", name: "anthropic:claude-x" })).toMatchObject({ role: "background", active: "anthropic:claude-x", config_key: "wakes.model" });
-    expect(Bun.TOML.parse(readFileSync(w.ctx.configPath, "utf8"))).toMatchObject({ wakes: { model: "anthropic:claude-x" } });
-    expect(() => switchModel(models, { background_task: "wake" })).toThrow("missing model name");
-    expect(() => switchModel(models, { background_task: "wake", name: "anthropic:claude-z" }), "a model the provider's ignore_models hides").toThrow('model "anthropic:claude-z" is hidden by providers.anthropic.ignore_models');
-    expect(switchModel(models, { background_task: "wake", name: "anthropic:claude-z", include_hidden: true })).toMatchObject({ active: "anthropic:claude-z" });
-  });
-
   test("a setting needs a key and a scope that is character or global", async () => {
     const { models } = await world();
     expect(() => setModelSetting(models, {} as Parameters<typeof setModelSetting>[1])).toThrow("missing key");
@@ -652,12 +570,6 @@ describe("the models and settings for wakes", () => {
     expect(setModelSetting(models, { ...named, key: "cache_ttl", value: "5m", scope: "character" }), "the global keepalive").toEqual({ changed: true, scope: "character", ...CLAUDE_X, key: "cache_ttl", value: "5m", warning: NO_KEEPALIVE });
     expect(setModelSetting(models, { ...named, key: "cache_keepalive", value: "off", scope: "global" })).toEqual({ changed: true, scope: "global", ...CLAUDE_X, key: "cache_keepalive", value: "off" });
     expect(setModelSetting(models, { ...named, key: "cache_ttl", value: "5m", scope: "character" }), "keepalives are off for every character").toEqual({ changed: true, scope: "character", ...CLAUDE_X, key: "cache_ttl", value: "5m" });
-
-    const own = await world();
-    expect(setModelSetting(own.models, { key: "cache_keepalive", value: "55m", background_task: "wake" })).toEqual({ changed: true, scope: "character", ...CLAUDE_X, background_task: "wake", key: "cache_keepalive", value: "55m" });
-    expect(setModelSetting(own.models, { key: "cache_ttl", value: "5m", background_task: "wake" })).toMatchObject({ warning: NO_KEEPALIVE });
-    const wake = modelSettings(own.models, { background_task: "wake" }) as ModelSettingsDetail;
-    expect([wake.effective_sampler.cache_ttl, wake.effective_sampler.cache_keepalive, wake.saved_character?.cache_keepalive, wake.scopes.cache_ttl, wake.scopes.cache_keepalive]).toEqual(["5m", "55m", "55m", "character_background", "character_background"]);
   });
 
   test("NanoGPT models can't be switched to the native Gemini API", async () => {
@@ -668,22 +580,18 @@ describe("the models and settings for wakes", () => {
 
   test("the overview lists each role with its model, where it comes from and what was set for it", async () => {
     const { models } = await world();
-    setModelSetting(models, { key: "max_tool_rounds", value: 2, background_task: "wake" });
+    setModelSetting(models, { key: "max_tool_rounds", value: 2, scope: "character", name: "anthropic:claude-x" });
     expect(modelSettings(models, { overview: true })).toEqual({
-      overview: true, character: "ada", inherited_count: 0,
+      overview: true, character: "ada",
       roles: [
-        { role: "chat", flag: "--chat", model: "anthropic:claude-x", source: "character", inherited: false, settings: [], error: null },
-        { role: "wake", flag: "--wake", model: "anthropic:claude-x", source: "inherits chat", inherited: true, settings: [{ key: "max_tool_rounds", value: 2, scope: "character" }], error: null },
+        { role: "chat", model: "anthropic:claude-x", source: "character", settings: [{ key: "max_tool_rounds", value: 2, scope: "character" }], error: null },
       ],
     });
   });
 
-  test("wakes pinned to a model of their own are listed with it, beside the chat model", async () => {
+  test("a model once pinned for wakes is no role of its own: only the chat model is listed", async () => {
     const { models } = await world("ada", ["[wakes]", 'model = "anthropic:claude-y"']);
-    expect(listModels(models, {}).roles).toEqual([
-      { role: "chat", model: "anthropic:claude-x", source: "character" },
-      { role: "wake", model: "anthropic:claude-y", source: "wakes.model" },
-    ]);
+    expect(listModels(models, {}).roles).toEqual([{ role: "chat", model: "anthropic:claude-x", source: "character" }]);
   });
 
   test("with no character chosen there are no character settings to show", async () => {

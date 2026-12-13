@@ -4,6 +4,7 @@ import {
   type ConfigValueSource,
   typeWords,
 } from "./app.ts";
+import { required } from "../util/required.ts";
 import { requiresRestart } from "./restart.ts";
 import { configPathText } from "./failure.ts";
 import { formatConfigPath, isConfigTable, MODEL_FIELDS, parseConfigPath } from "./surface.ts";
@@ -168,15 +169,9 @@ const PLAN_LIMIT_DESCRIPTIONS: Record<string, string> = {
 };
 
 const WAKE_DESCRIPTIONS: Record<string, string> = {
-  enabled: "Give the character time of its own. It is woken by its schedules, markdown files with a `scheduled` section in its workspace, which come due at a time or when a check prints, and by the wakes it asks for. A check is a command run as the character with no model call, and needs it to have the bash tool. Off by default.",
-  model: "Model wakes run on, as provider:model_id. Unset runs a wake on the chat model of the thread it is attached to, and on the home thread's when its schedule names no thread.",
-  wake_cooldown: "Least time between two wakes from the same schedule, unless the schedule sets its own cooldown. A schedule that comes due sooner waits, and its check isn't run until then. Defaults to 1h.",
-  check_time_limit: "Longest a schedule's check, or a command in a thread's prompt files, may run before it is stopped. A check stopped this way counts as failed. Defaults to 60s.",
-  max_wake_limit: "Longest a wake may run, whatever limit the character's schedule asks for. A schedule that asks for none gets 30 minutes. Defaults to 2h.",
-  max_wrap_up_rounds: "Rounds of tool use a wake still gets once it has been told to wrap up. Defaults to 3.",
-  max_idle_wakes: "Wakes in a row with no message from the user before the character goes dormant, so that nothing wakes it until the user writes again. Defaults to 3.",
-  idle_timeout: "Time since the user's last message after which the character goes dormant. Defaults to 2d.",
-  folders: "Folders outside the character's workspace that Shore also looks in for markdown files with a `scheduled` section.",
+  enabled: "Let the character's alarms ring. An alarm the character sets with `shore self alarm add` wakes it in a new thread of its own at its time, once or again and again; an alarm with a check runs the check first and wakes it only when the check prints something. A check is a command run as the character with no model call. Off by default.",
+  check_time_limit: "Longest an alarm's check, or a command in a project's files, may run before it is stopped. A check stopped this way counts as failed. Defaults to 60s.",
+  time_limit: "Longest a wake may run before it is stopped. Defaults to 30m.",
 };
 
 const IMAGE_DESCRIPTIONS: Record<string, string> = {
@@ -213,7 +208,7 @@ const PROMPT_DESCRIPTIONS: Record<string, string> = {
   prompt: "The parts of the system prompt, in the order they are sent. Each part takes one of file, workspace or shore. A character's own list replaces this one. Without a list a reply fails.",
   file: "File in the config directory, relative to it; the character can't read it. A template ({{char}}, {{user}}), read fresh on every request; a missing file is an error.",
   workspace: "File in the character's workspace, relative to its root; the character can read and edit it. Sent as written. It is held as it was when the conversation started, and an edit reaches the prompt after a long pause or a compaction. A missing or empty file is left out.",
-  shore: "A part Shore writes: thread says which side thread this is, and thread_pins is that thread's prompt files. thread is only in side threads; thread_pins is in any thread with prompt files, home included.",
+  shore: "A part Shore writes: overview names the thread this is and lists the character's pinned threads, projects and alarms, and project is the instructions and files of the project the thread is in. thread and thread_pins, their old names, are still read as overview and project.",
   model: "Regular expression for the models this part is sent to, searched for in their provider:model_id: claude-opus-5 matches every Claude Opus 5, gemini-4 every Gemini 4 on any provider, ^agy: every model on agy. Unset sends the part to every model.",
 };
 
@@ -338,8 +333,6 @@ function describeOption(path: readonly string[]): string {
     pace_warn_fractions: "Pacing fractions that trigger warnings.",
     like_tags: "Reasons you can give in one click when you like a reply, in the order they are offered. A written reason can go with them. Empty by default, which offers none.",
     dislike_tags: "Reasons you can give in one click when you dislike a reply or regenerate one with a reason, in the order they are offered. A written reason can go with them. Defaults to didn't look hard enough, out of character, too long and repetitive.",
-    push_topic: "ntfy topic a message the character sends with `push` goes to, on the server in notifications.url. Give it a topic of its own, apart from notifications.topic. Unset means the character can't push.",
-    push_every: "Least time between two pushes from the character. Defaults to 1d.",
   };
   return descriptions[leaf] ?? `${leaf.replaceAll("_", " ")} for ${path[0]}.`;
 }
@@ -349,23 +342,48 @@ function unitsOf(path: readonly string[]): string | undefined {
   return leaf.endsWith("_bytes") ? "bytes" : leaf.endsWith("_chars") ? "characters" : leaf.endsWith("_tokens") ? "tokens" : leaf.endsWith("_fractions") || leaf === "limit_fraction" ? "fraction" : leaf === "cost_usd" ? "USD" : leaf === "max_edge" ? "pixels" : undefined;
 }
 
-export function findSchemaEntry(entries: readonly SchemaEntry[], key: string): SchemaEntry | undefined {
+function templateOf(entries: readonly SchemaEntry[], key: string): SchemaEntry | undefined {
   const exact = entries.find((e) => e.key === key);
   if (exact !== undefined) return exact;
   const path = parseConfigPath(key);
-  const template = entries.find((candidate) => {
+  return entries.find((candidate) => {
     const pattern = parseConfigPath(candidate.key);
     return pattern.length === path.length && pattern.every((part, i) => part === path[i] || part === "<name>" || part === "<index>" && /^[0-9]+$/.test(path[i] ?? "") || part === "<provider:model_id>" && path[i]?.includes(":") === true);
   });
+}
+
+export function findSchemaEntry(entries: readonly SchemaEntry[], key: string): SchemaEntry | undefined {
+  const template = templateOf(entries, key);
   return template === undefined ? undefined : { ...template, key };
+}
+
+interface Retired {
+  keys: Set<string>;
+  variants: Map<string, readonly string[]>;
+}
+
+function retiredNames(): Retired {
+  const retired: Retired = { keys: new Set(), variants: new Map() };
+  const visit = (path: string[], info: ConfigTypeInfo): void => {
+    if (info.retiredVariants !== undefined) retired.variants.set(formatConfigPath(path), info.retiredVariants);
+    if (info.kind === "list") visit([...path, "<index>"], required(info.item));
+    const shape = info.table?.();
+    for (const name of shape?.retired ?? []) retired.keys.add(formatConfigPath([...path, name]));
+    for (const [field, child] of Object.entries(shape?.fields ?? {})) visit([...path, field], child);
+  };
+  for (const [field, info] of Object.entries(appConfigShape().fields)) visit([field], info);
+  return retired;
 }
 
 export function validateConfigSource(input: Record<string, unknown>, source: string): void {
   const entries = configSchema({ instancesAt: () => [] });
+  const retired = retiredNames();
   const visit = (value: unknown, path: (string | number)[]): void => {
     const shown = configPathText(path);
-    const info = findSchemaEntry(entries, formatConfigPath(path.map(String)));
+    const key = formatConfigPath(path.map(String));
+    const info = templateOf(entries, key);
     if (info === undefined) {
+      if (retired.keys.has(key)) return;
       const expected = entries.filter((candidate) => parseConfigPath(candidate.key).length === 1).map((candidate) => `\`${candidate.key}\``);
       throw new Error(`${source}: unknown field \`${shown}\`${path.length === 1 ? `, expected one of ${expected.join(", ")}` : ""}`);
     }
@@ -375,7 +393,7 @@ export function validateConfigSource(input: Record<string, unknown>, source: str
       for (const [name, child] of Object.entries(value)) visit(child, [...path, name]);
     } else if (info.kind === "list" && info.item_kind === "table" && Array.isArray(value)) {
       for (const [index, child] of value.entries()) visit(child, [...path, index]);
-    } else if (info.kind === "enum" && !info.values.includes(String(value))) {
+    } else if (info.kind === "enum" && !info.values.includes(String(value)) && retired.variants.get(info.key)?.includes(String(value)) !== true) {
       throw new Error(`${source}: ${shown} must be ${info.values.join(", ")}`);
     }
   };

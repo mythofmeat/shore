@@ -55,7 +55,7 @@ export async function compact(
     );
   } catch (e) {
     if (e instanceof CompactionError && e.kind === "busy") throw new CommandError("busy", e.message);
-    if (e instanceof CompactionError && (e.kind === "insufficient_messages" || e.kind === "wakes_thread")) throw invalidRequest(e.message);
+    if (e instanceof CompactionError && e.kind === "insufficient_messages") throw invalidRequest(e.message);
     throw e;
   }
 

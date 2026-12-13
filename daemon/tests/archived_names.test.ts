@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { archiveKey, MAIN_THREAD, threadDataDir } from "../src/config/dirs.ts";
 import { forkThread } from "../src/engine/fork.ts";
 import { HISTORY_DB_FILE, HistoryStore } from "../src/engine/history_store.ts";
-import { openDueSeals, sealThread } from "../src/engine/sealed.ts";
 import { moveThreadStorage } from "../src/engine/thread_rename.ts";
 import { archiveThread, createThread, readThreadsIndex, unarchiveThread, writeThreadsIndex, type ThreadsIndex } from "../src/engine/threads.ts";
 import type { Message } from "../src/engine/types.ts";
@@ -151,15 +150,6 @@ describe("an archived thread's name", () => {
     const forked = await forkThread(data, "ada", "story", "side", { now: () => T0 });
     expect(forked.index.threads.map((thread) => [thread.id, thread.archived === undefined])).toEqual([[MAIN_THREAD, true], ["side.2026-10-02", false], ["story", true], ["side", true]]);
   });
-
-  test("is free for a sealed thread, and the archived thread moves aside when the seal opens", async () => {
-    const { data } = place();
-    await createThread(data, "ada", "letter", T0);
-    await archiveThread(data, "ada", "letter", { now: () => "2026-10-02T00:00:00.000Z" });
-    await sealThread(data, "ada", { id: "letter", label: "For later", unsealAt: Date.parse("2026-10-10T00:00:00.000Z") }, Date.parse("2026-10-03T00:00:00.000Z"));
-    const opened = await openDueSeals(data, "ada", Date.parse("2026-10-11T00:00:00.000Z"));
-    expect(opened.index?.threads.map((thread) => [thread.id, thread.label ?? null, thread.archived === undefined])).toEqual([[MAIN_THREAD, null, true], ["letter.2026-10-02", "letter", false], ["letter", "For later", true]]);
-  });
 });
 
 describe("moving a thread's storage", () => {
@@ -191,8 +181,6 @@ describe("moving a thread's storage", () => {
     const { data } = place();
     await talkedIn(data, "side", "hello");
     await archiveThread(data, "ada", "side", { now: () => "2026-10-02T00:00:00.000Z" });
-    expect(await outcomeOf(createThread(data, "ada", "side", T0, { pins: ["../out.md"] }))).toThrow();
-    expect((await index(data)).threads.map((thread) => thread.id), "a refused thread moves nothing").toEqual([MAIN_THREAD, "side"]);
     writeFileSync(threadDataDir(data, "ada", "side"), "in the way");
     expect(await outcomeOf(createThread(data, "ada", "side", T0))).toThrow();
     expect([(await index(data)).threads.map((thread) => thread.id), said(data, "side.2026-10-02")]).toEqual([[MAIN_THREAD, "side.2026-10-02"], ["hello", "reply to hello"]]);

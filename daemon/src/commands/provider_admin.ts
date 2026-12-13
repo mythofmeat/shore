@@ -420,7 +420,6 @@ function modelProvider(config: LoadedConfig, ref: string | undefined): string | 
 function modelRefs(config: LoadedConfig): [string, string | undefined][] {
   return [
     ["chat.model", config.app.chat.model],
-    ["wakes.model", config.app.wakes.model],
   ];
 }
 

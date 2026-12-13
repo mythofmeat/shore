@@ -1,52 +1,27 @@
 import { shoreLog } from "../log.ts";
 
-import type { LoopToolResult, TranscriptRound } from "./background_loop.ts";
 import { runIdleCompaction } from "./idle_compaction.ts";
 import { runDeepIdleArchive } from "./deep_archive.ts";
 import type { LastRequestCache } from "../cache/last_request.ts";
-import type { AutonomyActionResult, AutonomyExecutor, OpenedSeal, TriggerFiring, WakeHooks, WakeResult, WakeRun } from "./runner.ts";
-import { runWake } from "./wake.ts";
-import { threadAway, threadChoiceOf } from "../engine/threads.ts";
-import { sealedFilesDir } from "../handler/sealed_thread.ts";
-import type { ToolContext } from "../tools/dispatch.ts";
+import type { AutonomyActionResult, AutonomyExecutor } from "./runner.ts";
 import type { CompactionReason } from "./tick.ts";
 import type { CharacterRegistry } from "../characters.ts";
-import { resolveDisplayName } from "../config/app.ts";
 import { rustJoin } from "../config/dirs.ts";
 import type { LoadedConfig } from "../config/loader.ts";
 import { usageConfigView } from "../ledger/budget.ts";
-import type { Message } from "../engine/types.ts";
-import { generate, generateViaStream } from "../llm/generate.ts";
+import { generateViaStream } from "../llm/generate.ts";
 import { thinkingEnabled } from "../llm/request.ts";
 import type { GenerateDeps } from "../llm/generate.ts";
-import type { GenerateResponse, SidecarProvider, SidecarRequest, ToolDefinition } from "../llm/types.ts";
-import type { ToolContextDeps } from "../handler/tool_context.ts";
-import { buildToolContext } from "../handler/tool_context.ts";
-import { toolLimitsFrom } from "../tools/dispatch.ts";
-import { imageLimitsFor, type ImageLimits } from "../llm/prepare_images.ts";
-import type { MediaSupport } from "../llm/media_support.ts";
-import type { CallStore } from "../call_store.ts";
-import { recordTranscript } from "../transcript_capture.ts";
-import type { ToolConversation } from "../handler/tool_context.ts";
-import { lazyNative, nativeTools, runToolUse, type ToolExecution, type ToolPhase } from "../tools/execute.ts";
-import { schemasFrom } from "../tools/validate.ts";
+import type { GenerateResponse, SidecarRequest } from "../llm/types.ts";
 import type { RebuildDeps } from "../cache/rebuild.ts";
-import type { TranscriptSource } from "../protocol/operations.ts";
-import type { ServerMessage } from "../protocol/server.ts";
-import { schedulePromptFiles } from "./schedule_files.ts";
+import type { AlarmClock } from "./alarm_clock.ts";
 
 export interface InProcessExecutorDeps {
-  registry: CharacterRegistry;
+  registry: Pick<CharacterRegistry, "effectiveConfig">;
   cache: LastRequestCache;
-  providers: Partial<Record<SidecarRequest["sdk"], SidecarProvider>>;
-  emit?: (character: string, revision: number, msg: Message, thread: string) => void;
-  emitEvent?: ((message: ServerMessage) => void) | undefined;
-  notifyAutonomousMessage?: (title: string, body: string) => void;
-  notifyCompactionComplete?: (title: string, body: string) => void;
-  callStore?: Pick<CallStore, "recordTranscript">;
-  tools?: ToolContextDeps;
   rebuild: RebuildDeps;
-  env?: NodeJS.ProcessEnv;
+  alarms?: AlarmClock;
+  notifyCompactionComplete?: (title: string, body: string) => void;
   beginForeground?: () => () => void;
   runActivity?: <T>(run: () => Promise<T>) => Promise<T>;
 }
@@ -58,78 +33,8 @@ export class InProcessAutonomyExecutor implements AutonomyExecutor {
     this.#deps = deps;
   }
 
-  wakeThread(character: string, firing: TriggerFiring): string {
-    if (firing.thread !== undefined && (firing.seal === true || this.#sealed(character, firing.thread))) return firing.thread;
-    return this.#deps.registry.feedThread(character, firing.file === undefined ? undefined : firing.name);
-  }
-
-  #sealed(character: string, thread: string): boolean {
-    return this.#deps.registry.sealedThreads(character).some((each) => each.id === thread);
-  }
-
-  async #threadFor(character: string, wake: WakeRun): Promise<string> {
-    const first = wake.fired[0];
-    if (first === undefined || this.#sealed(character, wake.thread) || first.seal === true) return wake.thread;
-    const { file } = first;
-    const { thread, changed } = file === undefined
-      ? await this.#deps.registry.ensureFeedThread(character, undefined)
-      : await this.#deps.registry.ensureFeedThread(character, first.name, schedulePromptFiles({ file, files: first.files ?? [] }).slice(1));
-    if (changed) this.#deps.emitEvent?.({ type: "threads_changed", character, thread });
-    return thread;
-  }
-
-  away(character: string, thread: string | undefined): "archived" | "on hold" | undefined {
-    return threadAway(this.#deps.registry.listThreads(character).find((record) => record.id === thread));
-  }
-
-  async runWake(character: string, wake: WakeRun, hooks: WakeHooks): Promise<WakeResult> {
-    return await this.#withForeground(async () => {
-      const config = this.#deps.registry.effectiveConfig(character);
-      const ranIn = await this.#threadFor(character, wake);
-      const calls = this.#loopCalls(config, character, "wake", ["wake", "wake_tool_loop"]);
-      const { wakeInThread, ...rest } = this.#deps.tools ?? {};
-      const handsOn: Pick<ToolContextDeps, "wakeInThread"> = wakeInThread === undefined || wake.fired.some((firing) => firing.from !== undefined)
-        ? {}
-        : { wakeInThread: (name, from, request, words) => wakeInThread(name, from, { ...request, fromWake: true }, words) };
-      let toolCtx: ReturnType<typeof buildToolContext> | undefined;
-      return await runWake(character, config, { thread: ranIn, fired: wake.fired, limitMs: wake.limitMs }, {
-        rebuild: this.#deps.rebuild,
-        stop: wake.stop,
-        ...(this.#deps.env === undefined ? {} : { env: this.#deps.env }),
-        news: () => hooks.news(),
-        ...(rest.push === undefined ? {} : { push: async (message) => await rest.push?.(character, message) ?? { kind: "not_set_up" } }),
-        generate: calls.generate,
-        dispatch: async (name, input, toolUseId, tools, conversation) => {
-          toolCtx ??= buildToolContext(config, config.dirs.data, character, { ...rest, ...handsOn, thread: conversation.thread });
-          return await runLoopTool(await loopToolContext(toolCtx, conversation), config, calls.model(), { id: toolUseId ?? `wk_${crypto.randomUUID()}`, name, input }, tools);
-        },
-        native: (tools, conversation) => lazyNative(async () => {
-          toolCtx ??= buildToolContext(config, config.dirs.data, character, { ...rest, ...handsOn, thread: conversation.thread });
-          return nativeTools(loopExecution(await loopToolContext(toolCtx, conversation), config, calls.model(), tools));
-        }),
-        ...this.#transcripts("wake", character),
-        engine: async (name, thread) => this.#deps.registry.listThreads(name).some((record) => record.id === thread && record.archived === undefined)
-          ? await this.#deps.registry.getOrCreate(name, thread)
-          : await this.#deps.registry.sealedEngine(name, thread),
-        sealed: async (name, thread) => {
-          const sealed = this.#deps.registry.sealedThreads(name).find((each) => each.id === thread);
-          return sealed === undefined ? undefined : { sealed, filesDir: await sealedFilesDir(config, name, thread) };
-        },
-        threadChoice: (name, thread) => threadChoiceOf(this.#deps.registry.listThreads(name), thread),
-        ...(this.#deps.emit === undefined ? {} : { emit: this.#deps.emit }),
-        ...(this.#deps.notifyAutonomousMessage === undefined ? {} : { notify: this.#deps.notifyAutonomousMessage }),
-      });
-    });
-  }
-
-  async openSeals(character: string, now: number): Promise<OpenedSeal[]> {
-    const opened = await this.#deps.registry.openDueSeals(character, now);
-    const config = this.#deps.registry.effectiveConfig(character);
-    const user = resolveDisplayName(config.app.chat, this.#deps.env);
-    return opened.map((sealed) => {
-      this.#deps.emitEvent?.({ type: "threads_changed", character, thread: sealed.id });
-      return { thread: sealed.id, reason: `${user} can see this thread and everything in it from now on. This wake is for giving them what you made.` };
-    });
+  async ringAlarms(character: string, now: number): Promise<void> {
+    await this.#deps.alarms?.ring(character, now);
   }
 
   async runCompaction(character: string, _reason: CompactionReason): Promise<AutonomyActionResult> {
@@ -157,55 +62,6 @@ export class InProcessAutonomyExecutor implements AutonomyExecutor {
     });
   }
 
-  #loopCalls(config: LoadedConfig, character: string, task: string, [first, loop]: readonly [string, string]): {
-    generate: (request: SidecarRequest, phase: ToolPhase, signal: AbortSignal) => Promise<GenerateResponse>;
-    model: () => LoopModel;
-  } {
-    let model: LoopModel = {};
-    return {
-      model: () => model,
-      generate: async (request, phase, signal) => {
-        labelAccountedCall(request, config, character, first);
-        let round = 0;
-        const { response, fallbacks } = await generate(request, this.#generateDeps(config), signal, {
-          tools: {
-            ...phase,
-            beforeTurn: async (call) => {
-              labelAccountedCall(call, config, character, round++ === 0 ? first : loop);
-              model = { imageLimits: imageLimitsFor(call.sdk, call.model), media: call.media };
-              await phase.beforeTurn?.(call);
-            },
-          },
-        });
-        for (const event of fallbacks) {
-          shoreLog.warn(
-            `shore: ${task} for ${character} rotated ${event.from.name} → ` +
-            `${event.to?.name ?? "(none)"}: ${event.reason}`,
-          );
-        }
-        return response;
-      },
-    };
-  }
-
-  #transcripts(source: TranscriptSource, character: string): { recordTranscript?: (round: TranscriptRound) => void } {
-    const store = this.#deps.callStore;
-    return store === undefined ? {} : {
-      recordTranscript: (round) => {
-        recordTranscript(store, {
-          source,
-          character,
-          callType: round.callType,
-          thread: round.thread,
-          turn: round.turn,
-          iteration: round.iteration,
-          response: round.response,
-          tools: round.captured,
-        });
-      },
-    };
-  }
-
   async #withForeground<T>(run: () => Promise<T>): Promise<T> {
     const foreground = async () => {
       const end = this.#deps.beginForeground?.();
@@ -217,50 +73,6 @@ export class InProcessAutonomyExecutor implements AutonomyExecutor {
     };
     return await (this.#deps.runActivity?.(foreground) ?? foreground());
   }
-
-  #generateDeps(config: LoadedConfig): GenerateDeps {
-    return {
-      providers: this.#deps.providers,
-      config,
-      ...(this.#deps.env === undefined ? {} : { env: this.#deps.env }),
-    };
-  }
-}
-
-async function loopToolContext(built: Promise<ToolContext>, conversation: ToolConversation): Promise<ToolContext> {
-  return {
-    ...await built,
-    ...(conversation.recordWorkspaceWrite === undefined ? {} : { recordWorkspaceWrite: conversation.recordWorkspaceWrite }),
-    ...(conversation.sendMessage === undefined ? {} : { sendMessage: conversation.sendMessage }),
-  };
-}
-
-interface LoopModel {
-  imageLimits?: ImageLimits;
-  media?: MediaSupport | undefined;
-}
-
-function loopExecution(ctx: ToolContext, config: LoadedConfig, model: LoopModel, tools: readonly ToolDefinition[] | undefined): ToolExecution {
-  return {
-    sendDirect: () => {},
-    ctx,
-    limits: toolLimitsFrom(config.app.tools),
-    ...model,
-    now: () => new Date().toISOString(),
-    newMessageId: () => `m_${crypto.randomUUID()}`,
-    schemas: schemasFrom(tools),
-  };
-}
-
-async function runLoopTool(
-  ctx: ToolContext,
-  config: LoadedConfig,
-  model: LoopModel,
-  use: { id: string; name: string; input: unknown },
-  tools: readonly ToolDefinition[] | undefined,
-): Promise<LoopToolResult> {
-  const run = await runToolUse(use, loopExecution(ctx, config, model, tools));
-  return { output: run.output, isError: run.isError, block: run.block };
 }
 
 export type CompactionGenerate = (

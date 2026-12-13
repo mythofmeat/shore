@@ -1,6 +1,6 @@
 import type { Locator, Page, WebSocketRoute } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { createCharacter, createThread, send, signIn, watchPage } from "./helpers.ts";
+import { createCharacter, createProject, createThread, send, signIn, watchPage } from "./helpers.ts";
 import { INTERRUPTED_REPLY_NOTE } from "../../src/engine/interrupted_note.ts";
 
 test("sending clears the message box at once and regenerating replaces the reply in place", async ({ page }) => {
@@ -197,8 +197,8 @@ test("a message the daemon saved is never brought back when the thread switches 
 
   await threads.getByRole("button", { name: "side", exact: true }).click();
   await expect(page.locator(".topbar-thread")).toHaveText("side");
-  await expect(page.locator("article.message.user")).toHaveCount(1);
-  await expect(page.locator("article.message.user")).toContainText("Please fail this reply once it is saved");
+  await expect(page.locator("article.message.user")).toHaveCount(2);
+  await expect(page.locator("article.message.user").last()).toContainText("Please fail this reply once it is saved");
   await expect(box).toHaveValue("");
   await expect(page.getByText(/Your draft was restored|back in its message box/)).toHaveCount(0);
   await check();
@@ -214,7 +214,7 @@ test("archiving the open thread takes every tab on it home, closes what was open
 
   const otherTab = await context.newPage();
   await otherTab.goto("/workspace/wren/side");
-  await expect(otherTab.locator("article.message.user")).toContainText("A message for the side thread");
+  await expect(otherTab.locator("article.message.user").last()).toContainText("A message for the side thread");
   await otherTab.getByRole("button", { name: "Thread options" }).click();
   await otherTab.getByRole("menuitem", { name: "Compact context…" }).click();
   await expect(otherTab.getByRole("dialog", { name: "Compact context" })).toBeVisible();
@@ -294,7 +294,13 @@ test("vim mode edits with vim keys, keeps the draft over a reload, attaches past
   await expect(page.locator("article.message.user")).toHaveCount(2);
   await expect(page.locator("article.message.user").last()).toContainText(/two\s*lines/);
 
-  await createThread(page, "vesper", "side");
+  await page.getByRole("button", { name: "New thread", exact: true }).click();
+  await expect(page.locator(".empty-title")).toHaveText("New thread with vesper");
+  await expect(box).toBeFocused();
+  await page.keyboard.type("side");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(page.locator(".topbar-thread")).toHaveText("side");
+  await expect(page.locator("article.message.assistant").last()).toContainText("side");
   await expect(box).toBeFocused();
   await check();
 });
@@ -319,7 +325,7 @@ test("compacting from the palette starts on Enter and compacts all but the turns
   await check();
 });
 
-test("a thread's menu changes its settings without opening it, and archiving the open thread lands on home", async ({ page }) => {
+test("a thread's menu in the sidebar renames, pins and archives it without opening it, home can't be archived, and archiving the open thread lands on home", async ({ page }) => {
   const finish = await watchPage(page);
   await signIn(page);
   await createCharacter(page, "plover");
@@ -329,30 +335,29 @@ test("a thread's menu changes its settings without opening it, and archiving the
 
   await threads.getByRole("button", { name: "main", exact: true }).click({ button: "right" });
   const menu = page.getByRole("menu", { name: "Options for main" });
-  await expect(menu.getByRole("menuitem", { name: "Make home" })).toHaveCount(0);
-  await expect(menu.getByRole("menuitem", { name: "Archive…" })).toBeDisabled();
+  await expect(menu.getByRole("menuitem")).toHaveText(["Pin", "Rename", "Move to project…", "Archive"]);
+  await expect(menu.getByRole("menuitem", { name: "Archive" })).toBeDisabled();
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
 
   await threads.getByRole("button", { name: "main", exact: true }).hover();
   await threads.getByRole("button", { name: "Options for main" }).click();
-  await page.getByRole("menuitem", { name: "Thread settings…" }).click();
-  const settings = page.getByRole("dialog", { name: "Thread settings" });
-  await settings.getByLabel("Label", { exact: true }).fill("Everyday");
-  await settings.getByLabel("Compact older turns").selectOption("trim");
-  await settings.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(settings).toBeHidden();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  const rename = page.getByRole("dialog", { name: "Rename thread" });
+  await rename.getByLabel("Name", { exact: true }).fill("Everyday");
+  await rename.getByRole("button", { name: "Rename", exact: true }).click();
+  await expect(rename).toBeHidden();
   await expect(threads.getByRole("button", { name: "Everyday", exact: true })).toBeVisible();
   await expect(page.locator(".topbar-thread")).toHaveText("side");
 
   await threads.getByRole("button", { name: "Everyday", exact: true }).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Thread settings…" }).click();
-  await expect(settings.getByLabel("Compact older turns")).toHaveValue("trim");
-  await settings.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(settings).toBeHidden();
+  await page.getByRole("menuitem", { name: "Pin" }).click();
+  await expect(threads.locator(".thread-group-name").first()).toHaveText("Pinned");
+  await expect(threads.locator(".thread-row .sidebar-name")).toHaveText(["Everyday", "side"]);
+  await expect(page.locator(".topbar-thread")).toHaveText("side");
 
   await threads.getByRole("button", { name: "side", exact: true }).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Archive…" }).click();
+  await page.getByRole("menuitem", { name: "Archive" }).click();
   const archive = page.getByRole("dialog", { name: "Archive “side”?" });
   await archive.getByRole("button", { name: "Archive", exact: true }).click();
   await expect(archive).toBeHidden();
@@ -364,75 +369,54 @@ test("a thread's menu changes its settings without opening it, and archiving the
   await finish();
 });
 
-test("favorites sit under home whatever tag is shown, showing a tag narrows the list and stays chosen across a reload, Alt and the arrows follow the list as shown, and a new message in a thread kept out lights the filter", async ({ page }) => {
+test("pinned threads lead, a project's threads stay off the list, Alt and the arrows follow the list as shown, and a new message in a project's thread lights its project's row", async ({ page }) => {
   const finish = await watchPage(page);
   await signIn(page);
   await createCharacter(page, "marten");
   for (const name of ["first", "second", "third"]) await createThread(page, "marten", name);
   const threads = page.getByRole("navigation", { name: "marten threads" });
-  const rows = () => threads.locator(".thread-row .sidebar-item:not(.system) .sidebar-name");
-  await expect(rows()).toHaveText(["main", "third", "second", "first"]);
-  await expect(threads.locator(".thread-group-name")).toHaveText(["Today"]);
-  const filter = page.getByRole("button", { name: "Filter threads" });
-  await expect(filter, "with no tags there is nothing to choose").toHaveCount(0);
+  const rows = () => threads.locator(".thread-row .sidebar-name");
+  await expect(rows()).toHaveText(["third", "second", "first", "main"]);
+  await expect(threads.locator(".thread-group-name")).toHaveText(["Projects", "Today"]);
 
   await threads.getByRole("button", { name: "first", exact: true }).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Add to favorites" }).click();
-  await expect(rows()).toHaveText(["main", "first", "third", "second"]);
+  await page.getByRole("menuitem", { name: "Pin" }).click();
+  await expect(rows()).toHaveText(["first", "third", "second", "main"]);
 
+  await createProject(page, "Stories");
   await threads.getByRole("button", { name: "second", exact: true }).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Tags…" }).click();
-  const tags = page.getByRole("dialog", { name: "Tags for “second”" });
-  await tags.getByLabel("Add a tag").fill("Stories");
-  await tags.getByLabel("Add a tag").press("Enter");
-  await tags.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(tags).toBeHidden();
-  await expect(threads.locator(".thread-row", { has: page.getByText("second", { exact: true }) }).locator(".sidebar-tags")).toContainText("Stories");
-  await filter.click();
-  const panel = page.getByRole("dialog", { name: "Filter threads" });
-  await expect(panel.locator(".filter-label")).toHaveText(["Stories"]);
-  await page.keyboard.press("Escape");
-  await expect(panel).toBeHidden();
+  await page.getByRole("menuitem", { name: "Move to project…" }).click();
+  const move = page.getByRole("dialog", { name: "Move “second”" });
+  await move.getByLabel("Project").selectOption({ label: "Stories" });
+  await move.getByRole("button", { name: "Move", exact: true }).click();
+  await expect(move).toBeHidden();
+  await expect(rows()).toHaveText(["first", "third", "main"]);
+  const stories = threads.locator(".project-item", { hasText: "Stories" });
+  await expect(stories).toBeVisible();
 
   await threads.getByRole("button", { name: "main", exact: true }).click();
   await expect(page.locator(".topbar-thread")).toHaveText("main");
   await expect(page.locator(".topbar-thread")).toBeEnabled();
-  await filter.click();
-  const stories = panel.getByRole("button", { name: /^Stories/ });
-  await stories.click();
-  await expect(stories).toHaveAttribute("aria-pressed", "true");
-  await expect(rows()).toHaveText(["main", "first", "second"]);
-  await page.keyboard.press("Escape");
-  const pill = page.getByRole("button", { name: "Stop showing only Stories" });
-  await expect(pill).toBeVisible();
-
   await page.reload();
   await expect(page.getByText("Connected", { exact: true })).toBeVisible();
-  await expect(pill).toBeVisible();
-  await expect(rows()).toHaveText(["main", "first", "second"]);
+  await expect(rows()).toHaveText(["first", "third", "main"]);
 
   await page.keyboard.press("Alt+ArrowDown");
-  await expect(page.locator(".topbar-thread")).toHaveText("first");
+  await expect(page.locator(".topbar-thread"), "down from the bottom is the top").toHaveText("first");
   await page.keyboard.press("Alt+ArrowDown");
-  await expect(page.locator(".topbar-thread")).toHaveText("second");
-  await page.keyboard.press("Alt+ArrowDown");
-  await expect(page.locator(".topbar-thread"), "third isn't shown, so down from the bottom is the top").toHaveText("main");
+  await expect(page.locator(".topbar-thread"), "second is in a project, so it is passed over").toHaveText("third");
 
+  await expect(stories.locator(".unread-dot")).toHaveCount(0);
   const other = await page.context().newPage();
   await other.addInitScript("document.hasFocus = () => false");
-  await other.goto("/workspace/marten/third");
+  await other.goto("/workspace/marten/second");
   await send(other, "written from another tab");
   await other.close();
-  await expect(filter, "the filter says a thread it keeps out has a new message").toHaveAccessibleName("Filter threads");
-  await expect(filter.locator(".unread-dot")).toBeVisible();
-  await expect(filter).toContainText("(unread in threads the filter hides)");
-  await expect(rows()).toHaveText(["main", "first", "second"]);
-  await page.keyboard.press("Alt+Shift+ArrowDown");
-  await expect(page.locator(".topbar-thread"), "Alt, Shift and Down reach it").toHaveText("third");
-  await expect(rows(), "and the open thread stays in view").toHaveText(["main", "first", "third", "second"]);
-  await page.getByRole("button", { name: "Clear", exact: true }).click();
-  await expect(pill).toBeHidden();
-  await expect(rows()).toHaveText(["main", "first", "third", "second"]);
+  await expect(stories.locator(".unread-dot"), "the project's row says one of its threads has a new message").toBeVisible();
+  await expect(stories).toContainText("(unread messages)");
+  await stories.click();
+  await expect(page.getByRole("heading", { name: "Stories", level: 1 })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Threads" }).getByRole("button", { name: /second/ })).toContainText("(unread)");
   await finish();
 });
 
@@ -513,44 +497,6 @@ test("the usage display refreshes after a reply and otherwise leaves the daemon 
   await check();
 });
 
-const LONG_STATUS = "reading https://example.org/the_long_article_everyone_keeps_sending_me_this_week";
-
-test("the sidebar's status row turns typed statuses on and off, keeps them after a reload, offers the ones used before and forgets one", async ({ page }) => {
-  const finish = await watchPage(page);
-  await signIn(page);
-  await createCharacter(page, "plover");
-
-  const unset = page.getByRole("button", { name: "Set status", exact: true });
-  await expect(unset).toHaveText("Set status");
-  await unset.click();
-  const panel = page.getByRole("dialog", { name: "Your status" });
-  const field = panel.getByRole("textbox", { name: "Add a status" });
-  await expect(field).toBeFocused();
-  await field.fill("busy");
-  await field.press("Enter");
-  await field.fill("home");
-  await field.press("Enter");
-  const both = page.getByRole("button", { name: "Your status: busy, home", exact: true });
-  await expect(both).toHaveText("busy, home");
-
-  await page.reload();
-  await expect(both).toHaveText("busy, home");
-  await both.click();
-  await expect(panel.locator(".status-chip-name")).toHaveText(["busy", "home"]);
-  await panel.getByRole("button", { name: "Turn off busy", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Your status: home", exact: true })).toHaveText("home");
-  const used = panel.getByRole("list", { name: "Used before" });
-  await expect(used.locator(".status-pick")).toHaveText(["busy"]);
-  await panel.getByRole("button", { name: "Forget busy", exact: true }).click();
-  await expect(used).toHaveCount(0);
-  await panel.getByRole("button", { name: "Turn all off", exact: true }).click();
-  await expect(unset).toHaveText("Set status");
-  await expect(used.locator(".status-pick")).toHaveText(["home"]);
-  await page.keyboard.press("Escape");
-  await expect(panel).toBeHidden();
-  await finish();
-});
-
 interface Player { controls: boolean; muted: boolean; paused: boolean; currentTime: number }
 interface Boxed { getBoundingClientRect: () => { left: number; right: number; width: number; height: number } }
 
@@ -608,18 +554,6 @@ test("a sent video plays in the browser's own player at a size its controls fit 
 
 interface Sized { scrollWidth: number; clientWidth: number }
 
-async function expectPanelInsideWindow(page: Page): Promise<void> {
-  const panel = page.getByRole("dialog", { name: "Your status" });
-  await expect(panel).toBeVisible();
-  const box = await panel.boundingBox();
-  const viewport = page.viewportSize();
-  if (box === null || viewport === null) throw new Error("the status panel is not on the page");
-  expect(box.x).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
-  expect(box.y).toBeGreaterThanOrEqual(0);
-  expect(await panel.evaluate((element: Sized & { querySelectorAll: (selector: string) => Iterable<Sized> }) => [element, ...element.querySelectorAll("*")].every((part) => part.scrollWidth <= part.clientWidth))).toBe(true);
-}
-
 async function expectFooterInsideSidebar(page: Page, connection: string, place?: "beside Settings" | "below Settings"): Promise<void> {
   const sidebar = page.getByRole("complementary", { name: "Characters and threads" });
   await sidebar.evaluate(async (side: { getAnimations: () => { finished: Promise<unknown> }[] }) => { await Promise.all(side.getAnimations().map((animation) => animation.finished)); });
@@ -630,29 +564,26 @@ async function expectFooterInsideSidebar(page: Page, connection: string, place?:
   };
   const settingsButton = page.getByRole("button", { name: "Settings", exact: true });
   const around = await edges(sidebar);
-  const status = await edges(page.getByRole("button", { name: /^(?:Set|Your) status/ }));
+  const footer = await edges(sidebar.locator(".sidebar-footer"));
   const settings = await edges(settingsButton);
   const link = await edges(page.getByText(connection, { exact: true }));
   expect(await sidebar.evaluate((side: Sized) => side.scrollWidth - side.clientWidth)).toBe(0);
-  for (const part of [status, settings, link]) {
+  for (const part of [settings, link]) {
     expect(part.left).toBeGreaterThanOrEqual(around.left);
     expect(part.right).toBeLessThanOrEqual(around.right);
     expect(part.bottom).toBeLessThanOrEqual(around.bottom);
   }
   expect(await settingsButton.locator(".sidebar-name").evaluate((name: Sized) => name.scrollWidth - name.clientWidth), `"Settings" is cut short with "${connection}"`).toBe(0);
-  expect(status.bottom).toBeLessThanOrEqual(settings.top);
-  expect(Math.abs(link.right - status.right), `"${connection}" keeps to the right edge`).toBeLessThanOrEqual(1);
+  expect(Math.abs(link.right - footer.right), `"${connection}" keeps to the right edge`).toBeLessThanOrEqual(12);
   const below = link.top >= settings.bottom;
   if (place !== undefined) expect(below ? "below Settings" : "beside Settings", `where "${connection}" is`).toBe(place);
-  if (below) {
-    expect(Math.abs(settings.right - status.right), "Settings fills its own row").toBeLessThanOrEqual(1);
-  } else {
+  if (!below) {
     expect(settings.right).toBeLessThanOrEqual(link.left);
     expect(Math.abs(settings.middle - link.middle)).toBeLessThanOrEqual(1);
   }
 }
 
-test("the sidebar's footer keeps the user's status, Settings and the connection whole and inside the sidebar, with the longest status and the largest text, while reconnecting and on the narrowest phone", async ({ page }) => {
+test("the sidebar's footer keeps Settings and the connection whole and inside the sidebar, with the largest text, while reconnecting and on the narrowest phone", async ({ page }) => {
   const finish = await watchPage(page);
   let cut = false;
   let live: WebSocketRoute | undefined;
@@ -663,39 +594,12 @@ test("the sidebar's footer keeps the user's status, Settings and the connection 
   });
   await signIn(page);
   await createCharacter(page, "plover");
-  const status = page.getByRole("button", { name: /^(?:Set|Your) status/ });
-  await expect(status).toHaveText("Set status");
-  await expectFooterInsideSidebar(page, "Connected", "beside Settings");
-
-  await status.click();
-  const panel = page.getByRole("dialog", { name: "Your status" });
-  await panel.getByRole("textbox", { name: "Add a status" }).fill(LONG_STATUS);
-  await panel.getByRole("textbox", { name: "Add a status" }).press("Enter");
-  await panel.getByRole("textbox", { name: "Add a status" }).fill("home");
-  await panel.getByRole("textbox", { name: "Add a status" }).press("Enter");
-  await expect(status).toHaveText(`${LONG_STATUS}, home`);
-  await expect(status).toHaveAttribute("title", `Your status: ${LONG_STATUS}, home`);
-  await expectPanelInsideWindow(page);
-  await panel.getByRole("button", { name: `Turn off ${LONG_STATUS}`, exact: true }).click();
-  await expect(panel.locator(".status-pick")).toHaveText([LONG_STATUS]);
-  await expectPanelInsideWindow(page);
-  await panel.locator(".status-pick").click();
-  await panel.getByRole("button", { name: "Turn off home", exact: true }).click();
-  await expect(panel.locator(".status-pick")).toHaveText(["home"]);
-  await expect(status).toHaveText(LONG_STATUS);
-  await expectPanelInsideWindow(page);
-  await page.keyboard.press("Escape");
-  await expect(panel).toBeHidden();
   await expectFooterInsideSidebar(page, "Connected", "beside Settings");
 
   await page.evaluate("localStorage.setItem('shore.font-size', 'larger')");
   await page.reload();
-  await expect(status).toHaveText(LONG_STATUS);
   await expect(page.getByText("Connected", { exact: true })).toBeVisible();
   await expectFooterInsideSidebar(page, "Connected");
-  await status.click();
-  await expectPanelInsideWindow(page);
-  await page.keyboard.press("Escape");
 
   await page.setViewportSize({ width: 280, height: 653 });
   await page.getByRole("button", { name: "Open sidebar", exact: true }).click();
@@ -705,9 +609,6 @@ test("the sidebar's footer keeps the user's status, Settings and the connection 
   await live?.close();
   await expect(page.getByText("Reconnecting…", { exact: true })).toBeVisible();
   await expectFooterInsideSidebar(page, "Reconnecting…");
-  await status.click();
-  await expectPanelInsideWindow(page);
-  await page.keyboard.press("Escape");
 
   await page.setViewportSize({ width: 1440, height: 1000 });
   await expect(page.locator(".shell")).toHaveAttribute("data-layout", "desktop");

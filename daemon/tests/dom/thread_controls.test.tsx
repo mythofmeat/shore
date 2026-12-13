@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 
 import type { ThreadView } from "../../src/protocol/operations.ts";
-import { HOLD, useApp } from "./app.ts";
+import { useApp } from "./app.ts";
 import { LISTING } from "./daemon.ts";
 import { acting, button, click, mount, type } from "./dom.ts";
 
@@ -20,111 +20,6 @@ async function quiet(): Promise<void> {
   const { toasts } = await import("../../src/browser/ui/toast.tsx");
   await acting(() => { for (const shown of toasts.getSnapshot()) toasts.dismiss(shown.id); });
 }
-
-test("every thread shows an icon: home, the Wakes thread, archived, on hold, a favorite, in that order, or a dot while unread, and its tags after its name", async () => {
-  const { ThreadRow, threadMenuItems } = await import("../../src/browser/sidebar/ThreadRow.tsx");
-  const { Icon } = await import("../../src/browser/ui/icons.tsx");
-  const offered = (thread: ThreadView) => threadMenuItems(thread, true).flatMap((item) => item === "separator" ? [] : [item.label]);
-  expect(offered(HOME)).toEqual(["Thread settings…", "Fork…", "Mark as read", "Archive…"]);
-  expect(offered(SIDE)).toEqual(["Thread settings…", "Fork…", "Mark as read", "Add to favorites", "Tags…", "Put on hold", "Make home", "Archive…"]);
-  expect(offered({ ...SIDE, wakes: true })).toEqual(["Thread settings…", "Fork…", "Mark as read", "Archive…"]);
-  expect(offered({ ...SIDE, on_hold: true, favorite: "2026-11-27T10:00:00Z" })).toEqual(["Thread settings…", "Fork…", "Mark as read", "Remove from favorites", "Tags…", "Resume", "Make home", "Archive…"]);
-  expect(offered({ ...SIDE, archived: "2026-11-27T10:00:00Z" })).toEqual(["Unarchive"]);
-
-  const icon = async (name: "home" | "clock" | "archive" | "pause" | "star" | "dot" | null, says: string | null) => {
-    if (name === null) return ["", says];
-    const drawn = await mount(<Icon name={name} size={14} />);
-    const html = drawn.host.innerHTML;
-    await drawn.unmount();
-    return [html, says];
-  };
-  const row = async (thread: ThreadView, unread = 0) => {
-    const view = await mount(<ThreadRow thread={thread} label={thread.id} filter={{ show: [], hide: [] }} current={false} unread={unread} drafted={false} replying={false} opening={false} ready select={() => {}} />);
-    const shown = [view.host.querySelector(".sidebar-item .sidebar-icon")?.innerHTML, view.host.querySelector(".sidebar-item")?.getAttribute("aria-description") ?? null];
-    await view.unmount();
-    return shown;
-  };
-  const favorite = "2026-11-27T10:00:00Z";
-  expect(await row(HOME)).toEqual(await icon("home", "home"));
-  expect(await row({ ...HOME, wakes: true }), "home goes by home first").toEqual(await icon("home", "home"));
-  expect(await row({ ...SIDE, wakes: true })).toEqual(await icon("clock", "where wakes are kept"));
-  expect(await row({ ...SIDE, archived: favorite, on_hold: true })).toEqual(await icon("archive", "archived"));
-  expect(await row({ ...SIDE, on_hold: true, favorite }), "on hold goes before a favorite").toEqual(await icon("pause", "on hold"));
-  expect(await row({ ...SIDE, favorite }, 2)).toEqual(await icon("star", "a favorite"));
-  expect(await row(SIDE, 1)).toEqual(await icon("dot", null));
-  expect(await row(SIDE)).toEqual(await icon(null, null));
-  expect(await row({ ...SIDE, created_by: "character" }), "who started a thread isn't worth a mark of its own").toEqual(await icon(null, null));
-});
-
-test("a scheduled conversation shows a calendar, a dot while unread and a pause on hold, and offers no fork, favorite, tags or home", async () => {
-  const { ThreadRow, threadMenuItems } = await import("../../src/browser/sidebar/ThreadRow.tsx");
-  const { Icon } = await import("../../src/browser/ui/icons.tsx");
-  const FEED: ThreadView = { ...SIDE, id: "lamp", feed: true, schedule: "lamp" };
-  const offered = (thread: ThreadView) => threadMenuItems(thread, true).flatMap((item) => item === "separator" ? [] : [item.label]);
-  expect([offered(FEED), offered({ ...FEED, on_hold: true })]).toEqual([["Thread settings…", "Mark as read", "Put on hold", "Archive…"], ["Thread settings…", "Mark as read", "Resume", "Archive…"]]);
-  const icon = async (name: "calendar" | "dot" | "pause" | "archive", says: string) => {
-    const drawn = await mount(<Icon name={name} size={14} />);
-    const html = drawn.host.innerHTML;
-    await drawn.unmount();
-    return [html, says];
-  };
-  const row = async (thread: ThreadView, unread = 0) => {
-    const view = await mount(<ThreadRow thread={thread} label={thread.id} filter={{ show: [], hide: [] }} current={false} unread={unread} drafted={false} replying={false} opening={false} ready select={() => {}} />);
-    const shown = [view.host.querySelector(".sidebar-item .sidebar-icon")?.innerHTML, view.host.querySelector(".sidebar-item")?.getAttribute("aria-description") ?? null];
-    await view.unmount();
-    return shown;
-  };
-  expect(await row(FEED)).toEqual(await icon("calendar", "a scheduled conversation"));
-  expect(await row(FEED, 2)).toEqual(await icon("dot", "a scheduled conversation"));
-  expect(await row({ ...FEED, on_hold: true }, 2)).toEqual(await icon("pause", "a scheduled conversation, on hold"));
-  expect(await row({ ...FEED, archived: "2026-11-27T10:00:00Z" })).toEqual(await icon("archive", "archived"));
-});
-
-test("a side thread's options put it on hold and a thread on hold's resume it, once the daemon is ready, while home and the wakes thread offer neither", async () => {
-  app.answer(answered("thread_hold"));
-  const { holdItem } = await import("../../src/browser/sidebar/ThreadRow.tsx");
-  const HELD = { ...SIDE, on_hold: true };
-  const WAKES = { ...SIDE, id: "wakes", wakes: true };
-  const items = (thread: ThreadView, ready: boolean) => holdItem(thread, ready).flatMap((item) => item === "separator" ? [] : [[item.label, item.icon, item.disabled]]);
-  expect([items(HOME, true), items(WAKES, true)]).toEqual([[], []]);
-  expect([items(SIDE, true), items(SIDE, false)]).toEqual([[["Put on hold", "pause", false]], [["Put on hold", "pause", true]]]);
-  expect([items(HELD, true), items(HELD, false)]).toEqual([[["Resume", "play", false]], [["Resume", "play", true]]]);
-  const since = app.socket().sent.length;
-  for (const thread of [SIDE, HELD]) {
-    const item = holdItem(thread, true)[0];
-    if (item !== undefined && item !== "separator") await acting(() => { item.onSelect(); });
-  }
-  await settle();
-  expect(asked(since, "thread_hold")).toEqual([{ name: "side", on_hold: true }, { name: "side", on_hold: false }]);
-});
-
-test("a thread's options wait for the daemon; mark as read needs an unread message, and home can't be archived", async () => {
-  const { threadMenuItems } = await import("../../src/browser/sidebar/ThreadRow.tsx");
-  const shown = (thread: ThreadView, ready: boolean) => threadMenuItems(thread, ready).flatMap((item) => item === "separator" ? [] : [[item.label, item.disabled ?? false, item.danger ?? false]]);
-  const UNREAD = { ...SIDE, unread: 1 };
-  expect(shown(UNREAD, true)).toEqual([
-    ["Thread settings…", false, false], ["Fork…", false, false], ["Mark as read", false, false], ["Add to favorites", false, false], ["Tags…", false, false], ["Put on hold", false, false], ["Make home", false, false], ["Archive…", false, true],
-  ]);
-  expect(shown(UNREAD, false).filter(([, disabled]) => disabled !== true)).toEqual([]);
-  expect(shown({ ...UNREAD, archived: "2026-11-27T10:00:00Z" }, false)).toEqual([["Unarchive", true, false]]);
-  const markable = (unread: number | undefined) => shown(unread === undefined ? SIDE : { ...SIDE, unread }, true).find(([label]) => label === "Mark as read")?.[1];
-  expect([markable(undefined), markable(0), markable(1), markable(2)]).toEqual([true, true, false, false]);
-  expect(shown(HOME, true).at(-1)).toEqual(["Archive…", true, true]);
-});
-
-test("a thread's tags show after its name, leaving out a tag shown alone, and say they are tags to a screen reader", async () => {
-  const { ThreadRow, rowTags } = await import("../../src/browser/sidebar/ThreadRow.tsx");
-  const { NO_FILTER, ON_HOLD } = await import("../../src/browser/sidebar/order.ts");
-  const tagged: ThreadView = { ...SIDE, tags: ["Fiction", "work"] };
-  const only = (...show: string[]) => ({ show, hide: [] });
-  expect([rowTags(SIDE, NO_FILTER), rowTags(tagged, NO_FILTER), rowTags(tagged, only("fiction")), rowTags(tagged, only(ON_HOLD)), rowTags(tagged, only("fiction", "work")), rowTags(tagged, { show: [], hide: ["work"] })]).toEqual([
-    [], ["Fiction", "work"], ["work"], ["Fiction", "work"], ["Fiction", "work"], ["Fiction", "work"],
-  ]);
-  const view = await mount(<ThreadRow thread={tagged} label="side" filter={only("WORK")} current={false} unread={0} drafted={false} replying={false} opening={false} ready select={() => {}} />);
-  expect(view.host.querySelector(".sidebar-tags")?.outerHTML).toBe('<span class="sidebar-tags"><span class="sr-only">(tagged </span>Fiction<span class="sr-only">)</span></span>');
-  await view.update(<ThreadRow thread={SIDE} label="side" filter={NO_FILTER} current={false} unread={0} drafted={false} replying={false} opening={false} ready select={() => {}} />);
-  expect(view.host.querySelector(".sidebar-tags")).toBeNull();
-});
 
 test("an unread count reads 99+ past 99, and tells a screen reader one message or how many", async () => {
   const { UnreadBadge } = await import("../../src/browser/sidebar/ThreadRow.tsx");
@@ -175,32 +70,6 @@ test("the open thread is marked read when it opens, when the window gets focus, 
   await reply(5);
   await acting(() => { window.dispatchEvent(new Event("focus")); document.dispatchEvent(new Event("visibilitychange")); });
   expect(marked(), "nothing is marked once the chat is closed").toEqual([minute(0), minute(1), minute(2), minute(3)]);
-});
-
-test("a thread on hold says so above its transcript, with a button that resumes it once the daemon is ready", async () => {
-  app.answer(answered("thread_hold"));
-  const { Chat } = await import("../../src/browser/chat/Chat.tsx");
-  const { chromeOf } = await import("../../src/browser/chrome.ts");
-  const chrome = chromeOf(undefined, app.state().workspace.getSnapshot());
-  const banner = async (state: typeof chrome) => {
-    const view = await mount(<Chat state={state} sidebarOpen toggleSidebar={() => {}} mobile={false} />);
-    await settle();
-    return { view, shown: [...view.host.querySelectorAll(".banner")].map((each) => [each.textContent, each.querySelector("button")?.disabled]) };
-  };
-  const plain = await banner({ ...chrome, character: "ada", thread: "side", threads: [HOME, SIDE] });
-  expect(plain.shown).toEqual([]);
-  await plain.view.unmount();
-  const held = { ...chrome, character: "ada", thread: "side", threads: [HOME, { ...SIDE, on_hold: true }] };
-  const waiting = await banner({ ...held, status: "connecting" });
-  expect(waiting.shown.at(-1)).toEqual(["On hold. ada doesn't see this thread, and no wake runs in it. Writing here resumes it.Resume", true]);
-  await waiting.view.unmount();
-  const ready = await banner({ ...held, status: "ready" });
-  expect(ready.shown).toEqual([["On hold. ada doesn't see this thread, and no wake runs in it. Writing here resumes it.Resume", false]]);
-  const since = app.socket().sent.length;
-  await click(button(ready.view.host, "Resume"));
-  await settle();
-  expect(asked(since, "thread_hold")).toEqual([{ name: "side", on_hold: false }]);
-  await ready.view.unmount();
 });
 
 test("a thread's settings show whether it compacts or trims when it gets long, and saving a change sends it", async () => {
@@ -265,7 +134,7 @@ test("the palette offers to make the open thread home unless it already is, and 
   app.restores.push(() => { navigate({ view: "chat" }); });
   const chrome = chromeOf(undefined, app.state().workspace.getSnapshot());
   const elsewhere = { ...chrome, threads: chrome.threads.map((thread) => ({ ...thread, home: false })) };
-  const palette = async (state: typeof chrome) => await mount(<Palette state={state} close={() => {}} newThread={() => {}} newThreadWithSettings={() => {}} newCharacter={() => {}} openCharacters={() => {}} />);
+  const palette = async (state: typeof chrome) => await mount(<Palette state={state} close={() => {}} newThread={() => {}} newProject={() => {}} newCharacter={() => {}} openCharacters={() => {}} />);
   const option = (host: HTMLElement, label: string) => [...host.querySelectorAll("[role=option]")].find((item) => (item.textContent ?? "").startsWith(label));
 
   const home = await palette(chrome);
@@ -293,147 +162,19 @@ test("the palette offers to make the open thread home unless it already is, and 
   await away.unmount();
 });
 
-test("the wakes thread is for reading: a note stands in for the composer, its messages offer only copying, and nothing offers a reply, another take, making it home or compacting it", async () => {
-  app.answer(answered("thread_compaction"));
-  const turns = [
-    { msg_id: "m_open", role: "user", origin: "autonomous", content: '[wake in "main"]\n\n[Your trigger "show" fired.]', images: [], content_blocks: [{ type: "text", text: '[wake in "main"]' }], timestamp: "2026-11-15T05:45:00.000Z" },
-    { msg_id: "m_round", role: "assistant", content: "Done.", images: [], content_blocks: [{ type: "text", text: "Done." }], timestamp: "2026-11-15T05:52:00.000Z" },
-  ];
-  await acting(async () => { app.socket().receive({ type: "history", messages: turns, config: {}, revision: 2, selected_character: "ada", selected_thread: "story" }); await Bun.sleep(5); });
-  const { Chat } = await import("../../src/browser/chat/Chat.tsx");
-  const { Palette } = await import("../../src/browser/app/Palette.tsx");
-  const { ThreadDialogs } = await import("../../src/browser/chat/thread_dialogs.tsx");
-  const { chromeOf } = await import("../../src/browser/chrome.ts");
-  const chrome = chromeOf(undefined, app.state().workspace.getSnapshot());
-  const kept = { ...chrome, threads: chrome.threads.map((thread) => ({ ...thread, home: false, wakes: true })) };
-
-  const chat = async (state: typeof chrome) => {
-    const view = await mount(<Chat state={state} sidebarOpen toggleSidebar={() => {}} mobile={false} />);
-    await settle();
-    await click(button(view.host, "Thread options"));
-    const offered = [...view.host.querySelectorAll(".topbar [role=menuitem]")].map((item) => item.textContent ?? "");
-    const actions = [...view.host.querySelectorAll("[data-msg-id=m_round] .message-actions button")].map((item) => item.getAttribute("aria-label"));
-    return { view, offered, actions };
-  };
-  const reading = await chat(kept);
-  expect(reading.view.host.querySelector(".composer-note")?.textContent).toBe("Shore keeps the working from ada's wakes here, to read. Write to ada in another thread.");
-  expect(reading.view.host.querySelector("textarea, .cm-editor")).toBeNull();
-  expect(reading.actions).toEqual(["Copy"]);
-  expect(reading.offered.filter((label) => label === "Make home")).toEqual([]);
-  await reading.view.unmount();
-
-  const talking = await chat({ ...kept, threads: chrome.threads.map((thread) => ({ ...thread, home: false })) });
-  expect(talking.view.host.querySelector(".composer-note")).toBeNull();
-  expect(talking.actions).toContain("Delete");
-  expect(talking.offered.filter((label) => label === "Make home")).toEqual(["Make home"]);
-  await talking.view.unmount();
-
-  const palette = await mount(<Palette state={kept} close={() => {}} newThread={() => {}} newThreadWithSettings={() => {}} newCharacter={() => {}} openCharacters={() => {}} />);
-  const options = [...palette.host.querySelectorAll("[role=option]")].map((item) => item.textContent ?? "");
-  expect(options.filter((label) => label.startsWith("Make home") || label.startsWith("Another take"))).toEqual([]);
-  expect(options.some((label) => label.startsWith("Thread settings"))).toBe(true);
-  await palette.unmount();
-
-  const choice = () => [...document.body.querySelectorAll("select")].find((select) => (select.closest("label")?.textContent ?? "").startsWith("Compact older turns"));
-  const settings = await mount(<ThreadDialogs state={kept} request={{ kind: "settings", thread: "story" }} close={() => {}} />);
-  expect(choice()).toBeUndefined();
-  expect(document.body.querySelector("dialog, [role=dialog]")).not.toBeNull();
-  await settings.unmount();
-  await quiet();
-});
-
 const field = (root: ParentNode, name: string) => [...root.querySelectorAll("input, textarea, select")].find((control) => (control.closest("label")?.textContent ?? "").startsWith(name));
-
-test("a new thread needs a name, says so while it is being made, opens in the chat once it is, and a refusal is shown and can be tried again", async () => {
-  const { NewThreadDialog } = await import("../../src/browser/sidebar/dialogs.tsx");
-  const { navigate } = await import("../../src/browser/app/route.ts");
-  let creating: () => unknown = () => { throw new Error("a thread named lamp already exists"); };
-  app.answer((request) => {
-    if (request["name"] === "create_thread") return creating();
-    if (request["name"] === "switch_thread") return { character: "ada", thread: "lamp", changed: true };
-    return undefined;
-  });
-  navigate({ view: "settings", page: "segments" });
-  let closed = 0;
-  const view = await mount(<NewThreadDialog character="ada" taken={["story"]} close={() => { closed += 1; }} />);
-  const create = () => view.host.querySelector<HTMLButtonElement>("button[type=submit]");
-  const shown = () => [create()?.textContent, create()?.disabled, view.host.querySelector("[role=alert]")?.textContent ?? null];
-  expect(view.host.querySelector("h2")?.textContent).toBe("New thread with ada");
-  expect(shown()).toEqual(["Create", true, null]);
-  expect((field(view.host, "Compact older turns") as HTMLSelectElement).value).toBe("trim");
-
-  const since = app.socket().sent.length;
-  await type(field(view.host, "Name"), " lamp ");
-  expect(shown()).toEqual(["Create", false, null]);
-  const submitted = new Event("submit", { bubbles: true, cancelable: true });
-  await acting(() => { view.host.querySelector("form")?.dispatchEvent(submitted); });
-  await settle();
-  expect(submitted.defaultPrevented).toBe(true);
-  expect(shown()).toEqual(["Create", false, "a thread named lamp already exists"]);
-  expect([closed, location.hash, asked(since, "switch_thread")]).toEqual([0, "#settings/segments", []]);
-
-  creating = () => HOLD;
-  await click(create());
-  expect(shown()).toEqual(["Creating…", true, null]);
-  const held = app.sent(since).findLast((request) => request["name"] === "create_thread");
-  await acting(async () => {
-    app.socket().receive({ type: "command_output", rid: held?.["rid"], name: "create_thread", data: LISTING });
-    app.socket().receive({ type: "request_finished", rid: held?.["rid"], outcome: "completed" });
-    await Bun.sleep(5);
-  });
-  expect(asked(since, "create_thread")).toEqual([{ name: "lamp" }, { name: "lamp" }]);
-  expect(asked(since, "switch_thread")).toEqual([{ name: "lamp", resync: true }]);
-  expect([closed, location.hash]).toEqual([1, ""]);
-  expect(shown()).toEqual(["Create", false, null]);
-  await view.unmount();
-});
-
-test("a new thread's id is made from its name, which becomes its label, and it is made with whatever else was filled in: its purpose, model, files one to a line, and compacting at home's limits", async () => {
-  const { NewThreadDialog } = await import("../../src/browser/sidebar/dialogs.tsx");
-  app.answer((request) => {
-    if (request["name"] === "create_thread") return LISTING;
-    if (request["name"] === "switch_thread") return { character: "ada", thread: "lamp", changed: true };
-    return undefined;
-  });
-  const view = await mount(<NewThreadDialog character="ada" taken={["story"]} close={() => {}} />);
-  expect([field(view.host, "Purpose")?.getAttribute("rows"), field(view.host, "Prompt files")?.getAttribute("rows")]).toEqual(["2", "3"]);
-  const since = app.socket().sent.length;
-  expect(field(view.host, "Label"), "the name is the only name asked for").toBeUndefined();
-  await type(field(view.host, "Name"), " The lamp ");
-  await type(field(view.host, "Purpose"), " Keep the light ");
-  await type(field(view.host, "Model"), " opus ");
-  await type(field(view.host, "Prompt files"), "notes/a.md\n\n  [[lamp/]]  \n");
-  await type(field(view.host, "Compact older turns"), "compact");
-  await click(view.host.querySelector("button[type=submit]"));
-  await settle();
-  expect(asked(since, "create_thread")).toEqual([{ name: "the-lamp", label: "The lamp", purpose: "Keep the light", pins: ["notes/a.md", "[[lamp/]]"], model: "opus", compaction: true }]);
-  expect(asked(since, "switch_thread")).toEqual([{ name: "the-lamp", resync: true }]);
-  await view.unmount();
-});
-
-test("a new thread whose name makes the id of one already there gets the next free number", async () => {
-  const { NewThreadDialog } = await import("../../src/browser/sidebar/dialogs.tsx");
-  app.answer((request) => request["name"] === "create_thread" ? LISTING : request["name"] === "switch_thread" ? { character: "ada", thread: "story-2", changed: true } : undefined);
-  const view = await mount(<NewThreadDialog character="ada" taken={["story"]} close={() => {}} />);
-  const since = app.socket().sent.length;
-  await type(field(view.host, "Name"), "story");
-  await click(view.host.querySelector("button[type=submit]"));
-  await settle();
-  expect(asked(since, "create_thread")).toEqual([{ name: "story-2", label: "story" }]);
-  await view.unmount();
-});
 
 test("each kind of thread dialog opens its own form, and one for a thread no longer there opens none", async () => {
   const { ThreadDialogs } = await import("../../src/browser/chat/thread_dialogs.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
   const state = { ...chromeOf(undefined, app.state().workspace.getSnapshot()), threads: [HOME, SIDE] };
-  const title = async (kind: "settings" | "fork" | "archive" | "tags", thread = "side") => {
+  const title = async (kind: "settings" | "fork" | "archive" | "rename" | "move", thread = "side") => {
     const view = await mount(<ThreadDialogs state={state} request={{ kind, thread }} close={() => {}} />);
     const shown = document.body.querySelector("dialog h2")?.textContent ?? null;
     await view.unmount();
     return shown;
   };
-  expect([await title("settings"), await title("fork"), await title("archive"), await title("tags"), await title("settings", "gone")]).toEqual(["Thread settings", "Fork “side”", "Archive “side”?", "Tags for “side”", null]);
+  expect([await title("settings"), await title("fork"), await title("archive"), await title("rename"), await title("move"), await title("settings", "gone")]).toEqual(["Thread settings", "Fork “side”", "Archive “side”?", "Rename thread", "Move “side”", null]);
 });
 
 test("a fork's id is made from its name, which becomes its label, copies the turns asked for, and opens once made", async () => {
@@ -485,15 +226,14 @@ test("a fork's id is made from its name, which becomes its label, copies the tur
 test("a thread's settings open on what the thread has, save nothing that wasn't changed, and choose its model in a picker for that thread alone", async () => {
   const { ThreadDialogs } = await import("../../src/browser/chat/thread_dialogs.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
-  const kept: ThreadView = { ...SIDE, id: "kept", locked: true, chat_model: "anthropic:opus" };
+  const kept: ThreadView = { ...SIDE, id: "kept", label: "Lighthouse", chat_model: "anthropic:opus" };
   const state = { ...chromeOf(undefined, app.state().workspace.getSnapshot()), threads: [HOME, SIDE, kept] };
   const dialogs = () => [...document.body.querySelectorAll("dialog")].map((dialog) => dialog.querySelector("h2")?.textContent);
-  const lock = () => document.body.querySelector<HTMLInputElement>("input[type=checkbox]")?.checked;
+  const label = () => (field(document.body, "Label") as HTMLInputElement | undefined)?.value;
   const model = () => document.body.querySelector(".thread-model")?.textContent;
 
   const mine = await mount(<ThreadDialogs state={state} request={{ kind: "settings", thread: "kept" }} close={() => {}} />);
-  expect([lock(), model(), dialogs()]).toEqual([true, "opus", ["Thread settings"]]);
-  expect([field(document.body, "Purpose")?.getAttribute("rows"), field(document.body, "Prompt files")?.getAttribute("rows")]).toEqual(["2", "3"]);
+  expect([label(), model(), dialogs()]).toEqual(["Lighthouse", "opus", ["Thread settings"]]);
   const since = app.socket().sent.length;
   await click(button(document.body, "Save"));
   await settle();
@@ -501,7 +241,7 @@ test("a thread's settings open on what the thread has, save nothing that wasn't 
   await mine.unmount();
 
   const plain = await mount(<ThreadDialogs state={state} request={{ kind: "settings", thread: "side" }} close={() => {}} />);
-  expect([lock(), model(), dialogs()]).toEqual([false, "ada’s default", ["Thread settings"]]);
+  expect([label(), model(), dialogs()]).toEqual(["", "ada’s default", ["Thread settings"]]);
   await click(document.body.querySelector(".thread-model"));
   expect(dialogs()).toEqual(["Thread settings", "Model for thread side"]);
   expect(document.body.querySelector("[role=radiogroup][aria-label='Apply to']")).toBeNull();
@@ -512,29 +252,25 @@ test("a thread's settings open on what the thread has, save nothing that wasn't 
   await quiet();
 });
 
-test("saving a thread's settings sends each change: its prompt files, a cleared label, a new purpose, unlocking it and going back to the default model", async () => {
+test("saving a thread's settings sends each change: a cleared label, compacting instead of trimming, and going back to the default model", async () => {
   app.answer((request) => String(request["name"]).startsWith("thread_") ? LISTING : undefined);
   const { ThreadDialogs } = await import("../../src/browser/chat/thread_dialogs.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
-  const kept: ThreadView = { ...SIDE, id: "kept", label: "Lighthouse", purpose: "A story.", pins: ["stories/lighthouse.md"], locked: true, chat_model: "anthropic:opus" };
+  const kept: ThreadView = { ...SIDE, id: "kept", label: "Lighthouse", chat_model: "anthropic:opus" };
   const state = { ...chromeOf(undefined, app.state().workspace.getSnapshot()), threads: [HOME, kept] };
 
   const view = await mount(<ThreadDialogs state={state} request={{ kind: "settings", thread: "kept" }} close={() => {}} />);
   const since = app.socket().sent.length;
   await type(field(document.body, "Label"), "  ");
-  await type(field(document.body, "Purpose"), " Mara's winter. ");
-  await type(field(document.body, "Prompt files"), "stories/lighthouse.md\n!git log --oneline -5\n");
-  await click(document.body.querySelector("input[type=checkbox]"));
+  await type(field(document.body, "Compact older turns"), "compact");
   await click(document.body.querySelector(".thread-model"));
   await click(button(document.body, "Use ada’s default"));
   await click(button(document.body, "Save"));
   await settle();
 
   expect(app.sent(since).filter((request) => String(request["name"]).startsWith("thread_")).map((request) => [request["name"], request["args"]])).toEqual([
-    ["thread_pins", { name: "kept", pins: ["stories/lighthouse.md", "!git log --oneline -5"] }],
     ["thread_label", { name: "kept", label: null }],
-    ["thread_purpose", { name: "kept", purpose: "Mara's winter." }],
-    ["thread_lock", { name: "kept", locked: false }],
+    ["thread_compaction", { name: "kept", compaction: true }],
     ["thread_model", { name: "kept", model: null }],
   ]);
   await view.unmount();

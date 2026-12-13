@@ -33,7 +33,6 @@ import { testTmp } from "./support/tmp.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
 import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
 import * as conversations from "../src/storage/conversations.ts";
-import { oldWakesThread } from "./support/wakes_thread.ts";
 
 const datas: string[] = [];
 afterEach(async () => {
@@ -141,14 +140,6 @@ describe("compacting from a command", () => {
     }
   });
 
-  test("refuses the thread that keeps the wakes' working, which is only a log", async () => {
-    const w = await world({ main: TALK, wakes: TALK });
-    await oldWakesThread(w.data, "ada", "2026-11-18T10:00:00.000Z");
-    const error = await rejectionOf(compact(engine("wakes"), command(w.config), {})) as CommandError;
-    expect([error.code, error.message]).toEqual(["invalid_request", '"wakes" is where Shore keeps the working from ada\'s wakes. It is only a log, so it is never compacted']);
-    expect(w.archived("wakes")).toBe(0);
-  });
-
   test("applies the prompt-file edits the conversation put off, so the next turn's prompt has them", async () => {
     const w = await world();
     const home = characterDataDir(w.data, "ada");
@@ -233,7 +224,7 @@ describe("an archive after a turn", () => {
   test("an idle archive of home says how many turns it kept, and rebuilds the cached request", async () => {
     const w = await world({ main: TALK });
     const repointed = cache();
-    expect(await runIdleCompaction("ada", { config: w.config, cache: repointed.fake, rebuild })).toEqual({ turnCount: 0, events: [] });
+    expect(await runIdleCompaction("ada", { config: w.config, cache: repointed.fake, rebuild })).toEqual({ turnCount: 0 });
     expect(repointed.calls).toEqual([["invalidate", "ada", "idle_compaction"], ["reprime", "ada", "no env"]]);
   });
 

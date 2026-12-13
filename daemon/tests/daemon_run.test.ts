@@ -20,13 +20,12 @@ import { decodeClientMessage } from "../src/swp/framing.ts";
 import { DATA_DIRECTORY_LEASE_FILE } from "../src/daemon/data_directory_lease.ts";
 import type { InstanceInfo } from "../src/daemon/instances.ts";
 import type { SidecarProvider, SidecarRequest } from "../src/llm/types.ts";
+import { writeAlarms } from "../src/engine/alarms.ts";
 import { threadActivityNow } from "../src/engine/threads.ts";
 import { shoreLog } from "../src/log.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
-import { decodeState, STATE_FILENAME } from "../src/autonomy/state_file.ts";
-import { characterDataDir, resolveShoreDirs } from "../src/config/dirs.ts";
+import { resolveShoreDirs } from "../src/config/dirs.ts";
 import { OutdatedDatabaseError } from "../src/storage/database.ts";
-import { readDocument } from "../src/storage/documents.ts";
 import * as runtimeModule from "../src/runtime.ts";
 import * as turnModule from "../src/handler/turn.ts";
 import { loadForCharacter } from "../src/config/preferences.ts";
@@ -409,6 +408,16 @@ describe("what a client gets", () => {
     } finally {
       client.close();
     }
+  });
+
+  test("an alarm going off wakes the character in a new thread of its own, and its reply lands there", async () => {
+    const place = await layout(`${MODEL_CONFIG}\n[wakes]\nenabled = true\n`);
+    const daemon = await start(place, [], { anthropic: scriptedProvider("The sky is clear.") });
+    const now = Date.now();
+    writeAlarms(daemon.runtime.config.dirs.data, "ada", { version: 1, next_id: 2, alarms: [{ id: 1, at: new Date(now - 60_000).toISOString(), note: "Look at the sky", created_at: new Date(now - 3_600_000).toISOString(), created_by: "character" }] });
+    await daemon.runtime.alarms.ring("ada", now);
+    const engine = await daemon.runtime.registry.getOrCreate("ada", "look-at-the-sky");
+    expect(engine.messages().map((message) => [message.role, message.origin ?? null, message.role === "assistant" ? message.content : null])).toEqual([["user", "autonomous", null], ["assistant", null, "The sky is clear."]]);
   });
 
   test("a chat turn is recorded in the call store", async () => {
@@ -976,7 +985,7 @@ describe("what a daemon tells its log", () => {
 });
 
 describe("a daemon going down", () => {
-  test("saves what its characters' wakes keep, closes its stores, leaves no file of its own open, and lets go of its data directory", async () => {
+  test("closes its stores, leaves no file of its own open, and lets go of its data directory", async () => {
     const place = await layout(MODEL_CONFIG);
     const daemon = await start(place, [], { anthropic: scriptedProvider("hello") });
     const client = await Client.open(daemon, "ada");
@@ -986,13 +995,11 @@ describe("a daemon going down", () => {
     } finally {
       client.close();
     }
-    const data = daemon.runtime.config.dirs.data;
     daemon.stop();
     await daemon.done;
     running.length = 0;
     expect(() => daemon.runtime.callStore?.callCount()).toThrow();
     expect(handlesUnder(place.root)).toBe(0);
-    expect(decodeState(readDocument(join(characterDataDir(data, "ada"), STATE_FILENAME)) ?? "")?.lastUserAt).toBeNumber();
     expect((await start(place)).web?.port).toBeGreaterThan(0);
   });
 });
@@ -1147,7 +1154,7 @@ describe("a daemon coming up with characters", () => {
     await until(() => lines.includes("warn: Could not start a character's init script"), "the init script failing to start");
   });
 
-  test("registers every character's wake runner, and says so, before their activity has been read from history", async () => {
+  test("registers every character's autonomy, and says so, before their activity has been read from history", async () => {
     const place = await layout("", ["ada", "bo"]);
     const { log, fields } = recorder();
     const { promise: held, resolve: release } = Promise.withResolvers<void>();
@@ -1155,7 +1162,7 @@ describe("a daemon coming up with characters", () => {
     try {
       const daemon = await startDaemon({ argv: ["--config", place.configPath, "--addr", "127.0.0.1:0"], env: place.env, providers: {}, instancesPath: place.instancesPath, log, autoDiscovery: false });
       running.push(daemon);
-      expect([daemon.runtime.autonomy.status("ada")?.character, daemon.runtime.autonomy.status("bo")?.character]).toEqual(["ada", "bo"]);
+      expect(daemon.runtime.autonomy.characters().toSorted()).toEqual(["ada", "bo"]);
       expect(fields.get("Autonomy started for known characters")).toEqual({ characters: "ada, bo" });
     } finally {
       release();
@@ -1290,7 +1297,7 @@ describe("stopping everything", () => {
       writer.send({ type: "message", rid: "again", text: "again", stream: true, images: [] });
       expect(await writer.awaitFrame("error")).toMatchObject({ rid: "again", message: HALTED_MESSAGE });
       expect(await writer.awaitFrame("request_finished")).toMatchObject({ rid: "again", outcome: "failed" });
-      expect(await answer(writer, "wake_now", {})).toMatchObject({ type: "error", message: HALTED_MESSAGE });
+      expect(await answer(writer, "keepalive_ping_now", {})).toMatchObject({ type: "error", message: HALTED_MESSAGE });
       expect(await answer(writer, "compact", { keep_turns: 0 })).toMatchObject({ type: "error", message: HALTED_MESSAGE });
       expect(await answer(writer, "compact", { dry_run: true })).not.toMatchObject({ message: HALTED_MESSAGE });
       expect(await answer(writer, "status", {})).toMatchObject({ data: { halted_since: since } });

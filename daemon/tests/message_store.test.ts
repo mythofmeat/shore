@@ -126,9 +126,6 @@ describe("writing a message to its file", () => {
       alternatives: [{ content: "The lamp is lit.", images: [{ path: "/pictures/lamp.png", data: "aGVsbG8=" }], content_blocks: said, timestamp: AT, provider_key: "anthropic", model: "claude-lamp", version: "v1", attempt: "a1" }],
       version: "v1", attempt: "a1", timestamp: AT, provider_key: "anthropic", model: "claude-lamp", origin: "autonomous",
       last_elsewhere: { thread: "garden", at: "2026-10-30T11:00:00.000Z" },
-      wake_running: { started_at: AT, thread: "ring" },
-      schedules_told: ["[Your schedule \"lamp\" is paused.]"],
-      presence: { statuses: [{ status: "asleep", set_at: AT }], changed_at: AT },
       shown_later: "[wake]",
       wake: { at: AT, thread: "ring" },
     };
@@ -137,7 +134,7 @@ describe("writing a message to its file", () => {
       alt_index: 0, alt_count: 1,
       alternatives: [{ content: "The lamp is lit.", images: [{ path: "/pictures/lamp.png" }], content_blocks: said, timestamp: AT, provider_key: "anthropic", model: "claude-lamp", version: "v1", attempt: "a1" }],
       version: "v1", attempt: "a1", timestamp: AT, provider_key: "anthropic", model: "claude-lamp", origin: "autonomous",
-      last_elsewhere: { thread: "garden", at: "2026-10-30T11:00:00.000Z" }, wake_running: { started_at: AT, thread: "ring" }, schedules_told: ["[Your schedule \"lamp\" is paused.]"], presence: { statuses: [{ status: "asleep", set_at: AT }], changed_at: AT },
+      last_elsewhere: { thread: "garden", at: "2026-10-30T11:00:00.000Z" },
       shown_later: "[wake]",
     })}\n`);
   });
@@ -157,13 +154,10 @@ describe("writing a message to its file", () => {
     expect([none.alt_count, none.alt_index]).toEqual([undefined, undefined]);
   });
 
-  test("a message stored with one status, from before statuses could be several, reads as that status on, and a cleared one as none on", () => {
-    const stored = (presence: { status: string; set_at: string }) => normalizeMessage({ msg_id: "m1", role: "user", content: "", images: [], content_blocks: [text("hello")], timestamp: AT, presence });
-    expect(stored({ status: "asleep", set_at: AT }).presence).toEqual({ statuses: [{ status: "asleep", set_at: AT }], changed_at: AT });
-    expect(stored({ status: "", set_at: AT }).presence).toEqual({ statuses: [], changed_at: AT });
-    const current = { statuses: [{ status: "home", set_at: AT }], changed_at: AT };
-    expect(normalizeMessage({ msg_id: "m2", role: "user", content: "", images: [], content_blocks: [text("hello")], timestamp: AT, presence: current }).presence).toEqual(current);
-    expect(normalizeMessage({ msg_id: "m3", role: "user", content: "", images: [], content_blocks: [text("hello")], timestamp: AT })).not.toHaveProperty("presence");
+  test("a message stored with what Shore once noted on it, a wake running, the user's status, schedules or a reply, is read without it", () => {
+    const old = { heartbeat_running: { started_at: AT }, wake_running: { started_at: AT }, schedules_told: ["[paused]"], presence: { status: "asleep", set_at: AT }, responds_to: { thread: "lamp" } };
+    const read = normalizeMessage({ msg_id: "m1", role: "user", content: "", images: [], content_blocks: [text("hello")], timestamp: AT, ...old });
+    expect(read).toEqual({ msg_id: "m1", role: "user", content: "hello", images: [], content_blocks: [text("hello")], timestamp: AT });
   });
 
   test("a message is written without what it doesn't carry, and with no list of alternatives when it has none", () => {
@@ -195,14 +189,12 @@ describe("loading a conversation file", () => {
     expect((readConversation(asConversation(path)) ?? "").split("\n").map((line) => (line === "" ? "" : (JSON.parse(line) as Message).msg_id))).toEqual(["a", "b", "c", ""]);
   });
 
-  test("a note that a wake was running, saved when it was kept under its old name, is read and saved again under the new one", async () => {
-    const running = { started_at: "2026-08-27T00:00:00.000Z", thread: "ring" };
+  test("what Shore once noted on a message is let go the next time the file is written", async () => {
     const path = await storePath();
-    seed(path, `${JSON.stringify({ ...message("a", "user", [text("a")]), heartbeat_running: running })}\n${lines([message("b", "user", [text("b")], { wake_running: running })])}`);
+    seed(path, `${JSON.stringify({ ...message("a", "user", [text("a")]), heartbeat_running: { started_at: "2026-08-27T00:00:00.000Z" }, presence: { statuses: [], changed_at: "2026-08-27T00:00:00.000Z" } })}\n`);
     const store = await MessageStore.load(asConversation(path));
-    expect(store.messages().map((m) => [m.wake_running, "heartbeat_running" in m])).toEqual([[running, false], [running, false]]);
     await store.edit("a", "a, again");
-    expect((readConversation(asConversation(path)) ?? "").split("\n").filter((line) => line !== "").map((line) => Object.keys(JSON.parse(line) as object).filter((key) => key.endsWith("_running")))).toEqual([["wake_running"], ["wake_running"]]);
+    expect((readConversation(asConversation(path)) ?? "").split("\n").filter((line) => line !== "").map((line) => Object.keys(JSON.parse(line) as object).sort())).toEqual([["content_blocks", "images", "msg_id", "role", "timestamp", "version"]]);
   });
 
   test("a sound file says nothing and sets nothing aside", async () => {

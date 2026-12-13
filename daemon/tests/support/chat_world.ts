@@ -68,7 +68,7 @@ export async function afterFirstChat(options: ChatWorldOptions, run: (world: Cha
   if (options.light === true) {
     await mkdir(join(config.dirs.config, "characters", "ada"), { recursive: true });
     await writeFile(join(config.dirs.config, "characters", "ada", "prompt.md"), "Ada");
-    app.prompt = [{ file: "characters/ada/prompt.md" }, { shore: "thread" }];
+    app.prompt = [{ file: "characters/ada/prompt.md" }, { shore: "overview" }];
   } else {
     await mkdir(workspace, { recursive: true });
     await writeFile(join(workspace, "SOUL.md"), "Ada");

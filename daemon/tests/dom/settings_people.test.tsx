@@ -15,7 +15,7 @@ const devices = () => ({
   devices: [
     { id: "b1", kind: "browser" as const, name: "Firefox on Linux", created_at: 0, last_used_at: NOW - 30_000, expires_at: NOW + 1, current: true },
     { id: "c1", kind: "cli" as const, name: "desktop", created_at: 0, last_used_at: NOW - 3 * 3_600_000, current: false },
-    { id: "k1", kind: "automation" as const, name: "Phone", created_at: 0, operations: ["presence", "status"], current: false },
+    { id: "k1", kind: "automation" as const, name: "Phone", created_at: 0, operations: ["halt", "status"], current: false },
   ],
 });
 
@@ -49,7 +49,7 @@ describe("the devices page", () => {
     expect(rows).toEqual([
       ["Firefox on Linux · this one", "Browser · used just now"],
       ["desktop", "Command line · used 3 h ago"],
-      ["Phone", "Automation key for presence, status · not used yet"],
+      ["Phone", "Automation key for halt, status · not used yet"],
     ]);
     await click(view.host.querySelectorAll(".setting-row button")[1]);
     await acting(() => Promise.resolve());
@@ -157,15 +157,15 @@ describe("the devices page", () => {
     const { DevicesPage } = await import("../../src/browser/settings/Devices.tsx");
     const stub = stubDevices();
     const snapshot = { ...app.state().workspace.getSnapshot(), operations: [
-      { name: "presence", label: "Your status", category: "Application" }, { name: "switch_thread", label: "Switch thread", category: "Threads" }, { name: "status", label: "Status", category: "Diagnostics" },
-      { name: "wake_now", label: "Start a wake now", category: "Diagnostics" },
+      { name: "halt", label: "Stop or resume everything", category: "Application" }, { name: "switch_thread", label: "Switch thread", category: "Threads" }, { name: "status", label: "Status", category: "Diagnostics" },
+      { name: "error_log", label: "Errors and key fallbacks", category: "Diagnostics" },
     ] as never, requests: [{ name: "message", label: "Send message", category: "Conversation" }] as never };
     const view = await mount(<DevicesPage state={snapshot} />);
     const make = button(view.host, "Make key");
     expect(make.disabled).toBe(true);
     const groups = [...view.host.querySelectorAll(".key-operations [role=group]")].map((group) => [group.getAttribute("aria-label"), group.querySelector(".key-operation-heading")?.textContent, [...group.querySelectorAll("label")].map((label) => label.textContent)]);
     expect(groups, "labels by what they're for, without the operations' own names").toEqual([
-      ["Conversation", "Conversation", ["Send message"]], ["Application", "Application", ["Your status"]], ["Diagnostics", "Diagnostics", ["Status", "Start a wake now"]],
+      ["Conversation", "Conversation", ["Send message"]], ["Application", "Application", ["Stop or resume everything"]], ["Diagnostics", "Diagnostics", ["Status", "Errors and key fallbacks"]],
     ]);
     expect(view.host.querySelector(".key-operations code")).toBeNull();
     await type(view.host.querySelector("input[placeholder='Phone shortcuts']"), "Phone");
@@ -173,8 +173,8 @@ describe("the devices page", () => {
     await click(view.host.querySelectorAll(".key-operations input")[1]);
     await click(button(view.host, "Make key"));
     await acting(() => Promise.resolve());
-    expect(stub.made.mock.calls).toEqual([["Phone", ["presence"]]]);
-    expect(view.host.querySelector(".key-example")?.textContent).toBe("curl -X POST http://shore.test:7340/api/op/presence \\\n  -H \"Authorization: Bearer shore_secret-key\" \\\n  -H \"Content-Type: application/json\" -d '{}'");
+    expect(stub.made.mock.calls).toEqual([["Phone", ["halt"]]]);
+    expect(view.host.querySelector(".key-example")?.textContent).toBe("curl -X POST http://shore.test:7340/api/op/halt \\\n  -H \"Authorization: Bearer shore_secret-key\" \\\n  -H \"Content-Type: application/json\" -d '{}'");
     await click(button(view.host, "Done"));
     expect(view.host.querySelector(".key-example")).toBeNull();
     await view.unmount();
@@ -298,7 +298,7 @@ describe("the devices page", () => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => { await Promise.resolve(); written.push(text); } } });
     const shown = spyOn(toasts, "show");
     app.restores.push(() => { shown.mockRestore(); Reflect.deleteProperty(navigator, "clipboard"); });
-    const snapshot = { ...app.state().workspace.getSnapshot(), operations: [{ name: "presence", label: "Your status", category: "Application" }, { name: "status", label: "Status", category: "Diagnostics" }, { name: "usage", label: "Usage", category: "Usage" }] as never, requests: [] as never };
+    const snapshot = { ...app.state().workspace.getSnapshot(), operations: [{ name: "halt", label: "Stop or resume everything", category: "Application" }, { name: "status", label: "Status", category: "Diagnostics" }, { name: "usage", label: "Usage", category: "Usage" }] as never, requests: [] as never };
     const view = await mount(<DevicesPage state={snapshot} />);
     const boxes = () => [...view.host.querySelectorAll<HTMLInputElement>(".key-operations input")];
     const nameField = () => view.host.querySelector<HTMLInputElement>("input[placeholder='Phone shortcuts']");
@@ -315,9 +315,9 @@ describe("the devices page", () => {
     release();
     await acting(() => Promise.resolve());
     await acting(() => Promise.resolve());
-    expect(stub.made.mock.calls).toEqual([["Phone", ["presence", "status"]]]);
+    expect(stub.made.mock.calls).toEqual([["Phone", ["halt", "status"]]]);
     expect([nameField()?.value, boxes().map((box) => box.checked), stub.listed.mock.calls.length > listedBefore]).toEqual(["", [false, false, false], true]);
-    expect(view.host.querySelector(".key-example")?.textContent).toStartWith("curl -X POST http://shore.test:7340/api/op/presence ");
+    expect(view.host.querySelector(".key-example")?.textContent).toStartWith("curl -X POST http://shore.test:7340/api/op/halt ");
     await click(button(view.host, "Copy key"));
     await acting(() => Promise.resolve());
     expect([written, shown.mock.calls.at(-1)]).toEqual([["shore_secret-key"], ["Key copied"]]);
@@ -458,7 +458,7 @@ describe("the characters page", () => {
       const since = app.socket().sent.length;
       await acting(async () => { dialog?.querySelector("form")?.requestSubmit(); await Bun.sleep(5); });
       expect(view.host.querySelector("dialog")).toBeNull();
-      expect(app.sent(since).map((request) => request["name"]), "the characters and threads are listed again").toEqual(["delete_character", "list_threads", "discover_operations", "list_characters", "all_threads"]);
+      expect(app.sent(since).map((request) => request["name"]), "the characters and threads are listed again").toEqual(["delete_character", "list_threads", "list_projects", "list_alarms", "discover_operations", "list_characters", "all_threads"]);
       await view.unmount();
     }
     expect(reloads, "deleting never reloads the page").toEqual([false, false]);

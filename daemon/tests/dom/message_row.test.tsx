@@ -1,7 +1,8 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { StrictMode } from "react";
 
 import type { Message, StreamMetadata } from "../../src/protocol/types.ts";
+import type { ThreadWakeView } from "../../src/protocol/operations.ts";
 import type { ViewValues } from "../../src/browser/preferences.ts";
 import { HOLD, useApp } from "./app.ts";
 import { acting, button, click, mount, type } from "./dom.ts";
@@ -32,11 +33,11 @@ const clock = new Date(AT).toLocaleTimeString(undefined, { hour: "numeric", minu
 test("a wake's opening note, and one from when Shore called it a heartbeat, are folded away under what they are and when, without the marker they start with", async () => {
   const wake = await row(message({ origin: "autonomous", content: '[wake]\n\n[Your trigger "show" fired.]' }));
   expect(wake.querySelector("details.system-note.wake-note summary")?.textContent).toBe(`Wake · ${clock}`);
-  expect(wake.querySelector("details")?.textContent).toBe(`Wake · ${clock}[Your trigger "show" fired.]Delete wake…`);
+  expect(wake.querySelector("details")?.textContent).toBe(`Wake · ${clock}[Your trigger "show" fired.]`);
   expect(wake.querySelector("article")).toBeNull();
 
   const beat = await row(message({ origin: "autonomous", content: "[heartbeat]\n\nNothing new." }));
-  expect(beat.querySelector("details")?.textContent).toBe(`Wake · ${clock}Nothing new.Delete wake…`);
+  expect(beat.querySelector("details")?.textContent).toBe(`Wake · ${clock}Nothing new.`);
   const undated = await row(message({ origin: "autonomous", content: "[wake]\n\nNo clock.", timestamp: "never" }));
   expect(undated.querySelector("summary")?.textContent).toBe("Wake");
 });
@@ -44,7 +45,7 @@ test("a wake's opening note, and one from when Shore called it a heartbeat, are 
 test("in the wakes thread a wake's opening note says which thread it ran in", async () => {
   const kept = await row(message({ origin: "autonomous", content: '[wake in "main"]\n\n[Your trigger "show" fired.]' }));
   expect(kept.querySelector("details.wake-note summary")?.textContent).toBe(`Wake in main · ${clock}`);
-  expect(kept.querySelector("details")?.textContent).toBe(`Wake in main · ${clock}[Your trigger "show" fired.]Delete wake…`);
+  expect(kept.querySelector("details")?.textContent).toBe(`Wake in main · ${clock}[Your trigger "show" fired.]`);
   const undated = await row(message({ origin: "autonomous", content: '[wake in "side.2"]\n\nNo clock.', timestamp: "never" }));
   expect(undated.querySelector("summary")?.textContent).toBe("Wake in side.2");
   const unnamed = await row(message({ origin: "autonomous", content: '[wake in ""]\n\nNo name.' }));
@@ -364,62 +365,11 @@ test("confirming a delete removes the message, saying which workspace files came
 
 const opening = (msg_id = "m1") => message({ msg_id, origin: "autonomous", content: '[wake]\n\n[Your trigger "show" fired.]' });
 
-test("only a wake's opening offers to delete the wake, and not where the thread can only be read", async () => {
-  expect([...(await row(opening())).querySelectorAll("details button")].map((each) => [each.textContent, each.className])).toEqual([["Delete wake…", "button"]]);
-  expect((await row(message({ origin: "autonomous", content: '[wake in "story"]\n\nKept.' }))).querySelector("details button")?.textContent).toBe("Delete wake…");
-  expect((await row(opening(), false, { readOnly: true })).querySelector("details button")).toBeNull();
-  expect((await row(message({ role: "system", origin: "autonomous", content: "[wake] was the word.\nSecond line." }))).querySelector("details button")).toBeNull();
-  expect((await row(message({ role: "system", origin: "autonomous", content: 'This wake\'s working is in "Wakes": 4 tool calls.' }))).querySelector("button")).toBeNull();
-});
-
-test("deleting a wake asks first, can be called off, and says which other thread it went from and which workspace files came back", async () => {
-  await quiet();
-  const held = hold(["delete_wake"]);
-  const shown = await row(opening());
-  await click(button(shown, "Delete wake…"));
-  const bar = () => shown.querySelector(".confirm-bar");
-  const confirm = () => [...shown.querySelectorAll<HTMLButtonElement>(".confirm-bar button")].find((each) => each.classList.contains("danger"));
-  expect([bar()?.getAttribute("aria-label"), bar()?.textContent, document.activeElement === confirm(), confirm()?.disabled, shown.querySelector("details > button")]).toEqual([
-    "Confirm deleting the wake",
-    "Delete this wake? It goes from the thread it ran in and from the wakes thread: its opening, its working, its notes and what it sent there. Its lines in the wake log go too.CancelPurge…Delete wake",
-    true, false, null,
-  ]);
-  await click(button(shown, "Cancel"));
-  expect([bar(), shown.querySelector("details > button")?.textContent, asks(held)]).toEqual([null, "Delete wake…", []]);
-
-  await click(button(shown, "Delete wake…"));
-  await click(confirm());
-  expect([asks(held), confirm()?.disabled, confirm()?.textContent]).toEqual([[["delete_wake", { ref: "m1" }]], true, "Deleting…"]);
-  await held[0]?.finish({ threads: [
-    { thread: "story", deleted: ["m1", "m2"], workspace: { restored: ["notes.md"], skipped: [] } },
-    { thread: "wakes", deleted: ["m8"], workspace: { restored: ["tale.md", "todo.md"], skipped: [] } },
-    { thread: "side", deleted: [] },
-  ] });
-  expect(await said()).toEqual([["Wake deleted here and in “wakes”", "info"], ["Restored 1 workspace file", "info"], ["Restored 2 workspace files", "info"]]);
-});
-
-test("a wake deleted only where it is shown says just that, or that the thread it ran in is archived, and one that can't be deleted says why", async () => {
-  await quiet();
-  const held = hold(["delete_wake"]);
-  const only = await row(opening());
-  await click(button(only, "Delete wake…"));
-  await click(button(only, "Delete wake"));
-  await held[0]?.finish({ threads: [{ thread: "story", deleted: ["m1"] }] });
-  expect(await said()).toEqual([["Wake deleted", "info"]]);
-
-  await quiet();
-  const archived = await row(opening("m3"));
-  await click(button(archived, "Delete wake…"));
-  await click(button(archived, "Delete wake"));
-  await held[1]?.finish({ threads: [{ thread: "story", deleted: ["m3"] }], archived: "garden" });
-  expect(await said()).toEqual([["Wake deleted. It ran in “garden”, which is archived, so its part there stays in that thread's archive", "info"]]);
-
-  await quiet();
-  const other = await row(opening("m2"));
-  await click(button(other, "Delete wake…"));
-  await click(button(other, "Delete wake"));
-  await held[2]?.fail("message m2 is not part of a wake");
-  expect([await said(), other.querySelector(".confirm-bar"), other.querySelector("details > button")?.textContent]).toEqual([[["message m2 is not part of a wake", "error"]], null, "Delete wake…"]);
+test("an old wake's opening is only there to be read: it has nothing to press, here or where the thread can only be read", async () => {
+  expect([
+    (await row(opening())).querySelector("details button"), (await row(message({ origin: "autonomous", content: '[wake in "story"]\n\nKept.' }))).querySelector("details button"),
+    (await row(opening(), false, { readOnly: true })).querySelector("details button"), (await row(message({ role: "system", origin: "autonomous", content: "[wake] was the word.\nSecond line." }))).querySelector("details button"),
+  ]).toEqual([null, null, null, null]);
 });
 
 const swiped = (alt_index: number | null, alt_count: number | null): Message => ({ ...reply(), alt_index, alt_count });
@@ -618,22 +568,76 @@ test("a chat log search shows where its messages are kept even when React mounts
   expect(copies(host).map(([, text]) => text)).toEqual(["story segment 3Exclude", "main, not compacted", "side segment 1, excludedInclude"]);
 });
 
-test("Purge… in place of a delete closes the question and asks to purge the reply, the message or the wake", async () => {
+test("Purge… in place of a delete closes the question and asks to purge the reply or the message", async () => {
   const { PURGE_EVENT } = await import("../../src/browser/chat/purge.tsx");
   const wanted: unknown[] = [];
   const heard = (event: Event) => { wanted.push((event as CustomEvent).detail); };
   addEventListener(PURGE_EVENT, heard);
   app.restores.push(() => { removeEventListener(PURGE_EVENT, heard); });
   const held = hold(["delete"]);
-  for (const [shown, opener] of [[asked(), "Delete"], [message({ msg_id: "m2", role: "assistant", content: "Yes.", content_blocks: [{ type: "text", text: "Yes." }] }), "Delete"], [opening("m3"), "Delete wake…"]] as const) {
+  for (const [shown, opener] of [[asked(), "Delete"], [message({ msg_id: "m2", role: "assistant", content: "Yes.", content_blocks: [{ type: "text", text: "Yes." }] }), "Delete"]] as const) {
     const host = await row(shown);
     await click(button(host, opener));
     await click(button(host, "Purge…"));
     expect(host.querySelector(".confirm-bar")).toBeNull();
   }
-  expect(wanted).toEqual([{ kind: "message", ref: "m1" }, { kind: "reply", ref: "m2" }, { kind: "wake", ref: "m3" }]);
+  expect(wanted).toEqual([{ kind: "message", ref: "m1" }, { kind: "reply", ref: "m2" }]);
   const busy = await row(asked("m4"));
   await click(button(busy, "Delete"));
   await click([...busy.querySelectorAll<HTMLButtonElement>(".confirm-bar button")].find((each) => each.classList.contains("danger")));
   expect([asks(held), button(busy, "Purge…").disabled]).toEqual([[["delete", { refs: "m4" }]], true]);
+});
+
+describe("in a thread an alarm opened", () => {
+  const SET = "2026-10-28T08:00:00.000Z";
+  const day = (at: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(undefined, options).format(Date.parse(at));
+  const rang = day(AT, { weekday: "long", hour: "numeric", minute: "2-digit" });
+  const set = day(SET, { day: "numeric", month: "long" });
+  const listing = (wake: ThreadWakeView, on = "story") => ({
+    character: "ada", home: "main", current: "story",
+    threads: [
+      { id: "main", created_at: AT, compaction: true, home: true, current: false },
+      { id: "story", created_at: AT, compaction: true, home: false, current: true, ...(on === "story" ? { wake } : {}) },
+      { id: "garden", label: "Garden talk", created_at: AT, compaction: true, home: false, current: false, ...(on === "garden" ? { wake } : {}) },
+    ],
+  });
+  const opener = message({ origin: "autonomous", content: "Water the beans.\n\nIt's been dry." });
+
+  test("the note that opened it is a card that says whose alarm, when it rang, how often, and when and where it was set, folded over the note in full", async () => {
+    await acting(async () => { app.state().workspace.applyThreadListing(listing({ alarm: 1, note: "Water the beans", at: AT, set: SET, every: "1d", from: "garden" })); });
+    const card = await row(opener);
+    const summary = card.querySelector("details.wake-card summary");
+    expect(summary?.querySelector(".wake-card-head")?.textContent).toBe(`ada’s alarm · ${rang} · daily · set ${set} in Garden talk`);
+    expect(summary?.querySelector(".wake-card-note")?.textContent).toBe("“Water the beans”");
+    expect(summary?.querySelector("svg")?.getAttribute("width")).toBe("18");
+    expect(card.querySelector(".wake-card-body")?.textContent).toBe("Water the beans.It's been dry.");
+    expect([card.querySelector("article"), card.querySelector(".system-note")]).toEqual([null, null]);
+  });
+
+  test("names the thread it was set in by its id when that thread is gone, and leaves out what it doesn't know", async () => {
+    await acting(async () => { app.state().workspace.applyThreadListing(listing({ alarm: 1, note: "Water the beans", at: AT, set: SET, from: "gone" })); });
+    expect((await row(opener)).querySelector(".wake-card-head")?.textContent).toBe(`ada’s alarm · ${rang} · set ${set} in gone`);
+    await acting(async () => { app.state().workspace.applyThreadListing(listing({ alarm: 1, note: "Water the beans", at: AT, set: SET })); });
+    expect((await row(opener)).querySelector(".wake-card-head")?.textContent).toBe(`ada’s alarm · ${rang} · set ${set}`);
+    await acting(async () => { app.state().workspace.applyThreadListing(listing({ alarm: 1, note: "Water the beans", at: AT, from: "garden" })); });
+    expect((await row(opener)).querySelector(".wake-card-head")?.textContent).toBe(`ada’s alarm · ${rang}`);
+  });
+
+  test("the thread it was set in opens, and the click doesn't also unfold the card", async () => {
+    app.answer((request) => request["name"] === "switch_thread" ? { character: "ada", thread: "garden", changed: true } : undefined);
+    await acting(async () => { app.state().workspace.applyThreadListing(listing({ alarm: 1, note: "Water the beans", at: AT, set: SET, from: "garden" })); });
+    const card = await row(opener);
+    const since = app.socket().sent.length;
+    const linkClick = new MouseEvent("click", { bubbles: true, cancelable: true });
+    await acting(() => { button(card, "Garden talk").dispatchEvent(linkClick); });
+    expect([linkClick.defaultPrevented, app.sent(since).filter((request) => request["name"] === "switch_thread").map((request) => request["args"])]).toEqual([true, [{ name: "garden", resync: true }]]);
+  });
+
+  test("only the user's side of the opening is a card, and only in the thread the alarm opened", async () => {
+    await acting(async () => { app.state().workspace.applyThreadListing(listing({ alarm: 1, note: "Water the beans", at: AT })); });
+    expect((await row(message({ content: "Water the beans." }))).querySelector(".wake-card")).toBeNull();
+    expect((await row(message({ role: "system", origin: "autonomous", content: "Shore stopped this wake at its time limit." }))).querySelector(".wake-card")).toBeNull();
+    await acting(async () => { app.state().workspace.applyThreadListing(listing({ alarm: 1, note: "Water the beans", at: AT }, "garden")); });
+    expect((await row(opener)).querySelector(".wake-card")).toBeNull();
+  });
 });

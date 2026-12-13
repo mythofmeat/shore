@@ -1,9 +1,6 @@
-import type { TriggersView } from "./trigger_loop.ts";
 import { shoreLog } from "../log.ts";
 
 import type { ActivityStats } from "./activity.ts";
-import { Dormancy, type DormancyConfig } from "./dormancy.ts";
-import { WakeLog, type PastWake, type WakeEvent } from "./wake_log.ts";
 import {
   type KeepaliveHalt,
   type KeepaliveService,
@@ -13,48 +10,22 @@ import {
   type AutonomyExecutor,
   type AutonomyRunnerConfig,
   type RestoredIdle,
-  type RunningWake,
-  type TriggerFiring,
-  type AutonomyEvents,
 } from "./runner.ts";
-import type { Ask, Asked, AskedWake, CalledOff, Words } from "./asked_list.ts";
-import type { AskedNews } from "./asked_wakes.ts";
 import { loadState, STATE_FILENAME, type PersistedKeepalive } from "./state_file.ts";
 import type { KeepaliveSnapshot } from "../cache/schedule.ts";
-import { required } from "../util/required.ts";
 
 const AUTONOMY_TICK_MS = 10_000;
-
-export const WAKE_LOG_FILENAME = "wakes.jsonl";
 
 export interface RegisterCharacter {
   character: string;
   data_dir: string;
   config: AutonomyRunnerConfig;
-  dormancy: DormancyConfig;
   restoreIdle?: () => Promise<RestoredIdle | undefined>;
 }
-
-export interface AutonomyStatus {
-  character: string;
-  state: import("../protocol/operations.ts").AutonomyState;
-  wakes_without_user: number;
-  last_user_at?: number;
-  max_idle_wakes: number;
-  max_silent_ms: number;
-  recent_events: WakeEvent[];
-}
-
-const RECENT_EVENT_LIMIT = 5;
 
 export interface ActivityReport {
   stats: ActivityStats;
   messageCount: number;
-}
-
-export interface RunningView {
-  character: string;
-  startedAt: number;
 }
 
 interface Entry {
@@ -94,8 +65,6 @@ export class AutonomyService {
   readonly #executor: AutonomyExecutor;
   readonly #now: () => number;
   #keepalive: KeepaliveService | undefined;
-  #listener: ((character: string) => AutonomyEvents) | undefined;
-  #triggers: ((character: string) => Promise<TriggersView>) | undefined;
   #closed = false;
   #paused: () => boolean = () => false;
   #ticking: Promise<void> = Promise.resolve();
@@ -107,25 +76,10 @@ export class AutonomyService {
 
   attachKeepalive(keepalive: KeepaliveService): void {
     this.#keepalive = keepalive;
-    keepalive.onEvent((event) => {
-      this.#entries.get(event.character)?.runner.note("dormant_ping", event.detail, event.at);
-    });
   }
 
   pauseWhile(paused: () => boolean): void {
     this.#paused = paused;
-  }
-
-  onEvents(listener: (character: string) => AutonomyEvents): void {
-    this.#listener = listener;
-  }
-
-  showTriggersFrom(view: (character: string) => Promise<TriggersView>): void {
-    this.#triggers = view;
-  }
-
-  async triggers(character: string): Promise<TriggersView | undefined> {
-    return await this.#triggers?.(character);
   }
 
   characters(): string[] {
@@ -149,14 +103,8 @@ export class AutonomyService {
       config: request.config,
       executor: this.#executor,
       statePath,
-      dormancy: new Dormancy(request.dormancy),
-      log: await WakeLog.load(`${dataDir}/${WAKE_LOG_FILENAME}`),
       restored,
       idle,
-      events: {
-        wakeDone: (triggers, failed, startedAt) => { this.#listener?.(character).wakeDone(triggers, failed, startedAt); },
-        scheduleFiring: async (name) => await this.#listener?.(character).scheduleFiring?.(name),
-      },
       now: this.#now,
     });
     this.#entries.set(character, { runner, inFlight: false });
@@ -169,10 +117,6 @@ export class AutonomyService {
 
   setRunnerConfig(character: string, config: AutonomyRunnerConfig): void {
     this.#entries.get(character)?.runner.setConfig(config);
-  }
-
-  setDormancyConfig(character: string, config: DormancyConfig): void {
-    this.#entries.get(character)?.runner.setDormancyConfig(config);
   }
 
   async unregister(character: string): Promise<void> {
@@ -216,57 +160,6 @@ export class AutonomyService {
     await this.#ticking;
   }
 
-  runningWakes(): RunningView[] {
-    return [...this.#entries].flatMap(([character, { runner }]) => {
-      const startedAt = runner.runningWake?.startedAt;
-      return startedAt === undefined ? [] : [{ character, startedAt }];
-    });
-  }
-
-  wakeFor(character: string, firing: TriggerFiring): "queued" | undefined {
-    const runner = this.#entries.get(character)?.runner;
-    const away = this.#executor.away?.(character, firing.thread);
-    if (away === undefined) return runner?.wakeFor(firing);
-    runner?.note("call_failed", `Wake skipped: "${firing.thread ?? ""}" is ${away}`, this.#now());
-    return undefined;
-  }
-
-  askedWakes(character: string): readonly AskedWake[] {
-    return this.#entries.get(character)?.runner.askedWakes ?? [];
-  }
-
-  takeAskedNews(character: string): AskedNews[] {
-    return this.#entries.get(character)?.runner.takeAskedNews() ?? [];
-  }
-
-  requestWake(character: string, asked: Ask, words: Words): Asked {
-    return required(this.#entries.get(character)).runner.requestWake(asked, words);
-  }
-
-  callOffWake(character: string, number: number, from: string, words: Words): CalledOff {
-    return required(this.#entries.get(character)).runner.callOff(number, from, words);
-  }
-
-  callOffForUser(character: string, number: number): boolean {
-    return this.#entries.get(character)?.runner.callOffForUser(number) !== undefined;
-  }
-
-  stopWake(character: string): boolean {
-    return this.#entries.get(character)?.runner.stopWake() ?? false;
-  }
-
-  pastWakes(character: string, limit: number): PastWake[] {
-    return this.#entries.get(character)?.runner.log.wakes(limit) ?? [];
-  }
-
-  runningWake(character: string): RunningWake | undefined {
-    return this.#entries.get(character)?.runner.runningWake;
-  }
-
-  wakeAhead(character: string): { since: number; firing: TriggerFiring | undefined } | undefined {
-    return this.#entries.get(character)?.runner.wakeAhead;
-  }
-
   async #tickDue(): Promise<string[]> {
     const due: [string, Entry][] = [];
     for (const pair of this.#entries) {
@@ -298,18 +191,11 @@ export class AutonomyService {
   }
 
   onUserActivityElsewhere(character: string, localAt: number): void {
-    const runner = this.#entries.get(character)?.runner;
-    if (runner === undefined) return;
-    runner.onUserActivityElsewhere(this.#now());
-    runner.recordUserActivity(localAt);
+    this.#entries.get(character)?.runner.recordUserActivity(localAt);
   }
 
-  backfillActivity(
-    character: string,
-    localTimestamps: readonly number[],
-    latestUserAt: number | undefined,
-  ): void {
-    this.#entries.get(character)?.runner.backfillActivity(localTimestamps, latestUserAt);
+  backfillActivity(character: string, localTimestamps: readonly number[]): void {
+    this.#entries.get(character)?.runner.backfillActivity(localTimestamps);
   }
 
   activityStats(character: string, localAt: number, days?: number): ActivityReport | undefined {
@@ -324,28 +210,6 @@ export class AutonomyService {
     this.#entries.get(character)?.runner.onCompactionComplete(turnCount, this.#now());
   }
 
-  status(character: string): AutonomyStatus | undefined {
-    const runner = this.#entries.get(character)?.runner;
-    if (runner === undefined) return undefined;
-    const now = this.#now();
-    const snapshot = runner.snapshot();
-    const bounds = runner.dormancy.config;
-    const status: AutonomyStatus = {
-      character,
-      state: runner.dormancy.isDormant(now) ? "Dormant" : "Active",
-      wakes_without_user: snapshot.wakesWithoutUser,
-      max_idle_wakes: bounds.maxIdleWakes,
-      max_silent_ms: bounds.maxSilentMs,
-      recent_events: runner.log.recent(RECENT_EVENT_LIMIT),
-    };
-    if (snapshot.lastUserAt !== undefined) status.last_user_at = snapshot.lastUserAt;
-    return status;
-  }
-
-  wakesMayRun(character: string): boolean {
-    return this.#entries.get(character)?.runner.wakesMayRun ?? false;
-  }
-
   onCompactionFailed(character: string): void {
     this.#entries.get(character)?.runner.onCompactionFailed(this.#now());
   }
@@ -357,22 +221,6 @@ export class AutonomyService {
     crowded: boolean,
   ): boolean | undefined {
     return this.#entries.get(character)?.runner.shouldCompactNow(turnCount, contextTokens, crowded);
-  }
-
-  wakeNow(character: string): boolean | undefined {
-    return this.#entries.get(character)?.runner.wakeNow(this.#now());
-  }
-
-  forceDormancy(character: string, state: "dormant" | "active"): boolean {
-    const runner = this.#entries.get(character)?.runner;
-    if (runner === undefined) return false;
-    if (state === "dormant") runner.forceDormant();
-    else runner.forceActive(this.#now());
-    return true;
-  }
-
-  log(character: string, limit: number): WakeEvent[] {
-    return this.#entries.get(character)?.runner.log.recent(limit) ?? [];
   }
 
   runnerFor(character: string): CharacterAutonomy | undefined {

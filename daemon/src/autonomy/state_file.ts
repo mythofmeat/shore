@@ -1,7 +1,9 @@
 import { readDocument, writeDocument } from "../storage/documents.ts";
 import { shoreLog } from "../log.ts";
 
-export const STATE_VERSION = 4;
+export const STATE_VERSION = 5;
+
+const STATE_VERSIONS: readonly number[] = [4, STATE_VERSION];
 
 export const STATE_FILENAME = "autonomy_state.json";
 
@@ -16,9 +18,6 @@ export interface PersistedKeepalive {
 }
 
 export interface AutonomyStateFile {
-  readonly wakesWithoutUser: number;
-  readonly lastUserAt: number | undefined;
-  readonly forcedDormant: boolean;
   readonly keepalive: PersistedKeepalive | undefined;
 }
 
@@ -36,9 +35,6 @@ export function encodeState(state: AutonomyStateFile): string {
   return JSON.stringify(
     {
       version: STATE_VERSION,
-      ticks_without_user: state.wakesWithoutUser,
-      last_user_at: state.lastUserAt === undefined ? null : toRfc3339(state.lastUserAt),
-      forced_dormant: state.forcedDormant,
       keepalive_model: k?.model ?? null,
       keepalive_identity: k?.identity ?? null,
       keepalive_interval_ms: k?.intervalMs ?? null,
@@ -62,17 +58,8 @@ function parsedJson(raw: string): unknown {
 
 export function decodeState(raw: string): AutonomyStateFile | undefined {
   const o = parsedJson(raw) as Record<string, unknown> | null | undefined;
-  if (o?.["version"] !== STATE_VERSION) return undefined;
-
-  const wakesWithoutUser = o["ticks_without_user"];
-  if (typeof wakesWithoutUser !== "number") return undefined;
-
-  return {
-    wakesWithoutUser,
-    lastUserAt: timeField(o["last_user_at"]),
-    forcedDormant: o["forced_dormant"] === true,
-    keepalive: keepaliveField(o),
-  };
+  if (o === null || o === undefined || !STATE_VERSIONS.includes(o["version"] as number)) return undefined;
+  return { keepalive: keepaliveField(o) };
 }
 
 function timeField(value: unknown): number | undefined {

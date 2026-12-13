@@ -16,7 +16,6 @@ import { FontSizeStore, FONT_SIZE_STORAGE_KEY, type FontSizeId } from "../font_s
 import { ThemeStore, THEME_STORAGE_KEY, type ThemeId } from "../theme.ts";
 import { LAST_PAGE_KEY, navigate } from "./route.ts";
 import { KEY_BINDINGS_KEY } from "./shortcuts.ts";
-import { filtering, type ThreadFilter } from "../sidebar/order.ts";
 import { toasts } from "../ui/toast.tsx";
 import { Workspace, type ChromeSnapshot, type WorkspaceSnapshot } from "../workspace.ts";
 
@@ -48,13 +47,11 @@ export const STREAM_KEY = "shore.stream";
 export const ENTER_SENDS_KEY = "shore.enter-sends";
 export const VIM_MODE_KEY = "shore.vim-mode";
 export const SIDEBAR_KEY = "shore.sidebar";
-const OPEN_GROUPS_KEY = "shore.threads.open";
-const THREAD_FILTER_KEY = "shore.threads.filter";
 const PINNED_CHARACTERS_KEY = "shore.characters.pinned";
 
 export const kept = new KeptSettings(browserStorage(), {
-  everywhere: [THEME_STORAGE_KEY, FONT_SIZE_STORAGE_KEY, STREAM_KEY, ENTER_SENDS_KEY, VIM_MODE_KEY, KEY_BINDINGS_KEY, OPEN_GROUPS_KEY, PINNED_CHARACTERS_KEY, ...VIEW_KEYS.map((key) => `${PREFERENCE_STORAGE_KEY}.${key}`)],
-  perBrowser: [NOTIFY_KEY, SIDEBAR_KEY, LAST_PAGE_KEY, THREAD_FILTER_KEY],
+  everywhere: [THEME_STORAGE_KEY, FONT_SIZE_STORAGE_KEY, STREAM_KEY, ENTER_SENDS_KEY, VIM_MODE_KEY, KEY_BINDINGS_KEY, PINNED_CHARACTERS_KEY, ...VIEW_KEYS.map((key) => `${PREFERENCE_STORAGE_KEY}.${key}`)],
+  perBrowser: [NOTIFY_KEY, SIDEBAR_KEY, LAST_PAGE_KEY],
 }, daemonSettings, () => workspace.connection.status === "ready", reloadStored);
 followStoredWrites(kept.wrote);
 export const themes = new ThemeStore(kept);
@@ -64,7 +61,7 @@ export const browserPush = new BrowserPush(browserPushPlatform(), workspace.conn
 export const notifier = new Notifier({ storage: kept, quiet: browserPush.pushing, open: (character, thread) => { navigate({ view: "chat" }); perform(() => workspace.openThreadIn(character, thread)); } });
 
 function reloadStored(): void {
-  themes.reload(); fontSizes.reload(); display.reload(); notifier.reload(); openGroups.reload(); threadFilters.reload(); pinnedCharacters.reload();
+  themes.reload(); fontSizes.reload(); display.reload(); notifier.reload(); pinnedCharacters.reload();
   storedChanged();
 }
 
@@ -131,91 +128,6 @@ export function streamReplies(): boolean {
 
 export function enterSends(): boolean {
   return readStored(ENTER_SENDS_KEY) !== "false";
-}
-
-class OpenGroups {
-  readonly #listeners = new Set<() => void>();
-  #raw: string | null = null;
-  #all: Record<string, string[]> = {};
-  #sets = new Map<string, ReadonlySet<string>>();
-  constructor(readonly storage: Pick<Storage, "getItem" | "setItem">) { this.reload(); }
-  subscribe = (listener: () => void): (() => void) => { this.#listeners.add(listener); return () => { this.#listeners.delete(listener); }; };
-  reload(): void {
-    const raw = this.storage.getItem(OPEN_GROUPS_KEY);
-    if (raw === this.#raw) return;
-    this.#raw = raw;
-    try { const parsed: unknown = JSON.parse(raw ?? "{}"); this.#all = typeof parsed === "object" && parsed !== null ? parsed as Record<string, string[]> : {}; } catch { this.#all = {}; }
-    this.#sets.clear();
-    for (const listener of this.#listeners) listener();
-  }
-  of = (character: string | null): ReadonlySet<string> => {
-    const key = character ?? "";
-    const known = this.#sets.get(key);
-    if (known !== undefined) return known;
-    const set = new Set(Array.isArray(this.#all[key]) ? this.#all[key] : []);
-    this.#sets.set(key, set);
-    return set;
-  };
-  toggle(character: string, group: string): void {
-    const next = new Set(this.of(character));
-    if (!next.delete(group)) next.add(group);
-    this.#all = { ...this.#all, [character]: [...next] };
-    this.#raw = JSON.stringify(this.#all);
-    try { this.storage.setItem(OPEN_GROUPS_KEY, this.#raw); } catch {}
-    this.#sets.set(character, next);
-    for (const listener of this.#listeners) listener();
-  }
-}
-
-export const openGroups = new OpenGroups(kept);
-
-export function useOpenGroups(character: string | null): ReadonlySet<string> {
-  return useSyncExternalStore(openGroups.subscribe, () => openGroups.of(character));
-}
-
-function storedFilter(value: unknown): ThreadFilter {
-  const sides = new Object(value) as Record<string, unknown>;
-  const keys = (side: unknown) => Array.isArray(side) ? side.filter((key): key is string => typeof key === "string") : [];
-  return { show: keys(sides["show"]), hide: keys(sides["hide"]) };
-}
-
-class ThreadFilters {
-  readonly #listeners = new Set<() => void>();
-  #raw: string | null = null;
-  #all: Record<string, unknown> = {};
-  readonly #filters = new Map<string, ThreadFilter>();
-  constructor(readonly storage: Pick<Storage, "getItem" | "setItem">) { this.reload(); }
-  subscribe = (listener: () => void): (() => void) => { this.#listeners.add(listener); return () => { this.#listeners.delete(listener); }; };
-  reload(): void {
-    const raw = this.storage.getItem(THREAD_FILTER_KEY);
-    if (raw === this.#raw) return;
-    this.#raw = raw;
-    try { const parsed: unknown = JSON.parse(raw ?? "{}"); this.#all = typeof parsed === "object" && parsed !== null ? parsed as Record<string, unknown> : {}; } catch { this.#all = {}; }
-    this.#filters.clear();
-    for (const listener of this.#listeners) listener();
-  }
-  of = (character: string | null): ThreadFilter => {
-    const key = character ?? "";
-    const known = this.#filters.get(key);
-    if (known !== undefined) return known;
-    const filter = storedFilter(this.#all[key]);
-    this.#filters.set(key, filter);
-    return filter;
-  };
-  choose(character: string, filter: ThreadFilter): void {
-    const { [character]: _dropped, ...rest } = this.#all;
-    this.#all = filtering(filter) ? { ...rest, [character]: filter } : rest;
-    this.#raw = JSON.stringify(this.#all);
-    try { this.storage.setItem(THREAD_FILTER_KEY, this.#raw); } catch {}
-    this.#filters.set(character, filter);
-    for (const listener of this.#listeners) listener();
-  }
-}
-
-export const threadFilters = new ThreadFilters(kept);
-
-export function useThreadFilter(character: string | null): ThreadFilter {
-  return useSyncExternalStore(threadFilters.subscribe, () => threadFilters.of(character));
 }
 
 class PinnedCharacters {

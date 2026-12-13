@@ -2,13 +2,15 @@ import { describe, expect, test } from "bun:test";
 
 import type { BrowserConnection, BrowserRequest, ConnectionStatus, ConnectionUpdate } from "../src/browser/connection.ts";
 import { SEGMENT_PAGE_TURNS, Workspace, applyThreadUnread, inspectableRequest, mergeHistory, touchThread } from "../src/browser/workspace.ts";
-import type { OperationDescriptor, SegmentSummary, ThreadListing, ThreadView } from "../src/protocol/operations.ts";
+import type { AlarmView, OperationDescriptor, ProjectView, SegmentSummary, ThreadListing, ThreadView } from "../src/protocol/operations.ts";
 import type { History, RequestFinished, ServerMessage } from "../src/protocol/server.ts";
 import type { Message } from "../src/protocol/types.ts";
 import type { WebRequestInfo, WebRequestList } from "../src/protocol/web.ts";
 import { required } from "../src/util/required.ts";
 
 const message = (id: string, extra: Partial<Message> = {}): Message => ({ msg_id: id, role: "assistant", content: id, images: [], content_blocks: [], timestamp: "2026-11-10T00:00:00Z", ...extra });
+const project = (id: string): ProjectView => ({ id, name: id, files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user", history: [] });
+const alarm = (id: number): AlarmView => ({ id, at: "2026-11-02T00:00:00Z", note: `Note ${String(id)}`, created_at: "2026-11-01T00:00:00Z", created_by: "character" });
 const thread = (id: string, extra: Partial<ThreadView> = {}): ThreadView => ({ id, created_at: "2026-11-01T00:00:00Z", compaction: true, home: id === "main", current: id === "main", ...extra });
 const segment = (index: number): SegmentSummary => ({ index, first_message_at: null, last_message_at: null, compacted_at: "2026-11-01T00:00:00Z", turn_count: 2, excluded: false, label: null, note: null, memory_before: null, memory_after: null });
 const listing = (threads: ThreadView[], extra: Partial<ThreadListing> = {}): ThreadListing => ({ character: "ada", threads, home: "main", current: "main", ...extra });
@@ -38,6 +40,8 @@ function rig(handlers: Record<string, Handler> = {}, schedule?: (callback: () =>
     list_characters: () => ({ characters: [{ name: "ada" }] }),
     list_threads: () => listing([thread("main")]),
     all_threads: () => ({ characters: [] }),
+    list_projects: () => ({ character: "ada", projects: [] }),
+    list_alarms: () => ({ character: "ada", alarms: [] }),
     ...handlers,
   };
   const connection = {
@@ -496,7 +500,7 @@ describe("a conversation's history", () => {
     link.calls.length = 0;
     link.frame(history({ revision: 1, selected_character: "bo", selected_thread: null }));
     await settle();
-    expect(link.calls.map((call) => call.name).sort()).toEqual(["all_threads", "discover_operations", "list_characters", "list_threads"]);
+    expect(link.calls.map((call) => call.name).sort()).toEqual(["all_threads", "discover_operations", "list_alarms", "list_characters", "list_projects", "list_threads"]);
     link.calls.length = 0;
     link.setStatus("connecting");
     link.frame(history({ revision: 1, selected_character: "cy", selected_thread: null }));
@@ -1070,6 +1074,95 @@ describe("other frames", () => {
     await settle();
     expect(link.calls).toHaveLength(0);
     expect(link.state().activity.filter((item) => item.type === "threads_changed")).toHaveLength(4);
+  });
+
+  test("a change to the selected character's projects or alarms lists that one again while connected, and not for another character", async () => {
+    const link = await opened({ list_projects: () => ({ character: "ada", projects: [project("garden")] }), list_alarms: () => ({ character: "ada", alarms: [alarm(1)] }) });
+    for (const [type, name, field, shown] of [["projects_changed", "list_projects", "projects", [project("garden")]], ["alarms_changed", "list_alarms", "alarms", [alarm(1)]]] as const) {
+      link.calls.length = 0;
+      link.frame({ type, character: "bo" });
+      await settle();
+      expect(link.calls).toHaveLength(0);
+      link.frame({ type, character: "ada" });
+      await settle();
+      expect(link.calls.map((call) => call.name)).toEqual([name]);
+      expect(link.state()[field] as unknown).toEqual(shown);
+      link.setStatus("reconnecting");
+      link.calls.length = 0;
+      link.frame({ type, character: "ada" });
+      await settle();
+      expect(link.calls).toHaveLength(0);
+      expect(link.state().activity.filter((item) => item.type === type)).toHaveLength(3);
+      link.setStatus("ready");
+      await settle();
+    }
+  });
+
+  test("a project or alarm list that arrives after a newer one, after the projects were noted, or after the connection dropped, is not used, and its failure is reported only when current and connected", async () => {
+    const link = await opened({ list_projects: null, list_alarms: null });
+    const replied = new Set<Call>();
+    const answer = (call: Call | undefined, reply: (call: Call) => void) => { if (call !== undefined) { replied.add(call); reply(call); } };
+    const answerWaiting = async () => {
+      for (const call of link.calls.filter((each) => (each.name === "list_projects" || each.name === "list_alarms") && !replied.has(each))) {
+        answer(call, (each) => { each.reply(each.name === "list_projects" ? { character: "ada", projects: [project("new")] } : { character: "ada", alarms: [alarm(3)] }); });
+      }
+      await settle();
+    };
+    await answerWaiting();
+    for (const [name, refresh, field, item] of [
+      ["list_projects", () => link.workspace.refreshProjects(), "projects", (id: string) => ({ character: "ada", projects: [project(id)] })],
+      ["list_alarms", () => link.workspace.refreshAlarms(), "alarms", (id: string) => ({ character: "ada", alarms: [alarm(id.length)] })],
+    ] as const) {
+      const listed = (id: string) => (item(id) as Record<string, unknown>)[field];
+      const stale = refresh();
+      const fresh = refresh();
+      await settle();
+      answer(link.named(name).at(-1), (call) => { call.reply(item("new")); });
+      await fresh;
+      answer(link.named(name).at(-2), (call) => { call.reply(item("older")); });
+      await stale;
+      expect(link.state()[field] as unknown).toEqual(listed("new"));
+
+      const overtaken = refresh();
+      const current = refresh();
+      await settle();
+      answer(link.named(name).at(-1), (call) => { call.reply(item("new")); });
+      answer(link.named(name).at(-2), (call) => { call.fail("old failure"); });
+      await Promise.all([overtaken, current]);
+      expect(link.state().error, "an overtaken list's failure is not said").toBe("");
+      const failing = refresh();
+      await settle();
+      answer(link.named(name).at(-1), (call) => { call.fail(`${name} down`); });
+      await failing;
+      expect(link.state().error).toBe(`${name} down`);
+      link.workspace.dismissError();
+
+      const dropped = refresh();
+      await settle();
+      link.setStatus("reconnecting");
+      answer(link.named(name).at(-1), (call) => { call.reply(item("gone")); });
+      await dropped;
+      expect(link.state()[field] as unknown).toEqual(listed("new"));
+      link.setStatus("ready");
+      await settle();
+      await answerWaiting();
+
+      const unreported = refresh();
+      await settle();
+      link.setStatus("reconnecting");
+      answer(link.named(name).at(-1), (call) => { call.fail("down while away"); });
+      await unreported;
+      expect(link.state().error).toBe("");
+      link.setStatus("ready");
+      await settle();
+      await answerWaiting();
+    }
+    const late = link.workspace.refreshProjects();
+    await settle();
+    link.workspace.noteProjects([project("noted")]);
+    answer(link.named("list_projects").at(-1), (call) => { call.reply({ character: "ada", projects: [project("late")] }); });
+    await late;
+    expect(link.state().projects).toEqual([project("noted")]);
   });
 
   test("an unread count for the selected character lands on its thread", async () => {

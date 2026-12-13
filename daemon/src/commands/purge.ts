@@ -1,18 +1,14 @@
 import { existsSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 
-import { forgetWakeEvents } from "../autonomy/wake_log.ts";
-import { forgetWake } from "../autonomy/wake_record.ts";
-import { localDateTime } from "../autonomy/triggers.ts";
 import { archiveKey } from "../config/dirs.ts";
 import type { ConversationEngine } from "../engine/conversation.ts";
 import { attemptsIn, forgetAttempts } from "../engine/marks.ts";
 import { HISTORY_DB_FILE, HistoryStore } from "../engine/history_store.ts";
 import { mergeToolLoopMessages, turnMsgIds } from "../engine/merge.ts";
 import { isToolResultOnly } from "../engine/message_store.ts";
-import { isWakeOpener } from "../engine/threads.ts";
 import type { Message } from "../engine/types.ts";
-import { asNaive, resolveInZone } from "../ledger/zoned.ts";
+import { asNaive, localDateTime, resolveInZone } from "../ledger/zoned.ts";
 import { shoreLog } from "../log.ts";
 import { required } from "../util/required.ts";
 import type { OperationInput, OperationResult } from "../operations/types.ts";
@@ -21,7 +17,6 @@ import { footprintParts, footprintsOf, forgetFootprints, wakeTurn, type Footprin
 import { purgeAgySessions, purgeClaudeSessions, type AgySessionHolder } from "../storage/purge_sessions.ts";
 import { displayCopyPath, isSentPicture } from "../storage/sent_pictures.ts";
 import { unpack, withStorage } from "../storage/store.ts";
-import type { Texts } from "../texts/texts.ts";
 import { parseCommit, undoCommits, type TurnCommit } from "../tools/turn_commits.ts";
 import { pruneTurns, type WorkspaceTurns } from "../tools/workspace_turns.ts";
 import { resolveRef, rewindDeleted } from "./conversation.ts";
@@ -34,13 +29,9 @@ export interface PurgeContext {
   engine: ConversationEngine;
   data: string;
   character: string;
-  characterDir: string;
-  wakes: string | undefined;
-  feeds?: readonly string[];
   threads: readonly string[];
   archived: readonly string[];
   engineFor: (thread: string) => Promise<ConversationEngine>;
-  texts: Texts;
   turns: WorkspaceTurns;
   captures?: { purgeTurns(scope: { character: string; thread: string; turns: readonly string[]; since: Date }): number } | undefined;
   claudeConfigDirs: () => readonly string[];
@@ -62,22 +53,9 @@ function turnFrom(messages: readonly Message[], start: number): Message[] {
   return messages.slice(start, end === -1 ? undefined : end);
 }
 
-function wakeIn(messages: readonly Message[], at: string): Message[] {
-  const opener = messages.find((message) => isWakeOpener(message) && message.timestamp === at);
-  if (opener === undefined) return messages.filter((message) => message.wake?.at === at);
-  const tag = opener.wake;
-  return tag === undefined ? turnFrom(messages, messages.indexOf(opener)) : messages.filter((message) => message.wake?.at === tag.at);
-}
-
 function refsOf(value: Args["refs"]): string[] {
   if (value === undefined) return [];
   return typeof value === "string" ? [value] : [...value];
-}
-
-function wakeThreadOf(ctx: PurgeContext, opener: Message, here: string): string | undefined {
-  if (opener.wake !== undefined) return opener.wake.thread;
-  if (here !== ctx.wakes) return here;
-  return [...ctx.threads, ...ctx.archived].find((thread) => opener.content.startsWith(ctx.texts.always("wake_opener_kept", { thread })));
 }
 
 async function openThread(ctx: PurgeContext, thread: string): Promise<ConversationEngine | undefined> {
@@ -89,25 +67,7 @@ async function openThread(ctx: PurgeContext, thread: string): Promise<Conversati
   }
 }
 
-function archivedWake(store: HistoryStore, key: string, thread: string, at: string): Taken[] {
-  return store.entries(key).map((entry) => ({ thread, segment: entry.idx, key, messages: wakeIn(store.readSegment(key, entry.idx), at) }));
-}
-
-async function wakeTargets(ctx: PurgeContext, store: HistoryStore, opener: Message): Promise<Taken[]> {
-  const ran = wakeThreadOf(ctx, opener, ctx.engine.thread);
-  const places = new Set([ran, ctx.wakes].filter((thread) => thread !== undefined));
-  const taken: Taken[] = [];
-  for (const thread of places) {
-    if (ctx.archived.includes(thread)) taken.push(...archivedWake(store, archiveKey(ctx.character, thread), thread, opener.timestamp));
-    else {
-      const engine = thread === ctx.engine.thread ? ctx.engine : await openThread(ctx, thread);
-      if (engine !== undefined) taken.push({ thread, engine, messages: wakeIn(engine.messages(), opener.timestamp) });
-    }
-  }
-  return taken;
-}
-
-async function refTargets(ctx: PurgeContext, store: HistoryStore, refs: readonly string[]): Promise<Taken[]> {
+function refTargets(ctx: PurgeContext, refs: readonly string[]): Taken[] {
   const raw = [...ctx.engine.messages()];
   const merged = mergeToolLoopMessages(raw);
   const taken: Taken[] = [];
@@ -117,17 +77,16 @@ async function refTargets(ctx: PurgeContext, store: HistoryStore, refs: readonly
     const chosen = raw.findIndex((message) => message.msg_id === msgId);
     if (chosen === -1) throw notFound(`message not found: ${msgId}`);
     if (seen.has(msgId)) continue;
-    const found = await refTarget(ctx, store, raw, chosen);
+    const found = refTarget(ctx, raw, chosen);
     for (const message of found.flatMap((each) => each.messages)) seen.add(message.msg_id);
     taken.push(...found);
   }
   return taken;
 }
 
-async function refTarget(ctx: PurgeContext, store: HistoryStore, raw: readonly Message[], chosen: number): Promise<Taken[]> {
+function refTarget(ctx: PurgeContext, raw: readonly Message[], chosen: number): Taken[] {
   const start = raw.findLastIndex((message, index) => index <= chosen && startsTurn(message));
   const opener = raw[start];
-  if (opener !== undefined && isWakeOpener(opener)) return await wakeTargets(ctx, store, opener);
   if (opener !== undefined && start === chosen) return [{ thread: ctx.engine.thread, engine: ctx.engine, messages: turnFrom(raw, start) }];
   const ids = new Set(turnMsgIds(raw, required(raw[chosen]).msg_id));
   return [{ thread: ctx.engine.thread, engine: ctx.engine, messages: raw.filter((message) => ids.has(message.msg_id)) }];
@@ -168,7 +127,7 @@ async function targets(ctx: PurgeContext, store: HistoryStore, args: Args): Prom
   const refs = refsOf(args.refs);
   const given = [refs.length > 0, args.segment !== undefined && args.segment !== null, args.since !== undefined && args.since !== null].filter(Boolean).length;
   if (given !== 1) throw invalidRequest("give exactly one of refs, segment or since");
-  if (refs.length > 0) return await refTargets(ctx, store, refs);
+  if (refs.length > 0) return refTargets(ctx, refs);
   if (typeof args.segment === "number") return segmentTargets(ctx, store, args.segment);
   return await sinceTargets(ctx, store, sinceOf(String(args.since), ctx.zone));
 }
@@ -211,13 +170,9 @@ async function removeTaken(ctx: PurgeContext, store: HistoryStore, taken: Taken)
   const before = [...engine.messages()];
   const present = ids.filter((id) => before.some((message) => message.msg_id === id));
   try {
-    await withConversation(engine.conversationDir, ctx.feeds?.includes(engine.thread) === true ? "update" : "rewrite", async () => { await engine.deleteMessages(present); });
+    await withConversation(engine.conversationDir, "rewrite", async () => { await engine.deleteMessages(present); });
   } catch (error) {
     throw engineError(error);
-  }
-  if (engine.thread !== ctx.wakes) {
-    const opened = engine.messages().filter(isWakeOpener).map((message) => Date.parse(message.timestamp));
-    for (const opener of taken.messages.filter(isWakeOpener)) forgetWake(ctx.characterDir, engine.thread, Date.parse(opener.timestamp), opened);
   }
   const workspace = await rewindDeleted(engine, ctx.turns, before, new Set(present));
   await pruneTurns(ctx.turns, engine.thread, engine.messages(), { now: true });
@@ -313,12 +268,6 @@ async function sweep(ctx: PurgeContext, store: HistoryStore, taken: readonly Tak
     const from = spanOf(each).from;
     for (const thread of new Set([each.thread, ...turnsOf(each).map((ref) => ref.thread)])) since.set(thread, Math.min(since.get(thread) ?? from, from));
   }
-  for (const each of taken) {
-    for (const opener of each.messages.filter(isWakeOpener)) {
-      const thread = wakeThreadOf(ctx, opener, each.thread);
-      if (thread !== undefined) removed.wake_log += forgetWakeEvents(ctx.characterDir, { thread, at: opener.timestamp });
-    }
-  }
   const left = await sweepFootprints(ctx, refs, since, removed);
   removed.pictures += removePictures(ctx, store, taken.flatMap((each) => each.messages));
   return { removed, ...left };
@@ -334,7 +283,7 @@ export async function purge(ctx: PurgeContext, args: Args): Promise<OperationRes
     if (taken.length === 0) throw notFound("nothing to purge there");
     const threads: PurgedThread[] = [];
     for (const each of taken) threads.push(await removeTaken(here, store, each));
-    const removed: PurgeRemoved = { messages: threads.reduce((sum, each) => sum + each.deleted.length, 0), wake_log: 0, sessions: 0, transcript_entries: 0, claude_code_files: 0, captures: 0, pictures: 0, commits: 0 };
+    const removed: PurgeRemoved = { messages: threads.reduce((sum, each) => sum + each.deleted.length, 0), sessions: 0, transcript_entries: 0, claude_code_files: 0, captures: 0, pictures: 0, commits: 0 };
     const swept = await sweep(here, store, taken, removed);
     await ctx.refreshIndex?.();
     scrubStorage(ctx.data);

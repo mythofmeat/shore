@@ -15,11 +15,9 @@ export const CreateThreadArgs = Type.Object({
   name: Type.String(),
   label: Type.Optional(Nullable(Type.String())),
   auto_label: Type.Optional(Nullable(Type.Boolean())),
-  purpose: Type.Optional(Nullable(Type.String())),
-  pins: Type.Optional(Nullable(Type.Array(Type.String()))),
+  project: Type.Optional(Nullable(Type.String())),
   model: Type.Optional(Nullable(Type.String())),
   compaction: Type.Optional(Nullable(Type.Boolean())),
-  from_schedule: Type.Optional(Nullable(Type.String())),
 }, { additionalProperties: false });
 export type CreateThreadArgs = Static<typeof CreateThreadArgs>;
 
@@ -40,12 +38,6 @@ export const ThreadLabelArgs = Type.Object({
   label: Type.Optional(Nullable(Type.String())),
 }, { additionalProperties: false });
 export type ThreadLabelArgs = Static<typeof ThreadLabelArgs>;
-
-export const ThreadPurposeArgs = Type.Object({
-  name: Type.String(),
-  purpose: Type.Optional(Nullable(Type.String())),
-}, { additionalProperties: false });
-export type ThreadPurposeArgs = Static<typeof ThreadPurposeArgs>;
 
 export const WorkspaceFileListing = Type.Object({ files: Type.Array(Type.String()) });
 export type WorkspaceFileListing = Static<typeof WorkspaceFileListing>;
@@ -69,29 +61,26 @@ export type ThreadPromptView = Static<typeof ThreadPromptView>;
 export const ThreadForkOrigin = Type.Object({ fork_id: Type.String(), source: Type.String(), created_at: Type.String(), turns: U64() });
 export type ThreadForkOrigin = Static<typeof ThreadForkOrigin>;
 
+export const ThreadWakeView = Type.Object({ alarm: U64(), note: Type.String(), at: Type.String(), set: Omittable(Type.String()), every: Omittable(Type.String()), from: Omittable(Type.String()) });
+export type ThreadWakeView = Static<typeof ThreadWakeView>;
+
 export const ThreadView = Type.Object({
   id: Type.String(),
   label: Omittable(Type.String()),
   auto_label: Omittable(Type.Boolean()),
-  purpose: Omittable(Type.String()),
-  pins: Omittable(Type.Array(Type.String())),
+  project: Omittable(Type.String()),
   created_at: Type.String(),
   created_by: Omittable(Type.String()),
   last_active: Omittable(Type.String()),
   chat_model: Omittable(Type.String()),
   reasoning_effort: Omittable(Type.String()),
   compaction: Type.Boolean(),
-  locked: Omittable(Type.Boolean()),
-  on_hold: Omittable(Type.Boolean()),
-  tags: Omittable(Type.Array(Type.String())),
-  favorite: Omittable(Type.String()),
+  pinned: Omittable(Type.String()),
+  wake: Omittable(Ref(ThreadWakeView)),
+  quiet: Omittable(Type.Boolean()),
   archived: Omittable(Type.String()),
   archived_name: Omittable(Type.String()),
   home: Type.Boolean(),
-  wakes: Omittable(Type.Boolean()),
-  feed: Omittable(Type.Boolean()),
-  schedule: Omittable(Type.String()),
-  from_schedule: Omittable(Type.String()),
   current: Type.Boolean(),
   turns: Omittable(U64()),
   unread: Omittable(U64()),
@@ -122,26 +111,14 @@ export const ThreadContextUse = Type.Object({
 });
 export type ThreadContextUse = Static<typeof ThreadContextUse>;
 
-export const ThreadPinsArgs = Type.Object({
+export const ThreadPinArgs = Type.Object({ name: Type.String(), pinned: Type.Boolean() }, { additionalProperties: false });
+export type ThreadPinArgs = Static<typeof ThreadPinArgs>;
+
+export const ThreadProjectArgs = Type.Object({
   name: Type.String(),
-  pins: Type.Optional(Nullable(Type.Array(Type.String()))),
+  project: Type.Optional(Nullable(Type.String())),
 }, { additionalProperties: false });
-export type ThreadPinsArgs = Static<typeof ThreadPinsArgs>;
-
-export const ThreadLockArgs = Type.Object({ name: Type.String(), locked: Type.Boolean() }, { additionalProperties: false });
-export type ThreadLockArgs = Static<typeof ThreadLockArgs>;
-
-export const ThreadHoldArgs = Type.Object({ name: Type.String(), on_hold: Type.Boolean() }, { additionalProperties: false });
-export type ThreadHoldArgs = Static<typeof ThreadHoldArgs>;
-
-export const ThreadTagsArgs = Type.Object({ name: Type.String(), tags: Type.Array(Type.String()) }, { additionalProperties: false });
-export type ThreadTagsArgs = Static<typeof ThreadTagsArgs>;
-
-export const ThreadFavoriteArgs = Type.Object({ name: Type.String(), favorite: Type.Boolean() }, { additionalProperties: false });
-export type ThreadFavoriteArgs = Static<typeof ThreadFavoriteArgs>;
-
-export const ThreadTagRenameArgs = Type.Object({ name: Type.String(), to: Type.String() }, { additionalProperties: false });
-export type ThreadTagRenameArgs = Static<typeof ThreadTagRenameArgs>;
+export type ThreadProjectArgs = Static<typeof ThreadProjectArgs>;
 
 export const ThreadCompactionArgs = Type.Object({ name: Type.String(), compaction: Type.Boolean() }, { additionalProperties: false });
 export type ThreadCompactionArgs = Static<typeof ThreadCompactionArgs>;

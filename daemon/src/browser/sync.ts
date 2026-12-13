@@ -55,6 +55,8 @@ export class SyncState {
       case "provider_warning":
       case "provider_fallback_warning":
       case "threads_changed":
+      case "projects_changed":
+      case "alarms_changed":
       case "thread_unread":
       case "halt_changed":
       case "usage_warning":

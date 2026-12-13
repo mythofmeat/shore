@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import { parseRoute, routeHash, SETTINGS_PAGES, type Route } from "./routing.ts";
 import { readStored, writeStored } from "../stored.ts";
 
-export { SETTINGS_PAGES, type Route, type ScheduledTab, type SettingsPage } from "./routing.ts";
+export { SETTINGS_PAGES, type Route, type SettingsPage } from "./routing.ts";
 
 let current = parseRoute(location.hash);
 const listeners = new Set<() => void>();
@@ -24,6 +24,12 @@ export function navigate(route: Route): void {
   if (hash === "") history.pushState(null, "", location.pathname + location.search);
   else history.pushState(null, "", hash);
   current = parseRoute(hash);
+  for (const listener of listeners) listener();
+}
+
+export function replaceRoute(route: Route, path = location.pathname): void {
+  history.replaceState(history.state, "", path + location.search + routeHash(route));
+  current = parseRoute(routeHash(route));
   for (const listener of listeners) listener();
 }
 

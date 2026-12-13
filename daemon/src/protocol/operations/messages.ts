@@ -32,8 +32,6 @@ export type MessageReferences = Static<typeof MessageReferences>;
 export const DeleteMessagesArgs = Type.Object({ refs: Ref(MessageReferences) }, { additionalProperties: false });
 export type DeleteMessagesArgs = Static<typeof DeleteMessagesArgs>;
 
-export const DeleteWakeArgs = Type.Object({ ref: Type.String() }, { additionalProperties: false });
-export type DeleteWakeArgs = Static<typeof DeleteWakeArgs>;
 
 export const PurgeArgs = Type.Object({
   refs: Type.Optional(Ref(MessageReferences)),
@@ -88,15 +86,6 @@ export type WorkspaceRewind = Static<typeof WorkspaceRewind>;
 export const MessagesDeleted = Type.Object({ deleted: Type.Array(Type.String()), workspace: Omittable(Ref(WorkspaceRewind)) });
 export type MessagesDeleted = Static<typeof MessagesDeleted>;
 
-export const WakeThreadDeleted = Type.Object({
-  thread: Type.String(),
-  deleted: Type.Array(Type.String()),
-  workspace: Omittable(Ref(WorkspaceRewind)),
-});
-export type WakeThreadDeleted = Static<typeof WakeThreadDeleted>;
-
-export const WakeDeleted = Type.Object({ threads: Type.Array(Ref(WakeThreadDeleted)), archived: Omittable(Type.String()) });
-export type WakeDeleted = Static<typeof WakeDeleted>;
 
 export const PurgedThread = Type.Object({
   thread: Type.String(),
@@ -108,7 +97,6 @@ export type PurgedThread = Static<typeof PurgedThread>;
 
 export const PurgeRemoved = Type.Object({
   messages: Usize(),
-  wake_log: Usize(),
   sessions: Usize(),
   transcript_entries: Usize(),
   claude_code_files: Usize(),

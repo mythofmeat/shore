@@ -1,9 +1,7 @@
 import type { ThreadContextUse, ThreadPromptView } from "../protocol/operations.ts";
 import type { Message } from "../engine/types.ts";
-import { withoutWakeWorking } from "../autonomy/wake_working.ts";
 import { COMPACT_BEFORE_TRIM_FRACTION, estimateHistoryTokens, messageBudgetFor } from "../engine/prompt.ts";
 import { imageTierForModel } from "../llm/image_tokens.ts";
-import { Texts } from "../texts/texts.ts";
 import type { LoadedConfig } from "../config/loader.ts";
 import { characterDataDir } from "../config/dirs.ts";
 import { findEffectiveModel } from "../config/effective_catalog.ts";
@@ -82,7 +80,7 @@ export async function contextUse(ctx: ThreadPromptContext, engine: ContextUseEng
     max_turns: compaction.max_turns,
     ...(recorded === undefined ? {} : { context_tokens: recorded }),
     max_context_tokens: compaction.max_context_tokens,
-    message_tokens: estimateHistoryTokens(withoutWakeWorking(Texts.of(ctx.config), engine.messages()), imageTierForModel(resolved.modelId)),
+    message_tokens: estimateHistoryTokens(engine.messages(), imageTierForModel(resolved.modelId)),
     trim_at: Math.floor(messageBudgetFor(preview.system, resolved.maxContextTokens, resolved.maxOutputTokens) * COMPACT_BEFORE_TRIM_FRACTION),
   };
 }

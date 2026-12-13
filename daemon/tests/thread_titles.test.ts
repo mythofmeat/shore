@@ -25,6 +25,7 @@ test("a title is the first line the model wrote, without quotes, a Title: lead o
   expect(titleFromReply("x".repeat(60))).toBe("x".repeat(60));
   expect(titleFromReply(`a${" word".repeat(15)}`)).toBe(`a${" word".repeat(11)}…`);
   expect(titleFromReply("y".repeat(70))).toBe(`${"y".repeat(59)}…`);
+  expect(titleFromReply(`a ${"y".repeat(70)}`)).toBe("a…");
 });
 
 test("without the model, a title is the message's first six words, with an ellipsis when there were more", () => {
@@ -50,7 +51,7 @@ test("a thread is named once at a time, a message with no words names nothing, a
     const deps: ThreadTitleDeps = {
       config: () => { throw new Error("no config"); },
       generate: () => { throw new Error("not asked"); },
-      label: async (character, thread, label) => { labelled.push([character, thread, label]); return true; },
+      label: async (character, thread, label) => { await Promise.resolve(); labelled.push([character, thread, label]); },
     };
     const titles = new ThreadTitles(() => deps);
     titles.name("ada", "lamp", "Plan the lamp trip");
@@ -121,7 +122,7 @@ const asked = (script: Script) => script.calls.filter((call) => call.context?.ca
 const texts = (call: SidecarRequest | undefined) => call?.messages.flatMap((message) => message.content.flatMap((block) => block.type === "text" ? [block.text] : [])) ?? [];
 const chats = (script: Script) => script.calls.filter((call) => call.context?.call_type === "message");
 
-test("the first message in a thread made to be named is sent to its chat model, without thinking, for a title that becomes its label, while the character's prompt keeps the thread's id until the user names it", async () => {
+test("the first message in a thread made to be named is sent to its chat model, without thinking, for a title that becomes its label, while the character's overview names the thread as it was when the overview was written", async () => {
   await world(async (chat, script) => {
     await chat.runtime.registry.createThread("ada", "lamp", { auto_label: true });
     expect(record(chat, "lamp")).toMatchObject({ id: "lamp", auto_label: true });
@@ -134,12 +135,12 @@ test("the first message in a thread made to be named is sent to its chat model, 
     await chat.say("And Sunday?", "lamp");
     expect(asked(script).length, "a later message names nothing").toBe(1);
     const prompt = systemToText(chats(script).at(-1)?.system);
-    expect([prompt.includes("This is the side thread \"lamp\", which"), prompt.includes("Lamp trip plans")]).toEqual([true, false]);
+    expect([prompt.includes("You're in \"lamp\"."), prompt.includes("Lamp trip plans")]).toEqual([true, false]);
 
     await chat.runtime.registry.setThreadLabel("ada", "lamp", "Saturday");
     expect(record(chat, "lamp")?.auto_label).toBeUndefined();
     await chat.say("Or Monday?", "lamp");
-    expect(systemToText(chats(script).at(-1)?.system)).toContain("This is the side thread \"lamp\", \"Saturday\", which");
+    expect(systemToText(chats(script).at(-1)?.system)).toContain("You're in \"lamp\".");
   });
 });
 
@@ -149,6 +150,14 @@ test("a long first message is cut at 2,000 bytes for its title, and the model is
     await chat.say(`${"é".repeat(1_001)} end`, "long");
     await named(chat, "long");
     expect(texts(asked(script)[0])).toEqual([`${"é".repeat(1_000)}…`, ASK.replace("in a new thread.", "in a new thread, cut short.")]);
+    for (const [thread, text] of [["whole", "é".repeat(1_000)], ["over", `${"é".repeat(1_000)}e`]] as const) {
+      await chat.runtime.registry.createThread("ada", thread, { auto_label: true });
+      await chat.say(text, thread);
+      await named(chat, thread);
+    }
+    expect(asked(script).slice(1).map(texts), "exactly 2,000 bytes is sent whole, and a byte more is cut").toEqual([
+      ["é".repeat(1_000), ASK], [`${"é".repeat(1_000)}…`, ASK.replace("in a new thread.", "in a new thread, cut short.")],
+    ]);
   });
 });
 

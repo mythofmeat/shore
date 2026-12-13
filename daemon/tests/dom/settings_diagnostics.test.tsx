@@ -11,15 +11,8 @@ const report = {
   config_dir: "/config", data_dir: "/data", cache_dir: "/cache",
   pending_deferred_edit_count: 0, pending_deferred_edits: [],
   tokens: { input: 0, output: 0, cache_read: 0, cache_write: 0 },
-  autonomy: null, activity: null, history_index: null,
-  triggers: {
-    enabled: true,
-    next_wake: { trigger: "lamp", at: "2026-11-18T13:00:00+00:00" },
-    triggers: [{ name: "lamp", does: 'every 1h, wakes ada, "Trim the lamp."', status: "never fired" }],
-    not_running: ["`tide` isn't running: no reason"],
-    asked: [],
-  },
-  sections: ["tokens", "autonomy", "triggers", "activity", "history_index"],
+  activity: null, history_index: null,
+  sections: ["tokens", "alarms", "activity", "history_index"],
 };
 
 const STARTED = "2026-11-18T12:00:00+00:00";
@@ -58,24 +51,27 @@ describe("the diagnostics page's answers", () => {
     expect([0, 999, 1000, 2450, 59_940, 60_000, 61_500, 125_400].map(seconds)).toEqual(["0 ms", "999 ms", "1.0 s", "2.5 s", "59.9 s", "1 min 0 s", "1 min 2 s", "2 min 5 s"]);
   });
 
-  test("right now says what the character is running here and how long for, whether the daemon is stopping, and whether it wakes on its own", async () => {
+  test("right now says what the character is running here and how long for, whether the daemon is stopping, and when its next alarm rings", async () => {
+    const alarm = (id: number, rings: string, note: string) => ({ id, at: rings, note, created_at: STARTED, created_by: "character" });
     const view = await diagnose({ ...report, running: { work: [
       { kind: "message", character: "ada", thread: "story", started_at: STARTED, running_secs: 12 },
       { kind: "wake", character: "ada", thread: null, started_at: STARTED, running_secs: 75 },
       { kind: "message", character: "ada", thread: "aside", started_at: STARTED, running_secs: 59 },
       { kind: "message", character: "bo", thread: "else", started_at: STARTED, running_secs: 3 },
-    ], shutdown: { requested_at: STARTED, deadline: "2026-11-18T12:05:00+00:00" } }, autonomy: { state: "Active", wakes_without_user: 1, dormant_after_wakes: 3, dormant_after_idle_time_secs: 60, recent_events: [] } });
+    ], shutdown: { requested_at: STARTED, deadline: "2026-11-18T12:05:00+00:00" } }, alarms: [alarm(2, "2026-11-18T13:00:00+00:00", "Trim the lamp."), alarm(1, "2026-11-19T09:00:00+00:00", "Later.")] });
     expect(view.lines("Right now")).toEqual([
       [`Replying in “story” for 12.0 s, since ${at(STARTED)}.`, ""],
       [`In a wake for 1 min 15 s, since ${at(STARTED)}.`, ""],
       [`Replying in “aside” for 59.0 s, since ${at(STARTED)}.`, ""],
       [`The daemon is stopping. Work already running has until ${at("2026-11-18T12:05:00+00:00")} to finish.`, "status-text wait"],
-      ["Awake: ada wakes on its own, and goes dormant after 3 wakes in a row without you. That count is at 1.", ""],
+      [`2 alarms set. The next rings ${at("2026-11-18T13:00:00+00:00")}: “Trim the lamp.”`, ""],
     ]);
-    const resting = await diagnose({ ...report, running: { work: [], shutdown: null }, autonomy: { state: "Dormant", wakes_without_user: 3, dormant_after_wakes: 3, dormant_after_idle_time_secs: 60, recent_events: [] } });
-    expect(resting.lines("Right now")).toEqual([["Not replying or in a wake.", ""], ["Dormant: ada won’t wake on its own again until you write.", ""]]);
+    const one = await diagnose({ ...report, running: { work: [], shutdown: null }, alarms: [alarm(1, "2026-11-19T09:00:00+00:00", "Later.")] });
+    expect(one.lines("Right now")).toEqual([["Not replying or in a wake.", ""], [`One alarm set. The next rings ${at("2026-11-19T09:00:00+00:00")}: “Later.”`, ""]]);
+    const none = await diagnose({ ...report, alarms: [] });
+    expect(none.lines("Right now")).toEqual([["Not replying or in a wake.", ""], ["No alarms set: ada only works while you’re both here.", ""]]);
     const unknown = await diagnose({ ...report });
-    expect(unknown.lines("Right now")).toEqual([["Not replying or in a wake.", ""]]);
+    expect(unknown.lines("Right now")).toEqual([["Not replying or in a wake.", ""], ["No alarms set: ada only works while you’re both here.", ""]]);
   });
 
   test("the recent calls say what each was for, how long it took and how it ended, with failures and problems marked", async () => {

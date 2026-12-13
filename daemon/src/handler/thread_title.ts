@@ -19,15 +19,15 @@ const WRAPPING = /^["'“”‘’«»*_`#\s]+|["'“”‘’«»*_`.。\s]+$/g
 export interface ThreadTitleDeps {
   config: (character: string) => LoadedConfig;
   generate: (request: SidecarRequest, model: ResolvedModel, character: string) => Promise<GenerateResponse>;
-  label: (character: string, thread: string, label: string) => Promise<boolean>;
-  env?: NodeJS.ProcessEnv;
+  label: (character: string, thread: string, label: string) => Promise<void>;
+  env?: NodeJS.ProcessEnv | undefined;
 }
 
 function shortened(text: string, room: number): string {
   const chars = Array.from(text);
   if (chars.length <= room) return text;
   const lastSpace = chars.slice(0, room).findLastIndex((char) => /\s/u.test(char));
-  const kept = lastSpace > 0 ? chars.slice(0, lastSpace) : chars.slice(0, room - 1);
+  const kept = lastSpace === -1 ? chars.slice(0, room - 1) : chars.slice(0, lastSpace);
   return `${kept.join("").trimEnd()}${CUT}`;
 }
 

@@ -16,14 +16,14 @@ async function row(shown: Shown = {}) {
   const { ThreadRow } = await import("../../src/browser/sidebar/ThreadRow.tsx");
   const selected: number[] = [];
   const thread = shown.thread ?? SIDE;
-  const view = await mount(<ThreadRow thread={thread} label={thread.label ?? thread.id} filter={{ show: [], hide: [] }} current={shown.current ?? false} unread={shown.unread ?? 0} drafted={shown.drafted ?? false} replying={shown.replying ?? false} opening={shown.opening ?? false}
+  const view = await mount(<ThreadRow thread={thread} label={thread.label ?? thread.id} current={shown.current ?? false} unread={shown.unread ?? 0} drafted={shown.drafted ?? false} replying={shown.replying ?? false} opening={shown.opening ?? false}
     ready={shown.ready ?? true} select={() => selected.push(1)} />);
   const box = () => view.host.querySelector(".thread-row");
   const item = () => view.host.querySelector<HTMLElement>(".sidebar-item");
   return { ...view, box, item, selected };
 }
 
-async function icon(name: "home" | "chat" | "lock" | "edit" | "more" | "dot", size: number): Promise<string> {
+async function icon(name: "pin" | "edit" | "more", size: number): Promise<string> {
   const { Icon } = await import("../../src/browser/ui/icons.tsx");
   const drawn = await mount(<Icon name={name} size={size} />);
   const html = drawn.host.innerHTML;
@@ -31,26 +31,22 @@ async function icon(name: "home" | "chat" | "lock" | "edit" | "more" | "dot", si
   return html;
 }
 
-test("a row names its thread, with its full label, purpose and when its last message was in its tooltip, and marks the open one", async () => {
+test("a row names its thread, with its full label and when its last message was in its tooltip, marks the open one, and a pin when it is pinned", async () => {
   const home = await row({ thread: HOME, current: true });
-  expect([home.item()?.querySelector("svg")?.outerHTML, home.item()?.classList.contains("on"), home.item()?.getAttribute("aria-current"), home.item()?.querySelector(".sidebar-name")?.textContent, home.item()?.getAttribute("title")]).toEqual([await icon("home", 14), true, "page", "story", "story\nNo messages yet"]);
+  expect([home.item()?.querySelector("svg"), home.item()?.classList.contains("on"), home.item()?.getAttribute("aria-current"), home.item()?.querySelector(".sidebar-name")?.textContent, home.item()?.getAttribute("title")]).toEqual([null, true, "page", "story", "story\nNo messages yet"]);
   await home.unmount();
   const at = "2026-11-27T10:00:00Z";
   const when = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(Date.parse(at));
-  const side = await row({ thread: { ...SIDE, label: "A side road with a long name", purpose: "Where the detours go", last_active: at } });
-  expect([side.item()?.querySelector("svg"), side.item()?.classList.contains("on"), side.item()?.getAttribute("aria-current"), side.item()?.getAttribute("title")]).toEqual([null, false, null, `A side road with a long name\nWhere the detours go\nLast message ${when}`]);
-  await side.unmount();
-  const blank = await row({ thread: { ...SIDE, purpose: "" }, unread: 1 });
-  expect([blank.item()?.querySelector("svg")?.outerHTML, blank.item()?.getAttribute("title")]).toEqual([await icon("dot", 14), "side\nNo messages yet"]);
+  const side = await row({ thread: { ...SIDE, label: "A side road with a long name", last_active: at, pinned: at } });
+  expect([side.item()?.querySelector(".sidebar-icon")?.innerHTML, side.item()?.classList.contains("on"), side.item()?.getAttribute("aria-current"), side.item()?.getAttribute("title")]).toEqual([await icon("pin", 14), false, null, `A side road with a long name\nLast message ${when}`]);
 });
 
-test("a row shows unread messages, a lock, an unsent message, and a reply or an opening under way", async () => {
+test("a row shows unread messages, an unsent message, and a reply or an opening under way", async () => {
   const quiet = await row();
-  expect([quiet.item()?.classList.contains("unread"), present(quiet.item()?.querySelector(".sidebar-unread")), present(quiet.item()?.querySelector(":scope > .sr-only")), present(quiet.item()?.querySelector(".sidebar-locked")), present(quiet.item()?.querySelector(".sidebar-draft")), present(quiet.item()?.querySelector(".sidebar-replying")), quiet.item()?.getAttribute("aria-busy")]).toEqual([false, false, false, false, false, false, "false"]);
+  expect([quiet.item()?.classList.contains("unread"), present(quiet.item()?.querySelector(".unread-dot")), present(quiet.item()?.querySelector(":scope > .sr-only")), present(quiet.item()?.querySelector(".sidebar-draft")), present(quiet.item()?.querySelector(".sidebar-replying")), quiet.item()?.getAttribute("aria-busy")]).toEqual([false, false, false, false, false, "false"]);
   await quiet.unmount();
-  const one = await row({ unread: 1, drafted: true, thread: { ...SIDE, locked: true } });
-  expect([one.item()?.classList.contains("unread"), present(one.item()?.querySelector(".sidebar-unread")), one.item()?.querySelector(":scope > .sr-only")?.textContent]).toEqual([true, false, "(1 unread message)"]);
-  expect(one.item()?.querySelector(".sidebar-locked")?.outerHTML).toBe(`<span class="sidebar-locked" title="Locked: only you change its label, purpose, prompt files and tags">${await icon("lock", 12)}<span class="sr-only">(locked)</span></span>`);
+  const one = await row({ unread: 1, drafted: true });
+  expect([one.item()?.classList.contains("unread"), present(one.item()?.querySelector(".unread-dot")), one.item()?.querySelector(":scope > .sr-only")?.textContent]).toEqual([true, true, "(1 unread message)"]);
   expect(one.item()?.querySelector(".sidebar-draft")?.outerHTML).toBe(`<span class="sidebar-draft" title="An unsent message in this tab">${await icon("edit", 12)}<span class="sr-only">(unsent message)</span></span>`);
   await one.unmount();
   const many = await row({ unread: 12 });
@@ -81,10 +77,19 @@ test("a row opens its thread on a click, Enter or Space, once the daemon is read
   expect(waiting.selected).toEqual([]);
 });
 
-test("a row's options button opens its menu", async () => {
+test("a row's options button opens its menu: pin, rename, move and archive, home not archived, and an archived thread only unarchived", async () => {
   const view = await row();
   const more = view.host.querySelector<HTMLElement>(".thread-more");
   expect([more?.querySelector("svg")?.outerHTML, more?.getAttribute("aria-expanded"), view.box()?.classList.contains("menu-open"), present(document.body.querySelector("[role=menu]"))]).toEqual([await icon("more", 16), "false", false, false]);
   await click(more);
   expect([more?.getAttribute("aria-expanded"), view.box()?.classList.contains("menu-open"), document.body.querySelector("[role=menu]")?.getAttribute("aria-label")]).toEqual(["true", true, "Options for side"]);
+  const items = () => [...document.body.querySelectorAll("[role=menu] [role=menuitem]")].map((item) => [item.textContent, item.getAttribute("aria-disabled") === "true" || (item as HTMLButtonElement).disabled]);
+  expect(items()).toEqual([["Pin", false], ["Rename", false], ["Move to project…", false], ["Archive", false]]);
+  await view.unmount();
+  const { threadMenuItems } = await import("../../src/browser/sidebar/ThreadRow.tsx");
+  const labels = (thread: ThreadView, ready: boolean) => threadMenuItems(thread, ready).flatMap((item) => item === "separator" ? [] : [[item.label, item.disabled === true]]);
+  expect(labels({ ...HOME, pinned: "2026-11-27T10:00:00Z" }, true)).toEqual([["Unpin", false], ["Rename", false], ["Move to project…", false], ["Archive", true]]);
+  expect(labels(SIDE, false)).toEqual([["Pin", true], ["Rename", true], ["Move to project…", true], ["Archive", true]]);
+  expect(labels({ ...SIDE, archived: "2026-11-27T10:00:00Z" }, true)).toEqual([["Unarchive", false]]);
+  expect(labels({ ...SIDE, archived: "2026-11-27T10:00:00Z" }, false)).toEqual([["Unarchive", true]]);
 });

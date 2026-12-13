@@ -12,7 +12,7 @@ import { callTypeLabel, costSourceLabel } from "./format.ts";
 const PERIODS = [["today", "Today"], ["week", "This week"], ["month", "This month"], ["7d", "Last 7 days"], ["30d", "Last 30 days"], ["all", "All time"]] as const;
 const DIMENSIONS: readonly [UsageDimension, string, string][] = [
   ["model", "Model", "By model"], ["provider", "Provider", "By provider"], ["call_type", "For", "By what it was for"], ["kind", "Kind of call", "By kind of call"],
-  ["api_key", "API key", "By API key"], ["schedule", "Schedule", "By schedule"], ["cost_source", "Price from", "By where the price came from"],
+  ["api_key", "API key", "By API key"], ["cost_source", "Price from", "By where the price came from"],
 ];
 
 function BudgetBar({ budget }: { budget: UsageBudget }) {

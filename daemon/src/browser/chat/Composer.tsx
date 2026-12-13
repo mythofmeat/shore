@@ -18,7 +18,6 @@ import { EffortChip } from "./effort.tsx";
 import { ModelChip } from "./models.tsx";
 import { QUOTE_EVENT, QUOTE_READY_EVENT, withQuote } from "./quote.ts";
 import { droppedNotice } from "./sending.ts";
-import { responding, useResponding } from "./respond.tsx";
 import { newThreadDraft, startThread, takeFirstMessage } from "./new_thread.ts";
 import { NewThreadChips } from "./new_thread_chips.tsx";
 import type { default as VimEditorView, VimInput } from "./VimEditor.tsx";
@@ -49,7 +48,7 @@ async function readAttachment(file: File): Promise<ImageUpload> {
 
 export const vimEditorModule: { loaded: typeof VimEditorView | undefined; load: () => Promise<{ default: typeof VimEditorView }> } = { loaded: undefined, load: () => import("./VimEditor.tsx") };
 
-export function Composer({ state, character, mobile, fresh = false }: { state: ChromeSnapshot; character: string; mobile: boolean; fresh?: boolean }) {
+export function Composer({ state, character, mobile, fresh = false, project }: { state: ChromeSnapshot; character: string; mobile: boolean; fresh?: boolean; project?: string | undefined }) {
   const key = fresh ? newThreadDraft(character) : JSON.stringify([state.character, state.thread]);
   const [store] = useState(() => browserDraft(key));
   const [draft, setDraft] = useState<DraftContent>({ text: "", images: [] });
@@ -73,8 +72,6 @@ export function Composer({ state, character, mobile, fresh = false }: { state: C
   const request = state.requests.find((item) => item.name === "message");
   const halted = state.halt?.halted === true;
   const ready = state.status === "ready" && request?.available !== false && !halted;
-  const respondingHere = useResponding(state.character, state.thread);
-  const answering = fresh ? undefined : respondingHere;
 
   const change = async (next: DraftContent): Promise<void> => {
     current.current = next; setDraft(next);
@@ -141,18 +138,21 @@ export function Composer({ state, character, mobile, fresh = false }: { state: C
       await change({ ...value, images });
     } catch (error) { toasts.show(errorText(error), "error"); }
   };
+  const sendable = (submitted: DraftContent): boolean => loaded && ready && !submitting.current && (submitted.text.trim() !== "" || submitted.images.length > 0);
+  const attachmentsFit = (submitted: DraftContent): boolean => {
+    let fits = true;
+    try { checkAttachments(submitted.images); } catch (error) { fits = false; toasts.show(errorText(error), "error"); }
+    return fits;
+  };
   const start = async () => {
     const submitted = current.current;
-    if (!loaded || !ready || submitting.current) return;
-    if (submitted.text.trim() === "" && submitted.images.length === 0) return;
-    try { checkAttachments(submitted.images); } catch (error) { toasts.show(errorText(error), "error"); return; }
+    if (!sendable(submitted) || !attachmentsFit(submitted)) return;
     submitting.current = true;
-    try { await startThread(character, submitted, state.threads.map((thread) => thread.id)); } catch (error) { toasts.show(errorText(error), "error"); } finally { submitting.current = false; }
+    try { await startThread(character, submitted, state.threads.map((thread) => thread.id), project); } catch (error) { toasts.show(errorText(error), "error"); } finally { submitting.current = false; }
   };
   const sendHere = async () => {
     const submitted = current.current;
-    if (!loaded || !ready || submitting.current) return;
-    if (submitted.text.trim() === "" && submitted.images.length === 0) return;
+    if (!sendable(submitted)) return;
     if (streaming) { toasts.show("Wait for the reply to finish, or stop it, before sending again.", "error"); return; }
     const connection = workspace.connection;
     const unchanged = () => {
@@ -161,10 +161,9 @@ export function Composer({ state, character, mobile, fresh = false }: { state: C
       return connection.status === "ready" && selected.opening === null && selected.character === state.character && selected.thread === state.thread && synced.character === state.character && synced.thread === state.thread;
     };
     if (!unchanged()) { toasts.show("The thread changed before sending. Your draft was kept.", "error"); return; }
-    try { checkAttachments(submitted.images); } catch (error) { toasts.show(errorText(error), "error"); return; }
+    if (!attachmentsFit(submitted)) return;
     workspace.closeSegment();
     const rid = randomUUID();
-    const answered = answering;
     let kept = true;
     let accepted = false;
     const restore = async (notice?: string) => {
@@ -177,10 +176,8 @@ export function Composer({ state, character, mobile, fresh = false }: { state: C
     try {
       await store.send(rid, submitted).catch((error: unknown) => { kept = false; setUnsaved(true); workspace.report(error); });
       if (!unchanged()) { await restore("The thread changed before sending. Your draft was kept."); return; }
-      const respondsTo = answered === undefined ? {} : { responds_to: { thread: answered.feed, msg_id: answered.msg_id } };
-      finished = conversation.submit("message", { stream: streamReplies(), text: submitted.text, image_data: submitted.images, ...respondsTo }, { rid, accepted: () => {
+      finished = conversation.submit("message", { stream: streamReplies(), text: submitted.text, image_data: submitted.images }, { rid, accepted: () => {
         accepted = true;
-        if (answered !== undefined) responding.clear(state.character, state.thread, answered.msg_id);
         void forgetSending(rid).catch(() => {});
       } });
     } finally { submitting.current = false; }
@@ -230,11 +227,6 @@ export function Composer({ state, character, mobile, fresh = false }: { state: C
   };
   const empty = draft.text.trim() === "" && draft.images.length === 0;
   return <div className="composer-wrap">
-    {answering === undefined ? null : <div className="responding" role="note">
-      <Icon name="reply" size={14} />
-      <span className="responding-text"><span className="responding-label">{`Responding to “${answering.label}”`}</span><span className="responding-excerpt">{answering.excerpt}</span></span>
-      <IconButton icon="close" size={14} label="Don’t respond to it" onClick={() => responding.clear(state.character, state.thread)} />
-    </div>}
     <div className={`composer ${dragging ? "dragging" : ""}`} onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) { event.preventDefault(); setDragging(true); } }} onDragLeave={() => setDragging(false)} onDrop={onDrop}>
       {draft.images.length === 0 ? null : <div className="attachments">
         {draft.images.map((image, index) => <div key={index} className="attachment">
@@ -257,7 +249,7 @@ export function Composer({ state, character, mobile, fresh = false }: { state: C
       <div className="composer-bar">
         <IconButton icon="attach" label="Attach files" disabled={!loaded} onClick={() => files.current?.click()} />
         <input ref={files} type="file" multiple hidden onChange={(event) => { const list = [...(event.target.files ?? [])]; event.target.value = ""; void attach(list); }} />
-        {fresh ? <NewThreadChips state={state} character={character} /> : <><ModelChip state={state} /><EffortChip state={state} /></>}
+        {fresh ? <NewThreadChips state={state} character={character} project={project} /> : <><ModelChip state={state} /><EffortChip state={state} /></>}
         <span className="composer-status">{unsaved ? "Draft not saved in this browser" : ""}</span>
         {streaming ? <button type="button" className="stop" disabled={stopping} onClick={() => { setStopping(true); conversation.cancel(); }}>{stopping ? <><span className="spinner chip-spinner" aria-hidden="true" />Stopping…</> : <><Icon name="stop" size={14} />Stop</>}</button>
           : <button type="button" className="send" aria-label="Send" title={halted ? "Shore is stopped" : "Send"} disabled={empty || !ready} onClick={() => void send()}><Icon name="send" /></button>}

@@ -117,6 +117,9 @@ export type CacheWarning = Static<typeof CacheWarning>;
 export const ThreadsChanged = Type.Object({ character: Type.String(), thread: Type.String() });
 export type ThreadsChanged = Static<typeof ThreadsChanged>;
 
+export const CharacterChanged = Type.Object({ character: Type.String() });
+export type CharacterChanged = Static<typeof CharacterChanged>;
+
 export const ProviderWarning = Type.Object({ rid: Type.Optional(Nullable(Type.String())), message: Type.String() });
 export type ProviderWarning = Static<typeof ProviderWarning>;
 
@@ -202,6 +205,8 @@ export const ServerMessage = OneOf([
   Tagged("type", "request_accepted", RequestAccepted),
   Tagged("type", "request_finished", RequestFinished),
   Tagged("type", "threads_changed", ThreadsChanged),
+  Tagged("type", "projects_changed", CharacterChanged),
+  Tagged("type", "alarms_changed", CharacterChanged),
   Tagged("type", "thread_unread", ThreadUnread),
   Tagged("type", "halt_changed", HaltState),
 ]);

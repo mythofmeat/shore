@@ -16,7 +16,7 @@ export type PaletteScope = "full" | "shortcuts" | "config";
 interface Command { id: string; label: string; detail?: string; keywords?: string; unread?: number; icon: IconName; group: string; run: () => void }
 
 
-export function Palette({ state, close, newThread, newThreadWithSettings, newCharacter, openCharacters, initialScope = "full" }: { state: ChromeSnapshot; close: () => void; newThread: () => void; newThreadWithSettings: () => void; newCharacter: () => void; openCharacters: () => void; initialScope?: PaletteScope }) {
+export function Palette({ state, close, newThread, newProject, newCharacter, openCharacters, initialScope = "full" }: { state: ChromeSnapshot; close: () => void; newThread: () => void; newProject: () => void; newCharacter: () => void; openCharacters: () => void; initialScope?: PaletteScope }) {
   const [scope, setScope] = useState<PaletteScope>(initialScope);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -38,10 +38,10 @@ export function Palette({ state, close, newThread, newThreadWithSettings, newCha
     }));
     const conversation = state.character === null ? [] : [
       { id: "new-thread", label: "New thread", icon: "plus" as const, group: "Thread", run: run(newThread) },
-      { id: "new-thread-settings", label: "New thread with settings…", detail: "Name, purpose, model and prompt files first", icon: "plus" as const, group: "Thread", run: run(newThreadWithSettings) },
-      ...(current === null ? [] : (["settings", "fork", "archive"] as const).map((kind) => ({
+      { id: "new-project", label: "New project…", icon: "folder" as const, group: "Thread", run: run(newProject) },
+      ...(current === null ? [] : (["settings", "rename", "move", "fork", "archive"] as const).map((kind) => ({
         id: `thread-dialog:${kind}`, icon: "chat" as const, group: "Thread", run: run(() => { navigate({ view: "chat" }); openThreadDialog(kind, current); }),
-        label: { settings: "Thread settings", fork: "Fork thread", archive: "Archive thread" }[kind],
+        label: { settings: "Thread settings", rename: "Rename thread", move: "Move thread to a project", fork: "Fork thread", archive: "Archive thread" }[kind],
       }))),
       ...(openThread === undefined || openThread.home || readOnlyThread(openThread) ? [] : [{ id: "make-home", label: "Make home", icon: "home" as const, group: "Thread", run: run(() => { void makeHome(openThread); }) }]),
       ...([...(readOnlyThread(openThread) ? [] : ["take"] as const), "system", "compact", "gallery", "model"] as const).map((name) => ({
@@ -50,17 +50,21 @@ export function Palette({ state, close, newThread, newThreadWithSettings, newCha
       })),
       { id: "effort", label: "Change reasoning effort", icon: "chat" as const, group: "Thread", run: run(() => { navigate({ view: "chat" }); requestAnimationFrame(openEffortMenu); }) },
     ];
-    const wakes = state.character === null ? [] : [{ id: "scheduled", label: "Open Scheduled", detail: `${state.character} · schedules and what each run did`, icon: "calendar" as const, group: "Threads", run: run(() => navigate({ view: "scheduled", tab: "schedules" })) }];
+    const pages = state.character === null ? [] : [
+      { id: "activity", label: "Open Activity", detail: `${state.character} · alarms and wakes`, icon: "activity" as const, group: "Threads", run: run(() => navigate({ view: "activity" })) },
+      { id: "archived", label: "Open Archived", detail: `${state.character} · archived threads and projects`, icon: "archive" as const, group: "Threads", run: run(() => navigate({ view: "archived" })) },
+      ...state.projects.filter((project) => project.archived === undefined).map((project) => ({ id: `project:${project.id}`, label: project.name, detail: "Project", icon: "folder" as const, group: "Threads", run: run(() => navigate({ view: "project", id: project.id })) })),
+    ];
     return [
       ...threads,
-      ...wakes,
+      ...pages,
       ...conversation,
       ...state.characters.map((character) => ({ id: `character:${character.name}`, label: `Go to ${character.name}`, icon: "person" as const, group: "Characters", run: run(() => { navigate({ view: "chat" }); perform(() => workspace.openCharacter(character.name)); }) })),
       { id: "all-characters", label: "All characters", detail: "Characters · pin and search", icon: "people", group: "Characters", run: run(openCharacters) },
       { id: "new-character", label: "New character", icon: "plus", group: "Characters", run: run(newCharacter) },
       ...SETTINGS_PAGES.map((page) => ({ id: `settings:${page.id}`, label: page.label, detail: `Settings · ${page.group}`, icon: "settings" as const, group: "Settings", run: run(() => navigate({ view: "settings", page: page.id })) })),
     ];
-  }, [scope, keys, state.characters, state.threads, state.allThreads, state.character, state.thread, close, newThread, newThreadWithSettings, newCharacter, openCharacters]);
+  }, [scope, keys, state.characters, state.threads, state.allThreads, state.character, state.thread, state.projects, close, newThread, newProject, newCharacter, openCharacters]);
   const visible = paletteMatches(commands, query).map((index) => commands[index]).filter((item): item is Command => item !== undefined).slice(0, 60);
   const current = Math.min(active, Math.max(visible.length - 1, 0));
   useEffect(() => { list.current?.querySelector(`[data-index="${String(current)}"]`)?.scrollIntoView({ block: "nearest" }); }, [current]);

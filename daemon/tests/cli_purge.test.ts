@@ -9,7 +9,7 @@ afterEach(async () => {
   await Promise.all(running.splice(0).map((daemon) => daemon.stop()));
 });
 
-const NOTHING_ELSE = { wake_log: 0, sessions: 0, transcript_entries: 0, claude_code_files: 0, captures: 0, pictures: 0, commits: 0 };
+const NOTHING_ELSE = { sessions: 0, transcript_entries: 0, claude_code_files: 0, captures: 0, pictures: 0, commits: 0 };
 
 async function asked(data: Purged, args: readonly string[]): Promise<{ shown: string[]; sent: [string, unknown][]; stdout: string }> {
   const daemon = standIn((call) => output(call, data));
@@ -26,7 +26,7 @@ async function asked(data: Purged, args: readonly string[]): Promise<{ shown: st
 test("a purge says what went from each thread, what else went, what it left and which later turns read it", async () => {
   const data: Purged = {
     threads: [{ thread: "main", deleted: ["w1", "s1"], segment: null }, { thread: "wakes", deleted: ["k1", "c1", "f1"], segment: null }, { thread: "garden", deleted: ["p1"], segment: 2 }],
-    removed: { ...NOTHING_ELSE, messages: 7, wake_log: 2, sessions: 1, captures: 12, commits: 1 },
+    removed: { ...NOTHING_ELSE, messages: 7, sessions: 1, captures: 12, commits: 1 },
     pushed: [{ repo: "/workspace/ada/notes", ref: "refs/remotes/origin/main", from: "a".repeat(40), to: "b".repeat(40) }],
     moved: [],
     readers: [{ thread: "main", msg_id: "m_9", at: new Date(2026, 11, 9, 12, 21).toISOString(), tool: "bash", matched: "text" }],
@@ -38,7 +38,7 @@ test("a purge says what went from each thread, what else went, what it left and 
     'Purged 3 messages from "wakes"',
     'Purged 1 message from segment 2 of "garden"',
     "Purged 1 message it posted in other threads",
-    "Also removed 2 wake log lines, 1 model session, 12 captured calls, 1 commit",
+    "Also removed 1 model session, 12 captured calls, 1 commit",
     "Pushed, so left in place · the command under each takes it off the remote",
     `/workspace/ada/notes refs/remotes/origin/main ${"a".repeat(12)}..${"b".repeat(12)}`,
     `git -C /workspace/ada/notes push --force-with-lease=refs/heads/main:${"b".repeat(40)} origin ${"a".repeat(40)}:refs/heads/main`,
