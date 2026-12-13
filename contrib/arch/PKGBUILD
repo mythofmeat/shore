@@ -2,7 +2,7 @@
 
 pkgbase=shore
 pkgname=('shore' 'shore-desktop')
-pkgver=4.82.7
+pkgver=4.83.0
 pkgrel=1
 pkgdesc="Persistent AI character engine"
 arch=('x86_64')
