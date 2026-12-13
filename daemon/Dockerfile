@@ -1,4 +1,3 @@
-ARG BASE=debian:testing
 FROM oven/bun:debian AS daemon-builder
 WORKDIR /build/daemon
 COPY daemon/package.json daemon/bun.lock ./
@@ -9,7 +8,7 @@ COPY daemon/scripts scripts
 COPY daemon/src src
 RUN bun run build:shore
 
-FROM ${BASE}
+FROM debian:testing
 RUN apt-get update && apt-get upgrade -y
 
 ###################
