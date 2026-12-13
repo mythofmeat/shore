@@ -13,7 +13,7 @@ export function threadMenuItems(thread: ThreadView, ready: boolean): MenuItem[] 
     { label: "Rename", icon: "edit", onSelect: () => openThreadDialog("rename", thread.id), disabled: !ready },
     { label: "Move to project…", icon: "move", onSelect: () => openThreadDialog("move", thread.id), disabled: !ready },
     "separator",
-    { label: "Archive", icon: "archive", onSelect: () => openThreadDialog("archive", thread.id), disabled: !ready || thread.home, danger: true },
+    { label: "Archive", icon: "archive", onSelect: () => openThreadDialog("archive", thread.id), disabled: !ready, danger: true },
   ];
 }
 

@@ -48,12 +48,18 @@ async function threadDialog(kind: "archive" | "rename" | "move", thread: string,
   return await dialog((close) => <ThreadDialogs state={state} request={{ kind, thread }} close={close} />);
 }
 
-test("archiving a thread says whether Shore moves to the home thread, then archives it, fetches the threads again and says so", async () => {
+test("archiving a thread says whether Shore moves to the home thread, or that another thread becomes home, then archives it, fetches the threads again and says so", async () => {
   const toasts = await toastSpy();
   app.answer((request) => request["name"] === "archive_thread" ? LISTING : undefined);
   const elsewhere = await threadDialog("archive", "side", await chrome());
   expect(elsewhere.text()).toBe("The thread moves to Archived. ada no longer sees it in its overview, and its messages stay searchable.");
   await elsewhere.unmount();
+  const home = await threadDialog("archive", "story", await chrome({ thread: "side" }));
+  expect(home.text()).toBe("The thread moves to Archived, and the most recently active of the others becomes home. ada no longer sees it in its overview, and its messages stay searchable.");
+  await home.unmount();
+  const homeHere = await threadDialog("archive", "story", await chrome({ thread: "story" }));
+  expect(homeHere.text()).toBe("The thread moves to Archived, and Shore switches to the most recently active of the others, which becomes home. ada no longer sees it in its overview, and its messages stay searchable.");
+  await homeHere.unmount();
   const here = await threadDialog("archive", "side", await chrome({ thread: "side" }));
   expect([here.title(), here.text(), submit()?.className]).toEqual(["Archive “By the lamp”?", "The thread moves to Archived and Shore switches to the home thread. ada no longer sees it in its overview, and its messages stay searchable.", "button danger"]);
   const since = app.socket().sent.length;

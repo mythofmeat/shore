@@ -162,12 +162,12 @@ test("the new thread page shows the character's own picture, large", async () =>
   expect([picture?.getAttribute("src"), picture?.style.width]).toEqual(["data:image/png;base64,YWRh", "56px"]);
 });
 
-test("the thread menu waits for the connection, and the home thread can't be archived", async () => {
+test("the thread menu waits for the connection, and the home thread can be archived too", async () => {
   const pick = (shown: unknown[][]) => shown.filter(([label]) => ["Thread settings…", "Compact context…", "Fork…", "Roll back…", "Archive…"].includes(String(label)));
   const view = await chat(await chrome({ thread: "side" }));
   expect(pick(await view.menu())).toEqual([["Thread settings…", false, false], ["Compact context…", false, false], ["Fork…", false, false], ["Roll back…", false, true], ["Archive…", false, true]]);
   await view.rerender(await chrome());
-  expect(pick(await view.menu()).at(-1)).toEqual(["Archive…", true, true]);
+  expect(pick(await view.menu()).at(-1)).toEqual(["Archive…", false, true]);
   await view.rerender(await chrome({ thread: "side", status: "reconnecting" }));
   expect(pick(await view.menu())).toEqual([["Thread settings…", true, false], ["Compact context…", true, false], ["Fork…", true, false], ["Roll back…", true, true], ["Archive…", true, true]]);
 });

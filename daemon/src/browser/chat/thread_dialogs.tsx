@@ -101,7 +101,7 @@ function ArchiveDialog({ state, thread, close }: { state: ChromeSnapshot; thread
     await workspace.refreshThreads();
     return `Archived “${label}”`;
   })}>
-    <p className="form-text">{thread.id === state.thread ? "The thread moves to Archived and Shore switches to the home thread." : "The thread moves to Archived."} {state.character ?? "The character"} no longer sees it in its overview, and its messages stay searchable.</p>
+    <p className="form-text">{thread.home ? thread.id === state.thread ? "The thread moves to Archived, and Shore switches to the most recently active of the others, which becomes home." : "The thread moves to Archived, and the most recently active of the others becomes home." : thread.id === state.thread ? "The thread moves to Archived and Shore switches to the home thread." : "The thread moves to Archived."} {state.character ?? "The character"} no longer sees it in its overview, and its messages stay searchable.</p>
   </Form>;
 }
 

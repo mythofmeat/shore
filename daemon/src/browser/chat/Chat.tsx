@@ -66,7 +66,7 @@ function ChatTopbar({ state, sidebarOpen, toggleSidebar, mobile, fresh, project 
     ]),
     ...(thread === undefined || thread.home || readOnlyThread(thread) ? [] : [{ label: "Make home", icon: "home" as const, onSelect: () => { void makeHome(thread); }, disabled: !ready }]),
     thread?.archived === undefined
-      ? { label: "Archive…", icon: "archive", onSelect: () => openThreadDialog("archive", threadId), disabled: !ready || thread?.home === true, danger: true }
+      ? { label: "Archive…", icon: "archive", onSelect: () => openThreadDialog("archive", threadId), disabled: !ready, danger: true }
       : { label: "Unarchive", icon: "archive", onSelect: () => { void unarchiveThread(thread); }, disabled: !ready },
   ];
   return <header className="topbar">

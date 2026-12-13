@@ -788,15 +788,32 @@ describe("thread compaction setting", () => {
 describe("archiving a thread", () => {
   const now = "2026-11-03T00:00:00.000Z";
 
-  test("archiving drops what was kept beside the thread, its context count and Agent SDK sessions, and the home thread can't be archived", async () => {
+  test("archiving drops what was kept beside the thread, its context count and Agent SDK sessions, and leaves home where it was", async () => {
     const data = join(mkdtempSync(testTmp("shore-thread-archive-")), "data");
     await createThread(data, "ada", "side", now);
     noteContextTokens(data, "ada", "side", 1234);
     const session = (sessionId: string): SessionRecord => ({ version: SESSION_BOOK_VERSION, sessionId, entries: [] });
     writeBook(bookPathIn(data), { [sessionKey("ada", "", "side")]: session("side"), [sessionKey("ada", "", "main")]: session("main") });
-    await archiveThread(data, "ada", "side");
+    expect((await archiveThread(data, "ada", "side")).home).toBe("main");
     expect([threadContextTokens(data, "ada", "side"), Object.keys(readBook(bookPathIn(data)))]).toEqual([undefined, [sessionKey("ada", "", "main")]]);
-    expect(await outcomeOf(archiveThread(data, "ada", "main"))).toThrow('thread "main" is the home thread for ada — point home at another thread first');
+  });
+
+  test("archiving the home thread makes the most recently active of the others home, one the character kept to itself only when no other is left, and the last thread can't be archived", async () => {
+    const data = join(mkdtempSync(testTmp("shore-thread-archive-home-")), "data");
+    await createThread(data, "ada", "old", "2026-11-01T00:00:00.000Z");
+    await createThread(data, "ada", "recent", "2026-11-02T00:00:00.000Z");
+    await createThread(data, "ada", "kept", "2026-11-04T00:00:00.000Z");
+    await createThread(data, "ada", "gone", "2026-11-05T00:00:00.000Z");
+    writeConversation(conversationOf(data, "ada", "old"), `${JSON.stringify({ msg_id: "m1", role: "user", timestamp: "2026-11-03T00:00:00.000Z", content_blocks: [{ type: "text", text: "hello" }], images: [], alternatives: [] })}\n`);
+    const index = await readThreadsIndex(data, "ada");
+    if (index === undefined) throw new Error("no threads");
+    await writeThreadsIndex(data, "ada", { ...index, threads: index.threads.map((record) => record.id === "kept" ? { ...record, quiet: true } : record) });
+    await archiveThread(data, "ada", "gone");
+    expect((await archiveThread(data, "ada", "main")).home, "a message there counts, not only when it was made").toBe("old");
+    expect((await archiveThread(data, "ada", "old")).home).toBe("recent");
+    expect((await archiveThread(data, "ada", "recent")).home).toBe("kept");
+    expect(await outcomeOf(archiveThread(data, "ada", "kept"))).toThrow(`thread "kept" is the only thread ada has left, so it can't be archived; start another first`);
+    expect((await readThreadsIndex(data, "ada"))?.home).toBe("kept");
   });
 
   test("unpins it, and it comes back in its project but unpinned", async () => {

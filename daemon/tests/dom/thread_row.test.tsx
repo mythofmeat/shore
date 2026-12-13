@@ -77,7 +77,7 @@ test("a row opens its thread on a click, Enter or Space, once the daemon is read
   expect(waiting.selected).toEqual([]);
 });
 
-test("a row's options button opens its menu: pin, rename, move and archive, home not archived, and an archived thread only unarchived", async () => {
+test("a row's options button opens its menu: pin, rename, move and archive, home too, and an archived thread only unarchived", async () => {
   const view = await row();
   const more = view.host.querySelector<HTMLElement>(".thread-more");
   expect([more?.querySelector("svg")?.outerHTML, more?.getAttribute("aria-expanded"), view.box()?.classList.contains("menu-open"), present(document.body.querySelector("[role=menu]"))]).toEqual([await icon("more", 16), "false", false, false]);
@@ -88,7 +88,7 @@ test("a row's options button opens its menu: pin, rename, move and archive, home
   await view.unmount();
   const { threadMenuItems } = await import("../../src/browser/sidebar/ThreadRow.tsx");
   const labels = (thread: ThreadView, ready: boolean) => threadMenuItems(thread, ready).flatMap((item) => item === "separator" ? [] : [[item.label, item.disabled === true]]);
-  expect(labels({ ...HOME, pinned: "2026-11-27T10:00:00Z" }, true)).toEqual([["Unpin", false], ["Rename", false], ["Move to project…", false], ["Archive", true]]);
+  expect(labels({ ...HOME, pinned: "2026-11-27T10:00:00Z" }, true)).toEqual([["Unpin", false], ["Rename", false], ["Move to project…", false], ["Archive", false]]);
   expect(labels(SIDE, false)).toEqual([["Pin", true], ["Rename", true], ["Move to project…", true], ["Archive", true]]);
   expect(labels({ ...SIDE, archived: "2026-11-27T10:00:00Z" }, true)).toEqual([["Unarchive", false]]);
   expect(labels({ ...SIDE, archived: "2026-11-27T10:00:00Z" }, false)).toEqual([["Unarchive", true]]);

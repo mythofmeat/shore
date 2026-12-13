@@ -686,12 +686,9 @@ export async function archiveThread(
     const now = options.now ?? (() => new Date().toISOString());
     const index = await ensureThreads(data, character, now());
     requireNotArchived(requireThread(index, character, id), character, "be archived again");
-    if (index.home === id) {
-      throw new ThreadError(
-        "is_home",
-        `thread ${JSON.stringify(id)} is the home thread for ${character} — ` +
-          "point home at another thread first",
-      );
+    const home = homeThread(index) === id ? nextHome(data, character, index, id) : index.home;
+    if (home === undefined) {
+      throw new ThreadError("is_home", `thread ${JSON.stringify(id)} is the only thread ${character} has left, so it can't be archived; start another first`);
     }
 
     const dir = threadDataDir(data, character, id);
@@ -717,11 +714,20 @@ export async function archiveThread(
     forgetThreadSessions(data, character, id);
     const next: ThreadsIndex = {
       ...index,
+      home,
       threads: index.threads.map((t) => t.id === id ? { ...withSetting(withSetting(t, "quiet", undefined), "pinned", undefined), archived: now() } : t),
     };
     await writeThreadsIndex(data, character, next);
     return next;
   });
+}
+
+function nextHome(data: string, character: string, index: ThreadsIndex, leaving: string): string | undefined {
+  const live = index.threads.filter((record) => record.archived === undefined && record.id !== leaving);
+  const heard = live.filter((record) => record.quiet !== true);
+  const among = heard.length > 0 ? heard : live;
+  const times = among.map((record) => Date.parse(threadActivityNow(data, character, record.id).last_active ?? record.created_at));
+  return among[times.indexOf(Math.max(...times))]?.id;
 }
 
 function withForkSource(record: ThreadRecord, from: string, to: string): ThreadRecord {
