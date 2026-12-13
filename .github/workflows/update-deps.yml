@@ -34,7 +34,7 @@ jobs:
           title: "chore(deps): update"
           body: |
             Bun and every daemon package at their latest versions, majors included.
-            The daily workflow merges this once every check on it passes, then cuts a patch release. The nightly mutation pass covers it once it is on main.
+            The daily workflow merges this once every check on it passes.
 
   merge:
     needs: update
@@ -42,7 +42,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
-      actions: write
       contents: write
       pull-requests: write
     steps:
@@ -61,11 +60,10 @@ jobs:
           done
           failed=$(rollup '[.statusCheckRollup[] | select(.status != "COMPLETED" or (.conclusion != "SUCCESS" and .conclusion != "SKIPPED" and .conclusion != "NEUTRAL")) | .name] | join(", ")')
           if [ -n "$failed" ]; then
-            echo "::error::#$PR stays open and nothing is released: $failed did not pass."
+            echo "::error::#$PR stays open: $failed did not pass."
             exit 1
           fi
           if ! gh pr merge "$PR" --squash --match-head-commit "$SHA"; then
             echo "::error::#$PR could not be merged as $SHA; if main moved, update the branch and merge it by hand."
             exit 1
           fi
-          gh workflow run release.yml --ref main -f bump=patch
