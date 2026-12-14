@@ -760,6 +760,7 @@ export class BlockAssembler {
     switch (event.type) {
       case "thinking_signature":
         this.#signature = event.signature;
+        this.#flushThinking();
         break;
       case "text":
         this.#flushThinking();

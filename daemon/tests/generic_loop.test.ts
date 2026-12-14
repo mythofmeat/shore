@@ -237,8 +237,8 @@ describe("what a turn is made of", () => {
       replying(
         { type: "reasoning_content", reasoning: "rc" },
         { type: "reasoning_details", details },
-        { type: "thinking_signature", signature: "sig" },
         { type: "thinking", text: "a" },
+        { type: "thinking_signature", signature: "sig" },
         { type: "text", text: "t" },
         { type: "redacted_thinking", data: "xx" },
         first,
@@ -269,6 +269,18 @@ describe("what a turn is made of", () => {
     expect(await blocksOf({ type: "thinking_signature", signature: "sig" }, done("end_turn"))).toStrictEqual([{ type: "thinking", thinking: "", signature: "sig" }]);
     expect(await blocksOf({ type: "reasoning_details", details: [] }, done("end_turn"))).toStrictEqual([{ type: "thinking", thinking: "", reasoning_details: [] }]);
     expect(await blocksOf({ type: "reasoning_content", reasoning: "rc" }, done("end_turn"))).toStrictEqual([{ type: "thinking", thinking: "", reasoning_content: "rc" }]);
+  });
+
+  test("a signature ends its thought, so a second thought is a block of its own, even after one with no text", async () => {
+    const second = [{ type: "thinking", text: "b" }, { type: "thinking_signature", signature: "sig-2" }] as const;
+    expect(await blocksOf({ type: "thinking", text: "a" }, { type: "thinking_signature", signature: "sig-1" }, ...second, done("end_turn"))).toStrictEqual([
+      { type: "thinking", thinking: "a", signature: "sig-1" },
+      { type: "thinking", thinking: "b", signature: "sig-2" },
+    ]);
+    expect(await blocksOf({ type: "thinking_signature", signature: "sig-1" }, ...second, done("end_turn"))).toStrictEqual([
+      { type: "thinking", thinking: "", signature: "sig-1" },
+      { type: "thinking", thinking: "b", signature: "sig-2" },
+    ]);
   });
 
   test("a turn that only calls a tool has no text block", async () => {

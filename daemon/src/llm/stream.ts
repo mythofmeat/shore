@@ -101,7 +101,9 @@ export class StreamAccumulator {
       }
 
       case "thinking_signature":
+        this.flushText();
         this.#pendingCarrier = { signature: event.signature };
+        this.flushThinking();
         return { kind: "continue" };
 
       case "reasoning_details":

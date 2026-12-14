@@ -194,3 +194,27 @@ describe("the end of a reply on the wire", () => {
     ]);
   });
 });
+
+test("a signature ends its thinking, so thinking blocks in a row stay apart, and one with no text keeps its place after the text before it", async () => {
+  const { outcome } = await consume([
+    { type: "thinking", text: "ponder" },
+    { type: "thinking_signature", signature: "sig-1" },
+    { type: "thinking", text: "The bed is dry." },
+    { type: "thinking_signature", signature: "sig-2" },
+    { type: "text", text: "Looking." },
+    { type: "thinking_signature", signature: "sig-3" },
+    { type: "text", text: "Done." },
+    done(),
+  ]);
+  expect(outcome).toMatchObject({
+    ok: {
+      content_blocks: [
+        { type: "thinking", thinking: "ponder", signature: "sig-1" },
+        { type: "thinking", thinking: "The bed is dry.", signature: "sig-2" },
+        { type: "text", text: "Looking." },
+        { type: "thinking", thinking: "", signature: "sig-3" },
+        { type: "text", text: "Done." },
+      ],
+    },
+  });
+});

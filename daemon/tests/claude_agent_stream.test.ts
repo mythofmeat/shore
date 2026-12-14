@@ -308,6 +308,22 @@ describe("what a reply looks like to the caller", () => {
     }
   });
 
+  test("two thinking blocks in a row, like reasoning and then a note before a call, stay two, each with its own signature", async () => {
+    const blocks: FakeScript["rounds"][number]["blocks"] = [
+      { kind: "thinking", text: "ponder", signature: "sig-1" },
+      { kind: "thinking", text: "The bed is dry.", signature: "sig-2" },
+      { kind: "text", text: "Done." },
+    ];
+    for (const unstreamed of [false, true]) {
+      const { events } = await collect({ rounds: [{ blocks, unstreamed }] });
+      expect(finished(events).content_blocks).toEqual([
+        { type: "thinking", thinking: "ponder", signature: "sig-1" },
+        { type: "thinking", thinking: "The bed is dry.", signature: "sig-2" },
+        { type: "text", text: "Done." },
+      ]);
+    }
+  });
+
   test("a reply that ends in thinking keeps that thinking", async () => {
     const { events } = await collect({ rounds: [{ blocks: [{ kind: "text", text: "Hmm." }, { kind: "thinking", text: "still thinking", signature: "sig-2" }] }] });
     expect(finished(events).content_blocks).toEqual([

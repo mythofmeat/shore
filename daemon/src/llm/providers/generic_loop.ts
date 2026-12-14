@@ -104,7 +104,7 @@ export class EventChannel {
 class TurnBuilder {
   private thinking = "";
   private text = "";
-  private signature: string | undefined;
+  private readonly signed: ContentBlock[] = [];
   private reasoningDetails: unknown[] | undefined;
   private reasoningContent: string | undefined;
   private readonly redacted: ContentBlock[] = [];
@@ -123,7 +123,7 @@ class TurnBuilder {
         this.thinking += event.text;
         break;
       case "thinking_signature":
-        this.signature = event.signature;
+        this.signed.push(this.takeThinking({ signature: event.signature }));
         break;
       case "reasoning_details":
         this.reasoningDetails = event.details;
@@ -159,29 +159,38 @@ class TurnBuilder {
 
   blocks(): ContentBlock[] {
     if (this.completedBlocks !== undefined) return this.completedBlocks;
-    const out: ContentBlock[] = [];
+    const out: ContentBlock[] = [...this.signed];
     const hasReasoning =
       this.thinking.length > 0 ||
-      this.signature !== undefined ||
       this.reasoningDetails !== undefined ||
       this.reasoningContent !== undefined;
-    if (hasReasoning) {
-      out.push({
-        type: "thinking",
-        thinking: this.thinking,
-        ...(this.signature !== undefined ? { signature: this.signature } : {}),
-        ...(this.reasoningDetails !== undefined
-          ? { reasoning_details: this.reasoningDetails }
-          : {}),
-        ...(this.reasoningContent !== undefined
-          ? { reasoning_content: this.reasoningContent }
-          : {}),
-      });
-    }
+    if (hasReasoning) out.push(this.thinkingBlock({}));
     out.push(...this.redacted);
     if (this.text.length > 0) out.push({ type: "text", text: this.text });
     out.push(...this.toolUses);
     return out;
+  }
+
+  private thinkingBlock(signed: { signature?: string }): ContentBlock {
+    return {
+      type: "thinking",
+      thinking: this.thinking,
+      ...signed,
+      ...(this.reasoningDetails !== undefined
+        ? { reasoning_details: this.reasoningDetails }
+        : {}),
+      ...(this.reasoningContent !== undefined
+        ? { reasoning_content: this.reasoningContent }
+        : {}),
+    };
+  }
+
+  private takeThinking(signed: { signature: string }): ContentBlock {
+    const block = this.thinkingBlock(signed);
+    this.thinking = "";
+    this.reasoningDetails = undefined;
+    this.reasoningContent = undefined;
+    return block;
   }
 
   textSoFar(): string {
