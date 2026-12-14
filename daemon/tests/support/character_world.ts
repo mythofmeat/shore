@@ -45,6 +45,8 @@ export interface Script {
   wakes: SidecarRequest[];
   replies: SidecarRequest[];
   calls: string[];
+  titles: SidecarRequest[];
+  title?: string | Error | undefined;
   held: { started: PromiseWithResolvers<void>; release: PromiseWithResolvers<void> } | undefined;
   closing: string;
   finishes?: (string | undefined)[];
@@ -88,6 +90,12 @@ export function scriptedProvider(script: Script): SidecarProvider {
       script.calls.push(request.context?.call_type ?? "");
       if (request.context?.call_type.startsWith("wake") !== true) {
         if (request.context?.call_type === "message") script.replies.push(structuredClone(request));
+        if (request.context?.call_type === "label") script.titles.push(structuredClone(request));
+        if (request.context?.call_type === "label" && script.title !== undefined) {
+          if (script.title instanceof Error) throw script.title;
+          yield* eventsForResponse(respond(request, [{ type: "text", text: script.title }]));
+          return;
+        }
         const after = script.replyHeldAfterTool;
         if (after !== undefined && request.messages.at(-1)?.content.some((block) => block.type === "tool_result") === true) {
           script.replyHeldAfterTool = undefined;
@@ -197,7 +205,7 @@ export async function withCharacter(run: (h: Harness) => Promise<void>, configur
   const workspace = join(config.dirs.config, "characters", "ada", "workspace");
   await mkdir(workspace, { recursive: true });
   await writeFile(join(workspace, "SOUL.md"), "Ada");
-  const script: Script = { wakes: [], replies: [], calls: [], held: undefined, closing: "Done." };
+  const script: Script = { wakes: [], replies: [], calls: [], titles: [], held: undefined, closing: "Done." };
   const emitted: Emitted[] = [];
   const histories: History[] = [];
   const events: ServerMessage[] = [];

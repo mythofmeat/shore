@@ -76,7 +76,7 @@ test("a title reads who said what, without notes or the character's own wake pro
   expect(titleConversation(more, NAMES, "latest")).toEqual({ text: [...lines.slice(1), "ada: x"].join("\n"), cut: true });
 });
 
-test("a thread is named once at a time, from its first words when the model can't be asked or a wake's note when it has one, and nothing names a thread with no words", async () => {
+test("a thread is named once at a time, from its first words when the model can't be asked, or from a wake's note when nothing was written in it, and nothing names a thread with no words", async () => {
   const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
   try {
     const labelled: string[][] = [];
@@ -89,13 +89,14 @@ test("a thread is named once at a time, from its first words when the model can'
     titles.name("ada", "lamp", [said("user", "Wake up", { origin: "autonomous" }), said("assistant", "Plan the lamp trip")]);
     titles.name("ada", "lamp", [said("user", "Something else")]);
     titles.name("ada", "quiet", [said("user", "  ")]);
-    titles.name("ada", "wake", [said("assistant", "Watering now")], "Water the plants every morning");
+    titles.name("ada", "wake", [said("user", "Wake up", { origin: "autonomous" }), said("assistant", "Watering now")], "Water the plants every morning");
+    titles.name("ada", "hush", [said("user", "Wake up", { origin: "autonomous" }), said("assistant", "")], "Look at the sky");
     await titles.settled();
-    expect(labelled).toEqual([["ada", "lamp", "Plan the lamp trip"], ["ada", "wake", "Water the plants every morning"]]);
+    expect(labelled).toEqual([["ada", "lamp", "Plan the lamp trip"], ["ada", "wake", "Watering now"], ["ada", "hush", "Look at the sky"]]);
     titles.name("ada", "lamp", [said("user", "Once more")]);
     await titles.settled();
     expect(labelled.at(-1)).toEqual(["ada", "lamp", "Once more"]);
-    expect(warned.mock.calls.map(([line]) => line)).toEqual(["lamp", "quiet", "wake", "lamp"].map((thread) => `shore: the model gave no title for thread ${thread} of ada, so its first words name it: Error: no config`));
+    expect(warned.mock.calls.map(([line]) => line)).toEqual(["lamp", "quiet", "wake", "hush", "lamp"].map((thread) => `shore: the model gave no title for thread ${thread} of ada, so its first words name it: Error: no config`));
 
     const broken = new ThreadTitles(() => ({ ...deps, label: () => Promise.reject(new Error("disk full")) }));
     broken.name("ada", "lamp", [said("user", "Plan")]);

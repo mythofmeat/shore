@@ -125,7 +125,7 @@ export class ThreadTitles {
     } catch (error) {
       shoreLog.warn(`shore: the model gave no title for thread ${thread} of ${character}, so its first words name it: ${String(error)}`);
     }
-    const label = title ?? titleFromWords(fallback ?? firstSpoken(messages));
+    const label = title ?? titleFromWords(firstSpoken(messages)) ?? titleFromWords(fallback ?? "");
     if (label !== undefined) await deps.label(character, thread, label);
   }
 
