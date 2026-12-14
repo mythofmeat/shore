@@ -19,6 +19,7 @@ export const History = Type.Object({
   rid: Type.Optional(Nullable(Type.String())),
   messages: Type.Array(Ref(Message)),
   previous_segment: Type.Optional(Nullable(Ref(SegmentSummary))),
+  handover: Type.Optional(Nullable(Type.String())),
   config: Type.Unknown({ default: null }),
   selected_character: Type.Optional(Nullable(Type.String())),
   selected_thread: Type.Optional(Nullable(Type.String())),

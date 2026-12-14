@@ -9,7 +9,8 @@ import { readMarks, useConversationActive, workspace } from "../app/state.ts";
 import { pinThread, unarchiveThread } from "./actions.ts";
 import { askPurge } from "./purge.tsx";
 import { readOnlyThread } from "../sidebar/order.ts";
-import { ContextChip } from "./context_use.tsx";
+import type { ThreadContextUse } from "../../protocol/operations.ts";
+import { CompactBanner, ContextChip, useContextUse } from "./context_use.tsx";
 import { BudgetChip } from "./budget.tsx";
 import { GalleryDialog } from "./gallery.tsx";
 import { Composer } from "./Composer.tsx";
@@ -37,7 +38,7 @@ function ProjectCrumb({ state, id }: { state: ChromeSnapshot; id: string | undef
   return <><span className="topbar-separator">/</span><button type="button" className="topbar-crumb" onClick={() => navigate({ view: "project", id })}>{name}</button></>;
 }
 
-function ChatTopbar({ state, sidebarOpen, toggleSidebar, mobile, fresh, project }: { state: ChromeSnapshot; sidebarOpen: boolean; toggleSidebar: () => void; mobile: boolean; fresh: boolean; project?: string | undefined }) {
+function ChatTopbar({ state, use, sidebarOpen, toggleSidebar, mobile, fresh, project }: { state: ChromeSnapshot; use?: ThreadContextUse | undefined; sidebarOpen: boolean; toggleSidebar: () => void; mobile: boolean; fresh: boolean; project?: string | undefined }) {
   const [dialog, setDialog] = useState<ConversationDialog | "gallery" | null>(null);
   useEffect(() => {
     const open = (event: Event) => { const name = (event as CustomEvent<string>).detail; if (["take", "system", "compact", "gallery"].includes(name)) setDialog(name as ConversationDialog | "gallery"); };
@@ -55,7 +56,7 @@ function ChatTopbar({ state, sidebarOpen, toggleSidebar, mobile, fresh, project 
   const items: MenuItem[] = [
     { label: "Thread settings…", icon: "settings", onSelect: () => openThreadDialog("settings", threadId), disabled: !ready },
     { label: "Images…", icon: "image", onSelect: () => setDialog("gallery") },
-    { label: "Compact context…", icon: "compact", onSelect: () => setDialog("compact"), disabled: !ready || busy },
+    { label: "Compact…", icon: "compact", onSelect: () => setDialog("compact"), disabled: !ready || busy },
     { label: "Fork…", icon: "branch", onSelect: () => openThreadDialog("fork", threadId), disabled: !ready },
     { label: "Roll back…", icon: "clock", onSelect: () => askPurge({ kind: "rollback" }), disabled: !ready || busy, danger: true },
     "separator",
@@ -77,7 +78,7 @@ function ChatTopbar({ state, sidebarOpen, toggleSidebar, mobile, fresh, project 
         <ProjectCrumb state={state} id={fresh ? project : shownThread?.project} />
         {fresh ? <><span className="topbar-separator">/</span><span className="topbar-thread">New thread</span></> : state.thread === null || (state.opening !== null && state.opening.thread === null) ? null : <><span className="topbar-separator">/</span><button type="button" className="topbar-thread" title="Thread settings" aria-label={`${shownThread === undefined ? state.thread : threadLabel(shownThread)}. Thread settings`} disabled={!ready || state.opening !== null} onClick={() => openThreadDialog("settings", threadId)}>{shownThread === undefined ? state.thread : threadLabel(shownThread)}</button></>}
       </div>
-      {mobile || fresh ? null : <><ContextChip state={state} open={() => setDialog("compact")} /><BudgetChip state={state} /></>}
+      {mobile || fresh ? null : <><ContextChip use={use} open={() => setDialog("compact")} /><BudgetChip state={state} /></>}
       {fresh ? null : <Menu label="Thread options" items={items} />}
     </>}
     {dialog === "gallery" ? <GalleryDialog close={() => setDialog(null)} /> : dialog === null ? null : <ConversationDialogs dialog={dialog} state={state} close={() => setDialog(null)} />}
@@ -124,6 +125,7 @@ export function Chat({ state, sidebarOpen, toggleSidebar, mobile, fresh = false,
   }, []);
   const open = state.threads.find((thread) => thread.id === state.thread);
   const kept = readOnlyThread(open);
+  const use = useContextUse(state, !fresh);
   if (fresh) return <>
     <ChatTopbar state={state} sidebarOpen={sidebarOpen} toggleSidebar={toggleSidebar} mobile={mobile} fresh project={project} />
     <ConnectionBanner state={state} />
@@ -131,9 +133,10 @@ export function Chat({ state, sidebarOpen, toggleSidebar, mobile, fresh = false,
     {state.character === null ? <NoCharacter state={state} /> : <NewThread state={state} character={state.character} mobile={mobile} project={project} />}
   </>;
   return <>
-    <ChatTopbar state={state} sidebarOpen={sidebarOpen} toggleSidebar={toggleSidebar} mobile={mobile} fresh={false} />
+    <ChatTopbar state={state} use={use} sidebarOpen={sidebarOpen} toggleSidebar={toggleSidebar} mobile={mobile} fresh={false} />
     <ConnectionBanner state={state} />
     <HaltBanner state={state} />
+    {kept ? null : <CompactBanner state={state} use={use} />}
     {open?.archived === undefined ? null : <div className="banner" role="status">{`Archived. ${state.character ?? ""} doesn't see this thread, and nothing more can be written here until it is unarchived.`}
       <button type="button" className="button" disabled={state.status !== "ready"} onClick={() => void unarchiveThread(open)}>Unarchive</button></div>}
     {state.character === null ? <NoCharacter state={state} /> : <>

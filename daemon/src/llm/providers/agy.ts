@@ -3,6 +3,7 @@ import { shoreLog } from "../../log.ts";
 import { noteFootprint, turnOf } from "../../storage/footprints.ts";
 import { dirname } from "node:path";
 import { AbortError } from "../abort.ts";
+import { isAside } from "../aside.ts";
 import { AcpError } from "../acp/client.ts";
 import { recordContextSize } from "../context_sizes.ts";
 import { describeError } from "../errors.ts";
@@ -186,10 +187,10 @@ export class AgyProvider implements SidecarProvider {
     yield { type: "start", model: req.model };
     const spec: AgySessionSpec = { systemPrompt: systemToText(req.system) };
     const key = conversationKey(req);
-    const turn: Turn = { key, ours: !this.#busy.has(key), agent: agyAgentHash(spec), hashes: req.messages.map(agyMessageHash), continued: false, sent: false };
+    const turn: Turn = { key, ours: !isAside(req) && !this.#busy.has(key), agent: agyAgentHash(spec), hashes: req.messages.map(agyMessageHash), continued: false, sent: false };
     if (turn.ours) this.#busy.add(key);
     try {
-      const { opened, prompt } = await this.#open(turn, spec, req.messages);
+      const { opened, prompt } = await this.#openFor(req, turn, spec);
       noteAgyTurn(req, turn);
       const { client, session } = opened;
       await this.#connection.configure(opened, "model", req.model);
@@ -272,7 +273,7 @@ export class AgyProvider implements SidecarProvider {
       ...(cwd === undefined ? {} : { cwd }),
     };
     const key = conversationKey(req);
-    const turn: Turn = { key, ours: !this.#busy.has(key), agent: agyAgentHash(spec), hashes: [], continued: false, sent: false };
+    const turn: Turn = { key, ours: !isAside(req) && !this.#busy.has(key), agent: agyAgentHash(spec), hashes: [], continued: false, sent: false };
     if (turn.ours) this.#busy.add(key);
     const cap = req.max_tool_rounds ?? Number.POSITIVE_INFINITY;
     const stopAtCap = options.capBehavior === "stop_after_dispatch";
@@ -293,7 +294,7 @@ export class AgyProvider implements SidecarProvider {
       let stopped = (await between(phase, req)).stop;
       turn.hashes = req.messages.map(agyMessageHash);
       if (!stopped) {
-        const { opened, prompt: first } = await this.#open(turn, spec, req.messages);
+        const { opened, prompt: first } = await this.#openFor(req, turn, spec);
         noteAgyTurn(req, turn);
         this.#connection.tools.open(opened.session.sessionId, served);
         await this.#connection.configure(opened, "model", req.model);
@@ -534,6 +535,22 @@ export class AgyProvider implements SidecarProvider {
       this.#settle(turn);
       this.#contextSize(req.provider_key ?? req.sdk, req.model, size);
     }
+  }
+
+  async #openFor(req: SidecarRequest, turn: Turn, spec: AgySessionSpec): Promise<{ opened: AgySession; prompt: AcpContent[] }> {
+    return (isAside(req) ? await this.#openAside(turn, spec, req.messages) : undefined) ?? await this.#open(turn, spec, req.messages);
+  }
+
+  async #openAside(turn: Turn, spec: AgySessionSpec, messages: readonly WireMessage[]): Promise<{ opened: AgySession; prompt: AcpContent[] } | undefined> {
+    const thread = readAgyStore(this.#connection.paths.sessions).threads[turn.key];
+    if (thread === undefined || !continuesThread(thread, turn.agent, turn.hashes)) return undefined;
+    const opened = await this.#connection.fork(thread.sessionId, spec).catch((error: unknown) => {
+      if (!(error instanceof AcpError)) throw error;
+      shoreLog.warn(`agy: could not copy this thread's session (${error.message}), so a new one reads the conversation instead`);
+    });
+    if (opened === undefined) return undefined;
+    turn.opened = opened;
+    return { opened, prompt: agyPrompt(messages.slice(thread.count)) };
   }
 
   async #open(turn: Turn, spec: AgySessionSpec, messages: readonly WireMessage[]): Promise<{ opened: AgySession; prompt: AcpContent[] }> {

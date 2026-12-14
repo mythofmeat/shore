@@ -13,7 +13,7 @@ const detail = (over: Record<string, unknown> = {}) => ({
   model: "anthropic:opus", provider: "anthropic", model_id: "opus", effective_sampler: { reasoning_effort: "high" }, saved_global: null, saved_character: null,
   setting_schema: [setting("temperature", "honored", []), setting("reasoning_effort", "honored", LEVELS)], scopes: {}, ...over,
 });
-const thread = (id: string, effort?: string) => ({ id, created_at: "2026-12-01T00:00:00Z", compaction: true, current: id === "story", ...(effort === undefined ? {} : { reasoning_effort: effort }) });
+const thread = (id: string, effort?: string) => ({ id, created_at: "2026-12-01T00:00:00Z", current: id === "story", ...(effort === undefined ? {} : { reasoning_effort: effort }) });
 const listing = (effort: string | undefined) => ({ character: "ada", threads: [thread("main"), thread("story", effort)], current: "story" });
 
 const held: Record<string, unknown>[] = [];

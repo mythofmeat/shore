@@ -32,7 +32,6 @@ export function threadFacts(thread: ThreadView): string {
     unread > 0 ? [`${String(unread)} new`] : [],
     thread.turns === undefined || thread.turns === null ? [] : [threadTurns(thread.turns, typeof thread.last_active === "string")],
     thread.warm === true ? ["cache warm"] : [],
-    [thread.compaction ? "compacts at limits" : "compacts when full"],
     model === "" ? [] : [model],
     source === "" ? [] : [`forked from ${source}`],
     typeof thread.archived === "string" ? ["archived"] : [],
@@ -86,9 +85,14 @@ function pinState(pin: ThreadPinStatus): { readonly words: string; readonly tone
   return pin.pin.startsWith("!") ? { words: "hasn't run yet; it runs with the next message", tone: "muted" } : { words: "empty, or not in the workspace", tone: "bad" };
 }
 
+function indented(shown: string): string {
+  return textLines(shown).map((line) => `${line === "" ? "" : indentTo(0)}${line}\n`).join("");
+}
+
 export function threadPrompt(screen: Screen, view: ThreadPromptView): string {
-  const parts = view.parts.map((part) => `${section(screen, part.label, part.changed ? CHANGED : undefined)}${textLines(part.text).map((line) => `${line === "" ? "" : indentTo(0)}${line}\n`).join("")}`);
+  const parts = view.parts.map((part) => `${section(screen, part.label, part.changed ? CHANGED : undefined)}${indented(part.text)}`);
   let shown = view.parts.length === 0 ? empty(screen, "no system prompt") : parts.join("\n");
+  if (view.handover !== null) shown += `\n${section(screen, "handover", "opens the conversation")}${indented(view.handover)}`;
   if (view.pins.length === 0) return shown;
   const rows = new Rows();
   for (const pin of view.pins) {
@@ -161,7 +165,6 @@ function created(invocation: Invocation): OperationInput<"create_thread"> {
     label: text(invocation, "label") ?? null,
     project: text(invocation, "project") ?? null,
     model: text(invocation, "model") ?? null,
-    compaction: flag(invocation, "compaction"),
   };
 }
 
@@ -188,8 +191,6 @@ function threadChanges(invocation: Invocation): Change[] {
   if (pinned !== undefined) changes.push(change("thread_pin", { name, pinned }));
   const model = cleared(invocation, "model");
   if (model !== undefined) changes.push(change("thread_model", { name, model }));
-  const compaction = switched(invocation, "compaction");
-  if (compaction !== undefined) changes.push(change("thread_compaction", { name, compaction }));
   if (flag(invocation, "archive")) changes.push(change("archive_thread", { name }));
   return changes;
 }
@@ -218,7 +219,6 @@ const NEW_NAME = "The new thread's id: letters, digits, dots, dashes or undersco
 const LABEL: OptionSpec = { long: "label", value: "LABEL", help: "The name the thread list shows" };
 const PROJECT: OptionSpec = { long: "project", value: "PROJECT", help: "The project it is in, as `shore project` lists it", completes: "projects" };
 const MODEL: OptionSpec = { long: "model", value: "MODEL", help: "A chat model for this thread alone", completes: "models" };
-const COMPACTION = "Compact at the [compaction] limits, not only when the context fills up";
 
 export const THREADS: CommandSpec = {
   name: "thread",
@@ -231,7 +231,7 @@ export const THREADS: CommandSpec = {
       about: "Start a new, empty thread",
       examples: ["shore thread new garden --label 'The garden' --project garden"],
       args: [{ name: "NAME", help: NEW_NAME }],
-      options: [LABEL, PROJECT, MODEL, { long: "compaction", help: COMPACTION }],
+      options: [LABEL, PROJECT, MODEL],
       run: changing("create_thread", created),
     },
     {
@@ -246,7 +246,6 @@ export const THREADS: CommandSpec = {
         ...clearable(PROJECT, "Take it out of its project"),
         ...toggle("pin", "Keep it at the top of the thread list", "Stop keeping it there"),
         ...clearable(MODEL, "Go back to the character's chat model"),
-        ...toggle("compaction", COMPACTION, "Compact only when the context nearly fills up"),
         ...toggle("archive", "Archive it: it stays listed and searchable, but can't be written in", "Bring it back from the archive"),
       ],
       run: setThread,

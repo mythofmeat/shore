@@ -57,7 +57,7 @@ function world(options: { reloaded?: LoadedConfig; warm?: string; history?: () =
   const handshake = {
     history: (character: string, thread?: string) => {
       asked.push([character, thread]);
-      return options.history?.() ?? Promise.resolve({ messages: [], previousSegment: null, config: {}, selectedCharacter: character, selectedThread: thread ?? null, revision: 1 });
+      return options.history?.() ?? Promise.resolve({ messages: [], previousSegment: null, handover: null, config: {}, selectedCharacter: character, selectedThread: thread ?? null, revision: 1 });
     },
   };
   const ctx = { character: "ada", config: configWith(true), sessionId: 1, rid: "r-1", runtime, router, handshake } as unknown as DispatchContext;
@@ -194,7 +194,7 @@ describe("after a character switch", () => {
   test("the session stays on the thread it was shown, even when none was named, so a thread that later becomes the latest doesn't take it along", async () => {
     const { ctx, router } = world();
     router.setSelectedCharacter(1, "bo");
-    ctx.handshake.history = (character, thread) => Promise.resolve({ messages: [], previousSegment: null, config: {}, selectedCharacter: character, selectedThread: thread ?? "main", revision: 1 } as unknown as HistorySnapshot);
+    ctx.handshake.history = (character, thread) => Promise.resolve({ messages: [], previousSegment: null, handover: null, config: {}, selectedCharacter: character, selectedThread: thread ?? "main", revision: 1 } as unknown as HistorySnapshot);
     await afterCommand("switch_character", { name: "ada" }, { character: "ada" }, ctx);
     expect(router.threadFor(1)).toBe("main");
     await afterCommand("switch_character", { name: "ada", thread: "side" }, { character: "ada" }, ctx);

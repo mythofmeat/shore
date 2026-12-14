@@ -43,7 +43,7 @@ export async function startWhenFree<T>(start: () => T): Promise<T> {
 
 export async function archiveFixture(cleanups: (() => Promise<unknown> | void)[], limits: Partial<ArchiveTransferLimits> = {}, singleCharacter = false, recovery?: WebRecovery) {
   const server = new Server({
-    handshake: { hello: async () => ({ characters: singleCharacter ? [{ name: "ada" }] : [] }), history: async (selectedCharacter) => ({ messages: [], previousSegment: null, config: {}, selectedCharacter, selectedThread: null, revision: 0 }), select: async (character) => ({ character, thread: null }) },
+    handshake: { hello: async () => ({ characters: singleCharacter ? [{ name: "ada" }] : [] }), history: async (selectedCharacter) => ({ messages: [], previousSegment: null, handover: null, config: {}, selectedCharacter, selectedThread: null, revision: 0 }), select: async (character) => ({ character, thread: null }) },
   });
   const commands: CommandRoute[] = [];
   let count = 0;

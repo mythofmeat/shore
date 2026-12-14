@@ -55,8 +55,14 @@ async function renderMessageContent(m: PromptMessage, texts: Texts): Promise<Con
   return content.length === 0 ? undefined : content;
 }
 
+function openWith(messages: WireMessage[], opening: ContentBlock): void {
+  const first = messages.find((message) => message.role !== "system");
+  if (first?.role === "user") first.content = [opening, ...first.content];
+  else messages.unshift({ role: "user", content: [opening] });
+}
+
 export async function buildLlmMessages(
-  prompt: Pick<AssembledPrompt, "system" | "messages"> & { sources?: readonly PromptSource[] },
+  prompt: Pick<AssembledPrompt, "system" | "messages"> & { sources?: readonly PromptSource[]; opening?: string | undefined },
   texts: Texts,
 ): Promise<{ messages: WireMessage[]; system: SystemBlock[]; sent: SentMessage[] }> {
   const messages: WireMessage[] = [];
@@ -91,6 +97,8 @@ export async function buildLlmMessages(
       ...(m.model === undefined ? {} : { model: m.model }),
     });
   }
+
+  if (prompt.opening !== undefined) openWith(messages, { type: "text", text: prompt.opening });
 
   sent.at(-1)?.notes.push(...added.map((text): MessageNote => ({ place: "after", text })));
 

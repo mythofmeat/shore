@@ -15,7 +15,7 @@ const AT = "2026-11-12T10:00:00.000Z";
 const message = (id: string, role: "user" | "assistant" = "assistant", extra: Partial<Message> = {}): Message => ({ msg_id: id, role, content: `said ${id}`, content_blocks: [{ type: "text", text: `said ${id}` }], images: [], timestamp: AT, ...extra });
 const talk = (count: number): Message[] => Array.from({ length: count }, (_, index) => message(`m_${String(index + 1)}`, index % 2 === 0 ? "user" : "assistant"));
 const META = { model: "opus", tokens: { input: 1, output: 2, cache_read: 0, cache_write: 0 }, timing: { total_ms: 10, ttft_ms: 5 } };
-const segment = (index: number, label: string | null = null): SegmentSummary => ({ index, first_message_at: AT, last_message_at: AT, compacted_at: AT, turn_count: 2, excluded: false, label, note: null, memory_before: null, memory_after: null });
+const segment = (index: number, label: string | null = null): SegmentSummary => ({ index, first_message_at: AT, last_message_at: AT, compacted_at: AT, turn_count: 2, excluded: false, label, note: null, memory_before: null, memory_after: null, handover: null });
 
 afterEach(async () => {
   await acting(async () => {
@@ -48,7 +48,7 @@ function pages(byBefore: Record<string, Page>, hold = false): { asked: unknown[]
     const page = byBefore[String(args.before ?? "first")];
     if (page === undefined) return undefined;
     if (page.messages.length === 0 && page.more === undefined && page.previous === "fail") throw new Error("the archive is busy");
-    const data = { messages: page.messages, cursor: 0, next_before: 7, has_more_before: page.more ?? false, total_turns: 9, segment: page.segment, previous_segment: page.previous === "fail" ? null : page.previous ?? null, next_segment: page.next ?? null };
+    const data = { messages: page.messages, cursor: 0, next_before: 7, has_more_before: page.more ?? false, total_turns: 9, handover: null, segment: page.segment, previous_segment: page.previous === "fail" ? null : page.previous ?? null, next_segment: page.next ?? null };
     if (!hold || args.before === undefined) return data;
     waiting = () => { app.socket().receive({ type: "command_output", rid: request["rid"], name: "history_page", data }); app.socket().receive({ type: "request_finished", rid: request["rid"], outcome: "completed" }); };
     return undefined;
@@ -434,7 +434,7 @@ test("a link to a message in a compacted part of its thread opens that part and 
     if (request["name"] === "segments") return { character: "ada", found: [{ msg_id: "k_2", copies: [{ thread: "side", segment: 1, excluded: false }, { thread: "story", segment: null, excluded: false }, { thread: "story", segment: 4, excluded: false }] }] };
     if (request["name"] !== "history_page") return undefined;
     const args = request["args"] as { before?: number };
-    return { messages: args.before === undefined ? [message("k_5", "user"), message("k_6")] : [message("k_2"), message("k_3", "user")], cursor: 0, next_before: 7, has_more_before: args.before === undefined, total_turns: 9, segment: segment(4), previous_segment: null, next_segment: null };
+    return { messages: args.before === undefined ? [message("k_5", "user"), message("k_6")] : [message("k_2"), message("k_3", "user")], cursor: 0, next_before: 7, has_more_before: args.before === undefined, total_turns: 9, handover: null, segment: segment(4), previous_segment: null, next_segment: null };
   });
   const link = await linked({ thread: "story", msgId: "k_2" });
   await settle(20);
@@ -445,7 +445,7 @@ test("a link to a message in a compacted part of its thread opens that part and 
 
 test("a link looks again once its look is over, when the page that look loaded was drawn while it ran and lacked the message", async () => {
   let held: Record<string, unknown> | undefined;
-  const earlier = { messages: [message("k_2"), message("k_3", "user")], cursor: 0, next_before: 0, has_more_before: false, total_turns: 9, segment: segment(4), previous_segment: null, next_segment: null };
+  const earlier = { messages: [message("k_2"), message("k_3", "user")], cursor: 0, next_before: 0, has_more_before: false, total_turns: 9, handover: null, segment: segment(4), previous_segment: null, next_segment: null };
   app.answer((request) => {
     if (request["name"] === "segments") return { character: "ada", found: [{ msg_id: "k_2", copies: [{ thread: "story", segment: 4, excluded: false }] }] };
     if (request["name"] !== "history_page") return undefined;
@@ -476,7 +476,7 @@ test("a link to a run or an asking looks in the latest earlier part that began b
   app.answer((request) => {
     if (request["name"] === "segments") { if (listed instanceof Error) throw listed; return listed; }
     if (request["name"] !== "history_page") return undefined;
-    return { messages: [message("w_1", "user")], cursor: 0, next_before: 7, has_more_before: false, total_turns: 9, segment: segment((request["args"] as { segment: number }).segment), previous_segment: null, next_segment: null };
+    return { messages: [message("w_1", "user")], cursor: 0, next_before: 7, has_more_before: false, total_turns: 9, handover: null, segment: segment((request["args"] as { segment: number }).segment), previous_segment: null, next_segment: null };
   });
   const run = await linked({ thread: "story", wakeAt: "2026-11-10T10:00:00.000Z" });
   await settle(20);

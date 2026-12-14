@@ -27,7 +27,7 @@ async function place(files: Record<string, unknown>): Promise<{ data: string; di
   return { data, dir, file: (name) => readDocument(join(dir, name)) };
 }
 
-const thread = (id: string, extra: Record<string, unknown> = {}) => ({ id, created_at: MADE, compaction: true, ...extra });
+const thread = (id: string, extra: Record<string, unknown> = {}) => ({ id, created_at: MADE, ...extra });
 
 describe("moving a character's threads to projects and alarms", () => {
   test("leaves a character with no thread list, one it can't read, or one already moved alone", async () => {
@@ -97,10 +97,10 @@ describe("moving a character's threads to projects and alarms", () => {
     expect(await moveToProjects(w.data, "ada", NOW)).toEqual({ projects: 2, archived: [], alarms: 0, skipped: [] });
     expect(readProjects(w.data, "ada").projects.map((project) => [project.id, project.name])).toEqual([["lamp", "lamp"], ["lamp-2", "Lamp (2)"]]);
     expect((await readThreadsIndex(w.data, "ada"))?.threads).toEqual([
-      { id: "main", created_at: MADE, compaction: true, pinned: "2026-10-03T00:00:00.000Z" },
-      { id: "lamp", label: "Lamp", created_at: MADE, compaction: true, project: "lamp-2" },
-      { id: "secret", label: "Secret", created_at: MADE, created_by: "character", compaction: false },
-      { id: "bare", created_at: new Date(0).toISOString(), created_by: "character", compaction: false },
+      { id: "main", created_at: MADE, pinned: "2026-10-03T00:00:00.000Z" },
+      { id: "lamp", label: "Lamp", created_at: MADE, project: "lamp-2" },
+      { id: "secret", label: "Secret", created_at: MADE, created_by: "character" },
+      { id: "bare", created_at: new Date(0).toISOString(), created_by: "character" },
     ]);
     expect([existsSync(join(w.dir, "sealed.json")), w.file("retired/sealed.json") !== undefined]).toEqual([false, true]);
   });

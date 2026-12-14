@@ -12,7 +12,7 @@ import { asNaive, localDateTime, resolveInZone } from "../ledger/zoned.ts";
 import { shoreLog } from "../log.ts";
 import { required } from "../util/required.ts";
 import type { OperationInput, OperationResult } from "../operations/types.ts";
-import type { PurgedThread, PurgeRemoved, PurgeCommit } from "../protocol/operations.ts";
+import type { PurgedThread, PurgeHandover, PurgeRemoved, PurgeCommit } from "../protocol/operations.ts";
 import { footprintParts, footprintsOf, forgetFootprints, wakeTurn, type Footprint } from "../storage/footprints.ts";
 import { purgeAgySessions, purgeClaudeSessions, type AgySessionHolder } from "../storage/purge_sessions.ts";
 import { displayCopyPath, isSentPicture } from "../storage/sent_pictures.ts";
@@ -273,6 +273,14 @@ async function sweep(ctx: PurgeContext, store: HistoryStore, taken: readonly Tak
   return { removed, ...left };
 }
 
+function handoversSince(store: HistoryStore, character: string, taken: readonly Taken[]): PurgeHandover[] {
+  const since = new Map<string, number>();
+  for (const { thread, from } of taken.map(spanOf)) since.set(thread, Math.min(since.get(thread) ?? from, from));
+  return [...since].flatMap(([thread, from]) => store.entries(archiveKey(character, thread))
+    .filter((entry) => entry.handover !== undefined && Date.parse(entry.compacted_at) >= from)
+    .map((entry) => ({ thread, segment: entry.idx })));
+}
+
 export async function purge(ctx: PurgeContext, args: Args): Promise<OperationResult<"purge">> {
   const named = args.thread ?? undefined;
   const engine = named === undefined ? ctx.engine : await ctx.engineFor(named);
@@ -289,7 +297,7 @@ export async function purge(ctx: PurgeContext, args: Args): Promise<OperationRes
     scrubStorage(ctx.data);
     announcePurge(ctx.character);
     const readers = findReaders(await liveThreads(here), taken.map(spanOf), ctx.zone);
-    return { threads, removed: swept.removed, pushed: swept.pushed, moved: swept.moved, readers };
+    return { threads, removed: swept.removed, pushed: swept.pushed, moved: swept.moved, readers, handovers: handoversSince(store, ctx.character, taken) };
   } finally {
     store.close();
   }

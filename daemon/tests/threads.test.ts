@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { MAX_THREAD_ID_LENGTH, noteContextTokens, threadContextTokens, unarchiveThread, archiveThread, assertThreadId, isValidThreadId, createThread, ensureThreads, firstUnreadReply, markThreadRead, readThreadsIndex, latestThread, latestThreadOf, setThreadCompaction, setThreadEffort, setThreadPinned, threadActivityNow, threadChatChoice, threadChatModel, threadChoiceOf, threadModelOf, projectModelOf, threadReadMark, writeThreadsIndex, type ThreadRecord, type ThreadsIndex } from "../src/engine/threads.ts";
+import { MAX_THREAD_ID_LENGTH, noteContextTokens, threadContextTokens, unarchiveThread, archiveThread, assertThreadId, isValidThreadId, createThread, ensureThreads, firstUnreadReply, markThreadRead, readThreadsIndex, latestThread, latestThreadOf, setThreadEffort, setThreadPinned, threadActivityNow, threadChatChoice, threadChatModel, threadChoiceOf, threadModelOf, projectModelOf, threadReadMark, writeThreadsIndex, type ThreadRecord, type ThreadsIndex } from "../src/engine/threads.ts";
 import { projectFiles } from "../src/engine/projects.ts";
 import { readFileSync, readFile } from "./support/stored_files.ts";
 import { mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
@@ -102,9 +102,9 @@ describe("creating a thread", () => {
     const data = await freshDataDir();
     const plain = await createThread(data, "ada", "side", NOW);
     expect(existsSync(join(data, "ada", "threads", "side"))).toBe(true);
-    expect(plain.threads.find((thread) => thread.id === "side")).toStrictEqual({ id: "side", created_at: NOW, compaction: false });
+    expect(plain.threads.find((thread) => thread.id === "side")).toStrictEqual({ id: "side", created_at: NOW });
     const chosen = await createThread(data, "ada", "other", NOW, { chat_model: "anthropic:claude-one" });
-    expect(chosen.threads.find((thread) => thread.id === "other")).toStrictEqual({ id: "other", created_at: NOW, compaction: false, chat_model: "anthropic:claude-one" });
+    expect(chosen.threads.find((thread) => thread.id === "other")).toStrictEqual({ id: "other", created_at: NOW, chat_model: "anthropic:claude-one" });
     expect(await outcomeOf(createThread(data, "ada", "side", NOW))).toThrow('thread "side" already exists for ada');
   });
 
@@ -709,7 +709,7 @@ describe("thread activity", () => {
 describe("reading a character's thread index", () => {
   test("takes only an index of this version that lists each thread by id, whatever home an older Shore wrote in it, and reads anything else as no index", async () => {
     const data = await freshDataDir();
-    const valid = { version: 1, home: "main", threads: [{ id: "main", created_at: NOW, compaction: true }] };
+    const valid = { version: 1, home: "main", threads: [{ id: "main", created_at: NOW }] };
     const read = async (raw: unknown): Promise<ThreadsIndex | undefined> => {
       writeDocument(characterThreadsIndex(data, "ada"), JSON.stringify(raw));
       return await readThreadsIndex(data, "ada");
@@ -720,16 +720,16 @@ describe("reading a character's thread index", () => {
   });
 
   test("gives a thread's chosen model, not another thread's", () => {
-    const records: ThreadRecord[] = [{ id: "main", created_at: NOW, compaction: true, chat_model: "anthropic:one" }, { id: "side", created_at: NOW, compaction: false, chat_model: "anthropic:two" }];
+    const records: ThreadRecord[] = [{ id: "main", created_at: NOW, chat_model: "anthropic:one" }, { id: "side", created_at: NOW, chat_model: "anthropic:two" }];
     expect([threadModelOf(records, "side", []), threadModelOf(records, "gone", [])]).toEqual(["anthropic:two", undefined]);
   });
 
   test("gives a thread's own model and effort, each only when it has one, and neither for a thread that isn't there", () => {
     const records: ThreadRecord[] = [
-      { id: "main", created_at: NOW, compaction: true, chat_model: "anthropic:one" },
-      { id: "side", created_at: NOW, compaction: false, reasoning_effort: "high" },
-      { id: "both", created_at: NOW, compaction: false, chat_model: "anthropic:two", reasoning_effort: "low" },
-      { id: "bare", created_at: NOW, compaction: false },
+      { id: "main", created_at: NOW, chat_model: "anthropic:one" },
+      { id: "side", created_at: NOW, reasoning_effort: "high" },
+      { id: "both", created_at: NOW, chat_model: "anthropic:two", reasoning_effort: "low" },
+      { id: "bare", created_at: NOW },
     ];
     expect(["main", "side", "both", "bare", "gone"].map((id) => threadChoiceOf(records, id, []))).toStrictEqual([
       { model: "anthropic:one" }, { effort: "high" }, { model: "anthropic:two", effort: "low" }, {}, {},
@@ -739,11 +739,11 @@ describe("reading a character's thread index", () => {
   test("gives a thread without a model of its own its project's, and a thread with one or in a project without one keeps to its own or the character's", () => {
     const projects = [{ id: "club", name: "Album club", chat_model: "anthropic:fable" }, { id: "plain", name: "Plain" }];
     const records: ThreadRecord[] = [
-      { id: "in-club", created_at: NOW, compaction: false, project: "club", reasoning_effort: "high" },
-      { id: "own", created_at: NOW, compaction: false, project: "club", chat_model: "anthropic:one" },
-      { id: "in-plain", created_at: NOW, compaction: false, project: "plain" },
-      { id: "loose", created_at: NOW, compaction: false },
-      { id: "lost", created_at: NOW, compaction: false, project: "gone" },
+      { id: "in-club", created_at: NOW, project: "club", reasoning_effort: "high" },
+      { id: "own", created_at: NOW, project: "club", chat_model: "anthropic:one" },
+      { id: "in-plain", created_at: NOW, project: "plain" },
+      { id: "loose", created_at: NOW },
+      { id: "lost", created_at: NOW, project: "gone" },
     ];
     expect(["in-club", "own", "in-plain", "loose", "lost"].map((id) => threadChoiceOf(records, id, projects))).toStrictEqual([
       { model: "anthropic:fable", effort: "high" }, { model: "anthropic:one" }, {}, {}, {},
@@ -760,7 +760,7 @@ describe("thread reasoning effort", () => {
     const data = join(mkdtempSync(testTmp("shore-thread-effort-")), "data");
     await createThread(data, "ada", "side", NOW, { chat_model: "anthropic:one" });
     const set = await setThreadEffort(data, "ada", "side", "high", NOW);
-    expect(set.threads.find((thread) => thread.id === "side")).toStrictEqual({ id: "side", created_at: NOW, compaction: false, chat_model: "anthropic:one", reasoning_effort: "high" });
+    expect(set.threads.find((thread) => thread.id === "side")).toStrictEqual({ id: "side", created_at: NOW, chat_model: "anthropic:one", reasoning_effort: "high" });
     await setThreadEffort(data, "ada", "main", "low", NOW);
     expect([await threadChatChoice(data, "ada", "side"), await threadChatChoice(data, "ada", "main"), await threadChatModel(data, "ada", "side"), await threadChatModel(data, "ada", "main")]).toStrictEqual([
       { model: "anthropic:one", effort: "high" }, { effort: "low" }, "anthropic:one", undefined,
@@ -771,31 +771,25 @@ describe("thread reasoning effort", () => {
   });
 });
 
-describe("thread compaction setting", () => {
-  test("a thread's choice can change after it was made", async () => {
-    const data = join(mkdtempSync(testTmp("shore-thread-compaction-")), "data");
+describe("a threads file from an older Shore", () => {
+  test("loads with the compaction switch its threads had, which is gone once the file is written again", async () => {
+    const data = join(mkdtempSync(testTmp("shore-old-compaction-")), "data");
     const now = "2026-11-03T00:00:00.000Z";
-    await createThread(data, "ada", "side", now);
-    const compacts = async (id: string): Promise<boolean | undefined> => (await readThreadsIndex(data, "ada"))?.threads.find((thread) => thread.id === id)?.compaction;
-    expect(await compacts("side")).toBe(false);
-    await setThreadCompaction(data, "ada", "side", true, now);
-    expect(await compacts("side")).toBe(true);
-    await setThreadCompaction(data, "ada", "side", false, now);
-    expect(await compacts("side")).toBe(false);
+    await writeThreadsIndex(data, "ada", { version: 1, threads: [{ id: "main", created_at: now, compaction: true }, { id: "side", created_at: now, compaction: false }] } as unknown as ThreadsIndex);
+    expect((await readThreadsIndex(data, "ada"))?.threads).toEqual([{ id: "main", created_at: now }, { id: "side", created_at: now }]);
+    await setThreadPinned(data, "ada", "side", true, now);
+    expect(JSON.stringify(await readThreadsIndex(data, "ada"))).not.toContain("compaction");
   });
 
-  test("an own-time thread kept from an older Shore is a thread like any other: it can compact and be archived", async () => {
+  test("an own-time thread kept from an older Shore is a thread like any other, and can be archived", async () => {
     const data = join(mkdtempSync(testTmp("shore-old-own-thread-")), "data");
     const now = "2026-11-03T00:00:00.000Z";
     const old = {
       version: 1 as const, home: "main", heartbeat: "own-time",
-      threads: [{ id: "main", created_at: now, compaction: true }, { id: "own-time", label: "Own time", created_at: now, compaction: false }],
+      threads: [{ id: "main", created_at: now }, { id: "own-time", label: "Own time", created_at: now }],
     };
     await writeThreadsIndex(data, "ada", old);
     mkdirSync(threadDataDir(data, "ada", "own-time"), { recursive: true });
-
-    const compacting = await setThreadCompaction(data, "ada", "own-time", true, now);
-    expect(compacting.threads.find((thread) => thread.id === "own-time")).toEqual({ id: "own-time", label: "Own time", created_at: now, compaction: true });
 
     const without = await archiveThread(data, "ada", "own-time");
     expect(without.threads.map((thread) => [thread.id, thread.archived !== undefined])).toEqual([["main", false], ["own-time", true]]);
@@ -827,9 +821,9 @@ describe("the thread a character is found in when none is chosen", () => {
     const data = join(mkdtempSync(testTmp("shore-latest-thread-")), "data");
     expect([latestThread(data, "ada", undefined), await latestThreadOf(data, "ada")]).toEqual(["main", "main"]);
     const threads: ThreadRecord[] = [
-      { id: "first", created_at: "2026-11-02T00:00:00.000Z", compaction: false },
-      { id: "second", created_at: "2026-11-02T00:00:00.000Z", compaction: false },
-      { id: "was-home", created_at: "2026-11-01T00:00:00.000Z", compaction: false },
+      { id: "first", created_at: "2026-11-02T00:00:00.000Z" },
+      { id: "second", created_at: "2026-11-02T00:00:00.000Z" },
+      { id: "was-home", created_at: "2026-11-01T00:00:00.000Z" },
     ];
     const old = { version: 1 as const, home: "was-home", threads };
     await writeThreadsIndex(data, "ada", old);

@@ -9,10 +9,8 @@ const app = useApp();
 
 const settle = async () => { await acting(() => Bun.sleep(5)); };
 
-const HOME: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, current: true };
-const SIDE: ThreadView = { id: "side", created_at: "2026-11-02T00:00:00Z", compaction: false, current: false };
-
-const answered = (name: string) => (request: Record<string, unknown>) => request["name"] === name ? LISTING : undefined;
+const HOME: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", current: true };
+const SIDE: ThreadView = { id: "side", created_at: "2026-11-02T00:00:00Z", current: false };
 
 const asked = (since: number, name: string) => app.sent(since).filter((request) => request["name"] === name).map((request) => request["args"]);
 
@@ -70,28 +68,6 @@ test("the open thread is marked read when it opens, when the window gets focus, 
   await reply(5);
   await acting(() => { window.dispatchEvent(new Event("focus")); document.dispatchEvent(new Event("visibilitychange")); });
   expect(marked(), "nothing is marked once the chat is closed").toEqual([minute(0), minute(1), minute(2), minute(3)]);
-});
-
-test("a thread's settings show whether it compacts or trims when it gets long, and saving a change sends it", async () => {
-  app.answer(answered("thread_compaction"));
-  const { ThreadDialogs } = await import("../../src/browser/chat/thread_dialogs.tsx");
-  const { chromeOf } = await import("../../src/browser/chrome.ts");
-  const state = { ...chromeOf(undefined, app.state().workspace.getSnapshot()), threads: [HOME, SIDE] };
-  const choice = () => [...document.body.querySelectorAll("select")].find((select) => (select.closest("label")?.textContent ?? "").startsWith("Compact older turns"));
-
-  const compacting = await mount(<ThreadDialogs state={state} request={{ kind: "settings", thread: "story" }} close={() => {}} />);
-  expect(choice()?.value).toBe("compact");
-  await compacting.unmount();
-
-  const trimming = await mount(<ThreadDialogs state={state} request={{ kind: "settings", thread: "side" }} close={() => {}} />);
-  expect(choice()?.value).toBe("trim");
-  const since = app.socket().sent.length;
-  await type(choice(), "compact");
-  expect(choice()?.value).toBe("compact");
-  await click(button(document.body, "Save"));
-  await settle();
-  expect(asked(since, "thread_compaction")).toEqual([{ name: "side", compaction: true }]);
-  await trimming.unmount();
 });
 
 test("the palette opens the reasoning effort menu in the chat from wherever the user is", async () => {
@@ -214,7 +190,7 @@ test("a thread's settings open on what the thread has, save nothing that wasn't 
   await quiet();
 });
 
-test("saving a thread's settings sends each change: a cleared label, compacting instead of trimming, and going back to the default model", async () => {
+test("saving a thread's settings sends each change: a cleared label, and going back to the default model", async () => {
   app.answer((request) => String(request["name"]).startsWith("thread_") ? LISTING : undefined);
   const { ThreadDialogs } = await import("../../src/browser/chat/thread_dialogs.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
@@ -224,7 +200,6 @@ test("saving a thread's settings sends each change: a cleared label, compacting 
   const view = await mount(<ThreadDialogs state={state} request={{ kind: "settings", thread: "kept" }} close={() => {}} />);
   const since = app.socket().sent.length;
   await type(field(document.body, "Label"), "  ");
-  await type(field(document.body, "Compact older turns"), "compact");
   await click(document.body.querySelector(".thread-model"));
   await click(button(document.body, "Use ada’s default"));
   await click(button(document.body, "Save"));
@@ -232,7 +207,6 @@ test("saving a thread's settings sends each change: a cleared label, compacting 
 
   expect(app.sent(since).filter((request) => String(request["name"]).startsWith("thread_")).map((request) => [request["name"], request["args"]])).toEqual([
     ["thread_label", { name: "kept", label: null }],
-    ["thread_compaction", { name: "kept", compaction: true }],
     ["thread_model", { name: "kept", model: null }],
   ]);
   await view.unmount();

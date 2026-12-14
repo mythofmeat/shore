@@ -22,6 +22,7 @@ async function fixture(characters: string[] = ["ada", "bee"]) {
         Promise.resolve({
           messages: [],
           previousSegment: null,
+          handover: null,
           config: { active_model: "test:model" },
           selectedCharacter: selected,
           selectedThread: null,

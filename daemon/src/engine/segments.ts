@@ -19,12 +19,16 @@ export type { SegmentRecord } from "./history_store.ts";
 export interface PriorContext {
   archived: boolean;
   lastAt?: string | undefined;
+  handover?: string | undefined;
 }
 
 export const NO_PRIOR_CONTEXT: PriorContext = { archived: false };
 
-export function priorContextOf(latest: SegmentRecord | undefined): PriorContext {
-  return latest === undefined ? NO_PRIOR_CONTEXT : { archived: true, lastAt: latest.last_message_at ?? undefined };
+export function priorContextIn(history: HistoryStore, archive: string): PriorContext {
+  const latest = history.latestEntry(archive);
+  if (latest !== undefined) return { archived: true, lastAt: latest.last_message_at ?? undefined, handover: latest.handover };
+  const handover = history.forkHandover(archive);
+  return handover === undefined ? NO_PRIOR_CONTEXT : { archived: true, handover };
 }
 
 export interface ConversationRef {
@@ -69,7 +73,12 @@ export class SegmentReader {
   }
 
   priorContext(): PriorContext {
-    return priorContextOf(this.latestEntry());
+    return this.history === undefined ? NO_PRIOR_CONTEXT : priorContextIn(this.history, this.character);
+  }
+
+  handoverBefore(index: number): string | undefined {
+    const before = this.entryBefore(index);
+    return before === undefined ? this.history?.forkHandover(this.character) : before.handover;
   }
 
   entry(index: number): SegmentRecord | undefined {
@@ -176,5 +185,6 @@ export function presentSegment(record: SegmentRecord): SegmentSummary {
     note: record.note ?? null,
     memory_before: record.memory_before ?? null,
     memory_after: record.memory_after ?? null,
+    handover: record.handover ?? null,
   };
 }

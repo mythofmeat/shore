@@ -152,7 +152,7 @@ test("a reply goes with its sessions, their stored transcripts and Claude Code's
   expect(result).toStrictEqual({
     threads: [{ thread: "main", deleted: ["r2", "r2t", "r2b"], segment: null }],
     removed: { messages: 4, sessions: 2, transcript_entries: 4, claude_code_files: 6, captures: 6, pictures: 0, commits: 0 },
-    pushed: [], moved: [], readers: [],
+    pushed: [], moved: [], readers: [], handovers: [],
   });
   expect(main.engine.messages().map((message) => message.msg_id)).toEqual(["u1", "r1", "u2", "u3"]);
   expect(garden.engine.messages().map((message) => message.msg_id)).toEqual(["g1"]);
@@ -217,6 +217,33 @@ test("a whole segment is emptied and kept out of search, and a rollback takes ev
   read.close();
   expect(garden.engine.messages().map((message) => message.msg_id)).toEqual(["g1", "g2"]);
   expect(withStorage(w.data, (db) => db.query("SELECT thread, attempt FROM reply_marks ORDER BY id").all())).toEqual([{ thread: "garden", attempt: "at_p2" }]);
+});
+
+test("a purge names the handovers written since the earliest it took in each thread, a segment it thins keeps its own, and one it empties loses it", async () => {
+  const w = await world();
+  const store = HistoryStore.open(join(w.data, HISTORY_DB_FILE));
+  const handed = (at: number) => ({ file: "0", compacted_at: minute(at), handover: `as of ${String(at)}` });
+  store.putSegment("ada", 0, handed(10), [user("o1", 0, "old"), reply("o2", 1, "older")]);
+  store.putSegment("ada", 1, handed(20), [user("o3", 12, "new"), reply("o4", 13, "newer"), user("o5", 14, "newest"), reply("o6", 15, "last")]);
+  store.putSegment("ada", 2, { file: "0", compacted_at: minute(22) }, [user("o7", 21, "bare")]);
+  store.putSegment("ada/side", 0, handed(40), []);
+  store.putSegment("ada/garden", 0, handed(60), [user("p1", 50, "plant"), reply("p2", 51, "planted")]);
+  try {
+    const main = fake("main", [user("u1", 30, "hello"), reply("r1", 31, "hi")], w.data);
+    const garden = fake("garden", [user("g1", 70, "rain"), reply("g2", 71, "wet")], w.data);
+    const side = fake("side", [user("s1", 40, "then"), reply("s2", 80, "after")], w.data);
+    expect((await purge(w.ctx(side, [side]), { refs: ["s1"] })).handovers, "one written at that very time may tell of it").toEqual([{ thread: "side", segment: 0 }]);
+    const handovers = async (args: Parameters<typeof purge>[1]) => (await purge(w.ctx(main, [main, garden]), args)).handovers;
+    expect(await handovers({ refs: ["r1"] })).toEqual([]);
+    expect(await handovers({ since: minute(14) })).toEqual([{ thread: "main", segment: 1 }]);
+    expect(store.entries("ada").map((entry) => entry.handover)).toEqual(["as of 10", "as of 20", undefined]);
+    expect(store.readSegment("ada/garden", 0)).toEqual([]);
+    expect(store.entry("ada/garden", 0)?.handover).toBeUndefined();
+    expect(await handovers({ segment: 0 })).toEqual([{ thread: "main", segment: 1 }]);
+    expect(store.entry("ada", 0)?.handover).toBeUndefined();
+  } finally {
+    store.close();
+  }
 });
 
 test("a purge needs exactly one of references, a segment or a time, and something there to purge", async () => {

@@ -177,6 +177,7 @@ export async function prepareChatContext(
     sections,
     has_prior_context: params.prior.archived,
     archived_last_at: params.prior.lastAt,
+    handover: params.prior.handover,
     messages,
     max_context_tokens: resolved.maxContextTokens,
     max_output_tokens: resolved.maxOutputTokens,
@@ -228,7 +229,7 @@ export async function buildChatShapeRequestFromDisk(
     activeConversation?: boolean;
     env?: NodeJS.ProcessEnv;
   } = {},
-): Promise<BuiltRequest & { messageBudget: number; sent: SentMessage[] }> {
+): Promise<BuiltRequest & { sent: SentMessage[] }> {
   const prepared = await prepareChatContext({
     ...(options.thread === undefined ? {} : { thread: options.thread }),
     character,
@@ -261,7 +262,6 @@ export async function buildChatShapeRequestFromDisk(
       },
       options.env,
     ),
-    messageBudget: prepared.prompt.messageBudget,
     sent: prepared.sent,
   };
 }

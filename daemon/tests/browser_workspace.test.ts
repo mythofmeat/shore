@@ -11,10 +11,10 @@ import { required } from "../src/util/required.ts";
 const message = (id: string, extra: Partial<Message> = {}): Message => ({ msg_id: id, role: "assistant", content: id, images: [], content_blocks: [], timestamp: "2026-11-10T00:00:00Z", ...extra });
 const project = (id: string): ProjectView => ({ id, name: id, files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user", history: [] });
 const alarm = (id: number): AlarmView => ({ id, at: "2026-11-02T00:00:00Z", note: `Note ${String(id)}`, created_at: "2026-11-01T00:00:00Z", created_by: "character" });
-const thread = (id: string, extra: Partial<ThreadView> = {}): ThreadView => ({ id, created_at: "2026-11-01T00:00:00Z", compaction: true, current: id === "main", ...extra });
-const segment = (index: number): SegmentSummary => ({ index, first_message_at: null, last_message_at: null, compacted_at: "2026-11-01T00:00:00Z", turn_count: 2, excluded: false, label: null, note: null, memory_before: null, memory_after: null });
+const thread = (id: string, extra: Partial<ThreadView> = {}): ThreadView => ({ id, created_at: "2026-11-01T00:00:00Z", current: id === "main", ...extra });
+const segment = (index: number): SegmentSummary => ({ index, first_message_at: null, last_message_at: null, compacted_at: "2026-11-01T00:00:00Z", turn_count: 2, excluded: false, label: null, note: null, memory_before: null, memory_after: null, handover: null });
 const listing = (threads: ThreadView[], extra: Partial<ThreadListing> = {}): ThreadListing => ({ character: "ada", threads, current: "main", ...extra });
-const page = (messages: Message[], index: number | null, extra: Record<string, unknown> = {}) => ({ messages, cursor: 0, next_before: 7, has_more_before: true, total_turns: 9, segment: index === null ? null : segment(index), previous_segment: index === null || index === 0 ? null : segment(index - 1), next_segment: index === null ? null : segment(index + 1), ...extra });
+const page = (messages: Message[], index: number | null, extra: Record<string, unknown> = {}) => ({ messages, cursor: 0, next_before: 7, has_more_before: true, total_turns: 9, handover: null, segment: index === null ? null : segment(index), previous_segment: index === null || index === 0 ? null : segment(index - 1), next_segment: index === null ? null : segment(index + 1), ...extra });
 const history = (extra: Record<string, unknown> = {}): ServerMessage => ({ type: "history", messages: [], config: { model: "opus" }, revision: 1, selected_character: "ada", selected_thread: "main", ...extra });
 const descriptor = (name: string, effects: OperationDescriptor["effects"]): OperationDescriptor => ({ name, label: name, category: "Conversation", scope: "selection", prerequisites: [], effects, confirmation: "none", fields: {}, input: {}, output: {} });
 const MESSAGE: BrowserRequest = { type: "message", text: "hi", stream: true, images: [] };
@@ -185,7 +185,7 @@ describe("the workspace", () => {
     link.setStatus("signed_out");
     expect(link.state()).toMatchObject({
       error: "", messages: [], metadata: {}, config: {}, media: [], mediaLimited: false, activity: [], operations: [], requests: [], threads: [], characters: [], uncertain: [],
-      previousSegment: null, segmentView: null, opening: null, status: "signed_out", allThreads: [], halt: null,
+      previousSegment: null, handover: null, segmentView: null, opening: null, status: "signed_out", allThreads: [], halt: null,
     });
   });
 
@@ -1193,10 +1193,10 @@ describe("older segments", () => {
     await link.workspace.openSegment(3);
     expect(link.named("history_page")[0]?.args).toEqual({ segment: 3, turns: SEGMENT_PAGE_TURNS });
     expect(SEGMENT_PAGE_TURNS).toBe(32);
-    expect(link.state().segmentView).toEqual({ segment: segment(3), previous: segment(2), next: segment(4), messages: [message("old")], before: 7, hasEarlier: true, seenLive: "m_2" });
+    expect(link.state().segmentView).toEqual({ segment: segment(3), previous: segment(2), next: segment(4), messages: [message("old")], handover: null, before: 7, hasEarlier: true, seenLive: "m_2" });
     const empty = rig({ history_page: () => page([], 0, { has_more_before: false, next_before: 0 }) });
     await empty.workspace.openSegment(0);
-    expect(empty.state().segmentView).toEqual({ segment: segment(0), previous: null, next: segment(1), messages: [], before: 0, hasEarlier: false, seenLive: null });
+    expect(empty.state().segmentView).toEqual({ segment: segment(0), previous: null, next: segment(1), messages: [], handover: null, before: 0, hasEarlier: false, seenLive: null });
     const missing = rig({ history_page: () => page([], null) });
     await missing.workspace.openSegment(9);
     expect(missing.state().segmentView).toBeNull();

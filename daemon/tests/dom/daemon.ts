@@ -10,7 +10,7 @@ export const HOLD = Symbol("the daemon has not answered yet");
 
 export const HELLO = { type: "hello", v: 1, server_name: "shore", characters: [{ name: "ada" }] };
 export const HISTORY = { type: "history", messages: [], config: {}, revision: 1, selected_character: "ada", selected_thread: "story" };
-export const LISTING = { character: "ada", threads: [{ id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, current: true }], current: "story" };
+export const LISTING = { character: "ada", threads: [{ id: "story", created_at: "2026-11-01T00:00:00Z", current: true }], current: "story" };
 
 export function catalogue(request: Record<string, unknown>): unknown {
   switch (request["name"]) {
@@ -21,7 +21,7 @@ export function catalogue(request: Record<string, unknown>): unknown {
     case "list_projects": return { character: "ada", projects: [] };
     case "list_alarms": return { character: "ada", alarms: [] };
     case "halt": return { halted: false };
-    case "context_use": return { thread: "story", mode: "compaction", turns: 0, min_turns: 0, max_turns: 0, max_context_tokens: 0, message_tokens: 0, trim_at: 100_000 };
+    case "context_use": return { thread: "story", turns: 0, message_tokens: 0, message_budget: 100_000, room: "enough" };
     default: return undefined;
   }
 }

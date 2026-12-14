@@ -29,7 +29,7 @@ function sent(daemon: StandIn): unknown[][] {
 function segment(index: number, more: Partial<SegmentSummary> = {}): SegmentSummary {
   return {
     index, first_message_at: null, last_message_at: null, compacted_at: "2026-11-01T10:00:00Z",
-    turn_count: 2, excluded: false, label: null, note: null, memory_before: null, memory_after: null, ...more,
+    turn_count: 2, excluded: false, label: null, note: null, memory_before: null, memory_after: null, handover: null, ...more,
   };
 }
 
@@ -144,9 +144,9 @@ describe("segments find", () => {
 describe("the segments listing", () => {
   test("each segment says how its memory moved", async () => {
     const daemon = answering(() => listing([
-      segment(0, { memory_after: "a1" }),
-      segment(1, { memory_before: "a1", memory_after: "b2" }),
-      segment(2, { memory_before: "b2", memory_after: "b2" }),
+      segment(0, { memory_after: "a1", handover: null }),
+      segment(1, { memory_before: "a1", memory_after: "b2", handover: null }),
+      segment(2, { memory_before: "b2", memory_after: "b2", handover: null }),
       segment(3),
       segment(4, { memory_before: "c3" }),
     ]));
@@ -227,19 +227,35 @@ describe("a segment shown with its messages", () => {
 
 describe("compact", () => {
   test("says what it archived and kept, in turns", async () => {
-    const daemon = answering((call) => rotated(call.body["keep_turns"] === 0));
+    const daemon = answering((call) => rotated(call.body["dry_run"] === true));
     expect((await daemon.run(["compact"])).stdout).toBe("Compacted 30 turns and kept the last 8 turns\n");
-    expect((await daemon.run(["compact", "0"])).stdout).toBe("Would compact 30 turns and keep the last 8 turns\n");
+    expect((await daemon.run(["compact", "0", "--dry-run"])).stdout).toBe("Would compact 30 turns and keep the last 8 turns\n");
+    expect(compactText(PLAIN, { ...rotated(false), retained_turns: 0 } as never)).toBe("Compacted 30 turns and kept none\n");
   });
 
-  test("sends how many turns to keep, when given", async () => {
+  test("on a terminal says who is being waited for, and not for a dry run, which asks nobody", async () => {
+    const daemon = answering((call) => rotated(call.body["dry_run"] === true));
+    const told = async (argv: string[], errTerminal: boolean) => (await daemon.run(argv, { errTerminal })).stderr;
+    expect([await told(["compact"], true), await told(["compact"], false), await told(["compact", "--dry-run"], true)]).toEqual(["Waiting for ada to write the handover…\n", "", ""]);
+  });
+
+  test("a changed handover reads as the handover it now is, and a cleared one as nothing", () => {
+    const result = { character: "ada", thread: "main", action: "handover", index: 2 } as const;
+    expect([segmentsText(PLAIN, { ...result, handover: "The lamp is lit." }), segmentsText(PLAIN, { ...result, handover: null })]).toEqual(["The lamp is lit.\n", ""]);
+  });
+
+  test("shows the handover it left, with how to change it", async () => {
+    const daemon = answering(() => ({ ...rotated(false), handover: "The lamp is lit.\n\nMara will look at the door." }));
+    expect((await daemon.run(["compact"])).stdout).toBe(`Compacted 30 turns and kept the last 8 turns\n\n── handover ${"─".repeat(68)}\nThe lamp is lit.\n\nMara will look at the door.\n\n  \`shore handover --edit\` changes it\n`);
+  });
+
+  test("sends how many turns to keep, what the handover should focus on and whether to only look, when given", async () => {
     const daemon = answering(() => rotated(false));
-    for (const argv of [["compact"], ["compact", "0"], ["compact", "8"]]) await daemon.run(argv);
-    expect(sent(daemon)).toEqual([["compact", {}], ["compact", { keep_turns: 0 }], ["compact", { keep_turns: 8 }]]);
+    for (const argv of [["compact"], ["compact", "0"], ["compact", "8", "--focus", "the lamp"], ["compact", "--dry-run"]]) await daemon.run(argv);
+    expect(sent(daemon)).toEqual([["compact", {}], ["compact", { keep_turns: 0 }], ["compact", { keep_turns: 8, focus: "the lamp" }], ["compact", { dry_run: true }]]);
   });
 
-  test("is one line, and --json prints what the daemon sent", async () => {
-    expect(compactText(rotated(false) as never)).toBe("Compacted 30 turns and kept the last 8 turns\n");
+  test("--json prints what the daemon sent", async () => {
     const daemon = answering(() => rotated(true));
     const ran = await daemon.run(["compact", "--json"]);
     expect([ran.code, JSON.parse(ran.stdout)]).toEqual([0, rotated(true)]);

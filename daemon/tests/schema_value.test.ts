@@ -20,7 +20,7 @@ const literal = (key: string, raw: string): string => {
 
 describe("a value set as text", () => {
   test("for a yes-or-no setting is true or false in any of the usual words, and anything else is refused", () => {
-    expect([" Yes ", "off", "1", "maybe"].map((raw) => literal("compaction.enabled", raw))).toEqual([
+    expect([" Yes ", "off", "1", "maybe"].map((raw) => literal("compaction.label_segments", raw))).toEqual([
       "true", "false", "true", 'SchemaValueError: expected true or false, got "maybe"',
     ]);
   });
@@ -58,6 +58,6 @@ describe("a value set as text", () => {
       "SchemaValueError: `chat` is a table; set its individual fields instead",
       "SchemaValueError: `providers.x.keys` is a list of table; set its individual fields instead",
     ]);
-    expect(() => schemaValueLiteral({ ...entry("compaction.enabled"), kind: "unknown", type: "value" }, "x")).toThrow("`compaction.enabled` is a value and cannot be set as text");
+    expect(() => schemaValueLiteral({ ...entry("compaction.label_segments"), kind: "unknown", type: "value" }, "x")).toThrow("`compaction.label_segments` is a value and cannot be set as text");
   });
 });

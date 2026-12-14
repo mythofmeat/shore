@@ -17,7 +17,6 @@ export const CreateThreadArgs = Type.Object({
   auto_label: Type.Optional(Nullable(Type.Boolean())),
   project: Type.Optional(Nullable(Type.String())),
   model: Type.Optional(Nullable(Type.String())),
-  compaction: Type.Optional(Nullable(Type.Boolean())),
 }, { additionalProperties: false });
 export type CreateThreadArgs = Static<typeof CreateThreadArgs>;
 
@@ -56,6 +55,7 @@ export const ThreadPromptView = Type.Object({
   thread: Type.String(),
   parts: Type.Array(Ref(ThreadPromptPart)),
   pins: Type.Array(Ref(ThreadPinStatus)),
+  handover: Nullable(Type.String()),
 });
 export type ThreadPromptView = Static<typeof ThreadPromptView>;
 
@@ -75,7 +75,6 @@ export const ThreadView = Type.Object({
   last_active: Omittable(Type.String()),
   chat_model: Omittable(Type.String()),
   reasoning_effort: Omittable(Type.String()),
-  compaction: Type.Boolean(),
   pinned: Omittable(Type.String()),
   wake: Omittable(Ref(ThreadWakeView)),
   quiet: Omittable(Type.Boolean()),
@@ -95,19 +94,16 @@ export type CharacterThreads = Static<typeof CharacterThreads>;
 export const AllThreads = Type.Object({ characters: Type.Array(Ref(CharacterThreads)) });
 export type AllThreads = Static<typeof AllThreads>;
 
-export const ContextLimitMode = Enum(["compaction", "trim", "off"]);
-export type ContextLimitMode = Static<typeof ContextLimitMode>;
+export const ThreadRoomLeft = Enum(["enough", "little", "none"]);
+export type ThreadRoomLeft = Static<typeof ThreadRoomLeft>;
 
 export const ThreadContextUse = Type.Object({
   thread: Type.String(),
-  mode: Ref(ContextLimitMode),
   turns: U64(),
-  min_turns: U64(),
-  max_turns: U64(),
   context_tokens: Omittable(U64()),
-  max_context_tokens: U64(),
   message_tokens: U64(),
-  trim_at: U64(),
+  message_budget: U64(),
+  room: Ref(ThreadRoomLeft),
 });
 export type ThreadContextUse = Static<typeof ThreadContextUse>;
 
@@ -119,9 +115,6 @@ export const ThreadProjectArgs = Type.Object({
   project: Type.Optional(Nullable(Type.String())),
 }, { additionalProperties: false });
 export type ThreadProjectArgs = Static<typeof ThreadProjectArgs>;
-
-export const ThreadCompactionArgs = Type.Object({ name: Type.String(), compaction: Type.Boolean() }, { additionalProperties: false });
-export type ThreadCompactionArgs = Static<typeof ThreadCompactionArgs>;
 
 export const ThreadModelArgs = Type.Object({
   name: Type.String(),

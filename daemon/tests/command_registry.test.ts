@@ -65,8 +65,8 @@ describe("the operations offered", () => {
     const field = (name: string, key: string): Record<string, unknown> => (operations.get(name)?.fields as Record<string, Record<string, unknown>> | undefined)?.[key] ?? {};
     expect([
       field("segments", "value")["multiline"], field("config", "value")["multiline"], field("edit", "content")["multiline"], field("inject_system", "text")["multiline"],
-      field("create_project", "instructions")["multiline"], field("edit_project", "instructions")["multiline"],
-    ]).toEqual([true, true, true, true, true, true]);
+      field("create_project", "instructions")["multiline"], field("edit_project", "instructions")["multiline"], field("compact", "focus")["multiline"],
+    ]).toEqual([true, true, true, true, true, true, true]);
     expect([field("add_credential", "secret")["secret"], field("update_credential", "secret")["secret"], field("finish_sign_in", "code")["secret"]]).toEqual([true, true, true]);
     expect([operations.get("run_tool")?.policies, operations.get("add_credential")?.policies]).toEqual([
       [{ condition: { kind: "equals", field: "describe", value: true }, effects: ["read"], confirmation: "none" }],

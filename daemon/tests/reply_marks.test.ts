@@ -131,7 +131,7 @@ async function world(rounds: Round[], options: { tools?: string[]; history?: Mes
     registry: {
       getOrCreate: async () => generation,
       effectiveConfig: () => config,
-      listThreads: () => [{ id: "main", created_at: "2026-09-03T00:00:00.000Z", compaction: true }],
+      listThreads: () => [{ id: "main", created_at: "2026-09-03T00:00:00.000Z" }],
     },
     dataDir: dirs.data,
     ledgerPath,
@@ -144,7 +144,6 @@ async function world(rounds: Round[], options: { tools?: string[]; history?: Mes
     diagnostics: { key_fallbacks: { push: () => {} } },
     emitEvent: () => {},
     mcpRegistry: { toolDefsFiltered: () => [], call: async () => undefined },
-    compaction: { run: async () => ({ kind: "completed", retained: 0 }), applyDeferredEdits: async () => {} },
     newlyCrossedUsageBudgetWarnings: async () => [],
     newlyCrossedPlanLimitWarnings: async () => [],
     now: () => NOW,

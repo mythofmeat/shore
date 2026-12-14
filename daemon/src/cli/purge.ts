@@ -1,6 +1,6 @@
 import { pushUndo } from "../commands/purge_undo.ts";
 import type { OperationInput } from "../operations/types.ts";
-import type { PurgeCommit, Purged, PurgeReader, PurgeRemoved } from "../protocol/operations.ts";
+import type { PurgeCommit, Purged, PurgeHandover, PurgeReader, PurgeRemoved } from "../protocol/operations.ts";
 import { screenOf, type Screen } from "./drawing.ts";
 import { connect } from "./session.ts";
 import { flag, list, text, type Invocation } from "./spec.ts";
@@ -37,6 +37,10 @@ function readerLine(reader: PurgeReader): string {
   return `  ${reader.thread}  ${at === undefined ? reader.at : clock(at)}  ${reader.msg_id}  ${reader.tool}, ${MATCHED[reader.matched]}\n`;
 }
 
+function handoverLine({ thread, segment }: PurgeHandover): string {
+  return `  ${thread}  shore -t ${thread} handover --segment ${String(segment)} --edit\n`;
+}
+
 export function purgedText(screen: Screen, data: Purged): string {
   const lines = data.threads.filter((each) => each.deleted.length > 0).map((each) => {
     const where = each.segment === null ? `"${each.thread}"` : `segment ${String(each.segment)} of "${each.thread}"`;
@@ -49,6 +53,7 @@ export function purgedText(screen: Screen, data: Purged): string {
   if (data.pushed.length > 0) lines.push(section(screen, "Pushed, so left in place", "the command under each takes it off the remote"), ...data.pushed.map(pushedLines));
   if (data.moved.length > 0) lines.push(section(screen, "Changed since, so left in place"), ...data.moved.map(commitLine));
   if (data.readers.length > 0) lines.push(section(screen, "Later turns that read it"), ...data.readers.map(readerLine));
+  if (data.handovers.length > 0) lines.push(section(screen, "Handovers written since", "they may still tell of what was purged"), ...data.handovers.map(handoverLine));
   return lines.join("");
 }
 

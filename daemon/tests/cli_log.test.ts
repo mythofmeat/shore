@@ -58,13 +58,13 @@ function conversation(): Record<string, unknown>[] {
 }
 
 function page(messages: unknown[], moreBefore: boolean, more: Record<string, unknown> = {}): Record<string, unknown> {
-  return { messages, cursor: 0, next_before: 0, has_more_before: moreBefore, total_turns: 30, segment: null, previous_segment: null, next_segment: null, ...more };
+  return { messages, cursor: 0, next_before: 0, has_more_before: moreBefore, total_turns: 30, handover: null, segment: null, previous_segment: null, next_segment: null, ...more };
 }
 
 const rule = (head: string): string => `${head}${"─".repeat(Math.max(80 - Array.from(head).length, 0))}`;
 
 function segment(index: number, label: string | null, first: string | null, last: string | null, turns = 30, excluded = true): SegmentSummary {
-  return { index, first_message_at: first, last_message_at: last, compacted_at: "2019-11-04T00:00:00Z", turn_count: turns, excluded, label, note: null, memory_before: null, memory_after: null };
+  return { index, first_message_at: first, last_message_at: last, compacted_at: "2019-11-04T00:00:00Z", turn_count: turns, excluded, label, note: null, memory_before: null, memory_after: null, handover: null };
 }
 
 describe("the log", () => {
@@ -308,6 +308,30 @@ describe("the log", () => {
       "",
       "",
     ].join("\n"));
+  });
+
+  test("the handover a conversation opens with comes before its first message, not on a later page, and the one a segment was closed with after its last", async () => {
+    const lines = async (data: unknown, args: string[], env = {}) => (await asked(data, ["log", ...args], env)).stdout.split("\n").filter((line) => line !== "");
+    const first = conversation().slice(0, 1);
+    const opened = { handover: "The lamp is lit." };
+    expect(await lines(page(first, false, opened), [])).toEqual([
+      "--- current context · 30 turns · since Nov 23 09:58 ---", "--- handover from before this ---", "The lamp is lit.", "you [09:58]:", "Is the lamp lit?",
+    ]);
+    expect((await lines(page(first, true, opened), [])).filter((line) => line.includes("lamp is lit"))).toEqual([]);
+    const closed = { ...opened, segment: { ...segment(4, null, null, null, 1, false), handover: "The lamp went out." } };
+    expect(await lines(page(first, false, closed), ["-s", "4"])).toEqual([
+      "--- segment 4 · 1 turn ---", "--- handover from before this ---", "The lamp is lit.", "you [09:58]:", "Is the lamp lit?",
+      "--- handover written when this was compacted ---", "The lamp went out.", "--- after this: the current context · shore log ---",
+    ]);
+    const drawn = (await asked(page(first, false, closed), ["log", "-s", "4"], DRAWN)).stdout;
+    expect(drawn).toContain(`${rule("── handover from before this ")}\nThe lamp is lit.\n\n`);
+    expect(drawn).toContain(`${rule("── handover written when this was compacted ")}\nThe lamp went out.\n\nafter this: `);
+  });
+
+  test("following along shows the handover when the thread is compacted", async () => {
+    const shown = await followedWith([], [{ ...compacted(5, null), handover: "The lamp is lit." }, { ...compacted(6, null) }, { type: "shutdown" }]);
+    expect(shown.match(/--- handover ---\nThe lamp is lit\.\n\n/g)).toHaveLength(1);
+    expect(shown.match(/handover/g)).toHaveLength(1);
   });
 
   test("a segment is titled with its turns like the current context", async () => {

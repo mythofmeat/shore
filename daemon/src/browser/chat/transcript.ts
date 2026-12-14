@@ -235,5 +235,5 @@ export function regenReplaces(messages: readonly Message[], visible: readonly { 
 }
 
 export function compactionSummary(report: CompactionReport): string {
-  return `Compacted ${String(report.compacted_turns)} turns and kept the last ${String(report.retained_turns)}.`;
+  return `Compacted ${turnCount(report.compacted_turns)} and kept ${report.retained_turns === 0 ? "none" : `the last ${String(report.retained_turns)}`}. The handover is at the top of the thread.`;
 }

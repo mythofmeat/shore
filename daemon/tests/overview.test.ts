@@ -15,7 +15,7 @@ const NOW = Date.parse("2026-11-18T14:30:00.000Z");
 const day = (date: string) => `2026-${date}T00:00:00.000Z`;
 
 function thread(id: string, created: string, extra: Partial<ThreadRecord> = {}): ThreadRecord {
-  return { id, created_at: day(created), compaction: true, ...extra };
+  return { id, created_at: day(created), ...extra };
 }
 
 function project(id: string, name: string, created: string, extra: Partial<ProjectRecord> = {}): ProjectRecord {

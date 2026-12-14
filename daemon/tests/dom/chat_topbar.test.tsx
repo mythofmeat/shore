@@ -10,8 +10,8 @@ const app = useApp();
 
 const settle = async () => { await acting(() => Bun.sleep(5)); };
 
-const HOME: ThreadView = { id: "story", label: "Our story", created_at: "2026-11-01T00:00:00Z", compaction: true, current: true };
-const SIDE: ThreadView = { id: "side", label: "By the lamp", created_at: "2026-11-02T00:00:00Z", compaction: true, current: false };
+const HOME: ThreadView = { id: "story", label: "Our story", created_at: "2026-11-01T00:00:00Z", current: true };
+const SIDE: ThreadView = { id: "side", label: "By the lamp", created_at: "2026-11-02T00:00:00Z", current: false };
 const PICTURE = { mime_type: "image/png", data: "YWRh" };
 
 async function chrome(over: Partial<ChromeSnapshot> = {}): Promise<ChromeSnapshot> {
@@ -89,7 +89,7 @@ test("the thread menu leaves redoing a reply to the reply itself, with a reply t
   const said = (id: string, role: string, revision: number) => ({ type: "history", messages: [{ msg_id: id, role, content: "hi", content_blocks: [], timestamp: "2026-11-27T10:00:00.000Z", images: [] }], config: {}, revision, selected_character: "ada", selected_thread: "side" });
   const labels = async (view: Awaited<ReturnType<typeof chat>>) => (await view.menu()).map(([label]) => label);
   const view = await chat(await chrome({ thread: "side" }));
-  const offered = ["Thread settings…", "Images…", "Compact context…", "Fork…", "Roll back…", "Pin", "Rename…", "Move to project…", "Archive…"];
+  const offered = ["Thread settings…", "Images…", "Compact…", "Fork…", "Roll back…", "Pin", "Rename…", "Move to project…", "Archive…"];
   expect(await labels(view)).toEqual(offered);
   await acting(() => { app.socket().receive(said("m_reply", "assistant", 51)); });
   expect(await labels(view)).toEqual(offered);
@@ -116,6 +116,15 @@ test("an archived thread opens to read, with a notice that unarchives it, a note
   expect([button(view.host, "Unarchive").disabled, (await view.menu()).find(([label]) => label === "Unarchive")?.[1]]).toEqual([true, true]);
   await view.rerender(await chrome({ thread: "side" }));
   expect([notice(), view.host.querySelector(".composer-note")]).toEqual([null, null]);
+});
+
+test("a full thread asks to be compacted, unless it is archived and nothing can be written in it", async () => {
+  app.answer((request) => request["name"] === "context_use" ? { thread: "side", turns: 12, message_tokens: 120_000, message_budget: 108_000, room: "none" } : undefined);
+  const view = await chat(await chrome({ thread: "side" }));
+  const asks = () => [...view.host.querySelectorAll(".banner")].filter((banner) => /This thread is full/.test(banner.textContent ?? "")).length;
+  expect(asks()).toBe(1);
+  await view.rerender(await chrome({ thread: "side", threads: [HOME, { ...SIDE, archived: "2026-11-27T10:00:00Z" }] }));
+  expect(asks()).toBe(0);
 });
 
 test("the thread menu pins the open thread or unpins it, renames it and moves it to a project, and offers none of these for an archived thread or one not in the list", async () => {
@@ -173,13 +182,13 @@ test("leaving the conversation lets go of a thread held unread, so coming back t
 });
 
 test("the thread menu waits for the connection, and whichever thread is open can be archived", async () => {
-  const pick = (shown: unknown[][]) => shown.filter(([label]) => ["Thread settings…", "Compact context…", "Fork…", "Roll back…", "Archive…"].includes(String(label)));
+  const pick = (shown: unknown[][]) => shown.filter(([label]) => ["Thread settings…", "Compact…", "Fork…", "Roll back…", "Archive…"].includes(String(label)));
   const view = await chat(await chrome({ thread: "side" }));
-  expect(pick(await view.menu())).toEqual([["Thread settings…", false, false], ["Compact context…", false, false], ["Fork…", false, false], ["Roll back…", false, true], ["Archive…", false, true]]);
+  expect(pick(await view.menu())).toEqual([["Thread settings…", false, false], ["Compact…", false, false], ["Fork…", false, false], ["Roll back…", false, true], ["Archive…", false, true]]);
   await view.rerender(await chrome());
   expect(pick(await view.menu()).at(-1)).toEqual(["Archive…", false, true]);
   await view.rerender(await chrome({ thread: "side", status: "reconnecting" }));
-  expect(pick(await view.menu())).toEqual([["Thread settings…", true, false], ["Compact context…", true, false], ["Fork…", true, false], ["Roll back…", true, true], ["Archive…", true, true]]);
+  expect(pick(await view.menu())).toEqual([["Thread settings…", true, false], ["Compact…", true, false], ["Fork…", true, false], ["Roll back…", true, true], ["Archive…", true, true]]);
 });
 
 test("Roll back… in the thread menu asks for the time to roll back to", async () => {
@@ -206,7 +215,7 @@ test("a dialog asked for from elsewhere opens over the chat, closes when the thr
   await view.rerender(await chrome({ thread: "side" }));
   expect(title()).toBeUndefined();
   await acting(() => { openConversationDialog("compact"); });
-  expect(title()).toBe("Compact context");
+  expect(title()).toBe("Compact this thread");
   await view.rerender(await chrome({ character: "bo", thread: "side" }));
   expect(title()).toBeUndefined();
 
@@ -226,19 +235,19 @@ test("on a phone the topbar leaves the context and usage chips out", async () =>
     await view.unmount();
     return app.sent(since).filter((request) => ["usage", "context_use"].includes(String(request["name"]))).map((request) => [request["name"], request["args"]]);
   };
-  expect(await asked(false)).toEqual([["context_use", {}], ["usage", { budget: true }]]);
-  expect(await asked(true)).toEqual([]);
+  expect(await asked(false)).toEqual([["usage", { budget: true }], ["context_use", {}]]);
+  expect(await asked(true), "how full the thread is still matters, for the notice that it wants compacting").toEqual([["context_use", {}]]);
 });
 
-test("the context chip sits in the topbar, not over the message box, and opens the compact dialog with the thread's limits", async () => {
-  app.answer((request) => request["name"] === "context_use" ? { thread: "side", mode: "trim", turns: 3, min_turns: 4, max_turns: 40, max_context_tokens: 150_000, message_tokens: 150, trim_at: 773_000 } : undefined);
+test("the context chip sits in the topbar, not over the message box, and opens the compact dialog with how full the thread is", async () => {
+  app.answer((request) => request["name"] === "context_use" ? { thread: "side", turns: 3, message_tokens: 150, message_budget: 773_000, room: "enough" } : undefined);
   const view = await chat(await chrome({ thread: "side" }));
-  const chip = view.host.querySelector<HTMLButtonElement>(".topbar button[title$='compacting older turns']");
-  expect([chip?.textContent, view.host.querySelectorAll("button[title$='compacting older turns']").length]).toEqual(["Context 0%", 1]);
+  const chip = view.host.querySelector<HTMLButtonElement>(".topbar button[title$='Compact it…']");
+  expect([chip?.textContent, view.host.querySelectorAll("button[title$='Compact it…']").length]).toEqual(["Context 0%", 1]);
   await click(chip);
   await settle();
   const dialog = document.body.querySelector("dialog");
-  expect([dialog?.querySelector("h2")?.textContent, dialog?.querySelector(".context-limit")?.textContent]).toEqual(["Compact context", "Messages150 of 773k tokens"]);
+  expect([dialog?.querySelector("h2")?.textContent, dialog?.querySelector(".context-limit")?.textContent]).toEqual(["Compact this thread", "Messages150 of 773k tokens"]);
 });
 
 test("with the sidebar closed the topbar offers to open it, as a menu on a phone, and marks unread messages in another thread only", async () => {

@@ -13,7 +13,7 @@ const JPEG = "/9j/4AAQ";
 let revision = Date.now();
 
 const message = (id: string, images: ImageRef[], content_blocks: Message["content_blocks"] = []): Message => ({ msg_id: id, role: "assistant", content: "", content_blocks, images, timestamp: AT });
-const segment = (index: number, label: string | null = null): SegmentSummary => ({ index, first_message_at: AT, last_message_at: AT, compacted_at: AT, turn_count: 2, excluded: false, label, note: null, memory_before: null, memory_after: null });
+const segment = (index: number, label: string | null = null): SegmentSummary => ({ index, first_message_at: AT, last_message_at: AT, compacted_at: AT, turn_count: 2, excluded: false, label, note: null, memory_before: null, memory_after: null, handover: null });
 const CONTEXT = [
   message("m_1", [{ path: "dot.png", data: PNG, caption: "A dot" }]),
   message("m_2", [{ path: "clip.mp4", embed: "clip.mp4", data: null, caption: "A clip" }, { path: "lost.png", embed: "lost.png", data: null, caption: "Lost" }]),
@@ -113,7 +113,7 @@ test("in an archived segment the dialog shows only the segment's images, and loa
     const before = (request["args"] as { before?: number }).before;
     const page = pages[String(before ?? "first")];
     if (page === undefined) return undefined;
-    const data = { messages: page.messages, cursor: 0, next_before: (before ?? 8) - 1, has_more_before: page.more, total_turns: 9, segment: segment(3, "The lamp"), previous_segment: null, next_segment: null };
+    const data = { messages: page.messages, cursor: 0, next_before: (before ?? 8) - 1, has_more_before: page.more, total_turns: 9, handover: null, segment: segment(3, "The lamp"), previous_segment: null, next_segment: null };
     if (!holding) return data;
     release = () => { app.socket().receive({ type: "command_output", rid: request["rid"], name: "history_page", data }); app.socket().receive({ type: "request_finished", rid: request["rid"], outcome: "completed" }); };
     return HOLD;

@@ -159,7 +159,7 @@ describe("a runtime coming up", () => {
   test("moves each character's old threads to projects and alarms once, saying so, and leaves a character with nothing old alone", async () => {
     const config = await install("", ["ada", "bo"]);
     const made = "2026-10-01T00:00:00.000Z";
-    writeDocument(characterThreadsIndex(config.dirs.data, "ada"), JSON.stringify({ version: 1, home: "main", threads: [{ id: "main", created_at: made, compaction: true }, { id: "story", created_at: made, compaction: true, purpose: "Write it." }] }));
+    writeDocument(characterThreadsIndex(config.dirs.data, "ada"), JSON.stringify({ version: 1, home: "main", threads: [{ id: "main", created_at: made }, { id: "story", created_at: made, purpose: "Write it." }] }));
     const said = spyOn(shoreLog, "info").mockImplementation(() => {});
     const failed = spyOn(shoreLog, "error").mockImplementation(() => {});
     try {

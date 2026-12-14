@@ -12,7 +12,6 @@ import {
   markUnread,
   newThread,
   switchThread,
-  threadCompaction,
   threadEffort,
   threadLabel,
   threadModel,
@@ -102,8 +101,7 @@ describe("changing a thread's settings", () => {
     expect(await made({ name: "a", auto_label: true })).toMatchObject({ auto_label: true });
     expect(await made({ name: "b", auto_label: true, label: "B" })).not.toHaveProperty("auto_label");
     expect(await made({ name: "c", auto_label: "yes" })).not.toHaveProperty("auto_label");
-    expect(await made({ name: "d", compaction: true, model: "chat.fixture" })).toMatchObject({ compaction: true, chat_model: "chat.fixture" });
-    expect(await made({ name: "e", compaction: "yes" })).toMatchObject({ compaction: false });
+    expect(await made({ name: "d", model: "chat.fixture" })).toMatchObject({ chat_model: "chat.fixture" });
   });
 
   test("a label asked of the model comes from the daemon's namer, never with a label given too, and a daemon with no namer says it can't", async () => {
@@ -127,15 +125,13 @@ describe("changing a thread's settings", () => {
     expect(await refusal(() => newThread(user, { name: "side", project: ["x"] }))).toEqual(["invalid_request", "project must be a string"]);
   });
 
-  test("a pin or compaction setting must be true or false, and is refused as not found for a thread that isn't there", async () => {
+  test("a pin must be true or false, and is refused as not found for a thread that isn't there", async () => {
     const { user } = await ada();
     expect(await refusal(() => threadPin(user, { name: "main" }))).toEqual(["invalid_request", "pinned must be true or false"]);
     expect(await refusal(() => threadPin(user, { name: "main", pinned: "yes" }))).toEqual(["invalid_request", "pinned must be true or false"]);
     expect(await refusal(() => threadPin(user, { name: "nowhere", pinned: true }))).toEqual(["not_found", 'no thread "nowhere" for ada']);
     expect(typeof (await threadPin(user, { name: "main", pinned: true })).threads.find((thread) => thread.id === "main")?.pinned).toBe("string");
     expect((await threadPin(user, { name: "main", pinned: false })).threads.find((thread) => thread.id === "main")?.pinned).toBeUndefined();
-    expect(await refusal(() => threadCompaction(user, { name: "main" }))).toEqual(["invalid_request", "compaction must be true or false"]);
-    expect((await threadCompaction(user, { name: "main", compaction: false })).threads.find((thread) => thread.id === "main")?.compaction).toBe(false);
   });
 
   test("a model set on a thread that isn't there is refused as not found", async () => {

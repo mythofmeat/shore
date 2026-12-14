@@ -44,7 +44,7 @@ async function world(options: { enabled?: boolean; checkLimitMs?: number } = {})
   let failing: string | undefined;
   const deps: AlarmClockDeps = {
     config: () => config,
-    threads: () => taken.map((id) => ({ id, created_at: ISO, compaction: true })),
+    threads: () => taken.map((id) => ({ id, created_at: ISO })),
     createThread: async (_character, id, made) => { taken.push(id); seen.made.push([id, made]); },
     wake: async (_character, thread, text, limit) => { seen.woken.push([thread, text, limit]); if (failing === thread) throw new Error("the model fell over"); },
     wrote: async (_character, thread) => { seen.asked.push(thread); return wrote[thread]; },

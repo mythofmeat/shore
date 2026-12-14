@@ -30,7 +30,8 @@ Usage: shore [OPTIONS] <COMMAND>
 Conversation:
   msg              Send, regenerate, edit, delete, purge or mark messages
   log              Show the conversation
-  compact          Compact the conversation now
+  compact          Have the character write a handover, and move older turns out of the context
+  handover         Show or edit what a compacted thread opens with
   segments         List compacted segments, find messages in them, or change one
 
 Setup:

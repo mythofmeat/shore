@@ -7,7 +7,12 @@ import { THEME_STORAGE_KEY } from "../../src/browser/theme.ts";
 
 const WCAG_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
+const FADED_IN = `Promise.allSettled(document.getAnimations()
+  .filter((animation) => animation.effect.getComputedTiming().endTime !== Infinity)
+  .map((animation) => animation.finished)).then(() => undefined)`;
+
 async function problems(page: Page): Promise<string[]> {
+  await page.evaluate(FADED_IN);
   const { violations } = await new AxeBuilder({ page }).withTags(WCAG_AA).analyze();
   return violations.flatMap((violation) => violation.nodes.map((node) => `${violation.id} (${violation.help}): ${node.html}`));
 }
@@ -36,6 +41,15 @@ for (const theme of ["default", "fog"]) {
     await createCharacter(page, "wren");
     await send(page, "hello there");
     await check("chat");
+    await page.getByRole("button", { name: "Thread options" }).click();
+    await page.getByRole("menuitem", { name: "Compact…" }).click();
+    const compacting = page.getByRole("dialog", { name: "Compact this thread" });
+    await expect(compacting.locator(".context-limit-list")).toBeVisible();
+    await check("compact dialog");
+    await compacting.getByLabel("Turns to keep").fill("0");
+    await compacting.getByRole("button", { name: "Compact", exact: true }).click();
+    await expect(page.locator(".handover-card")).toBeVisible();
+    await check("a compacted thread");
     await page.getByRole("button", { name: "New thread", exact: true }).click();
     await expect(page.locator(".empty-title")).toHaveText("New thread with wren");
     await check("new thread page");

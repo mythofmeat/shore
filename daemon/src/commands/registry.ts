@@ -22,7 +22,7 @@ import { internalError, invalidRequest } from "./errors.ts";
 import { characterInfo, createCharacter, listCharacters, switchCharacter } from "./navigation.ts";
 import { discoverCharacters } from "../config/dirs.ts";
 import { required } from "../util/required.ts";
-import { allThreads, archiveThread, forkThread, listThreads, markRead, markUnread, newThread, switchThread, threadCompaction, unarchiveThread, threadLabel, threadModel, threadEffort, threadPin, threadProject } from "./threads.ts";
+import { allThreads, archiveThread, forkThread, listThreads, markRead, markUnread, newThread, switchThread, unarchiveThread, threadLabel, threadModel, threadEffort, threadPin, threadProject } from "./threads.ts";
 import { threadModelOf } from "../engine/threads.ts";
 import { readProjects } from "../engine/projects.ts";
 import { cancelAlarm, createProject, editProject, listAlarms, listProjects, renameProjectFolder, type ProjectsContext } from "./projects.ts";
@@ -250,19 +250,20 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     const toolContext = { ...required(context.deps.runTool), config: context.session.config, dataDir: context.session.dataDir, ...(context.session.emit === undefined ? {} : { emit: context.session.emit }), ...(context.session.signal === undefined ? {} : { signal: context.session.signal }) };
     return args.describe === true ? describeTool(engine.characterName, toolContext, args) : runTool(engine.characterName, toolContext, args);
   }),
-  compact: register("compact", { category: "Memory", scope: "character", prerequisites: ["compaction"], effects: ["history_write", "workspace_write", "provider_call"], confirmation: "archive", label: "Compact active context", fields: {
+  compact: register("compact", { category: "Memory", scope: "character", prerequisites: ["compaction"], effects: ["history_write", "workspace_write", "provider_call"], confirmation: "archive", label: "Compact the thread", fields: {
     dry_run: { label: "Preview only", hint: "Shows how many turns would be compacted, without compacting them" },
     keep_turns: { label: "Retain recent turns", hint: "Zero retains no recent user turns; omit for configured retention" },
+    focus: { label: "Focus", multiline: true, hint: "What the handover should make sure to cover; omit to leave it to the character" },
   }, policies: [{ condition: { kind: "equals", field: "dry_run", value: true }, effects: ["read"], confirmation: "none" }] }, (context, args) => {
     const engine = engineOf(context);
     const compaction = context.deps.compaction;
     if (compaction === undefined) throw internalError("compact is not available in this build");
-    return compact(engine, { ...compaction, config: context.session.config }, args);
+    return compact(engine, { ...compaction, config: context.session.config, signal: context.session.signal }, args);
   }),
   segments: register("segments", { category: "Memory", scope: "character", prerequisites: [], effects: ["history_write"], confirmation: "none", label: "Inspect and manage segments", fields: {
     action: { label: "Segment action", hint: "Omit to list segments; inspection and edits require an index, find requires message ids" },
-    index: { label: "Segment index" },
-    value: { label: "Label or note", multiline: true, hint: "Used by label/note; explicitly unset or empty text clears the saved value" },
+    index: { label: "Segment index", hint: "With handover, omit it for the handover the thread opens with now" },
+    value: { label: "Label, note or handover", multiline: true, hint: "Used by label/note/handover; explicitly unset or empty text clears the saved value" },
     msg_ids: { label: "Message IDs", hint: "Used by find: lists every thread and segment holding each message, in any thread" },
     thread: { label: "Thread", choices: "threads", hint: "The thread whose segments to list, show or change; omit for this conversation's thread" },
     auto: { label: "Have a model write the label", hint: "Used by label: a segment that already has a label is left alone" },
@@ -271,10 +272,13 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   }, policies: [
     { condition: { kind: "absent", field: "action" }, effects: ["read"], confirmation: "none" },
     ...([null, "list", "show", "find"] as const).map((value) => ({ condition: { kind: "equals" as const, field: "action", value }, effects: ["read" as const], confirmation: "none" as const })),
-  ] }, (context, args) => {
+  ] }, async (context, args) => {
     const compaction = context.deps.compaction;
-    return segments(context.session.dataDir, engineOf(context).characterName, engineOf(context).thread, args, context.deps.historyIndex,
-      compaction?.label === undefined ? undefined : { ...compaction.run, generate: compaction.label, config: context.session.config });
+    const character = engineOf(context).characterName;
+    const result = await segments(context.session.dataDir, character, engineOf(context).thread, args, context.deps.historyIndex,
+      compaction?.label === undefined ? undefined : { env: compaction.handover.env, generate: compaction.label, config: context.session.config });
+    if ("handover" in result) (await context.deps.threads?.getOrCreate(character, result.thread))?.broadcastHistory();
+    return result;
   }),
   status: register("status", { ...diagnosticPresentation, label: "System status", fields: {} },
     (context) => status(statusContext(engineOf(context), context.session, context.deps))),
@@ -494,7 +498,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
       name: { label: "New thread ID" }, label: { label: "Label" },
       auto_label: { label: "Name from first message", hint: "With no label, the thread's chat model names it from the first message sent in it" },
       project: { ...projectField, hint: "The project it is in; omit for none" },
-      model: { label: "Chat model", choices: "models" }, compaction: { label: "Enable scheduled compaction" },
+      model: { label: "Chat model", choices: "models" },
     },
   }, async (context, args) => newThread(await threadListingContext(context.deps, engineOf(context), context.session), args)),
   archive_thread: register("archive_thread", {
@@ -533,16 +537,12 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     ...threadPresentation, label: "Show thread prompt", fields: { name: threadName },
   }, async (context, args) => threadPrompt(threadPromptContext(context), args)),
   context_use: register("context_use", {
-    ...threadPresentation, label: "Show how close the thread is to its next compaction", fields: {},
+    ...threadPresentation, label: "Show how full the thread is", fields: {},
   }, async (context) => await contextUse(threadPromptContext(context), engineOf(context))),
   thread_prompt_refresh: register("thread_prompt_refresh", {
     ...threadPresentation, label: "Refresh thread prompt", effects: ["history_write"],
     fields: { name: threadName },
   }, async (context, args) => refreshThreadPrompt(threadPromptContext(context), args)),
-  thread_compaction: register("thread_compaction", {
-    ...threadPresentation, label: "Set whether a thread compacts", effects: ["history_write"],
-    fields: { name: threadName, compaction: { label: "Compact", hint: "On: older turns are compacted at the compaction limits. Off: only when the thread nearly fills the model's context" } },
-  }, async (context, args) => threadCompaction(await threadListingContext(context.deps, engineOf(context), context.session), args)),
   thread_pin: register("thread_pin", {
     ...threadPresentation, label: "Pin a thread", effects: ["history_write"],
     fields: { name: threadName, pinned: { label: "Pinned", hint: "Pinned threads stay at the top of your list" } },
@@ -638,7 +638,7 @@ export function runRegisteredOperation<N extends OperationName>(
 }
 
 const THREAD_CHANGES: ReadonlySet<string> = new Set([
-  "create_thread", "unarchive_thread", "fork_thread", "thread_label", "thread_prompt", "thread_prompt_refresh", "thread_compaction", "thread_model", "thread_effort",
+  "create_thread", "unarchive_thread", "fork_thread", "thread_label", "thread_prompt", "thread_prompt_refresh", "thread_model", "thread_effort",
   "thread_pin", "thread_project",
 ]);
 

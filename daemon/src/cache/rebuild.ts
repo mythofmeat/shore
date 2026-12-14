@@ -9,6 +9,7 @@ import {
 
 import { toolGrants } from "../config/app.ts";
 import type { LoadedConfig } from "../config/loader.ts";
+import type { ResolvedModel } from "../config/models.ts";
 import { configView, resolveChatModelForCharacter } from "../config/preferences.ts";
 import { findEffectiveModel } from "../config/effective_catalog.ts";
 import { MessageStore, isToolResultOnly } from "../engine/message_store.ts";
@@ -82,6 +83,40 @@ export interface RebuildDeps {
   thread?: string;
 }
 
+export async function threadRequest(
+  character: string,
+  thread: string,
+  config: LoadedConfig,
+  messages: Message[],
+  deps: Pick<RebuildDeps, "env" | "mcpRegistry" | "timeZone">,
+  activeConversation: boolean,
+): Promise<(BuiltRequest & { resolved: ResolvedModel }) | undefined> {
+  const dataDir = config.dirs.data;
+  const resolved = resolveChatModelForCharacter(
+    configView(config),
+    character,
+    (v, c, n, h) => findEffectiveModel(v, c, n, h),
+    await threadChatChoice(dataDir, character, thread),
+  );
+  if (resolved === undefined) return undefined;
+  const built = await buildChatShapeRequestFromDisk(
+    character,
+    characterDataDir(dataDir, character),
+    config,
+    resolved,
+    messages,
+    priorContext(dataDir, character, thread),
+    {
+      mcpToolDefs: deps.mcpRegistry.toolDefsFiltered(toolGrants(config.app.tools), config.app.mcp),
+      thread,
+      activeConversation,
+      ...(deps.env === undefined ? {} : { env: deps.env }),
+      ...(deps.timeZone === undefined ? {} : { timeZone: deps.timeZone }),
+    },
+  );
+  return { ...built, resolved };
+}
+
 export async function rebuildRequestFromDisk(
   character: string,
   dataDir: string,
@@ -89,7 +124,6 @@ export async function rebuildRequestFromDisk(
   deps: RebuildDeps,
 ): Promise<(BuiltRequest & { thread: string }) | undefined> {
   const started = performance.now();
-  const characterDir = characterDataDir(dataDir, character);
   const thread = deps.thread ?? (await latestThreadOf(dataDir, character));
   const conversationDir = threadDataDir(dataDir, character, thread);
 
@@ -110,32 +144,9 @@ export async function rebuildRequestFromDisk(
   );
   if (selected === undefined) return undefined;
 
-  const resolved = resolveChatModelForCharacter(
-    configView(config),
-    character,
-    (v, c, n, h) => findEffectiveModel(v, c, n, h),
-    await threadChatChoice(dataDir, character, thread),
-  );
-  if (resolved === undefined) return undefined;
-
-  const mcpToolDefs = deps.mcpRegistry.toolDefsFiltered(toolGrants(config.app.tools), config.app.mcp);
-
   try {
-    const built = await buildChatShapeRequestFromDisk(
-      character,
-      characterDir,
-      config,
-      resolved,
-      selected,
-      priorContext(dataDir, character, thread),
-      {
-        mcpToolDefs,
-        thread,
-        activeConversation: store.messageCount() > 0,
-        ...(deps.env === undefined ? {} : { env: deps.env }),
-        ...(deps.timeZone === undefined ? {} : { timeZone: deps.timeZone }),
-      },
-    );
+    const built = await threadRequest(character, thread, config, selected, deps, store.messageCount() > 0);
+    if (built === undefined) return undefined;
     shoreLog.info(`shore: rebuilt the request for ${character} from disk (thread=${thread}, took=${String(Math.round(performance.now() - started))}ms)`);
     return { ...built, thread };
   } catch (e) {

@@ -87,6 +87,8 @@ export interface SegmentFrame {
   readonly older: string | undefined;
   readonly newer: string | undefined;
   readonly empty: string;
+  readonly opening: string | undefined;
+  readonly closing: string | undefined;
 }
 
 function currentTitle(page: ConversationPage): string[] {
@@ -111,8 +113,22 @@ export function segmentFrame(page: ConversationPage, now: Date): SegmentFrame {
     older,
     newer: page.segment === null ? undefined : after,
     empty: page.segment === null ? "(no messages in the current context yet)" : "(no messages in this segment)",
+    opening: page.has_more_before ? undefined : page.handover ?? undefined,
+    closing: page.segment?.handover ?? undefined,
   };
 }
+
+function plainHandover(title: string, handover: string): string {
+  return `--- ${title} ---\n${handover}\n\n`;
+}
+
+export function handoverSection(screen: Screen, title: string, handover: string): string {
+  if (!screen.decorated) return plainHandover(title, handover);
+  return `${painted(screen, "muted", ruled(`${RULE}${RULE} ${title} `, screen.width))}\n${handover}\n\n`;
+}
+
+const OPENS_WITH = "handover from before this";
+const CLOSED_WITH = "handover written when this was compacted";
 
 export function segmentBoundary(screen: Screen, index: number): string {
   const label = ` earlier messages are now segment ${String(index)} ${DOT} new context starts here `;
@@ -200,6 +216,7 @@ export function drawnLog(screen: Screen, messages: readonly Shown[], frame: Segm
     text += `${painted(screen, "muted", ruled(`${RULE}${RULE} ${frame.title} `, screen.width))}\n`;
     if (frame.older !== undefined) text += `${painted(screen, "muted", frame.older)}\n`;
     text += "\n";
+    if (frame.opening !== undefined) text += handoverSection(screen, OPENS_WITH, frame.opening);
     if (messages.length === 0) text += `${painted(screen, "muted", frame.empty)}\n\n`;
   }
   let previousDay: string | undefined;
@@ -213,6 +230,7 @@ export function drawnLog(screen: Screen, messages: readonly Shown[], frame: Segm
     if (message.failed !== undefined) text += `${GUTTER}${painted(screen, "bad", `This reply failed partway through: ${message.failed}`)}\n`;
     text += "\n";
   }
+  if (frame?.closing !== undefined) text += handoverSection(screen, CLOSED_WITH, frame.closing);
   if (frame?.newer !== undefined) text += `${painted(screen, "muted", frame.newer)}\n`;
   return text;
 }
@@ -233,12 +251,14 @@ export function plainLog(messages: readonly Shown[], frame: SegmentFrame | undef
     text += `--- ${frame.title} ---\n`;
     if (frame.older !== undefined) text += `--- ${frame.older} ---\n`;
     text += "\n";
+    if (frame.opening !== undefined) text += plainHandover(OPENS_WITH, frame.opening);
     if (messages.length === 0) text += `${frame.empty}\n\n`;
   }
   for (const message of messages.filter((candidate) => renders(candidate, filter))) {
     const at = parseTimestamp(message.timestamp);
     text += `${plainSpeaker(message.role, name)} [${at === undefined ? "" : clock(at)}]:\n${plainContent(message, filter)}${message.failed === undefined ? "" : `[failed] ${message.failed}\n`}\n`;
   }
+  if (frame?.closing !== undefined) text += plainHandover(CLOSED_WITH, frame.closing);
   if (frame?.newer !== undefined) text += `--- ${frame.newer} ---\n`;
   return text;
 }

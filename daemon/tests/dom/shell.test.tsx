@@ -12,9 +12,9 @@ const present = (found: Element | null | undefined): boolean => found !== null &
 const settle = async () => { await acting(() => Bun.sleep(5)); };
 const frame = async () => { await acting(async () => { await new Promise<void>((resolve) => { requestAnimationFrame(() => { resolve(); }); }); }); };
 
-const HOME: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, current: true };
-const SIDE: ThreadView = { id: "side", created_at: "2026-11-02T00:00:00Z", compaction: false, current: false };
-const NOTES: ThreadView = { id: "notes", created_at: "2026-11-03T00:00:00Z", compaction: false, current: false };
+const HOME: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", current: true };
+const SIDE: ThreadView = { id: "side", created_at: "2026-11-02T00:00:00Z", current: false };
+const NOTES: ThreadView = { id: "notes", created_at: "2026-11-03T00:00:00Z", current: false };
 const MOD = { ctrlKey: true };
 const START = "/workspace/ada/story";
 

@@ -10,8 +10,8 @@ const app = useApp();
 const settle = async () => { await acting(() => Bun.sleep(5)); };
 const frame = async () => { await acting(async () => { await new Promise<void>((resolve) => { requestAnimationFrame(() => { resolve(); }); }); }); };
 
-const HOME: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, current: true };
-const lamp = (name: string): ThreadView => ({ id: `lamp-${name}`, created_at: "2026-11-02T00:00:00Z", compaction: true, current: false });
+const HOME: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", current: true };
+const lamp = (name: string): ThreadView => ({ id: `lamp-${name}`, created_at: "2026-11-02T00:00:00Z", current: false });
 const LAMPS = [lamp("a"), lamp("b"), lamp("c")];
 
 async function chrome(over: Partial<ChromeSnapshot> = {}): Promise<ChromeSnapshot> {
@@ -278,7 +278,7 @@ test("the palette opens thread and conversation dialogs, and characters, in the 
   expect([location.hash, heard]).toEqual(["", [[THREAD_DIALOG_EVENT, { kind: "fork", thread: "story" }]]]);
 
   navigate({ view: "settings", page: "models" });
-  await view.choose("Compact context");
+  await view.choose("Compact this thread");
   expect(location.hash).toBe("");
   await frame();
   expect(heard.at(-1)).toEqual([CONVERSATION_DIALOG_EVENT, "compact"]);

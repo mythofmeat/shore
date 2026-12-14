@@ -85,6 +85,7 @@ import {
   type WireMessage,
   type ToolLoopOptions,
 } from "../types.ts";
+import { isAside } from "../aside.ts";
 
 const NESTED_LOOP_TOOLS = ["Task", "Agent", "Skill"];
 
@@ -189,7 +190,19 @@ interface NativeTurnPlan extends TurnPlan {
   seeded?: true;
 }
 
+const unrecorded = (store: SessionStore): SessionStore => ({ ...store, append: () => Promise.resolve() });
+
 async function withNativeHistory(plan: TurnPlan, req: SidecarRequest, path: string, key: string, record: SessionRecord | undefined): Promise<NativeTurnPlan> {
+  if (isAside(req)) return await asideHistory(plan, req, path, key, record);
+  return continuedHistory(plan, path, key, record) ?? await seededHistory(req, nativeHistoryStore(path, key));
+}
+
+async function asideHistory(plan: TurnPlan, req: SidecarRequest, path: string, key: string, record: SessionRecord | undefined): Promise<NativeTurnPlan> {
+  const history = continuedHistory(plan, path, key, record) ?? await seededHistory(req, throwawayHistoryStore());
+  return { ...history, fork: history.resume !== undefined, sessionStore: unrecorded(history.sessionStore) };
+}
+
+function continuedHistory(plan: TurnPlan, path: string, key: string, record: SessionRecord | undefined): NativeTurnPlan | undefined {
   const continuing = plan.resume !== undefined && !plan.fork;
   const pending = continuing ? record?.pendingAssistantHashes ?? [] : [];
   const acknowledged = !continuing || (
@@ -201,17 +214,19 @@ async function withNativeHistory(plan: TurnPlan, req: SidecarRequest, path: stri
   );
   const remaining = plan.delivered.slice(pending.length);
   const current = remaining[0];
-  if ((plan.resume === undefined || record?.storedTranscript === true) && acknowledged && remaining.length === 1 && current?.role === "user" &&
-    !current.content.some((block) => block.type === "tool_use" || block.type === "tool_result")) {
-    const kept = continuing ? record?.pendingAssistantUuids?.at(-1) : undefined;
-    return {
-      ...plan,
-      ...(kept === undefined ? {} : { resumeSessionAt: kept }),
-      content: current.content,
-      sessionStore: nativeHistoryStore(path, key),
-    };
-  }
-  const seeded = await seedNativeHistory(req, nativeHistoryStore(path, key));
+  if ((plan.resume !== undefined && record?.storedTranscript !== true) || !acknowledged || remaining.length !== 1 || current?.role !== "user" ||
+    current.content.some((block) => block.type === "tool_use" || block.type === "tool_result")) return undefined;
+  const kept = continuing ? record?.pendingAssistantUuids?.at(-1) : undefined;
+  return {
+    ...plan,
+    ...(kept === undefined ? {} : { resumeSessionAt: kept }),
+    content: current.content,
+    sessionStore: nativeHistoryStore(path, key),
+  };
+}
+
+async function seededHistory(req: SidecarRequest, store: SessionStore): Promise<NativeTurnPlan> {
+  const seeded = await seedNativeHistory(req, store);
   shoreLog.info("claude_agent: initialized native history from Shore's active conversation");
   return {
     content: seeded.promptContent,
@@ -320,7 +335,7 @@ function discardMissingAnchor(
 
 export function conversationKey(req: SidecarRequest): string {
   const callType = req.context?.call_type;
-  const scope = callType === undefined || callType === "message" || callType === "tool_loop" || callType === "keepalive"
+  const scope = callType === undefined || callType === "message" || callType === "tool_loop" || callType === "keepalive" || isAside(req)
     ? undefined : callType === "wake_tool_loop" ? "wake" : callType;
   return sessionKey(
     req.context?.character ?? "default",
@@ -847,7 +862,7 @@ export async function keepalivePlan(req: SidecarRequest, record: SessionRecord |
     keptEntries: [],
     delivered: [],
     content: KEEPALIVE_PROMPT,
-    sessionStore: { ...store, append: () => Promise.resolve() },
+    sessionStore: unrecorded(store),
     notes: (record.systemNotes ?? []).map(({ anchor, text }) => ({ anchor, text })),
   };
 }
@@ -859,7 +874,7 @@ async function unstoredKeepalivePlan(req: SidecarRequest): Promise<NativeTurnPla
     ? { ...limited, messages: [...limited.messages, { role: "user", content: KEEPALIVE_PROMPT }] }
     : limited);
   const history = throwawayHistoryStore();
-  const sessionStore = { ...history, append: () => Promise.resolve() };
+  const sessionStore = unrecorded(history);
   if (request.messages.length === 1) {
     return { fork: false, keptEntries: [], delivered: [], content: request.messages[0]?.content ?? [], sessionStore, notes };
   }
@@ -974,7 +989,7 @@ export class ClaudeAgentProvider implements SidecarProvider {
       }
 
       const finalBlocks = blocks.finish();
-      if (seen.sessionId !== undefined) {
+      if (seen.sessionId !== undefined && !isAside(req)) {
         writeSession(path, key, {
           version: SESSION_BOOK_VERSION,
           sessionId: seen.sessionId,
@@ -1532,7 +1547,7 @@ export async function* claudeAgentToolLoopEvents(
     if (round.stopped) throw new ToolLoopStop();
     await round.finish();
 
-    if (seen.sessionId !== undefined) {
+    if (seen.sessionId !== undefined && !isAside(req)) {
       const pendingAssistantUuids = round.pendingAssistantUuids(seen.assistantUuids);
       writeSession(path, key, {
         version: SESSION_BOOK_VERSION,

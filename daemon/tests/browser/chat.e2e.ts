@@ -216,8 +216,8 @@ test("archiving the open thread takes every tab on it to the latest of the other
   await otherTab.goto("/workspace/wren/side");
   await expect(otherTab.locator("article.message.user").last()).toContainText("A message for the side thread");
   await otherTab.getByRole("button", { name: "Thread options" }).click();
-  await otherTab.getByRole("menuitem", { name: "Compact context…" }).click();
-  await expect(otherTab.getByRole("dialog", { name: "Compact context" })).toBeVisible();
+  await otherTab.getByRole("menuitem", { name: "Compact…" }).click();
+  await expect(otherTab.getByRole("dialog", { name: "Compact this thread" })).toBeVisible();
 
   await page.bringToFront();
   await page.getByRole("button", { name: "Thread options" }).click();
@@ -305,7 +305,40 @@ test("vim mode edits with vim keys, keeps the draft over a reload, attaches past
   await check();
 });
 
-test("compacting from the palette starts on Enter and compacts all but the turns asked to be kept", async ({ page }) => {
+test("a full thread says so, doesn't send the next message and leaves it in the box, and takes it once compacted", async ({ page }) => {
+  const check = await watchPage(page);
+  await signIn(page);
+  await createCharacter(page, "wren");
+  await page.getByRole("button", { name: "New thread", exact: true }).click();
+  await page.locator(".model-chip").click();
+  await page.getByRole("dialog", { name: "Model for the new thread" }).getByRole("option", { name: /^anthropic:fast-fixture/ }).click();
+  const box = page.getByLabel("Message", { exact: true });
+  await box.fill(`Fill it up\n${"the lamp ".repeat(4500)}`);
+  await box.press("Enter");
+  await expect(page.locator("article.message.assistant")).toHaveCount(1);
+  const notice = page.locator(".banner", { hasText: "This thread is full." });
+  await expect(notice).toContainText("A new message won’t be sent until you compact it.");
+  await expect(page.getByRole("button", { name: "Context 100%", exact: true })).toBeVisible();
+
+  await box.fill("Is there room?");
+  await box.press("Enter");
+  await expect(page.getByText("This thread is full, so your message wasn't sent.").first()).toBeVisible();
+  await expect(box).toHaveValue("Is there room?");
+  await expect(page.locator("article.message.user")).toHaveCount(1);
+
+  await notice.getByRole("button", { name: "Compact…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Compact this thread" });
+  await dialog.getByLabel("Turns to keep").fill("0");
+  await dialog.getByRole("button", { name: "Compact", exact: true }).click();
+  await expect(page.locator(".handover-card-body")).toHaveText("They lit the lamp.");
+  await expect(notice).toBeHidden();
+  await box.press("Enter");
+  await expect(page.locator("article.message.assistant").last()).toContainText("Is there room?");
+  await expect(box).toHaveValue("");
+  await check();
+});
+
+test("compacting from the palette starts on Enter, archives all but the turns asked to be kept, and leaves a handover that can be edited and is what the character goes on from", async ({ page }) => {
   const check = await watchPage(page);
   await signIn(page);
   await createCharacter(page, "wren");
@@ -313,15 +346,43 @@ test("compacting from the palette starts on Enter and compacts all but the turns
   await send(page, "Keep the recent turn");
 
   await page.keyboard.press("ControlOrMeta+k");
-  await page.getByLabel("Search commands").fill("Compact context");
+  await page.getByLabel("Search commands").fill("Compact this thread");
   await page.keyboard.press("Enter");
-  const dialog = page.getByRole("dialog", { name: "Compact context" });
+  const dialog = page.getByRole("dialog", { name: "Compact this thread" });
   await expect(dialog.getByRole("button", { name: "Compact", exact: true })).toBeFocused();
+  await dialog.getByLabel("Focus").fill("the oil");
   await dialog.getByLabel("Turns to keep").fill("1");
   await dialog.getByLabel("Turns to keep").press("Enter");
   await expect(dialog).toBeHidden();
   await expect(page.locator("article.message.user")).toHaveCount(1);
   await expect(page.locator("article.message.user")).toContainText("Keep the recent turn");
+
+  const card = page.locator(".handover-card");
+  await expect(card.locator(".handover-card-body")).toHaveText("They lit the lamp. Above all: the oil");
+  await card.getByRole("button", { name: "Edit", exact: true }).click();
+  const editing = page.getByRole("dialog", { name: "Edit the handover" });
+  await expect(editing.getByLabel("Handover")).toBeFocused();
+  await editing.getByLabel("Handover").fill("They put the lamp out.");
+  await editing.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(editing).toBeHidden();
+  await expect(card.locator(".handover-card-body"), "pressing Edit doesn't fold the card").toBeVisible();
+  await expect(card.locator(".handover-card-body")).toHaveText("They put the lamp out.");
+  await page.reload();
+  await expect(card.locator(".handover-card-body")).toHaveText("They put the lamp out.");
+
+  await page.getByRole("button", { name: "Thread options" }).click();
+  await page.getByRole("menuitem", { name: "Compact…" }).click();
+  await dialog.getByLabel("Turns to keep").fill("0");
+  await dialog.getByRole("button", { name: "Compact", exact: true }).click();
+  await expect(page.locator("article.message.user")).toHaveCount(0);
+  await expect(card.locator(".handover-card-body")).toHaveText("They lit the lamp.");
+  await page.getByLabel("Message", { exact: true }).fill("What now?");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("article.message.assistant").last(), "the next reply is asked for with the handover first").toContainText(/This is the handover you wrote from it:\]\s*They lit the lamp\.\s*\[The handover ends here/);
+  await page.getByRole("button", { name: "View", exact: true }).click();
+  await expect(card).toHaveCount(2);
+  await expect(card.first()).toContainText("What these turns opened with");
+  await expect(card.last()).toContainText("Written when these turns were compacted");
   await check();
 });
 

@@ -42,7 +42,7 @@ const toolResult = (id: string, content: Extract<ContentBlock, { type: "tool_res
 function segment(overrides: Partial<SegmentSummary> = {}): SegmentSummary {
   return {
     index: 3, first_message_at: null, last_message_at: null, compacted_at: "2026-11-10T00:00:00Z",
-    turn_count: 2, excluded: false, label: null, note: null, memory_before: null, memory_after: null, ...overrides,
+    turn_count: 2, excluded: false, label: null, note: null, memory_before: null, memory_after: null, handover: null, ...overrides,
   };
 }
 
@@ -271,5 +271,5 @@ describe("a reply still arriving", () => {
 });
 
 test("an archive is told in a sentence", () => {
-  expect(compactionSummary({ status: "rotated", character: "ada", compacted_turns: 4, retained_turns: 1, dry_run: false })).toBe("Compacted 4 turns and kept the last 1.");
+  expect(compactionSummary({ status: "rotated", character: "ada", compacted_turns: 4, retained_turns: 1, dry_run: false })).toBe("Compacted 4 turns and kept the last 1. The handover is at the top of the thread.");
 });

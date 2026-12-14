@@ -239,7 +239,7 @@ async function daemon(recovery = true) {
   const dataDir = join(root, "data");
   await mkdir(dataDir);
   writeFileSync(join(dataDir, DEVICES_FILE), JSON.stringify({ version: 1, devices: [{ id: "test-cli", kind: "cli", name: "Test CLI", created_at: 0, digest: sessionDigest(TOKEN) }] }));
-  const swp = new Server({ handshake: { hello: async () => ({ characters: [{ name: "ada" }] }), history: async (selectedCharacter) => ({ messages: [], previousSegment: null, config: {}, selectedCharacter, selectedThread: "main", revision: 0 }), select: async (character) => ({ character, thread: null }) } });
+  const swp = new Server({ handshake: { hello: async () => ({ characters: [{ name: "ada" }] }), history: async (selectedCharacter) => ({ messages: [], previousSegment: null, handover: null, config: {}, selectedCharacter, selectedThread: "main", revision: 0 }), select: async (character) => ({ character, thread: null }) } });
   const web = startWebServer({ server: swp, dataDir, config: { ...defaultWebConfig(), enabled: true, bind_addr: "127.0.0.1:0" }, ...(recovery ? { recovery: { dataDir, cacheDir: join(root, "cache") } } : {}) });
   web.activate();
   cleanups.push(async () => { await web.stop(); swp.stop(); });

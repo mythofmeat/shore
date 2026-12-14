@@ -271,3 +271,27 @@ describe("a page of an archived segment", () => {
     expect(engine.displayHistoryPage(7, undefined, { kind: "count", value: 10 })).toBeUndefined();
   });
 });
+
+describe("the handover a conversation opens with", () => {
+  test("comes with the conversation going on now, on its pages and whenever it is sent whole, and each segment's page has the one before it", async () => {
+    const data = await dataDir();
+    const store = HistoryStore.open(join(data, HISTORY_DB_FILE));
+    const keep = { kind: "count", value: 10 } as const;
+    const { engine, histories } = await engineWith([said("u1", "user", "hello")], data);
+    try {
+      const pages = () => (["current", 0, 1] as const).map((scope) => engine.displayHistoryPage(scope, undefined, keep)?.handover);
+      expect([engine.displayHistoryPage("current", undefined, keep)?.handover, engine.displayHistoryPage("current", undefined, keep)?.messages.length]).toEqual([undefined, 1]);
+      store.putSegment("ada", 0, { file: "0", compacted_at: at(0), handover: "They lit the lamp." }, [said("o1", "user", "light it")]);
+      store.putSegment("ada", 1, { file: "1", compacted_at: at(1), handover: "They put it out." }, [said("o2", "user", "put it out")]);
+      expect(pages()).toEqual(["They put it out.", undefined, "They lit the lamp."]);
+      engine.broadcastHistory();
+      store.setHandover("ada", 1, null);
+      engine.broadcastHistory();
+      expect([histories.length, histories[0]?.handover, histories[1]]).toMatchObject([2, "They put it out.", { messages: [{ msg_id: "u1" }] }]);
+      expect(histories[1]).not.toHaveProperty("handover");
+    } finally {
+      engine.close();
+      store.close();
+    }
+  });
+});

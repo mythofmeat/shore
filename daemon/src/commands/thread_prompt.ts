@@ -1,7 +1,5 @@
 import type { ThreadContextUse, ThreadPromptView } from "../protocol/operations.ts";
 import type { Message } from "../engine/types.ts";
-import { COMPACT_BEFORE_TRIM_FRACTION, estimateHistoryTokens, messageBudgetFor } from "../engine/prompt.ts";
-import { imageTierForModel } from "../llm/image_tokens.ts";
 import type { LoadedConfig } from "../config/loader.ts";
 import { characterDataDir } from "../config/dirs.ts";
 import { findEffectiveModel } from "../config/effective_catalog.ts";
@@ -9,8 +7,10 @@ import { configView, resolveActiveModelAndOverlay } from "../config/preferences.
 import { readProjects } from "../engine/projects.ts";
 import { threadActivityNow, threadChoiceOf, threadContextTokens, type ThreadRecord } from "../engine/threads.ts";
 import { previewThreadPrompt } from "../handler/context.ts";
+import { roomLeft, threadRoom } from "../handler/thread_room.ts";
 import { resolveGenerationModel } from "../handler/setup.ts";
 import { cacheHasLapsed } from "../llm/request.ts";
+import { priorContext } from "../memory/compaction/archive.ts";
 import { applyDeferredEdits } from "../memory/deferred_edits.ts";
 import { characterWorkspace } from "../tools/character_workspace.ts";
 import { invalidRequest, notFound } from "./errors.ts";
@@ -57,6 +57,7 @@ async function view(ctx: ThreadPromptContext, thread: string): Promise<ThreadPro
     thread,
     parts: preview.system.map((block) => ({ label: block.label, text: block.content, changed: preview.changed.has(block.label) })),
     pins: preview.pins.map(({ pin, bytes, shown, changed }) => ({ pin, bytes, shown, changed })),
+    handover: priorContext(ctx.dataDir, ctx.character, thread).handover ?? null,
   };
 }
 
@@ -69,20 +70,16 @@ export interface ContextUseEngine {
 export async function contextUse(ctx: ThreadPromptContext, engine: ContextUseEngine): Promise<ThreadContextUse> {
   const thread = engine.thread;
   const resolved = resolvedFor(ctx, thread);
-  const preview = await previewThreadPrompt({ character: ctx.character, characterDataDir: characterDataDir(ctx.dataDir, ctx.character), config: ctx.config, resolved, thread, refreshing: false });
-  const compaction = ctx.config.app.compaction;
-  const compacts = ctx.threads.find((record) => record.id === thread)?.compaction !== false;
+  const messages = engine.messages();
+  const room = await threadRoom({ character: ctx.character, dataDir: ctx.dataDir, config: ctx.config, resolved, thread, messages });
   const recorded = threadContextTokens(ctx.dataDir, ctx.character, thread);
   return {
     thread,
-    mode: !compacts ? "trim" : compaction.enabled ? "compaction" : "off",
     turns: engine.userTurnCount(),
-    min_turns: compaction.min_turns,
-    max_turns: compaction.max_turns,
     ...(recorded === undefined ? {} : { context_tokens: recorded }),
-    max_context_tokens: compaction.max_context_tokens,
-    message_tokens: estimateHistoryTokens(engine.messages(), imageTierForModel(resolved.modelId)),
-    trim_at: Math.floor(messageBudgetFor(preview.system, resolved.maxContextTokens, resolved.maxOutputTokens) * COMPACT_BEFORE_TRIM_FRACTION),
+    message_tokens: room.messageTokens,
+    message_budget: room.messageBudget,
+    room: roomLeft(room, messages),
   };
 }
 

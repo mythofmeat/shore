@@ -28,7 +28,6 @@ import {
   setAutoLabel,
   setModelLabel,
   setThreadLabel,
-  setThreadCompaction,
   setThreadModel,
   setThreadEffort,
   setThreadPinned,
@@ -405,23 +404,6 @@ export class CharacterRegistry {
       const next = await noticeThread(this.#dataDir, name, id, new Date().toISOString());
       if (next !== undefined) this.#remember(name, next);
     });
-  }
-
-  async setThreadCompaction(
-    name: string,
-    id: string,
-    compaction: boolean,
-    signal?: AbortSignal,
-  ): Promise<ThreadsIndex> {
-    return await this.#withThreadIndex(
-      name,
-      async () =>
-        this.#remember(
-          name,
-          await setThreadCompaction(this.#dataDir, name, id, compaction, new Date().toISOString()),
-        ),
-      signal,
-    );
   }
 
   async changeThreads(

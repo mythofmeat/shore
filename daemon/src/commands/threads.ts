@@ -66,12 +66,6 @@ export interface ThreadRegistry {
   setThreadPinned(character: string, id: string, pinned: boolean, signal?: AbortSignal): Promise<ThreadsIndex>;
   setThreadProject(character: string, id: string, project: string | undefined, signal?: AbortSignal): Promise<ThreadsIndex>;
   unarchiveThread(character: string, id: string, signal?: AbortSignal): Promise<ThreadsIndex>;
-  setThreadCompaction(
-    character: string,
-    id: string,
-    compaction: boolean,
-    signal?: AbortSignal,
-  ): Promise<ThreadsIndex>;
   threads?(character: string): ThreadsIndex | undefined;
   resolveProjectFiles?(character: string, files: readonly string[], forCharacter: boolean): Promise<string[]>;
   forkThread(
@@ -186,7 +180,6 @@ export async function newThread(ctx: ThreadContext, args: Args): Promise<ThreadL
     ...(args["auto_label"] === true && label === undefined ? { auto_label: true as const } : {}),
     ...(project === undefined ? {} : { project }),
     ...(model === undefined ? {} : { chat_model: model }),
-    ...(args["compaction"] === true ? { compaction: true } : {}),
   };
   try {
     return listing(ctx, await ctx.registry.createThread(ctx.character, id, options, ctx.signal));
@@ -241,17 +234,6 @@ export async function threadProject(ctx: ThreadContext, args: Args): Promise<Thr
   const project = liveProject(ctx, optionalText(args["project"], "project"));
   try {
     return listing(ctx, await ctx.registry.setThreadProject(ctx.character, id, project, ctx.signal));
-  } catch (e) {
-    throw threadCommandError(e);
-  }
-}
-
-export async function threadCompaction(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
-  const id = requiredId(args);
-  const compaction = args["compaction"];
-  if (typeof compaction !== "boolean") throw invalidRequest("compaction must be true or false");
-  try {
-    return listing(ctx, await ctx.registry.setThreadCompaction(ctx.character, id, compaction, ctx.signal));
   } catch (e) {
     throw threadCommandError(e);
   }

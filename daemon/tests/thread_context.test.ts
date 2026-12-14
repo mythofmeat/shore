@@ -12,7 +12,7 @@ import { testTmp } from "./support/tmp.ts";
 test("a thread command's context marks the thread whose cache is kept warm and runs its work as a snapshot, when there are both", async () => {
   const session = { dataDir: await mkdtemp(testTmp("shore-thread-context-")) } as unknown as CommandSession;
   const engine = { characterName: "ada", thread: "main" } as unknown as ConversationEngine;
-  const threads = { listThreads: () => [{ id: "main", created_at: "2026-11-18T00:00:00Z", compaction: true }] };
+  const threads = { listThreads: () => [{ id: "main", created_at: "2026-11-18T00:00:00Z" }] };
   const ran: string[] = [];
   const full = await threadListingContext({
     threads,

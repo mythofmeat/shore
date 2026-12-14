@@ -44,7 +44,7 @@ function fixture(options: { maxBytes?: number; provider?: HandshakeProvider; hol
     handshake: options.provider ?? {
       hello: async () => ({ characters: [{ name: "ada" }] }),
       select: async (character) => ({ character, thread: null }),
-      history: async (selected, thread) => ({ messages: [], previousSegment: null, config: {}, selectedCharacter: selected, selectedThread: thread ?? "main", revision: 0 }),
+      history: async (selected, thread) => ({ messages: [], previousSegment: null, handover: null, config: {}, selectedCharacter: selected, selectedThread: thread ?? "main", revision: 0 }),
     },
   }, options.hold);
   const routed: RoutedMessage[] = [];
@@ -116,7 +116,7 @@ test("a socket closed while it is still attaching is never attached and is sent 
   const f = fixture({ provider: {
     hello: async () => { asked.resolve(); await gate.promise; return { characters: [{ name: "ada" }] }; },
     select: async (character) => ({ character, thread: null }),
-    history: async (selected) => ({ messages: [], previousSegment: null, config: {}, selectedCharacter: selected, selectedThread: "main", revision: 0 }),
+    history: async (selected) => ({ messages: [], previousSegment: null, handover: null, config: {}, selectedCharacter: selected, selectedThread: "main", revision: 0 }),
   } });
   const browser = f.open();
   f.say(browser, hello);

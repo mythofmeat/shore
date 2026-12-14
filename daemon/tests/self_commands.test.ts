@@ -54,7 +54,7 @@ test("shore self thread starts a thread with the message given, in a project and
   const { ctx } = turn({
     newThread: async (request) => {
       asked.push(request);
-      return { thread: { id: "the-lamp", created_at: AT, compaction: true, ...(request.label === undefined ? {} : { label: request.label }) }, project: request.project === undefined ? undefined : "Lighthouse" };
+      return { thread: { id: "the-lamp", created_at: AT, ...(request.label === undefined ? {} : { label: request.label }) }, project: request.project === undefined ? undefined : "Lighthouse" };
     },
   });
   expect(await runSelfCommand("thread", { text: "  The lamp is lit.  " }, ctx)).toEqual({

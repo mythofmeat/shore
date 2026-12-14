@@ -7,7 +7,7 @@ import { connect } from "./session.ts";
 import { clearable, cleared, flag, list, optional, switched, text, toggle, U32_MAX, wholeNumber, type ArgSpec, type CommandSpec, type Invocation } from "./spec.ts";
 import { printJson } from "./terminal.ts";
 import { drawnLog, parseTimestamp, plainLog, span, turns } from "./transcript.ts";
-import { empty, padEnd, padStart, section } from "./vocab.ts";
+import { empty, note, padEnd, padStart, section } from "./vocab.ts";
 
 const QUIET = { reasoning: false, tools: false } as const;
 
@@ -57,22 +57,27 @@ export function segmentsText(screen: Screen, data: SegmentsResult, now: Date = n
     const log = screen.decorated ? drawnLog(screen, data.messages, undefined, data.character, QUIET) : plainLog(data.messages, undefined, data.character, QUIET);
     return `${segmentRow(data.segment, now)}\n${log}`;
   }
+  if ("handover" in data) return data.handover === null ? "" : `${data.handover}\n`;
   if (data.skipped === true) return `Segment ${String(data.segment.index)} already has a label: ${data.segment.label ?? "?"}; add --replace to write a new one\n`;
   return segmentRow(data.segment, now);
 }
 
-export function compactText(data: CompactionReport): string {
-  const kept = `the last ${turns(data.retained_turns)}`;
-  return data.dry_run ? `Would compact ${turns(data.compacted_turns)} and keep ${kept}\n` : `Compacted ${turns(data.compacted_turns)} and kept ${kept}\n`;
+export function compactText(screen: Screen, data: CompactionReport): string {
+  const kept = data.retained_turns === 0 ? "none" : `the last ${turns(data.retained_turns)}`;
+  if (data.dry_run) return `Would compact ${turns(data.compacted_turns)} and keep ${kept}\n`;
+  const compacted = `Compacted ${turns(data.compacted_turns)} and kept ${kept}\n`;
+  return data.handover === undefined ? compacted : `${compacted}\n${section(screen, "handover")}${data.handover}\n\n${note(screen, "`shore handover --edit` changes it")}`;
 }
 
 async function compact(invocation: Invocation): Promise<void> {
   const { terminal } = invocation;
-  const { connection } = await connect(invocation);
+  const { connection, character } = await connect(invocation);
   const keep = text(invocation, "keep_turns");
-  const data = await connection.operation("compact", optional("keep_turns", keep === undefined ? undefined : Number(keep)), terminal);
+  const dry = flag(invocation, "dry-run");
+  if (!dry && terminal.errIsTerminal) terminal.err(`Waiting for ${character} to write the handover…\n`);
+  const data = await connection.operation("compact", { ...optional("keep_turns", keep === undefined ? undefined : Number(keep)), ...optional("focus", text(invocation, "focus")), ...optional("dry_run", dry || undefined) }, terminal);
   if (flag(invocation, "json")) printJson(terminal, data);
-  else terminal.out(compactText(data));
+  else terminal.out(compactText(screenOf(terminal), data));
 }
 
 function segments(args: (invocation: Invocation) => OperationInput<"segments">): (invocation: Invocation) => Promise<void> {
@@ -123,11 +128,16 @@ const INDEX: ArgSpec = { name: "INDEX", help: "The segment's number, as `shore s
 
 export const COMPACT: CommandSpec = {
   name: "compact",
-  about: "Compact the conversation now",
-  more: "Compacting moves the thread's older turns out of the model's context into a segment. The character can still search a segment, and `shore log --segment INDEX` shows one. A reply you haven't read yet stays, with everything after it.",
+  about: "Have the character write a handover, and move older turns out of the context",
+  more: "The character writes a handover from the thread as it stands, in a call to the thread's own chat model. The older turns then move out of the model's context into a segment, and the thread opens with the handover instead. `shore handover` shows it, and --edit changes it. The character can still search a segment, and `shore log --segment INDEX` shows one. A reply you haven't read yet stays, with everything after it. If the handover can't be written, nothing is compacted.",
+  examples: ["shore compact", "shore compact 5 --focus 'the plan for the garden'", "shore compact 0"],
   readsThread: true,
   args: [{ name: "KEEP_TURNS", optional: true, check: wholeNumber(U32_MAX), help: "How many of the latest turns to keep, 0 for none; defaults to compaction.keep_recent_turns" }],
-  options: [{ long: "json", help: "Output raw JSON" }],
+  options: [
+    { long: "focus", value: "TEXT", help: "What the handover should make sure to cover" },
+    { long: "dry-run", help: "Only say how many turns would be compacted" },
+    { long: "json", help: "Output raw JSON" },
+  ],
   run: compact,
 };
 

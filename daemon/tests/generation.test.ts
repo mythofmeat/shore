@@ -22,8 +22,8 @@ import { testTmp } from "./support/tmp.ts";
 import { createThread } from "../src/engine/threads.ts";
 import { recordedTurns, WorkspaceRecorder, workspaceTurnsFor, type WorkspaceTurns } from "../src/tools/workspace_turns.ts";
 import { outcomeOf } from "./support/outcome.ts";
-import { stopBackgroundCompactions } from "../src/memory/compaction/background.ts";
 import { until } from "./support/until.ts";
+import * as deferred from "../src/memory/deferred_edits.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
 import { conversationOf, readConversation, writeConversation } from "../src/storage/conversations.ts";
 import { askedFor } from "../src/engine/marks.ts";
@@ -65,7 +65,7 @@ function deps(config: LoadedConfig, engine: ReturnType<typeof generationEngine>,
     registry: {
       getOrCreate: async () => engine,
       effectiveConfig: () => config,
-      listThreads: () => [{ id: "main", created_at: "2026-09-03T00:00:00.000Z", compaction: true }],
+      listThreads: () => [{ id: "main", created_at: "2026-09-03T00:00:00.000Z" }],
     },
     dataDir: config.dirs.data,
     providers: { anthropic: provider },
@@ -80,7 +80,6 @@ function deps(config: LoadedConfig, engine: ReturnType<typeof generationEngine>,
     diagnostics: { key_fallbacks: { push: () => {} } },
     emitEvent: (m) => emitted.push(m),
     mcpRegistry: { toolDefsFiltered: () => [], call: async () => undefined },
-    compaction: { run: async () => ({ kind: "completed", retained: 0 }), applyDeferredEdits: async () => {} },
     newlyCrossedUsageBudgetWarnings: async () => [],
     newlyCrossedPlanLimitWarnings: async () => [],
     now: () => "2026-01-01T00:00:00-05:00",
@@ -99,7 +98,6 @@ interface Turn {
   seed?: (turns: WorkspaceTurns) => Promise<void>;
   sideThreads?: string[];
   during?: (turns: WorkspaceTurns) => Promise<void>;
-  compaction?: GenerationDeps["compaction"];
   thread?: string;
   rid?: string;
   sent?: ServerMessage[];
@@ -169,10 +167,6 @@ async function runTurn(turn: Turn): Promise<{ error?: string; dataDir: string }>
   try {
     const generation = deps(config, engine, turn.provider ?? provider, []);
     turn.adjust?.(generation);
-    if (turn.compaction !== undefined) {
-      generation.compaction = turn.compaction;
-      config.app.compaction = { ...config.app.compaction, min_turns: 0, max_turns: 1 };
-    }
     await runGeneration(generation, {
       meta: { session: { clientId: 1, sessionId: 1, clientType: "test-client", clientName: "test-1", capabilities: ["streaming"], selectedCharacter: "ada" }, rid: turn.rid ?? null, kind: "message" } as never,
       body: { rid: turn.rid ?? null, text: turn.regen ? "" : turn.text ?? "Leave me a note", stream: true, images: [], image_data: turn.pictures ?? [] },
@@ -536,33 +530,6 @@ test("a turn with no model configured leaves the conversation untouched", async 
   expect(engine.messages()).toEqual([]);
   expect(emitted).toEqual([]);
   expect(sent).toEqual([]);
-});
-
-test("a reply finishes without waiting for the compaction it starts", async () => {
-  const pass = Promise.withResolvers<void>();
-  const started: string[] = [];
-  const run = await runTurn({
-    history: [],
-    regen: false,
-    events: [
-      { type: "start", model: "claude-fixture" },
-      { type: "text", text: "Here you go." },
-      { type: "done", content: "Here you go.", finish_reason: "end_turn", usage, timing },
-    ],
-    compaction: {
-      run: async (_character, _config, thread) => {
-        started.push(thread ?? "");
-        await pass.promise;
-        return { kind: "completed", retained: 1 };
-      },
-      applyDeferredEdits: async () => {},
-    },
-  });
-  expect(run.error).toBeUndefined();
-  await until(() => started.length === 1, "the compaction to start");
-  expect(started).toEqual(["main"]);
-  expect((await readBack(run.dataDir)).map((message) => message.role)).toEqual(["user", "assistant"]);
-  pass.resolve();
 });
 
 test("a reply is offered Shore's tools that are on and the MCP tools the registry hands over, held to the model's max_tool_rounds, and with neither the request carries no tools and nothing is set up for them", async () => {
@@ -929,25 +896,22 @@ describe("what a reply checks before it runs and leaves behind after", () => {
 
   test("a reply asked for again says which messages it takes the place of, and isn't taken for the user arriving after a pause", async () => {
     const sent: ServerMessage[] = [];
-    let refreshed = 0;
-    const run = await runTurn({
-      history: [question, answer], regen: true, events: answered, sent,
-      adjust: (generation) => { generation.compaction = { ...generation.compaction, applyDeferredEdits: async () => { refreshed += 1; } }; },
-    });
+    const refreshed = spyOn(deferred, "applyDeferredEdits");
+    const run = await runTurn({ history: [question, answer], regen: true, events: answered, sent });
     expect(run.error).toBeUndefined();
     expect(sent.flatMap((frame) => frame.type === "stream_start" ? [[frame.regen, frame.replaces]] : [])).toEqual([[true, ["m_answer"]]]);
-    expect(refreshed).toBe(0);
+    expect(refreshed).not.toHaveBeenCalled();
+    refreshed.mockRestore();
   });
 
   test("a side thread's files are read afresh for a message after a long pause there, and not for a reply asked for to what is already there", async () => {
     const pause = async (history: Message[], text?: string): Promise<number> => {
-      let refreshed = 0;
-      const run = await runTurn({
-        history, regen: false, thread: "ring", events: answered, ...(text === undefined ? {} : { text }),
-        adjust: (generation) => { generation.compaction = { ...generation.compaction, applyDeferredEdits: async () => { refreshed += 1; } }; },
-      });
+      const refreshed = spyOn(deferred, "applyDeferredEdits");
+      const run = await runTurn({ history, regen: false, thread: "ring", events: answered, ...(text === undefined ? {} : { text }) });
+      const times = refreshed.mock.calls.length;
+      refreshed.mockRestore();
       expect(run.error).toBeUndefined();
-      return refreshed;
+      return times;
     };
     expect(await pause([question, answer])).toBe(1);
     expect(await pause([question], "")).toBe(0);
@@ -955,16 +919,15 @@ describe("what a reply checks before it runs and leaves behind after", () => {
 
   test("a thread's files are read afresh once the pause there is as long as the cache lasts, whichever thread it is, and not for its first message", async () => {
     const refreshes = async (history: Message[], thread: string, now: string): Promise<number> => {
-      let refreshed = 0;
+      const refreshed = spyOn(deferred, "applyDeferredEdits");
       const run = await runTurn({
         history, regen: false, thread, events: answered, sideThreads: ["ring"],
-        adjust: (generation) => {
-          generation.now = () => now;
-          generation.compaction = { ...generation.compaction, applyDeferredEdits: async () => { refreshed += 1; } };
-        },
+        adjust: (generation) => { generation.now = () => now; },
       });
+      const times = refreshed.mock.calls.length;
+      refreshed.mockRestore();
       expect(run.error).toBeUndefined();
-      return refreshed;
+      return times;
     };
     const hourAfterAnswer = "2025-12-31T11:00:01-05:00";
     expect(await refreshes([question, answer], "ring", hourAfterAnswer)).toBe(1);
@@ -1040,37 +1003,15 @@ describe("what a reply checks before it runs and leaves behind after", () => {
     expect(told.map((args) => [args[0], args[3]])).toEqual([["ada", 700]]);
   });
 
-  test("a reply whose last frame can't be delivered fails there, kept as it is, and its thread isn't compacted", async () => {
-    let compacted = 0;
+  test("a reply whose last frame can't be delivered fails there, kept as it is", async () => {
     const run = await runTurn({
       history: [], regen: false, events: answered,
-      compaction: { run: async () => { compacted += 1; return { kind: "completed", retained: 0 }; }, applyDeferredEdits: async () => {} },
       send: async (frame) => {
         if (frame.type === "stream_end") throw new Error("the client went away");
       },
     });
     expect(run.error).toBe("failed to deliver one or more generation frames");
-    await stopBackgroundCompactions(run.dataDir);
-    expect(compacted).toBe(0);
     expect((await readBack(run.dataDir)).map((message) => message.role)).toEqual(["user", "assistant"]);
-  });
-
-  test("a reply that brings its thread to the [compaction] limits compacts it, unless that thread's compaction is off", async () => {
-    const compacted: string[] = [];
-    const after = async (thread: string, compaction: boolean): Promise<void> => {
-      const run = await runTurn({
-        history: [], regen: false, events: answered, thread, sideThreads: ["off", "on"],
-        compaction: { run: async (_character, _config, archived) => { compacted.push(archived); return { kind: "completed", retained: 0 }; }, applyDeferredEdits: async () => {} },
-        adjust: (generation) => {
-          generation.registry = { ...generation.registry, listThreads: () => [{ id: thread, created_at: "2026-09-03T00:00:00.000Z", compaction }] };
-        },
-      });
-      expect(run.error).toBeUndefined();
-    };
-    await after("off", false);
-    await after("on", true);
-    await until(() => compacted.length > 0, "the thread being compacted");
-    expect(compacted).toEqual(["on"]);
   });
 
   test("a reply that fails with nothing of it kept, after a tool had already changed a file, is over only once Shore has finished looking at what the tool changed", async () => {

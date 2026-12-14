@@ -9,8 +9,8 @@ const app = useApp();
 
 const settle = async () => { await acting(() => Bun.sleep(5)); };
 
-const HOME: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, current: true };
-const SIDE: ThreadView = { id: "side", label: "The lighthouse", project: "stories", created_at: "2026-11-02T00:00:00Z", compaction: false, current: false };
+const HOME: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", current: true };
+const SIDE: ThreadView = { id: "side", label: "The lighthouse", project: "stories", created_at: "2026-11-02T00:00:00Z", current: false };
 
 const VIEW: ThreadPromptView = {
   thread: "side",
@@ -27,6 +27,7 @@ const VIEW: ThreadPromptView = {
     { pin: "notes/gone.md", bytes: 0, shown: "nothing", changed: false },
     { pin: "!git log --oneline -5", bytes: 0, shown: "nothing", changed: false },
   ],
+  handover: "The lamp is lit.",
 };
 
 const asked = (since: number, name: string) => app.sent(since).filter((request) => request["name"] === name).map((request) => request["args"]);
@@ -65,7 +66,7 @@ test("What the character sees waits for the thread's prompt, and asks for none u
   await failed.unmount();
 });
 
-test("the prompt shows each part with its size, opens the overview and the project, marks a part changed since, and lists the project's files as the next message sends them", async () => {
+test("the prompt shows each part with its size, opens the overview and the project, marks a part changed since, gives the handover the conversation opens with, and lists the project's files as the next message sends them", async () => {
   app.answer((request) => request["name"] === "thread_prompt" ? VIEW : undefined);
   const view = await settings(SIDE);
   await click(button(document.body, "What ada sees…"));
@@ -75,6 +76,7 @@ test("the prompt shows each part with its size, opens the overview and the proje
     ["SOUL.md 25 Bchanged since; the model sees it after a refresh", false, "Ada keeps the lighthouse."],
     ["overview 26 B", true, "This is the thread \"side\"."],
     ["project 44 B", true, "The story.\n\n## notes/plan.md\n\nChapter three."],
+    ["handover 16 B", false, "The lamp is lit."],
   ]);
   expect(rows(shown?.querySelector("[aria-label='Project files']") ?? undefined)).toEqual([
     ["notes/plan.md", "14 B", "pin-state "],
@@ -84,12 +86,12 @@ test("the prompt shows each part with its size, opens the overview and the proje
     ["notes/gone.md", "empty, or not in the workspace", "pin-state danger"],
     ["!git log --oneline -5", "runs with the next message", "pin-state quiet"],
   ]);
-  expect(shown?.querySelector(".prompt-refresh .form-hint")?.textContent).toBe("The prompt refreshes on its own after a pause long enough for its prompt cache to lapse, and when this thread compacts. Refreshing now reads its files and runs their commands again, and the next message misses the prompt cache.");
+  expect(shown?.querySelector(".prompt-refresh .form-hint")?.textContent).toBe("The prompt refreshes on its own after a pause long enough for its prompt cache to lapse, and when you compact this thread. Refreshing now reads its files and runs their commands again, and the next message misses the prompt cache.");
   await click(button(shown ?? document.body, "Close"));
   expect(dialog("Prompt for “The lighthouse”")).toBeUndefined();
   await view.unmount();
 
-  app.answer((request) => request["name"] === "thread_prompt" ? { thread: "story", parts: [], pins: [] } : undefined);
+  app.answer((request) => request["name"] === "thread_prompt" ? { thread: "story", parts: [], pins: [], handover: null } : undefined);
   const story = await settings(HOME);
   await click(button(document.body, "What ada sees…"));
   const empty = dialog("Prompt for “story”");
@@ -147,7 +149,7 @@ test("Add a file says why the workspace's files couldn't be listed, and shows th
 });
 
 test("Refresh now refreshes the thread's prompt and shows it again, says why it couldn't, and waits while the thread is replying", async () => {
-  const fresh: ThreadPromptView = { ...VIEW, parts: [{ label: "SOUL.md", text: "Ada sails.", changed: false }], pins: [] };
+  const fresh: ThreadPromptView = { ...VIEW, parts: [{ label: "SOUL.md", text: "Ada sails.", changed: false }], pins: [], handover: null };
   let refreshed = false;
   app.answer((request) => {
     if (request["name"] === "thread_prompt_refresh") { refreshed = true; return fresh; }

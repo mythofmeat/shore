@@ -7,6 +7,7 @@ import { useReplyMarks } from "./marks.tsx";
 import { threadLabel } from "../sidebar/order.ts";
 import { compactionSummary } from "./transcript.ts";
 import { ContextLimits } from "./context_use.tsx";
+import { useCompacting, whileCompacting } from "./compacting.ts";
 
 export type ConversationDialog = "compact" | "take" | "system";
 
@@ -64,7 +65,7 @@ function viewing(state: ChromeSnapshot): boolean {
 
 async function compactInBackground(state: ChromeSnapshot, label: string, work: () => Promise<string>): Promise<void> {
   try {
-    const message = await work();
+    const message = await whileCompacting({ character: state.character, thread: state.thread }, work);
     toasts.show(viewing(state) ? message : `“${label}”: ${message}`);
   } catch (failure) { toasts.show(errorText(failure), "error"); }
 }
@@ -75,18 +76,21 @@ export function ConversationDialogs({ dialog, state, close }: { dialog: Conversa
   const replying = useConversationActive({ character: state.character, thread: state.thread });
   const [text, setText] = useState("");
   const [turns, setTurns] = useState("");
+  const compacting = useCompacting({ character: state.character, thread: state.thread });
   const label = thread === undefined ? state.thread ?? "" : threadLabel(thread);
   switch (dialog) {
-    case "compact": return <Form title="Compact context" close={close} busy={busy} error={error} action="Compact" disabled={replying || state.status !== "ready"} submit={() => {
+    case "compact": return <Form title="Compact this thread" close={close} busy={busy} error={error} action="Compact" disabled={replying || compacting || state.status !== "ready"} submit={() => {
       close();
       void compactInBackground(state, label, async () => {
-        const report = await workspace.actions.run("compact", turns === "" ? {} : { keep_turns: Number(turns) });
+        const focus = text.trim();
+        const report = await workspace.actions.run("compact", { ...(turns === "" ? {} : { keep_turns: Number(turns) }), ...(focus === "" ? {} : { focus }) });
         if (viewing(state)) await resync(state);
         return compactionSummary(report);
       });
     }}>
       <ContextLimits state={state} />
-      <p className="form-text">Compacting now moves the older turns into a segment you can open from the top of the thread. A reply you haven’t read stays, with everything after it.</p>
+      <p className="form-text">{state.character} reads the thread and writes a handover, which can take a minute. The older turns then move into a segment you can open from the top of the thread, and the thread opens with the handover instead. You can edit it there. A reply you haven’t read stays, with everything after it.</p>
+      <label className="field"><span>Focus <span className="muted">(optional)</span></span><textarea className="input textarea" rows={2} placeholder="What the handover should make sure to cover" value={text} onChange={(event) => setText(event.target.value)} /></label>
       <label className="field"><span>Turns to keep <span className="muted">(optional)</span></span><input className="input" inputMode="numeric" placeholder="Configured default" value={turns} onChange={(event) => setTurns(event.target.value.replace(/\D/g, ""))} /></label>
     </Form>;
     case "take": return <TakeForm close={close} busy={busy} error={error} />;

@@ -6,7 +6,7 @@ import { ThreadTitles, UnnamedThread } from "./thread_title.ts";
 import { selfActions } from "./self_actions.ts";
 import { shoreLog } from "../log.ts";
 
-import { compactionGenerate } from "../autonomy/in_process.ts";
+import { compactionGenerate, handoverGenerate } from "../autonomy/in_process.ts";
 import type { InvalidationReason, LastRequestCache } from "../cache/last_request.ts";
 import type { TurnAutonomyBridge } from "../autonomy/registration.ts";
 import { CharacterError, type CharacterRegistry } from "../characters.ts";
@@ -38,7 +38,6 @@ import { newlyCrossedAgyPlanLimitWarnings } from "../ledger/agy_plan_limits.ts";
 import { refreshAgyAccount } from "../llm/agy_account.ts";
 import type { SidecarProvider, SidecarRequest } from "../llm/types.ts";
 import { queueDeferredEdit } from "../memory/deferred_edits.ts";
-import { compactionRunner } from "../memory/compaction/run.ts";
 import type { Command } from "../protocol/client.ts";
 import type { OperationDescriptor, RunningStatusReport } from "../protocol/operations.ts";
 import type { ServerMessage } from "../protocol/server.ts";
@@ -99,7 +98,6 @@ export function buildGenerationDeps(a: GenerationAssembly): GenerationDeps {
     diagnostics: a.diagnostics,
     emitEvent: a.emitEvent,
     mcpRegistry: runtime.mcp,
-    compaction: chatCompactionRunner(a),
     threadTitles: titles,
     newlyCrossedUsageBudgetWarnings: usageBudgetWarnings(ledgerPath, usage, a.now),
     newlyCrossedPlanLimitWarnings: planLimitWarnings(ledgerPath, usage, a.now),
@@ -181,19 +179,6 @@ async function repointAfterCompaction(a: Pick<GenerationAssembly, "runtime" | "e
     thread,
     ...(a.env === undefined ? {} : { env: a.env }),
   });
-}
-
-export function chatCompactionRunner(a: GenerationAssembly): GenerationDeps["compaction"] {
-  const { runtime } = a;
-  const runner = compactionRunner({
-    ...(a.env === undefined ? {} : { env: a.env }),
-    tools: runtimeToolDeps(a),
-    repoint: async (character, config, thread) => { await repointAfterCompaction(a, character, config, thread); },
-  });
-  return {
-    ...runner,
-    run: async (character, config, thread) => await runtime.snapshotGate.withActivity(async () => await runner.run(character, config, thread)),
-  };
 }
 
 export function labelNewSegments(a: GenerationAssembly): { stop: () => void; settled: () => Promise<void> } {
@@ -622,9 +607,14 @@ function commandDeps(a: CommandAssembly): CommandDeps {
       workspace: (character) => characterWorkspace(runtime.registry.globalConfig(), character, { fresh: true }),
     },
     compaction: {
-      run: {
+      handover: {
         ...(a.env === undefined ? {} : { env: a.env }),
-        tools: runtimeToolDeps(a),
+        mcpRegistry: runtime.mcp,
+        generate: handoverGenerate({
+          providers: a.providers,
+          config: (character) => runtime.registry.effectiveConfig(character),
+          ...(a.env === undefined ? {} : { env: a.env }),
+        }),
       },
       label: compactionGenerate({
         providers: a.providers,

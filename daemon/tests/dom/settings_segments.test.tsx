@@ -7,10 +7,10 @@ const app = useApp();
 
 const summary = (index: number, extra: Record<string, unknown> = {}) => ({
   index, first_message_at: "2026-11-01T00:00:00Z", last_message_at: "2026-11-02T00:00:00Z", compacted_at: "2026-11-03T00:00:00Z", turn_count: 12, excluded: false,
-  label: null, note: null, memory_before: null, memory_after: null, ...extra,
+  label: null, note: null, memory_before: null, memory_after: null, handover: null, ...extra,
 });
 const settle = async () => { await acting(() => Bun.sleep(5)); };
-const thread = (id: string, label?: string) => ({ id, created_at: "2026-11-01T00:00:00Z", compaction: true, current: false, ...(label === undefined ? {} : { label }) });
+const thread = (id: string, label?: string) => ({ id, created_at: "2026-11-01T00:00:00Z", current: false, ...(label === undefined ? {} : { label }) });
 const THREADS = [thread("main", "Home"), thread("story")];
 const listing = (name: string, segments: unknown[]) => ({ character: "ada", thread: name, count: segments.length, segments });
 const askedFor = (since: number) => app.sent(since).filter((request) => request["name"] === "segments").map((request) => request["args"]);
@@ -181,7 +181,7 @@ describe("the segments page", () => {
       if (request["name"] !== "segments") return undefined;
       const args = request["args"] as { action?: string };
       if (args.action === "show") { shows += 1; return shows === 1 ? HOLD : { character: "ada", thread: "story", segment: summary(1), messages: [message("m_1", "user", "hi"), message("m_2", "assistant", "hello"), message("m_3", "system", "noted")] }; }
-      return listing("story", [summary(1, { memory_after: "**remembered**" })]);
+      return listing("story", [summary(1, { memory_after: "**remembered**", handover: null })]);
     });
     const view = await mount(<SegmentsPage state={snapshot} />);
     await settle();

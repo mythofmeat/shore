@@ -5,7 +5,7 @@ import { archivedOf, byDate, looseOf, pinnedOf, projectRows, projectThreads, rea
 import { assertSettingsCoverage, configAt, settingControl, settingText } from "../src/browser/settings_forms.ts";
 
 function thread(id: string, overrides: Partial<ThreadView> = {}): ThreadView {
-  return { id, created_at: "2026-11-01T00:00:00Z", compaction: true, current: false, ...overrides };
+  return { id, created_at: "2026-11-01T00:00:00Z", current: false, ...overrides };
 }
 
 function project(id: string, overrides: Partial<ProjectView> = {}): ProjectView {

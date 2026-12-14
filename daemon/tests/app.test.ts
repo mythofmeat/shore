@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test";
 import {
   anyToolEnabled,
   defaultAppConfig,
-  defaultCompactionConfig,
   mcpBearerToken,
   newUsageBudget,
   parseAppConfig,
@@ -11,7 +10,6 @@ import {
   promptPartsFor,
   timeoutFor,
   toolPatternMatches,
-  validateCompaction,
   validateImages,
   type ImagesConfig,
 } from "../src/config/app.ts";
@@ -104,16 +102,6 @@ describe("a config.toml that cannot be honoured is refused, and says what is wro
     ]);
     expect(problem({ upload: { ...defaultAppConfig().images.upload, quality: 0 } })).toBe("images.upload.quality is 0; it must be from 1 to 100");
   });
-
-  test("compaction must keep fewer turns than it waits for, and may wait for the same number at least and at most", () => {
-    const problem = (change: Partial<ReturnType<typeof defaultCompactionConfig>>): string | undefined => validateCompaction({ ...defaultCompactionConfig(), ...change });
-    expect(problem({ min_turns: 10, max_turns: 5, keep_recent_turns: 5 })).toBe(
-      "compaction.min_turns (10) and max_turns (5) must both be greater than keep_recent_turns (5); raise the turn thresholds or lower keep_recent_turns",
-    );
-    expect(problem({ min_turns: 12, max_turns: 10, keep_recent_turns: 2 })).toBe("compaction.max_turns (10) must be >= min_turns (12)");
-    expect(problem({ min_turns: 12, max_turns: 12, keep_recent_turns: 2 })).toBeUndefined();
-  });
-
 });
 
 describe("a section that holds named tables beside its settings", () => {

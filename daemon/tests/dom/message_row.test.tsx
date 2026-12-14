@@ -496,7 +496,7 @@ function searched(output: string): Message {
 
 const segment = (index: number) => ({
   index, first_message_at: "2026-11-01T00:00:00Z", last_message_at: "2026-11-02T00:00:00Z", compacted_at: "2026-11-03T00:00:00Z", turn_count: 12, excluded: true,
-  label: null, note: null, memory_before: null, memory_after: null,
+  label: null, note: null, memory_before: null, memory_after: null, handover: null,
 });
 const kept = (storyExcluded: boolean) => [{ thread: "story", segment: 3, excluded: storyExcluded }, { thread: "main", segment: null, excluded: false }, { thread: "side", segment: 1, excluded: true }];
 const copies = (host: HTMLElement) => [...host.querySelectorAll(".chat-log .message-copy")].map((copy) => {
@@ -596,9 +596,9 @@ describe("in a thread an alarm opened", () => {
   const listing = (wake: ThreadWakeView, on = "story") => ({
     character: "ada", current: "story",
     threads: [
-      { id: "main", created_at: AT, compaction: true, current: false },
-      { id: "story", created_at: AT, compaction: true, current: true, ...(on === "story" ? { wake } : {}) },
-      { id: "garden", label: "Garden talk", created_at: AT, compaction: true, current: false, ...(on === "garden" ? { wake } : {}) },
+      { id: "main", created_at: AT, current: false },
+      { id: "story", created_at: AT, current: true, ...(on === "story" ? { wake } : {}) },
+      { id: "garden", label: "Garden talk", created_at: AT, current: false, ...(on === "garden" ? { wake } : {}) },
     ],
   });
   const opener = message({ origin: "autonomous", content: "Water the beans.\n\nIt's been dry." });

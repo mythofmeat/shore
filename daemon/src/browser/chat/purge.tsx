@@ -69,7 +69,7 @@ function PurgeForm({ request, close, done }: { request: PurgeRequest; close: () 
   const title = rollback ? "Roll back to a time" : request.kind === "segment" ? `Purge segment ${String(request.index)}?` : ASKED[request.kind].title;
   return <Form title={title} close={close} submit={submit} busy={busy} error={error} action={rollback ? "Roll back" : "Purge"} danger disabled={rollback && Number.isNaN(Date.parse(since))}>
     {rollback ? <RollbackFields value={since} change={setSince} />
-      : <p className="form-text">{request.kind === "segment" ? `Every message in it goes, with everything they left behind: ${LEFT_BEHIND} The segment stays in the list, empty and excluded from search.` : ASKED[request.kind].text}</p>}
+      : <p className="form-text">{request.kind === "segment" ? `Every message in it goes, with everything they left behind: ${LEFT_BEHIND} The segment stays in the list, empty, without its handover and excluded from search.` : ASKED[request.kind].text}</p>}
   </Form>;
 }
 
@@ -105,6 +105,13 @@ function PurgedDialog({ result, close }: { result: Purged; close: () => void }) 
         <p className="form-text">These may still carry some of what was purged.</p>
         <ul className="purge-list">{result.readers.map((reader) => <li key={`${reader.thread} ${reader.msg_id} ${reader.tool}`}>
           <button type="button" className="link-button" onClick={() => open(reader.thread)}>“{reader.thread}”</button> · <time dateTime={reader.at}>{timeLabel(reader.at)}</time> · {reader.tool}, {MATCHED[reader.matched]}
+        </li>)}</ul>
+      </section>}
+      {result.handovers.length === 0 ? null : <section aria-label="Handovers written since">
+        <h3 className="purge-heading">Handovers written since</h3>
+        <p className="form-text">These may still tell of what was purged. The latest can be edited at the top of its thread.</p>
+        <ul className="purge-list">{result.handovers.map(({ thread, segment }) => <li key={`${thread} ${String(segment)}`}>
+          <button type="button" className="link-button" onClick={() => open(thread)}>“{thread}”</button> · segment {segment}
         </li>)}</ul>
       </section>}
     </div>

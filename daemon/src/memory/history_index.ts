@@ -22,7 +22,7 @@ import { letOthersRun } from "../util/let_others_run.ts";
 import { required } from "../util/required.ts";
 
 export const HISTORY_INDEX_FILE = CHAT_LOGS_FILE;
-const SCHEMA_VERSION = "13";
+const SCHEMA_VERSION = "14";
 const READABLE = 0o644;
 
 const PICTURE_TEXTS = ["picture", "embed_sent", "embed_not_sent"];
@@ -100,6 +100,7 @@ CREATE TABLE conversations (
   number     INTEGER NOT NULL,
   label      TEXT,
   note       TEXT,
+  handover   TEXT,
   started_at TEXT,
   ended_at   TEXT,
   turns      INTEGER NOT NULL,
@@ -408,8 +409,8 @@ async function takeInArchive(db: Database, reader: CharacterHistoryReader, threa
   }
   db.query("DELETE FROM conversations WHERE thread = ?1").run(thread);
   for (const segment of segments) {
-    db.query("INSERT INTO conversations (thread, number, label, note, started_at, ended_at, turns) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")
-      .run(thread, segment.idx, segment.label ?? null, segment.note ?? null, localTime(segment.first_message_at, zone), localTime(segment.last_message_at, zone), segment.turn_count);
+    db.query("INSERT INTO conversations (thread, number, label, note, handover, started_at, ended_at, turns) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")
+      .run(thread, segment.idx, segment.label ?? null, segment.note ?? null, segment.handover ?? null, localTime(segment.first_message_at, zone), localTime(segment.last_message_at, zone), segment.turn_count);
     if (before[String(segment.idx)] === now[String(segment.idx)]) continue;
     const writer = new ThreadWriter(db, thread, zone);
     for (const piece of piecesOf(await reader.readSegment(key, segment.idx), texts)) {

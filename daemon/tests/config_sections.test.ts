@@ -26,24 +26,22 @@ async function reading(): Promise<{ write: (toml: string) => Promise<void>; read
     read: () => {
       const { compaction } = loadConfig(join(root, "config.toml"), { env: { SHORE_CONFIG_DIR: root }, onWarn: () => {} }).app;
       return [
-        compaction.enabled, compaction.label_segments,
-        compaction.min_turns, compaction.max_turns, compaction.max_context_tokens,
-        compaction.keep_recent_turns, compaction.git_push,
+        compaction.label_segments, compaction.keep_recent_turns, compaction.git_push,
       ];
     },
   };
 }
 
-test("[compaction] is read under the names in the file, a new install pushes nothing, and the idle_after and archive_after a config may still hold are passed over", async () => {
+test("[compaction] is read under the names in the file, a new install pushes nothing, and the limits an older config may still hold are passed over, whatever they say", async () => {
   const { write, read } = await reading();
   await write('[chat]\ndisplay_name = "eve"\n');
-  expect(read()).toEqual([true, true, 12, 30, 200_000, 2, false]);
+  expect(read()).toEqual([true, 2, false]);
 
   await write([
     "[compaction]", "enabled = false", "label_segments = false", 'idle_after = "40m"',
-    'archive_after = "3d"', "min_turns = 4", "max_turns = 40", "max_context_tokens = 500000", "keep_recent_turns = 0", "git_push = true", "",
+    'archive_after = "3d"', "min_turns = 20", "max_turns = 10", "max_context_tokens = 500000", "keep_recent_turns = 40", "git_push = true", "",
   ].join("\n"));
-  expect(read()).toEqual([false, false, 4, 40, 500_000, 0, true]);
+  expect(read()).toEqual([false, 40, true]);
 
   await write("[compaction]\nwrite_memory = false\n");
   expect(read).toThrow("unknown field `compaction.write_memory`");
@@ -58,17 +56,6 @@ test("[compaction] is read under the names in the file, a new install pushes not
   expect(read).toThrow("unknown field `dreaming`, expected one of ");
 });
 
-test("a compaction setting that can't work is refused, naming the key as the file has it", async () => {
-  const { write, read } = await reading();
-  await write("[compaction]\nmin_turns = 2\nkeep_recent_turns = 2\n");
-  expect(read).toThrow("compaction.min_turns (2) and max_turns (30) must both be greater than keep_recent_turns (2); raise the turn thresholds or lower keep_recent_turns");
-  await write("[compaction]\nmin_turns = 20\nmax_turns = 10\n");
-  expect(read).toThrow("compaction.max_turns (10) must be >= min_turns (20)");
-
-  await write('[compaction]\nenabled = false\nmin_turns = 20\nmax_turns = 10\n');
-  expect(read()[0]).toBe(false);
-});
-
 test("[marks] is read from the file, and a section with nothing under its heading leaves the defaults", async () => {
   const root = await mkdtemp(testTmp("shore-sections-config-"));
   await writeFile(join(root, "config.toml"), ["[marks]", 'like_tags = ["funny"]', 'dislike_tags = ["flat"]', ""].join("\n"));
@@ -77,8 +64,8 @@ test("[marks] is read from the file, and a section with nothing under its headin
 
   await writeFile(join(root, "config.toml"), "[wakes]\n[compaction]\n[marks]\n");
   const bare = loadConfig(join(root, "config.toml"), { env: { SHORE_CONFIG_DIR: root }, onWarn: () => {} }).app;
-  expect([bare.wakes.enabled, bare.wakes.check_time_limit.asMillis(), bare.wakes.time_limit.asMillis(), bare.compaction.enabled, bare.marks]).toEqual([
-    false, 60_000, 1_800_000, true, { like_tags: [], dislike_tags: ["didn't look hard enough", "out of character", "too long", "repetitive"] },
+  expect([bare.wakes.enabled, bare.wakes.check_time_limit.asMillis(), bare.wakes.time_limit.asMillis(), bare.compaction.keep_recent_turns, bare.marks]).toEqual([
+    false, 60_000, 1_800_000, 2, { like_tags: [], dislike_tags: ["didn't look hard enough", "out of character", "too long", "repetitive"] },
   ]);
 });
 

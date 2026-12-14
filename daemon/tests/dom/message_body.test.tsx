@@ -110,7 +110,7 @@ function segments(found: Record<string, Copy[]>) {
     if (args.action === "find") return { character: "ada", found: Object.entries(found).map(([msg_id, copies]) => ({ msg_id, copies })) };
     const copy = Object.values(found).flat().find((each) => each.thread === args.thread && each.segment === args.index);
     if (copy !== undefined) copy.excluded = args.action === "exclude";
-    const changed = { character: "ada", thread: args.thread, action: args.action, segment: { index: args.index, first_message_at: AT, last_message_at: AT, compacted_at: AT, turn_count: 1, excluded: copy?.excluded ?? false, label: null, note: null, memory_before: null, memory_after: null } };
+    const changed = { character: "ada", thread: args.thread, action: args.action, segment: { index: args.index, first_message_at: AT, last_message_at: AT, compacted_at: AT, turn_count: 1, excluded: copy?.excluded ?? false, label: null, note: null, memory_before: null, memory_after: null, handover: null } };
     if (hold) { held.push({ ...request, changed }); return HOLD; }
     return changed;
   });

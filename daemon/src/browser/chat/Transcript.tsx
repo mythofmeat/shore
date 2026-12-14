@@ -12,6 +12,7 @@ import { markScope } from "./marks.tsx";
 import { navigate } from "../app/route.ts";
 import { ImageThumb, MessageBody, MessageRow, type OpenImage } from "./Message.tsx";
 import { regenReplaces, replyBlocks, savedPart, segmentDetail, segmentName, transcriptItems, visibleStreams } from "./transcript.ts";
+import { AddHandover, HandoverCard } from "./handover.tsx";
 import { focusDone, focusedId, lookFurther, looks, pendingFocus, subscribeLooks } from "./focus.ts";
 
 const FIRST_ROWS = 24;
@@ -68,11 +69,13 @@ function SegmentLink({ lead, segment, ready }: { lead: string; segment: SegmentS
   </div>;
 }
 
-function ContextStart({ previous, ready }: { previous: SegmentSummary | null; ready: boolean }) {
-  if (previous === null) return null;
+function ContextStart({ previous, handover, character, ready, readOnly }: { previous: SegmentSummary | null; handover: string | null; character: string; ready: boolean; readOnly: boolean }) {
+  if (previous === null && handover === null) return null;
   return <div className="segment-edge">
-    <SegmentLink lead="Before this:" segment={previous} ready={ready} />
+    {previous === null ? null : <SegmentLink lead="Before this:" segment={previous} ready={ready} />}
     <div className="divider context" role="separator">Context starts here</div>
+    {handover === null ? readOnly ? null : <AddHandover ready={ready} />
+      : <HandoverCard title="Handover" detail={`What ${character} goes on from, in place of the turns before this`} text={handover} open {...(readOnly ? {} : { edit: { ready } })} />}
   </div>;
 }
 
@@ -176,9 +179,10 @@ export function Transcript({ character, mobile, readOnly }: { character: string;
     {view === null ? null : <SegmentBanner view={view} state={state} />}
     <div className="transcript" ref={scroller} onScroll={onScroll} tabIndex={-1} role="log" aria-label={view === null ? `Thread with ${character}` : `${segmentName(view.segment)} with ${character}`} aria-live="off">
       <div className="transcript-column">
-        {view === null ? <ContextStart previous={state.previousSegment} ready={ready} />
+        {view === null ? <ContextStart previous={state.previousSegment} handover={state.handover} character={character} ready={ready} readOnly={readOnly} />
           : view.hasEarlier ? <div className="load-earlier">{loading ? <Spinner label="Loading earlier messages" /> : <button type="button" className="button ghost" onClick={() => loadEarlier(view)}>Load earlier messages</button>}</div>
             : view.previous === null ? <div className="divider" role="separator">Start of the thread</div> : <SegmentLink lead="Before this:" segment={view.previous} ready={ready} />}
+        {view === null || view.hasEarlier || view.handover === null ? null : <HandoverCard title="Handover" detail="What these turns opened with" text={view.handover} />}
         {view === null && state.messages.length === 0 && streams.length === 0 && waiting === undefined ? ready ? <EmptyConversation character={character} state={state} /> : <div className="empty"><Spinner label="Loading conversation" /></div> : null}
         {rows.map((item) => {
           switch (item.kind) {
@@ -189,6 +193,7 @@ export function Transcript({ character, mobile, readOnly }: { character: string;
         })}
         {streams.map((stream, index) => <StreamingMessage key={stream.key} stream={stream} saved={savedParts[index]} character={character} state={state} openImage={openImage} mobile={mobile} />)}
         {waiting === undefined ? null : <StreamingMessage stream={liveTurn(waiting, waiting)} saved={undefined} character={character} state={state} openImage={openImage} mobile={mobile} />}
+        {view === null || view.segment.handover === null ? null : <HandoverCard title="Handover" detail="Written when these turns were compacted" text={view.segment.handover} />}
         {view === null ? null : <SegmentLink lead="After this:" segment={view.next} ready={ready} />}
         {state.uncertain.filter((item) => item.phase !== "checking").map((item) => <div key={item.rid} className="notice-card" role="alert">
           <Icon name="alert" size={16} /><span>{item.phase === "lost" ? "Shore lost track of a request that was in flight, so it can't tell whether it finished. Review it to check what happened." : "The connection dropped while a request was in flight. Shore keeps working on it, and this notice clears when it finishes."}</span>

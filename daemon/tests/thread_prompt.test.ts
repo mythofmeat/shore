@@ -308,4 +308,18 @@ describe("through the daemon", () => {
 
     expect(refreshed).toEqual([["ada", "prompt_reload", "story"]]);
   });
+
+  test("so does changing its handover, and no other change to a segment does", async () => {
+    const refreshed: unknown[][] = [];
+    const changed = async (data: unknown) => await afterCommand("segments", {}, data, {
+      character: "ada", runtime: { warmThread: () => "story", refreshCachedRequest: (...args: unknown[]) => { refreshed.push(args); } },
+    } as unknown as DispatchContext);
+    await changed({ character: "ada", thread: "story", action: "handover", index: 0, handover: "x" });
+    await changed({ character: "ada", thread: "side", action: "handover", index: 0, handover: "x" });
+    await changed({ character: "ada", thread: "story", action: "label" });
+    await changed({ character: "ada", thread: "story", action: "note" });
+    await changed({ action: "handover" });
+    await changed(undefined);
+    expect(refreshed).toEqual([["ada", "handover_edit", "story"]]);
+  });
 });

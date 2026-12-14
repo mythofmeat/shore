@@ -1,53 +1,28 @@
 import { useEffect, useState } from "react";
 import type { ThreadContextUse } from "../../protocol/operations.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
+import { openConversationDialog } from "../app/intents.ts";
 import { useConversationActive, workspace } from "../app/state.ts";
+import { Spinner } from "../ui/controls.tsx";
+import { useCompacting } from "./compacting.ts";
 
 export function shortTokens(tokens: number): string {
   return tokens < 1000 ? String(tokens) : `${String(Math.round(tokens / 1000))}k`;
 }
 
-export interface ContextLimit { name: string; value: string; fraction: number | undefined }
-
-export function contextLimits(use: ThreadContextUse): ContextLimit[] {
-  if (use.mode === "off") return [];
-  const messages = { name: "Messages", value: `${shortTokens(use.message_tokens)} of ${shortTokens(use.trim_at)} tokens`, fraction: use.message_tokens / use.trim_at };
-  if (use.mode === "trim") return [messages];
-  const asked = use.context_tokens;
-  return [
-    ...(use.max_turns > 0 ? [{ name: "Turns", value: `${String(use.turns)} of ${String(use.max_turns)}`, fraction: use.turns / use.max_turns }] : []),
-    ...(use.max_context_tokens > 0 ? [{
-      name: "Everything sent last time",
-      value: `${asked === undefined ? "?" : shortTokens(asked)} of ${shortTokens(use.max_context_tokens)} tokens`,
-      fraction: asked === undefined ? undefined : asked / use.max_context_tokens,
-    }] : []),
-    messages,
-  ];
+export function contextPercent({ message_tokens, message_budget }: Pick<ThreadContextUse, "message_tokens" | "message_budget">): number {
+  return message_budget === 0 ? 100 : Math.min(100, Math.floor(message_tokens / message_budget * 100));
 }
 
-function percentOf(fraction: number): number {
-  return Math.min(100, Math.floor(fraction * 100));
-}
-
-export function contextPercent(use: ThreadContextUse): number | undefined {
-  const fractions = contextLimits(use).flatMap((limit) => limit.fraction === undefined ? [] : [limit.fraction]);
-  return fractions.length === 0 ? undefined : percentOf(Math.max(...fractions));
-}
-
-export function contextRule(use: ThreadContextUse): string {
-  if (use.mode === "off") return "Compaction is off in the configuration, so older turns are never compacted on their own.";
-  if (use.mode === "trim") return "Older turns are compacted only when the messages fill up.";
-  return `Older turns are compacted after the reply that reaches any of these.${use.min_turns > 1 ? ` Not before ${String(use.min_turns)} turns, unless the messages fill up.` : ""}`;
-}
-
-export function useContextUse(state: ChromeSnapshot): ThreadContextUse | undefined {
+export function useContextUse(state: ChromeSnapshot, wanted = true): ThreadContextUse | undefined {
   const busy = useConversationActive({ character: state.character, thread: state.thread });
   const lastActive = state.threads.find((thread) => thread.id === state.thread)?.last_active;
+  const segment = state.previousSegment?.index;
   const [use, setUse] = useState<ThreadContextUse>();
   useEffect(() => {
-    if (busy || state.status !== "ready") return;
+    if (!wanted || busy || state.status !== "ready" || state.character === null) return;
     workspace.actions.run("context_use", {}).then(setUse, () => {});
-  }, [busy, state.status, state.character, state.thread, lastActive]);
+  }, [wanted, busy, state.status, state.character, state.thread, lastActive, segment, state.handover]);
   return use?.thread === state.thread ? use : undefined;
 }
 
@@ -55,11 +30,10 @@ function Bar({ percent }: { percent: number }) {
   return <span className="budget-chip-bar" aria-hidden="true"><span style={{ width: `${String(percent)}%` }} /></span>;
 }
 
-export function ContextChip({ state, open }: { state: ChromeSnapshot; open: () => void }) {
-  const use = useContextUse(state);
-  const percent = use === undefined ? undefined : contextPercent(use);
-  if (percent === undefined) return null;
-  return <button type="button" className="budget-chip" title={`${String(percent)}% of the way to compacting older turns`} onClick={open}>
+export function ContextChip({ use, open }: { use: ThreadContextUse | undefined; open: () => void }) {
+  if (use === undefined) return null;
+  const percent = contextPercent(use);
+  return <button type="button" className="budget-chip" title={`The thread is ${String(percent)}% full. Compact it…`} onClick={open}>
     <Bar percent={percent} />
     <span>Context {percent}%</span>
   </button>;
@@ -68,14 +42,26 @@ export function ContextChip({ state, open }: { state: ChromeSnapshot; open: () =
 export function ContextLimits({ state }: { state: ChromeSnapshot }) {
   const use = useContextUse(state);
   if (use === undefined) return null;
-  const limits = contextLimits(use);
-  return <div className="context-limits">
-    <p className="form-text">{contextRule(use)}</p>
-    {limits.length === 0 ? null : <dl className="context-limit-list">
-      {limits.map((limit) => <div key={limit.name} className="context-limit">
-        <dt>{limit.name}</dt>
-        <dd><span>{limit.value}</span><Bar percent={limit.fraction === undefined ? 0 : percentOf(limit.fraction)} /></dd>
-      </div>)}
-    </dl>}
-  </div>;
+  return <dl className="context-limit-list">
+    <div className="context-limit">
+      <dt>Messages</dt>
+      <dd><span>{shortTokens(use.message_tokens)} of {shortTokens(use.message_budget)} tokens</span><Bar percent={contextPercent(use)} /></dd>
+    </div>
+    <div className="context-limit"><dt>Your turns</dt><dd>{use.turns}</dd></div>
+    {use.context_tokens === undefined ? null : <div className="context-limit"><dt>Everything sent last time</dt><dd>{shortTokens(use.context_tokens)} tokens</dd></div>}
+  </dl>;
+}
+
+const ROOM_NOTES = {
+  little: "This thread is nearly full. Compact it to make room: the character writes a handover, and the older turns move out.",
+  none: "This thread is full. A new message won’t be sent until you compact it.",
+} as const;
+
+export function CompactBanner({ state, use }: { state: ChromeSnapshot; use: ThreadContextUse | undefined }) {
+  const compacting = useCompacting({ character: state.character, thread: state.thread });
+  const busy = useConversationActive({ character: state.character, thread: state.thread });
+  if (compacting) return <div className="banner" role="status"><Spinner label="Compacting" />{state.character} is writing the handover. The older turns move out once it’s done.</div>;
+  if (use === undefined || use.room === "enough") return null;
+  return <div className={`banner ${use.room === "none" ? "halted" : ""}`} role={use.room === "none" ? "alert" : "status"}>{ROOM_NOTES[use.room]}
+    <button type="button" className="button" disabled={busy || state.status !== "ready"} onClick={() => openConversationDialog("compact")}>Compact…</button></div>;
 }

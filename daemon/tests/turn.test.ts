@@ -14,14 +14,12 @@ import { HISTORY_DB_FILE, HistoryStore } from "../src/engine/history_store.ts";
 import { writeThreadsIndex } from "../src/engine/threads.ts";
 import type { Message } from "../src/engine/types.ts";
 import type { ServerMessage } from "../src/protocol/server.ts";
-import { appendUserTurn, archiveTrimmedTurns, bodyHasContent, contextTokensFor, emitPostPersistStreamEnd, ensureAndBackfillAutonomy, notifyUserMessageIfFresh, threadShouldCompact, type TurnAutonomy, type TurnContext } from "../src/handler/turn.ts";
-import { tryBeginCompaction } from "../src/memory/compaction/manager.ts";
-import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
+import { appendUserTurn, bodyHasContent, contextTokensFor, emitPostPersistStreamEnd, ensureAndBackfillAutonomy, notifyUserMessageIfFresh, type TurnAutonomy, type TurnContext } from "../src/handler/turn.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
-import { closeStorageConnections, withStorage } from "../src/storage/store.ts";
+import { closeStorageConnections } from "../src/storage/store.ts";
 import { handlesUnder } from "./support/handles.ts";
 import { Texts } from "../src/texts/texts.ts";
-import { conversationOf, readConversation, writeConversation } from "../src/storage/conversations.ts";
+import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
 import { asConversation } from "./support/storage.ts";
 
 const MINTED_ID = "m_00000000-0000-4000-8000-000000000000";
@@ -125,7 +123,7 @@ describe("ensureAndBackfillAutonomy", () => {
     initializeDatabase(dataDir);
     await writeThreadsIndex(dataDir, "ada", {
       version: 1,
-      threads: Object.keys(threads).map((id) => ({ id, created_at: ago(200 * DAY_MS), compaction: true })),
+      threads: Object.keys(threads).map((id) => ({ id, created_at: ago(200 * DAY_MS) })),
     });
     const history = HistoryStore.open(join(dataDir, HISTORY_DB_FILE));
     try {
@@ -251,78 +249,5 @@ describe("what a turn decides from its body and its result", () => {
     emitPostPersistStreamEnd(rec.ctx, engineWith([message("u1", "user"), message("a1", "assistant")]), "r-1", result);
     emitPostPersistStreamEnd(rec.ctx, engineWith([]), undefined, result);
     expect(rec.direct.map((frame) => frame.type === "stream_end" ? [frame.rid, frame.msg_id, frame.revision, frame.is_final] : [])).toEqual([["r-1", "a1", 4, true], [null, null, 4, true]]);
-  });
-
-  test("a side thread compacts once it reaches its turn limit or its token limit, a limit of zero being none", () => {
-    const config = (maxTurns: number, maxTokens: number): LoadedConfig => {
-      const app = defaultAppConfig();
-      app.compaction = { ...app.compaction, enabled: true, min_turns: 1, max_turns: maxTurns, max_context_tokens: maxTokens };
-      return { app, models: emptyCatalog(), providers: ProviderRegistry.empty(), dirs: { config: "", data: "", runtime: "", cache: "" }, rawTable: undefined };
-    };
-    expect([
-      threadShouldCompact(config(1, 0), 1, 0, false),
-      threadShouldCompact(config(0, 0), 5, 1_000_000, false),
-      threadShouldCompact(config(0, 1), 1, 1, false),
-      threadShouldCompact(config(0, 500), 1, 500, false),
-      threadShouldCompact(config(0, 500), 1, 499, false),
-    ]).toEqual([true, false, true, true, false]);
-  });
-});
-
-describe("archiving the turns a thread trimmed without compacting", () => {
-  const at = (minute: number): string => `2026-11-24T12:${String(minute).padStart(2, "0")}:00.000Z`;
-  const said = (id: string, role: Message["role"], minute: number, more: Partial<Message> = {}): Message => ({
-    msg_id: id, role, content: id, images: [], content_blocks: [{ type: "text", text: id }], timestamp: at(minute), ...more,
-  });
-
-  async function trimmed(active: Message[] | undefined, keepTurns: number, during?: (dataDir: string) => Promise<void>) {
-    const root = await tempRoot();
-    const dataDir = join(root, "data");
-    await mkdir(dataDir, { recursive: true });
-    initializeDatabase(dataDir);
-    if (active !== undefined) writeConversation(conversationOf(dataDir, "ada", "main"), active.map((m) => `${JSON.stringify(m)}\n`).join(""));
-    let reloads = 0;
-    const refreshed: [string, string | undefined][] = [];
-    const workspace = new CharacterWorkspace(join(root, "workspace"));
-    const engine = { thread: "main", reload: async () => { reloads += 1; } };
-    const run = async () => await archiveTrimmedTurns(dataDir, engine, "ada", workspace, keepTurns, () => at(59), {
-      applyDeferredEdits: async (characterDir, handed, thread) => { refreshed.push([characterDir === join(dataDir, "ada") && handed === workspace ? "ada" : characterDir, thread]); },
-    });
-    if (during === undefined) await run();
-    else await during(dataDir).then(run);
-    const kept = active === undefined ? [] : (readConversation(conversationOf(dataDir, "ada", "main")) ?? "").split("\n").filter((line) => line !== "").map((line) => (JSON.parse(line) as Message).msg_id);
-    return { kept, reloads, refreshed, root };
-  }
-
-  test("archive all but the turns kept, then reload the conversation and refresh its prompt files", async () => {
-    const run = await trimmed([said("u1", "user", 1), said("a1", "assistant", 2), said("u2", "user", 3), said("a2", "assistant", 4), said("u3", "user", 5), said("a3", "assistant", 6)], 1);
-    expect([run.kept, run.reloads, run.refreshed]).toEqual([["u3", "a3"], 1, [["ada", "main"]]]);
-    const next = tryBeginCompaction(join(run.root, "data"), "ada");
-    expect(next).toBeDefined();
-    next?.release();
-    await rm(run.root, { recursive: true, force: true });
-  });
-
-  test("keeping no turns archives everything, even what the character said on its own at the end", async () => {
-    const run = await trimmed([said("u1", "user", 1), said("a1", "assistant", 2), said("a2", "assistant", 3, { origin: "autonomous" })], 0);
-    expect(run.kept).toEqual([]);
-    await rm(run.root, { recursive: true, force: true });
-  });
-
-  test("leave a thread with nothing to trim, one that can't be read, or one being compacted as it is", async () => {
-    const short = await trimmed([said("u1", "user", 1), said("a1", "assistant", 2)], 1);
-    expect([short.kept, short.reloads, short.refreshed]).toEqual([["u1", "a1"], 0, []]);
-    const unreadable = await trimmed(undefined, 1, async (dataDir) => {
-      withStorage(dataDir, (db) => {
-        db.run("INSERT INTO conversations VALUES ('ada', 'main', 1)");
-        db.run("INSERT INTO conversation_lines VALUES ('ada', 'main', 0, ?1)", [new Uint8Array([1, 2, 3])]);
-      });
-    });
-    expect([unreadable.reloads, unreadable.refreshed]).toEqual([0, []]);
-    const busy = await trimmed([said("u1", "user", 1), said("a1", "assistant", 2), said("u2", "user", 3), said("a2", "assistant", 4)], 1, async (dataDir) => {
-      expect(tryBeginCompaction(dataDir, "ada")).toBeDefined();
-    });
-    expect([busy.kept, busy.reloads, busy.refreshed]).toEqual([["u1", "a1", "u2", "a2"], 0, []]);
-    for (const run of [short, unreadable, busy]) await rm(run.root, { recursive: true, force: true });
   });
 });

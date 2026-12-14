@@ -2,10 +2,11 @@ import { shoreLog } from "../log.ts";
 
 
 import type { LoadedConfig } from "../config/loader.ts";
-import { runCompactionPass, type CompactionRunDeps } from "../memory/compaction/run.ts";
+import { writeHandover, type HandoverDeps } from "../memory/compaction/handover.ts";
+import { runCompactionPass } from "../memory/compaction/run.ts";
 import type { SegmentLabelDeps } from "../memory/compaction/label.ts";
 import { CompactionError, type CompactionOutcome } from "../memory/compaction/types.ts";
-import { CommandError, invalidRequest } from "./errors.ts";
+import { CommandError, invalidRequest, providerError } from "./errors.ts";
 import type { OperationInput, OperationResult } from "../operations/types.ts";
 type Args = OperationInput<"compact">;
 
@@ -16,8 +17,9 @@ export interface CompactEngine {
 
 export interface CompactContext {
   config: LoadedConfig;
-  run: Omit<CompactionRunDeps, "config">;
+  handover: HandoverDeps;
   label?: SegmentLabelDeps["generate"];
+  signal?: AbortSignal | undefined;
   repoint?: (character: string, config: LoadedConfig, thread: string) => Promise<void>;
 }
 
@@ -28,29 +30,34 @@ export async function compact(
 ): Promise<OperationResult<"compact">> {
   const dryRun = args.dry_run ?? false;
   const keepTurnsOverride = args.keep_turns ?? undefined;
+  const focus = args.focus?.trim() ?? "";
   const character = engine.characterName;
 
-  let outcome: CompactionOutcome | undefined;
+  let outcome: CompactionOutcome;
   try {
     outcome = await runCompactionPass(
       character,
       {
         config: ctx.config,
+        handover: async (config, ask) => await writeHandover(config, ctx.handover, ask),
         afterArchive: async (thread) => { await ctx.repoint?.(character, ctx.config, thread); },
       },
       {
         dryRun,
         thread: engine.thread,
         ...(keepTurnsOverride === undefined ? {} : { keepTurnsOverride }),
+        ...(focus === "" ? {} : { focus }),
+        ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
       },
     );
   } catch (e) {
-    if (e instanceof CompactionError && e.kind === "busy") throw new CommandError("busy", e.message);
-    if (e instanceof CompactionError && e.kind === "insufficient_messages") throw invalidRequest(e.message);
+    if (e instanceof CompactionError) {
+      if (e.kind === "busy" || e.kind === "changed") throw new CommandError("busy", e.message);
+      if (e.kind === "insufficient_messages") throw invalidRequest(e.message);
+      if (e.kind === "no_handover") throw providerError(e.message);
+    }
     throw e;
   }
-
-  if (outcome === undefined) throw invalidRequest("No messages to compact");
 
   shoreLog.info(
     `shore: archived the conversation for ${character} ` +
@@ -63,5 +70,6 @@ export async function compact(
     dry_run: outcome.dryRun,
     compacted_turns: outcome.compactedTurns,
     retained_turns: outcome.retainedTurns,
+    ...(outcome.handover === undefined ? {} : { handover: outcome.handover }),
   };
 }

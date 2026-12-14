@@ -18,7 +18,7 @@ import { DEFAULT_MAX_CONTEXT_TOKENS, DEFAULT_MAX_OUTPUT_TOKENS } from "../config
 import { renderTemplate } from "../texts/template.ts";
 import type { Texts, TextValues } from "../texts/texts.ts";
 
-export const COMPACT_BEFORE_TRIM_FRACTION = 0.9;
+export const NEARLY_FULL_FRACTION = 0.9;
 
 
 const TIME_GAP_THRESHOLD_SECS = 1_800;
@@ -57,6 +57,7 @@ export interface AssembledPrompt {
   messages: PromptMessage[];
   sources: PromptSource[];
   messageBudget: number;
+  opening: string | undefined;
 }
 
 export interface ThreadPrompt {
@@ -75,6 +76,7 @@ export interface PromptParams {
   sections: readonly PromptSection[];
   has_prior_context: boolean;
   archived_last_at?: string | undefined;
+  handover?: string | undefined;
   messages: Message[];
   max_context_tokens?: number | undefined;
   max_output_tokens?: number | undefined;
@@ -91,13 +93,15 @@ export function assemblePrompt(
   const maxOutput = params.max_output_tokens ?? DEFAULT_MAX_OUTPUT_TOKENS;
 
   const system = buildSystemBlocks(params, timeZone);
-  const availableForMessages = availableMessageTokens(system, maxContext, maxOutput);
-  const trimmed = trimMessages(
+  const opening = threadOpening(params.texts, params.handover);
+  const availableForMessages = availableMessageTokens(system, maxContext, maxOutput, opening);
+  const { trimmed, dropped } = trimMessages(
     params.texts,
     params.messages,
     availableForMessages,
     params.has_prior_context,
     params.archived_last_at,
+    opening !== undefined,
     params.user_timestamp_mode,
     timeZone,
     params.image_tier ?? HIGH_RESOLUTION_IMAGE_TIER,
@@ -108,6 +112,7 @@ export function assemblePrompt(
     messages: trimmed.map(({ pm }) => pm),
     sources: trimmed.map(({ source }) => source),
     messageBudget: availableForMessages,
+    opening: opening !== undefined && dropped ? `${opening}\n\n${params.texts.always("earlier_not_shown")}` : opening,
   };
 }
 
@@ -149,17 +154,22 @@ export function buildSystemBlocks(params: SystemParams, timeZone: string = hostZ
   });
 }
 
-export function messageBudgetFor(system: SystemBlock[], maxContext: number | undefined, maxOutput: number | undefined): number {
-  return availableMessageTokens(system, maxContext ?? DEFAULT_MAX_CONTEXT_TOKENS, maxOutput ?? DEFAULT_MAX_OUTPUT_TOKENS);
+export function threadOpening(texts: Texts, handover: string | undefined): string | undefined {
+  return handover === undefined ? undefined : texts.always("handed_over", { handover });
+}
+
+export function messageBudgetFor(system: SystemBlock[], maxContext: number | undefined, maxOutput: number | undefined, opening: string | undefined): number {
+  return availableMessageTokens(system, maxContext ?? DEFAULT_MAX_CONTEXT_TOKENS, maxOutput ?? DEFAULT_MAX_OUTPUT_TOKENS, opening);
 }
 
 function availableMessageTokens(
   system: SystemBlock[],
   maxContext: number,
   maxOutput: number,
+  opening: string | undefined,
 ): number {
   const systemTokens = estimateTokens(system.map((b) => b.content).join("\n"));
-  return withSafetyMargin(maxContext - maxOutput - systemTokens);
+  return withSafetyMargin(maxContext - maxOutput - systemTokens - estimateTokens(opening ?? ""));
 }
 
 function estimateBlockTokens(block: ContentBlock, tier: ImageTier): number {
@@ -200,20 +210,6 @@ export function estimateMessageTokens(
     (total, block) => total + estimateBlockTokens(block, tier),
     isToolResultOnly(msg) ? 0 : msg.images.reduce((total, image) => image.embed === undefined && image.file !== true ? total + attachedImageTokens(image, tier) : total, 0),
   );
-}
-
-export function nearMessageBudget(
-  messages: readonly Message[],
-  messageBudget: number,
-  tier: ImageTier = HIGH_RESOLUTION_IMAGE_TIER,
-): boolean {
-  const threshold = messageBudget * COMPACT_BEFORE_TRIM_FRACTION;
-  let used = 0;
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    used += estimateMessageTokens(required(messages[i]), tier);
-    if (used >= threshold) return true;
-  }
-  return false;
 }
 
 export function estimateHistoryTokens(
@@ -289,10 +285,11 @@ function trimMessages(
   tokenBudget: number,
   hasPriorContext: boolean,
   archivedLastAt: string | undefined,
+  opened: boolean,
   mode: UserTimestampMode,
   timeZone: string,
   imageTier: ImageTier,
-): { pm: PromptMessage; source: PromptSource }[] {
+): { trimmed: { pm: PromptMessage; source: PromptSource }[]; dropped: boolean } {
   const selected: { pm: PromptMessage; id: string; ts: string; wake: boolean; setOff: string | undefined; failed: boolean; elsewhere: Message["last_elsewhere"] }[] = [];
   let usedTokens = 0;
 
@@ -380,11 +377,11 @@ function trimMessages(
     result.push({ pm, source: { msg_id: id, notes } });
   }
 
-  if (result.find(({ pm }) => pm.role !== "system")?.pm.role === "assistant") {
+  if (!opened && result.find(({ pm }) => pm.role !== "system")?.pm.role === "assistant") {
     result.unshift(addedTurn(syntheticUserTurn(texts.always(lostContext ? "earlier_not_shown" : "opened_by_you"))));
   }
 
-  return result;
+  return { trimmed: result, dropped: dropped > 0 };
 }
 
 export function unsentNotice(texts: Texts, images: readonly Sent[]): string | undefined {

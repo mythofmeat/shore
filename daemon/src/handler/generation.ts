@@ -34,9 +34,7 @@ import type {
 import { planCallOf } from "../ledger/plan_limits.ts";
 import { imageSettingsFor, resolveDisplayName } from "../config/app.ts";
 import { imageLimitsFor } from "../llm/prepare_images.ts";
-import { imageTierForModel } from "../llm/image_tokens.ts";
-import { nearMessageBudget } from "../engine/prompt.ts";
-import { canArchiveTurns } from "../memory/compaction/plan.ts";
+import { applyDeferredEdits } from "../memory/deferred_edits.ts";
 import { toolPhase } from "../tools/execute.ts";
 import { toolLimitsFrom, type ToolContext, type ToolLimitsView } from "../tools/dispatch.ts";
 import { buildToolContext, type ToolContextDeps } from "./tool_context.ts";
@@ -60,19 +58,17 @@ import {
 import { failedReplyBlocks, unansweredToolResults } from "./failed_reply.ts";
 import type { GenerationParams, RunGeneration } from "./router.ts";
 import { readProjects } from "../engine/projects.ts";
-import { awaitsAutoLabel, threadActivities, threadChoiceOf, threadsTheCharacterSees, type ThreadRecord } from "../engine/threads.ts";
+import { awaitsAutoLabel, noteContextTokens, threadActivities, threadChoiceOf, threadsTheCharacterSees, type ThreadRecord } from "../engine/threads.ts";
 import { liveThread } from "./commands.ts";
+import { refuseWhenFull } from "./thread_room.ts";
 import type { ThreadTitles } from "./thread_title.ts";
 import {
   appendUserTurn,
-  archiveTrimmedTurns,
   bodyHasContent,
   contextTokensFor,
   emitPostPersistStreamEnd,
-  maybeCompact,
   notifyUserMessageIfFresh,
   ensureAndBackfillAutonomy,
-  type CompactionRunner,
   type TurnAutonomy,
   type TurnContext,
   type TurnEngine,
@@ -142,7 +138,6 @@ export interface GenerationDeps {
   diagnostics: GenerationDiagnostics;
   emitEvent: (message: ServerMessage) => void;
   mcpRegistry: Pick<McpTools, "toolDefsFiltered" | "call">;
-  compaction: CompactionRunner;
   threadTitles?: Pick<ThreadTitles, "name">;
   warmedAt?: (character: string, thread: string) => number | undefined;
   newlyCrossedUsageBudgetWarnings: PersistContext["newlyCrossedUsageBudgetWarnings"];
@@ -291,6 +286,8 @@ async function runGenerationCore(
   if (imageSupport === false && incomingImages > 0 && !regen) {
     throw new ImagesUnsupportedError(resolved.qualifiedName, incomingImages);
   }
+  const present = regen ? engine.messagesThroughLastUserTurn() : engine.messages();
+  await refuseWhenFull({ character: charName, dataDir: deps.dataDir, config, resolved, thread: engine.thread, messages: present }, body, regen);
 
   const workspace = characterWorkspace(config, charName);
   const workspaceTurns = workspaceTurnsFor(config.dirs, charName, workspace);
@@ -326,7 +323,7 @@ async function runGenerationCore(
     });
     if (arrival.cold) {
       try {
-        await deps.compaction.applyDeferredEdits(characterDataDir(deps.dataDir, charName), workspace, engine.thread);
+        await applyDeferredEdits(characterDataDir(deps.dataDir, charName), workspace, engine.thread);
       } catch (e) {
         deps.log?.warn?.("could not refresh a thread's prompt files after a pause", { error: String(e) });
       }
@@ -470,24 +467,7 @@ async function runGenerationCore(
   await settleWorkspace();
   const named = deps.registry.listThreads(charName).find((record) => record.id === engine.thread);
   if (awaitsAutoLabel(named)) deps.threadTitles?.name(charName, engine.thread, engine.messages(), named?.wake?.note);
-
-  const compaction = config.app.compaction;
-  const active = engine.messages();
-  const crowded = nearMessageBudget(active, built.messageBudget, imageTierForModel(resolved.modelId)) &&
-    canArchiveTurns(active, compaction.keep_recent_turns);
-  if (deps.registry.listThreads(charName).find((thread) => thread.id === engine.thread)?.compaction === false) {
-    if (crowded) await archiveTrimmedTurns(deps.dataDir, engine, charName, workspace, compaction.keep_recent_turns, now, deps.compaction);
-    return;
-  }
-  maybeCompact(
-    engine,
-    charName,
-    config,
-    deps.dataDir,
-    contextTokensFor(result.context_usage ?? result.usage),
-    deps.compaction,
-    crowded,
-  );
+  noteContextTokens(deps.dataDir, charName, engine.thread, contextTokensFor(result.context_usage ?? result.usage));
 }
 
 const MARKED_GAP_SECS = 1_800;

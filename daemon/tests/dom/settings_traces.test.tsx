@@ -17,7 +17,7 @@ const exchange = (id: number, extra: Record<string, unknown> = {}) => ({
   request_bytes: 1, response_bytes: 2, request_headers: [["accept", "json"]], response_headers: [], request_body: { x: 1 }, response_body: "ok", ...extra,
 });
 const message = (id: string, role: string, content: string) => ({ msg_id: id, role, content, images: [], content_blocks: [], timestamp: DAY });
-const page = (messages: unknown[], total: number) => ({ messages, cursor: 0, next_before: 0, has_more_before: false, total_turns: total, segment: null, previous_segment: null, next_segment: null });
+const page = (messages: unknown[], total: number) => ({ messages, cursor: 0, next_before: 0, has_more_before: false, total_turns: total, handover: null, segment: null, previous_segment: null, next_segment: null });
 
 async function traces(character: string | null = "ada", thread: string | null = "story") {
   const { TracesPage } = await import("../../src/browser/settings/Traces.tsx");

@@ -149,7 +149,7 @@ function withSealed(index: OldIndex, dir: string): OldIndex {
   for (const raw of sealed as Record<string, unknown>[]) {
     const id = raw["id"];
     if (typeof id !== "string" || index.threads.some((record) => record.id === id)) continue;
-    added.push({ id, ...(typeof raw["label"] === "string" ? { label: raw["label"] } : {}), created_at: typeof raw["created_at"] === "string" ? raw["created_at"] : new Date(0).toISOString(), created_by: "character", compaction: false });
+    added.push({ id, ...(typeof raw["label"] === "string" ? { label: raw["label"] } : {}), created_at: typeof raw["created_at"] === "string" ? raw["created_at"] : new Date(0).toISOString(), created_by: "character" });
   }
   return added.length === 0 ? index : { ...index, threads: [...index.threads, ...added] };
 }

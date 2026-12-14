@@ -42,7 +42,6 @@ export interface ArchivalPlanInput {
 
 export interface ArchivalPlanSettings {
   keepRecentTurns: number;
-  keepTurnsOverride?: number;
 }
 
 declare const resolvedByPlanner: unique symbol;
@@ -117,7 +116,7 @@ export function buildArchivalPlan(
   input: ArchivalPlanInput,
   settings: ArchivalPlanSettings,
 ): ArchivalPlan | undefined {
-  const keepTurns = settings.keepTurnsOverride ?? settings.keepRecentTurns;
+  const keepTurns = settings.keepRecentTurns;
   const messages = [...input.store.messages()];
   const splitAt = Math.min(archiveSplitIndex(
     [...input.messages],

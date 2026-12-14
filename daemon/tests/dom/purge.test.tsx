@@ -44,7 +44,7 @@ test("each kind of purge asks first in its own words, can be called off, and say
   const view = await dialogs();
   const purgeIt = async () => {
     await click(submit());
-    await held.at(-1)?.finish({ threads: [], removed: NOTHING_ELSE, pushed: [], moved: [], readers: [] } satisfies Purged);
+    await held.at(-1)?.finish({ threads: [], removed: NOTHING_ELSE, pushed: [], moved: [], readers: [], handovers: [] } satisfies Purged);
   };
   expect(dialog()).toBeNull();
   await view.ask({ kind: "reply", ref: "m1" });
@@ -59,7 +59,7 @@ test("each kind of purge asks first in its own words, can be called off, and say
   await view.ask({ kind: "reply", ref: "m3" });
   await purgeIt();
   await view.ask({ kind: "segment", thread: "old", index: 2 });
-  expect([title(), texts()]).toEqual(["Purge segment 2?", [`Every message in it goes, with everything they left behind: ${LEFT_BEHIND} The segment stays in the list, empty and excluded from search.`]]);
+  expect([title(), texts()]).toEqual(["Purge segment 2?", [`Every message in it goes, with everything they left behind: ${LEFT_BEHIND} The segment stays in the list, empty, without its handover and excluded from search.`]]);
   await purgeIt();
   expect(held.map((each) => each.args)).toEqual([{ refs: ["m2"] }, { refs: ["m3"] }, { segment: 2, thread: "old" }]);
 });
@@ -117,6 +117,7 @@ test("what was purged is listed with what was left and the later turns that read
       { thread: "side", msg_id: "s2", at, tool: "read", matched: "id" },
       { thread: "lamp", msg_id: "l1", at, tool: "bash", matched: "text" },
     ],
+    handovers: [{ thread: "story", segment: 2 }, { thread: "lamp", segment: 0 }],
   } satisfies Purged);
   await settle();
   const section = (name: string) => dialog()?.querySelector(`section[aria-label="${name}"]`);
@@ -136,6 +137,7 @@ test("what was purged is listed with what was left and the later turns that read
     `“side” · ${timeLabel(at)} · read, names a purged message`,
     `“lamp” · ${timeLabel(at)} · bash, quotes purged words`,
   ]);
+  expect([section("Handovers written since")?.querySelector("h3")?.textContent, items(section("Handovers written since"))]).toEqual(["Handovers written since", ["“story” · segment 2", "“lamp” · segment 0"]]);
   expect([told, shown.mock.calls.map(([text]) => text), app.sent(since).filter((request) => request["name"] === "list_threads")]).toEqual([1, ["Restored 1 workspace file"], [expect.objectContaining({ name: "list_threads" })]]);
   await click(button(section("Later turns that read it") ?? document.body, "“lamp”"));
   await settle();
@@ -147,12 +149,12 @@ test("a purge that took only what was asked lists just that, Done closes it, and
   const view = await dialogs();
   await view.ask({ kind: "reply", ref: "m1" });
   await click(submit());
-  await held[0]?.finish({ threads: [{ thread: "story", deleted: ["m1"], segment: null }], removed: NOTHING_ELSE, pushed: [], moved: [], readers: [] } satisfies Purged);
+  await held[0]?.finish({ threads: [{ thread: "story", deleted: ["m1"], segment: null }], removed: NOTHING_ELSE, pushed: [], moved: [], readers: [], handovers: [] } satisfies Purged);
   expect([title(), dialog()?.querySelector(".purge-result")?.textContent]).toEqual(["Purged", "1 message from “story”"]);
   await view.ask({ kind: "message", ref: "m2" });
   expect(title()).toBe("Purge your message and the replies to it?");
   await click(submit());
-  await held[1]?.finish({ threads: [{ thread: "story", deleted: ["m2"], segment: null }], removed: NOTHING_ELSE, pushed: [], moved: [], readers: [] } satisfies Purged);
+  await held[1]?.finish({ threads: [{ thread: "story", deleted: ["m2"], segment: null }], removed: NOTHING_ELSE, pushed: [], moved: [], readers: [], handovers: [] } satisfies Purged);
   await click(button(document.body, "Done"));
   expect(dialog()).toBeNull();
   const { PURGE_EVENT } = await import("../../src/browser/chat/purge.tsx");

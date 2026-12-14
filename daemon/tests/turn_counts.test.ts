@@ -10,8 +10,9 @@ import { emptyCatalog } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
 import { HISTORY_DB_FILE, HistoryStore } from "../src/engine/history_store.ts";
 import type { Message } from "../src/engine/types.ts";
-import { runCompaction, runCompactionPass } from "../src/memory/compaction/run.ts";
+import { runCompactionPass } from "../src/memory/compaction/run.ts";
 import type { SegmentsListing } from "../src/protocol/operations.ts";
+import { writes } from "./support/handover.ts";
 import { testTmp } from "./support/tmp.ts";
 import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
 
@@ -54,24 +55,9 @@ describe("a turn with five tool calls counts as one turn", () => {
       app: defaultAppConfig(), models: emptyCatalog(), providers: ProviderRegistry.empty(), rawTable: undefined,
       dirs: { config: join(root, "config"), data, cache: join(root, "cache"), runtime: join(root, "runtime") },
     };
-    const outcome = await runCompactionPass("ada", { config }, { keepTurnsOverride: 0 });
-    expect([outcome?.compactedTurns, outcome?.retainedTurns]).toEqual([2, 0]);
+    const outcome = await runCompactionPass("ada", { config, handover: writes() }, { keepTurnsOverride: 0 });
+    expect([outcome.compactedTurns, outcome.retainedTurns]).toEqual([2, 0]);
     expect(await listed(data)).toEqual([2]);
-  });
-
-  test("in the notice of an archive, and in the segment it leaves", async () => {
-    const data = await dataWith([...fiveToolCalls("a"), said("b-ask", "user", "thanks"), said("b-reply", "assistant", "any time")]);
-    const root = join(data, "..");
-    const app = defaultAppConfig();
-    app.compaction.keep_recent_turns = 1;
-    const config: LoadedConfig = {
-      app, models: emptyCatalog(), providers: ProviderRegistry.empty(), rawTable: undefined,
-      dirs: { config: join(root, "config"), data, cache: join(root, "cache"), runtime: join(root, "runtime") },
-    };
-    const notices: string[] = [];
-    await runCompaction("ada", { config, notify: (_title, body) => notices.push(body) });
-    expect(notices).toEqual(["Conversation compacted (1 turn)"]);
-    expect(await listed(data)).toEqual([1]);
   });
 });
 

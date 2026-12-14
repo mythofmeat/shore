@@ -11,7 +11,6 @@ import {
   chatModelProfiles,
   parseAppConfig,
   toolGrants,
-  validateCompaction,
   validateMarks,
   validateWakes,
   validateImages,
@@ -426,8 +425,6 @@ function validateConfig(
     catch (error) { throw validationError(error instanceof Error ? error.message : String(error)); }
   }
 
-  const compaction = validateCompaction(app.compaction);
-  if (compaction !== undefined) throw validationError(compaction);
 
   const wakes = validateWakes(app.wakes);
   if (wakes !== undefined) throw validationError(wakes);

@@ -87,9 +87,9 @@ describe("threads from before pins, and then projects", () => {
   const OLD_INDEX = {
     version: 1, home: "main",
     threads: [
-      { id: "main", created_at: NOW, compaction: true },
-      { id: "story", created_at: NOW, compaction: false, files: ["notes/plan.md"] },
-      { id: "lamp", created_at: NOW, compaction: false, files: ["!odd.md"] },
+      { id: "main", created_at: NOW },
+      { id: "story", created_at: NOW, files: ["notes/plan.md"] },
+      { id: "lamp", created_at: NOW, files: ["!odd.md"] },
     ],
   } as unknown as ThreadsIndex;
 

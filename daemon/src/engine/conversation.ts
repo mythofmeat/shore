@@ -24,6 +24,7 @@ export interface History {
   rid?: string;
   messages: Message[];
   previous_segment?: SegmentSummary;
+  handover?: string;
   config: unknown;
   selected_character?: string;
   selected_thread?: string;
@@ -54,6 +55,7 @@ export interface DisplayHistoryPage {
   segment: SegmentRecord | undefined;
   previousSegment: SegmentRecord | undefined;
   nextSegment: SegmentRecord | undefined;
+  handover: string | undefined;
   metrics: HistoryPageMetrics;
 }
 
@@ -197,6 +199,7 @@ export class ConversationEngine {
       segment: undefined,
       previousSegment: this.#segments.latestEntry(),
       nextSegment: undefined,
+      handover: this.#segments.priorContext().handover,
       metrics: {
         segments_read: 0,
         rows_read: 0,
@@ -229,6 +232,7 @@ export class ConversationEngine {
       segment,
       previousSegment: this.#segments.entryBefore(index),
       nextSegment: this.#segments.entryAfter(index),
+      handover: this.#segments.handoverBefore(index),
       metrics: {
         ...slice.metrics,
         page_bytes: encodedMessageBytes(messages),
@@ -375,9 +379,11 @@ export class ConversationEngine {
     const messages = structuredClone(mergeToolLoopMessages([...this.#messages.messages()]));
     embedMessagesImageData(messages);
     const previous = this.#segments.latestEntry();
+    const { handover } = this.#segments.priorContext();
     const history: History = {
       messages,
       ...(previous === undefined ? {} : { previous_segment: presentSegment(previous) }),
+      ...(handover === undefined ? {} : { handover }),
       config,
       selected_character: this.#characterName,
       selected_thread: this.#thread,

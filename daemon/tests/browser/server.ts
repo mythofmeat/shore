@@ -39,6 +39,7 @@ command = ${JSON.stringify(process.execPath)}
 args = ["run", ${JSON.stringify(join(import.meta.dir, "../support/mcp_tool_fixture.ts"))}]
 [chat."anthropic:fast-fixture"]
 max_output_tokens = 4096
+max_context_tokens = 24000
 [chat."openrouter:vendor-fixture"]
 max_output_tokens = 4096
 [providers.anthropic]
@@ -169,6 +170,13 @@ const provider: SidecarProvider = {
     answered.add(question);
     if (question.includes("hold this request")) {
       await new Promise<void>((resolve) => { if (signal?.aborted) resolve(); else signal?.addEventListener("abort", () => resolve(), { once: true }); });
+      return;
+    }
+    if (request.context?.call_type === "compaction") {
+      const focus = /asked for this handover to focus on this: (.*)/.exec(question)?.[1];
+      const text = `<label>The lamp was lit</label>\n<handover>\nThey lit **the lamp**.${focus === undefined ? "" : ` Above all: ${focus}`}\n</handover>`;
+      yield { type: "text", text };
+      yield { type: "done", content: text, finish_reason: "end_turn", usage: { input_tokens: 4, output_tokens: 2, cache_read_tokens: 0, cache_creation_tokens: 0 }, timing: { total_ms: 1, time_to_first_token_ms: 1 } };
       return;
     }
     const titling = request.context?.call_type === "label" && question.includes("Write a title for the thread");

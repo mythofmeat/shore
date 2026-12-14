@@ -7,7 +7,7 @@ import { settledReasoning } from "./reasoning.ts";
 import { colourFor, paint, printConfigWarning, printServerError, printWarning, Reported, type Terminal, type Tone } from "./terminal.ts";
 import { formatToolInput, formatToolOutput, MAX_TOOL_INPUT } from "./tool_display.ts";
 import { count } from "./vocab.ts";
-import { followedMessage, followedReplyStart, segmentBoundary, type LogFilter } from "./transcript.ts";
+import { followedMessage, followedReplyStart, handoverSection, segmentBoundary, type LogFilter } from "./transcript.ts";
 
 const SPIN_MS = 200;
 const CLEAR_LINE = "\r\u001B[2K";
@@ -292,7 +292,11 @@ export async function followEvents(events: AsyncIterable<ServerMessage>, termina
     } else if (frame.type === "shutdown") return;
     else if (frame.type === "history" && (frame.delta ?? undefined) === undefined) {
       const latest = frame.previous_segment?.index;
-      if (latest !== undefined && latest !== previous) write(segmentBoundary(screen, latest));
+      if (latest !== undefined && latest !== previous) {
+        write(segmentBoundary(screen, latest));
+        const handover = frame.handover ?? undefined;
+        if (handover !== undefined) write(handoverSection(screen, "handover", handover));
+      }
       previous = latest;
     } else if (frame.type === "new_message" && !(streaming && frame.role === "assistant") && shows(frame.role)) write(followedMessage(screen, terminal.env, frame, frame.character ?? name));
     if (!shows("assistant")) continue;

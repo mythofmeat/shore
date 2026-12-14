@@ -9,6 +9,7 @@ import type { Error as ProtocolError, RequestOutcome, ServerMessage } from "../p
 import type { ErrorCode } from "../protocol/types.ts";
 import { sanitiseRid } from "../swp/admission.ts";
 import { ArchivedThreadError, ImagesUnsupportedError, NoModelError } from "./setup.ts";
+import { FullThreadError } from "./thread_room.ts";
 import { CommandError } from "../commands/errors.ts";
 import {
   isControlRoutedMessage,
@@ -43,6 +44,7 @@ function generationErrorCode(error: unknown): ErrorCode {
     error instanceof CharacterConfigError ||
     error instanceof ImagesUnsupportedError ||
     error instanceof ArchivedThreadError ||
+    error instanceof FullThreadError ||
     error instanceof CommandError
   ) {
     return error.code;

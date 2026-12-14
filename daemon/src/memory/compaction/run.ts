@@ -1,5 +1,4 @@
 import { withConversation } from "../../engine/lifecycle.ts";
-import { threadDataDir } from "../../config/dirs.ts";
 
 import { shoreLog, withLogFields } from "../../log.ts";
 
@@ -8,150 +7,140 @@ import { join } from "node:path";
 import type { LoadedConfig } from "../../config/loader.ts";
 import { HISTORY_DB_FILE, HistoryStore } from "../../engine/history_store.ts";
 import { loadCharacterConfig } from "../../config/loader.ts";
-import { archiveKey, characterDataDir, MAIN_THREAD } from "../../config/dirs.ts";
+import { archiveKey, characterDataDir, MAIN_THREAD, threadDataDir } from "../../config/dirs.ts";
+import { MessageStore } from "../../engine/message_store.ts";
 import type { Message } from "../../engine/types.ts";
+import { conversationOf } from "../../storage/conversations.ts";
 import { saveWorkspaceAtArchive } from "../../tools/workspace.ts";
 import { characterWorkspace } from "../../tools/character_workspace.ts";
-import type { ToolContextDeps } from "../../handler/tool_context.ts";
 import { applyDeferredEdits } from "../deferred_edits.ts";
-import type { CompactionRunner } from "../../handler/turn.ts";
 import { conversationManager } from "./archive.ts";
-import { type CompactionCompletion, alongsidePasses, handleCompactionOutcome, loadMessagesForCompaction } from "./background.ts";
-import { tryBeginCompaction } from "./manager.ts";
+import { pushInBackground } from "./background.ts";
+import type { Handover, HandoverAsk } from "./handover.ts";
+import { beginCompaction, tryBeginCompaction } from "./manager.ts";
 import { CompactionError, type CompactionOutcome } from "./types.ts";
-import { countTurns, openArchivalCommit, readLiveSource, resolveArchivalPlan, type ArchivalPlan } from "./plan.ts";
+import { conversationView, countTurns, openArchivalCommit, readLiveSource, resolveArchivalPlan, type ArchivalPlan, type ArchivalPlanInput } from "./plan.ts";
 
 export interface CompactionRunDeps {
-  env?: NodeJS.ProcessEnv;
   config: LoadedConfig;
-  notify?: (title: string, body: string) => void;
-  tools?: ToolContextDeps;
+  handover: (config: LoadedConfig, ask: HandoverAsk) => Promise<Handover>;
   now?: () => string;
   newId?: () => string;
   afterArchive?: (thread: string) => Promise<void>;
 }
 
-export type ArchiveDeps = Pick<CompactionRunDeps, "config" | "notify" | "now" | "newId" | "afterArchive">;
-
 export interface CompactionRunOptions {
   thread?: string;
   dryRun?: boolean;
   keepTurnsOverride?: number;
+  focus?: string;
+  signal?: AbortSignal;
 }
 
-export async function runCompaction(
-  character: string,
-  deps: ArchiveDeps,
-  options: Omit<CompactionRunOptions, "dryRun"> = {},
-): Promise<CompactionCompletion> {
-  const outcome = await runCompactionPass(character, deps, options);
-  if (outcome === undefined) return { kind: "skipped", reason: "empty_or_changed" };
-  return handleCompactionOutcome(character, deps.notify ?? (() => {}), outcome);
+export async function loadForCompaction(dataDir: string, character: string, thread: string): Promise<ArchivalPlanInput & { store: MessageStore }> {
+  const { store, raw } = await MessageStore.loadWithRaw(conversationOf(dataDir, character, thread));
+  return { store, rawContent: raw, messages: conversationView(store.messages()) };
 }
 
-export async function saveWorkspaceAfterArchive(config: LoadedConfig, effective: LoadedConfig, character: string): Promise<void> {
-  await saveWorkspaceAtArchive(characterWorkspace(config, character), character, effective.app.compaction.git_push ? alongsidePasses : undefined);
+function outcomeOf(character: string, plan: ArchivalPlan, retainedTurns: number, handover?: string): CompactionOutcome {
+  return {
+    conversationId: character,
+    dryRun: handover === undefined,
+    compactedTurns: countTurns(plan.conversation.slice(0, plan.splitAt)),
+    retainedTurns,
+    ...(handover === undefined ? {} : { handover }),
+  };
 }
 
 async function rotate(
   character: string,
   thread: string,
-  deps: ArchiveDeps,
-  effective: LoadedConfig,
+  deps: CompactionRunDeps,
   plan: ArchivalPlan,
-  conversationDir: string,
-  dryRun: boolean,
-  liveContent: string,
-): Promise<CompactionOutcome | undefined> {
-  const dataDir = effective.dirs.data;
-  const commit = openArchivalCommit(plan, liveContent);
-  if (commit === undefined) {
-    shoreLog.warn(
-      `shore: not rotating ${character}/${thread}: the conversation was rewritten under the ` +
-        `plan that resolved this range, so compacting it would commit a range nobody resolved`,
-    );
-    return undefined;
-  }
+  handover: Handover,
+): Promise<CompactionOutcome> {
+  const dataDir = deps.config.dirs.data;
+  const commit = openArchivalCommit(plan, await readLiveSource(dataDir, character, thread, plan.sourceContent));
+  if (commit === undefined) throw CompactionError.changed();
 
-  if (!dryRun) {
-    await conversationManager(
-      conversationDir,
-      {
-        dbPath: join(dataDir, HISTORY_DB_FILE),
-        archiveKey: archiveKey(character, thread),
-      },
-      deps.now ?? (() => new Date().toISOString()),
-      deps.newId ?? (() => crypto.randomUUID()),
-    ).archiveAndRetain("archive-only", {
-      keepLastN: commit.retained,
-      activeContent: commit.liveContent,
-    });
-  }
+  await conversationManager(
+    threadDataDir(dataDir, character, thread),
+    {
+      dbPath: join(dataDir, HISTORY_DB_FILE),
+      archiveKey: archiveKey(character, thread),
+    },
+    deps.now ?? (() => new Date().toISOString()),
+    deps.newId ?? (() => crypto.randomUUID()),
+  ).archiveAndRetain("archive-only", {
+    keepLastN: commit.retained,
+    activeContent: commit.liveContent,
+    handover: handover.text,
+    ...(handover.label === undefined ? {} : { label: handover.label }),
+  });
 
-  return {
-    conversationId: character,
-    dryRun,
-    compactedTurns: countTurns([...plan.conversation].slice(0, plan.splitAt)),
-    retainedTurns: commit.retainedTurns,
-  };
+  return outcomeOf(character, plan, commit.retainedTurns, handover.text);
 }
-
 
 export async function runCompactionPass(
   character: string,
-  deps: ArchiveDeps,
+  deps: CompactionRunDeps,
   options: CompactionRunOptions = {},
-): Promise<CompactionOutcome | undefined> {
+): Promise<CompactionOutcome> {
   const dataDir = deps.config.dirs.data;
-
   const thread = options.thread ?? MAIN_THREAD;
-
-  const guard = tryBeginCompaction(dataDir, character);
-  if (guard === undefined) throw CompactionError.busy(character);
+  const alone = tryBeginCompaction(dataDir, character, thread);
+  if (alone === undefined) throw CompactionError.busy(thread);
   try {
-    const loaded = await underThread(deps, character, thread)(async () => await loadMessagesForCompaction(dataDir, character, thread));
-    if (loaded.messages.length === 0) return undefined;
-
+    const loaded = await underThread(deps, character, thread, async () => await loadForCompaction(dataDir, character, thread));
     const effective = effectiveConfig(character, deps.config);
-    const plan = resolveArchivalPlan(dataDir, character, thread, loaded, {
-      keepRecentTurns: effective.app.compaction.keep_recent_turns,
-      ...(options.keepTurnsOverride === undefined
-        ? {}
-        : { keepTurnsOverride: options.keepTurnsOverride }),
-    });
-    if (plan === undefined) throw CompactionError.insufficientMessages();
-    if (options.dryRun === true) return await rotate(character, thread, deps, effective, plan, loaded.conversationDir, true, plan.sourceContent);
+    const keepTurns = options.keepTurnsOverride ?? effective.app.compaction.keep_recent_turns;
+    const plan = resolveArchivalPlan(dataDir, character, thread, loaded, { keepRecentTurns: keepTurns });
+    if (plan === undefined) throw CompactionError.insufficientMessages(countTurns([...loaded.messages]), keepTurns);
+    const retained = countTurns(plan.conversation.slice(plan.splitAt));
+    if (options.dryRun === true) return outcomeOf(character, plan, retained);
 
-    const outcome = await underThread(deps, character, thread)(async () => {
-      const rotated = await rotate(character, thread, deps, effective, plan, loaded.conversationDir, false,
-        await readLiveSource(dataDir, character, thread, plan.sourceContent));
-      if (rotated !== undefined) await settleArchive(deps, character, thread)();
-      return rotated;
-    });
-    if (outcome !== undefined) await saveWorkspaceAfterArchive(deps.config, effective, character);
-    return outcome;
+    const handover = await withLogFields({ character, thread }, async () => await deps.handover(effective, {
+      character,
+      thread,
+      messages: plan.messages,
+      keepTurns: retained,
+      focus: options.focus,
+      signal: options.signal,
+    }));
+    options.signal?.throwIfAborted();
+
+    const guard = await beginCompaction(dataDir, character);
+    try {
+      const outcome = await underThread(deps, character, thread, async () => {
+        const rotated = await rotate(character, thread, deps, plan, handover);
+        await settleArchive(deps, character, thread);
+        return rotated;
+      });
+      await saveWorkspaceAtArchive(characterWorkspace(deps.config, character), character, effective.app.compaction.git_push ? pushInBackground : undefined);
+      return outcome;
+    } finally {
+      guard.release();
+    }
   } finally {
-    guard.release();
+    alone.release();
   }
 }
 
-function underThread(deps: ArchiveDeps, character: string, thread: string): <T>(run: () => Promise<T>) => Promise<T> {
-  return async (run) => await withLogFields({ character, thread }, async () => await withConversation(threadDataDir(deps.config.dirs.data, character, thread), "update", async () => await run()));
+async function underThread<T>(deps: CompactionRunDeps, character: string, thread: string, run: () => Promise<T>): Promise<T> {
+  return await withLogFields({ character, thread }, async () => await withConversation(threadDataDir(deps.config.dirs.data, character, thread), "update", run));
 }
 
-function settleArchive(deps: ArchiveDeps, character: string, thread: string): () => Promise<void> {
-  return async () => {
-    try {
-      await applyDeferredEdits(characterDataDir(deps.config.dirs.data, character), characterWorkspace(deps.config, character), thread);
-    } catch (e) {
-      shoreLog.warn(`shore: failed to apply deferred edits after compacting ${character}/${thread}: ${String(e)}`);
-    }
-    try {
-      await deps.afterArchive?.(thread);
-    } catch (e) {
-      shoreLog.warn(`shore: failed to repoint the cached request after compacting ${character}/${thread}: ${String(e)}`);
-    }
-  };
+async function settleArchive(deps: CompactionRunDeps, character: string, thread: string): Promise<void> {
+  try {
+    await applyDeferredEdits(characterDataDir(deps.config.dirs.data, character), characterWorkspace(deps.config, character), thread);
+  } catch (e) {
+    shoreLog.warn(`shore: failed to apply deferred edits after compacting ${character}/${thread}: ${String(e)}`);
+  }
+  try {
+    await deps.afterArchive?.(thread);
+  } catch (e) {
+    shoreLog.warn(`shore: failed to repoint the cached request after compacting ${character}/${thread}: ${String(e)}`);
+  }
 }
 
 export function readArchivedSegment(
@@ -178,21 +167,4 @@ export function effectiveConfig(character: string, config: LoadedConfig): Loaded
     );
     return config;
   }
-}
-
-export function compactionRunner(
-  deps: Omit<CompactionRunDeps, "config" | "afterArchive"> & {
-    repoint?: (character: string, config: LoadedConfig, thread: string) => Promise<void>;
-  },
-): CompactionRunner {
-  const { repoint, ...rest } = deps;
-  return {
-    run: (character, config, thread) => runCompaction(character, {
-      ...rest,
-      config,
-      ...(repoint === undefined ? {} : { afterArchive: async (compacted: string) => { await repoint(character, config, compacted); } }),
-    }, { thread }),
-    applyDeferredEdits: (charDataDir, workspace, thread) =>
-      applyDeferredEdits(charDataDir, workspace, thread),
-  };
 }

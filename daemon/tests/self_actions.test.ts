@@ -59,7 +59,7 @@ describe("a thread the character starts", () => {
   test("is named from its first words, opens with the character's message, made by the character, and is named again from its text by the titler", async () => {
     const w = await world();
     const started = await w.self.newThread({ text: "The lamp is lit tonight, finally." });
-    expect(started).toEqual({ thread: { id: "the-lamp-is-lit-tonight", created_at: expect.any(String) as string, created_by: "character", compaction: false, auto_label: true }, project: undefined });
+    expect(started).toEqual({ thread: { id: "the-lamp-is-lit-tonight", created_at: expect.any(String) as string, created_by: "character", auto_label: true }, project: undefined });
     const engine = await w.registry.getOrCreate("ada", "the-lamp-is-lit-tonight");
     expect(engine.messages().map((message) => [message.role, message.content, message.timestamp, message.images])).toEqual([["assistant", "The lamp is lit tonight, finally.", ISO, []]]);
     expect(w.named, "the titler reads the character's opening message").toEqual([["ada", "the-lamp-is-lit-tonight", "assistant: The lamp is lit tonight, finally."]]);
@@ -71,7 +71,7 @@ describe("a thread the character starts", () => {
     const w = await world();
     w.project("Lighthouse");
     const started = await w.self.newThread({ text: "Hello.", label: "  The Lamp  ", project: "lighthouse" });
-    expect(started).toEqual({ thread: { id: "the-lamp", label: "The Lamp", created_at: expect.any(String) as string, created_by: "character", compaction: false, project: "lighthouse" }, project: "Lighthouse" });
+    expect(started).toEqual({ thread: { id: "the-lamp", label: "The Lamp", created_at: expect.any(String) as string, created_by: "character", project: "lighthouse" }, project: "Lighthouse" });
     const blank = await w.self.newThread({ text: "Again.", label: "   ", project: "  " });
     expect([blank.thread.id, blank.thread.label, blank.thread.auto_label, blank.project]).toEqual(["again", undefined, true, undefined]);
     expect(w.named.map(([, thread]) => thread)).toEqual(["again"]);

@@ -3,6 +3,7 @@ import { CHARACTER } from "./characters.ts";
 import { CONFIG } from "./config.ts";
 import { registration, SHELLS, type Shell } from "./completion.ts";
 import { CONTROL, DEBUG } from "./debug.ts";
+import { HANDOVER } from "./handover.ts";
 import { LOG } from "./log.ts";
 import { MSG } from "./msg.ts";
 import { text, type CommandSpec } from "./spec.ts";
@@ -33,6 +34,7 @@ export const ROOT: CommandSpec = {
   commands: [
     MSG,
     COMPACT,
+    HANDOVER,
     SEGMENTS,
     CHARACTER,
     THREADS,

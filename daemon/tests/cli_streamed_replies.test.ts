@@ -17,7 +17,7 @@ function started(...args: Parameters<typeof standIn>): StandIn {
   return daemon;
 }
 
-const EMPTY_PAGE = { messages: [], cursor: 0, next_before: 0, has_more_before: false, total_turns: 0, segment: null, previous_segment: null, next_segment: null };
+const EMPTY_PAGE = { messages: [], cursor: 0, next_before: 0, has_more_before: false, total_turns: 0, handover: null, segment: null, previous_segment: null, next_segment: null };
 
 function end(finish: string): Record<string, unknown> {
   return {
@@ -253,7 +253,7 @@ describe("sending", () => {
 describe("on the screen", () => {
   const logging = (): StandIn => started((call) => output(call, {
     messages: [{ msg_id: "m_1", role: "assistant", content: "Hi.", content_blocks: [{ type: "text", text: "Hi." }], timestamp: "2026-11-23T10:00:00Z", images: [] }],
-    cursor: 0, next_before: 0, has_more_before: false, total_turns: 1, segment: null, previous_segment: null, next_segment: null,
+    cursor: 0, next_before: 0, has_more_before: false, total_turns: 1, handover: null, segment: null, previous_segment: null, next_segment: null,
   }));
 
   test("piped output is plain unless colour is forced, and NO_COLOR still wins", async () => {

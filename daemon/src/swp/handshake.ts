@@ -21,6 +21,7 @@ export interface HelloSnapshot {
 export interface HistorySnapshot {
   readonly messages: readonly Message[];
   readonly previousSegment: SegmentSummary | null;
+  readonly handover: string | null;
   readonly config: unknown;
   readonly selectedCharacter: string | null;
   readonly selectedThread: string | null;
@@ -44,6 +45,7 @@ export const DEFAULT_HANDSHAKE: HandshakeProvider = {
     Promise.resolve({
       messages: [],
       previousSegment: null,
+      handover: null,
       config: {},
       selectedCharacter,
       selectedThread: null,
@@ -64,6 +66,7 @@ export function historyMessage(history: HistorySnapshot, rid?: string): ServerMe
     ...(rid === undefined ? {} : { rid }),
     messages: history.messages as Message[],
     ...(history.previousSegment === null ? {} : { previous_segment: history.previousSegment }),
+    ...(history.handover === null ? {} : { handover: history.handover }),
     config: history.config,
     ...(history.selectedThread === null ? {} : { selected_thread: history.selectedThread }),
     ...(history.selectedCharacter === null
@@ -139,6 +142,7 @@ export async function buildSessionHistorySnapshot(
     return {
       messages: [],
       previousSegment: null,
+      handover: null,
       config: historyConfigSnapshot(config, selectedCharacter === null ? undefined : chatModelFor(config, selectedCharacter, undefined)),
       selectedCharacter: null,
       selectedThread: null,
@@ -151,6 +155,7 @@ export async function buildSessionHistorySnapshot(
   return {
     messages: history.messages,
     previousSegment: history.previous_segment ?? null,
+    handover: history.handover ?? null,
     config: historyConfigSnapshot(config, chatModelFor(config, selectedCharacter, threadModelOf(registry.listThreads(selectedCharacter), thread, readProjects(config.dirs.data, selectedCharacter).projects))),
     selectedCharacter: history.selected_character ?? selectedCharacter,
     selectedThread: thread,

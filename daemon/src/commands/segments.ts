@@ -108,6 +108,17 @@ function runSegments(
       return { character, thread, segments: records, count: records.length };
     }
 
+    if (action === "handover") {
+      const given = args["index"];
+      const index = given === undefined || given === null ? store.latestEntry(key)?.idx ?? null : segmentIndex(given);
+      const handover = nullableText(args["value"], "handover");
+      if (index === null ? !store.setForkHandover(key, handover) : !store.setHandover(key, index, handover)) {
+        throw index === null ? invalidRequest("This thread hasn't been compacted, so it has no handover.") : notFound(missing(index, character, thread));
+      }
+      historyIndex?.noteMutation?.(character);
+      return { character, thread, action, index, handover };
+    }
+
     const idx = segmentIndex(args["index"]);
     if (action === "show") {
       const record = store.entries(key).find((entry) => entry.idx === idx);

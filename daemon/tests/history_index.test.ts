@@ -105,7 +105,7 @@ describe("what the chat logs hold", () => {
       thought("a1", 1, "I should look.", [{ id: "t1", name: "bash", input: { command: "cat lamp" } }, { id: "t2", name: "read", input: { file_path: "gone.md" } }]),
       results("u2", 2, [{ id: "t1", content: "lit" }, { id: "t2", content: "no such file", failed: true }]),
       message("a2", "It is lit.", 3),
-    ], { label: "The lamp", note: "kept" });
+    ], { label: "The lamp", note: "kept", handover: "Ada looked, and it is lit." });
     w.live("main", [message("u3", "and the door?", 10), message("a3", "Shut.", 11)]);
     expect(await w.refresh()).toBe(true);
     expect(record(w)).toEqual([
@@ -125,8 +125,8 @@ describe("what the chat logs hold", () => {
       { speaker: "user", at: "2026-11-01 09:00:00" },
       { speaker: "character", at: "2026-11-01 09:03:00" },
     ]);
-    expect(w.rows("SELECT thread, number, label, note, started_at, turns FROM conversations")).toEqual([
-      { thread: "main", number: 0, label: "The lamp", note: "kept", started_at: "2026-11-01 09:00:00", turns: 1 },
+    expect(w.rows("SELECT thread, number, label, note, handover, started_at, turns FROM conversations")).toEqual([
+      { thread: "main", number: 0, label: "The lamp", note: "kept", handover: "Ada looked, and it is lit.", started_at: "2026-11-01 09:00:00", turns: 1 },
     ]);
     expect(await w.refresh()).toBe(false);
   });

@@ -12,7 +12,7 @@ const present = (found: Element | null | undefined): boolean => found !== null &
 
 const settle = async () => { await acting(() => Bun.sleep(5)); };
 const daysAgo = (days: number) => { const at = new Date(); at.setHours(12, 0, 0, 0); at.setDate(at.getDate() - days); return at.toISOString(); };
-const thread = (id: string, extra: Partial<ThreadView> = {}): ThreadView => ({ id, created_at: daysAgo(0), compaction: false, current: false, ...extra });
+const thread = (id: string, extra: Partial<ThreadView> = {}): ThreadView => ({ id, created_at: daysAgo(0), current: false, ...extra });
 const project = (id: string, name: string, extra: Partial<ProjectView> = {}): ProjectView => ({ id, name, files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user", history: [], ...extra });
 const HOME = thread("story", { current: true, unread: 5, last_active: daysAgo(0) });
 

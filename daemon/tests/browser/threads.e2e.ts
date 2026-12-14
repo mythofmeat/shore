@@ -311,37 +311,29 @@ interface Styled { ownerDocument: { defaultView: { getComputedStyle: (part: Styl
 const looks = (part: Styled) => { const style = part.ownerDocument.defaultView?.getComputedStyle(part); return [style?.color, Number.parseFloat(style?.fontSize ?? "0")] as const; };
 const midline = (edges: Edges) => (edges.top + edges.bottom) / 2;
 
-test("the context chip sits in the top bar without widening it, at the largest text and the narrowest desktop, and its dialog lines each limit up with its bar, on the narrowest phone too", async ({ page }) => {
+test("the context chip sits in the top bar without widening it, at the largest text and the narrowest desktop, and its dialog lines each count up at the right, on the narrowest phone too", async ({ page }) => {
   const finish = await watchPage(page);
   await signIn(page);
   await createCharacter(page, "petrel");
   await send(page, "hello there");
-  await page.getByRole("button", { name: "Thread options" }).click();
-  await page.getByRole("menuitem", { name: "Thread settings…" }).click();
-  const settings = page.getByRole("dialog", { name: "Thread settings" });
-  await settings.getByLabel("Compact older turns").selectOption("compact");
-  await settings.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(settings).toBeHidden();
   const chip = page.getByRole("button", { name: /^Context \d+%$/ });
-  const dialog = page.getByRole("dialog", { name: "Compact context" });
+  const dialog = page.getByRole("dialog", { name: "Compact this thread" });
   const measureDialog = async (where: string, oneLine: boolean) => {
     const rows = dialog.locator(".context-limit");
     await expect(rows).toHaveCount(3);
     expect(await dialog.locator("form").evaluate(spill), `${where}: nothing spills out of the dialog`).toBe(0);
-    const [rule, list] = await Promise.all([edgesOf(dialog.locator(".context-limits > p")), edgesOf(dialog.locator(".context-limit-list"))]);
-    expect(list.top - rule.bottom, `${where}: the limits sit a little under the rule`).toBeGreaterThanOrEqual(8);
-    expect(list.top - rule.bottom, `${where}: the limits sit a little under the rule`).toBeLessThanOrEqual(12);
-    const [ruleLooks, nameLooks, valueLooks] = await Promise.all([dialog.locator(".context-limits > p").evaluate(looks), rows.first().locator("dt").evaluate(looks), rows.first().locator("dd").evaluate(looks)]);
-    expect(nameLooks[1], `${where}: the limits are smaller than the rule`).toBeLessThan(ruleLooks[1]);
-    expect(nameLooks[0], `${where}: a limit's name is quieter than its value`).not.toBe(valueLooks[0]);
+    const list = await edgesOf(dialog.locator(".context-limit-list"));
+    const [nameLooks, valueLooks] = await Promise.all([rows.first().locator("dt").evaluate(looks), rows.first().locator("dd").evaluate(looks)]);
+    expect(nameLooks[0], `${where}: a count's name is quieter than its value`).not.toBe(valueLooks[0]);
+    const [words, bar] = await Promise.all([edgesOf(rows.first().locator("dd > span").first()), edgesOf(rows.locator(".budget-chip-bar"))]);
+    expect([bar.right, bar.right - bar.left], `${where}: the bar is last and full width`).toEqual([list.right, 56]);
+    expect(Math.abs(midline(bar) - midline(words)), `${where}: the bar sits on its number's midline`).toBeLessThanOrEqual(1);
+    expect(bar.left - words.right, `${where}: the bar keeps a little way from its number`).toBeCloseTo(10, 0);
     let above: Edges | undefined;
     for (const index of [0, 1, 2]) {
       const row = rows.nth(index);
-      const [name, value, words, bar] = await Promise.all([edgesOf(row.locator("dt")), edgesOf(row.locator("dd")), edgesOf(row.locator("dd > span").first()), edgesOf(row.locator(".budget-chip-bar"))]);
+      const [name, value] = await Promise.all([edgesOf(row.locator("dt")), edgesOf(row.locator("dd"))]);
       expect(value.right, `${where}: row ${String(index)}'s value ends at the list's right edge`).toBeCloseTo(list.right, 0);
-      expect([bar.right, bar.right - bar.left], `${where}: row ${String(index)}'s bar is last and full width`).toEqual([value.right, 56]);
-      expect(Math.abs(midline(bar) - midline(words)), `${where}: row ${String(index)}'s bar sits on its number's midline`).toBeLessThanOrEqual(1);
-      expect(bar.left - words.right, `${where}: row ${String(index)}'s bar keeps a little way from its number`).toBeCloseTo(10, 0);
       if (oneLine) expect(Math.abs(midline(name) - midline(value)), `${where}: row ${String(index)} is one line`).toBeLessThanOrEqual(1);
       expect(name.right <= value.left || name.bottom <= value.top, `${where}: row ${String(index)}'s name ends before its value or above it`).toBe(true);
       if (name.bottom <= value.top) expect(value.top - name.bottom, `${where}: row ${String(index)}'s value sits a little under its name`).toBeCloseTo(2, 0);
@@ -380,7 +372,7 @@ test("the context chip sits in the top bar without widening it, at the largest t
   await expect(page.locator(".shell")).toHaveAttribute("data-layout", "mobile");
   await expect(chip).toBeHidden();
   await page.getByRole("button", { name: "Thread options" }).click();
-  await page.getByRole("menuitem", { name: "Compact context…" }).click();
+  await page.getByRole("menuitem", { name: "Compact…" }).click();
   await measureDialog("narrowest phone", false);
   await finish();
 });

@@ -47,7 +47,7 @@ async function toastSpy() {
 
 async function page(extra: Record<string, unknown> = {}) {
   const { ModelsPage } = await import("../../src/browser/settings/Models.tsx");
-  const threads = [{ id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, current: true, chat_model: "anthropic:haiku" }, { id: "side", created_at: "2026-11-01T00:00:00Z", compaction: true, current: false }];
+  const threads = [{ id: "story", created_at: "2026-11-01T00:00:00Z", current: true, chat_model: "anthropic:haiku" }, { id: "side", created_at: "2026-11-01T00:00:00Z", current: false }];
   const view = await mount(<ModelsPage state={{ ...app.state().workspace.getSnapshot(), character: "ada", thread: "story", threads, ...extra }} />);
   await settle();
   return view;
@@ -80,7 +80,7 @@ describe("the models page", () => {
   test("a thread in a project has a row for the project's model, and a thread without one of its own says it has the project's", async () => {
     serve();
     const club = { id: "club", name: "Album club", files: [], chat_model: "anthropic:haiku", created_at: "2026-11-01T00:00:00Z", created_by: "user", history: [] };
-    const threads = [{ id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, current: true, project: "club" }];
+    const threads = [{ id: "story", created_at: "2026-11-01T00:00:00Z", current: true, project: "club" }];
     const view = await page({ threads, projects: [club] });
     expect(choices(section(view.host, "Chat")).slice(1)).toEqual([["Project Album club", "anthropic:haiku", "Chosen for project Album club"], ["This thread", "Not set", "Same as project Album club"]]);
     await click(settingRow(view.host, "Project Album club").querySelector("button"));

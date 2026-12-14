@@ -603,21 +603,13 @@ function imageSettingsProblem(settings: ImageOverride | ImageSettings): string |
 }
 
 export interface CompactionConfig {
-  enabled: boolean;
   label_segments: boolean;
-  min_turns: number;
-  max_turns: number;
-  max_context_tokens: number;
   keep_recent_turns: number;
   git_push: boolean;
 }
 
 export const defaultCompactionConfig = (): CompactionConfig => ({
-  enabled: true,
   label_segments: true,
-  min_turns: 12,
-  max_turns: 30,
-  max_context_tokens: 200_000,
   keep_recent_turns: 2,
   git_push: false,
 });
@@ -626,36 +618,12 @@ const COMPACTION: StructSpec<CompactionConfig> = {
   name: "CompactionConfig",
   make: defaultCompactionConfig,
   fields: {
-    enabled: readBool,
     label_segments: readBool,
-    min_turns: readUsize,
-    max_turns: readUsize,
-    max_context_tokens: readUsize,
     keep_recent_turns: readUsize,
     git_push: readBool,
   },
-  retired: ["idle_after", "archive_after"],
+  retired: ["enabled", "min_turns", "max_turns", "max_context_tokens", "idle_after", "archive_after"],
 };
-
-export function validateCompaction(compaction: CompactionConfig): string | undefined {
-  if (!compaction.enabled) return undefined;
-
-  const k = compaction.keep_recent_turns;
-  if (compaction.min_turns <= k || compaction.max_turns <= k) {
-    return (
-      `compaction.min_turns (${compaction.min_turns}) and max_turns ` +
-      `(${compaction.max_turns}) must both be greater than keep_recent_turns ` +
-      `(${k}); raise the turn thresholds or lower keep_recent_turns`
-    );
-  }
-  if (compaction.max_turns < compaction.min_turns) {
-    return (
-      `compaction.max_turns (${compaction.max_turns}) must be >= ` +
-      `min_turns (${compaction.min_turns})`
-    );
-  }
-  return undefined;
-}
 
 export type ThinkingReplay = "all" | "none";
 

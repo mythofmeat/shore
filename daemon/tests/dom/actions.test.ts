@@ -87,8 +87,8 @@ describe("swiping between a reply's versions", () => {
 });
 
 describe("thread actions", () => {
-  const story = { id: "story", label: "The story", created_at: "2026-11-01T00:00:00Z", compaction: true, current: true, unread: 2 };
-  const side = { id: "side", created_at: "2026-11-01T00:00:00Z", compaction: true, current: false, unread: 3 };
+  const story = { id: "story", label: "The story", created_at: "2026-11-01T00:00:00Z", current: true, unread: 2 };
+  const side = { id: "side", created_at: "2026-11-01T00:00:00Z", current: false, unread: 3 };
   const threads = [story, side];
 
   test("marking a thread read clears its count at once, and relists with the reason when it fails", async () => {

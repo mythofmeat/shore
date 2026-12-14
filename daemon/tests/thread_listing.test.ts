@@ -10,7 +10,7 @@ import type { ServerMessage } from "../src/protocol/server.ts";
 import { chatLogRows } from "./support/chat_logs.ts";
 import { restoreTestEnv } from "./support/env.ts";
 import { rejectionOf } from "./support/outcome.ts";
-import { MINUTE, T0, at, repliedAt, withCharacter } from "./support/character_world.ts";
+import { MINUTE, T0, at, compactByHand, keepNothing, repliedAt, withCharacter } from "./support/character_world.ts";
 
 afterAll(restoreTestEnv);
 afterEach(() => setSystemTime());
@@ -56,45 +56,36 @@ test("every character's threads come in one listing, each with its unread replie
 });
 
 
-test("the open thread's context use says how far it is from its next compaction or trim, in the trigger's own terms", async () => {
+test("the open thread's context use says how full it is, of the room its own prompt leaves, and whether it wants compacting", async () => {
   await withCharacter(async ({ runtime, command, say, workspace, data }) => {
     const use = async (thread = "main") => (await command("context_use", {}, thread) as unknown as { data: ThreadContextUse }).data;
-    expect((await use()).mode, "a new character's first thread compacts only when asked").toBe("trim");
-    await command("thread_compaction", { name: "main", compaction: true });
     const fresh = await use();
-    expect(fresh).toMatchObject({ thread: "main", mode: "compaction", turns: 0, min_turns: 2, max_turns: 6, max_context_tokens: 9000, message_tokens: 0 });
-    expect(fresh).not.toHaveProperty("context_tokens");
-    expect(fresh.trim_at, "90% of the room the model leaves for messages").toBeLessThanOrEqual(Math.floor(0.9 * (200_000 - 4096)));
-    expect(fresh.trim_at).toBeGreaterThan(0.8 * 0.9 * (200_000 - 4096));
+    expect(fresh).toEqual({ thread: "main", turns: 0, message_tokens: 0, message_budget: fresh.message_budget, room: "enough" });
+    expect(fresh.message_budget, "90% of the room the model leaves for messages").toBeLessThanOrEqual(Math.floor(0.9 * (200_000 - 4096)));
+    expect(fresh.message_budget).toBeGreaterThan(0.8 * 0.9 * (200_000 - 4096));
     await say("hello");
     await say("and again");
     const used = await use();
-    expect(used).toMatchObject({ turns: 2, context_tokens: 1 });
+    expect(used).toMatchObject({ turns: 2, context_tokens: 1, room: "enough" });
     expect(used.message_tokens).toBe(estimateHistoryTokens(await runtime.registry.getOrCreate("ada", "main").then((engine) => engine.messages())));
-    expect(threadContextTokens(data, "ada", "main"), "what the compaction trigger was given is kept").toBe(1);
+    expect(threadContextTokens(data, "ada", "main"), "what the last turn took up is kept").toBe(1);
 
     await runtime.registry.createThread("ada", "garden");
-    expect(await use("garden")).toMatchObject({ thread: "garden", mode: "trim", turns: 0 });
+    expect(await use("garden")).toMatchObject({ thread: "garden", turns: 0 });
     await mkdir(join(workspace, "notes"), { recursive: true });
     await writeFile(join(workspace, "notes", "beds.md"), "Sow the beans along the south fence. ".repeat(400));
-    const before = (await use("garden")).trim_at;
+    const before = (await use("garden")).message_budget;
     const made = (await command("create_project", { name: "Beds", files: ["notes/beds.md"] }) as unknown as { data: { projects: { id: string }[] } }).data.projects[0]?.id ?? "";
     await command("thread_project", { name: "garden", project: made });
-    const pinned = (await use("garden")).trim_at;
+    const pinned = (await use("garden")).message_budget;
     expect(pinned, "a project's file in the prompt leaves less room for messages").toBeLessThan(before);
     await say("water the beans", "garden");
     await writeFile(join(workspace, "notes", "beds.md"), "Sow the beans along the south fence. ".repeat(800));
-    expect((await use("garden")).trim_at, "the prompt the next request sends is measured, not the file as it is now").toBe(pinned);
-  }, (app) => {
-    app.compaction.enabled = true;
-    app.compaction.min_turns = 2;
-    app.compaction.max_turns = 6;
-    app.compaction.max_context_tokens = 9000;
-  });
-  await withCharacter(async ({ command }) => {
-    await command("thread_compaction", { name: "main", compaction: true });
-    expect((await command("context_use", {}) as unknown as { data: ThreadContextUse }).data.mode).toBe("off");
-  });
+    expect((await use("garden")).message_budget, "the prompt the next request sends is measured, not the file as it is now").toBe(pinned);
+
+    await compactByHand(runtime, "garden");
+    expect((await use("garden")).message_budget, "the handover takes its room too").toBeLessThan(pinned);
+  }, keepNothing);
 });
 
 

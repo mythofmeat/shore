@@ -25,6 +25,7 @@ import { eventsForResponse } from "./stream.ts";
 import { setTestEnv } from "./env.ts";
 import { testTmp } from "./tmp.ts";
 import { promptedAppConfig } from "./prompt_list.ts";
+import { writes } from "./handover.ts";
 
 export const MINUTE = 60_000;
 
@@ -178,7 +179,6 @@ export async function withCharacter(run: (h: Harness) => Promise<void>, configur
   const app = promptedAppConfig();
   app.chat.model = "fixture";
   app.chat.max_retries = 0;
-  app.compaction.enabled = false;
   app.tools.enabled = ["read", "bash"];
   app.wakes.enabled = true;
   configure?.(app);
@@ -329,9 +329,8 @@ export function stored(messages: readonly Message[]): [role: string, origin: str
 
 export function keepNothing(app: AppConfig): void {
   app.compaction.keep_recent_turns = 0;
-  app.compaction.min_turns = 1;
 }
 
 export async function compactByHand(runtime: ShoreRuntime, thread: string): Promise<void> {
-  await runCompactionPass("ada", { config: runtime.config }, { thread });
+  await runCompactionPass("ada", { config: runtime.config, handover: writes() }, { thread });
 }

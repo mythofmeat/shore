@@ -17,7 +17,7 @@ import { REASONING_OFF, type GenerateResponse, type SidecarRequest } from "../..
 import { shoreLog } from "../../log.ts";
 import { required } from "../../util/required.ts";
 import type { SegmentArchiveHook } from "./archive.ts";
-import { effectiveConfig, type CompactionRunDeps } from "./run.ts";
+import { effectiveConfig } from "./run.ts";
 import { Texts } from "../../texts/texts.ts";
 
 export const SEGMENT_LABEL_CHARS = 160;
@@ -32,9 +32,11 @@ const CUT = "…";
 
 const bytes = (text: string): number => Buffer.byteLength(text, "utf8");
 
-export type SegmentLabelDeps = Pick<CompactionRunDeps, "config" | "env"> & {
+export interface SegmentLabelDeps {
+  config: LoadedConfig;
+  env?: NodeJS.ProcessEnv | undefined;
   generate: (request: SidecarRequest, model: ResolvedModel, character: string) => Promise<GenerateResponse>;
-};
+}
 
 export function labelFromReply(reply: string): string | undefined {
   const line = reply.split("\n").map((each) => each.trim()).find((each) => each !== "");

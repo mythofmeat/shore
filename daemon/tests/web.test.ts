@@ -54,7 +54,7 @@ async function fixture(options: Partial<Omit<WebServerOptions, "server">> = {}, 
       select: (character) => Promise.resolve({ character, thread: null }),
       history: async (selected, thread) => {
         histories += 1;
-        return { messages: [], previousSegment: null, config: {}, selectedCharacter: selected, selectedThread: thread ?? "main", revision: 0 };
+        return { messages: [], previousSegment: null, handover: null, config: {}, selectedCharacter: selected, selectedThread: thread ?? "main", revision: 0 };
       },
     },
   });
@@ -576,7 +576,7 @@ async function freePort(): Promise<number> {
 }
 
 function recoveringServer(recovery: WebRecoveryOptions, port: number, sessionLifetimeMs = 60_000, drainTimeoutMs?: number) {
-  const swp = new Server({ handshake: { hello: async () => ({ characters: [{ name: "ada" }] }), history: async (selectedCharacter) => ({ messages: [], previousSegment: null, config: {}, selectedCharacter, selectedThread: "main", revision: 0 }), select: async (character) => ({ character, thread: null }) } });
+  const swp = new Server({ handshake: { hello: async () => ({ characters: [{ name: "ada" }] }), history: async (selectedCharacter) => ({ messages: [], previousSegment: null, handover: null, config: {}, selectedCharacter, selectedThread: "main", revision: 0 }), select: async (character) => ({ character, thread: null }) } });
   const web = startWebServer({ server: swp, dataDir: signedInData(), config: { ...defaultWebConfig(), enabled: true, bind_addr: `127.0.0.1:${String(port)}` }, recovery, sessionLifetimeMs, ...(drainTimeoutMs === undefined ? {} : { drainTimeoutMs }) });
   web.activate();
   return { swp, web, post: (path: string, cookie: string, body: NonNullable<RequestInit["body"]> = "{}", headers: Record<string, string> = {}) => fetch(`${web.origin}/api${path}`, { method: "POST", body, headers: { cookie, origin: web.origin, "content-type": "application/json", ...headers } }) };
@@ -692,7 +692,7 @@ test("signed-in pages can load a sent picture without an Origin header, and nobo
   await mkdir(sentPicturesDir(data, "qifei"), { recursive: true });
   await writeFile(kept, bytes);
   const swp = new Server({
-    handshake: { hello: async () => ({ characters: [] }), history: async () => ({ messages: [], previousSegment: null, config: {}, selectedCharacter: null, selectedThread: "main", revision: 0 }), select: async (character) => ({ character, thread: null }) },
+    handshake: { hello: async () => ({ characters: [] }), history: async () => ({ messages: [], previousSegment: null, handover: null, config: {}, selectedCharacter: null, selectedThread: "main", revision: 0 }), select: async (character) => ({ character, thread: null }) },
   });
   const web = startWebServer({
     server: swp, dataDir: signedInData(),
@@ -1092,7 +1092,7 @@ describe("a browser's socket, once it is in", () => {
     const f = await fixture({ config: { ...small, max_queued_bytes: 1024 } }, {
       hello: async () => ({ characters: [{ name: "ada" }] }),
       select: (character) => Promise.resolve({ character, thread: null }),
-      history: async (selected, thread) => ({ messages: [], previousSegment: null, config: { notes: "x".repeat(5000) }, selectedCharacter: selected, selectedThread: thread ?? "main", revision: 0 }),
+      history: async (selected, thread) => ({ messages: [], previousSegment: null, handover: null, config: { notes: "x".repeat(5000) }, selectedCharacter: selected, selectedThread: thread ?? "main", revision: 0 }),
     }); f.web.activate();
     const browser = connectBrowser(f.web.origin, (await f.login()).cookie);
     await browser.attach();
@@ -1204,7 +1204,7 @@ describe("what a browser's socket takes and refuses", () => {
     const f = await fixture({}, {
       hello: async () => { asked += 1; await gate; return { characters: [{ name: "ada" }] }; },
       select: (character) => Promise.resolve({ character, thread: null }),
-      history: async (selected, thread) => ({ messages: [], previousSegment: null, config: {}, selectedCharacter: selected, selectedThread: thread ?? "main", revision: 0 }),
+      history: async (selected, thread) => ({ messages: [], previousSegment: null, handover: null, config: {}, selectedCharacter: selected, selectedThread: thread ?? "main", revision: 0 }),
     }); f.web.activate();
     const { cookie } = await f.login();
     let answer = (): void => {};

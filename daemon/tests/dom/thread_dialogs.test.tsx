@@ -10,10 +10,10 @@ import { acting, click, mount, type } from "./dom.ts";
 const app = useApp();
 const settle = async () => { await acting(() => Bun.sleep(5)); };
 
-const HOME: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, current: true };
-const SIDE: ThreadView = { id: "side", label: "By the lamp", created_at: "2026-11-02T00:00:00Z", compaction: true, current: false };
-const LAMP: ThreadView = { id: "lamp", created_at: "2026-11-03T00:00:00Z", compaction: true, current: false, project: "old" };
-const GONE: ThreadView = { id: "gone", created_at: "2026-11-03T00:00:00Z", compaction: true, current: false, archived: "2026-11-04T00:00:00Z" };
+const HOME: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", current: true };
+const SIDE: ThreadView = { id: "side", label: "By the lamp", created_at: "2026-11-02T00:00:00Z", current: false };
+const LAMP: ThreadView = { id: "lamp", created_at: "2026-11-03T00:00:00Z", current: false, project: "old" };
+const GONE: ThreadView = { id: "gone", created_at: "2026-11-03T00:00:00Z", current: false, archived: "2026-11-04T00:00:00Z" };
 const project = (id: string, name: string, archived?: string): ProjectView => ({ id, name, files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user", history: [], ...(archived === undefined ? {} : { archived }) });
 const PROJECTS = [project("stories", "Stories"), project("work", "Work"), project("old", "Old", "2026-11-05T00:00:00Z")];
 

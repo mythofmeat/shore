@@ -97,7 +97,6 @@ export interface BuildGenerationRequestParams {
 }
 
 export interface GenerationRequest extends BuiltRequest {
-  messageBudget: number;
   sent: SentMessage[];
 }
 
@@ -132,7 +131,6 @@ export async function buildGenerationRequest(
       ...(prepared.toolDefs === undefined ? {} : { tools: prepared.toolDefs }),
       replay: resolvedReasoningReplay(resolved, config.app.chat.reasoning_replay),
     }),
-    messageBudget: prepared.prompt.messageBudget,
     sent: prepared.sent,
   };
 }

@@ -45,7 +45,7 @@ describe("registering with a shell", () => {
 
 describe("what is offered", () => {
   test("an empty word offers the commands, an argument's choices, and nothing hidden", async () => {
-    expect(await offered([], "")).toEqual(["msg", "compact", "segments", "character", "thread", "project", "model", "provider", "config", "log", "export", "import", "status", "stop", "resume", "alarm", "start-keepalive", "usage", "marks", "trace", "debug", "daemon", "completions", "sign-in", "devices"]);
+    expect(await offered([], "")).toEqual(["msg", "compact", "handover", "segments", "character", "thread", "project", "model", "provider", "config", "log", "export", "import", "status", "stop", "resume", "alarm", "start-keepalive", "usage", "marks", "trace", "debug", "daemon", "completions", "sign-in", "devices"]);
     expect(await offered([], "d")).toEqual(["debug", "daemon", "devices"]);
     expect(await offered(["completions"], "")).toEqual(["bash", "fish", "zsh"]);
     expect(await offered(["completions"], "z")).toEqual(["zsh"]);
@@ -240,7 +240,7 @@ describe("one lookup per completion", () => {
 
   test("threads are offered by id, described by their label when they have one", async () => {
     const hello = { server_name: "shore", server_version: "1", characters: [], selected_character: "ada", selected_thread: "main" };
-    const listing = { character: "ada", current: "main", threads: [{ id: "main", label: "Home", created_at: "x", compaction: false, current: true }, { id: "story", label: null, created_at: "x", compaction: false, current: false }] };
+    const listing = { character: "ada", current: "main", threads: [{ id: "main", label: "Home", created_at: "x", current: true }, { id: "story", label: null, created_at: "x", current: false }] };
     const { fetcher } = counting((url) => (url.includes("/api/hello") ? Response.json(hello) : new Response(`${JSON.stringify({ type: "command_output", name: "list_threads", data: listing })}\n`)));
     expect(await daemonLookup(captured(home()), fetcher)("threads", { given: new Map() })).toEqual([{ value: "main", help: "Home" }, { value: "story", help: undefined }]);
   });
@@ -312,11 +312,11 @@ describe("one lookup per completion", () => {
       message(3, "system", "", [{ type: "thinking", thinking: "t", signature: "" }]),
       ...Array.from({ length: 20 }, (_, index) => message(index + 4, "user", "n")),
     ];
-    const { fetcher } = conversing({ log: { messages, cursor: 0, next_before: 0, has_more_before: false, total_turns: 1, segment: null, previous_segment: null, next_segment: null } });
+    const { fetcher } = conversing({ log: { messages, cursor: 0, next_before: 0, has_more_before: false, total_turns: 1, handover: null, segment: null, previous_segment: null, next_segment: null } });
     const offeredMessages = await daemonLookup(captured(home()), fetcher)("messages", { given: new Map() });
     expect(offeredMessages).toHaveLength(20);
     expect(offeredMessages[0]).toEqual({ value: "m_23", help: "user n" });
-    const { fetcher: few } = conversing({ log: { messages: messages.slice(0, 3), cursor: 0, next_before: 0, has_more_before: false, total_turns: 1, segment: null, previous_segment: null, next_segment: null } });
+    const { fetcher: few } = conversing({ log: { messages: messages.slice(0, 3), cursor: 0, next_before: 0, has_more_before: false, total_turns: 1, handover: null, segment: null, previous_segment: null, next_segment: null } });
     expect(await daemonLookup(captured(home()), few)("messages", { given: new Map() })).toEqual([{ value: "m_3", help: "system " }, { value: "m_2", help: `assistant ${"x".repeat(48)}` }, { value: "m_1", help: "user first" }]);
     expect(await offered(["msg", "edit"], "", ROOT, async (completes) => (completes === "messages" ? [{ value: "m_9" }] : []))).toEqual(["last", "-1", "-2", "-3", "m_9"]);
   });
@@ -332,7 +332,7 @@ describe("one lookup per completion", () => {
   });
 
   test("segments are offered newest first, described by their label or their turns", async () => {
-    const summary = (index: number, label: string | null, turns: number): Record<string, unknown> => ({ index, first_message_at: null, last_message_at: null, compacted_at: "x", turn_count: turns, excluded: false, label, note: null, memory_before: null, memory_after: null });
+    const summary = (index: number, label: string | null, turns: number): Record<string, unknown> => ({ index, first_message_at: null, last_message_at: null, compacted_at: "x", turn_count: turns, excluded: false, label, note: null, memory_before: null, memory_after: null, handover: null });
     const { fetcher } = conversing({ segments: { character: "ada", thread: "main", count: 3, segments: [summary(1, null, 1), summary(3, "storm", 4), summary(2, null, 7)] } });
     expect(await daemonLookup(captured(home()), fetcher)("segments", { given: new Map() })).toEqual([{ value: "3", help: "storm" }, { value: "2", help: "7 turns" }, { value: "1", help: "1 turn" }]);
     const { fetcher: changed } = conversing({ segments: { character: "ada", found: [] } });

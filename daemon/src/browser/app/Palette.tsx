@@ -44,7 +44,7 @@ export function Palette({ state, close, newThread, newProject, newCharacter, ope
       }))),
       ...([...(readOnlyThread(openThread) ? [] : ["take"] as const), "system", "compact", "gallery", "model"] as const).map((name) => ({
         id: `dialog:${name}`, icon: "chat" as const, group: "Thread", run: run(() => { navigate({ view: "chat" }); requestAnimationFrame(() => openConversationDialog(name)); }),
-        label: { take: "Another take", system: "Add system message", compact: "Compact context", gallery: "Images", model: "Choose a model" }[name],
+        label: { take: "Another take", system: "Add system message", compact: "Compact this thread", gallery: "Images", model: "Choose a model" }[name],
       })),
       { id: "effort", label: "Change reasoning effort", icon: "chat" as const, group: "Thread", run: run(() => { navigate({ view: "chat" }); requestAnimationFrame(openEffortMenu); }) },
     ];

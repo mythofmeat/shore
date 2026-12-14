@@ -10,6 +10,7 @@ import { rebuildRequestFromDisk, type RebuildDeps } from "./rebuild.ts";
 
 export type InvalidationReason =
   | "compaction"
+  | "handover_edit"
   | "model_change"
   | "model_setting_change"
   | "thread_change"

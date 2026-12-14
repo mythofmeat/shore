@@ -161,6 +161,7 @@ function historyPagePayload(
     segment: presentOptionalSegment(history.segment),
     previous_segment: presentOptionalSegment(history.previousSegment),
     next_segment: presentOptionalSegment(history.nextSegment),
+    handover: history.handover ?? null,
   };
 }
 

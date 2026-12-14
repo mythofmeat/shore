@@ -5,10 +5,11 @@ import { Message } from "../types.ts";
 export const CompactArgs = Type.Object({
   dry_run: Type.Optional(Nullable(Type.Boolean())),
   keep_turns: Type.Optional(Nullable(U64({ maximum: Number.MAX_SAFE_INTEGER }))),
+  focus: Type.Optional(Nullable(Type.String())),
 }, { additionalProperties: false });
 export type CompactArgs = Static<typeof CompactArgs>;
 
-export const SegmentAction = Enum(["list", "show", "find", "exclude", "include", "label", "note"]);
+export const SegmentAction = Enum(["list", "show", "find", "exclude", "include", "label", "note", "handover"]);
 export type SegmentAction = Static<typeof SegmentAction>;
 
 export const SegmentMutation = Enum(["exclude", "include", "label", "note"]);
@@ -37,6 +38,7 @@ export const SegmentSummary = Type.Object({
   note: Nullable(Type.String()),
   memory_before: Nullable(Type.String()),
   memory_after: Nullable(Type.String()),
+  handover: Nullable(Type.String()),
 });
 export type SegmentSummary = Static<typeof SegmentSummary>;
 
@@ -65,6 +67,15 @@ export const SegmentChanged = Type.Object({
 });
 export type SegmentChanged = Static<typeof SegmentChanged>;
 
+export const HandoverChanged = Type.Object({
+  character: Type.String(),
+  thread: Type.String(),
+  action: Type.Literal("handover"),
+  index: Nullable(U64()),
+  handover: Nullable(Type.String()),
+});
+export type HandoverChanged = Static<typeof HandoverChanged>;
+
 export const MessageCopy = Type.Object({ thread: Type.String(), segment: Nullable(U64()), excluded: Type.Boolean() });
 export type MessageCopy = Static<typeof MessageCopy>;
 
@@ -74,7 +85,7 @@ export type FoundMessage = Static<typeof FoundMessage>;
 export const SegmentsFound = Type.Object({ character: Type.String(), found: Type.Array(Ref(FoundMessage)) });
 export type SegmentsFound = Static<typeof SegmentsFound>;
 
-export const SegmentsResult = Type.Union([Ref(SegmentsListing), Ref(SegmentInspection), Ref(SegmentChanged), Ref(SegmentsFound)]);
+export const SegmentsResult = Type.Union([Ref(SegmentsListing), Ref(SegmentInspection), Ref(SegmentChanged), Ref(HandoverChanged), Ref(SegmentsFound)]);
 export type SegmentsResult = Static<typeof SegmentsResult>;
 
 export const CompactionReport = OneOf([
@@ -84,6 +95,7 @@ export const CompactionReport = OneOf([
     compacted_turns: Usize(),
     retained_turns: Usize(),
     dry_run: Type.Boolean(),
+    handover: Omittable(Type.String()),
   }),
 ]);
 export type CompactionReport = Static<typeof CompactionReport>;

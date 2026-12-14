@@ -87,13 +87,13 @@ describe("the files a config is read from", () => {
       "config.toml": "",
       "conf.d/b.toml": '[chat]\ndisplay_name = "B"\n',
       "conf.d/a.toml": '[chat]\ndisplay_name = "A"\nuser_timestamps = "never"\n',
-      "conf.d/.hidden.toml": "[compaction]\nmin_turns = 5\n",
+      "conf.d/.hidden.toml": "[compaction]\nkeep_recent_turns = 5\n",
       "conf.d/.toml": "[chat\n",
       "conf.d/toml": "[chat\n",
       "conf.d/notes.txt": "[chat\n",
     });
     const loaded = load(root);
-    expect([loaded.app.chat.display_name, loaded.app.chat.user_timestamps, loaded.app.compaction.min_turns, loaded.files]).toEqual([
+    expect([loaded.app.chat.display_name, loaded.app.chat.user_timestamps, loaded.app.compaction.keep_recent_turns, loaded.files]).toEqual([
       "B", "never", 5, ["config.toml", "conf.d/.hidden.toml", "conf.d/a.toml", "conf.d/b.toml"].map((path) => join(root, path)),
     ]);
   });

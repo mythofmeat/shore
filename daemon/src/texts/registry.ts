@@ -13,6 +13,7 @@ import engine__thread_title from "../../prompts/engine/thread_title.md" with { t
 import engine__text_before_tools from "../../prompts/engine/text_before_tools.md" with { type: "text" };
 import engine__project from "../../prompts/engine/project.md" with { type: "text" };
 import engine__alarm_wake from "../../prompts/engine/alarm_wake.md" with { type: "text" };
+import memory__compaction__handover from "../../prompts/memory/compaction/handover.md" with { type: "text" };
 import memory__compaction__label from "../../prompts/memory/compaction/label.md" with { type: "text" };
 import images__image_omitted from "../../prompts/images/image_omitted.md" with { type: "text" };
 import images__in_message from "../../prompts/images/in_message.md" with { type: "text" };
@@ -174,6 +175,7 @@ import t__tools__self__files_no_bash from "../../prompts/tools/self/files_no_bas
 import t__tools__self__file_in_prompt from "../../prompts/tools/self/file_in_prompt.md" with { type: "text" };
 import t__tools__self__files_unloadable from "../../prompts/tools/self/files_unloadable.md" with { type: "text" };
 import messages__earlier_not_shown from "../../prompts/messages/earlier_not_shown.md" with { type: "text" };
+import messages__handed_over from "../../prompts/messages/handed_over.md" with { type: "text" };
 import messages__opened_by_you from "../../prompts/messages/opened_by_you.md" with { type: "text" };
 import messages__picture_gone from "../../prompts/messages/picture_gone.md" with { type: "text" };
 import messages__reply_failed from "../../prompts/messages/reply_failed.md" with { type: "text" };
@@ -274,7 +276,8 @@ export const MESSAGE_TEXTS: readonly TextSpec[] = [
     last_length: `how long ago they were last there: ${LENGTH}`,
   }),
   text("pictures_not_sent", messages__pictures_not_sent, "At the start of the user's message after one of the character's whose pictures could not be sent.", { pictures: "a line for each picture: - its name: why" }),
-  must("earlier_not_shown", messages__earlier_not_shown, "A user turn put first when the conversation would otherwise open with the character's turn and earlier turns were left out."),
+  must("earlier_not_shown", messages__earlier_not_shown, "A user turn put first when the conversation would otherwise open with the character's turn, earlier turns were left out and there is no handover from them. After a handover, when turns were left out since it."),
+  must("handed_over", messages__handed_over, "The start of a compacted thread's conversation: at the start of the user's first message, or a user turn of its own when the character's turn comes first.", { handover: "the thread's handover, as it was written or as the user has edited it" }),
   must("opened_by_you", messages__opened_by_you, "The same, when the character opened the conversation."),
   must("wake_turn", messages__wake_turn, "A user turn put before a message the character sent from a wake.", { at: `when it was sent, unless chat.user_timestamps is never: ${WHEN}` }),
   text("reply_failed", messages__reply_failed, "At the end of a reply of the character's that failed partway through, kept with what it had written by then."),
@@ -361,7 +364,8 @@ export const OTHER_TEXTS: readonly TextSpec[] = [
   }),
   text("prompt_reload", tools__results__prompt_reload, "After the result of a tool that changed a file in the prompt.", { files: "the files, with \", \" between them" }),
   must("start_refused", tools__results__start_refused, "shore self thread's result when pictures in the opening of a new thread can't be sent.", { pictures: "a line for each picture: - its name: why" }),
-  must("label", memory__compaction__label, "The request for a segment's label, after the segment's conversation written out as lines of who said what, each message cut at 1,000 bytes and the whole cut to 30,000 bytes from the middle.", { char: "the character's name", user: "the user's name", cut: "set when anything was cut" }),
+  must("handover", memory__compaction__handover, "The request for the handover that opens a thread once it is compacted, sent as a user turn at the end of the thread's own conversation. The handover is what the reply has between <handover> and </handover>, or the whole reply without them.", { char: "the character's name", user: "the user's name", keep: "how many of the latest turns stay, when any do", one: "set when that is one", focus: "what the user asked it to focus on, when they did", label: "set when the segment is to be given a label too, which is what the reply has between <label> and </label>" }),
+  must("label", memory__compaction__label, "The request for a segment's label when no handover gave it one, after the segment's conversation written out as lines of who said what, each message cut at 1,000 bytes and the whole cut to 30,000 bytes from the middle.", { char: "the character's name", user: "the user's name", cut: "set when anything was cut" }),
   must("thread_title", engine__thread_title, "The request for a thread's title, after its conversation written out as lines of who said what, each message cut at 1,000 bytes and the whole at 3,000. A new thread is named from its start once the first reply in it is saved; a rename the user asks the model for is named from its latest part.", { char: "the character's name", user: "the user's name", cut: "set when a message or the conversation was cut", latest: "set when the user asked for a new title, so the latest part of the thread is shown" }),
   must("idle_resume", engine__idle_resume, "The user turn of a request rebuilt to keep the cache warm, when the conversation has none."),
   text("output_cut", tools__results__output_cut, "After what a bash command printed, on each of its output and its errors, when it printed more than 1 MB there."),

@@ -1,5 +1,5 @@
 import { required } from "../../src/util/required.ts";
-import { loadMessagesForCompaction } from "../../src/memory/compaction/background.ts";
+import { loadForCompaction } from "../../src/memory/compaction/run.ts";
 import type { Message } from "../../src/engine/types.ts";
 import {
   archivalPlanInput,
@@ -15,7 +15,7 @@ export async function planFor(
   thread: string,
   settings: ArchivalPlanSettings,
 ): Promise<ArchivalPlan> {
-  const loaded = await loadMessagesForCompaction(dataDir, character, thread);
+  const loaded = await loadForCompaction(dataDir, character, thread);
   return required(resolveArchivalPlan(dataDir, character, thread, loaded, settings));
 }
 

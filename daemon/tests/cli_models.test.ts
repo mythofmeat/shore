@@ -49,7 +49,7 @@ function setting(value: unknown, more: Partial<ModelSettingChanged> = {}): Model
 }
 
 function thread(id: string, more: Record<string, unknown> = {}): ThreadView {
-  return { id, created_at: "2026-11-12T00:00:00Z", compaction: true, current: id === "main", ...more };
+  return { id, created_at: "2026-11-12T00:00:00Z", current: id === "main", ...more };
 }
 
 function threads(lighthouse: Record<string, unknown>): Record<string, unknown> {

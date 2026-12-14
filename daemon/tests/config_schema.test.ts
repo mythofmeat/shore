@@ -133,9 +133,9 @@ enabled_tools = [
 
 describe("config set on disk", () => {
   test("rolls the file back when the result would not load", async () => {
-    const ctx = await world('[compaction]\nkeep_recent_turns = 2\nmin_turns = 12\n');
+    const ctx = await world('[images]\nmax_bytes = 2000000\n');
     const before = await readFile(ctx.configPath, "utf8");
-    expect(() => config(ctx, { key: "compaction.min_turns", value: "1" })).toThrow(
+    expect(() => config(ctx, { key: "images.max_bytes", value: "0" })).toThrow(
       /was rejected/,
     );
     expect(await readFile(ctx.configPath, "utf8")).toBe(before);
@@ -378,8 +378,8 @@ test("every setting the configuration page lists says what it does, and a server
   expect(listed.length).toBeGreaterThan(350);
   expect(listed.filter((entry) => entry.description === byName(entry)).map((entry) => entry.key)).toEqual([]);
   expect(described("daemon.web.bind_addr")).toStartWith("Address and port the web server listens on, as host:port.");
-  expect([described("compaction.max_context_tokens"), described('chat."local:llama".max_context_tokens'), described("providers.local.max_context_tokens")]).toEqual([
-    "Context size after which a conversation is compacted. 0 turns this off. Defaults to 200,000.",
+  expect([described("compaction.keep_recent_turns"), described('chat."local:llama".max_context_tokens'), described("providers.local.max_context_tokens")]).toEqual([
+    "Your latest turns that stay in a thread when you compact it, unless you say otherwise then; everything before them goes into a segment. Defaults to 2.",
     "Context window, in tokens.",
     "Context window, in tokens. Set here, it applies to each of the provider's models that doesn't set its own.",
   ]);
@@ -420,7 +420,7 @@ test("the schema lists each key once, in key order, with a table above each grou
     ["table", false, false, "none"], ["table", false, false, "none"], ["list", false, false, "none"], ["table", false, false, "none"],
     ["list", false, false, "none"], ["table", false, false, "none"], ["table", false, false, "none"],
   ]);
-  expect(['providers."<name>".enabled', 'providers."<name>".keys."<index>".name', 'budgets."<index>".cost_usd', "chat.model", "tools.max_result_chars", "compaction.max_context_tokens"].map(row)).toEqual([
+  expect(['providers."<name>".enabled', 'providers."<name>".keys."<index>".name', 'budgets."<index>".cost_usd', "chat.model", "tools.max_result_chars", "images.max_tokens"].map(row)).toEqual([
     ["boolean", true, false, "none"], ["string", false, false, "none"], ["float", false, false, "USD"], ["string", true, true, "none"],
     ["integer", true, false, "characters"], ["integer", true, false, "tokens"],
   ]);

@@ -9,7 +9,6 @@ import { emptyCatalog } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
 import { closeLedgers } from "../src/ledger/record.ts";
 import type { GenerateResponse, SidecarProvider, SidecarRequest } from "../src/llm/types.ts";
-import { stopBackgroundCompactions } from "../src/memory/compaction/background.ts";
 import { createRuntime, type ShoreRuntime } from "../src/runtime.ts";
 import { restoreTestEnv, setTestEnv } from "./support/env.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
@@ -67,7 +66,6 @@ async function withWorld(check: (w: World) => Promise<void>): Promise<void> {
   try {
     await check({ runtime, config, ledger });
   } finally {
-    await stopBackgroundCompactions(config.dirs.data);
     await runtime.autonomy.shutdown();
     await runtime.shutdown();
   }

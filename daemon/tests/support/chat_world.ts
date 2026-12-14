@@ -48,7 +48,6 @@ export async function afterFirstChat(options: ChatWorldOptions, run: (world: Cha
   const app = promptedAppConfig();
   app.chat.model = "fixture";
   app.chat.max_retries = 0;
-  app.compaction.enabled = false;
   app.tools.enabled = [...options.tools];
   if (options.autonomy === true) app.wakes.enabled = true;
   const models = emptyCatalog();

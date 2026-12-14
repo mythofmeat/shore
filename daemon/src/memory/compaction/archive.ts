@@ -6,14 +6,16 @@ import { forgetThreadSessions } from "../../llm/providers/agent_sessions.ts";
 import { MAIN_THREAD, archiveKey } from "../../config/dirs.ts";
 
 
-import { HISTORY_DB_FILE, HistoryStore } from "../../engine/history_store.ts";
+import { HISTORY_DB_FILE, HistoryStore, type SegmentEntry } from "../../engine/history_store.ts";
 import { normalizeMessage } from "../../engine/message_store.ts";
-import { NO_PRIOR_CONTEXT, priorContextOf, type PriorContext } from "../../engine/segments.ts";
+import { NO_PRIOR_CONTEXT, priorContextIn, type PriorContext } from "../../engine/segments.ts";
 import type { Message } from "../../engine/types.ts";
 import { nonBlankLines } from "../lines.ts";
 import { CompactionError } from "./types.ts";
 import type { ConversationManager } from "./types.ts";
 
+
+type SegmentMetadata = Pick<SegmentEntry, "excluded" | "note" | "handover" | "label">;
 
 export interface DurableHistoryLocation {
   dbPath: string;
@@ -50,6 +52,8 @@ export function conversationManager(
         {
           ...(params.excluded === true ? { excluded: true } : {}),
           ...(params.note === undefined ? {} : { note: params.note }),
+          ...(params.handover === undefined ? {} : { handover: params.handover }),
+          ...(params.label === undefined ? {} : { label: params.label }),
         },
       ),
   };
@@ -63,10 +67,7 @@ export async function archiveAndRetain(
   now: () => string = () => new Date().toISOString(),
   newId: () => string = () => crypto.randomUUID(),
   operationId?: string,
-  segmentMetadata: Pick<
-    import("../../engine/history_store.ts").SegmentEntry,
-    "excluded" | "note"
-  > = {},
+  segmentMetadata: SegmentMetadata = {},
 ): Promise<string> {
   return await withConversation(characterDir, "rewrite", async () => {
     const lines = nonBlankLines(activeContent);
@@ -77,7 +78,7 @@ export async function archiveAndRetain(
     const retainedContent = retained.length === 0 ? "" : retained.join("\n") + "\n";
 
     if (archived.length > 0) {
-      const archivedAs = await archiveHooks.get(history.dbPath)?.({ archiveKey: history.archiveKey, archived });
+      const archivedAs = segmentMetadata.label === undefined ? await archiveHooks.get(history.dbPath)?.({ archiveKey: history.archiveKey, archived }) : undefined;
       const segment = await archiveToDatabase(
         history,
         archived,
@@ -109,10 +110,7 @@ async function archiveToDatabase(
   activeContent: string,
   now: () => string,
   operationId: string | undefined,
-  segmentMetadata: Pick<
-    import("../../engine/history_store.ts").SegmentEntry,
-    "excluded" | "note"
-  >,
+  segmentMetadata: SegmentMetadata,
 ): Promise<number | undefined> {
   const messages = archived.map((line) => normalizeMessage(JSON.parse(line) as Message));
   const store = HistoryStore.open(history.dbPath);
@@ -148,7 +146,7 @@ async function archiveToDatabase(
 
 export function priorContext(dataDir: string, character: string, thread: string): PriorContext {
   const history = { dbPath: join(dataDir, HISTORY_DB_FILE), archiveKey: archiveKey(character, thread) };
-  return withHistoryStore(history, (store, key) => priorContextOf(store.latestEntry(key))) ?? NO_PRIOR_CONTEXT;
+  return withHistoryStore(history, priorContextIn) ?? NO_PRIOR_CONTEXT;
 }
 
 function withHistoryStore<T>(

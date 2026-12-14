@@ -8,8 +8,8 @@ import { acting } from "./dom.ts";
 const app = useApp();
 const settle = async (ms = 5) => { await acting(() => Bun.sleep(ms)); };
 const AT = "2026-11-12T10:00:00.000Z";
-const began = (index: number, first: string | null): SegmentSummary => ({ index, first_message_at: first, last_message_at: AT, compacted_at: AT, turn_count: 2, excluded: false, label: null, note: null, memory_before: null, memory_after: null });
-const shown = (hasEarlier: boolean): SegmentView => ({ segment: began(3, AT), previous: null, next: null, messages: [], before: 7, hasEarlier, seenLive: null });
+const began = (index: number, first: string | null): SegmentSummary => ({ index, first_message_at: first, last_message_at: AT, compacted_at: AT, turn_count: 2, excluded: false, label: null, note: null, memory_before: null, memory_after: null, handover: null });
+const shown = (hasEarlier: boolean): SegmentView => ({ segment: began(3, AT), previous: null, next: null, messages: [], handover: null, before: 7, hasEarlier, seenLive: null });
 
 async function looking(segments: () => unknown) {
   const focus = await import("../../src/browser/chat/focus.ts");
@@ -21,7 +21,7 @@ async function looking(segments: () => unknown) {
     switch (request["name"]) {
       case "switch_thread": return { character: "ada", thread: "story", changed: false, selected_thread: "story" };
       case "segments": return segments();
-      case "history_page": return { messages: [], cursor: 0, next_before: 7, has_more_before: false, total_turns: 9, segment: began((request["args"] as { segment: number }).segment, AT), previous_segment: null, next_segment: null };
+      case "history_page": return { messages: [], cursor: 0, next_before: 7, has_more_before: false, total_turns: 9, handover: null, segment: began((request["args"] as { segment: number }).segment, AT), previous_segment: null, next_segment: null };
       default: return undefined;
     }
   });

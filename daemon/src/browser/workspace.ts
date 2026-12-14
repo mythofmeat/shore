@@ -25,13 +25,13 @@ export interface LiveRound { reasoning: string; text: string; tools: string[] }
 export interface LiveTurn { key: string; rid: string | null; text: string; reasoning: string; blocks: ContentBlock[]; tools: string[]; round: LiveRound; final: boolean; msgId: string | null; after: string | undefined; metadata: StreamMetadata | null; previewLimited?: boolean; replaces?: string[] }
 export const liveTurn = (key: string, rid: string | null, after?: string): LiveTurn => ({ key, rid, after, text: "", reasoning: "", blocks: [], tools: [], round: { reasoning: "", text: "", tools: [] }, final: false, msgId: null, metadata: null });
 export interface Activity { id: number; type: string; data: unknown; previewLimited: boolean }
-export interface SegmentView { segment: SegmentSummary; previous: SegmentSummary | null; next: SegmentSummary | null; messages: Message[]; before: number; hasEarlier: boolean; seenLive: string | null }
+export interface SegmentView { segment: SegmentSummary; handover: string | null; previous: SegmentSummary | null; next: SegmentSummary | null; messages: Message[]; before: number; hasEarlier: boolean; seenLive: string | null }
 export const SEGMENT_PAGE_TURNS = 32;
 export interface WorkspaceSnapshot {
   characters: CharacterInfo[]; threads: ThreadView[]; operations: OperationDescriptor[]; requests: OperationDescriptor[];
   messages: Message[]; metadata: Record<string, StreamMetadata>; streams: LiveTurn[]; media: LiveImage[]; mediaLimited: boolean; activity: Activity[];
   config: unknown; error: string; status: string; detail: string;
-  character: string | null; thread: string | null; previousSegment: SegmentSummary | null; segmentView: SegmentView | null; uncertain: UncertainRequest[];
+  character: string | null; thread: string | null; previousSegment: SegmentSummary | null; handover: string | null; segmentView: SegmentView | null; uncertain: UncertainRequest[];
   opening: OpeningTarget | null; spendingRequestsFinished: number;
   allThreads: CharacterThreads[]; halt: HaltState | null; projects: ProjectView[]; alarms: AlarmView[];
 }
@@ -78,8 +78,8 @@ function retainImages(messages: readonly Message[], previous: readonly Message[]
   }) }));
 }
 
-function neighbours(page: ConversationPage, segment: SegmentSummary): Pick<SegmentView, "segment" | "previous" | "next"> {
-  return { segment, previous: page.previous_segment, next: page.next_segment };
+function neighbours(page: ConversationPage, segment: SegmentSummary): Pick<SegmentView, "segment" | "handover" | "previous" | "next"> {
+  return { segment, handover: page.handover, previous: page.previous_segment, next: page.next_segment };
 }
 
 export type FrameScheduler = (callback: () => void) => void;
@@ -100,7 +100,7 @@ export class Workspace {
   #segmentEpoch: object = {};
   #loadingEarlier = false;
   #unread = new Map<string, ThreadUnread>();
-  #state: WorkspaceSnapshot = { characters: [], threads: [], operations: [], requests: [], messages: [], metadata: {}, streams: [], media: [], mediaLimited: false, activity: [], config: {}, error: "", status: "idle", detail: "", character: null, thread: null, previousSegment: null, segmentView: null, uncertain: [], opening: null, spendingRequestsFinished: 0, allThreads: [], halt: null, projects: [], alarms: [] };
+  #state: WorkspaceSnapshot = { characters: [], threads: [], operations: [], requests: [], messages: [], metadata: {}, streams: [], media: [], mediaLimited: false, activity: [], config: {}, error: "", status: "idle", detail: "", character: null, thread: null, previousSegment: null, handover: null, segmentView: null, uncertain: [], opening: null, spendingRequestsFinished: 0, allThreads: [], halt: null, projects: [], alarms: [] };
   constructor(readonly connection: BrowserConnection, readonly listRequests: () => Promise<WebRequestList>, frame: FrameScheduler = (callback) => { callback(); }) {
     this.#frame = frame;
     this.actions = new OperationClient(connection);
@@ -358,7 +358,7 @@ export class Workspace {
     if (update.kind === "status") {
       if (update.status !== "ready") { this.#navigation = {}; this.#threadListing = {}; this.#allListing = {}; this.#haltListing = {}; this.#projectListing = {}; this.#alarmListing = {}; }
       if (update.status === "signed_out") this.#segmentEpoch = {};
-      this.#patch({ status: update.status, detail: update.detail, streams: update.status === "ready" ? this.#state.streams : [], ...(update.status === "signed_out" ? { error: "", messages: [], metadata: {}, config: {}, media: [], mediaLimited: false, activity: [], operations: [], requests: [], threads: [], characters: [], uncertain: [], previousSegment: null, segmentView: null, opening: null, allThreads: [], halt: null, projects: [], alarms: [] } : {}) });
+      this.#patch({ status: update.status, detail: update.detail, streams: update.status === "ready" ? this.#state.streams : [], ...(update.status === "signed_out" ? { error: "", messages: [], metadata: {}, config: {}, media: [], mediaLimited: false, activity: [], operations: [], requests: [], threads: [], characters: [], uncertain: [], previousSegment: null, handover: null, segmentView: null, opening: null, allThreads: [], halt: null, projects: [], alarms: [] } : {}) });
       if (update.status === "ready") { void this.refreshNavigation(); void this.#refreshHalt(); }
       if (update.status === "ready" || update.status === "error" || update.status === "reload_required") void this.#settleInterrupted();
       return;
@@ -382,12 +382,13 @@ export class Workspace {
         const historyOnly = message.config !== null && typeof message.config === "object" && !Array.isArray(message.config) && Object.keys(message.config).length === 0;
         const full = message.delta === undefined || message.delta === null;
         const previousSegment = full ? message.previous_segment ?? null : this.#state.previousSegment;
+        const handover = full ? message.handover ?? null : this.#state.handover;
         const moved = previousSegment?.index !== this.#state.previousSegment?.index;
         if (changed) this.#segmentEpoch = {};
         const sameCharacter = character === this.#state.character;
         const target = this.#state.opening;
         const reached = target !== null && this.#opens === 1 && target.character === character && (target.thread === null || target.thread === thread);
-        this.#patch({ opening: reached ? null : target, messages: changed ? messages : retainImages(messages, this.#state.messages, this.#state.media), media: changed ? [] : reconcileImages(this.#state.media, messages, this.#state.messages), previousSegment, segmentView: changed ? null : this.#state.segmentView,
+        this.#patch({ opening: reached ? null : target, messages: changed ? messages : retainImages(messages, this.#state.messages, this.#state.media), media: changed ? [] : reconcileImages(this.#state.media, messages, this.#state.messages), previousSegment, handover, segmentView: changed ? null : this.#state.segmentView,
           character, thread, mediaLimited: changed ? false : this.#state.mediaLimited, metadata: changed ? {} : Object.fromEntries(Object.entries(this.#state.metadata).filter(([id]) => messages.some((item) => item.msg_id === id))), config: !changed && historyOnly ? this.#state.config : message.config, activity: changed ? this.#state.activity.filter((item) => item.type !== "phase") : this.#state.activity, streams: changed ? [] : this.#state.streams.filter((stream) => !stream.final || !messages.some((item) => item.msg_id === stream.msgId)) });
         if (changed && this.connection.status === "ready") void (sameCharacter ? this.refreshThreads() : this.refreshNavigation());
         if (!changed && moved) void this.#refreshSegmentNeighbours();

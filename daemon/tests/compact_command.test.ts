@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
@@ -14,27 +14,26 @@ import type { LoadedConfig } from "../src/config/loader.ts";
 import { emptyCatalog } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
 import { HISTORY_DB_FILE, HistoryStore } from "../src/engine/history_store.ts";
+import { MessageStore } from "../src/engine/message_store.ts";
 import type { Message } from "../src/engine/types.ts";
+import type { GenerateResponse } from "../src/llm/types.ts";
 import { shoreLog } from "../src/log.ts";
 import { priorContext } from "../src/memory/compaction/archive.ts";
-import { stopBackgroundCompactions } from "../src/memory/compaction/background.ts";
 import { tryBeginCompaction } from "../src/memory/compaction/manager.ts";
-import * as plan from "../src/memory/compaction/plan.ts";
-import { compactionRunner, effectiveConfig, runCompaction, runCompactionPass } from "../src/memory/compaction/run.ts";
+import type { HandoverAsk, HandoverDeps } from "../src/memory/compaction/handover.ts";
+import { effectiveConfig, runCompactionPass, type CompactionRunDeps } from "../src/memory/compaction/run.ts";
 import { CompactionError } from "../src/memory/compaction/types.ts";
 import { ensureActivePromptSnapshot, loadActivePromptFile, pendingDeferredEditPaths, queueDeferredEdit } from "../src/memory/deferred_edits.ts";
 import { NO_PRIOR_CONTEXT } from "../src/engine/segments.ts";
 import { characterWorkspace } from "../src/tools/character_workspace.ts";
+import { HANDOVER, writes } from "./support/handover.ts";
 import { rejectionOf } from "./support/outcome.ts";
+import { NO_MCP } from "./support/rebuild.ts";
+import { until } from "./support/until.ts";
 import { testTmp } from "./support/tmp.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
 import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
 import * as conversations from "../src/storage/conversations.ts";
-
-const datas: string[] = [];
-afterEach(async () => {
-  for (const data of datas.splice(0)) await stopBackgroundCompactions(data);
-});
 
 function said(id: string, role: Message["role"], text: string, extra: Partial<Message> = {}): Message {
   return { msg_id: id, role, content: text, images: [], content_blocks: [{ type: "text", text }], timestamp: "2026-11-18T10:00:00.000Z", ...extra };
@@ -47,7 +46,6 @@ const HOME_ONLY: Record<string, readonly Message[]> = { main: TALK };
 async function world(threads = HOME_ONLY): Promise<{ config: LoadedConfig; data: string; archived: (thread: string) => number; active: (thread: string) => string }> {
   const root = await mkdtemp(testTmp("shore-compact-command-"));
   const data = join(root, "data");
-  datas.push(data);
   mkdirSync(join(root, "config", "characters", "ada", "workspace"), { recursive: true });
   for (const [thread, messages] of Object.entries(threads)) {
     mkdirSync(join(data, "ada", "threads", thread), { recursive: true });
@@ -55,8 +53,14 @@ async function world(threads = HOME_ONLY): Promise<{ config: LoadedConfig; data:
   }
   const app = promptedAppConfig();
   app.compaction.keep_recent_turns = 0;
+  app.chat.model = "fixture";
+  const models = emptyCatalog();
+  models.chat.set("chat.fixture", {
+    name: "fixture", qualifiedName: "chat.fixture", category: "chat", providerKey: "anthropic",
+    sdk: "anthropic", modelId: "claude-fixture", apiKeyEnv: "SHORE_COMPACT_COMMAND_KEY", maxContextTokens: 200_000, maxOutputTokens: 4096,
+  });
   const config: LoadedConfig = {
-    app, models: emptyCatalog(), providers: ProviderRegistry.empty(), rawTable: undefined,
+    app, models, providers: ProviderRegistry.empty(), rawTable: undefined,
     dirs: { config: join(root, "config"), data, cache: join(root, "cache"), runtime: join(root, "runtime") },
   };
   return {
@@ -73,11 +77,13 @@ async function world(threads = HOME_ONLY): Promise<{ config: LoadedConfig; data:
   };
 }
 
-function command(config: LoadedConfig): CompactContext {
-  return {
-    config,
-    run: {},
-  };
+const reply = (text: string): GenerateResponse => ({
+  model: "claude-fixture", content: text, content_blocks: [{ type: "text", text }], finish_reason: "end_turn",
+  usage: { input_tokens: 1, output_tokens: 1, cache_read_tokens: 0, cache_creation_tokens: 0 }, timing: { total_ms: 1, time_to_first_token_ms: 1 },
+});
+
+function command(config: LoadedConfig, generate: HandoverDeps["generate"] = async () => reply(`<label>The lamp is lit</label>\n<handover>\n${HANDOVER}\n</handover>`)): CompactContext {
+  return { config, handover: { ...NO_MCP, env: { SHORE_COMPACT_COMMAND_KEY: "fixture-key" }, generate } };
 }
 
 const engine = (thread: string) => ({ characterName: "ada", thread });
@@ -88,27 +94,45 @@ describe("compacting from a command", () => {
     const repointed: unknown[][] = [];
     const ctx = { ...command(w.config), repoint: async (...args: unknown[]) => { repointed.push(args); } };
     expect(await compact(engine("side"), ctx, { keep_turns: 1 })).toEqual({
-      status: "rotated", character: "ada", dry_run: false, compacted_turns: 1, retained_turns: 1,
+      status: "rotated", character: "ada", dry_run: false, compacted_turns: 1, retained_turns: 1, handover: HANDOVER,
     });
     expect([w.archived("side"), w.archived("main"), repointed]).toEqual([1, 0, [["ada", w.config, "side"]]]);
-    expect(await compact(engine("main"), ctx, { keep_turns: 1, dry_run: true })).toMatchObject({ dry_run: true, compacted_turns: 1 });
+    expect(await compact(engine("main"), { ...ctx, handover: { ...ctx.handover, generate: () => Promise.reject(new Error("a dry run asks no model")) } }, { keep_turns: 1, dry_run: true })).toEqual({
+      status: "rotated", character: "ada", dry_run: true, compacted_turns: 1, retained_turns: 1,
+    });
     expect([w.archived("main"), repointed.length]).toEqual([0, 1]);
   });
 
-  test("says when there is nothing to compact, nothing to archive, or another compaction holds the character", async () => {
+  test("says why when there is nothing to archive, the thread is already being compacted or the handover can't be written, and archives nothing", async () => {
     const w = await world({ main: TALK, empty: [] });
-    const refusal = async (thread: string, args: Parameters<typeof compact>[2]) => {
-      const error = await rejectionOf(compact(engine(thread), command(w.config), args)) as CommandError;
+    const refusal = async (thread: string, args: Parameters<typeof compact>[2], ctx = command(w.config)) => {
+      const error = await rejectionOf(compact(engine(thread), ctx, args)) as CommandError;
       return [error.code, error.message];
     };
-    expect(await refusal("empty", {})).toEqual(["invalid_request", "No messages to compact"]);
-    expect(await refusal("main", { keep_turns: 9 })).toEqual(["invalid_request", "insufficient messages"]);
-    const guard = tryBeginCompaction(w.data, "ada");
-    try {
-      expect(await refusal("main", {})).toEqual(["busy", "Compaction already running for ada"]);
-    } finally {
-      guard?.release();
-    }
+    expect(await refusal("empty", {})).toEqual(["invalid_request", "There's nothing in this thread to compact."]);
+    expect(await refusal("main", { keep_turns: 9 })).toEqual(["invalid_request", "This thread has 2 turns and a compaction keeps the last 9, so there is nothing to archive. Keep fewer to compact it."]);
+    expect(await refusal("main", { keep_turns: 2 })).toEqual(["invalid_request", "This thread has 2 turns and a compaction keeps the last 2, so there is nothing to archive. Keep fewer to compact it."]);
+    const guard = tryBeginCompaction(w.data, "ada", "main");
+    expect(await refusal("main", {})).toEqual(["busy", "Thread main is already being compacted"]);
+    guard?.release();
+    expect(await refusal("main", {}, command(w.config, () => Promise.reject(new Error("overloaded"))))).toEqual(["provider_error", "The handover couldn't be written, so nothing was archived: overloaded"]);
+    const keyless = command(w.config);
+    expect(await refusal("main", {}, { ...keyless, handover: { ...keyless.handover, env: {} } })).toEqual(["provider_error", "The handover couldn't be written, so nothing was archived: API key environment variable SHORE_COMPACT_COMMAND_KEY is not set"]);
+    expect([w.archived("main"), w.active("main").split("\n").filter(Boolean)]).toEqual([0, TALK.map((message) => JSON.stringify(message))]);
+  });
+
+  test("asks with what the handover should focus on when there is something, and hands on the signal that stops it", async () => {
+    const w = await world({ main: TALK, side: TALK, spare: TALK });
+    const asked: [string, AbortSignal | undefined][] = [];
+    const ctx = command(w.config, async (request, _model, _character, options) => {
+      asked.push([JSON.stringify(request.messages.at(-1)), options.signal]);
+      return reply(HANDOVER);
+    });
+    const { signal } = new AbortController();
+    await compact(engine("main"), { ...ctx, signal }, { focus: " the oil " });
+    await compact(engine("side"), ctx, { focus: "  " });
+    await compact(engine("spare"), ctx, {});
+    expect(asked.map(([text, stop]) => [/focus on this: ([^\\]*)/.exec(text)?.[1], stop === signal])).toEqual([["the oil", true], [undefined, false], [undefined, false]]);
   });
 
   test("passes on a failure to write the archive as it is", async () => {
@@ -122,6 +146,13 @@ describe("compacting from a command", () => {
       expect(String(rejection)).toContain("failed to write retained messages: disk full");
     } finally {
       write.mockRestore();
+    }
+    const unread = new Error("disk gone");
+    const load = spyOn(MessageStore, "loadWithRaw").mockRejectedValue(unread);
+    try {
+      expect(await rejectionOf(compact(engine("main"), command(w.config), {}))).toBe(unread);
+    } finally {
+      load.mockRestore();
     }
   });
 
@@ -146,48 +177,84 @@ describe("compacting from a command", () => {
 });
 
 describe("an archive", () => {
-  test("of a conversation with nothing in it is skipped, and one changed under its plan isn't made", async () => {
-    const w = await world({ main: TALK, empty: [] });
-    expect(await runCompaction("ada", { config: w.config }, { thread: "empty" })).toEqual({ kind: "skipped", reason: "empty_or_changed" });
-    const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
-    const changed = spyOn(plan, "readLiveSource").mockResolvedValue(`${JSON.stringify(said("a", "user", "was the lamp lit"))}\n`);
-    try {
-      expect(await runCompactionPass("ada", { config: w.config }, { thread: "main" })).toBeUndefined();
-      expect(w.archived("main")).toBe(0);
-    } finally {
-      changed.mockRestore();
-      warned.mockRestore();
-    }
+  test("of older messages that changed while the handover was being written isn't made, and what the user wrote meanwhile stays when they didn't", async () => {
+    const w = await world({ main: TALK, side: TALK });
+    const meanwhile = (thread: string, change: (lines: string) => string): CompactionRunDeps => ({ config: w.config, handover: async () => {
+      writeConversation(conversationOf(w.data, "ada", thread), change(w.active(thread)));
+      return { text: HANDOVER };
+    } });
+    const refused = await rejectionOf(runCompactionPass("ada", meanwhile("main", (lines) => lines.replaceAll("is the lamp lit", "was the lamp lit")), { thread: "main" }));
+    expect([(refused as CompactionError).kind, w.archived("main")]).toEqual(["changed", 0]);
+    const late = said("e", "user", "one more thing");
+    await runCompactionPass("ada", meanwhile("side", (lines) => `${lines}${JSON.stringify(late)}\n`), { thread: "side" });
+    expect([w.archived("side"), w.active("side").split("\n").filter(Boolean).map((line) => (JSON.parse(line) as Message).msg_id)]).toEqual([1, ["e"]]);
   });
 
   test("takes a wake's reply at the end with the rest", async () => {
     const wake = said("e", "assistant", "a note from a wake", { origin: "autonomous" });
     const w = await world({ main: [...TALK, wake] });
-    await runCompactionPass("ada", { config: w.config }, { thread: "main" });
+    await runCompactionPass("ada", { config: w.config, handover: writes() }, { thread: "main" });
     expect(w.active("main")).toBe("");
   });
 
-  test("refuses while another compaction holds the character", async () => {
+  test("asks for the handover without holding the thread or the character, so another thread can be compacted meanwhile and the same one can't", async () => {
+    const w = await world({ main: TALK, side: TALK });
+    const started = Promise.withResolvers<void>();
+    const written = Promise.withResolvers<void>();
+    const first = runCompactionPass("ada", { config: w.config, handover: async () => { started.resolve(); await written.promise; return { text: HANDOVER }; } }, { thread: "main" });
+    await started.promise;
+    expect(await rejectionOf(runCompactionPass("ada", { config: w.config, handover: writes() }, { thread: "main" }))).toMatchObject({ kind: "busy", message: "Thread main is already being compacted" });
+    await runCompactionPass("ada", { config: w.config, handover: writes() }, { thread: "side" });
+    expect([w.archived("main"), w.archived("side")]).toEqual([0, 1]);
+    written.resolve();
+    await first;
+    expect(w.archived("main")).toBe(1);
+    await runCompactionPass("ada", { config: w.config, handover: writes() }, { thread: "main" }).catch((error: unknown) => { expect((error as CompactionError).kind).toBe("insufficient_messages"); });
+  });
+
+  test("waits for a fork or another archive of the character to finish before it moves anything", async () => {
     const w = await world();
-    const guard = tryBeginCompaction(w.data, "ada");
+    const guard = required(tryBeginCompaction(w.data, "ada"));
+    const asked: HandoverAsk[] = [];
+    let done = false;
+    const pass = runCompactionPass("ada", { config: w.config, handover: writes(undefined, asked) }, {}).then(() => { done = true; });
+    await until(() => asked.length === 1, "the handover being asked for");
+    await Bun.sleep(20);
+    expect([done, w.archived("main")]).toEqual([false, 0]);
+    guard.release();
+    await pass;
+    expect(w.archived("main")).toBe(1);
+  });
+
+  test("stopped while its handover was being written archives nothing, and the thread can be compacted again", async () => {
+    const w = await world();
+    const stop = new AbortController();
+    expect(String(await rejectionOf(runCompactionPass("ada", { config: w.config, handover: async () => { stop.abort(new Error("stopped by the user")); return { text: HANDOVER }; } }, { signal: stop.signal })))).toContain("stopped by the user");
+    expect(w.archived("main")).toBe(0);
+    await runCompactionPass("ada", { config: w.config, handover: writes() }, {});
+    expect(w.archived("main")).toBe(1);
+  });
+
+  test("asks for a handover of the whole conversation, with the turns it keeps and what to focus on, and stores it and its label with the segment it closed", async () => {
+    const w = await world();
+    const asked: HandoverAsk[] = [];
+    const outcome = await runCompactionPass("ada", { config: w.config, handover: writes({ text: HANDOVER, label: "The lamp is lit" }, asked) }, { keepTurnsOverride: 1, focus: "the lamp" });
+    expect(asked.map((ask) => [ask.character, ask.thread, ask.messages.map((message) => message.msg_id), ask.keepTurns, ask.focus])).toEqual([["ada", "main", ["a", "b", "c", "d"], 1, "the lamp"]]);
+    expect(outcome).toEqual({ conversationId: "ada", dryRun: false, compactedTurns: 1, retainedTurns: 1, handover: HANDOVER });
+    expect(priorContext(w.data, "ada", "main").handover).toBe(HANDOVER);
+    const store = HistoryStore.open(join(w.data, HISTORY_DB_FILE));
     try {
-      expect(String(await rejectionOf(runCompactionPass("ada", { config: w.config }, {})))).toBe("CompactionError: Compaction already running for ada");
+      expect(store.entries(archiveKey("ada", "main")).map((entry) => [entry.label, entry.handover])).toEqual([["The lamp is lit", HANDOVER]]);
     } finally {
-      guard?.release();
+      store.close();
     }
   });
-});
 
-describe("an archive after a turn", () => {
-  test("has the cached request looked at for the thread it archived, and archives all the same when that fails or nobody asked for it", async () => {
-    const w = await world({ main: TALK, side: TALK, bare: TALK });
-    const repointed: unknown[][] = [];
+  test("is made all the same when the cached request can't be repointed, which the log says", async () => {
+    const w = await world();
     const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
     try {
-      expect(await compactionRunner({ repoint: async (...args) => { repointed.push(args); } }).run("ada", w.config, "side")).toEqual({ kind: "completed", retained: 0 });
-      expect(await compactionRunner({}).run("ada", w.config, "bare")).toEqual({ kind: "completed", retained: 0 });
-      expect([repointed, warned.mock.calls]).toEqual([[["ada", w.config, "side"]], []]);
-      expect(await compactionRunner({ repoint: () => Promise.reject(new Error("no request")) }).run("ada", w.config, "main")).toEqual({ kind: "completed", retained: 0 });
+      await runCompactionPass("ada", { config: w.config, handover: writes(), afterArchive: () => Promise.reject(new Error("no request")) }, { thread: "main" });
       expect([w.archived("main"), warned.mock.calls.map(([line]) => String(line))]).toEqual([1, ["shore: failed to repoint the cached request after compacting ada/main: Error: no request"]]);
     } finally {
       warned.mockRestore();

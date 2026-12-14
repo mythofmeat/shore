@@ -13,7 +13,7 @@ describe("the list of settings", () => {
   });
 
   test("offers true and false for a yes-or-no setting and a few examples for a duration", () => {
-    expect([row("compaction.enabled")?.values, row("chat.retry_backoff")?.values]).toEqual([["true", "false"], ["0s", "30s", "5m", "1h", "12h", "7d"]]);
+    expect([row("compaction.label_segments")?.values, row("chat.retry_backoff")?.values]).toEqual([["true", "false"], ["0s", "30s", "5m", "1h", "12h", "7d"]]);
   });
 
   test("says an image setting for one kind of image overrides the one for every image, apart from those only workspace images have", () => {

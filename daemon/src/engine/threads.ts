@@ -92,7 +92,6 @@ export interface ThreadRecord {
   created_by?: "character";
   chat_model?: string;
   reasoning_effort?: string;
-  compaction: boolean;
   pinned?: string;
   wake?: ThreadWake;
   quiet?: true;
@@ -109,7 +108,7 @@ export interface ThreadsIndex {
 export function defaultThreadsIndex(now: string): ThreadsIndex {
   return {
     version: 1,
-    threads: [{ id: MAIN_THREAD, created_at: now, compaction: false }],
+    threads: [{ id: MAIN_THREAD, created_at: now }],
   };
 }
 
@@ -432,7 +431,8 @@ function isThreadsIndex(raw: unknown): raw is ThreadsIndex {
   return threads.every(isThreadRecord);
 }
 
-function withForkTurnsOnly(record: ThreadRecord): ThreadRecord {
+function withoutRetiredFields(stored: ThreadRecord & { compaction?: unknown }): ThreadRecord {
+  const { compaction: _retired, ...record } = stored;
   if (record.forked_from === undefined) return record;
   const { fork_id, source, created_at, turns } = record.forked_from;
   return { ...record, forked_from: { fork_id, source, created_at, turns } };
@@ -446,7 +446,7 @@ export async function readThreadsIndexIn(
     raw = JSON.parse(readDocument(threadsIndexIn(characterDir)) ?? "");
   } catch {}
   if (!isThreadsIndex(raw)) return undefined;
-  return { ...raw, threads: raw.threads.map(withForkTurnsOnly) };
+  return { ...raw, threads: raw.threads.map(withoutRetiredFields) };
 }
 
 export async function readThreadsIndex(
@@ -490,7 +490,6 @@ export interface NewThread {
   project?: string;
   chat_model?: string;
   reasoning_effort?: string;
-  compaction?: boolean;
   created_by?: "character";
   wake?: ThreadWake;
 }
@@ -511,7 +510,6 @@ export async function createThread(
     id,
     created_at: now,
     ...(options.created_by === undefined ? {} : { created_by: options.created_by }),
-    compaction: options.compaction ?? false,
     ...(options.label === undefined ? {} : { label: options.label }),
     ...(options.auto_label === true && options.label === undefined ? { auto_label: true as const } : {}),
     ...(options.project === undefined ? {} : { project: options.project }),
@@ -660,19 +658,6 @@ export async function noticeThread(data: string, character: string, id: string, 
   const record = threadRecord(index, id);
   if (record?.quiet !== true) return undefined;
   const next = replaceThread(index, withSetting(record, "quiet", undefined));
-  await writeThreadsIndex(data, character, next);
-  return next;
-}
-
-export async function setThreadCompaction(
-  data: string,
-  character: string,
-  id: string,
-  compaction: boolean,
-  now: string,
-): Promise<ThreadsIndex> {
-  const index = await ensureThreads(data, character, now);
-  const next = replaceThread(index, { ...requireThread(index, character, id), compaction });
   await writeThreadsIndex(data, character, next);
   return next;
 }

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdtempSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
@@ -16,6 +16,7 @@ import { readProjects, withNewProject, withProjectEdit, writeProjects } from "..
 import { archiveThread, createThread, noticeThread, readThreadsIndex, setAutoLabel, setThreadLabel, setThreadPinned, writeThreadsIndex, type ThreadsIndex } from "../src/engine/threads.ts";
 import type { Message } from "../src/engine/types.ts";
 import { archiveAndRetain } from "../src/memory/compaction/archive.ts";
+import * as deferred from "../src/memory/deferred_edits.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { HISTORY_INDEX_FILE, refreshHistoryIndex } from "../src/memory/history_index.ts";
 import { chatLogRows } from "./support/chat_logs.ts";
@@ -60,7 +61,7 @@ describe("listing threads", () => {
     const config = await setup();
     const data = config.dirs.data;
     writeProjects(data, "frank", withNewProject(readProjects(data, "frank"), { name: "Lighthouse", by: "user" }, NOW).index);
-    await createThread(data, "frank", "lighthouse", NOW, { label: "The lighthouse", project: "lighthouse", compaction: true, created_by: "character" });
+    await createThread(data, "frank", "lighthouse", NOW, { label: "The lighthouse", project: "lighthouse", created_by: "character" });
     await createThread(data, "frank", "pier", NOW);
     await setThreadPinned(data, "frank", "lighthouse", true, NOW);
     await archiveThread(data, "frank", "pier", { now: () => NOW });
@@ -124,7 +125,7 @@ describe("an own-time thread kept from an older Shore, in the character's list o
     const data = config.dirs.data;
     await writeThreadsIndex(data, "frank", {
       version: 1 as const, heartbeat: "own-time",
-      threads: [{ id: "main", created_at: NOW, compaction: true }, { id: "own-time", label: "Own time", created_at: NOW, compaction: false }],
+      threads: [{ id: "main", created_at: NOW }, { id: "own-time", label: "Own time", created_at: NOW }],
     } as ThreadsIndex);
     expect(await chatLogRows(data, "frank", "SELECT id, label, kind FROM threads")).toEqual([
       { id: "main", label: null, kind: null },
@@ -137,7 +138,7 @@ describe("an own-time thread kept from an older Shore, in the character's list o
     const data = config.dirs.data;
     await writeThreadsIndex(data, "frank", {
       version: 1 as const, home: "harbor",
-      threads: [{ id: "main", created_at: NOW, compaction: true }, { id: "pier", created_at: NOW, compaction: true, pinned: NOW }, { id: "harbor", created_at: NOW, compaction: true }],
+      threads: [{ id: "main", created_at: NOW }, { id: "pier", created_at: NOW, pinned: NOW }, { id: "harbor", created_at: NOW }],
     } as ThreadsIndex);
     expect(await chatLogRows(data, "frank", "SELECT id, kind, pinned FROM threads")).toEqual([
       { id: "main", kind: null, pinned: 0 },
@@ -191,7 +192,7 @@ describe("coming back to a thread", () => {
       message("u3", "last chapter tonight", at("23:37")),
       message("a3", "the light goes out", at("23:38")),
     ]));
-    h.deps.registry.listThreads = () => ["main", "harbor", "lighthouse"].map((id) => ({ id, created_at: NOW, compaction: true }));
+    h.deps.registry.listThreads = () => ["main", "harbor", "lighthouse"].map((id) => ({ id, created_at: NOW }));
     h.deps.now = () => at("23:40");
 
     await h.run(undefined, "back");
@@ -259,7 +260,7 @@ describe("coming back after a compaction that kept nothing", () => {
       message("u3", "last chapter tonight", at("23:37")),
       message("a3", "the light goes out", at("23:38")),
     ]));
-    h.deps.registry.listThreads = () => ["main", "lighthouse"].map((id) => ({ id, created_at: NOW, compaction: true }));
+    h.deps.registry.listThreads = () => ["main", "lighthouse"].map((id) => ({ id, created_at: NOW }));
     h.deps.now = () => at("23:40");
 
     await h.run(undefined, "back");
@@ -286,9 +287,8 @@ describe("coming back after a compaction that kept nothing", () => {
       const { provider, sent } = replying();
       const h = await reliabilityGeneration(provider, here);
       writeConversation(conversationOf(h.config.dirs.data, "ada", elsewhere), serializeMessages([message("u0", "going to write", at("09:30"))]));
-      h.deps.registry.listThreads = () => ["main", "story"].map((id) => ({ id, created_at: NOW, compaction: true }));
-      const refreshed: (string | undefined)[] = [];
-      h.deps.compaction.applyDeferredEdits = async (_dir, _workspace, thread) => { refreshed.push(thread); };
+      h.deps.registry.listThreads = () => ["main", "story"].map((id) => ({ id, created_at: NOW }));
+      const refreshed = spyOn(deferred, "applyDeferredEdits");
       await h.engine.appendMessage(message("u1", "chapter one", at("08:00")));
       await h.engine.appendMessage(message("a1", "the keeper wakes", at("08:01")));
       await compactEverything(h);
@@ -296,7 +296,8 @@ describe("coming back after a compaction that kept nothing", () => {
 
       await h.run(undefined, "chapter two");
 
-      expect(refreshed).toEqual([here]);
+      expect(refreshed.mock.calls.map(([, , thread]) => thread)).toEqual([here]);
+      refreshed.mockRestore();
       expect(textOf(sent[0], 0)).toMatch(new RegExp(`^\\[2 hours later · [^\\]]* · last in ${elsewhere} 30 minutes ago\\]\n\nchapter two$`));
     }
   });
@@ -304,16 +305,17 @@ describe("coming back after a compaction that kept nothing", () => {
   test("a thread whose cache keepalive has kept warm through the pause keeps its files until the cache lapses", async () => {
     const refreshedWhenWarmedAt = async (warmed: string | undefined): Promise<(string | undefined)[]> => {
       const h = await reliabilityGeneration(replying().provider, "story");
-      const refreshed: (string | undefined)[] = [];
+      const refreshed = spyOn(deferred, "applyDeferredEdits");
       const asked: string[][] = [];
-      h.deps.compaction.applyDeferredEdits = async (_dir, _workspace, thread) => { refreshed.push(thread); };
       h.deps.warmedAt = (character, thread) => { asked.push([character, thread]); return warmed === undefined ? undefined : Date.parse(at(warmed)); };
       await h.engine.appendMessage(message("u1", "chapter one", at("08:00")));
       await h.engine.appendMessage(message("a1", "the keeper wakes", at("08:01")));
       h.deps.now = () => at("10:00");
       await h.run(undefined, "chapter two");
       expect(asked).toEqual([["ada", "story"]]);
-      return refreshed;
+      const threads = refreshed.mock.calls.map(([, , thread]) => thread);
+      refreshed.mockRestore();
+      return threads;
     };
     expect([await refreshedWhenWarmedAt("09:57"), await refreshedWhenWarmedAt("08:30"), await refreshedWhenWarmedAt(undefined)]).toEqual([[], ["story"], ["story"]]);
   });
@@ -324,7 +326,7 @@ describe("coming back after a compaction that kept nothing", () => {
     await h.engine.appendMessage(message("u1", "tell me everything", at("18:00")));
     await h.engine.appendMessage(message("a1", "a long answer", at("18:50")));
     writeConversation(conversationOf(h.config.dirs.data, "ada", "lighthouse"), serializeMessages([message("u3", "quick note", at("19:00"))]));
-    h.deps.registry.listThreads = () => ["main", "lighthouse"].map((id) => ({ id, created_at: NOW, compaction: true }));
+    h.deps.registry.listThreads = () => ["main", "lighthouse"].map((id) => ({ id, created_at: NOW }));
     h.deps.now = () => at("19:10");
 
     await h.run(undefined, "thanks");
@@ -338,7 +340,7 @@ describe("coming back after a compaction that kept nothing", () => {
     await h.engine.appendMessage(message("u1", "tell me everything", at("18:00")));
     await h.engine.appendMessage(message("a1", "a long answer", at("18:50")));
     writeConversation(conversationOf(h.config.dirs.data, "ada", "lighthouse"), serializeMessages([message("u3", "quick note", at("19:00"))]));
-    h.deps.registry.listThreads = () => ["main", "lighthouse"].map((id) => ({ id, created_at: NOW, compaction: true }));
+    h.deps.registry.listThreads = () => ["main", "lighthouse"].map((id) => ({ id, created_at: NOW }));
     h.deps.now = () => at("19:20");
 
     await h.run(undefined, "thanks");
@@ -350,7 +352,7 @@ describe("coming back after a compaction that kept nothing", () => {
     const { provider } = replying();
     const h = await reliabilityGeneration(provider, "story");
     const data = h.config.dirs.data;
-    h.deps.registry.listThreads = () => [...["main", "harbor", "story"].map((id) => ({ id, created_at: NOW, compaction: true })), { id: "pier", created_at: NOW, compaction: true, archived: NOW }];
+    h.deps.registry.listThreads = () => [...["main", "harbor", "story"].map((id) => ({ id, created_at: NOW })), { id: "pier", created_at: NOW, archived: NOW }];
     const wroteIn = async (thread: string, time: string): Promise<void> => {
       await archiveAndRetain(threadDataDir(data, "ada", thread), { dbPath: join(data, HISTORY_DB_FILE), archiveKey: archiveKey("ada", thread) }, 0, serializeMessages([message(`u-${thread}`, "off again", at(time)), message(`a-${thread}`, "see you", at(time))]));
     };

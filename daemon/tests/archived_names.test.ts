@@ -61,7 +61,7 @@ describe("an archived thread's name", () => {
     const { data, cache } = place();
     await talkedIn(data, "side", "the beans are up");
     const before = await index(data);
-    await writeThreadsIndex(data, "ada", { ...before, threads: [...before.threads, { id: "kid", created_at: T0, compaction: false, forked_from: { fork_id: "fk_2", source: "side", created_at: T0, turns: 1 } }] });
+    await writeThreadsIndex(data, "ada", { ...before, threads: [...before.threads, { id: "kid", created_at: T0, forked_from: { fork_id: "fk_2", source: "side", created_at: T0, turns: 1 } }] });
     history(data, (store) => {
       store.recordThreadFork("ada", { fork_id: "fk_1", child: "side", source: MAIN_THREAD, created_at: T0, turn_count: 1 });
       store.recordThreadFork("ada", { fork_id: "fk_2", child: "kid", source: "side", created_at: T0, turn_count: 1 });

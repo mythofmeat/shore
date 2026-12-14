@@ -37,7 +37,7 @@ import { OutdatedDatabaseError } from "../storage/database.ts";
 import { findSentPicture } from "../storage/sent_pictures.ts";
 import { startCharacterInits } from "../tools/character_init.ts";
 import { sharePictureFolders } from "../tools/picture_access.ts";
-import { stopBackgroundCompactions } from "../memory/compaction/background.ts";
+import { settleBackgroundPushes } from "../memory/compaction/background.ts";
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -338,7 +338,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
         const requestedAt = Date.now();
         shutdownWindow = { requestedAt, deadline: requestedAt + graceMs };
         messages.close();
-        const idle = Promise.all([messages.drain(), runtime.autonomy.quiesce(), stopBackgroundCompactions(loaded.dirs.data)]);
+        const idle = Promise.all([messages.drain(), runtime.autonomy.quiesce()]).then(settleBackgroundPushes);
         const work = running().work;
         if (work.length > 0) {
           log?.info?.("Waiting for running work to finish before stopping", {

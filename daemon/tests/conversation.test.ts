@@ -321,7 +321,7 @@ describe("reading the history", () => {
     expect(shown({ before: 0 })).toEqual([]);
     expect(shown({})).toEqual(ids(talk()));
     expect(shown({ before: null })).toEqual(ids(talk()));
-    expect(historyPage(engine, { before: 4, count: 1 })).toMatchObject({ cursor: 3, has_more_before: true, total_turns: 2, segment: null, next_segment: null });
+    expect(historyPage(engine, { before: 4, count: 1 })).toMatchObject({ cursor: 3, has_more_before: true, total_turns: 2, handover: null, segment: null, next_segment: null });
   });
 
   test("a cursor that isn't a place in the history is refused", async () => {

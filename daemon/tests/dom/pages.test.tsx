@@ -20,7 +20,7 @@ const clock = (at: string) => new Intl.DateTimeFormat(undefined, { hour: "numeri
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 const DAY = 86_400_000;
 
-const thread = (id: string, more: Partial<ThreadView> = {}): ThreadView => ({ id, created_at: AT, compaction: true, current: false, ...more });
+const thread = (id: string, more: Partial<ThreadView> = {}): ThreadView => ({ id, created_at: AT, current: false, ...more });
 const project = (id: string, name: string, more: Partial<ProjectView> = {}): ProjectView => ({ id, name, files: [], created_at: AT, created_by: "user", history: [], ...more });
 const alarm = (id: number, more: Partial<AlarmView> = {}): AlarmView => ({ id, at: AT, note: `Note ${String(id)}`, created_at: AT, created_by: "character", ...more });
 

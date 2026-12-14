@@ -94,6 +94,8 @@ async function annotations(
       return undefined;
     case "thread_prompt_refresh":
       return afterThreadPromptRefresh(args, ctx);
+    case "segments":
+      return afterHandoverEdit(data, ctx);
     default:
       return undefined;
   }
@@ -253,6 +255,11 @@ async function showToMovedViewers(viewers: readonly number[], thread: string, ct
 function afterThreadPromptRefresh(args: unknown, ctx: DispatchContext): undefined {
   const refreshed = isRecord(args) ? args["name"] : undefined;
   if (typeof refreshed === "string" && ctx.runtime.warmThread(ctx.character) === refreshed) ctx.runtime.refreshCachedRequest(ctx.character, "prompt_reload", refreshed);
+}
+
+function afterHandoverEdit(data: unknown, ctx: DispatchContext): undefined {
+  if (!isRecord(data) || data["action"] !== "handover" || typeof data["thread"] !== "string") return;
+  if (ctx.runtime.warmThread(ctx.character) === data["thread"]) ctx.runtime.refreshCachedRequest(ctx.character, "handover_edit", data["thread"]);
 }
 
 function afterThreadModelChange(

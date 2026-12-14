@@ -32,7 +32,7 @@ export async function reliabilityGeneration(provider: SidecarProvider, thread = 
   const deps: GenerationDeps = {
     registry: {
       getOrCreate: async () => generationEngine(engine), effectiveConfig: () => config,
-      listThreads: () => [{ id: thread, created_at: new Date().toISOString(), compaction: true }],
+      listThreads: () => [{ id: thread, created_at: new Date().toISOString() }],
     },
     dataDir: config.dirs.data, providers: { anthropic: provider },
     autonomy: {
@@ -42,7 +42,6 @@ export async function reliabilityGeneration(provider: SidecarProvider, thread = 
     notifier: { notifyMessageComplete: () => {} } as unknown as GenerationDeps["notifier"],
     diagnostics: { key_fallbacks: { push: () => {} } }, emitEvent: (frame) => { frames.push(frame); },
     mcpRegistry: { toolDefsFiltered: () => [], call: async () => undefined },
-    compaction: { run: async () => ({ kind: "completed", retained: 0 }), applyDeferredEdits: async () => {} },
     newlyCrossedUsageBudgetWarnings: async () => [], newlyCrossedPlanLimitWarnings: async () => [], env: { SHORE_RELIABILITY_KEY: "fixture" },
     sleep: async () => {},
   };

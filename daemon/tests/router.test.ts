@@ -143,7 +143,7 @@ describe("archiving the thread a session is on", () => {
       handshake: {
         history: () => {
           router.setSelectedThread(2, "other");
-          return Promise.resolve({ messages: [], previousSegment: null, config: {}, selectedCharacter: "ada", selectedThread: "main", revision: 1 });
+          return Promise.resolve({ messages: [], previousSegment: null, handover: null, config: {}, selectedCharacter: "ada", selectedThread: "main", revision: 1 });
         },
       },
     } as unknown as DispatchContext;
@@ -172,7 +172,7 @@ describe("switching character", () => {
       handshake: {
         history: (character: string, thread?: string) => {
           asked.push([character, thread]);
-          return Promise.resolve({ messages: [], previousSegment: null, config: { active_model: "pinned" }, selectedCharacter: character, selectedThread: thread ?? "main", revision: 1 });
+          return Promise.resolve({ messages: [], previousSegment: null, handover: null, config: { active_model: "pinned" }, selectedCharacter: character, selectedThread: thread ?? "main", revision: 1 });
         },
       },
     } as unknown as DispatchContext;

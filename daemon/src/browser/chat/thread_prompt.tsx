@@ -101,7 +101,7 @@ export function ThreadPromptDialog({ label, view, replying, refresh, close }: {
   };
   const bytes = (text: string) => new TextEncoder().encode(text).length;
   return <Dialog title={`Prompt for “${label}”`} close={close} wide footer={<div className="prompt-refresh">
-    <p className="form-hint">The prompt refreshes on its own after a pause long enough for its prompt cache to lapse, and when this thread compacts. Refreshing now reads its files and runs their commands again, and the next message misses the prompt cache.</p>
+    <p className="form-hint">The prompt refreshes on its own after a pause long enough for its prompt cache to lapse, and when you compact this thread. Refreshing now reads its files and runs their commands again, and the next message misses the prompt cache.</p>
     {error === "" ? null : <p className="form-error" role="alert">{error}</p>}
     <button type="button" className="button" disabled={busy || replying} onClick={refreshNow}>{busy ? "Refreshing…" : "Refresh now"}</button>
   </div>}>
@@ -112,5 +112,12 @@ export function ThreadPromptDialog({ label, view, replying, refresh, close }: {
         <summary><span className="mono">{part.label}</span> <span className="muted">{pinSize(bytes(part.text))}</span>{part.changed ? <span className="tag">changed since; the model sees it after a refresh</span> : null}</summary>
         <pre className="readout">{part.text}</pre>
       </details>)}
+    {view.handover === null ? null : <>
+      <p className="form-text">The conversation after it opens with this handover, in place of the turns that were compacted:</p>
+      <details className="disclosure payload prompt-part">
+        <summary><span className="mono">handover</span> <span className="muted">{pinSize(bytes(view.handover))}</span></summary>
+        <pre className="readout">{view.handover}</pre>
+      </details>
+    </>}
   </Dialog>;
 }

@@ -28,6 +28,7 @@ import {
   type ThreadRecord,
   type ThreadsIndex,
 } from "./threads.ts";
+import { priorContextIn } from "./segments.ts";
 import type { Message } from "./types.ts";
 import { attemptsIn, copyAttempts, forgetThreadAttempts } from "./marks.ts";
 import { realUserTurnIndices, tailTurnStart } from "./versions.ts";
@@ -169,6 +170,7 @@ async function forkThreadLocked(
 
   const live = options.source ?? (await loadForkSource(data, character, source));
   const copied = selectForkContext(live.messages(), turns);
+  const whole = tailTurnStart(live.messages(), turns) === 0;
 
   const marker: ForkMarker = {
     version: 1,
@@ -189,7 +191,8 @@ async function forkThreadLocked(
 
   const historyStore = HistoryStore.open(dbPath);
   try {
-    historyStore.recordThreadFork(character, forkRecordOf(marker));
+    const handover = whole ? priorContextIn(historyStore, archiveKey(character, source)).handover : undefined;
+    historyStore.recordThreadFork(character, { ...forkRecordOf(marker), ...(handover === undefined ? {} : { handover }) });
   } finally {
     historyStore.close();
   }
@@ -198,7 +201,6 @@ async function forkThreadLocked(
   const record: ThreadRecord = {
     id: child,
     created_at: marker.created_at,
-    compaction: sourceRecord.compaction,
     ...(sourceRecord.project === undefined ? {} : { project: sourceRecord.project }),
     ...(sourceRecord.chat_model === undefined ? {} : { chat_model: sourceRecord.chat_model }),
     ...(sourceRecord.reasoning_effort === undefined ? {} : { reasoning_effort: sourceRecord.reasoning_effort }),

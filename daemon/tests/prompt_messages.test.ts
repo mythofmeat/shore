@@ -1,8 +1,11 @@
 import { expect, test } from "bun:test";
 
-import { assemblePrompt, lengthPhrase, type PromptParams, type PromptSection } from "../src/engine/prompt.ts";
+import { assemblePrompt, lengthPhrase, messageBudgetFor, threadOpening, type PromptParams, type PromptSection } from "../src/engine/prompt.ts";
+import { estimateTokens } from "../src/engine/tokens.ts";
 import type { ContentBlock, Message } from "../src/engine/types.ts";
+import { buildLlmMessages } from "../src/handler/wire_messages.ts";
 import { Texts } from "../src/texts/texts.ts";
+import { opensWith } from "./support/handover.ts";
 
 const MINUTE = 60_000;
 const T0 = Date.UTC(2026, 9, 30, 12);
@@ -84,6 +87,37 @@ test("a thread that opens with the character's own message says so, or that earl
   expect(shown(opened, { has_prior_context: true })).toEqual([["user", "[earlier conversation not shown]"], ["assistant", "Part one."], ["user", "go on"]]);
   expect(shown([said("system", "[A note.]", 0), said("assistant", "Part one.", 1)])).toEqual([["user", "[this conversation starts with your message]"], ["system", "[A note.]"], ["assistant", "Part one."]]);
   expect(shown([said("user", "hello", 0), said("assistant", "hi", 1)])).toEqual([["user", "hello"], ["assistant", "hi"]]);
+});
+
+test("a compacted thread opens with its handover, which takes its room from the messages, says so when some are left out besides, and needs no other opening", () => {
+  const handover = "Ada lit the lamp.";
+  const opening = opensWith(handover);
+  const opened = [said("assistant", "Part one.", 0), said("user", "go on", 1)];
+  const compacted = { has_prior_context: true, handover };
+  expect([prompt(opened, compacted).opening, shown(opened, compacted)]).toEqual([opening, [["assistant", "Part one."], ["user", "go on"]]]);
+  expect(prompt(opened, { has_prior_context: true }).opening).toBeUndefined();
+  expect(threadOpening(new Texts(), handover)).toBe(opening);
+  expect(threadOpening(new Texts(), undefined)).toBeUndefined();
+
+  const small = { ...compacted, max_context_tokens: 2_000, max_output_tokens: 500 };
+  const room = prompt([], { ...small, handover: undefined }).messageBudget;
+  const left = prompt([], small).messageBudget;
+  expect(left).toBe(messageBudgetFor([], 2_000, 500, opening));
+  expect(messageBudgetFor([], 2_000, 500, undefined)).toBe(room);
+  expect(room - left).toBeGreaterThan(estimateTokens(opening) * 0.8);
+  const crowded = prompt([said("user", sized(400, "a"), 0), said("assistant", "ok", 1), said("user", sized(left - 100, "b"), 2)], small);
+  expect([crowded.opening, crowded.messages.map((message) => message.content.slice(0, 2))]).toEqual([`${opening}\n\n[earlier conversation not shown]`, ["ok", "bb"]]);
+});
+
+test("a handover is sent at the head of the first message when that is the user's, and as a message of its own before a reply", async () => {
+  const opening = { type: "text" as const, text: opensWith("Ada lit the lamp.") };
+  const sent = async (messages: Message[]) => (await buildLlmMessages(prompt(messages, { has_prior_context: true, handover: "Ada lit the lamp." }), new Texts())).messages.map((message) => [message.role, message.content]);
+  const hello = { type: "text" as const, text: "hello" };
+  const hi = { type: "text" as const, text: "hi" };
+  expect(await sent([said("user", "hello", 0), said("assistant", "hi", 1), said("user", "hello", 2)])).toEqual([["user", [opening, hello]], ["assistant", [hi]], ["user", [hello]]]);
+  expect(await sent([said("assistant", "hi", 0), said("user", "hello", 1)])).toEqual([["user", [opening]], ["assistant", [hi]], ["user", [hello]]]);
+  expect(await sent([said("system", "[A note.]", 0), said("user", "hello", 1)])).toEqual([["system", [{ type: "text", text: "[A note.]" }]], ["user", [opening, hello]]]);
+  expect(await sent([])).toEqual([["user", [opening]]]);
 });
 
 test("pictures of the character's that weren't sent are named above the user's next message, once, and not on a tool's result", () => {

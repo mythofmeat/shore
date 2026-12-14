@@ -67,6 +67,7 @@ export const ConversationPage = Type.Object({
   segment: Nullable(Ref(SegmentSummary)),
   previous_segment: Nullable(Ref(SegmentSummary)),
   next_segment: Nullable(Ref(SegmentSummary)),
+  handover: Nullable(Type.String()),
 });
 export type ConversationPage = Static<typeof ConversationPage>;
 
@@ -115,12 +116,16 @@ export type PurgeReaderMatch = Static<typeof PurgeReaderMatch>;
 export const PurgeReader = Type.Object({ thread: Type.String(), msg_id: Type.String(), at: Type.String(), tool: Type.String(), matched: Ref(PurgeReaderMatch) });
 export type PurgeReader = Static<typeof PurgeReader>;
 
+export const PurgeHandover = Type.Object({ thread: Type.String(), segment: Usize() });
+export type PurgeHandover = Static<typeof PurgeHandover>;
+
 export const Purged = Type.Object({
   threads: Type.Array(Ref(PurgedThread)),
   removed: Ref(PurgeRemoved),
   pushed: Type.Array(Ref(PurgeCommit)),
   moved: Type.Array(Ref(PurgeCommit)),
   readers: Type.Array(Ref(PurgeReader)),
+  handovers: Type.Array(Ref(PurgeHandover)),
 });
 export type Purged = Static<typeof Purged>;
 

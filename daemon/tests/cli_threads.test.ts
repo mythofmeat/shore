@@ -33,10 +33,10 @@ function saved(daemon: StandIn, file: string): string | undefined {
 }
 
 function thread(id: string, more: Partial<ThreadView> = {}): ThreadView {
-  return { id, created_at: "2026-11-12T00:00:00Z", compaction: false, current: false, ...more };
+  return { id, created_at: "2026-11-12T00:00:00Z", current: false, ...more };
 }
 
-const LISTING = { character: "ada", current: "main", threads: [thread("main", { compaction: true, current: true })] };
+const LISTING = { character: "ada", current: "main", threads: [thread("main", { current: true })] };
 
 function shown(text: string): string[] {
   return text.split("\n").map((line) => line.split(/\s+/).filter((word) => word !== "").join(" ").replace(/─+$/, "").trimEnd());
@@ -45,8 +45,8 @@ function shown(text: string): string[] {
 describe("each thread command line sends the daemon exactly this command", () => {
   const cases: [readonly string[], string, unknown][] = [
     [["thread"], "list_threads", {}],
-    [["thread", "new", "eval", "--label", "Agent SDK eval", "--model", "claude-agent:opus5", "--compaction"], "create_thread", { name: "eval", label: "Agent SDK eval", project: null, model: "claude-agent:opus5", compaction: true }],
-    [["thread", "new", "lighthouse", "--project", "stories"], "create_thread", { name: "lighthouse", label: null, project: "stories", model: null, compaction: false }],
+    [["thread", "new", "eval", "--label", "Agent SDK eval", "--model", "claude-agent:opus5"], "create_thread", { name: "eval", label: "Agent SDK eval", project: null, model: "claude-agent:opus5" }],
+    [["thread", "new", "lighthouse", "--project", "stories"], "create_thread", { name: "lighthouse", label: null, project: "stories", model: null }],
     [["thread", "set", "lighthouse", "--label", "The lighthouse"], "thread_label", { name: "lighthouse", label: "The lighthouse" }],
     [["thread", "set", "lighthouse", "--no-label"], "thread_label", { name: "lighthouse", label: null }],
     [["thread", "set", "lighthouse", "--project", "stories"], "thread_project", { name: "lighthouse", project: "stories" }],
@@ -54,8 +54,6 @@ describe("each thread command line sends the daemon exactly this command", () =>
     [["thread", "set", "lighthouse", "--pin"], "thread_pin", { name: "lighthouse", pinned: true }],
     [["thread", "set", "lighthouse", "--no-pin"], "thread_pin", { name: "lighthouse", pinned: false }],
     [["thread", "set", "lighthouse", "--no-archive"], "unarchive_thread", { name: "lighthouse" }],
-    [["thread", "set", "lighthouse", "--compaction"], "thread_compaction", { name: "lighthouse", compaction: true }],
-    [["thread", "set", "lighthouse", "--no-compaction"], "thread_compaction", { name: "lighthouse", compaction: false }],
     [["thread", "set", "lighthouse", "--model", "anthropic:opus"], "thread_model", { name: "lighthouse", model: "anthropic:opus" }],
     [["thread", "set", "lighthouse", "--no-model"], "thread_model", { name: "lighthouse", model: null }],
     [["thread", "fork", "draft"], "fork_thread", { name: "draft", from: null, turns: null }],
@@ -72,7 +70,7 @@ describe("each thread command line sends the daemon exactly this command", () =>
   }
 
   test("a thread's prompt is asked for as it is, or refreshed first", async () => {
-    const view = { thread: "story", parts: [], pins: [] };
+    const view = { thread: "story", parts: [], pins: [], handover: null };
     const daemon = answering(() => view);
     await daemon.run(["thread", "prompt", "story"]);
     await daemon.run(["thread", "prompt", "story", "--refresh"]);
@@ -83,7 +81,7 @@ describe("each thread command line sends the daemon exactly this command", () =>
     const daemon = answering(() => LISTING);
     const turns = await daemon.run(["thread", "fork", "x", "--turns", "-1"]);
     expect(turns.code).toBe(2);
-    for (const gone of [["thread", "set", "x", "--purpose", "P"], ["thread", "set", "x", "--file", "a.md"], ["thread", "set", "x", "--favorite"], ["thread", "set", "x", "--hold"], ["thread", "set", "x", "--lock"]]) {
+    for (const gone of [["thread", "set", "x", "--purpose", "P"], ["thread", "set", "x", "--file", "a.md"], ["thread", "set", "x", "--favorite"], ["thread", "set", "x", "--hold"], ["thread", "set", "x", "--lock"], ["thread", "set", "x", "--compaction"], ["thread", "new", "x", "--no-compaction"]]) {
       expect([gone, (await daemon.run(gone)).code]).toEqual([gone, 2]);
     }
     const tags = await daemon.run(["thread", "tag", "rename", "Stories", "Tales"]);
@@ -95,14 +93,13 @@ describe("each thread command line sends the daemon exactly this command", () =>
 describe("changing a thread", () => {
   test("every change given is made, an archived thread is brought back first and archiving comes last", async () => {
     const daemon = answering(() => LISTING);
-    const ran = await daemon.run(["thread", "set", "old", "--archive", "--pin", "--no-compaction", "--model", "m", "--project", "garden", "--label", "L"]);
+    const ran = await daemon.run(["thread", "set", "old", "--archive", "--pin", "--model", "m", "--project", "garden", "--label", "L"]);
     expect([ran.code, ran.stderr]).toEqual([0, ""]);
     expect(daemon.calls.map((call) => [call.name, call.body])).toEqual([
       ["thread_label", { name: "old", label: "L" }],
       ["thread_project", { name: "old", project: "garden" }],
       ["thread_pin", { name: "old", pinned: true }],
       ["thread_model", { name: "old", model: "m" }],
-      ["thread_compaction", { name: "old", compaction: false }],
       ["archive_thread", { name: "old" }],
     ]);
     expect(ran.stdout).toBe((await daemon.run(["thread"])).stdout);
@@ -117,7 +114,7 @@ describe("changing a thread", () => {
   test("nothing to change, or a change and its opposite, is refused before anything is sent", async () => {
     const daemon = answering(() => LISTING);
     expect(await daemon.run(["thread", "set", "main"])).toEqual({ code: 1, stdout: "", stderr: "error: say what to change; `shore thread set --help` lists what can be\n" });
-    for (const [on, off, value] of [["label", "no-label", " <LABEL>"], ["project", "no-project", " <PROJECT>"], ["pin", "no-pin", ""], ["model", "no-model", " <MODEL>"], ["compaction", "no-compaction", ""], ["archive", "no-archive", ""]] as const) {
+    for (const [on, off, value] of [["label", "no-label", " <LABEL>"], ["project", "no-project", " <PROJECT>"], ["pin", "no-pin", ""], ["model", "no-model", " <MODEL>"], ["archive", "no-archive", ""]] as const) {
       const both = await daemon.run(["thread", "set", "main", `--${on}`, ...(value === "" ? [] : ["x"]), `--${off}`]);
       expect([on, both.code, both.stderr.split("\n")[0]]).toEqual([on, 2, `error: the argument '--${on}${value}' cannot be used with '--${off}'`]);
     }
@@ -133,7 +130,7 @@ describe("thread listings", () => {
     const lines = shown(threadList(PLAIN, {
       character: "ada", current: "main",
       threads: [
-        thread("main", { current: true, unread: 0, compaction: true, label: "daily" }),
+        thread("main", { current: true, unread: 0, label: "daily" }),
         thread("side", { pinned: "2026-11-01T00:00:00Z", project: "garden", unread: 2, label: "" }),
         thread("lamp", { wake: woke, quiet: true }),
         thread("wick", { wake: woke, label: "The wick" }),
@@ -141,16 +138,16 @@ describe("thread listings", () => {
     }));
     expect(lines).toEqual([
       "── threads · ada",
-      "* main compacts at limits daily",
-      "side pinned · in garden · 2 new · compacts when full",
-      "lamp woken by alarm 3, kept quiet · compacts when full Trim the lamp.",
-      "wick woken by alarm 3 · compacts when full The wick",
+      "* main daily",
+      "side pinned · in garden · 2 new",
+      "lamp woken by alarm 3, kept quiet Trim the lamp.",
+      "wick woken by alarm 3 The wick",
       "",
     ]);
   });
 
   test("a thread list carries no legend; the thread commands' help explains each mark", () => {
-    expect(threadList(PLAIN, LISTING).split("\n").slice(-2)).toEqual(["  * main  compacts at limits", ""]);
+    expect(threadList(PLAIN, LISTING).split("\n").slice(-2)).toEqual(["  * main", ""]);
   });
 
   test("a thread list marks each kind of thread in its row", () => {
@@ -160,9 +157,9 @@ describe("thread listings", () => {
     };
     expect(threadList(PLAIN, listing)).toBe([
       `── threads ${"─".repeat(69)}`,
-      "  * main   cache warm · compacts when full",
-      "    old    compacts when full · archived",
-      "    story  in tales · compacts when full",
+      "  * main   cache warm",
+      "    old    archived",
+      "    story  in tales",
       "",
     ].join("\n"));
     expect(threadList(PLAIN, { ...listing, threads: [] })).toBe(`── threads ${"─".repeat(69)}\n  (no threads)\n`);
@@ -170,13 +167,13 @@ describe("thread listings", () => {
   });
 
   test("a thread's facts say how far it has got, what it runs on, where it came from and what it keeps", () => {
-    expect(threadFacts(thread("a"))).toBe("compacts when full");
-    expect(threadFacts(thread("a", { turns: 0 }))).toBe("empty · compacts when full");
-    expect(threadFacts(thread("a", { turns: 0, last_active: "2026-11-12T00:00:00Z" }))).toBe("0 turns · compacts when full");
-    expect(threadFacts(thread("a", { turns: 1, unread: 1 }))).toBe("1 new · 1 turn · compacts when full");
-    expect(threadFacts(thread("a", { turns: 7 }))).toBe("7 turns · compacts when full");
-    expect(threadFacts(thread("a", { chat_model: "anthropic:opus", forked_from: { fork_id: "f", source: "main", created_at: "x", turns: 2 } }))).toBe("compacts when full · anthropic:opus · forked from main");
-    expect(threadFacts(thread("a", { chat_model: "", project: "", forked_from: { fork_id: "f", source: "", created_at: "x", turns: 2 } }))).toBe("compacts when full");
+    expect(threadFacts(thread("a"))).toBe("");
+    expect(threadFacts(thread("a", { turns: 0 }))).toBe("empty");
+    expect(threadFacts(thread("a", { turns: 0, last_active: "2026-11-12T00:00:00Z" }))).toBe("0 turns");
+    expect(threadFacts(thread("a", { turns: 1, unread: 1 }))).toBe("1 new · 1 turn");
+    expect(threadFacts(thread("a", { turns: 7 }))).toBe("7 turns");
+    expect(threadFacts(thread("a", { chat_model: "anthropic:opus", forked_from: { fork_id: "f", source: "main", created_at: "x", turns: 2 } }))).toBe("anthropic:opus · forked from main");
+    expect(threadFacts(thread("a", { chat_model: "", project: "", forked_from: { fork_id: "f", source: "", created_at: "x", turns: 2 } }))).toBe("");
     const woke = (note: string) => ({ alarm: 1, note, at: "x" });
     expect(threadNote({ label: "L" })).toBe("L");
     expect(threadNote({})).toBe("");
@@ -262,6 +259,7 @@ describe("a thread's prompt", () => {
       { pin: "notes/gone.md", bytes: 0, shown: "nothing", changed: false },
       { pin: "!git log --oneline -5", bytes: 0, shown: "nothing", changed: false },
     ],
+    handover: null,
   };
 
   test("it shows each part of the system prompt and what each prompt file shows", async () => {
@@ -271,10 +269,11 @@ describe("a thread's prompt", () => {
   });
 
   test("a thread without project files lists none, and one without a prompt says so", async () => {
-    const bare = await answering(() => ({ thread: "bare", parts: [{ label: "SOUL.md", text: "Frank.", changed: false }], pins: [] })).run(["thread", "prompt", "bare", "--refresh"]);
+    const bare = await answering(() => ({ thread: "bare", parts: [{ label: "SOUL.md", text: "Frank.", changed: false }], pins: [], handover: null })).run(["thread", "prompt", "bare", "--refresh"]);
     expect(bare.stdout).toBe("── SOUL.md ─────────────────────────────────────────────────────────────────────\n  Frank.\n");
-    expect(threadPrompt(PLAIN, { thread: "bare", parts: [], pins: [] })).toBe("  (no system prompt)\n");
-    expect(threadPrompt(PLAIN, { thread: "bare", parts: [], pins: [{ pin: "a.md", bytes: 1023, shown: "whole", changed: false }] })).toBe(`  (no system prompt)\n\n── project files ${"─".repeat(63)}\n  a.md  1023 B\n`);
+    expect(threadPrompt(PLAIN, { thread: "bare", parts: [], pins: [], handover: null })).toBe("  (no system prompt)\n");
+    expect(threadPrompt(PLAIN, { thread: "bare", parts: [], pins: [], handover: "The lamp is lit.\nThe door is shut." })).toBe(`  (no system prompt)\n\n── handover · opens the conversation ${"─".repeat(43)}\n  The lamp is lit.\n  The door is shut.\n`);
+    expect(threadPrompt(PLAIN, { thread: "bare", parts: [], pins: [{ pin: "a.md", bytes: 1023, shown: "whole", changed: false }], handover: null })).toBe(`  (no system prompt)\n\n── project files ${"─".repeat(63)}\n  a.md  1023 B\n`);
   });
 
   test("a project file's state is coloured by whether the character sees it", () => {
@@ -284,6 +283,6 @@ describe("a thread's prompt", () => {
     expect(coloured).toContain(`${ESC}[38;5;9mempty, or not in the workspace`);
     expect(coloured).toContain(`${ESC}[38;5;8mhasn't run yet`);
     expect(coloured).toContain(`  ${ESC}[38;5;8mnotes/plan.md${ESC}[0m          14 B  ${ESC}[38;5;8mchanged`);
-    expect(threadPrompt(PLAIN, { thread: "t", parts: [], pins: [{ pin: "big", bytes: 2047, shown: "whole", changed: false }, { pin: "two", bytes: 2048, shown: "whole", changed: false }] })).toContain("  big  1.9 KB\n  two  2 KB\n");
+    expect(threadPrompt(PLAIN, { thread: "t", parts: [], pins: [{ pin: "big", bytes: 2047, shown: "whole", changed: false }, { pin: "two", bytes: 2048, shown: "whole", changed: false }], handover: null })).toContain("  big  1.9 KB\n  two  2 KB\n");
   });
 });
