@@ -8,6 +8,7 @@ import {
   loadCharacterConfig,
   loadConfig,
   modelRefResolves,
+  mainOnlyWarning,
   type LoadedConfig,
 } from "../config/loader.ts";
 import { NO_CHAT_MODELS_MESSAGE } from "../config/models.ts";
@@ -138,6 +139,7 @@ export function configCheck(ctx: ConfigContext, env: NodeJS.ProcessEnv = process
     }
   }
 
+  if (ctx.config.mainOnly !== undefined) warnings.push(mainOnlyWarning(ctx.config.mainOnly));
   const checked: OperationResult<"config_check"> = {
     valid: warnings.length === 0,
     warnings,

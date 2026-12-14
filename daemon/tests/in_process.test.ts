@@ -66,7 +66,7 @@ async function withWorld(check: (w: World) => Promise<void>): Promise<void> {
   const foreground: string[] = [];
   const executor = new InProcessAutonomyExecutor({
     registry: runtime.registry, cache: runtime.cache, rebuild: { ...NO_MCP, env },
-    notifyCompactionComplete: (title, body) => { notices.push([title, body]); },
+    notifyCompactionComplete: (character, title, body) => { notices.push([character, title, body]); },
     beginForeground: () => {
       foreground.push("held");
       return () => { foreground.push("let go"); };
@@ -102,14 +102,15 @@ test("after a deep-idle archive the conversation Shore holds is read again from 
     expect(engine.messages()).toHaveLength(5);
     expect(await executor.runDeepArchive("ada")).toEqual({ deepArchiveDone: true });
     expect(engine.messages().map((message) => message.msg_id)).toEqual(["e"]);
-    expect(notices).toEqual([["Shore - ada", "Idle conversation archived (4 messages)"]]);
+    expect(notices).toEqual([["ada", "Shore - ada", "Idle conversation archived (4 messages)"]]);
     expect(foreground).toEqual(["held", "let go"]);
   });
 });
 
-test("a segment label is on the ledger as the character's label call, thinking only when its options turn thinking on", async () => {
+test("a segment label is on the ledger as the character's label call, made with the character's own config, thinking only when its options turn thinking on", async () => {
   await withWorld(async ({ runtime, config, ledger }) => {
-    const label = compactionGenerate({ providers: runtime.providers, config, env: { [KEY_ENV]: "fixture-key" } });
+    const asked: string[] = [];
+    const label = compactionGenerate({ providers: runtime.providers, config: (character) => { asked.push(character); return config; }, env: { [KEY_ENV]: "fixture-key" } });
     const request = (options: SidecarRequest["provider_options"]): SidecarRequest => ({
       sdk: "anthropic", model: "claude-sonnet-4-5", api_key: "", messages: [{ role: "user", content: [{ type: "text", text: "label this" }] }], max_tokens: 64,
       ...(options === undefined ? {} : { provider_options: options }),
@@ -120,5 +121,6 @@ test("a segment label is on the ledger as the character's label call, thinking o
       { character: "ada", call_type: "label", cache_ttl: null, thinking_enabled: 0 },
       { character: "ada", call_type: "label", cache_ttl: null, thinking_enabled: 0 },
     ]);
+    expect(asked).toEqual(["ada", "ada", "ada"]);
   });
 });

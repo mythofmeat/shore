@@ -112,6 +112,29 @@ describe("the files a config is read from", () => {
     );
   });
 
+  test("a character's own config that sets what only the main config can is loaded, with a warning that names each such setting and says it does nothing there", async () => {
+    const root = await configDir({
+      "config.toml": '[providers.claude_agent]\ndiscover = true\n[providers.x]\nsdk = "openai"\napi_key_env = "X_KEY"\n',
+      "characters/ada/config.toml": '[daemon]\ncache_forensics = true\n[daemon.web]\nbind_addr = "127.0.0.1:1"\n[providers.claude_agent]\npin = "work"\n[[providers.claude_agent.keys]]\nname = "work"\n[mcp.notes]\ncommand = "notes"\n[notifications]\nvia = "ntfy"\n',
+      "characters/bo/config.toml": '[mcp.notes]\ncommand = "notes"\n[notifications]\nvia = "ntfy"\n[providers.x]\napi_key_env = "BO_KEY"\n',
+      "characters/cy/config.toml": '[daemon.web]\nenabled = false\n',
+    });
+    const warned: string[] = [];
+    const loaded = (name: string) => loadCharacterConfig(load(root), name, (message) => { warned.push(message); });
+    const file = (name: string) => join(root, "characters", name, "config.toml");
+    const [ada, bo, cy] = [loaded("ada"), loaded("bo"), loaded("cy")];
+    expect([ada?.mainOnly, bo?.mainOnly, cy?.mainOnly]).toEqual([
+      { file: file("ada"), keys: ["daemon.cache_forensics", "daemon.web.bind_addr", "providers.claude_agent.keys", "providers.claude_agent.pin"] },
+      undefined,
+      { file: file("cy"), keys: ["daemon.web.enabled"] },
+    ]);
+    expect(warned).toEqual([
+      `${file("ada")} sets daemon.cache_forensics, daemon.web.bind_addr, providers.claude_agent.keys, providers.claude_agent.pin, which only the main config.toml can set, so there they do nothing`,
+      `${file("cy")} sets daemon.web.enabled, which only the main config.toml can set, so there it does nothing`,
+    ]);
+    expect([ada?.app.mcp.has("notes"), ada?.app.notifications.via, bo?.app.mcp.has("notes")]).toEqual([true, "ntfy", true]);
+  });
+
   test("the folder a config file is in is the path up to its last slash, past any slashes at the end", () => {
     const cases: [string, string][] = [
       ["/etc/shore/config.toml", "/etc/shore"],

@@ -12,7 +12,7 @@ import { historyIndexPath } from "../memory/history_index.ts";
 import { resolveDisplayName } from "../config/app.ts";
 import { characterWorkspace } from "../tools/character_workspace.ts";
 import type { ToolContext } from "../tools/dispatch.ts";
-import type { McpRegistry } from "../tools/mcp_registry.ts";
+import type { McpTools } from "../tools/mcp_holder.ts";
 import { Texts } from "../texts/texts.ts";
 import type { SelfActions } from "../tools/self_actions.ts";
 
@@ -24,8 +24,7 @@ export interface ToolConversation {
 export interface ToolContextDeps extends Partial<ToolConversation> {
   dryRun?: boolean;
   signal?: AbortSignal;
-  mcpRegistry?: Pick<McpRegistry, "call">;
-  mcpToolDefs?: McpRegistry["toolDefsFiltered"];
+  mcpRegistry?: Pick<McpTools, "call">;
   deferEdit?: (path: string) => Promise<void> | void;
   historyUpToDate?: (character: string) => Promise<void>;
   self?: (character: string, from: string) => SelfActions;
@@ -68,7 +67,7 @@ export async function buildToolContext(
       ? {}
       : {
           mcpCall: (name: string, input: unknown, signal?: AbortSignal) =>
-            mcp.call(name, input, texts, signal),
+            mcp.call(name, input, texts, config.app.mcp, signal),
         }),
   };
 

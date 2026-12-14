@@ -210,7 +210,7 @@ export function signsIn(name: string, entry: Pick<ProviderEntry, "sdk">): boolea
   return isKeylessSdk(entry.sdk ?? defaultSdk(name));
 }
 
-function loginProviderName(registry: ProviderRegistry): string | undefined {
+export function loginProviderName(registry: ProviderRegistry): string | undefined {
   const signing = registry.entries().filter(([name, entry]) => signsIn(name, entry)).map(([name]) => name);
   return signing.includes("claude_agent") ? "claude_agent" : signing[0];
 }

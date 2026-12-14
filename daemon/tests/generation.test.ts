@@ -1040,7 +1040,7 @@ describe("what a reply checks before it runs and leaves behind after", () => {
       ["assistant", ["tool_use"]],
       ["assistant", ["text"]],
     ]);
-    expect(told.map((args) => args[2])).toEqual([700]);
+    expect(told.map((args) => [args[0], args[3]])).toEqual([["ada", 700]]);
   });
 
   test("a reply whose last frame can't be delivered fails there, kept as it is, before Shore asks whether to compact the thread", async () => {

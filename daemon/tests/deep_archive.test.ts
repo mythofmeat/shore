@@ -51,7 +51,7 @@ async function world(messages: readonly Message[] = TALK) {
   } as unknown as LastRequestCache;
   const deps: DeepArchiveDeps = {
     config, cache, rebuild: { mcpRegistry: { toolDefsFiltered: () => [] } },
-    notify: (title, body) => { happened.push(["notify", title, body]); },
+    notify: (character, title, body) => { happened.push(["notify", character, title, body]); },
   };
   return { data, deps, happened, active: () => conversations.readConversation(conversationOf(data, "ada", "main")) };
 }
@@ -68,7 +68,7 @@ describe("a deep-idle archive", () => {
     expect(await runDeepIdleArchive("ada", w.deps)).toEqual({ deepArchiveDone: true });
     expect(w.active()).toBe(`${JSON.stringify(WAKE)}\n`);
     expect(w.happened).toEqual([
-      ["notify", "Shore - ada", "Idle conversation archived (4 messages)"], ["invalidate", "ada", "deep_idle_archive"], ["reprime", "ada"],
+      ["notify", "ada", "Shore - ada", "Idle conversation archived (4 messages)"], ["invalidate", "ada", "deep_idle_archive"], ["reprime", "ada"],
     ]);
   });
 

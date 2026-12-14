@@ -26,6 +26,7 @@ import type { HistoryIndexSource } from "./history_index.ts";
 import type { McpServerStatus } from "../tools/mcp_registry.ts";
 import type { ArchiveContext } from "./archive.ts";
 import type { Halt } from "../halt.ts";
+import type { McpServers } from "../tools/mcp_holder.ts";
 
 export interface CommandSession {
   config: LoadedConfig;
@@ -59,7 +60,7 @@ export interface CommandDeps {
   activate?: Pick<SessionActivateContext, "register">;
   runTool?: Pick<RunToolContext, "tools" | "mcpTools">;
   historyIndex?: HistoryIndexSource;
-  mcpStatus?: () => readonly McpServerStatus[];
+  mcpStatus?: (servers: McpServers) => readonly McpServerStatus[];
   running?: () => RunningStatusReport;
   archive?: ArchiveContext;
   onCharacterCreated?: (character: string) => Promise<void>;

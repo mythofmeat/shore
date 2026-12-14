@@ -403,7 +403,7 @@ test("a refreshed prompt rebuilds the character's cached request, with the daemo
       const reprimed = spyOn(runtime.cache, "reprimeFromDisk").mockResolvedValue({ kind: "superseded" } as never);
       buildCommandPathDeps(assembly).runtime.notifyPromptSnapshotRefreshed("ada");
       await until(() => reprimed.mock.calls.length > 0, "the reprime");
-      expect([invalidated.mock.calls, reprimed.mock.calls.map(([character, , , rebuild]) => [character, rebuild.mcpRegistry === runtime.mcp.current, rebuild.env])]).toEqual([
+      expect([invalidated.mock.calls, reprimed.mock.calls.map(([character, , , rebuild]) => [character, rebuild.mcpRegistry === runtime.mcp, rebuild.env])]).toEqual([
         [["ada", "prompt_reload"]], [["ada", true, withEnv ? env : undefined]],
       ]);
       expect(reprimed.mock.calls.map(([, , , rebuild]) => "env" in rebuild)).toEqual([withEnv]);
@@ -487,16 +487,35 @@ describe("reloading MCP servers", () => {
   const NOTES = '[mcp.notes]\ncommand = "notes"\n';
   const SEARCH = '[mcp.search]\ncommand = "search"\n';
 
-  test("the same servers keep running as they are", async () => {
+  const held = (assembly: CommandAssembly) => [...assembly.runtime.mcp.registries.values()];
+  const statuses = (runtime: ShoreRuntime) => runtime.mcp.serverStatus(runtime.registry.globalConfig().app.mcp).map((server) => [server.name, server.state]);
+
+  const rebuilt = (runtime: ShoreRuntime) => {
+    runtime.cache.set("ada", cachedRequest, undefined, false);
+    spyOn(runtime.cache, "reprimeFromDisk").mockResolvedValue({ kind: "superseded" } as never);
+    const invalidated = spyOn(runtime.cache, "invalidate");
+    return () => invalidated.mock.calls.filter(([, reason]) => reason === "mcp_reload");
+  };
+
+  test("the same servers keep running as they are, and the cached requests are left alone", async () => {
     const mcp = mcpServers();
-    await withDaemon({ toml: NOTES, connectMcp: mcp.connectMcp }, async ({ assembly, load }) => {
-      const running = assembly.runtime.mcp.current;
+    await withDaemon({ toml: NOTES, connectMcp: mcp.connectMcp }, async ({ runtime, assembly, load }) => {
+      const running = held(assembly);
+      const reloads = rebuilt(runtime);
       await applyReloadedConfig(assembly, await load(NOTES));
-      expect([mcp.connected, mcp.shut, assembly.runtime.mcp.current === running]).toEqual([["notes"], [], true]);
+      expect([mcp.connected, mcp.shut, held(assembly), reloads()]).toEqual([["notes"], [], running, []]);
     });
   });
 
-  test("changed servers are connected, the old ones shut down, and every cached request rebuilt with the new tools, past one that fails", async () => {
+  test("a changed server is connected anew and the old one shut down, past the one that stays", async () => {
+    const mcp = mcpServers();
+    await withDaemon({ toml: NOTES + SEARCH, connectMcp: mcp.connectMcp }, async ({ runtime, assembly, load }) => {
+      await applyReloadedConfig(assembly, await load(NOTES + '[mcp.search]\ncommand = "search"\nargs = ["--deep"]\n'));
+      expect([mcp.connected, mcp.shut, statuses(runtime)]).toEqual([["notes", "search", "search"], ["search"], [["notes", "connected"], ["search", "connected"]]]);
+    });
+  });
+
+  test("new servers are connected, the running ones kept, and every cached request rebuilt with the new tools, past one that fails", async () => {
     for (const withEnv of [true, false]) {
       const mcp = mcpServers();
       await withDaemon({ toml: NOTES, connectMcp: mcp.connectMcp, env: withEnv }, async ({ runtime, env, assembly, load }) => {
@@ -507,11 +526,11 @@ describe("reloading MCP servers", () => {
         const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
         try {
           await applyReloadedConfig(assembly, await load(NOTES + SEARCH));
-          expect([mcp.connected, mcp.shut, runtime.mcp.current.serverStatus().map((server) => [server.name, server.state])]).toEqual([
-            ["notes", "notes", "search"], ["notes"], [["notes", "connected"], ["search", "connected"]],
+          expect([mcp.connected, mcp.shut, statuses(runtime)]).toEqual([
+            ["notes", "search"], [], [["notes", "connected"], ["search", "connected"]],
           ]);
           expect(invalidated.mock.calls).toEqual([["ada", "mcp_reload"], ["bo", "mcp_reload"]]);
-          expect(reprimed.mock.calls.map(([character, , , rebuild]) => [character, rebuild.mcpRegistry === runtime.mcp.current, "env" in rebuild, rebuild.env])).toEqual([
+          expect(reprimed.mock.calls.map(([character, , , rebuild]) => [character, rebuild.mcpRegistry === runtime.mcp, "env" in rebuild, rebuild.env])).toEqual([
             ["ada", true, withEnv, withEnv ? env : undefined], ["bo", true, withEnv, withEnv ? env : undefined],
           ]);
           expect(warned.mock.calls.map(([line]) => String(line))).toContain("shore: keepalive reprime failed for ada: Error: disk gone");
@@ -526,8 +545,9 @@ describe("reloading MCP servers", () => {
     const mcp = mcpServers();
     const quiet = [spyOn(shoreLog, "error").mockImplementation(() => {}), spyOn(shoreLog, "warn").mockImplementation(() => {})];
     try {
-      await withDaemon({ toml: NOTES, connectMcp: mcp.connectMcp }, async ({ assembly, load }) => {
-        const running = assembly.runtime.mcp.current;
+      await withDaemon({ toml: NOTES, connectMcp: mcp.connectMcp }, async ({ runtime, assembly, load }) => {
+        const running = held(assembly);
+        const reloads = rebuilt(runtime);
         mcp.refusing.add("search");
         const config = await load(SEARCH);
         jest.useFakeTimers();
@@ -538,7 +558,7 @@ describe("reloading MCP servers", () => {
           jest.useRealTimers();
         }
         await new Promise((resolve) => { setImmediate(resolve); });
-        expect([mcp.connected, mcp.shut, assembly.runtime.mcp.current === running]).toEqual([["notes", "search"], [], true]);
+        expect([mcp.connected, mcp.shut, held(assembly), reloads()]).toEqual([["notes", "search"], [], running, []]);
       });
     } finally {
       for (const spy of quiet) spy.mockRestore();
@@ -549,9 +569,16 @@ describe("reloading MCP servers", () => {
     const mcp = mcpServers();
     await withDaemon({ toml: NOTES, connectMcp: mcp.connectMcp }, async ({ assembly, load }) => {
       await applyReloadedConfig(assembly, await load(""));
-      expect([mcp.shut, assembly.runtime.mcp.current.serverStatus()]).toEqual([["notes"], []]);
+      expect([mcp.shut, held(assembly)]).toEqual([["notes"], []]);
     });
   });
+
+  const recoveries = (runtime: ShoreRuntime) => {
+    runtime.cache.set("ada", cachedRequest, undefined, false);
+    spyOn(runtime.cache, "reprimeFromDisk").mockResolvedValue({ kind: "superseded" } as never);
+    const invalidated = spyOn(runtime.cache, "invalidate");
+    return () => invalidated.mock.calls.filter(([, reason]) => reason === "mcp_recovery");
+  };
 
   const tool = (name: string): McpTool => ({ server: "search", name, description: name, input_schema: { type: "object", properties: {} }, repeatable: false });
 
@@ -561,9 +588,9 @@ describe("reloading MCP servers", () => {
     const quiet = [spyOn(shoreLog, "error").mockImplementation(() => {}), spyOn(shoreLog, "warn").mockImplementation(() => {})];
     try {
       await withDaemon({ toml: NOTES, connectMcp: mcp.connectMcp }, async ({ runtime, assembly, load }) => {
-        const refreshed = spyOn(runtime, "refreshMcpCaches").mockResolvedValue();
         await applyReloadedConfig(assembly, await load(NOTES + SEARCH));
-        const replaced = runtime.mcp.current;
+        const refreshed = recoveries(runtime);
+        const replaced = required(held(assembly).find((registry) => registry.serverStatus()[0]?.name === "search"));
         const back = await load(NOTES);
         tools.search = [tool("find"), tool("more")];
         let release = (): void => {};
@@ -575,12 +602,12 @@ describe("reloading MCP servers", () => {
         } finally {
           jest.useRealTimers();
         }
-        await until(() => mcp.connected.length === 4, "the search server coming back");
+        await until(() => mcp.connected.length === 3, "the search server coming back");
         const reloading = applyReloadedConfig(assembly, back);
-        await until(() => runtime.mcp.current !== replaced, "the registry being replaced");
+        await until(() => !runtime.mcp.holds(replaced), "the registry being replaced");
         release();
         await reloading;
-        expect(refreshed.mock.calls).toEqual([]);
+        expect(refreshed()).toEqual([]);
       });
     } finally {
       for (const spy of quiet) spy.mockRestore();
@@ -592,19 +619,20 @@ describe("reloading MCP servers", () => {
     const quiet = [spyOn(shoreLog, "error").mockImplementation(() => {}), spyOn(shoreLog, "warn").mockImplementation(() => {})];
     try {
       await withDaemon({ toml: NOTES, connectMcp: mcp.connectMcp }, async ({ runtime, assembly, load }) => {
-        const refreshed = spyOn(runtime, "refreshMcpCaches").mockResolvedValue();
         mcp.refusing.add("search");
         const both = await load(NOTES + SEARCH);
+        let refreshed = (): unknown[] => [];
         jest.useFakeTimers();
         try {
           await applyReloadedConfig(assembly, both);
+          refreshed = recoveries(runtime);
           mcp.refusing.delete("search");
           jest.advanceTimersByTime(5_000);
         } finally {
           jest.useRealTimers();
         }
-        await until(() => refreshed.mock.calls.length > 0, "the refresh");
-        expect([refreshed.mock.calls.map(([registry]) => registry === runtime.mcp.current), runtime.mcp.current.allTools().map((found) => found.full_name)]).toEqual([[true], ["mcp__search__find"]]);
+        await until(() => refreshed().length > 0, "the refresh");
+        expect([refreshed(), runtime.mcp.tools(runtime.registry.globalConfig().app.mcp).map((found) => found.full_name)]).toEqual([[["ada", "mcp_recovery"]], ["mcp__search__find"]]);
       });
     } finally {
       for (const spy of quiet) spy.mockRestore();

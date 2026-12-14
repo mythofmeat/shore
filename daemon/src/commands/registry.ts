@@ -330,7 +330,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     refresh_prompts: { label: "Refresh prompt snapshot", hint: "Requires a selected character and Apply configuration" },
   } }, ({ session }, args) => configReload(session, args)),
   tools: register("tools", { ...configPresentation, label: "Inspect tool access", fields: {} },
-    ({ session, deps }) => tools(session, (deps.runTool?.mcpTools() ?? []).map((tool) => tool.full_name))),
+    ({ session, deps }) => tools(session, (deps.runTool?.mcpTools(session.config.app.mcp) ?? []).map((tool) => tool.full_name))),
   texts: register("texts", { ...configPresentation, label: "List what Shore writes for models", fields: {} },
     ({ session }) => listTexts(session.config, seenWordings(session.config.dirs.data))),
   texts_seen: register("texts_seen", { ...configPresentation, label: "Mark Shore's changed wording as seen", effects: ["runtime_write"], fields: {} },

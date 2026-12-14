@@ -5,7 +5,8 @@ import { dirname, join } from "node:path";
 import { shoreLog } from "../src/log.ts";
 import { McpTransportError, type McpClient, type McpServerSpec } from "../src/mcp/client.ts";
 import { Texts } from "../src/texts/texts.ts";
-import { McpHolder } from "../src/tools/mcp_holder.ts";
+import type { McpServerConfig } from "../src/config/app.ts";
+import { McpHolder, mcpServerKey } from "../src/tools/mcp_holder.ts";
 import {
   McpRegistry,
   mcpRecoveryDelayMs,
@@ -529,22 +530,79 @@ test("a registry nobody shut down does not keep the process alive while it waits
   expect(await child.exited).toBe(0);
 });
 
+function serverConfig(definition: Partial<McpServerConfig>): McpServerConfig {
+  return { command: undefined, args: [], env: new Map(), working_dir: undefined, url: undefined, headers: new Map(), bearer_token_env: undefined, ...definition };
+}
+
 describe("a holder", () => {
-  test("passes calls to whichever registry it holds now, with the texts and the signal", async () => {
-    const before = servers();
-    const after = servers();
-    const first = await build({ web: HTTP }, before);
-    const second = await build({ web: HTTP }, after);
-    const holder = new McpHolder(first);
-    const view = holder.callView();
+  const web = serverConfig({ url: "http://mcp:8080" });
+  const ownNotes = serverConfig({ command: "notes", args: ["--mine"] });
+  const otherNotes = serverConfig({ command: "notes", args: ["--theirs"] });
+
+  async function holding(world: ReturnType<typeof servers>, definitions: [string, McpServerConfig][]): Promise<McpHolder> {
+    const registries = new Map<string, McpRegistry>();
+    for (const [name, definition] of definitions) {
+      registries.set(mcpServerKey(name, definition), await build({ [name]: definition.url === undefined ? { command: definition.command ?? "", args: definition.args } : { url: definition.url } }, world));
+    }
+    return new McpHolder(registries);
+  }
+
+  test("a character sees and calls only the servers its own config defines, each as its own config defines it", async () => {
+    const world = servers({ web: ["ping", "fetch"], notes: ["find"] });
+    const holder = await holding(world, [["web", web], ["notes", ownNotes], ["notes", otherNotes]]);
+    const qifei = new Map([["web", web], ["notes", ownNotes]]);
+    const ada = new Map([["notes", otherNotes]]);
     const signal = new AbortController().signal;
-    expect(await view.call("mcp__web__ping", { a: 1 }, texts, signal)).toBe("web answered");
-    expect(holder.replace(second)).toBe(first);
-    expect(holder.current).toBe(second);
-    await view.call("mcp__web__ping", { b: 2 }, texts);
-    expect(before.client("web", 0).calls).toEqual([["ping", { a: 1 }, texts, signal, false]]);
-    expect(after.client("web", 0).calls).toEqual([["ping", { b: 2 }, texts, undefined, false]]);
+    expect(holder.toolDefsFiltered(["mcp__*"], qifei).map((tool) => tool.name)).toEqual(["mcp__notes__find", "mcp__web__fetch", "mcp__web__ping"]);
+    expect(holder.toolDefsFiltered(["mcp__web__p*"], qifei).map((tool) => tool.name)).toEqual(["mcp__web__ping"]);
+    expect(holder.toolDefsFiltered(["mcp__*"], ada).map((tool) => tool.name)).toEqual(["mcp__notes__find"]);
+    expect(holder.toolDefsFiltered(["mcp__*"], new Map()).map((tool) => tool.name)).toEqual([]);
+    expect(holder.serverStatus(ada).map((status) => [status.name, status.connected_tools])).toEqual([["notes", 1]]);
+    expect(holder.serverStatus(qifei).map((status) => status.name)).toEqual(["notes", "web"]);
+
+    expect(await holder.call("mcp__notes__find", { q: 1 }, texts, qifei, signal)).toBe("notes answered");
+    expect(await holder.call("mcp__notes__find", { q: 2 }, texts, ada)).toBe("notes answered");
+    expect([world.client("notes", 0).calls, world.client("notes", 1).calls]).toEqual([
+      [["find", { q: 1 }, texts, signal, false]],
+      [["find", { q: 2 }, texts, undefined, false]],
+    ]);
+    expect(String(await rejectionOf(holder.call("mcp__web__ping", {}, texts, ada)))).toContain("mcp__web__ping");
+    expect(world.client("web", 0).calls).toEqual([]);
+    await holder.shutdown();
+    expect([world.client("web", 0).closed, world.client("notes", 0).closed, world.client("notes", 1).closed]).toEqual([1, 1, 1]);
+  });
+
+  test("a call goes to the server with the longest name its tool starts with", async () => {
+    const world = servers({ web: ["admin__ping"], web__admin: ["ping"] });
+    const admin = serverConfig({ url: "http://admin:8080" });
+    const holder = await holding(world, [["web", web], ["web__admin", admin]]);
+    await holder.call("mcp__web__admin__ping", {}, texts, new Map([["web__admin", admin], ["web", web]]));
+    await holder.call("mcp__web__admin__ping", {}, texts, new Map([["web", web], ["web__admin", admin]]));
+    await holder.call("mcp__web__admin__ping", {}, texts, new Map([["web", web]]));
+    expect([world.client("web__admin", 0).calls.length, world.client("web", 0).calls.length]).toEqual([2, 1]);
+    await holder.shutdown();
+  });
+
+  test("replacing what it holds gives back only the registries no longer held", async () => {
+    const world = servers();
+    const first = await build({ web: HTTP }, world);
+    const second = await build({ notes: STDIO }, world);
+    const holder = new McpHolder(new Map([["web", first], ["notes", second]]));
+    expect(holder.replace(new Map([["notes", second]]))).toEqual([first]);
+    expect([holder.holds(first), holder.holds(second), [...holder.registries.keys()]]).toEqual([false, true, ["notes"]]);
     await first.shutdown();
     await second.shutdown();
+  });
+
+  test("the same definition makes the same key, whatever order its maps were written in, and any difference makes another", () => {
+    const one = serverConfig({ command: "notes", env: new Map([["A", "1"], ["B", "2"]]), headers: new Map([["X", "1"], ["Y", "2"]]) });
+    const reordered = serverConfig({ command: "notes", env: new Map([["B", "2"], ["A", "1"]]), headers: new Map([["Y", "2"], ["X", "1"]]) });
+    expect(mcpServerKey("notes", one)).toBe(mcpServerKey("notes", reordered));
+    const variants: Partial<McpServerConfig>[] = [
+      { command: "other" }, { args: ["-v"] }, { env: new Map([["A", "9"], ["B", "2"]]) }, { working_dir: "here" }, { user: "qifei" },
+      { url: "http://notes" }, { headers: new Map([["X", "9"], ["Y", "2"]]) }, { bearer_token_env: "TOKEN" },
+    ];
+    const keys = new Set([mcpServerKey("notes", one), mcpServerKey("notebook", one), ...variants.map((variant) => mcpServerKey("notes", { ...one, ...variant }))]);
+    expect(keys.size).toBe(variants.length + 2);
   });
 });

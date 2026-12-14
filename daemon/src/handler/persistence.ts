@@ -115,7 +115,7 @@ export async function persistAndNotify(
   }, engine.thread);
   ctx.autonomy.notifyAssistantMessage(charName);
 
-  if (params.wake !== true) ctx.notifier.notifyMessageComplete(`Shore - ${charName}`, notifyContent, params.wallClockMs, firstSentPicture(sentImages));
+  if (params.wake !== true) ctx.notifier.notifyMessageComplete(charName, `Shore - ${charName}`, notifyContent, params.wallClockMs, firstSentPicture(sentImages));
   await emitUsageBudgetWarnings(ctx, charName, request.rid);
   if (params.plan !== undefined) {
     const warned = emitPlanLimitWarnings(ctx, charName, params.plan, request.rid);
@@ -206,7 +206,7 @@ async function emitUsageBudgetWarnings(
       reset_at_display: warning.reset_at_display,
       scope: warning.scope === "budget" ? null : warning.scope,
     });
-    ctx.notifier.notify("usage_warning", "Shore usage warning", warning.message);
+    ctx.notifier.notify(charName, "usage_warning", "Shore usage warning", warning.message);
   }
 }
 
@@ -226,7 +226,7 @@ async function emitPlanLimitWarnings(
 
   for (const warning of warnings) {
     ctx.sendDirect({ type: "plan_limit_warning", rid: rid ?? null, ...warning });
-    ctx.notifier.notify("usage_warning", "Shore usage warning", warning.message);
+    ctx.notifier.notify(charName, "usage_warning", "Shore usage warning", warning.message);
   }
 }
 

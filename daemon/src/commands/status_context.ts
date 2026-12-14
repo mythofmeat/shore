@@ -37,7 +37,7 @@ export function statusContext(
       deps.historyIndex === undefined
         ? undefined
         : { ...deps.historyIndex, ...(deps.now === undefined ? {} : { now: deps.now }) },
-    ...(deps.mcpStatus === undefined ? {} : { mcpServers: deps.mcpStatus() }),
+    ...(deps.mcpStatus === undefined ? {} : { mcpServers: deps.mcpStatus(session.config.app.mcp) }),
     ...(deps.running === undefined ? {} : { running: deps.running() }),
     haltedSince: deps.halt?.state().since,
   };

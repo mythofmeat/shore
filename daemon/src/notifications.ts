@@ -108,23 +108,26 @@ export interface BrowserPushes {
   push(title: string, body: string): Promise<void>;
 }
 
+export type NotificationSettings = (character: string) => NotificationsConfig;
+
 export class NotificationService {
-  readonly #config: NotificationsConfig;
+  readonly #settings: NotificationSettings;
   readonly #sink: NotificationSink;
   readonly #pushes: BrowserPushes | undefined;
 
-  constructor(config: NotificationsConfig, sink: NotificationSink = realSink, pushes?: BrowserPushes) {
-    this.#config = config;
+  constructor(settings: NotificationSettings, sink: NotificationSink = realSink, pushes?: BrowserPushes) {
+    this.#settings = settings;
     this.#sink = sink;
     this.#pushes = pushes;
   }
 
-  notify(event: NotificationEvent, title: string, body: string, picture?: NotificationPicture): void {
-    if (!this.#config.events.includes(event)) return;
-    const via = this.#config.via;
+  notify(character: string, event: NotificationEvent, title: string, body: string, picture?: NotificationPicture): void {
+    const config = this.#settings(character);
+    if (!config.events.includes(event)) return;
+    const via = config.via;
     const summary = truncateSummary(body, SUMMARY_MAX_BYTES);
     if (via !== "off") {
-      void this.#dispatch(via, title, summary, picture).catch((e: unknown) => {
+      void this.#dispatch(config, via, title, summary, picture).catch((e: unknown) => {
         shoreLog.warn(`shore: notification dispatch failed: ${String(e)}`);
       });
     }
@@ -133,28 +136,28 @@ export class NotificationService {
     });
   }
 
-  notifyMessageComplete(title: string, body: string, totalMs: number, picture?: NotificationPicture): void {
-    if (!this.meetsGenerationThreshold(totalMs)) return;
-    this.notify("message_complete", title, body, picture);
+  notifyMessageComplete(character: string, title: string, body: string, totalMs: number, picture?: NotificationPicture): void {
+    if (!this.meetsGenerationThreshold(character, totalMs)) return;
+    this.notify(character, "message_complete", title, body, picture);
   }
 
-  meetsGenerationThreshold(totalMs: number): boolean {
-    const thresholdMs = this.#config.min_generation_duration.asMillisExact();
+  meetsGenerationThreshold(character: string, totalMs: number): boolean {
+    const thresholdMs = this.#settings(character).min_generation_duration.asMillisExact();
     return thresholdMs === 0n || BigInt(totalMs) >= thresholdMs;
   }
 
-  async #dispatch(via: Delivery, title: string, body: string, picture: NotificationPicture | undefined): Promise<void> {
+  async #dispatch(config: NotificationsConfig, via: Delivery, title: string, body: string, picture: NotificationPicture | undefined): Promise<void> {
     switch (via) {
       case "notify_send":
         return this.#sink.notifySend(title, body, picture);
       case "ntfy":
         return this.#sink.ntfy({
-          url: this.#config.url,
-          topic: this.#config.topic,
-          token: this.#config.token_env === undefined ? "" : process.env[this.#config.token_env] ?? "",
+          url: config.url,
+          topic: config.topic,
+          token: config.token_env === undefined ? "" : process.env[config.token_env] ?? "",
         }, title, body, picture);
       case "command":
-        return this.#sink.command(this.#config.command, title, body);
+        return this.#sink.command(config.command, title, body);
     }
   }
 }

@@ -80,7 +80,7 @@ import {
   type TurnEngine,
 } from "./turn.ts";
 import type { ServerMessage } from "../protocol/server.ts";
-import type { McpRegistry } from "../tools/mcp_registry.ts";
+import type { McpTools } from "../tools/mcp_holder.ts";
 import { schemasFrom } from "../tools/validate.ts";
 import { pruneTurns, redoTurns, replyVersions, undoTurns, WorkspaceRecorder, workspaceTurnsFor } from "../tools/workspace_turns.ts";
 import { characterWorkspace } from "../tools/character_workspace.ts";
@@ -144,7 +144,7 @@ export interface GenerationDeps {
   notifier: PersistContext["notifier"];
   diagnostics: GenerationDiagnostics;
   emitEvent: (message: ServerMessage) => void;
-  mcpRegistry: Pick<McpRegistry, "toolDefsFiltered" | "call">;
+  mcpRegistry: Pick<McpTools, "toolDefsFiltered" | "call">;
   compaction: CompactionRunner;
   threadTitles?: Pick<ThreadTitles, "name">;
   newlyCrossedUsageBudgetWarnings: PersistContext["newlyCrossedUsageBudgetWarnings"];

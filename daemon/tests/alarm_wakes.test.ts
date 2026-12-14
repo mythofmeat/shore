@@ -21,7 +21,7 @@ test("an alarm going off wakes the character in a new thread named from its note
       expect(events.flatMap((event) => event.type === "alarms_changed" || event.type === "threads_changed" ? [[event.type, event.character, "thread" in event ? event.thread : null]] : [])).toEqual([
         ["alarms_changed", "ada", null], ["threads_changed", "ada", "water-the-beans"], ["threads_changed", "ada", "water-the-beans"],
       ]);
-      expect(notified.mock.calls).toEqual([["autonomous_message", "Shore - ada", "Let me look at the beds.\n\nDone."]]);
+      expect(notified.mock.calls).toEqual([["ada", "autonomous_message", "Shore - ada", "Let me look at the beds.\n\nDone."]]);
       expect(runtime.registry.listThreads("ada").find((record) => record.id === thread)?.quiet).toBeUndefined();
     } finally {
       notified.mockRestore();

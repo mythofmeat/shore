@@ -179,7 +179,7 @@ describe("a reply that is kept", () => {
       result: result("claude-answered", [{ type: "text", text: "Here you go." }, { type: "tool_result", tool_use_id: "tool_read", content: "the file says hi" }]),
     }));
     expect(events.flatMap((event) => event.type === "new_message" ? [event.content] : [])).toEqual(["Here you go.\nthe file says hi"]);
-    expect(completed.map((args) => args[1])).toEqual(["Here you go.\nthe file says hi"]);
+    expect(completed.map((args) => [args[0], args[2]])).toEqual([["ada", "Here you go.\nthe file says hi"]]);
   });
 
   test("that came back empty keeps nothing and tells the notification nothing", async () => {
@@ -188,7 +188,7 @@ describe("a reply that is kept", () => {
     const { ctx, completed } = world();
     await persistAndNotify(ctx, thread, params({ result: result("claude-answered", []) }));
     expect(thread.kept).toEqual([]);
-    expect(completed.map((args) => args[1])).toEqual([""]);
+    expect(completed.map((args) => args[2])).toEqual([""]);
   });
 
   test("sends the pictures it names, says which in the notification, and sends none for what a tool round's results say", async () => {
@@ -207,7 +207,7 @@ describe("a reply that is kept", () => {
       pictures: { workspace: new CharacterWorkspace(dir), dir: sent },
     }));
     expect(thread.kept.map((message) => message.images.map((image) => image.name))).toEqual([[], [], ["lamp.png"]]);
-    expect(completed.map((args) => [args[1], (args[3] as { name?: string } | undefined)?.name])).toEqual([["The lamp: [picture: lamp.png]", "lamp.png"]]);
+    expect(completed.map((args) => [args[2], (args[4] as { name?: string } | undefined)?.name])).toEqual([["The lamp: [picture: lamp.png]", "lamp.png"]]);
   });
 });
 
@@ -220,8 +220,8 @@ describe("after a reply is kept", () => {
       ["r-1", "pace", "spending faster than the month allows", "monthly"],
     ]);
     expect(notified).toEqual([
-      ["usage_warning", "Shore usage warning", "80% of the monthly budget"],
-      ["usage_warning", "Shore usage warning", "spending faster than the month allows"],
+      ["ada", "usage_warning", "Shore usage warning", "80% of the monthly budget"],
+      ["ada", "usage_warning", "Shore usage warning", "spending faster than the month allows"],
     ]);
   });
 
@@ -240,7 +240,7 @@ describe("after a reply is kept", () => {
     await persistAndNotify(on.ctx, new Thread(), params({ plan: { sdk: "claude_agent", model: "opus" } }));
     expect(asked).toEqual([["ada", { sdk: "claude_agent", model: "opus" }]]);
     expect(on.frames).toEqual([{ type: "plan_limit_warning", rid: null, ...planWarning }]);
-    expect(on.notified).toEqual([["usage_warning", "Shore usage warning", "The session limit is 90% used"]]);
+    expect(on.notified).toEqual([["ada", "usage_warning", "Shore usage warning", "The session limit is 90% used"]]);
   });
 
   test("a reply on Claude's plan isn't done until its plan limit warnings are told", async () => {
@@ -270,7 +270,7 @@ describe("after a reply is kept", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(frames).toEqual([{ type: "plan_limit_warning", rid: null, ...planWarning }]);
-    expect(notified).toEqual([["usage_warning", "Shore usage warning", "The session limit is 90% used"]]);
+    expect(notified).toEqual([["ada", "usage_warning", "Shore usage warning", "The session limit is 90% used"]]);
   });
 
   test("a check for crossed limits that fails is logged and the reply still lands", async () => {

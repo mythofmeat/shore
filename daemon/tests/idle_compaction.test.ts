@@ -68,7 +68,7 @@ test("a quiet conversation isn't compacted for being quiet, and is archived whol
     await runtime.autonomy.runDue();
     expect(await shownIn(thread)).toEqual([]);
     expect(archivedIn(data)).toBe(1);
-    expect(announced.filter(([kind]) => kind === "compaction_complete")).toEqual([["compaction_complete", "Shore - ada", "Idle conversation archived (4 messages)"]]);
+    expect(announced.filter(([, kind]) => kind === "compaction_complete")).toEqual([["ada", "compaction_complete", "Shore - ada", "Idle conversation archived (4 messages)"]]);
     expect(script.wakes).toEqual([]);
   }, (app) => {
     archivesWhenIdle(app);

@@ -28,11 +28,10 @@ import { newWireScope, withWireScope } from "../src/llm/wire_capture.ts";
 import { beginSignIn, pendingSignIn } from "../src/llm/sign_in.ts";
 import type { GenerateResponse, SidecarProvider, SidecarRequest } from "../src/llm/types.ts";
 import type { McpClient, McpServerSpec } from "../src/mcp/client.ts";
-import type { McpRegistry } from "../src/tools/mcp_registry.ts";
 import { shoreLog } from "../src/log.ts";
 import { createRuntime, mcpConfigView, startRuntimeClocks, type RuntimeOptions, type ShoreRuntime } from "../src/runtime.ts";
 import { OutdatedDatabaseError } from "../src/storage/database.ts";
-import { characterTexts } from "../src/texts/texts.ts";
+import { characterTexts, Texts } from "../src/texts/texts.ts";
 import * as characterWorkspaceModule from "../src/tools/character_workspace.ts";
 import * as agyConnectionModule from "../src/llm/providers/agy_connection.ts";
 import type { AgyAccount } from "../src/llm/providers/agy_usage.ts";
@@ -359,8 +358,70 @@ describe("a runtime's MCP servers", () => {
     const runtime = await start(await install('[chat]\nmodel = "anthropic:claude-x"\n[providers.anthropic]\napi_key_env = "SHORE_RUNTIME_KEY"\n[tools]\nenabled = ["notes__*"]\n' + PROMPT_LIST_TOML), { env: { SHORE_RUNTIME_KEY: "sk-from-env" } });
     const stale = cachedPrefix("ada", "anthropic");
     runtime.cache.set("ada", stale);
-    await runtime.refreshMcpCaches({ toolDefsFiltered: () => [{ name: "notes__search", description: "Search the notes", input_schema: {} }] } as unknown as McpRegistry);
+    spyOn(runtime.mcp, "toolDefsFiltered").mockReturnValue([{ name: "notes__search", description: "Search the notes", input_schema: {} }]);
+    await runtime.refreshMcpCaches();
     expect(runtime.cache.get("ada")?.tools?.map((tool) => tool.name)).toEqual(["notes__search"]);
+  });
+
+  test("a server that can't be reached at start is still held, and is tried again", async () => {
+    const config = await install('[mcp.notes]\ncommand = "notes"\n');
+    const tried: string[] = [];
+    const quiet = [spyOn(shoreLog, "error").mockImplementation(() => {}), spyOn(shoreLog, "warn").mockImplementation(() => {})];
+    try {
+      const runtime = await start(config, { connectMcp: (spec) => { tried.push(spec.name); return Promise.reject(new Error("refused")); }, mcpRegistryOptions: { recoveryWait: () => new Promise((resolve) => { setTimeout(resolve, 5); }), random: () => 0 } });
+      expect(runtime.mcp.serverStatus(config.app.mcp).map((status) => [status.name, status.state])[0]).toEqual(["notes", "unavailable"]);
+      await until(() => tried.length > 1, "the server being tried again");
+      await stopped(runtime);
+    } finally {
+      for (const spy of quiet) spy.mockRestore();
+    }
+  });
+
+  test("a server's bearer token is read from the runtime's own environment", async () => {
+    const config = await install('[mcp.keyed]\nurl = "http://keyed.test"\nbearer_token_env = "SHORE_RUNTIME_MCP_TOKEN"\n');
+    const headers: Record<string, string>[] = [];
+    const connectMcp = (spec: McpServerSpec): Promise<McpClient> => {
+      if (spec.transport.kind === "http") headers.push(spec.transport.headers);
+      return Promise.resolve({ server: spec.name, listTools: () => Promise.resolve([]), call: () => Promise.resolve(null), shutdown: () => Promise.resolve() } as unknown as McpClient);
+    };
+    await start(config, { connectMcp, env: { SHORE_RUNTIME_MCP_TOKEN: "tk-runtime" } });
+    expect(headers).toEqual([{ Authorization: "Bearer tk-runtime" }]);
+  });
+
+  test("a server in a character's own config is connected, once for every character that defines it alike, and only those characters get its tools", async () => {
+    const shared = '[mcp.notes]\ncommand = "notes"\n';
+    const config = await install('[mcp.web]\nurl = "http://web.test"\n', ["ada", "bea", "cy", "dee"]);
+    await writeFile(join(config.dirs.config, "characters", "ada", "config.toml"), shared);
+    await writeFile(join(config.dirs.config, "characters", "bea", "config.toml"), shared);
+    await writeFile(join(config.dirs.config, "characters", "cy", "config.toml"), '[mcp.notes]\ncommand = "notes"\nargs = ["--cy"]\n');
+    const connected: string[] = [];
+    const connectMcp = (spec: McpServerSpec): Promise<McpClient> => {
+      connected.push(spec.transport.kind === "stdio" ? [spec.name, ...spec.transport.args].join(" ") : spec.name);
+      return Promise.resolve({
+        server: spec.name,
+        listTools: () => Promise.resolve([{ server: spec.name, name: "find", description: "find", input_schema: { type: "object" }, repeatable: false }]),
+        call: () => Promise.resolve(spec.transport.kind === "stdio" ? spec.transport.args.join(" ") || "shared" : "web"),
+        shutdown: () => Promise.resolve(),
+      } as unknown as McpClient);
+    };
+    const runtime = await start(config, { connectMcp });
+    expect(connected.sort()).toEqual(["notes", "notes --cy", "web"]);
+    const seen = (character: string) => runtime.mcp.toolDefsFiltered(["mcp__*"], runtime.registry.effectiveConfig(character).app.mcp).map((tool) => tool.name);
+    expect(["ada", "bea", "cy", "dee"].map(seen)).toEqual([
+      ["mcp__notes__find", "mcp__web__find"], ["mcp__notes__find", "mcp__web__find"], ["mcp__notes__find", "mcp__web__find"], ["mcp__web__find"],
+    ]);
+    const answer = async (character: string) => await runtime.mcp.call("mcp__notes__find", {}, new Texts(), runtime.registry.effectiveConfig(character).app.mcp);
+    expect([await answer("ada"), await answer("cy")]).toEqual(["shared", "--cy"]);
+    expect(await outcomeOf(answer("dee"))).toThrow("mcp__notes__find");
+  });
+});
+
+describe("a runtime's notifications", () => {
+  test("follow each character's own config, and the main config for a character without one", async () => {
+    const config = await install('[notifications]\nmin_generation_duration = "20s"\n', ["ada", "bea"]);
+    await writeFile(join(config.dirs.config, "characters", "ada", "config.toml"), '[notifications]\nmin_generation_duration = "5s"\n');
+    const runtime = await start(config);
+    expect([runtime.notifier.meetsGenerationThreshold("ada", 6_000), runtime.notifier.meetsGenerationThreshold("bea", 6_000), runtime.notifier.meetsGenerationThreshold("bea", 20_000)]).toEqual([true, false, true]);
   });
 });
 
@@ -377,6 +438,20 @@ describe("a runtime's keepalive", () => {
     expect(sent.map((request) => [request.model, request.api_key])).toEqual([["claude-x", "sk-from-env"]]);
     expect(unsupported.status).toBe("failed");
     expect(unsupported.detail).toContain("unsupported sdk: openai");
+  });
+});
+
+describe("a runtime's keepalive for a character with its own provider key", () => {
+  test("pings with the key the character's own config names, and the main config's for the others", async () => {
+    const config = await install('[providers.anthropic]\napi_key_env = "SHORE_MAIN_KEY"\n', ["ada", "bea"]);
+    await writeFile(join(config.dirs.config, "characters", "ada", "config.toml"), '[providers.anthropic]\napi_key_env = "SHORE_ADA_KEY"\n');
+    const sent: SidecarRequest[] = [];
+    const runtime = await start(config, { providers: { anthropic: recording(sent) }, env: { SHORE_MAIN_KEY: "sk-main", SHORE_ADA_KEY: "sk-ada" } });
+    runtime.keepalive.arm(cachedPrefix("ada", "anthropic"), true);
+    runtime.keepalive.arm(cachedPrefix("bea", "anthropic"), true);
+    await runtime.keepalive.pingNow("ada");
+    await runtime.keepalive.pingNow("bea");
+    expect(sent.map((request) => request.api_key)).toEqual(["sk-ada", "sk-main"]);
   });
 });
 
@@ -467,7 +542,8 @@ describe("a runtime's MCP server settings", () => {
     runtime.cache.set("ada", cachedPrefix("ada", "anthropic"));
     const said = spyOn(shoreLog, "warn").mockImplementation(() => {});
     try {
-      await runtime.refreshMcpCaches({ toolDefsFiltered: () => { throw new Error("the notes server is down"); } } as unknown as McpRegistry);
+      spyOn(runtime.mcp, "toolDefsFiltered").mockImplementation(() => { throw new Error("the notes server is down"); });
+      await runtime.refreshMcpCaches();
     } finally {
       said.mockRestore();
     }

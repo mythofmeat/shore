@@ -596,7 +596,7 @@ function world(options: WorldOptions) {
   const handler = new MessageHandler({
     router,
     registry: { ...registryOf(options.characters ?? ["ada"]), ...(options.resolveThread === undefined ? {} : { resolveThread: options.resolveThread }) },
-    notifier: { notify: (_event, title, body) => { notified.push(`${title}: ${body}`); } },
+    notifier: { notify: (character, _event, title, body) => { notified.push(`${character} ${title}: ${body}`); } },
     dispatchCommand: options.dispatchCommand ?? ((cmd) => Promise.resolve(commandOutput(cmd.name))),
     runGeneration: (params) => {
       started.push(params);
@@ -675,7 +675,7 @@ describe("replies", () => {
       const failure = { code, message: text, ...(retry === undefined ? {} : { retry_after_ms: retry }) };
       expect(h.frames.get(1)).toEqual([{ type: "error", rid: "r1", ...failure }, { type: "request_finished", rid: "r1", outcome: "failed", error: failure }]);
       expect(h.frames.get(2)).toEqual([{ type: "error", rid: "r1", ...failure }]);
-      expect(h.notified).toEqual([`Shore - ada: ${text}`]);
+      expect(h.notified).toEqual([`ada Shore - ada: ${text}`]);
       expect(h.handler.generationCount).toBe(0);
     }
   });

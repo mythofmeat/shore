@@ -17,6 +17,7 @@ import { Texts } from "../texts/texts.ts";
 import { invalidRequest } from "./errors.ts";
 import type { Args } from "./navigation.ts";
 import type { OperationInput } from "../operations/types.ts";
+import type { McpServers } from "../tools/mcp_holder.ts";
 
 export interface McpSchemaView {
   full_name: string;
@@ -28,7 +29,7 @@ export interface RunToolContext {
   config: LoadedConfig;
   dataDir: string;
   tools: (charName: string, turn: ToolTurn) => ToolContextDeps;
-  mcpTools: () => readonly McpSchemaView[];
+  mcpTools: (servers: McpServers) => readonly McpSchemaView[];
   now?: () => string;
   newMessageId?: () => string;
   signal?: AbortSignal;
@@ -172,7 +173,7 @@ export function describeTool(character: string, ctx: RunToolContext, args: Opera
   });
 
   if (tool.startsWith("mcp__")) {
-    const mcpTools = ctx.mcpTools();
+    const mcpTools = ctx.mcpTools(ctx.config.app.mcp);
     const def = mcpTools.find((t) => t.full_name === tool);
     if (def === undefined) throw invalidRequest(unknownMcpTool(tool, mcpTools));
     return seen(
@@ -194,7 +195,7 @@ export async function runTool(
   args: OperationInput<"run_tool">,
 ): Promise<ToolRunReport> {
   const request = parseRunToolArgs(args);
-  const resolved = resolveTool(request.tool, ctx.config, ctx.mcpTools());
+  const resolved = resolveTool(request.tool, ctx.config, ctx.mcpTools(ctx.config.app.mcp));
   const input = { ...request.input, ...coercePairs(request.pairs, resolved.schema) };
 
   const frames: ServerMessage[] = [];

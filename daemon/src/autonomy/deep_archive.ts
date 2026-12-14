@@ -41,7 +41,7 @@ export function deepArchiveNotification(
 }
 
 export interface DeepArchiveDeps extends PostArchiveDeps {
-  notify?: (title: string, body: string) => void;
+  notify?: (character: string, title: string, body: string) => void;
   now?: () => string;
   newId?: () => string;
 }
@@ -128,7 +128,7 @@ async function archiveIdle(
   await reloadAndApplyDeferred(character, deps, "Deep-idle archive");
 
   const { title, body } = deepArchiveNotification(character, archivable);
-  deps.notify?.(title, body);
+  deps.notify?.(character, title, body);
 
   shoreLog.info(
     `shore: deep-idle archive complete for ${character} (archivable=${archivable}, tail=${tail})`,

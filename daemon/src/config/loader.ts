@@ -29,7 +29,7 @@ import {
 import { prepareDotenv } from "./dotenv.ts";
 import { rustTrim } from "./duration.ts";
 import { catalogFromSections, findModel, readModelConfigFields, CatalogError, type ModelCatalog } from "./models.ts";
-import { credentialBudgets, isCredentialBudget, markCredentialBudget, ProviderRegistry, ProviderRegistryError } from "./providers.ts";
+import { credentialBudgets, isCredentialBudget, loginProviderName, markCredentialBudget, ProviderRegistry, ProviderRegistryError } from "./providers.ts";
 import { renderStarterConfig } from "./starter.ts";
 
 export type TomlTable = Record<string, unknown>;
@@ -274,6 +274,22 @@ export interface LoadedConfig {
   rawTable: TomlTable | undefined;
   files?: string[];
   adoptEnvironment?: () => void;
+  mainOnly?: { file: string; keys: string[] };
+}
+
+function settingPaths(prefix: string, value: unknown): string[] {
+  if (!isTable(value)) return [prefix];
+  return Object.entries(value).flatMap(([key, inner]) => settingPaths(`${prefix}.${key}`, inner));
+}
+
+export function mainConfigOnlySettings(overlay: TomlTable, providers: ProviderRegistry): string[] {
+  const found = overlay["daemon"] === undefined ? [] : settingPaths("daemon", overlay["daemon"]);
+  const login = loginProviderName(providers);
+  const entry = login === undefined ? undefined : sectionTable(sectionTable(overlay["providers"])?.[login]);
+  for (const key of ["keys", "pin"]) {
+    if (entry?.[key] !== undefined) found.push(`providers.${login ?? ""}.${key}`);
+  }
+  return found;
 }
 
 function checkSource(table: TomlTable, source: string): void {
@@ -367,7 +383,16 @@ export function loadCharacterConfig(
   deepMerge(merged, overlay);
   const loaded = parseConfigTable(merged, global.dirs, onWarn, [...(global.files ?? []), path]);
   scopeOverlayBudgetsToCharacter(loaded.app.budgets, overlay, characterName);
+  const mainOnly = mainConfigOnlySettings(overlay, loaded.providers);
+  if (mainOnly.length > 0) {
+    loaded.mainOnly = { file: path, keys: mainOnly };
+    onWarn(mainOnlyWarning(loaded.mainOnly), []);
+  }
   return loaded;
+}
+
+export function mainOnlyWarning(mainOnly: { file: string; keys: readonly string[] }): string {
+  return `${mainOnly.file} sets ${mainOnly.keys.join(", ")}, which only the main config.toml can set, so there ${mainOnly.keys.length === 1 ? "it does" : "they do"} nothing`;
 }
 
 function scopeOverlayBudgetsToCharacter(

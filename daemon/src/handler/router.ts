@@ -118,7 +118,7 @@ export type RegenChoice =
   | { readonly kind: "with_reason"; readonly reason?: string; readonly tags: readonly string[] };
 
 export interface HandlerNotifier {
-  notify(event: "error", title: string, body: string): void;
+  notify(character: string, event: "error", title: string, body: string): void;
 }
 
 export interface MessageHandlerDeps {
@@ -607,7 +607,7 @@ export class MessageHandler {
             error: sendError instanceof Error ? sendError.message : String(sendError),
           });
         }
-        this.#deps.notifier.notify("error", `Shore - ${charName}`, message);
+        this.#deps.notifier.notify(charName, "error", `Shore - ${charName}`, message);
       } finally {
         if (this.#generations.get(scope) === generation) this.#generations.delete(scope);
         await this.#finishRequest(meta, rid, generation.outcome ?? (failure === undefined ? "completed" : "failed"), failure);

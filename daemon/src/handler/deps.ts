@@ -43,12 +43,9 @@ import { commandCatalogue } from "../commands/registry.ts";
 import { changesState, operationPolicy } from "../operations/policy.ts";
 import {
   applySubscriptionProviders,
-  mcpConfigView,
   sharedToolDeps,
   type ShoreRuntime,
 } from "../runtime.ts";
-import { McpRegistry } from "../tools/mcp_registry.ts";
-import { pluginsDir } from "../config/dirs.ts";
 import { historyMessage, type HandshakeProvider } from "../swp/handshake.ts";
 import type { SessionRouter } from "../swp/session.ts";
 import { deferEditTo } from "../tools/dispatch.ts";
@@ -97,10 +94,7 @@ export function buildGenerationDeps(a: GenerationAssembly): GenerationDeps {
     notifier: runtime.notifier,
     diagnostics: a.diagnostics,
     emitEvent: a.emitEvent,
-    mcpRegistry: {
-      toolDefsFiltered: (patterns) => runtime.mcp.current.toolDefsFiltered(patterns),
-      ...runtime.mcp.callView(),
-    },
+    mcpRegistry: runtime.mcp,
     compaction: chatCompactionRunner(a),
     threadTitles: titles,
     newlyCrossedUsageBudgetWarnings: usageBudgetWarnings(ledgerPath, usage, a.now),
@@ -189,7 +183,7 @@ export function chatCompactionRunner(a: GenerationAssembly): GenerationDeps["com
   const runner = compactionRunner({
     ...(a.env === undefined ? {} : { env: a.env }),
     cache: runtime.cache,
-    rebuild: { mcpRegistry: runtime.mcp.current },
+    rebuild: { mcpRegistry: runtime.mcp },
     tools: runtimeToolDeps(a),
   });
   return {
@@ -204,7 +198,7 @@ export function labelNewSegments(a: GenerationAssembly): { stop: () => void; set
     config: runtime.registry.globalConfig(),
     generate: compactionGenerate({
       providers: a.providers,
-      config: runtime.config,
+      config: (character) => runtime.registry.effectiveConfig(character),
       ...(a.env === undefined ? {} : { env: a.env }),
     }),
     ...(a.env === undefined ? {} : { env: a.env }),
@@ -218,7 +212,7 @@ export function nameNewThreads(a: GenerationAssembly): ThreadTitles {
     config: (character) => runtime.registry.effectiveConfig(character),
     generate: compactionGenerate({
       providers: a.providers,
-      config: runtime.config,
+      config: (character) => runtime.registry.effectiveConfig(character),
       env: a.env,
     }),
     label: async (character, thread, label) => {
@@ -407,7 +401,7 @@ function configRuntime(a: CommandAssembly): ConfigRuntime {
       runtime.cache.invalidate(character, "prompt_reload");
       void runtime.cache
         .reprimeFromDisk(character, runtime.config.dirs.data, runtime.registry.effectiveConfig(character), {
-          mcpRegistry: runtime.mcp.current,
+          mcpRegistry: runtime.mcp,
           ...(a.env === undefined ? {} : { env: a.env }),
         })
         .catch((e: unknown) => {
@@ -476,32 +470,7 @@ export async function applyReloadedConfig(
 }
 
 async function reconnectMcpIfChanged(a: CommandAssembly, config: LoadedConfig): Promise<void> {
-  const servers = mcpConfigView(config, a.env ?? process.env);
-  if (a.runtime.mcp.current.matchesConfig(servers)) return;
-
-  const next = await McpRegistry.fromConfig(
-    servers,
-    pluginsDir(config.dirs.data),
-    a.runtime.connectMcp,
-    undefined,
-    {
-      onToolsChanged: async (registry) => {
-        if (a.runtime.mcp.current !== registry) return;
-        await a.runtime.refreshMcpCaches(registry);
-      },
-    },
-  );
-
-  if (Object.keys(servers).length > 0 && next.connectedServers() === 0) {
-    shoreLog.error(
-      "shore: [mcp] reload connected none of the configured servers; " +
-        "keeping the running ones",
-    );
-    await next.shutdown();
-    return;
-  }
-
-  await a.runtime.mcp.replace(next).shutdown();
+  if (!await a.runtime.reconnectMcp()) return;
   await repointCachedRequests(a, config, "mcp_reload");
   shoreLog.info("shore: [mcp] changed; reconnected servers and swapped the tool surface");
 }
@@ -519,7 +488,7 @@ async function repointCachedRequests(
         character,
         config.dirs.data,
         runtime.registry.effectiveConfig(character),
-        { mcpRegistry: runtime.mcp.current, ...(a.env === undefined ? {} : { env: a.env }) },
+        { mcpRegistry: runtime.mcp, ...(a.env === undefined ? {} : { env: a.env }) },
       );
     } catch (e) {
       shoreLog.warn(`shore: keepalive reprime failed for ${character}: ${String(e)}`);
@@ -648,13 +617,13 @@ function commandDeps(a: CommandAssembly): CommandDeps {
       },
       label: compactionGenerate({
         providers: a.providers,
-        config: runtime.config,
+        config: (character) => runtime.registry.effectiveConfig(character),
         ...(a.env === undefined ? {} : { env: a.env }),
       }, { foreground: true }),
       repoint: async (character, config) => {
         runtime.cache.invalidate(character, "compaction");
         await runtime.cache.reprimeFromDisk(character, config.dirs.data, config, {
-          mcpRegistry: runtime.mcp.current,
+          mcpRegistry: runtime.mcp,
           ...(a.env === undefined ? {} : { env: a.env }),
         });
       },
@@ -662,7 +631,7 @@ function commandDeps(a: CommandAssembly): CommandDeps {
     keepalive: {
       keepalive: runtime.keepalive,
       lastRequest: runtime.cache,
-      rebuild: { mcpRegistry: runtime.mcp.current, ...(a.env === undefined ? {} : { env: a.env }) },
+      rebuild: { mcpRegistry: runtime.mcp, ...(a.env === undefined ? {} : { env: a.env }) },
     },
     activate: {
       register: async (character, config) => {
@@ -673,9 +642,9 @@ function commandDeps(a: CommandAssembly): CommandDeps {
     },
     runTool: {
       tools: (charName, turn) => chatToolDeps(a, charName, turn),
-      mcpTools: () => runtime.mcp.current.allTools(),
+      mcpTools: (servers) => runtime.mcp.tools(servers),
     },
-    mcpStatus: () => runtime.mcp.current.serverStatus(),
+    mcpStatus: (servers) => runtime.mcp.serverStatus(servers),
     ...(a.running === undefined ? {} : { running: a.running }),
     ...(a.emitEvent === undefined ? {} : {
       threadsChanged: (character: string, thread: string) => a.emitEvent?.({ type: "threads_changed", character, thread }),

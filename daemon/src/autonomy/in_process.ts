@@ -19,7 +19,7 @@ export interface InProcessExecutorDeps {
   cache: LastRequestCache;
   rebuild: RebuildDeps;
   alarms?: AlarmClock;
-  notifyCompactionComplete?: (title: string, body: string) => void;
+  notifyCompactionComplete?: (character: string, title: string, body: string) => void;
   beginForeground?: () => () => void;
   runActivity?: <T>(run: () => Promise<T>) => Promise<T>;
 }
@@ -68,13 +68,16 @@ export type CompactionGenerate = (
   character: string,
 ) => Promise<GenerateResponse>;
 
-export function compactionGenerate(deps: GenerateDeps, { foreground = false }: { foreground?: boolean } = {}): CompactionGenerate {
+export type CharacterGenerateDeps = Omit<GenerateDeps, "config"> & { config: (character: string) => LoadedConfig };
+
+export function compactionGenerate(deps: CharacterGenerateDeps, { foreground = false }: { foreground?: boolean } = {}): CompactionGenerate {
   return async (request, model, character) => {
-    labelAccountedCall(request, deps.config, character, "label", foreground);
+    const config = deps.config(character);
+    labelAccountedCall(request, config, character, "label", foreground);
     const { response, fallbacks } = await generateViaStream(
       request,
       { providerKey: model.provider_key, apiKeyEnv: model.api_key_env },
-      deps,
+      { ...deps, config },
       {},
     );
     for (const event of fallbacks) {

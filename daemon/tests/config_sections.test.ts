@@ -103,7 +103,7 @@ test("the browser listener's address is checked only while it is on, and image s
   expect(await outcomeOf(load("[images]\nquality = 0\n"))).toThrow(/^images\.quality is 0; it must be from 1 to 100$/);
 });
 
-test("[daemon] holds the web listener, on by default, and the cache forensics switch; a change to it or to [notifications] needs a restart", async () => {
+test("[daemon] holds the web listener, on by default, and the cache forensics switch; a change to it needs a restart, and one to [notifications] doesn't", async () => {
   const root = await mkdtemp(testTmp("shore-config-sections-"));
   const loaded = async (toml: string) => {
     await writeFile(join(root, "config.toml"), toml);
@@ -124,7 +124,7 @@ test("[daemon] holds the web listener, on by default, and the cache forensics sw
 
   expect(restartRequiredChanges(plain, plain)).toEqual([]);
   expect(restartRequiredChanges(plain, set)).toEqual(["[daemon]"]);
-  expect(restartRequiredChanges(plain, await loaded('[notifications]\ntopic = "shore"\n'))).toEqual(["[notifications]"]);
+  expect(restartRequiredChanges(plain, await loaded('[notifications]\ntopic = "shore"\n'))).toEqual([]);
   expect(restartRequiredChanges(plain, await loaded('[marks]\nlike_tags = ["funny"]\n'))).toEqual([]);
 });
 
