@@ -37,6 +37,38 @@ test("sending clears the message box at once and regenerating replaces the reply
   await check();
 });
 
+test("a streaming reply's header is as tall as a finished one's, with its label as plain text beside the name", async ({ page }) => {
+  const check = await watchPage(page);
+  await signIn(page);
+  await createCharacter(page, "lumen");
+  await send(page, "Answer once, then hold regenerations");
+  const settled = page.locator("article.message.assistant:not(.streaming)");
+  const streaming = page.locator("article.message.assistant.streaming");
+  const label = streaming.getByText("responding…", { exact: true });
+  const headerHeight = async (reply: Locator) => (await reply.locator(".message-meta").boundingBox())?.height;
+  for (const [layout, size] of [["desktop", { width: 1440, height: 1000 }], ["mobile", { width: 390, height: 844 }]] as const) {
+    await page.setViewportSize(size);
+    await expect(page.locator(".shell")).toHaveAttribute("data-layout", layout);
+    const finished = await headerHeight(settled);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await settled.hover();
+    await settled.getByRole("button", { name: "Regenerate", exact: true }).click();
+    await page.setViewportSize(size);
+    await expect(page.locator(".shell")).toHaveAttribute("data-layout", layout);
+    await expect(label).toBeVisible();
+    expect(await headerHeight(streaming)).toBe(finished);
+    await expect(label).toHaveCSS("border-top-width", "0px");
+    await expect(label).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    const name = await streaming.locator(".message-name").boundingBox();
+    const beside = await label.boundingBox();
+    expect(beside?.x).toBeCloseTo((name?.x ?? 0) + (name?.width ?? 0) + 8, 0);
+    expect(beside?.width).toBeLessThan(100);
+    await page.getByRole("button", { name: "Stop", exact: true }).click();
+    await expect(streaming).toHaveCount(0);
+  }
+  await check();
+});
+
 test("a message whose reply was stopped can be edited and then answered from the browser", async ({ page }) => {
   const check = await watchPage(page);
   await signIn(page);

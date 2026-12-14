@@ -221,6 +221,10 @@
   min-height: 20px;
 }
 
+.shell[data-layout="mobile"] .message-meta {
+  min-height: calc(var(--touch) - 16px);
+}
+
 .message-name {
   font-size: calc(14.5px * var(--font-scale));
   font-weight: 600;
@@ -1889,24 +1893,6 @@ button.swipe-count:hover:not(:disabled) {
   font: inherit;
   text-decoration: underline;
   text-underline-offset: 2px;
-}
-
-.responding {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: min(var(--content-width), calc(100% - 2 * var(--gutter)));
-  margin: 0 auto 6px;
-  padding: 6px 6px 6px 12px;
-  border: 1px solid var(--accent-line);
-  border-radius: var(--radius-md);
-  background: var(--accent-soft);
-  color: var(--text-2);
-  font-size: var(--text-sm);
-}
-
-.shell[data-layout="mobile"] .responding {
-  width: 100%;
 }
 
 .tag-link {
