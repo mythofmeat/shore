@@ -704,6 +704,7 @@ button.sidebar-search:hover {
 }
 
 .shell[data-layout="mobile"] .topbar-thread {
+  max-width: 100%;
   color: var(--text-3);
   font-size: var(--text-sm);
 }

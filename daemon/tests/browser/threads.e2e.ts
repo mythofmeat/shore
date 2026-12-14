@@ -377,6 +377,29 @@ test("the context chip sits in the top bar without widening it, at the largest t
   await finish();
 });
 
+test("the longest project name leaves the project page's top bar in order: its button keeps inside the bar and clear of the names, which end in an ellipsis, and on a phone it says only New thread", async ({ page }) => {
+  const check = await watchPage(page);
+  await signIn(page);
+  await createCharacter(page, "wren");
+  const name = "An extraordinarily long project name for the garden, its beds and all its paths!";
+  await createProject(page, name);
+  const button = page.getByRole("button", { name: `New thread in ${name}`, exact: true });
+  for (const [width, words] of [[1440, `New thread in ${name}`], [880, `New thread in ${name}`], [390, "New thread"], [320, "New thread"]] as const) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(page.locator(".shell")).toHaveAttribute("data-layout", width > 860 ? "desktop" : "mobile");
+    await expect(button).toHaveText(words);
+    const bar = await edgesOf(page.locator(".pg .topbar"));
+    const action = await edgesOf(button);
+    expect(action.right, `the button ends inside the bar at ${String(width)}`).toBeLessThanOrEqual(bar.right);
+    for (const shown of [".topbar-name", ".topbar-thread"]) {
+      const text = await edgesOf(page.locator(`.pg ${shown}`));
+      expect(text.right - text.left, `${shown} shows at ${String(width)}`).toBeGreaterThan(20);
+      expect(text.right, `${shown} ends before the button at ${String(width)}`).toBeLessThanOrEqual(action.left);
+    }
+  }
+  await check();
+});
+
 test("New thread opens an empty page where its model can be chosen, and the first message there makes the thread on that model, opens it with the reply, and the thread is named from that message", async ({ page }) => {
   const finish = await watchPage(page);
   await signIn(page);

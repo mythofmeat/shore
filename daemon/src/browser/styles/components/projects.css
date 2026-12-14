@@ -9,7 +9,21 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  max-width: 50%;
   margin-left: auto;
+}
+
+.pg-actions .button {
+  min-width: 0;
+}
+
+.pg-actions svg {
+  flex-shrink: 0;
+}
+
+.pg-action-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pg-scroll {

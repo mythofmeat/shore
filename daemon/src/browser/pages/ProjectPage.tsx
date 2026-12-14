@@ -84,7 +84,7 @@ export function ProjectPage({ frame, id }: { frame: Frame; id: string }) {
     return on ? `Archived ${project.name}` : `Unarchived ${project.name}`;
   });
   return <Page frame={frame} label={project.name} crumbs={[...(project.folder === undefined ? [] : [{ label: project.folder }]), { label: project.name }]} actions={archived ? undefined
-    : <button type="button" className="button primary small" disabled={!ready} onClick={() => navigate({ view: "new", project: project.id })}><Icon name="plus" size={15} />New thread in {project.name}</button>}>
+    : <button type="button" className="button primary small" aria-label={`New thread in ${project.name}`} disabled={!ready} onClick={() => navigate({ view: "new", project: project.id })}><Icon name="plus" size={15} /><span className="pg-action-label">{frame.mobile ? "New thread" : `New thread in ${project.name}`}</span></button>}>
     <PageTitle icon="folder" title={project.name} action={archived ? undefined : <button type="button" className="button small" disabled={!ready} onClick={() => setEditing(true)}><Icon name="edit" size={14} />Edit project</button>}>Started {shortDay(project.created_at, now)}{project.created_by === "character" ? ` by ${character}` : ""}.{project.chat_model === undefined ? "" : ` Its threads use ${shortModel(project.chat_model)} unless they have a model of their own.`}{archived ? " Archived: its threads stay as they are." : ""}</PageTitle>
     <div className="pg-grid">
       <div>
