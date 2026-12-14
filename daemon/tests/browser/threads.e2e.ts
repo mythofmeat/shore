@@ -184,14 +184,14 @@ test("another character's unread replies light the header's chevron, count besid
 
   const switcher = page.getByRole("dialog", { name: "Command palette" });
   await page.getByRole("button", { name: /^Find a thread or command/ }).click();
-  await expect(switcher.getByRole("option").first()).toHaveText(/^Open quiet.*kestrel$/);
+  await expect(switcher.getByRole("option").first()).toHaveText(/^quiet.*kestrel$/);
   await page.keyboard.press("Enter");
   await expect(page.locator(".topbar-thread")).toHaveText("quiet");
   await expect(page).toHaveURL(/\/workspace\/kestrel\/quiet$/);
   await expect(page).toHaveTitle("(1) quiet · kestrel");
   await expect(lit, "the unread are the open character's own now").toHaveCount(0);
   await page.getByRole("button", { name: /^Find a thread or command/ }).click();
-  await expect(switcher.getByRole("option").first()).toHaveText(/^Open main.*wren$/);
+  await expect(switcher.getByRole("option").first()).toHaveText(/^main.*wren$/);
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/workspace\/wren\/main$/);
   await expect(lit).toHaveText("(unread messages from other characters)");

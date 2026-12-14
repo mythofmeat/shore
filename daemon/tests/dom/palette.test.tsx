@@ -31,6 +31,8 @@ async function palette(state: ChromeSnapshot, closed: () => void = () => {}) {
     labels: () => options().map(label),
     picked: () => options().filter((item) => item.getAttribute("aria-selected") === "true").map(label),
     lit: () => options().filter((item) => item.classList.contains("on")).map(label),
+    sections: () => [...view.host.querySelectorAll("[role=listbox] > [role=group]")].map((group) => [group.getAttribute("aria-label"), group.querySelector(".palette-heading")?.textContent ?? null, group.querySelectorAll("[role=option]").length] as const),
+    row: (text: string) => options().filter((item) => label(item) === text).map((item) => ({ detail: item.querySelector(".palette-detail")?.textContent, keys: item.querySelector("kbd")?.textContent ?? null })),
     empty: () => view.host.querySelector(".picker-empty")?.textContent,
     search: async (query: string) => { await type(search(), query); },
     press: async (key: string) => {
@@ -64,41 +66,41 @@ test("the palette opens on everything with its first entry picked and small icon
   const view = await palette(await chrome());
   await settle();
   expect(view.checked()).toEqual([["Everything", "true"], ["Shortcuts", "false"], ["Settings keys", "false"]]);
-  expect(view.labels().slice(3, 7), "the threads come before the commands, and Activity and Archived after the threads").toEqual(["Open Activity", "Open Archived", "New thread", "New project…"]);
-  expect([view.picked(), view.lit()]).toEqual([["Open lamp-a"], ["Open lamp-a"]]);
+  expect(view.labels().slice(0, 5), "the threads come before the commands").toEqual(["lamp-a", "lamp-b", "lamp-c", "New thread", "Another take"]);
+  expect([view.picked(), view.lit()]).toEqual([["lamp-a"], ["lamp-a"]]);
   expect([...view.host.querySelectorAll(".picker-search svg, [role=option] svg")].map((icon) => icon.getAttribute("width")).filter((width) => width !== "16")).toEqual([]);
   expect(asked(since, "config_schema")).toEqual([]);
   await view.search("zzz");
   expect([view.labels(), view.empty()]).toEqual([[], "Nothing matches."]);
 });
 
-test("Open Activity and Open Archived say what is there and open their pages, a project opens its own, and with no character none is offered", async () => {
+test("Activity and Archived say what is there and open their pages, a project opens its own, and with no character none is offered", async () => {
   const { navigate } = await import("../../src/browser/app/route.ts");
   app.restores.push(() => { navigate({ view: "chat" }); });
   let closed = 0;
   const projects = [{ id: "stories", name: "Stories", files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user" as const, history: [] }, { id: "old", name: "Old", files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user" as const, history: [], archived: "2026-11-02T00:00:00Z" }];
   const view = await palette(await chrome({ projects }), () => { closed += 1; });
   const detail = (label: string) => [...view.host.querySelectorAll("[role=option]")].find((item) => item.querySelector(".palette-label")?.textContent === label)?.querySelector(".palette-detail")?.textContent;
-  expect([detail("Open Activity"), detail("Open Archived"), detail("Stories"), detail("Old")]).toEqual(["ada · alarms and wakes", "ada · archived threads and projects", "Project", undefined]);
-  await view.choose("Open Activity");
+  expect([detail("Activity"), detail("Archived"), detail("Stories"), detail("Old")]).toEqual(["ada · alarms and wakes", "ada · archived threads and projects", "Project", undefined]);
+  await view.choose("Activity");
   expect([location.hash, closed]).toEqual(["#activity", 1]);
-  await view.choose("Open Archived");
+  await view.choose("Archived");
   expect([location.hash, closed]).toEqual(["#archived", 2]);
   await view.choose("Stories");
   expect([location.hash, closed]).toEqual(["#project/stories", 3]);
   await view.rerender(await chrome({ character: null, thread: null, threads: [] }));
-  expect(view.labels().filter((label) => ["Open Activity", "Open Archived", "Stories"].includes(label))).toEqual([]);
+  expect(view.labels().filter((label) => ["Activity", "Archived", "Stories"].includes(label))).toEqual([]);
 });
 
-test("with nothing typed the threads come first: the one visited before this one, then the rest newest first and archived last, each with its unread count, and not the open one", async () => {
+test("with nothing typed the threads come first: the one visited before this one, then the rest newest first, each with its unread count, and neither the open one nor the archived", async () => {
   const { noteVisit } = await import("../../src/browser/app/recent.ts");
   noteVisit("ada", "lamp-c");
   noteVisit("ada", "story");
   const threads = [HOME, { ...lamp("a"), last_active: "2026-11-05T00:00:00Z", unread: 3 }, { ...lamp("b"), last_active: "2026-11-09T00:00:00Z" }, lamp("c"), { ...lamp("d"), archived: "2026-11-10T00:00:00Z", last_active: "2026-11-11T00:00:00Z" }];
   const view = await palette(await chrome({ threads }));
-  expect(view.labels().slice(0, 6)).toEqual(["Open lamp-c", "Open lamp-b", "Open lamp-a", "Open lamp-d", "Open Activity", "Open Archived"]);
-  const shown = [...view.host.querySelectorAll("[role=option]")].slice(0, 4).map((item) => [item.querySelector(".sidebar-unread [aria-hidden]")?.textContent ?? null, item.querySelector(".palette-detail")?.textContent]);
-  expect(shown).toEqual([[null, "ada"], [null, "ada"], ["3", "ada"], [null, "ada · archived"]]);
+  expect(view.labels().slice(0, 4)).toEqual(["lamp-c", "lamp-b", "lamp-a", "New thread"]);
+  const shown = [...view.host.querySelectorAll("[role=option]")].slice(0, 3).map((item) => [item.querySelector(".sidebar-unread [aria-hidden]")?.textContent ?? null, item.querySelector(".palette-detail")?.textContent]);
+  expect(shown).toEqual([[null, "ada"], [null, "ada"], ["3", "ada"]]);
   expect(view.host.querySelectorAll("[role=option] .sidebar-unread"), "only threads with unread replies count them").toHaveLength(1);
   await view.rerender(await chrome({ threads: [HOME, { ...lamp("a"), unread: 1 }] }));
   expect([...view.host.querySelectorAll("[role=option] .sidebar-unread [aria-hidden]")].map((badge) => badge.textContent)).toEqual(["1"]);
@@ -124,9 +126,9 @@ test("other characters' threads are listed under their names, the visit before f
   const bo = [{ ...HOME, id: "main", current: false }, { ...lamp("x"), id: "rowing", last_active: "2026-11-20T00:00:00Z", unread: 2 }, { ...lamp("y"), id: "shelf" }];
   const view = await palette(await chrome({ allThreads: [{ character: "ada", threads: [HOME] }, { character: "bo", threads: bo }] }));
   const rows = () => [...view.host.querySelectorAll("[role=option]")].slice(0, 3).map((item) => [item.querySelector(".palette-label")?.textContent, item.querySelector(".palette-detail")?.textContent, item.querySelector(".sidebar-unread [aria-hidden]")?.textContent ?? null]);
-  expect(rows()).toEqual([["Open shelf", "bo", null], ["Open rowing", "bo", "2"], ["Open lamp-a", "ada", null]]);
+  expect(rows()).toEqual([["shelf", "bo", null], ["rowing", "bo", "2"], ["lamp-a", "ada", null]]);
   const since = app.socket().sent.length;
-  await view.choose("Open rowing");
+  await view.choose("rowing");
   await settle();
   expect(app.sent(since).filter((request) => String(request["name"]).startsWith("switch_")).map((request) => [request["name"], request["args"]])).toEqual([
     ["switch_character", { name: "bo", thread: "rowing" }],
@@ -155,14 +157,102 @@ test("Another take from the palette opens its dialog in the chat, and isn't offe
 test("a thread is found by its name or its label", async () => {
   const view = await palette(await chrome({ threads: [HOME, { ...lamp("a"), label: "Harbour lights" }, lamp("b")] }));
   await view.search("lamp-a");
-  expect(view.labels()).toEqual(["Open Harbour lights"]);
+  expect(view.labels()).toEqual(["Harbour lights"]);
   await view.search("harbour");
-  expect(view.labels()).toEqual(["Open Harbour lights"]);
+  expect(view.labels()).toEqual(["Harbour lights"]);
 });
 
-test("the palette shows at most sixty commands", async () => {
-  const many = Array.from({ length: 60 }, (_, index) => lamp(String(index)));
+test("typing archive puts archiving the open thread first, over the archived threads and the page that lists them", async () => {
+  const { THREAD_DIALOG_EVENT } = await import("../../src/browser/app/intents.ts");
+  const heard: unknown[] = [];
+  const hear = (event: Event) => { heard.push((event as CustomEvent).detail); };
+  addEventListener(THREAD_DIALOG_EVENT, hear);
+  app.restores.push(() => { removeEventListener(THREAD_DIALOG_EVENT, hear); });
+  const view = await palette(await chrome({ threads: [HOME, { ...lamp("a"), archived: "2026-11-10T00:00:00Z" }, { ...lamp("b"), label: "The archive" }] }));
+  for (const query of ["arch", "archive", "Archive t", "delete"]) {
+    await view.search(query);
+    expect(view.picked(), query).toEqual(["Archive thread"]);
+  }
+  await view.search("archive");
+  expect(view.labels()).toEqual(["Archive thread", "The archive", "Archived", "lamp-a"]);
+  expect([view.row("Archive thread"), view.row("lamp-a")]).toEqual([[{ detail: "Thread", keys: null }], [{ detail: "ada · archived", keys: null }]]);
+  await view.press("Enter");
+  expect(heard).toEqual([{ kind: "archive", thread: "story" }]);
+});
+
+test("a search finds the open thread too and says it is open, finds settings pages by what is on them, and shows its results as one list", async () => {
+  const view = await palette(await chrome());
+  expect(view.labels()).not.toContain("story");
+  await view.search("story");
+  expect([view.labels(), view.row("story")]).toEqual([["story"], [{ detail: "ada · open now", keys: null }]]);
+  await view.search("dark");
+  expect(view.labels()).toEqual(["Appearance"]);
+  await view.search("lamp");
+  expect(view.sections()).toEqual([["Results", null, 3]]);
+});
+
+test("with nothing typed the commands are under headings, after no more than six threads, and the ones with a shortcut show its first key", async () => {
+  localStorage.setItem("shore.key-bindings", JSON.stringify({ "new-thread": ["Alt+N", "Alt+M"], settings: [] }));
+  app.restores.push(() => { localStorage.clear(); });
+  const view = await palette(await chrome({ threads: [HOME, ...["a", "b", "c", "d", "e", "f", "g"].map(lamp)] }));
+  expect(view.sections().map(([name, heading]) => [name, heading])).toEqual(["Recent threads", "Thread", "Pages and projects", "Characters", "Settings"].map((name) => [name, name]));
+  expect(view.sections()[0]?.[2]).toBe(6);
+  expect([view.row("New thread"), view.row("Settings"), view.row("Keyboard shortcuts"), view.row("Rename thread")]).toEqual([
+    [{ detail: "", keys: "Alt N" }], [{ detail: "Where you left them", keys: null }], [{ detail: "Settings · Chat", keys: "?" }], [{ detail: "", keys: null }],
+  ]);
+});
+
+test("Settings opens the page last looked at", async () => {
+  const { navigate } = await import("../../src/browser/app/route.ts");
+  app.restores.push(() => { navigate({ view: "chat" }); localStorage.clear(); });
+  navigate({ view: "settings", page: "usage" });
+  navigate({ view: "chat" });
+  const view = await palette(await chrome());
+  await view.search("settings");
+  expect(view.picked()).toEqual(["Settings"]);
+  await view.press("Enter");
+  expect(location.hash).toBe("#settings/usage");
+});
+
+test("the open thread can be pinned, unpinned and unarchived, and an archived one offers nothing that writes to it or files it", async () => {
+  const writes = ["Another take", "Choose a model", "Change reasoning effort", "Rename thread", "Move thread to a project", "Pin thread", "Unpin thread", "Archive thread", "Add system message", "Unarchive thread"];
+  const view = await palette(await chrome());
+  const offered = () => view.labels().filter((label) => writes.includes(label));
+  expect(offered()).toEqual(["Another take", "Choose a model", "Change reasoning effort", "Rename thread", "Move thread to a project", "Pin thread", "Archive thread", "Add system message"]);
+  const since = app.socket().sent.length;
+  await view.choose("Pin thread");
+  await view.rerender(await chrome({ threads: [{ ...HOME, pinned: "2026-11-03T00:00:00Z" }, ...LAMPS] }));
+  expect(offered()).toContain("Unpin thread");
+  await view.choose("Unpin thread");
+  expect(asked(since, "thread_pin")).toEqual([{ name: "story", pinned: true }, { name: "story", pinned: false }]);
+  await view.rerender(await chrome({ threads: [{ ...HOME, archived: "2026-11-03T00:00:00Z" }, ...LAMPS] }));
+  expect(offered()).toEqual(["Unarchive thread"]);
+  expect(view.labels().slice(3, 9)).toEqual(["New thread", "Unarchive thread", "Compact this thread", "Fork thread", "Thread settings", "Images"]);
+  await view.choose("Unarchive thread");
+  expect(asked(since, "unarchive_thread")).toEqual([{ name: "story" }]);
+  await view.rerender(await chrome({ thread: null }));
+  expect(offered(), "with no thread open there is none to file").toEqual(["Another take", "Choose a model", "Change reasoning effort", "Add system message"]);
+});
+
+test("pressing a scope leaves the search box its focus, and a new search scrolls back to its first result", async () => {
+  const scrolled = watchScrolling();
+  const view = await palette(await chrome());
+  const press = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+  await acting(() => { button(view.host, "Shortcuts")?.dispatchEvent(press); });
+  expect(press.defaultPrevented).toBe(true);
+  scrolled.length = 0;
+  await view.search("lamp");
+  expect(scrolled).toEqual([["lamp-a", { block: "nearest" }]]);
+  await view.search("new thread");
+  scrolled.length = 0;
+  await view.scope("Shortcuts");
+  expect(scrolled).toEqual([["New thread", { block: "nearest" }]]);
+});
+
+test("a search shows at most sixty results", async () => {
+  const many = Array.from({ length: 61 }, (_, index) => lamp(String(index)));
   const view = await palette(await chrome({ threads: [HOME, ...many] }));
+  await view.search("lamp");
   expect(view.labels()).toHaveLength(60);
 });
 
@@ -180,28 +270,28 @@ test("typing, the pointer and the arrow keys pick a command, the pick stays put 
   await view.point(2);
   expect(view.picked()).toEqual(view.labels().slice(2, 3));
   await view.search("lamp");
-  expect(view.labels()).toEqual(["Open lamp-a", "Open lamp-b", "Open lamp-c"]);
-  expect(view.picked()).toEqual(["Open lamp-a"]);
+  expect(view.labels()).toEqual(["lamp-a", "lamp-b", "lamp-c"]);
+  expect(view.picked()).toEqual(["lamp-a"]);
 
   expect(await view.press("ArrowDown")).toBe(true);
-  expect([view.picked(), view.lit()]).toEqual([["Open lamp-b"], ["Open lamp-b"]]);
-  expect(scrolled.at(-1)).toEqual(["Open lamp-b", { block: "nearest" }]);
+  expect([view.picked(), view.lit()]).toEqual([["lamp-b"], ["lamp-b"]]);
+  expect(scrolled.at(-1)).toEqual(["lamp-b", { block: "nearest" }]);
   await view.press("ArrowDown");
   await view.press("ArrowDown");
-  expect(view.picked()).toEqual(["Open lamp-c"]);
+  expect(view.picked()).toEqual(["lamp-c"]);
   await view.rerender({ ...state, threads: [HOME, ...LAMPS, lamp("d")] });
-  expect(view.picked()).toEqual(["Open lamp-c"]);
+  expect(view.picked()).toEqual(["lamp-c"]);
 
   expect(await view.press("ArrowUp")).toBe(true);
-  expect(view.picked()).toEqual(["Open lamp-b"]);
+  expect(view.picked()).toEqual(["lamp-b"]);
   await view.press("ArrowUp");
   await view.press("ArrowUp");
-  expect(view.picked()).toEqual(["Open lamp-a"]);
+  expect(view.picked()).toEqual(["lamp-a"]);
 
   await view.point(3);
-  expect(view.picked()).toEqual(["Open lamp-d"]);
+  expect(view.picked()).toEqual(["lamp-d"]);
   await view.rerender({ ...state, threads: [HOME, lamp("a")] });
-  expect([view.labels(), view.picked()]).toEqual([["Open lamp-a"], ["Open lamp-a"]]);
+  expect([view.labels(), view.picked()]).toEqual([["lamp-a"], ["lamp-a"]]);
   expect(closed).toBe(0);
 
   navigate({ view: "settings", page: "models" });

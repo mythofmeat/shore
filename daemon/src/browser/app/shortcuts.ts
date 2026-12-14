@@ -169,11 +169,3 @@ export function adjacent<T>(items: readonly T[], current: T | undefined, step: n
   const index = current === undefined ? -1 : items.indexOf(current);
   return items[(index + step + items.length) % items.length];
 }
-
-export function paletteMatches(commands: readonly { label: string; detail?: string; keywords?: string }[], query: string): number[] {
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  return commands.flatMap((command, index) => {
-    const text = `${command.label} ${command.detail ?? ""} ${command.keywords ?? ""}`.toLowerCase();
-    return words.every((word) => text.includes(word)) ? [index] : [];
-  });
-}

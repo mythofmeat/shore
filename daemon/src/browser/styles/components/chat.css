@@ -1419,6 +1419,10 @@ button.chip:hover {
   margin: 0;
 }
 
+.dialog-body > .picker-search {
+  flex: none;
+}
+
 .check {
   display: inline-flex;
   align-items: center;
@@ -1650,6 +1654,25 @@ button.swipe-count:hover:not(:disabled) {
   padding: 0 8px;
 }
 
+.command-list {
+  height: min(440px, 55dvh);
+}
+
+.palette-heading {
+  margin: 12px 10px 4px;
+  color: var(--text-3);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.command-list > :first-child > .palette-heading {
+  margin-top: 0;
+}
+
+.palette-heading + .palette-item {
+  scroll-margin-top: 36px;
+}
+
 .palette-item {
   display: flex;
   align-items: center;
@@ -1686,6 +1709,25 @@ button.swipe-count:hover:not(:disabled) {
   color: var(--text-3);
   font-size: var(--text-sm);
   white-space: nowrap;
+}
+
+.palette-item .palette-detail {
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.palette-item.on .palette-detail,
+.character-pick.on .palette-detail {
+  color: var(--text-2);
+}
+
+.palette-item kbd {
+  flex-shrink: 0;
+}
+
+.shell[data-layout="mobile"] .palette-item kbd {
+  display: none;
 }
 
 .gallery-grid {

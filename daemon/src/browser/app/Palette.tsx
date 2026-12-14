@@ -2,18 +2,53 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { Dialog } from "../ui/controls.tsx";
 import { Icon, type IconName } from "../ui/icons.tsx";
-import { readOnlyThread, threadsByCharacter } from "../sidebar/order.ts";
-import { threadLabel } from "../sidebar/order.ts";
+import { pinThread, unarchiveThread } from "../chat/actions.ts";
+import { readOnlyThread, threadLabel, threadsByCharacter } from "../sidebar/order.ts";
 import { UnreadBadge } from "../sidebar/ThreadRow.tsx";
-import { previousVisit, switcherThreads } from "./recent.ts";
-import { openConversationDialog, openEffortMenu, openThreadDialog, requestConfigSearch } from "./intents.ts";
-import { navigate, SETTINGS_PAGES } from "./route.ts";
-import { chordText, currentBindings, paletteMatches, shortcutRows } from "./shortcuts.ts";
+import { previousVisit, recentThreads, switcherThreads, type SwitcherThread } from "./recent.ts";
+import { openConversationDialog, openEffortMenu, openThreadDialog, requestConfigSearch, type ThreadDialogKind } from "./intents.ts";
+import { paletteMatches } from "./palette_search.ts";
+import { navigate, openSettings, SETTINGS_PAGES, type SettingsPage } from "./route.ts";
+import { chordParts, chordText, currentBindings, shortcutRows, type ShortcutId } from "./shortcuts.ts";
 import { enterSends, perform, workspace } from "./state.ts";
 
 export type PaletteScope = "full" | "shortcuts" | "config";
-interface Command { id: string; label: string; detail?: string; keywords?: string; unread?: number; icon: IconName; group: string; run: () => void }
+interface Command { id: string; label: string; detail?: string; keywords?: string; keys?: string | undefined; unread?: number; icon: IconName; group: string; run: () => void }
 
+const RECENT = 6;
+const MOST = 60;
+
+const THREAD_DIALOGS: Readonly<Record<ThreadDialogKind, Pick<Command, "label" | "icon" | "keywords">>> = {
+  rename: { label: "Rename thread", icon: "edit", keywords: "name title label" },
+  move: { label: "Move thread to a project", icon: "move", keywords: "folder file" },
+  archive: { label: "Archive thread", icon: "archive", keywords: "delete remove close" },
+  fork: { label: "Fork thread", icon: "branch", keywords: "branch copy duplicate" },
+  settings: { label: "Thread settings", icon: "settings", keywords: "options" },
+};
+
+const DIALOGS = {
+  take: { label: "Another take", icon: "shuffle", keywords: "regenerate retry redo reroll" },
+  model: { label: "Choose a model", icon: "chat", keywords: "change switch" },
+  compact: { label: "Compact this thread", icon: "compact", keywords: "context handover summarize shorten" },
+  gallery: { label: "Images", icon: "image", keywords: "pictures photos gallery" },
+  system: { label: "Add system message", icon: "info", keywords: "note instruction" },
+} as const satisfies Readonly<Record<string, Pick<Command, "label" | "icon" | "keywords">>>;
+
+const PAGE_KEYWORDS: Readonly<Partial<Record<SettingsPage, string>>> = {
+  appearance: "theme dark light text font size notifications push",
+  keyboard: "keys bindings hotkeys vim enter",
+  providers: "api key",
+  usage: "cost spending money tokens limits",
+  configuration: "config options",
+  devices: "password sign in out qr automation key",
+  diagnostics: "errors requests health",
+  texts: "prompts",
+  export: "backup restore",
+};
+
+function rowsOf(commands: readonly Command[]): { command: Command; index: number }[] {
+  return commands.map((command, index) => ({ command, index }));
+}
 
 export function Palette({ state, close, newThread, newProject, newCharacter, openCharacters, initialScope = "full" }: { state: ChromeSnapshot; close: () => void; newThread: () => void; newProject: () => void; newCharacter: () => void; openCharacters: () => void; initialScope?: PaletteScope }) {
   const [scope, setScope] = useState<PaletteScope>(initialScope);
@@ -25,49 +60,72 @@ export function Palette({ state, close, newThread, newProject, newCharacter, ope
     if (scope !== "config" || keys.length > 0 || state.status !== "ready") return;
     workspace.actions.run("config_schema", {}).then((result) => setKeys(result.schema.filter((entry) => entry.settable && !entry.key.includes("<")).map((entry) => entry.key))).catch(() => setKeys([]));
   }, [scope, keys.length, state.status]);
-  const commands = useMemo<Command[]>(() => {
+  const { browsed, searched } = useMemo<{ browsed: Command[]; searched: Command[] }>(() => {
     const run = (work: () => void) => () => { close(); work(); };
-    if (scope === "shortcuts") return shortcutRows(currentBindings(), enterSends()).map((item, index) => ({ id: `shortcut:${String(index)}`, label: item.description, detail: item.keys.length === 0 ? "No key" : item.keys.map((chord) => chordText(chord)).join(", "), icon: "info", group: item.where, run: run(() => navigate({ view: "settings", page: "keyboard" })) }));
-    if (scope === "config") return keys.map((key) => ({ id: `config:${key}`, label: key, icon: "settings", group: "Settings keys", run: run(() => { requestConfigSearch(key); navigate({ view: "settings", page: "configuration" }); }) }));
+    const same = (commands: Command[]) => ({ browsed: commands, searched: commands });
+    const bindings = currentBindings();
+    if (scope === "shortcuts") return same(shortcutRows(bindings, enterSends()).map((item, index) => ({ id: `shortcut:${String(index)}`, label: item.description, detail: item.keys.length === 0 ? "No key" : item.keys.map((chord) => chordText(chord)).join(", "), icon: "info", group: item.where, run: run(() => navigate({ view: "settings", page: "keyboard" })) })));
+    if (scope === "config") return same(keys.map((key) => ({ id: `config:${key}`, label: key, icon: "settings", group: "Settings keys", run: run(() => { requestConfigSearch(key); navigate({ view: "settings", page: "configuration" }); }) })));
+    const keysFor = (id: ShortcutId) => bindings[id][0];
     const current = state.thread;
     const openThread = state.threads.find((thread) => thread.id === current);
-    const threads = switcherThreads(threadsByCharacter(state), { character: state.character, thread: current }, previousVisit(state.character, current)).map(({ character, thread }) => ({
-      id: `thread:${JSON.stringify([character, thread.id])}`, label: `Open ${threadLabel(thread)}`, detail: thread.archived === undefined ? character : `${character} · archived`, keywords: thread.id, unread: thread.unread ?? 0,
-      icon: "chat" as const, group: "Threads", run: run(() => { navigate({ view: "chat" }); perform(() => workspace.openThreadIn(character, thread.id)); }),
-    }));
-    const conversation = state.character === null ? [] : [
-      { id: "new-thread", label: "New thread", icon: "plus" as const, group: "Thread", run: run(newThread) },
-      { id: "new-project", label: "New project…", icon: "folder" as const, group: "Thread", run: run(newProject) },
-      ...(current === null ? [] : (["settings", "rename", "move", "fork", "archive"] as const).map((kind) => ({
-        id: `thread-dialog:${kind}`, icon: "chat" as const, group: "Thread", run: run(() => { navigate({ view: "chat" }); openThreadDialog(kind, current); }),
-        label: { settings: "Thread settings", rename: "Rename thread", move: "Move thread to a project", fork: "Fork thread", archive: "Archive thread" }[kind],
-      }))),
-      ...([...(readOnlyThread(openThread) ? [] : ["take"] as const), "system", "compact", "gallery", "model"] as const).map((name) => ({
-        id: `dialog:${name}`, icon: "chat" as const, group: "Thread", run: run(() => { navigate({ view: "chat" }); requestAnimationFrame(() => openConversationDialog(name)); }),
-        label: { take: "Another take", system: "Add system message", compact: "Compact this thread", gallery: "Images", model: "Choose a model" }[name],
-      })),
-      { id: "effort", label: "Change reasoning effort", icon: "chat" as const, group: "Thread", run: run(() => { navigate({ view: "chat" }); requestAnimationFrame(openEffortMenu); }) },
+    const readOnly = readOnlyThread(openThread);
+    const previous = previousVisit(state.character, current);
+    const threadCommand = ({ character, thread }: SwitcherThread, note?: string): Command => ({
+      id: `thread:${JSON.stringify([character, thread.id])}`, label: threadLabel(thread), detail: note === undefined ? character : `${character} · ${note}`, keywords: `${thread.id} open thread`, unread: thread.unread ?? 0,
+      icon: readOnlyThread(thread) ? "archive" : "chat", group: "Recent threads", run: run(() => { navigate({ view: "chat" }); perform(() => workspace.openThreadIn(character, thread.id)); }),
+    });
+    const listed = ({ character, thread }: SwitcherThread) => threadCommand({ character, thread }, readOnlyThread(thread) ? "archived" : undefined);
+    const others = switcherThreads(threadsByCharacter(state), { character: state.character, thread: current }, previous);
+    const here = openThread === undefined || state.character === null ? [] : [threadCommand({ character: state.character, thread: openThread }, "open now")];
+    const threadDialog = (kind: ThreadDialogKind, thread: string): Command => ({ ...THREAD_DIALOGS[kind], id: `thread-dialog:${kind}`, group: "Thread", run: run(() => { navigate({ view: "chat" }); openThreadDialog(kind, thread); }) });
+    const dialog = (name: keyof typeof DIALOGS): Command => ({ ...DIALOGS[name], id: `dialog:${name}`, group: "Thread", run: run(() => { navigate({ view: "chat" }); requestAnimationFrame(() => openConversationDialog(name)); }) });
+    const filing: Command[] = openThread === undefined ? [] : readOnly
+      ? [{ id: "unarchive", label: "Unarchive thread", keywords: "restore", icon: "unarchive", group: "Thread", run: run(() => void unarchiveThread(openThread)) }]
+      : [
+        threadDialog("rename", openThread.id),
+        threadDialog("move", openThread.id),
+        { id: "pin", label: openThread.pinned === undefined ? "Pin thread" : "Unpin thread", keywords: "favorite", icon: "pin", group: "Thread", run: run(() => void pinThread(openThread, openThread.pinned === undefined)) },
+        threadDialog("archive", openThread.id),
+      ];
+    const conversation: Command[] = state.character === null ? [] : [
+      { id: "new-thread", label: "New thread", keywords: "start create chat", keys: keysFor("new-thread"), icon: "plus", group: "Thread", run: run(newThread) },
+      ...(readOnly ? [] : [
+        dialog("take"),
+        dialog("model"),
+        { id: "effort", label: "Change reasoning effort", keywords: "thinking", icon: "settings" as const, group: "Thread", run: run(() => { navigate({ view: "chat" }); requestAnimationFrame(openEffortMenu); }) },
+      ]),
+      ...filing,
+      dialog("compact"),
+      ...(current === null ? [] : [threadDialog("fork", current), threadDialog("settings", current)]),
+      dialog("gallery"),
+      ...(readOnly ? [] : [dialog("system")]),
     ];
-    const pages = state.character === null ? [] : [
-      { id: "activity", label: "Open Activity", detail: `${state.character} · alarms and wakes`, icon: "activity" as const, group: "Threads", run: run(() => navigate({ view: "activity" })) },
-      { id: "archived", label: "Open Archived", detail: `${state.character} · archived threads and projects`, icon: "archive" as const, group: "Threads", run: run(() => navigate({ view: "archived" })) },
-      ...state.projects.filter((project) => project.archived === undefined).map((project) => ({ id: `project:${project.id}`, label: project.name, detail: project.folder === undefined ? "Project" : `Project in ${project.folder}`, icon: "folder" as const, group: "Threads", run: run(() => navigate({ view: "project", id: project.id })) })),
+    const pages: Command[] = state.character === null ? [] : [
+      { id: "activity", label: "Activity", detail: `${state.character} · alarms and wakes`, keywords: "open", icon: "activity", group: "Pages and projects", run: run(() => navigate({ view: "activity" })) },
+      { id: "archived", label: "Archived", detail: `${state.character} · archived threads and projects`, keywords: "open", icon: "archive", group: "Pages and projects", run: run(() => navigate({ view: "archived" })) },
+      { id: "new-project", label: "New project…", keywords: "start create", icon: "plus", group: "Pages and projects", run: run(newProject) },
+      ...state.projects.filter((project) => project.archived === undefined).map((project) => ({ id: `project:${project.id}`, label: project.name, detail: project.folder === undefined ? "Project" : `Project in ${project.folder}`, keywords: "open", icon: "folder" as const, group: "Pages and projects", run: run(() => navigate({ view: "project", id: project.id })) })),
     ];
-    return [
-      ...threads,
-      ...pages,
-      ...conversation,
-      ...state.characters.map((character) => ({ id: `character:${character.name}`, label: `Go to ${character.name}`, icon: "person" as const, group: "Characters", run: run(() => { navigate({ view: "chat" }); perform(() => workspace.openCharacter(character.name)); }) })),
+    const characters: Command[] = [
+      ...state.characters.map((character) => ({ id: `character:${character.name}`, label: `Go to ${character.name}`, keywords: "open switch", icon: "person" as const, group: "Characters", run: run(() => { navigate({ view: "chat" }); perform(() => workspace.openCharacter(character.name)); }) })),
       { id: "all-characters", label: "All characters", detail: "Characters · pin and search", icon: "people", group: "Characters", run: run(openCharacters) },
-      { id: "new-character", label: "New character", icon: "plus", group: "Characters", run: run(newCharacter) },
-      ...SETTINGS_PAGES.map((page) => ({ id: `settings:${page.id}`, label: page.label, detail: `Settings · ${page.group}`, icon: "settings" as const, group: "Settings", run: run(() => navigate({ view: "settings", page: page.id })) })),
+      { id: "new-character", label: "New character", keywords: "start create", icon: "plus", group: "Characters", run: run(newCharacter) },
     ];
+    const settings: Command[] = [
+      { id: "settings", label: "Settings", detail: "Where you left them", keywords: "open preferences options", keys: keysFor("settings"), icon: "settings", group: "Settings", run: run(openSettings) },
+      ...SETTINGS_PAGES.map((page) => ({ id: `settings:${page.id}`, label: page.label, detail: `Settings · ${page.group}`, keywords: PAGE_KEYWORDS[page.id] ?? "", keys: page.id === "keyboard" ? keysFor("help") : undefined, icon: "settings" as const, group: "Settings", run: run(() => navigate({ view: "settings", page: page.id })) })),
+    ];
+    const commands = [...conversation, ...pages, ...characters, ...settings];
+    return { browsed: [...recentThreads(others, previous, RECENT).map(listed), ...commands], searched: [...commands, ...others.map(listed), ...here] };
   }, [scope, keys, state.characters, state.threads, state.allThreads, state.character, state.thread, state.projects, close, newThread, newProject, newCharacter, openCharacters]);
-  const visible = paletteMatches(commands, query).map((index) => commands[index]).filter((item): item is Command => item !== undefined).slice(0, 60);
+  const searching = query.trim() !== "";
+  const visible = searching ? paletteMatches(searched, query).slice(0, MOST).flatMap((index) => searched[index] ?? []) : browsed;
+  const groups = searching ? [["Results", rowsOf(visible)] as const] : [...Map.groupBy(rowsOf(visible), ({ command }) => command.group)];
   const current = Math.min(active, Math.max(visible.length - 1, 0));
-  useEffect(() => { list.current?.querySelector(`[data-index="${String(current)}"]`)?.scrollIntoView({ block: "nearest" }); }, [current]);
+  useEffect(() => { list.current?.querySelector(`[data-index="${String(current)}"]`)?.scrollIntoView({ block: "nearest" }); }, [current, query, scope]);
   return <Dialog title="Command palette" close={close} wide>
-    <div className="segmented" role="radiogroup" aria-label="Search">
+    <div className="segmented" role="radiogroup" aria-label="Search" onMouseDown={(event) => event.preventDefault()}>
       {([["full", "Everything"], ["shortcuts", "Shortcuts"], ["config", "Settings keys"]] as const).map(([id, label]) => <button key={id} type="button" role="radio" aria-checked={scope === id} onClick={() => { setScope(id); setActive(0); }}>{label}</button>)}
     </div>
     <label className="sidebar-search picker-search"><Icon name="search" size={16} /><input type="search" data-autofocus aria-label="Search commands" placeholder="Type a thread, command, character or setting" value={query}
@@ -77,10 +135,14 @@ export function Palette({ state, close, newThread, newProject, newCharacter, ope
         if (event.key === "ArrowUp") { event.preventDefault(); setActive(Math.max(current - 1, 0)); }
         if (event.key === "Enter") { event.preventDefault(); visible[current]?.run(); }
       }} /></label>
-    <div className="palette-list" role="listbox" aria-label="Commands" ref={list}>
-      {visible.length === 0 ? <p className="picker-empty">{scope === "config" && keys.length === 0 ? "Loading settings…" : "Nothing matches."}</p> : visible.map((command, index) => <button key={command.id} type="button" role="option" data-index={index} aria-selected={index === current} className={`palette-item ${index === current ? "on" : ""}`} onMouseMove={() => setActive(index)} onClick={command.run}>
-        <Icon name={command.icon} size={16} /><span className="palette-label">{command.label}</span>{command.unread !== undefined && command.unread > 0 ? <UnreadBadge count={command.unread} /> : null}<span className="palette-detail">{command.detail ?? command.group}</span>
-      </button>)}
+    <div className="palette-list command-list" role="listbox" aria-label="Commands" ref={list}>
+      {visible.length === 0 ? <p className="picker-empty">{scope === "config" && keys.length === 0 ? "Loading settings…" : "Nothing matches."}</p> : groups.map(([name, rows]) => <div key={name} role="group" aria-label={name}>
+        {groups.length === 1 ? null : <div className="palette-heading" aria-hidden="true">{name}</div>}
+        {rows.map(({ command, index }) => <button key={command.id} type="button" role="option" data-index={index} aria-selected={index === current} className={`palette-item ${index === current ? "on" : ""}`} onMouseMove={() => setActive(index)} onClick={command.run}>
+          <Icon name={command.icon} size={16} /><span className="palette-label">{command.label}</span>{command.unread !== undefined && command.unread > 0 ? <UnreadBadge count={command.unread} /> : null}<span className="palette-detail">{command.detail ?? (searching ? command.group : "")}</span>
+          {command.keys === undefined ? null : <kbd>{chordParts(command.keys).join(" ")}</kbd>}
+        </button>)}
+      </div>)}
     </div>
   </Dialog>;
 }

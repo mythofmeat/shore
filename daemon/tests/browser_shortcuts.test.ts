@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { ACTIONS, DEFAULT_BINDINGS, KEY_BINDINGS_KEY, adjacent, assign, bindingsFrom, boxAction, chordOf, chordParts, chordText, currentBindings, globalAction, keyLabel, nextUnread, paletteMatches, parseChord, refusal, shortcutRows, storedBindings, type Bindings, type KeyInput, type ShortcutRow } from "../src/browser/app/shortcuts.ts";
+import { ACTIONS, DEFAULT_BINDINGS, KEY_BINDINGS_KEY, adjacent, assign, bindingsFrom, boxAction, chordOf, chordParts, chordText, currentBindings, globalAction, keyLabel, nextUnread, parseChord, refusal, shortcutRows, storedBindings, type Bindings, type KeyInput, type ShortcutRow } from "../src/browser/app/shortcuts.ts";
 
 const key = (pressed: string, modifiers: Partial<Omit<KeyInput, "key">> = {}): KeyInput =>
   ({ key: pressed, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...modifiers });
@@ -280,16 +280,5 @@ describe("moving between threads", () => {
     } finally {
       if (platform === undefined) Reflect.deleteProperty(navigator, "platform"); else Object.defineProperty(navigator, "platform", platform);
     }
-  });
-});
-
-describe("the command palette", () => {
-  test("lists every command whose label or detail holds all the words typed, in any case", () => {
-    const commands = [{ label: "New thread" }, { label: "Open settings", detail: "Appearance and keys" }, { label: "Rename thread", detail: "Give it a name" }];
-    expect(paletteMatches(commands, "")).toEqual([0, 1, 2]);
-    expect(paletteMatches(commands, "  THREAD ")).toEqual([0, 2]);
-    expect(paletteMatches(commands, "thread name")).toEqual([2]);
-    expect(paletteMatches(commands, "keys settings")).toEqual([1]);
-    expect(paletteMatches(commands, "nothing")).toEqual([]);
   });
 });

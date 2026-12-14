@@ -41,6 +41,12 @@ for (const theme of ["default", "fog"]) {
     await createCharacter(page, "wren");
     await send(page, "hello there");
     await check("chat");
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(page.getByRole("dialog", { name: "Command palette" })).toBeVisible();
+    await check("command palette");
+    await page.getByLabel("Search commands").fill("thread");
+    await check("command palette results");
+    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Thread options" }).click();
     await page.getByRole("menuitem", { name: "Compact…" }).click();
     const compacting = page.getByRole("dialog", { name: "Compact this thread" });
