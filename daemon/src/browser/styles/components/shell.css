@@ -24,6 +24,7 @@
 }
 
 .sidebar {
+  position: relative;
   width: var(--sidebar-width);
   flex-shrink: 0;
   display: flex;
@@ -31,6 +32,48 @@
   padding: 14px 12px;
   background: var(--bg-sidebar);
   border-right: 1px solid var(--line);
+}
+
+.sidebar-resizer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.sidebar-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 3px;
+  background: transparent;
+  transition: background-color 120ms var(--ease);
+}
+
+.sidebar-resizer:hover::after {
+  background: var(--line-3);
+  transition-delay: 150ms;
+}
+
+.sidebar-resizer:focus-visible {
+  outline: none;
+}
+
+.sidebar-resizer:focus-visible::after,
+.shell[data-resizing] .sidebar-resizer::after {
+  background: var(--accent-line);
+  transition-delay: 0ms;
+}
+
+.shell[data-resizing] {
+  cursor: col-resize;
+  user-select: none;
 }
 
 .shell[data-layout="mobile"] .sidebar {

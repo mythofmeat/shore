@@ -11,7 +11,8 @@ import { ProjectDialog, ProjectPage } from "../pages/ProjectPage.tsx";
 import { CharacterPicker } from "../sidebar/CharacterPicker.tsx";
 import { NewCharacterDialog } from "../sidebar/dialogs.tsx";
 import { Toasts, toasts } from "../ui/toast.tsx";
-import { useEscape, useMediaQuery, useStoredFlag, useWindowFocused } from "../ui/hooks.ts";
+import { useEscape, useMediaQuery, useStoredFlag, useStoredText, useWindowFocused } from "../ui/hooks.ts";
+import { chosenWidth, SIDEBAR_WIDTH_KEY, SidebarResizer, widthStyle } from "../sidebar/width.tsx";
 import { ThreadDialogs } from "../chat/thread_dialogs.tsx";
 import { THREAD_DIALOG_EVENT, type ThreadDialogRequest } from "./intents.ts";
 import { Palette } from "./Palette.tsx";
@@ -34,6 +35,8 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
   const route = useRoute();
   const mobile = useMediaQuery("(max-width: 860px)");
   const [expanded, setExpanded] = useStoredFlag("shore.sidebar", true);
+  const [storedWidth, setStoredWidth] = useStoredText(SIDEBAR_WIDTH_KEY, () => "");
+  const width = chosenWidth(storedWidth);
   const [drawer, setDrawer] = useState(false);
   const [dialog, setDialog] = useState<"character" | "characters" | "project" | "palette" | null>(null);
   const [threadDialog, setThreadDialog] = useState<ThreadDialogRequest | null>(null);
@@ -98,9 +101,10 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
     addEventListener("keydown", handler);
     return () => removeEventListener("keydown", handler);
   });
-  return <div className="shell" data-sidebar={open ? "open" : "closed"} data-layout={mobile ? "mobile" : "desktop"}>
+  return <div className="shell" data-sidebar={open ? "open" : "closed"} data-layout={mobile ? "mobile" : "desktop"} style={mobile ? undefined : widthStyle(width)}>
     {mobile && drawer ? <button type="button" className="scrim" aria-label="Close sidebar" tabIndex={-1} onClick={closeDrawer} /> : null}
-    {open ? <Sidebar state={state} mobile={mobile} close={closeDrawer} collapse={() => setExpanded(false)} newCharacter={() => setDialog("character")} newThread={newThread} newProject={newProject} openSwitcher={() => setDialog("palette")} openCharacters={() => setDialog("characters")} /> : null}
+    {open ? <Sidebar state={state} mobile={mobile} close={closeDrawer} collapse={() => setExpanded(false)} newCharacter={() => setDialog("character")} newThread={newThread} newProject={newProject} openSwitcher={() => setDialog("palette")} openCharacters={() => setDialog("characters")}
+      resizer={mobile ? null : <SidebarResizer chosen={width} choose={(next) => { setStoredWidth(next === undefined ? "" : String(next)); }} />} /> : null}
     <div className="main">
       {route.view === "settings" ? <Settings state={state} page={route.page} sidebarOpen={open} toggleSidebar={toggle} />
         : route.view === "activity" ? <ActivityPage frame={frame} />

@@ -191,7 +191,7 @@ const EVERYWHERE = {
   "shore.view.v1.timestamps": "off", "shore.view.v1.thinking": "off", "shore.view.v1.tools": "off",
   "shore.view.v1.images": "off", "shore.view.v1.metadata": "on", "shore.view.v1.usage": "always", "shore.view.v1.budget": "pace", "shore.view.v1.notes": "off",
 };
-const PER_BROWSER = { "shore.notify": "true", "shore.sidebar": "false", "shore.settings-page": "usage" };
+const PER_BROWSER = { "shore.notify": "true", "shore.sidebar": "false", "shore.sidebar-width": "320", "shore.settings-page": "usage" };
 
 describe("which project folders are open", () => {
   const storage = (raw: string | null) => {

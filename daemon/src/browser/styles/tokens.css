@@ -5,7 +5,7 @@
   --radius-md: 12px;
   --radius-lg: 14px;
   --radius-pill: 999px;
-  --sidebar-width: 272px;
+  --sidebar-width: clamp(272px, 16vw + 80px, 380px);
   --drawer-width: min(308px, 86vw);
   --content-width: 800px;
   --topbar-height: 58px;

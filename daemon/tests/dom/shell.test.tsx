@@ -91,6 +91,23 @@ test("on a wide screen the sidebar shows until it is collapsed or hidden, and th
   expect(view.layout()).toEqual(["desktop", "closed", false, false]);
 });
 
+test("on a wide screen the sidebar is as wide as was chosen at its edge, kept for this browser, and the narrow screen's drawer has no edge to drag", async () => {
+  localStorage.setItem("shore.sidebar-width", "400");
+  const size = screen(false);
+  const view = await shell();
+  const root = () => view.host.querySelector<HTMLElement>(".shell");
+  const edge = () => view.host.querySelector<HTMLElement>("aside.sidebar > .sidebar-resizer");
+  expect([root()?.style.getPropertyValue("--sidebar-width"), edge()?.getAttribute("aria-valuenow")]).toEqual(["min(400px, max(240px, 100vw - 560px))", "400"]);
+  await acting(() => { edge()?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true })); });
+  expect([localStorage.getItem("shore.sidebar-width"), root()?.style.getPropertyValue("--sidebar-width")]).toEqual(["384", "min(384px, max(240px, 100vw - 560px))"]);
+  await acting(() => { edge()?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); });
+  expect([localStorage.getItem("shore.sidebar-width"), root()?.style.getPropertyValue("--sidebar-width")], "back to fitting the window").toEqual(["", ""]);
+  localStorage.setItem("shore.sidebar-width", "300");
+  await size.set(true);
+  await press("\\", MOD);
+  expect([view.layout(), root()?.style.getPropertyValue("--sidebar-width"), present(view.host.querySelector(".sidebar-resizer"))]).toEqual([["mobile", "open", true, true], "", false]);
+});
+
 test("on a narrow screen the sidebar is a drawer that the scrim, Escape, another thread or a wider screen closes", async () => {
   const size = screen(true);
   const view = await shell();

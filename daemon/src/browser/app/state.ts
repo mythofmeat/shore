@@ -15,6 +15,7 @@ import { followStoredWrites, readStored, storedChanged } from "../stored.ts";
 import { FontSizeStore, FONT_SIZE_STORAGE_KEY, type FontSizeId } from "../font_size.ts";
 import { ThemeStore, THEME_STORAGE_KEY, type ThemeId } from "../theme.ts";
 import { LAST_PAGE_KEY, navigate } from "./route.ts";
+import { SIDEBAR_WIDTH_KEY } from "../sidebar/width.tsx";
 import { KEY_BINDINGS_KEY } from "./shortcuts.ts";
 import { toasts } from "../ui/toast.tsx";
 import { Workspace, type ChromeSnapshot, type WorkspaceSnapshot } from "../workspace.ts";
@@ -52,7 +53,7 @@ const OPEN_FOLDERS_KEY = "shore.projects.open-folders";
 
 export const kept = new KeptSettings(browserStorage(), {
   everywhere: [THEME_STORAGE_KEY, FONT_SIZE_STORAGE_KEY, STREAM_KEY, ENTER_SENDS_KEY, VIM_MODE_KEY, KEY_BINDINGS_KEY, PINNED_CHARACTERS_KEY, OPEN_FOLDERS_KEY, ...VIEW_KEYS.map((key) => `${PREFERENCE_STORAGE_KEY}.${key}`)],
-  perBrowser: [NOTIFY_KEY, SIDEBAR_KEY, LAST_PAGE_KEY],
+  perBrowser: [NOTIFY_KEY, SIDEBAR_KEY, SIDEBAR_WIDTH_KEY, LAST_PAGE_KEY],
 }, daemonSettings, () => workspace.connection.status === "ready", reloadStored);
 followStoredWrites(kept.wrote);
 export const themes = new ThemeStore(kept);

@@ -125,8 +125,8 @@ function ConnectionStatus({ status }: { status: ChromeSnapshot["status"] }) {
   return <span className="connection" data-tone={tone} title={text}><span className="connection-dot" />{text}</span>;
 }
 
-export function Sidebar({ state, mobile, close, collapse, newCharacter, newThread, newProject, openSwitcher, openCharacters }: {
-  state: ChromeSnapshot; mobile: boolean; close: () => void; collapse: () => void; newCharacter: () => void; newThread: () => void; newProject: (folder?: string) => void; openSwitcher: () => void; openCharacters: () => void;
+export function Sidebar({ state, mobile, close, collapse, newCharacter, newThread, newProject, openSwitcher, openCharacters, resizer = null }: {
+  state: ChromeSnapshot; mobile: boolean; close: () => void; collapse: () => void; newCharacter: () => void; newThread: () => void; newProject: (folder?: string) => void; openSwitcher: () => void; openCharacters: () => void; resizer?: ReactNode;
 }) {
   useActiveRequests();
   const [bindings] = useKeyBindings();
@@ -164,5 +164,6 @@ export function Sidebar({ state, mobile, close, collapse, newCharacter, newThrea
       <button type="button" className="sidebar-item" onClick={() => { openSettings(); if (mobile) close(); }}><Icon name="settings" /><span className="sidebar-name">Settings</span></button>
       <ConnectionStatus status={state.status} />
     </div>
+    {resizer}
   </aside>;
 }
