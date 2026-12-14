@@ -10,10 +10,10 @@ import { acting, click, mount, type } from "./dom.ts";
 const app = useApp();
 const settle = async () => { await acting(() => Bun.sleep(5)); };
 
-const HOME: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, home: true, current: true };
-const SIDE: ThreadView = { id: "side", label: "By the lamp", created_at: "2026-11-02T00:00:00Z", compaction: true, home: false, current: false };
-const LAMP: ThreadView = { id: "lamp", created_at: "2026-11-03T00:00:00Z", compaction: true, home: false, current: false, project: "old" };
-const GONE: ThreadView = { id: "gone", created_at: "2026-11-03T00:00:00Z", compaction: true, home: false, current: false, archived: "2026-11-04T00:00:00Z" };
+const HOME: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, current: true };
+const SIDE: ThreadView = { id: "side", label: "By the lamp", created_at: "2026-11-02T00:00:00Z", compaction: true, current: false };
+const LAMP: ThreadView = { id: "lamp", created_at: "2026-11-03T00:00:00Z", compaction: true, current: false, project: "old" };
+const GONE: ThreadView = { id: "gone", created_at: "2026-11-03T00:00:00Z", compaction: true, current: false, archived: "2026-11-04T00:00:00Z" };
 const project = (id: string, name: string, archived?: string): ProjectView => ({ id, name, files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user", history: [], ...(archived === undefined ? {} : { archived }) });
 const PROJECTS = [project("stories", "Stories"), project("work", "Work"), project("old", "Old", "2026-11-05T00:00:00Z")];
 
@@ -51,20 +51,14 @@ async function threadDialog(kind: "archive" | "rename" | "move", thread: string,
   return await dialog((close) => <ThreadDialogs state={state} request={{ kind, thread }} close={close} />);
 }
 
-test("archiving a thread says whether Shore moves to the home thread, or that another thread becomes home, then archives it, fetches the threads again and says so", async () => {
+test("archiving a thread says that Shore switches to the most recently active of the others when it is the open one, then archives it, fetches the threads again and says so", async () => {
   const toasts = await toastSpy();
   app.answer((request) => request["name"] === "archive_thread" ? LISTING : undefined);
   const elsewhere = await threadDialog("archive", "side", await chrome());
   expect(elsewhere.text()).toBe("The thread moves to Archived. ada no longer sees it in its overview, and its messages stay searchable.");
   await elsewhere.unmount();
-  const home = await threadDialog("archive", "story", await chrome({ thread: "side" }));
-  expect(home.text()).toBe("The thread moves to Archived, and the most recently active of the others becomes home. ada no longer sees it in its overview, and its messages stay searchable.");
-  await home.unmount();
-  const homeHere = await threadDialog("archive", "story", await chrome({ thread: "story" }));
-  expect(homeHere.text()).toBe("The thread moves to Archived, and Shore switches to the most recently active of the others, which becomes home. ada no longer sees it in its overview, and its messages stay searchable.");
-  await homeHere.unmount();
   const here = await threadDialog("archive", "side", await chrome({ thread: "side" }));
-  expect([here.title(), here.text(), submit()?.className]).toEqual(["Archive “By the lamp”?", "The thread moves to Archived and Shore switches to the home thread. ada no longer sees it in its overview, and its messages stay searchable.", "button danger"]);
+  expect([here.title(), here.text(), submit()?.className]).toEqual(["Archive “By the lamp”?", "The thread moves to Archived, and Shore switches to the most recently active of the others. ada no longer sees it in its overview, and its messages stay searchable.", "button danger"]);
   const since = app.socket().sent.length;
   await click(submit());
   await settle();

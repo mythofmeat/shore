@@ -129,7 +129,7 @@ const message = (rid: string | null, text: string, stream: boolean): ClientMessa
 });
 
 describe("archiving the thread a session is on", () => {
-  test("a session that leaves for another thread while home loads stays where it went", async () => {
+  test("a session that leaves for another thread while the one it was moved to loads stays where it went", async () => {
     const router = new SessionRouter();
     const frames = new Map<number, ServerMessage[]>();
     for (const id of [1, 2]) {
@@ -139,7 +139,7 @@ describe("archiving the thread a session is on", () => {
     }
     const context = {
       character: "ada", sessionId: 1, rid: "archive", router,
-      runtime: { homeThread: () => "main", warmThread: () => undefined, threadsChanged: () => {} },
+      runtime: { latestThread: () => "main", warmThread: () => undefined, threadsChanged: () => {} },
       handshake: {
         history: () => {
           router.setSelectedThread(2, "other");
@@ -158,7 +158,7 @@ describe("archiving the thread a session is on", () => {
 });
 
 describe("switching character", () => {
-  test("answers with the character's model, opens no thread without a selection, and opens its home thread when no thread is asked for", async () => {
+  test("answers with the character's model, opens no thread without a selection, and opens the one it is shown when no thread is asked for", async () => {
     const router = new SessionRouter();
     const frames = new Map<number, ServerMessage[]>();
     registerTestSession(router, frames, 1);
@@ -168,11 +168,11 @@ describe("switching character", () => {
     const refreshed: unknown[][] = [];
     const context = {
       character: "ada", sessionId: 1, rid: "switch", router,
-      runtime: { homeThread: () => "main", refreshCachedRequest: (...args: unknown[]) => { refreshed.push(args); } },
+      runtime: { latestThread: () => "main", warmThread: () => undefined, refreshCachedRequest: (...args: unknown[]) => { refreshed.push(args); } },
       handshake: {
         history: (character: string, thread?: string) => {
           asked.push([character, thread]);
-          return Promise.resolve({ messages: [], previousSegment: null, config: { active_model: "pinned" }, selectedCharacter: character, selectedThread: thread ?? null, revision: 1 });
+          return Promise.resolve({ messages: [], previousSegment: null, config: { active_model: "pinned" }, selectedCharacter: character, selectedThread: thread ?? "main", revision: 1 });
         },
       },
     } as unknown as DispatchContext;
@@ -180,9 +180,9 @@ describe("switching character", () => {
     expect(await afterCommand("switch_character", { name: "ada" }, { changed: true }, context), "a result with no character selects nothing").toEqual({ changed: true });
     expect([router.characterFor(1), router.threadFor(1), asked]).toEqual(["bo", "notes", []]);
     expect(await afterCommand("switch_character", undefined, { character: "ada", changed: true }, context)).toEqual({ character: "ada", changed: true, selected_character: "ada", active_model: "pinned" });
-    expect([router.characterFor(1), router.threadFor(1), asked]).toEqual(["ada", null, [["ada", undefined]]]);
+    expect([router.characterFor(1), router.threadFor(1), asked]).toEqual(["ada", "main", [["ada", undefined]]]);
     await afterCommand("switch_character", { name: "ada", thread: "main" }, { character: "ada", changed: false }, context);
-    expect(refreshed, "opening a character's home thread keeps its cached request").toEqual([]);
+    expect(refreshed, "opening a character's most recently active thread keeps its cached request").toEqual([]);
     await afterCommand("switch_character", { name: "ada", thread: "side" }, { character: "ada", changed: false }, context);
     expect([router.threadFor(1), refreshed], "another of its threads has its request built afresh, as a thread switch would").toEqual(["side", [["ada", "thread_change", "side"]]]);
   });
@@ -195,7 +195,7 @@ describe("what runs after a thread command", () => {
     const context = {
       character: "ada", sessionId: 1, rid: "after", router: new SessionRouter(),
       runtime: {
-        homeThread: () => "main", warmThread: () => warm,
+        latestThread: () => "main", warmThread: () => warm,
         refreshCachedRequest: (...args: unknown[]) => { calls.push(args); },
         threadsChanged: (...args: unknown[]) => { changed.push(args); },
       },
@@ -215,7 +215,7 @@ describe("what runs after a thread command", () => {
     expect([calls, changed]).toEqual([[], []]);
   });
 
-  test("archiving the thread the keepalive warms moves the cached request home, and nothing else", async () => {
+  test("archiving the thread the keepalive warms moves the cached request to the latest of the others, and nothing else", async () => {
     const { context, calls, changed } = dispatched("side");
     expect(await afterCommand("archive_thread", { name: "side" }, { character: "ada" }, context)).toEqual({ character: "ada" });
     expect([calls, changed]).toEqual([[["ada", "thread_change", "main"]], [["ada", "side"]]]);

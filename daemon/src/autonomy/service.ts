@@ -5,12 +5,7 @@ import {
   type KeepaliveHalt,
   type KeepaliveService,
 } from "../cache/keepalive.ts";
-import {
-  CharacterAutonomy,
-  type AutonomyExecutor,
-  type AutonomyRunnerConfig,
-  type RestoredIdle,
-} from "./runner.ts";
+import { CharacterAutonomy, type AutonomyExecutor } from "./runner.ts";
 import { loadState, STATE_FILENAME, type PersistedKeepalive } from "./state_file.ts";
 import type { KeepaliveSnapshot } from "../cache/schedule.ts";
 
@@ -19,8 +14,6 @@ const AUTONOMY_TICK_MS = 10_000;
 export interface RegisterCharacter {
   character: string;
   data_dir: string;
-  config: AutonomyRunnerConfig;
-  restoreIdle?: () => Promise<RestoredIdle | undefined>;
 }
 
 export interface ActivityReport {
@@ -60,7 +53,6 @@ function toSnapshot(p: PersistedKeepalive): KeepaliveSnapshot {
 }
 
 export class AutonomyService {
-  readonly #foreground = new Set<{ readonly character: string }>();
   readonly #entries = new Map<string, Entry>();
   readonly #executor: AutonomyExecutor;
   readonly #now: () => number;
@@ -97,14 +89,11 @@ export class AutonomyService {
 
     const statePath = `${dataDir}/${STATE_FILENAME}`;
     const restored = await loadState(statePath);
-    const idle = await request.restoreIdle?.();
     const runner = new CharacterAutonomy({
       character,
-      config: request.config,
       executor: this.#executor,
       statePath,
       restored,
-      idle,
       now: this.#now,
     });
     this.#entries.set(character, { runner, inFlight: false });
@@ -113,10 +102,6 @@ export class AutonomyService {
     if (persisted !== undefined) {
       this.#keepalive?.restore(character, toSnapshot(persisted));
     }
-  }
-
-  setRunnerConfig(character: string, config: AutonomyRunnerConfig): void {
-    this.#entries.get(character)?.runner.setConfig(config);
   }
 
   async unregister(character: string): Promise<void> {
@@ -129,14 +114,6 @@ export class AutonomyService {
   async #shutdownRunner(character: string, entry: Entry): Promise<void> {
     entry.runner.setKeepaliveSchedule(toPersisted(this.#keepalive?.scheduleFor(character)));
     await entry.runner.shutdown();
-  }
-
-  beginForeground(character: string): () => void {
-    const hold = { character };
-    this.#foreground.add(hold);
-    return () => {
-      this.#foreground.delete(hold);
-    };
   }
 
   async tick(): Promise<void> {
@@ -172,7 +149,7 @@ export class AutonomyService {
     await Promise.all(
       due.map(async ([character, entry]) => {
         try {
-          await entry.runner.tick([...this.#foreground].some((hold) => hold.character === character));
+          await entry.runner.tick();
         } catch (err) {
           failed.push(`autonomy tick failed for ${character}: ${String(err)}`);
         } finally {
@@ -184,13 +161,6 @@ export class AutonomyService {
   }
 
   onUserMessage(character: string, localAt: number): void {
-    const runner = this.#entries.get(character)?.runner;
-    if (runner === undefined) return;
-    runner.onUserMessage(this.#now());
-    runner.recordUserActivity(localAt);
-  }
-
-  onUserActivityElsewhere(character: string, localAt: number): void {
     this.#entries.get(character)?.runner.recordUserActivity(localAt);
   }
 
@@ -200,27 +170,6 @@ export class AutonomyService {
 
   activityStats(character: string, localAt: number, days?: number): ActivityReport | undefined {
     return this.#entries.get(character)?.runner.activityStats(this.#now(), localAt, days);
-  }
-
-  onAssistantMessage(character: string): void {
-    this.#entries.get(character)?.runner.onAssistantMessage(this.#now());
-  }
-
-  onCompactionComplete(character: string): void {
-    this.#entries.get(character)?.runner.onCompactionOver(this.#now());
-  }
-
-  onCompactionFailed(character: string): void {
-    this.#entries.get(character)?.runner.onCompactionOver(this.#now());
-  }
-
-  shouldCompactNow(
-    character: string,
-    turnCount: number,
-    contextTokens: number,
-    crowded: boolean,
-  ): boolean | undefined {
-    return this.#entries.get(character)?.runner.shouldCompactNow(turnCount, contextTokens, crowded);
   }
 
   runnerFor(character: string): CharacterAutonomy | undefined {

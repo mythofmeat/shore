@@ -46,7 +46,7 @@ async function bare(): Promise<Bare> {
   const frames: ServerMessage[] = [];
   const session: CommandSession = {
     config, configPath, dataDir: config.dirs.data, characterName: "ada", activeModel: undefined, env,
-    runtime: { reloadRuntimeConfig: () => {}, adoptGlobalConfig: () => {}, notifyPromptSnapshotRefreshed: () => {} },
+    runtime: { adoptGlobalConfig: () => {}, notifyPromptSnapshotRefreshed: () => {} },
     emit: (frame) => { frames.push(frame); },
   };
   const autonomy = { status: () => undefined } as unknown as AutonomyService;

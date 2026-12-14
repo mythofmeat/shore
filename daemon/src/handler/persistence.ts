@@ -30,7 +30,6 @@ export interface PersistEngine {
 
 interface PersistAutonomy {
   notifyLastRequest(character: string, request: WireRequest, keepalive: KeepaliveArming, thread?: string): void;
-  notifyAssistantMessage(character: string): void;
 }
 
 export interface WireRequest {
@@ -108,14 +107,14 @@ export async function persistAndNotify(
     charName,
     replaceGeneratedTail: params.replaceGeneratedTail === true,
   });
-  ctx.autonomy.notifyLastRequest(charName, lastRequestWithResponse({ ...request, messages: request.messages.filter((message) => message.attempt_only !== true) }, completedMessages), {
-    intervalMs: params.keepaliveIntervalMs,
-    pings: params.keepalivePings,
-    cachedTokens: cachedPrefixTokens(result.context_usage ?? result.usage),
-  }, engine.thread);
-  ctx.autonomy.notifyAssistantMessage(charName);
-
-  if (params.wake !== true) ctx.notifier.notifyMessageComplete(charName, `Shore - ${charName}`, notifyContent, params.wallClockMs, firstSentPicture(sentImages));
+  if (params.wake !== true) {
+    ctx.autonomy.notifyLastRequest(charName, lastRequestWithResponse({ ...request, messages: request.messages.filter((message) => message.attempt_only !== true) }, completedMessages), {
+      intervalMs: params.keepaliveIntervalMs,
+      pings: params.keepalivePings,
+      cachedTokens: cachedPrefixTokens(result.context_usage ?? result.usage),
+    }, engine.thread);
+    ctx.notifier.notifyMessageComplete(charName, `Shore - ${charName}`, notifyContent, params.wallClockMs, firstSentPicture(sentImages));
+  }
   await emitUsageBudgetWarnings(ctx, charName, request.rid);
   if (params.plan !== undefined) {
     const warned = emitPlanLimitWarnings(ctx, charName, params.plan, request.rid);

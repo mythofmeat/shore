@@ -39,7 +39,6 @@ export type { ConfigSetResult } from "../protocol/operations.ts";
 
 export interface ConfigRuntime {
   globalConfig?(): LoadedConfig;
-  reloadRuntimeConfig(fresh: LoadedConfig): void;
   adoptGlobalConfig(fresh: LoadedConfig): void;
   notifyPromptSnapshotRefreshed(character: string): void;
 }
@@ -507,6 +506,5 @@ export async function configReload(ctx: ConfigContext, args: OperationInput<"con
 function adopt(ctx: ConfigContext, fresh: LoadedConfig): void {
   fresh.adoptEnvironment?.();
   ctx.runtime.adoptGlobalConfig(fresh);
-  ctx.runtime.reloadRuntimeConfig(fresh);
   ctx.config = fresh;
 }

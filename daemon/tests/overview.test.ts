@@ -30,7 +30,7 @@ const said: Message = { msg_id: "u1", role: "user", content: "hello", images: []
 
 async function world(threads: ThreadRecord[], projects: ProjectRecord[] = [], alarms: AlarmRecord[] = []): Promise<string> {
   const data = await mkdtemp(testTmp("overview-"));
-  await writeThreadsIndex(data, "ada", { version: 1, home: "main", threads });
+  await writeThreadsIndex(data, "ada", { version: 1, threads });
   writeProjects(data, "ada", { version: 1, projects });
   writeAlarms(data, "ada", { version: 1, next_id: 100, alarms });
   return data;

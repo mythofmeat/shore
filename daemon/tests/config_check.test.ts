@@ -16,7 +16,7 @@ async function checked(toml: string, env: Record<string, string> = {}) {
   await writeFile(configPath, toml);
   const dirs = { XDG_CONFIG_HOME: root, XDG_DATA_HOME: join(root, "data"), XDG_CACHE_HOME: join(root, "cache"), XDG_RUNTIME_DIR: join(root, "run") };
   const config = loadConfig(configPath, { env: dirs, onWarn: () => {} });
-  const runtime: ConfigRuntime = { reloadRuntimeConfig: () => {}, adoptGlobalConfig: () => {}, notifyPromptSnapshotRefreshed: () => {} };
+  const runtime: ConfigRuntime = { adoptGlobalConfig: () => {}, notifyPromptSnapshotRefreshed: () => {} };
   const report = configCheck({ config, configPath, characterName: undefined, activeModel: undefined, runtime }, env);
   expect([report.config_dir, report.data_dir, report.cache_dir]).toEqual([config.dirs.config, config.dirs.data, config.dirs.cache]);
   return { valid: report.valid, warnings: report.warnings, info: report.info, chat_models: report.chat_models, providers: report.providers };
@@ -86,7 +86,7 @@ test("a character's config that sets what only the main config can is named, wit
   const dirs = { XDG_CONFIG_HOME: root, XDG_DATA_HOME: join(root, "data"), XDG_CACHE_HOME: join(root, "cache"), XDG_RUNTIME_DIR: join(root, "run") };
   const global = loadConfig(configPath, { env: dirs, onWarn: () => {} });
   const config = loadCharacterConfig(global, "ada", () => {}) ?? global;
-  const runtime: ConfigRuntime = { reloadRuntimeConfig: () => {}, adoptGlobalConfig: () => {}, notifyPromptSnapshotRefreshed: () => {} };
+  const runtime: ConfigRuntime = { adoptGlobalConfig: () => {}, notifyPromptSnapshotRefreshed: () => {} };
   const report = configCheck({ config, configPath, characterName: "ada", activeModel: undefined, runtime }, {});
   expect([report.valid, report.warnings]).toEqual([false, [
     `${join(root, "config", "characters", "ada", "config.toml")} sets daemon.web.bind_addr, which only the main config.toml can set, so there it does nothing`,

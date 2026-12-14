@@ -9,7 +9,7 @@ const app = useApp();
 const settle = async () => { await acting(() => Bun.sleep(5)); };
 
 const USE: ThreadContextUse = { thread: "story", mode: "compaction", turns: 12, min_turns: 4, max_turns: 40, context_tokens: 81_400, max_context_tokens: 150_000, message_tokens: 52_300, trim_at: 108_000 };
-const HOME: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, home: true, current: true };
+const HOME: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, current: true };
 
 async function chrome(over: Partial<ChromeSnapshot> = {}): Promise<ChromeSnapshot> {
   const { chromeOf } = await import("../../src/browser/chrome.ts");

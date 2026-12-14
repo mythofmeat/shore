@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { ThreadPinStatus, ThreadPromptView, ThreadView } from "../../protocol/operations.ts";
+import type { ThreadPinStatus, ThreadPromptView } from "../../protocol/operations.ts";
 import { errorText, workspace } from "../app/state.ts";
 import { Dialog, Spinner } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
@@ -90,8 +90,8 @@ export function PinsField({ label, value, change, note, hint, children }: { labe
 
 const OPEN_PARTS = new Set(["overview", "project"]);
 
-export function ThreadPromptDialog({ thread, label, view, replying, refresh, close }: {
-  thread: ThreadView; label: string; view: ThreadPromptView; replying: boolean; refresh: () => Promise<void>; close: () => void;
+export function ThreadPromptDialog({ label, view, replying, refresh, close }: {
+  label: string; view: ThreadPromptView; replying: boolean; refresh: () => Promise<void>; close: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -101,7 +101,7 @@ export function ThreadPromptDialog({ thread, label, view, replying, refresh, clo
   };
   const bytes = (text: string) => new TextEncoder().encode(text).length;
   return <Dialog title={`Prompt for “${label}”`} close={close} wide footer={<div className="prompt-refresh">
-    <p className="form-hint">The prompt refreshes on its own {thread.home ? "when this thread compacts" : "after a long pause here, and when this thread compacts"}. Refreshing now reads its files and runs their commands again, and the next message misses the prompt cache.</p>
+    <p className="form-hint">The prompt refreshes on its own after a pause long enough for its prompt cache to lapse, and when this thread compacts. Refreshing now reads its files and runs their commands again, and the next message misses the prompt cache.</p>
     {error === "" ? null : <p className="form-error" role="alert">{error}</p>}
     <button type="button" className="button" disabled={busy || replying} onClick={refreshNow}>{busy ? "Refreshing…" : "Refresh now"}</button>
   </div>}>

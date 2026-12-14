@@ -43,7 +43,7 @@ function ThreadSettingsDialog({ state, thread, close }: { state: ChromeSnapshot;
     <WhenLongField compaction={compaction} setCompaction={setCompaction} />
     <div className="pin-actions"><button type="button" className="button" disabled={prompt.data === undefined} onClick={() => setViewing(true)}>What {character} sees…</button></div>
     {picking ? <ModelPicker state={state} close={() => setPicking(false)} target={{ kind: "thread", id: thread.id }} scopes={false} current={model} pick={setModel} /> : null}
-    {viewing && prompt.data !== undefined ? <ThreadPromptDialog thread={thread} label={threadLabel(thread)} view={prompt.data} replying={conversation.activeIn({ character: state.character, thread: thread.id })} close={() => setViewing(false)} refresh={async () => {
+    {viewing && prompt.data !== undefined ? <ThreadPromptDialog label={threadLabel(thread)} view={prompt.data} replying={conversation.activeIn({ character: state.character, thread: thread.id })} close={() => setViewing(false)} refresh={async () => {
       await workspace.actions.run("thread_prompt_refresh", { name: thread.id });
       await prompt.reload();
     }} /> : null}
@@ -113,7 +113,7 @@ function ArchiveDialog({ state, thread, close }: { state: ChromeSnapshot; thread
     await workspace.refreshThreads();
     return `Archived “${label}”`;
   })}>
-    <p className="form-text">{thread.home ? thread.id === state.thread ? "The thread moves to Archived, and Shore switches to the most recently active of the others, which becomes home." : "The thread moves to Archived, and the most recently active of the others becomes home." : thread.id === state.thread ? "The thread moves to Archived and Shore switches to the home thread." : "The thread moves to Archived."} {state.character ?? "The character"} no longer sees it in its overview, and its messages stay searchable.</p>
+    <p className="form-text">{thread.id === state.thread ? "The thread moves to Archived, and Shore switches to the most recently active of the others." : "The thread moves to Archived."} {state.character ?? "The character"} no longer sees it in its overview, and its messages stay searchable.</p>
   </Form>;
 }
 

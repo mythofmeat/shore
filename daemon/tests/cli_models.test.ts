@@ -49,11 +49,11 @@ function setting(value: unknown, more: Partial<ModelSettingChanged> = {}): Model
 }
 
 function thread(id: string, more: Record<string, unknown> = {}): ThreadView {
-  return { id, created_at: "2026-11-12T00:00:00Z", compaction: true, home: id === "main", current: id === "main", ...more };
+  return { id, created_at: "2026-11-12T00:00:00Z", compaction: true, current: id === "main", ...more };
 }
 
 function threads(lighthouse: Record<string, unknown>): Record<string, unknown> {
-  return { character: "ada", home: "main", current: "main", threads: [thread("main", { chat_model: "anthropic:opus", reasoning_effort: "low" }), thread("lighthouse", lighthouse)] };
+  return { character: "ada", current: "main", threads: [thread("main", { chat_model: "anthropic:opus", reasoning_effort: "low" }), thread("lighthouse", lighthouse)] };
 }
 
 const DETAIL = {
@@ -384,7 +384,7 @@ describe("a model or reasoning effort for one thread", () => {
     const unpinned = answering(() => threads({ chat_model: null }));
     expect((await unpinned.run(["--thread", "lighthouse", "model", "reset"])).stdout).toBe("Thread lighthouse now uses the character's model\n");
     expect(JSON.parse((await unpinned.run(["--thread", "lighthouse", "model", "reset", "--json"])).stdout)).toEqual(threads({ chat_model: null }));
-    const missing = answering(() => ({ character: "ada", home: "main", current: "main", threads: [] }));
+    const missing = answering(() => ({ character: "ada", current: "main", threads: [] }));
     expect((await missing.run(["-t", "story", "model", "use", "haiku"])).stdout).toBe("Thread story now uses the character's model\n");
   });
 

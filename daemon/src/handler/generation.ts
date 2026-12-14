@@ -4,8 +4,8 @@ import { withLogFields } from "../log.ts";
 import { withConversation } from "../engine/lifecycle.ts";
 import { markReplyRunning } from "../engine/interrupted_reply.ts";
 import { characterDataDir, threadDataDir } from "../config/dirs.ts";
-import { isToolResultOnly, MessageStore } from "../engine/message_store.ts";
-import { cacheTtlSecs, thinkingEnabled } from "../llm/request.ts";
+import { MessageStore } from "../engine/message_store.ts";
+import { cacheHasLapsed, thinkingEnabled } from "../llm/request.ts";
 import { keepaliveWindowSecs } from "../config/keepalive.ts";
 
 import type { LoadedConfig } from "../config/loader.ts";
@@ -19,7 +19,6 @@ import {
   recordImageRejection,
 } from "../llm/image_support.ts";
 import type { ConversationEngine } from "../engine/conversation.ts";
-import type { SegmentRecord } from "../engine/segments.ts";
 import type { ContentBlock, Message } from "../engine/types.ts";
 import type { FallbackEvent } from "../llm/fallback.ts";
 import { describeError } from "../llm/errors.ts";
@@ -61,7 +60,7 @@ import {
 import { failedReplyBlocks, unansweredToolResults } from "./failed_reply.ts";
 import type { GenerationParams, RunGeneration } from "./router.ts";
 import { readProjects } from "../engine/projects.ts";
-import { awaitsAutoLabel, homeThreadOf, isWakeOpener, threadActivities, threadChoiceOf, threadsTheCharacterSees, type ThreadRecord } from "../engine/threads.ts";
+import { awaitsAutoLabel, threadActivities, threadChoiceOf, threadsTheCharacterSees, type ThreadRecord } from "../engine/threads.ts";
 import { liveThread } from "./commands.ts";
 import type { ThreadTitles } from "./thread_title.ts";
 import {
@@ -71,7 +70,6 @@ import {
   contextTokensFor,
   emitPostPersistStreamEnd,
   maybeCompact,
-  threadShouldCompact,
   notifyUserMessageIfFresh,
   ensureAndBackfillAutonomy,
   type CompactionRunner,
@@ -89,7 +87,6 @@ import { Texts } from "../texts/texts.ts";
 
 export interface GenerationEngine extends TurnEngine, PersistEngine, SetupEngine, AttemptEngine {
   readonly thread: string;
-  segments(): ReturnType<TurnEngine["segments"]> & { entries(): readonly SegmentRecord[] };
   saveNotes(sent: readonly SentMessage[]): Promise<void>;
 }
 
@@ -147,6 +144,7 @@ export interface GenerationDeps {
   mcpRegistry: Pick<McpTools, "toolDefsFiltered" | "call">;
   compaction: CompactionRunner;
   threadTitles?: Pick<ThreadTitles, "name">;
+  warmedAt?: (character: string, thread: string) => number | undefined;
   newlyCrossedUsageBudgetWarnings: PersistContext["newlyCrossedUsageBudgetWarnings"];
   newlyCrossedPlanLimitWarnings: PersistContext["newlyCrossedPlanLimitWarnings"];
   ledgerPath?: string;
@@ -255,14 +253,11 @@ async function runGenerationCore(
     recordAttempt(scope, { attempt: plan.attempt, asked: plan.asked, replaces: plan.replaces, at: now() });
   };
 
-  const home = await homeThreadOf(deps.dataDir, charName);
-  const isHome = engine.thread === home;
-  const autonomy = isHome ? deps.autonomy : sideThreadAutonomy(config, deps.autonomy);
   const turnCtx: TurnContext = {
     emitEvent: deps.emitEvent,
     sendDirect: (message) => void params.send(message),
     ...(params.accepted === undefined ? {} : { accepted: params.accepted }),
-    autonomy,
+    autonomy: deps.autonomy,
     now,
     newMessageId,
   };
@@ -323,7 +318,7 @@ async function runGenerationCore(
     const replaces = regen ? engine.messagesAfterLastUserTurn().map((message) => message.msg_id) : [];
     const arrival = regen || !bodyHasContent(body)
       ? { cold: false, annotations: {} }
-      : await threadArrival(deps, engine, charName, home, resolved, now());
+      : await threadArrival(deps, engine, charName, resolved, now());
     await ensureAndBackfillAutonomy(turnCtx, engine, charName, config);
     const regenAlt = await appendUserTurn(turnCtx, engine, config.dirs.cache, charName, body, regen, Texts.of(config), params.rid, imageSettingsFor(config.app.images, "upload"), {
       ...arrival.annotations,
@@ -333,7 +328,7 @@ async function runGenerationCore(
       try {
         await deps.compaction.applyDeferredEdits(characterDataDir(deps.dataDir, charName), workspace, engine.thread);
       } catch (e) {
-        deps.log?.warn?.("could not refresh a side thread's prompt files after a pause", { error: String(e) });
+        deps.log?.warn?.("could not refresh a thread's prompt files after a pause", { error: String(e) });
       }
     }
 
@@ -437,7 +432,7 @@ async function runGenerationCore(
     const persistCtx: PersistContext = {
       emitEvent: deps.emitEvent,
       sendDirect: (message) => void params.send(message),
-      autonomy,
+      autonomy: deps.autonomy,
       notifier: deps.notifier,
       newlyCrossedUsageBudgetWarnings: deps.newlyCrossedUsageBudgetWarnings,
       newlyCrossedPlanLimitWarnings: deps.newlyCrossedPlanLimitWarnings,
@@ -484,8 +479,7 @@ async function runGenerationCore(
     if (crowded) await archiveTrimmedTurns(deps.dataDir, engine, charName, workspace, compaction.keep_recent_turns, now, deps.compaction);
     return;
   }
-  await maybeCompact(
-    turnCtx,
+  maybeCompact(
     engine,
     charName,
     config,
@@ -497,76 +491,45 @@ async function runGenerationCore(
 }
 
 const MARKED_GAP_SECS = 1_800;
-const HOME_SEGMENTS_SEARCHED = 3;
-
-function lastUserAt(messages: readonly Message[]): string | undefined {
-  return messages.findLast((message) => message.role === "user" && !isToolResultOnly(message) && !isWakeOpener(message) && !Number.isNaN(Date.parse(message.timestamp)))?.timestamp;
-}
-
-async function homeLastUserAt(deps: GenerationDeps, charName: string, home: string): Promise<string | undefined> {
-  const engine = await deps.registry.getOrCreate(charName, home);
-  const live = lastUserAt(engine.messages());
-  if (live !== undefined) return live;
-  const segments = engine.segments();
-  for (const { idx } of segments.entries().slice(-HOME_SEGMENTS_SEARCHED).reverse()) {
-    const archived = lastUserAt(await segments.readSegment(idx).catch(() => []));
-    if (archived !== undefined) return archived;
-  }
-  return undefined;
-}
-
-async function sideThreadLastUser(
-  deps: GenerationDeps,
-  charName: string,
-  home: string,
-  afterMs: number,
-  beforeMs: number,
-): Promise<Message["last_elsewhere"]> {
-  const sides = threadsTheCharacterSees(deps.registry.listThreads(charName)).map((thread) => thread.id).filter((id) => id !== home);
-  let latest: { thread: string; at: string; ms: number } | undefined;
-  for (const [thread, activity] of await threadActivities(deps.dataDir, charName, sides)) {
-    const at = activity.last_user;
-    if (at === undefined) continue;
-    const ms = Date.parse(at);
-    if (ms <= afterMs || ms > beforeMs || (latest !== undefined && ms <= latest.ms)) continue;
-    latest = { thread, at, ms };
-  }
-  return latest === undefined ? undefined : { thread: latest.thread, at: latest.at };
-}
 
 async function lastElsewhere(
   deps: GenerationDeps,
   charName: string,
   thread: string,
-  home: string,
-  previous: string,
-  arrivedAt: string,
+  afterMs: number,
+  beforeMs: number,
 ): Promise<Message["last_elsewhere"]> {
-  if (thread === home) return await sideThreadLastUser(deps, charName, home, Date.parse(previous), Date.parse(arrivedAt));
-  const at = await homeLastUserAt(deps, charName, home);
-  return at === undefined ? undefined : { thread: home, at };
+  const others = threadsTheCharacterSees(deps.registry.listThreads(charName)).map((record) => record.id).filter((id) => id !== thread);
+  let latest: { thread: string; at: string; ms: number } | undefined;
+  for (const [other, activity] of await threadActivities(deps.dataDir, charName, others)) {
+    const at = activity.last_user;
+    if (at === undefined) continue;
+    const ms = Date.parse(at);
+    if (ms <= afterMs || ms > beforeMs || (latest !== undefined && ms <= latest.ms)) continue;
+    latest = { thread: other, at, ms };
+  }
+  return latest === undefined ? undefined : { thread: latest.thread, at: latest.at };
 }
 
 async function threadArrival(
   deps: GenerationDeps,
   engine: GenerationEngine,
   charName: string,
-  home: string,
   resolved: ResolvedModel,
   arrivedAt: string,
 ): Promise<{ cold: boolean; annotations: Pick<Message, "last_elsewhere"> }> {
-  const previous = engine.messages().at(-1)?.timestamp ?? engine.priorContext().lastAt;
-  const gapSecs = previous === undefined ? Number.NaN : (Date.parse(arrivedAt) - Date.parse(previous)) / 1000;
+  const lastAt = Date.parse(engine.messages().at(-1)?.timestamp ?? engine.priorContext().lastAt ?? "");
+  const now = Date.parse(arrivedAt);
   let elsewhere: Message["last_elsewhere"];
-  if (previous !== undefined && gapSecs >= MARKED_GAP_SECS) {
+  if (now - lastAt >= MARKED_GAP_SECS * 1000) {
     try {
-      elsewhere = await lastElsewhere(deps, charName, engine.thread, home, previous, arrivedAt);
+      elsewhere = await lastElsewhere(deps, charName, engine.thread, lastAt, now);
     } catch (e) {
       deps.log?.warn?.("could not read when the user last wrote in another thread", { error: String(e) });
     }
   }
   return {
-    cold: engine.thread !== home && gapSecs >= cacheTtlSecs(resolved),
+    cold: cacheHasLapsed(resolved, lastAt, deps.warmedAt?.(charName, engine.thread), now),
     annotations: elsewhere === undefined ? {} : { last_elsewhere: elsewhere },
   };
 }
@@ -747,18 +710,4 @@ function toolLimits(config: LoadedConfig): ToolLimitsView {
 function resolvedReasoningEffort(opts: ProviderOptions | undefined): string | undefined {
   if (opts?.reasoning_effort !== undefined) return opts.reasoning_effort;
   return opts?.thinking_enabled === false ? "off" : undefined;
-}
-
-function sideThreadAutonomy(config: LoadedConfig, home: GenerationDeps["autonomy"]): GenerationDeps["autonomy"] {
-  return {
-    ensureState: (character, effective) => home.ensureState(character, effective),
-    needsActivityBackfill: (character) => home.needsActivityBackfill(character),
-    backfillActivity: (character, timestamps) => home.backfillActivity(character, timestamps),
-    onUserMessage: (character) => home.onUserActivityElsewhere?.(character),
-    onCompactionComplete: () => {},
-    onCompactionFailed: () => {},
-    notifyAssistantMessage: () => {},
-    notifyLastRequest: () => {},
-    shouldCompactNow: (_character, turns, tokens, crowded) => threadShouldCompact(config, turns, tokens, crowded),
-  };
 }

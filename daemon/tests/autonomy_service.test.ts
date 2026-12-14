@@ -3,7 +3,7 @@ import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 
 import { localWallClock } from "../src/autonomy/activity.ts";
-import type { AutonomyActionResult, AutonomyExecutor } from "../src/autonomy/runner.ts";
+import type { AutonomyExecutor } from "../src/autonomy/runner.ts";
 import { TurnAutonomyBridge } from "../src/autonomy/registration.ts";
 import { AutonomyService, startAutonomyTimer } from "../src/autonomy/service.ts";
 import { decodeState, STATE_FILENAME } from "../src/autonomy/state_file.ts";
@@ -27,47 +27,28 @@ interface World {
   service: AutonomyService;
   dataDir: string;
   rang: number[];
-  archives: string[];
   clock: { now: number };
   during: { ring?: (() => Promise<void> | void) | undefined };
   restart: () => Promise<void>;
 }
 
-interface WorldOptions {
-  archiveAfterSecs?: number;
-  compaction?: boolean;
-  minTurns?: number;
-  archived?: AutonomyActionResult;
-  maxTurns?: number;
-  maxContextTokens?: number;
-}
-
-async function world({ archiveAfterSecs = 0, compaction = true, minTurns = 0, archived = {}, maxTurns = 0, maxContextTokens = 0 }: WorldOptions = {}): Promise<World> {
+async function world(): Promise<World> {
   const clock = { now: T0 };
   const rang: number[] = [];
-  const archives: string[] = [];
   const during: World["during"] = {};
   const executor: AutonomyExecutor = {
     ringAlarms: async (_character, now) => {
       rang.push(now);
       await during.ring?.();
     },
-    runDeepArchive: async (character) => {
-      archives.push(character);
-      return archived;
-    },
   };
   const service = new AutonomyService(executor, () => clock.now);
   const dataDir = join(await mkdtemp(testTmp("shore-autonomy-service-")), "ada");
   const restart = async (): Promise<void> => {
-    await service.register({
-      character: "ada",
-      data_dir: dataDir,
-      config: { compactionEnabled: compaction, minTurns, maxTurns, archiveAfterSecs, maxContextTokens },
-    });
+    await service.register({ character: "ada", data_dir: dataDir });
   };
   await restart();
-  return { service, dataDir, rang, archives, clock, during, restart };
+  return { service, dataDir, rang, clock, during, restart };
 }
 
 async function loadedConfig(): Promise<LoadedConfig> {
@@ -78,30 +59,27 @@ async function loadedConfig(): Promise<LoadedConfig> {
   };
 }
 
-test("each look rings the character's alarms at the time it is, even while a reply is being written, and idle work waits for the reply", async () => {
-  const { service, rang, archives, clock } = await world({ archiveAfterSecs: 3600 });
-  const done = service.beginForeground("ada");
+test("each look rings the character's alarms at the time it is", async () => {
+  const { service, rang, clock } = await world();
   clock.now = T0 + HOUR;
   await service.runDue();
-  expect([rang, archives]).toEqual([[T0 + HOUR], []]);
-  done();
+  clock.now = T0 + 2 * HOUR;
   await service.runDue();
-  expect([rang, archives]).toEqual([[T0 + HOUR, T0 + HOUR], ["ada"]]);
+  expect(rang).toEqual([T0 + HOUR, T0 + 2 * HOUR]);
 });
 
-test("while Shore is stopped no alarm rings and nothing idle is archived, and what waited runs once it is resumed", async () => {
-  const { service, rang, archives, clock } = await world({ archiveAfterSecs: 60 });
+test("while Shore is stopped no alarm rings, and the next look after it is resumed rings them", async () => {
+  const { service, rang, clock } = await world();
   let stopped = true;
   service.pauseWhile(() => stopped);
-  service.onUserMessage("ada", localWallClock(T0));
   clock.now += 2 * MINUTE;
   await service.runDue();
   await service.tick();
-  expect([rang, archives]).toEqual([[], []]);
+  expect(rang).toEqual([]);
 
   stopped = false;
   await service.runDue();
-  expect([rang, archives]).toEqual([[T0 + 2 * MINUTE], ["ada"]]);
+  expect(rang).toEqual([T0 + 2 * MINUTE]);
 });
 
 test("a look that fails says so to whoever asked for it, naming the character, and the next look runs", async () => {
@@ -160,49 +138,6 @@ test("shutting down waits for a look that is still running, and no look runs aft
   expect(rang).toHaveLength(1);
 });
 
-test("a long-idle conversation is archived once, and again only after the user has written since", async () => {
-  const { service, archives, clock } = await world({ archiveAfterSecs: 3600 });
-  clock.now = T0 + HOUR;
-  await service.runDue();
-  expect(archives).toEqual(["ada"]);
-  clock.now = T0 + 3 * HOUR;
-  await service.runDue();
-  expect(archives).toEqual(["ada"]);
-  service.onUserMessage("ada", clock.now);
-  clock.now = T0 + 4 * HOUR;
-  await service.runDue();
-  expect(archives).toEqual(["ada", "ada"]);
-});
-
-test("an archive that fails, or says it isn't done, is tried again once the conversation has been idle that long again", async () => {
-  for (const archived of [{ failed: "busy" }, { deepArchiveDone: false }]) {
-    const { service, archives, clock } = await world({ archiveAfterSecs: 60, archived });
-    clock.now = T0 + MINUTE;
-    await service.runDue();
-    clock.now = T0 + 2 * MINUTE - 1000;
-    await service.runDue();
-    expect(archives, JSON.stringify(archived)).toEqual(["ada"]);
-    clock.now = T0 + 2 * MINUTE;
-    await service.runDue();
-    expect(archives, JSON.stringify(archived)).toEqual(["ada", "ada"]);
-  }
-});
-
-test("an archive the look decided on is let go when, while an alarm rang, archiving was turned off or the user wrote", async () => {
-  const config = { compactionEnabled: true, minTurns: 0, maxTurns: 0, archiveAfterSecs: 0, maxContextTokens: 0 };
-  const turnedOff = await world({ archiveAfterSecs: 3600 });
-  turnedOff.clock.now = T0 + HOUR;
-  turnedOff.during.ring = () => { turnedOff.service.setRunnerConfig("ada", config); };
-  await turnedOff.service.runDue();
-  expect(turnedOff.archives).toEqual([]);
-
-  const wrote = await world({ archiveAfterSecs: 3600 });
-  wrote.clock.now = T0 + HOUR;
-  wrote.during.ring = () => { wrote.service.onUserMessage("ada", wrote.clock.now); };
-  await wrote.service.runDue();
-  expect(wrote.archives).toEqual([]);
-});
-
 test("each look puts the character's keepalive schedule in its saved state, and nothing is saved before there is one", async () => {
   const { service, dataDir } = await world();
   await service.runDue();
@@ -220,8 +155,6 @@ test("a character let go has its keepalive saved and is forgotten, and news of t
   service.attachKeepalive(keepaliveFrom(() => schedule));
   await service.unregister("nobody");
   service.onUserMessage("nobody", T0);
-  service.onUserActivityElsewhere("nobody", T0);
-  service.onAssistantMessage("nobody");
   expect(service.activityStats("nobody", T0)).toBeUndefined();
   await service.unregister("ada");
   expect(service.characters()).toEqual([]);
@@ -236,11 +169,11 @@ test("shutting down saves every character's keepalive", async () => {
   expect(savedState(dataDir)?.keepalive?.model).toBe("claude-fixture");
 });
 
-test("the user's messages, here and in other threads, are counted in the character's activity", async () => {
+test("the user's messages, in whichever thread, are counted in the character's activity", async () => {
   const { service } = await world();
   service.backfillActivity("ada", [localWallClock(T0 - HOUR)]);
   service.onUserMessage("ada", localWallClock(T0));
-  service.onUserActivityElsewhere("ada", localWallClock(T0 + MINUTE));
+  service.onUserMessage("ada", localWallClock(T0 + MINUTE));
   expect(service.activityStats("ada", localWallClock(T0))?.messageCount).toBe(3);
 });
 
@@ -258,31 +191,6 @@ test("the autonomy timer looks in on the characters on its own, doesn't keep the
   }
 });
 
-test("a compaction asked for because the conversation was full stops holding back the archive once the user writes again", async () => {
-  const { service, archives, clock } = await world({ archiveAfterSecs: 60 });
-  expect(service.shouldCompactNow("ada", 0, 0, true)).toBe(true);
-  clock.now = T0 + 60_000;
-  await service.runDue();
-  expect(archives).toEqual([]);
-  service.onUserMessage("ada", clock.now);
-  clock.now = T0 + 120_000;
-  await service.runDue();
-  expect(archives).toEqual(["ada"]);
-});
-
-
-test("nothing is archived while a reply is being written, and the archive waits for it to finish", async () => {
-  const { service, archives, clock } = await world({ archiveAfterSecs: 3600 });
-  const done = service.beginForeground("ada");
-  clock.now = T0 + HOUR;
-  await service.runDue();
-  expect(archives).toEqual([]);
-  done();
-  await service.runDue();
-  expect(archives).toEqual(["ada"]);
-});
-
-
 test("registering a character again saves its keepalive schedule first and hands it back to keepalive", async () => {
   const { service, dataDir } = await world();
   const schedule = { model: "claude-fixture", interval: 4 * MINUTE, last_warm_at: T0, last_active_at: T0 - MINUTE };
@@ -294,106 +202,10 @@ test("registering a character again saves its keepalive schedule first and hands
     haltsFor: () => [],
   } as unknown as KeepaliveService);
 
-  await service.register({
-    character: "ada",
-    data_dir: dataDir,
-    config: { compactionEnabled: true, minTurns: 0, maxTurns: 0, archiveAfterSecs: 0, maxContextTokens: 0 },
-  });
+  await service.register({ character: "ada", data_dir: dataDir });
 
   expect(restored).toEqual([["ada", schedule]]);
 });
-
-
-test("a quiet conversation is only ever archived, never compacted, the wait starts over when a compaction ends, and nothing is archived with compaction off", async () => {
-  {
-    const { service, archives, clock } = await world({ archiveAfterSecs: 3600, minTurns: 1 });
-    service.onAssistantMessage("ada");
-    clock.now = T0 + 60_000;
-    service.onCompactionComplete("ada");
-    clock.now = T0 + HOUR + 59_000;
-    await service.runDue();
-    expect(archives).toEqual([]);
-    clock.now = T0 + HOUR + 60_000;
-    await service.runDue();
-    expect(archives).toEqual(["ada"]);
-  }
-
-  const off = await world({ archiveAfterSecs: 3600, minTurns: 1, compaction: false });
-  off.service.onAssistantMessage("ada");
-  off.clock.now = T0 + HOUR;
-  await off.service.runDue();
-  expect(off.archives).toEqual([]);
-});
-
-
-test("a conversation being compacted because it is full is not archived for being idle until that is over", async () => {
-  const { service, archives, clock } = await world({ archiveAfterSecs: 60 });
-  expect(service.shouldCompactNow("ada", 0, 0, true)).toBe(true);
-  clock.now = T0 + 60_000;
-  await service.runDue();
-  expect(archives).toEqual([]);
-
-  service.onCompactionComplete("ada");
-  clock.now = T0 + 119_000;
-  await service.runDue();
-  expect(archives).toEqual([]);
-  clock.now = T0 + 120_000;
-  await service.runDue();
-  expect(archives).toEqual(["ada"]);
-});
-
-
-test("a compaction a turn asked for holds the archive back until it fails, and the archive then waits from the failure", async () => {
-  const { service, archives, clock } = await world({ archiveAfterSecs: 60, minTurns: 1 });
-  service.onAssistantMessage("ada");
-  expect(service.shouldCompactNow("ada", 1, 0, true)).toBe(true);
-  clock.now = T0 + 60_000;
-  await service.runDue();
-  expect(archives).toEqual([]);
-  service.onCompactionFailed("ada");
-  clock.now = T0 + 119_000;
-  await service.runDue();
-  expect(archives).toEqual([]);
-  clock.now = T0 + 120_000;
-  await service.runDue();
-  expect(archives).toEqual(["ada"]);
-});
-
-
-test("a turn's compaction failing is passed on to the wake runner once the character is registered", async () => {
-  const failed: string[] = [];
-  const registered = Promise.withResolvers<void>();
-  const service = {
-    register: async () => { await registered.promise; },
-    onCompactionFailed: (character: string) => { failed.push(character); },
-  } as unknown as AutonomyService;
-  const bridge = new TurnAutonomyBridge(service);
-  bridge.onCompactionFailed("ada");
-  await bridge.settled("ada");
-  expect(failed).toEqual([]);
-  expect(bridge.ensureState("ada", await loadedConfig())).toBe(true);
-  bridge.onCompactionFailed("ada");
-  expect(failed).toEqual([]);
-  registered.resolve();
-  await bridge.settled("ada");
-  expect(failed).toEqual(["ada"]);
-});
-
-
-test("a turn asks for a compaction once its turns or its context reach their limits, never under the least turns, and never with compaction off", async () => {
-  const limited = (await world({ minTurns: 3, maxTurns: 5, maxContextTokens: 1000 })).service;
-  expect(limited.shouldCompactNow("ada", 2, 5000, false)).toBe(false);
-  expect(limited.shouldCompactNow("ada", 4, 999, false)).toBe(false);
-  expect(limited.shouldCompactNow("ada", 3, 1000, false)).toBe(true);
-  expect(limited.shouldCompactNow("ada", 5, 0, false)).toBe(true);
-
-  expect((await world()).service.shouldCompactNow("ada", 0, 0, false)).toBe(false);
-  expect((await world({ maxTurns: 1 })).service.shouldCompactNow("ada", 1, 0, false)).toBe(true);
-  expect((await world({ maxContextTokens: 1 })).service.shouldCompactNow("ada", 0, 1, false)).toBe(true);
-  expect((await world({ compaction: false, maxTurns: 1 })).service.shouldCompactNow("ada", 1, 0, true)).toBe(false);
-  expect((await world()).service.shouldCompactNow("nobody", 1, 0, true)).toBeUndefined();
-});
-
 
 test("each change to any part of the keepalive schedule is saved, its going away is saved too, and what was saved is handed back whole", async () => {
   const { service, dataDir, restart } = await world();
@@ -419,75 +231,35 @@ test("each change to any part of the keepalive schedule is saved, its going away
   expect(savedState(dataDir)?.keepalive).toBeUndefined();
 });
 
-
-test("a conversation is archived once it has been idle as long as asked, however short that is", async () => {
-  const { service, archives, clock } = await world({ archiveAfterSecs: 1 });
-  clock.now = T0 + 999;
-  await service.runDue();
-  expect(archives).toEqual([]);
-  clock.now = T0 + 1000;
-  await service.runDue();
-  expect(archives).toEqual(["ada"]);
-});
-
-
-test("two replies written at once hold the archive back until both are done, however often one says it is done", async () => {
-  const { service, archives, clock } = await world({ archiveAfterSecs: 3600 });
-  const first = service.beginForeground("ada");
-  const second = service.beginForeground("ada");
-  clock.now = T0 + HOUR;
-  first();
-  first();
-  await service.runDue();
-  expect(archives).toEqual([]);
-  second();
-  await service.runDue();
-  expect(archives).toEqual(["ada"]);
-});
-
-
-test("the turn bridge passes on, once the character is registered, the user's history read in its own zone and a compaction completing, and forgetting a character starts it over", async () => {
+test("the turn bridge passes on, once the character is registered, the user's history and a message from them, read in its own zone, and forgetting a character starts it over", async () => {
   const told: unknown[][] = [];
+  const registered = Promise.withResolvers<void>();
   const service = {
-    register: async () => {},
+    register: async () => { await registered.promise; },
     backfillActivity: (...args: unknown[]) => { told.push(["backfill", ...args]); },
-    onCompactionComplete: (...args: unknown[]) => { told.push(["compacted", ...args]); },
-    shouldCompactNow: () => undefined,
+    onUserMessage: (...args: unknown[]) => { told.push(["message", ...args]); },
   } as unknown as AutonomyService;
   const zone = localWallClock(T0, "Asia/Tokyo") === localWallClock(T0) ? "UTC" : "Asia/Tokyo";
   const bridge = new TurnAutonomyBridge(service, () => T0, zone);
   const config = await loadedConfig();
+  bridge.onUserMessage("ada");
+  await bridge.settled("ada");
+  expect(told, "a character nobody registered hears nothing").toEqual([]);
   expect(bridge.ensureState("ada", config)).toBe(true);
   expect(bridge.needsActivityBackfill("ada")).toBe(true);
   bridge.backfillActivity("ada", [new Date(T0 - HOUR), new Date(T0)]);
   expect(bridge.needsActivityBackfill("ada")).toBe(false);
-  bridge.onCompactionComplete("ada");
+  bridge.onUserMessage("ada");
+  expect(told).toEqual([]);
+  registered.resolve();
   await bridge.settled("ada");
-  expect(told).toEqual([["backfill", "ada", [localWallClock(T0 - HOUR, zone), localWallClock(T0, zone)]], ["compacted", "ada"]]);
-  expect(bridge.shouldCompactNow("ada", 1, 0, true)).toBe(false);
+  expect(told).toEqual([["backfill", "ada", [localWallClock(T0 - HOUR, zone), localWallClock(T0, zone)]], ["message", "ada", localWallClock(T0, zone)]]);
 
   expect(bridge.ensureState("ada", config)).toBe(false);
   bridge.forget("ada");
   expect(bridge.needsActivityBackfill("ada")).toBe(true);
   expect(bridge.ensureState("ada", config)).toBe(true);
 });
-
-
-test("the idle time before an archive counts from the character's last reply as well as the user's last message", async () => {
-  for (const who of ["character", "user"] as const) {
-    const { service, archives, clock } = await world({ archiveAfterSecs: 60 });
-    clock.now = T0 + 30_000;
-    if (who === "character") service.onAssistantMessage("ada");
-    else service.onUserMessage("ada", clock.now);
-    clock.now = T0 + 89_000;
-    await service.runDue();
-    expect(archives, who).toEqual([]);
-    clock.now = T0 + 90_000;
-    await service.runDue();
-    expect(archives, who).toEqual(["ada"]);
-  }
-});
-
 
 const savedState = (dataDir: string) => decodeState(readDocument(join(dataDir, STATE_FILENAME)) ?? "");
 

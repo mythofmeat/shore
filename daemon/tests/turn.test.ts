@@ -49,9 +49,6 @@ function recorder(overrides: Partial<TurnAutonomy> = {}): Recorder {
     backfillActivity: (character, timestamps) =>
       backfills.push({ character, timestamps: [...timestamps] }),
     onUserMessage: () => {},
-    shouldCompactNow: () => false,
-    onCompactionComplete: () => {},
-    onCompactionFailed: () => {},
     ...overrides,
   };
 
@@ -128,7 +125,6 @@ describe("ensureAndBackfillAutonomy", () => {
     initializeDatabase(dataDir);
     await writeThreadsIndex(dataDir, "ada", {
       version: 1,
-      home: "main",
       threads: Object.keys(threads).map((id) => ({ id, created_at: ago(200 * DAY_MS), compaction: true })),
     });
     const history = HistoryStore.open(join(dataDir, HISTORY_DB_FILE));

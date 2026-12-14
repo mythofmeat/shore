@@ -1,4 +1,3 @@
-import { homeThreadOf } from "../engine/threads.ts";
 import { shoreLog } from "../log.ts";
 
 
@@ -12,20 +11,14 @@ type Args = OperationInput<"compact">;
 
 export interface CompactEngine {
   readonly characterName: string;
-  readonly thread?: string;
-  reload(): Promise<void>;
-}
-
-interface CompactAutonomy {
-  onCompactionComplete(character: string): void;
+  readonly thread: string;
 }
 
 export interface CompactContext {
   config: LoadedConfig;
-  autonomy: CompactAutonomy;
   run: Omit<CompactionRunDeps, "config">;
   label?: SegmentLabelDeps["generate"];
-  repoint?: (character: string, config: LoadedConfig) => Promise<void>;
+  repoint?: (character: string, config: LoadedConfig, thread: string) => Promise<void>;
 }
 
 export async function compact(
@@ -43,13 +36,11 @@ export async function compact(
       character,
       {
         config: ctx.config,
-        afterArchive: async (thread) => {
-          if (thread === await homeThreadOf(ctx.config.dirs.data, character)) await ctx.repoint?.(character, ctx.config);
-        },
+        afterArchive: async (thread) => { await ctx.repoint?.(character, ctx.config, thread); },
       },
       {
         dryRun,
-        ...(engine.thread === undefined ? {} : { thread: engine.thread }),
+        thread: engine.thread,
         ...(keepTurnsOverride === undefined ? {} : { keepTurnsOverride }),
       },
     );
@@ -66,7 +57,6 @@ export async function compact(
       `(dry_run=${String(outcome.dryRun)}, compacted_turns=${String(outcome.compactedTurns)}, ` +
       `retained_turns=${String(outcome.retainedTurns)})`,
   );
-  if (!outcome.dryRun) await completeCompaction(engine, ctx, character);
   return {
     status: "rotated",
     character,
@@ -74,12 +64,4 @@ export async function compact(
     compacted_turns: outcome.compactedTurns,
     retained_turns: outcome.retainedTurns,
   };
-}
-
-async function completeCompaction(
-  engine: CompactEngine,
-  ctx: CompactContext,
-  character: string,
-): Promise<void> {
-  if (engine.thread === undefined || engine.thread === await homeThreadOf(ctx.config.dirs.data, character)) ctx.autonomy.onCompactionComplete(character);
 }

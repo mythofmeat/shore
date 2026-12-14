@@ -605,7 +605,6 @@ function imageSettingsProblem(settings: ImageOverride | ImageSettings): string |
 export interface CompactionConfig {
   enabled: boolean;
   label_segments: boolean;
-  archive_after: ConfigDuration;
   min_turns: number;
   max_turns: number;
   max_context_tokens: number;
@@ -616,7 +615,6 @@ export interface CompactionConfig {
 export const defaultCompactionConfig = (): CompactionConfig => ({
   enabled: true,
   label_segments: true,
-  archive_after: ConfigDuration.fromSecs(0),
   min_turns: 12,
   max_turns: 30,
   max_context_tokens: 200_000,
@@ -630,35 +628,17 @@ const COMPACTION: StructSpec<CompactionConfig> = {
   fields: {
     enabled: readBool,
     label_segments: readBool,
-    archive_after: readDuration,
     min_turns: readUsize,
     max_turns: readUsize,
     max_context_tokens: readUsize,
     keep_recent_turns: readUsize,
     git_push: readBool,
   },
-  retired: ["idle_after"],
+  retired: ["idle_after", "archive_after"],
 };
-
-function rejectFractionalSeconds(field: string, value: ConfigDuration): string | undefined {
-  const millis = value.asMillisExact();
-  if (millis % 1000n === 0n) return undefined;
-  return (
-    `${field} is ${millis}ms. Idle thresholds must be a whole number of seconds: ` +
-    "the compaction triggers truncate to seconds before comparing, so a " +
-    `value like \`1.5s\` would fire early. Use \`${millis / 1000n}s\` or ` +
-    `\`${millis / 1000n + 1n}s\`.`
-  );
-}
 
 export function validateCompaction(compaction: CompactionConfig): string | undefined {
   if (!compaction.enabled) return undefined;
-
-  const archive = rejectFractionalSeconds(
-    "compaction.archive_after",
-    compaction.archive_after,
-  );
-  if (archive !== undefined) return archive;
 
   const k = compaction.keep_recent_turns;
   if (compaction.min_turns <= k || compaction.max_turns <= k) {
@@ -733,17 +713,19 @@ export type NotificationVia = "off" | "notify_send" | "ntfy" | "command";
 
 const NOTIFICATION_VIAS: readonly NotificationVia[] = ["off", "notify_send", "ntfy", "command"];
 
-export const NOTIFICATION_EVENTS = ["autonomous_message", "cache_warning", "compaction_complete", "error", "message_complete", "usage_warning"] as const;
+export const NOTIFICATION_EVENTS = ["autonomous_message", "cache_warning", "error", "message_complete", "usage_warning"] as const;
+
+const RETIRED_NOTIFICATION_EVENTS: readonly string[] = ["compaction_complete"];
 
 export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
 
 const readNotificationEvents: Reader<NotificationEvent[]> = typed(
   (v) => {
     if (!Array.isArray(v)) return { err: invalidType(v, typeWords({ kind: "list", item: { kind: "enum", variants: NOTIFICATION_EVENTS } })) };
-    if (v.some((event) => !(NOTIFICATION_EVENTS as readonly unknown[]).includes(event))) return { err: "notifications.events contains an unknown event" };
+    if (v.some((event) => ![...NOTIFICATION_EVENTS, ...RETIRED_NOTIFICATION_EVENTS].includes(event as string))) return { err: "notifications.events contains an unknown event" };
     return { ok: NOTIFICATION_EVENTS.filter((event) => v.includes(event)) };
   },
-  { kind: "list", item: { kind: "enum", variants: NOTIFICATION_EVENTS } },
+  { kind: "list", item: { kind: "enum", variants: NOTIFICATION_EVENTS, retiredVariants: RETIRED_NOTIFICATION_EVENTS } },
 );
 
 export interface NotificationsConfig {

@@ -9,8 +9,8 @@ const app = useApp();
 
 const settle = async () => { await acting(() => Bun.sleep(5)); };
 
-const HOME: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, home: true, current: true };
-const SIDE: ThreadView = { id: "side", created_at: "2026-11-02T00:00:00Z", compaction: false, home: false, current: false };
+const HOME: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, current: true };
+const SIDE: ThreadView = { id: "side", created_at: "2026-11-02T00:00:00Z", compaction: false, current: false };
 
 const answered = (name: string) => (request: Record<string, unknown>) => request["name"] === name ? LISTING : undefined;
 
@@ -94,22 +94,16 @@ test("a thread's settings show whether it compacts or trims when it gets long, a
   await trimming.unmount();
 });
 
-test("the palette never offers to make a thread home, and opens the reasoning effort menu in the chat from wherever the user is", async () => {
+test("the palette opens the reasoning effort menu in the chat from wherever the user is", async () => {
   const { Palette } = await import("../../src/browser/app/Palette.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
   const { navigate } = await import("../../src/browser/app/route.ts");
   const { EFFORT_MENU_EVENT } = await import("../../src/browser/app/intents.ts");
   app.restores.push(() => { navigate({ view: "chat" }); });
   const chrome = chromeOf(undefined, app.state().workspace.getSnapshot());
-  const elsewhere = { ...chrome, threads: chrome.threads.map((thread) => ({ ...thread, home: false })) };
   const palette = async (state: typeof chrome) => await mount(<Palette state={state} close={() => {}} newThread={() => {}} newProject={() => {}} newCharacter={() => {}} openCharacters={() => {}} />);
   const option = (host: HTMLElement, label: string) => [...host.querySelectorAll("[role=option]")].find((item) => (item.textContent ?? "").startsWith(label));
 
-  for (const state of [chrome, elsewhere]) {
-    const shown = await palette(state);
-    expect(option(shown.host, "Make home")).toBeUndefined();
-    await shown.unmount();
-  }
   await quiet();
 
   let opened = 0;

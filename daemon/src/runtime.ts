@@ -9,7 +9,6 @@ import { shoreLog } from "./log.ts";
 
 import { mkdirSync, rmSync } from "node:fs";
 
-import { InProcessAutonomyExecutor } from "./autonomy/in_process.ts";
 import { KeepaliveService, startKeepaliveTimer } from "./cache/keepalive.ts";
 import { LastRequestCache } from "./cache/last_request.ts";
 import { CachedRequestRefresher } from "./cache/refresh.ts";
@@ -267,20 +266,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
     },
     env: options.env,
   });
-  const autonomy: AutonomyService = new AutonomyService(
-    new InProcessAutonomyExecutor({
-      registry,
-      cache,
-      rebuild: {
-        env: options.env,
-        mcpRegistry: mcp,
-      },
-      alarms,
-      notifyCompactionComplete: compactionCompleteNotifier(notifier),
-      beginForeground: () => historyIndex.beginForeground(),
-      runActivity: async (run) => await snapshotGate.withActivity(run),
-    }),
-  );
+  const autonomy = new AutonomyService({ ringAlarms: async (character, now) => { await alarms.ring(character, now); } });
   autonomy.attachKeepalive(keepalive);
   autonomy.pauseWhile(() => halt.halted);
 
@@ -362,12 +348,6 @@ export function startRuntimeClocks(
       await Promise.all([costBackfill.stop(), retention.stop()]);
     },
   };
-}
-
-export function compactionCompleteNotifier(
-  notifier: Pick<NotificationService, "notify">,
-): (character: string, title: string, body: string) => void {
-  return (character, title, body) => notifier.notify(character, "compaction_complete", title, body);
 }
 
 async function moveCharactersToProjects(config: LoadedConfig): Promise<void> {

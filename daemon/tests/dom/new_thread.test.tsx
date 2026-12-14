@@ -8,10 +8,10 @@ import { acting, click, mount, type } from "./dom.ts";
 
 const app = useApp();
 const settle = async (ms = 5) => { await acting(() => Bun.sleep(ms)); };
-const HOME: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, home: true, current: true };
+const HOME: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, current: true };
 const ID = "lighthouse-photos-from-yesterday-please";
 const FIRST = "Lighthouse photos from yesterday, please sort them";
-const FRESH: ThreadView = { id: ID, auto_label: true, created_at: "2026-12-13T00:00:00Z", compaction: false, home: false, current: true };
+const FRESH: ThreadView = { id: ID, auto_label: true, created_at: "2026-12-13T00:00:00Z", compaction: false, current: true };
 let revision = Date.now();
 
 async function chrome(over: Partial<ChromeSnapshot> = {}): Promise<ChromeSnapshot> {

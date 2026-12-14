@@ -12,7 +12,6 @@ import { setTestEnv } from "./support/env.ts";
 import { testTmp } from "./support/tmp.ts";
 
 const runtime = (): ConfigRuntime => ({
-  reloadRuntimeConfig: () => {},
   adoptGlobalConfig: () => {},
   notifyPromptSnapshotRefreshed: () => {},
 });
@@ -158,13 +157,11 @@ describe("config set on disk", () => {
   test("an accepted change is adopted by the running daemon, environment file included", async () => {
     const ctx = await world("[compaction]\nkeep_recent_turns = 2\n");
     const adopted: LoadedConfig[] = [];
-    const reloaded: LoadedConfig[] = [];
-    ctx.runtime = { ...runtime(), adoptGlobalConfig: (fresh) => { adopted.push(fresh); }, reloadRuntimeConfig: (fresh) => { reloaded.push(fresh); } };
+    ctx.runtime = { ...runtime(), adoptGlobalConfig: (fresh) => { adopted.push(fresh); } };
     setTestEnv("SHORE_ADOPTED_BY_SET", "before");
     await writeFile(join(dirname(ctx.configPath), ".env"), "SHORE_ADOPTED_BY_SET=from-dotenv\n");
     config(ctx, { key: "compaction.keep_recent_turns", value: "3" });
     expect(adopted).toHaveLength(1);
-    expect(reloaded).toEqual(adopted);
     expect(ctx.config).toBe(adopted[0] as LoadedConfig);
     expect(config(ctx, { key: "compaction.keep_recent_turns" })).toMatchObject({ config: 3 });
     expect(process.env["SHORE_ADOPTED_BY_SET"]).toBe("from-dotenv");
@@ -177,8 +174,8 @@ describe("config set on disk", () => {
     const secret = refusalOf(() => config(ctx, { key: "mcp.search.env.REGION", value: "my-private-region" }));
     expect(secret.message.startsWith("mcp.search.env.REGION = <redacted> was rejected: ")).toBe(true);
     expect(secret.message).not.toContain("my-private-region");
-    const plain = refusalOf(() => config(ctx, { key: "compaction.archive_after", value: "6h" }));
-    expect(plain.message.startsWith('compaction.archive_after = "6h" was rejected: ')).toBe(true);
+    const plain = refusalOf(() => config(ctx, { key: "wakes.check_time_limit", value: "6h" }));
+    expect(plain.message.startsWith('wakes.check_time_limit = "6h" was rejected: ')).toBe(true);
     expect(await readFile(ctx.configPath, "utf8")).toBe(before);
   });
 
@@ -186,7 +183,7 @@ describe("config set on disk", () => {
     const ctx = await world("", [["conf.d/10-local.toml", "[tools]\nmax_result_chars = 10\n"]]);
     await writeFile(join(ctx.config.dirs.config, "conf.d", "10-local.toml"), "[tools\n");
     await rm(ctx.configPath);
-    expect(refusalOf(() => config(ctx, { key: "compaction.archive_after", value: "6h" })).message).toContain("was rejected");
+    expect(refusalOf(() => config(ctx, { key: "wakes.check_time_limit", value: "6h" })).message).toContain("was rejected");
     expect(await Bun.file(ctx.configPath).exists()).toBe(false);
   });
 
@@ -205,20 +202,20 @@ describe("config set on disk", () => {
     ctx.activeModel = undefined;
     expect(config(ctx, { key: "chat.model", value: "anthropic:claude-one" })).toMatchObject({ masked_by_preference: null });
     ctx.activeModel = "anthropic:claude-two";
-    expect(config(ctx, { key: "compaction.archive_after", value: "6h" })).toMatchObject({ masked_by_preference: null });
+    expect(config(ctx, { key: "wakes.check_time_limit", value: "6h" })).toMatchObject({ masked_by_preference: null });
   });
 
   test("clearing a key removes it from the file that holds it and says when there was nothing to clear", async () => {
-    const ctx = await world("[compaction]\narchive_after = \"6h\"\n");
-    expect(clearConfigKey(ctx, "compaction.archive_after")).toMatchObject({ set: "compaction.archive_after", action: "removed" });
-    expect(await readFile(ctx.configPath, "utf8")).toBe("[compaction]\n");
-    expect(clearConfigKey(ctx, " compaction . archive_after ")).toMatchObject({ set: "compaction.archive_after", action: "absent" });
+    const ctx = await world("[wakes]\ncheck_time_limit = \"6h\"\n");
+    expect(clearConfigKey(ctx, "wakes.check_time_limit")).toMatchObject({ set: "wakes.check_time_limit", action: "removed" });
+    expect(await readFile(ctx.configPath, "utf8")).toBe("[wakes]\n");
+    expect(clearConfigKey(ctx, " wakes . check_time_limit ")).toMatchObject({ set: "wakes.check_time_limit", action: "absent" });
   });
 
   test("reading a key walks into tables and reports a key that isn't there", async () => {
-    const ctx = await world("[compaction]\narchive_after = \"6h\"\n");
-    expect(config(ctx, { key: "compaction.archive_after" })).toMatchObject({ key: "compaction.archive_after", config: "6h" });
-    for (const key of ["compaction.nope", "compaction.archive_after.deeper", "compaction.archive_after.deeper.still"]) {
+    const ctx = await world("[wakes]\ncheck_time_limit = \"6h\"\n");
+    expect(config(ctx, { key: "wakes.check_time_limit" })).toMatchObject({ key: "wakes.check_time_limit", config: "6h" });
+    for (const key of ["compaction.nope", "wakes.check_time_limit.deeper", "wakes.check_time_limit.deeper.still"]) {
       expect(refusalOf(() => config(ctx, { key })).message).toBe(`Config section not found: ${key}`);
     }
   });
@@ -351,9 +348,9 @@ describe("config set on disk", () => {
     const ctx = await world("[wakes]\nenabled = true\n", [
       ["conf.d/10-local.toml", "[tools]\nmax_result_chars = 10\n"],
     ]);
-    const result = config(ctx, { key: "compaction.archive_after", value: "6h" }) as { file: string };
+    const result = config(ctx, { key: "wakes.check_time_limit", value: "6h" }) as { file: string };
     expect(result.file).toBe(ctx.configPath);
-    expect(await readFile(ctx.configPath, "utf8")).toContain('archive_after = "6h"');
+    expect(await readFile(ctx.configPath, "utf8")).toContain('check_time_limit = "6h"');
   });
 });
 

@@ -47,11 +47,9 @@ describe("a range planned for archiving is still the one to archive", () => {
 });
 
 describe("a plan", () => {
-  test("archives from the first message, a wake's reply at the end included unless it is asked to keep that", () => {
+  test("archives from the first message, a wake's reply at the end included", () => {
     const wake = { ...planMessage("assistant", "a note from a wake"), origin: "autonomous" as const };
-    const ids = (keep: boolean): string[] => planOf([lit, yes, wake], { keepRecentTurns: 0, ...(keep ? { retainTrailingAutonomous: true } : {}) }).archival.map((message) => message.msg_id);
-    expect(ids(false)).toEqual([lit.msg_id, yes.msg_id, wake.msg_id]);
-    expect(ids(true)).toEqual([lit.msg_id, yes.msg_id]);
+    expect(planOf([lit, yes, wake], { keepRecentTurns: 0 }).archival.map((message) => message.msg_id)).toEqual([lit.msg_id, yes.msg_id, wake.msg_id]);
   });
 
   test("is committed against the conversation as it now is, keeping what came after the range", () => {
@@ -65,16 +63,16 @@ describe("a plan", () => {
 describe("where archiving stops", () => {
   const wake = (text: string): Message => ({ ...planMessage("assistant", text), origin: "autonomous" });
   const toolResult: Message = { ...planMessage("user", ""), content_blocks: [{ type: "tool_result", tool_use_id: "t1", content: "lit" }] };
-  const splitOf = (messages: Message[], keepTurns: number, retainTrailingAutonomous = false): number =>
-    archiveSplitIndex(conversationView(messages), keepTurns, retainTrailingAutonomous);
+  const splitOf = (messages: Message[], keepTurns: number, firstUnread?: number): number =>
+    archiveSplitIndex(conversationView(messages), keepTurns, firstUnread);
 
   test("before the turns to keep, counted from the end by what the user said, not by tool results", () => {
     expect([splitOf([lit, yes, door], 1), splitOf([lit, yes, door, shut], 1), splitOf([lit, door], 1), splitOf([lit, yes, door], 2)]).toEqual([2, 2, 1, 0]);
     expect([splitOf([lit, yes, toolResult, shut], 1), splitOf([lit], 2), splitOf([lit, yes], 0)]).toEqual([0, 0, 2]);
   });
 
-  test("before the wake's replies at the end when they are to be kept, which may be the whole conversation", () => {
-    expect([splitOf([lit, yes, wake("one"), wake("two")], 0, true), splitOf([lit, wake("one"), yes, wake("two")], 0, true), splitOf([wake("one"), wake("two")], 0, true)]).toEqual([2, 3, 0]);
+  test("before the first reply the user hasn't read, when that comes before the turns to keep", () => {
+    expect([splitOf([lit, yes, door, shut], 0, 1), splitOf([lit, yes, door, shut], 1, 3), splitOf([lit, yes, door, shut], 0, 0)]).toEqual([1, 2, 0]);
   });
 
   test("a conversation can be archived when something comes before the turns kept, even if it is only wake replies", () => {

@@ -240,7 +240,7 @@ describe("one lookup per completion", () => {
 
   test("threads are offered by id, described by their label when they have one", async () => {
     const hello = { server_name: "shore", server_version: "1", characters: [], selected_character: "ada", selected_thread: "main" };
-    const listing = { character: "ada", home: "main", current: "main", threads: [{ id: "main", label: "Home", created_at: "x", compaction: false, home: true, current: true }, { id: "story", label: null, created_at: "x", compaction: false, home: false, current: false }] };
+    const listing = { character: "ada", current: "main", threads: [{ id: "main", label: "Home", created_at: "x", compaction: false, current: true }, { id: "story", label: null, created_at: "x", compaction: false, current: false }] };
     const { fetcher } = counting((url) => (url.includes("/api/hello") ? Response.json(hello) : new Response(`${JSON.stringify({ type: "command_output", name: "list_threads", data: listing })}\n`)));
     expect(await daemonLookup(captured(home()), fetcher)("threads", { given: new Map() })).toEqual([{ value: "main", help: "Home" }, { value: "story", help: undefined }]);
   });

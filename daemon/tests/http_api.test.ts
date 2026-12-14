@@ -220,17 +220,18 @@ describe("running an operation over HTTP", () => {
     expect(ada.threads.map((thread) => thread.id)).not.toContain("garden");
   });
 
-  test("a request talks in the thread it names, a thread that doesn't exist means the home thread, and an unknown character means none", async () => {
+  test("a request talks in the thread it names, a thread that doesn't exist means the most recently active one, and an unknown character means none", async () => {
     const place = await daemon(replying("noted"));
     const nobody = await post(place, "/api/op/list_threads?character=nobody", TOKEN, {});
     expect(nobody.status).toBe(400);
     expect(((await nobody.json()) as { message: string }).message).toContain("multiple characters");
     expect((await post(place, "/api/op/create_thread?character=ada", TOKEN, { name: "garden" })).status).toBe(200);
     expect((await post(place, "/api/op/message?character=ada&thread=garden", TOKEN, { text: "in the garden", stream: false })).status).toBe(200);
-    expect((await post(place, "/api/op/message?character=ada&thread=nowhere", TOKEN, { text: "at home", stream: false })).status).toBe(200);
+    expect((await post(place, "/api/op/message?character=ada&thread=nowhere", TOKEN, { text: "still there", stream: false })).status).toBe(200);
     const contents = async (query: string) => ((await (await post(place, `/api/op/log?${query}`, TOKEN, {})).json()) as { messages: { content: string }[] }).messages.map((message) => message.content);
-    expect(await contents("character=ada&thread=garden")).toEqual(["in the garden", "noted"]);
-    expect(await contents("character=ada")).toEqual(["at home", "noted"]);
+    expect(await contents("character=ada&thread=garden")).toEqual(["in the garden", "noted", "still there", "noted"]);
+    expect(await contents("character=ada")).toEqual(["in the garden", "noted", "still there", "noted"]);
+    expect(await contents("character=ada&thread=main")).toEqual([]);
   });
 
   test("a message streams its frames one JSON object per line when asked, and otherwise answers how it finished", async () => {

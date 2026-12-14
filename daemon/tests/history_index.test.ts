@@ -230,7 +230,7 @@ describe("what the chat logs hold", () => {
     expect(messageText(message("u2", "a picture", 1, { images: [{ path: kept, name: "lamp.png" }] }), new Texts())).toBe(`[picture: ${kept}]\na picture`);
   });
 
-  test("lists the threads, the home first and a thread an alarm woke marked as a wake with its note, and when each was last written to by the user", async () => {
+  test("lists the threads, one an alarm woke marked as a wake with its note, and when each was last written to by the user", async () => {
     const w = await archive();
     await createThread(w.data, "frank", "ring", "2026-11-01T00:00:00Z");
     await createThread(w.data, "frank", "lamp", "2026-11-01T00:00:00Z", { wake: { alarm: 3, note: "Trim the lamp.", at: "2026-11-01T09:00:00Z", set: "2026-10-31T09:00:00Z" }, created_by: "character" });
@@ -239,7 +239,7 @@ describe("what the chat logs hold", () => {
     expect(record(w, "ring")).toEqual([["message", null, "u1", "a ring"]]);
     expect(w.rows("SELECT id, kind, created_by, wake_note FROM threads ORDER BY id")).toEqual([
       { id: "lamp", kind: "wake", created_by: "character", wake_note: "Trim the lamp." },
-      { id: "main", kind: "home", created_by: null, wake_note: null },
+      { id: "main", kind: null, created_by: null, wake_note: null },
       { id: "ring", kind: null, created_by: null, wake_note: null },
     ]);
     expect(w.rows("SELECT last_user_message_at FROM threads WHERE id = 'ring'")).toEqual([{ last_user_message_at: "2026-11-01 09:00:00" }]);

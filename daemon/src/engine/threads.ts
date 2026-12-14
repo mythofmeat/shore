@@ -27,7 +27,7 @@ export const MAX_THREAD_ID_LENGTH = 64;
 
 const THREAD_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
-export type ThreadErrorKind = "invalid_id" | "exists" | "not_found" | "is_home" | "archived" | "not_archived";
+export type ThreadErrorKind = "invalid_id" | "exists" | "not_found" | "last_thread" | "archived" | "not_archived";
 
 export interface ThreadErrorText {
   name: string;
@@ -103,14 +103,12 @@ export interface ThreadRecord {
 
 export interface ThreadsIndex {
   version: 1;
-  home: string;
   threads: ThreadRecord[];
 }
 
 export function defaultThreadsIndex(now: string): ThreadsIndex {
   return {
     version: 1,
-    home: MAIN_THREAD,
     threads: [{ id: MAIN_THREAD, created_at: now, compaction: false }],
   };
 }
@@ -408,9 +406,15 @@ export async function threadActivities(
   return new Map(read);
 }
 
-export function homeThread(index: ThreadsIndex | undefined): string {
-  if (index === undefined) return MAIN_THREAD;
-  return threadRecord(index, index.home) === undefined ? MAIN_THREAD : index.home;
+export function latestThread(data: string, character: string, index: ThreadsIndex | undefined): string {
+  const live = threadsTheCharacterSees(index?.threads ?? []);
+  const heard = live.filter((record) => record.quiet !== true);
+  let latest: { id: string; at: number } | undefined;
+  for (const { id, created_at } of heard.length > 0 ? heard : live) {
+    const at = Date.parse(threadActivityNow(data, character, id).last_active ?? created_at);
+    if (latest === undefined || at > latest.at) latest = { id, at };
+  }
+  return latest?.id ?? MAIN_THREAD;
 }
 
 function isThreadRecord(raw: unknown): raw is ThreadRecord {
@@ -423,7 +427,6 @@ function isThreadsIndex(raw: unknown): raw is ThreadsIndex {
   if (typeof raw !== "object" || raw === null) return false;
   const v = raw as Record<string, unknown>;
   if (v["version"] !== 1) return false;
-  if (typeof v["home"] !== "string") return false;
   const threads = v["threads"];
   if (!Array.isArray(threads)) return false;
   return threads.every(isThreadRecord);
@@ -453,12 +456,8 @@ export async function readThreadsIndex(
   return await readThreadsIndexIn(characterDataDir(data, character));
 }
 
-export async function homeThreadIn(characterDir: string): Promise<string> {
-  return homeThread(await readThreadsIndexIn(characterDir));
-}
-
-export async function homeThreadOf(data: string, character: string): Promise<string> {
-  return homeThread(await readThreadsIndex(data, character));
+export async function latestThreadOf(data: string, character: string): Promise<string> {
+  return latestThread(data, character, await readThreadsIndex(data, character));
 }
 
 export async function writeThreadsIndex(
@@ -535,19 +534,6 @@ function requireThread(index: ThreadsIndex, character: string, id: string): Thre
 
 function replaceThread(index: ThreadsIndex, record: ThreadRecord): ThreadsIndex {
   return { ...index, threads: index.threads.map((t) => (t.id === record.id ? record : t)) };
-}
-
-export async function setHomeThread(
-  data: string,
-  character: string,
-  id: string,
-  now: string,
-): Promise<ThreadsIndex> {
-  const index = await ensureThreads(data, character, now);
-  requireNotArchived(requireThread(index, character, id), character, "be home");
-  const next: ThreadsIndex = { ...index, home: id };
-  await writeThreadsIndex(data, character, next);
-  return next;
 }
 
 type ThreadSetting = "label" | "auto_label" | "project" | "chat_model" | "reasoning_effort" | "pinned" | "quiet" | "archived";
@@ -694,7 +680,7 @@ export async function setThreadCompaction(
 export async function threadChatModel(
   data: string,
   character: string,
-  thread?: string,
+  thread: string,
 ): Promise<string | undefined> {
   return (await threadChatChoice(data, character, thread)).model;
 }
@@ -702,11 +688,11 @@ export async function threadChatModel(
 export async function threadChatChoice(
   data: string,
   character: string,
-  thread?: string,
+  thread: string,
 ): Promise<ThreadChoice> {
   const index = await readThreadsIndex(data, character);
   if (index === undefined) return {};
-  return threadChoice(threadRecord(index, thread ?? homeThread(index)), readProjects(data, character).projects);
+  return threadChoice(threadRecord(index, thread), readProjects(data, character).projects);
 }
 
 export interface ArchiveThreadOptions {
@@ -724,9 +710,8 @@ export async function archiveThread(
     const now = options.now ?? (() => new Date().toISOString());
     const index = await ensureThreads(data, character, now());
     requireNotArchived(requireThread(index, character, id), character, "be archived again");
-    const home = homeThread(index) === id ? nextHome(data, character, index, id) : index.home;
-    if (home === undefined) {
-      throw new ThreadError("is_home", `thread ${JSON.stringify(id)} is the only thread ${character} has left, so it can't be archived; start another first`);
+    if (threadsTheCharacterSees(index.threads).length === 1) {
+      throw new ThreadError("last_thread", `thread ${JSON.stringify(id)} is the only thread ${character} has left, so it can't be archived; start another first`);
     }
 
     const dir = threadDataDir(data, character, id);
@@ -752,20 +737,11 @@ export async function archiveThread(
     forgetThreadSessions(data, character, id);
     const next: ThreadsIndex = {
       ...index,
-      home,
       threads: index.threads.map((t) => t.id === id ? { ...withSetting(withSetting(t, "quiet", undefined), "pinned", undefined), archived: now() } : t),
     };
     await writeThreadsIndex(data, character, next);
     return next;
   });
-}
-
-function nextHome(data: string, character: string, index: ThreadsIndex, leaving: string): string | undefined {
-  const live = index.threads.filter((record) => record.archived === undefined && record.id !== leaving);
-  const heard = live.filter((record) => record.quiet !== true);
-  const among = heard.length > 0 ? heard : live;
-  const times = among.map((record) => Date.parse(threadActivityNow(data, character, record.id).last_active ?? record.created_at));
-  return among[times.indexOf(Math.max(...times))]?.id;
 }
 
 function withForkSource(record: ThreadRecord, from: string, to: string): ThreadRecord {

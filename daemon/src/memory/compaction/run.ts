@@ -8,11 +8,8 @@ import { join } from "node:path";
 import type { LoadedConfig } from "../../config/loader.ts";
 import { HISTORY_DB_FILE, HistoryStore } from "../../engine/history_store.ts";
 import { loadCharacterConfig } from "../../config/loader.ts";
-import { archiveKey, characterDataDir } from "../../config/dirs.ts";
-import { homeThreadOf } from "../../engine/threads.ts";
+import { archiveKey, characterDataDir, MAIN_THREAD } from "../../config/dirs.ts";
 import type { Message } from "../../engine/types.ts";
-import type { LastRequestCache } from "../../cache/last_request.ts";
-import type { RebuildDeps } from "../../cache/rebuild.ts";
 import { saveWorkspaceAtArchive } from "../../tools/workspace.ts";
 import { characterWorkspace } from "../../tools/character_workspace.ts";
 import type { ToolContextDeps } from "../../handler/tool_context.ts";
@@ -40,7 +37,6 @@ export interface CompactionRunOptions {
   thread?: string;
   dryRun?: boolean;
   keepTurnsOverride?: number;
-  retainTrailingAutonomous?: boolean;
 }
 
 export async function runCompaction(
@@ -108,7 +104,7 @@ export async function runCompactionPass(
 ): Promise<CompactionOutcome | undefined> {
   const dataDir = deps.config.dirs.data;
 
-  const thread = options.thread ?? (await homeThreadOf(dataDir, character));
+  const thread = options.thread ?? MAIN_THREAD;
 
   const guard = tryBeginCompaction(dataDir, character);
   if (guard === undefined) throw CompactionError.busy(character);
@@ -122,7 +118,6 @@ export async function runCompactionPass(
       ...(options.keepTurnsOverride === undefined
         ? {}
         : { keepTurnsOverride: options.keepTurnsOverride }),
-      retainTrailingAutonomous: options.retainTrailingAutonomous ?? false,
     });
     if (plan === undefined) throw CompactionError.insufficientMessages();
     if (options.dryRun === true) return await rotate(character, thread, deps, effective, plan, loaded.conversationDir, true, plan.sourceContent);
@@ -186,24 +181,17 @@ export function effectiveConfig(character: string, config: LoadedConfig): Loaded
 }
 
 export function compactionRunner(
-  deps: Omit<CompactionRunDeps, "config"> & {
-    cache?: LastRequestCache;
-    rebuild: RebuildDeps;
+  deps: Omit<CompactionRunDeps, "config" | "afterArchive"> & {
+    repoint?: (character: string, config: LoadedConfig, thread: string) => Promise<void>;
   },
 ): CompactionRunner {
-  const { cache, rebuild, ...rest } = deps;
+  const { repoint, ...rest } = deps;
   return {
     run: (character, config, thread) => runCompaction(character, {
       ...rest,
       config,
-      ...(cache === undefined ? {} : {
-        afterArchive: async (compacted: string) => {
-          if (compacted !== await homeThreadOf(config.dirs.data, character)) return;
-          cache.invalidate(character, "compaction");
-          await cache.reprimeFromDisk(character, config.dirs.data, config, { ...rebuild, ...(deps.env === undefined ? {} : { env: deps.env }) });
-        },
-      }),
-    }, thread === undefined ? {} : { thread }),
+      ...(repoint === undefined ? {} : { afterArchive: async (compacted: string) => { await repoint(character, config, compacted); } }),
+    }, { thread }),
     applyDeferredEdits: (charDataDir, workspace, thread) =>
       applyDeferredEdits(charDataDir, workspace, thread),
   };

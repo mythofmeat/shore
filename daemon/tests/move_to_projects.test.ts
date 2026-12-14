@@ -38,7 +38,7 @@ describe("moving a character's threads to projects and alarms", () => {
     expect([await moveToProjects(moved.data, "ada", NOW), moved.file("retired/threads.json")]).toEqual([undefined, undefined]);
   });
 
-  test("gives each thread with a purpose or files a project of its own, archived with the thread or while it was on hold, and pins the favourites and the home thread", async () => {
+  test("gives each thread with a purpose or files a project of its own, archived with the thread or while it was on hold, and pins the favourites", async () => {
     const w = await place({ "threads.json": {
       version: 1, home: "main", wakes: "wakes", asked: "asked", heartbeat: "beat",
       threads: [
@@ -67,7 +67,7 @@ describe("moving a character's threads to projects and alarms", () => {
     ]);
     const threads = (await readThreadsIndex(w.data, "ada"))?.threads ?? [];
     expect(threads.map((each) => [each.id, each.project, each.pinned, each.archived === undefined ? undefined : "archived"])).toEqual([
-      ["main", undefined, ISO, undefined],
+      ["main", undefined, undefined, undefined],
       ["story", "story", "2026-10-05T00:00:00.000Z", undefined],
       ["tale", "story-2", undefined, undefined],
       ["held", undefined, undefined, "archived"],
@@ -88,7 +88,7 @@ describe("moving a character's threads to projects and alarms", () => {
     expect(await moveToProjects(w.data, "ada", NOW), "once moved, it isn't moved again").toBeUndefined();
   });
 
-  test("keeps a home thread's own pin, names a project apart from those there are, and brings back threads that were sealed away", async () => {
+  test("keeps a favourite's own time as its pin, names a project apart from those there are, and brings back threads that were sealed away", async () => {
     const w = await place({
       "threads.json": { version: 1, home: "main", threads: [thread("main", { favorite: "2026-10-03T00:00:00.000Z" }), thread("lamp", { label: "Lamp", purpose: "Light." })] },
       "sealed.json": [{ id: "secret", label: "Secret", created_at: MADE }, { id: "main" }, { id: 3 }, { id: "bare", label: 4 }],

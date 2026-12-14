@@ -40,10 +40,9 @@ test("a state file that isn't one, or is from a version Shore never wrote, is no
 
 test("a character's state file is written when its keepalive schedule changes, and not again until it changes", async () => {
   const statePath = join(await mkdtemp(testTmp("autonomy-runner-")), STATE_FILENAME);
-  const executor: AutonomyExecutor = { runDeepArchive: async () => await Promise.resolve({}) };
+  const executor: AutonomyExecutor = { ringAlarms: async () => {} };
   const runner = new CharacterAutonomy({
     character: "ada", executor, statePath, now: () => T0,
-    config: { compactionEnabled: false, minTurns: 1, maxTurns: 2, archiveAfterSecs: 0, maxContextTokens: 0 },
   });
   await runner.persist();
   expect(existsSync(statePath), "nothing has changed yet").toBe(false);

@@ -10,8 +10,8 @@ const app = useApp();
 
 const settle = async () => { await acting(() => Bun.sleep(5)); };
 
-const HOME: ThreadView = { id: "story", label: "Our story", created_at: "2026-11-01T00:00:00Z", compaction: true, home: true, current: true };
-const SIDE: ThreadView = { id: "side", label: "By the lamp", created_at: "2026-11-02T00:00:00Z", compaction: true, home: false, current: false };
+const HOME: ThreadView = { id: "story", label: "Our story", created_at: "2026-11-01T00:00:00Z", compaction: true, current: true };
+const SIDE: ThreadView = { id: "side", label: "By the lamp", created_at: "2026-11-02T00:00:00Z", compaction: true, current: false };
 const PICTURE = { mime_type: "image/png", data: "YWRh" };
 
 async function chrome(over: Partial<ChromeSnapshot> = {}): Promise<ChromeSnapshot> {
@@ -74,7 +74,7 @@ test("opening the chat on a thread with unread replies marks them read at once w
   replace(app.restores, document, "hasFocus", () => true);
   const { workspace } = app.state();
   await acting(() => {
-    workspace.applyThreadListing({ character: "ada", threads: [{ ...HOME, unread: 1 }, SIDE], home: "story", current: "story" });
+    workspace.applyThreadListing({ character: "ada", threads: [{ ...HOME, unread: 1 }, SIDE], current: "story" });
     app.socket().receive({ type: "history", messages: [{ msg_id: "m_new", role: "assistant", content: "hi", content_blocks: [], timestamp: "2026-11-27T10:00:00.000Z", images: [] }], config: {}, revision: 45, selected_character: "ada", selected_thread: "story" });
   });
   const { Chat } = await import("../../src/browser/chat/Chat.tsx");
@@ -131,7 +131,7 @@ test("the thread menu pins the open thread or unpins it, renames it and moves it
 });
 
 test("Pin in the thread menu pins the open thread, and Unpin unpins it", async () => {
-  app.answer((request) => request["name"] === "thread_pin" ? { character: "ada", threads: [HOME, SIDE], home: "story", current: "side" } : undefined);
+  app.answer((request) => request["name"] === "thread_pin" ? { character: "ada", threads: [HOME, SIDE], current: "side" } : undefined);
   const pick = async (view: Awaited<ReturnType<typeof chat>>, label: string) => {
     await click(button(view.host, "Thread options"));
     await click([...view.host.querySelectorAll<HTMLButtonElement>(".topbar [role=menuitem]")].find((item) => item.textContent === label));
@@ -172,7 +172,7 @@ test("leaving the conversation lets go of a thread held unread, so coming back t
   expect(released).toHaveBeenCalledTimes(1);
 });
 
-test("the thread menu waits for the connection, and the home thread can be archived too", async () => {
+test("the thread menu waits for the connection, and whichever thread is open can be archived", async () => {
   const pick = (shown: unknown[][]) => shown.filter(([label]) => ["Thread settings…", "Compact context…", "Fork…", "Roll back…", "Archive…"].includes(String(label)));
   const view = await chat(await chrome({ thread: "side" }));
   expect(pick(await view.menu())).toEqual([["Thread settings…", false, false], ["Compact context…", false, false], ["Fork…", false, false], ["Roll back…", false, true], ["Archive…", false, true]]);

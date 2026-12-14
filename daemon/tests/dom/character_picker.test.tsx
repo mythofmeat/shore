@@ -9,7 +9,7 @@ const app = useApp();
 
 const settle = async () => { await acting(() => Bun.sleep(5)); };
 
-const thread = (id: string, over: Partial<ThreadView> = {}): ThreadView => ({ id, created_at: "2026-11-01T00:00:00Z", compaction: true, home: id === "main", current: false, ...over });
+const thread = (id: string, over: Partial<ThreadView> = {}): ThreadView => ({ id, created_at: "2026-11-01T00:00:00Z", compaction: true, current: false, ...over });
 const NAMES = ["ada", "bo", "cy", "dee", "eli"];
 
 async function chrome(): Promise<ChromeSnapshot> {

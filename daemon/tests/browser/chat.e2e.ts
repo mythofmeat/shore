@@ -204,11 +204,11 @@ test("a message the daemon saved is never brought back when the thread switches 
   await check();
 });
 
-test("archiving the open thread takes every tab on it home, closes what was open there and shows the next message", async ({ page, context }) => {
+test("archiving the open thread takes every tab on it to the latest of the others, closes what was open there and shows the next message", async ({ page, context }) => {
   const check = await watchPage(page);
   await signIn(page);
   await createCharacter(page, "wren");
-  await send(page, "A message for home");
+  await send(page, "A message for main");
   await createThread(page, "wren", "side");
   await send(page, "A message for the side thread");
 
@@ -233,7 +233,7 @@ test("archiving the open thread takes every tab on it home, closes what was open
     await expect(tab).toHaveURL(/\/workspace\/wren\/main$/);
     await expect(tab.getByRole("navigation", { name: "wren threads" }).getByRole("button", { name: "side", exact: true })).toHaveCount(0);
     await expect(tab.locator("dialog[open]")).toHaveCount(0);
-    await expect(tab.locator("article.message.user")).toContainText("A message for home");
+    await expect(tab.locator("article.message.user")).toContainText("A message for main");
   }
 
   await otherTab.bringToFront();
@@ -325,7 +325,7 @@ test("compacting from the palette starts on Enter and compacts all but the turns
   await check();
 });
 
-test("a thread's menu in the sidebar renames, pins and archives it without opening it, archiving the open thread lands on home, and home can be archived once another thread is there", async ({ page }) => {
+test("a thread's menu in the sidebar renames, pins and archives it without opening it, archiving the open thread lands on the latest of the others, and a thread's archive warning says so only when it is the open one", async ({ page }) => {
   const finish = await watchPage(page);
   await signIn(page);
   await createCharacter(page, "plover");
@@ -377,10 +377,10 @@ test("a thread's menu in the sidebar renames, pins and archives it without openi
   await createThread(page, "plover", "later");
   await threads.getByRole("button", { name: "Everyday", exact: true }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Archive" }).click();
-  const home = page.getByRole("dialog", { name: "Archive “Everyday”?" });
-  await expect(home).toContainText("the most recently active of the others becomes home");
-  await home.getByRole("button", { name: "Archive", exact: true }).click();
-  await expect(home).toBeHidden();
+  const everyday = page.getByRole("dialog", { name: "Archive “Everyday”?" });
+  await expect(everyday).toContainText("The thread moves to Archived. plover no longer sees it");
+  await everyday.getByRole("button", { name: "Archive", exact: true }).click();
+  await expect(everyday).toBeHidden();
   await expect(threads.locator(".thread-row .sidebar-name")).toHaveText(["later"]);
   await expect(page.locator(".topbar-thread")).toHaveText("later");
 

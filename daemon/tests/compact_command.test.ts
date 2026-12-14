@@ -15,8 +15,6 @@ import { emptyCatalog } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
 import { HISTORY_DB_FILE, HistoryStore } from "../src/engine/history_store.ts";
 import type { Message } from "../src/engine/types.ts";
-import type { LastRequestCache } from "../src/cache/last_request.ts";
-import type { RebuildDeps } from "../src/cache/rebuild.ts";
 import { shoreLog } from "../src/log.ts";
 import { priorContext } from "../src/memory/compaction/archive.ts";
 import { stopBackgroundCompactions } from "../src/memory/compaction/background.ts";
@@ -75,38 +73,26 @@ async function world(threads = HOME_ONLY): Promise<{ config: LoadedConfig; data:
   };
 }
 
-function command(config: LoadedConfig, told: string[] = []): CompactContext {
+function command(config: LoadedConfig): CompactContext {
   return {
     config,
-    autonomy: { onCompactionComplete: (character) => { told.push(character); } },
     run: {},
   };
 }
 
-const engine = (thread?: string) => ({ characterName: "ada", ...(thread === undefined ? {} : { thread }), reload: async () => {} });
+const engine = (thread: string) => ({ characterName: "ada", thread });
 
 describe("compacting from a command", () => {
-  test("archives the thread it is asked in, says what it archived and kept, and tells the wake runner only for home and only when it archived", async () => {
+  test("archives the thread it is asked in, says what it archived and kept, and has the cached request looked at for that thread only when it archived", async () => {
     const w = await world({ main: TALK, side: TALK });
-    const told: string[] = [];
-    expect(await compact(engine("side"), command(w.config, told), { keep_turns: 1 })).toEqual({
+    const repointed: unknown[][] = [];
+    const ctx = { ...command(w.config), repoint: async (...args: unknown[]) => { repointed.push(args); } };
+    expect(await compact(engine("side"), ctx, { keep_turns: 1 })).toEqual({
       status: "rotated", character: "ada", dry_run: false, compacted_turns: 1, retained_turns: 1,
     });
-    expect([w.archived("side"), w.archived("main"), told]).toEqual([1, 0, []]);
-    expect(await compact(engine("main"), command(w.config, told), { keep_turns: 1, dry_run: true })).toMatchObject({ dry_run: true, compacted_turns: 1 });
-    expect([w.archived("main"), told]).toEqual([0, []]);
-    await compact(engine(), command(w.config, told), {});
-    expect([w.archived("main"), told]).toEqual([1, ["ada"]]);
-  });
-
-  test("re-points the cached request only when it archived the home thread", async () => {
-    const w = await world({ main: TALK, side: TALK });
-    const repointed: string[] = [];
-    const ctx = { ...command(w.config), repoint: async (character: string) => { repointed.push(character); } };
-    await compact(engine("side"), ctx, { keep_turns: 1 });
-    expect(repointed).toEqual([]);
-    await compact(engine("main"), ctx, { keep_turns: 1 });
-    expect(repointed).toEqual(["ada"]);
+    expect([w.archived("side"), w.archived("main"), repointed]).toEqual([1, 0, [["ada", w.config, "side"]]]);
+    expect(await compact(engine("main"), ctx, { keep_turns: 1, dry_run: true })).toMatchObject({ dry_run: true, compacted_turns: 1 });
+    expect([w.archived("main"), repointed.length]).toEqual([0, 1]);
   });
 
   test("says when there is nothing to compact, nothing to archive, or another compaction holds the character", async () => {
@@ -174,12 +160,11 @@ describe("an archive", () => {
     }
   });
 
-  test("takes a wake's reply at the end with the rest unless asked to keep it", async () => {
+  test("takes a wake's reply at the end with the rest", async () => {
     const wake = said("e", "assistant", "a note from a wake", { origin: "autonomous" });
-    const w = await world({ main: [...TALK, wake], kept: [...TALK, wake] });
+    const w = await world({ main: [...TALK, wake] });
     await runCompactionPass("ada", { config: w.config }, { thread: "main" });
-    await runCompactionPass("ada", { config: w.config }, { thread: "kept", retainTrailingAutonomous: true });
-    expect([w.active("main"), w.active("kept")]).toEqual(["", `${JSON.stringify(wake)}\n`]);
+    expect(w.active("main")).toBe("");
   });
 
   test("refuses while another compaction holds the character", async () => {
@@ -194,38 +179,16 @@ describe("an archive", () => {
 });
 
 describe("an archive after a turn", () => {
-  function cache() {
-    const calls: unknown[][] = [];
-    const fake = {
-      invalidate: (character: string, reason: string) => { calls.push(["invalidate", character, reason]); },
-      reprimeFromDisk: async (character: string, _data: string, _config: LoadedConfig, deps: RebuildDeps) => {
-        calls.push(["reprime", character, "env" in deps ? deps.env : "no env"]);
-        return { kind: "superseded" as const };
-      },
-    };
-    return { calls, fake: fake as unknown as LastRequestCache };
-  }
-  const rebuild = { mcpRegistry: { toolDefsFiltered: () => [] } } as RebuildDeps;
-
-  test("rebuilds the cached request from disk when it archived home, with the keys it was given, and leaves it alone for another thread", async () => {
-    const w = await world({ main: TALK, side: TALK });
-    const withEnv = cache();
-    await compactionRunner({ cache: withEnv.fake, rebuild, env: { KEY: "set" } }).run("ada", w.config, "side");
-    expect(withEnv.calls).toEqual([]);
-    await compactionRunner({ cache: withEnv.fake, rebuild, env: { KEY: "set" } }).run("ada", w.config, "main");
-    expect(withEnv.calls).toEqual([["invalidate", "ada", "compaction"], ["reprime", "ada", { KEY: "set" }]]);
-    const without = cache();
-    const v = await world();
-    await compactionRunner({ cache: without.fake, rebuild }).run("ada", v.config, undefined);
-    expect(without.calls).toEqual([["invalidate", "ada", "compaction"], ["reprime", "ada", "no env"]]);
-  });
-
-  test("with no cached request to keep, archives without trying to rebuild one", async () => {
-    const w = await world();
-    const warned = spyOn(shoreLog, "warn");
+  test("has the cached request looked at for the thread it archived, and archives all the same when that fails or nobody asked for it", async () => {
+    const w = await world({ main: TALK, side: TALK, bare: TALK });
+    const repointed: unknown[][] = [];
+    const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
     try {
-      expect(await compactionRunner({ rebuild }).run("ada", w.config, "main")).toEqual({ kind: "completed", retained: 0 });
-      expect(warned.mock.calls.map(([line]) => String(line)).filter((line) => line.includes("repoint"))).toEqual([]);
+      expect(await compactionRunner({ repoint: async (...args) => { repointed.push(args); } }).run("ada", w.config, "side")).toEqual({ kind: "completed", retained: 0 });
+      expect(await compactionRunner({}).run("ada", w.config, "bare")).toEqual({ kind: "completed", retained: 0 });
+      expect([repointed, warned.mock.calls]).toEqual([[["ada", w.config, "side"]], []]);
+      expect(await compactionRunner({ repoint: () => Promise.reject(new Error("no request")) }).run("ada", w.config, "main")).toEqual({ kind: "completed", retained: 0 });
+      expect([w.archived("main"), warned.mock.calls.map(([line]) => String(line))]).toEqual([1, ["shore: failed to repoint the cached request after compacting ada/main: Error: no request"]]);
     } finally {
       warned.mockRestore();
     }

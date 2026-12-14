@@ -7,7 +7,6 @@ import { TurnAutonomyBridge } from "../src/autonomy/registration.ts";
 import type { AppConfig } from "../src/config/app.ts";
 import type { ModelCatalog } from "../src/config/models.ts";
 import { threadDataDir } from "../src/config/dirs.ts";
-import { ConfigDuration } from "../src/config/duration.ts";
 import { Diagnostics } from "../src/diagnostics.ts";
 import { HISTORY_DB_FILE, HistoryStore } from "../src/engine/history_store.ts";
 import { serializeMessages } from "../src/engine/message_store.ts";
@@ -29,7 +28,6 @@ import { eventsForResponse } from "./support/stream.ts";
 import { conversationOf, readConversation } from "../src/storage/conversations.ts";
 
 const KEY_ENV = "SHORE_TEST_SEGMENT_LABELS_KEY";
-const HOUR = 60 * 60_000;
 const PROMPT = "Above is a conversation between ada and Mara. Write a one-line label for it that says what happened in it, so they can tell later what it was about. Keep it under twenty words, in the third person, with no \"I\", \"we\" or \"you\". Reply with only the label.";
 const FIRST_TURN = "Mara: hello\nada: The lamp is lit.";
 
@@ -357,22 +355,13 @@ test("archiving a side thread labels the segment it makes", async () => {
   });
 });
 
-test("a conversation compacted by hand is labelled, and one archived after a long idle stretch is not", async () => {
-  await world(async ({ runtime, command, settled, segments, say, of }) => {
+test("a conversation compacted by hand is labelled, from only the turns archived", async () => {
+  await world(async ({ command, settled, segments, say, of }) => {
     await say("and the door?");
     await command("compact", { keep_turns: 1 });
     await settled();
     expect(segments()).toEqual([{ idx: 0, label: "Lighting the lamp" }]);
     expect(of("label").map(blocksOf), "only the turns archived are written out, not the one kept").toEqual([[FIRST_TURN, PROMPT]]);
-
-    setSystemTime(new Date(Date.now() + 30 * HOUR));
-    await runtime.autonomy.runDue();
-    await settled();
-    expect(segments()).toEqual([{ idx: 0, label: "Lighting the lamp" }, { idx: 1, label: undefined }]);
-    expect(of("label")).toHaveLength(1);
-  }, (app) => {
-    app.compaction.enabled = true;
-    app.compaction.archive_after = ConfigDuration.fromSecs(24 * 60 * 60);
   });
 });
 

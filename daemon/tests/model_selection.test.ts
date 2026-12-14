@@ -5,13 +5,10 @@ import { join } from "node:path";
 import { TurnAutonomyBridge } from "../src/autonomy/registration.ts";
 import { effectiveChatModel } from "../src/commands/models.ts";
 import { defaultAppConfig } from "../src/config/app.ts";
-import { adoptHomeThreadModel } from "../src/config/home_model.ts";
 import type { LoadedConfig } from "../src/config/loader.ts";
 import { emptyCatalog } from "../src/config/models.ts";
-import { loadForCharacter, saveCharacterPreferences } from "../src/config/preferences.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
 import { Diagnostics } from "../src/diagnostics.ts";
-import { threadChatModel } from "../src/engine/threads.ts";
 import { dispatchCommand } from "../src/handler/commands.ts";
 import { buildCommandPathDeps } from "../src/handler/deps.ts";
 import type { ServerMessage } from "../src/protocol/server.ts";
@@ -86,26 +83,6 @@ test("choosing a model without naming a thread sets the character's model, even 
     expect((await run("reset_model", {}, "side")).type).toBe("command_output");
     expect(pins(runtime)).toEqual({ main: undefined, side: "chat.fixture" });
     expect(effectiveChatModel(runtime.config, "ada")?.modelId).toBe("claude-fixture");
-  });
-});
-
-test("a home thread pinned while the character's saved model no longer resolves hands that model to the character, once", async () => {
-  await withAda(async (runtime) => {
-    const data = runtime.config.dirs.data;
-    await runtime.registry.setThreadModel("ada", "main", "chat.pinned");
-    const [, prefs] = loadForCharacter(data, "ada");
-    prefs.selected = { provider: "claude-agent", modelId: "claude-gone" };
-    saveCharacterPreferences(data, "ada", prefs);
-    const unpin = async (thread: string): Promise<unknown> => await runtime.registry.setThreadModel("ada", thread, undefined);
-
-    expect(await adoptHomeThreadModel(runtime.config, "ada", unpin)).toBe(true);
-    expect(loadForCharacter(data, "ada")[1].selected).toEqual({ provider: "anthropic", modelId: "claude-pinned" });
-    expect(await threadChatModel(data, "ada", "main")).toBeUndefined();
-    expect(effectiveChatModel(runtime.config, "ada")?.modelId).toBe("claude-pinned");
-
-    await runtime.registry.setThreadModel("ada", "main", "chat.fixture");
-    expect(await adoptHomeThreadModel(runtime.config, "ada", unpin)).toBe(false);
-    expect(await threadChatModel(data, "ada", "main")).toBe("chat.fixture");
   });
 });
 

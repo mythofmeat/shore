@@ -1,37 +1,13 @@
 import { ActivityTracker, weekdayOf, type ActivityStats } from "./activity.ts";
-import { tickDecision, type TickInputs } from "./tick.ts";
 import { saveState, type AutonomyStateFile, type PersistedKeepalive } from "./state_file.ts";
 
-export interface CompactionRunnerConfig {
-  readonly compactionEnabled: boolean;
-  readonly minTurns: number;
-  readonly maxTurns: number;
-  readonly archiveAfterSecs: number;
-  readonly maxContextTokens: number;
-}
-
-export type AutonomyRunnerConfig = CompactionRunnerConfig;
-
-export interface AutonomyActionResult {
-  readonly failed?: string | undefined;
-  readonly deepArchiveDone?: boolean | undefined;
-}
-
 export interface AutonomyExecutor {
-  runDeepArchive(character: string): Promise<AutonomyActionResult>;
-  ringAlarms?(character: string, now: number): Promise<void>;
+  ringAlarms(character: string, now: number): Promise<void>;
 }
 
 interface RunnerState {
   dirty: boolean;
-  lastActivityAt: number;
-  compactionTriggered: boolean;
-  deepArchiveDone: boolean;
   keepalive: PersistedKeepalive | undefined;
-}
-
-export interface RestoredIdle {
-  readonly lastActivityAt?: number;
 }
 
 function sameKeepalive(a: PersistedKeepalive | undefined, b: PersistedKeepalive | undefined): boolean {
@@ -42,7 +18,6 @@ function sameKeepalive(a: PersistedKeepalive | undefined, b: PersistedKeepalive 
 
 export class CharacterAutonomy {
   readonly #character: string;
-  #config: AutonomyRunnerConfig;
   readonly #executor: AutonomyExecutor;
   readonly #statePath: string;
   readonly #activity = new ActivityTracker();
@@ -51,57 +26,16 @@ export class CharacterAutonomy {
 
   constructor(opts: {
     character: string;
-    config: AutonomyRunnerConfig;
     executor: AutonomyExecutor;
     statePath: string;
     restored?: AutonomyStateFile | undefined;
-    idle?: RestoredIdle | undefined;
     now: () => number;
   }) {
     this.#character = opts.character;
-    this.#config = opts.config;
     this.#executor = opts.executor;
     this.#statePath = opts.statePath;
     this.#now = opts.now;
-    this.#state = {
-      dirty: false,
-      lastActivityAt: opts.idle?.lastActivityAt ?? opts.now(),
-      compactionTriggered: false,
-      deepArchiveDone: false,
-      keepalive: opts.restored?.keepalive,
-    };
-  }
-
-  onUserMessage(now: number): void {
-    this.#state.lastActivityAt = now;
-    this.#state.compactionTriggered = false;
-    this.#state.deepArchiveDone = false;
-  }
-
-  onAssistantMessage(now: number): void {
-    this.#state.lastActivityAt = now;
-  }
-
-  onCompactionOver(now: number): void {
-    this.#state.compactionTriggered = false;
-    this.#state.lastActivityAt = now;
-  }
-
-  setConfig(config: AutonomyRunnerConfig): void {
-    this.#config = config;
-  }
-
-  shouldCompactNow(turnCount: number, contextTokens: number, crowded: boolean): boolean {
-    const c = this.#config;
-    if (!c.compactionEnabled) return false;
-    if (!crowded) {
-      if (turnCount < c.minTurns) return false;
-      const overTurns = c.maxTurns > 0 && turnCount >= c.maxTurns;
-      const overTokens = c.maxContextTokens > 0 && contextTokens >= c.maxContextTokens;
-      if (!overTurns && !overTokens) return false;
-    }
-    this.#state.compactionTriggered = true;
-    return true;
+    this.#state = { dirty: false, keepalive: opts.restored?.keepalive };
   }
 
   recordUserActivity(localAt: number): void {
@@ -126,37 +60,12 @@ export class CharacterAutonomy {
     this.#state.dirty = true;
   }
 
-  inputs(now: number): TickInputs {
-    const c = this.#config;
-    const s = this.#state;
-    return {
-      compactionEnabled: c.compactionEnabled,
-      compactionTriggered: s.compactionTriggered,
-      deepArchiveDone: s.deepArchiveDone,
-      idleSecs: Math.trunc((now - s.lastActivityAt) / 1000),
-      archiveAfterSecs: c.archiveAfterSecs,
-    };
-  }
-
-  async tick(foreground: boolean): Promise<void> {
-    const now = this.#now();
+  async tick(): Promise<void> {
     try {
-      await this.#executor.ringAlarms?.(this.#character, now);
-      if (foreground) return;
-      const decision = tickDecision(this.inputs(now));
-      if (decision.deepArchive && this.#stillIdleEnoughToArchive()) {
-        const result = await this.#executor.runDeepArchive(this.#character);
-        this.onCompactionOver(this.#now());
-        if (result.deepArchiveDone ?? result.failed === undefined) this.#state.deepArchiveDone = true;
-      }
+      await this.#executor.ringAlarms(this.#character, this.#now());
     } finally {
       await this.persist();
     }
-  }
-
-  #stillIdleEnoughToArchive(): boolean {
-    const i = this.inputs(this.#now());
-    return i.archiveAfterSecs > 0 && !i.deepArchiveDone && i.idleSecs >= i.archiveAfterSecs;
   }
 
   snapshot(): AutonomyStateFile {

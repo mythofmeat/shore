@@ -1,7 +1,5 @@
 import { conversationOf, readConversation } from "../../storage/conversations.ts";
 
-import { required } from "../../util/required.ts";
-
 import { isToolResultOnly, normalizeMessage } from "../../engine/message_store.ts";
 import { firstUnreadReply } from "../../engine/threads.ts";
 import type { Message } from "../../engine/types.ts";
@@ -20,33 +18,19 @@ export function countTurns(messages: ConversationMessage[]): number {
   return messages.filter(isRealUserTurn).length;
 }
 
-export function trailingAutonomousLen(messages: ConversationMessage[]): number {
-  let n = 0;
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    const msg = required(messages[i]);
-    if (msg.role !== "assistant" || !msg.isAutonomous) break;
-    n += 1;
-  }
-  return n;
-}
-
 export function archiveSplitIndex(
   messages: ConversationMessage[],
   keepTurns: number,
-  retainTrailingAutonomous: boolean,
   firstUnread = messages.length,
 ): number {
-  const splitAt = Math.min(findTurnSplit(messages, keepTurns), firstUnread);
-  if (!retainTrailingAutonomous) return splitAt;
-  const tail = trailingAutonomousLen(messages);
-  return Math.min(splitAt, Math.max(messages.length - tail, 0));
+  return Math.min(findTurnSplit(messages, keepTurns), firstUnread);
 }
 
 export function canArchiveTurns(
   messages: readonly Message[],
   keepRecentTurns: number,
 ): boolean {
-  return archiveSplitIndex(conversationView(messages), keepRecentTurns, false) > 0;
+  return archiveSplitIndex(conversationView(messages), keepRecentTurns) > 0;
 }
 
 export interface ArchivalPlanInput {
@@ -59,7 +43,6 @@ export interface ArchivalPlanInput {
 export interface ArchivalPlanSettings {
   keepRecentTurns: number;
   keepTurnsOverride?: number;
-  retainTrailingAutonomous?: boolean;
 }
 
 declare const resolvedByPlanner: unique symbol;
@@ -88,7 +71,6 @@ export function conversationView(messages: readonly Message[]): ConversationMess
   return messages.map((message) => ({
     role: message.role,
     isToolResultOnly: isToolResultOnly(message),
-    isAutonomous: message.origin === "autonomous",
   }));
 }
 
@@ -140,7 +122,6 @@ export function buildArchivalPlan(
   const splitAt = Math.min(archiveSplitIndex(
     [...input.messages],
     keepTurns,
-    settings.retainTrailingAutonomous ?? false,
     input.firstUnread,
   ), messages.length);
   if (splitAt === 0) return undefined;

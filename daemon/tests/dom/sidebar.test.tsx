@@ -58,7 +58,7 @@ async function sideBar(over: Record<string, unknown>, mobile = false, close: () 
   });
   const { Sidebar } = await import("../../src/browser/sidebar/Sidebar.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
-  const threads = [{ id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, home: true, current: true }, { id: "side", created_at: "2026-11-02T00:00:00Z", compaction: false, home: false, current: false }];
+  const threads = [{ id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, current: true }, { id: "side", created_at: "2026-11-02T00:00:00Z", compaction: false, current: false }];
   const state = { ...chromeOf(undefined, app.state().workspace.getSnapshot()), status: "ready", character: "ada", thread: "story", threads, characters: [{ name: "ada" }, { name: "bo" }], ...over };
   const called: string[] = [];
   const view = await mount(<Sidebar newProject={() => {}} state={state} mobile={mobile} close={close} collapse={() => called.push("collapse")} newCharacter={() => called.push("new character")} newThread={() => called.push("new thread")} openSwitcher={() => {}} openCharacters={() => called.push("characters")} />);
@@ -141,7 +141,7 @@ test("a reply starting elsewhere shows on its thread without the sidebar being d
 
 test("another character's unread replies show in the switcher and as a dot on its chevron, the open character's are left to its threads, and those of characters not pinned count on All characters", async () => {
   const { pinnedCharacters } = app.state();
-  const thread = (id: string, over: Record<string, unknown> = {}) => ({ id, created_at: "2026-11-01T00:00:00Z", compaction: false, home: false, current: false, ...over });
+  const thread = (id: string, over: Record<string, unknown> = {}) => ({ id, created_at: "2026-11-01T00:00:00Z", compaction: false, current: false, ...over });
   const allThreads = [
     { character: "ada", threads: [thread("story", { unread: 9 })] },
     { character: "bo", threads: [thread("main", { unread: 2 }), thread("rowing", { unread: 1 })] },
@@ -149,7 +149,7 @@ test("another character's unread replies show in the switcher and as a dot on it
     { character: "dee", threads: [thread("main", { unread: 1 })] },
   ];
   const dot = (view: Awaited<ReturnType<typeof sideBar>>) => view.header()?.querySelector(".sidebar-character-chevron .sr-only")?.textContent ?? null;
-  const view = await sideBar({ characters: [{ name: "ada" }, { name: "bo" }, { name: "cy" }, { name: "dee" }], threads: [thread("story", { home: true, unread: 5 })], allThreads });
+  const view = await sideBar({ characters: [{ name: "ada" }, { name: "bo" }, { name: "cy" }, { name: "dee" }], threads: [thread("story", { unread: 5 })], allThreads });
   expect([dot(view), (await view.shown()).slice(0, 4)]).toEqual(["(unread messages from other characters)", [["ada", null, "true", false], ["bo", "3 unread", null, false], ["cy", null, null, false], ["dee", "1 unread", null, false]]]);
   await view.unmount();
   await acting(() => { pinnedCharacters.toggle("ada"); pinnedCharacters.toggle("cy"); });

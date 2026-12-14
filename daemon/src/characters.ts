@@ -23,9 +23,8 @@ import {
   archiveThread,
   createThread,
   ensureThreads,
-  homeThread,
+  latestThread,
   noticeThread,
-  setHomeThread,
   setAutoLabel,
   setModelLabel,
   setThreadLabel,
@@ -37,6 +36,7 @@ import {
   unarchiveThread,
   threadRecord,
   threadRefusal,
+  threadsTheCharacterSees,
   writeThreadsIndex,
   type ArchiveThreadOptions,
   type NewThread,
@@ -162,11 +162,13 @@ export class CharacterRegistry {
         const index = await this.#withThreadIndex(name, async () =>
           this.#remember(name, await ensureThreads(this.#dataDir, name, new Date().toISOString(), true)),
         );
-        await resetActivePromptSnapshotIfEmpty(
-          characterDataDir(this.#dataDir, name),
-          threadDataDir(this.#dataDir, name, homeThread(index)),
-          homeThread(index),
-        );
+        for (const { id } of threadsTheCharacterSees(index.threads)) {
+          await resetActivePromptSnapshotIfEmpty(
+            characterDataDir(this.#dataDir, name),
+            threadDataDir(this.#dataDir, name, id),
+            id,
+          );
+        }
       } catch (e) {
         shoreLog.warn(
           `shore: failed to prepare character ${name}: ${String(e)}`,
@@ -188,8 +190,8 @@ export class CharacterRegistry {
     return this.#threads.get(name);
   }
 
-  homeThread(name: string): string {
-    return homeThread(this.#threads.get(name));
+  latestThread(name: string): string {
+    return latestThread(this.#dataDir, name, this.#threads.get(name));
   }
 
   listThreads(name: string): readonly ThreadRecord[] {
@@ -199,7 +201,7 @@ export class CharacterRegistry {
   async getOrCreate(name: string, thread?: string): Promise<ConversationEngine> {
     if (!this.hasCharacter(name)) throw new EngineCharacterNotFound(name);
 
-    const id = thread ?? this.homeThread(name);
+    const id = thread ?? this.latestThread(name);
     const index = this.#threads.get(name);
     if (thread !== undefined && index !== undefined && threadRecord(index, thread) === undefined) {
       throw threadRefusal("not_found", "threads_not_found", { thread: JSON.stringify(thread), character: name });
@@ -313,18 +315,6 @@ export class CharacterRegistry {
     } finally {
       guard.release();
     }
-  }
-
-  async setHomeThread(name: string, id: string, signal?: AbortSignal): Promise<ThreadsIndex> {
-    return await this.#withThreadIndex(
-      name,
-      async () =>
-        this.#remember(
-          name,
-          await setHomeThread(this.#dataDir, name, id, new Date().toISOString()),
-        ),
-      signal,
-    );
   }
 
   async setThreadLabel(

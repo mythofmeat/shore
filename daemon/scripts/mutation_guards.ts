@@ -223,7 +223,6 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/web/push.ts:encryptPush: …\"ECDH\", namedCurve: \"P-256\" }, 「false → true」, [\"deriveBits\"]);",
   "src/web/push.ts:encryptPush: …\"ECDH\", namedCurve: \"P-256\" }, 「false → true」, []);",
   "src/web/push.ts:encryptPush: …portKey(\"raw\", cek, \"AES-GCM\", 「false → true」, [\"encrypt\"]);",
-  "src/autonomy/tick.ts:inDayWindow: return window.startMinute 「< → <=」 window.endMinute",
   "src/tools/workspace.ts:pushLfsObjects: if (branch.code !== 0) 「return; → {}」",
   "src/tools/workspace_names.ts:workspaceNames: …]) named.sort((a, b) => a.path 「< → <=」 b.path ? -1 : 1);",
   "src/tools/workspace_names.ts:workspaceNames: …t((a, b) => a.path < b.path ? -「1 → 2」 : 1);",

@@ -22,8 +22,8 @@ const listing = (active: string | null, models: ModelSummary[] = [OPUS, HAIKU, G
   models: { anthropic: models.filter((item) => item.sdk === "anthropic"), openai: models.filter((item) => item.sdk === "openai") }, active, roles: [], include_hidden: false, favorites_only: false, favorite_count: 0, hidden_count: 0,
 });
 
-const STORY: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, home: true, current: true };
-const SIDE: ThreadView = { id: "side", created_at: "2026-11-02T00:00:00Z", compaction: true, home: false, current: false, chat_model: "openai:gpt" };
+const STORY: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, current: true };
+const SIDE: ThreadView = { id: "side", created_at: "2026-11-02T00:00:00Z", compaction: true, current: false, chat_model: "openai:gpt" };
 const SAVED = { switch_model: { target: "current", active: "openai:gpt" }, reset_model: { target: "thread", active: null, reset_to: "default" }, thread_model: LISTING };
 const CHANGES = ["thread_model", "switch_model", "reset_model"];
 

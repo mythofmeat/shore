@@ -163,7 +163,6 @@ export interface Harness {
   say: (text: string, thread?: string) => Promise<void>;
   regenerate: (thread: string) => Promise<void>;
   ring: (minutes: number) => Promise<void>;
-  reload: () => Promise<void>;
   thread: (id: string) => Promise<readonly Message[]>;
   shown: (thread: string, match: (message: Message) => boolean) => Promise<void>;
   heard: (thread: string) => boolean;
@@ -245,19 +244,14 @@ export async function withCharacter(run: (h: Harness) => Promise<void>, configur
         await promise;
       },
       say: async (text, thread = "main") => {
-        const end = runtime.autonomy.beginForeground("ada");
-        try {
-          await reply({
-            meta: {
-              session: { sessionId: 1, clientId: 1, clientType: "test", clientName: "test", capabilities: [], selectedCharacter: "ada", selectedThread: thread },
-              rid: text, kind: "message",
-            },
-            body: { rid: text, text, stream: true, images: [], image_data: [] },
-            charName: "ada", regen: false, rid: text, signal: new AbortController().signal, send: async () => {},
-          });
-        } finally {
-          end();
-        }
+        await reply({
+          meta: {
+            session: { sessionId: 1, clientId: 1, clientType: "test", clientName: "test", capabilities: [], selectedCharacter: "ada", selectedThread: thread },
+            rid: text, kind: "message",
+          },
+          body: { rid: text, text, stream: true, images: [], image_data: [] },
+          charName: "ada", regen: false, rid: text, signal: new AbortController().signal, send: async () => {},
+        });
         await autonomy.settled("ada");
       },
       regenerate: async (thread) => {
@@ -274,10 +268,6 @@ export async function withCharacter(run: (h: Harness) => Promise<void>, configur
       ring: async (minutes) => {
         at(minutes);
         await runtime.autonomy.runDue();
-      },
-      reload: async () => {
-        autonomy.reloadConfig((name) => runtime.registry.effectiveConfig(name));
-        await autonomy.settled("ada");
       },
       thread: async (id) => (await runtime.registry.getOrCreate("ada", id)).messages(),
       command: async (name, args, thread = "main") => await dispatchCommand(buildCommandPathDeps({

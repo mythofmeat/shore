@@ -103,7 +103,7 @@ describe("a conversation's prompt snapshot", () => {
     writeConversation(conversationIn(conversation), "{}\n");
     expect(await resetActivePromptSnapshotIfEmpty(dir, conversation)).toBe(false);
     expect([await loadActivePromptFile(dir, "SOUL.md"), await pendingDeferredEditPaths(dir)]).toEqual(["Ada.", ["SOUL.md"]]);
-    writeConversation(conversationIn(conversation), " \n");
+    writeConversation(conversationIn(conversation), "");
     expect(await resetActivePromptSnapshotIfEmpty(dir, conversation)).toBe(true);
     expect([await loadActivePromptFile(dir, "SOUL.md"), await pendingDeferredEditPaths(dir)]).toEqual([undefined, []]);
 

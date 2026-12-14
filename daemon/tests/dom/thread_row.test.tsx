@@ -7,8 +7,8 @@ import { acting, click, mount } from "./dom.ts";
 useApp();
 const present = (found: Element | null | undefined): boolean => found !== null && found !== undefined;
 
-const HOME: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, home: true, current: true };
-const SIDE: ThreadView = { id: "side", created_at: "2026-11-02T00:00:00Z", compaction: false, home: false, current: false };
+const HOME: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, current: true };
+const SIDE: ThreadView = { id: "side", created_at: "2026-11-02T00:00:00Z", compaction: false, current: false };
 
 interface Shown { thread?: ThreadView; current?: boolean; unread?: number; drafted?: boolean; replying?: boolean; opening?: boolean; ready?: boolean }
 

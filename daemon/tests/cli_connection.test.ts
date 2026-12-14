@@ -56,7 +56,7 @@ function fake(answer: (url: string) => Response | Promise<Response>): { fetcher:
   return { fetcher, calls };
 }
 
-const LISTING = { character: "ada", threads: [], home: "main", current: "main" };
+const LISTING = { character: "ada", threads: [], current: "main" };
 
 const HELLO = { server_name: "shore", server_version: "4.0.0", characters: [], selected_character: "ada", selected_thread: "garden" };
 

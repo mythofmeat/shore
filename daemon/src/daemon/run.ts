@@ -38,7 +38,6 @@ import { findSentPicture } from "../storage/sent_pictures.ts";
 import { startCharacterInits } from "../tools/character_init.ts";
 import { sharePictureFolders } from "../tools/picture_access.ts";
 import { stopBackgroundCompactions } from "../memory/compaction/background.ts";
-import { adoptHomeThreadModels } from "../config/home_model.ts";
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -266,10 +265,8 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
       transfers,
       ...(log === undefined ? {} : { log }),
     };
-    await adoptHomeThreadModels(runtime.registry);
     await registerKnownCharacters(runtime, assembly.autonomy, log);
     const settling = performance.now();
-    const compactionHolds = runtime.registry.availableCharacters().map((character) => runtime.autonomy.beginForeground(character));
     const seeded = seedActivity(runtime, assembly.autonomy, log);
     await sharePictureFolders(runtime.config, runtime.registry.availableCharacters());
     startCharacterInits(runtime.config, runtime.registry.availableCharacters(), log);
@@ -356,8 +353,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     };
 
     const settled = Promise.allSettled([seeded]).then(() => {
-      for (const release of compactionHolds) release();
-      log?.info?.("Startup settled, automatic compaction may run", { took_ms: Math.round(performance.now() - settling) });
+      log?.info?.("Startup settled", { took_ms: Math.round(performance.now() - settling) });
       if (!stopped) void runtime.autonomy.tick();
     });
 

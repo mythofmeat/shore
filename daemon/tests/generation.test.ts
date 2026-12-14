@@ -22,6 +22,7 @@ import { testTmp } from "./support/tmp.ts";
 import { createThread } from "../src/engine/threads.ts";
 import { recordedTurns, WorkspaceRecorder, workspaceTurnsFor, type WorkspaceTurns } from "../src/tools/workspace_turns.ts";
 import { outcomeOf } from "./support/outcome.ts";
+import { stopBackgroundCompactions } from "../src/memory/compaction/background.ts";
 import { until } from "./support/until.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
 import { conversationOf, readConversation, writeConversation } from "../src/storage/conversations.ts";
@@ -73,11 +74,7 @@ function deps(config: LoadedConfig, engine: ReturnType<typeof generationEngine>,
       needsActivityBackfill: () => false,
       backfillActivity: () => {},
       onUserMessage: () => {},
-      shouldCompactNow: () => false,
-      onCompactionComplete: () => {},
-      onCompactionFailed: () => {},
       notifyLastRequest: () => {},
-      notifyAssistantMessage: () => {},
     },
     notifier: { notifyMessageComplete: () => {} } as unknown as GenerationDeps["notifier"],
     diagnostics: { key_fallbacks: { push: () => {} } },
@@ -174,7 +171,7 @@ async function runTurn(turn: Turn): Promise<{ error?: string; dataDir: string }>
     turn.adjust?.(generation);
     if (turn.compaction !== undefined) {
       generation.compaction = turn.compaction;
-      generation.autonomy = { ...generation.autonomy, shouldCompactNow: () => true };
+      config.app.compaction = { ...config.app.compaction, min_turns: 0, max_turns: 1 };
     }
     await runGeneration(generation, {
       meta: { session: { clientId: 1, sessionId: 1, clientType: "test-client", clientName: "test-1", capabilities: ["streaming"], selectedCharacter: "ada" }, rid: turn.rid ?? null, kind: "message" } as never,
@@ -956,7 +953,7 @@ describe("what a reply checks before it runs and leaves behind after", () => {
     expect(await pause([question], "")).toBe(0);
   });
 
-  test("a side thread's files are read afresh once the pause there is as long as the cache lasts, and not for its first message or for a pause in the home thread", async () => {
+  test("a thread's files are read afresh once the pause there is as long as the cache lasts, whichever thread it is, and not for its first message", async () => {
     const refreshes = async (history: Message[], thread: string, now: string): Promise<number> => {
       let refreshed = 0;
       const run = await runTurn({
@@ -973,7 +970,7 @@ describe("what a reply checks before it runs and leaves behind after", () => {
     expect(await refreshes([question, answer], "ring", hourAfterAnswer)).toBe(1);
     expect(await refreshes([question, answer], "ring", "2025-12-31T11:00:00-05:00")).toBe(0);
     expect(await refreshes([], "ring", hourAfterAnswer)).toBe(0);
-    expect(await refreshes([question, answer], "main", hourAfterAnswer)).toBe(0);
+    expect(await refreshes([question, answer], "main", hourAfterAnswer)).toBe(1);
   });
 
   test("a reply stopped while it was using a tool keeps none of the round it was on", async () => {
@@ -1043,42 +1040,37 @@ describe("what a reply checks before it runs and leaves behind after", () => {
     expect(told.map((args) => [args[0], args[3]])).toEqual([["ada", 700]]);
   });
 
-  test("a reply whose last frame can't be delivered fails there, kept as it is, before Shore asks whether to compact the thread", async () => {
-    let asked = 0;
+  test("a reply whose last frame can't be delivered fails there, kept as it is, and its thread isn't compacted", async () => {
+    let compacted = 0;
     const run = await runTurn({
       history: [], regen: false, events: answered,
+      compaction: { run: async () => { compacted += 1; return { kind: "completed", retained: 0 }; }, applyDeferredEdits: async () => {} },
       send: async (frame) => {
         if (frame.type === "stream_end") throw new Error("the client went away");
       },
-      adjust: (generation) => {
-        generation.autonomy = { ...generation.autonomy, shouldCompactNow: () => {
-          asked += 1;
-          return false;
-        } };
-      },
     });
     expect(run.error).toBe("failed to deliver one or more generation frames");
-    expect(asked).toBe(0);
+    await stopBackgroundCompactions(run.dataDir);
+    expect(compacted).toBe(0);
     expect((await readBack(run.dataDir)).map((message) => message.role)).toEqual(["user", "assistant"]);
   });
 
-  test("after a reply Shore asks whether to compact its thread, unless that thread's compaction is off", async () => {
-    const asks = async (compaction: boolean): Promise<number> => {
-      let asked = 0;
+  test("a reply that brings its thread to the [compaction] limits compacts it, unless that thread's compaction is off", async () => {
+    const compacted: string[] = [];
+    const after = async (thread: string, compaction: boolean): Promise<void> => {
       const run = await runTurn({
-        history: [], regen: false, events: answered,
+        history: [], regen: false, events: answered, thread, sideThreads: ["off", "on"],
+        compaction: { run: async (_character, _config, archived) => { compacted.push(archived); return { kind: "completed", retained: 0 }; }, applyDeferredEdits: async () => {} },
         adjust: (generation) => {
-          generation.autonomy = { ...generation.autonomy, shouldCompactNow: () => {
-            asked += 1;
-            return false;
-          } };
-          generation.registry = { ...generation.registry, listThreads: () => [{ id: "main", created_at: "2026-09-03T00:00:00.000Z", compaction }] };
+          generation.registry = { ...generation.registry, listThreads: () => [{ id: thread, created_at: "2026-09-03T00:00:00.000Z", compaction }] };
         },
       });
       expect(run.error).toBeUndefined();
-      return asked;
     };
-    expect([await asks(true), await asks(false)]).toEqual([1, 0]);
+    await after("off", false);
+    await after("on", true);
+    await until(() => compacted.length > 0, "the thread being compacted");
+    expect(compacted).toEqual(["on"]);
   });
 
   test("a reply that fails with nothing of it kept, after a tool had already changed a file, is over only once Shore has finished looking at what the tool changed", async () => {

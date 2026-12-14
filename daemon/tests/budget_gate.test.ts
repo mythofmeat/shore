@@ -288,11 +288,7 @@ async function chatTurn(
         needsActivityBackfill: () => false,
       backfillActivity: noop,
       onUserMessage: noop,
-      shouldCompactNow: () => false,
-      onCompactionComplete: noop,
-      onCompactionFailed: noop,
       notifyLastRequest: noop,
-      notifyAssistantMessage: noop,
     },
     notifier: { notifyMessageComplete: noop } as unknown as GenerationDeps["notifier"],
     diagnostics: {

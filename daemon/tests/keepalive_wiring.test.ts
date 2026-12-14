@@ -114,11 +114,7 @@ async function turnPersisted(sampler: SamplerSettings, clock: ReturnType<typeof 
     register: () => Promise.resolve(),
     backfillActivity: () => {},
     onUserMessage: () => {},
-    shouldCompactNow: () => false,
-    onCompactionComplete: () => {},
-    onCompactionFailed: () => {},
-    onAssistantMessage: () => {},
-  } as never);
+  });
 
   const { request, intervalMs, pings } = turnFor(sampler);
   const { context: _perCall, ...sentBody } = request;

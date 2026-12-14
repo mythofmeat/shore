@@ -36,7 +36,7 @@ async function world(options: Options = {}): Promise<ModelsContext & { configPat
       { provider_key: "anthropic", model_id: "claude-z", sdk: "anthropic", discovered_at: "2026-11-24T00:00:00Z" },
     ],
   });
-  const runtime = { reloadRuntimeConfig: () => {}, adoptGlobalConfig: () => {}, notifyPromptSnapshotRefreshed: () => {} };
+  const runtime = { adoptGlobalConfig: () => {}, notifyPromptSnapshotRefreshed: () => {} };
   return {
     config, configPath, dataDir: config.dirs.data, characterName: options.character, activeModel: undefined, env,
     ...(options.configBacked === false ? {} : { runtime }),

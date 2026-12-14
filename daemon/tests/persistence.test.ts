@@ -41,7 +41,6 @@ interface World {
   notified: unknown[][];
   completed: unknown[][];
   lastRequests: WireRequest[];
-  replied: string[];
 }
 
 function world(checks: { usage?: () => Promise<UsageBudgetWarningEvent[]>; plan?: (character: string, call: PlanCall) => Promise<PlanLimitWarningEvent[]> } = {}): World {
@@ -50,14 +49,12 @@ function world(checks: { usage?: () => Promise<UsageBudgetWarningEvent[]>; plan?
   const notified: unknown[][] = [];
   const completed: unknown[][] = [];
   const lastRequests: WireRequest[] = [];
-  const replied: string[] = [];
   let ids = 0;
   const ctx: PersistContext = {
     emitEvent: (message) => { events.push(message); },
     sendDirect: (message) => { frames.push(message); },
     autonomy: {
       notifyLastRequest: (_character, request) => { lastRequests.push(request); },
-      notifyAssistantMessage: (character) => { replied.push(character); },
     },
     notifier: {
       notify: (...args: unknown[]) => { notified.push(args); },
@@ -68,7 +65,7 @@ function world(checks: { usage?: () => Promise<UsageBudgetWarningEvent[]>; plan?
     now: () => NOW,
     newMessageId: () => `m_reply_${String(++ids)}`,
   };
-  return { ctx, frames, events, notified, completed, lastRequests, replied };
+  return { ctx, frames, events, notified, completed, lastRequests };
 }
 
 function result(model: string, blocks: ContentBlock[], content = ""): StreamResult {
@@ -135,9 +132,9 @@ describe("a reply that is kept", () => {
     expect(blank.kept.map((message) => "model" in message)).toEqual([false, false]);
   });
 
-  test("marks what the model said with the attempt it belongs to, leaves a note sent only for that attempt out of what keeps the cache warm, and tells the character's own time how many turns the thread has", async () => {
+  test("marks what the model said with the attempt it belongs to, and leaves a note sent only for that attempt out of what keeps the cache warm", async () => {
     const thread = new Thread();
-    const { ctx, lastRequests, replied } = world();
+    const { ctx, lastRequests } = world();
     await persistAndNotify(ctx, thread, params({
       toolIntermediateMessages: [call, answer],
       attempt: "at_2",
@@ -148,11 +145,19 @@ describe("a reply that is kept", () => {
     }));
     expect(thread.kept.map((message) => [message.role, message.attempt])).toEqual([["assistant", "at_2"], ["user", undefined], ["assistant", "at_2"]]);
     expect(lastRequests.map((request) => request.messages.map((message) => message.content.map((block) => block.type === "text" ? block.text : block.type)))).toEqual([[["Leave me a note"], ["Here you go."]]]);
-    expect(replied).toEqual(["ada"]);
 
     const unmarked = new Thread();
     await persistAndNotify(world().ctx, unmarked, params({ toolIntermediateMessages: [call] }));
     expect(unmarked.kept.map((message) => "attempt" in message)).toEqual([false, false]);
+  });
+
+  test("is what the cache is kept warm with and is announced as done, unless an alarm woke the character for it", async () => {
+    const told = async (wake: boolean | undefined): Promise<number[]> => {
+      const { ctx, lastRequests, completed } = world();
+      await persistAndNotify(ctx, new Thread(), params(wake === undefined ? {} : { wake }));
+      return [lastRequests.length, completed.length];
+    };
+    expect([await told(undefined), await told(false), await told(true)]).toEqual([[1, 1], [1, 1], [0, 0]]);
   });
 
   test("shows the pictures its tool rounds put up, and the event for it carries them too", async () => {

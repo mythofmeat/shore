@@ -138,8 +138,7 @@ async function world(rounds: Round[], options: { tools?: string[]; history?: Mes
     providers: { anthropic: provider },
     autonomy: {
       ensureState: () => false, needsActivityBackfill: () => false, backfillActivity: () => {}, onUserMessage: () => {},
-      shouldCompactNow: () => false, onCompactionComplete: () => {}, onCompactionFailed: () => {},
-      notifyLastRequest: (_character, request) => { kept = structuredClone(request); }, notifyAssistantMessage: () => {},
+      notifyLastRequest: (_character, request) => { kept = structuredClone(request); },
     },
     notifier: { notifyMessageComplete: () => {} } as unknown as GenerationDeps["notifier"],
     diagnostics: { key_fallbacks: { push: () => {} } },

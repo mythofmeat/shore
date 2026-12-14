@@ -76,9 +76,10 @@ async function setup(files: Record<string, string> = {}, cacheTtl?: string) {
     await writeFile(join(workspace, path), content);
   }
   const clock = { now: Date.parse(NOW) + 60_000 };
+  const warmed: Record<string, number> = {};
   const context = async () => {
     const index = required(await readThreadsIndex(dirs.data, "frank"));
-    return { config, dataDir: dirs.data, character: "frank", home: index.home, threads: index.threads, now: () => clock.now };
+    return { config, dataDir: dirs.data, character: "frank", threads: index.threads, warmedAt: (thread: string) => warmed[thread], now: () => clock.now };
   };
   const view = async (name = "story") => await threadPrompt(await context(), { name });
   const refresh = async (name = "story") => await refreshThreadPrompt(await context(), { name });
@@ -97,7 +98,7 @@ async function setup(files: Record<string, string> = {}, cacheTtl?: string) {
     writeProjects(dirs.data, "frank", withNewProject(readProjects(dirs.data, "frank"), { name: "Story", instructions: options.instructions, files: pinned, by: "user" }, NOW).index);
     await createThread(dirs.data, "frank", "story", NOW, { project: "story", ...(options.label === undefined ? {} : { label: options.label }) });
   };
-  return { dirs, workspace, view, refresh, sent, talking, stored, clock, story };
+  return { dirs, workspace, view, refresh, sent, talking, stored, clock, warmed, story };
 }
 
 const shownParts = (view: Awaited<ReturnType<typeof threadPrompt>>) => view.parts.map(({ label, text }) => ({ label, text }));
@@ -184,7 +185,7 @@ describe("a thread's prompt", () => {
     ]);
   });
 
-  test("once a side thread has been quiet for the model's cache time, an hour unless the model says otherwise, shows what the next message refreshes it to", async () => {
+  test("once a thread has been quiet for the model's cache time, an hour unless the model says otherwise, shows what the next message refreshes it to", async () => {
     for (const [cacheTtl, quiet] of [[undefined, 60], ["5m", 5]] as const) {
       const { workspace, view, sent, talking, clock , story } = await setup({ "notes/plan.md": "Chapter three next." }, cacheTtl);
       await story(["notes/plan.md", "!echo printed"]);
@@ -221,13 +222,13 @@ describe("a thread's prompt", () => {
     const { dirs, view } = await setup();
     await createThread(dirs.data, "frank", "story", NOW);
     expect(await outcomeOf(view("nowhere"))).toThrow("Thread not found: nowhere");
-    expect(await outcomeOf(threadPrompt({ config: {} as LoadedConfig, dataDir: "", character: "frank", home: "main", threads: [], now: Date.now }, {}))).toThrow("Missing required argument: name");
+    expect(await outcomeOf(threadPrompt({ config: {} as LoadedConfig, dataDir: "", character: "frank", threads: [], now: Date.now }, {}))).toThrow("Missing required argument: name");
   });
 });
 
-describe("the home thread's prompt", () => {
-  test("in a project has the project's part, and isn't refreshed by a long pause, so a file changed since stays marked changed", async () => {
-    const { dirs, workspace, view, sent, talking, clock } = await setup({ "notes/plan.md": "Chapter three next." });
+describe("the main thread's prompt", () => {
+  test("is refreshed by a long pause like any other's, but not while keepalive holds its cache warm, when a file changed since stays marked changed", async () => {
+    const { dirs, workspace, view, sent, talking, clock, warmed } = await setup({ "notes/plan.md": "Chapter three next." });
     writeProjects(dirs.data, "frank", withNewProject(readProjects(dirs.data, "frank"), { name: "Story", files: ["notes/plan.md"], by: "user" }, NOW).index);
     await setThreadProject(dirs.data, "frank", "main", "story", NOW);
     talking("main");
@@ -239,7 +240,10 @@ describe("the home thread's prompt", () => {
 
     await writeFile(join(workspace, "notes", "plan.md"), "Chapter four.");
     clock.now = Date.parse(NOW) + 2 * 60 * 60_000;
+    warmed["main"] = clock.now - 50 * 60_000;
     expect((await view("main")).pins).toEqual([{ pin: "notes/plan.md", bytes: 19, shown: "whole", changed: true }]);
+    warmed["main"] = clock.now - 60 * 60_000;
+    expect((await view("main")).pins).toEqual([{ pin: "notes/plan.md", bytes: 13, shown: "whole", changed: false }]);
   });
 });
 

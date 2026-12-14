@@ -51,7 +51,7 @@ async function world(toml: string = CONFIG, checks: Record<string, ClaudePlanChe
   const loaded = loadConfig(configPath, { env, onWarn: () => {} });
   const session: ConfigContext = {
     config: loaded, configPath, characterName: undefined, activeModel: undefined, env,
-    runtime: { reloadRuntimeConfig: () => {}, adoptGlobalConfig: () => {}, notifyPromptSnapshotRefreshed: () => {} },
+    runtime: { adoptGlobalConfig: () => {}, notifyPromptSnapshotRefreshed: () => {} },
   };
   const home = join(base, "home");
   await mkdir(home, { recursive: true });

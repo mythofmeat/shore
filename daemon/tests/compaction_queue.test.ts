@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 
+import { defaultAppConfig } from "../src/config/app.ts";
 import type { LoadedConfig } from "../src/config/loader.ts";
 import { shoreLog } from "../src/log.ts";
 import { compactLater, stopBackgroundCompactions, type CompactionCompletion } from "../src/memory/compaction/background.ts";
 import { compactAfterTurn, maybeCompact, type CompactionRunner } from "../src/handler/turn.ts";
-import { turnAutonomy } from "../src/handler/deps.ts";
-import type { TurnAutonomyBridge } from "../src/autonomy/registration.ts";
+import { threadContextTokens } from "../src/engine/threads.ts";
 import { testTmp } from "./support/tmp.ts";
 import { until } from "./support/until.ts";
 
@@ -92,18 +92,6 @@ describe("archives queued after a turn", () => {
 });
 
 describe("an archive after a turn", () => {
-  function autonomy(compact = true) {
-    const told: string[] = [];
-    return {
-      told,
-      ctx: { autonomy: {
-        shouldCompactNow: () => compact,
-        onCompactionComplete: (character: string) => { told.push(`${character} complete`); },
-        onCompactionFailed: (character: string) => { told.push(`${character} failed`); },
-      } },
-    };
-  }
-
   function runner(outcome: () => Promise<CompactionCompletion>, threads: (string | undefined)[] = []): CompactionRunner {
     return {
       run: async (_character, _config, thread) => { threads.push(thread); return await outcome(); },
@@ -111,43 +99,36 @@ describe("an archive after a turn", () => {
     };
   }
 
-  test("tells the wake runner it finished, or that it didn't, whether it was skipped or threw", async () => {
+  test("that fails is warned about and goes no further, and one with nothing to archive says nothing", async () => {
     const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
     try {
-      const done = autonomy();
-      await compactAfterTurn(done.ctx, "ada", CONFIG, "main", runner(async () => ({ kind: "completed", retained: 2 })));
-      const skipped = autonomy();
-      await compactAfterTurn(skipped.ctx, "ada", CONFIG, "main", runner(async () => ({ kind: "skipped", reason: "empty_or_changed" })));
-      const threw = autonomy();
-      await compactAfterTurn(threw.ctx, "ada", CONFIG, "main", runner(() => Promise.reject(new Error("busy"))));
-      expect([done.told, skipped.told, threw.told]).toEqual([["ada complete"], ["ada failed"], ["ada failed"]]);
+      await compactAfterTurn("ada", CONFIG, "main", runner(async () => ({ kind: "completed", retained: 2 })));
+      await compactAfterTurn("ada", CONFIG, "main", runner(async () => ({ kind: "skipped", reason: "empty_or_changed" })));
+      expect(warned.mock.calls).toEqual([]);
+      await compactAfterTurn("ada", CONFIG, "main", runner(() => Promise.reject(new Error("busy"))));
       expect(warned.mock.calls.map(([line]) => String(line))).toEqual(["shore: compaction after a turn failed for ada/main: Error: busy"]);
     } finally {
       warned.mockRestore();
     }
   });
 
-  test("is queued for the thread the turn was in only when the wake runner says it is time", async () => {
+  test("is queued for the thread the turn was in once its turns or its context reach their limits, never under the least turns unless it is crowded, and never with compaction off", async () => {
     const data = await dataDir();
-    const threads: (string | undefined)[] = [];
-    const engine = (thread: string) => ({ thread, userTurnCount: () => 4 });
-    await maybeCompact(autonomy(false).ctx, engine("side"), "ada", CONFIG, data, 10, runner(async () => ({ kind: "completed", retained: 0 }), threads), false);
-    await stopBackgroundCompactions(data);
-    expect(threads).toEqual([]);
-    await maybeCompact(autonomy().ctx, engine("side"), "ada", CONFIG, data, 10, runner(async () => ({ kind: "completed", retained: 0 }), threads), false);
-    await until(() => threads.length > 0, "the archive being queued and run");
-    expect(threads).toEqual(["side"]);
-  });
-
-  test("finished or failed, is passed on to the wake runner", () => {
-    const told: string[] = [];
-    const bridge = {
-      onCompactionComplete: (character: string) => { told.push(`${character} complete`); },
-      onCompactionFailed: (character: string) => { told.push(`${character} failed`); },
-    } as unknown as TurnAutonomyBridge;
-    const wired = turnAutonomy(bridge, { set: () => {} });
-    wired.onCompactionComplete("ada");
-    wired.onCompactionFailed("ada");
-    expect(told).toEqual(["ada complete", "ada failed"]);
+    const queued = async (limits: Partial<LoadedConfig["app"]["compaction"]>, turns: number, tokens: number, crowded = false): Promise<(string | undefined)[]> => {
+      const threads: (string | undefined)[] = [];
+      const app = defaultAppConfig();
+      app.compaction = { ...app.compaction, enabled: true, min_turns: 3, max_turns: 5, max_context_tokens: 1000, ...limits };
+      maybeCompact({ thread: "side", userTurnCount: () => turns }, "ada", { ...CONFIG, app }, data, tokens, runner(async () => ({ kind: "completed", retained: 0 }), threads), crowded);
+      compactLater(data, "ada", "after", async () => { threads.push("after"); });
+      await until(() => threads.includes("after"), "the queue emptying");
+      return threads;
+    };
+    for (const [limits, turns, tokens, crowded] of [[{}, 2, 5000, false], [{}, 4, 999, false], [{ max_turns: 0, max_context_tokens: 0 }, 90, 90_000, false], [{ enabled: false }, 5, 5000, true]] as const) {
+      expect(await queued(limits, turns, tokens, crowded), JSON.stringify([limits, turns, tokens, crowded])).toEqual(["after"]);
+    }
+    for (const [limits, turns, tokens, crowded] of [[{}, 3, 1000, false], [{}, 5, 0, false], [{}, 0, 0, true], [{ min_turns: 0, max_turns: 0, max_context_tokens: 1 }, 0, 1, false]] as const) {
+      expect(await queued(limits, turns, tokens, crowded), JSON.stringify([limits, turns, tokens, crowded])).toEqual(["side", "after"]);
+    }
+    expect(threadContextTokens(data, "ada", "side"), "what the last turn took up is kept").toBe(1);
   });
 });

@@ -44,7 +44,7 @@ describe("a character's whole archive", () => {
     for (const reader of opened.splice(0)) reader.close();
   });
 
-  test("reads the home thread's segments from its own archive and another thread's from the store, by ordinal too", async () => {
+  test("reads the main thread's segments from its own archive and another thread's from the store, by ordinal too", async () => {
     const data = archived({ main: [said("u-home"), said("a-home", "assistant")], side: [said("u-side"), said("a-side", "assistant")] });
     const reader = await CharacterHistoryReader.load(refFor(data));
     opened.push(reader);
@@ -62,7 +62,7 @@ describe("a character's whole archive", () => {
     expect(() => reader.readSegmentOrdinals("bob/side", 0, [0])).toThrow("archive bob/side does not belong to ada");
   });
 
-  test("sums up the home thread and each other thread once", async () => {
+  test("sums up the main thread and each other thread once", async () => {
     const data = archived({ main: [said("u-home")], side: [said("u-side")] });
     const reader = await CharacterHistoryReader.load(refFor(data));
     opened.push(reader);

@@ -44,9 +44,8 @@ function world(options: { reloaded?: LoadedConfig; warm?: string; history?: () =
     globalConfig: () => running,
     reloadGlobalConfig: () => options.reloaded,
     setEffectiveConfig: (character, config) => { done.push(["character config", character, config.app.daemon.cache_forensics]); },
-    reloadRuntimeConfig: (config) => { done.push(["runtime config", config.app.daemon.cache_forensics]); },
     refreshCachedRequest: (...args) => { refreshed.push(args); },
-    homeThread: () => "main",
+    latestThread: () => "main",
     cachedCharacters: () => ["ada", "bo", "cy"],
     warmThread: (character) => character === "ada" ? options.warm : `${character}-warm`,
     threadsChanged: (character, thread) => { done.push(["threads changed", character, thread]); },
@@ -92,13 +91,13 @@ describe("after a config command", () => {
     expect(await afterConfigurationCommand("config_reload", {}, "reloaded", world({ reloaded: configWith(true) }).ctx)).toBe("reloaded");
   });
 
-  test("setting a value updates the runtime's config, and the character's own when there is one", async () => {
+  test("setting a value updates the character's config when there is one, and says what it invalidated", async () => {
     const characterless = world();
     const data = { key: "chat.model", value: "fast" };
     expect(await afterConfigurationCommand("config", { key: "chat.model", value: "fast" }, data, { config: configWith(true), runtime: characterless.ctx.runtime })).toEqual({ ...data, invalidated: { merged_character_configs: true } });
     const selected = world();
     await afterCommand("config", { key: "chat.model", value: "fast" }, data, selected.ctx);
-    expect([characterless.done, selected.done]).toEqual([[["runtime config", true]], [["character config", "ada", true], ["runtime config", true]]]);
+    expect([characterless.done, selected.done]).toEqual([[], [["character config", "ada", true]]]);
   });
 
   test("reading a value, or a command that isn't about config, changes nothing", async () => {
@@ -112,7 +111,7 @@ describe("after a config command", () => {
 });
 
 describe("after a chat model change", () => {
-  test("switching the model rebuilds the cached request of the session's thread, or of home when it has none, and says so", async () => {
+  test("switching the model rebuilds the cached request of the session's thread, or of the latest one when it has none, and says so", async () => {
     const { ctx, router, refreshed } = world();
     router.setSelectedThread(1, "side");
     expect(await afterCommand("switch_model", { name: "fast" }, { model: "fast" }, ctx)).toEqual({ model: "fast", invalidated: { cached_request: true } });
@@ -192,6 +191,28 @@ describe("after a character switch", () => {
     expect([router.characterFor(1), frames.get(1)?.map((frame) => [frame.type, "rid" in frame ? frame.rid : null])]).toEqual(["ada", [["history", "r-1"]]]);
   });
 
+  test("the session stays on the thread it was shown, even when none was named, so a thread that later becomes the latest doesn't take it along", async () => {
+    const { ctx, router } = world();
+    router.setSelectedCharacter(1, "bo");
+    ctx.handshake.history = (character, thread) => Promise.resolve({ messages: [], previousSegment: null, config: {}, selectedCharacter: character, selectedThread: thread ?? "main", revision: 1 } as unknown as HistorySnapshot);
+    await afterCommand("switch_character", { name: "ada" }, { character: "ada" }, ctx);
+    expect(router.threadFor(1)).toBe("main");
+    await afterCommand("switch_character", { name: "ada", thread: "side" }, { character: "ada" }, ctx);
+    expect(router.threadFor(1)).toBe("side");
+  });
+
+  test("a thread named with it has its cached request rebuilt, unless it is the one kept warm, or the latest when none is", async () => {
+    const refreshedFor = async (warm: string | undefined, thread: string | undefined): Promise<unknown[][]> => {
+      const { ctx, refreshed } = world(warm === undefined ? {} : { warm });
+      await afterCommand("switch_character", { name: "ada", ...(thread === undefined ? {} : { thread }) }, { character: "ada" }, ctx);
+      return refreshed;
+    };
+    const side = [["ada", "thread_change", "side"]];
+    expect([await refreshedFor(undefined, undefined), await refreshedFor(undefined, "main"), await refreshedFor(undefined, "side"), await refreshedFor("side", "side"), await refreshedFor("main", "side"), await refreshedFor("side", "main")]).toEqual([
+      [], [], side, [], side, [["ada", "thread_change", "main"]],
+    ]);
+  });
+
   test("a character whose history can't be loaded leaves the session on the character and thread it had, and the caller gets the error", async () => {
     const { ctx, router, frames } = world({ history: () => Promise.reject(new Error("history unreadable")) });
     router.setSelectedCharacter(1, "bo");
@@ -208,7 +229,7 @@ describe("after archiving a thread", () => {
     expect([asked, refreshed, done]).toEqual([[], [], [["threads changed", "ada", "side"]]]);
   });
 
-  test("the one session on it is moved home and shown home", async () => {
+  test("the one session on it is moved to the latest of the others and shown that one", async () => {
     const { ctx, router, frames, done } = world({ warm: "main" });
     router.setSelectedThread(1, "side");
     await afterCommand("archive_thread", { name: "side" }, {}, ctx);
@@ -224,14 +245,14 @@ describe("after archiving a thread", () => {
     expect(moved).toEqual([2]);
   });
 
-  test("when home can't be loaded the sessions still move home and the change is still reported", async () => {
+  test("when the latest of the others can't be loaded the sessions still move there and the change is still reported", async () => {
     const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
     try {
-      const { ctx, router, frames, done } = world({ warm: "main", history: () => Promise.reject(new Error("home unreadable")) });
+      const { ctx, router, frames, done } = world({ warm: "main", history: () => Promise.reject(new Error("history unreadable")) });
       router.setSelectedThread(1, "side");
       await afterCommand("archive_thread", { name: "side" }, {}, ctx);
       expect([router.threadFor(1), frames.get(1), done]).toEqual(["main", [], [["threads changed", "ada", "side"]]]);
-      expect(warned.mock.calls.map(([line]) => String(line))).toEqual(["shore: could not show ada's home thread to sessions moved off an archived thread: Error: home unreadable"]);
+      expect(warned.mock.calls.map(([line]) => String(line))).toEqual(["shore: could not show ada/main to sessions moved off an archived thread: Error: history unreadable"]);
     } finally {
       warned.mockRestore();
     }

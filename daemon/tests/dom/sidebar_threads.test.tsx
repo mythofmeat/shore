@@ -12,9 +12,9 @@ const present = (found: Element | null | undefined): boolean => found !== null &
 
 const settle = async () => { await acting(() => Bun.sleep(5)); };
 const daysAgo = (days: number) => { const at = new Date(); at.setHours(12, 0, 0, 0); at.setDate(at.getDate() - days); return at.toISOString(); };
-const thread = (id: string, extra: Partial<ThreadView> = {}): ThreadView => ({ id, created_at: daysAgo(0), compaction: false, home: false, current: false, ...extra });
+const thread = (id: string, extra: Partial<ThreadView> = {}): ThreadView => ({ id, created_at: daysAgo(0), compaction: false, current: false, ...extra });
 const project = (id: string, name: string, extra: Partial<ProjectView> = {}): ProjectView => ({ id, name, files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user", history: [], ...extra });
-const HOME = thread("story", { home: true, current: true, unread: 5, last_active: daysAgo(0) });
+const HOME = thread("story", { current: true, unread: 5, last_active: daysAgo(0) });
 
 async function sidebar(over: Partial<ChromeSnapshot> = {}, mobile = false) {
   const { Sidebar } = await import("../../src/browser/sidebar/Sidebar.tsx");
@@ -22,7 +22,7 @@ async function sidebar(over: Partial<ChromeSnapshot> = {}, mobile = false) {
   const { navigate, replaceRoute } = await import("../../src/browser/app/route.ts");
   replaceRoute({ view: "chat" });
   app.restores.push(() => { navigate({ view: "chat" }); });
-  app.answer((request) => request["name"] === "thread_pin" ? { character: "ada", threads: [HOME], home: "story", current: "story" } : undefined);
+  app.answer((request) => request["name"] === "thread_pin" ? { character: "ada", threads: [HOME], current: "story" } : undefined);
   const steps: string[] = [];
   const make = (next: Partial<ChromeSnapshot>): ChromeSnapshot => ({ ...chromeOf(undefined, app.state().workspace.getSnapshot()), status: "ready", character: "ada", thread: "story", threads: [HOME], projects: [], ...over, ...next });
   const element = (next: Partial<ChromeSnapshot>) => <Sidebar state={make(next)} mobile={mobile} close={() => steps.push("close")} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} newProject={(folder) => steps.push(folder === undefined ? "new project" : `new project in ${folder}`)} openSwitcher={() => {}} openCharacters={() => {}} />;

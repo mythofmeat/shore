@@ -37,7 +37,7 @@ test("a compaction that finishes after the user has moved on names the thread it
   const live = app.state().workspace.getSnapshot();
   const elsewhere = {
     ...live, thread: "side",
-    threads: [...live.threads, { id: "lamp", label: "By the lamp", created_at: "2026-11-02T00:00:00Z", compaction: true, home: false, current: false }, { id: "side", label: "Side", created_at: "2026-11-03T00:00:00Z", compaction: true, home: false, current: false }],
+    threads: [...live.threads, { id: "lamp", label: "By the lamp", created_at: "2026-11-02T00:00:00Z", compaction: true, current: false }, { id: "side", label: "Side", created_at: "2026-11-03T00:00:00Z", compaction: true, current: false }],
   };
   const view = await mount(<ConversationDialogs dialog="compact" state={elsewhere} close={() => {}} />);
   await click(button(view.host, "Compact"));

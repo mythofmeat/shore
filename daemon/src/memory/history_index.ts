@@ -9,7 +9,7 @@ import { replyOf } from "../engine/marks.ts";
 import { mergeToolLoopMessages, toolLoopGroups } from "../engine/merge.ts";
 import { deriveContentFromBlocks, isToolResultOnly, MessageStore } from "../engine/message_store.ts";
 import { readProjects, type ProjectsIndex } from "../engine/projects.ts";
-import { homeThread, isAutonomousNote, isWakeOpener, readThreadsIndex, type ThreadsIndex } from "../engine/threads.ts";
+import { isAutonomousNote, isWakeOpener, readThreadsIndex, type ThreadsIndex } from "../engine/threads.ts";
 import { pictureText } from "../engine/embeds.ts";
 import type { ContentBlock, Message } from "../engine/types.ts";
 import { ledgerFor } from "../ledger/record.ts";
@@ -483,11 +483,9 @@ function setMetadata(db: Database, key: string, value: string): void {
 }
 
 function listThreads(db: Database, index: ThreadsIndex | undefined, projects: ProjectsIndex, zone: string): boolean {
-  const home = index === undefined ? undefined : homeThread(index);
-  const all = index?.threads ?? [];
-  const rows = [...all.filter((record) => record.id === home), ...all.filter((record) => record.id !== home)].map((record) => [
+  const rows = (index?.threads ?? []).map((record) => [
     record.id, record.label ?? null, record.project ?? null,
-    record.id === home ? "home" : record.wake === undefined ? null : "wake",
+    record.wake === undefined ? null : "wake",
     record.pinned === undefined ? 0 : 1, record.archived === undefined ? null : localTime(record.archived, zone),
     localTime(record.created_at, zone), record.created_by ?? null, record.wake?.note ?? null,
   ]);

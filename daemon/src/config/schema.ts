@@ -218,7 +218,6 @@ const SETTING_DESCRIPTIONS: Record<string, string> = {
   "chat.reasoning_replay": "Whether the model gets back the reasoning of earlier replies: all sends it; none leaves it out, apart from reasoning that goes with a tool call. A model's or its provider's own setting wins. Defaults to all.",
   "chat.max_retries": "Times a model call is tried again after a network error, a cut-off stream, a rate limit, a timeout or a server error. A key that is refused isn't retried: the call moves on to the next key. Defaults to 5.",
   "chat.retry_backoff": "Wait before retrying a failed model call. It doubles with each retry, or is as long as the provider asks, up to 30s. Defaults to 2s.",
-  "compaction.archive_after": "Quiet time after which a conversation is compacted whole, apart from replies you haven't read and the character's latest wake messages. 0, the default, turns this off.",
   "compaction.min_turns": "Fewest of your turns a conversation needs before max_turns or max_context_tokens compact it. A conversation that has run out of room is compacted anyway. Defaults to 12.",
   "compaction.max_turns": "Your turns after which a conversation is compacted. 0 turns this off. Defaults to 30.",
   "compaction.max_context_tokens": "Context size after which a conversation is compacted. 0 turns this off. Defaults to 200,000.",

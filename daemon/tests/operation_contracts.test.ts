@@ -8,7 +8,7 @@ import schemas from "../src/operations/schemas.generated.json" with { type: "jso
 import { contractValidator } from "../src/operations/validation.ts";
 import wire from "../src/protocol/wire.generated.json" with { type: "json" };
 
-const EMPTY_LIST = { character: "ada", threads: [], current: "main", home: "main" };
+const EMPTY_LIST = { character: "ada", threads: [], current: "main" };
 
 describe("executable operation contracts", () => {
 

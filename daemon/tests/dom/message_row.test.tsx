@@ -594,11 +594,11 @@ describe("in a thread an alarm opened", () => {
   const rang = day(AT, { weekday: "long", hour: "numeric", minute: "2-digit" });
   const set = day(SET, { day: "numeric", month: "long" });
   const listing = (wake: ThreadWakeView, on = "story") => ({
-    character: "ada", home: "main", current: "story",
+    character: "ada", current: "story",
     threads: [
-      { id: "main", created_at: AT, compaction: true, home: true, current: false },
-      { id: "story", created_at: AT, compaction: true, home: false, current: true, ...(on === "story" ? { wake } : {}) },
-      { id: "garden", label: "Garden talk", created_at: AT, compaction: true, home: false, current: false, ...(on === "garden" ? { wake } : {}) },
+      { id: "main", created_at: AT, compaction: true, current: false },
+      { id: "story", created_at: AT, compaction: true, current: true, ...(on === "story" ? { wake } : {}) },
+      { id: "garden", label: "Garden talk", created_at: AT, compaction: true, current: false, ...(on === "garden" ? { wake } : {}) },
     ],
   });
   const opener = message({ origin: "autonomous", content: "Water the beans.\n\nIt's been dry." });

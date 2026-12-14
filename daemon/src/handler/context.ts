@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 
 import { shoreLog } from "../log.ts";
 
+import { MAIN_THREAD } from "../config/dirs.ts";
 import type { LoadedConfig } from "../config/loader.ts";
 import { resolveDisplayName } from "../config/app.ts";
 import { anyToolEnabled, promptPartsFor } from "../config/app.ts";
@@ -12,7 +13,6 @@ import {
   type ResolvedModel,
 } from "../config/models.ts";
 import { assemblePrompt, buildSystemBlocks, type AssembledPrompt, type PromptSection, type ThreadPrompt } from "../engine/prompt.ts";
-import { homeThreadIn } from "../engine/threads.ts";
 import type { PriorContext } from "../engine/segments.ts";
 import type { Message } from "../engine/types.ts";
 import {
@@ -90,13 +90,12 @@ async function threadPrompt<P extends ThreadPin>(
   texts: Texts,
   characterDataDir: string,
   workspace: CharacterWorkspace,
-  thread: string | undefined,
+  thread: string,
   refreshing: boolean,
   loadPins: PinLoader<P>,
 ): Promise<ThreadPrompt & { pins: P[] }> {
-  const id = thread ?? await homeThreadIn(characterDataDir);
-  const overview = await loadOverview(characterDataDir, id, refreshing);
-  return { overview, pins: await loadPins(texts, characterDataDir, workspace, id, overview.here.project?.files ?? []) };
+  const overview = await loadOverview(characterDataDir, thread, refreshing);
+  return { overview, pins: await loadPins(texts, characterDataDir, workspace, thread, overview.here.project?.files ?? []) };
 }
 
 export interface ThreadPromptPreview {
@@ -172,7 +171,7 @@ export async function prepareChatContext(
   ));
 
   const promptParams = {
-    thread: await threadPrompt(texts, characterDataDir, workspace, params.thread, false, loadThreadPins),
+    thread: await threadPrompt(texts, characterDataDir, workspace, params.thread ?? MAIN_THREAD, false, loadThreadPins),
     character_name: character,
     display_name: displayName,
     sections,

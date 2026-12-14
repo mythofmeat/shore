@@ -44,7 +44,7 @@ function tree(dir: string): string[] {
   return readdirSync(dir, { recursive: true, encoding: "utf8" }).sort();
 }
 
-test("starting up writes nothing for a character nobody has talked to, and lists its home thread anyway", async () => {
+test("starting up writes nothing for a character nobody has talked to, and lists a thread to talk in anyway", async () => {
   const root = testTmp(`light-start-${crypto.randomUUID()}`);
   const configDir = join(root, "config");
   const dataDir = join(root, "data");
@@ -55,7 +55,7 @@ test("starting up writes nothing for a character nobody has talked to, and lists
   const registry = await CharacterRegistry.create(configDir, dataDir, loadConfig(join(configDir, "config.toml"), { onWarn: () => {} }));
   expect(registry.availableCharacters()).toEqual(["Ada"]);
   expect(registry.listThreads("Ada").map((thread) => thread.id)).toEqual(["main"]);
-  expect(registry.homeThread("Ada")).toBe("main");
+  expect(registry.latestThread("Ada")).toBe("main");
   expect(tree(configDir)).toEqual(before);
   expect(existsSync(join(dataDir, "Ada"))).toBe(false);
 });

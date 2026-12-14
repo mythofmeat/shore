@@ -75,7 +75,7 @@ async function world(toml: string, options: { status?: number; answer?: Answer; 
   configureCredentialStanding(loaded.dirs.cache);
   const session: ConfigContext = {
     config: loaded, configPath, characterName: undefined, activeModel: undefined, env,
-    runtime: { reloadRuntimeConfig: () => {}, adoptGlobalConfig: () => {}, notifyPromptSnapshotRefreshed: () => {} },
+    runtime: { adoptGlobalConfig: () => {}, notifyPromptSnapshotRefreshed: () => {} },
   };
   const { fetchImpl, seen } = provider(options.status ?? 200, options.answer);
   return { ctx: { config: session, fetchImpl }, session, configPath, seen };

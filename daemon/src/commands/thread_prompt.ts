@@ -10,7 +10,7 @@ import { readProjects } from "../engine/projects.ts";
 import { threadActivityNow, threadChoiceOf, threadContextTokens, type ThreadRecord } from "../engine/threads.ts";
 import { previewThreadPrompt } from "../handler/context.ts";
 import { resolveGenerationModel } from "../handler/setup.ts";
-import { cacheTtlSecs } from "../llm/request.ts";
+import { cacheHasLapsed } from "../llm/request.ts";
 import { applyDeferredEdits } from "../memory/deferred_edits.ts";
 import { characterWorkspace } from "../tools/character_workspace.ts";
 import { invalidRequest, notFound } from "./errors.ts";
@@ -20,8 +20,8 @@ export interface ThreadPromptContext {
   config: LoadedConfig;
   dataDir: string;
   character: string;
-  home: string;
   threads: readonly ThreadRecord[];
+  warmedAt?: ((thread: string) => number | undefined) | undefined;
   now: () => number;
 }
 
@@ -51,7 +51,7 @@ async function view(ctx: ThreadPromptContext, thread: string): Promise<ThreadPro
     config: ctx.config,
     resolved,
     thread,
-    refreshing: thread !== ctx.home && ctx.now() - lastActive >= cacheTtlSecs(resolved) * 1000,
+    refreshing: cacheHasLapsed(resolved, lastActive, ctx.warmedAt?.(thread), ctx.now()),
   });
   return {
     thread,

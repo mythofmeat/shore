@@ -26,7 +26,6 @@ export function threadFacts(thread: ThreadView): string {
   const project = filled(thread.project);
   const unread = thread.unread ?? 0;
   return [
-    thread.home ? ["home"] : [],
     thread.pinned === undefined ? [] : ["pinned"],
     project === "" ? [] : [`in ${project}`],
     thread.wake === undefined ? [] : [`woken by alarm ${String(thread.wake.alarm)}${thread.quiet === true ? ", kept quiet" : ""}`],
@@ -140,7 +139,7 @@ function forgetArchived(terminal: Terminal, character: string, archived: string)
   if (readActiveThread(terminal.env, character) === archived) {
     try {
       clearActiveThread(terminal.env, character);
-      terminal.err(`${archived} was the thread you talked in; back to the home thread\n`);
+      terminal.err(`${archived} was the thread you talked in; back to the most recently active one\n`);
     } catch (error) {
       printError(terminal, `could not forget thread ${archived}: ${(error as Error).message}`);
     }
@@ -191,7 +190,6 @@ function threadChanges(invocation: Invocation): Change[] {
   if (model !== undefined) changes.push(change("thread_model", { name, model }));
   const compaction = switched(invocation, "compaction");
   if (compaction !== undefined) changes.push(change("thread_compaction", { name, compaction }));
-  if (flag(invocation, "home")) changes.push(change("thread_home", { name }));
   if (flag(invocation, "archive")) changes.push(change("archive_thread", { name }));
   return changes;
 }
@@ -220,7 +218,7 @@ const NEW_NAME = "The new thread's id: letters, digits, dots, dashes or undersco
 const LABEL: OptionSpec = { long: "label", value: "LABEL", help: "The name the thread list shows" };
 const PROJECT: OptionSpec = { long: "project", value: "PROJECT", help: "The project it is in, as `shore project` lists it", completes: "projects" };
 const MODEL: OptionSpec = { long: "model", value: "MODEL", help: "A chat model for this thread alone", completes: "models" };
-const COMPACTION = "Compact at the [compaction] limits, as the home thread does, not only when the context fills up";
+const COMPACTION = "Compact at the [compaction] limits, not only when the context fills up";
 
 export const THREADS: CommandSpec = {
   name: "thread",
@@ -249,7 +247,6 @@ export const THREADS: CommandSpec = {
         ...toggle("pin", "Keep it at the top of the thread list", "Stop keeping it there"),
         ...clearable(MODEL, "Go back to the character's chat model"),
         ...toggle("compaction", COMPACTION, "Compact only when the context nearly fills up"),
-        { long: "home", help: "Make it the home thread, which Shore starts in" },
         ...toggle("archive", "Archive it: it stays listed and searchable, but can't be written in", "Bring it back from the archive"),
       ],
       run: setThread,

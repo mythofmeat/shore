@@ -10,7 +10,7 @@ const summary = (index: number, extra: Record<string, unknown> = {}) => ({
   label: null, note: null, memory_before: null, memory_after: null, ...extra,
 });
 const settle = async () => { await acting(() => Bun.sleep(5)); };
-const thread = (id: string, label?: string) => ({ id, created_at: "2026-11-01T00:00:00Z", compaction: true, home: id === "main", current: false, ...(label === undefined ? {} : { label }) });
+const thread = (id: string, label?: string) => ({ id, created_at: "2026-11-01T00:00:00Z", compaction: true, current: false, ...(label === undefined ? {} : { label }) });
 const THREADS = [thread("main", "Home"), thread("story")];
 const listing = (name: string, segments: unknown[]) => ({ character: "ada", thread: name, count: segments.length, segments });
 const askedFor = (since: number) => app.sent(since).filter((request) => request["name"] === "segments").map((request) => request["args"]);

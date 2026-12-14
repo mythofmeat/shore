@@ -182,6 +182,21 @@ describe("the thread list", () => {
     expect(ids(listThreads({ ...user, activity }))).toEqual(["c", "a", "main", "d", "b"]);
     expect(ids(listThreads(user)).slice(0, 2)).toEqual(["c", "a"]);
   });
+
+  test("marks the thread the session has open, or the most recently active one when the session's isn't there", async () => {
+    const { user } = await ada();
+    setSystemTime(new Date("2099-01-01T00:00:00.000Z"));
+    try {
+      await newThread(user, { name: "later" });
+    } finally {
+      setSystemTime();
+    }
+    const marked = (current: string) => {
+      const { threads, current: shown } = listThreads({ ...user, current });
+      return [shown, threads.filter((thread) => thread.current).map((thread) => thread.id)];
+    };
+    expect([marked("main"), marked("nowhere")]).toEqual([["main", ["main"]], ["later", ["later"]]]);
+  });
 });
 
 describe("marking a thread read", () => {

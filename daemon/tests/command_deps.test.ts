@@ -35,6 +35,7 @@ import { DEFAULT_HANDSHAKE, type HandshakeProvider, type HistorySnapshot } from 
 import { SessionRouter } from "../src/swp/session.ts";
 import { characterWorkspace } from "../src/tools/character_workspace.ts";
 import { Texts } from "../src/texts/texts.ts";
+import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
 import { required } from "../src/util/required.ts";
 import { restoreTestEnv, setTestEnv, unsetTestEnv } from "./support/env.ts";
 import { outcomeOf } from "./support/outcome.ts";
@@ -77,8 +78,8 @@ test("the commands' dependencies hand each command the runtime's parts, with the
 
     const invalidated = spyOn(runtime.cache, "invalidate");
     const reprimed = spyOn(runtime.cache, "reprimeFromDisk").mockResolvedValue({ kind: "superseded" } as never);
-    await deps.compaction?.repoint?.("ada", config);
-    expect([invalidated.mock.calls, reprimed.mock.calls.map(([character, , , rebuild]) => [character, rebuild.env])]).toEqual([[["ada", "compaction"]], [["ada", env]]]);
+    await deps.compaction?.repoint?.("ada", config, "main");
+    expect([invalidated.mock.calls, reprimed.mock.calls.map(([character, , , rebuild]) => [character, rebuild.thread, rebuild.env])]).toEqual([[["ada", "compaction"]], [["ada", "main", env]]]);
 
     deps.threadsChanged?.("ada", "side");
     expect(emitted).toEqual([{ type: "threads_changed", character: "ada", thread: "side" }]);
@@ -109,7 +110,7 @@ test("without an environment, reads or a place to send events, the commands get 
     const deps = buildCommandPathDeps({ runtime, autonomy: new TurnAutonomyBridge(runtime.autonomy), diagnostics: new Diagnostics(), router: new SessionRouter(), handshake: DEFAULT_HANDSHAKE, providers: runtime.providers }).commands;
     expect(["reads" in deps, "threadsChanged" in deps, "env" in required(deps.compaction).run, "env" in required(deps.keepalive).rebuild]).toEqual([false, false, false, false]);
     const reprimed = spyOn(runtime.cache, "reprimeFromDisk").mockResolvedValue({ kind: "superseded" } as never);
-    await deps.compaction?.repoint?.("ada", config);
+    await deps.compaction?.repoint?.("ada", config, "main");
     expect(reprimed.mock.calls.map(([, , , rebuild]) => "env" in rebuild)).toEqual([false]);
   } finally {
     await runtime.shutdown();
@@ -162,12 +163,12 @@ describe("the message handler's registry", () => {
     ]);
   });
 
-  test("keeps a thread the character has and sends a missing or unknown one home, unless the registry can't list threads", () => {
+  test("keeps a thread the character has and sends a missing or unknown one to the latest, unless the registry can't list threads", () => {
     const listThreads = () => [{ id: "main" }, { id: "side" }] as unknown as ReturnType<CharacterRegistry["listThreads"]>;
-    const homeThread = () => "main";
-    const full = handlerRegistry({ resolveCharacter: () => "ada", listThreads, homeThread });
+    const latestThread = () => "main";
+    const full = handlerRegistry({ resolveCharacter: () => "ada", listThreads, latestThread });
     expect(["side", "gone", null].map((thread) => full.resolveThread?.("ada", thread))).toEqual(["side", "main", "main"]);
-    for (const partial of [{}, { listThreads }, { homeThread }]) {
+    for (const partial of [{}, { listThreads }, { latestThread }]) {
       const registry = handlerRegistry({ resolveCharacter: () => "ada", ...partial });
       expect(["gone", null].map((thread) => registry.resolveThread?.("ada", thread))).toEqual(["gone", null]);
     }
@@ -372,27 +373,37 @@ test("releasing a deleted character forgets its keepalive, autonomy, cached requ
   });
 });
 
-test("reloading the runtime's config hands autonomy each character's config as it now stands", async () => {
-  await withDaemon({}, async ({ runtime, autonomy, assembly }) => {
-    const deps = buildCommandPathDeps(assembly);
-    autonomy.ensureState("ada", runtime.registry.effectiveConfig("ada"));
-    await autonomy.settled("ada");
-    const withMinTurns = (turns: number): LoadedConfig => {
-      const config = runtime.registry.globalConfig();
-      return { ...config, app: { ...config.app, compaction: { ...config.app.compaction, min_turns: turns } } };
+test("an archive rebuilds the cached request only when the thread is the one being kept warm, or about to be, or the latest when none is", async () => {
+  await withDaemon({}, async ({ runtime, assembly }) => {
+    const { config, registry, cache, cacheRefresh } = runtime;
+    await registry.createThread("ada", "side");
+    await registry.createThread("ada", "late");
+    const index = required(registry.threads("ada"));
+    for (const record of index.threads) writeConversation(conversationOf(config.dirs.data, "ada", record.id), `${JSON.stringify({ msg_id: record.id, role: "user", timestamp: record.id === "late" ? "2026-11-03T00:00:00Z" : "2026-11-02T00:00:00Z", content_blocks: [{ type: "text", text: "hello" }], images: [], alternatives: [] })}\n`);
+    const reprimed = spyOn(cache, "reprimeFromDisk").mockResolvedValue({ kind: "superseded" } as never);
+    const repoint = required(buildCommandPathDeps(assembly).commands.compaction?.repoint);
+    const rebuilt = async (): Promise<(string | undefined)[]> => {
+      reprimed.mockClear();
+      for (const { id } of index.threads) await repoint("ada", config, id);
+      return reprimed.mock.calls.map(([, , , rebuild]) => rebuild.thread);
     };
-    const handed = spyOn(runtime.autonomy, "setRunnerConfig");
-    const lastHanded = (): unknown => handed.mock.calls.filter(([character]) => character === "ada").at(-1)?.[1].minTurns;
-    deps.dispatchRuntime.setEffectiveConfig("ada", withMinTurns(7));
-    expect(runtime.registry.effectiveConfig("ada").app.compaction.min_turns).toBe(7);
-    deps.dispatchRuntime.reloadRuntimeConfig(withMinTurns(7));
-    await autonomy.settled("ada");
-    expect(lastHanded()).toBe(7);
-    runtime.registry.setRuntimeEffectiveConfig("ada", withMinTurns(9));
-    deps.runtime.reloadRuntimeConfig(withMinTurns(9));
-    await autonomy.settled("ada");
-    expect(lastHanded()).toBe(9);
-    handed.mockRestore();
+    expect(await rebuilt()).toEqual(["late"]);
+    cache.set("ada", cachedRequest, undefined, true, "side");
+    expect(await rebuilt()).toEqual(["side"]);
+    cacheRefresh.refresh("ada", "thread_change", "main");
+    expect(await rebuilt()).toEqual(["main"]);
+  });
+});
+
+test("a cached request refreshed with no thread named is rebuilt for the one it was for", async () => {
+  await withDaemon({}, async ({ runtime, assembly }) => {
+    const asked = spyOn(runtime.cacheRefresh, "refresh").mockImplementation(() => {});
+    const wired = buildCommandPathDeps(assembly).dispatchRuntime;
+    wired.refreshCachedRequest("ada");
+    runtime.cache.set("ada", cachedRequest, undefined, true, "side");
+    wired.refreshCachedRequest("ada", "model_setting_change");
+    wired.refreshCachedRequest("ada", "thread_change", "main");
+    expect(asked.mock.calls).toEqual([["ada", "model_change", undefined], ["ada", "model_setting_change", "side"], ["ada", "thread_change", "main"]]);
   });
 });
 
@@ -432,7 +443,7 @@ test("the global config is read again from its file with the daemon's environmen
 });
 
 describe("applying a reloaded config", () => {
-  test("takes in its .env and subscription providers, indexes the characters there now, hands autonomy their config and says what changed", async () => {
+  test("takes in its .env and subscription providers, indexes the characters there now and says what changed", async () => {
     const PROBE = "SHORE_COMMAND_DEPS_APPLIED";
     unsetTestEnv(PROBE);
     await withDaemon({}, async ({ configDir, runtime, autonomy, assembly, load }) => {
@@ -442,14 +453,12 @@ describe("applying a reloaded config", () => {
       await writeFile(join(configDir, "characters", "bo", "workspace", "SOUL.md"), "Bo");
       await writeFile(join(configDir, ".env"), `${PROBE}=applied\n`);
       setSubscriptionProviders([]);
-      const handed = spyOn(runtime.autonomy, "setRunnerConfig");
       const summary = await applyReloadedConfig(assembly, await load("[compaction]\nmin_turns = 7\n"));
       await autonomy.settled("ada");
       expect(summary).toEqual({ characterDiscoveryChanged: true, droppedEngines: 0 });
-      expect([process.env[PROBE], DEFAULT_SUBSCRIPTION_PROVIDERS.map((provider) => isSubscriptionProvider(provider)), runtime.historyIndex.registeredCharacters().sort(), handed.mock.calls.filter(([character]) => character === "ada").at(-1)?.[1].minTurns]).toEqual([
+      expect([process.env[PROBE], DEFAULT_SUBSCRIPTION_PROVIDERS.map((provider) => isSubscriptionProvider(provider)), runtime.historyIndex.registeredCharacters().sort(), runtime.registry.effectiveConfig("ada").app.compaction.min_turns]).toEqual([
         "applied", DEFAULT_SUBSCRIPTION_PROVIDERS.map(() => true), ["ada", "bo"], 7,
       ]);
-      handed.mockRestore();
       await runtime.registry.getOrCreate("bo", "main");
       await rm(join(configDir, "characters", "bo"), { recursive: true });
       expect(await applyReloadedConfig(assembly, await load(""))).toEqual({ characterDiscoveryChanged: true, droppedEngines: 1 });

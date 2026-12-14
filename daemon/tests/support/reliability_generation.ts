@@ -37,8 +37,7 @@ export async function reliabilityGeneration(provider: SidecarProvider, thread = 
     dataDir: config.dirs.data, providers: { anthropic: provider },
     autonomy: {
       ensureState: () => false, needsActivityBackfill: () => false, backfillActivity: () => {},
-      onUserMessage: () => {}, shouldCompactNow: () => false, onCompactionComplete: () => {},
-      onCompactionFailed: () => {}, notifyLastRequest: () => {}, notifyAssistantMessage: () => {},
+      onUserMessage: () => {}, notifyLastRequest: () => {},
     },
     notifier: { notifyMessageComplete: () => {} } as unknown as GenerationDeps["notifier"],
     diagnostics: { key_fallbacks: { push: () => {} } }, emitEvent: (frame) => { frames.push(frame); },

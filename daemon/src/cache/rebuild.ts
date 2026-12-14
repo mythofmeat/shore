@@ -16,7 +16,7 @@ import type { Message } from "../engine/types.ts";
 import { buildChatShapeRequestFromDisk } from "../handler/context.ts";
 import type { BuiltRequest } from "../llm/request.ts";
 import { priorContext } from "../memory/compaction/archive.ts";
-import { homeThreadOf, threadChatChoice } from "../engine/threads.ts";
+import { latestThreadOf, threadChatChoice } from "../engine/threads.ts";
 import type { McpTools } from "../tools/mcp_holder.ts";
 import { Texts } from "../texts/texts.ts";
 import { conversationIn } from "../storage/conversations.ts";
@@ -90,7 +90,7 @@ export async function rebuildRequestFromDisk(
 ): Promise<(BuiltRequest & { thread: string }) | undefined> {
   const started = performance.now();
   const characterDir = characterDataDir(dataDir, character);
-  const thread = deps.thread ?? (await homeThreadOf(dataDir, character));
+  const thread = deps.thread ?? (await latestThreadOf(dataDir, character));
   const conversationDir = threadDataDir(dataDir, character, thread);
 
   let store: MessageStore;

@@ -112,7 +112,6 @@ export const operationContracts = {
   archive_thread: { input: NamedOperationArgs, output: ThreadListing },
   unarchive_thread: { input: NamedOperationArgs, output: ThreadListing },
   fork_thread: { input: ForkThreadArgs, output: ThreadForkResult },
-  thread_home: { input: NamedOperationArgs, output: ThreadListing },
   thread_label: { input: ThreadLabelArgs, output: ThreadListing },
   thread_prompt: { input: NamedOperationArgs, output: ThreadPromptView },
   context_use: { input: EmptyOperationArgs, output: ThreadContextUse },

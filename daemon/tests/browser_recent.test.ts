@@ -9,7 +9,7 @@ async function fresh(): Promise<Recent> {
   return await import(`../src/browser/app/recent.ts?copy=${String(copies)}`) as Recent;
 }
 
-const thread = (id: string, overrides: Partial<ThreadView> = {}): ThreadView => ({ id, created_at: "2026-11-01T00:00:00Z", compaction: true, home: false, current: false, ...overrides });
+const thread = (id: string, overrides: Partial<ThreadView> = {}): ThreadView => ({ id, created_at: "2026-11-01T00:00:00Z", compaction: true, current: false, ...overrides });
 
 test("the visit before this one is the last other thread opened, on any character, and staying put changes nothing", async () => {
   const { noteVisit, previousVisit } = await fresh();

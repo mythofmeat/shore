@@ -10,7 +10,7 @@ export const HOLD = Symbol("the daemon has not answered yet");
 
 export const HELLO = { type: "hello", v: 1, server_name: "shore", characters: [{ name: "ada" }] };
 export const HISTORY = { type: "history", messages: [], config: {}, revision: 1, selected_character: "ada", selected_thread: "story" };
-export const LISTING = { character: "ada", threads: [{ id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, home: true, current: true }], home: "story", current: "story" };
+export const LISTING = { character: "ada", threads: [{ id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, current: true }], current: "story" };
 
 export function catalogue(request: Record<string, unknown>): unknown {
   switch (request["name"]) {

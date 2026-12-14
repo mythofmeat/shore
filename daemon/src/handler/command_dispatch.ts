@@ -17,15 +17,13 @@ export interface DispatchRuntime {
 
   setEffectiveConfig(character: string, config: LoadedConfig): void;
 
-  reloadRuntimeConfig(config: LoadedConfig): void;
-
   refreshCachedRequest(
     character: string,
     reason?: InvalidationReason,
     thread?: string,
   ): void;
 
-  homeThread(character: string): string;
+  latestThread(character: string): string;
 
   cachedCharacters(): string[];
 
@@ -113,7 +111,7 @@ function afterChatModelChange(
   const reason = name === "set_model_setting" ? "model_setting_change" : "model_change";
   ctx.runtime.refreshCachedRequest(
     ctx.character, reason,
-    ctx.router.threadFor(ctx.sessionId) ?? ctx.runtime.homeThread(ctx.character),
+    ctx.router.threadFor(ctx.sessionId) ?? ctx.runtime.latestThread(ctx.character),
   );
   if (name === "set_model_setting" && args["scope"] === "global") {
     for (const other of ctx.runtime.cachedCharacters()) {
@@ -128,7 +126,6 @@ function afterConfigSet(
   ctx: ConfigurationDispatchContext,
 ): Record<string, unknown> {
   if (ctx.character !== undefined) ctx.runtime.setEffectiveConfig(ctx.character, ctx.config);
-  ctx.runtime.reloadRuntimeConfig(ctx.config);
   return invalidated(data, { merged_character_configs: true });
 }
 
@@ -177,8 +174,9 @@ async function afterSwitchCharacter(
     throw e;
   }
 
+  ctx.router.setSelectedThread(ctx.sessionId, snapshot.selectedThread);
   await ctx.router.sendToSession(ctx.sessionId, historyMessage(snapshot, ctx.rid));
-  if (thread !== undefined && thread !== ctx.runtime.homeThread(selected)) ctx.runtime.refreshCachedRequest(selected, "thread_change", thread);
+  if (thread !== undefined && thread !== (ctx.runtime.warmThread(selected) ?? ctx.runtime.latestThread(selected))) ctx.runtime.refreshCachedRequest(selected, "thread_change", thread);
 
   const config = snapshot.config;
   return {
@@ -223,28 +221,28 @@ async function afterArchiveThread(args: unknown, ctx: DispatchContext): Promise<
   const archived = isRecord(args) ? args["name"] : undefined;
   if (typeof archived !== "string") return;
 
-  const home = ctx.runtime.homeThread(ctx.character);
+  const next = ctx.runtime.latestThread(ctx.character);
   const viewers = ctx.router.sessions().flatMap(([sessionId, character]) =>
     character === ctx.character && ctx.router.threadFor(sessionId) === archived ? [sessionId] : []);
-  for (const sessionId of viewers) ctx.router.setSelectedThread(sessionId, home);
+  for (const sessionId of viewers) ctx.router.setSelectedThread(sessionId, next);
 
-  if (viewers.length > 0) await showHomeToMovedViewers(viewers, home, ctx);
+  if (viewers.length > 0) await showToMovedViewers(viewers, next, ctx);
   if (ctx.runtime.warmThread(ctx.character) === archived) {
-    ctx.runtime.refreshCachedRequest(ctx.character, "thread_change", home);
+    ctx.runtime.refreshCachedRequest(ctx.character, "thread_change", next);
   }
   ctx.runtime.threadsChanged(ctx.character, archived);
 }
 
-async function showHomeToMovedViewers(viewers: readonly number[], home: string, ctx: DispatchContext): Promise<void> {
+async function showToMovedViewers(viewers: readonly number[], thread: string, ctx: DispatchContext): Promise<void> {
   let snapshot: HistorySnapshot;
   try {
-    snapshot = await ctx.handshake.history(ctx.character, home);
+    snapshot = await ctx.handshake.history(ctx.character, thread);
   } catch (e) {
-    shoreLog.warn(`shore: could not show ${ctx.character}'s home thread to sessions moved off an archived thread: ${String(e)}`);
+    shoreLog.warn(`shore: could not show ${ctx.character}/${thread} to sessions moved off an archived thread: ${String(e)}`);
     return;
   }
   for (const sessionId of viewers) {
-    if (ctx.router.threadFor(sessionId) !== home) continue;
+    if (ctx.router.threadFor(sessionId) !== thread) continue;
     void ctx.router.sendToSession(sessionId, historyMessage(snapshot, sessionId === ctx.sessionId ? ctx.rid : undefined)).catch((e: unknown) => {
       shoreLog.warn(`shore: could not move session ${String(sessionId)} off an archived thread: ${String(e)}`);
     });
@@ -265,7 +263,7 @@ function afterThreadModelChange(
 ): Record<string, unknown> | undefined {
   const pinned = isRecord(args) ? args["name"] : undefined;
   const live =
-    ctx.router.threadFor(ctx.sessionId) ?? ctx.runtime.homeThread(ctx.character);
+    ctx.router.threadFor(ctx.sessionId) ?? ctx.runtime.latestThread(ctx.character);
   if (pinned !== live) return undefined;
 
   ctx.runtime.refreshCachedRequest(ctx.character, reason, live);

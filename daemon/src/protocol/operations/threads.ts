@@ -81,7 +81,6 @@ export const ThreadView = Type.Object({
   quiet: Omittable(Type.Boolean()),
   archived: Omittable(Type.String()),
   archived_name: Omittable(Type.String()),
-  home: Type.Boolean(),
   current: Type.Boolean(),
   turns: Omittable(U64()),
   unread: Omittable(U64()),
@@ -206,7 +205,6 @@ export type ThreadUnread = Static<typeof ThreadUnread>;
 export const ThreadListing = Type.Object({
   character: Type.String(),
   threads: Type.Array(Ref(ThreadView)),
-  home: Type.String(),
   current: Type.String(),
   invalidated: Omittable(Ref(CacheInvalidation)),
 });

@@ -18,7 +18,6 @@ import type { ConversationManager } from "./types.ts";
 export interface DurableHistoryLocation {
   dbPath: string;
   archiveKey: string;
-  unlabelled?: boolean;
 }
 
 export type SegmentArchiveHook = (archiving: { archiveKey: string; archived: readonly string[] }) => Promise<((segment: number) => void) | undefined>;
@@ -78,7 +77,7 @@ export async function archiveAndRetain(
     const retainedContent = retained.length === 0 ? "" : retained.join("\n") + "\n";
 
     if (archived.length > 0) {
-      const archivedAs = history.unlabelled === true ? undefined : await archiveHooks.get(history.dbPath)?.({ archiveKey: history.archiveKey, archived });
+      const archivedAs = await archiveHooks.get(history.dbPath)?.({ archiveKey: history.archiveKey, archived });
       const segment = await archiveToDatabase(
         history,
         archived,

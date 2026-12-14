@@ -20,7 +20,7 @@ const clock = (at: string) => new Intl.DateTimeFormat(undefined, { hour: "numeri
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 const DAY = 86_400_000;
 
-const thread = (id: string, more: Partial<ThreadView> = {}): ThreadView => ({ id, created_at: AT, compaction: true, home: false, current: false, ...more });
+const thread = (id: string, more: Partial<ThreadView> = {}): ThreadView => ({ id, created_at: AT, compaction: true, current: false, ...more });
 const project = (id: string, name: string, more: Partial<ProjectView> = {}): ProjectView => ({ id, name, files: [], created_at: AT, created_by: "user", history: [], ...more });
 const alarm = (id: number, more: Partial<AlarmView> = {}): AlarmView => ({ id, at: AT, note: `Note ${String(id)}`, created_at: AT, created_by: "character", ...more });
 
@@ -423,7 +423,7 @@ describe("the archived page", () => {
     const route = () => parseRoute(location.hash);
     answer((request) => {
       if (request["name"] === "edit_project") return { character: "ada", projects: [project("garden", "Garden")] };
-      if (request["name"] === "unarchive_thread") return { character: "ada", threads: [thread("a")], home: "main", current: "main" };
+      if (request["name"] === "unarchive_thread") return { character: "ada", threads: [thread("a")], current: "main" };
       return undefined;
     });
     const view = await render("archived", { projects: [project("garden", "Garden", { archived: AT })], threads: [thread("a", { archived: AT })] });

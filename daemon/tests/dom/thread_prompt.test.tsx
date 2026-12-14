@@ -9,8 +9,8 @@ const app = useApp();
 
 const settle = async () => { await acting(() => Bun.sleep(5)); };
 
-const HOME: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, home: true, current: true };
-const SIDE: ThreadView = { id: "side", label: "The lighthouse", project: "stories", created_at: "2026-11-02T00:00:00Z", compaction: false, home: false, current: false };
+const HOME: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, current: true };
+const SIDE: ThreadView = { id: "side", label: "The lighthouse", project: "stories", created_at: "2026-11-02T00:00:00Z", compaction: false, current: false };
 
 const VIEW: ThreadPromptView = {
   thread: "side",
@@ -84,18 +84,17 @@ test("the prompt shows each part with its size, opens the overview and the proje
     ["notes/gone.md", "empty, or not in the workspace", "pin-state danger"],
     ["!git log --oneline -5", "runs with the next message", "pin-state quiet"],
   ]);
-  expect(shown?.querySelector(".prompt-refresh .form-hint")?.textContent).toBe("The prompt refreshes on its own after a long pause here, and when this thread compacts. Refreshing now reads its files and runs their commands again, and the next message misses the prompt cache.");
+  expect(shown?.querySelector(".prompt-refresh .form-hint")?.textContent).toBe("The prompt refreshes on its own after a pause long enough for its prompt cache to lapse, and when this thread compacts. Refreshing now reads its files and runs their commands again, and the next message misses the prompt cache.");
   await click(button(shown ?? document.body, "Close"));
   expect(dialog("Prompt for “The lighthouse”")).toBeUndefined();
   await view.unmount();
 
   app.answer((request) => request["name"] === "thread_prompt" ? { thread: "story", parts: [], pins: [] } : undefined);
-  const home = await settings(HOME);
+  const story = await settings(HOME);
   await click(button(document.body, "What ada sees…"));
   const empty = dialog("Prompt for “story”");
   expect([empty?.querySelector(".dialog-body > .form-text:last-of-type")?.textContent, empty?.querySelector("[aria-label='Project files']")]).toEqual(["This thread has no system prompt.", null]);
-  expect(empty?.querySelector(".prompt-refresh .form-hint")?.textContent).toStartWith("The prompt refreshes on its own when this thread compacts.");
-  await home.unmount();
+  await story.unmount();
 });
 
 test("Add a file lists the workspace's files to search, marks the ones already in a project's files, and adds the one picked to the list", async () => {

@@ -33,10 +33,10 @@ function saved(daemon: StandIn, file: string): string | undefined {
 }
 
 function thread(id: string, more: Partial<ThreadView> = {}): ThreadView {
-  return { id, created_at: "2026-11-12T00:00:00Z", compaction: false, home: false, current: false, ...more };
+  return { id, created_at: "2026-11-12T00:00:00Z", compaction: false, current: false, ...more };
 }
 
-const LISTING = { character: "ada", home: "main", current: "main", threads: [thread("main", { compaction: true, home: true, current: true })] };
+const LISTING = { character: "ada", current: "main", threads: [thread("main", { compaction: true, current: true })] };
 
 function shown(text: string): string[] {
   return text.split("\n").map((line) => line.split(/\s+/).filter((word) => word !== "").join(" ").replace(/─+$/, "").trimEnd());
@@ -54,7 +54,6 @@ describe("each thread command line sends the daemon exactly this command", () =>
     [["thread", "set", "lighthouse", "--pin"], "thread_pin", { name: "lighthouse", pinned: true }],
     [["thread", "set", "lighthouse", "--no-pin"], "thread_pin", { name: "lighthouse", pinned: false }],
     [["thread", "set", "lighthouse", "--no-archive"], "unarchive_thread", { name: "lighthouse" }],
-    [["thread", "set", "lighthouse", "--home"], "thread_home", { name: "lighthouse" }],
     [["thread", "set", "lighthouse", "--compaction"], "thread_compaction", { name: "lighthouse", compaction: true }],
     [["thread", "set", "lighthouse", "--no-compaction"], "thread_compaction", { name: "lighthouse", compaction: false }],
     [["thread", "set", "lighthouse", "--model", "anthropic:opus"], "thread_model", { name: "lighthouse", model: "anthropic:opus" }],
@@ -96,7 +95,7 @@ describe("each thread command line sends the daemon exactly this command", () =>
 describe("changing a thread", () => {
   test("every change given is made, an archived thread is brought back first and archiving comes last", async () => {
     const daemon = answering(() => LISTING);
-    const ran = await daemon.run(["thread", "set", "old", "--archive", "--home", "--pin", "--no-compaction", "--model", "m", "--project", "garden", "--label", "L"]);
+    const ran = await daemon.run(["thread", "set", "old", "--archive", "--pin", "--no-compaction", "--model", "m", "--project", "garden", "--label", "L"]);
     expect([ran.code, ran.stderr]).toEqual([0, ""]);
     expect(daemon.calls.map((call) => [call.name, call.body])).toEqual([
       ["thread_label", { name: "old", label: "L" }],
@@ -104,7 +103,6 @@ describe("changing a thread", () => {
       ["thread_pin", { name: "old", pinned: true }],
       ["thread_model", { name: "old", model: "m" }],
       ["thread_compaction", { name: "old", compaction: false }],
-      ["thread_home", { name: "old" }],
       ["archive_thread", { name: "old" }],
     ]);
     expect(ran.stdout).toBe((await daemon.run(["thread"])).stdout);
@@ -133,9 +131,9 @@ describe("thread listings", () => {
   test("a thread list shows each thread's facts and its label, or the first line of the note of the alarm that woke it", () => {
     const woke = { alarm: 3, note: "Trim the lamp.\nAnd the wick.", at: "2026-11-01T09:00:00Z", set: "2026-10-31T09:00:00Z" };
     const lines = shown(threadList(PLAIN, {
-      character: "ada", home: "main", current: "main",
+      character: "ada", current: "main",
       threads: [
-        thread("main", { current: true, home: true, unread: 0, compaction: true, label: "daily" }),
+        thread("main", { current: true, unread: 0, compaction: true, label: "daily" }),
         thread("side", { pinned: "2026-11-01T00:00:00Z", project: "garden", unread: 2, label: "" }),
         thread("lamp", { wake: woke, quiet: true }),
         thread("wick", { wake: woke, label: "The wick" }),
@@ -143,7 +141,7 @@ describe("thread listings", () => {
     }));
     expect(lines).toEqual([
       "── threads · ada",
-      "* main home · compacts at limits daily",
+      "* main compacts at limits daily",
       "side pinned · in garden · 2 new · compacts when full",
       "lamp woken by alarm 3, kept quiet · compacts when full Trim the lamp.",
       "wick woken by alarm 3 · compacts when full The wick",
@@ -152,17 +150,17 @@ describe("thread listings", () => {
   });
 
   test("a thread list carries no legend; the thread commands' help explains each mark", () => {
-    expect(threadList(PLAIN, LISTING).split("\n").slice(-2)).toEqual(["  * main  home · compacts at limits", ""]);
+    expect(threadList(PLAIN, LISTING).split("\n").slice(-2)).toEqual(["  * main  compacts at limits", ""]);
   });
 
   test("a thread list marks each kind of thread in its row", () => {
     const listing = {
-      character: "", home: "main", current: "main",
-      threads: [thread("main", { home: true, current: true, warm: true }), thread("old", { archived: "2026-11-01T00:00:00Z" }), thread("story", { project: "tales" })],
+      character: "", current: "main",
+      threads: [thread("main", { current: true, warm: true }), thread("old", { archived: "2026-11-01T00:00:00Z" }), thread("story", { project: "tales" })],
     };
     expect(threadList(PLAIN, listing)).toBe([
       `── threads ${"─".repeat(69)}`,
-      "  * main   home · cache warm · compacts when full",
+      "  * main   cache warm · compacts when full",
       "    old    compacts when full · archived",
       "    story  in tales · compacts when full",
       "",
@@ -197,7 +195,7 @@ describe("thread listings", () => {
     const daemon = answering(() => LISTING);
     const listed = await daemon.run(["thread"]);
     expect(listed.stdout).toStartWith("── threads · ada");
-    const changes = [["thread", "set", "main", "--home"], ["thread", "set", "main", "--pin"], ["thread", "new", "garden"]];
+    const changes = [["thread", "set", "main", "--pin"], ["thread", "new", "garden"]];
     for (const change of changes) expect((await daemon.run(change)).stdout).toBe(listed.stdout);
     expect(JSON.parse((await daemon.run(["thread", "--json"])).stdout)).toEqual(LISTING);
     for (const change of changes) expect(JSON.parse((await daemon.run([...change, "--json"])).stdout)).toEqual(LISTING);
@@ -236,13 +234,13 @@ describe("choosing and archiving threads", () => {
     save(daemon, "active_thread/ada", "lighthouse");
     const archived = await daemon.run(["thread", "set", "lighthouse", "--archive"]);
     expect(archived.stdout).toStartWith("── threads · ada");
-    expect([archived.stderr, saved(daemon, "active_thread/ada")]).toEqual(["lighthouse was the thread you talked in; back to the home thread\n", undefined]);
+    expect([archived.stderr, saved(daemon, "active_thread/ada")]).toEqual(["lighthouse was the thread you talked in; back to the most recently active one\n", undefined]);
     const named = await daemon.run(["thread", "set", "lighthouse", "--archive"], {}, { SHORE_THREAD: "lighthouse" });
     expect(named.stderr).toBe("warning: SHORE_THREAD still names lighthouse in this shell; unset it\n");
     save(daemon, "active_thread/ada", "garden");
     const json = await daemon.run(["thread", "set", "garden", "--archive", "--json"]);
     expect(JSON.parse(json.stdout)).toEqual(LISTING);
-    expect(json.stderr).toBe("garden was the thread you talked in; back to the home thread\n");
+    expect(json.stderr).toBe("garden was the thread you talked in; back to the most recently active one\n");
     expect(saved(daemon, "active_thread/ada")).toBeUndefined();
     save(daemon, "active_thread/ada", "garden");
     await daemon.run(["thread", "set", "other", "--archive"]);

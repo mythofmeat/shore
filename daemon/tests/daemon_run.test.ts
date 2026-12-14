@@ -28,8 +28,6 @@ import { resolveShoreDirs } from "../src/config/dirs.ts";
 import { OutdatedDatabaseError } from "../src/storage/database.ts";
 import * as runtimeModule from "../src/runtime.ts";
 import * as turnModule from "../src/handler/turn.ts";
-import { loadForCharacter } from "../src/config/preferences.ts";
-import { threadChatModel } from "../src/engine/threads.ts";
 import { outcomeOf } from "./support/outcome.ts";
 import { handlesUnder } from "./support/handles.ts";
 import { until, untilAsync } from "./support/until.ts";
@@ -696,9 +694,6 @@ describe("going down", () => {
   });
 });
 
-const IDLE_CONFIG = `${MODEL_CONFIG}[tools]\nenabled = ["bash"]\n[wakes]\nenabled = true\n[compaction]\narchive_after = "1s"\n`;
-const PAST_IDLE_MS = 1_100;
-
 async function talk(client: Client, texts: readonly string[]): Promise<void> {
   for (const text of texts) {
     client.frames.length = 0;
@@ -721,18 +716,15 @@ describe("a daemon that stays up", () => {
     router: new SessionRouter(), handshake: DEFAULT_HANDSHAKE, emitEvent: () => {}, ...(log === undefined ? {} : { log }),
   });
 
-  test("a conversation left idle after a command and its last reply is archived without a restart, and the chat log index takes in what was archived", async () => {
-    const place = await layout(IDLE_CONFIG);
+  test("a conversation compacted while the daemon runs is archived, and the chat log index takes in what was archived", async () => {
+    const place = await layout(MODEL_CONFIG);
     const daemon = await start(place, [], { anthropic: scriptedProvider("noted") });
     const client = await Client.open(daemon, "ada");
-    await command(client, "list_threads", {});
     await talk(client, ["the lamp is lit", "two", "three"]);
+    await command(client, "compact", { keep_turns: 0 });
     client.close();
-    await Bun.sleep(PAST_IDLE_MS);
 
-    await daemon.runtime.autonomy.runDue();
-
-    await until(() => threadActivityNow(daemon.runtime.config.dirs.data, "ada", "main").turns === 0, "the idle conversation being archived");
+    expect(threadActivityNow(daemon.runtime.config.dirs.data, "ada", "main").turns).toBe(0);
     expect(threadActivityNow(daemon.runtime.config.dirs.data, "ada", "main").last_active, "the thread still sorts by when it was last used").toBeDefined();
     const index = daemon.runtime.historyIndex;
     await untilAsync(async () => {
@@ -769,30 +761,6 @@ describe("a daemon that stays up", () => {
     const log = { error: () => {} };
     expect(handlerFor(daemon, log).log).toBe(log);
     expect("log" in handler).toBe(false);
-  });
-});
-
-describe("coming back up", () => {
-  async function shutDown(daemon: RunningDaemon): Promise<void> {
-    await daemon.shutdown();
-    await daemon.done;
-    running.length = 0;
-  }
-
-  test("a conversation left idle is archived once the daemon is back, without anyone saying anything", async () => {
-    const place = await layout(IDLE_CONFIG);
-    const provider = scriptedProvider("noted");
-    const first = await start(place, [], { anthropic: provider });
-    const client = await Client.open(first, "ada");
-    await talk(client, ["one", "two", "three"]);
-    client.close();
-    const data = first.runtime.config.dirs.data;
-    await shutDown(first);
-    await Bun.sleep(PAST_IDLE_MS);
-
-    await start(place, [], { anthropic: provider });
-
-    await until(() => threadActivityNow(data, "ada", "main").turns === 0, "the idle conversation being archived");
   });
 });
 
@@ -1168,18 +1136,6 @@ describe("a daemon coming up with characters", () => {
       release();
       seeding.mockRestore();
     }
-  });
-
-  test("hands a home thread's pinned model to the character", async () => {
-    const place = await layout(MODEL_CONFIG);
-    const first = await start(place);
-    await first.runtime.registry.setThreadModel("ada", "main", "anthropic:claude-opus-4-8");
-    first.stop();
-    await first.done;
-    running.length = 0;
-    const data = (await start(place)).runtime.config.dirs.data;
-    expect(await threadChatModel(data, "ada", "main")).toBeUndefined();
-    expect(loadForCharacter(data, "ada")[1].selected).toEqual({ provider: "anthropic", modelId: "claude-opus-4-8" });
   });
 });
 

@@ -5,7 +5,7 @@ import { archivedOf, byDate, looseOf, pinnedOf, projectRows, projectThreads, rea
 import { assertSettingsCoverage, configAt, settingControl, settingText } from "../src/browser/settings_forms.ts";
 
 function thread(id: string, overrides: Partial<ThreadView> = {}): ThreadView {
-  return { id, created_at: "2026-11-01T00:00:00Z", compaction: true, home: false, current: false, ...overrides };
+  return { id, created_at: "2026-11-01T00:00:00Z", compaction: true, current: false, ...overrides };
 }
 
 function project(id: string, overrides: Partial<ProjectView> = {}): ProjectView {
@@ -20,7 +20,7 @@ const NOW = new Date(2026, 10, 20, 15).getTime();
 describe("the sidebar's thread order", () => {
   const woke = { alarm: 1, note: "Trim the lamp.", at: local(20, 6) };
   const threads = [
-    thread("main", { home: true, last_active: local(20, 14) }),
+    thread("main", { last_active: local(20, 14) }),
     thread("fresh", { last_active: local(20, 9) }),
     thread("midnight", { last_active: local(20, 0) }),
     thread("yesterday", { last_active: local(19) }),

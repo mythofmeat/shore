@@ -46,7 +46,7 @@ function view(config: unknown, defaults: unknown = {}, key?: string): ConfigResu
 }
 
 function setResult(more: Partial<ConfigSetResult> = {}): ConfigSetResult {
-  return { set: "compaction.archive_after", value: "6h", previous: "12h", file: "/home/eve/.config/shore/config.toml", action: "replaced", restart_required: [], masked_by_preference: null, ...more };
+  return { set: "wakes.check_time_limit", value: "6h", previous: "12h", file: "/home/eve/.config/shore/config.toml", action: "replaced", restart_required: [], masked_by_preference: null, ...more };
 }
 
 function entry(key: string, more: Partial<ConfigSchemaEntry> = {}): ConfigSchemaEntry {
@@ -261,8 +261,8 @@ describe("the config view", () => {
 
 describe("setting one value", () => {
   test("setting it to what it was says unchanged, and a change shows both", () => {
-    expect(shown(configView(PLAIN, setResult({ previous: "6h" }), false))).toEqual(["── config set · compaction.archive_after", "unchanged 6h", "written to /home/eve/.config/shore/config.toml"]);
-    expect(shown(configView(PLAIN, setResult(), false))).toEqual(["── config set · compaction.archive_after", "was 12h", "now 6h", "written to /home/eve/.config/shore/config.toml"]);
+    expect(shown(configView(PLAIN, setResult({ previous: "6h" }), false))).toEqual(["── config set · wakes.check_time_limit", "unchanged 6h", "written to /home/eve/.config/shore/config.toml"]);
+    expect(shown(configView(PLAIN, setResult(), false))).toEqual(["── config set · wakes.check_time_limit", "was 12h", "now 6h", "written to /home/eve/.config/shore/config.toml"]);
     expect(shown(configView(PLAIN, setResult({ value: ["a", "b"], previous: ["a", "b"] }), false))[1]).toBe("unchanged a, b");
     expect(shown(configView(PLAIN, setResult({ value: [], previous: { every: "1h" } }), false)).slice(1, 3)).toEqual(["was (table)", "now (none)"]);
     const coloured = configView(COLOURED, setResult(), false);
@@ -327,7 +327,7 @@ describe("TOML", () => {
 
   test("a set result printed as TOML is its own fields", () => {
     expect(configToml(setResult({ restart_required: ["a"] }), true)).toBe([
-      'action = "replaced"', 'file = "/home/eve/.config/shore/config.toml"', 'previous = "12h"', 'restart_required = ["a"]', 'set = "compaction.archive_after"', 'value = "6h"', "",
+      'action = "replaced"', 'file = "/home/eve/.config/shore/config.toml"', 'previous = "12h"', 'restart_required = ["a"]', 'set = "wakes.check_time_limit"', 'value = "6h"', "",
     ].join("\n"));
   });
 });
@@ -480,8 +480,8 @@ describe("the config command", () => {
 
   test("set draws what changed, or prints it as JSON", async () => {
     const daemon = answering(() => setResult());
-    expect(shown((await daemon.run(["config", "set", "compaction.archive_after", "6h"])).stdout)[0]).toBe("── config set · compaction.archive_after");
-    expect(JSON.parse((await daemon.run(["config", "set", "compaction.archive_after", "6h", "--json"])).stdout)).toEqual(setResult());
+    expect(shown((await daemon.run(["config", "set", "wakes.check_time_limit", "6h"])).stdout)[0]).toBe("── config set · wakes.check_time_limit");
+    expect(JSON.parse((await daemon.run(["config", "set", "wakes.check_time_limit", "6h", "--json"])).stdout)).toEqual(setResult());
   });
 });
 

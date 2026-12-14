@@ -4,7 +4,6 @@ export type { ThreadListing, ThreadForkResult };
 import type { Args } from "./navigation.ts";
 import { busy, internalError, invalidRequest, notFound } from "./errors.ts";
 import {
-  homeThread,
   threadActivities,
   ThreadError,
   type ArchiveThreadOptions,
@@ -33,7 +32,7 @@ function requiredFlag(args: Args, field: string): boolean {
 
 export interface ThreadRegistry {
   listThreads(character: string): readonly ThreadRecord[];
-  homeThread(character: string): string;
+  latestThread(character: string): string;
   createThread(
     character: string,
     id: string,
@@ -46,7 +45,6 @@ export interface ThreadRegistry {
     options?: ArchiveThreadOptions,
     signal?: AbortSignal,
   ): Promise<ThreadsIndex>;
-  setHomeThread(character: string, id: string, signal?: AbortSignal): Promise<ThreadsIndex>;
   setThreadLabel(
     character: string,
     id: string,
@@ -108,11 +106,10 @@ function threadCommandError(e: unknown): unknown {
   return e.kind === "not_found" ? notFound(e.message) : invalidRequest(e.message);
 }
 
-function view(ctx: ThreadContext, record: ThreadRecord, home: string, current: string): ThreadView {
+function view(ctx: ThreadContext, record: ThreadRecord, current: string): ThreadView {
   const activity = ctx.activity?.get(record.id);
   return {
     ...record,
-    home: record.id === home,
     current: record.id === current,
     ...(ctx.activity === undefined ? {} : { turns: activity?.turns ?? 0, unread: activity?.unread ?? 0 }),
     ...(activity?.last_active === undefined ? {} : { last_active: activity.last_active }),
@@ -131,14 +128,11 @@ function listedOrder(ctx: ThreadContext, records: readonly ThreadRecord[]): Thre
 }
 
 function listing(ctx: ThreadContext, index?: ThreadsIndex): ThreadListing {
-  const known = index ?? ctx.registry.threads?.(ctx.character);
-  const home = known === undefined ? ctx.registry.homeThread(ctx.character) : homeThread(known);
-  const records = known?.threads ?? ctx.registry.listThreads(ctx.character);
-  const current = records.some((t) => t.id === ctx.current) ? ctx.current : home;
+  const records = (index ?? ctx.registry.threads?.(ctx.character))?.threads ?? ctx.registry.listThreads(ctx.character);
+  const current = records.some((t) => t.id === ctx.current) ? ctx.current : ctx.registry.latestThread(ctx.character);
   return {
     character: ctx.character,
-    threads: listedOrder(ctx, records).map((record) => view(ctx, record, home, current)),
-    home,
+    threads: listedOrder(ctx, records).map((record) => view(ctx, record, current)),
     current,
   };
 }
@@ -154,7 +148,7 @@ export async function allThreads(registry: ThreadRegistry, dataDir: string, char
         shoreLog.warn(`shore: could not count ${character}'s unread replies for the thread list: ${String(error)}`);
         return new Map<string, ThreadActivity>();
       });
-      return { character, threads: listing({ registry, character, current: registry.homeThread(character), activity }).threads };
+      return { character, threads: listing({ registry, character, current: registry.latestThread(character), activity }).threads };
     })),
   };
 }
@@ -205,7 +199,7 @@ export async function archiveThread(ctx: ThreadContext, args: Args): Promise<Thr
   const id = requiredId(args);
   try {
     const index = await ctx.registry.archiveThread(ctx.character, id, undefined, ctx.signal);
-    return listing(ctx.current === id ? { ...ctx, current: homeThread(index) } : ctx, index);
+    return listing(ctx.current === id ? { ...ctx, current: ctx.registry.latestThread(ctx.character) } : ctx, index);
   } catch (e) {
     throw threadCommandError(e);
   }
@@ -215,15 +209,6 @@ export async function unarchiveThread(ctx: ThreadContext, args: Args): Promise<T
   const id = requiredId(args);
   try {
     return listing(ctx, await ctx.registry.unarchiveThread(ctx.character, id, ctx.signal));
-  } catch (e) {
-    throw threadCommandError(e);
-  }
-}
-
-export async function threadHome(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
-  const id = requiredId(args);
-  try {
-    return listing(ctx, await ctx.registry.setHomeThread(ctx.character, id, ctx.signal));
   } catch (e) {
     throw threadCommandError(e);
   }

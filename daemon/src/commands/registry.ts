@@ -22,7 +22,7 @@ import { internalError, invalidRequest } from "./errors.ts";
 import { characterInfo, createCharacter, listCharacters, switchCharacter } from "./navigation.ts";
 import { discoverCharacters } from "../config/dirs.ts";
 import { required } from "../util/required.ts";
-import { allThreads, archiveThread, forkThread, listThreads, markRead, markUnread, newThread, switchThread, threadCompaction, threadHome, unarchiveThread, threadLabel, threadModel, threadEffort, threadPin, threadProject } from "./threads.ts";
+import { allThreads, archiveThread, forkThread, listThreads, markRead, markUnread, newThread, switchThread, threadCompaction, unarchiveThread, threadLabel, threadModel, threadEffort, threadPin, threadProject } from "./threads.ts";
 import { threadModelOf } from "../engine/threads.ts";
 import { readProjects } from "../engine/projects.ts";
 import { cancelAlarm, createProject, editProject, listAlarms, listProjects, renameProjectFolder, type ProjectsContext } from "./projects.ts";
@@ -66,7 +66,7 @@ function threadPromptContext(context: CommandOperationContext): ThreadPromptCont
     config: session.config,
     dataDir: session.dataDir,
     character,
-    home: registry.homeThread(character),
+    warmedAt: (thread) => context.deps.keepalive?.keepalive.warmedAt(character, thread),
     threads: registry.listThreads(character),
     now: context.deps.now ?? Date.now,
   };
@@ -257,7 +257,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     const engine = engineOf(context);
     const compaction = context.deps.compaction;
     if (compaction === undefined) throw internalError("compact is not available in this build");
-    return compact(engine, { ...compaction, config: context.session.config, autonomy: context.deps.autonomy }, args);
+    return compact(engine, { ...compaction, config: context.session.config }, args);
   }),
   segments: register("segments", { category: "Memory", scope: "character", prerequisites: [], effects: ["history_write"], confirmation: "none", label: "Inspect and manage segments", fields: {
     action: { label: "Segment action", hint: "Omit to list segments; inspection and edits require an index, find requires message ids" },
@@ -464,7 +464,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   }),
   switch_character: register("switch_character", {
     ...characterPresentation, label: "Select character", scope: "selection", effects: ["selection"],
-    fields: { name: { label: "Character", choices: "characters" }, thread: { label: "Thread", hint: "Omit for the character's home thread" } },
+    fields: { name: { label: "Character", choices: "characters" }, thread: { label: "Thread", hint: "Omit for the most recently active one" } },
   }, ({ session, engine, deps }, args) => switchCharacter(session.config.dirs.config, engine?.characterName ?? session.characterName, args, (name) => deps.threads?.listThreads(name) ?? [])),
   character_info: register("character_info", {
     ...characterPresentation, label: "Inspect character", scope: "character",
@@ -525,9 +525,6 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     context.deps.historyIndex?.noteMutation?.(engine.characterName);
     return result;
   }),
-  thread_home: register("thread_home", {
-    ...threadPresentation, label: "Set home thread", effects: ["history_write"], fields: { name: threadName },
-  }, async (context, args) => threadHome(await threadListingContext(context.deps, engineOf(context), context.session), args)),
   thread_label: register("thread_label", {
     ...threadPresentation, label: "Label thread", effects: ["history_write"],
     fields: { name: threadName, label: { label: "Label", hint: "Leave empty to clear" }, auto: { label: "Let the model name it", hint: "The thread's chat model names it from its latest turns, in place of a label" } },
@@ -641,7 +638,7 @@ export function runRegisteredOperation<N extends OperationName>(
 }
 
 const THREAD_CHANGES: ReadonlySet<string> = new Set([
-  "create_thread", "unarchive_thread", "fork_thread", "thread_home", "thread_label", "thread_prompt", "thread_prompt_refresh", "thread_compaction", "thread_model", "thread_effort",
+  "create_thread", "unarchive_thread", "fork_thread", "thread_label", "thread_prompt", "thread_prompt_refresh", "thread_compaction", "thread_model", "thread_effort",
   "thread_pin", "thread_project",
 ]);
 

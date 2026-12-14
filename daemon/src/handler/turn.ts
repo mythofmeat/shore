@@ -8,11 +8,11 @@ import type { ServerMessage } from "../protocol/server.ts";
 import type { StreamResult } from "../llm/stream.ts";
 import { emitStreamEnd } from "../llm/stream.ts";
 import type { Usage } from "../llm/types.ts";
-import { firstUnreadReply, homeThread, homeThreadOf, isWakeOpener, noteContextTokens, readThreadsIndex } from "../engine/threads.ts";
+import { firstUnreadReply, isWakeOpener, noteContextTokens, readThreadsIndex } from "../engine/threads.ts";
 import { isToolResultOnly, MessageStore } from "../engine/message_store.ts";
 import { threadArchive } from "../engine/segments.ts";
 import { conversationOf, readConversation } from "../storage/conversations.ts";
-import { archiveKey, characterDataDir, threadDataDir } from "../config/dirs.ts";
+import { archiveKey, characterDataDir, MAIN_THREAD, threadDataDir } from "../config/dirs.ts";
 import { HISTORY_DB_FILE } from "../engine/history_store.ts";
 import { archivalPlanInput, archiveSplitIndex } from "../memory/compaction/plan.ts";
 import { conversationManager } from "../memory/compaction/archive.ts";
@@ -41,10 +41,6 @@ export interface TurnAutonomy {
   needsActivityBackfill(character: string): boolean;
   backfillActivity(character: string, timestamps: readonly Date[]): void;
   onUserMessage(character: string): void;
-  onUserActivityElsewhere?(character: string): void;
-  shouldCompactNow(character: string, turnCount: number, contextTokens: number, crowded: boolean): boolean;
-  onCompactionComplete(character: string): void;
-  onCompactionFailed(character: string): void;
 }
 
 export interface TurnContext {
@@ -145,7 +141,7 @@ export async function ensureAndBackfillAutonomy(
   collect(engine.messages(), engine.segments().userTurnTimes());
   const dataDir = config.dirs.data;
   const index = await readThreadsIndex(dataDir, charName);
-  const current = engine.thread ?? homeThread(index);
+  const current = engine.thread ?? MAIN_THREAD;
   for (const thread of index?.threads ?? []) {
     if (thread.id === current) continue;
     try {
@@ -201,15 +197,13 @@ export function emitPostPersistStreamEnd(
 }
 
 export interface CompactionRunner {
-  run(charName: string, config: LoadedConfig, thread?: string): Promise<CompactionCompletion>;
+  run(charName: string, config: LoadedConfig, thread: string): Promise<CompactionCompletion>;
   applyDeferredEdits(
     characterDataDir: string,
     workspace: CharacterWorkspace,
     thread?: string,
   ): Promise<void>;
 }
-
-type CompactionAutonomy = Pick<TurnAutonomy, "shouldCompactNow" | "onCompactionComplete" | "onCompactionFailed">;
 
 export function threadShouldCompact(config: LoadedConfig, turns: number, tokens: number, crowded: boolean): boolean {
   const c = config.app.compaction;
@@ -218,43 +212,32 @@ export function threadShouldCompact(config: LoadedConfig, turns: number, tokens:
      (c.max_context_tokens > 0 && tokens >= c.max_context_tokens))));
 }
 
-export async function maybeCompact(
-  ctx: { autonomy: CompactionAutonomy },
-  engine: Pick<TurnEngine, "thread" | "userTurnCount">,
+export function maybeCompact(
+  engine: { readonly thread: string; userTurnCount(): number },
   charName: string,
   config: LoadedConfig,
   dataDir: string,
   contextTokens: number,
   runner: CompactionRunner,
   crowded: boolean,
-): Promise<void> {
-  const turnCount = engine.userTurnCount();
-  const thread = engine.thread ?? await homeThreadOf(dataDir, charName);
+): void {
+  const thread = engine.thread;
   noteContextTokens(dataDir, charName, thread, contextTokens);
-  if (!ctx.autonomy.shouldCompactNow(charName, turnCount, contextTokens, crowded)) return;
-  compactLater(dataDir, charName, thread, async () => await compactAfterTurn(ctx, charName, config, thread, runner));
+  if (!threadShouldCompact(config, engine.userTurnCount(), contextTokens, crowded)) return;
+  compactLater(dataDir, charName, thread, async () => await compactAfterTurn(charName, config, thread, runner));
 }
 
 export async function compactAfterTurn(
-  ctx: { autonomy: CompactionAutonomy },
   charName: string,
   config: LoadedConfig,
   thread: string,
   runner: CompactionRunner,
 ): Promise<void> {
-  let completion: CompactionCompletion;
   try {
-    completion = await runner.run(charName, config, thread);
+    await runner.run(charName, config, thread);
   } catch (e) {
     shoreLog.warn(`shore: compaction after a turn failed for ${charName}/${thread}: ${String(e)}`);
-    ctx.autonomy.onCompactionFailed(charName);
-    return;
   }
-  if (completion.kind !== "completed") {
-    ctx.autonomy.onCompactionFailed(charName);
-    return;
-  }
-  ctx.autonomy.onCompactionComplete(charName);
 }
 
 export async function archiveTrimmedTurns(
@@ -271,7 +254,7 @@ export async function archiveTrimmedTurns(
   try {
     const raw = readConversation(conversationOf(dataDir, charName, engine.thread)) ?? "";
     const input = archivalPlanInput(raw);
-    const splitAt = archiveSplitIndex([...input.messages], keepTurns, false, firstUnreadReply(dataDir, charName, engine.thread, input.store.messages()));
+    const splitAt = archiveSplitIndex([...input.messages], keepTurns, firstUnreadReply(dataDir, charName, engine.thread, input.store.messages()));
     if (splitAt === 0) return;
     await conversationManager(
       threadDataDir(dataDir, charName, engine.thread),

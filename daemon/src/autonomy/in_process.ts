@@ -1,9 +1,5 @@
 import { shoreLog } from "../log.ts";
 
-import { runDeepIdleArchive } from "./deep_archive.ts";
-import type { LastRequestCache } from "../cache/last_request.ts";
-import type { AutonomyActionResult, AutonomyExecutor } from "./runner.ts";
-import type { CharacterRegistry } from "../characters.ts";
 import { rustJoin } from "../config/dirs.ts";
 import type { LoadedConfig } from "../config/loader.ts";
 import { usageConfigView } from "../ledger/budget.ts";
@@ -11,56 +7,6 @@ import { generateViaStream } from "../llm/generate.ts";
 import { thinkingEnabled } from "../llm/request.ts";
 import type { GenerateDeps } from "../llm/generate.ts";
 import type { GenerateResponse, SidecarRequest } from "../llm/types.ts";
-import type { RebuildDeps } from "../cache/rebuild.ts";
-import type { AlarmClock } from "./alarm_clock.ts";
-
-export interface InProcessExecutorDeps {
-  registry: Pick<CharacterRegistry, "effectiveConfig">;
-  cache: LastRequestCache;
-  rebuild: RebuildDeps;
-  alarms?: AlarmClock;
-  notifyCompactionComplete?: (character: string, title: string, body: string) => void;
-  beginForeground?: () => () => void;
-  runActivity?: <T>(run: () => Promise<T>) => Promise<T>;
-}
-
-export class InProcessAutonomyExecutor implements AutonomyExecutor {
-  readonly #deps: InProcessExecutorDeps;
-
-  constructor(deps: InProcessExecutorDeps) {
-    this.#deps = deps;
-  }
-
-  async ringAlarms(character: string, now: number): Promise<void> {
-    await this.#deps.alarms?.ring(character, now);
-  }
-
-  async runDeepArchive(character: string): Promise<AutonomyActionResult> {
-    return await this.#withForeground(async () => {
-      const config = this.#deps.registry.effectiveConfig(character);
-      return await runDeepIdleArchive(character, {
-        config,
-        cache: this.#deps.cache,
-        rebuild: this.#deps.rebuild,
-        ...(this.#deps.notifyCompactionComplete === undefined
-          ? {}
-          : { notify: this.#deps.notifyCompactionComplete }),
-      });
-    });
-  }
-
-  async #withForeground<T>(run: () => Promise<T>): Promise<T> {
-    const foreground = async () => {
-      const end = this.#deps.beginForeground?.();
-      try {
-        return await run();
-      } finally {
-        end?.();
-      }
-    };
-    return await (this.#deps.runActivity?.(foreground) ?? foreground());
-  }
-}
 
 export type CompactionGenerate = (
   request: SidecarRequest,

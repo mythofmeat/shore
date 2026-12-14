@@ -94,6 +94,7 @@ export function buildGenerationDeps(a: GenerationAssembly): GenerationDeps {
     dataDir,
     providers: a.providers,
     autonomy: turnAutonomy(a.autonomy, runtime.cache),
+    warmedAt: (character, thread) => runtime.keepalive.warmedAt(character, thread),
     notifier: runtime.notifier,
     diagnostics: a.diagnostics,
     emitEvent: a.emitEvent,
@@ -131,20 +132,6 @@ export function turnAutonomy(
     onUserMessage: (character) => {
       bridge.onUserMessage(character);
     },
-    onUserActivityElsewhere: (character) => {
-      bridge.onUserActivityElsewhere(character);
-    },
-    shouldCompactNow: (character, turnCount, contextTokens, crowded) =>
-      bridge.shouldCompactNow(character, turnCount, contextTokens, crowded),
-    onCompactionComplete: (character) => {
-      bridge.onCompactionComplete(character);
-    },
-    onCompactionFailed: (character) => {
-      bridge.onCompactionFailed(character);
-    },
-    notifyAssistantMessage: (character) => {
-      bridge.onAssistantMessage(character);
-    },
     notifyLastRequest: (character, request, keepalive, thread) => {
       cache.set(character, request as SidecarRequest, keepalive, true, thread);
     },
@@ -181,13 +168,27 @@ export function chatToolDeps(
   };
 }
 
+function warmThread(runtime: ShoreRuntime, character: string): string | undefined {
+  return runtime.cacheRefresh.targetThread(character) ?? runtime.keepalive.warmThread(character);
+}
+
+async function repointAfterCompaction(a: Pick<GenerationAssembly, "runtime" | "env">, character: string, config: LoadedConfig, thread: string): Promise<void> {
+  const { runtime } = a;
+  if (thread !== (warmThread(runtime, character) ?? runtime.registry.latestThread(character))) return;
+  runtime.cache.invalidate(character, "compaction");
+  await runtime.cache.reprimeFromDisk(character, config.dirs.data, config, {
+    mcpRegistry: runtime.mcp,
+    thread,
+    ...(a.env === undefined ? {} : { env: a.env }),
+  });
+}
+
 export function chatCompactionRunner(a: GenerationAssembly): GenerationDeps["compaction"] {
   const { runtime } = a;
   const runner = compactionRunner({
     ...(a.env === undefined ? {} : { env: a.env }),
-    cache: runtime.cache,
-    rebuild: { mcpRegistry: runtime.mcp },
     tools: runtimeToolDeps(a),
+    repoint: async (character, config, thread) => { await repointAfterCompaction(a, character, config, thread); },
   });
   return {
     ...runner,
@@ -300,11 +301,9 @@ export function buildMessageHandlerDeps(a: HandlerAssembly): MessageHandlerDeps 
   async function runGenerationInForeground(params: GenerationParams): Promise<void> {
     await a.runtime.snapshotGate.withActivity(async () => {
       const endForeground = a.runtime.historyIndex.beginForeground();
-      const endAutonomyForeground = a.runtime.autonomy.beginForeground(params.charName);
       try {
         await runGeneration(params);
       } finally {
-        endAutonomyForeground();
         endForeground();
       }
     });
@@ -339,7 +338,7 @@ export function buildMessageHandlerDeps(a: HandlerAssembly): MessageHandlerDeps 
 }
 
 export function handlerRegistry(
-  registry: Pick<CharacterRegistry, "resolveCharacter"> & Partial<Pick<CharacterRegistry, "homeThread" | "listThreads">>,
+  registry: Pick<CharacterRegistry, "resolveCharacter"> & Partial<Pick<CharacterRegistry, "latestThread" | "listThreads">>,
 ): HandlerRegistry {
   return {
     resolveCharacter: (selected) => {
@@ -350,9 +349,9 @@ export function handlerRegistry(
       }
     },
     resolveThread: (character, selected) => {
-      if (registry.listThreads === undefined || registry.homeThread === undefined) return selected;
+      if (registry.listThreads === undefined || registry.latestThread === undefined) return selected;
       if (selected !== null && registry.listThreads(character).some((thread) => thread.id === selected)) return selected;
-      return registry.homeThread(character);
+      return registry.latestThread(character);
     },
   };
 }
@@ -410,9 +409,6 @@ function configRuntime(a: CommandAssembly): ConfigRuntime {
   const { runtime } = a;
   return {
     globalConfig: () => runtime.registry.globalConfig(),
-    reloadRuntimeConfig: () => {
-      a.autonomy.reloadConfig((name) => runtime.registry.effectiveConfig(name));
-    },
     adoptGlobalConfig: (fresh) => {
       runtime.registry.setGlobalConfig(fresh);
     },
@@ -448,22 +444,18 @@ function dispatchRuntime(a: CommandAssembly): DispatchRuntime {
       runtime.registry.setRuntimeEffectiveConfig(character, config);
     },
 
-    reloadRuntimeConfig: () => {
-      a.autonomy.reloadConfig((name) => runtime.registry.effectiveConfig(name));
-    },
-
-    homeThread: (character) => runtime.registry.homeThread(character),
+    latestThread: (character) => runtime.registry.latestThread(character),
 
     cachedCharacters: () => runtime.cache.cachedCharacters(),
 
-    warmThread: (character) => runtime.cacheRefresh.targetThread(character) ?? runtime.keepalive.warmThread(character),
+    warmThread: (character) => warmThread(runtime, character),
 
     threadsChanged: (character, thread) => {
       a.emitEvent?.({ type: "threads_changed", character, thread });
     },
 
     refreshCachedRequest: (character, reason = "model_change", thread) => {
-      runtime.cacheRefresh.refresh(character, reason, thread);
+      runtime.cacheRefresh.refresh(character, reason, thread ?? warmThread(runtime, character));
     },
 
     applyReloadedConfig: async (config) => await applyReloadedConfig(a, config),
@@ -480,7 +472,6 @@ export async function applyReloadedConfig(
   await a.runtime.refreshHistoryIndexes();
   await sharePictureFolders(config, a.runtime.registry.availableCharacters());
   await reconnectMcpIfChanged(a, config);
-  a.autonomy.reloadConfig((name) => a.runtime.registry.effectiveConfig(name));
   await pushHistorySnapshots(a);
   return {
     characterDiscoveryChanged: summary.characterDiscoveryChanged,
@@ -640,13 +631,7 @@ function commandDeps(a: CommandAssembly): CommandDeps {
         config: (character) => runtime.registry.effectiveConfig(character),
         ...(a.env === undefined ? {} : { env: a.env }),
       }, { foreground: true }),
-      repoint: async (character, config) => {
-        runtime.cache.invalidate(character, "compaction");
-        await runtime.cache.reprimeFromDisk(character, config.dirs.data, config, {
-          mcpRegistry: runtime.mcp,
-          ...(a.env === undefined ? {} : { env: a.env }),
-        });
-      },
+      repoint: async (character, config, thread) => { await repointAfterCompaction(a, character, config, thread); },
     },
     keepalive: {
       keepalive: runtime.keepalive,

@@ -335,6 +335,10 @@ export class KeepaliveService {
     return prefix.context?.thread ?? MAIN_THREAD;
   }
 
+  warmedAt(character: string, thread: string): number | undefined {
+    return this.warmThread(character) === thread ? this.scheduleFor(character)?.last_warm_at : undefined;
+  }
+
   intervalFor(character: string): number | undefined {
     return this.#entries.get(character)?.keepalive.interval;
   }

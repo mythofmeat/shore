@@ -37,7 +37,7 @@ test("the oldest supported release's archive restores current data through the c
     env: { SHORE_CONFIG_DIR: dirs.config, SHORE_DATA_DIR: dirs.data, SHORE_CACHE_DIR: dirs.cache },
     onWarn: () => {},
   }), "a section Shore no longer has is named, so it can be deleted by hand").toThrow("unknown field `heartbeat`");
-  expect((await readThreadsIndex(dirs.data, "ada"))?.home).toBe("main");
+  expect((await readThreadsIndex(dirs.data, "ada"))?.threads.map((thread) => thread.id)).toEqual(["main"]);
   const engine = await ConversationEngine.load("ada", dirs.data, undefined, "main");
   expect(engine.messages()).toHaveLength(1);
   expect(engine.messages()[0]?.content).toBe("saved conversation for ada");

@@ -56,7 +56,7 @@ export interface CommandDeps {
   now?: () => number;
   localNow?: () => number;
   fetchImpl?: typeof fetch;
-  compaction?: Omit<CompactContext, "config" | "autonomy">;
+  compaction?: Omit<CompactContext, "config">;
   keepalive?: Omit<KeepalivePingContext, "config" | "dataDir">;
   activate?: Pick<SessionActivateContext, "register">;
   runTool?: Pick<RunToolContext, "tools" | "mcpTools">;

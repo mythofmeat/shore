@@ -17,7 +17,7 @@ function freshData(): string {
   return data;
 }
 
-test("a conversation is named by its thread's folder, and an archive key names the home thread when it names no other", () => {
+test("a conversation is named by its thread's folder, and an archive key names the main thread when it names no other", () => {
   const ada = conversationOf("/data", "ada", "side");
   expect(conversationIn("/data/ada/threads/side")).toEqual(ada);
   expect(conversationPath(ada)).toBe("/data/ada/threads/side/active.jsonl");

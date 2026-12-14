@@ -175,13 +175,11 @@ export async function moveToProjects(data: string, character: string, nowMs: num
     const next = newRecord(record);
     records.push(made === undefined ? next : { ...next, project: made.id });
     const log = record.feed === true || logs.has(record.id);
-    if (record.archived === undefined && record.id !== old.home && (log || (record.on_hold === true && made === undefined))) toArchive.push(record.id);
+    if (record.archived === undefined && (log || (record.on_hold === true && made === undefined))) toArchive.push(record.id);
   }
-  const home = records.find((record) => record.id === old.home);
-  const threads = home === undefined || home.pinned !== undefined ? records : records.map((record) => record === home ? { ...record, pinned: now } : record);
   const { wakes: _wakes, asked: _asked, heartbeat: _heartbeat, threads: _threads, ...rest } = old;
   writeProjects(data, character, projects);
-  await writeThreadsIndex(data, character, { ...rest, threads });
+  await writeThreadsIndex(data, character, { ...rest, threads: records });
 
   let alarms = readAlarms(data, character);
   const skipped: string[] = [];

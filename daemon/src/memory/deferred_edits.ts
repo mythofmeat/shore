@@ -1,4 +1,4 @@
-import { conversationIn, readConversation } from "../storage/conversations.ts";
+import { conversationIn, conversationMark } from "../storage/conversations.ts";
 import { characterScope, pack, unpack, withStorage } from "../storage/store.ts";
 import { join } from "node:path";
 
@@ -6,7 +6,6 @@ import {
   MAIN_THREAD,
   threadDirIn,
 } from "../config/dirs.ts";
-import { homeThreadIn } from "../engine/threads.ts";
 import { pinnedCommand } from "../engine/projects.ts";
 import { isOverview, overviewOf, type Overview } from "../engine/overview.ts";
 
@@ -334,9 +333,10 @@ export async function resetActivePromptSnapshot(characterDataDir: string, thread
   clearDeferredEdits(characterDataDir, thread);
 }
 
-async function conversationHasMessages(conversationDir: string): Promise<boolean> {
+function conversationHasMessages(conversationDir: string): boolean {
   try {
-    return (readConversation(conversationIn(conversationDir)) ?? "").trim() !== "";
+    const mark = conversationMark(conversationIn(conversationDir));
+    return mark !== undefined && mark.last >= 0;
   } catch {
     return true;
   }
@@ -347,7 +347,7 @@ export async function resetActivePromptSnapshotIfEmpty(
   conversationDir: string,
   thread = MAIN_THREAD,
 ): Promise<boolean> {
-  if (await conversationHasMessages(conversationDir)) return false;
+  if (conversationHasMessages(conversationDir)) return false;
   await resetActivePromptSnapshot(characterDataDir, thread);
   return true;
 }
@@ -355,10 +355,9 @@ export async function resetActivePromptSnapshotIfEmpty(
 export async function applyDeferredEdits(
   characterDataDir: string,
   workspace: CharacterWorkspace,
-  thread?: string,
+  thread = MAIN_THREAD,
 ): Promise<void> {
-  const selected = thread ?? await homeThreadIn(characterDataDir);
-  if (await resetActivePromptSnapshotIfEmpty(characterDataDir, threadDirIn(characterDataDir, selected), selected)) return;
-  await refreshActivePromptSnapshot(characterDataDir, workspace, selected);
-  clearDeferredEdits(characterDataDir, selected);
+  if (await resetActivePromptSnapshotIfEmpty(characterDataDir, threadDirIn(characterDataDir, thread), thread)) return;
+  await refreshActivePromptSnapshot(characterDataDir, workspace, thread);
+  clearDeferredEdits(characterDataDir, thread);
 }

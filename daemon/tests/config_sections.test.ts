@@ -27,23 +27,23 @@ async function reading(): Promise<{ write: (toml: string) => Promise<void>; read
       const { compaction } = loadConfig(join(root, "config.toml"), { env: { SHORE_CONFIG_DIR: root }, onWarn: () => {} }).app;
       return [
         compaction.enabled, compaction.label_segments,
-        Number(compaction.archive_after.asSecs()), compaction.min_turns, compaction.max_turns, compaction.max_context_tokens,
+        compaction.min_turns, compaction.max_turns, compaction.max_context_tokens,
         compaction.keep_recent_turns, compaction.git_push,
       ];
     },
   };
 }
 
-test("[compaction] is read under the names in the file, a new install archives nothing for being idle and pushes nothing, and the idle_after a config may still hold is passed over", async () => {
+test("[compaction] is read under the names in the file, a new install pushes nothing, and the idle_after and archive_after a config may still hold are passed over", async () => {
   const { write, read } = await reading();
   await write('[chat]\ndisplay_name = "eve"\n');
-  expect(read()).toEqual([true, true, 0, 12, 30, 200_000, 2, false]);
+  expect(read()).toEqual([true, true, 12, 30, 200_000, 2, false]);
 
   await write([
     "[compaction]", "enabled = false", "label_segments = false", 'idle_after = "40m"',
     'archive_after = "3d"', "min_turns = 4", "max_turns = 40", "max_context_tokens = 500000", "keep_recent_turns = 0", "git_push = true", "",
   ].join("\n"));
-  expect(read()).toEqual([false, false, 259_200, 4, 40, 500_000, 0, true]);
+  expect(read()).toEqual([false, false, 4, 40, 500_000, 0, true]);
 
   await write("[compaction]\nwrite_memory = false\n");
   expect(read).toThrow("unknown field `compaction.write_memory`");
@@ -60,14 +60,12 @@ test("[compaction] is read under the names in the file, a new install archives n
 
 test("a compaction setting that can't work is refused, naming the key as the file has it", async () => {
   const { write, read } = await reading();
-  await write('[compaction]\narchive_after = "2500ms"\n');
-  expect(read).toThrow("compaction.archive_after is 2500ms. Idle thresholds must be a whole number of seconds: the compaction triggers truncate to seconds before comparing, so a value like `1.5s` would fire early. Use `2s` or `3s`.");
   await write("[compaction]\nmin_turns = 2\nkeep_recent_turns = 2\n");
   expect(read).toThrow("compaction.min_turns (2) and max_turns (30) must both be greater than keep_recent_turns (2); raise the turn thresholds or lower keep_recent_turns");
   await write("[compaction]\nmin_turns = 20\nmax_turns = 10\n");
   expect(read).toThrow("compaction.max_turns (10) must be >= min_turns (20)");
 
-  await write('[compaction]\nenabled = false\narchive_after = "1500ms"\nmin_turns = 20\nmax_turns = 10\n');
+  await write('[compaction]\nenabled = false\nmin_turns = 20\nmax_turns = 10\n');
   expect(read()[0]).toBe(false);
 });
 
@@ -241,10 +239,11 @@ test("[notifications] is read under the names in the file: how to deliver, which
   ].join("\n"))).toEqual(["ntfy", ["error", "usage_warning"], 30_000, "https://ntfy.example", "shore", "NTFY_TOKEN", ["say", "{title}"]]);
   expect((await load('[notifications]\npush_topic = 5\npush_every = "2h"\n')).app.notifications).not.toHaveProperty("push_topic");
   expect((await read("[notifications]\nevents = []\n"))[1]).toEqual([]);
+  expect((await read('[notifications]\nevents = ["compaction_complete", "error"]\n'))[1], "an event Shore no longer sends is passed over").toEqual(["error"]);
 
   expect(await outcomeOf(load('[notifications]\nvia = "pigeon"\n'))).toThrow("notifications.via must be off, notify_send, ntfy, command");
   expect(await outcomeOf(load('[notifications]\nevents = ["error", "nope"]\n'))).toThrow("notifications.events contains an unknown event");
-  expect(await outcomeOf(load('[notifications]\nevents = "error"\n'))).toThrow('notifications.events: invalid type: string "error", expected list of autonomous_message | cache_warning | compaction_complete | error | message_complete | usage_warning');
+  expect(await outcomeOf(load('[notifications]\nevents = "error"\n'))).toThrow('notifications.events: invalid type: string "error", expected list of autonomous_message | cache_warning | error | message_complete | usage_warning');
   expect(await outcomeOf(load("[notifications.events]\nerror = true\n"))).toThrow("notifications.events: invalid type: map, expected list of ");
   expect(await outcomeOf(load("[notifications]\nenabled = true\n"))).toThrow("unknown field `notifications.enabled`");
   expect(await outcomeOf(load('[notifications.ntfy]\ntopic = "shore"\n'))).toThrow("unknown field `notifications.ntfy`");
