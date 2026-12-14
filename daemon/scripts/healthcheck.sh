@@ -2,7 +2,7 @@
 url=${SHORE_HEALTH_URL:-http://127.0.0.1:7340/api/health}
 state=${SHORE_HEALTH_STATE:-/tmp/shore-health}
 limit=${SHORE_HEALTH_FAILURES:-5}
-pid=${SHORE_HEALTH_PID:-$(pgrep -xf '/opt/shore/shore daemon' | head -n 1)}
+pid=${SHORE_HEALTH_PID:-$(pgrep -xf 'shore daemon' | head -n 1)}
 daemon=$([ -n "$pid" ] && ps -o pid=,lstart= -p "$pid")
 
 curl -fs -o /dev/null --max-time 5 "$url"

@@ -23,7 +23,7 @@ With Docker, from a checkout of this repository:
 docker compose up -d --build
 ```
 
-`compose.yaml` keeps the config in `./config`, the characters' workspaces in `./workspace`, and the rest in volumes. Set `SHORE_CHARACTER_USERS` when building to run each character's tools as its own user.
+`compose.yaml` keeps the config in `./config`, the characters' workspaces in `./workspace`, and the rest in volumes. To run each character's tools as its own user, set `SHORE_CHARACTER_USERS` when building to a space-separated list of `name:uid`, such as `ada:2001 bea:2002`, and set each character's `tools.user` to its name.
 
 ## First run
 
