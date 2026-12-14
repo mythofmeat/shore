@@ -1,4 +1,4 @@
-export interface Searchable { label: string; detail?: string; keywords?: string }
+export interface Searchable { label: string; detail?: string; keywords?: string; yields?: boolean }
 
 const PLACES = ["inside a detail's word", "inside a keyword", "a detail's word", "inside a label's word", "a keyword", "the start of a label's word", "a label's word"] as const;
 type Place = (typeof PLACES)[number];
@@ -26,7 +26,7 @@ export function paletteMatches(commands: readonly Searchable[], query: string): 
       rank(command.detail, word, { inside: "inside a detail's word", start: "a detail's word", whole: "a detail's word" }),
     ));
     const worst = Math.min(...ranks);
-    return worst === -1 ? [] : [{ index, worst, total: ranks.reduce((sum, each) => sum + each), leads: command.label.toLowerCase().startsWith(words.join(" ")) }];
+    return worst === -1 ? [] : [{ index, worst, total: ranks.reduce((sum, each) => sum + each), yields: command.yields === true, leads: command.label.toLowerCase().startsWith(words.join(" ")) }];
   });
-  return found.sort((a, b) => b.worst - a.worst || b.total - a.total || Number(b.leads) - Number(a.leads)).map((each) => each.index);
+  return found.sort((a, b) => b.worst - a.worst || b.total - a.total || Number(a.yields) - Number(b.yields) || Number(b.leads) - Number(a.leads)).map((each) => each.index);
 }

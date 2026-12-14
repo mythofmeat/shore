@@ -9,11 +9,10 @@ import { previousVisit, recentThreads, switcherThreads, type SwitcherThread } fr
 import { openConversationDialog, openEffortMenu, openThreadDialog, requestConfigSearch, type ThreadDialogKind } from "./intents.ts";
 import { paletteMatches } from "./palette_search.ts";
 import { navigate, openSettings, SETTINGS_PAGES, type SettingsPage } from "./route.ts";
-import { chordParts, chordText, currentBindings, shortcutRows, type ShortcutId } from "./shortcuts.ts";
+import { ACTIONS, chordParts, chordText, currentBindings, shortcutRows, type GlobalAction, type ShortcutId } from "./shortcuts.ts";
 import { enterSends, perform, workspace } from "./state.ts";
 
-export type PaletteScope = "full" | "shortcuts" | "config";
-interface Command { id: string; label: string; detail?: string; keywords?: string; keys?: string | undefined; unread?: number; icon: IconName; group: string; run: () => void }
+interface Command { id: string; label: string; detail?: string; keywords?: string; yields?: boolean; keys?: string | undefined; unread?: number; icon: IconName; group: string; run: () => void }
 
 const RECENT = 6;
 const MOST = 60;
@@ -46,33 +45,46 @@ const PAGE_KEYWORDS: Readonly<Partial<Record<SettingsPage, string>>> = {
   export: "backup restore",
 };
 
+const MOVES: readonly (Pick<Command, "icon" | "keywords"> & { id: GlobalAction })[] = [
+  { id: "previous-thread", icon: "chat", keywords: "back up" },
+  { id: "next-thread", icon: "chat", keywords: "forward down" },
+  { id: "next-unread-thread", icon: "chat", keywords: "new replies" },
+  { id: "focus", icon: "edit", keywords: "write type compose" },
+  { id: "sidebar", icon: "panel", keywords: "toggle collapse expand" },
+];
+const COMMANDED: ReadonlySet<ShortcutId | undefined> = new Set<ShortcutId>([...MOVES.map((move) => move.id), "palette", "new-thread", "settings", "help"]);
+
+function matching(commands: readonly Command[], query: string): Command[] {
+  return paletteMatches(commands, query).flatMap((index) => commands[index] ?? []);
+}
+
 function rowsOf(commands: readonly Command[]): { command: Command; index: number }[] {
   return commands.map((command, index) => ({ command, index }));
 }
 
-export function Palette({ state, close, newThread, newProject, newCharacter, openCharacters, initialScope = "full" }: { state: ChromeSnapshot; close: () => void; newThread: () => void; newProject: () => void; newCharacter: () => void; openCharacters: () => void; initialScope?: PaletteScope }) {
-  const [scope, setScope] = useState<PaletteScope>(initialScope);
+export function Palette({ state, close, act, newProject, newCharacter, openCharacters }: { state: ChromeSnapshot; close: () => void; act: (action: GlobalAction) => void; newProject: () => void; newCharacter: () => void; openCharacters: () => void }) {
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
-  const [keys, setKeys] = useState<string[]>([]);
+  const [keys, setKeys] = useState<readonly string[]>();
+  const [entered, setEntered] = useState(false);
   const list = useRef<HTMLDivElement>(null);
+  const searching = query.trim() !== "";
+  const seeking = searching && keys === undefined && state.status === "ready";
   useEffect(() => {
-    if (scope !== "config" || keys.length > 0 || state.status !== "ready") return;
+    if (!seeking) return;
     workspace.actions.run("config_schema", {}).then((result) => setKeys(result.schema.filter((entry) => entry.settable && !entry.key.includes("<")).map((entry) => entry.key))).catch(() => setKeys([]));
-  }, [scope, keys.length, state.status]);
+  }, [seeking]);
+  const settingsKeys = useMemo<Command[]>(() => (keys ?? []).map((key) => ({ id: `config:${key}`, label: key, icon: "settings", group: "Settings key", run: () => { close(); requestConfigSearch(key); navigate({ view: "settings", page: "configuration" }); } })), [keys, close]);
   const { browsed, searched } = useMemo<{ browsed: Command[]; searched: Command[] }>(() => {
     const run = (work: () => void) => () => { close(); work(); };
-    const same = (commands: Command[]) => ({ browsed: commands, searched: commands });
     const bindings = currentBindings();
-    if (scope === "shortcuts") return same(shortcutRows(bindings, enterSends()).map((item, index) => ({ id: `shortcut:${String(index)}`, label: item.description, detail: item.keys.length === 0 ? "No key" : item.keys.map((chord) => chordText(chord)).join(", "), icon: "info", group: item.where, run: run(() => navigate({ view: "settings", page: "keyboard" })) })));
-    if (scope === "config") return same(keys.map((key) => ({ id: `config:${key}`, label: key, icon: "settings", group: "Settings keys", run: run(() => { requestConfigSearch(key); navigate({ view: "settings", page: "configuration" }); }) })));
     const keysFor = (id: ShortcutId) => bindings[id][0];
     const current = state.thread;
     const openThread = state.threads.find((thread) => thread.id === current);
     const readOnly = readOnlyThread(openThread);
     const previous = previousVisit(state.character, current);
     const threadCommand = ({ character, thread }: SwitcherThread, note?: string): Command => ({
-      id: `thread:${JSON.stringify([character, thread.id])}`, label: threadLabel(thread), detail: note === undefined ? character : `${character} · ${note}`, keywords: `${thread.id} open thread`, unread: thread.unread ?? 0,
+      id: `thread:${JSON.stringify([character, thread.id])}`, label: threadLabel(thread), detail: note === undefined ? character : `${character} · ${note}`, keywords: `${thread.id} open thread`, yields: true, unread: thread.unread ?? 0,
       icon: readOnlyThread(thread) ? "archive" : "chat", group: "Recent threads", run: run(() => { navigate({ view: "chat" }); perform(() => workspace.openThreadIn(character, thread.id)); }),
     });
     const listed = ({ character, thread }: SwitcherThread) => threadCommand({ character, thread }, readOnlyThread(thread) ? "archived" : undefined);
@@ -89,7 +101,7 @@ export function Palette({ state, close, newThread, newProject, newCharacter, ope
         threadDialog("archive", openThread.id),
       ];
     const conversation: Command[] = state.character === null ? [] : [
-      { id: "new-thread", label: "New thread", keywords: "start create chat", keys: keysFor("new-thread"), icon: "plus", group: "Thread", run: run(newThread) },
+      { id: "new-thread", label: "New thread", keywords: "start create chat", keys: keysFor("new-thread"), icon: "plus", group: "Thread", run: run(() => act("new-thread")) },
       ...(readOnly ? [] : [
         dialog("take"),
         dialog("model"),
@@ -107,6 +119,7 @@ export function Palette({ state, close, newThread, newProject, newCharacter, ope
       { id: "new-project", label: "New project…", keywords: "start create", icon: "plus", group: "Pages and projects", run: run(newProject) },
       ...state.projects.filter((project) => project.archived === undefined).map((project) => ({ id: `project:${project.id}`, label: project.name, detail: project.folder === undefined ? "Project" : `Project in ${project.folder}`, keywords: "open", icon: "folder" as const, group: "Pages and projects", run: run(() => navigate({ view: "project", id: project.id })) })),
     ];
+    const moves = MOVES.filter((move) => state.character !== null || move.id === "sidebar").map((move): Command => ({ ...move, label: ACTIONS.find((action) => action.id === move.id)?.description ?? move.id, keys: keysFor(move.id), group: "Getting around", run: run(() => act(move.id)) }));
     const characters: Command[] = [
       ...state.characters.map((character) => ({ id: `character:${character.name}`, label: `Go to ${character.name}`, keywords: "open switch", icon: "person" as const, group: "Characters", run: run(() => { navigate({ view: "chat" }); perform(() => workspace.openCharacter(character.name)); }) })),
       { id: "all-characters", label: "All characters", detail: "Characters · pin and search", icon: "people", group: "Characters", run: run(openCharacters) },
@@ -116,27 +129,31 @@ export function Palette({ state, close, newThread, newProject, newCharacter, ope
       { id: "settings", label: "Settings", detail: "Where you left them", keywords: "open preferences options", keys: keysFor("settings"), icon: "settings", group: "Settings", run: run(openSettings) },
       ...SETTINGS_PAGES.map((page) => ({ id: `settings:${page.id}`, label: page.label, detail: `Settings · ${page.group}`, keywords: PAGE_KEYWORDS[page.id] ?? "", keys: page.id === "keyboard" ? keysFor("help") : undefined, icon: "settings" as const, group: "Settings", run: run(() => navigate({ view: "settings", page: page.id })) })),
     ];
-    const commands = [...conversation, ...pages, ...characters, ...settings];
-    return { browsed: [...recentThreads(others, previous, RECENT).map(listed), ...commands], searched: [...commands, ...others.map(listed), ...here] };
-  }, [scope, keys, state.characters, state.threads, state.allThreads, state.character, state.thread, state.projects, close, newThread, newProject, newCharacter, openCharacters]);
-  const searching = query.trim() !== "";
-  const visible = searching ? paletteMatches(searched, query).slice(0, MOST).flatMap((index) => searched[index] ?? []) : browsed;
+    const shortcuts = shortcutRows(bindings, enterSends()).filter((row) => !COMMANDED.has(row.id)).map((row): Command => ({
+      id: `shortcut:${row.description}`, label: row.description, detail: `Shortcut · ${row.keys.length === 0 ? "no key" : row.keys.map((chord) => chordText(chord)).join(", ")}`, yields: true, icon: "info", group: "Shortcuts", run: run(() => navigate({ view: "settings", page: "keyboard" })),
+    }));
+    const commands = [...conversation, ...pages, ...moves, ...characters, ...settings];
+    return { browsed: [...recentThreads(others, previous, RECENT).map(listed), ...commands], searched: [...commands, ...others.map(listed), ...here, ...shortcuts] };
+  }, [state.characters, state.threads, state.allThreads, state.character, state.thread, state.projects, close, act, newProject, newCharacter, openCharacters]);
+  const visible = searching ? [...matching(searched, query), ...matching(settingsKeys, query)].slice(0, MOST) : browsed;
   const groups = searching ? [["Results", rowsOf(visible)] as const] : [...Map.groupBy(rowsOf(visible), ({ command }) => command.group)];
   const current = Math.min(active, Math.max(visible.length - 1, 0));
-  useEffect(() => { list.current?.querySelector(`[data-index="${String(current)}"]`)?.scrollIntoView({ block: "nearest" }); }, [current, query, scope]);
+  useEffect(() => {
+    if (!entered || seeking) return;
+    setEntered(false);
+    visible[current]?.run();
+  }, [entered, seeking]);
+  useEffect(() => { list.current?.querySelector(`[data-index="${String(current)}"]`)?.scrollIntoView({ block: "nearest" }); }, [current, query]);
   return <Dialog title="Command palette" close={close} wide>
-    <div className="segmented" role="radiogroup" aria-label="Search" onMouseDown={(event) => event.preventDefault()}>
-      {([["full", "Everything"], ["shortcuts", "Shortcuts"], ["config", "Settings keys"]] as const).map(([id, label]) => <button key={id} type="button" role="radio" aria-checked={scope === id} onClick={() => { setScope(id); setActive(0); }}>{label}</button>)}
-    </div>
     <label className="sidebar-search picker-search"><Icon name="search" size={16} /><input type="search" data-autofocus aria-label="Search commands" placeholder="Type a thread, command, character or setting" value={query}
-      onChange={(event) => { setQuery(event.target.value); setActive(0); }}
+      onChange={(event) => { setQuery(event.target.value); setActive(0); setEntered(false); }}
       onKeyDown={(event) => {
         if (event.key === "ArrowDown") { event.preventDefault(); setActive(Math.min(current + 1, visible.length - 1)); }
         if (event.key === "ArrowUp") { event.preventDefault(); setActive(Math.max(current - 1, 0)); }
-        if (event.key === "Enter") { event.preventDefault(); visible[current]?.run(); }
+        if (event.key === "Enter") { event.preventDefault(); if (visible.length === 0) setEntered(seeking); else visible[current]?.run(); }
       }} /></label>
     <div className="palette-list command-list" role="listbox" aria-label="Commands" ref={list}>
-      {visible.length === 0 ? <p className="picker-empty">{scope === "config" && keys.length === 0 ? "Loading settings…" : "Nothing matches."}</p> : groups.map(([name, rows]) => <div key={name} role="group" aria-label={name}>
+      {visible.length === 0 ? <p className="picker-empty">{seeking ? "Searching settings…" : "Nothing matches."}</p> : groups.map(([name, rows]) => <div key={name} role="group" aria-label={name}>
         {groups.length === 1 ? null : <div className="palette-heading" aria-hidden="true">{name}</div>}
         {rows.map(({ command, index }) => <button key={command.id} type="button" role="option" data-index={index} aria-selected={index === current} className={`palette-item ${index === current ? "on" : ""}`} onMouseMove={() => setActive(index)} onClick={command.run}>
           <Icon name={command.icon} size={16} /><span className="palette-label">{command.label}</span>{command.unread !== undefined && command.unread > 0 ? <UnreadBadge count={command.unread} /> : null}<span className="palette-detail">{command.detail ?? (searching ? command.group : "")}</span>

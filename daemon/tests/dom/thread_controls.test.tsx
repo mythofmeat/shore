@@ -77,7 +77,7 @@ test("the palette opens the reasoning effort menu in the chat from wherever the 
   const { EFFORT_MENU_EVENT } = await import("../../src/browser/app/intents.ts");
   app.restores.push(() => { navigate({ view: "chat" }); });
   const chrome = chromeOf(undefined, app.state().workspace.getSnapshot());
-  const palette = async (state: typeof chrome) => await mount(<Palette state={state} close={() => {}} newThread={() => {}} newProject={() => {}} newCharacter={() => {}} openCharacters={() => {}} />);
+  const palette = async (state: typeof chrome) => await mount(<Palette state={state} close={() => {}} act={() => {}} newProject={() => {}} newCharacter={() => {}} openCharacters={() => {}} />);
   const option = (host: HTMLElement, label: string) => [...host.querySelectorAll("[role=option]")].find((item) => (item.textContent ?? "").startsWith(label));
 
   await quiet();

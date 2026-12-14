@@ -4,7 +4,7 @@ import type { ThreadView } from "../../src/protocol/operations.ts";
 import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
 import { HOLD, useApp } from "./app.ts";
 import { HISTORY, replace } from "./daemon.ts";
-import { acting, click, mount } from "./dom.ts";
+import { acting, click, mount, type } from "./dom.ts";
 
 const app = useApp();
 const present = (found: Element | null | undefined): boolean => found !== null && found !== undefined;
@@ -196,6 +196,28 @@ test("the sidebar's search opens the switcher, where Enter goes back to the thre
   expect(switched(since)).toEqual([{ name: "side", resync: true }]);
 });
 
+test("the palette's commands for getting around do what their shortcuts do, once it has closed", async () => {
+  const threads = [HOME, { ...SIDE, unread: 2 }, NOTES];
+  const view = await shell({ threads });
+  const choose = async (query: string) => {
+    await press("k", MOD);
+    const box = document.body.querySelector("dialog input[type=search]");
+    await type(box, query);
+    await press("Enter", {}, box ?? document.body);
+    await frame();
+    expect(view.dialog()).toBeUndefined();
+  };
+  await choose("hide sidebar");
+  expect(view.layout()[1]).toBe("closed");
+  await choose("focus the message");
+  expect(document.activeElement?.id).toBe("message-composer");
+  const since = app.sent(0).length;
+  await choose("unread");
+  expect(switched(since)).toEqual([{ name: "side", resync: true }]);
+  await choose("new thread");
+  expect(location.hash).toBe("#new");
+});
+
 test("a new thread needs a character, and opens from the sidebar's drawer, which it closes", async () => {
   const nobody = await shell({ character: null, thread: null });
   await press("O", { ...MOD, shiftKey: true });
@@ -324,7 +346,7 @@ test("a thread dialog asked for from elsewhere opens over the shell, and a shell
   await acting(() => { openThreadDialog("settings", "side"); });
   expect(threadView.dialog()).toBe("Thread settings");
   await threadView.unmount();
-  const listening = (calls: readonly (readonly unknown[])[]) => calls.filter(([type]) => type === THREAD_DIALOG_EVENT).map(([, listener]) => listener);
+  const listening = (calls: readonly (readonly unknown[])[]) => calls.filter(([kind]) => kind === THREAD_DIALOG_EVENT).map(([, listener]) => listener);
   expect(listening(added.mock.calls)).not.toEqual([]);
   expect(listening(added.mock.calls).filter((listener) => !listening(removed.mock.calls).includes(listener))).toEqual([]);
 });

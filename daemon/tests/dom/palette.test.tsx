@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import type { ThreadView } from "../../src/protocol/operations.ts";
 import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
 import { HOLD, useApp } from "./app.ts";
-import { acting, button, click, mount, type } from "./dom.ts";
+import { acting, click, mount, type } from "./dom.ts";
 
 const app = useApp();
 
@@ -19,9 +19,9 @@ async function chrome(over: Partial<ChromeSnapshot> = {}): Promise<ChromeSnapsho
   return { ...chromeOf(undefined, app.state().workspace.getSnapshot()), status: "ready", character: "ada", thread: "story", threads: [HOME, ...LAMPS], characters: [{ name: "ada" }, { name: "bo" }], ...over };
 }
 
-async function palette(state: ChromeSnapshot, closed: () => void = () => {}) {
+async function palette(state: ChromeSnapshot, closed: () => void = () => {}, act: (action: string) => void = () => {}) {
   const { Palette } = await import("../../src/browser/app/Palette.tsx");
-  const element = (next: ChromeSnapshot) => <Palette state={next} close={closed} newThread={() => {}} newProject={() => {}} newCharacter={() => {}} openCharacters={() => {}} />;
+  const element = (next: ChromeSnapshot) => <Palette state={next} close={closed} act={act} newProject={() => {}} newCharacter={() => {}} openCharacters={() => {}} />;
   const view = await mount(element(state));
   const options = () => [...view.host.querySelectorAll<HTMLButtonElement>("[role=option]")];
   const label = (item: Element) => item.querySelector(".palette-label")?.textContent ?? "";
@@ -42,8 +42,6 @@ async function palette(state: ChromeSnapshot, closed: () => void = () => {}) {
     },
     point: async (index: number) => { await acting(() => { options()[index]?.dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); }); },
     choose: async (text: string) => { await click(options().find((item) => label(item) === text)); },
-    scope: async (name: string) => { await click(button(view.host, name)); },
-    checked: () => [...view.host.querySelectorAll("[role=radio]")].map((radio) => [radio.textContent, radio.getAttribute("aria-checked")]),
     rerender: async (next: ChromeSnapshot) => { await view.update(element(next)); },
   };
 }
@@ -61,17 +59,14 @@ function watchScrolling(): unknown[][] {
   return scrolled;
 }
 
-test("the palette opens on everything with its first entry picked and small icons, asks for no settings keys, and says when nothing matches", async () => {
+test("the palette opens on everything with its first entry picked and small icons, and asks for no settings keys", async () => {
   const since = app.socket().sent.length;
   const view = await palette(await chrome());
   await settle();
-  expect(view.checked()).toEqual([["Everything", "true"], ["Shortcuts", "false"], ["Settings keys", "false"]]);
   expect(view.labels().slice(0, 5), "the threads come before the commands").toEqual(["lamp-a", "lamp-b", "lamp-c", "New thread", "Another take"]);
   expect([view.picked(), view.lit()]).toEqual([["lamp-a"], ["lamp-a"]]);
   expect([...view.host.querySelectorAll(".picker-search svg, [role=option] svg")].map((icon) => icon.getAttribute("width")).filter((width) => width !== "16")).toEqual([]);
   expect(asked(since, "config_schema")).toEqual([]);
-  await view.search("zzz");
-  expect([view.labels(), view.empty()]).toEqual([[], "Nothing matches."]);
 });
 
 test("Activity and Archived say what is there and open their pages, a project opens its own, and with no character none is offered", async () => {
@@ -195,10 +190,10 @@ test("with nothing typed the commands are under headings, after no more than six
   localStorage.setItem("shore.key-bindings", JSON.stringify({ "new-thread": ["Alt+N", "Alt+M"], settings: [] }));
   app.restores.push(() => { localStorage.clear(); });
   const view = await palette(await chrome({ threads: [HOME, ...["a", "b", "c", "d", "e", "f", "g"].map(lamp)] }));
-  expect(view.sections().map(([name, heading]) => [name, heading])).toEqual(["Recent threads", "Thread", "Pages and projects", "Characters", "Settings"].map((name) => [name, name]));
+  expect(view.sections().map(([name, heading]) => [name, heading])).toEqual(["Recent threads", "Thread", "Pages and projects", "Getting around", "Characters", "Settings"].map((name) => [name, name]));
   expect(view.sections()[0]?.[2]).toBe(6);
-  expect([view.row("New thread"), view.row("Settings"), view.row("Keyboard shortcuts"), view.row("Rename thread")]).toEqual([
-    [{ detail: "", keys: "Alt N" }], [{ detail: "Where you left them", keys: null }], [{ detail: "Settings · Chat", keys: "?" }], [{ detail: "", keys: null }],
+  expect([view.row("New thread"), view.row("Settings"), view.row("Keyboard shortcuts"), view.row("Rename thread"), view.row("Show or hide the sidebar")]).toEqual([
+    [{ detail: "", keys: "Alt N" }], [{ detail: "Where you left them", keys: null }], [{ detail: "Settings · Chat", keys: "?" }], [{ detail: "", keys: null }], [{ detail: "", keys: "Ctrl \\" }],
   ]);
 });
 
@@ -234,19 +229,27 @@ test("the open thread can be pinned, unpinned and unarchived, and an archived on
   expect(offered(), "with no thread open there is none to file").toEqual(["Another take", "Choose a model", "Change reasoning effort", "Add system message"]);
 });
 
-test("pressing a scope leaves the search box its focus, and a new search scrolls back to its first result", async () => {
+test("what a shortcut does can be chosen from the palette, which leaves the doing to the shell, and with no character only the sidebar is left to move", async () => {
+  const steps: string[] = [];
+  const view = await palette(await chrome(), () => { steps.push("closed"); }, (action) => { steps.push(action); });
+  for (const label of ["New thread", "Previous thread", "Next thread", "Next thread with unread messages", "Focus the message box", "Show or hide the sidebar"]) await view.choose(label);
+  expect(steps).toEqual(["new-thread", "previous-thread", "next-thread", "next-unread-thread", "focus", "sidebar"].flatMap((action) => ["closed", action]));
+  for (const [query, label] of [["unread", "Next thread with unread messages"], ["compose", "Focus the message box"], ["toggle", "Show or hide the sidebar"]] as const) {
+    await view.search(query);
+    expect(view.picked(), query).toEqual([label]);
+  }
+  await view.search("");
+  await view.rerender(await chrome({ character: null, thread: null, threads: [] }));
+  expect(view.sections().find(([name]) => name === "Getting around")).toEqual(["Getting around", "Getting around", 1]);
+  expect(view.labels()).toContain("Show or hide the sidebar");
+});
+
+test("a new search scrolls back to its first result", async () => {
   const scrolled = watchScrolling();
   const view = await palette(await chrome());
-  const press = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
-  await acting(() => { button(view.host, "Shortcuts")?.dispatchEvent(press); });
-  expect(press.defaultPrevented).toBe(true);
   scrolled.length = 0;
   await view.search("lamp");
   expect(scrolled).toEqual([["lamp-a", { block: "nearest" }]]);
-  await view.search("new thread");
-  scrolled.length = 0;
-  await view.scope("Shortcuts");
-  expect(scrolled).toEqual([["New thread", { block: "nearest" }]]);
 });
 
 test("a search shows at most sixty results", async () => {
@@ -302,50 +305,117 @@ test("typing, the pointer and the arrow keys pick a command, the pick stays put 
   expect(asked(since, "switch_thread")).toEqual([{ name: "lamp-a", resync: true }]);
 });
 
-test("the palette's shortcuts show the keys the user chose, and say when one has none", async () => {
-  localStorage.setItem("shore.key-bindings", JSON.stringify({ palette: ["Mod+P", "Mod+K"], focus: [] }));
-  app.restores.push(() => { localStorage.clear(); });
+const entry = (key: string, settable = true) => ({ key, kind: "string", type: "String", settable, optional: true, restart_required: false, secret: false, values: [] });
+const schemaOf = (...schema: ReturnType<typeof entry>[]) => ({ sources: { chat_models: [], tools: [], characters: [], providers: [] }, schema });
+
+test("a shortcut that is no command is found by what it does, with the keys the user chose, and opens the page that changes them; one that is a command is listed once", async () => {
+  localStorage.setItem("shore.key-bindings", JSON.stringify({ stop: ["Alt+S", "Escape"], "edit-last": [] }));
+  app.answer((request) => request["name"] === "config_schema" ? schemaOf() : undefined);
+  const { navigate } = await import("../../src/browser/app/route.ts");
+  app.restores.push(() => { navigate({ view: "chat" }); localStorage.clear(); });
   const view = await palette(await chrome());
-  await view.scope("Shortcuts");
-  const details = () => [...view.host.querySelectorAll("[role=option]")].map((item) => [item.querySelector(".palette-label")?.textContent, item.querySelector(".palette-detail")?.textContent]);
-  expect(details().slice(0, 4)).toEqual([["Open the command palette", "Ctrl+P, Ctrl+K"], ["Focus the message box", "No key"], ["New thread", "Ctrl+Shift+O"], ["Previous thread", "Alt+↑"]]);
-  expect(details().slice(-2)).toEqual([["Stop a response, or move focus to the thread", "Esc"], ["Scroll the thread", "↑, ↓, PgUp, PgDn, Home, End"]]);
+  expect(view.labels().filter((label) => /response|Scroll|Send/.test(label)), "none is listed until it is looked for").toEqual([]);
+  await view.search("shortcut");
+  await settle();
+  expect(view.labels()).toEqual(["Keyboard shortcuts", "Send (Shift+Enter for a new line)", "Edit your last message when the box is empty", "Previous response when the box is empty", "Next response when the box is empty, or a new one after the last", "Stop a response, or move focus to the thread", "Scroll the thread"]);
+  expect([view.row("Stop a response, or move focus to the thread"), view.row("Edit your last message when the box is empty"), view.row("Scroll the thread")]).toEqual([
+    [{ detail: "Shortcut · Alt+S, Esc", keys: null }], [{ detail: "Shortcut · no key", keys: null }], [{ detail: "Shortcut · ↑, ↓, PgUp, PgDn, Home, End", keys: null }],
+  ]);
+  await view.search("command palette");
+  expect(view.labels(), "it is open already").toEqual([]);
+  await view.search("stop");
+  await view.press("Enter");
+  expect(location.hash).toBe("#settings/keyboard");
 });
 
-test("the palette lists the keyboard shortcuts, and the settings keys once they load, each starting from its first", async () => {
+test("a search asks for the settings keys once, lists the ones that can be set after everything else it found, and opens the one chosen", async () => {
   app.answer((request) => request["name"] === "config_schema" ? HOLD : undefined);
   const { navigate } = await import("../../src/browser/app/route.ts");
   const { takeConfigSearch } = await import("../../src/browser/app/intents.ts");
   app.restores.push(() => { navigate({ view: "chat" }); takeConfigSearch(); });
   let closed = 0;
   const view = await palette(await chrome(), () => { closed += 1; });
-
-  await view.point(2);
-  await view.scope("Shortcuts");
-  expect(view.checked()).toEqual([["Everything", "false"], ["Shortcuts", "true"], ["Settings keys", "false"]]);
-  expect(view.labels().slice(0, 2)).toEqual(["Open the command palette", "Focus the message box"]);
-  expect(view.picked()).toEqual(["Open the command palette"]);
-
-  await view.point(2);
   const since = app.socket().sent.length;
-  await view.scope("Settings keys");
+  await view.search("max_tok");
   await settle();
-  expect([view.labels(), view.empty()]).toEqual([[], "Loading settings…"]);
+  expect([view.labels(), view.empty()]).toEqual([[], "Searching settings…"]);
+  await view.search("model");
+  const before = view.labels();
+  expect(before).toContain("Choose a model");
   const [schema] = app.sent(since).filter((request) => request["name"] === "config_schema");
-  const entry = (key: string, settable: boolean) => ({ key, kind: "string", type: "String", settable, optional: true, restart_required: false, secret: false, values: [] });
   await acting(async () => {
-    app.socket().receive({ type: "command_output", rid: schema?.["rid"], name: "config_schema", data: { sources: { chat_models: [], tools: [], characters: [], providers: [] }, schema: [entry("defaults.model", true), entry("dirs.data", false), entry("providers.<name>.api_key_env", true)] } });
+    app.socket().receive({ type: "command_output", rid: schema?.["rid"], name: "config_schema", data: schemaOf(entry("defaults.model"), entry("model"), entry("chat.max_tokens"), entry("dirs.model", false), entry("providers.<name>.model")) });
     app.socket().receive({ type: "request_finished", rid: schema?.["rid"], outcome: "completed" });
     await Bun.sleep(5);
   });
-  expect([view.labels(), view.picked()]).toEqual([["defaults.model"], ["defaults.model"]]);
-  expect(asked(since, "config_schema")).toEqual([{}]);
-
+  expect(view.labels()).toEqual([...before, "model", "defaults.model"]);
+  expect(view.row("defaults.model")).toEqual([{ detail: "Settings key", keys: null }]);
   await view.search("zzz");
-  expect(view.empty()).toBe("Nothing matches.");
+  expect([view.labels(), view.empty()]).toEqual([[], "Nothing matches."]);
   await view.search("");
-  await view.choose("defaults.model");
-  expect([closed, location.hash, takeConfigSearch()]).toEqual([1, "#settings/configuration", "defaults.model"]);
+  expect(view.labels(), "they are only for searches").not.toContain("defaults.model");
+  await view.search("max_tok");
+  expect(view.picked()).toEqual(["chat.max_tokens"]);
+  await view.press("Enter");
+  expect([closed, location.hash, takeConfigSearch()]).toEqual([1, "#settings/configuration", "chat.max_tokens"]);
+  expect(asked(since, "config_schema")).toEqual([{}]);
+});
+
+test("a command is put before a thread whose name fits as well", async () => {
+  const view = await palette(await chrome({ threads: [HOME, { ...lamp("a"), label: "Model railway" }, { ...lamp("b"), label: "Send flowers" }] }));
+  await view.search("model");
+  expect(view.labels().slice(0, 4)).toEqual(["Choose a model", "Texts for the model", "Model railway", "Models"]);
+  await view.search("send");
+  expect(view.labels()[0], "and a thread before a shortcut that is only to be read about").toBe("Send flowers");
+});
+
+test("Enter pressed before the settings keys have come opens the one it finds when they do, unless more is typed first or something was found already", async () => {
+  app.answer((request) => request["name"] === "config_schema" ? HOLD : undefined);
+  const { navigate } = await import("../../src/browser/app/route.ts");
+  const { takeConfigSearch } = await import("../../src/browser/app/intents.ts");
+  app.restores.push(() => { navigate({ view: "chat" }); takeConfigSearch(); });
+  const early = async (steps: (view: Awaited<ReturnType<typeof palette>>) => Promise<void>) => {
+    navigate({ view: "chat" });
+    let closed = 0;
+    const since = app.socket().sent.length;
+    const view = await palette(await chrome(), () => { closed += 1; });
+    await steps(view);
+    await settle();
+    const before = closed;
+    const [schema] = app.sent(since).filter((request) => request["name"] === "config_schema");
+    await acting(async () => {
+      app.socket().receive({ type: "command_output", rid: schema?.["rid"], name: "config_schema", data: schemaOf(entry("chat.max_tokens"), entry("chat.max_turns")) });
+      app.socket().receive({ type: "request_finished", rid: schema?.["rid"], outcome: "completed" });
+      await Bun.sleep(5);
+    });
+    await view.unmount();
+    return [before, closed, location.hash, takeConfigSearch()];
+  };
+  expect(await early(async (view) => { await view.search("max_t"); await view.press("Enter"); })).toEqual([0, 1, "#settings/configuration", "chat.max_tokens"]);
+  expect(await early(async (view) => { await view.search("max_t"); await view.press("Enter"); await view.search("max_tu"); })).toEqual([0, 0, "", ""]);
+  expect(await early(async (view) => { await view.search("nothing"); await view.press("Enter"); })).toEqual([0, 0, "", ""]);
+  expect(await early(async (view) => { await view.search("appearance"); await view.press("Enter"); })).toEqual([1, 1, "#settings/appearance", ""]);
+});
+
+test("a search works while the settings keys can't be had: none are asked for until Shore is connected, and a failure to get them leaves the rest", async () => {
+  app.answer((request) => request["name"] === "config_schema" ? HOLD : undefined);
+  app.restores.push(() => { app.state().workspace.dismissError(); });
+  const since = app.socket().sent.length;
+  const view = await palette(await chrome({ status: "connecting" }));
+  await view.search("zzz");
+  expect([asked(since, "config_schema"), view.empty()]).toEqual([[], "Nothing matches."]);
+  await view.rerender(await chrome());
+  await settle();
+  expect([asked(since, "config_schema"), view.empty()]).toEqual([[{}], "Searching settings…"]);
+  const [schema] = app.sent(since).filter((request) => request["name"] === "config_schema");
+  await acting(async () => {
+    app.socket().receive({ type: "error", rid: schema?.["rid"], code: "internal_error", message: "No." });
+    app.socket().receive({ type: "request_finished", rid: schema?.["rid"], outcome: "failed" });
+    await Bun.sleep(5);
+  });
+  expect(view.empty()).toBe("Nothing matches.");
+  await view.search("lamp");
+  expect(view.labels()).toEqual(["lamp-a", "lamp-b", "lamp-c"]);
 });
 
 test("the palette opens thread and conversation dialogs, and characters, in the chat from wherever the user is", async () => {

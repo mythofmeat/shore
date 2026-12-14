@@ -28,12 +28,14 @@ describe("searching the command palette", () => {
     expect(found([...ranked].reverse(), "lamp")).toEqual(ranked.map((each) => each.label));
   });
 
-  test("ranks by the word that fits worst, then by all of them, then by whether the label begins with what was typed, then by the order given", () => {
+  test("ranks by the word that fits worst, then by all of them, then with what yields after what doesn't, then by whether the label begins with what was typed, then by the order given", () => {
     expect(found([{ label: "Harbour plans", detail: "ada" }, { label: "Adapt plans" }], "ada plans")).toEqual(["Adapt plans", "Harbour plans"]);
     expect(found([{ label: "Plans adapted" }, { label: "Plan ada" }], "plan ada")).toEqual(["Plan ada", "Plans adapted"]);
     expect(found([{ label: "Plans adapted" }, { label: "Plans ada" }], "plan ada")).toEqual(["Plans ada", "Plans adapted"]);
     expect(found([{ label: "Plans", keywords: "ada" }, { label: "Plan", keywords: "ada" }], "plan ada")).toEqual(["Plan", "Plans"]);
     expect(found([{ label: "Thread settings" }, { label: "Settings" }], "settings")).toEqual(["Settings", "Thread settings"]);
+    expect(found([{ label: "Model railway", yields: true }, { label: "The model", yields: false }, { label: "Choose a model" }, { label: "Models" }], "model")).toEqual(["The model", "Choose a model", "Model railway", "Models"]);
+    expect(found([{ label: "The model", yields: true }, { label: "Model railway", yields: true }], "model")).toEqual(["Model railway", "The model"]);
     expect(found([{ label: "Second lamp" }, { label: "First lamp" }], "lamp")).toEqual(["Second lamp", "First lamp"]);
   });
 

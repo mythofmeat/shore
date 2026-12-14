@@ -17,7 +17,7 @@ import { ThreadDialogs } from "../chat/thread_dialogs.tsx";
 import { THREAD_DIALOG_EVENT, type ThreadDialogRequest } from "./intents.ts";
 import { Palette } from "./Palette.tsx";
 import { navigate, openSettings, useRoute, type Route } from "./route.ts";
-import { adjacent, currentBindings, globalAction, nextUnread } from "./shortcuts.ts";
+import { adjacent, currentBindings, globalAction, nextUnread, type GlobalAction } from "./shortcuts.ts";
 import { useThreadUrl } from "./thread_url.ts";
 import { perform, workspace } from "./state.ts";
 
@@ -68,6 +68,29 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
   const toggle = () => { if (mobile) setDrawer(!drawer); else setExpanded(!expanded); };
   const frame = { state, sidebarOpen: open, toggleSidebar: toggle, mobile };
   const newThread = () => { setDrawer(false); navigate({ view: "new" }); };
+  const act = (action: GlobalAction) => {
+    switch (action) {
+      case "palette": setDialog("palette"); break;
+      case "focus": navigate({ view: "chat" }); requestAnimationFrame(() => document.getElementById("message-composer")?.focus()); break;
+      case "new-thread": if (state.character !== null) newThread(); break;
+      case "sidebar": toggle(); break;
+      case "settings": openSettings(); break;
+      case "help": navigate({ view: "settings", page: "keyboard" }); break;
+      case "previous-thread": case "next-thread": {
+        const from = state.opening?.thread ?? state.thread;
+        const ids = threadsOnScreen(state.threads, from, Date.now()).map((thread) => thread.id);
+        const next = adjacent(ids, from ?? undefined, action === "next-thread" ? 1 : -1);
+        if (next !== undefined && next !== from && state.status === "ready") perform(() => workspace.openThread(next));
+        break;
+      }
+      case "next-unread-thread": {
+        const next = nextUnread(sortThreads(state.threads), state.opening?.thread ?? state.thread);
+        if (next === undefined) toasts.show("No unread messages in other threads");
+        else if (state.status === "ready") perform(() => workspace.openThread(next));
+        break;
+      }
+    }
+  };
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || document.querySelector("dialog[open]") !== null) return;
@@ -76,27 +99,7 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
       const action = globalAction(event, typing, currentBindings());
       if (action === undefined) return;
       event.preventDefault();
-      switch (action) {
-        case "palette": setDialog("palette"); break;
-        case "focus": navigate({ view: "chat" }); requestAnimationFrame(() => document.getElementById("message-composer")?.focus()); break;
-        case "new-thread": if (state.character !== null) newThread(); break;
-        case "sidebar": toggle(); break;
-        case "settings": openSettings(); break;
-        case "help": navigate({ view: "settings", page: "keyboard" }); break;
-        case "previous-thread": case "next-thread": {
-          const from = state.opening?.thread ?? state.thread;
-          const ids = threadsOnScreen(state.threads, from, Date.now()).map((thread) => thread.id);
-          const next = adjacent(ids, from ?? undefined, action === "next-thread" ? 1 : -1);
-          if (next !== undefined && next !== from && state.status === "ready") perform(() => workspace.openThread(next));
-          break;
-        }
-        case "next-unread-thread": {
-          const next = nextUnread(sortThreads(state.threads), state.opening?.thread ?? state.thread);
-          if (next === undefined) toasts.show("No unread messages in other threads");
-          else if (state.status === "ready") perform(() => workspace.openThread(next));
-          break;
-        }
-      }
+      act(action);
     };
     addEventListener("keydown", handler);
     return () => removeEventListener("keydown", handler);
@@ -115,7 +118,7 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
     {dialog === "character" ? <NewCharacterDialog close={() => setDialog(null)} /> : null}
     {dialog === "characters" ? <CharacterPicker state={state} close={() => setDialog(null)} /> : null}
     {dialog === "project" && state.character !== null ? <ProjectDialog state={state} folder={projectFolder} folders={folderNames(state.projects)} close={() => setDialog(null)} /> : null}
-    {dialog === "palette" ? <Palette state={state} close={() => setDialog(null)} newThread={newThread} newProject={() => newProject()} newCharacter={() => setDialog("character")} openCharacters={() => setDialog("characters")} /> : null}
+    {dialog === "palette" ? <Palette state={state} close={() => setDialog(null)} act={act} newProject={() => newProject()} newCharacter={() => setDialog("character")} openCharacters={() => setDialog("characters")} /> : null}
     {threadDialog === null ? null : <ThreadDialogs state={state} request={threadDialog} close={() => setThreadDialog(null)} />}
     <PurgeDialogs />
     <Toasts />
