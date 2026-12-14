@@ -54,6 +54,7 @@ for (const theme of ["default", "fog"]) {
     await check("compact dialog");
     await compacting.getByLabel("Turns to keep").fill("0");
     await compacting.getByRole("button", { name: "Compact", exact: true }).click();
+    await expect(page.locator(".toast").filter({ hasText: "Compacted 1 turn" })).toBeVisible();
     await expect(page.locator(".handover-card")).toBeVisible();
     await check("a compacted thread");
     await page.getByRole("button", { name: "New thread", exact: true }).click();
