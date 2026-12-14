@@ -195,6 +195,15 @@ When an alarm wakes you, you're in a new thread of your own, in the alarm's proj
     ].join("\n"));
   });
 
+  test("says under an alarm it couldn't be woken for when that was and why, and leaves out where it keeps how the wake stands", async () => {
+    const data = await world([thread("main", "09-01")], [], [
+      alarm(1, "2026-11-19T09:00:00.000Z", "Beans", { waking: { thread: "beans", rang: "2026-11-18T14:00:00.000Z", tries: 2, failed: { at: "2026-11-18T14:10:00.000Z", text: "no\n internet" } } }),
+    ]);
+    const overview = await overviewOf(data, "ada", "main", NOW);
+    expect(overview.alarms).toEqual([{ id: 1, at: "2026-11-19T09:00:00.000Z", note: "Beans", wake_failed: { at: "2026-11-18T14:10:00.000Z", text: "no\n internet" } }]);
+    expect(render(overview)).toContain("- #1 Thursday 2026-11-19 · 9:00 AM: Beans\n  Went off, but waking you failed Wednesday 2026-11-18 · 2:10 PM, and is tried again at the time above: no internet\n");
+  });
+
   test("is nothing when its text is switched off", () => {
     expect(renderOverview(Texts.from({ overview: null }), empty, "Mara", "UTC")).toBeUndefined();
   });

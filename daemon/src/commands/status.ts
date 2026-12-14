@@ -8,7 +8,8 @@ import { pendingDeferredEditPaths } from "../memory/deferred_edits.ts";
 import { historyIndexSection, type HistoryIndexSource } from "./history_index.ts";
 import type { OperationInput, OperationResult } from "../operations/types.ts";
 import type { ActivityStatusReport, McpStatusReport, RunningStatusReport } from "../protocol/operations.ts";
-import { readAlarms, upcoming } from "../engine/alarms.ts";
+import { readAlarms } from "../engine/alarms.ts";
+import { alarmViews } from "./projects.ts";
 
 type Args = OperationInput<"error_log">;
 
@@ -95,7 +96,7 @@ export async function status(ctx: StatusContext): Promise<OperationResult<"statu
   const tokens = ctx.conversationTokens;
   const halts = ctx.autonomy.keepaliveHalts(ctx.characterName);
   const mcp = ctx.mcpServers === undefined ? undefined : mcpWire(ctx.mcpServers);
-  const alarms = upcoming(readAlarms(ctx.dataDir, ctx.characterName));
+  const alarms = alarmViews(readAlarms(ctx.dataDir, ctx.characterName));
   const sections = {
     tokens: {
       input: tokens.input,

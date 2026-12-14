@@ -4,9 +4,11 @@ import { join } from "node:path";
 
 import {
   AlarmError, afterRinging, alarmErrorText, alarmsFile, changeAlarms, cleanNote, dueAlarms, everyKey, MAX_NOTE_LENGTH, nextAfter, parseEvery, parseWhen,
-  readAlarms, requireEvery, requireWhen, upcoming, withNewAlarm, withoutAlarm, writeAlarms, type AlarmRecord, type AlarmsIndex,
+  readAlarms, requireEvery, requireWhen, retryDelayMs, upcoming, wakeBegun, wakeFailed, withNewAlarm, withoutAlarm, writeAlarms, type AlarmRecord, type AlarmsIndex,
 } from "../src/engine/alarms.ts";
+import { alarmViews } from "../src/commands/projects.ts";
 import { Texts } from "../src/texts/texts.ts";
+import { required } from "../src/util/required.ts";
 import { testTmp } from "./support/tmp.ts";
 
 const MINUTE = 60_000;
@@ -228,6 +230,27 @@ describe("the alarms of a character", () => {
     expect(dueAlarms(kept, NOW).map((each) => each.id)).toEqual([3, 2, 5]);
     expect(upcoming(kept).map((each) => each.id)).toEqual([3, 2, 5, 1, 4]);
     expect(kept.alarms.map((each) => each.id)).toEqual([5, 2, 3, 1, 4]);
+  });
+
+  test("an alarm whose wake runs is off the list but kept, and one whose wake failed is back on it with why, due again after a wait that doubles up to an hour", () => {
+    const [one, other] = [alarm(1, "2026-11-18T14:00:00.000Z"), alarm(2, "2026-11-18T20:00:00.000Z")];
+    const begun = wakeBegun(index([one, other]), 1, { thread: "water", rang: "2026-11-18T14:30:00.000Z", tries: 1 }, NOW);
+    expect([begun.alarm?.at, begun.index.alarms.map((each) => each.id), upcoming(begun.index).map((each) => each.id)]).toEqual(["2026-11-18T14:31:00.000Z", [1, 2], [2]]);
+    const failed = wakeFailed(begun.index, 1, "no internet", NOW + 5 * 60_000);
+    expect(failed.alarm).toEqual({ ...one, at: "2026-11-18T14:36:00.000Z", waking: { thread: "water", rang: "2026-11-18T14:30:00.000Z", tries: 1, failed: { at: "2026-11-18T14:35:00.000Z", text: "no internet" } } });
+    expect(upcoming(failed.index)).toEqual([required(failed.alarm), other]);
+    expect([1, 2, 6, 7, 2000].map((tries) => retryDelayMs(tries) / 60_000)).toEqual([1, 2, 32, 60, 60]);
+    for (const left of [index([other]), index([one, other])]) expect(wakeFailed(left, 1, "x", NOW)).toEqual({ index: left, alarm: undefined });
+    expect(wakeBegun(index([other]), 1, { thread: "water", rang: "", tries: 1 }, NOW)).toEqual({ index: index([other]), alarm: undefined });
+  });
+
+  test("the list a client gets says that a wake failed, when, why and where, and nothing else about it", () => {
+    const waking = { thread: "water", rang: "2026-11-18T14:30:00.000Z", tries: 1, output: "secret", failed: { at: "2026-11-18T14:35:00.000Z", text: "no internet" } };
+    const plain = alarm(1, "2026-11-18T14:00:00.000Z");
+    const { failed: _failed, ...unfinished } = waking;
+    expect(alarmViews(index([plain, { ...plain, id: 2, waking }, { ...plain, id: 3, waking: { ...unfinished, running: "a daemon that crashed" } }]))).toEqual([
+      plain, { ...plain, id: 2, wake_failed: { at: "2026-11-18T14:35:00.000Z", text: "no internet", thread: "water" } }, { ...plain, id: 3 },
+    ]);
   });
 
   test("after it rings a one-off alarm is gone, and a repeating one moves to its next time, keeping why it last failed only when it failed again", () => {

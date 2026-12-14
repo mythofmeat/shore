@@ -3,12 +3,13 @@ import { afterAll, afterEach, expect, setSystemTime, spyOn, test } from "bun:tes
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { writeAlarms } from "../src/engine/alarms.ts";
+import { readAlarms, writeAlarms, type AlarmRecord } from "../src/engine/alarms.ts";
 import { systemToText } from "../src/llm/types.ts";
 import { shoreLog } from "../src/log.ts";
 import { NotificationService } from "../src/notifications.ts";
+import { required } from "../src/util/required.ts";
 import { restoreTestEnv } from "./support/env.ts";
-import { T0, withCharacter } from "./support/character_world.ts";
+import { at, T0, textOf, withCharacter } from "./support/character_world.ts";
 import { until } from "./support/until.ts";
 
 afterAll(restoreTestEnv);
@@ -98,5 +99,86 @@ test("a check that fails is in the prompt of the next thread the character is in
     await writeFile(join(workspace, "fixed"), "");
     await runtime.alarms.ring("ada", T0 + 3_600_000);
     expect(await alarmLines("later")).toEqual(["- #1 <when>, every 1h: Look after the jobs", ""]);
+  });
+});
+
+const once = (more: Partial<AlarmRecord> = {}): AlarmRecord => ({ id: 1, at: new Date(T0 - 60_000).toISOString(), note: "The download is done, go tell Sam", created_at: new Date(T0 - 3_600_000).toISOString(), created_by: "character", ...more });
+
+const TOLD = "the-download-is-done-go";
+
+test("an alarm that goes off once and whose check fails wakes the character, which reads that the check failed before it reads the note", async () => {
+  await withCharacter(async ({ runtime, data, script }) => {
+    writeAlarms(data, "ada", { version: 1, next_id: 2, alarms: [once({ check: "echo no route to host >&2; exit 7" })] });
+    await runtime.alarms.ring("ada", T0);
+    const opening = textOf(required(script.wakes[0]));
+    expect(opening).toContain("exited with status 7: no route to host");
+    expect(opening.indexOf("no route to host")).toBeLessThan(opening.indexOf("The download is done, go tell Sam"));
+    expect(readAlarms(data, "ada").alarms).toEqual([]);
+  });
+});
+
+test("an alarm that goes off once is kept while the model can't be reached, and tried again in the same thread with one opening that says it is late, until a wake goes through", async () => {
+  await withCharacter(async ({ runtime, data, script, thread, command }) => {
+    const ring = async (minutes: number) => { at(minutes); await runtime.alarms.ring("ada", Date.now()); };
+    const notified = spyOn(NotificationService.prototype, "notify").mockImplementation(() => {});
+    const logged = spyOn(shoreLog, "error").mockImplementation(() => {});
+    try {
+      const listed = async () => (await command("list_alarms", {}) as unknown as { data: { alarms: { id: number; at: string; wake_failed?: { text: string; thread: string } }[] } }).data.alarms;
+      writeAlarms(data, "ada", { version: 1, next_id: 2, alarms: [once()] });
+      script.fails = new Error("no internet");
+      await ring(0);
+      const [kept] = await listed();
+      expect([kept?.id, kept?.at, kept?.wake_failed?.thread]).toEqual([1, new Date(T0 + 60_000).toISOString(), TOLD]);
+      expect(kept?.wake_failed?.text).toContain("no internet");
+      script.fails = new Error("no internet");
+      await ring(1);
+      expect((await listed())[0]?.at, "the second wait is longer").toBe(new Date(T0 + 3 * 60_000).toISOString());
+      await ring(2);
+      expect(script.wakes.length, "nothing is tried before its time").toBe(2);
+      await ring(3);
+      expect(await listed()).toEqual([]);
+      expect(runtime.registry.listThreads("ada").filter((record) => record.wake !== undefined).map((record) => record.id)).toEqual([TOLD]);
+      const messages = await thread(TOLD);
+      expect(messages.filter((message) => message.origin === "autonomous" && message.role === "user").length, "one opening, not one for each try").toBe(1);
+      const last = textOf(required(script.wakes.at(-1)));
+      expect(last.match(/The download is done, go tell Sam/gu)?.length).toBe(1);
+      expect(last).toContain("no internet");
+      expect(script.calls.filter((call) => call.startsWith("wake")).length).toBe(script.wakes.length);
+      expect(notified.mock.calls.filter(([, event]) => event === "autonomous_message")).toEqual([["ada", "autonomous_message", "Shore - ada", "Done."]]);
+    } finally {
+      logged.mockRestore();
+      notified.mockRestore();
+    }
+  });
+});
+
+test("a wake cut off partway is carried on in its thread, after what it had done, and only what it writes then is passed on", async () => {
+  await withCharacter(async ({ data, script, thread, runtime }) => {
+    const ring = async (minutes: number) => { at(minutes); await runtime.alarms.ring("ada", Date.now()); };
+    const notified = spyOn(NotificationService.prototype, "notify").mockImplementation(() => {});
+    const logged = spyOn(shoreLog, "error").mockImplementation(() => {});
+    try {
+      writeAlarms(data, "ada", { version: 1, next_id: 2, alarms: [once()] });
+      script.aside = "Let me look first.";
+      script.beatHeld = { started: Promise.withResolvers(), release: Promise.withResolvers() };
+      const beat = script.beatHeld;
+      const rung = ring(0);
+      await beat.started.promise;
+      script.fails = new Error("no internet");
+      beat.release.resolve();
+      await rung;
+      expect(notified.mock.calls.map(([, , , body]) => body)).toEqual(["Let me look first."]);
+      script.aside = undefined;
+      await ring(1);
+      expect(readAlarms(data, "ada").alarms).toEqual([]);
+      expect(runtime.registry.listThreads("ada").filter((record) => record.wake !== undefined).length).toBe(1);
+      const openings = (await thread(TOLD)).filter((message) => message.origin === "autonomous" && message.role === "user").map((message) => message.content);
+      expect([openings.length, openings[0]?.includes("go tell Sam"), openings[1]?.includes("go tell Sam"), openings[1]?.includes("no internet")]).toEqual([2, true, false, true]);
+      expect(required(script.wakes.at(-1)).messages.some((message) => message.content.some((block) => block.type === "text" && block.text.includes("Let me look first.")))).toBe(true);
+      expect(notified.mock.calls.map(([, , , body]) => body)).toEqual(["Let me look first.", "Done."]);
+    } finally {
+      logged.mockRestore();
+      notified.mockRestore();
+    }
   });
 });

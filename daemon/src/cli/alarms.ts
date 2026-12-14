@@ -20,6 +20,7 @@ export function alarmFacts(alarm: AlarmView): string {
     alarm.project === undefined ? [] : [`in ${alarm.project}`],
     alarm.check === undefined ? [] : [`checks \`${alarm.check}\``],
     alarm.failed === undefined ? [] : [`last check failed: ${firstLine(alarm.failed.text)}`],
+    alarm.wake_failed === undefined ? [] : [`trying again, the last wake failed: ${firstLine(alarm.wake_failed.text)}`],
   ].flat().join(DOT);
 }
 
@@ -27,7 +28,7 @@ export function alarmList(screen: Screen, data: AlarmListing): string {
   const heading = section(screen, "alarms", data.character);
   if (data.alarms.length === 0) return `${heading}${empty(screen, `none, so ${data.character} only works while you're there`)}`;
   const rows = new Rows();
-  for (const alarm of data.alarms) rows.add(`#${String(alarm.id)}`, alarmFacts(alarm), { note: firstLine(alarm.note), tone: alarm.failed === undefined ? "plain" : "warn" });
+  for (const alarm of data.alarms) rows.add(`#${String(alarm.id)}`, alarmFacts(alarm), { note: firstLine(alarm.note), tone: alarm.failed === undefined && alarm.wake_failed === undefined ? "plain" : "warn" });
   return `${heading}${rows.drawn(screen)}`;
 }
 

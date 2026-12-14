@@ -340,6 +340,24 @@ describe("the activity page", () => {
     expect(view.toasts()[1]).toEqual([expect.any(String), "error"]);
   });
 
+  test("shows an alarm that is being tried again with why its wake failed and the thread it is tried in, which isn't listed as a wake it kept quiet", async () => {
+    const wake = { alarm: 1, note: "Note 1", at: new Date().toISOString() };
+    const view = await render("activity", {
+      threads: [thread("water", { label: "Watering", wake, quiet: true }), thread("sky", { label: "Sky", wake: { ...wake, alarm: 2 }, quiet: true })],
+      alarms: [alarm(1, { wake_failed: { at: AT, text: "no internet\nat all", thread: "water" } }), alarm(3, { wake_failed: { at: AT, text: "no", thread: "gone" } })],
+    });
+    const facts = view.rows("Alarms").map((row) => [...row.querySelectorAll(".act-out > span")].map((span) => span.textContent));
+    expect(facts).toEqual([
+      [`Set ${day(AT)}`, `Waking failed ${day(AT)}, trying again: no internet`, "In Watering"],
+      [`Set ${day(AT)}`, `Waking failed ${day(AT)}, trying again: no`, "In gone"],
+    ]);
+    expect(view.rows("Wakes").map((row) => row.querySelector(".act-thread")?.textContent)).toEqual(["Sky"]);
+    const since = app.socket().sent.length;
+    await click(view.rows("Alarms")[0]?.querySelector(".act-out .link-button") ?? null);
+    await until(() => asked(since, "switch_thread").length > 0, "the thread opening");
+    expect(asked(since, "switch_thread")).toEqual([{ name: "water", resync: true }]);
+  });
+
   test("opens the thread an alarm was set in", async () => {
     const view = await render("activity", { threads: [thread("lamp", { label: "The lamp" })], alarms: [alarm(1, { created_in: "lamp" })] });
     const since = app.socket().sent.length;

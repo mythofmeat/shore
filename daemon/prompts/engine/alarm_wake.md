@@ -1,4 +1,7 @@
-[Alarm #{{id}} went off at {{now}}. You set it {{set}}{{#if from}} in "{{from}}"{{/if}}{{#if every}}, to go off every {{every}}{{/if}}. Its note:]
+[Alarm #{{id}} went off at {{now}}. You set it {{set}}{{#if from}} in "{{from}}"{{/if}}{{#if every}}, to go off every {{every}}{{/if}}.{{#if late}} It's {{late}} now: Shore couldn't wake you sooner{{#if problem}} ({{problem}}){{/if}}.{{/if}}{{#if failed}}]
+
+[Its check, `{{check}}`, failed: {{failed}}
+The note was written before the check ran, so what it says may not have happened. The note:]{{else}} Its note:]{{/if}}
 
 {{note}}{{#if output}}
 

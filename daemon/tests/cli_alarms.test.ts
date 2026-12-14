@@ -98,6 +98,7 @@ describe("alarm listings", () => {
     expect(alarmFacts(alarm(2, { every: "1d", project: "garden", check: "./dry.sh", failed: { at: AT, text: "exit 1\nmore" } }))).toBe(
       `${localTimestamp(AT)} · every 1d · in garden · checks \`./dry.sh\` · last check failed: exit 1`,
     );
+    expect(alarmFacts(alarm(3, { wake_failed: { at: AT, text: "no internet\nat all", thread: "water" } }))).toBe(`${localTimestamp(AT)} · trying again, the last wake failed: no internet`);
     expect(alarmList(PLAIN, { character: "ada", alarms: [alarm(1, { note: "Water the plants.\nAll of them." }), alarm(12, { every: "2h" })] })).toBe([
       `── alarms · ada ${"─".repeat(44)}`,
       `  #1   ${localTimestamp(AT).padEnd(27)}  Water the plants.`,
@@ -106,10 +107,10 @@ describe("alarm listings", () => {
     ].join("\n"));
   });
 
-  test("say when there are none, and mark an alarm whose check failed", () => {
+  test("say when there are none, and mark an alarm whose check or wake failed", () => {
     expect(alarmList(PLAIN, { character: "ada", alarms: [] })).toBe(`── alarms · ada ${"─".repeat(44)}\n  (none, so ada only works while you're there)\n`);
-    const coloured = alarmList({ coloured: true, decorated: true, width: 80 }, { character: "ada", alarms: [alarm(1), alarm(2, { failed: { at: AT, text: "no" } })] });
-    expect([coloured.split("\n")[1]?.includes(`${ESC}[38;5;11m`), coloured.split("\n")[2]?.includes(`${ESC}[38;5;11m${localTimestamp(AT)} · last check failed: no${ESC}[0m`)]).toEqual([false, true]);
+    const coloured = alarmList({ coloured: true, decorated: true, width: 80 }, { character: "ada", alarms: [alarm(1), alarm(2, { failed: { at: AT, text: "no" } }), alarm(3, { wake_failed: { at: AT, text: "no", thread: "t" } })] });
+    expect([coloured.split("\n")[1]?.includes(`${ESC}[38;5;11m`), coloured.split("\n")[2]?.includes(`${ESC}[38;5;11m${localTimestamp(AT)} · last check failed: no${ESC}[0m`), coloured.split("\n")[3]?.includes(`${ESC}[38;5;11m`)]).toEqual([false, true, true]);
   });
 });
 

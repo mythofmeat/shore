@@ -67,6 +67,9 @@ export type RenameProjectFolderArgs = Static<typeof RenameProjectFolderArgs>;
 export const AlarmFailure = Type.Object({ at: Type.String(), text: Type.String() });
 export type AlarmFailure = Static<typeof AlarmFailure>;
 
+export const AlarmWakeFailure = Type.Object({ at: Type.String(), text: Type.String(), thread: Type.String() });
+export type AlarmWakeFailure = Static<typeof AlarmWakeFailure>;
+
 export const AlarmView = Type.Object({
   id: U64(),
   at: Type.String(),
@@ -79,6 +82,7 @@ export const AlarmView = Type.Object({
   created_by: Ref(ProjectAuthor),
   created_in: Omittable(Type.String()),
   failed: Omittable(Ref(AlarmFailure)),
+  wake_failed: Omittable(Ref(AlarmWakeFailure)),
 });
 export type AlarmView = Static<typeof AlarmView>;
 

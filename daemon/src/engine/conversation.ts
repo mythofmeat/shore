@@ -15,7 +15,9 @@ import { toolLoopGroups, mergeToolLoopMessages } from "./merge";
 import { MessageNotFound, MessageStore, type AltSelection, type PendingAlt } from "./message_store";
 import { attemptsIn, forgetAttempts, newAttemptId, replyIn, type Reply } from "./marks.ts";
 import { SegmentReader, presentSegment, type SegmentRecord } from "./segments";
+import { isWakeOpener } from "./threads.ts";
 import type { Message, MessageNote } from "./types";
+import { wakeStanding, type WakeStanding } from "./wake_standing.ts";
 import type { SegmentSummary } from "../protocol/operations.ts";
 import { imageDataFor, embedMessagesImageData } from "./wire_images";
 
@@ -286,6 +288,16 @@ export class ConversationEngine {
       await this.#messages.edit(msgId, newContent);
       this.#advanceRevision();
       this.broadcastHistory();
+    });
+  }
+
+  async readyForAnotherWake(opener: string): Promise<WakeStanding> {
+    return await withConversation(this.#conversationDir, "update", async () => {
+      const messages = this.#messages.messages();
+      const standing = wakeStanding(messages);
+      const first = messages.find(isWakeOpener);
+      if (standing === "unanswered" && first !== undefined) await this.editMessage(first.msg_id, opener);
+      return standing;
     });
   }
 

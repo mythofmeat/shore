@@ -13,6 +13,7 @@ import engine__thread_title from "../../prompts/engine/thread_title.md" with { t
 import engine__text_before_tools from "../../prompts/engine/text_before_tools.md" with { type: "text" };
 import engine__project from "../../prompts/engine/project.md" with { type: "text" };
 import engine__alarm_wake from "../../prompts/engine/alarm_wake.md" with { type: "text" };
+import engine__alarm_wake_again from "../../prompts/engine/alarm_wake_again.md" with { type: "text" };
 import memory__compaction__handover from "../../prompts/memory/compaction/handover.md" with { type: "text" };
 import memory__compaction__label from "../../prompts/memory/compaction/label.md" with { type: "text" };
 import images__image_omitted from "../../prompts/images/image_omitted.md" with { type: "text" };
@@ -333,7 +334,7 @@ export const SYSTEM_TEXTS: readonly TextSpec[] = [
   }),
   text("overview_thread", engine__overview_thread, "A thread in the overview.", { thread: "its id", label: "its label, when it has one", project: "its project, when it is in one", when: `when it was last active: ${WHEN}` }),
   text("overview_project", engine__overview_project, "A project in the overview.", { name: "its name", folder: "the folder it is in, when it is in one", count: "how many threads are in it", one: "set when that is one", newest: "its newest thread's label", when: `when that thread was last active: ${WHEN}` }),
-  text("overview_alarm", engine__overview_alarm, "An alarm in the overview.", { id: "its number", when: `when it goes off next: ${WHEN}`, every: "how often it repeats, like 1d or 2h, when it does", project: "its project, when it has one", note: "its note, on one line and cut short", failed: "why its check failed last time, on one line and cut short, when it did", failed_at: `when that was: ${WHEN}` }),
+  text("overview_alarm", engine__overview_alarm, "An alarm in the overview.", { id: "its number", when: `when it goes off next: ${WHEN}`, every: "how often it repeats, like 1d or 2h, when it does", project: "its project, when it has one", note: "its note, on one line and cut short", failed: "why its check failed last time, on one line and cut short, when it did", failed_at: `when that was: ${WHEN}`, wake_failed: "why waking the character failed last time, on one line and cut short, when it did and is to be tried again", wake_failed_at: `when that was: ${WHEN}` }),
   text("overview_more", engine__overview_more, "After the overview's threads or alarms, when there are more than it lists.", { count: "how many more" }),
   must("alarm_wake", engine__alarm_wake, "The message that opens the thread an alarm wakes the character in.", {
     id: "the alarm's number",
@@ -341,10 +342,19 @@ export const SYSTEM_TEXTS: readonly TextSpec[] = [
     set: `when it was set: ${WHEN}`,
     from: "the thread it was set in, when it was set in one",
     every: "how often it repeats, like 1d or 2h, when it does",
+    late: `the time now, when an earlier try at waking the character failed: ${WHEN}`,
+    problem: "why that try failed",
+    check: "its check, when it has one",
+    failed: "why its check failed, when it did, which only wakes the character when the alarm goes off once",
     note: "its note",
     output: "what its check printed, when it has a check",
     project: "the project the thread is in, when the alarm has one",
     user: "the user's name",
+  }),
+  must("alarm_wake_again", engine__alarm_wake_again, "The message that wakes the character again in an alarm's thread, when the wake before was cut off after it had started.", {
+    id: "the alarm's number",
+    now: `the time now: ${WHEN}`,
+    problem: "why the wake before was cut off, when that is known",
   }),
   text("project", engine__project, "The system prompt's project part, in a thread in a project.", { name: "the project's name", instructions: "its instructions, when it has any", files: "set when it has files" }),
   text("pinned_file", engine__pinned_file, "A project's file, in the project part.", { path: "the file's path", content: "what is in it, when anything is" }),
@@ -560,7 +570,7 @@ export const MISC_TOOL_TEXTS: readonly TextSpec[] = [
   must("check_timed_out", t__tools__answers__check_timed_out, "Why an alarm's check failed, when it ran out of time."),
   must("check_not_run", t__tools__answers__check_not_run, "Why an alarm's check failed, when it couldn't be started.", { error: "why" }),
   must("check_failed", t__tools__answers__check_failed, "Why an alarm's check failed, when it exited with an error.", { code: "its exit status", said: "what it wrote to its errors, cut at 500 characters, when it wrote any" }),
-  text("check_cut", t__tools__answers__check_cut, "An alarm check's output or error cut short.", { text: "the part kept" }),
+  text("check_cut", t__tools__answers__check_cut, "An alarm check's output or error, or why a wake failed, cut short.", { text: "the part kept" }),
 ];
 
 export const NAME_TEXTS: readonly TextSpec[] = [
@@ -612,7 +622,7 @@ export const SELF_TEXTS: readonly TextSpec[] = [
   text("self_thread_started", t__tools__self__thread_started, "What shore self thread new answers once it starts a thread.", { thread: "its id", label: "its label, or its id when it has none", project: "its project, when it is in one", user: "the user's name" }),
   must("self_thread_no_text", t__tools__self__thread_no_text, "shore self thread new's error when there is no first message."),
   text("self_alarm_set", t__tools__self__alarm_set, "What shore self alarm add answers once it sets an alarm.", { id: "its number", when: `when it goes off first: ${WHEN}`, every: "how often it repeats, when it does", project: "its project, when it has one", check: "its check, when it has one" }),
-  text("self_alarm_line", t__tools__self__alarm_line, "One alarm in what shore self alarm list answers.", { id: "its number", when: `when it goes off next: ${WHEN}`, every: "how often it repeats, when it does", project: "its project, when it has one", check: "its check, when it has one", note: "its note", failed: "why its check failed last time, when it did", failed_at: `when that was: ${WHEN}` }),
+  text("self_alarm_line", t__tools__self__alarm_line, "One alarm in what shore self alarm list answers.", { id: "its number", when: `when it goes off next: ${WHEN}`, every: "how often it repeats, when it does", project: "its project, when it has one", check: "its check, when it has one", note: "its note", failed: "why its check failed last time, when it did", failed_at: `when that was: ${WHEN}`, wake_failed: "why waking the character failed last time, when it did and is to be tried again", wake_failed_at: `when that was: ${WHEN}` }),
   text("self_alarm_none", t__tools__self__alarm_none, "What shore self alarm list answers when there are no alarms."),
   text("self_alarm_cancelled", t__tools__self__alarm_cancelled, "What shore self alarm cancel answers once it cancels an alarm.", { id: "its number", note: "its note" }),
   must("self_alarm_id_form", t__tools__self__alarm_id_form, "shore self alarm cancel's error for an ID that isn't a number."),

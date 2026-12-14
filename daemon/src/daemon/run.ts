@@ -275,7 +275,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
 
     handler = new MessageHandler(buildMessageHandlerDeps(assembly));
     const wakes = handler;
-    runtime.wakeWith(async (character, thread, text, limitMs) => { await wakes.startWake(character, thread, text, limitMs); });
+    runtime.wakeWith(async (character, thread, text, limitMs, again) => await wakes.startWake(character, thread, text, limitMs, again));
     runtime.halt.onChange((state) => {
       broadcast({ type: "halt_changed", ...state });
       if (state.halted) void handler?.cancelAllGenerations("Shore was stopped");

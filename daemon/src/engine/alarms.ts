@@ -17,6 +17,16 @@ export interface AlarmFailure {
   text: string;
 }
 
+export interface AlarmWaking {
+  thread: string;
+  rang: string;
+  output?: string;
+  check_failed?: string;
+  tries: number;
+  running?: string;
+  failed?: AlarmFailure;
+}
+
 export interface AlarmRecord {
   id: number;
   at: string;
@@ -29,6 +39,7 @@ export interface AlarmRecord {
   created_by: AlarmAuthor;
   created_in?: string;
   failed?: AlarmFailure;
+  waking?: AlarmWaking;
 }
 
 export interface AlarmsIndex {
@@ -309,6 +320,38 @@ export function afterRinging(index: AlarmsIndex, id: number, now: number, timeZo
   return { ...index, alarms: index.alarms.map((each) => each === alarm ? next : each) };
 }
 
+export function goesOffAgain(alarm: AlarmRecord): boolean {
+  return alarm.every !== undefined && parseEvery(alarm.every) !== undefined;
+}
+
+const INSTANCE = crypto.randomUUID();
+
+const LONGEST_RETRY_MS = HOUR_MS;
+
+export function retryDelayMs(tries: number): number {
+  return Math.min(LONGEST_RETRY_MS, MINUTE_MS * 2 ** (tries - 1));
+}
+
+function withWaking(index: AlarmsIndex, id: number, now: number, wakingOf: (alarm: AlarmRecord) => AlarmWaking | undefined): { index: AlarmsIndex; alarm: AlarmRecord | undefined } {
+  const alarm = index.alarms.find((each) => each.id === id);
+  const waking = alarm === undefined ? undefined : wakingOf(alarm);
+  if (alarm === undefined || waking === undefined) return { index, alarm: undefined };
+  const next: AlarmRecord = { ...alarm, at: new Date(now + retryDelayMs(waking.tries)).toISOString(), waking };
+  return { index: { ...index, alarms: index.alarms.map((each) => each === alarm ? next : each) }, alarm: next };
+}
+
+export function wakeBegun(index: AlarmsIndex, id: number, waking: AlarmWaking, now: number): { index: AlarmsIndex; alarm: AlarmRecord | undefined } {
+  return withWaking(index, id, now, () => ({ ...waking, running: INSTANCE }));
+}
+
+export function wakeFailed(index: AlarmsIndex, id: number, problem: string, now: number): { index: AlarmsIndex; alarm: AlarmRecord | undefined } {
+  return withWaking(index, id, now, (alarm) => {
+    if (alarm.waking === undefined) return undefined;
+    const { running: _was, ...waking } = alarm.waking;
+    return { ...waking, failed: { at: new Date(now).toISOString(), text: problem } };
+  });
+}
+
 export function upcoming(index: AlarmsIndex): AlarmRecord[] {
-  return [...index.alarms].sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.id - b.id);
+  return index.alarms.filter((alarm) => alarm.waking?.running !== INSTANCE).sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.id - b.id);
 }

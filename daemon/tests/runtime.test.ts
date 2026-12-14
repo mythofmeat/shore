@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 import { capturesPath, ZERO_USAGE } from "../src/call_store.ts";
 import { characterCacheDir, characterThreadsIndex, characterWorkspaceDir, pluginsDir } from "../src/config/dirs.ts";
-import { writeAlarms } from "../src/engine/alarms.ts";
+import { readAlarms, writeAlarms } from "../src/engine/alarms.ts";
 import { readProjects } from "../src/engine/projects.ts";
 import { writeDocument } from "../src/storage/documents.ts";
 import { historyIndexPath } from "../src/memory/history_index.ts";
@@ -173,14 +173,16 @@ describe("a runtime coming up", () => {
     expect(readProjects(config.dirs.data, "ada").projects.map((project) => [project.id, project.instructions])).toEqual([["story", "Write it."]]);
   });
 
-  test("an alarm that goes off before the runtime takes messages fails, saying why", async () => {
+  test("an alarm that goes off before the runtime takes messages fails, saying why, and is kept to be tried again", async () => {
     const config = await install("[wakes]\nenabled = true\n");
     const runtime = await start(config);
     writeAlarms(config.dirs.data, "ada", { version: 1, next_id: 2, alarms: [{ id: 1, at: "2026-01-01T00:00:00.000Z", note: "Water the beans", created_at: "2025-12-31T00:00:00.000Z", created_by: "character" }] });
     const failed = spyOn(shoreLog, "error").mockImplementation(() => {});
     try {
       await runtime.alarms.ring("ada", Date.parse("2026-01-01T00:01:00.000Z"));
-      expect(failed.mock.calls.map(([line]) => String(line))).toEqual(["shore: alarm 1 for ada failed: Error: Shore can't start a wake before it takes messages"]);
+      const [kept] = readAlarms(config.dirs.data, "ada").alarms;
+      expect(kept?.waking?.failed?.text).toBe("Shore can't start a wake before it takes messages");
+      expect(failed.mock.calls.map(([line]) => String(line))).toEqual([`shore: alarm 1 for ada failed: Shore can't start a wake before it takes messages; trying again at ${kept?.at ?? ""}`]);
     } finally {
       failed.mockRestore();
     }

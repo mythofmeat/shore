@@ -23,7 +23,7 @@ export interface CheckRun {
   signal?: AbortSignal | undefined;
 }
 
-function cut(texts: Texts, text: string, limit: number): string {
+export function cut(texts: Texts, text: string, limit: number): string {
   const chars = Array.from(text);
   if (chars.length <= limit) return text;
   const kept = chars.slice(0, limit).join("");

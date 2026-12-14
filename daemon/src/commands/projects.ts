@@ -1,7 +1,7 @@
-import { AlarmError, changeAlarms, readAlarms, upcoming, withoutAlarm } from "../engine/alarms.ts";
+import { AlarmError, changeAlarms, readAlarms, upcoming, withoutAlarm, type AlarmsIndex } from "../engine/alarms.ts";
 import { changeProjects, ProjectError, readProjects, withFolderRenamed, withNewProject, withProjectEdit, type ProjectRecord } from "../engine/projects.ts";
 import type { OperationInput, OperationResult } from "../operations/types.ts";
-import type { ProjectView } from "../protocol/operations.ts";
+import type { AlarmView, ProjectView } from "../protocol/operations.ts";
 import { invalidRequest, notFound } from "./errors.ts";
 
 export interface ProjectsContext {
@@ -91,8 +91,12 @@ export async function renameProjectFolder(ctx: ProjectsContext, args: OperationI
   return listProjects(ctx);
 }
 
+export function alarmViews(index: AlarmsIndex): AlarmView[] {
+  return upcoming(index).map(({ waking, ...alarm }) => waking?.failed === undefined ? alarm : { ...alarm, wake_failed: { ...waking.failed, thread: waking.thread } });
+}
+
 export function listAlarms(ctx: ProjectsContext): OperationResult<"list_alarms"> {
-  return { character: ctx.character, alarms: upcoming(readAlarms(ctx.data, ctx.character)) };
+  return { character: ctx.character, alarms: alarmViews(readAlarms(ctx.data, ctx.character)) };
 }
 
 export async function cancelAlarm(ctx: ProjectsContext, args: OperationInput<"cancel_alarm">): Promise<OperationResult<"cancel_alarm">> {

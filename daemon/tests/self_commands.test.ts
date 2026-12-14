@@ -87,6 +87,8 @@ test("shore self alarm add sets an alarm with what it was given, and needs a tim
     { when: "9:00", note: "Trim the lamp", every: undefined, project: undefined, check: undefined, cwd: undefined },
     { when: "9:00", note: "Trim the lamp", every: "1d", project: "lighthouse", check: "cat oil.md", cwd: "notes" },
   ]);
+  expect((await runSelfCommand("alarm", { when: "9:00", note: "Trim the lamp", check: "cat oil.md" }, ctx)).output)
+    .toBe(`Alarm #3 is set for ${shown(AT)}. \`cat oil.md\` runs first, and wakes you only when it prints something or fails.`);
   for (const input of [{ note: "x" }, { when: "  ", note: "x" }]) {
     expect(await runSelfCommand("alarm", input, ctx)).toEqual({ output: "io: Give when the alarm goes off: shore self alarm add WHEN NOTE.", failed: true });
   }
@@ -95,13 +97,16 @@ test("shore self alarm add sets an alarm with what it was given, and needs a tim
   expect(asked.at(-1)).toMatchObject({ note: "" });
 });
 
-test("shore self alarm list shows each alarm, a failing check under it, or says there are none", async () => {
+test("shore self alarm list shows each alarm, a failing check or wake under it, or says there are none", async () => {
   const failing = alarm(2, { at: "2026-11-21T09:00:00.000Z", every: "1d", project: "lighthouse", check: "cat oil.md", note: "Check the oil", failed: { at: AT, text: "it exited 1" } });
   const { ctx } = turn({ alarms: () => [{ alarm: alarm(1) }, { alarm: failing, project: "Lighthouse" }] });
   expect(await runSelfCommand("alarm", { action: "list" }, ctx)).toEqual({
     output: `#1 ${shown(AT)}: Trim the lamp\n#2 ${shown("2026-11-21T09:00:00.000Z")}, every 1d, in Lighthouse, check \`cat oil.md\`: Check the oil\n    Its check failed ${shown(AT)}: it exited 1`,
     failed: false,
   });
+  const waiting = alarm(3, { waking: { thread: "trim", rang: AT, tries: 1, failed: { at: AT, text: "no internet" } } });
+  expect((await runSelfCommand("alarm", { action: "list" }, turn({ alarms: () => [{ alarm: waiting }] }).ctx)).output)
+    .toBe(`#3 ${shown(AT)}: Trim the lamp\n    It went off, but waking you failed ${shown(AT)}, and is tried again at the time above: no internet`);
   expect(await runSelfCommand("alarm", { action: "list" }, turn({ alarms: () => [] }).ctx)).toEqual({ output: "You have no alarms.", failed: false });
 });
 

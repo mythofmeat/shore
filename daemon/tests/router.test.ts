@@ -51,11 +51,12 @@ function harness(
   }
 
   const started: GenerationParams[] = [];
+  const notified: string[][] = [];
 
   const handler = new MessageHandler({
     router,
     registry: registryOf(characters),
-    notifier: { notify: () => {} },
+    notifier: { notify: (...told) => { notified.push(told); } },
     dispatchCommand:
       dispatchCommand ??
       (() =>
@@ -72,7 +73,7 @@ function harness(
     ...(halted === undefined ? {} : { halted }),
   });
 
-  return { handler, router, frames, started };
+  return { handler, router, frames, started, notified };
 }
 
 function registerTestSession(
@@ -1247,7 +1248,7 @@ describe("wakes", () => {
     const { promise: replied, resolve: reply } = Promise.withResolvers<void>();
     const h = harness(["ada"], 1, async () => { await replied; });
     let ended = false;
-    const waking = h.handler.startWake("ada", "garden", "It's time to water the beans", 60_000).then(() => { ended = true; });
+    const waking = h.handler.startWake("ada", "garden", "It's time to water the beans", 60_000).then((outcome) => { ended = true; return outcome; });
     await Bun.sleep(5);
     const [params] = h.started;
     expect([params?.body, params?.regen, params?.charName, params?.meta.session.selectedThread, params?.meta.session.clientType]).toEqual([
@@ -1256,14 +1257,48 @@ describe("wakes", () => {
     expect(h.handler.activeGenerations()).toEqual([{ character: "ada", thread: "garden", startedAt: expect.any(Number) as number, wake: true }]);
     expect(ended).toBe(false);
     reply();
-    await waking;
+    expect(await waking).toEqual({ kind: "over" });
     expect(h.handler.activeGenerations()).toEqual([]);
+  });
+
+  test("a wake says why it failed, and the user is told about the first try only", async () => {
+    const h = harness(["ada"], 1, async () => { throw new Error("no internet"); });
+    expect(await h.handler.startWake("ada", "garden", "It's time", 60_000)).toEqual({ kind: "failed", problem: "no internet" });
+    expect(h.notified).toEqual([["ada", "error", "Shore - ada", "no internet"]]);
+    expect(await h.handler.startWake("ada", "garden", "", 60_000, true)).toEqual({ kind: "failed", problem: "no internet" });
+    expect(h.notified.length).toBe(1);
+  });
+
+  test("a wake cut off because Shore was stopped failed, and one the user stopped or wrote over is over", async () => {
+    const stopped = harness(["ada"], 1);
+    const cut = stopped.handler.startWake("ada", "garden", "It's time", 60_000);
+    await Bun.sleep(5);
+    await stopped.handler.cancelAllGenerations("Shore was stopped");
+    expect(await cut).toEqual({ kind: "failed", problem: "Shore was stopped" });
+
+    const written = harness(["ada"], 1);
+    const over = written.handler.startWake("ada", "garden", "It's time", 60_000);
+    await Bun.sleep(5);
+    const next = written.handler.startWake("ada", "garden", "Something else", 60_000);
+    expect(await over).toEqual({ kind: "over" });
+    await written.handler.cancelAllGenerations("done");
+    await next;
+  });
+
+  test("another try at a wake leaves a reply already being written in its thread alone", async () => {
+    const h = harness(["ada"], 1);
+    const first = h.handler.startWake("ada", "garden", "It's time", 60_000);
+    await Bun.sleep(5);
+    expect(await h.handler.startWake("ada", "garden", "", 60_000, true)).toEqual({ kind: "failed", problem: "a reply was already being written there" });
+    expect([h.started.length, h.started[0]?.signal.aborted]).toEqual([1, false]);
+    await h.handler.cancelAllGenerations("done");
+    await first;
   });
 
   test("a wake that runs past its time limit is stopped", async () => {
     const h = harness(["ada"], 1);
     const started = performance.now();
-    await h.handler.startWake("ada", "garden", "It's time", 30);
+    expect(await h.handler.startWake("ada", "garden", "It's time", 30)).toEqual({ kind: "out_of_time" });
     expect(performance.now() - started).toBeGreaterThanOrEqual(25);
     expect(h.started[0]?.signal.aborted).toBe(true);
   });

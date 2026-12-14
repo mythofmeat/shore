@@ -1,6 +1,7 @@
 import { coreRequests } from "../operations/requests.ts";
 import { CharacterConfigError } from "../characters.ts";
 import { isTimeoutError } from "../llm/abort.ts";
+import type { WakeEnd } from "../engine/wake_standing.ts";
 import { HALTED_MESSAGE } from "../halt.ts";
 import { describeError, toLlmError } from "../llm/errors.ts";
 import { retryAfterHint } from "../llm/fallback.ts";
@@ -186,6 +187,8 @@ interface ActiveGeneration extends GenerationView {
   readonly send: DirectSender;
   finished: boolean;
   outcome?: "cancelled" | "superseded";
+  ended?: { failure?: ProtocolError };
+  cutOff?: string;
 }
 
 interface ActiveCommand {
@@ -479,7 +482,8 @@ export class MessageHandler {
     await this.launchGeneration(meta, plan.body, plan.regen, resolved.name);
   }
 
-  async startWake(character: string, thread: string, text: string, limitMs: number): Promise<void> {
+  async startWake(character: string, thread: string, text: string, limitMs: number, again = false): Promise<WakeEnd> {
+    if (again && this.#generations.has(this.#scope(character, thread))) return { kind: "failed", problem: "a reply was already being written there" };
     const meta: RequestMeta = {
       session: {
         clientId: WAKE_SESSION,
@@ -494,13 +498,18 @@ export class MessageHandler {
       kind: "message",
     };
     const body: EngineBody = { rid: null, text, stream: true, images: [], image_data: [], autonomous: true };
-    const { running, abort } = await this.#launch(meta, body, false, character, true);
-    const timer = setTimeout(abort, limitMs);
+    const { running, generation } = await this.#launch(meta, body, false, character, again ? "again" : "first");
+    const timer = setTimeout(generation.abort, limitMs);
     try {
       await running;
     } finally {
       clearTimeout(timer);
     }
+    const { ended, cutOff, outcome } = generation;
+    if (ended?.failure !== undefined) return { kind: "failed", problem: ended.failure.message };
+    if (ended !== undefined) return { kind: "over" };
+    if (cutOff !== undefined) return { kind: "failed", problem: cutOff };
+    return { kind: outcome === undefined ? "out_of_time" : "over" };
   }
 
   async launchGeneration(
@@ -517,8 +526,8 @@ export class MessageHandler {
     body: EngineBody,
     regen: boolean,
     charName: string,
-    wake = false,
-  ): Promise<{ running: Promise<void>; abort: () => void }> {
+    wake?: "first" | "again",
+  ): Promise<{ running: Promise<void>; generation: ActiveGeneration }> {
     const issuer = meta.session.sessionId;
     const rid = sanitiseRid(body.rid);
     const scope = this.#scope(charName, meta.session.selectedThread);
@@ -544,7 +553,7 @@ export class MessageHandler {
       character: charName,
       thread,
       startedAt: (this.#deps.now ?? Date.now)(),
-      ...(wake ? { wake: true as const } : {}),
+      ...(wake === undefined ? {} : { wake: true as const }),
       abort: () => controller.abort(),
       rid,
       viewers,
@@ -588,6 +597,7 @@ export class MessageHandler {
     const running = (async () => {
       try {
         await this.#deps.runGeneration(params);
+        if (!controller.signal.aborted) generation.ended = {};
       } catch (error) {
         if (controller.signal.aborted) return;
         const message = describeError(error);
@@ -596,6 +606,7 @@ export class MessageHandler {
           code: generationErrorCode(error), message,
           ...(retryAfterMs === undefined ? {} : { retry_after_ms: retryAfterMs }),
         };
+        generation.ended = { failure };
         this.#deps.log?.error?.("error processing engine message", { error: message });
         try {
           await send(withRid({
@@ -609,7 +620,7 @@ export class MessageHandler {
             error: sendError instanceof Error ? sendError.message : String(sendError),
           });
         }
-        this.#deps.notifier.notify(charName, "error", `Shore - ${charName}`, message);
+        if (wake !== "again") this.#deps.notifier.notify(charName, "error", `Shore - ${charName}`, message);
       } finally {
         if (this.#generations.get(scope) === generation) this.#generations.delete(scope);
         await this.#finishRequest(meta, rid, generation.outcome ?? (failure === undefined ? "completed" : "failed"), failure);
@@ -618,7 +629,7 @@ export class MessageHandler {
 
     const guarded = this.#guard(running);
     this.#track(guarded);
-    return { running: guarded, abort: () => controller.abort() };
+    return { running: guarded, generation };
   }
 
   async cancelGeneration(
@@ -649,6 +660,7 @@ export class MessageHandler {
     await Promise.all(all.map(async (generation) => {
       this.#deps.log?.info?.("cancelling active generation", { reason, character: generation.character });
       generation.outcome = "cancelled";
+      generation.cutOff = reason;
       generation.abort();
       await generation.send(cancelledStreamEnd(generation.rid));
     }));

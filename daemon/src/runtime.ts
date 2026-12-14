@@ -27,6 +27,7 @@ import {
   MAIN_THREAD,
 } from "./config/dirs.ts";
 import { moveToProjects } from "./engine/move_to_projects.ts";
+import { wakeStanding } from "./engine/wake_standing.ts";
 import { HISTORY_DB_FILE } from "./engine/history_store.ts";
 import { mcpBearerToken, type McpServerConfig } from "./config/app.ts";
 import type { LoadedConfig } from "./config/loader.ts";
@@ -245,10 +246,12 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
     config: (character) => registry.effectiveConfig(character),
     threads: (character) => registry.listThreads(character),
     createThread: async (character, id, threadOptions) => { await registry.createThread(character, id, threadOptions); },
-    wake: async (character, thread, text, limitMs) => {
+    wake: async (character, thread, text, limitMs, again) => {
       if (wake === undefined) throw new Error("Shore can't start a wake before it takes messages");
-      await wake(character, thread, text, limitMs);
+      return await wake(character, thread, text, limitMs, again);
     },
+    ready: async (character, thread, opener) => await (await registry.getOrCreate(character, thread)).readyForAnotherWake(opener),
+    standing: async (character, thread) => wakeStanding((await registry.getOrCreate(character, thread)).messages()),
     wrote: async (character, thread) => {
       const written = (await registry.getOrCreate(character, thread)).messages()
         .filter((message) => message.role === "assistant")

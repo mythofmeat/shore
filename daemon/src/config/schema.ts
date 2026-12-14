@@ -169,7 +169,7 @@ const PLAN_LIMIT_DESCRIPTIONS: Record<string, string> = {
 };
 
 const WAKE_DESCRIPTIONS: Record<string, string> = {
-  enabled: "Let the character's alarms ring. An alarm the character sets with `shore self alarm add` wakes it in a new thread of its own at its time, once or again and again; an alarm with a check runs the check first and wakes it only when the check prints something. A check is a command run as the character with no model call. Off by default.",
+  enabled: "Let the character's alarms ring. An alarm the character sets with `shore self alarm add` wakes it in a new thread of its own at its time, once or again and again; an alarm with a check runs the check first and wakes it only when the check prints something, or when it fails and the alarm goes off only once. An alarm that goes off once is kept until a wake goes through: while waking the character fails, it is tried again in the same thread, after a minute and then less and less often, down to once an hour. A check is a command run as the character with no model call. Off by default.",
   check_time_limit: "Longest an alarm's check, or a command in a project's files, may run before it is stopped. A check stopped this way counts as failed. Defaults to 60s.",
   time_limit: "Longest a wake may run before it is stopped. Defaults to 30m.",
 };

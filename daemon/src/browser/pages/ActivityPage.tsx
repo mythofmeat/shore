@@ -34,6 +34,8 @@ export function AlarmRow({ alarm, state, ready, now }: { alarm: AlarmView; state
   const when = dayAndTime(alarm.at);
   const every = everyWords(alarm.every);
   const from = alarm.created_in === undefined ? undefined : state.threads.find((thread) => thread.id === alarm.created_in);
+  const wakeFailed = alarm.wake_failed;
+  const tried = wakeFailed === undefined ? undefined : state.threads.find((thread) => thread.id === wakeFailed.thread);
   return <li className="act-row" data-alarm={alarm.id}>
     <div className="act-when">{when.day}<span>{[when.time, every].filter((part) => part !== undefined).join(" · ")}</span></div>
     <div className="act-main">
@@ -43,6 +45,10 @@ export function AlarmRow({ alarm, state, ready, now }: { alarm: AlarmView; state
         <span><Icon name="chat" size={13} />Set {shortDay(alarm.created_at, now)}{alarm.created_in === undefined ? "" : " in "}{from === undefined ? alarm.created_in ?? "" : <button type="button" className="link-button" onClick={() => openThreadNamed(from.id)}>{threadLabel(from)}</button>}</span>
         {alarm.check === undefined ? null : <span><Icon name="terminal" size={13} />Checks <code>{alarm.check}</code></span>}
         {alarm.failed === undefined ? null : <span className="act-failed"><Icon name="alert" size={13} />Its check failed {shortDay(alarm.failed.at, now)}: {alarm.failed.text.split("\n")[0]}</span>}
+        {wakeFailed === undefined ? null : <>
+          <span className="act-failed"><Icon name="alert" size={13} />Waking failed {shortDay(wakeFailed.at, now)}, trying again: {wakeFailed.text.split("\n")[0]}</span>
+          <span><Icon name="chat" size={13} />In <button type="button" className="link-button" onClick={() => openThreadNamed(wakeFailed.thread)}>{tried === undefined ? wakeFailed.thread : threadLabel(tried)}</button></span>
+        </>}
       </div>
     </div>
     <div><button type="button" className="button small ghost" disabled={!ready || busy} onClick={() => void run(async () => {
@@ -75,8 +81,9 @@ export function ActivityPage({ frame }: { frame: Frame }) {
   const now = useNow();
   const ready = state.status === "ready";
   const character = state.character ?? "The character";
-  const wakes = recentWakes(state.threads, now);
   const alarms = state.alarms;
+  const trying = new Set(alarms.map((alarm) => alarm.wake_failed?.thread));
+  const wakes = recentWakes(state.threads, now).filter((thread) => !trying.has(thread.id));
   return <Page frame={frame} label="Activity" crumbs={[{ label: "Activity" }]}>
     <PageTitle icon="activity" title="Activity">Everything {character} did on its own, including the wakes it kept to itself.</PageTitle>
     <Section title="Coming up" count={alarms.length === 1 ? "1 alarm" : `${String(alarms.length)} alarms`}>

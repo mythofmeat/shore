@@ -235,6 +235,7 @@ export async function withCharacter(run: (h: Harness) => Promise<void>, configur
         body: { rid: null, text, stream: true, images: [], image_data: [], autonomous: true },
         charName: character, regen: false, rid: null, signal: new AbortController().signal, send: async () => {},
       });
+      return { kind: "over" };
     });
     await run({
       runtime,

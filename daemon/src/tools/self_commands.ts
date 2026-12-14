@@ -46,6 +46,8 @@ function alarmLine(texts: Texts, record: AlarmRecord, projectName: string | unde
     note: record.note,
     failed: record.failed?.text,
     failed_at: record.failed === undefined ? undefined : when(texts, record.failed.at),
+    wake_failed: record.waking?.failed?.text,
+    wake_failed_at: record.waking?.failed === undefined ? undefined : when(texts, record.waking.failed.at),
   });
 }
 

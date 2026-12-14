@@ -33,6 +33,7 @@ export interface OverviewAlarm {
   project?: string;
   note: string;
   failed?: AlarmFailure;
+  wake_failed?: AlarmFailure;
 }
 
 export interface OverviewHere {
@@ -110,6 +111,7 @@ export async function overviewOf(data: string, character: string, thread: string
       ...(project === undefined ? {} : { project }),
       note: alarm.note,
       ...(alarm.failed === undefined ? {} : { failed: alarm.failed }),
+      ...(alarm.waking?.failed === undefined ? {} : { wake_failed: alarm.waking.failed }),
     };
   });
   return {
@@ -176,6 +178,8 @@ export function renderOverview(texts: Texts, overview: Overview, user: string, t
       note: oneLine(alarm.note),
       failed: alarm.failed === undefined ? undefined : oneLine(alarm.failed.text),
       failed_at: when(texts, alarm.failed?.at, timeZone),
+      wake_failed: alarm.wake_failed === undefined ? undefined : oneLine(alarm.wake_failed.text),
+      wake_failed_at: when(texts, alarm.wake_failed?.at, timeZone),
     })), more(overview.more_alarms)]),
   })?.trim();
 }
