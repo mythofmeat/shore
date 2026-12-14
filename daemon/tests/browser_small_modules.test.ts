@@ -39,11 +39,11 @@ describe("undoing a reply's workspace changes", () => {
   test("says what was restored and which changed files were left alone", () => {
     expect(workspaceNote(undefined)).toBeUndefined();
     expect(workspaceNote({ restored: [], skipped: [] })).toBeUndefined();
-    expect(workspaceNote({ restored: ["a"], skipped: [], kept: "later_turns" })).toBe("Workspace files kept: later turns build on this one");
+    expect(workspaceNote({ restored: ["a"], skipped: [], kept: "later_turns" })).toBe("Workspace files kept (referenced by later turns)");
     expect(workspaceNote({ restored: ["a"], skipped: [] })).toBe("Restored 1 workspace file");
-    expect(workspaceNote({ restored: ["a", "b"], skipped: ["c"] })).toBe("Restored 2 workspace files; 1 workspace file changed since and was left as is: c");
-    expect(workspaceNote({ restored: [], skipped: ["c", "d", "e", "f"] })).toBe("4 workspace files changed since and were left as is: c, d, e, …");
-    expect(workspaceNote({ restored: [], skipped: ["c", "d", "e"] })).toBe("3 workspace files changed since and were left as is: c, d, e");
+    expect(workspaceNote({ restored: ["a", "b"], skipped: ["c"] })).toBe("Restored 2 workspace files; 1 workspace file modified since and left unchanged: c");
+    expect(workspaceNote({ restored: [], skipped: ["c", "d", "e", "f"] })).toBe("4 workspace files modified since and left unchanged: c, d, e, …");
+    expect(workspaceNote({ restored: [], skipped: ["c", "d", "e"] })).toBe("3 workspace files modified since and left unchanged: c, d, e");
   });
 });
 
@@ -118,8 +118,8 @@ describe("sending a message", () => {
 
   test("dropped attachments are mentioned only when there were some, and a conversation key names its character", () => {
     expect(droppedNotice(0)).toBe("");
-    expect(droppedNotice(1)).toBe(" 1 image attached while it was sending didn’t fit and was removed.");
-    expect(droppedNotice(3)).toBe(" 3 images attached while it was sending didn’t fit and were removed.");
+    expect(droppedNotice(1)).toBe(" 1 attachment added while sending exceeded the limit and was removed.");
+    expect(droppedNotice(3)).toBe(" 3 attachments added while sending exceeded the limit and were removed.");
     expect(conversationCharacter('["ada","main"]')).toBe("ada");
     expect(conversationCharacter("[3]")).toBeUndefined();
     expect(conversationCharacter("not json")).toBeUndefined();
@@ -237,9 +237,9 @@ describe("small pieces of the page", () => {
     expect(asked[0]?.[0]).toBe("/api/requests/list");
     expect(asked[0]?.[1]).toMatchObject({ method: "POST", credentials: "same-origin", redirect: "error", cache: "no-store" });
     answer = Response.json({ requests: "nope" });
-    expect(await listRequests().then(() => "", (error: unknown) => String(error))).toBe("Error: The daemon sent an unexpected request history. Reload the page.");
+    expect(await listRequests().then(() => "", (error: unknown) => String(error))).toBe("Error: Unexpected request history response from daemon. Reload the page.");
     answer = new Response("", { status: 401 });
-    expect(await requestHistory("/clear").then(() => "", (error: unknown) => String(error))).toBe("Error: Couldn’t load request history. Try again after reconnecting.");
+    expect(await requestHistory("/clear").then(() => "", (error: unknown) => String(error))).toBe("Error: Could not load request history. Try again after reconnecting.");
   });
 });
 

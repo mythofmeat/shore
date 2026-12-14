@@ -73,8 +73,8 @@ test("a reply's like and dislike show its mark, liking it opens a place to say w
   await click(button(view.host, "Like"));
   await settle();
   expect(state.sent.at(-1)).toEqual(["mark", { ref: "m_reply", position: 1, kind: "like" }]);
-  expect(pressed(view.host)).toEqual([["Liked; remove the like", "true"], ["Dislike", "false"]]);
-  expect(editor(view.host)?.getAttribute("aria-label")).toBe("Your mark on this response");
+  expect(pressed(view.host)).toEqual([["Remove like", "true"], ["Dislike", "false"]]);
+  expect(editor(view.host)?.getAttribute("aria-label")).toBe("Edit rating for this response");
   expect([...view.host.querySelectorAll(".mark-editor [role=radio]")].map((radio) => [radio.textContent, radio.getAttribute("aria-checked")])).toEqual([["Like", "true"], ["Dislike", "false"]]);
   const offered = () => [...view.host.querySelectorAll(".mark-tag")].map((tag) => [tag.textContent, tag.getAttribute("aria-pressed")]);
   expect(offered()).toEqual([["warm", "false"]]);
@@ -104,7 +104,7 @@ test("a reply's like and dislike show its mark, liking it opens a place to say w
   await click(button(view.host, "Close"));
   expect(editor(view.host)).toBeNull();
 
-  await click(button(view.host, "Liked; remove the like"));
+  await click(button(view.host, "Remove like"));
   await settle();
   expect(state.sent.at(-1)).toEqual(["unmark", { ref: "m_reply", position: 1 }]);
   expect(chips(view.host)).toEqual([]);
@@ -132,7 +132,7 @@ test("the editor turns a dislike into a like, saves with Ctrl+Enter, closes with
   expect(state.sent.filter(([name]) => name === "mark")).toHaveLength(3);
 
   await click(button(view.host, "Disliked. Change"));
-  await click(button(view.host, "Remove mark"));
+  await click(button(view.host, "Remove"));
   await settle();
   expect(state.sent.at(-1)).toEqual(["unmark", { ref: "m_reply", position: 1 }]);
   expect(editor(view.host)).toBeNull();
@@ -150,9 +150,9 @@ test("a mark on words is shown with them, opens their own editor, and is lit up 
   expect(lit.get("shore-dislike")?.ranges.map((range) => range.toString())).toEqual(["sea is"]);
   expect(lit.get("shore-like")?.size, "words no longer in the text light nothing").toBe(0);
   await click(button(view.host, "Disliked “sea **is**”: repetitive. Change"));
-  expect(editor(view.host)?.getAttribute("aria-label")).toBe("Your mark on “sea **is**”");
+  expect(editor(view.host)?.getAttribute("aria-label")).toBe("Edit rating for “sea **is**”");
   expect(editor(view.host)?.querySelector(".mark-editor-what")?.textContent).toBe("“sea **is**”");
-  expect(view.host.querySelector(".mark-editor .button.ghost")?.textContent).toBe("Remove mark");
+  expect(view.host.querySelector(".mark-editor .button.ghost")?.textContent).toBe("Remove");
   await view.unmount();
   expect(lit.get("shore-dislike")?.size).toBe(0);
 });
@@ -236,7 +236,7 @@ test("each response in the list has its own marks and toggles, and its editor op
   await settle();
   const list = () => document.body.querySelector(".alternatives");
   expect([...(list()?.querySelectorAll(".alternative") ?? [])].map((item) => [item.className, chips(item).map(([, text]) => text)])).toEqual([["alternative ", ["Dislikedflat"]], ["alternative on", []]]);
-  expect(list()?.querySelector(".alternative-pick")?.getAttribute("aria-label")).toBe("Response 1. Show it");
+  expect(list()?.querySelector(".alternative-pick")?.getAttribute("aria-label")).toBe("Response 1. Select");
   const first = list()?.querySelector(".alternative");
   if (!(first instanceof HTMLElement)) throw new Error("no first response");
   await click(button(first, "Like"));
@@ -259,10 +259,10 @@ test("another take needs nothing more, and a tag or words go with it as the reas
   };
   const action = (host: HTMLElement) => host.querySelector<HTMLButtonElement>("button[type=submit]");
   const plain = await open();
-  expect([plain.host.querySelector("dialog h2")?.textContent, action(plain.host)?.textContent, action(plain.host)?.disabled]).toEqual(["Another take", "Ask for another take", false]);
+  expect([plain.host.querySelector("dialog h2")?.textContent, action(plain.host)?.textContent, action(plain.host)?.disabled]).toEqual(["Another take", "Generate another take", false]);
   expect([...plain.host.querySelectorAll(".form-text, .form-hint")].map((text) => text.textContent)).toEqual([
-    "The new response sees the earlier ones and is asked for something different. If you say why the shown one missed, it’s marked as disliked.",
-    "To regenerate without the earlier ones, use the arrow after the last response.",
+    "Generates a new response while showing previous attempts so the model avoids repeating them. Providing feedback marks the current response as disliked.",
+    "To regenerate from scratch without previous attempts, use the next arrow below the last response.",
   ]);
   const asked = app.socket().sent.length;
   await click(action(plain.host));
@@ -277,7 +277,7 @@ test("another take needs nothing more, and a tag or words go with it as the reas
   expect(button(view.host, "too long").getAttribute("aria-pressed")).toBe("false");
   await type(view.host.querySelector("textarea"), "  It missed the point.  ");
   await click(button(view.host, "repetitive"));
-  expect(action(view.host)?.textContent).toBe("Ask for another take");
+  expect(action(view.host)?.textContent).toBe("Generate another take");
   const before = app.socket().sent.length;
   await click(action(view.host));
   expect(closed).toBe(2);
@@ -304,7 +304,7 @@ test("selected words in a reply can be liked or disliked as well as quoted, and 
   expect([...view.host.querySelectorAll("button")].map((item) => item.textContent)).toEqual(["Quote"]);
   expect(view.host.querySelector("[role=toolbar]")).toBeNull();
   await choose("[data-msg-id=m_reply] p", 4, 7);
-  expect(view.host.querySelector("[role=toolbar]")?.getAttribute("aria-label")).toBe("Selected words");
+  expect(view.host.querySelector("[role=toolbar]")?.getAttribute("aria-label")).toBe("Selected text actions");
   expect([...view.host.querySelectorAll("button")].map((item) => item.textContent)).toEqual(["Quote", "Like", "Dislike"]);
   await click(button(view.host, "Dislike"));
   await settle();
@@ -361,7 +361,7 @@ test("toggles and chips are drawn at their sizes and say when a mark has no reas
   const view = await row(reply());
   expect([width(view.host, ".mark-toggle.like"), width(view.host, ".mark-toggle.dislike"), width(view.host, ".mark-chip")]).toEqual(["15", "15", "13"]);
   expect([...view.host.querySelectorAll(".mark-toggle")].map((toggle) => toggle.className)).toEqual(["icon-button mark-toggle like on", "icon-button mark-toggle dislike"]);
-  expect([...view.host.querySelectorAll(".mark-chip")].map((chip) => chip.getAttribute("title"))).toEqual(["Add a reason", "flat"]);
+  expect([...view.host.querySelectorAll(".mark-chip")].map((chip) => chip.getAttribute("title"))).toEqual(["Add reason", "flat"]);
   let answer = (): void => {};
   app.answer((asked) => {
     if (asked["name"] !== "mark") return undefined;
@@ -467,7 +467,7 @@ test("the list of responses tags only the one shown, and closing it closes any e
   const view = await row(message, { last: true });
   await click(button(view.host, "Response 2 / 2. Show all responses"));
   await settle();
-  expect([...document.body.querySelectorAll(".alternative")].map((item) => item.querySelector(".tag")?.textContent ?? null)).toEqual([null, "shown"]);
+  expect([...document.body.querySelectorAll(".alternative")].map((item) => item.querySelector(".tag")?.textContent ?? null)).toEqual([null, "active"]);
   const first = document.body.querySelector(".alternative");
   if (!(first instanceof HTMLElement)) throw new Error("no first response");
   await click(button(first, "Like"));
@@ -543,7 +543,7 @@ test("the another take dialog and the editor load the tags when nothing has yet,
   await settle();
   expect([...dialog.host.querySelectorAll(".mark-tag")].map((tag) => tag.textContent)).toEqual(["only"]);
   expect(dialog.host.querySelector(".mark-tags")?.getAttribute("aria-label")).toBe("Reasons");
-  expect(dialog.host.querySelector(".field span")?.textContent).toBe("Why the shown response missed (optional)");
+  expect(dialog.host.querySelector(".field span")?.textContent).toBe("Feedback on current response (optional)");
   expect(dialog.host.querySelector("textarea")?.getAttribute("rows")).toBe("4");
   await click(button(dialog.host, "only"));
   expect(dialog.host.querySelector(".mark-tag")?.className).toBe("mark-tag on");

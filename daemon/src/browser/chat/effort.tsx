@@ -33,7 +33,7 @@ export function EffortChip({ state }: { state: ChromeSnapshot }) {
     if (!requested || !(available || settled)) return;
     setRequested(false);
     if (available) return;
-    if (settings.error === "") toasts.show("This model has no reasoning effort setting.");
+    if (settings.error === "") toasts.show("This model does not support reasoning effort.");
     else toasts.show(settings.error, "error");
   }, [requested, available, settled, settings.error]);
   if (!available) return null;

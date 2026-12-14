@@ -58,12 +58,12 @@ async function showMarks(invocation: Invocation): Promise<void> {
 
 export const MARKS: CommandSpec = {
   name: "marks",
-  about: "Count how often replies were regenerated, liked or disliked, by model or by week",
-  more: "Each attempt at a reply to your message counts once, under the model and effort of its first call. It counts as liked or disliked when the whole attempt was; a mark on words picked out counts only with its tags. Replies from before Shore recorded how each attempt was asked for are left out.",
+  about: "Summarize reply regenerations, likes, and dislikes by model or week",
+  more: "Each reply attempt is counted once under the model and effort of its first call. Full-reply likes and dislikes count toward attempt totals; phrase-level marks appear only under tags. Replies recorded before attempt tracking was added are excluded.",
   examples: ["shore marks", "shore marks --by week --last 2M", "shore -c ada marks --json"],
   options: [
-    { long: "by", value: "GROUPING", choices: GROUPINGS, help: "Count by model and effort, or by the week the attempt was written in; defaults to model" },
-    { long: "last", value: "PERIOD", suggests: ["today", "week", "month", "all"], help: "Period to count: today, week, month, all, or a span back such as 7d, 2w or 1M; defaults to all" },
+    { long: "by", value: "GROUPING", choices: GROUPINGS, help: "Group counts by model and effort, or by week (default: model)" },
+    { long: "last", value: "PERIOD", suggests: ["today", "week", "month", "all"], help: "Time window: today, week, month, all, or a duration like 7d, 2w, 1M (default: all)" },
     { long: "json", help: "Output raw JSON" },
   ],
   run: showMarks,

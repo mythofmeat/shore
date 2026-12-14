@@ -1,1 +1,1 @@
-(Left out: a project's files can be at most {{limit}} together{{#if path}}. `read` {{path}} to see it{{/if}}.)
+[Omitted: project files limit is {{limit}} total{{#if path}}; use `read` on {{path}} to view it{{/if}}.]

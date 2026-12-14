@@ -1,6 +1,8 @@
 import { isAbsolute, resolve as resolvePath, sep } from "node:path";
 
 import type { ContentBlock } from "../../engine/types.ts";
+import { shippedText } from "../../texts/registry.ts";
+import { Texts } from "../../texts/texts.ts";
 import type { NativeOutcome } from "../../tools/execute.ts";
 import { required } from "../../util/required.ts";
 import type { PermissionOutcome, PermissionRequest, SessionUpdate } from "../acp/types.ts";
@@ -11,26 +13,34 @@ export const AGY_TOOLS: ReadonlyMap<string, string> = required(HARNESS_TOOLS.agy
 export const AGY_COMMAND_TOOL = required(AGY_TOOLS.get("bash"));
 export const AGY_READ_TOOL = required(AGY_TOOLS.get("read"));
 
-export const AGY_CALL_ABANDONED = "agy stopped before this call finished, so Shore has no result for it.";
-export const AGY_CALL_REFUSED = "Shore does not let this conversation make that call.";
-export const AGY_READS_ONLY_ITS_OWN = `Here \`${AGY_READ_TOOL}\` opens only the files a tool result names for it.`;
+export const AGY_CALL_ABANDONED = shippedText("agy_call_abandoned");
+export const AGY_CALL_REFUSED = shippedText("agy_call_refused");
+export const AGY_READS_ONLY_ITS_OWN = new Texts().always("agy_reads_only_own", { tool: AGY_READ_TOOL });
 export const AGY_TURN_MEDIA_BYTES = 10_000_000;
 
 function megabytes(bytes: number): string {
   return `${String(Number((bytes / 1_000_000).toFixed(1)))} MB`;
 }
 
-export function agyMediaRefusal(bytes: number, opened: number): string {
-  const already = opened === 0 ? "" : ` on top of the ${megabytes(opened)} this turn has opened already`;
-  return `Shore did not open this ${megabytes(bytes)} file${already}: a turn may open at most ${megabytes(AGY_TURN_MEDIA_BYTES)} of pictures, sound, video and PDFs, since each one is sent again with every later step, in later turns too. Cut it down to the part you need, or re-encode it smaller, and open that instead.`;
+export function agyMediaRefusal(bytes: number, opened: number, texts: Texts = new Texts()): string {
+  return texts.always("agy_media_refusal", {
+    size: megabytes(bytes),
+    opened: opened === 0 ? undefined : megabytes(opened),
+    limit: megabytes(AGY_TURN_MEDIA_BYTES),
+  });
 }
 
-export function agyToolNote(own: readonly string[], limitMs: number | undefined): string | undefined {
-  const limit = limitMs === undefined ? "" : ` Shore stops a command that is still running after ${String(Math.ceil(limitMs / 1000))} seconds, and it then exits with code 124.`;
+export function agyToolNote(own: readonly string[], limitMs: number | undefined, texts: Texts = new Texts()): string | undefined {
   const notes = [
-    ...(own.includes(AGY_COMMAND_TOOL) ? [`Each result of \`${AGY_COMMAND_TOOL}\` starts by saying that a pre-tool hook changed the arguments of the call. That is Shore giving the command your shell's environment: the command that ran is the one you wrote.${limit}`] : []),
-    ...(own.includes(AGY_READ_TOOL) ? [`Give \`${AGY_READ_TOOL}\` an absolute path: it refuses a relative one. A picture, sound file, video or PDF that \`${AGY_READ_TOOL}\` shows you is sent along again with every later step, in later turns too, and slows each one down, so a turn may open at most ${megabytes(AGY_TURN_MEDIA_BYTES)} of them: cut a long recording down to the part you need, or re-encode it smaller, before you open it.`] : []),
-  ];
+    ...(own.includes(AGY_COMMAND_TOOL) ? [texts.render("agy_command_note", {
+      tool: AGY_COMMAND_TOOL,
+      limit: limitMs === undefined ? undefined : String(Math.ceil(limitMs / 1000)),
+    })] : []),
+    ...(own.includes(AGY_READ_TOOL) ? [texts.render("agy_read_note", {
+      tool: AGY_READ_TOOL,
+      limit: megabytes(AGY_TURN_MEDIA_BYTES),
+    })] : []),
+  ].filter((part): part is string => part !== undefined && part !== "");
   return notes.length === 0 ? undefined : notes.join("\n\n");
 }
 
@@ -63,12 +73,12 @@ function ownCall(update: SessionUpdate): { name: string; input: Record<string, u
   };
 }
 
-export function agyAsk(update: SessionUpdate, own: readonly string[], brain: string | undefined): AgyAsk {
+export function agyAsk(update: SessionUpdate, own: readonly string[], brain: string | undefined, texts: Texts = new Texts()): AgyAsk {
   const served = agyMcpCall(update);
   if (served !== undefined) return served.name === AGY_LIST_TOOL ? { kind: "free" } : { kind: "shore", ...served };
   if (agyReadsItsOwn(update, brain)) return { kind: "free" };
   if (update.name !== undefined && own.includes(update.name)) return { kind: "own", ...ownCall(update) };
-  return { kind: "refused", reason: update.name === AGY_READ_TOOL ? AGY_READS_ONLY_ITS_OWN : AGY_CALL_REFUSED };
+  return { kind: "refused", reason: update.name === AGY_READ_TOOL ? texts.always("agy_reads_only_own", { tool: AGY_READ_TOOL }) : texts.always("agy_call_refused") };
 }
 
 const STAMP = /^(?:Created|Completed) At: [^\n]*\n/;

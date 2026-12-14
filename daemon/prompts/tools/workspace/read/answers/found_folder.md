@@ -1,1 +1,1 @@
-[{{asked}} is a folder; found {{link}} by name. Read {{asked}}/ to list the folder.]
+[{{asked}} is a directory; matched {{link}} by name. Read {{asked}}/ to list it.]

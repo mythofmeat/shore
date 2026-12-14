@@ -109,15 +109,15 @@ describe("compacting from a command", () => {
       const error = await rejectionOf(compact(engine(thread), ctx, args)) as CommandError;
       return [error.code, error.message];
     };
-    expect(await refusal("empty", {})).toEqual(["invalid_request", "There's nothing in this thread to compact."]);
-    expect(await refusal("main", { keep_turns: 9 })).toEqual(["invalid_request", "This thread has 2 turns and a compaction keeps the last 9, so there is nothing to archive. Keep fewer to compact it."]);
-    expect(await refusal("main", { keep_turns: 2 })).toEqual(["invalid_request", "This thread has 2 turns and a compaction keeps the last 2, so there is nothing to archive. Keep fewer to compact it."]);
+    expect(await refusal("empty", {})).toEqual(["invalid_request", "Thread is empty; nothing to compact."]);
+    expect(await refusal("main", { keep_turns: 9 })).toEqual(["invalid_request", "Nothing to archive: thread has 2 turns and keep_turns is 9. Use a smaller keep_turns value."]);
+    expect(await refusal("main", { keep_turns: 2 })).toEqual(["invalid_request", "Nothing to archive: thread has 2 turns and keep_turns is 2. Use a smaller keep_turns value."]);
     const guard = tryBeginCompaction(w.data, "ada", "main");
     expect(await refusal("main", {})).toEqual(["busy", "Thread main is already being compacted"]);
     guard?.release();
-    expect(await refusal("main", {}, command(w.config, () => Promise.reject(new Error("overloaded"))))).toEqual(["provider_error", "The handover couldn't be written, so nothing was archived: overloaded"]);
+    expect(await refusal("main", {}, command(w.config, () => Promise.reject(new Error("overloaded"))))).toEqual(["provider_error", "Failed to generate handover (nothing archived): overloaded"]);
     const keyless = command(w.config);
-    expect(await refusal("main", {}, { ...keyless, handover: { ...keyless.handover, env: {} } })).toEqual(["provider_error", "The handover couldn't be written, so nothing was archived: API key environment variable SHORE_COMPACT_COMMAND_KEY is not set"]);
+    expect(await refusal("main", {}, { ...keyless, handover: { ...keyless.handover, env: {} } })).toEqual(["provider_error", "Failed to generate handover (nothing archived): API key environment variable SHORE_COMPACT_COMMAND_KEY is not set"]);
     expect([w.archived("main"), w.active("main").split("\n").filter(Boolean)]).toEqual([0, TALK.map((message) => JSON.stringify(message))]);
   });
 
@@ -132,7 +132,7 @@ describe("compacting from a command", () => {
     await compact(engine("main"), { ...ctx, signal }, { focus: " the oil " });
     await compact(engine("side"), ctx, { focus: "  " });
     await compact(engine("spare"), ctx, {});
-    expect(asked.map(([text, stop]) => [/focus on this: ([^\\]*)/.exec(text)?.[1], stop === signal])).toEqual([["the oil", true], [undefined, false], [undefined, false]]);
+    expect(asked.map(([text, stop]) => [/focus on: ([^\\]*)/.exec(text)?.[1], stop === signal])).toEqual([["the oil", true], [undefined, false], [undefined, false]]);
   });
 
   test("passes on a failure to write the archive as it is", async () => {

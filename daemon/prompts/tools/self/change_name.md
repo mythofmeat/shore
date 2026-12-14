@@ -1,1 +1,1 @@
-renamed it {{name}}
+renamed to {{name}}

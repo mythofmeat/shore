@@ -212,10 +212,10 @@ test("the search at the top of the sidebar opens the switcher, closing the phone
     await view.unmount();
     return shown;
   };
-  expect(await open(false)).toEqual(["Find a thread or command", "Ctrl K"]);
+  expect(await open(false)).toEqual(["Search threads or commands", "Ctrl K"]);
   expect(steps).toEqual(["switcher"]);
   steps.length = 0;
-  expect(await open(true)).toEqual(["Find a thread or command", null]);
+  expect(await open(true)).toEqual(["Search threads or commands", null]);
   expect(steps).toEqual(["close", "switcher"]);
 });
 

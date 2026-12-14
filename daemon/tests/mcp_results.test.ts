@@ -48,22 +48,22 @@ describe("what Shore makes of an MCP tool's result", () => {
     const payload = interpretResult(shipped, EVERY_KIND);
     expect(payload.value).toBe("said");
     expect(payload.extra).toEqual([
-      "[audio omitted: audio/wav, 3 bytes — shore cannot send audio to a model]",
+      "[audio omitted: audio/wav, 3 bytes; audio not supported]",
       "[audio omitted: the server sent no audio data]",
       "[image omitted: image/bmp is not a supported format]",
-      "[image omitted: an unlabelled type is not a supported format]",
+      "[image omitted: unknown type is not a supported format]",
       "[image omitted: the server sent no image data]",
       "[resource file:///notes.txt]\nthe {{notes}}",
-      "[resource an unnamed resource]\nnameless",
+      "[resource unnamed]\nnameless",
       "[resource file:///flat.txt]\nflat",
-      "[resource file:///song.ogg omitted: audio/ogg, 1.5 KB — shore cannot render it]",
-      "[resource an unnamed resource omitted: an unlabelled type, 3 bytes — shore cannot render it]",
-      "[resource file:///nothing omitted: it carried no text or data]",
-      "[resource an unnamed resource omitted: it carried no text or data]",
+      "[resource file:///song.ogg omitted: audio/ogg, 1.5 KB; binary resources not supported]",
+      "[resource unnamed omitted: unknown type, 3 bytes; binary resources not supported]",
+      "[resource file:///nothing omitted: empty]",
+      "[resource unnamed omitted: empty]",
       "[resource link: map: file:///map.png (image/png)]",
-      "[resource link: an unnamed resource]",
-      "[hologram content omitted: shore cannot render it]",
-      "[unlabelled content omitted: shore cannot render it]",
+      "[resource link: unnamed]",
+      "[hologram content omitted: unsupported]",
+      "[unknown content omitted: unsupported]",
     ]);
     expect(payload.media.map((item) => [item.mime_type, item.label])).toEqual([["image/png", "image/png, 3 bytes"], ["image/png", "file:///map.png (image/png, 3 bytes)"], ["image/webp", "(image/webp, 3 bytes)"]]);
   });
@@ -89,18 +89,18 @@ describe("what Shore makes of an MCP tool's result", () => {
 
   test("sizes are told in bytes, kilobytes or megabytes", () => {
     const sized = (chars: number) => interpretResult(shipped, { content: [{ type: "audio", data: "A".repeat(chars), mimeType: "audio/wav" }] }).extra[0];
-    expect(sized(1364)).toBe("[audio omitted: audio/wav, 1023 bytes — shore cannot send audio to a model]");
-    expect(sized(1368)).toBe("[audio omitted: audio/wav, 1.0 KB — shore cannot send audio to a model]");
-    expect(sized(1_398_104)).toBe("[audio omitted: audio/wav, 1.0 MB — shore cannot send audio to a model]");
+    expect(sized(1364)).toBe("[audio omitted: audio/wav, 1023 bytes; audio not supported]");
+    expect(sized(1368)).toBe("[audio omitted: audio/wav, 1.0 KB; audio not supported]");
+    expect(sized(1_398_104)).toBe("[audio omitted: audio/wav, 1.0 MB; audio not supported]");
   });
 
   test("a size is told in the larger unit from exactly 1024 of the smaller, rounded to a tenth", () => {
     const sized = (data: string) => interpretResult(shipped, { content: [{ type: "audio", data, mimeType: "audio/wav" }] }).extra[0];
     expect([sized(`${"A".repeat(1366)}==`), sized(`${"A".repeat(1435)}=`), sized(`${"A".repeat(1_398_102)}==`), sized(`${"A".repeat(1_468_667)}=`)]).toEqual([
-      "[audio omitted: audio/wav, 1.0 KB — shore cannot send audio to a model]",
-      "[audio omitted: audio/wav, 1.1 KB — shore cannot send audio to a model]",
-      "[audio omitted: audio/wav, 1.0 MB — shore cannot send audio to a model]",
-      "[audio omitted: audio/wav, 1.1 MB — shore cannot send audio to a model]",
+      "[audio omitted: audio/wav, 1.0 KB; audio not supported]",
+      "[audio omitted: audio/wav, 1.1 KB; audio not supported]",
+      "[audio omitted: audio/wav, 1.0 MB; audio not supported]",
+      "[audio omitted: audio/wav, 1.1 MB; audio not supported]",
     ]);
   });
 });
@@ -142,7 +142,7 @@ describe("calling a tool on an MCP server", () => {
       const cancelled = await rejectionOf(call);
       expect(cancelled).toBeInstanceOf(McpCancelled);
       expect([(cancelled as McpCancelled).message, (cancelled as McpCancelled).repeatable]).toEqual([
-        "MCP tool 'cancel_late' on 'fixture' was asked to stop. MCP cancellation is a notification the server never acknowledges, so whether it stopped is not observable from here.",
+        "MCP tool 'cancel_late' on 'fixture' was cancelled (MCP cancellation is unacknowledged, so it may still be running).",
         repeatable,
       ]);
     }
@@ -155,6 +155,6 @@ describe("calling a tool on an MCP server", () => {
 });
 
 test("a picture whose type isn't text is told as having no type", () => {
-  expect(interpretResult(shipped, { content: [{ type: "image", data: "AAAA", mimeType: 5 }] }).extra).toEqual(["[image omitted: an unlabelled type is not a supported format]"]);
-  expect(interpretResult(shipped, { content: [{ type: "image", data: "AAAA", mimeType: "" }] }).extra).toEqual(["[image omitted: an unlabelled type is not a supported format]"]);
+  expect(interpretResult(shipped, { content: [{ type: "image", data: "AAAA", mimeType: 5 }] }).extra).toEqual(["[image omitted: unknown type is not a supported format]"]);
+  expect(interpretResult(shipped, { content: [{ type: "image", data: "AAAA", mimeType: "" }] }).extra).toEqual(["[image omitted: unknown type is not a supported format]"]);
 });

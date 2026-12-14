@@ -1,1 +1,1 @@
-[Cut at {{limit}} of {{total}}; `read` {{path}} for the rest.]
+[Truncated at {{limit}} of {{total}}; use `read` on {{path}} for the rest.]

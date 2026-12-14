@@ -1,1 +1,1 @@
-[{{label}}: reduced from {{original}} to {{sent}}{{#if first_frame}}, first frame only{{/if}}.{{#if offer}}{{#if path}} Read {{path}} with original: true for the full image.{{else}} Read it with original: true for the full image.{{/if}}{{/if}}]
+[{{label}}: resized from {{original}} to {{sent}}{{#if first_frame}}, first frame only{{/if}}.{{#if offer}} Read {{#if path}}{{path}}{{else}}it{{/if}} with original: true for full resolution.{{/if}}]

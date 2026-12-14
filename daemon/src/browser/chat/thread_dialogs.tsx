@@ -32,12 +32,12 @@ function ThreadSettingsDialog({ state, thread, close }: { state: ChromeSnapshot;
   const inherited = project?.chat_model === undefined ? `${character}’s default` : `${project.name}’s model, ${shortModel(project.chat_model)}`;
   return <Form title="Thread settings" close={close} busy={busy} error={error} action="Save" submit={() => run(async () => await saveThreadSettings(thread, { label, model }))}>
     <label className="field"><span>Label</span><input className="input" data-autofocus value={label} placeholder={thread.id} onChange={(event) => setLabel(event.target.value)} /></label>
-    <p className="form-hint">Leave empty to show the thread’s name, “{thread.id}”.</p>
+    <p className="form-hint">Leave empty to use the thread ID (“{thread.id}”).</p>
     <div className="field">
       <span>Model</span>
       <button type="button" className="button thread-model" aria-label={`Model: ${model ?? inherited}. Change model`} onClick={() => setPicking(true)}><span className="mono">{model === null ? inherited : shortModel(model)}</span></button>
     </div>
-    <div className="pin-actions"><button type="button" className="button" disabled={prompt.data === undefined} onClick={() => setViewing(true)}>What {character} sees…</button></div>
+    <div className="pin-actions"><button type="button" className="button" disabled={prompt.data === undefined} onClick={() => setViewing(true)}>System prompt…</button></div>
     {picking ? <ModelPicker state={state} close={() => setPicking(false)} target={{ kind: "thread", id: thread.id }} scopes={false} current={model} pick={setModel} /> : null}
     {viewing && prompt.data !== undefined ? <ThreadPromptDialog label={threadLabel(thread)} view={prompt.data} replying={conversation.activeIn({ character: state.character, thread: thread.id })} close={() => setViewing(false)} refresh={async () => {
       await workspace.actions.run("thread_prompt_refresh", { name: thread.id });
@@ -63,8 +63,8 @@ function RenameDialog({ thread, close }: { thread: ThreadView; close: () => void
   })}>
     <label className="field"><span>Name</span><input ref={field} className="input" data-autofocus={auto ? undefined : true} disabled={auto} value={label} placeholder={thread.id} onChange={(event) => setLabel(event.target.value)} /></label>
     <label className="check"><input type="checkbox" checked={auto} onChange={(event) => choose(event.target.checked, event.currentTarget)}
-      onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />Let the model name it</label>
-    {auto ? <p className="form-hint">The thread’s model names it from its latest messages.</p> : null}
+      onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />Auto-generate title</label>
+    {auto ? <p className="form-hint">Generate a title from recent messages using the thread’s model.</p> : null}
   </Form>;
 }
 
@@ -75,13 +75,13 @@ function MoveDialog({ state, thread, close }: { state: ChromeSnapshot; thread: T
   return <Form title={`Move “${threadLabel(thread)}”`} close={close} busy={busy} error={error} action="Move" disabled={project === (thread.project ?? "")} submit={() => run(async () => {
     await moveThread(thread, project === "" ? null : project);
     const name = state.projects.find((each) => each.id === project)?.name;
-    return name === undefined ? "Moved out of its project" : `Moved to ${name}`;
+    return name === undefined ? "Removed from project" : `Moved to ${name}`;
   })}>
     <label className="field"><span>Project</span><select className="select" data-autofocus value={project} onChange={(event) => setProject(event.target.value)}>
       <option value="">No project</option>
       {live.map((each) => <option key={each.id} value={each.id}>{each.name}</option>)}
     </select></label>
-    <p className="form-hint">A project’s instructions and files are added to every thread in it, from the thread’s next message on.</p>
+    <p className="form-hint">Project instructions and pinned files apply to all threads in this project starting on the next message.</p>
   </Form>;
 }
 
@@ -97,7 +97,7 @@ function ForkDialog({ thread, taken, close }: { thread: ThreadView; taken: reado
     return `Forked ${String(result.fork.turns)} turns into “${named.label ?? result.fork.thread}”`;
   })}>
     <label className="field"><span>Name</span><input className="input" data-autofocus value={name} onChange={(event) => setName(event.target.value)} /></label>
-    <label className="field"><span>Copy only the last turns <span className="muted">(optional)</span></span><input className="input" inputMode="numeric" placeholder="All turns" value={turns} onChange={(event) => setTurns(event.target.value.replace(/\D/g, ""))} /></label>
+    <label className="field"><span>Keep only the last N turns <span className="muted">(optional)</span></span><input className="input" inputMode="numeric" placeholder="All turns" value={turns} onChange={(event) => setTurns(event.target.value.replace(/\D/g, ""))} /></label>
   </Form>;
 }
 
@@ -109,7 +109,7 @@ function ArchiveDialog({ state, thread, close }: { state: ChromeSnapshot; thread
     await workspace.refreshThreads();
     return `Archived “${label}”`;
   })}>
-    <p className="form-text">{thread.id === state.thread ? "The thread moves to Archived, and Shore switches to the most recently active of the others." : "The thread moves to Archived."} {state.character ?? "The character"} no longer sees it in its overview, and its messages stay searchable.</p>
+    <p className="form-text">{thread.id === state.thread ? "This thread will move to Archived and Shore will switch to your most recently active thread." : "This thread will move to Archived."} {state.character ?? "The character"} will no longer see it in its overview, though its messages remain searchable.</p>
   </Form>;
 }
 

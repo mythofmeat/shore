@@ -28,7 +28,7 @@ export function ArchivedPage({ frame }: { frame: Frame }) {
   const character = state.character ?? "The character";
   const projectName = (id: string | undefined) => state.projects.find((project) => project.id === id)?.name;
   return <Page frame={frame} label="Archived" crumbs={[{ label: "Archived" }]}>
-    <PageTitle icon="archive" title="Archived">Archived threads are out of your list and out of {character}’s overview. {character} can still find them in the chat history if it goes looking.</PageTitle>
+    <PageTitle icon="archive" title="Archived">Archived threads are hidden from the sidebar and excluded from {character}’s context overview, but remain searchable in chat history.</PageTitle>
     {projects.length === 0 ? null : <Section title="Projects" count={String(projects.length)}>
       <ul className="pg-card pg-rows" aria-label="Archived projects">{projects.map((project) => <li key={project.id} className="pg-row">
         <Icon name="folder" size={16} /><button type="button" className="pg-row-name link-button" onClick={() => navigate({ view: "project", id: project.id })}>{project.name}</button>

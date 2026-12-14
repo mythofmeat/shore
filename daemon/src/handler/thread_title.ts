@@ -112,7 +112,7 @@ export class ThreadTitles {
     if (this.#running.has(key)) return;
     this.#running.add(key);
     const naming = this.#name(character, thread, messages, fallback)
-      .catch((error: unknown) => { shoreLog.warn(`shore: thread ${thread} of ${character} was left unnamed: ${String(error)}`); })
+      .catch((error: unknown) => { shoreLog.warn(`shore: failed to generate title for thread ${thread} of ${character}: ${String(error)}`); })
       .finally(() => { this.#running.delete(key); });
     this.#pending = Promise.all([this.#pending, naming]);
   }
@@ -123,16 +123,16 @@ export class ThreadTitles {
     try {
       title = await askThreadTitle(deps, character, thread, messages, "start");
     } catch (error) {
-      shoreLog.warn(`shore: the model gave no title for thread ${thread} of ${character}, so its first words name it: ${String(error)}`);
+      shoreLog.warn(`shore: model did not return a title for thread ${thread} of ${character}; falling back to first words: ${String(error)}`);
     }
     const label = title ?? titleFromWords(firstSpoken(messages)) ?? titleFromWords(fallback ?? "");
     if (label !== undefined) await deps.label(character, thread, label);
   }
 
   async rename(character: string, thread: string, messages: readonly Message[]): Promise<string> {
-    if (firstSpoken(messages) === "") throw new UnnamedThread("There's nothing in this thread to name it from yet.");
+    if (firstSpoken(messages) === "") throw new UnnamedThread("Thread has no messages to generate a title from.");
     const title = await askThreadTitle(this.#deps(), character, thread, messages, "latest");
-    if (title === undefined) throw new UnnamedThread("The model gave no name. Try again, or type one.");
+    if (title === undefined) throw new UnnamedThread("Model did not return a title. Try again or enter one manually.");
     return title;
   }
 

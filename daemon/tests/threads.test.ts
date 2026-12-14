@@ -36,7 +36,7 @@ import { readPromptSnapshotFile, writePromptSnapshotFile } from "./support/stora
 describe("project file paths", () => {
   test("lose empty and dot parts, and one that names nothing is refused", () => {
     expect(projectFiles(["stories//lighthouse.md", "stories/./notes.md", "/workspace/./plan.md"])).toEqual(["stories/lighthouse.md", "stories/notes.md", "plan.md"]);
-    expect(() => projectFiles(["."])).toThrow("one of the project's files has an empty path");
+    expect(() => projectFiles(["."])).toThrow("empty file path");
   });
 });
 

@@ -15,7 +15,7 @@ export function readAt(fd: number, offset: number, length: number): Uint8Array {
   let read = 0;
   while (read < length) {
     const got = readSync(fd, bytes, read, length - read, offset + read);
-    if (got === 0) throw new Error("the archive ends before its last entry does");
+    if (got === 0) throw new Error("unexpected end of tar archive");
     read += got;
   }
   return bytes;
@@ -29,7 +29,7 @@ export function* tarEntries(fd: number): Generator<TarEntry> {
     const got = readSync(fd, block, 0, BLOCK, position);
     const header = new Header(block, 0, extended);
     if (header.nullBlock) return;
-    if (got !== BLOCK || !header.cksumValid || header.size === undefined) throw new Error("the archive has a damaged header");
+    if (got !== BLOCK || !header.cksumValid || header.size === undefined) throw new Error("corrupt tar header");
     const { size } = header;
     const offset = position + BLOCK;
     position = offset + Math.ceil(size / BLOCK) * BLOCK;

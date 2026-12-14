@@ -9,7 +9,7 @@ import { printError, printJson, printWarning, type Terminal } from "./terminal.t
 import { empty, row, Rows, section } from "./vocab.ts";
 
 export function characterList(screen: Screen, data: CharacterListing, active: string | undefined): string {
-  if (data.characters.length === 0) return `${section(screen, "characters")}${empty(screen, "none yet; `shore character new <name>` makes one")}`;
+  if (data.characters.length === 0) return `${section(screen, "characters")}${empty(screen, "no characters; run `shore character new <name>` to create one")}`;
   const rows = new Rows();
   for (const { name } of data.characters) rows.add(name, "", name === active ? { mark: "active", tone: "active" } : {});
   return `${section(screen, "characters")}${rows.drawn(screen)}`;
@@ -18,9 +18,9 @@ export function characterList(screen: Screen, data: CharacterListing, active: st
 export function characterDetails(screen: Screen, data: CharacterDetails): string {
   return [
     section(screen, "character", data.name),
-    data.active ? row(screen, "in use", "yes", "good") : "",
+    data.active ? row(screen, "active", "yes", "good") : "",
     row(screen, "config", data.config_dir),
-    data.has_config_override ? row(screen, "own config", "yes", "warn") : "",
+    data.has_config_override ? row(screen, "config override", "yes", "warn") : "",
     data.prompt_files.length > 0 ? row(screen, "prompt files", data.prompt_files.join(", ")) : "",
     row(screen, "data", data.data_dir),
   ].join("");
@@ -47,11 +47,11 @@ async function choose(invocation: Invocation): Promise<void> {
   const name = text(invocation, "name") ?? "";
   const { connection } = await connect(invocation);
   const hello = await connection.hello(name, undefined, helloDeadline());
-  if (hello.selected_character !== name) throw new Error(`no character named ${JSON.stringify(name)}; \`shore character\` lists them`);
+  if (hello.selected_character !== name) throw new Error(`character ${JSON.stringify(name)} not found; run \`shore character\` to list available characters`);
   writeActiveCharacter(terminal.env, name);
-  terminal.out(`Talking to ${name}\n`);
+  terminal.out(`Active character set to ${name}\n`);
   const shell = terminal.env["SHORE_CHARACTER"];
-  if (shell !== undefined && shell !== "" && shell !== name) printWarning(terminal, `SHORE_CHARACTER names ${shell} in this shell, so commands here still talk to ${shell}; unset it to use ${name}`);
+  if (shell !== undefined && shell !== "" && shell !== name) printWarning(terminal, `SHORE_CHARACTER is set to ${shell} in this shell and overrides the saved selection; unset it to use ${name}`);
 }
 
 async function create(invocation: Invocation): Promise<void> {
@@ -59,12 +59,12 @@ async function create(invocation: Invocation): Promise<void> {
   const name = text(invocation, "name") ?? "";
   const { connection } = await connect(invocation);
   const data = await connection.operation("create_character", { name }, terminal);
-  terminal.out(`Created ${name}\n  config     ${data.config_dir}\n  workspace  ${data.workspace_dir}\nTalk to it with \`shore character use ${name}\`\n`);
+  terminal.out(`Created character ${name}\n  config     ${data.config_dir}\n  workspace  ${data.workspace_dir}\nSwitch to it with \`shore character use ${name}\`\n`);
 }
 
 async function confirmed(terminal: Terminal, name: string): Promise<boolean> {
-  if (!terminal.inIsTerminal) throw new Error(`deleting ${name} can't be undone; run it again with --yes, and with --export FILE to save a copy first`);
-  terminal.err(`Deleting ${name} removes its workspace, config, avatar, threads, data, search indexes, history and usage from the daemon's machine. This can't be undone.\nType ${name} to confirm: `);
+  if (!terminal.inIsTerminal) throw new Error(`deleting ${name} cannot be undone; pass --yes to confirm (use --export FILE to save a backup first)`);
+  terminal.err(`Deleting ${name} permanently removes its workspace, config, avatar, threads, data, search indexes, history, and usage on the daemon.\nType ${name} to confirm: `);
   return (await terminal.readLine()).trim() === name;
 }
 
@@ -72,17 +72,17 @@ function forgetDeleted(terminal: Terminal, name: string): void {
   try {
     clearActiveThread(terminal.env, name);
   } catch (error) {
-    printError(terminal, `could not forget the thread saved for ${name}: ${(error as Error).message}`);
+    printError(terminal, `failed to clear saved thread for ${name}: ${(error as Error).message}`);
   }
   if (readActiveCharacter(terminal.env) === name) {
     try {
       clearActiveCharacter(terminal.env);
-      terminal.err(`${name} was the character you talked to; \`shore character\` lists the others\n`);
+      terminal.err(`Cleared active character ${name}; run \`shore character\` to list remaining characters\n`);
     } catch (error) {
-      printError(terminal, `could not forget character ${name}: ${(error as Error).message}`);
+      printError(terminal, `failed to clear active character ${name}: ${(error as Error).message}`);
     }
   }
-  if (terminal.env["SHORE_CHARACTER"] === name) printWarning(terminal, `SHORE_CHARACTER still names ${name} in this shell; unset it`);
+  if (terminal.env["SHORE_CHARACTER"] === name) printWarning(terminal, `SHORE_CHARACTER is still set to ${name} in this shell; unset it`);
 }
 
 async function remove(invocation: Invocation): Promise<void> {
@@ -90,7 +90,7 @@ async function remove(invocation: Invocation): Promise<void> {
   const name = text(invocation, "name") ?? "";
   const { connection } = await connect(invocation);
   if (!flag(invocation, "yes") && !(await confirmed(terminal, name))) {
-    terminal.err(`Left ${name} alone\n`);
+    terminal.err(`Cancelled; ${name} was not deleted\n`);
     return;
   }
   const exportFile = text(invocation, "export");
@@ -102,26 +102,26 @@ async function remove(invocation: Invocation): Promise<void> {
   forgetDeleted(terminal, name);
 }
 
-const NAME = { name: "NAME", help: "The character's name" } as const;
+const NAME = { name: "NAME", help: "Character name" } as const;
 
 export const CHARACTER: CommandSpec = {
   name: "character",
-  about: "List, switch, create or delete characters",
+  about: "List, switch, create, or delete characters",
   options: [
     { long: "json", help: "Output raw JSON" },
   ],
   commands: [
-    { name: "use", about: "Talk to another character", args: [{ ...NAME, completes: "characters" }], run: choose },
-    { name: "info", about: "Describe the character you're talking to", options: [{ long: "json", help: "Output raw JSON" }], run: info },
-    { name: "new", about: "Create a character", more: "Its prompt comes from the [[prompt]] list in config.toml.", args: [NAME], run: create },
+    { name: "use", about: "Set the active character", args: [{ ...NAME, completes: "characters" }], run: choose },
+    { name: "info", about: "Show details for the active character", options: [{ long: "json", help: "Output raw JSON" }], run: info },
+    { name: "new", about: "Create a character", more: "Prompt files are configured via [[prompt]] entries in config.toml.", args: [NAME], run: create },
     {
       name: "delete",
-      about: "Delete a character for good",
-      more: "This removes its workspace, config, threads, data and usage history. Add --export to save a copy first.",
+      about: "Permanently delete a character",
+      more: "Removes the character's workspace, config, threads, data, and usage history. Use --export to save a backup first.",
       args: [{ ...NAME, completes: "characters" }],
       options: [
-        { long: "export", value: "FILE", help: "Export the character to this file before deleting it" },
-        { long: "yes", short: "y", help: "Don't ask first" },
+        { long: "export", value: "FILE", help: "Export character archive to FILE before deleting" },
+        { long: "yes", short: "y", help: "Skip confirmation prompt" },
         { long: "json", help: "Output raw JSON" },
       ],
       run: remove,

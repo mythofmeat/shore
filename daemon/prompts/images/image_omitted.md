@@ -1,1 +1,1 @@
-[image omitted: {{image}} — {{reason}}]
+[image omitted: {{image}}: {{reason}}]

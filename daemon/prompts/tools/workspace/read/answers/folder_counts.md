@@ -1,1 +1,1 @@
-{{folders}}, {{files}}{{#if hidden}}; {{hidden}} hidden not shown, read them by path{{/if}}
+{{folders}}, {{files}}{{#if hidden}} ({{hidden}} hidden, read by path){{/if}}

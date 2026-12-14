@@ -75,7 +75,7 @@ describe("the image texts on each provider", () => {
     ]);
     const shipped = buildOpenAIMessages(request("openai", "gpt-5", messages)).at(-1) as { content: { type: string; text?: string }[] };
     expect(shipped.content.filter((part) => part.type === "text").map((part) => part.text)).toEqual([
-      "Images from tool look (tool_call_id: call_1):", "[image omitted: a tool result image — image/tiff is not a supported format]", "[image omitted: an attached image — image/tiff is not a supported format]", "and this?",
+      "Images from tool look (tool_call_id: call_1):", "[image omitted: a tool result image: image/tiff is not a supported format]", "[image omitted: an attached image: image/tiff is not a supported format]", "and this?",
     ]);
   });
 
@@ -150,7 +150,7 @@ describe("pictures left out of a request", () => {
     ]);
     expect(warnings).toEqual(["local/words-only does not accept images; 2 image(s) omitted from this request. Original images remain in conversation history."]);
     await wrapped.generate(request("openai", "words-only", messages));
-    expect(seen[1]?.messages[0]?.content[0]).toEqual({ type: "text", text: "[image omitted: an attached image — openai/words-only does not accept images]" });
+    expect(seen[1]?.messages[0]?.content[0]).toEqual({ type: "text", text: "[image omitted: an attached image: openai/words-only does not accept images]" });
   });
 });
 
@@ -187,7 +187,7 @@ describe("a tool's picture Shore no longer keeps", () => {
     expect(gone[0]?.text).toMatch(/^\(gone: [0-9a-f]{12}\.gif\)$/);
     useCharacterTexts((character) => character === "ada" ? texts : new Texts({ picture_gone: "nowhere.md" }, cache));
     expect(characterTexts("ada").render("picture_gone", { name: "x.gif" })).toBe("(gone: x.gif)");
-    expect(characterTexts("bo").render("picture_gone", { name: "x.gif" })).toBe("[image omitted: x.gif — no longer cached]");
+    expect(characterTexts("bo").render("picture_gone", { name: "x.gif" })).toBe("[image omitted: x.gif, no longer cached]");
   });
 });
 
@@ -196,5 +196,5 @@ test("a request built with texts carries them to its provider, and one built wit
   const { request: built } = buildRequestWithResolvedKey({ sdk: "openai", model_id: "gpt-5", provider_key: "openai" } as Parameters<typeof buildRequestWithResolvedKey>[0], "sk", { texts, messages: [], replay: "all" });
   expect(built.texts).toBe(texts);
   expect(requestTexts(built)).toBe(texts);
-  expect(requestTexts({}).wording("image_omitted")).toBe("[image omitted: {{image}} — {{reason}}]");
+  expect(requestTexts({}).wording("image_omitted")).toBe("[image omitted: {{image}}: {{reason}}]");
 });

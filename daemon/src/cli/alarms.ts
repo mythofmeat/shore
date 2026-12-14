@@ -26,7 +26,7 @@ export function alarmFacts(alarm: AlarmView): string {
 
 export function alarmList(screen: Screen, data: AlarmListing): string {
   const heading = section(screen, "alarms", data.character);
-  if (data.alarms.length === 0) return `${heading}${empty(screen, `none, so ${data.character} only works while you're there`)}`;
+  if (data.alarms.length === 0) return `${heading}${empty(screen, "no alarms scheduled")}`;
   const rows = new Rows();
   for (const alarm of data.alarms) rows.add(`#${String(alarm.id)}`, alarmFacts(alarm), { note: firstLine(alarm.note), tone: alarm.failed === undefined && alarm.wake_failed === undefined ? "plain" : "warn" });
   return `${heading}${rows.drawn(screen)}`;
@@ -85,22 +85,22 @@ function edited(invocation: Invocation): OperationInput<"edit_project"> {
 }
 
 const JSON_OPTION = { long: "json", help: "Output raw JSON", inherited: true };
-const PROJECT = { name: "ID", help: "The project's id, as `shore project` lists it", completes: "projects" } as const;
-const FOLDER = { long: "folder", value: "FOLDER", help: "The folder it's listed in, to keep a long list tidy", completes: "project-folders" } as const;
-const INSTRUCTIONS = { long: "instructions", value: "TEXT", help: "What every thread in the project is told, in the system prompt" };
-const MODEL = { long: "model", value: "MODEL", help: "A chat model for every thread in the project that hasn't one of its own", completes: "models" } as const;
-const FILE = { long: "file", value: "FILE", repeats: true, help: "A file every thread in the project sees: a workspace path, a [[link]], or a command starting with !; repeat for more", completes: "workspace-files" } as const;
+const PROJECT = { name: "ID", help: "Project ID from `shore project`", completes: "projects" } as const;
+const FOLDER = { long: "folder", value: "FOLDER", help: "Folder name for grouping projects", completes: "project-folders" } as const;
+const INSTRUCTIONS = { long: "instructions", value: "TEXT", help: "Instructions appended to the system prompt for all threads in this project" };
+const MODEL = { long: "model", value: "MODEL", help: "Default chat model for threads in this project without a thread override", completes: "models" } as const;
+const FILE = { long: "file", value: "FILE", repeats: true, help: "File added to every thread in this project (workspace path, [[link]], or !command; repeatable)", completes: "workspace-files" } as const;
 
 export const ALARM: CommandSpec = {
   name: "alarm",
-  about: "List the alarms the character has set, or cancel one",
-  more: "When an alarm goes off, the character wakes in a new thread of its own.",
+  about: "List or cancel scheduled alarms",
+  more: "When an alarm fires, the character wakes in a new thread.",
   options: [JSON_OPTION],
   commands: [
     {
       name: "cancel",
       about: "Cancel an alarm",
-      args: [{ name: "ID", help: "The alarm's number, as `shore alarm` lists it", check: wholeNumber(U32_MAX) }],
+      args: [{ name: "ID", help: "Alarm ID from `shore alarm`", check: wholeNumber(U32_MAX) }],
       run: shown("cancel_alarm", (invocation) => ({ id: Number(text(invocation, "id") ?? "0") }), alarmList),
     },
   ],
@@ -109,15 +109,15 @@ export const ALARM: CommandSpec = {
 
 export const PROJECT_COMMAND: CommandSpec = {
   name: "project",
-  about: "List projects, start one, or change one",
-  more: "A project's instructions and files are added to every thread in it.",
+  about: "List, create, or update projects",
+  more: "Project instructions and files are included in every thread assigned to the project.",
   options: [JSON_OPTION],
   commands: [
     {
       name: "new",
-      about: "Start a project",
+      about: "Create a project",
       examples: ["shore project new 'Album club' --instructions 'One album a week.' --file album-club/so-far.md"],
-      args: [{ name: "NAME", help: "The project's name" }],
+      args: [{ name: "NAME", help: "Project name" }],
       options: [FOLDER, INSTRUCTIONS, FILE, MODEL],
       run: shown("create_project", (invocation) => ({
         name: text(invocation, "name") ?? "",
@@ -129,37 +129,37 @@ export const PROJECT_COMMAND: CommandSpec = {
     },
     {
       name: "set",
-      about: "Rename a project, move it to a folder, change its instructions, files or model, or archive it",
-      more: "Archiving a project leaves its threads as they are. A thread with a model of its own keeps it whatever the project's is.",
+      about: "Update a project's name, folder, instructions, files, model, or archive status",
+      more: "Archiving a project does not archive its threads. Thread-level model overrides take precedence over the project model.",
       examples: ["shore project set album-club --file album-club/so-far.md --file album-club/rules.md", "shore project set album-club --model anthropic:claude-fable-5-2", "shore project set album-club --archive"],
       args: [PROJECT],
       options: [
-        { long: "name", value: "NAME", help: "Its new name" },
-        ...clearable(FOLDER, "Take it out of its folder"),
-        ...clearable(INSTRUCTIONS, "Clear the instructions"),
-        ...clearable({ ...FILE, help: "A file to replace the ones it has; repeat for more" }, "Clear the files", "no-files"),
-        ...clearable(MODEL, "Go back to the character's default model"),
-        ...toggle("archive", "Archive it", "Bring it back from the archive"),
+        { long: "name", value: "NAME", help: "New project name" },
+        ...clearable(FOLDER, "Remove from folder"),
+        ...clearable(INSTRUCTIONS, "Clear project instructions"),
+        ...clearable({ ...FILE, help: "Replace project files (repeatable)" }, "Clear project files", "no-files"),
+        ...clearable(MODEL, "Reset to character default model"),
+        ...toggle("archive", "Archive project", "Unarchive project"),
       ],
       run: shown("edit_project", edited, projectList),
     },
     {
       name: "folder",
-      about: "Rename a folder of projects, or take its projects out of it",
+      about: "Rename or remove a project folder",
       commands: [
         {
           name: "rename",
           about: "Rename a folder",
-          more: "The name of another folder puts the two together.",
+          more: "Renaming to an existing folder name merges both folders.",
           examples: ["shore project folder rename rp roleplay"],
-          args: [{ name: "FOLDER", help: "The folder's name", completes: "project-folders" }, { name: "NAME", help: "Its new name" }],
+          args: [{ name: "FOLDER", help: "Current folder name", completes: "project-folders" }, { name: "NAME", help: "New folder name" }],
           run: shown("rename_project_folder", (invocation) => ({ from: text(invocation, "folder") ?? "", to: text(invocation, "name") ?? "" }), projectList),
         },
         {
           name: "remove",
-          about: "Take every project out of a folder",
-          more: "The projects stay as they are, in no folder.",
-          args: [{ name: "FOLDER", help: "The folder's name", completes: "project-folders" }],
+          about: "Remove a folder and unassign its projects",
+          more: "Projects are kept but no longer assigned to a folder.",
+          args: [{ name: "FOLDER", help: "Folder name", completes: "project-folders" }],
           run: shown("rename_project_folder", (invocation) => ({ from: text(invocation, "folder") ?? "", to: null }), projectList),
         },
       ],

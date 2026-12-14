@@ -31,7 +31,7 @@ function isPictureUpload(upload: Pick<ImageUpload, "mime_type">): boolean {
 function attachmentProblem(file: Pick<File, "type" | "size">): string | undefined {
   const picture = IMAGE_TYPES.includes(file.type);
   const limit = picture ? MAX_PICTURE_BYTES : MAX_ATTACHMENT_BYTES;
-  return file.size > limit ? `Choose ${picture ? "pictures" : "files"} no larger than ${String(limit / 1024 / 1024)} MiB` : undefined;
+  return file.size > limit ? `${picture ? "Images" : "Files"} must be at most ${String(limit / 1024 / 1024)} MiB` : undefined;
 }
 
 async function readAttachment(file: File): Promise<ImageUpload> {
@@ -39,8 +39,8 @@ async function readAttachment(file: File): Promise<ImageUpload> {
   if (problem !== undefined) throw new Error(problem);
   const data = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => typeof reader.result === "string" ? resolve(reader.result.split(",")[1] ?? "") : reject(new Error(`Couldn’t read ${file.name}`));
-    reader.onerror = () => reject(new Error(`Couldn’t read ${file.name}`));
+    reader.onload = () => typeof reader.result === "string" ? resolve(reader.result.split(",")[1] ?? "") : reject(new Error(`Failed to read ${file.name}`));
+    reader.onerror = () => reject(new Error(`Failed to read ${file.name}`));
     reader.readAsDataURL(file);
   });
   return imageUpload(file, data);
@@ -97,7 +97,7 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
   useEffect(() => {
     if (!vim || VimEditor !== undefined || vimFailed) return;
     let alive = true;
-    vimEditorModule.load().then((module) => { vimEditorModule.loaded = module.default; if (alive) setVimEditor(() => module.default); }, (error: unknown) => { if (alive) { setVimFailed(true); toasts.show(`Vim mode couldn’t load: ${errorText(error)}`, "error"); } });
+    vimEditorModule.load().then((module) => { vimEditorModule.loaded = module.default; if (alive) setVimEditor(() => module.default); }, (error: unknown) => { if (alive) { setVimFailed(true); toasts.show(`Failed to load Vim mode: ${errorText(error)}`, "error"); } });
     return () => { alive = false; };
   }, [vim, VimEditor, vimFailed]);
   const quoted = useRef(false);
@@ -130,7 +130,7 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
   const attach = async (list: readonly File[]) => {
     if (list.length === 0) return;
     try {
-      if (list.length + current.current.images.length > MAX_ATTACHMENTS) throw new Error(`Attach at most ${String(MAX_ATTACHMENTS)} files`);
+      if (list.length + current.current.images.length > MAX_ATTACHMENTS) throw new Error(`Maximum ${String(MAX_ATTACHMENTS)} attachments allowed`);
       const added = await Promise.all(list.map(readAttachment));
       const value = store.current ?? current.current;
       const images = [...value.images, ...added];
@@ -153,14 +153,14 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
   const sendHere = async () => {
     const submitted = current.current;
     if (!sendable(submitted)) return;
-    if (streaming) { toasts.show("Wait for the reply to finish, or stop it, before sending again.", "error"); return; }
+    if (streaming) { toasts.show("Wait for the current response to finish or stop it before sending.", "error"); return; }
     const connection = workspace.connection;
     const unchanged = () => {
       const selected = workspace.getSnapshot();
       const synced = connection.selection;
       return connection.status === "ready" && selected.opening === null && selected.character === state.character && selected.thread === state.thread && synced.character === state.character && synced.thread === state.thread;
     };
-    if (!unchanged()) { toasts.show("The thread changed before sending. Your draft was kept.", "error"); return; }
+    if (!unchanged()) { toasts.show("Thread changed before sending. Your draft was preserved.", "error"); return; }
     if (!attachmentsFit(submitted)) return;
     workspace.closeSegment();
     const rid = randomUUID();
@@ -175,7 +175,7 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
     submitting.current = true;
     try {
       await store.send(rid, submitted).catch((error: unknown) => { kept = false; setUnsaved(true); workspace.report(error); });
-      if (!unchanged()) { await restore("The thread changed before sending. Your draft was kept."); return; }
+      if (!unchanged()) { await restore("Thread changed before sending. Your draft was preserved."); return; }
       finished = conversation.submit("message", { stream: streamReplies(), text: submitted.text, image_data: submitted.images }, { rid, accepted: () => {
         accepted = true;
         void forgetSending(rid).catch(() => {});
@@ -185,10 +185,10 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
       const result = await finished;
       if (result.outcome === "completed" || accepted) {
         await forgetSending(rid).catch(() => {});
-        if (accepted && result.outcome === "failed") toasts.show(result.error?.message ?? "The reply failed.", "error");
+        if (accepted && result.outcome === "failed") toasts.show(result.error?.message ?? "Response failed.", "error");
         return;
       }
-      await restore(result.outcome === "cancelled" ? undefined : result.error?.message ?? `The message wasn’t sent (${result.outcome}). Your draft was restored.`);
+      await restore(result.outcome === "cancelled" ? undefined : result.error?.message ?? `Message not sent (${result.outcome}). Draft restored.`);
     } catch (error) {
       if (accepted) return;
       if (error instanceof InterruptedRequestError) { handOverSending(rid); return; }
@@ -250,7 +250,7 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
         <IconButton icon="attach" label="Attach files" disabled={!loaded} onClick={() => files.current?.click()} />
         <input ref={files} type="file" multiple hidden onChange={(event) => { const list = [...(event.target.files ?? [])]; event.target.value = ""; void attach(list); }} />
         {fresh ? <NewThreadChips state={state} character={character} project={project} /> : <><ModelChip state={state} /><EffortChip state={state} /></>}
-        <span className="composer-status">{unsaved ? "Draft not saved in this browser" : ""}</span>
+        <span className="composer-status">{unsaved ? "Draft not saved locally" : ""}</span>
         {streaming ? <button type="button" className="stop" disabled={stopping} onClick={() => { setStopping(true); conversation.cancel(); }}>{stopping ? <><span className="spinner chip-spinner" aria-hidden="true" />Stopping…</> : <><Icon name="stop" size={14} />Stop</>}</button>
           : <button type="button" className="send" aria-label="Send" title={halted ? "Shore is stopped" : "Send"} disabled={empty || !ready} onClick={() => void send()}><Icon name="send" /></button>}
       </div>

@@ -27,7 +27,7 @@ export function threadContext(
 ): ThreadContext {
   const registry = deps.threads;
   if (registry === undefined) {
-    throw internalError("thread commands need a character registry, and this one has none");
+    throw internalError("Thread commands require a character registry");
   }
   return {
     registry,

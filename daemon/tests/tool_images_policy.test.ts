@@ -71,7 +71,7 @@ test("sound and video the model doesn't take are told in their place before a re
   const { wrapped, seen } = world([]);
   const heard = request([{ role: "user", content: [{ type: "media", source: { type: "base64", media_type: "audio/wav", data: "UklG" } }] }]);
   await wrapped.generate(heard);
-  expect(seen.calls[0]?.messages).toEqual([{ role: "user", content: [{ type: "text", text: "[sound omitted: audio/wav — local/m does not accept it]" }] }]);
+  expect(seen.calls[0]?.messages).toEqual([{ role: "user", content: [{ type: "text", text: "[audio omitted: audio/wav, local/m does not accept it]" }] }]);
   const taken = { ...heard, media: mediaSupportFor("gemini", "gemini-3-flash") };
   await wrapped.generate(taken);
   expect(seen.calls[1]).toBe(taken);

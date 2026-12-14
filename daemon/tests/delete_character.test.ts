@@ -120,7 +120,7 @@ describe("deleting a character", () => {
         confirm: "ada",
         archive: join(dirs.runtime, "no", "such", "dir", "ada.tar"),
       })),
-    ).toThrow("The folder for the export does not exist");
+    ).toThrow("Export directory does not exist");
     expect(existsSync(join(dirs.workspace as string, "ada"))).toBe(true);
   });
 });

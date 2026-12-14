@@ -36,7 +36,7 @@ async function asked(argv: string[], input?: string): Promise<[SelfCommand, Reco
 }
 
 test("shore self works only in a shell Shore started for a command", async () => {
-  const outside = "error: shore self works only in a character's shell while Shore runs one of its commands (SHORE_TURN is not set)\n";
+  const outside = "error: shore self can only be run inside a character command shell (SHORE_TURN is not set)\n";
   expect(await shore(["self", "alarm", "list"], {})).toEqual({ code: 1, stdout: "", stderr: outside });
   expect(await shore(["self", "alarm", "list"], { [SELF_TURN_VAR]: "" })).toEqual({ code: 1, stdout: "", stderr: outside });
 });
@@ -53,19 +53,19 @@ test("a turn that has ended, a Shore that refuses and one that can't be reached 
   const ended = turn();
   ended.close();
   expect(await shore(["self", "alarm", "list"], ended.env)).toEqual({
-    code: 1, stdout: "", stderr: "error: the command that started this shell has finished, so Shore takes no more from it\n",
+    code: 1, stdout: "", stderr: "error: parent command has already exited; Shore is no longer accepting requests from this shell\n",
   });
   const refusing = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response(null, { status: 500 }) });
   servers.push(refusing);
   expect(await shore(["self", "alarm", "list"], { [SELF_TURN_VAR]: `http://127.0.0.1:${String(refusing.port)}/turn` })).toEqual({
-    code: 1, stdout: "", stderr: "error: shore refused the request (500)\n",
+    code: 1, stdout: "", stderr: "error: shore rejected request (HTTP 500)\n",
   });
   const gone = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response(null) });
   const port = gone.port;
   await gone.stop(true);
   const unreachable = await shore(["self", "alarm", "list"], { [SELF_TURN_VAR]: `http://127.0.0.1:${String(port)}/turn` });
   expect(unreachable.code).toBe(1);
-  expect(unreachable.stderr).toStartWith("error: could not reach Shore at SHORE_TURN: ");
+  expect(unreachable.stderr).toStartWith("error: failed to reach Shore at SHORE_TURN: ");
   expect(unreachable.stderr.slice("error: ".length)).not.toContain("Error");
 });
 

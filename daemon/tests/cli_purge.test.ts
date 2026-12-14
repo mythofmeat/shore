@@ -38,14 +38,14 @@ test("a purge says what went from each thread, what else went, what it left, whi
     'Purged 2 messages from "main"',
     'Purged 3 messages from "wakes"',
     'Purged 1 message from segment 2 of "garden"',
-    "Purged 1 message it posted in other threads",
+    "Purged 1 message cross-posted in other threads",
     "Also removed 1 model session, 12 captured calls, 1 commit",
-    "Pushed, so left in place · the command under each takes it off the remote",
+    "Pushed commits left in place · run the command under each to revert on remote",
     `/workspace/ada/notes refs/remotes/origin/main ${"a".repeat(12)}..${"b".repeat(12)}`,
     `git -C /workspace/ada/notes push --force-with-lease=refs/heads/main:${"b".repeat(40)} origin ${"a".repeat(40)}:refs/heads/main`,
-    "Later turns that read it",
-    "main 12:21 m_9 bash, quotes purged words",
-    "Handovers written since · they may still tell of what was purged",
+    "Subsequent turns referencing purged messages",
+    "main 12:21 m_9 bash, quotes purged text",
+    "Subsequent handovers · may still reference purged messages",
     "main shore -t main handover --segment 3 --edit",
   ]);
 });
@@ -57,7 +57,7 @@ test("a purge that took only what was asked says just that, and a branch that mo
   expect((await asked(moved, ["msg", "purge", "-1"])).shown.map((line) => line.replace(/^─+ (.+?) ─*$/, "$1"))).toEqual([
     'Purged 2 messages from "main"',
     "Also removed 1 model session",
-    "Changed since, so left in place",
+    "Modified commits left in place",
     `/workspace/ada/notes refs/heads/dev ${"c".repeat(12)}..${"d".repeat(12)}`,
   ]);
 });

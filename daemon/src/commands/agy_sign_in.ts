@@ -55,33 +55,33 @@ export async function testAgySignIn(provider: string, now: number): Promise<Oper
   return { provider, credential: AGY_CREDENTIAL, ok: standing === "works", standing, detail: detail ?? "signed in", model_count: null };
 }
 
-export const AGY_SIGN_IN_STEPS = "Open this link, sign in to the Google account agy should use, and paste back the code the page shows, or the address of the page you land on";
+export const AGY_SIGN_IN_STEPS = "Open this URL, sign in to the Google account for agy, and paste the authorization code or callback URL.";
 
 export async function startAgyLogin(provider: string, now: number): Promise<OperationResult<"start_sign_in">> {
   const { pending } = await beginSignIn(OWN_SIGN_IN_PROVIDER, AGY_CREDENTIAL, async () => ({ flow: await startAgySignIn(), detail: null }), () => {}, now).catch((e: unknown) => {
-    throw providerError(`Couldn't start signing in: ${describeError(e)}`);
+    throw providerError(`Failed to start sign-in: ${describeError(e)}`);
   });
   return { provider, credential: AGY_CREDENTIAL, url: pending.flow.url, expires_at: toRfc3339(pending.expiresAt), message: AGY_SIGN_IN_STEPS };
 }
 
 export async function finishAgyLogin(provider: string, pasted: string, now: number): Promise<string> {
   if (pendingSignIn(OWN_SIGN_IN_PROVIDER, AGY_CREDENTIAL) === undefined) {
-    throw notFound(`no sign-in is waiting for ${provider}; it may have timed out. Start again with \`${agySignInCommand(provider)}\``);
+    throw notFound(`No pending sign-in for ${provider}; it may have timed out. Run \`${agySignInCommand(provider)}\` to start again.`);
   }
   const code = pasted.trim();
-  if (code === "" || /\s/.test(code)) throw invalidRequest("paste the code the page shows, or the whole address of the page you land on, as one line");
+  if (code === "" || /\s/.test(code)) throw invalidRequest("Invalid input: paste the authorization code or full callback URL on a single line.");
   const taken = required(takeSignIn(OWN_SIGN_IN_PROVIDER, AGY_CREDENTIAL));
   try {
     await taken.flow.submit(code, "");
   } catch (e) {
-    throw providerError(`agy didn't take that code (${describeError(e)}), and nothing changed. A code works once and soon expires, so sign in again`);
+    throw providerError(`agy rejected the authorization code (${describeError(e)}); no changes made. Codes are single-use and expire quickly; start sign-in again.`);
   }
   await refreshAgyAccount(0, now);
   const { standing, detail } = agyCredential(provider);
-  return standing === "works" || standing === "over_quota" ? `Signed ${provider} in to Google` : `agy took the code, but Shore could not confirm the sign-in: ${detail ?? "agy's account was not read"}`;
+  return standing === "works" || standing === "over_quota" ? `Signed ${provider} in to Google` : `agy accepted the code, but Shore could not verify the sign-in: ${detail ?? "failed to read agy account"}`;
 }
 
 export function cancelAgyLogin(provider: string): OperationResult<"cancel_sign_in"> {
   const ended = cancelSignIn(OWN_SIGN_IN_PROVIDER, AGY_CREDENTIAL);
-  return { provider, credential: AGY_CREDENTIAL, message: ended ? `Stopped signing ${provider} in; nothing changed` : `No sign-in was waiting for ${provider}` };
+  return { provider, credential: AGY_CREDENTIAL, message: ended ? `Cancelled sign-in for ${provider}; no changes made` : `No pending sign-in for ${provider}` };
 }

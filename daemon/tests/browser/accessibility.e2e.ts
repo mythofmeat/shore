@@ -49,7 +49,7 @@ for (const theme of ["default", "fog"]) {
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Thread options" }).click();
     await page.getByRole("menuitem", { name: "Compact…" }).click();
-    const compacting = page.getByRole("dialog", { name: "Compact this thread" });
+    const compacting = page.getByRole("dialog", { name: "Compact thread" });
     await expect(compacting.locator(".context-limit-list")).toBeVisible();
     await check("compact dialog");
     await compacting.getByLabel("Turns to keep").fill("0");

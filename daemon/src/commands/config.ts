@@ -274,7 +274,7 @@ function restoreConfigFile(file: string, before: string, existed: boolean): void
     else rmSync(file, { force: true });
   } catch (e) {
     throw internalError(
-      `${file} was left holding a rejected edit: restoring it failed: ${(e as Error).message}`,
+      `Failed to restore ${file} after rejecting invalid edit: ${(e as Error).message}`,
     );
   }
 }

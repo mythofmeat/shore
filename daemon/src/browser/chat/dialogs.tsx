@@ -40,16 +40,16 @@ function TakeForm({ close, busy, error }: { close: () => void; busy: boolean; er
   const [tags, setTags] = useState<readonly string[]>([]);
   useEffect(() => { void replyMarks.loadTags().catch(() => {}); }, []);
   const offered = replyMarks.tags("dislike");
-  return <Form title="Another take" close={close} busy={busy} error={error} action="Ask for another take" submit={() => {
+  return <Form title="Another take" close={close} busy={busy} error={error} action="Generate another take" submit={() => {
     close();
     void conversation.regenerate({ anotherTake: true, reason: text, tags }, streamReplies()).catch((failure: unknown) => toasts.show(errorText(failure), "error"));
   }}>
-    <p className="form-text">The new response sees the earlier ones and is asked for something different. If you say why the shown one missed, it’s marked as disliked.</p>
-    <p className="form-hint">To regenerate without the earlier ones, use the arrow after the last response.</p>
+    <p className="form-text">Generates a new response while showing previous attempts so the model avoids repeating them. Providing feedback marks the current response as disliked.</p>
+    <p className="form-hint">To regenerate from scratch without previous attempts, use the next arrow below the last response.</p>
     {offered.length === 0 ? null : <div className="mark-tags" role="group" aria-label="Reasons">
       {offered.map((tag) => <button key={tag} type="button" className={`mark-tag ${tags.includes(tag) ? "on" : ""}`} aria-pressed={tags.includes(tag)} onClick={() => setTags(tags.includes(tag) ? tags.filter((item) => item !== tag) : [...tags, tag])}>{tag}</button>)}
     </div>}
-    <label className="field"><span>Why the shown response missed <span className="muted">(optional)</span></span><textarea className="input textarea" data-autofocus rows={4} value={text} onChange={(event) => setText(event.target.value)} /></label>
+    <label className="field"><span>Feedback on current response <span className="muted">(optional)</span></span><textarea className="input textarea" data-autofocus rows={4} value={text} onChange={(event) => setText(event.target.value)} /></label>
   </Form>;
 }
 
@@ -79,7 +79,7 @@ export function ConversationDialogs({ dialog, state, close }: { dialog: Conversa
   const compacting = useCompacting({ character: state.character, thread: state.thread });
   const label = thread === undefined ? state.thread ?? "" : threadLabel(thread);
   switch (dialog) {
-    case "compact": return <Form title="Compact this thread" close={close} busy={busy} error={error} action="Compact" disabled={replying || compacting || state.status !== "ready"} submit={() => {
+    case "compact": return <Form title="Compact thread" close={close} busy={busy} error={error} action="Compact" disabled={replying || compacting || state.status !== "ready"} submit={() => {
       close();
       void compactInBackground(state, label, async () => {
         const focus = text.trim();
@@ -89,8 +89,8 @@ export function ConversationDialogs({ dialog, state, close }: { dialog: Conversa
       });
     }}>
       <ContextLimits state={state} />
-      <p className="form-text">{state.character} reads the thread and writes a handover, which can take a minute. The older turns then move into a segment you can open from the top of the thread, and the thread opens with the handover instead. You can edit it there. A reply you haven’t read stays, with everything after it.</p>
-      <label className="field"><span>Focus <span className="muted">(optional)</span></span><textarea className="input textarea" rows={2} placeholder="What the handover should make sure to cover" value={text} onChange={(event) => setText(event.target.value)} /></label>
+      <p className="form-text">{state.character} will summarize the thread into a handover (this may take a minute). Older turns move into a segment accessible at the top of the thread, replaced in context by an editable handover. Unread replies and subsequent turns are preserved.</p>
+      <label className="field"><span>Focus <span className="muted">(optional)</span></span><textarea className="input textarea" rows={2} placeholder="Topics or details the handover should emphasize" value={text} onChange={(event) => setText(event.target.value)} /></label>
       <label className="field"><span>Turns to keep <span className="muted">(optional)</span></span><input className="input" inputMode="numeric" placeholder="Configured default" value={turns} onChange={(event) => setTurns(event.target.value.replace(/\D/g, ""))} /></label>
     </Form>;
     case "take": return <TakeForm close={close} busy={busy} error={error} />;
@@ -98,7 +98,7 @@ export function ConversationDialogs({ dialog, state, close }: { dialog: Conversa
       await workspace.actions.run("inject_system", { text: text.trim() }); return undefined;
     })}>
       <label className="field"><span>Message</span><textarea className="input textarea" data-autofocus rows={4} value={text} onChange={(event) => setText(event.target.value)} /></label>
-      <p className="form-hint">Added to the thread as a system instruction without asking for a reply.</p>
+      <p className="form-hint">Appends a system message to the thread without triggering a reply.</p>
     </Form>;
   }
 }

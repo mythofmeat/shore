@@ -19,11 +19,11 @@ export function askPurge(request: PurgeRequest): void {
   dispatchEvent(new CustomEvent<PurgeRequest>(PURGE_EVENT, { detail: request }));
 }
 
-const LEFT_BEHIND = "what it posted in other threads, the commits it made that weren't pushed, the model sessions that held it, Claude Code's files for them, the calls captured from then on in its thread, sent pictures nothing else shows, and its lines in the chat log database. Freed space is wiped, and this can't be undone.";
+const LEFT_BEHIND = "cross-thread posts, unpushed commits, model sessions, Claude Code session files, subsequent captured calls in this thread, unreferenced images, and chat log database entries. Freed space is wiped and cannot be undone.";
 
 const ASKED: Readonly<Record<Exclude<PurgeRequest["kind"], "rollback" | "segment">, { title: string; text: string }>> = {
-  reply: { title: "Purge this reply?", text: `The reply goes with its tool calls and everything it left behind: ${LEFT_BEHIND}` },
-  message: { title: "Purge your message and the replies to it?", text: `Your message goes with the replies to it, up to your next message, and everything they left behind: ${LEFT_BEHIND}` },
+  reply: { title: "Purge this reply?", text: `Permanently deletes this reply, its tool calls, and all associated data: ${LEFT_BEHIND}` },
+  message: { title: "Purge this message and its replies?", text: `Permanently deletes your message, all replies up to your next message, and all associated data: ${LEFT_BEHIND}` },
 };
 
 const REMOVED: readonly (readonly [keyof Omit<Purged["removed"], "messages">, string, string])[] = [
@@ -35,7 +35,7 @@ const REMOVED: readonly (readonly [keyof Omit<Purged["removed"], "messages">, st
   ["commits", "commit", "commits"],
 ];
 
-const MATCHED: Readonly<Record<PurgeReader["matched"], string>> = { id: "names a purged message", time: "looked at the purged time", text: "quotes purged words" };
+const MATCHED: Readonly<Record<PurgeReader["matched"], string>> = { id: "referenced a purged message ID", time: "queried the purged time range", text: "quoted purged text" };
 
 function many(count: number, one: string, more: string): string {
   return `${String(count)} ${count === 1 ? one : more}`;
@@ -43,7 +43,7 @@ function many(count: number, one: string, more: string): string {
 
 function RollbackFields({ value, change }: { value: string; change: (value: string) => void }) {
   return <>
-    <p className="form-text">{`Every reply and wake that began at or after this time goes, in every thread and compacted segment, with your messages among them and everything they left behind: ${LEFT_BEHIND}`}</p>
+    <p className="form-text">{`Permanently deletes every reply, wake, and user message from this timestamp onward across all threads and compacted segments, along with all associated data: ${LEFT_BEHIND}`}</p>
     <label className="field"><span>From</span><input className="input" type="datetime-local" data-autofocus value={value} onChange={(event) => change(event.target.value)} /></label>
   </>;
 }
@@ -66,10 +66,10 @@ function PurgeForm({ request, close, done }: { request: PurgeRequest; close: () 
     })();
   };
   const rollback = request.kind === "rollback";
-  const title = rollback ? "Roll back to a time" : request.kind === "segment" ? `Purge segment ${String(request.index)}?` : ASKED[request.kind].title;
+  const title = rollback ? "Roll back to timestamp" : request.kind === "segment" ? `Purge segment ${String(request.index)}?` : ASKED[request.kind].title;
   return <Form title={title} close={close} submit={submit} busy={busy} error={error} action={rollback ? "Roll back" : "Purge"} danger disabled={rollback && Number.isNaN(Date.parse(since))}>
     {rollback ? <RollbackFields value={since} change={setSince} />
-      : <p className="form-text">{request.kind === "segment" ? `Every message in it goes, with everything they left behind: ${LEFT_BEHIND} The segment stays in the list, empty, without its handover and excluded from search.` : ASKED[request.kind].text}</p>}
+      : <p className="form-text">{request.kind === "segment" ? `Permanently deletes all messages in this segment and all associated data: ${LEFT_BEHIND} The segment remains in the list as empty, without a handover, and excluded from search.` : ASKED[request.kind].text}</p>}
   </Form>;
 }
 
@@ -84,7 +84,7 @@ function CommitRow({ commit }: { commit: PurgeCommit }) {
 function PurgedDialog({ result, close }: { result: Purged; close: () => void }) {
   const lines = result.threads.filter((each) => each.deleted.length > 0).map((each) => `${many(each.deleted.length, "message", "messages")} from ${each.segment === null ? `“${each.thread}”` : `segment ${String(each.segment)} of “${each.thread}”`}`);
   const elsewhere = result.removed.messages - result.threads.reduce((sum, each) => sum + each.deleted.length, 0);
-  if (elsewhere > 0) lines.push(`${many(elsewhere, "message", "messages")} it posted in other threads`);
+  if (elsewhere > 0) lines.push(`${many(elsewhere, "message", "messages")} posted in other threads`);
   const also = REMOVED.filter(([key]) => result.removed[key] > 0).map(([key, one, more]) => many(result.removed[key], one, more));
   const open = (thread: string) => { close(); perform(() => workspace.openThread(thread)); };
   return <Dialog title="Purged" close={close} wide footer={<button type="button" className="button primary" data-autofocus onClick={close}>Done</button>}>
@@ -92,24 +92,24 @@ function PurgedDialog({ result, close }: { result: Purged; close: () => void }) 
       <ul className="purge-list">{lines.map((line) => <li key={line}>{line}</li>)}</ul>
       {also.length === 0 ? null : <p className="form-text">Also removed {also.join(", ")}.</p>}
       {result.pushed.length === 0 ? null : <section aria-label="Pushed commits">
-        <h3 className="purge-heading">Pushed, so left in place</h3>
-        <p className="form-text">The command under each takes it back off the remote.</p>
+        <h3 className="purge-heading">Pushed commits (left in place)</h3>
+        <p className="form-text">Run the command below each entry to revert it on the remote.</p>
         <ul className="purge-list">{result.pushed.map((commit) => <CommitRow key={`${commit.repo} ${commit.ref}`} commit={commit} />)}</ul>
       </section>}
-      {result.moved.length === 0 ? null : <section aria-label="Changed branches">
-        <h3 className="purge-heading">Changed since, so left in place</h3>
+      {result.moved.length === 0 ? null : <section aria-label="Modified branches">
+        <h3 className="purge-heading">Modified branches (left in place)</h3>
         <ul className="purge-list">{result.moved.map((commit) => <CommitRow key={`${commit.repo} ${commit.ref}`} commit={commit} />)}</ul>
       </section>}
-      {result.readers.length === 0 ? null : <section aria-label="Later turns that read it">
-        <h3 className="purge-heading">Later turns that read it</h3>
-        <p className="form-text">These may still carry some of what was purged.</p>
+      {result.readers.length === 0 ? null : <section aria-label="Subsequent turns that read purged content">
+        <h3 className="purge-heading">Subsequent turns that read purged content</h3>
+        <p className="form-text">These turns may still reference purged content.</p>
         <ul className="purge-list">{result.readers.map((reader) => <li key={`${reader.thread} ${reader.msg_id} ${reader.tool}`}>
           <button type="button" className="link-button" onClick={() => open(reader.thread)}>“{reader.thread}”</button> · <time dateTime={reader.at}>{timeLabel(reader.at)}</time> · {reader.tool}, {MATCHED[reader.matched]}
         </li>)}</ul>
       </section>}
-      {result.handovers.length === 0 ? null : <section aria-label="Handovers written since">
-        <h3 className="purge-heading">Handovers written since</h3>
-        <p className="form-text">These may still tell of what was purged. The latest can be edited at the top of its thread.</p>
+      {result.handovers.length === 0 ? null : <section aria-label="Subsequent handovers">
+        <h3 className="purge-heading">Subsequent handovers</h3>
+        <p className="form-text">These handovers may still mention purged content. The latest handover can be edited at the top of its thread.</p>
         <ul className="purge-list">{result.handovers.map(({ thread, segment }) => <li key={`${thread} ${String(segment)}`}>
           <button type="button" className="link-button" onClick={() => open(thread)}>“{thread}”</button> · segment {segment}
         </li>)}</ul>

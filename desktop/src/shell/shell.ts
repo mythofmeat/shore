@@ -8,12 +8,12 @@ const params = new URLSearchParams(location.search);
 
 function element<T extends HTMLElement = HTMLElement>(id: string): T {
   const found = document.getElementById(id);
-  if (found === null) throw new Error(`The page is missing #${id}`);
+  if (found === null) throw new Error(`Missing required element #${id}`);
   return found as T;
 }
 
 function bridge(): DesktopBridge {
-  if (window.shoreDesktop === undefined) throw new Error("The desktop bridge is unavailable");
+  if (window.shoreDesktop === undefined) throw new Error("Desktop bridge is unavailable");
   return window.shoreDesktop;
 }
 
@@ -48,12 +48,12 @@ function showConnecting(): void {
 
 function showUnreachable(): void {
   element("unreachable").hidden = false;
-  element("failure-title").textContent = params.get("title") ?? "Shore couldn't load";
+  element("failure-title").textContent = params.get("title") ?? "Failed to load Shore";
   element("failure-detail").textContent = params.get("detail") ?? "";
   element("failure-address").textContent = params.get("address") ?? "";
   const countdown = element("countdown");
   let remaining = Math.max(1, Number(params.get("retry")) || 5);
-  const render = () => { countdown.textContent = remaining > 0 ? `Trying again in ${String(remaining)} s` : "Trying again…"; };
+  const render = () => { countdown.textContent = remaining > 0 ? `Retrying in ${String(remaining)}s` : "Retrying…"; };
   const retry = () => { window.clearInterval(timer); remaining = 0; render(); bridge().retry(); };
   const timer = window.setInterval(() => { remaining -= 1; if (remaining > 0) render(); else retry(); }, 1000);
   render();

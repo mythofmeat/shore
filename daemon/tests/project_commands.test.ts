@@ -46,7 +46,7 @@ test("an edit sets and clears instructions, archives, and says the projects chan
   expect(archived.projects[0]?.archived).toBe(NOW);
   expect(told).toEqual(["projects", "projects", "projects"]);
 
-  expect(await refusal(() => editProject(ctx, { id: "garden", name: "Allotment" }))).toEqual(["invalid_request", "\"Garden\" is archived. Unarchive it to change it."]);
+  expect(await refusal(() => editProject(ctx, { id: "garden", name: "Allotment" }))).toEqual(["invalid_request", "\"Garden\" is archived. Unarchive it before editing."]);
   expect(await refusal(() => editProject(ctx, { id: "orchard", name: "Orchard" }))).toEqual(["not_found", expect.stringContaining("orchard")]);
   expect(await refusal(() => createProject(ctx, { name: "   " }))).toEqual(["invalid_request", expect.any(String)]);
   const broken = new Error("the disk is gone");
@@ -68,8 +68,8 @@ test("a project's folder is given when it is made, changed or cleared by an edit
   expect((await editProject(ctx, { id: "garden", folder: null })).projects.map((each) => each.folder)).toEqual(["Roleplay", undefined]);
   expect((await renameProjectFolder(ctx, { from: "roleplay" })).projects.map((each) => each.folder)).toEqual([undefined, undefined]);
   expect(told).toEqual(["projects", "projects", "projects", "projects", "projects", "projects"]);
-  expect(await refusal(() => renameProjectFolder(ctx, { from: "rp", to: "x" }))).toEqual(["not_found", "There is no folder \"rp\"."]);
-  expect(await refusal(() => editProject(ctx, { id: "garden", folder: "x".repeat(41) }))).toEqual(["invalid_request", "A folder's name can be at most 40 characters."]);
+  expect(await refusal(() => renameProjectFolder(ctx, { from: "rp", to: "x" }))).toEqual(["not_found", "Folder not found: \"rp\"."]);
+  expect(await refusal(() => editProject(ctx, { id: "garden", folder: "x".repeat(41) }))).toEqual(["invalid_request", "Folder name exceeds 40 characters."]);
   expect(told.length).toBe(6);
 });
 

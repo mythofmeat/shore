@@ -90,7 +90,7 @@ async function story(data: string, files: string[], instructions?: string): Prom
   await createThread(data, "frank", "story", NOW, { project: "story" });
 }
 
-const HEADER = "This thread is in the project Story.\n\nThe project's files follow: workspace files, and the output of commands. Changes show up here after a long pause in this thread, or after it compacts; commands run again then.";
+const HEADER = "This thread belongs to project \"Story\".\n\nPinned project files and command outputs are included below. Edits and fresh command output appear here after an idle refresh or thread compaction.";
 
 describe("a command in a project's files", () => {
   test("runs in the workspace as the thread's prompt is made, and what it printed is shown under the command, after the files before it", async () => {
@@ -125,9 +125,9 @@ describe("a command in a project's files", () => {
 
     const shown = await system();
     expect(shown).toContain("## $ echo half; exit 3\n\nhalf\n\n(Exited with status 3.)");
-    expect(shown).toContain("## $ true\n\n(The command printed nothing.)");
-    expect(shown).toContain("## $ kill -9 $$\n\n(It was killed before it finished.)");
-    expect(shown).toContain("## $ sleep 5\n\n(Stopped at its time limit of 1 second.)");
+    expect(shown).toContain("## $ true\n\n(No output.)");
+    expect(shown).toContain("## $ kill -9 $$\n\n(Killed before completion.)");
+    expect(shown).toContain("## $ sleep 5\n\n(Timed out after 1 second.)");
   });
 
   test("a time limit is said in the largest unit it is a whole number of, or in minutes, and in seconds under a minute", () => {
@@ -152,7 +152,7 @@ describe("a command in a project's files", () => {
       await story(dirs.data, ["!date"]);
       spyOn(CharacterWorkspace.prototype, "run").mockRejectedValue(new Error("no shell on this host"));
 
-      expect(await system()).toContain("## $ date\n\n(It couldn't be run: no shell on this host.)");
+      expect(await system()).toContain("## $ date\n\n(Failed to run: no shell on this host.)");
     });
   });
 
@@ -161,12 +161,12 @@ describe("a command in a project's files", () => {
     const printing = (bytes: number, letter: string) => `!head -c ${String(bytes)} /dev/zero | tr '\\0' ${letter}`;
     await story(dirs.data, [printing(40 * 1024, "a"), printing(30 * 1024, "b"), printing(30 * 1024, "c"), printing(30 * 1024, "d"), printing(30 * 1024, "e"), printing(10, "f")]);
 
-    const first = `${"a".repeat(32 * 1024)}\n\n[Cut at 32 KB of 40 KB.]`;
+    const first = `${"a".repeat(32 * 1024)}\n\n[Truncated at 32 KB of 40 KB.]`;
     const room = 128 * 1024 - first.length - 3 * 30 * 1024;
     const shown = await system();
     expect(shown).toContain(`## ${printing(40 * 1024, "a").replace("!", "$ ")}\n\n${first}\n\n## `);
-    expect(shown).toContain(`## ${printing(30 * 1024, "e").replace("!", "$ ")}\n\n${"e".repeat(room)}\n\n[Cut: a project's files can be at most 128 KB together.]`);
-    expect(shown).toContain(`## ${printing(10, "f").replace("!", "$ ")}\n\n(Left out: a project's files can be at most 128 KB together.)`);
+    expect(shown).toContain(`## ${printing(30 * 1024, "e").replace("!", "$ ")}\n\n${"e".repeat(room)}\n\n[Truncated: project files limit is 128 KB total.]`);
+    expect(shown).toContain(`## ${printing(10, "f").replace("!", "$ ")}\n\n[Omitted: project files limit is 128 KB total.]`);
   });
 
   test("printing exactly as much as a file holds is shown whole, and files that exactly fill the thread's total are all shown whole", async () => {
@@ -196,7 +196,7 @@ describe("a command in a project's files", () => {
       user_timestamp_mode: "never",
     }, "UTC");
 
-    expect(system.find((block) => block.label === "project")?.content).toBe(`${HEADER}\n\n## $ date\n\n(This command hasn't run yet.)\n\n## notes.md\n\n(This file is empty or isn't in the workspace.)`);
+    expect(system.find((block) => block.label === "project")?.content).toBe(`${HEADER}\n\n## $ date\n\n(Command has not run yet.)\n\n## notes.md\n\n(Empty or missing from workspace.)`);
   });
 });
 
@@ -210,7 +210,7 @@ describe("a project's files", () => {
 
     await Bun.file(join(workspace, "notes", "plan.md")).delete();
     await refresh();
-    expect(await system()).toContain("## notes/plan.md\n\n(This file is empty or isn't in the workspace.)");
+    expect(await system()).toContain("## notes/plan.md\n\n(Empty or missing from workspace.)");
     expect(await system("bare")).not.toContain(HEADER);
   });
 });
@@ -222,13 +222,13 @@ describe("a forked thread's prompt", () => {
     talking();
     const source = await system();
     expect(source).toContain("## notes/plan.md\n\nChapter three next.");
-    expect(source).toContain("## notes/cast.md\n\n(This file is empty or isn't in the workspace.)");
+    expect(source).toContain("## notes/cast.md\n\n(Empty or missing from workspace.)");
     expect(source).toContain("## $ echo run >> runs.log; wc -l < runs.log\n\n1");
 
     await writeFile(join(workspace, "notes", "plan.md"), "Chapter four next.");
     await forkThread(dirs.data, "frank", "story", "branch", { now: () => NOW });
     const branch = await system("branch");
-    expect(branch).toContain("This thread is in the project Story.\n\nWriting the novel together.");
+    expect(branch).toContain("This thread belongs to project \"Story\".\n\nWriting the novel together.");
     expect(branch.slice(branch.indexOf(HEADER))).toBe(source.slice(source.indexOf(HEADER)));
 
     await refresh("branch");
@@ -276,9 +276,9 @@ describe("the user's project commands", () => {
 
     expect((await editProject(user, { id: "lamp", files: ["!date"] })).projects[0]?.files).toEqual(["!date"]);
     expect((await editProject(user, { id: "lamp", files: [] })).projects[0]?.files).toEqual([]);
-    expect(await outcomeOf(editProject(user, { id: "nowhere", files: [] }))).toThrow('no project "nowhere"');
+    expect(await outcomeOf(editProject(user, { id: "nowhere", files: [] }))).toThrow('Project not found: "nowhere".');
     await editProject(user, { id: "lamp", archived: true });
-    expect(await outcomeOf(editProject(user, { id: "lamp", name: "Torch" }))).toThrow('"Lamp" is archived. Unarchive it to change it.');
+    expect(await outcomeOf(editProject(user, { id: "lamp", name: "Torch" }))).toThrow('"Lamp" is archived. Unarchive it before editing.');
     expect((await editProject(user, { id: "lamp", archived: false, name: "Torch" })).projects[0]).toMatchObject({ name: "Torch" });
   });
 
@@ -286,7 +286,7 @@ describe("the user's project commands", () => {
     const user = await commands();
     await createProject(user, { name: "Lamp" });
     expect(await outcomeOf(editProject(user, { id: "lamp", files: ["../secret.md", "!date", "./!odd.md", "notes.md"] })))
-      .toThrow('nothing changed, because these files can\'t be loaded:\n- the file "../secret.md" leaves the workspace\n- !odd.md can\'t be one of a project\'s files, because one that starts with ! is a command');
+      .toThrow('unchanged: failed to load files:\n- "../secret.md" is outside the workspace\n- !odd.md starts with !, which is reserved for commands');
     expect((await editProject(user, { id: "lamp" })).projects[0]?.files).toEqual([]);
   });
 });
@@ -305,16 +305,16 @@ describe("a thread's prompt snapshot", () => {
 
 describe("setting a project's files", () => {
   test("a ! with nothing after it, a command over more than one line, or a file named with a leading ! is refused", () => {
-    expect(() => projectFiles(["!  "])).toThrow("a command in the project's files has nothing after its !");
-    expect(() => projectFiles(["!echo one\necho two"])).toThrow('the command "!echo one\\necho two" in the project\'s files must be a single line');
-    expect(() => projectFiles(["./!odd.md"])).toThrow("!odd.md can't be one of a project's files, because one that starts with ! is a command");
+    expect(() => projectFiles(["!  "])).toThrow("empty command after !");
+    expect(() => projectFiles(["!echo one\necho two"])).toThrow('command "!echo one\\necho two" must be a single line');
+    expect(() => projectFiles(["./!odd.md"])).toThrow("!odd.md starts with !, which is reserved for commands");
   });
 
   test("a command is stored without the space after its !, a repeat counts once, and commands count toward the 20", () => {
     expect(projectFiles(["! git log", "!git log", "notes.md"])).toEqual(["!git log", "notes.md"]);
     const many = Array.from({ length: 21 }, (_, at) => `!echo ${String(at)}`);
     expect(projectFiles(many.slice(1))).toHaveLength(20);
-    expect(() => projectFiles(many)).toThrow("a project can have at most 20 files");
+    expect(() => projectFiles(many)).toThrow("project can have at most 20 files");
   });
 
   test("commands keep their places among files whose links are resolved", async () => {
@@ -332,8 +332,8 @@ describe("setting a project's files", () => {
     await story(dirs.data, ["!date"]);
 
     expect(await self({ action: "edit", project: "Story", add: ["notes.md"] })).toContain("!date, notes.md");
-    expect(await outcomeOf(self({ action: "edit", project: "Story", add: ["!uptime"] }))).toThrow("nothing changed, because a command in the project's files runs in a shell and you have no bash tool: !uptime");
-    expect(await outcomeOf(self({ action: "new", name: "More", files: ["!uptime"] }))).toThrow("you have no bash tool: !uptime");
+    expect(await outcomeOf(self({ action: "edit", project: "Story", add: ["!uptime"] }))).toThrow("unchanged: project commands require bash (!uptime)");
+    expect(await outcomeOf(self({ action: "new", name: "More", files: ["!uptime"] }))).toThrow("project commands require bash (!uptime)");
     expect(readProjects(dirs.data, "frank").projects.map((project) => [project.id, project.files])).toEqual([["story", ["!date", "notes.md"]]]);
   });
 

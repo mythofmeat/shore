@@ -13,13 +13,13 @@ export function DebugPage({ state }: { state: ChromeSnapshot }) {
     const value = await work(); setResult({ title, value }); return done(value);
   })}>{title}</button>;
   const rows: [string, string, ReactNode][] = [
-    ["Send a cache keepalive", "Pings the provider now to keep the prompt cache warm.",
+    ["Send cache keepalive", "Send a keepalive ping to the provider immediately to keep the prompt cache warm.",
       action("Ping", () => workspace.actions.run("keepalive_ping_now", {}), (value) => `Keepalive ${value.status}`)],
-    ["Start the cache keepalive", "Starts the character’s cache keepalive without sending a message, as opening its chat does.",
+    ["Start cache keepalive", "Activate the character’s prompt cache keepalive loop without sending a message.",
       action("Start", () => workspace.actions.run("session_activate", {}), () => "Keepalive started")],
   ];
   return <>
-    <p className="settings-description">Controls for {state.character}’s prompt cache. Each acts as soon as you press it.</p>
+    <p className="settings-description">Prompt cache controls for {state.character}. Actions run immediately.</p>
     <SettingsSection title="Controls">
       <div className="rows">{rows.map(([label, description, control]) => <SettingRow key={label} label={label} description={description}>{control}</SettingRow>)}</div>
     </SettingsSection>

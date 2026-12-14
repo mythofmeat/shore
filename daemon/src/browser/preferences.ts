@@ -17,7 +17,7 @@ export const VIEW_CONTROLS = {
   tools: { label: "Tool calls and results", initial: "on" },
   images: { label: "Inline images", initial: "on" },
   metadata: { label: "Message metadata", initial: "off" },
-  notes: { label: "Notes for the model", initial: "on" },
+  notes: { label: "Model notes", initial: "on" },
   usage: { label: "Usage display", initial: "off" },
   budget: { label: "Budget focus", initial: "auto" },
 } satisfies Record<ViewKey, { label: string; initial: string }>;

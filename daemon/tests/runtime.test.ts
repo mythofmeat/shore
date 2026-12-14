@@ -327,9 +327,9 @@ describe("a runtime coming up", () => {
     await writeFile(join(config.dirs.config, "gone.md"), "(ada's picture {{name}} is gone)\n");
     const runtime = await start(config);
     expect(characterTexts("ada").render("picture_gone", { name: "x.png" })).toBe("(ada's picture x.png is gone)");
-    expect(characterTexts("bea").render("picture_gone", { name: "x.png" })).toBe("[image omitted: x.png — no longer cached]");
+    expect(characterTexts("bea").render("picture_gone", { name: "x.png" })).toBe("[image omitted: x.png, no longer cached]");
     await stopped(runtime);
-    expect(characterTexts("ada").render("picture_gone", { name: "x.png" })).toBe("[image omitted: x.png — no longer cached]");
+    expect(characterTexts("ada").render("picture_gone", { name: "x.png" })).toBe("[image omitted: x.png, no longer cached]");
   });
 
   test("stops the agy it started when it stops, so the daemon is not kept running by it", async () => {

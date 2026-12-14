@@ -18,16 +18,16 @@ function filled(text: string | null | undefined): string | undefined {
 }
 
 function unresolvedThread(invocation: Invocation, requested: string, serving: string, character: string): Reported {
-  const problem = `no thread named ${quoted(requested)} for ${character}`;
+  const problem = `thread ${quoted(requested)} not found for ${character}`;
   printError(invocation.terminal, problem);
   invocation.terminal.err([
     "",
-    "  you asked for it with --thread",
-    `  the daemon is serving ${quoted(serving)}`,
+    "  requested via --thread",
+    `  daemon default: ${quoted(serving)}`,
     "",
-    "  shore thread             list the threads that do exist",
-    `  shore thread new ${requested}   create it`,
-    `  shore thread use ${requested}   make it the saved choice`,
+    "  shore thread             list available threads",
+    `  shore thread new ${requested}   create thread`,
+    `  shore thread use ${requested}   set as active thread`,
     "",
   ].join("\n"));
   return new Reported(problem);
@@ -43,7 +43,7 @@ export async function connect(invocation: Invocation, fetcher: Fetch = fetch): P
   const requested = filled(leading.character);
   const servingCharacter = filled(hello.selected_character);
   if (requested !== undefined && servingCharacter !== undefined && servingCharacter !== requested) {
-    throw new Error(`no character named ${quoted(requested)}; \`shore character\` lists them`);
+    throw new Error(`character ${quoted(requested)} not found; run \`shore character\` to list available characters`);
   }
   const wanted = filled(thread);
   const serving = filled(hello.selected_thread);
@@ -56,11 +56,11 @@ export async function connect(invocation: Invocation, fetcher: Fetch = fetch): P
   if (saved !== undefined && saved !== wanted && saved !== serving) ({ connection, hello } = await Connection.open(addr, terminal, character, saved, fetcher));
   const selected = hello.selected_thread;
   if (selected !== undefined && selected !== null) {
-    terminal.err(`thread ${quoted(wanted)} is unavailable for ${character}; using ${quoted(selected)}\n`);
+    terminal.err(`thread ${quoted(wanted)} not found for ${character}; falling back to ${quoted(selected)}\n`);
     try {
       writeActiveThread(terminal.env, character, selected);
     } catch (error) {
-      terminal.err(`could not save thread ${quoted(selected)}: ${String(error)}\n`);
+      terminal.err(`failed to save active thread ${quoted(selected)}: ${String(error)}\n`);
     }
   }
   return { connection, hello, character };

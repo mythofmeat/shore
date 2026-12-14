@@ -32,7 +32,7 @@ const toolResult = (id: string, name: string, out: string, is_error: boolean): R
 const lines = (...shown: string[]): string => shown.map((line) => `${line}\n`).join("");
 
 const SUMMARY = "claude-opus-4 · in 1.2K · out 34 · cache read 1.0K · cache write 5 · 2.5s, first token 400ms\n";
-const TRUNCATED = "warning: the reply reached max_output_tokens and stops mid-sentence\n";
+const TRUNCATED = "warning: reply reached max_output_tokens and was truncated\n";
 
 async function replying(args: readonly string[], frames: readonly unknown[], typing: Typing = {}, env: Env = {}): Promise<{ code: number; stdout: string; stderr: string }> {
   return await started(() => frames).run(args, typing, env);
@@ -166,8 +166,8 @@ describe("a streamed reply", () => {
       "warning: main is rate limited; using spare",
       "warning: 80% of the daily budget is spent",
       "warning: the session window is 90% used",
-      "warning: chat.model for ada wasn't applied: unknown model; the daemon keeps the last config that loaded",
-      "warning: ui.theme wasn't applied: unknown theme; the daemon keeps the last config that loaded",
+      "warning: chat.model for ada not applied: unknown model; keeping previous configuration",
+      "warning: ui.theme not applied: unknown theme; keeping previous configuration",
       "error: the provider hung up",
     ));
   });
@@ -176,7 +176,7 @@ describe("a streamed reply", () => {
     const refused = await replying(["msg", "send", "hi"], [chunk("Half", "text"), { type: "request_finished", rid: "r1", outcome: "failed", error: { code: "provider_error", message: "gone quiet" } }]);
     expect([refused.code, refused.stdout, refused.stderr]).toEqual([1, "Half", "error: gone quiet\n"]);
     const cancelled = await replying(["msg", "send", "hi"], [chunk("Half", "text"), { type: "request_finished", rid: "r1", outcome: "cancelled" }]);
-    expect([cancelled.code, cancelled.stderr]).toEqual([1, "error: the reply was cancelled before it finished\n"]);
+    expect([cancelled.code, cancelled.stderr]).toEqual([1, "error: reply cancelled before completion\n"]);
     expect(await printed(["msg", "send", "hi"], [chunk("All.", "text"), ENDED, chunk("late", "text"), { type: "request_finished", rid: "r1", outcome: "superseded" }, chunk("later", "text")], "opus · in 1 · out 2 · 0ms, first token 0ms\n")).toBe("All.\n");
     expect(await printed(["msg", "send", "hi"], [{ type: "request_finished", rid: "r1", outcome: "completed" }], "")).toBe("");
     expect(await printed(["msg", "send", "hi"], [{ type: "request_finished", rid: "r1", outcome: "completed", error: null }], "")).toBe("");
@@ -185,7 +185,7 @@ describe("a streamed reply", () => {
   test("whose stream stops before it ends has lost the daemon", async () => {
     const ran = await replying(["msg", "send", "hi"], [chunk("Half", "text")]);
     expect([ran.code, ran.stdout]).toEqual([1, "Half"]);
-    expect(ran.stderr).toContain("lost the connection to the daemon");
+    expect(ran.stderr).toContain("connection to daemon lost");
   });
 });
 
@@ -270,7 +270,7 @@ describe("on the screen", () => {
 
   test("forced colour paints errors on stderr too", async () => {
     const refused = await logging().run(["msg", "edit", "-2", " "], {}, { FORCE_COLOR: "1" });
-    expect(refused.stderr).toBe("\u001B[38;5;9merror\u001B[0m: an empty message can't replace -2; to remove it, run `shore msg delete -2`\n");
+    expect(refused.stderr).toBe("\u001B[38;5;9merror\u001B[0m: cannot replace -2 with empty text; use `shore msg delete -2` to delete it\n");
   });
 
   test("a warning, the reply and its summary reach the screen in the order they came", async () => {

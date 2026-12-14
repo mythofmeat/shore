@@ -1,1 +1,1 @@
-{{project}} is archived, so it can't be changed or used. Only {{user}} can bring it back.
+Project {{project}} is archived (only {{user}} can unarchive it).

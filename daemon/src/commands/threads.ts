@@ -139,7 +139,7 @@ export async function allThreads(registry: ThreadRegistry, dataDir: string, char
   return {
     characters: await Promise.all(characters.map(async (character) => {
       const activity = await threadActivities(dataDir, character, registry.listThreads(character).map((record) => record.id)).catch((error: unknown) => {
-        shoreLog.warn(`shore: could not count ${character}'s unread replies for the thread list: ${String(error)}`);
+        shoreLog.warn(`shore: failed to count unread replies for ${character}: ${String(error)}`);
         return new Map<string, ThreadActivity>();
       });
       return { character, threads: listing({ registry, character, current: registry.latestThread(character), activity }).threads };
@@ -211,8 +211,8 @@ export async function threadLabel(ctx: ThreadContext, args: Args): Promise<Threa
   const id = requiredId(args);
   const label = optionalText(args["label"], "label");
   const titles = args["auto"] === true ? ctx.titles : undefined;
-  if (args["auto"] === true && label !== undefined) throw invalidRequest("Give a label, or auto for the model to name the thread, not both");
-  if (args["auto"] === true && titles === undefined) throw internalError("this daemon can't ask a model to name a thread");
+  if (args["auto"] === true && label !== undefined) throw invalidRequest("Specify either a label or auto, not both");
+  if (args["auto"] === true && titles === undefined) throw internalError("Auto-labeling is unavailable on this daemon");
   try {
     return listing(ctx, titles === undefined ? await ctx.registry.setThreadLabel(ctx.character, id, label, ctx.signal) : await titles.rename(ctx.character, id, ctx.signal));
   } catch (e) {
@@ -271,8 +271,8 @@ export function markRead(ctx: ThreadContext, reads: ThreadReads | undefined, arg
   }
   const through = optionalText(args["through"], "through");
   const at = through === undefined ? Number.POSITIVE_INFINITY : Date.parse(through);
-  if (Number.isNaN(at)) throw invalidRequest("through must be a timestamp, like the one on the last message read");
-  if (reads === undefined) throw internalError("this daemon keeps no read state for threads");
+  if (Number.isNaN(at)) throw invalidRequest("Invalid through value: must be a valid timestamp");
+  if (reads === undefined) throw internalError("Thread read state is unavailable on this daemon");
   return reads.markRead(ctx.character, id, at);
 }
 
@@ -284,15 +284,15 @@ export function markUnread(ctx: ThreadContext, reads: ThreadReads | undefined, a
   const from = optionalText(args["from"], "from");
   if (from === undefined) throw invalidRequest("Missing required argument: from");
   const at = Date.parse(from);
-  if (Number.isNaN(at)) throw invalidRequest("from must be a timestamp, like the one on the reply to keep unread");
-  if (reads === undefined) throw internalError("this daemon keeps no read state for threads");
+  if (Number.isNaN(at)) throw invalidRequest("Invalid from value: must be a valid timestamp");
+  if (reads === undefined) throw internalError("Thread read state is unavailable on this daemon");
   return reads.markUnread(ctx.character, id, at);
 }
 
 function requestedTurns(value: unknown): number | undefined {
   if (value === undefined || value === null) return undefined;
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) {
-    throw invalidRequest("turns must be a positive whole number of turns");
+    throw invalidRequest("turns must be a positive integer");
   }
   return value;
 }

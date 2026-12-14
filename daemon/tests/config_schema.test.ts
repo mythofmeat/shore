@@ -341,7 +341,7 @@ describe("config set on disk", () => {
     } finally {
       removal.mockRestore();
     }
-    expect(refused).toMatchObject({ code: "internal_error", message: `${fresh} was left holding a rejected edit: restoring it failed: the disk went away` });
+    expect(refused).toMatchObject({ code: "internal_error", message: `Failed to restore ${fresh} after rejecting invalid edit: the disk went away` });
   });
 
   test("a key no file defines yet lands in the main config", async () => {
@@ -357,14 +357,14 @@ describe("config set on disk", () => {
 test("a setting is described by what its section says of it, a user by the section it runs things for, and one nothing describes by its name and section", () => {
   const entries = configSchema({ instancesAt: (path) => path === "mcp" ? ["weather"] : [] });
   const described = (key: string): string | undefined => entries.find((entry) => entry.key === key)?.description;
-  expect(described("plan_limits.five_hour.limit_fraction")).toBe("Share of a Claude or agy plan window at which limit_action applies; 1.0 is the whole window.");
-  expect(described("tools.user")).toStartWith("Unix user the character's tools run as: a name, uid or uid:gid. ");
-  expect(described("mcp.weather.user")).toBe("Unix user this stdio server runs as: a name, uid or uid:gid. Unset runs it as the daemon's user. The daemon needs CAP_SETUID and CAP_SETGID.");
-  expect(described("images.read.tell_model")).toBe("Tell the model when a workspace image it reads was reduced, with the original and sent size, format and token cost.");
-  expect(described("chat.model")).toBe("Fallback model as provider:model_id. A model chosen for the character, or a thread's own model, comes first.");
-  expect(described("notifications.topic")).toBe("ntfy topic notifications go to when via is ntfy, on the server in notifications.url. ntfy needs one.");
-  expect(described("notifications.min_generation_duration")).toBe("Shortest time a reply must take to send a message_complete notification. 0, the default, notifies for every reply.");
-  expect(described("usage.timezone")).toBe("Time zone that usage counts days, weeks and months in: local or utc. Defaults to local.");
+  expect(described("plan_limits.five_hour.limit_fraction")).toBe("Claude or agy plan usage fraction at which limit_action triggers (1.0 = 100%).");
+  expect(described("tools.user")).toStartWith("Unix user for running character tools (`name`, `uid`, or `uid:gid`). ");
+  expect(described("mcp.weather.user")).toBe("Unix user for running this stdio MCP server (`name`, `uid`, or `uid:gid`). Requires CAP_SETUID and CAP_SETGID. Defaults to the daemon user.");
+  expect(described("images.read.tell_model")).toBe("Include a note with original/resized dimensions, format, and token cost when a workspace image is resized.");
+  expect(described("chat.model")).toBe("Fallback chat model (`provider:model_id`), overridden by character, project, or thread selections.");
+  expect(described("notifications.topic")).toBe("ntfy topic name on `notifications.url` (required when `via` is `ntfy`).");
+  expect(described("notifications.min_generation_duration")).toBe("Minimum reply duration required to trigger a `message_complete` notification. Defaults to 0 (notify on all replies).");
+  expect(described("usage.timezone")).toBe("Timezone used to bucket daily, weekly, and monthly usage (`local` or `utc`). Defaults to `local`.");
   expect(described('budgets."<index>".period')).toBe("period for budgets.");
   expect([described("notifications.push_every"), described("wakes.wake_cooldown")]).toEqual([undefined, undefined]);
 });
@@ -377,34 +377,34 @@ test("every setting the configuration page lists says what it does, and a server
   const byName = (entry: { key: string }): string => { const path = parseConfigPath(entry.key); return `${(path.at(-1) ?? "").replaceAll("_", " ")} for ${path[0] ?? ""}.`; };
   expect(listed.length).toBeGreaterThan(350);
   expect(listed.filter((entry) => entry.description === byName(entry)).map((entry) => entry.key)).toEqual([]);
-  expect(described("daemon.web.bind_addr")).toStartWith("Address and port the web server listens on, as host:port.");
+  expect(described("daemon.web.bind_addr")).toStartWith("Host and port for the HTTP/WebSocket server");
   expect([described("compaction.keep_recent_turns"), described('chat."local:llama".max_context_tokens'), described("providers.local.max_context_tokens")]).toEqual([
-    "Your latest turns that stay in a thread when you compact it, unless you say otherwise then; everything before them goes into a segment. Defaults to 2.",
-    "Context window, in tokens.",
-    "Context window, in tokens. Set here, it applies to each of the provider's models that doesn't set its own.",
+    "Default number of recent turns retained in context when compacting a thread; older turns move into an archived segment. Defaults to 2.",
+    "Context window size in tokens.",
+    "Context window size in tokens. Applies as the default for models under this provider.",
   ]);
   expect([described('chat."local:llama".sdk'), described("providers.local.sdk")]).toEqual([
-    "API the model is called through: anthropic, openai, openrouter, gemini, zai, deepseek, moonshot, claude_agent, nanogpt or agy.",
-    "API the provider speaks: anthropic, openai, openrouter, gemini, zai, deepseek, moonshot, claude_agent, nanogpt or agy.",
+    "Provider SDK: `anthropic`, `openai`, `openrouter`, `gemini`, `zai`, `deepseek`, `moonshot`, `claude_agent`, `nanogpt`, or `agy`.",
+    "Provider SDK: `anthropic`, `openai`, `openrouter`, `gemini`, `zai`, `deepseek`, `moonshot`, `claude_agent`, `nanogpt`, or `agy`.",
   ]);
   expect([described("tools.timeout"), described("tools.read.timeout")]).toEqual([
-    "Longest a tool call may run before it is stopped. 0 means no limit. Defaults to 5m.",
-    "Overrides tools.timeout for this tool.",
+    "Maximum runtime per tool call before termination (0 = unlimited). Defaults to 5m.",
+    "Overrides `tools.timeout` for this tool.",
   ]);
   expect([described("mcp.weather.command"), described("mcp.weather.env.TOKEN")]).toEqual([
-    "Program that starts this server, for a server spoken to over stdio.",
-    "An environment variable set for this stdio server.",
+    "Executable to launch for a stdio MCP server.",
+    "Environment variable passed to this stdio MCP server.",
   ]);
 });
 
 test("the prompt list and each kind of part are described as parts of the prompt", () => {
   const entries = configSchema({ instancesAt: () => [] });
   const described = (key: string): string | undefined => entries.find((entry) => entry.key === key)?.description;
-  expect(described("prompt")).toStartWith("The parts of the system prompt, in the order they are sent.");
-  expect(described('prompt."<index>".file')).toStartWith("File in the config directory, relative to it; the character can't read it.");
-  expect(described('prompt."<index>".workspace')).toStartWith("File in the character's workspace, relative to its root;");
-  expect(described('prompt."<index>".shore')).toStartWith("A part Shore writes: overview names the thread this is and lists the character's pinned threads, projects and alarms");
-  expect(described('prompt."<index>".model')).toStartWith("Regular expression for the models this part is sent to, searched for in their provider:model_id");
+  expect(described("prompt")).toStartWith("Ordered list of system prompt sections");
+  expect(described('prompt."<index>".file')).toStartWith("Config-directory template file");
+  expect(described('prompt."<index>".workspace')).toStartWith("Workspace-relative file readable and editable by the character");
+  expect(described('prompt."<index>".shore')).toStartWith("Built-in Shore section: `overview`");
+  expect(described('prompt."<index>".model')).toStartWith("Regex matched against `provider:model_id`");
 });
 
 test("the schema lists each key once, in key order, with a table above each group of keys, and says which keys can be set, which may be left out and what unit a number is in", () => {

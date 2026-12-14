@@ -1,1 +1,1 @@
-{{path}}: {{type}}, {{bytes}} bytes; its first frame could not be read, because ffmpeg is missing or could not decode it
+{{path}}: {{type}}, {{bytes}} bytes; could not extract first frame (ffmpeg missing or decode failed)

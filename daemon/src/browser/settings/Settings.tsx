@@ -13,17 +13,17 @@ import { SETTINGS_PAGE_VIEWS } from "./pages.tsx";
 const GROUPS = ["Chat", "Daemon", "Advanced"] as const;
 
 export const GLOSSARY: readonly (readonly [string, string])[] = [
-  ["Compact, segment", "Compacting moves a thread’s older turns out of the model’s context into a segment. You can still open a segment, and the character can still search it."],
-  ["Wake", "A turn the character takes on its own, without a message from you. Its schedules decide when."],
-  ["Dormant", "Not waking on its own. After a run of wakes without you, a character goes dormant until you write again."],
-  ["Prompt files", "Files, and the output of commands, kept in a thread’s prompt."],
+  ["Compact, segment", "Compacting moves older turns out of active context into a segment. Segments remain viewable and searchable by the character."],
+  ["Wake", "An autonomous turn initiated by the character on a schedule or alarm without a user message."],
+  ["Dormant", "Idle state after consecutive wakes without user activity; autonomous wakes pause until you send a message."],
+  ["Prompt files", "Workspace files and command outputs pinned into a thread’s system prompt."],
 ];
 
 function Glossary() {
   const [open, setOpen] = useState(false);
   return <>
-    <button type="button" className="settings-nav-item" onClick={() => setOpen(true)}>What the words mean</button>
-    {open ? <Dialog title="What the words mean" close={() => setOpen(false)}>
+    <button type="button" className="settings-nav-item" onClick={() => setOpen(true)}>Glossary</button>
+    {open ? <Dialog title="Glossary" close={() => setOpen(false)}>
       <dl className="kv">{GLOSSARY.map(([word, meaning]) => <div key={word} className="kv-row"><dt>{word}</dt><dd>{meaning}</dd></div>)}</dl>
     </Dialog> : null}
   </>;
@@ -36,7 +36,7 @@ function SignOut() {
   return <>
     <button type="button" className="settings-nav-item" onClick={() => setAsking(true)}>Sign out</button>
     {asking ? <Form title="Sign out of this browser?" close={close} action="Sign out" danger busy={busy} error={error} submit={() => run(async () => { await workspace.connection.signOut(); return undefined; })}>
-      <p className="form-text">To sign back in you'll need a sign-in code from a device that is still signed in (Settings › Devices), or <code>shore devices link</code> on the daemon's machine.</p>
+      <p className="form-text">To sign back in, use a sign-in code from another signed-in device (Settings › Devices), or run <code>shore devices link</code> on the daemon host.</p>
     </Form> : null}
   </>;
 }
@@ -50,7 +50,7 @@ function HaltToggle({ state }: { state: ChromeSnapshot }) {
     void workspace.setHalted(!halted).catch((error: unknown) => { toasts.show(errorText(error), "error"); }).finally(() => { setBusy(false); });
   };
   return <button type="button" className={halted ? "settings-nav-item halt halted" : "settings-nav-item halt"} disabled={state.status !== "ready" || busy}
-    title={halted ? "Let Shore call models and start wakes and schedule checks again" : "Cut off every model call now, and start no reply, wake or schedule check until you resume"} onClick={toggle}>
+    title={halted ? "Resume model calls, wakes, and scheduled checks" : "Immediately halt all model calls, wakes, and scheduled checks until resumed"} onClick={toggle}>
     {halted ? "Resume" : "Stop everything"}
   </button>;
 }

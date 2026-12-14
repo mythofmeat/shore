@@ -38,7 +38,7 @@ test("a compacted thread starts with its handover, open and shown as written, an
   await history();
   expect([view.cards(), view.host.querySelector(".segment-edge")]).toEqual([[], null]);
   await history({ previous_segment: segment(2), handover: "The lamp is **lit**." });
-  expect(view.told()).toEqual([["What ada goes on from, in place of the turns before this", true, "The lamp is lit."]]);
+  expect(view.told()).toEqual([["Summary provided to ada in place of earlier compacted turns", true, "The lamp is lit."]]);
   expect(view.cards()[0]?.querySelector("strong")?.textContent).toBe("lit");
   expect(view.cards()[0]?.querySelector("summary svg")?.getAttribute("width")).toBe("18");
   await history({ handover: "They forked by the lamp." });
@@ -51,7 +51,7 @@ test("the handover can be edited in place, cleared by leaving it empty, and is k
   const edit = async () => { await click(button(view.host, "Edit")); };
   const field = () => dialog()?.querySelector("textarea");
   await edit();
-  expect([dialog()?.querySelector("h2")?.textContent, field()?.value, field()?.getAttribute("rows"), button(document.body, "Save").disabled]).toEqual(["Edit the handover", "The lamp is lit.", "16", true]);
+  expect([dialog()?.querySelector("h2")?.textContent, field()?.value, field()?.getAttribute("rows"), button(document.body, "Save").disabled]).toEqual(["Edit handover", "The lamp is lit.", "16", true]);
   await type(field(), " The lamp is lit. ");
   expect(button(document.body, "Save").disabled, "space around it is no change").toBe(true);
 
@@ -77,8 +77,8 @@ test("a compacted thread without a handover offers to add one, unless nothing ca
   await history({ previous_segment: segment(2) });
   const since = app.socket().sent.length;
   expect(dialog()).toBeNull();
-  await click(button(view.host, "Add a handover"));
-  expect([dialog()?.querySelector("h2")?.textContent, button(document.body, "Save").disabled]).toEqual(["Add a handover", true]);
+  await click(button(view.host, "Add handover"));
+  expect([dialog()?.querySelector("h2")?.textContent, button(document.body, "Save").disabled]).toEqual(["Add handover", true]);
   await type(dialog()?.querySelector("textarea"), "The lamp is lit.");
   await click(button(document.body, "Save"));
   await settle();
@@ -93,7 +93,7 @@ test("a compacted thread without a handover offers to add one, unless nothing ca
 
   const { AddHandover, HandoverCard } = await import("../../src/browser/chat/handover.tsx");
   const away = await mount(<><AddHandover ready={false} /><HandoverCard title="Handover" detail="" text="Lit." edit={{ ready: false }} /></>);
-  expect([button(away.host, "Add a handover").disabled, button(away.host, "Edit").disabled, away.host.querySelector("details")?.open]).toEqual([true, true, false]);
+  expect([button(away.host, "Add handover").disabled, button(away.host, "Edit").disabled, away.host.querySelector("details")?.open]).toEqual([true, true, false]);
 });
 
 test("an older segment shows the handover its turns opened with and the one written when they were compacted, folded and not editable, and the first only once nothing earlier is left to load", async () => {
@@ -105,11 +105,11 @@ test("an older segment shows the handover its turns opened with and the one writ
   await history({ previous_segment: segment(2), handover: "The lamp is lit." });
   await acting(async () => { await app.state().workspace.openSegment(2); });
   await settle();
-  const written = ["Written when these turns were compacted", false, "The lamp is lit."];
+  const written = ["Handover generated when this segment was compacted", false, "The lamp is lit."];
   expect(view.told()).toEqual([written]);
   more = false;
   await acting(async () => { await app.state().workspace.openSegment(2); });
   await settle();
-  expect(view.told()).toEqual([["What these turns opened with", false, "They met by the lamp."], written]);
+  expect(view.told()).toEqual([["Handover at the start of this segment", false, "They met by the lamp."], written]);
   expect([...view.host.querySelectorAll(".handover-card button")]).toEqual([]);
 });

@@ -1,1 +1,1 @@
-{{path}} can't be one of a project's files, because one that starts with ! is a command
+{{path}} starts with !, which is reserved for commands

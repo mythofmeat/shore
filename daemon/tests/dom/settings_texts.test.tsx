@@ -38,21 +38,21 @@ describe("the texts page", () => {
   test("lists every text with whose wording is in use, where it goes, the values it is given, and Shore's wording beside one that differs", async () => {
     const before = app.socket().sent.length;
     const view = await page("ada");
-    expect(view.host.querySelector(".settings-description")?.textContent).toBe("Everything Shore writes for ada’s model besides your messages and files: what each text is, where it goes and whose wording is in use. Under [texts] in config.toml, point a name at a file of your own, or set it to false to switch it off.");
+    expect(view.host.querySelector(".settings-description")?.textContent).toBe("Model-facing templates Shore uses for ada. Override any template under [texts] in config.toml by pointing it at a file, or set it to false to disable it.");
     expect(app.sent(before).filter((request) => request["name"] === "texts").map((request) => request["args"])).toEqual([{}]);
     expect(rows(view.host)).toEqual([
-      ["time · Your wording", [["Where", "Where time goes."], ["File", "/config/texts/time.md"], ["{{now}}", "the time"], ["In use", "[now: {{now}}]"], ["Shore’s", "[{{now}}]"]]],
-      ["status · Switched off", [["Where", "Where status goes."], ["In use", "(none)"], ["Shore’s", "status wording"]]],
-      ["opened_by_you · Shore’s wording", [["Where", "Where opened_by_you goes. It can’t be switched off."], ["In use", "opened_by_you wording"]]],
-      ["label · Your wording", [["Where", "Where label goes. It can’t be switched off."], ["File", "/config/gone.md"], ["Error", "text \"label\" could not be read at /config/gone.md"], ["In use", "(none)"], ["Shore’s", "Label this."]]],
-      ["cli_identity · The CLI’s wording", [["Where", "Where cli_identity goes."], ["In use", "cli_identity wording"]]],
+      ["time · Custom", [["Where", "Where time goes."], ["File", "/config/texts/time.md"], ["{{now}}", "the time"], ["Active", "[now: {{now}}]"], ["Default", "[{{now}}]"]]],
+      ["status · Disabled", [["Where", "Where status goes."], ["Active", "(none)"], ["Default", "status wording"]]],
+      ["opened_by_you · Default", [["Where", "Where opened_by_you goes. Cannot be disabled."], ["Active", "opened_by_you wording"]]],
+      ["label · Custom", [["Where", "Where label goes. Cannot be disabled."], ["File", "/config/gone.md"], ["Error", "text \"label\" could not be read at /config/gone.md"], ["Active", "(none)"], ["Default", "Label this."]]],
+      ["cli_identity · Claude CLI", [["Where", "Where cli_identity goes."], ["Active", "cli_identity wording"]]],
     ]);
     expect(view.host.querySelector("[role=alert]")?.textContent).toBe("text \"label\" could not be read at /config/gone.md");
   });
 
   test("without a character it speaks of a character's model, and a list that can't be read says why", async () => {
     const none = await page(null);
-    expect(none.host.querySelector(".settings-description")?.textContent).toStartWith("Everything Shore writes for a character’s model besides");
+    expect(none.host.querySelector(".settings-description")?.textContent).toStartWith("Model-facing templates Shore uses for a character.");
     const failed = await page("ada", () => { throw new Error("the list could not be made"); });
     expect(failed.host.querySelector(".form-error")?.textContent).toContain("the list could not be made");
     expect(rows(failed.host)).toEqual([]);
@@ -72,22 +72,22 @@ describe("the texts page", () => {
       return request["name"] === "texts" ? { texts: marked ? changed.map((text) => ({ ...text, changed: false, previous: null })) : changed } : undefined;
     });
     expect(sections(view.host)).toEqual([
-      ["Changed in an update", ["wake · Shore’s wording · changed in an update", "wake_turn · Shore’s wording · new in an update"]],
-      ["Messages", ["time · Your wording"]],
+      ["Updated templates", ["wake · Default · changed in an update", "wake_turn · Default · new in an update"]],
+      ["Messages", ["time · Custom"]],
     ]);
-    expect(rows(view.host)[0]?.[1]).toEqual([["Where", "Where wake goes."], ["In use", "Wake, please."], ["Shore’s before", "Wake up."]]);
-    expect(view.host.querySelector("section .settings-description")?.textContent).toBe("2 of Shore’s texts in use are new or reworded since you last marked them seen.");
+    expect(rows(view.host)[0]?.[1]).toEqual([["Where", "Where wake goes."], ["Active", "Wake, please."], ["Previous default", "Wake up."]]);
+    expect(view.host.querySelector("section .settings-description")?.textContent).toBe("2 default templates have changed since you last marked updates seen.");
     const before = app.socket().sent.length;
     await click(button(view.host, "Mark as seen"));
     await settle();
     expect(app.sent(before).map((request) => request["name"])).toEqual(["texts_seen", "texts"]);
-    expect(sections(view.host)).toEqual([["Messages", ["time · Your wording", "wake · Shore’s wording", "wake_turn · Shore’s wording"]]]);
+    expect(sections(view.host)).toEqual([["Messages", ["time · Custom", "wake · Default", "wake_turn · Default"]]]);
     expect([...view.host.querySelectorAll("button")].map((item) => item.textContent)).not.toContain("Mark as seen");
   });
 
   test("one changed text is counted as one", async () => {
     const view = await page("ada", () => ({ texts: [entry("wake", "shore", { changed: true, previous: "Wake up." })] }));
-    expect(view.host.textContent).toContain("1 of Shore’s texts in use is new or reworded since you last marked them seen.");
+    expect(view.host.textContent).toContain("1 default template has changed since you last marked updates seen.");
   });
 
   test("texts are grouped by where they are used, and a search finds them by name, place, group or words", async () => {
@@ -101,7 +101,7 @@ describe("the texts page", () => {
     expect(sections()).toEqual([
       ["Messages", "2 texts", ["time", "status"]], ["Wakes", "1 text", ["wake_opener"]], ["The guide", "1 text", ["guide_wakes"]], ["Written by the Claude CLI", "1 text", ["cli_identity"]],
     ]);
-    const search = view.host.querySelector<HTMLInputElement>("input[aria-label='Find a text']");
+    const search = view.host.querySelector<HTMLInputElement>("input[aria-label='Filter templates']");
     const find = async (words: string) => { await type(search, words); return sections().map(([title, , names]) => [title, names]); };
     expect(await find("  WAKE ")).toEqual([["Wakes", ["wake_opener"]], ["The guide", ["guide_wakes"]]]);
     expect(await find("statuses")).toEqual([["Messages", ["status"]]]);

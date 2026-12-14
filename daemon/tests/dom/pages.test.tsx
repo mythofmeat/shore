@@ -82,12 +82,12 @@ describe("the words for a project's history", () => {
       by({ folder: "rp" }), by({ folder: "" }, "character"),
       by({ model: "anthropic:fable" }), by({ model: "" }, "character"),
     ]).toEqual([
-      "You made the project", "ada made the project", "You renamed it “Lawn”",
+      "You created the project", "ada created the project", "You renamed it “Lawn”",
       "You added the instructions", "ada changed the instructions", "You cleared the instructions",
       "You archived it", "You unarchived it",
-      "You added a.md", "You added a.md and b.md", "You added a.md, b.md and c.md and took out d.md", "You took out d.md and e.md",
+      "You added a.md", "You added a.md and b.md", "You added a.md, b.md and c.md and removed d.md", "You removed d.md and e.md",
       "You reordered the files", "You reordered the files",
-      "You moved it to rp", "ada took it out of its folder",
+      "You moved it to rp", "ada removed it from its folder",
       "You set the model to fable", "ada cleared the model",
     ]);
   });
@@ -113,9 +113,9 @@ describe("a project's page", () => {
     });
     expect(view.crumbs()).toEqual(["ada", "/", "Garden"]);
     expect(view.text(".pg-title")).toEqual(["Garden"]);
-    expect(view.text(".pg-sub")).toEqual([`Started ${day(AT)} by ada.`]);
+    expect(view.text(".pg-sub")).toEqual([`Created ${day(AT)} by ada.`]);
     expect(view.text(".pg-actions")).toEqual(["New thread in Garden"]);
-    expect([view.text(".pg-title-row .button"), view.text(".pg-h2")], "the project is edited from beside its name, not from beside what it adds").toEqual([["Edit project"], ["Threads3", "Alarms", "Added to every thread in Garden"]]);
+    expect([view.text(".pg-title-row .button"), view.text(".pg-h2")], "the project is edited from beside its name, not from beside what it adds").toEqual([["Edit project"], ["Threads3", "Alarms", "Project context"]]);
     expect(view.rows("Threads").map((row) => [row.querySelector(".pg-row-name")?.textContent, row.querySelector(".pg-row-meta")?.textContent, row.querySelector(".unread-dot") !== null])).toEqual([
       ["New thread", `${day(AT)} · 12 turns`, true],
       ["quiet", "No messages yet", false],
@@ -128,7 +128,7 @@ describe("a project's page", () => {
     expect(view.text(".pg-history > div")).toEqual([
       `You renamed it “Garden” · ${day(AT)}`, ...["e", "d", "c", "b", "a"].map((name) => `ada added ${name}.md · ${day(AT)}`),
     ]);
-    expect(view.text(".pg-aside")).toEqual(["Archive this project"]);
+    expect(view.text(".pg-aside")).toEqual(["Archive project"]);
   });
 
   test("opens a thread, starts one in the project, and is archived and unarchived from its foot", async () => {
@@ -145,7 +145,7 @@ describe("a project's page", () => {
     await until(() => asked(since, "switch_thread").length === 1, "the thread opening");
     expect(asked(since, "switch_thread")).toEqual([{ name: "one", resync: true }]);
     const archiving = app.socket().sent.length;
-    await click(button(view.host, "Archive this project"));
+    await click(button(view.host, "Archive project"));
     await until(() => view.toasts().length === 1, "the archive");
     expect([asked(archiving, "edit_project"), view.toasts(), app.state().workspace.getSnapshot().projects.map((each) => each.archived)]).toEqual([[{ id: "garden", archived: true }], ["Archived Garden"], [AT]]);
   });
@@ -154,11 +154,11 @@ describe("a project's page", () => {
     answer((request) => request["name"] === "edit_project" ? { character: "ada", projects: [project("garden", "Garden")] } : undefined);
     const view = await render("project", { projects: [project("garden", "Garden", { archived: AT })] });
     expect([view.text(".pg-sub"), view.text(".pg-actions"), view.text(".pg-h2"), view.text(".pg-empty")]).toEqual([
-      [`Started ${day(AT)}. Archived: its threads stay as they are.`], [], ["Threads0", "Alarms", "Added to every thread in Garden"],
-      ["No threads yet.", "None. ada only works on Garden when you’re both here.", "No instructions."],
+      [`Created ${day(AT)}. Archived (existing threads are unchanged).`], [], ["Threads0", "Alarms", "Project context"],
+      ["No threads yet.", "No alarms scheduled for this project.", "No instructions."],
     ]);
     const since = app.socket().sent.length;
-    await click(button(view.host, "Unarchive this project"));
+    await click(button(view.host, "Unarchive project"));
     await until(() => view.toasts().length === 1, "the unarchive");
     expect([asked(since, "edit_project"), view.toasts()]).toEqual([[{ id: "garden", archived: false }], ["Unarchived Garden"]]);
   });
@@ -166,11 +166,11 @@ describe("a project's page", () => {
   test("that failed to archive says why, and nothing can be changed while Shore is away", async () => {
     answer((request) => request["name"] === "edit_project" ? new Error("no") : undefined);
     const view = await render("project", { projects: [project("garden", "Garden")] });
-    await click(button(view.host, "Archive this project"));
+    await click(button(view.host, "Archive project"));
     await until(() => view.toasts().length === 1, "the refusal");
     expect(view.toasts()).toEqual([[expect.any(String), "error"]]);
     await view.rerender({ status: "connecting" });
-    expect([button(view.host, "New thread in Garden").disabled, button(view.host, "Edit project").disabled, button(view.host, "Archive this project").disabled]).toEqual([true, true, true]);
+    expect([button(view.host, "New thread in Garden").disabled, button(view.host, "Edit project").disabled, button(view.host, "Archive project").disabled]).toEqual([true, true, true]);
   });
 
   test("marks a thread with even one unread message", async () => {
@@ -206,7 +206,7 @@ describe("a project's page", () => {
     const garden = project("garden", "Garden", { chat_model: "anthropic:fable" });
     answer((request) => request["name"] === "list_models" ? MODELS : request["name"] === "edit_project" ? { character: "ada", projects: [garden] } : undefined);
     const view = await render("project", { projects: [garden] });
-    expect(view.text(".pg-sub")).toEqual([`Started ${day(AT)}. Its threads use fable unless they have a model of their own.`]);
+    expect(view.text(".pg-sub")).toEqual([`Created ${day(AT)}. Default model: fable.`]);
     const dialog = () => document.querySelector("dialog");
     const save = async () => {
       const since = app.socket().sent.length;
@@ -228,7 +228,7 @@ describe("a project's page", () => {
     const view = await render("project", {}, "nothing");
     expect([view.crumbs(), view.text(".pg-none")]).toEqual([["ada", "/", "Project"], ["Loading…"]]);
     await view.rerender({ projects: [project("garden", "Garden")] });
-    expect(view.text(".pg-none")).toEqual(["There’s no such project."]);
+    expect(view.text(".pg-none")).toEqual(["Project not found."]);
   });
 });
 
@@ -268,7 +268,7 @@ describe("a new project", () => {
     expect(dialogs().length, "the picker waits to be asked for").toBe(1);
     await click(button(document, "Model: ada’s default. Change model"));
     await until(() => document.querySelector("[role='option']") !== null, "the models being listed");
-    expect([dialogs().map((each) => each.querySelector("h2")?.textContent), document.querySelector("[role=radiogroup]")], "the model is the project's alone, so there is nothing else to choose it for").toEqual([["New project", "Model for the project"], null]);
+    expect([dialogs().map((each) => each.querySelector("h2")?.textContent), document.querySelector("[role=radiogroup]")], "the model is the project's alone, so there is nothing else to choose it for").toEqual([["New project", "Project model"], null]);
     await click(document.querySelector("[role='option']"));
     expect([dialogs().length, button(document, "Model: anthropic:fable. Change model").textContent]).toEqual([1, "fable"]);
     const since = app.socket().sent.length;
@@ -304,8 +304,8 @@ describe("the activity page", () => {
         alarm(7, { every: "fortnightly" }),
       ],
     });
-    expect([view.crumbs(), view.text(".pg-title"), view.text(".pg-sub")]).toEqual([["ada", "/", "Activity"], ["Activity"], ["Everything ada did on its own, including the wakes it kept to itself."]]);
-    expect(view.text(".pg-h2")).toEqual(["Coming up7 alarms", "Last 7 days0 wakes"]);
+    expect([view.crumbs(), view.text(".pg-title"), view.text(".pg-sub")]).toEqual([["ada", "/", "Activity"], ["Activity"], ["Autonomous activity for ada, including quiet wakes."]]);
+    expect(view.text(".pg-h2")).toEqual(["Scheduled7 alarms", "Last 7 days0 wakes"]);
     const rows = view.rows("Alarms");
     expect(rows.map((row) => row.querySelector(".act-when")?.textContent)).toEqual([
       "daily", "every 2 hours", "weekly", "hourly", "every minute", "every 3 weeks", "every fortnightly",
@@ -314,7 +314,7 @@ describe("the activity page", () => {
       ["Garden", "“Note 1”"], ["ghost", "“Note 2”"], ["No project", "“Note 3”"], ["No project", "“Note 4”"], ["No project", "“Note 5”"], ["No project", "“Note 6”"], ["No project", "“Note 7”"],
     ]);
     expect([...(rows[0]?.querySelectorAll(".act-out > span") ?? [])].map((span) => span.textContent)).toEqual([
-      `Set ${day(AT)} in The lamp`, "Checks test -f dry", `Its check failed ${day(AT)}: exit 1`,
+      `Set ${day(AT)} in The lamp`, "Checks test -f dry", `Check failed ${day(AT)}: exit 1`,
     ]);
     expect([...(rows[1]?.querySelectorAll(".act-out > span") ?? [])].map((span) => span.textContent)).toEqual([`Set ${day(AT)} in gone`]);
     expect([...(rows[2]?.querySelectorAll(".act-out > span") ?? [])].map((span) => span.textContent)).toEqual([`Set ${day(AT)}`]);
@@ -381,15 +381,15 @@ describe("the activity page", () => {
         thread("plain"),
       ],
     });
-    expect(view.text(".pg-h2")).toEqual(["Coming up0 alarms", "Last 7 days3 wakes"]);
+    expect(view.text(".pg-h2")).toEqual(["Scheduled0 alarms", "Last 7 days3 wakes"]);
     const rows = view.rows("Wakes");
     expect(rows.map((row) => [row.querySelector(".pill")?.textContent, row.querySelector(".act-thread")?.textContent, row.querySelector(".act-where")?.textContent, row.querySelector(".act-note")?.textContent])).toEqual([
-      ["Kept quiet", "New thread", "No project", `“Woke ${newest}”`],
-      ["Messaged you", "One", "Garden", `“Woke ${recent}”`],
-      ["Messaged you", "edge", "No project", `“Woke ${edge}”`],
+      ["Quiet", "New thread", "No project", `“Woke ${newest}”`],
+      ["Sent message", "One", "Garden", `“Woke ${recent}”`],
+      ["Sent message", "edge", "No project", `“Woke ${edge}”`],
     ]);
     expect(rows[0]?.querySelector(".act-when")?.textContent).toBe(`${weekday(newest)}${clock(newest)}`);
-    expect(view.text(".pg-empty")).toEqual(["No alarms. ada only works while you’re both here."]);
+    expect(view.text(".pg-empty")).toEqual(["No alarms scheduled."]);
     const since = app.socket().sent.length;
     await click(button(rows[1] ?? document, "Open"));
     await until(() => asked(since, "switch_thread").length === 1, "the thread opening");
@@ -398,7 +398,7 @@ describe("the activity page", () => {
 
   test("counts one alarm and one wake as one", async () => {
     const view = await render("activity", { alarms: [alarm(1)], threads: [thread("one", { wake: { alarm: 1, note: "n", at: ago(1000), set: AT } })] });
-    expect(view.text(".pg-h2")).toEqual(["Coming up1 alarm", "Last 7 days1 wake"]);
+    expect(view.text(".pg-h2")).toEqual(["Scheduled1 alarm", "Last 7 days1 wake"]);
   });
 });
 
@@ -413,7 +413,7 @@ describe("the archived page", () => {
         thread("d", { label: "Here" }),
       ],
     });
-    expect([view.crumbs(), view.text(".pg-sub")]).toEqual([["ada", "/", "Archived"], ["Archived threads are out of your list and out of ada’s overview. ada can still find them in the chat history if it goes looking."]]);
+    expect([view.crumbs(), view.text(".pg-sub")]).toEqual([["ada", "/", "Archived"], ["Archived threads are hidden from the sidebar and excluded from ada’s context overview, but remain searchable in chat history."]]);
     expect(view.text(".pg-h2")).toEqual(["Projects1", "Threads3"]);
     expect(view.rows("Archived projects").map((row) => [row.querySelector(".pg-row-name")?.textContent, row.querySelector(".pg-row-meta")?.textContent])).toEqual([["Garden", day(AT)]]);
     const names = () => view.rows("Archived threads").map((row) => [row.querySelector(".pg-row-name")?.textContent, row.querySelector(".pg-row-meta")?.textContent]);
@@ -504,7 +504,7 @@ describe("every page's icons", () => {
 describe("every page", () => {
   test("opens the sidebar from its top bar when it's closed, asks for a character first, and shows the trail back", async () => {
     const view = await render("activity", { character: null });
-    expect([view.text(".topbar-name"), view.text(".pg-none"), view.host.querySelector(".avatar")]).toEqual([["Shore"], ["Choose a character in the sidebar first."], null]);
+    expect([view.text(".topbar-name"), view.text(".pg-none"), view.host.querySelector(".avatar")]).toEqual([["Shore"], ["Select a character in the sidebar first."], null]);
     expect(view.host.querySelector("[aria-label='Expand sidebar']")).toBeNull();
     await view.rerender({}, false);
     await click(button(view.host, "Expand sidebar"));

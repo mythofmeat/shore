@@ -1,1 +1,1 @@
-Alarm #{{id}} is set for {{when}}{{#if every}}, and then every {{every}}{{/if}}{{#if project}}, in {{project}}{{/if}}.{{#if check}}{{#if every}} Each time, `{{check}}` runs first, and wakes you only when it prints something.{{else}} `{{check}}` runs first, and wakes you only when it prints something or fails.{{/if}}{{/if}}
+Set alarm #{{id}} for {{when}}{{#if every}}, repeating every {{every}}{{/if}}{{#if project}}, in project {{project}}{{/if}}.{{#if check}} Runs `{{check}}` first and wakes only on output{{#if every}}{{else}} or failure{{/if}}.{{/if}}

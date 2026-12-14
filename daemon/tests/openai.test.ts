@@ -414,12 +414,12 @@ describe("how conversation turns are written for OpenAI", () => {
       { role: "user", content: [
         { type: "text", text: "Images from tool screenshot (tool_call_id: t1):" },
         { type: "image_url", image_url: { url: "data:image/png;base64,iVBORw0K" } },
-        { type: "text", text: "[image omitted: a tool result image — image/bmp is not a supported format]" },
+        { type: "text", text: "[image omitted: a tool result image: image/bmp is not a supported format]" },
         { type: "text", text: "Images from tool result (tool_call_id: t2):" },
         { type: "image_url", image_url: { url: "data:image/png;base64,iVBORw0K" } },
         { type: "text", text: "look" },
         { type: "image_url", image_url: { url: "data:image/png;base64,iVBORw0K" } },
-        { type: "text", text: "[image omitted: an attached image — image/bmp is not a supported format]" },
+        { type: "text", text: "[image omitted: an attached image: image/bmp is not a supported format]" },
       ] },
     ] as never);
     expect(turnToOpenAI({ role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "only" }] })).toEqual([{ role: "tool", tool_call_id: "t1", content: "only" }]);
@@ -432,9 +432,9 @@ describe("how conversation turns are written for OpenAI", () => {
       { role: "tool", tool_call_id: "t1", content: "heard" },
       { role: "tool", tool_call_id: "t2", content: "" },
       { role: "user", content: [
-        { type: "text", text: "Sound from tool screenshot (tool_call_id: t1):" },
+        { type: "text", text: "Audio from tool screenshot (tool_call_id: t1):" },
         { type: "input_audio", input_audio: { data: "UklG", format: "wav" } },
-        { type: "text", text: "Sound from tool t2 (tool_call_id: t2):" },
+        { type: "text", text: "Audio from tool t2 (tool_call_id: t2):" },
         { type: "input_audio", input_audio: { data: "UklG", format: "mp3" } },
         { type: "input_audio", input_audio: { data: "UklG", format: "mp3" } },
       ] },

@@ -1,6 +1,6 @@
 # Shore
 
-Persistent AI character engine. Shore is a daemon you run yourself. It keeps each character's conversations, threads, projects and memory, wakes the character when an alarm it set goes off, and serves a browser client. The `shore` command is both the daemon and a CLI, and a desktop app wraps the browser client.
+Persistent AI character engine. Shore is a self-hosted daemon that manages each character's conversations, threads, projects, and memory, wakes characters for scheduled alarms, and serves a browser client. The `shore` command provides both the daemon and a CLI, and a desktop app wraps the browser client.
 
 ## Install
 
@@ -29,14 +29,14 @@ docker compose up -d --build
 
 Start the daemon with `shore daemon`, or through the service or compose, and open <http://127.0.0.1:7340>. The first visit asks you to choose a password. Add a provider and its key under Settings, then create a character.
 
-To talk to a character from the terminal, sign the CLI in to the daemon, then send a message, here to a character named ada:
+To talk to a character from the terminal, sign the CLI in to the daemon and send a message (for example, to a character named `ada`):
 
 ```sh
 shore sign-in 127.0.0.1
 shore --character ada msg send "Hello"
 ```
 
-`shore --help` lists every command. `shore daemon --help` says which folders and environment variables the daemon reads.
+`shore --help` lists all commands. `shore daemon --help` lists the directories and environment variables the daemon reads.
 
 ## Develop
 

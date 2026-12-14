@@ -90,7 +90,7 @@ describe("the call log", () => {
     expect(under("calls · 1 call", ran.stdout)).toEqual([
       "#7 message anthropic:claude-opus-4",
       "in 10 · out 4 · cache read 1 · cache write 1 · 1.2s · 1.0 KB · failed: overloaded",
-      "`shore trace calls <id>` shows one in full",
+      "Run `shore trace calls <id>` for full call details",
     ]);
     expect(sent(daemon)).toEqual([["call_log", { count: 20 }]]);
   });
@@ -100,11 +100,11 @@ describe("the call log", () => {
       "── calls · 1 call",
       "#7 message anthropic:claude-opus-4",
       "in 10 · out 4 · cache read 1 · cache write 1 · 1.2s · 1.0 KB",
-      "`shore trace calls <id>` shows one in full",
+      "Run `shore trace calls <id>` for full call details",
     ]);
     expect(shown(callLogText(PLAIN, { enabled: true, entries: [summary(7), summary(8)] }))[0]).toBe("── calls · 2 calls");
     expect(shown(callLogText(PLAIN, { enabled: true, entries: [] }))).toEqual(["── calls", "(no calls recorded)"]);
-    expect(shown(callLogText(PLAIN, { enabled: false, entries: [summary(7)] }))).toEqual(["── calls", "(call capture is turned off)"]);
+    expect(shown(callLogText(PLAIN, { enabled: false, entries: [summary(7)] }))).toEqual(["── calls", "(call capture is disabled)"]);
   });
 
   test("each part of a call's row has its own tone", () => {
@@ -156,8 +156,8 @@ describe("one call", () => {
       "\"type\": \"message_stop\"",
       "}",
       "",
-      "--json prints the whole call, untruncated",
-      "(no HTTP exchange recorded for this call)",
+      "pass --json for full untruncated payload",
+      "(no HTTP exchanges recorded for this call)",
     ]);
   });
 
@@ -196,7 +196,7 @@ describe("one call", () => {
   test("a response of one event is shown pretty, and one of only blank lines as it is", () => {
     expect(shown(callLogText(PLAIN, { call: oneCall("", "{\"type\":\"message_stop\"}") })).slice(5, 9)).toEqual(["response:", "{", "\"type\": \"message_stop\"", "}"]);
     const drawn = callLogText(PLAIN, { call: oneCall("", "\n\n") });
-    expect(drawn.slice(drawn.indexOf("response:"), drawn.indexOf("  --json"))).toBe("response:\n\n\n\n\n");
+    expect(drawn.slice(drawn.indexOf("response:"), drawn.indexOf("  pass --json"))).toBe("response:\n\n\n\n\n");
   });
 
   test("a payload stored as JSON is shown pretty, and a missing one as nothing", () => {
@@ -229,7 +229,7 @@ describe("the wire exchanges", () => {
       "── HTTP · 1 exchange",
       "#1 POST https://api.anthropic.com/v1/messages",
       "→ 200 OK · 900ms · 512 B sent, 2.0 KB received",
-      "--wire adds the request and response bodies",
+      "pass --wire to include request and response bodies",
     ]);
   });
 
@@ -251,10 +251,10 @@ describe("a call diff", () => {
       "- old",
       "… 2 unchanged",
       "",
-      "`shore trace calls <id>` shows the call in full; --json prints the diff as JSON",
+      "Run `shore trace calls <id>` for full call details, or pass --json for raw diff",
     ]);
     expect(shown(callLogText(PLAIN, diff([{ op: "removed", text: "x".repeat(1300) }])))[4]).toBe(`- ${"x".repeat(1200)}… (+100 chars)`);
-    expect(shown(callLogText(PLAIN, diff([{ op: "added", text: "new" }]))).slice(4)).toEqual(["+ new", "", "`shore trace calls <id>` shows the call in full; --json prints the diff as JSON"]);
+    expect(shown(callLogText(PLAIN, diff([{ op: "added", text: "new" }]))).slice(4)).toEqual(["+ new", "", "Run `shore trace calls <id>` for full call details, or pass --json for raw diff"]);
   });
 
   test("an entry without an op counts as unchanged, and additions and removals have their tones", () => {
@@ -307,9 +307,9 @@ describe("the error log", () => {
 
   test("a fallback that went nowhere says so, and parts left out show as question marks", () => {
     const data = { errors: { recent: [{ timestamp: "late in the day" }] }, key_fallbacks: { recent: [{ timestamp: "x", status: 4.5 }, { from_key: "main", kind: "auth", reason: "revoked" }] } };
-    expect(lines(errorLogText(PLAIN, data))).toEqual(["── errors · 0 total", "late in ? ?", "── key fallbacks · 0 total", "x ?: ? → nothing ? ?", "?: main → nothing auth revoked"]);
+    expect(lines(errorLogText(PLAIN, data))).toEqual(["── errors · 0 total", "late in ? ?", "── key fallbacks · 0 total", "x ?: ? → none ? ?", "?: main → none auth revoked"]);
     const drawn = errorLogText(COLOURED, data);
-    expect(drawn).toContain(toned("bad", "nothing"));
+    expect(drawn).toContain(toned("bad", "none"));
     expect(drawn).toContain(toned("bad", "?".padEnd(12)));
     expect(drawn).not.toContain(toned("muted", "  "));
   });

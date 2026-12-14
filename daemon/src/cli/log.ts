@@ -36,19 +36,19 @@ async function log(invocation: Invocation): Promise<void> {
 
 export const LOG: CommandSpec = {
   name: "log",
-  about: "Show the conversation",
+  about: "Show conversation history",
   examples: ["shore log", "shore log -n 5 --tools", "shore log -f", "shore log --segment 3"],
   readsThread: true,
-  args: [{ name: "MSG_REF", help: `Show only this message: ${MESSAGE_REFS}`, optional: true, hyphens: true, check: messageRef, suggests: ["last", "-1", "-2", "-3"], completes: "messages" }],
+  args: [{ name: "MSG_REF", help: `Show a single message (${MESSAGE_REFS})`, optional: true, hyphens: true, check: messageRef, suggests: ["last", "-1", "-2", "-3"], completes: "messages" }],
   options: [
-    { long: "turns", short: "n", value: "COUNT", help: "How many turns to show", default: "64", check: wholeNumber(U32_MAX) },
-    { long: "segment", short: "s", value: "INDEX", help: "Show this segment of compacted turns instead of the current context", conflicts: ["msg_ref", "follow"], check: wholeNumber(U32_MAX), completes: "segments" },
-    { long: "role", value: "ROLE", help: "Show only this speaker's messages", choices: Object.keys(ROLES) },
-    { long: "follow", short: "f", help: "Keep showing new messages as they come" },
+    { long: "turns", short: "n", value: "COUNT", help: "Maximum number of turns to show", default: "64", check: wholeNumber(U32_MAX) },
+    { long: "segment", short: "s", value: "INDEX", help: "Show archived segment INDEX instead of current context", conflicts: ["msg_ref", "follow"], check: wholeNumber(U32_MAX), completes: "segments" },
+    { long: "role", value: "ROLE", help: "Filter messages by role", choices: Object.keys(ROLES) },
+    { long: "follow", short: "f", help: "Stream new messages as they arrive" },
     { long: "json", help: "Output raw JSON" },
-    { long: "content", help: "Print only the messages' text" },
-    { long: "reasoning", help: "Also show the model's reasoning" },
-    { long: "tools", help: "Also show tool calls and their results" },
+    { long: "content", help: "Print message text only" },
+    { long: "reasoning", help: "Include model reasoning blocks" },
+    { long: "tools", help: "Include tool calls and results" },
   ],
   run: log,
 };

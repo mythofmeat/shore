@@ -56,7 +56,7 @@ test("a message is refused once it wouldn't fit, pictures counted at their most,
   const spare = messageBudget - messageTokens;
   const refused = (added: TurnBody, regen = false, on = at) => outcomeOf(refuseWhenFull(on, added, regen));
   expect(await refused(body(tokens(spare - 2)))).not.toThrow();
-  expect(await refused(body(tokens(spare + 4)))).toThrow("This thread is full, so your message wasn't sent. Compact the thread to go on: the character writes a handover, which opens the thread in place of the older turns.");
+  expect(await refused(body(tokens(spare + 4)))).toThrow("This thread is full; message not sent. Compact the thread to generate a handover and archive older turns.");
   const picture = imageTierForModel("claude-fixture").maxTokens;
   const fits = Math.floor((spare - 2) / picture);
   expect(fits).toBeGreaterThan(1);
@@ -66,7 +66,7 @@ test("a message is refused once it wouldn't fit, pictures counted at their most,
   expect(await refused(body(tokens(spare + 4)), true), "asking for another reply adds nothing").not.toThrow();
 
   const over = { ...at, messages: [...TALK.slice(0, 2), said("u2", "user", tokens(messageBudget))] };
-  expect(await refused(body(""), true, over)).toThrow("This thread is full, so the reply wasn't written again. Compact the thread to go on");
+  expect(await refused(body(""), true, over)).toThrow("This thread is full; reply not regenerated. Compact the thread to generate a handover and archive older turns.");
 
   const filled = (length: number) => ({ ...at, messages: [...TALK.slice(0, 2), said("u2", "user", "x".repeat(length))] });
   let length = 0;

@@ -77,7 +77,7 @@ export function SidebarResizer({ chosen, choose }: { chosen: number | undefined;
   };
   const now = chosen ?? shown;
   return <div ref={handle} role="separator" tabIndex={0} className="sidebar-resizer" aria-orientation="vertical" aria-label="Sidebar width"
-    aria-valuemin={NARROWEST} aria-valuemax={WIDEST} aria-valuenow={now} aria-valuetext={now === undefined ? undefined : `${chosen === undefined ? "Fits the window, " : ""}${String(now)} pixels`}
-    title="Drag to change the sidebar's width. Double-click to let it fit the window again."
+    aria-valuemin={NARROWEST} aria-valuemax={WIDEST} aria-valuenow={now} aria-valuetext={now === undefined ? undefined : `${chosen === undefined ? "Auto, " : ""}${String(now)} pixels`}
+    title="Drag to resize sidebar. Double-click to reset to automatic width."
     onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onDoubleClick={() => { choose(undefined); }} onKeyDown={key} />;
 }

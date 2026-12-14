@@ -80,7 +80,7 @@ describe("a thread's segments", () => {
   test("a thread's handover is the newest segment's unless one is named, can be changed or cleared, and is refused where there is none to have", async () => {
     const { data } = await frank();
     const on = (thread: string, args: Parameters<typeof segments>[3]) => segments(data, "frank", thread, { action: "handover", ...args });
-    expect(await refusal(() => on(MAIN_THREAD, { value: "The lamp is lit." }))).toEqual(["invalid_request", "This thread hasn't been compacted, so it has no handover."]);
+    expect(await refusal(() => on(MAIN_THREAD, { value: "The lamp is lit." }))).toEqual(["invalid_request", "Thread has not been compacted and has no handover."]);
     await archive(data, MAIN_THREAD, [message("u1", "the lamp"), message("a1", "lit")]);
     await archive(data, MAIN_THREAD, [message("u2", "the boat"), message("a2", "leaks")]);
     expect(await on(MAIN_THREAD, { value: " The boat leaks. " })).toEqual({ character: "frank", thread: MAIN_THREAD, action: "handover", index: 1, handover: "The boat leaks." });
@@ -182,7 +182,7 @@ describe("finding a message's copies", () => {
   test("needs one or more message ids, each of them text", async () => {
     const { data } = await frank();
     for (const ids of [undefined, "u1", [], [5], [" "], ["u1", ""]]) {
-      expect(await refusal(() => segments(data, "frank", MAIN_THREAD, { action: "find", msg_ids: ids as string[] }))).toEqual(["invalid_request", "find needs msg_ids, one or more message ids"]);
+      expect(await refusal(() => segments(data, "frank", MAIN_THREAD, { action: "find", msg_ids: ids as string[] }))).toEqual(["invalid_request", "find requires msg_ids (one or more message IDs)"]);
     }
   });
 });

@@ -29,7 +29,7 @@ test("a key typed into the Providers page is checked first, never shown again, a
   await page.evaluate("location.hash = '#settings/providers'");
   const card = page.locator(".provider", { has: page.locator(".setting-label", { hasText: /^fixture$/ }) });
   await card.getByRole("button", { name: "Add key", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Add a key to fixture" });
+  const dialog = page.getByRole("dialog", { name: "Add API key to fixture" });
   await dialog.getByLabel("Name").fill("spare");
   await dialog.getByLabel("API key").fill("a-key-the-fixture-turns-away");
   await dialog.getByRole("button", { name: "Add key", exact: true }).click();
@@ -39,11 +39,11 @@ test("a key typed into the Providers page is checked first, never shown again, a
   await dialog.getByRole("button", { name: "Add key", exact: true }).click();
   await expect(dialog).toBeHidden();
   const row = card.locator("li.credential", { hasText: "spare" });
-  await expect(row).toContainText("Works");
-  await expect(row).toContainText("Saved on the daemon …-key");
+  await expect(row).toContainText("Valid");
+  await expect(row).toContainText("Stored on daemon …-key");
   await expect(card.locator("li.credential").first()).toContainText("default");
   await expect(page.locator("body")).not.toContainText("private-discovery-fixture-key");
-  await expect(card.locator("li.credential", { hasText: "default" })).toContainText("Not checked yet");
+  await expect(card.locator("li.credential", { hasText: "default" })).toContainText("Unchecked");
   await expect(card.locator("li.credential", { hasText: "default" })).toContainText("In use");
 
   await row.getByRole("button", { name: "Test", exact: true }).click();
@@ -51,19 +51,19 @@ test("a key typed into the Providers page is checked first, never shown again, a
 
   const head = card.locator(".provider-head");
   const [title, ready, more] = [await placed(head.locator(".provider-title")), await placed(head.getByText("Ready", { exact: true })), await placed(head.getByRole("button", { name: "Actions for fixture" }))];
-  const [details, works, trial, actions] = [await placed(row.locator(".credential-main")), await placed(row.getByText("Works", { exact: true })), await placed(row.getByRole("button", { name: "Test", exact: true })), await placed(row.getByRole("button", { name: "Actions for spare" }))];
+  const [details, works, trial, actions] = [await placed(row.locator(".credential-main")), await placed(row.getByText("Valid", { exact: true })), await placed(row.getByRole("button", { name: "Test", exact: true })), await placed(row.getByRole("button", { name: "Actions for spare" }))];
   expect([level(title, ready, more), ready.height < more.height, level(details, works, trial, actions), works.height < trial.height]).toEqual([true, true, true, true]);
 
   await row.getByRole("button", { name: "Actions for spare" }).click();
-  await page.getByRole("menuitem", { name: "Use only this key" }).click();
-  await expect(row).toContainText("Only this key");
+  await page.getByRole("menuitem", { name: "Pin this key" }).click();
+  await expect(row).toContainText("Pinned");
   await row.getByRole("button", { name: "Actions for spare" }).click();
-  const automatic = page.getByRole("menuitem", { name: "Pick keys automatically", exact: true });
-  await expect(automatic).toHaveAccessibleDescription("First that works, in order");
-  const [label, description] = [await laidOut(automatic.locator(".menu-label")), await laidOut(automatic.getByText("First that works, in order"))];
+  const automatic = page.getByRole("menuitem", { name: "Automatic selection", exact: true });
+  await expect(automatic).toHaveAccessibleDescription("First working key in order");
+  const [label, description] = [await laidOut(automatic.locator(".menu-label")), await laidOut(automatic.getByText("First working key in order"))];
   expect([label.hidden, description.x === label.x, description.y >= label.y + label.height, description.size < label.size, description.color === label.color]).toEqual([0, true, true, true, false]);
   await automatic.click();
-  await expect(row).not.toContainText("Only this key");
+  await expect(row).not.toContainText("Pinned");
 
   await row.getByRole("button", { name: "Actions for spare" }).click();
   await page.getByRole("menuitem", { name: "Remove…" }).click();

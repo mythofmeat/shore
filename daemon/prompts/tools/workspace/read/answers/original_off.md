@@ -1,1 +1,1 @@
-original is turned off by images.read.allow_original; images are sent at the configured size
+original: true is disabled by images.read.allow_original

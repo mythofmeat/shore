@@ -39,7 +39,7 @@ export type OpenImage = (source: string, caption: string) => void;
 
 function ReasoningChip({ text, redacted, live }: { text: string; redacted: boolean; live: boolean }) {
   const [open, setOpen] = useState(false);
-  if (redacted) return <div className="chip static"><span>Reasoning hidden by the provider</span></div>;
+  if (redacted) return <div className="chip static"><span>Reasoning hidden by provider</span></div>;
   return <div className="reasoning">
     <button type="button" className="chip" aria-expanded={open} onClick={() => setOpen(!open)}>
       <span>{live ? "Thinking…" : "Reasoning"}</span><Icon name={open ? "chevronUp" : "chevronRight"} size={14} />
@@ -211,7 +211,7 @@ function DeleteConfirm({ message, done }: { message: Message; done: () => void }
   return <div className="confirm-bar" role="group" aria-label="Confirm deletion">
     <span>Delete this message?</span>
     <button type="button" className="button" onClick={done}>Cancel</button>
-    <button type="button" className="button" title="Delete it with everything it left behind" disabled={busy} onClick={() => { done(); askPurge({ kind: message.role === "assistant" ? "reply" : "message", ref: message.msg_id }); }}>Purge…</button>
+    <button type="button" className="button" title="Permanently delete this message and all associated data" disabled={busy} onClick={() => { done(); askPurge({ kind: message.role === "assistant" ? "reply" : "message", ref: message.msg_id }); }}>Purge…</button>
     <button type="button" ref={confirm} className="button danger" disabled={busy} onClick={() => void remove()}>{busy ? "Deleting…" : "Delete"}</button>
   </div>;
 }
@@ -241,8 +241,8 @@ function AlternativesDialog({ message, scope, close }: { message: Message; scope
         const attempt = attempts?.find((candidate) => candidate.position === item.position);
         const open = editing !== null && editing.place === "dialog" && editing.ref === message.msg_id && editing.position === item.position ? editing : null;
         return <div key={item.index} role="listitem" className={`alternative ${item.active ? "on" : ""}`}>
-          <button type="button" className="alternative-pick" aria-current={item.active} aria-label={`Response ${String(item.position)}${item.active ? ", shown" : ". Show it"}`} disabled={busy} onClick={() => void choose(item.position)}>
-            <span className="alternative-head"><span>Response {item.position}</span>{item.active ? <span className="tag">shown</span> : null}{typeof item.failed === "string" ? <span className="tag">failed</span> : null}<time dateTime={item.timestamp}>{timeLabel(item.timestamp)}</time></span>
+          <button type="button" className="alternative-pick" aria-current={item.active} aria-label={`Response ${String(item.position)}${item.active ? ", active" : ". Select"}`} disabled={busy} onClick={() => void choose(item.position)}>
+            <span className="alternative-head"><span>Response {item.position}</span>{item.active ? <span className="tag">active</span> : null}{typeof item.failed === "string" ? <span className="tag">failed</span> : null}<time dateTime={item.timestamp}>{timeLabel(item.timestamp)}</time></span>
             <span className="alternative-text">{item.content}</span>
           </button>
           <div className="alternative-marks">
@@ -277,9 +277,9 @@ const EVERY_PLACE: readonly NotePlace[] = ["before", "start", "instead", "end", 
 
 function Notes({ notes, places }: { notes: readonly MessageNote[]; places: readonly NotePlace[] }) {
   const shown = notes.filter((note) => places.includes(note.place));
-  return shown.length === 0 ? null : <div className="message-notes" aria-label="Notes for the model">
+  return shown.length === 0 ? null : <div className="message-notes" aria-label="Model notes">
     {shown.map((note, index) => <p key={index} className="message-note" data-place={note.place}>
-      {note.place === "instead" ? <span className="message-note-label">Read in its place</span> : null}
+      {note.place === "instead" ? <span className="message-note-label">Sent to model instead</span> : null}
       {note.text}
     </p>)}
   </div>;
@@ -291,7 +291,7 @@ function SystemNote({ text, carryOn, busy, notes }: { text: string; carryOn: boo
   return <div className="system-note">
     <Markdown text={text} />
     <Notes notes={notes} places={EVERY_PLACE} />
-    {carryOn ? <button type="button" className="button" disabled={busy} onClick={resume}>Continue the reply</button> : null}
+    {carryOn ? <button type="button" className="button" disabled={busy} onClick={resume}>Continue response</button> : null}
   </div>;
 }
 
@@ -349,7 +349,7 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
     const asked = message.wake?.asked;
     return <details className="system-note wake-note" data-msg-id={message.msg_id}>
       <summary>{summary}</summary>
-      {asked === undefined ? null : <p><button type="button" className="tag tag-link" title={`Open “${asked.thread}” where it was asked for`} onClick={() => openMessage({ thread: asked.thread, askedAt: asked.at })}>{`asked for in “${asked.thread}”`}</button></p>}
+      {asked === undefined ? null : <p><button type="button" className="tag tag-link" title={`Open source thread “${asked.thread}”`} onClick={() => openMessage({ thread: asked.thread, askedAt: asked.at })}>{`requested in “${asked.thread}”`}</button></p>}
       <Markdown text={opener === undefined ? message.content : message.content.slice(opener[0].length).trim()} />
       <Notes notes={notes} places={EVERY_PLACE} />
     </details>;
@@ -382,13 +382,13 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
       <Notes notes={notes} places={["before"]} />
       <div className="message-meta">
         <span className="message-name">{assistant ? character : "You"}</span>
-        {message.origin === "autonomous" ? <span className="tag" title="Written in a wake, without a message from you">wake</span> : null}
+        {message.origin === "autonomous" ? <span className="tag" title="Generated autonomously during a wake">wake</span> : null}
         {time === "" ? null : <time dateTime={message.timestamp}>{time}</time>}
         {mobile && mode === "view" ? <span className="message-menu"><Menu label="Message actions" items={actions} /></span> : null}
       </div>
       <Notes notes={notes} places={["start", "instead"]} />
       {mode === "edit" ? <EditBox message={message} done={() => setMode("view")} /> : <div className="message-body" ref={body}><MessageBody message={message} display={display} openImage={openImage} embeds={assistant} /></div>}
-      {message.failed !== undefined ? <p className="reply-failed" role="note">This reply failed partway through: {message.failed}</p> : null}
+      {message.failed !== undefined ? <p className="reply-failed" role="note">Response failed partway through: {message.failed}</p> : null}
       <Notes notes={notes} places={["end", "after"]} />
       {meta === "" ? null : <div className="message-metadata">{meta}</div>}
       {assistant && mode === "view" ? <>

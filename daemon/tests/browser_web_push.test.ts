@@ -177,7 +177,7 @@ describe("pushes to this browser", () => {
     const target = pushTarget(subscription("https://push.example/x", []));
     expect(target.keys.auth).toMatch(/^[A-Za-z0-9_-]{22}$/);
     expect(Buffer.from(target.keys.p256dh, "base64url")).toHaveLength(65);
-    expect(() => pushTarget({ ...subscription("https://push.example/x", []), getKey: () => null })).toThrow("The browser’s push subscription has no keys");
+    expect(() => pushTarget({ ...subscription("https://push.example/x", []), getKey: () => null })).toThrow("Browser push subscription is missing encryption keys");
   });
 });
 

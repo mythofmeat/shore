@@ -94,7 +94,7 @@ test("a compiled daemon started away from daemon/ answers through the Claude Cod
     expect(signed.stdout).toStartWith(`Signed in to ${address};`);
     const listed = await cli(["--addr", address, "devices"], cliEnv);
     expect(listed).toMatchObject({ code: 0, stderr: "" });
-    expect(listed.stdout).toMatch(/ {2}\* \S+ +compiled · command line · used [\d -:]+ {2}this one\n/);
+    expect(listed.stdout).toMatch(/ {2}\* \S+ +compiled · CLI · last used [\d -:]+ {2}current\n/);
     const again = await cli(["devices", "--addr", address], cliEnv);
     expect({ ...again, stdout: withoutTimes(again.stdout) }).toEqual({ ...listed, stdout: withoutTimes(listed.stdout) });
   } catch (error) {

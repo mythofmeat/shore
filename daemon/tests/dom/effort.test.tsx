@@ -206,7 +206,7 @@ test("asking for the effort menu opens it, or waits for the daemon and the model
   const none = await chip(await chrome({ character: "eve" }));
   await acting(() => { openEffortMenu(); });
   await settle();
-  expect(toasts()).toEqual([["This model has no reasoning effort setting.", "info"]]);
+  expect(toasts()).toEqual([["This model does not support reasoning effort.", "info"]]);
   serve({ model_settings: () => detail() });
   await none.rerender(await chrome({ character: "eve", config: { active_model: "anthropic:haiku" } }));
   expect([none.shown()?.[2], none.menu()], "a request already answered doesn't open the menu later").toEqual(["Effort high", null]);

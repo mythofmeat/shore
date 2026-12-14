@@ -190,7 +190,7 @@ export class ReplyWriter {
     this.#atLineStart = true;
     const cut = end.finish_reason === "max_tokens" || end.finish_reason === "length";
     this.#notes.summary(replySummary(end));
-    if (cut) this.#notes.warn("the reply reached max_output_tokens and stops mid-sentence");
+    if (cut) this.#notes.warn("reply reached max_output_tokens and was truncated");
   }
 }
 
@@ -229,7 +229,7 @@ export async function streamReply(frames: AsyncIterable<ServerMessage>, terminal
           throw failed(terminal, error.message);
         }
         if (done || outcome === "completed") return;
-        throw new Error(`the reply was ${outcome} before it finished`);
+        throw new Error(`reply ${outcome} before completion`);
       }
       if (done) continue;
       if (frame.type === "error") {
@@ -259,7 +259,7 @@ export async function streamReply(frames: AsyncIterable<ServerMessage>, terminal
   } finally {
     spinner.clear();
   }
-  if (!done) throw new DaemonError("disconnected", "lost the connection to the daemon");
+  if (!done) throw new DaemonError("disconnected", "connection to daemon lost");
 }
 
 function isFinal(end: StreamEnd): boolean {
@@ -310,5 +310,5 @@ export async function followEvents(events: AsyncIterable<ServerMessage>, termina
     } else if (frame.type === "tool_call" && filter.tools) reply.toolCall(frame);
     else if (frame.type === "tool_result" && filter.tools) reply.toolResult(frame);
   }
-  throw new DaemonError("disconnected", "lost the connection to the daemon");
+  throw new DaemonError("disconnected", "connection to daemon lost");
 }

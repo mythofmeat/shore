@@ -35,7 +35,7 @@ export interface PushDaemon {
 const WORKER = "/sw.js";
 
 function base64url(buffer: ArrayBuffer | null): string {
-  if (buffer === null) throw new Error("The browser’s push subscription has no keys");
+  if (buffer === null) throw new Error("Browser push subscription is missing encryption keys");
   return btoa(String.fromCharCode(...new Uint8Array(buffer))).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 }
 

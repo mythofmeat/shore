@@ -201,7 +201,7 @@ test("a character with tools, on a model that only summarizes text written befor
     });
     return (await request([said("hello")])).system ?? [];
   };
-  expect(note.text).toContain("may not reach eve");
+  expect(note.text).toContain("summarized or hidden from eve");
   expect((await labels("claude-fable-5-2", ["read"])).at(-1)).toEqual(note);
   const harness = await labels("claude-opus-5-5", ["bash"], (_, model) => { model["sdk"] = "claude_agent"; });
   expect(harness.slice(-2).map((block) => block.label)).toEqual(["shell", "text_before_tools"]);

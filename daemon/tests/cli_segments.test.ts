@@ -64,15 +64,15 @@ describe("segments set", () => {
 
   test("a segment that already has a label is reported as skipped, and is not a failure", async () => {
     const daemon = answering(() => changed("By hand", true));
-    expect(await daemon.run(["segments", "set", "3", "--auto-label"])).toEqual({ code: 0, stdout: "Segment 3 already has a label: By hand; add --replace to write a new one\n", stderr: "" });
+    expect(await daemon.run(["segments", "set", "3", "--auto-label"])).toEqual({ code: 0, stdout: "Segment 3 already has label \"By hand\"; pass --replace to overwrite\n", stderr: "" });
     const unlabelled = { ...changed("x", true), segment: segment(5) };
-    expect(segmentsText(PLAIN, unlabelled as never)).toBe("Segment 5 already has a label: ?; add --replace to write a new one\n");
+    expect(segmentsText(PLAIN, unlabelled as never)).toBe("Segment 5 already has label \"?\"; pass --replace to overwrite\n");
   });
 
   test("a skipped label is reported before the changes after it, and only the last change's segment is shown", async () => {
     const daemon = answering((call) => changed("By hand", call.body["auto"] === true));
     const ran = await daemon.run(["segments", "set", "3", "--auto-label", "--exclude"]);
-    expect(ran).toEqual({ code: 0, stdout: "Segment 3 already has a label: By hand; add --replace to write a new one\n  3  By hand  Nov 1 08:00 – 09:00 · 4 turns\n", stderr: "" });
+    expect(ran).toEqual({ code: 0, stdout: "Segment 3 already has label \"By hand\"; pass --replace to overwrite\n  3  By hand  Nov 1 08:00 – 09:00 · 4 turns\n", stderr: "" });
     const labelled = answering(() => changed("New", false));
     expect((await labelled.run(["segments", "set", "3", "--auto-label", "--exclude"])).stdout).toBe("  3  New  Nov 1 08:00 – 09:00 · 4 turns\n");
     const json = await daemon.run(["segments", "set", "3", "--auto-label", "--exclude", "--json"]);
@@ -103,7 +103,7 @@ describe("segments set", () => {
 
   test("nothing to change is refused, as is --auto-label with a label, and --replace or --model without it", async () => {
     const daemon = answering(() => changed("x", false));
-    expect(await daemon.run(["segments", "set", "3"])).toEqual({ code: 1, stdout: "", stderr: "error: say what to change; `shore segments set --help` lists what can be\n" });
+    expect(await daemon.run(["segments", "set", "3"])).toEqual({ code: 1, stdout: "", stderr: "error: no changes specified; see `shore segments set --help`\n" });
     for (const argv of [["segments", "set", "3", "--label", "By hand", "--auto-label"], ["segments", "set", "3", "--no-label", "--auto-label"], ["segments", "set", "3", "--replace"], ["segments", "set", "3", "--model", "pinned"], ["segments", "set", "3", "--exclude", "--no-exclude"], ["segments", "set", "3", "--note", "n", "--no-note"]]) {
       expect([argv, (await daemon.run(argv)).code]).toEqual([argv, 2]);
     }
@@ -131,7 +131,7 @@ describe("segments find", () => {
     }));
     const ran = await daemon.run(["segments", "find", "m_1", "m_22", "m_3"]);
     expect(sent(daemon)).toEqual([["segments", { action: "find", msg_ids: ["m_1", "m_22", "m_3"] }]]);
-    expect(ran).toEqual({ code: 0, stdout: "m_1   main segment 2\n      story segment 4, excluded\nm_22  main, not compacted\nm_3   not found\n", stderr: "" });
+    expect(ran).toEqual({ code: 0, stdout: "m_1   main segment 2\n      story segment 4 (excluded)\nm_22  main (current context)\nm_3   not found\n", stderr: "" });
   });
 
   test("needs at least one message id", async () => {
@@ -186,7 +186,7 @@ describe("the segments listing", () => {
   });
 
   test("with none, it says nothing is compacted yet", () => {
-    expect(segmentsText(PLAIN, listing([]) as never)).toBe(`── segments · main ${"─".repeat(61)}\n  (nothing compacted yet)\n`);
+    expect(segmentsText(PLAIN, listing([]) as never)).toBe(`── segments · main ${"─".repeat(61)}\n  (no compacted segments)\n`);
   });
 
   test("--json prints what the daemon sent", async () => {
@@ -221,22 +221,22 @@ describe("a segment shown with its messages", () => {
   });
 
   test("show says when a segment kept no messages", () => {
-    expect(segmentsText(PLAIN, { character: "ada", thread: "main", segment: segment(4), messages: [] })).toBe("  4  2 turns\n  (no messages recorded)\n");
+    expect(segmentsText(PLAIN, { character: "ada", thread: "main", segment: segment(4), messages: [] })).toBe("  4  2 turns\n  (no messages)\n");
   });
 });
 
 describe("compact", () => {
   test("says what it archived and kept, in turns", async () => {
     const daemon = answering((call) => rotated(call.body["dry_run"] === true));
-    expect((await daemon.run(["compact"])).stdout).toBe("Compacted 30 turns and kept the last 8 turns\n");
-    expect((await daemon.run(["compact", "0", "--dry-run"])).stdout).toBe("Would compact 30 turns and keep the last 8 turns\n");
-    expect(compactText(PLAIN, { ...rotated(false), retained_turns: 0 } as never)).toBe("Compacted 30 turns and kept none\n");
+    expect((await daemon.run(["compact"])).stdout).toBe("Compacted 30 turns and kept last 8 turns\n");
+    expect((await daemon.run(["compact", "0", "--dry-run"])).stdout).toBe("Would compact 30 turns and keep last 8 turns\n");
+    expect(compactText(PLAIN, { ...rotated(false), retained_turns: 0 } as never)).toBe("Compacted 30 turns and kept 0 turns\n");
   });
 
   test("on a terminal says who is being waited for, and not for a dry run, which asks nobody", async () => {
     const daemon = answering((call) => rotated(call.body["dry_run"] === true));
     const told = async (argv: string[], errTerminal: boolean) => (await daemon.run(argv, { errTerminal })).stderr;
-    expect([await told(["compact"], true), await told(["compact"], false), await told(["compact", "--dry-run"], true)]).toEqual(["Waiting for ada to write the handover…\n", "", ""]);
+    expect([await told(["compact"], true), await told(["compact"], false), await told(["compact", "--dry-run"], true)]).toEqual(["Generating handover with ada...\n", "", ""]);
   });
 
   test("a changed handover reads as the handover it now is, and a cleared one as nothing", () => {
@@ -246,7 +246,7 @@ describe("compact", () => {
 
   test("shows the handover it left, with how to change it", async () => {
     const daemon = answering(() => ({ ...rotated(false), handover: "The lamp is lit.\n\nMara will look at the door." }));
-    expect((await daemon.run(["compact"])).stdout).toBe(`Compacted 30 turns and kept the last 8 turns\n\n── handover ${"─".repeat(68)}\nThe lamp is lit.\n\nMara will look at the door.\n\n  \`shore handover --edit\` changes it\n`);
+    expect((await daemon.run(["compact"])).stdout).toBe(`Compacted 30 turns and kept last 8 turns\n\n── handover ${"─".repeat(68)}\nThe lamp is lit.\n\nMara will look at the door.\n\n  Run \`shore handover --edit\` to edit\n`);
   });
 
   test("sends how many turns to keep, what the handover should focus on and whether to only look, when given", async () => {

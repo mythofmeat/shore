@@ -161,7 +161,7 @@ export function ModelPicker({ state, close, target: initial, changed, scopes = t
   };
   const resettable = pick !== undefined || target.kind === "character"
     || (target.kind === "thread" ? subject?.chat_model !== undefined : state.projects.find((each) => each.id === target.id)?.chat_model !== undefined);
-  const resetLabel = target.kind === "character" ? "Use the configured default"
+  const resetLabel = target.kind === "character" ? "Use default model"
     : target.kind === "thread" && inherited?.chat_model !== undefined ? `Use ${inherited.name}’s model` : `Use ${state.character ?? "the character"}’s default`;
   return <Dialog title={title ?? (scopes ? "Choose a model" : target.kind === "project" ? `Model for project ${target.name}` : `Model for ${targetLabel(target, state.character).toLowerCase()}`)} close={close} wide>
     {scopes ? <div className="segmented" role="radiogroup" aria-label="Apply to">
@@ -169,7 +169,7 @@ export function ModelPicker({ state, close, target: initial, changed, scopes = t
       {projectScope === undefined ? null : <button type="button" role="radio" aria-checked={target.kind === "project"} onClick={() => setTarget(projectScope)}>This project</button>}
       <button type="button" role="radio" aria-checked={target.kind === "character"} onClick={() => setTarget({ kind: "character" })}>{state.character ?? "Character"}’s default</button>
     </div> : null}
-    <p className="form-text">Currently using <span className="mono">{active ?? "the configured default"}</span>.</p>
+    <p className="form-text">Active model: <span className="mono">{active ?? "default"}</span>.</p>
     <div className="picker-tools">
       <label className="sidebar-search picker-search"><Icon name="search" size={16} /><input type="search" data-autofocus aria-label="Search models" placeholder="Search models" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
       <label className="check"><input type="checkbox" checked={favorites} onChange={(event) => setFavorites(event.target.checked)} />Favorites</label>

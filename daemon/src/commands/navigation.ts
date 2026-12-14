@@ -21,7 +21,7 @@ const asStr = (v: unknown): string | undefined => (typeof v === "string" ? v : u
 
 function requireUsableCharacterName(name: string): void {
   if (isUsableCharacterName(name)) return;
-  throw invalidRequest(`Not a usable character name: ${name}`);
+  throw invalidRequest(`Invalid character name: ${name}`);
 }
 
 const AVATARS: readonly (readonly [file: string, mimeType: string])[] = [

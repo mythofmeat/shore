@@ -1,1 +1,1 @@
-{{file}} {{reason}}; a project's files must be text
+{{file}} {{reason}}; project files must be text

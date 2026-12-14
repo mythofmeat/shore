@@ -112,8 +112,8 @@ describe("changing a thread's settings", () => {
     const named = await threadLabel({ ...user, titles, signal }, { name: "main", auto: true });
     expect([named.threads.find((thread) => thread.id === "main")?.label, asked]).toEqual(["By the model", [["ada", "main", signal]]]);
     expect((await threadLabel({ ...user, titles }, { name: "main", label: "Typed", auto: false })).threads.find((thread) => thread.id === "main")?.label).toBe("Typed");
-    expect(await refusal(() => threadLabel({ ...user, titles }, { name: "main", label: "Both", auto: true }))).toEqual(["invalid_request", "Give a label, or auto for the model to name the thread, not both"]);
-    expect(await refusal(() => threadLabel(user, { name: "main", auto: true }))).toEqual(["internal_error", "this daemon can't ask a model to name a thread"]);
+    expect(await refusal(() => threadLabel({ ...user, titles }, { name: "main", label: "Both", auto: true }))).toEqual(["invalid_request", "Specify either a label or auto, not both"]);
+    expect(await refusal(() => threadLabel(user, { name: "main", auto: true }))).toEqual(["internal_error", "Auto-labeling is unavailable on this daemon"]);
     expect(asked.length, "only the first asked the namer").toBe(1);
     const failing = { rename: () => Promise.reject(new CommandError("invalid_request", "The model gave no name. Try again, or type one.")) };
     expect(await refusal(() => threadLabel({ ...user, titles: failing }, { name: "main", auto: true }))).toEqual(["invalid_request", "The model gave no name. Try again, or type one."]);
@@ -201,14 +201,14 @@ describe("marking a thread read", () => {
     const reads = new ThreadUnreadTracker({ dataDir, broadcast: () => {}, now: () => Date.parse(at(59)) });
     expect(markRead(user, reads, { name: "main", through: at(3) })).toEqual({ character: "ada", thread: "main", unread: 1, last_active: at(4) });
     expect(markRead(user, reads, { name: "main" })).toEqual({ character: "ada", thread: "main", unread: 0, last_active: at(4) });
-    expect(await refusal(() => markRead(user, reads, { name: "main", through: "yesterday" }))).toEqual(["invalid_request", "through must be a timestamp, like the one on the last message read"]);
+    expect(await refusal(() => markRead(user, reads, { name: "main", through: "yesterday" }))).toEqual(["invalid_request", "Invalid through value: must be a valid timestamp"]);
   });
 
   test("is refused for a thread that isn't there, and by a daemon that keeps no read state", async () => {
     const { user, dataDir } = await ada();
     const reads = new ThreadUnreadTracker({ dataDir, broadcast: () => {} });
     expect(await refusal(() => markRead(user, reads, { name: "nowhere" }))).toEqual(["not_found", "Thread not found: nowhere"]);
-    expect(await refusal(() => markRead(user, undefined, { name: "main" }))).toEqual(["internal_error", "this daemon keeps no read state for threads"]);
+    expect(await refusal(() => markRead(user, undefined, { name: "main" }))).toEqual(["internal_error", "Thread read state is unavailable on this daemon"]);
   });
 });
 
@@ -219,14 +219,14 @@ describe("marking a thread unread", () => {
     markRead(user, reads, { name: "main" });
     expect(markUnread(user, reads, { name: "main", from: at(2) })).toEqual({ character: "ada", thread: "main", unread: 2, last_active: at(4) });
     expect(await refusal(() => markUnread(user, reads, { name: "main" }))).toEqual(["invalid_request", "Missing required argument: from"]);
-    expect(await refusal(() => markUnread(user, reads, { name: "main", from: "yesterday" }))).toEqual(["invalid_request", "from must be a timestamp, like the one on the reply to keep unread"]);
+    expect(await refusal(() => markUnread(user, reads, { name: "main", from: "yesterday" }))).toEqual(["invalid_request", "Invalid from value: must be a valid timestamp"]);
   });
 
   test("is refused for a thread that isn't there, and by a daemon that keeps no read state", async () => {
     const { user, dataDir } = await ada();
     const reads = new ThreadUnreadTracker({ dataDir, broadcast: () => {} });
     expect(await refusal(() => markUnread(user, reads, { name: "nowhere", from: at(2) }))).toEqual(["not_found", "Thread not found: nowhere"]);
-    expect(await refusal(() => markUnread(user, undefined, { name: "main", from: at(2) }))).toEqual(["internal_error", "this daemon keeps no read state for threads"]);
+    expect(await refusal(() => markUnread(user, undefined, { name: "main", from: at(2) }))).toEqual(["internal_error", "Thread read state is unavailable on this daemon"]);
   });
 });
 
@@ -248,7 +248,7 @@ describe("forking a thread", () => {
   test("with turns that aren't a positive whole number is refused", async () => {
     const { user } = await ada();
     for (const turns of [0, -1, 1.5, "2"]) {
-      expect(await refusal(() => forkThread(user, { name: "short", turns }))).toEqual(["invalid_request", "turns must be a positive whole number of turns"]);
+      expect(await refusal(() => forkThread(user, { name: "short", turns }))).toEqual(["invalid_request", "turns must be a positive integer"]);
     }
   });
 

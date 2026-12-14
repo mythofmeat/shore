@@ -1,2 +1,2 @@
-nothing changed, because {{#if one}}a file{{else}}these files{{/if}} can't be loaded:
+unchanged: failed to load {{#if one}}file{{else}}files{{/if}}:
 {{problems}}

@@ -17,8 +17,8 @@ function compared(a: readonly number[], b: readonly number[]): number {
 }
 
 const ADVICE = new Map([
-  [-1, "Upgrade the client."],
-  [1, "Upgrade the daemon, or restart it if it has been upgraded."],
+  [-1, "Upgrade the CLI."],
+  [1, "Upgrade or restart the daemon."],
 ]);
 
 export function skewHint(client: string, daemon: string | undefined): string | undefined {
@@ -27,12 +27,12 @@ export function skewHint(client: string, daemon: string | undefined): string | u
   const theirs = numbers(daemon);
   if (ours === undefined || theirs === undefined) return undefined;
   const advice = ADVICE.get(compared(ours, theirs));
-  return advice === undefined ? undefined : `This client is ${client} and the daemon is ${daemon}. ${advice}`;
+  return advice === undefined ? undefined : `Client version is ${client}, daemon version is ${daemon}. ${advice}`;
 }
 
 export class UnreadableResult extends Error {
   constructor(name: string, daemon: string | undefined) {
     const hint = skewHint(CLIENT_VERSION, daemon);
-    super(`couldn't read the daemon's answer to \`${name}\`: it doesn't match what this CLI expects${hint === undefined ? "" : `\n${hint}`}`);
+    super(`invalid response for \`${name}\`: incompatible with this CLI version${hint === undefined ? "" : `\n${hint}`}`);
   }
 }

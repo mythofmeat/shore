@@ -23,51 +23,51 @@ function everyPath(path: Path): Path[] {
 
 describe("help", () => {
   test("shore's own help lists its commands in groups, aligned across them, then every option, with no glossary", () => {
-    expect(renderHelp([ROOT], { SHORE_CHARACTER: "ada", SHORE_ADDR: "http://x" })).toBe(`Talk to your characters, set them up, and run the Shore daemon
+    expect(renderHelp([ROOT], { SHORE_CHARACTER: "ada", SHORE_ADDR: "http://x" })).toBe(`Chat with characters, manage settings, and run the Shore daemon
 
 Usage: shore [OPTIONS] <COMMAND>
 
 Conversation:
-  msg              Send, regenerate, edit, delete, purge or mark messages
-  log              Show the conversation
-  compact          Have the character write a handover, and move older turns out of the context
-  handover         Show or edit what a compacted thread opens with
-  segments         List compacted segments, find messages in them, or change one
+  msg              Send, regenerate, edit, delete, purge, or mark messages
+  log              Show conversation history
+  compact          Generate a handover and archive older turns
+  handover         Show, edit, or clear a thread's handover
+  segments         List, search, update, or purge archived segments
 
 Setup:
-  character        List, switch, create or delete characters
-  thread           List threads, switch to one, or change one
-  project          List projects, start one, or change one
-  model            List models, switch the one in use, or change its settings
-  provider         List, add or change providers and their keys
-  config           Show or change the configuration
-  completions      Print the script that sets up completions for your shell
+  character        List, switch, create, or delete characters
+  thread           List, switch, create, or update threads
+  project          List, create, or update projects
+  model            List models, switch active model, or configure settings
+  provider         List, add, configure, or remove providers and credentials
+  config           View or modify configuration
+  completions      Print shell completion script
 
 Inspection:
-  status           Show what the character and the daemon are doing
-  usage            Show token usage and costs
-  marks            Count how often replies were regenerated, liked or disliked, by model or by week
-  trace            Show model calls and errors
-  debug            Run a tool by hand, or ping the cache
+  status           Show character and daemon status
+  usage            Show token usage and cost summaries
+  marks            Summarize reply regenerations, likes, and dislikes by model or week
+  trace            Inspect recent model calls and daemon errors
+  debug            Run tools directly or test cache keepalive
 
 Control:
-  alarm            List the alarms the character has set, or cancel one
-  stop             Stop all model calls and alarms until \`shore resume\`
-  resume           Start model calls and alarms again after \`shore stop\`
-  start-keepalive  Start the character's cache keepalive without sending a message
+  alarm            List or cancel scheduled alarms
+  stop             Pause all model calls and alarms until \`shore resume\`
+  resume           Resume model calls and alarms after \`shore stop\`
+  start-keepalive  Start cache keepalive without sending a message
 
 Daemon:
   daemon           Run the daemon in the foreground
-  sign-in          Sign this CLI in to a daemon
-  devices          List what's signed in to the daemon, or sign one out
-  export           Export a character to a file, or back up everything
-  import           Import a character's export, or a backup
+  sign-in          Sign in to a Shore daemon
+  devices          List signed-in devices or sign them out
+  export           Export a character archive or create a full backup
+  import           Import a character archive or backup directory
 
 Options:
-  -c, --character <CHARACTER>  Character to talk to [env: SHORE_CHARACTER=ada]
-  -t, --thread <THREAD>        Thread to talk in [env: SHORE_THREAD]
-      --addr <ADDR>            The daemon's address, such as https://shore.example or my-computer (port 7340 unless given) [env: SHORE_ADDR=http://x]
-  -V, --version                Print this CLI's version and the daemon's
+  -c, --character <CHARACTER>  Target character [env: SHORE_CHARACTER=ada]
+  -t, --thread <THREAD>        Target thread [env: SHORE_THREAD]
+      --addr <ADDR>            Daemon address, e.g. https://shore.example or my-computer (default port: 7340) [env: SHORE_ADDR=http://x]
+  -V, --version                Print CLI and daemon versions
   -h, --help                   Print help
 `);
   });
@@ -75,13 +75,13 @@ Options:
   test("the daemon's help names its folders, and the options and environment it starts with", () => {
     expect(renderHelp(at(ROOT, "daemon"), { SHORE_WEB_ADDR: "0.0.0.0:7340" })).toBe(`Run the daemon in the foreground
 
-This is what the systemd service and the Docker image run. Its folders come from SHORE_CONFIG_DIR, SHORE_DATA_DIR, SHORE_CACHE_DIR and SHORE_WORKSPACE_DIR. It logs at the level SHORE_LOG_LEVEL names (debug, info, warn or error; info if unset), and one JSON object per line if SHORE_LOG_FORMAT is json. Stop it with Ctrl-C, or with whatever started it.
+Runs the foreground server used by systemd and Docker. Directories are configured via SHORE_CONFIG_DIR, SHORE_DATA_DIR, SHORE_CACHE_DIR, and SHORE_WORKSPACE_DIR. Log level is set by SHORE_LOG_LEVEL (debug, info, warn, or error; default: info), and SHORE_LOG_FORMAT=json outputs one JSON object per line. Stop with Ctrl-C or your service manager.
 
 Usage: shore daemon [OPTIONS]
 
 Options:
-      --config <FILE>  The config.toml to read instead of the one in the config folder
-      --addr <ADDR>    The address to listen on, such as 127.0.0.1:7340, instead of the config's [env: SHORE_WEB_ADDR=0.0.0.0:7340]
+      --config <FILE>  Path to config.toml (overrides the default config directory)
+      --addr <ADDR>    Listen address, e.g. 127.0.0.1:7340 (overrides config) [env: SHORE_WEB_ADDR=0.0.0.0:7340]
   -h, --help           Print help
 `);
   });
@@ -104,26 +104,26 @@ Options:
   });
 
   test("a command's help says what it does, more if there is more, how to call it, then its arguments and options", () => {
-    expect(renderHelp(at(ROOT, "sign-in"), {})).toBe(`Sign this CLI in to a daemon
+    expect(renderHelp(at(ROOT, "sign-in"), {})).toBe(`Sign in to a Shore daemon
 
-Asks for the daemon's password, or for a new one if it has none yet. The CLI keeps its own sign-in for that address.
+Prompts for the daemon password, or sets an initial password if none is configured. Credentials are saved per daemon address.
 
 Usage: shore sign-in [OPTIONS] <ADDRESS>
 
 Arguments:
-  <ADDRESS>  The daemon's address, such as https://shore.example or my-computer (port 7340 unless given)
+  <ADDRESS>  Daemon address, e.g. https://shore.example or my-computer (default port: 7340)
 
 Options:
-      --name <NAME>  What the daemon's list of devices calls this CLI; this computer's name unless given
-      --stdin        Read the password from standard input, e.g. piped from a password manager
+      --name <NAME>  Device name shown in the daemon's device list (default: hostname)
+      --stdin        Read password from standard input (e.g. piped from a password manager)
   -h, --help         Print help
 `);
-    expect(renderHelp(at(ROOT, "completions"), {})).toBe(`Print the script that sets up completions for your shell
+    expect(renderHelp(at(ROOT, "completions"), {})).toBe(`Print shell completion script
 
 Usage: shore completions <SHELL>
 
 Arguments:
-  <SHELL>  Your shell [possible values: bash, fish, zsh]
+  <SHELL>  Target shell [possible values: bash, fish, zsh]
 
 Options:
   -h, --help  Print help
@@ -135,26 +135,26 @@ Examples:
   });
 
   test("a command with subcommands lists them, and a subcommand's help leaves out what only its parent takes", () => {
-    expect(renderHelp(at(ROOT, "devices"), {})).toBe(`List what's signed in to the daemon, or sign one out
+    expect(renderHelp(at(ROOT, "devices"), {})).toBe(`List signed-in devices or sign them out
 
-Browsers, CLIs and automation keys each have their own sign-in.
+Browsers, CLIs, and automation keys each have their own session.
 
 Usage: shore devices [OPTIONS] [COMMAND]
 
 Commands:
-  sign-out  Sign a browser, CLI or automation key out
-  link      Print a one-time link that signs a browser in
+  sign-out  Revoke a browser, CLI, or automation key session
+  link      Generate a one-time browser sign-in link
 
 Options:
       --json  Output raw JSON
   -h, --help  Print help
 `);
-    expect(renderHelp(at(ROOT, "devices", "sign-out"), {})).toBe(`Sign a browser, CLI or automation key out
+    expect(renderHelp(at(ROOT, "devices", "sign-out"), {})).toBe(`Revoke a browser, CLI, or automation key session
 
 Usage: shore devices sign-out <ID>
 
 Arguments:
-  <ID>  The device's id, as \`shore devices\` lists it
+  <ID>  Device ID from \`shore devices\`
 
 Options:
   -h, --help  Print help

@@ -35,10 +35,10 @@ function MoveDialog({ project, folders, close }: { project: ProjectView; folders
     const listing = await workspace.actions.run("edit_project", { id: project.id, folder: cleaned(folder) });
     workspace.noteProjects(listing.projects);
     const moved = listing.projects.find((each) => each.id === project.id)?.folder;
-    return moved === undefined ? `Took ${project.name} out of its folder` : `Moved ${project.name} to ${moved}`;
+    return moved === undefined ? `Removed ${project.name} from its folder` : `Moved ${project.name} to ${moved}`;
   })}>
     <FolderField value={folder} change={setFolder} folders={folders} autofocus />
-    <p className="form-hint">Pick a folder or type a new one. Leave it empty to put the project back at the top of the list. Folders only sort your list: nothing about the project changes.</p>
+    <p className="form-hint">Select an existing folder or enter a new name. Leave empty to move the project to the top level. Folders only organize the sidebar.</p>
   </Form>;
 }
 
@@ -55,7 +55,7 @@ function RenameDialog({ character, folder, close }: { character: string; folder:
     return `Renamed ${folder} to ${now}`;
   })}>
     <label className="field"><span>Name</span><input className="input" data-autofocus value={name} onChange={(event) => setName(event.target.value)} /></label>
-    <p className="form-hint">The name of another folder puts the two together.</p>
+    <p className="form-hint">Entering an existing folder name merges the two folders.</p>
   </Form>;
 }
 
@@ -91,7 +91,7 @@ export function FolderItem({ character, folder, open, holdsCurrent, unread, read
     const listing = await workspace.actions.run("rename_project_folder", { from: folder.name, to: null });
     workspace.noteProjects(listing.projects);
     openFolders.set(character, folder.name, false);
-    return `Took ${projectsIn(count)} out of ${folder.name}`;
+    return `Removed folder ${folder.name} (${projectsIn(count)} moved to top level)`;
   });
   const items: MenuItem[] = [
     { label: "New project here…", icon: "plus", onSelect: newProject, disabled: !ready },
@@ -108,8 +108,8 @@ export function FolderItem({ character, folder, open, holdsCurrent, unread, read
         {open ? null : <><span className="sidebar-count" aria-hidden="true">{String(count)}</span><span className="sr-only">{`(${projectsIn(count)})`}</span></>}
         {!open && unread ? <><span className="unread-dot" aria-hidden="true" /><span className="sr-only">(unread messages)</span></> : null}
       </button>
-      <IconButton icon="more" size={16} className="thread-more" label={`Options for the folder ${folder.name}`} aria-haspopup="menu" aria-expanded={menu.at !== null} onClick={menu.openFrom} />
-      {menu.at === null ? null : <PointMenu label={`Options for the folder ${folder.name}`} items={items} at={menu.at} close={menu.close} />}
+      <IconButton icon="more" size={16} className="thread-more" label={`Options for folder ${folder.name}`} aria-haspopup="menu" aria-expanded={menu.at !== null} onClick={menu.openFrom} />
+      {menu.at === null ? null : <PointMenu label={`Options for folder ${folder.name}`} items={items} at={menu.at} close={menu.close} />}
     </div>
     {open ? <div className="folder-projects" role="group" aria-label={folder.name}>{children}</div> : null}
   </div>;

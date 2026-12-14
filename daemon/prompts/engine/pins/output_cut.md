@@ -1,1 +1,1 @@
-[Cut at {{limit}} of {{total}}.]
+[Truncated at {{limit}} of {{total}}.]

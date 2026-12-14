@@ -27,7 +27,7 @@ test("a message too long for an empty thread is sent all the same, and the next 
     const kept = (await thread("side")).map((message) => message.msg_id);
     expect([kept.length, threadActivityNow(data, "ada", "side").unread]).toEqual([2, 1]);
 
-    const refused = "This thread is full, so your message wasn't sent. Compact the thread to go on: the character writes a handover, which opens the thread in place of the older turns.";
+    const refused = "This thread is full; message not sent. Compact the thread to generate a handover and archive older turns.";
     expect(await rejectionOf(say("the tall one", "side"))).toMatchObject({ name: "FullThreadError", code: "invalid_request", message: refused });
     expect((await thread("side")).map((message) => message.msg_id)).toEqual(kept);
     expect(script.replies).toHaveLength(1);

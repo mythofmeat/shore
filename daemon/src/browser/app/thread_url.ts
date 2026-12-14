@@ -18,7 +18,7 @@ export function threadInPath(path: string): ThreadPlace | undefined {
 
 function sayWhatIsMissing(asked: ThreadPlace | undefined, character: string, thread: string | null): void {
   if (asked === undefined) return;
-  toasts.show(asked.character === character ? `${character} has no thread “${asked.thread}”, so this is ${thread ?? "main"}` : `There is no character “${asked.character}”, so this is ${character}`, "error");
+  toasts.show(asked.character === character ? `Thread “${asked.thread}” not found for ${character}; opened ${thread ?? "main"} instead.` : `Character “${asked.character}” not found; opened ${character} instead.`, "error");
 }
 
 export function useThreadUrl(character: string | null, thread: string | null, settled: boolean): void {

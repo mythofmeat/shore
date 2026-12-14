@@ -17,7 +17,7 @@ export class FullThreadError extends Error {
   readonly code: ErrorCode = "invalid_request";
 
   constructor(regen: boolean) {
-    super(`This thread is full, so ${regen ? "the reply wasn't written again" : "your message wasn't sent"}. Compact the thread to go on: the character writes a handover, which opens the thread in place of the older turns.`);
+    super(`This thread is full; ${regen ? "reply not regenerated" : "message not sent"}. Compact the thread to generate a handover and archive older turns.`);
     this.name = "FullThreadError";
   }
 }

@@ -163,32 +163,32 @@ function modelInfo(field: string): ConfigTypeInfo {
 }
 
 const PLAN_LIMIT_DESCRIPTIONS: Record<string, string> = {
-  warn_fractions: "Shares of a Claude or agy plan window that trigger warnings (0.8 means 80% of the window). For agy, each family of models has its own windows.",
-  limit_fraction: "Share of a Claude or agy plan window at which limit_action applies; 1.0 is the whole window.",
-  limit_action: "What reaching limit_fraction does to calls on that subscription: warn, block, pause_background or pause_wakes, which pauses the character's wakes. On agy it applies to the models the window covers.",
+  warn_fractions: "Claude or agy plan usage fractions that trigger warnings (e.g. 0.8 = 80%). On agy, each model family has separate windows.",
+  limit_fraction: "Claude or agy plan usage fraction at which limit_action triggers (1.0 = 100%).",
+  limit_action: "Action when limit_fraction is reached: warn, block, pause_background, or pause_wakes. On agy, applies per model family.",
 };
 
 const WAKE_DESCRIPTIONS: Record<string, string> = {
-  enabled: "Let the character's alarms ring. An alarm the character sets with `shore self alarm add` wakes it in a new thread of its own at its time, once or again and again; an alarm with a check runs the check first and wakes it only when the check prints something, or when it fails and the alarm goes off only once. An alarm that goes off once is kept until a wake goes through: while waking the character fails, it is tried again in the same thread, after a minute and then less and less often, down to once an hour. A check is a command run as the character with no model call. Off by default.",
-  check_time_limit: "Longest an alarm's check, or a command in a project's files, may run before it is stopped. A check stopped this way counts as failed. Defaults to 60s.",
-  time_limit: "Longest a wake may run before it is stopped. Defaults to 30m.",
+  enabled: "Enable character alarms set via `shore self alarm add` (one-shot or recurring). Alarms with a `--check` command run the check first without calling the model and wake only on output, or on failure for one-shot alarms. One-shot alarms are kept until a wake succeeds, retried in the same thread after 1m and then at doubling intervals up to 1h. Disabled by default.",
+  check_time_limit: "Maximum runtime for an alarm check command or pinned project command before termination. Defaults to 60s.",
+  time_limit: "Maximum runtime for a wake turn before termination. Defaults to 30m.",
 };
 
 const IMAGE_DESCRIPTIONS: Record<string, string> = {
-  max_tokens: "Most tokens an image may cost; Claude charges one per 28×28-pixel patch. 1,600 fits a 4:3 photo at about 1270×952 (1,564 tokens), 1,000 at 1008×756; 0 leaves only max_edge and the model's own limit.",
-  max_edge: "Longest side in pixels. A 4:3 photo costs 1,036 tokens at 1024, 1,610 at 1280, 2,352 at 1568 and 3,888 at 2000 on Claude 4.7 and later; earlier models cap any image at 1,568 tokens (about 1270×952).",
-  format: "keep sends an image within the limits untouched and re-encodes the rest as PNG, then WebP; jpeg, webp and png convert every image, and jpeg uses WebP for images that may be transparent. Changes bytes, not tokens.",
-  quality: "JPEG and WebP quality, 1–100. To meet max_bytes it is lowered in steps of 10 toward 50 before the image is made smaller. Changes bytes, not tokens.",
-  png_compression: "PNG zlib level, 0–9; 9 is smaller and slower. Changes bytes, not tokens.",
-  png_palette: "Reduce re-encoded PNGs to 256 colours; very effective on screenshots. Changes bytes, not tokens.",
-  max_bytes: "Largest encoded size of one image; met by lowering quality first and size second.",
-  tell_model: "Tell the model when a workspace image it reads was reduced, with the original and sent size, format and token cost.",
-  allow_original: "Let the model read a workspace image with original: true, at the full resolution its model accepts.",
+  max_tokens: "Maximum token cost per image (Claude bills 1 token per 28×28 patch). 1,600 fits a 4:3 photo at ~1270×952 (1,564 tokens); 0 disables the token cap and uses only max_edge and the model limit.",
+  max_edge: "Maximum image dimension in pixels. On Claude 4.7+, a 4:3 photo costs 1,036 tokens at 1024px, 1,610 at 1280px, 2,352 at 1568px, and 3,888 at 2000px (earlier models cap at 1,568 tokens).",
+  format: "keep leaves images within limits untouched and re-encodes others as PNG then WebP; jpeg, webp, and png always convert (jpeg falls back to WebP for transparent images). Affects byte size, not tokens.",
+  quality: "JPEG and WebP quality (1-100). Lowered in steps of 10 down to 50 to meet max_bytes before downscaling. Affects byte size, not tokens.",
+  png_compression: "PNG zlib compression level (0-9; 9 is smallest and slowest). Affects byte size, not tokens.",
+  png_palette: "Quantize re-encoded PNGs to a 256-color palette (effective for screenshots). Affects byte size, not tokens.",
+  max_bytes: "Maximum encoded size per image in bytes; enforced by lowering quality first, then downscaling.",
+  tell_model: "Include a note with original/resized dimensions, format, and token cost when a workspace image is resized.",
+  allow_original: "Allow the model to pass `original: true` to `read` to view an image at full model-supported resolution.",
 };
 
 const IMAGE_SECTIONS: Record<string, string> = {
-  read: "workspace images the model reads, including images in Markdown",
-  upload: "images a user sends",
+  read: "workspace images read by the model (including Markdown embeds)",
+  upload: "user-uploaded images",
   mcp: "images in MCP tool results",
 };
 
@@ -200,88 +200,88 @@ function describeImageOption(path: readonly string[]): string | undefined {
 }
 
 const USER_DESCRIPTIONS: Record<string, string> = {
-  tools: "Unix user the character's tools run as: a name, uid or uid:gid. bash, read and the daemon's work in the workspace then have that user's permissions, not the daemon's. The daemon needs CAP_SETUID, CAP_SETGID and CAP_KILL. When the daemon starts, it runs ~/.init.sh from that user's home as that user, if the script exists, with its output in ~/.init.log, and leaves whatever it starts running. Unset runs them as the daemon's user.",
-  mcp: "Unix user this stdio server runs as: a name, uid or uid:gid. Unset runs it as the daemon's user. The daemon needs CAP_SETUID and CAP_SETGID.",
+  tools: "Unix user for running character tools (`name`, `uid`, or `uid:gid`). Requires CAP_SETUID, CAP_SETGID, and CAP_KILL on the daemon. Runs `~/.init.sh` (logged to `~/.init.log`) as that user on daemon startup if present. Defaults to the daemon user.",
+  mcp: "Unix user for running this stdio MCP server (`name`, `uid`, or `uid:gid`). Requires CAP_SETUID and CAP_SETGID. Defaults to the daemon user.",
 };
 
 const PROMPT_DESCRIPTIONS: Record<string, string> = {
-  prompt: "The parts of the system prompt, in the order they are sent. Each part takes one of file, workspace or shore. A character's own list replaces this one. Without a list a reply fails.",
-  file: "File in the config directory, relative to it; the character can't read it. A template ({{char}}, {{user}}), read fresh on every request; a missing file is an error.",
-  workspace: "File in the character's workspace, relative to its root; the character can read and edit it. Sent as written. It is held as it was when the conversation started, and an edit reaches the prompt after a long pause or a compaction. A missing or empty file is left out.",
-  shore: "A part Shore writes: overview names the thread this is and lists the character's pinned threads, projects and alarms, and project is the instructions and files of the project the thread is in. thread and thread_pins, their old names, are still read as overview and project.",
-  model: "Regular expression for the models this part is sent to, searched for in their provider:model_id: claude-opus-5 matches every Claude Opus 5, gemini-4 every Gemini 4 on any provider, ^agy: every model on agy. Unset sends the part to every model.",
+  prompt: "Ordered list of system prompt sections (each specifies `file`, `workspace`, or `shore`). A character-level list replaces the global list.",
+  file: "Config-directory template file (`{{char}}`, `{{user}}`), unreadable by the character and loaded fresh on each request. Missing files fail the request.",
+  workspace: "Workspace-relative file readable and editable by the character, sent verbatim. Snapshotted at thread start and refreshed on idle pause or compaction. Missing or empty files are skipped.",
+  shore: "Built-in Shore section: `overview` (active thread, pinned threads, projects, alarms) or `project` (project instructions and pinned files). Legacy names `thread` and `thread_pins` remain supported.",
+  model: "Regex matched against `provider:model_id` to restrict which models receive this section (e.g. `claude-opus-5`, `gemini-4`, `^agy:`). Unset sends to all models.",
 };
 
 const SETTING_DESCRIPTIONS: Record<string, string> = {
-  "chat.display_name": "Your name as the character knows it, which {{user}} stands for in templates. Unset uses $USER, or User without it.",
-  "chat.user_timestamps": "When your messages show the model the time they were sent. auto shows it after a gap of 30 minutes or more, an hour after the last time shown, and on the first message when earlier ones are left out; always shows it on every message; never leaves it off. Defaults to auto.",
-  "chat.reasoning_replay": "Whether the model gets back the reasoning of earlier replies: all sends it; none leaves it out, apart from reasoning that goes with a tool call. A model's or its provider's own setting wins. Defaults to all.",
-  "chat.max_retries": "Times a model call is tried again after a network error, a cut-off stream, a rate limit, a timeout or a server error. A key that is refused isn't retried: the call moves on to the next key. Defaults to 5.",
-  "chat.retry_backoff": "Wait before retrying a failed model call. It doubles with each retry, or is as long as the provider asks, up to 30s. Defaults to 2s.",
-  "compaction.keep_recent_turns": "Your latest turns that stay in a thread when you compact it, unless you say otherwise then; everything before them goes into a segment. Defaults to 2.",
-  "compaction.label_segments": "Give each segment a short label, which the thread's chat model writes along with the handover, or by itself when a whole thread is archived. Defaults to true.",
-  "compaction.git_push": "Push the character's workspace to its git remote after the commit made each time a thread is compacted. Defaults to false.",
-  "daemon.cache_forensics": "Write a line for each model call to cache_forensics.jsonl in the cache folder, saying where its prompt-cache breakpoints went and what the provider cached. For working out why the cache misses. Defaults to false.",
-  "daemon.web.bind_addr": "Address and port the web server listens on, as host:port. The CLI connects here too. Defaults to 127.0.0.1:7340, which only this machine can reach.",
-  "daemon.web.public_origin": "The address people open Shore at when a proxy sits in front of it, as an origin such as https://shore.example.com, with no path. Pages there are let in even when the proxy doesn't pass on the original Host header.",
-  "daemon.web.tls_cert": "Certificate file for serving HTTPS. Set it together with tls_key.",
-  "daemon.web.tls_key": "Private key file for serving HTTPS. Set it together with tls_cert.",
-  "daemon.web.max_connections": "Most browser connections open at once, from 1 to 256. As many sign-ins can be under way at a time. Defaults to 16.",
-  "daemon.web.max_queued_bytes": "Most bytes waiting to go out to one browser connection, from 1 KiB to 128 MiB. A browser that falls further behind is disconnected and catches up when it reconnects. Defaults to 32 MiB.",
-  "daemon.web.session_lifetime": "How long a browser stays signed in, from 1m to 365d. An open Shore page keeps renewing it. Defaults to 30d.",
-  "notifications.min_generation_duration": "Shortest time a reply must take to send a message_complete notification. 0, the default, notifies for every reply.",
-  "notifications.url": "ntfy server notifications go to when via is ntfy. Defaults to https://ntfy.sh.",
-  "notifications.topic": "ntfy topic notifications go to when via is ntfy, on the server in notifications.url. ntfy needs one.",
-  "notifications.token_env": "Environment variable holding an access token for the ntfy server, for a topic that needs one.",
-  "notifications.command": "Program and arguments run for each notification when via is command. {title} and {body} in an argument are replaced with the notification's title and text.",
-  "tools.max_result_chars": "Most characters of a tool's result the model gets. A longer result keeps its start and end and loses its middle. 0 sends results whole. Defaults to 50,000. On agy a result is held to 9,000 bytes whatever this says, because agy puts a longer one in a file instead of giving it to the model.",
-  "tools.timeout": "Longest a tool call may run before it is stopped. 0 means no limit. Defaults to 5m.",
-  "usage.timezone": "Time zone that usage counts days, weeks and months in: local or utc. Defaults to local.",
+  "chat.display_name": "Your display name for `{{user}}` in templates. Defaults to `$USER`, or `User` if unset.",
+  "chat.user_timestamps": "When to prepend timestamps to user messages: `auto` (after 30m+ gaps, hourly, and after truncated history), `always`, or `never`. Defaults to `auto`.",
+  "chat.reasoning_replay": "Whether to replay prior reasoning blocks to the model: `all` or `none` (tool-call reasoning is always kept). Overridden by provider or model settings. Defaults to `all`.",
+  "chat.max_retries": "Maximum retries for transient model errors (network, stream cutoff, rate limit, timeout, 5xx). Rejected API keys fail over immediately without retrying. Defaults to 5.",
+  "chat.retry_backoff": "Initial retry delay for failed model calls (exponential backoff or provider Retry-After, capped at 30s). Defaults to 2s.",
+  "compaction.keep_recent_turns": "Default number of recent turns retained in context when compacting a thread; older turns move into an archived segment. Defaults to 2.",
+  "compaction.label_segments": "Generate a short label for each archived segment (produced alongside the handover, or separately when archiving a thread). Defaults to true.",
+  "compaction.git_push": "Push the character's workspace repository to its git remote after compaction commits. Defaults to false.",
+  "daemon.cache_forensics": "Log prompt-cache breakpoint placement and cache hit metrics for every model call to `cache_forensics.jsonl` in the cache directory. Defaults to false.",
+  "daemon.web.bind_addr": "Host and port for the HTTP/WebSocket server used by the browser UI and CLI (`host:port`). Defaults to `127.0.0.1:7340`.",
+  "daemon.web.public_origin": "External origin (e.g. `https://shore.example.com`, no path) accepted when running behind a reverse proxy that does not preserve the Host header.",
+  "daemon.web.tls_cert": "TLS certificate path for HTTPS (must be paired with `tls_key`).",
+  "daemon.web.tls_key": "TLS private key path for HTTPS (must be paired with `tls_cert`).",
+  "daemon.web.max_connections": "Maximum concurrent WebSocket client connections and in-flight sign-ins (1-256). Defaults to 16.",
+  "daemon.web.max_queued_bytes": "Maximum outbound buffer per browser connection (1 KiB to 128 MiB). Slow clients exceeding this limit are disconnected and resync on reconnect. Defaults to 32 MiB.",
+  "daemon.web.session_lifetime": "Browser session TTL (1m to 365d), renewed automatically while open. Defaults to 30d.",
+  "notifications.min_generation_duration": "Minimum reply duration required to trigger a `message_complete` notification. Defaults to 0 (notify on all replies).",
+  "notifications.url": "ntfy server URL when `via` is `ntfy`. Defaults to `https://ntfy.sh`.",
+  "notifications.topic": "ntfy topic name on `notifications.url` (required when `via` is `ntfy`).",
+  "notifications.token_env": "Environment variable holding the ntfy access token.",
+  "notifications.command": "Command and arguments executed for each notification when `via` is `command` (`{title}` and `{body}` placeholders are substituted).",
+  "tools.max_result_chars": "Maximum tool result characters sent to the model (oversized results are truncated from the middle; 0 = unlimited). Defaults to 50,000. On `agy`, capped at 9,000 bytes.",
+  "tools.timeout": "Maximum runtime per tool call before termination (0 = unlimited). Defaults to 5m.",
+  "usage.timezone": "Timezone used to bucket daily, weekly, and monthly usage (`local` or `utc`). Defaults to `local`.",
 };
 
 const MODEL_DESCRIPTIONS: Record<string, string> = {
-  sdk: "API the model is called through: anthropic, openai, openrouter, gemini, zai, deepseek, moonshot, claude_agent, nanogpt or agy.",
-  temperature: "Sampling temperature, from 0 to 2; higher is more varied.",
-  top_p: "Nucleus sampling, from 0 to 1.",
-  max_output_tokens: "Most tokens a reply may have.",
-  max_context_tokens: "Context window, in tokens.",
-  reasoning_effort: "How hard the model thinks, as one of the levels it offers, such as low, medium or high.",
-  reasoning_replay: "Overrides chat.reasoning_replay: all or none.",
-  cache_ttl: "How long the provider keeps the prompt cache, such as 5m or 1h, where it lets you choose.",
-  supports_images: "Whether the model takes images. Unset goes by what model discovery found and by any image the model has refused.",
-  gemini_thinking_mode: "How a Gemini model is told how much to think: level, as Gemini 3 and later take it, or budget, as earlier ones do. auto picks by the model's generation.",
-  zai_clear_reasoning: "Z.ai only: sent as clear_thinking, which tells Z.ai whether to drop the reasoning of earlier turns. Unset leaves it to Z.ai.",
-  openrouter_routing: "OpenRouter only: provider routing preferences, sent to OpenRouter as given.",
+  sdk: "Provider SDK: `anthropic`, `openai`, `openrouter`, `gemini`, `zai`, `deepseek`, `moonshot`, `claude_agent`, `nanogpt`, or `agy`.",
+  temperature: "Sampling temperature (0 to 2).",
+  top_p: "Nucleus sampling threshold (0 to 1).",
+  max_output_tokens: "Maximum output tokens per reply.",
+  max_context_tokens: "Context window size in tokens.",
+  reasoning_effort: "Model reasoning effort level (e.g. `low`, `medium`, `high`).",
+  reasoning_replay: "Overrides `chat.reasoning_replay` (`all` or `none`).",
+  cache_ttl: "Prompt cache TTL (e.g. `5m`, `1h`) where supported by the provider.",
+  supports_images: "Override image input support detection (unset uses model discovery and runtime rejection tracking).",
+  gemini_thinking_mode: "Gemini thinking parameter format: `level` (Gemini 3+), `budget` (older models), or `auto`.",
+  zai_clear_reasoning: "Z.ai only: passed as `clear_thinking` to control dropping prior-turn reasoning.",
+  openrouter_routing: "OpenRouter only: provider routing preferences object passed verbatim.",
 };
 
 const INSTANCE_DESCRIPTIONS: Record<string, Record<string, string>> = {
   chat: MODEL_DESCRIPTIONS,
   providers: {
-    ...Object.fromEntries(Object.entries(MODEL_DESCRIPTIONS).map(([field, text]) => [field, `${text} Set here, it applies to each of the provider's models that doesn't set its own.`])),
-    sdk: "API the provider speaks: anthropic, openai, openrouter, gemini, zai, deepseek, moonshot, claude_agent, nanogpt or agy.",
-    base_url: "Address of the provider's API, when it isn't the usual one for its sdk, such as a model server on this machine.",
-    api_key_env: "Environment variable holding the provider's API key. For more than one key, list them as [[providers.<name>.keys]] instead; a provider can't have both.",
-    subscription: "Calls to this provider are paid for by a subscription, so usage and budgets give them no cost. On by default for opencode-go, opencode, zai-sub, claude_agent and agy, and for a provider on the claude_agent or agy sdk.",
-    ignore_models: "Models to leave out of the provider's list, as glob patterns on the model id. A pattern starting with ! brings matching models back, and a later pattern wins over an earlier one.",
+    ...Object.fromEntries(Object.entries(MODEL_DESCRIPTIONS).map(([field, text]) => [field, `${text} Applies as the default for models under this provider.`])),
+    sdk: "Provider SDK: `anthropic`, `openai`, `openrouter`, `gemini`, `zai`, `deepseek`, `moonshot`, `claude_agent`, `nanogpt`, or `agy`.",
+    base_url: "Custom API base URL overriding the SDK default (e.g. a local server).",
+    api_key_env: "Environment variable containing the API key. For multiple keys, use `[[providers.<name>.keys]]` instead.",
+    subscription: "Mark calls to this provider as subscription-covered (excluded from API spend tracking and budgets). Defaults to true for subscription providers and `claude_agent`/`agy`.",
+    ignore_models: "Glob patterns on model IDs to exclude from model discovery (prefix with `!` to re-include; later patterns take precedence).",
   },
   mcp: {
-    command: "Program that starts this server, for a server spoken to over stdio.",
-    args: "Arguments given to command.",
-    env: "An environment variable set for this stdio server.",
-    working_dir: "Folder this stdio server starts in. Unset starts it in the daemon's working folder, or in its user's home when it runs as a user of its own.",
-    url: "Address of this server, for a server spoken to over HTTP.",
-    headers: "An HTTP header sent with every request to this server.",
+    command: "Executable to launch for a stdio MCP server.",
+    args: "Command-line arguments passed to `command`.",
+    env: "Environment variable passed to this stdio MCP server.",
+    working_dir: "Working directory for this stdio MCP server (defaults to the daemon directory, or the configured user's home directory).",
+    url: "Endpoint URL for an HTTP MCP server.",
+    headers: "HTTP header sent with requests to this MCP server.",
   },
   tools: {
-    max_result_chars: "Overrides tools.max_result_chars for this tool.",
-    timeout: "Overrides tools.timeout for this tool.",
+    max_result_chars: "Overrides `tools.max_result_chars` for this tool.",
+    timeout: "Overrides `tools.timeout` for this tool.",
   },
 };
 
 function describeText(path: readonly string[]): string | undefined {
   if (path[0] !== "texts") return undefined;
   const spec = TEXT_SPECS.get(path[1] ?? "");
-  return spec === undefined ? undefined : `${spec.where}${spec.required ? " It can't be switched off." : ""}`;
+  return spec === undefined ? undefined : `${spec.where}${spec.required ? " Cannot be disabled." : ""}`;
 }
 
 function describeOption(path: readonly string[]): string {
@@ -301,33 +301,33 @@ function describeOption(path: readonly string[]): string {
   const image = path[0] === "images" ? describeImageOption(path) : undefined;
   if (image !== undefined) return image;
   const descriptions: Record<string, string> = {
-    model: "Fallback model as provider:model_id. A model chosen for the character, or a thread's own model, comes first.",
-    enabled: "Enable this feature or select the names granted access.",
-    mcp: "MCP servers granted by name; each grants every tool of that [mcp.<name>] server.",
-    bearer_token_env: "Environment variable holding a bearer token sent as the Authorization header; HTTP servers only.",
-    via: "Notification delivery method; off disables delivery.",
-    events: "Notification events to deliver; a list replaces the inherited selection.",
-    discover: "Discover this provider's models; false by default.",
-    no_auth: "The provider's endpoint takes no API key, as with a model server on this machine.",
-    pin: "Name of the key or login every call to this provider uses. Without it, calls use the first key that works, in order, or the login with room left.",
-    dir: "Folder in ~/.claude-accounts that holds this login, when it differs from the login's name.",
-    session_limit: "Fraction of its 5-hour window this login may use before calls move on to another login, or are refused if none has room. Without it, shore moves on at 0.95 when another login has room.",
-    weekly_limit: "Fraction of its weekly window this login may use before calls move on to another login, or are refused if none has room. Without it, shore moves on at 0.98 when another login has room.",
-    spend_limit_usd: "Most this key may spend per spend_period, in US dollars. At the limit, calls move on to the provider's next key.",
-    spend_period: "Window for spend_limit_usd: hour, day, week or month (the default).",
-    reasoning_budget_tokens: "Maximum reasoning token budget, where supported by the model SDK.",
-    max_tool_rounds: "Maximum model/tool iterations; positive integer.",
-    max_inline_image_bytes: "Total prepared (resized) image bytes sent to the model per tool result; defaults to 5 MiB. Zero disables inline images. agy shows the model only images of about 10 KB or less from a tool result and saves larger ones to a file, so there an image over 9,000 bytes also goes as a preview of 9,000 bytes or less, which counts here too, and the model opens the image itself with agy's read_file.",
-    pass_env: "Environment variables of the daemon's that a character with its own tools.user gets. It gets no others besides its locale and time zone.",
-    no_new_privs: "Whether a character with its own tools.user runs its commands under no_new_privs, which stops sudo and other setuid programs from raising privileges. True by default; false only takes effect when the daemon itself runs without NoNewPrivileges.",
-    image_cache_bytes: "Most bytes the image cache keeps for every character together: images users send, their reduced copies and images tools return. Past it the least recently used go first; an image a model request read in the last hour stays. Defaults to 512 MiB.",
-    shutdown_grace: "How long a stopping daemon waits for replies, wakes and compactions already running before it stops anyway. New messages are refused meanwhile, and a second stop signal stops at once. Defaults to 29m, which leaves a minute of a 30m Docker stop_grace_period for the exit itself.",
-    cost_usd: "Spending ceiling in US dollars for this budget window.",
-    allow_compaction: "Allow compaction to exceed this budget's ceiling.",
-    warn_fractions: "Budget fractions that trigger warnings (0.9 means 90%).",
-    pace_warn_fractions: "Pacing fractions that trigger warnings.",
-    like_tags: "Reasons you can give in one click when you like a reply, in the order they are offered. A written reason can go with them. Empty by default, which offers none.",
-    dislike_tags: "Reasons you can give in one click when you dislike a reply or regenerate one with a reason, in the order they are offered. A written reason can go with them. Defaults to didn't look hard enough, out of character, too long and repetitive.",
+    model: "Fallback chat model (`provider:model_id`), overridden by character, project, or thread selections.",
+    enabled: "Enable this feature or list enabled names.",
+    mcp: "Enabled MCP server names from `[mcp.<name>]` (grants all tools from each listed server).",
+    bearer_token_env: "Environment variable containing the bearer token for the Authorization header (HTTP servers only).",
+    via: "Notification delivery backend (`off` disables notifications).",
+    events: "Notification event types to send (replaces inherited list).",
+    discover: "Enable automatic model discovery for this provider. Defaults to false.",
+    no_auth: "Skip API key authentication for this provider (e.g. local servers).",
+    pin: "Pin all requests on this provider to a specific key or login name instead of automatic failover/rotation.",
+    dir: "Account directory name under `~/.claude-accounts` if different from the login name.",
+    session_limit: "5-hour usage window fraction at which requests rotate to another login (or fail if none has capacity). Defaults to 0.95 for rotation.",
+    weekly_limit: "Weekly usage window fraction at which requests rotate to another login (or fail if none has capacity). Defaults to 0.98 for rotation.",
+    spend_limit_usd: "Maximum spend in USD per `spend_period` before rotating to the next key.",
+    spend_period: "Budget window for `spend_limit_usd`: `hour`, `day`, `week`, or `month` (default).",
+    reasoning_budget_tokens: "Maximum reasoning token budget where supported by the SDK.",
+    max_tool_rounds: "Maximum tool-call rounds per turn (positive integer; unset = unlimited).",
+    max_inline_image_bytes: "Maximum total resized image bytes per tool result (defaults to 5 MiB; 0 disables inline images). On `agy`, images over 9,000 bytes also send an inline preview alongside the saved full file.",
+    pass_env: "Daemon environment variables forwarded to characters running with `tools.user` (only locale and timezone are forwarded by default).",
+    no_new_privs: "Run commands under `no_new_privs` when using `tools.user` (prevents setuid privilege escalation). Defaults to true.",
+    image_cache_bytes: "Maximum shared image cache size across all characters (LRU eviction; images used in the last hour are retained). Defaults to 512 MiB.",
+    shutdown_grace: "Maximum wait for in-flight replies, wakes, and compactions during daemon shutdown (second signal forces immediate exit). Defaults to 29m.",
+    cost_usd: "Maximum spend in USD for this budget window.",
+    allow_compaction: "Allow compaction calls even when this budget limit is reached.",
+    warn_fractions: "Budget fractions that trigger warnings (0.9 = 90%).",
+    pace_warn_fractions: "Budget pacing fractions that trigger warnings.",
+    like_tags: "Quick-select tags shown when liking a reply. Empty by default.",
+    dislike_tags: "Quick-select tags shown when disliking or regenerating a reply with feedback. Defaults to `didn't look hard enough`, `out of character`, `too long`, and `repetitive`.",
   };
   return descriptions[leaf] ?? `${leaf.replaceAll("_", " ")} for ${path[0]}.`;
 }

@@ -1,1 +1,1 @@
-{{path}}: {{type}}, {{bytes}} bytes; too big to send, even as MP3 (the limit is {{limit}} bytes)
+{{path}}: {{type}}, {{bytes}} bytes; exceeds {{limit}}-byte limit even as MP3

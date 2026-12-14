@@ -61,9 +61,9 @@ export class ConversationRequests {
   }
   async continueReply(stream: boolean): Promise<void> {
     const result = await this.submit("message", { text: "", stream, images: [] });
-    if (result.outcome !== "completed") throw new Error(result.error?.message ?? (result.outcome === "cancelled" ? "The reply was stopped" : "The reply didn't finish"));
+    if (result.outcome !== "completed") throw new Error(result.error?.message ?? (result.outcome === "cancelled" ? "Response stopped" : "Response did not complete"));
   }
   cancel(): void {
-    try { this.connection.cancel(); } catch { toasts.show("Shore was reconnecting, so the reply wasn't stopped. Try again in a moment.", "error"); }
+    try { this.connection.cancel(); } catch { toasts.show("Could not stop response while reconnecting. Try again shortly.", "error"); }
   }
 }

@@ -107,10 +107,10 @@ test("a run needs a tool's name, an input that is an object, and pairs that are 
 
 test("a tool that doesn't exist is refused, naming the built-in or MCP tools there are, or saying no MCP tool is connected", async () => {
   const { ctx } = await world();
-  expect(await refused(runTool("ada", ctx, { tool: "nope" }))).toStartWith("There is no tool named 'nope'. Built-in tools: ");
+  expect(await refused(runTool("ada", ctx, { tool: "nope" }))).toStartWith("Unknown tool 'nope'. Built-in tools: ");
   expect(await refused(runTool("ada", ctx, { tool: "ask_scout" }))).toEndWith(". MCP tools are called as mcp__<server>__<tool>.");
-  expect(await refused(runTool("ada", ctx, { tool: "mcp__kit__gone" }))).toBe("No MCP tools are connected, so mcp__kit__gone does not exist");
-  expect(await refused(runTool("ada", { ...ctx, mcpTools: () => KIT.slice(0, 1) }, { tool: "mcp__kit__gone" }))).toBe("There is no MCP tool named 'mcp__kit__gone'. Connected: mcp__kit__plain");
+  expect(await refused(runTool("ada", ctx, { tool: "mcp__kit__gone" }))).toBe("Unknown MCP tool 'mcp__kit__gone': no MCP tools are connected");
+  expect(await refused(runTool("ada", { ...ctx, mcpTools: () => KIT.slice(0, 1) }, { tool: "mcp__kit__gone" }))).toBe("Unknown MCP tool 'mcp__kit__gone'. Connected: mcp__kit__plain");
 });
 
 test("pairs are read as what the tool's schema says each field takes, on top of the input", async () => {
@@ -130,9 +130,9 @@ test("a pair that doesn't read as its field's type is refused, saying what it ta
   const { ctx } = await world();
   const kit = { ...ctx, mcpTools: () => KIT };
   const pair = async (key: string, value: string) => await refused(runTool("ada", kit, { tool: "mcp__kit__all", pairs: { [key]: value } }));
-  for (const value of ["", " ", "abc"]) expect(await pair("n", value)).toBe(`\`n\` takes a number, and '${value}' is not one`);
-  expect(await pair("on", "maybe")).toBe("`on` takes true or false, and 'maybe' is neither");
-  expect(await pair("list", "[1,")).toBe("`list` takes a JSON array; '[1,' did not parse. Pass the whole payload with --json instead.");
+  for (const value of ["", " ", "abc"]) expect(await pair("n", value)).toBe(`\`n\` must be a number (got '${value}')`);
+  expect(await pair("on", "maybe")).toBe("`on` must be a boolean (got 'maybe')");
+  expect(await pair("list", "[1,")).toBe("`list` must be valid JSON array (failed to parse '[1,'). Pass the full payload with --json instead.");
 });
 
 test("a picture a tool returns keeps the caption and the data it was sent with, and one that was never sent has neither", () => {

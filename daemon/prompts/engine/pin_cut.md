@@ -1,1 +1,1 @@
-[Cut: a project's files can be at most {{limit}} together{{#if path}}; `read` {{path}} for the rest{{/if}}.]
+[Truncated: project files limit is {{limit}} total{{#if path}}; use `read` on {{path}} for the rest{{/if}}.]

@@ -90,12 +90,8 @@ export async function keepalivePingNowCommand(
     cache_creation_tokens: ping.usage.cacheCreationTokens,
     note: ping.cold
       ? ping.usage.cacheCreationTokens > 0
-        ? "Read 0 and paid a write: this ping recreated the prefix at full " +
-          "price rather than refreshing it. The autonomous keepalive treats " +
-          "this as proof the prefix is gone and disarms."
-        : "Read 0 cached tokens, and this provider itemises no write — the " +
-          "prefix is not in the cache, so the ping paid full input price for " +
-          "nothing. The autonomous keepalive disarms on this."
-      : "Read the cached prefix, which is what the keepalive exists to do.",
+        ? "Cache miss (0 cached tokens read; prefix recreated at full write cost). Autonomous keepalive treats this as an expired prefix and disarms."
+        : "Cache miss (0 cached tokens read; provider does not report cache writes). The prefix is not cached, so autonomous keepalive disarms."
+      : "Cache hit: refreshed the cached prefix.",
   };
 }

@@ -1,1 +1,1 @@
-"{{when}}" has already passed.
+"{{when}}" is in the past.

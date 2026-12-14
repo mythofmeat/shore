@@ -91,7 +91,7 @@ test("a reply marked unread keeps its thread's dot after the user leaves it, unt
   const reply = page.locator("article.message.assistant:not(.streaming)").last();
   await reply.hover();
   await reply.getByRole("button", { name: "Mark unread", exact: true }).click();
-  await expect(page.getByText("Marked unread until you come back to this thread")).toBeVisible();
+  await expect(page.getByText("Marked as unread")).toBeVisible();
   const row = page.locator(".sidebar-list .thread-row", { has: page.getByText("later", { exact: true }) });
   await createThread(page, "teal", "elsewhere");
   await expect(row.locator(".unread-dot"), "the thread left behind keeps its dot").toBeVisible();
@@ -183,14 +183,14 @@ test("another character's unread replies light the header's chevron, count besid
   await expectHeaderLaidOut(page, "default text");
 
   const switcher = page.getByRole("dialog", { name: "Command palette" });
-  await page.getByRole("button", { name: /^Find a thread or command/ }).click();
+  await page.getByRole("button", { name: /^Search threads or commands/ }).click();
   await expect(switcher.getByRole("option").first()).toHaveText(/^quiet.*kestrel$/);
   await page.keyboard.press("Enter");
   await expect(page.locator(".topbar-thread")).toHaveText("quiet");
   await expect(page).toHaveURL(/\/workspace\/kestrel\/quiet$/);
   await expect(page).toHaveTitle("(1) quiet · kestrel");
   await expect(lit, "the unread are the open character's own now").toHaveCount(0);
-  await page.getByRole("button", { name: /^Find a thread or command/ }).click();
+  await page.getByRole("button", { name: /^Search threads or commands/ }).click();
   await expect(switcher.getByRole("option").first()).toHaveText(/^main.*wren$/);
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/workspace\/wren\/main$/);
@@ -317,7 +317,7 @@ test("the context chip sits in the top bar without widening it, at the largest t
   await createCharacter(page, "petrel");
   await send(page, "hello there");
   const chip = page.getByRole("button", { name: /^Context \d+%$/ });
-  const dialog = page.getByRole("dialog", { name: "Compact this thread" });
+  const dialog = page.getByRole("dialog", { name: "Compact thread" });
   const measureDialog = async (where: string, oneLine: boolean) => {
     const rows = dialog.locator(".context-limit");
     await expect(rows).toHaveCount(3);
@@ -412,7 +412,7 @@ test("New thread opens an empty page where its model can be chosen, and the firs
   await expect(box).toBeFocused();
   await expect(page.locator(".model-chip")).toHaveText("claude-opus-4-8");
   await page.locator(".model-chip").click();
-  const picker = page.getByRole("dialog", { name: "Model for the new thread" });
+  const picker = page.getByRole("dialog", { name: "Model for new thread" });
   await picker.getByRole("option", { name: /^anthropic:fast-fixture/ }).click();
   await expect(picker).toBeHidden();
   await expect(page.locator(".model-chip")).toHaveText("fast-fixture");

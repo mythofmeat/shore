@@ -11,9 +11,9 @@ async function ask(path: string, body?: WebPreferences): Promise<Values> {
     method: "POST", credentials: "same-origin", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(10_000),
     ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
   });
-  if (!response.ok) throw new Error("The daemon didn’t take or return this page’s settings.");
+  if (!response.ok) throw new Error("Could not sync settings with daemon.");
   const value: unknown = await response.json();
-  if (!validWebPreferences(value)) throw new Error("The daemon sent settings this page can’t read. Reload the page.");
+  if (!validWebPreferences(value)) throw new Error("Received invalid settings from daemon. Reload the page.");
   return value.values;
 }
 

@@ -28,7 +28,7 @@ import { eventsForResponse } from "./support/stream.ts";
 import { conversationOf, readConversation } from "../src/storage/conversations.ts";
 
 const KEY_ENV = "SHORE_TEST_SEGMENT_LABELS_KEY";
-const PROMPT = "Above is a conversation between ada and Mara. Write a one-line label for it that says what happened in it, so they can tell later what it was about. Keep it under twenty words, in the third person, with no \"I\", \"we\" or \"you\". Reply with only the label.";
+const PROMPT = "Above is a conversation between ada and Mara. Write a single sentence summarizing what happened so it is easy to identify later. Keep it under 20 words, in third-person, with no \"I\", \"we\", or \"you\". Reply with only the label.";
 const FIRST_TURN = "Mara: hello\nada: The lamp is lit.";
 
 afterEach(() => {
@@ -204,7 +204,7 @@ test("a label asked for a segment with something cut says long messages were cut
     await settled();
     expect(of("label").map(blocksOf)).toEqual([[
       `${FIRST_TURN}\nMara: ${"y".repeat(1000)}…\nada: The lamp is lit.`,
-      PROMPT.replace("between ada and Mara.", "between ada and Mara, with long messages cut short."),
+      PROMPT.replace("between ada and Mara.", "between ada and Mara (some long messages truncated)."),
     ]]);
   });
 });
@@ -245,7 +245,7 @@ test("a segment with nothing either of them said in it is archived with no label
     await archiveAndRetain(threadDataDir(config.dirs.data, "ada", "side"), { dbPath: join(config.dirs.data, HISTORY_DB_FILE), archiveKey: "ada/side" }, 0, serializeMessages(quiet));
     await settled();
     expect(segments("side")).toEqual([{ idx: 0, label: undefined }]);
-    expect(await command("segments", { action: "label", index: 0, auto: true }, "side")).toMatchObject({ type: "error", code: "invalid_request", message: "segment 0 has nothing said in it to label" });
+    expect(await command("segments", { action: "label", index: 0, auto: true }, "side")).toMatchObject({ type: "error", code: "invalid_request", message: "Segment 0 has no messages to label" });
     expect(of("label")).toEqual([]);
   });
 });
@@ -313,8 +313,8 @@ test("a label call that fails, is refused or answers with nothing leaves the seg
       script.label = new Error("provider fell over");
       await command("compact", { keep_turns: 0 });
       await settled();
-      expect(warned.mock.calls.map(([line]) => String(line)).filter((line) => line.includes("unlabelled"))).toEqual([
-        "shore: segment 0 of ada was left unlabelled: Error: provider fell over",
+      expect(warned.mock.calls.map(([line]) => String(line)).filter((line) => line.includes("failed to label"))).toEqual([
+        "shore: failed to label segment 0 of ada: Error: provider fell over",
       ]);
     } finally {
       warned.mockRestore();
@@ -396,7 +396,7 @@ test("label --auto is refused with a label, without a segment to label, or when 
       const answer = await command("segments", { action: "label", index: 0, ...args }) as { type: string; code?: string; message?: string };
       return [answer.type, answer.code, answer.message];
     };
-    expect(await refused({ auto: true, value: "By hand" })).toEqual(["error", "invalid_request", "give a label or auto, not both"]);
+    expect(await refused({ auto: true, value: "By hand" })).toEqual(["error", "invalid_request", "Specify either a label value or auto, not both"]);
     expect(await refused({ replace: true })).toEqual(["error", "invalid_request", "replace and model only apply with auto"]);
     expect(await refused({ model: "pinned" })).toEqual(["error", "invalid_request", "replace and model only apply with auto"]);
     expect(await refused({ auto: true, action: "note" })).toEqual(["error", "invalid_request", "auto only applies to the label action"]);
@@ -404,10 +404,10 @@ test("label --auto is refused with a label, without a segment to label, or when 
     expect(of("label")).toEqual([]);
 
     script.label = " \n";
-    expect(await refused({ auto: true })).toEqual(["error", "internal_error", "the model gave no label for segment 0"]);
+    expect(await refused({ auto: true })).toEqual(["error", "internal_error", "Model did not return a label for segment 0"]);
     script.label = new Error("provider fell over");
-    expect(await refused({ auto: true })).toEqual(["error", "internal_error", "could not label segment 0: provider fell over"]);
-    expect(await refused({ auto: true, model: "nobody" })).toEqual(["error", "internal_error", expect.stringMatching(/^could not label segment 0: .*nobody/) as string]);
+    expect(await refused({ auto: true })).toEqual(["error", "internal_error", "Failed to label segment 0: provider fell over"]);
+    expect(await refused({ auto: true, model: "nobody" })).toEqual(["error", "internal_error", expect.stringMatching(/^Failed to label segment 0: .*nobody/) as string]);
     expect(segments()).toEqual([{ idx: 0, label: undefined }]);
   }, (app) => { app.compaction.label_segments = false; });
 });
@@ -481,6 +481,6 @@ test("labelling a segment, as it is archived or by command, leaves the history d
 test("label --auto is refused by a daemon that has no model to ask", async () => {
   await world(async ({ command, config }) => {
     await command("compact", { keep_turns: 0 });
-    expect(await outcomeOf(segmentsCommand(config.dirs.data, "ada", "main", { action: "label", index: 0, auto: true }))).toThrow("this daemon has no model to ask for a label");
+    expect(await outcomeOf(segmentsCommand(config.dirs.data, "ada", "main", { action: "label", index: 0, auto: true }))).toThrow("Auto-labeling is unavailable on this daemon");
   }, (app) => { app.compaction.label_segments = false; });
 });

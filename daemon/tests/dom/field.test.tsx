@@ -98,7 +98,7 @@ describe("a list field", () => {
     expect(list.changes).toEqual([["a", "c"], ["b"], ["a", "b", ""]]);
     const empty = await field({ kind: "array", item: { kind: "integer", minimum: 2 } }, "not a list");
     expect(empty.host.querySelectorAll("input")).toHaveLength(0);
-    await click(button(empty.host, "Add an item"));
+    await click(button(empty.host, "Add item"));
     expect(empty.changes).toEqual([[2]]);
   });
 });
@@ -166,7 +166,7 @@ describe("a field of several kinds", () => {
     const group = view.host.querySelector("[role=radiogroup]");
     expect(group?.getAttribute("aria-label")).toBe("Thing type");
     const radios = [...view.host.querySelectorAll("[role=radio]")];
-    expect(radios.map((radio) => radio.textContent)).toEqual(["Text", "Choice", "Whole number", "Number", "Yes or no", "Nothing", "List", "Group", "JSON", "Other"]);
+    expect(radios.map((radio) => radio.textContent)).toEqual(["Text", "Choice", "Integer", "Number", "Boolean", "Null", "List", "Object", "JSON", "Other"]);
     expect(radios.map((radio) => radio.getAttribute("aria-checked"))).toEqual(["false", "false", "true", "false", "false", "false", "false", "false", "false", "false"]);
     expect(view.host.querySelector("input")?.value).toBe("4");
     await click(radios[5]);

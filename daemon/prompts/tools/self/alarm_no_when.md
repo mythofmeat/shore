@@ -1,1 +1,1 @@
-Give when the alarm goes off: shore self alarm add WHEN NOTE.
+Missing time: shore self alarm add WHEN NOTE

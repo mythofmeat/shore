@@ -1,1 +1,1 @@
-Your user can't read {{path}}.
+Permission denied: {{path}}.

@@ -47,7 +47,7 @@ test("a row shows unread messages, an unsent message, and a reply or an opening 
   await quiet.unmount();
   const one = await row({ unread: 1, drafted: true });
   expect([one.item()?.classList.contains("unread"), present(one.item()?.querySelector(".unread-dot")), one.item()?.querySelector(":scope > .sr-only")?.textContent]).toEqual([true, true, "(1 unread message)"]);
-  expect(one.item()?.querySelector(".sidebar-draft")?.outerHTML).toBe(`<span class="sidebar-draft" title="An unsent message in this tab">${await icon("edit", 12)}<span class="sr-only">(unsent message)</span></span>`);
+  expect(one.item()?.querySelector(".sidebar-draft")?.outerHTML).toBe(`<span class="sidebar-draft" title="Unsent draft in this tab">${await icon("edit", 12)}<span class="sr-only">(unsent message)</span></span>`);
   await one.unmount();
   const many = await row({ unread: 12 });
   expect(many.item()?.querySelector(":scope > .sr-only")?.textContent).toBe("(12 unread messages)");

@@ -13,7 +13,7 @@ export interface ProjectsContext {
 }
 
 function refused(error: unknown): unknown {
-  if (error instanceof ProjectError && error.kind === "archived") return invalidRequest(`${error.text?.values["project"] ?? "The project"} is archived. Unarchive it to change it.`);
+  if (error instanceof ProjectError && error.kind === "archived") return invalidRequest(`${error.text?.values["project"] ?? "Project"} is archived. Unarchive it before editing.`);
   if (error instanceof ProjectError) return error.kind === "not_found" ? notFound(error.message) : invalidRequest(error.message);
   if (error instanceof AlarmError) return notFound(error.message);
   return error;

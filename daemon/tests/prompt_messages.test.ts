@@ -9,7 +9,7 @@ import { opensWith } from "./support/handover.ts";
 
 const MINUTE = 60_000;
 const T0 = Date.UTC(2026, 9, 30, 12);
-const NOT_SENT = "[These pictures in your last message were not sent, so only their names were shown:\n- ![[gone]]: no picture matches\nSend a picture again in a new message if you meant to show it.]";
+const NOT_SENT = "[These images in your last message were not sent:\n- ![[gone]]: no picture matches]";
 
 function said(role: Message["role"], words: string | ContentBlock[], minutes: number, extra: Partial<Message> = {}): Message {
   const blocks: ContentBlock[] = typeof words === "string" ? [{ type: "text", text: words }] : words;
@@ -268,10 +268,10 @@ test("the system prompt has a block for each listed part that has something in i
   ];
   const full = prompt([said("user", "hi", 0)], { sections, thread }).system;
   expect(full.map((block) => block.label)).toEqual(["project", "MAP.md", "opening.md", "overview"]);
-  expect(full[0]?.content).toContain("This thread is in the project Story.");
+  expect(full[0]?.content).toContain("This thread belongs to project \"Story\".");
   expect(full[1]?.content).toBe("- {{char}}'s notes");
   expect(full[2]?.content).toBe("You are ada, talking with eve.");
-  expect(full[3]?.content).toContain(`You're in "story", in the project Story.`);
+  expect(full[3]?.content).toContain(`Current thread: "story" in project "Story".`);
 
   expect(prompt([said("user", "hi", 0)], { sections }).system.map((block) => block.label)).toEqual(["MAP.md", "opening.md"]);
   const loose = { ...thread, overview: { ...overview, here: { id: "story" } } };

@@ -68,7 +68,7 @@ export async function planAttempt(
   const attempts = reply.attempts.flatMap((candidate, index) => {
     if (candidate.text === "") return [];
     const id = ids[index];
-    return [attemptBlock(candidate.index + 1, candidate.shown, candidate.text, id === undefined ? [] : marks.get(id) ?? [], settings.user)];
+    return [attemptBlock(candidate.index + 1, candidate.shown, candidate.text, id === undefined ? [] : marks.get(id) ?? [], settings.user, settings.texts)];
   });
   const note = settings.texts.render("regenerate", {
     user: settings.user,
@@ -79,20 +79,27 @@ export async function planAttempt(
   return { attempt, asked: choice.kind, replaces, ...(note === undefined ? {} : { note }) };
 }
 
-function attemptBlock(position: number, shown: boolean, text: string, marks: readonly Mark[], user: string): string {
-  const head = `Attempt ${String(position)}${shown ? `, the one ${user} was looking at` : ""}:`;
-  return [head, quoted(text), ...marks.map((mark) => markLine(mark, user))].join("\n");
+function attemptBlock(position: number, shown: boolean, text: string, marks: readonly Mark[], user: string, texts: Texts): string {
+  const head = texts.always("attempt_heading", {
+    position: String(position),
+    shown: shown ? "yes" : undefined,
+    user,
+  });
+  return [head, quoted(text), ...marks.map((mark) => markLine(mark, user, texts))].join("\n");
 }
 
 function quoted(text: string): string {
   return text.split("\n").map((line) => line === "" ? ">" : `> ${line}`).join("\n");
 }
 
-function markLine(mark: Mark, user: string): string {
-  const verb = mark.kind === "like" ? "liked" : "disliked";
-  const what = mark.phrase === null ? "this attempt" : `the words "${mark.phrase}"`;
-  const why = reasonText(mark.tags, mark.reason);
-  return `${user} ${verb} ${what}${why === "" ? "." : `, because: ${why}`}`;
+function markLine(mark: Mark, user: string, texts: Texts): string {
+  const reason = reasonText(mark.tags, mark.reason);
+  return texts.always("attempt_mark", {
+    user,
+    like: mark.kind === "like" ? "yes" : undefined,
+    phrase: mark.phrase ?? undefined,
+    reason: reason === "" ? undefined : reason,
+  });
 }
 
 function reasonText(tags: readonly string[], reason: string | null): string {

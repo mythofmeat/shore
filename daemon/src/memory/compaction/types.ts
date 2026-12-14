@@ -31,18 +31,18 @@ export class CompactionError extends Error {
 
   static insufficientMessages(turns: number, keepTurns: number): CompactionError {
     return new CompactionError("insufficient_messages", turns === 0
-      ? "There's nothing in this thread to compact."
+      ? "Thread is empty; nothing to compact."
       : turns <= keepTurns
-        ? `This thread has ${countedTurns(turns)} and a compaction keeps the last ${String(keepTurns)}, so there is nothing to archive. Keep fewer to compact it.`
-        : "There's nothing to archive before the first message you haven't read.");
+        ? `Nothing to archive: thread has ${countedTurns(turns)} and keep_turns is ${String(keepTurns)}. Use a smaller keep_turns value.`
+        : "Nothing to archive before the first unread message.");
   }
 
   static changed(): CompactionError {
-    return new CompactionError("changed", "The thread's older messages changed while the handover was being written, so nothing was archived. Compact it again.");
+    return new CompactionError("changed", "Older messages changed during compaction (nothing archived). Try compacting again.");
   }
 
   static noHandover(reason: string, cause?: unknown): CompactionError {
-    return new CompactionError("no_handover", `The handover couldn't be written, so nothing was archived: ${reason}`, { cause });
+    return new CompactionError("no_handover", `Failed to generate handover (nothing archived): ${reason}`, { cause });
   }
 
   static conversationManager(detail: string): CompactionError {

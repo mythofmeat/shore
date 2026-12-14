@@ -62,7 +62,7 @@ describe("a thread's reasoning effort", () => {
     expect([threadEffortValue(ada, undefined, " high "), threadEffortValue(ada, "anthropic:claude-y", "disabled")]).toEqual(["high", "off"]);
     expect(refusal(() => threadEffortValue({ ...ada, characterName: undefined }, undefined, "high"))).toEqual({ code: "invalid_request", message: "this command requires an attached character" });
     const empty = await world({ character: "ada", providers: ["[providers.anthropic]", 'api_key_env = "K"'] });
-    expect(refusal(() => threadEffortValue(empty, undefined, "high"))).toEqual({ code: "invalid_request", message: "no chat model resolves for this thread, so there is no reasoning effort to set" });
+    expect(refusal(() => threadEffortValue(empty, undefined, "high"))).toEqual({ code: "invalid_request", message: "No chat model configured for this thread; cannot set reasoning_effort" });
   });
 
   test("is what the session's thread runs with, said to come from the thread, and not what a model named outright runs with", async () => {

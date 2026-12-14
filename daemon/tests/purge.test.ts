@@ -250,10 +250,10 @@ test("a purge needs exactly one of references, a segment or a time, and somethin
   const w = await world();
   const main = fake("main", [user("u1", 0, "hello")], w.data);
   const refused = async (args: Parameters<typeof purge>[1]): Promise<string> => String(await rejectionOf(purge(w.ctx(main, [main]), args)));
-  expect(await refused({})).toContain("give exactly one of refs, segment or since");
-  expect(await refused({ refs: "u1", since: minute(0) })).toContain("give exactly one of refs, segment or since");
-  expect(await refused({ since: "yesterday" })).toContain("since must be a local time");
-  expect(await refused({ since: minute(5) })).toContain("nothing to purge there");
+  expect(await refused({})).toContain("Specify exactly one of refs, segment, or since");
+  expect(await refused({ refs: "u1", since: minute(0) })).toContain("Specify exactly one of refs, segment, or since");
+  expect(await refused({ since: "yesterday" })).toContain("Invalid since timestamp");
+  expect(await refused({ since: minute(5) })).toContain("No matching messages to purge");
   expect(await refused({ segment: 3 })).toContain('segment 3 not found in "main"');
   expect(await refused({ refs: "nope" })).toContain("message not found: nope");
 });
@@ -332,7 +332,7 @@ test("a commit already pushed or changed since is left and listed, newest first,
   const told = warned.mock.calls.map((call) => String(call[0]));
   warned.mockRestore();
   expect([result.pushed, result.moved, result.removed.commits]).toEqual([[commit("refs/remotes/origin/dev", 3), commit("refs/remotes/origin/main", 1)], [commit("refs/heads/main", 5)], 0]);
-  expect(told.filter((line) => line.includes('"broken"'))).toEqual(['shore: a purge couldn\'t look in "broken", which couldn\'t be opened: Error: no thread broken', 'shore: a purge couldn\'t look in "broken", which couldn\'t be opened: Error: no thread broken']);
+  expect(told.filter((line) => line.includes('"broken"'))).toEqual(['shore: purge skipped thread "broken" (failed to open): Error: no thread broken', 'shore: purge skipped thread "broken" (failed to open): Error: no thread broken']);
 });
 
 test("a thread that fails to delete fails the purge, and shore.db failing to compact afterwards only warns", async () => {
@@ -349,7 +349,7 @@ test("a thread that fails to delete fails the purge, and shore.db failing to com
   const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
   try {
     expect((await purge(w.ctx(main, [main]), { refs: "r1" })).threads).toEqual([{ thread: "main", deleted: ["r1"], segment: null }]);
-    expect(warned.mock.calls.map((call) => String(call[0]))).toEqual(["shore: after a purge, shore.db couldn't be compacted, so freed pages may still hold what was purged until the next checkpoint: Error: disk I/O error"]);
+    expect(warned.mock.calls.map((call) => String(call[0]))).toEqual(["shore: failed to vacuum shore.db after purge; freed pages may remain until next checkpoint: Error: disk I/O error"]);
   } finally {
     refused.mockRestore();
     warned.mockRestore();

@@ -62,7 +62,7 @@ async function openThread(ctx: PurgeContext, thread: string): Promise<Conversati
   try {
     return await ctx.engineFor(thread);
   } catch (error) {
-    shoreLog.warn(`shore: a purge couldn't look in "${thread}", which couldn't be opened: ${String(error)}`);
+    shoreLog.warn(`shore: purge skipped thread "${thread}" (failed to open): ${String(error)}`);
     return undefined;
   }
 }
@@ -119,14 +119,14 @@ function sinceOf(text: string, zone: string): number {
   const local = localDateTime(text);
   if (local !== undefined) return resolveInZone(asNaive(local), zone);
   const at = /[zZ]|[+-]\d{2}:?\d{2}$/.test(text.trim()) ? Date.parse(text) : Number.NaN;
-  if (Number.isNaN(at)) throw invalidRequest(`since must be a local time like 2026-12-09 14:30, or a time with its offset like 2026-12-09T14:30:00+11:00: ${JSON.stringify(text)}`);
+  if (Number.isNaN(at)) throw invalidRequest(`Invalid since timestamp ${JSON.stringify(text)}: expected local time (e.g. 2026-12-09 14:30) or RFC 3339 with offset (e.g. 2026-12-09T14:30:00+11:00)`);
   return at;
 }
 
 async function targets(ctx: PurgeContext, store: HistoryStore, args: Args): Promise<Taken[]> {
   const refs = refsOf(args.refs);
   const given = [refs.length > 0, args.segment !== undefined && args.segment !== null, args.since !== undefined && args.since !== null].filter(Boolean).length;
-  if (given !== 1) throw invalidRequest("give exactly one of refs, segment or since");
+  if (given !== 1) throw invalidRequest("Specify exactly one of refs, segment, or since");
   if (refs.length > 0) return refTargets(ctx, refs);
   if (typeof args.segment === "number") return segmentTargets(ctx, store, args.segment);
   return await sinceTargets(ctx, store, sinceOf(String(args.since), ctx.zone));
@@ -248,7 +248,7 @@ function scrubStorage(data: string): void {
       db.run("PRAGMA wal_checkpoint(TRUNCATE)");
     });
   } catch (error) {
-    shoreLog.warn(`shore: after a purge, shore.db couldn't be compacted, so freed pages may still hold what was purged until the next checkpoint: ${String(error)}`);
+    shoreLog.warn(`shore: failed to vacuum shore.db after purge; freed pages may remain until next checkpoint: ${String(error)}`);
   }
 }
 
@@ -288,7 +288,7 @@ export async function purge(ctx: PurgeContext, args: Args): Promise<OperationRes
   const store = HistoryStore.open(join(ctx.data, HISTORY_DB_FILE));
   try {
     const taken = (await targets(here, store, args)).filter((each) => each.messages.length > 0);
-    if (taken.length === 0) throw notFound("nothing to purge there");
+    if (taken.length === 0) throw notFound("No matching messages to purge");
     const threads: PurgedThread[] = [];
     for (const each of taken) threads.push(await removeTaken(here, store, each));
     const removed: PurgeRemoved = { messages: threads.reduce((sum, each) => sum + each.deleted.length, 0), sessions: 0, transcript_entries: 0, claude_code_files: 0, captures: 0, pictures: 0, commits: 0 };

@@ -20,11 +20,11 @@ describe("the list of settings", () => {
     const own = (leaf: string) => row(`images.${leaf}`)?.description ?? "";
     expect(["images.quality", "images.upload.quality", "images.mcp.format", "images.read.max_tokens", "images.read.tell_model", "images.read.allow_original"].map((key) => row(key)?.description)).toEqual([
       own("quality"),
-      `${own("quality")} Overrides images.quality for images a user sends.`,
+      `${own("quality")} Overrides images.quality for user-uploaded images.`,
       `${own("format")} Overrides images.format for images in MCP tool results.`,
-      `${own("max_tokens")} Overrides images.max_tokens for workspace images the model reads, including images in Markdown.`,
-      "Tell the model when a workspace image it reads was reduced, with the original and sent size, format and token cost.",
-      "Let the model read a workspace image with original: true, at the full resolution its model accepts.",
+      `${own("max_tokens")} Overrides images.max_tokens for workspace images read by the model (including Markdown embeds).`,
+      "Include a note with original/resized dimensions, format, and token cost when a workspace image is resized.",
+      "Allow the model to pass `original: true` to `read` to view an image at full model-supported resolution.",
     ]);
   });
 

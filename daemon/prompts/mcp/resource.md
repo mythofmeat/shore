@@ -1,2 +1,2 @@
-[resource {{#if uri}}{{uri}}{{else}}an unnamed resource{{/if}}]
+[resource {{#if uri}}{{uri}}{{else}}unnamed{{/if}}]
 {{text}}

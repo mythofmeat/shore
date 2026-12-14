@@ -230,7 +230,7 @@ test("the picker marks the model in use, names each model's details, and finds m
   const { ModelPicker } = await import("../../src/browser/chat/models.tsx");
   const view = await mount(<ModelPicker state={await chrome()} close={() => {}} />);
   await settle();
-  expect([view.host.querySelector(".picker-search svg")?.getAttribute("width"), view.host.querySelector("p.form-text")?.textContent, alert(view.host)]).toEqual(["16", "Currently using anthropic:opus.", null]);
+  expect([view.host.querySelector(".picker-search svg")?.getAttribute("width"), view.host.querySelector("p.form-text")?.textContent, alert(view.host)]).toEqual(["16", "Active model: anthropic:opus.", null]);
   expect(rows(view.host)).toEqual([
     ["picker-row ", "false", "anthropic:haiku", null, null, null, "Remove anthropic:haiku from favorites", "icon-button favorite"],
     ["picker-row on", "true", "anthropic:opus", "Claude Opus", null, "16", "Add anthropic:opus to favorites", "icon-button "],
@@ -256,7 +256,7 @@ test("the picker asks for favorites alone or hidden models too, says when there 
   const since = app.socket().sent.length;
   const view = await mount(<ModelPicker state={await chrome()} close={() => {}} />);
   await settle();
-  expect([alert(view.host), checkbox(view.host, "Favorites")?.checked, checkbox(view.host, "Show hidden")?.checked, view.host.querySelector("p.form-text")?.textContent]).toEqual(["the models are out of reach", false, false, "Currently using the configured default."]);
+  expect([alert(view.host), checkbox(view.host, "Favorites")?.checked, checkbox(view.host, "Show hidden")?.checked, view.host.querySelector("p.form-text")?.textContent]).toEqual(["the models are out of reach", false, false, "Active model: default."]);
   await click(checkbox(view.host, "Show hidden"));
   await settle();
   expect([alert(view.host), rows(view.host).length]).toEqual([null, 3]);
@@ -327,7 +327,7 @@ test("a choice for the chat closes the picker at once, while one for another thr
   };
 
   expect(await choose({ kind: "thread" }, "openai:gpt")).toEqual({ waiting: { seen: ["closed"], options: shown(false) }, seen: ["closed", "changed"], asked: [["thread_model", { name: "story", model: "openai:gpt" }]] });
-  expect(await choose({ kind: "character" }, null)).toEqual({ waiting: { seen: ["closed"], options: shown(false, "Use the configured default") }, seen: ["closed", "changed"], asked: [["reset_model", {}]] });
+  expect(await choose({ kind: "character" }, null)).toEqual({ waiting: { seen: ["closed"], options: shown(false, "Use default model") }, seen: ["closed", "changed"], asked: [["reset_model", {}]] });
   expect(await choose({ kind: "thread", id: "side" }, "anthropic:haiku")).toEqual({ waiting: { seen: [], options: shown(true, "Use ada’s default") }, seen: ["changed", "closed"], asked: [["thread_model", { name: "side", model: "anthropic:haiku" }]] });
   expect(toasts()).toEqual([
     ["This thread now uses gpt", "info"], ["ada’s default now uses the default model", "info"], ["Thread side now uses haiku", "info"],
@@ -354,7 +354,7 @@ test("a picker that hands its choice back saves nothing, closes, offers the defa
   const since = app.socket().sent.length;
   const view = await mount(<ModelPicker state={await chrome()} target={{ kind: "thread", id: "story" }} scopes={false} current="openai:gpt" pick={(name) => { picked.push(name); }} close={() => { closed += 1; }} />);
   await settle();
-  expect([dialogs(), view.host.querySelector("p.form-text")?.textContent, rows(view.host).find((row) => row[1] === "true")?.[2]]).toEqual([["Model for thread story"], "Currently using openai:gpt.", "openai:gpt"]);
+  expect([dialogs(), view.host.querySelector("p.form-text")?.textContent, rows(view.host).find((row) => row[1] === "true")?.[2]]).toEqual([["Model for thread story"], "Active model: openai:gpt.", "openai:gpt"]);
   await click(option(view.host, "anthropic:haiku"));
   await click(button(view.host, "Use ada’s default"));
   expect([picked, closed, named(since, CHANGES)]).toEqual([["anthropic:haiku", null], 2, []]);
@@ -362,7 +362,7 @@ test("a picker that hands its choice back saves nothing, closes, offers the defa
 
   const unset = await mount(<ModelPicker state={await chrome()} target={{ kind: "thread" }} scopes={false} current={null} close={() => {}} />);
   await settle();
-  expect([unset.host.querySelector("p.form-text")?.textContent, options(unset.host)[0]?.[0]]).toEqual(["Currently using the configured default.", "anthropic:haiku"]);
+  expect([unset.host.querySelector("p.form-text")?.textContent, options(unset.host)[0]?.[0]]).toEqual(["Active model: default.", "anthropic:haiku"]);
   await unset.unmount();
   const own = await mount(<ModelPicker state={await chrome({ thread: "side" })} target={{ kind: "thread" }} scopes={false} close={() => {}} />);
   await settle();

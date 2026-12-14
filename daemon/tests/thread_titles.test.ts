@@ -14,9 +14,9 @@ import { eventsForResponse } from "./support/stream.ts";
 
 const KEY_ENV = "SHORE_TEST_THREAD_TITLES_KEY";
 const NAMES = { char: "ada", user: "Mara" };
-const START = "Above is the start of a thread between Mara and ada. Write a title for the thread, so Mara can pick it out of a long list of threads.\n\n";
-const CUT_START = "Above is the start of a thread between Mara and ada, with long messages cut short. Write a title for the thread, so Mara can pick it out of a long list of threads.\n\n";
-const LATEST = "Above is the latest part of a thread between Mara and ada. Write a title for the thread, so Mara can pick it out of a long list of threads. Mara asked for a new one: name what the thread is about now.\n\n";
+const START = "Above is the start of a thread between Mara and ada. Write a short sidebar title for it in the thread's language.\n\n";
+const CUT_START = "Above is the start of a thread between Mara and ada (long messages truncated). Write a short sidebar title for it in the thread's language.\n\n";
+const LATEST = "Above is the recent part of a thread between Mara and ada. Write a short sidebar title for it in the thread's language. Mara asked for a new title, so reflect what the thread is about now.\n\n";
 
 afterEach(() => {
   restoreTestEnv();
@@ -96,15 +96,15 @@ test("a thread is named once at a time, from its first words when the model can'
     titles.name("ada", "lamp", [said("user", "Once more")]);
     await titles.settled();
     expect(labelled.at(-1)).toEqual(["ada", "lamp", "Once more"]);
-    expect(warned.mock.calls.map(([line]) => line)).toEqual(["lamp", "quiet", "wake", "hush", "lamp"].map((thread) => `shore: the model gave no title for thread ${thread} of ada, so its first words name it: Error: no config`));
+    expect(warned.mock.calls.map(([line]) => line)).toEqual(["lamp", "quiet", "wake", "hush", "lamp"].map((thread) => `shore: model did not return a title for thread ${thread} of ada; falling back to first words: Error: no config`));
 
     const broken = new ThreadTitles(() => ({ ...deps, label: () => Promise.reject(new Error("disk full")) }));
     broken.name("ada", "lamp", [said("user", "Plan")]);
     await broken.settled();
-    expect(warned.mock.calls.at(-1)?.[0]).toBe("shore: thread lamp of ada was left unnamed: Error: disk full");
+    expect(warned.mock.calls.at(-1)?.[0]).toBe("shore: failed to generate title for thread lamp of ada: Error: disk full");
 
     const empty = await titles.rename("ada", "lamp", [said("system", "A note")]).catch((error: unknown) => error);
-    expect([empty instanceof UnnamedThread, (empty as Error).name, (empty as Error).message], "a rename with nothing to read doesn't ask").toEqual([true, "UnnamedThread", "There's nothing in this thread to name it from yet."]);
+    expect([empty instanceof UnnamedThread, (empty as Error).name, (empty as Error).message], "a rename with nothing to read doesn't ask").toEqual([true, "UnnamedThread", "Thread has no messages to generate a title from."]);
   } finally {
     warned.mockRestore();
   }
@@ -159,7 +159,7 @@ async function named(chat: ChatWorld, thread: string): Promise<string | undefine
 const asked = (script: Script) => script.calls.filter((call) => call.context?.call_type === "label");
 const texts = (call: SidecarRequest | undefined) => call?.messages.flatMap((message) => message.content.flatMap((block) => block.type === "text" ? [block.text] : [])) ?? [];
 const chats = (script: Script) => script.calls.filter((call) => call.context?.call_type === "message");
-const prompted = (call: SidecarRequest | undefined, lead: string) => { const [conversation, prompt = ""] = texts(call); return [conversation, prompt.startsWith(lead), prompt.endsWith("{\"title\": \"…\"}")]; };
+const prompted = (call: SidecarRequest | undefined, lead: string) => { const [conversation, prompt = ""] = texts(call); return [conversation, prompt.startsWith(lead), prompt.endsWith("{\"title\": \"...\"}")]; };
 
 test("a thread made to be named is named once its first reply is saved, from the message and the reply, by its chat model without thinking, and later messages and regenerations leave the name alone", async () => {
   await world(async (chat, script) => {
@@ -176,12 +176,12 @@ test("a thread made to be named is named once its first reply is saved, from the
     await chat.regenerate("lamp");
     expect(asked(script).length, "a later message or a regeneration names nothing").toBe(1);
     const prompt = systemToText(chats(script).at(-1)?.system);
-    expect([prompt.includes("You're in \"lamp\"."), prompt.includes("Lamp trip plans")]).toEqual([true, false]);
+    expect([prompt.includes("Current thread: \"lamp\"."), prompt.includes("Lamp trip plans")]).toEqual([true, false]);
 
     await chat.runtime.registry.setThreadLabel("ada", "lamp", "Saturday");
     expect(record(chat, "lamp")?.auto_label).toBeUndefined();
     await chat.say("Or Monday?", "lamp");
-    expect(systemToText(chats(script).at(-1)?.system)).toContain("You're in \"lamp\".");
+    expect(systemToText(chats(script).at(-1)?.system)).toContain("Current thread: \"lamp\".");
   });
 });
 
@@ -243,9 +243,9 @@ test("asked to, the model renames a thread from its latest part, a typed name in
     const refused = async (thread: string) => { const error = await rejectionOf(titles.rename("ada", thread)); return error instanceof CommandError ? [error.code, error.message] : error; };
     expect(await refused("nowhere")).toEqual(["not_found", "Thread not found: nowhere"]);
     await chat.runtime.registry.createThread("ada", "empty", {});
-    expect(await refused("empty")).toEqual(["invalid_request", "There's nothing in this thread to name it from yet."]);
+    expect(await refused("empty")).toEqual(["invalid_request", "Thread has no messages to generate a title from."]);
     script.title = "refuse";
-    expect(await refused("lamp")).toEqual(["invalid_request", "The model gave no name. Try again, or type one."]);
+    expect(await refused("lamp")).toEqual(["invalid_request", "Model did not return a title. Try again or enter one manually."]);
     script.title = new Error("overloaded");
     const [code, message] = await refused("lamp") as [string, string];
     expect([code, message.startsWith("The model couldn't name the thread: ")]).toEqual(["provider_error", true]);

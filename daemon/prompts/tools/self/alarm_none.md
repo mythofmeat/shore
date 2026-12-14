@@ -1,1 +1,1 @@
-You have no alarms.
+No alarms.

@@ -126,15 +126,15 @@ describe("finding what to read", () => {
 
   test("a folder named without a slash reads the file of its name when there is one, and lists the folder with one", async () => {
     const dir = await workspace({ "stories/fox.md": "Rue\n", "notes/stories.md": "the list\n" });
-    expect(await read(dir, { file_path: "stories" })).toBe(`[stories is a folder; found [[stories]] by name. Read stories/ to list the folder.]\n---\n${join(dir, "notes/stories.md")}: lines 1–1\n1\tthe list\nEnd of file.`);
-    expect(await read(dir, { file_path: "stories/" })).toBe(`${join(dir, "stories")}/: folder\n└── fox.md\n0 folders, 1 file`);
+    expect(await read(dir, { file_path: "stories" })).toBe(`[stories is a directory; matched [[stories]] by name. Read stories/ to list it.]\n---\n${join(dir, "notes/stories.md")}: lines 1–1\n1\tthe list\nEnd of file.`);
+    expect(await read(dir, { file_path: "stories/" })).toBe(`${join(dir, "stories")}/: directory\n└── fox.md\n0 folders, 1 file`);
     expect(await read(dir, { file_path: "stories" }, marked())).toStartWith("⟦read_found_folder|asked=stories|link=[[stories]]⟧");
   });
 
   test("a link reads the file it names, a folder's INDEX.md with the folder listed after it, and a link to nothing is refused", async () => {
     const dir = await workspace({ "stories/INDEX.md": "Stories\n", "stories/fox.md": "Rue\n" });
     expect(await read(dir, { file_path: "[[fox]]" })).toBe(`${join(dir, "stories/fox.md")}: lines 1–1\n1\tRue\nEnd of file.`);
-    expect(await read(dir, { file_path: "[[stories/]]" })).toBe(`${join(dir, "stories/INDEX.md")}: lines 1–1\n1\tStories\nEnd of file.\n\n${join(dir, "stories")}/: folder\n├── INDEX.md\n└── fox.md\n0 folders, 2 files`);
+    expect(await read(dir, { file_path: "[[stories/]]" })).toBe(`${join(dir, "stories/INDEX.md")}: lines 1–1\n1\tStories\nEnd of file.\n\n${join(dir, "stories")}/: directory\n├── INDEX.md\n└── fox.md\n0 folders, 2 files`);
     expect(await refused(dir, { file_path: "[[badger]]" })).toContain("[[badger]]: ");
   });
 
@@ -142,7 +142,7 @@ describe("finding what to read", () => {
     const files: Record<string, string> = { "big/INDEX.md": "Index\n" };
     for (let i = 0; i < 40; i += 1) files[`big/file-${String(i).padStart(2, "0")}-${"n".repeat(20)}.txt`] = "x";
     const dir = await workspace(files);
-    expect((await read(dir, { file_path: "[[big/]]" }, shipped, 900)).split("\n\n").at(-1)).toBe("[Read big/ to list the folder.]");
+    expect((await read(dir, { file_path: "[[big/]]" }, shipped, 900)).split("\n\n").at(-1)).toBe("[Read big/ for the directory listing.]");
     expect((await read(dir, { file_path: "[[big/]]" }, marked(), 900)).split("\n\n").at(-1)).toBe("⟦read_index_cut|folder=big⟧");
     expect(await read(dir, { file_path: "[[big/]]" }, Texts.from({ read_index_cut: null }), 900)).toBe(`${join(dir, "big/INDEX.md")}: lines 1–1\n1\tIndex\nEnd of file.`);
   });
@@ -153,17 +153,17 @@ describe("listing a folder", () => {
     const dir = await workspace({ "a/b/deep.txt": "x", "a/c.txt": "x", "z.txt": "x", ".hidden": "x", "a/.secret": "x" });
     await symlink("z.txt", join(dir, "y-link"));
     expect(await read(dir, { file_path: "./" })).toBe([
-      `${dir}/: folder`,
+      `${dir}/: directory`,
       "├── a/",
       "│   ├── b/",
       "│   │   └── deep.txt",
       "│   └── c.txt",
       "├── y-link -> z.txt",
       "└── z.txt",
-      "2 folders, 4 files; 2 hidden not shown, read them by path",
+      "2 folders, 4 files (2 hidden, read by path)",
     ].join("\n"));
     const single = await workspace({ "one/only.txt": "x" });
-    expect(await read(single, { file_path: "./" })).toBe(`${single}/: folder\n└── one/\n    └── only.txt\n1 folder, 1 file`);
+    expect(await read(single, { file_path: "./" })).toBe(`${single}/: directory\n└── one/\n    └── only.txt\n1 folder, 1 file`);
   });
 
   test("a listing too long for a result is cut, saying how many entries it shows", async () => {
@@ -171,10 +171,10 @@ describe("listing a folder", () => {
     for (let i = 0; i < 30; i += 1) files[`f${String(i).padStart(2, "0")}-${"n".repeat(30)}.txt`] = "x";
     const dir = await workspace(files);
     const listed = (await read(dir, { file_path: "./" }, shipped, 900)).split("\n");
-    expect(listed.at(-1)).toBe(`[Listing cut off after ${String(listed.length - 2)} entries; read a subfolder to see the rest.]`);
+    expect(listed.at(-1)).toBe(`[Truncated after ${String(listed.length - 2)} entries; read a subdirectory for more.]`);
     expect(listed.length - 2).toBe(9);
     expect((await read(dir, { file_path: "./" }, marked(), 900)).split("\n").at(-1)).toBe("⟦read_folder_cut|entries=9⟧");
-    expect((await read(dir, { file_path: "./" }, shipped, 575)).split("\n").slice(1)).toEqual([`├── f00-${"n".repeat(30)}.txt`, "[Listing cut off after 1 entry; read a subfolder to see the rest.]"]);
+    expect((await read(dir, { file_path: "./" }, shipped, 575)).split("\n").slice(1)).toEqual([`├── f00-${"n".repeat(30)}.txt`, "[Truncated after 1 entry; read a subdirectory for more.]"]);
     expect((await read(dir, { file_path: "./" }, marked(), 575)).split("\n").at(-1)).toBe("⟦read_folder_cut|entries=1|one=yes⟧");
   });
 
@@ -189,9 +189,9 @@ describe("listing a folder", () => {
     for (let i = 0; i < 2001; i += 1) files[`f${String(i).padStart(4, "0")}`] = "";
     const many = await workspace(files);
     const listed = (await read(many, { file_path: "./" }, shipped, 0)).split("\n");
-    expect([listed.length, listed.at(-2), listed.at(-1)]).toEqual([2002, "├── f1999", "[Listing cut off after 2000 entries; read a subfolder to see the rest.]"]);
+    expect([listed.length, listed.at(-2), listed.at(-1)]).toEqual([2002, "├── f1999", "[Truncated after 2000 entries; read a subdirectory for more.]"]);
     const nested = await workspace({ [`a/${"n".repeat(80)}.txt`]: "x", "b.txt": "x" });
-    expect((await read(nested, { file_path: "./" }, shipped, 600)).split("\n").slice(1)).toEqual(["├── a/", "[Listing cut off after 1 entry; read a subfolder to see the rest.]"]);
+    expect((await read(nested, { file_path: "./" }, shipped, 600)).split("\n").slice(1)).toEqual(["├── a/", "[Truncated after 1 entry; read a subdirectory for more.]"]);
   });
 
   test("a listing stopped before it starts passes on the stop", async () => {
@@ -204,7 +204,7 @@ describe("listing a folder", () => {
   test("offset, limit or original given for a folder is refused", async () => {
     const dir = await workspace({ "a/one.txt": "x" });
     for (const extra of [{ offset: 1 }, { limit: 5 }, { original: true }]) {
-      expect(await refused(dir, { file_path: "a/", ...extra })).toContain("offset, limit and original do not apply to folders");
+      expect(await refused(dir, { file_path: "a/", ...extra })).toContain("offset, limit, and original do not apply to directories");
     }
   });
 });
@@ -220,7 +220,7 @@ describe("reading a picture", () => {
     expect(await refused(dir, { file_path: "lamp.png", offset: 1 })).toContain("offset and limit apply only to text files");
     expect(await refused(dir, { file_path: "lamp.png", limit: 1 })).toContain("offset and limit apply only to text files");
     const off = { ...defaultImagesConfig(), read: { ...defaultImagesConfig().read, allow_original: false } };
-    expect(String(await rejectionOf(handleRead({ file_path: "lamp.png", original: true }, dir, shipped, undefined, 50_000, undefined, off)))).toContain("original is turned off by images.read.allow_original");
+    expect(String(await rejectionOf(handleRead({ file_path: "lamp.png", original: true }, dir, shipped, undefined, 50_000, undefined, off)))).toContain("original: true is disabled by images.read.allow_original");
     expect(toolMediaOf(await handleRead({ file_path: "lamp.png", original: true }, dir, shipped))?.media[0]?.original).toBe(true);
     expect(toolMediaOf(await handleRead({ file_path: "lamp.png" }, dir, shipped))?.media[0]?.reducedFrom).toBeUndefined();
     expect(await refused(dir, { file_path: "notes.txt", original: true })).toContain("original applies only to image files");
@@ -260,7 +260,7 @@ describe("pictures in a Markdown file", () => {
     const png = await sizedImage(64, 64);
     const dir = await workspace({ "a.png": png, "note.md": "![](a.png)\n" });
     expect((await notesOf(dir, "note.md", shipped, 0)).notes).toEqual(["[Markdown image(s) a.png not read: inline images are disabled for this tool]"]);
-    expect((await notesOf(dir, "note.md", shipped, 10)).notes).toEqual(["[Markdown image(s) a.png not read: they would not fit the 10-byte inline image budget for this read. Read those image files directly to view them.]"]);
+    expect((await notesOf(dir, "note.md", shipped, 10)).notes).toEqual(["[Markdown image(s) a.png skipped: exceeds 10-byte inline image budget]"]);
     expect((await notesOf(dir, "note.md", marked(), 0)).notes).toEqual(["⟦read_md_images_off|images=a.png⟧"]);
     expect((await notesOf(dir, "note.md", marked(), 10)).notes).toEqual(["⟦read_md_images_over|images=a.png|bytes=10⟧"]);
   });
@@ -273,7 +273,7 @@ describe("pictures in a Markdown file", () => {
     const dir = await workspace(files);
     const { notes, media } = await notesOf(dir, "note.md");
     expect(media).toHaveLength(20);
-    expect(notes).toEqual(["[2 more local image reference(s) not read; at most 20 are expanded per read. Read those image files directly to view them.]"]);
+    expect(notes).toEqual(["[2 more local image(s) skipped; max 20 per read]"]);
     expect((await notesOf(dir, "note.md", marked())).notes).toEqual(["⟦read_md_more_images|count=2|max=20⟧"]);
   });
 
@@ -448,13 +448,13 @@ describe("finding what to read, at the edges", () => {
     const dir = await workspace({ "inner/note.md": "x\n" });
     expect(await refused(dir, { file_path: "../note.md" })).not.toContain("tried as");
     expect(await refused(dir, { file_path: "../elsewhere/note.md" })).not.toContain("tried as");
-    expect(await read(dir, { file_path: "." })).toBe(`${dir}/: folder\n└── inner/\n    └── note.md\n1 folder, 1 file`);
+    expect(await read(dir, { file_path: "." })).toBe(`${dir}/: directory\n└── inner/\n    └── note.md\n1 folder, 1 file`);
   });
 
   test("a missing file can be found as a folder of its name, and a folder named without a slash and with no file of its name is listed", async () => {
     const dir = await workspace({ "notes/tales/one.md": "x\n", "plain/two.md": "y\n" });
-    expect(await read(dir, { file_path: "tales" })).toBe(`[tales does not exist; found [[tales/]] by name.]\n---\n${join(dir, "notes/tales")}/: folder\n└── one.md\n0 folders, 1 file`);
-    expect(await read(dir, { file_path: "plain" })).toBe(`${join(dir, "plain")}/: folder\n└── two.md\n0 folders, 1 file`);
+    expect(await read(dir, { file_path: "tales" })).toBe(`[tales does not exist; found [[tales/]] by name.]\n---\n${join(dir, "notes/tales")}/: directory\n└── one.md\n0 folders, 1 file`);
+    expect(await read(dir, { file_path: "plain" })).toBe(`${join(dir, "plain")}/: directory\n└── two.md\n0 folders, 1 file`);
   });
 
   test("a lookup stopped part way is passed on as stopped, not as a missing file", async () => {
@@ -482,8 +482,8 @@ describe("finding what to read, at the edges", () => {
     const output = (await read(dir, { file_path: "[[box/]]" })).split("\n\n")[0] ?? "";
     const entries = ["├── INDEX.md", "├── apple.txt", "└── pear.txt"].reduce((sum, line) => sum + line.length + 1, 0);
     const fits = 512 + output.length + 2 + entries;
-    expect((await read(dir, { file_path: "[[box/]]" }, shipped, fits)).split("\n\n")[1]).toStartWith(`${join(dir, "box")}/: folder`);
-    expect((await read(dir, { file_path: "[[box/]]" }, shipped, fits - 1)).split("\n\n")[1]).toBe("[Read box/ to list the folder.]");
+    expect((await read(dir, { file_path: "[[box/]]" }, shipped, fits)).split("\n\n")[1]).toStartWith(`${join(dir, "box")}/: directory`);
+    expect((await read(dir, { file_path: "[[box/]]" }, shipped, fits - 1)).split("\n\n")[1]).toBe("[Read box/ for the directory listing.]");
   });
 });
 
@@ -509,7 +509,7 @@ describe("pictures in a Markdown file, at the edges", () => {
     expect((await media(dir, "one.md", png.length))?.media).toHaveLength(1);
     const two = await media(dir, "two.md", png.length + 5);
     expect(two?.media).toHaveLength(1);
-    expect(two?.notes).toEqual([`[Markdown image(s) b.png not read: they would not fit the ${String(png.length + 5)}-byte inline image budget for this read. Read those image files directly to view them.]`]);
+    expect(two?.notes).toEqual([`[Markdown image(s) b.png skipped: exceeds ${String(png.length + 5)}-byte inline image budget]`]);
   });
 
   test("exactly three that can't be sent are each named with no count after, and exactly twenty that can are all sent with no note", async () => {
@@ -652,7 +652,7 @@ describe("pictures read at their edges", () => {
     expect(reduced?.media[0]?.reducedFrom).toBeDefined();
     const shrink = spyOn(prepareImages, "reduceImage").mockRejectedValueOnce(new Error("too wide"));
     try {
-      expect(await refused(dir, { file_path: "big.png" })).toBe(`ToolIoError: io: ${join(dir, "big.png")}: image could not be reduced: too wide`);
+      expect(await refused(dir, { file_path: "big.png" })).toBe(`ToolIoError: io: ${join(dir, "big.png")}: failed to resize image: too wide`);
     } finally {
       shrink.mockRestore();
     }
@@ -665,9 +665,9 @@ describe("pictures read at their edges", () => {
     const frame = spyOn(video, "firstVideoFrame").mockResolvedValueOnce(transparentPng(16, 16)).mockResolvedValueOnce(undefined);
     try {
       const value = toolMediaOf(await handleRead({ file_path: "clip.webm" }, dir, shipped));
-      expect(String(value?.value)).toMatch(/: video\/webm, \d+ bytes; this is its first frame$/);
+      expect(String(value?.value)).toMatch(/: video\/webm, \d+ bytes; showing first frame$/);
       expect(value?.media.map((item) => item.mime_type)).toEqual(["image/png"]);
-      expect(await refused(dir, { file_path: "clip.webm" })).toMatch(/^ToolIoError: io: .*clip\.webm: video\/webm, \d+ bytes; its first frame could not be read, because ffmpeg is missing or could not decode it$/);
+      expect(await refused(dir, { file_path: "clip.webm" })).toMatch(/^ToolIoError: io: .*clip\.webm: video\/webm, \d+ bytes; could not extract first frame \(ffmpeg missing or decode failed\)$/);
     } finally {
       frame.mockRestore();
     }
@@ -682,8 +682,8 @@ describe("reading a sound file", () => {
 
   test("it is refused as sound the model can't hear, whatever its name, and takes none of the text or picture options", async () => {
     const dir = await workspace({ "song.mp3": song, "voice": Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4), Buffer.from("WAVE"), Buffer.alloc(8, 1)]) });
-    expect(await refused(dir, { file_path: "song.mp3" })).toBe(`ToolIoError: io: ${join(dir, "song.mp3")}: audio/mpeg, 64 bytes; sound files are not supported, because this model can't hear them through Shore`);
-    expect(await refused(dir, { file_path: "voice" })).toBe(`ToolIoError: io: ${join(dir, "voice")}: audio/wav, 20 bytes; sound files are not supported, because this model can't hear them through Shore`);
+    expect(await refused(dir, { file_path: "song.mp3" })).toBe(`ToolIoError: io: ${join(dir, "song.mp3")}: audio/mpeg, 64 bytes; audio input is not supported by this model`);
+    expect(await refused(dir, { file_path: "voice" })).toBe(`ToolIoError: io: ${join(dir, "voice")}: audio/wav, 20 bytes; audio input is not supported by this model`);
     expect(await refused(dir, { file_path: "song.mp3", offset: 2 })).toBe("InvalidArgs: invalid args: offset and limit apply only to text files");
     expect(await refused(dir, { file_path: "song.mp3", limit: 2 })).toBe("InvalidArgs: invalid args: offset and limit apply only to text files");
     expect(await refused(dir, { file_path: "song.mp3", original: true })).toMatch(/^InvalidArgs: /);
@@ -704,8 +704,8 @@ describe("reading a sound file", () => {
     expect(await heard(dir, "song.mp3")).toEqual({ value: `${path}: audio/mpeg, 64 bytes`, media: [{ mime_type: "audio/mpeg", data: song.toString("base64"), label: path, path }], extra: [] });
     const long = await heard(dir, "long.mp3");
     expect([long?.value, long?.media[0]?.data.length]).toEqual([`${join(dir, "long.mp3")}: audio/mpeg, ${String(LIMIT)} bytes`, big.toString("base64").length]);
-    expect(await refused(dir, { file_path: "song.mp3" })).toMatch(/sound files are not supported/);
-    expect(String(await rejectionOf(handleRead({ file_path: "song.mp3" }, dir, shipped, undefined, undefined, undefined, undefined, undefined, NO_MEDIA)))).toMatch(/sound files are not supported/);
+    expect(await refused(dir, { file_path: "song.mp3" })).toMatch(/audio input is not supported/);
+    expect(String(await rejectionOf(handleRead({ file_path: "song.mp3" }, dir, shipped, undefined, undefined, undefined, undefined, undefined, NO_MEDIA)))).toMatch(/audio input is not supported/);
   });
 
   test("a sound of a type the model doesn't take, or bigger than 20 MiB, goes as an MP3 made of it, and is refused when ffmpeg can't make one or it is still too big", async () => {
@@ -717,14 +717,14 @@ describe("reading a sound file", () => {
     const spawn = ffmpeg(() => outcomes[next++] ?? { exit: 1, sound: "" });
     try {
       expect(await heard(dir, "voice.ogg")).toEqual({
-        value: `${path}: audio/ogg, 32 bytes; sent as MP3, which this model takes`,
+        value: `${path}: audio/ogg, 32 bytes (transcoded to MP3)`,
         media: [{ mime_type: "audio/mpeg", data: Buffer.from("mp3!").toString("base64"), label: path, path }],
         extra: [],
       });
       const huge = await heard(dir, "huge.mp3");
-      expect([huge?.value, huge?.media[0]?.data]).toEqual([`${join(dir, "huge.mp3")}: audio/mpeg, ${String(LIMIT + 1)} bytes; sent as MP3, which this model takes`, Buffer.alloc(LIMIT, 1).toString("base64")]);
-      expect(String(await rejectionOf(heard(dir, "voice.ogg")))).toBe(`ToolIoError: io: ${path}: audio/ogg, 32 bytes; it could not be made into an MP3 this model takes, because ffmpeg is missing or could not decode it`);
-      expect(String(await rejectionOf(heard(dir, "voice.ogg")))).toBe(`ToolIoError: io: ${path}: audio/ogg, 32 bytes; too big to send, even as MP3 (the limit is 20971520 bytes)`);
+      expect([huge?.value, huge?.media[0]?.data]).toEqual([`${join(dir, "huge.mp3")}: audio/mpeg, ${String(LIMIT + 1)} bytes (transcoded to MP3)`, Buffer.alloc(LIMIT, 1).toString("base64")]);
+      expect(String(await rejectionOf(heard(dir, "voice.ogg")))).toBe(`ToolIoError: io: ${path}: audio/ogg, 32 bytes; failed to transcode to MP3 (ffmpeg missing or decode failed)`);
+      expect(String(await rejectionOf(heard(dir, "voice.ogg")))).toBe(`ToolIoError: io: ${path}: audio/ogg, 32 bytes; exceeds 20971520-byte limit even as MP3`);
       expect(spawn.mock.calls.map((call) => call[0].at(7))).toEqual([path, join(dir, "huge.mp3"), path, path]);
     } finally {
       spawn.mockRestore();
@@ -752,10 +752,10 @@ describe("reading a video for a model that watches video", () => {
     const frame = spyOn(video, "firstVideoFrame").mockResolvedValue(transparentPng(16, 16));
     try {
       const long = await watched(dir, { file_path: "long.webm" });
-      expect(long?.value).toBe(`${join(dir, "long.webm")}: video/webm, ${String(LIMIT + 1)} bytes; too big to send whole (the limit is 20971520 bytes), so this is its first frame`);
+      expect(long?.value).toBe(`${join(dir, "long.webm")}: video/webm, ${String(LIMIT + 1)} bytes; exceeds 20971520-byte limit, showing first frame`);
       expect(long?.media.map((item) => item.mime_type)).toEqual(["image/png"]);
       const original = await watched(dir, { file_path: "clip.webm", original: true });
-      expect([original?.value, original?.media[0]?.mime_type, original?.media[0]?.original]).toEqual([`${join(dir, "clip.webm")}: video/webm, ${String(clip.length)} bytes; this is its first frame`, "image/png", true]);
+      expect([original?.value, original?.media[0]?.mime_type, original?.media[0]?.original]).toEqual([`${join(dir, "clip.webm")}: video/webm, ${String(clip.length)} bytes; showing first frame`, "image/png", true]);
       expect((await watched(dir, { file_path: "dot.png" }))?.media.map((item) => item.mime_type)).toEqual(["image/png"]);
     } finally {
       frame.mockRestore();

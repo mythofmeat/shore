@@ -14,9 +14,9 @@ import { printJson } from "./terminal.ts";
 import { section } from "./vocab.ts";
 
 const JSON_OPTION: OptionSpec = { long: "json", help: "Output raw JSON" };
-export const MESSAGE_REFS = "-1 or last is the latest, -2 the one before, 3 the third, or give a message id";
-const REPLY_REF = `The reply, compacted ones too: ${MESSAGE_REFS}. Defaults to the latest reply`;
-const RESPONSE: OptionSpec = { long: "response", value: "N", help: "Which of the reply's responses, by number; defaults to the one shown", check: wholeNumber(Number.MAX_SAFE_INTEGER) };
+export const MESSAGE_REFS = "message ID, 1-based index (e.g. 3), negative offset (-1, -2), or 'last'";
+const REPLY_REF = `Target reply, including archived segments (${MESSAGE_REFS}; default: latest reply)`;
+const RESPONSE: OptionSpec = { long: "response", value: "N", help: "Response alternative number (default: active response)", check: wholeNumber(Number.MAX_SAFE_INTEGER) };
 const ALT_PREVIEW_CHARS = 160;
 const RECENT_REFS = ["last", "-1", "-2", "-3"];
 
@@ -36,10 +36,10 @@ function markLine(mark: MarkView): string {
   return why.length === 0 ? `${verb}${what}` : `${verb}${what}: ${why.join("; ")}`;
 }
 
-const ASKED: Readonly<Record<NonNullable<AttemptMarks["asked"]>, string>> = { first: "first", reroll: "regenerated", another_take: "another take", with_reason: "another take, with a reason" };
+const ASKED: Readonly<Record<NonNullable<AttemptMarks["asked"]>, string>> = { first: "initial", reroll: "regenerated", another_take: "another take", with_reason: "another take with reason" };
 
 function attemptLines(attempt: AttemptMarks): string[] {
-  const labels = [...(attempt.shown ? ["shown"] : []), ...(attempt.asked === null ? [] : [ASKED[attempt.asked]])];
+  const labels = [...(attempt.shown ? ["active"] : []), ...(attempt.asked === null ? [] : [ASKED[attempt.asked]])];
   const head = `  response ${String(attempt.position)}${labels.length === 0 ? "" : ` (${labels.join(", ")})`}`;
   return attempt.marks.length === 0 ? [`${head}: no marks`] : [`${head}:`, ...attempt.marks.map((mark) => `    ${markLine(mark)}`)];
 }
@@ -47,14 +47,14 @@ function attemptLines(attempt: AttemptMarks): string[] {
 export function marksListing(listing: MarkListing): string {
   const lines = listing.replies.flatMap((reply) => [`reply ${reply.ref}`, ...reply.attempts.flatMap(attemptLines)]);
   for (const [kind, tags] of [["like", listing.like_tags], ["dislike", listing.dislike_tags]] as const) {
-    lines.push(tags.length === 0 ? `No ${kind} tags; set them in marks.${kind}_tags` : `${kind === "like" ? "Like" : "Dislike"} tags: ${tags.join(", ")}`);
+    lines.push(tags.length === 0 ? `No ${kind} tags configured (set marks.${kind}_tags)` : `${kind === "like" ? "Like" : "Dislike"} tags: ${tags.join(", ")}`);
   }
   return `${lines.join("\n")}\n`;
 }
 
 export function markChange(changed: MarkChanged, shown: string): string {
   const at = `Response ${String(changed.position)} to ${shown}`;
-  return changed.marks.length === 0 ? `${at} has no marks now\n` : `${at}: ${changed.marks.map(markLine).join("; ")}\n`;
+  return changed.marks.length === 0 ? `${at}: no marks\n` : `${at}: ${changed.marks.map(markLine).join("; ")}\n`;
 }
 
 function firstLinePreview(content: string): string {
@@ -104,7 +104,7 @@ async function send(invocation: Invocation): Promise<void> {
   if (typed === "" && images.length === 0) return;
   if (flag(invocation, "system")) {
     await connection.operation("inject_system", { text: typed }, terminal);
-    terminal.out("Added a system instruction\n");
+    terminal.out("Added system instruction\n");
     return;
   }
   const attached = images.map(upload);
@@ -127,7 +127,7 @@ function marking(kind: "like" | "dislike"): (invocation: Invocation) => Promise<
       ...optional("phrase", text(invocation, "phrase")), ...optional("reason", text(invocation, "reason")), ...(tags.length === 0 ? {} : { tags: [...tags] }),
     }, terminal);
     if (flag(invocation, "json")) printJson(terminal, changed);
-    else terminal.out(markChange(changed, text(invocation, "msg_ref") ?? "the latest reply"));
+    else terminal.out(markChange(changed, text(invocation, "msg_ref") ?? "latest reply"));
   };
 }
 
@@ -136,7 +136,7 @@ async function unmark(invocation: Invocation): Promise<void> {
   const { connection } = await connect(invocation);
   const changed = await connection.operation("unmark", { ...optional("ref", text(invocation, "msg_ref")), ...attemptOf(invocation), ...optional("phrase", text(invocation, "phrase")) }, terminal);
   if (flag(invocation, "json")) printJson(terminal, changed);
-  else terminal.out(markChange(changed, text(invocation, "msg_ref") ?? "the latest reply"));
+  else terminal.out(markChange(changed, text(invocation, "msg_ref") ?? "latest reply"));
 }
 
 async function marks(invocation: Invocation): Promise<void> {
@@ -157,7 +157,7 @@ async function alt(invocation: Invocation): Promise<void> {
   const { connection } = await connect(invocation);
   const ref = text(invocation, "ref");
   const selector = text(invocation, "which") ?? "";
-  const shown = ref ?? "the latest reply";
+  const shown = ref ?? "latest reply";
   const json = flag(invocation, "json");
   if (selector === "" || selector === "list") {
     const listing = await connection.operation("list_alternatives", optional("ref", ref), terminal);
@@ -171,7 +171,7 @@ async function alt(invocation: Invocation): Promise<void> {
 }
 
 export function emptyEditRefusal(ref: string): string {
-  return `an empty message can't replace ${ref}; to remove it, run \`shore msg delete ${ref}\``;
+  return `cannot replace ${ref} with empty text; use \`shore msg delete ${ref}\` to delete it`;
 }
 
 function typedReplacement(typed: string, ref: string): string {
@@ -201,7 +201,7 @@ async function edit(invocation: Invocation): Promise<void> {
     const current = messageText(message);
     const edited = editedText(current, await editText(chosenEditor(terminal.env), current));
     if (edited === undefined) {
-      terminal.out(`Left ${ref} as it was\n`);
+      terminal.out(`Message ${ref} unchanged\n`);
       return;
     }
     replacement = edited;
@@ -224,82 +224,82 @@ function markCommand(name: "like" | "dislike", about: string): CommandSpec {
   return {
     name, about, readsThread: true,
     args: [refArg("MSG_REF", REPLY_REF, { optional: true })],
-    options: [RESPONSE, { long: "phrase", short: "p", value: "PHRASE", help: "Words from the reply to mark instead of the whole reply" }, { long: "reason", short: "r", value: "REASON", help: "Why, in your own words" }, { long: "tag", value: "TAG", help: `A tag from marks.${name}_tags in your config; repeat for more`, repeats: true, completes: `${name}-tags` }, JSON_OPTION],
+    options: [RESPONSE, { long: "phrase", short: "p", value: "PHRASE", help: "Specific phrase to mark instead of the entire reply" }, { long: "reason", short: "r", value: "REASON", help: "Optional explanation" }, { long: "tag", value: "TAG", help: `Tag from marks.${name}_tags in config (repeatable)`, repeats: true, completes: `${name}-tags` }, JSON_OPTION],
     run: marking(name),
   };
 }
 
 export const MSG: CommandSpec = {
   name: "msg",
-  about: "Send, regenerate, edit, delete, purge or mark messages",
+  about: "Send, regenerate, edit, delete, purge, or mark messages",
   commands: [
     {
       name: "send", about: "Send a message and print the reply", readsThread: true,
-      more: "With no message, it opens $EDITOR, or reads standard input when that isn't a terminal.",
+      more: "If MESSAGE is omitted, opens $EDITOR (or reads standard input when piped).",
       examples: ["shore msg send what did we decide yesterday", "shore msg send -a recording.m4a 'what is this?'", "git diff | shore msg send"],
-      args: [{ name: "MESSAGE", help: "The message; words are joined with spaces", optional: true, many: true }],
-      options: [{ long: "attach", short: "a", value: "FILE", help: "Attach a picture or any other file; repeat for more", repeats: true }, { long: "system", help: "Add it as a system instruction instead of a message from you; no reply is written" }],
+      args: [{ name: "MESSAGE", help: "Message text (multiple arguments are joined with spaces)", optional: true, many: true }],
+      options: [{ long: "attach", short: "a", value: "FILE", help: "Attach an image or file (repeatable)", repeats: true }, { long: "system", help: "Inject as a system instruction without triggering a reply" }],
       run: send,
     },
     {
-      name: "regen", about: "Write a new response to the latest reply", readsThread: true,
-      more: "Bare, the new response is written fresh, without seeing the earlier ones. The earlier responses stay; `shore msg alt` switches between them.",
+      name: "regen", about: "Regenerate the latest reply", readsThread: true,
+      more: "Generates a fresh alternative without showing previous attempts. Earlier responses are kept and can be switched with `shore msg alt`.",
       examples: ["shore msg regen", "shore msg regen --another-take", "shore msg regen -r 'too long' --tag repetitive"],
       options: [
-        { long: "another-take", help: "Let the new response see the earlier ones and ask it for something different" },
-        { long: "reason", short: "r", value: "REASON", help: "Tell the new response why the shown one missed; the shown one is marked disliked, with this reason" },
-        { long: "tag", value: "TAG", help: "A tag from marks.dislike_tags in your config, alone or with --reason; repeat for more", repeats: true, completes: "dislike-tags" },
+        { long: "another-take", help: "Show previous attempts to the model and request a different approach" },
+        { long: "reason", short: "r", value: "REASON", help: "Feedback explaining what to change (also marks the current response as disliked)" },
+        { long: "tag", value: "TAG", help: "Dislike tag from marks.dislike_tags in config (repeatable; works with or without --reason)", repeats: true, completes: "dislike-tags" },
       ],
       run: regen,
     },
-    markCommand("like", "Like a reply, or words in it"),
-    markCommand("dislike", "Dislike a reply, or words in it"),
+    markCommand("like", "Mark a reply or phrase as liked"),
+    markCommand("dislike", "Mark a reply or phrase as disliked"),
     {
-      name: "unmark", about: "Remove a like or dislike from a reply, or from words in it", readsThread: true,
+      name: "unmark", about: "Remove a like or dislike mark", readsThread: true,
       args: [refArg("MSG_REF", REPLY_REF, { optional: true })],
-      options: [RESPONSE, { long: "phrase", short: "p", value: "PHRASE", help: "The marked words; without it, the mark on the whole reply goes" }, JSON_OPTION],
+      options: [RESPONSE, { long: "phrase", short: "p", value: "PHRASE", help: "Marked phrase to clear (default: full-reply mark)" }, JSON_OPTION],
       run: unmark,
     },
     {
-      name: "marks", about: "Show the likes and dislikes on each of a reply's responses", readsThread: true,
-      args: [refArg("MSG_REFS", `The replies, compacted ones too: ${MESSAGE_REFS}. Defaults to the latest reply`, { optional: true, many: true })],
+      name: "marks", about: "Show likes and dislikes on reply responses", readsThread: true,
+      args: [refArg("MSG_REFS", `Target replies, including archived segments (${MESSAGE_REFS}; default: latest reply)`, { optional: true, many: true })],
       options: [JSON_OPTION],
       run: marks,
     },
     {
-      name: "alt", about: "List a reply's responses, or show another one", readsThread: true,
+      name: "alt", about: "List or switch between reply alternatives", readsThread: true,
       examples: ["shore msg alt", "shore msg alt prev", "shore msg alt 2 --ref -3"],
-      args: [{ name: "WHICH", help: "prev, next, first, last, or a response's number; without it, the responses are listed", optional: true, hyphens: true, check: messageRef, suggests: ["list", "prev", "next", "first", "last", "1", "2", "3"] }],
-      options: [{ long: "ref", value: "MSG_REF", help: `The reply: ${MESSAGE_REFS}. Defaults to the latest reply`, hyphens: true, check: messageRef, suggests: RECENT_REFS, completes: "messages" }, JSON_OPTION],
+      args: [{ name: "WHICH", help: "prev, next, first, last, or response number (omit to list)", optional: true, hyphens: true, check: messageRef, suggests: ["list", "prev", "next", "first", "last", "1", "2", "3"] }],
+      options: [{ long: "ref", value: "MSG_REF", help: `Target reply (${MESSAGE_REFS}; default: latest reply)`, hyphens: true, check: messageRef, suggests: RECENT_REFS, completes: "messages" }, JSON_OPTION],
       run: alt,
     },
     {
-      name: "edit", about: "Rewrite a message", readsThread: true,
+      name: "edit", about: "Edit a message", readsThread: true,
       examples: ["shore msg edit -2", "shore msg edit last 'what I meant to say'"],
-      args: [refArg("MSG_REF", `The message: ${MESSAGE_REFS}`, {}), { name: "CONTENT", help: "The new text; without it, the message opens in $EDITOR, and saving it unchanged or empty leaves it alone", optional: true, many: true }],
+      args: [refArg("MSG_REF", `Target message (${MESSAGE_REFS})`, {}), { name: "CONTENT", help: "Replacement text (omit to open in $EDITOR; saving unchanged or empty cancels)", optional: true, many: true }],
       options: [JSON_OPTION],
       run: edit,
     },
     {
       name: "delete", about: "Delete messages", readsThread: true,
-      more: "Each reference counts messages as they were before any is deleted. Deleting a message among a turn's tool calls deletes the whole turn.",
-      args: [refArg("MSG_REFS", `The messages: ${MESSAGE_REFS}`, { many: true })],
+      more: "References are resolved before any deletion occurs. Deleting a message inside a tool-call turn deletes the entire turn.",
+      args: [refArg("MSG_REFS", `Target messages (${MESSAGE_REFS})`, { many: true })],
       options: [JSON_OPTION],
       run: remove,
     },
     {
-      name: "purge", about: "Delete messages and everything they left behind", readsThread: true,
-      more: "A reply goes with its tool calls, and your message, or the note that opened a wake, with the replies to it. With them go what they posted in other threads, the commits they made that weren't pushed, the model sessions that held them, Claude Code's files for those sessions, the captured calls from then on in the thread, sent pictures nothing else shows, and their lines in the character's chat log database. Freed space is wiped. Afterwards it lists later turns that read what was purged, which may still carry it.",
+      name: "purge", about: "Permanently purge messages and all associated artifacts", readsThread: true,
+      more: "Removes replies with their tool calls, user messages and wake notes with their replies, cross-posted messages, unpushed commits, associated model sessions, Claude Code session files, captured calls from that point onward, unreferenced images, and chat log index entries. Reclaims freed space and reports subsequent turns or handovers that may still reference purged content.",
       examples: ["shore msg purge -1", "shore msg purge m_3f9a2c"],
-      args: [refArg("MSG_REFS", `The messages: ${MESSAGE_REFS}`, { many: true })],
+      args: [refArg("MSG_REFS", `Target messages (${MESSAGE_REFS})`, { many: true })],
       options: [JSON_OPTION],
       run: purgeRefs,
     },
     {
-      name: "rollback", about: "Purge every turn from a time on, in every thread",
-      more: "Takes out every reply and wake that began at or after TIME, with your messages among them, in every thread and compacted segment, and everything they left behind, as `shore msg purge` does.",
+      name: "rollback", about: "Purge all turns at or after a timestamp across all threads",
+      more: "Purges every reply, wake, and user message starting at or after TIME across all threads and archived segments, along with all associated artifacts (same behavior as `shore msg purge`).",
       examples: ["shore msg rollback '2026-12-09 14:30'"],
-      args: [{ name: "TIME", help: "A local time, like '2026-12-09 14:30', or a time with its offset, like 2026-12-09T14:30:00+11:00" }],
+      args: [{ name: "TIME", help: "Local timestamp (e.g. '2026-12-09 14:30') or RFC 3339 timestamp (e.g. 2026-12-09T14:30:00+11:00)" }],
       options: [JSON_OPTION],
       run: purgeSince,
     },

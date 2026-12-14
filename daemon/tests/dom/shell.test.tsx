@@ -246,7 +246,7 @@ test("a folder's New project here… opens the new project dialog with the folde
   const project = { id: "saltmarsh", name: "Saltmarsh", folder: "rp", files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user" as const, history: [] };
   const view = await shell({ projects: [project] });
   const folderBox = () => [...document.body.querySelectorAll<HTMLInputElement>("dialog input")][1];
-  await click(view.host.querySelector("[aria-label='Options for the folder rp']"));
+  await click(view.host.querySelector("[aria-label='Options for folder rp']"));
   await click([...document.body.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].find((item) => item.textContent === "New project here…"));
   expect([view.dialog(), folderBox()?.value, [...document.body.querySelectorAll("dialog datalist option")].map((option) => option.getAttribute("value"))]).toEqual(["New project", "rp", ["rp"]]);
   await click([...document.body.querySelectorAll<HTMLButtonElement>("dialog button")].find((each) => each.textContent === "Cancel"));
@@ -406,9 +406,9 @@ test("an address naming a thread or character that isn't there says so once, and
     await view.unmount();
     return [shown, after];
   };
-  expect(await said("/workspace/ada/gone")).toEqual([[["ada has no thread “gone”, so this is story", "error"]], 1]);
-  expect(await said("/workspace/bo/notes")).toEqual([[["There is no character “bo”, so this is ada", "error"]], 1]);
-  expect(await said("/workspace/ada/gone", { thread: null })).toEqual([[["ada has no thread “gone”, so this is main", "error"]], 1]);
+  expect(await said("/workspace/ada/gone")).toEqual([[["Thread “gone” not found for ada; opened story instead.", "error"]], 1]);
+  expect(await said("/workspace/bo/notes")).toEqual([[["Character “bo” not found; opened ada instead.", "error"]], 1]);
+  expect(await said("/workspace/ada/gone", { thread: null })).toEqual([[["Thread “gone” not found for ada; opened main instead.", "error"]], 1]);
   expect(await said("/workspace")).toEqual([[], 0]);
   expect(await said(START)).toEqual([[], 0]);
 });

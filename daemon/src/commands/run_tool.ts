@@ -132,7 +132,7 @@ function coerceValue(key: string, value: string, type: string | undefined): unkn
     case "number": {
       const parsed = Number(value);
       if (value.trim() === "" || Number.isNaN(parsed)) {
-        throw invalidRequest(`\`${key}\` takes a number, and '${value}' is not one`);
+        throw invalidRequest(`\`${key}\` must be a number (got '${value}')`);
       }
       return parsed;
     }
@@ -140,7 +140,7 @@ function coerceValue(key: string, value: string, type: string | undefined): unkn
       const lowered = value.trim().toLowerCase();
       if (["true", "yes", "on", "1"].includes(lowered)) return true;
       if (["false", "no", "off", "0"].includes(lowered)) return false;
-      throw invalidRequest(`\`${key}\` takes true or false, and '${value}' is neither`);
+      throw invalidRequest(`\`${key}\` must be a boolean (got '${value}')`);
     }
     case "array":
     case "object": {
@@ -148,8 +148,8 @@ function coerceValue(key: string, value: string, type: string | undefined): unkn
         return JSON.parse(value);
       } catch {
         throw invalidRequest(
-          `\`${key}\` takes a JSON ${type}; '${value}' did not parse. ` +
-            `Pass the whole payload with --json instead.`,
+          `\`${key}\` must be valid JSON ${type} (failed to parse '${value}'). ` +
+            `Pass the full payload with --json instead.`,
         );
       }
     }
@@ -274,7 +274,7 @@ export function toolRunImages(frames: readonly ServerMessage[]): ImageRef[] {
 
 function unknownBuiltin(name: string): string {
   return (
-    `There is no tool named '${name}'. Built-in tools: ` +
+    `Unknown tool '${name}'. Built-in tools: ` +
     `${ALL_TOOLS.map((t) => t.name).join(", ")}. ` +
     `MCP tools are called as mcp__<server>__<tool>.`
   );
@@ -282,8 +282,8 @@ function unknownBuiltin(name: string): string {
 
 function unknownMcpTool(name: string, mcpTools: readonly McpSchemaView[]): string {
   return mcpTools.length === 0
-    ? `No MCP tools are connected, so ${name} does not exist`
-    : `There is no MCP tool named '${name}'. Connected: ` +
+    ? `Unknown MCP tool '${name}': no MCP tools are connected`
+    : `Unknown MCP tool '${name}'. Connected: ` +
         mcpTools.map((t) => t.full_name).join(", ");
 }
 

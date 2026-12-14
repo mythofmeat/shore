@@ -27,9 +27,9 @@ function NewThreadEffort({ state, character, model, choice }: { state: ChromeSna
 
 function ProjectChip({ state, project }: { state: ChromeSnapshot; project: string }) {
   const name = state.projects.find((each) => each.id === project)?.name ?? project;
-  return <span className="project-chip" title={`The new thread goes in ${name}`}>
+  return <span className="project-chip" title={`New thread will be created in ${name}`}>
     <Icon name="folder" size={14} /><span>{name}</span>
-    <button type="button" className="project-chip-remove" aria-label={`Don’t put it in ${name}`} onClick={() => navigate({ view: "new" })}><Icon name="close" size={12} /></button>
+    <button type="button" className="project-chip-remove" aria-label={`Remove from ${name}`} onClick={() => navigate({ view: "new" })}><Icon name="close" size={12} /></button>
   </span>;
 }
 
@@ -44,7 +44,7 @@ export function NewThreadChips({ state, character, project }: { state: ChromeSna
       <span className="mono">{model === undefined ? "…" : shortModel(model)}</span><Icon name="chevronUp" size={14} />
     </button>
     {model === undefined ? null : <NewThreadEffort key={model} state={state} character={character} model={model} choice={choice} />}
-    {picking ? <ModelPicker state={state} close={() => setPicking(false)} target={{ kind: "thread" }} scopes={false} title="Model for the new thread" current={model ?? null}
+    {picking ? <ModelPicker state={state} close={() => setPicking(false)} target={{ kind: "thread" }} scopes={false} title="Model for new thread" current={model ?? null}
       pick={(picked) => newThreadChoices.set(character, picked === null ? {} : { model: picked })} /> : null}
   </>;
 }

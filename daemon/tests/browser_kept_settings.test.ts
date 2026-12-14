@@ -201,12 +201,12 @@ test("the request gives up after ten seconds", async () => {
 
 test("a daemon that refuses, or answers with something else, is an error the page can show", async () => {
   answering(() => Response.json({ code: "unauthorized", message: "Sign in" }, { status: 401 }));
-  expect(await outcomeOf(daemonSettings.list())).toThrow("The daemon didn’t take or return this page’s settings.");
-  expect(await outcomeOf(daemonSettings.save({}))).toThrow("The daemon didn’t take or return this page’s settings.");
+  expect(await outcomeOf(daemonSettings.list())).toThrow("Could not sync settings with daemon.");
+  expect(await outcomeOf(daemonSettings.save({}))).toThrow("Could not sync settings with daemon.");
   await settle();
   answering(() => Response.json({ contract: "c1", protocol: 2 }));
-  expect(await outcomeOf(daemonSettings.list())).toThrow("The daemon sent settings this page can’t read. Reload the page.");
+  expect(await outcomeOf(daemonSettings.list())).toThrow("Received invalid settings from daemon. Reload the page.");
   await settle();
   answering(() => Response.json({ values: { "shore.theme": 4 } }));
-  expect(await outcomeOf(daemonSettings.list())).toThrow("The daemon sent settings this page can’t read. Reload the page.");
+  expect(await outcomeOf(daemonSettings.list())).toThrow("Received invalid settings from daemon. Reload the page.");
 });

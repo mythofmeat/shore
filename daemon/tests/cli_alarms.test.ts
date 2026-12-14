@@ -108,7 +108,7 @@ describe("alarm listings", () => {
   });
 
   test("say when there are none, and mark an alarm whose check or wake failed", () => {
-    expect(alarmList(PLAIN, { character: "ada", alarms: [] })).toBe(`── alarms · ada ${"─".repeat(44)}\n  (none, so ada only works while you're there)\n`);
+    expect(alarmList(PLAIN, { character: "ada", alarms: [] })).toBe(`── alarms · ada ${"─".repeat(44)}\n  (no alarms scheduled)\n`);
     const coloured = alarmList({ coloured: true, decorated: true, width: 80 }, { character: "ada", alarms: [alarm(1), alarm(2, { failed: { at: AT, text: "no" } }), alarm(3, { wake_failed: { at: AT, text: "no", thread: "t" } })] });
     expect([coloured.split("\n")[1]?.includes(`${ESC}[38;5;11m`), coloured.split("\n")[2]?.includes(`${ESC}[38;5;11m${localTimestamp(AT)} · last check failed: no${ESC}[0m`), coloured.split("\n")[3]?.includes(`${ESC}[38;5;11m`)]).toEqual([false, true, true]);
   });

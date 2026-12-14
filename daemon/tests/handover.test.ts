@@ -58,19 +58,18 @@ const ASK = { character: "ada", thread: "main", messages: TALK, keepTurns: 0 };
 test("the instruction names who it is for and from, says which turns leave, and carries a focus and a line for the label only when there is one to carry", async () => {
   const config = await world();
   const all = handoverInstruction(config, { character: "ada", keepTurns: 0 });
-  expect(all).toStartWith("[Mara is compacting this conversation. Everything above is about to leave your context.");
-  expect(all).toContain("Write a handover as ada, in your own voice but in the third person, with ada and Mara by name");
-  expect(all).toContain("Leave out what no longer matters. The turns themselves are kept");
-  expect(all).toContain("<label>one line,");
-  expect(all).not.toContain("focus on this");
-  expect(all).toEndWith("<handover>\nthe handover\n</handover>]");
+  expect(all).toStartWith("[System notice from Shore, not a message from Mara. Do not reply to the conversation.");
+  expect(all).toContain("All messages above will be removed and replaced at the start of the conversation");
+  expect(all).toContain("Write the handover in third-person, referring to yourself as ada and Mara as Mara");
+  expect(all).toContain("If there is an earlier handover, carry over anything from it that still matters since it will be replaced too. The compacted turns remain archived");
+  expect(all).toContain("<label>one third-person sentence");
+  expect(all).not.toContain("focus on:");
+  expect(all).toEndWith("<handover>\nyour handover here\n</handover>]");
   const one = handoverInstruction(config, { character: "ada", keepTurns: 1 });
-  expect(one).toContain("Its last turn stays in front of you; everything before that is about to leave your context.");
-  expect(one).toContain("Leave out what no longer matters and what the turn that stays already shows.");
+  expect(one).toContain("The last turn will stay in context; everything before it will be removed");
   const several = handoverInstruction(config, { character: "ada", keepTurns: 4, focus: "the oil" });
-  expect(several).toContain("Its last 4 turns stay in front of you; everything before that is about to leave your context.");
-  expect(several).toContain("Leave out what no longer matters and what the turns that stay already show.");
-  expect(several).toContain("copy them out.\n\nMara asked for this handover to focus on this: the oil\n\nReply with only this");
+  expect(several).toContain("The last 4 turns will stay in context; everything before them will be removed");
+  expect(several).toContain("in `$SHORE_CHAT_LOGS`.\n\nMara asked this handover to focus on: the oil\n\nReply with only");
   config.app.compaction.label_segments = false;
   expect(handoverInstruction(config, { character: "ada", keepTurns: 0 })).not.toContain("<label>");
 });
@@ -100,8 +99,12 @@ test("a handover is what the reply has between its tags, or the whole reply with
   expect(read()).toBeUndefined();
 });
 
-test("a handover is asked for with the thread's own prompt, model and messages, as an aside that may reach for tools twice and gets none, and can be stopped", async () => {
+test("a handover runs as an aside with the thread's own prompt, model, messages, and real tools, and can be stopped", async () => {
   const config = await world();
+  config.app.tools.enabled = ["read"];
+  const chatModel = config.models.chat.get("chat.fixture");
+  if (chatModel !== undefined) chatModel.maxToolRounds = 6;
+  writeFileSync(join(config.dirs.config, "characters", "ada", "workspace", "note.txt"), "lamp oil");
   const calls: { request: SidecarRequest; model: KeySource; character: string; options: Pick<GenerationOptions, "signal" | "tools"> }[] = [];
   const deps = {
     ...NO_MCP, env: { [KEY_ENV]: "key" }, timeZone: "UTC",
@@ -118,11 +121,12 @@ test("a handover is asked for with the thread's own prompt, model and messages, 
     ["user", "is the lamp lit"], ["assistant", "it is"], ["user", handoverInstruction(config, ASK)],
   ]);
   expect([first?.request.model, first?.request.api_key, first?.request.max_tool_rounds, first?.request.context]).toEqual([
-    "claude-fixture", "key", 2, { character: "ada", thread: "main", call_type: "compaction", thinking_enabled: false },
+    "claude-fixture", "key", 6, { character: "ada", thread: "main", call_type: "compaction", thinking_enabled: false },
   ]);
   expect([first?.model, first?.character, first?.options.signal === signal]).toEqual([{ providerKey: "anthropic", apiKeyEnv: KEY_ENV }, "ada", true]);
   const { tools } = first?.options ?? {};
-  expect(typeof tools === "object" && await tools.runTool({ id: "t", name: "read", input: {} })).toMatchObject({ content: "No tools run while this conversation is being compacted. Write the handover.", is_error: true });
+  const result = typeof tools === "object" ? await tools.runTool({ id: "t", name: "read", input: { file_path: "note.txt" } }) : undefined;
+  expect(result?.type === "tool_result" && !result.is_error && typeof result.content === "string" && result.content.includes("lamp oil")).toBe(true);
   expect(Object.keys(second?.options ?? {})).toEqual(["tools"]);
 });
 
@@ -145,14 +149,14 @@ test("a handover that can't be used says why: no model, a refusal, a reply cut o
   const config = await world();
   const refusal = async (reply: GenerateResponse, on = config): Promise<unknown[]> => {
     const error = await rejectionOf(writeHandover(on, { ...NO_MCP, env: { [KEY_ENV]: "key" }, generate: async () => reply }, ASK));
-    return [error instanceof CompactionError && error.kind, String(error).split("nothing was archived: ")[1]];
+    return [error instanceof CompactionError && error.kind, String(error).split("(nothing archived): ")[1]];
   };
   const whole = [text("<handover>Ada lit it.</handover>")];
-  expect(await refusal(replying(whole), await world(false))).toEqual(["no_handover", "no chat model is set for this thread"]);
-  expect(await refusal(replying(whole, "refusal"))).toEqual(["no_handover", "the model declined to write it"]);
-  expect(await refusal(replying(whole, "max_tokens"))).toEqual(["no_handover", "the reply was cut off at the model's output limit"]);
-  expect(await refusal(replying(whole, "length"))).toEqual(["no_handover", "the reply was cut off at the model's output limit"]);
-  expect(await refusal(replying([]))).toEqual(["no_handover", "the model's reply was empty"]);
+  expect(await refusal(replying(whole), await world(false))).toEqual(["no_handover", "no chat model configured for this thread"]);
+  expect(await refusal(replying(whole, "refusal"))).toEqual(["no_handover", "model refused the request"]);
+  expect(await refusal(replying(whole, "max_tokens"))).toEqual(["no_handover", "handover was truncated at the output token limit"]);
+  expect(await refusal(replying(whole, "length"))).toEqual(["no_handover", "handover was truncated at the output token limit"]);
+  expect(await refusal(replying([]))).toEqual(["no_handover", "model returned an empty response"]);
 });
 
 test("tools that are refused answer every call with why, whether Shore runs them or the model's own program does, and keep nothing of the turn", async () => {

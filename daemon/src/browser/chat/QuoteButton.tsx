@@ -118,7 +118,7 @@ export function QuoteButton() {
     if (selection !== null) markPhrase(reply, kind, renderedText(selection, spot.range));
   };
   const half = (width ?? 0) / 2;
-  return <div ref={toolbar} className="quote-selection selection-actions" role="toolbar" aria-label="Selected words" style={{ top: spot.top, left: Math.min(Math.max(spot.left, half + GAP), innerWidth - half - GAP) }}>
+  return <div ref={toolbar} className="quote-selection selection-actions" role="toolbar" aria-label="Selected text actions" style={{ top: spot.top, left: Math.min(Math.max(spot.left, half + GAP), innerWidth - half - GAP) }}>
     {quoteButton}
     {(["like", "dislike"] as const).map((kind) => <button key={kind} type="button" className="quote-selection"
       onPointerDown={(event) => { event.preventDefault(); mark(kind); }} onClick={() => mark(kind)}>

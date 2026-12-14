@@ -103,11 +103,11 @@ function Segment({ listed: { thread, name, segment }, named, open: openInChat, c
       <TextEdit label="Note" value={segment.note} busy={busy} save={(value) => act("note", value)} />
       <button type="button" className="button ghost" onClick={() => askPurge({ kind: "segment", thread, index: segment.index })}>Purge…</button>
     </div>
-    {replacing ? <Form title="Replace this label?" close={() => setReplacing(false)} action="Replace" busy={replace.busy} error={replace.error} submit={() => replace.run(autoLabel)}>
-      <p className="form-text">The chat model will read the segment and write a new label in place of “{segment.label}”.</p>
+    {replacing ? <Form title="Replace label?" close={() => setReplacing(false)} action="Replace" busy={replace.busy} error={replace.error} submit={() => replace.run(autoLabel)}>
+      <p className="form-text">The chat model will read this segment and generate a new label to replace “{segment.label}”.</p>
     </Form> : null}
     {open ? <div className="segment-body">
-      {segment.memory_after === null ? null : <><div className="tool-label">Memory after this segment</div><div className="readout prose-readout"><Markdown text={segment.memory_after} /></div></>}
+      {segment.memory_after === null ? null : <><div className="tool-label">Memory after segment</div><div className="readout prose-readout"><Markdown text={segment.memory_after} /></div></>}
       {inspection === undefined ? <Spinner label="Loading messages" /> : <div className="segment-messages">{inspection.messages.map((message) => <div key={message.msg_id} className="segment-message"><span className="setting-label">{message.role === "user" ? "You" : message.role === "assistant" ? inspection.character : "System"}</span><Markdown text={message.content} /></div>)}</div>}
     </div> : null}
   </div>;
@@ -136,10 +136,10 @@ export function SegmentsPage({ state }: { state: ChromeSnapshot }) {
     {archived.length === 0 ? null : <optgroup label="Archived">{archived.map(option)}</optgroup>}
   </select>;
   return <>
-    <p className="settings-description">When a thread is compacted, its older turns become a segment. The character can search segments for past conversations, unless you exclude one from search.</p>
+    <p className="settings-description">Compacting a thread archives older turns into a segment. Characters can search segments for past context unless excluded.</p>
     <SettingsSection title={`Segments in ${state.character}`} actions={picker}>
       <Loading error={error} ready={visible !== undefined}>
-        {visible?.length === 0 ? <p className="settings-empty">No segments yet. They appear when a thread is compacted.</p> : null}
+        {visible?.length === 0 ? <p className="settings-empty">No segments yet. Segments are created when a thread is compacted.</p> : null}
         <div className="segment-list">{visible?.map((item) => <Segment key={`${item.thread}/${String(item.segment.index)}`} listed={item} named={shown === ALL_THREADS} open={openIn(item.thread, item.segment.index)} changed={refresh} />)}</div>
       </Loading>
     </SettingsSection>

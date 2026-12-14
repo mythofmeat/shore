@@ -216,9 +216,9 @@ describe("regenerating", () => {
     const [note, ...others] = notes(at.sent[1]);
     expect(others).toEqual([]);
     expect(note).toContain("> First try about tides.");
-    expect(note).toContain("They didn't want the attempt they were looking at, and said why: too long; too formal");
-    expect(note).toContain("Attempt 1, the one Sam was looking at:");
-    expect(note).toContain("Sam disliked this attempt, because: too long; too formal");
+    expect(note).toContain("Sam's feedback on the previous attempt: too long; too formal");
+    expect(note).toContain("Attempt 1 (shown to Sam):");
+    expect(note).toContain("Sam disliked this attempt: too long; too formal");
     expect(note).not.toContain("another take");
     expect(at.sent[1]?.messages.at(-1)?.role).toBe("system");
 
@@ -242,11 +242,11 @@ describe("regenerating", () => {
     await marked(at, { position: 1, phrase: "Tides", reason: "a lovely start" });
     await at.regen({ kind: "another_take" });
     const [note] = notes(at.sent[2]);
-    expect(note).toContain("They'd like another take: something different from what you wrote before");
-    expect(note).toContain("Attempt 1:\n> Tides rise.\nSam liked the words \"Tides\", because: a lovely start");
-    expect(note).toContain("Attempt 2, the one Sam was looking at:\n> Waves crash.");
-    expect(note).not.toContain("said why");
-    expect(note).toContain("Write your reply as if it were the first");
+    expect(note).toContain("Sam wants a different take, not the same reply reworded.");
+    expect(note).toContain("Attempt 1:\n> Tides rise.\nSam liked \"Tides\": a lovely start");
+    expect(note).toContain("Attempt 2 (shown to Sam):\n> Waves crash.");
+    expect(note).not.toContain("feedback on the previous attempt");
+    expect(note).toContain("Reply as if it were your first attempt, without referencing this note or earlier attempts.");
     expect(attemptsOf(at).map((attempt) => [attempt.asked, attempt.marks.map((m) => m.kind)])).toEqual([
       ["first", ["like"]], ["reroll", []], ["another_take", []],
     ]);
@@ -326,7 +326,7 @@ describe("marking replies", () => {
     expect((await marked(at, { kind: "dislike", tags: ["too long"] })).marks[0]?.tags).toEqual(["too long"]);
     const removed = await unmark(at.marks, {});
     expect(removed).toMatchObject({ changed: true, marks: [] });
-    expect(await outcomeOf(unmark(at.marks, {}))).toThrow("Attempt 1 has no mark on the whole reply");
+    expect(await outcomeOf(unmark(at.marks, {}))).toThrow("Attempt 1 has no reply-level mark");
   });
 
   test("a phrase is found in the attempt's text however it was formatted, and its mark leaves the whole reply unmarked", async () => {
@@ -339,10 +339,10 @@ describe("marking replies", () => {
     await unmark(at.marks, {});
     await marked(at, { phrase: "too" });
     expect(attemptsOf(at)[0]?.marks.map((m) => [m.kind, m.phrase])).toEqual([["dislike", "is **very** wide,\nand [deep"], ["like", "too"]]);
-    expect(await outcomeOf(marked(at, { phrase: "the ocean" }))).toThrow("\"the ocean\" isn't in the text of attempt 1");
-    expect(await outcomeOf(marked(at, { phrase: "  " }))).toThrow("isn't in the text of attempt 1");
-    expect(await outcomeOf(unmark(at.marks, { phrase: "the ocean" }))).toThrow("isn't in the text of attempt 1");
-    expect(await outcomeOf(unmark(at.marks, { phrase: "wide" }))).toThrow("Attempt 1 has no mark on \"wide\"");
+    expect(await outcomeOf(marked(at, { phrase: "the ocean" }))).toThrow("Phrase \"the ocean\" not found in attempt 1");
+    expect(await outcomeOf(marked(at, { phrase: "  " }))).toThrow("not found in attempt 1");
+    expect(await outcomeOf(unmark(at.marks, { phrase: "the ocean" }))).toThrow("not found in attempt 1");
+    expect(await outcomeOf(unmark(at.marks, { phrase: "wide" }))).toThrow("Attempt 1 has no mark for \"wide\"");
     const unmarked = await unmark(at.marks, { phrase: "Too" });
     expect(unmarked.phrase).toBe("too");
     expect(unmarked.marks.map((m) => m.phrase)).toEqual(["is **very** wide,\nand [deep"]);
@@ -381,7 +381,7 @@ describe("marking replies", () => {
     const at = await world(["# Tides\n> The moon pulls.\n- high water\n1. low water"]);
     await at.say("Tides?");
     expect((await marked(at, { phrase: "tides the moon pulls. high water low" })).marks[0]?.phrase).toBe("Tides\n> The moon pulls.\n- high water\n1. low");
-    expect(await outcomeOf(marked(at, { phrase: "ides the moon pulls.high" }))).toThrow("isn't in the text");
+    expect(await outcomeOf(marked(at, { phrase: "ides the moon pulls.high" }))).toThrow("not found in attempt 1");
   });
 
   test("a mark can go on any attempt of any reply, by position, and is listed with the reply's attempts", async () => {
@@ -394,8 +394,8 @@ describe("marking replies", () => {
     expect((await marked(at, { ref: "-1", position: 1, kind: "dislike" })).position).toBe(1);
     expect(await outcomeOf(marked(at, { position: 3 }))).toThrow("Attempt 3 is out of range; this reply has 2 attempts");
     expect(await outcomeOf(marked(at, { ref: first, position: 0 }))).toThrow("Attempt 0 is out of range; this reply has 1 attempt");
-    expect(await outcomeOf(marked(at, { ref: "1" }))).toThrow("No reply 1 here; only the character's replies can be marked");
-    expect(await outcomeOf(marked(at, { reason: "x".repeat(4001) }))).toThrow("A reason is at most 4000 characters");
+    expect(await outcomeOf(marked(at, { ref: "1" }))).toThrow("Reply not found: 1 (only assistant replies can be marked)");
+    expect(await outcomeOf(marked(at, { reason: "x".repeat(4001) }))).toThrow("Reason exceeds maximum length of 4000 characters");
     expect(await outcomeOf(marked(at, { tags: ["rude"] }))).toThrow("\"rude\" isn't one of your like tags: marks.like_tags in your config is empty. Add it to marks.like_tags to use it.");
     const listing = listMarks(at.marks, { refs: [first, "last", "m_nowhere"] });
     expect([listing.like_tags, listing.dislike_tags]).toEqual([[], ["didn't look hard enough", "out of character", "too long", "repetitive"]]);
@@ -403,13 +403,13 @@ describe("marking replies", () => {
       [[1, true, ["like"]]],
       [[1, false, ["dislike"]], [2, true, []]],
     ]);
-    expect(() => listMarks(at.marks, { refs: "m_nowhere" })).toThrow("No reply m_nowhere here");
+    expect(() => listMarks(at.marks, { refs: "m_nowhere" })).toThrow("Reply not found: m_nowhere");
   });
 
   test("with no reply yet there is nothing to mark or list", async () => {
     const at = await world([]);
-    expect(await outcomeOf(marked(at, {}))).toThrow("No reply here yet to mark");
-    expect(() => listMarks(at.marks, {})).toThrow("No reply here yet to mark");
+    expect(await outcomeOf(marked(at, {}))).toThrow("No assistant reply found to mark");
+    expect(() => listMarks(at.marks, {})).toThrow("No assistant reply found to mark");
   });
 
   test("a reply from before marks existed gets its attempt the first time it is marked, once", async () => {
@@ -581,8 +581,8 @@ describe("the tags a reason can carry", () => {
     expect(await refused('[marks]\ndislike_tags = ["cold", "cold"]\n')).toContain('marks.dislike_tags lists "cold" twice');
     const described = (key: string) => configSchema({ instancesAt: () => [] }).find((entry) => entry.key === key)?.description ?? "";
     expect([described("marks.like_tags"), described("marks.dislike_tags")]).toEqual([
-      "Reasons you can give in one click when you like a reply, in the order they are offered. A written reason can go with them. Empty by default, which offers none.",
-      "Reasons you can give in one click when you dislike a reply or regenerate one with a reason, in the order they are offered. A written reason can go with them. Defaults to didn't look hard enough, out of character, too long and repetitive.",
+      "Quick-select tags shown when liking a reply. Empty by default.",
+      "Quick-select tags shown when disliking or regenerating a reply with feedback. Defaults to `didn't look hard enough`, `out of character`, `too long`, and `repetitive`.",
     ]);
   });
 
@@ -666,7 +666,7 @@ describe("marking through the daemon's operations", () => {
     const answer = at.engine.messages().find((message) => message.role === "assistant")?.msg_id;
     for (const ref of [undefined, null, "last", "latest"]) expect((await marked(at, ref === undefined ? {} : { ref })).ref, String(ref)).toBe(String(answer));
     expect((await marked(at, { ref: "2" })).ref).toBe(String(answer));
-    expect(await outcomeOf(marked(at, { ref: "-1" }))).toThrow("No reply -1 here");
+    expect(await outcomeOf(marked(at, { ref: "-1" }))).toThrow("Reply not found: -1");
   });
 
   test("a reason may be 4000 characters, and an attempt that was never marked has nothing to remove", async () => {
@@ -839,7 +839,7 @@ describe("stamping and storing attempts", () => {
     ] })] });
     await at.regen({ kind: "another_take" });
     const [note] = notes(at.sent[0]);
-    expect(note).toContain("Attempt 2, the one Sam was looking at:\n> Hello.");
+    expect(note).toContain("Attempt 2 (shown to Sam):\n> Hello.");
     expect(note).not.toContain("Attempt 1");
     expect(note).not.toContain("Only thoughts.");
   });

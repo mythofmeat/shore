@@ -183,9 +183,9 @@ test("a long result from a tool Shore runs reaches the model as Shore made it, w
     expect(results).toHaveLength(2);
     expect(long.length).toBeGreaterThan(168_000);
     expect(long.endsWith("\n29999\n30000")).toBe(true);
-    expect(long).not.toContain("[tool_result truncated");
-    expect(longer.match(/\[tool_result truncated/g)).toHaveLength(1);
-    expect(longer).toContain("the first 144,000 characters are above this note and the last 96,000 are below it");
+    expect(long).not.toContain("[truncated:");
+    expect(longer.match(/\[truncated:/g)).toHaveLength(1);
+    expect(longer).toContain("showing first 144,000 and last 96,000 characters");
     expect(longer.endsWith("x".repeat(96_000))).toBe(true);
     expect(JSON.stringify(sent.body)).not.toContain("persisted-output");
   } finally {

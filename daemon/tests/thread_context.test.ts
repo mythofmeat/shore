@@ -28,7 +28,7 @@ test("a thread command's context marks the thread whose cache is kept warm and r
 
 test("a thread command without a character registry is refused, and one with a request's signal carries it", () => {
   const engine = { characterName: "ada", thread: "main" } as unknown as ConversationEngine;
-  expect(() => threadContext({} as CommandDeps, engine)).toThrow(new CommandError("internal_error", "thread commands need a character registry, and this one has none"));
+  expect(() => threadContext({} as CommandDeps, engine)).toThrow(new CommandError("internal_error", "Thread commands require a character registry"));
   const deps = { threads: { listThreads: () => [] } } as unknown as CommandDeps;
   const request = new AbortController();
   expect(threadContext(deps, engine, request.signal).signal).toBe(request.signal);

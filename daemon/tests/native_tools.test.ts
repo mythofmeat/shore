@@ -321,7 +321,7 @@ test.skipIf(process.platform !== "linux")("under a user of its own, a command is
       expect(ran.stdout.toString()).toBe(`${String(shell.env["SHORE_TURN"])}\n`);
       await start.finish({ output: "", isError: false });
       finishing(await tools.begin({ id: "toolu_2", name: "read", input: { file_path: "soul.md" } }));
-      expect(await tools.begin({ id: "toolu_3", name: "read", input: { file_path: "gone.md" } })).toEqual({ refused: "Your user can't read gone.md." });
+      expect(await tools.begin({ id: "toolu_3", name: "read", input: { file_path: "gone.md" } })).toEqual({ refused: "Permission denied: gone.md." });
       const unrun = finishing(await tools.begin({ id: "toolu_4", name: "bash", input: { command: "true" } }));
       const launcher = required(required(unrun.command).split(" ")[1]);
       expect(existsSync(launcher)).toBe(true);

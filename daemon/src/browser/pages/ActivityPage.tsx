@@ -44,7 +44,7 @@ export function AlarmRow({ alarm, state, ready, now }: { alarm: AlarmView; state
       <div className="act-out">
         <span><Icon name="chat" size={13} />Set {shortDay(alarm.created_at, now)}{alarm.created_in === undefined ? "" : " in "}{from === undefined ? alarm.created_in ?? "" : <button type="button" className="link-button" onClick={() => openThreadNamed(from.id)}>{threadLabel(from)}</button>}</span>
         {alarm.check === undefined ? null : <span><Icon name="terminal" size={13} />Checks <code>{alarm.check}</code></span>}
-        {alarm.failed === undefined ? null : <span className="act-failed"><Icon name="alert" size={13} />Its check failed {shortDay(alarm.failed.at, now)}: {alarm.failed.text.split("\n")[0]}</span>}
+        {alarm.failed === undefined ? null : <span className="act-failed"><Icon name="alert" size={13} />Check failed {shortDay(alarm.failed.at, now)}: {alarm.failed.text.split("\n")[0]}</span>}
         {wakeFailed === undefined ? null : <>
           <span className="act-failed"><Icon name="alert" size={13} />Waking failed {shortDay(wakeFailed.at, now)}, trying again: {wakeFailed.text.split("\n")[0]}</span>
           <span><Icon name="chat" size={13} />In <button type="button" className="link-button" onClick={() => openThreadNamed(wakeFailed.thread)}>{tried === undefined ? wakeFailed.thread : threadLabel(tried)}</button></span>
@@ -66,7 +66,7 @@ function WakeRow({ thread, projects }: { thread: Woken; projects: readonly Proje
     <div className="act-when">{when.day}<span>{when.time}</span></div>
     <div className="act-main">
       <div className="act-head">
-        {thread.quiet === true ? <span className="pill quiet"><Icon name="quiet" size={13} />Kept quiet</span> : <span className="pill told"><Icon name="chat" size={13} />Messaged you</span>}
+        {thread.quiet === true ? <span className="pill quiet"><Icon name="quiet" size={13} />Quiet</span> : <span className="pill told"><Icon name="chat" size={13} />Sent message</span>}
         <span className="act-thread">{threadLabel(thread)}</span>
         <span className="act-where">{projectName(projects, thread.project)}</span>
       </div>
@@ -85,9 +85,9 @@ export function ActivityPage({ frame }: { frame: Frame }) {
   const trying = new Set(alarms.map((alarm) => alarm.wake_failed?.thread));
   const wakes = recentWakes(state.threads, now).filter((thread) => !trying.has(thread.id));
   return <Page frame={frame} label="Activity" crumbs={[{ label: "Activity" }]}>
-    <PageTitle icon="activity" title="Activity">Everything {character} did on its own, including the wakes it kept to itself.</PageTitle>
-    <Section title="Coming up" count={alarms.length === 1 ? "1 alarm" : `${String(alarms.length)} alarms`}>
-      {alarms.length === 0 ? <p className="pg-card pg-empty">No alarms. {character} only works while you’re both here.</p>
+    <PageTitle icon="activity" title="Activity">Autonomous activity for {character}, including quiet wakes.</PageTitle>
+    <Section title="Scheduled" count={alarms.length === 1 ? "1 alarm" : `${String(alarms.length)} alarms`}>
+      {alarms.length === 0 ? <p className="pg-card pg-empty">No alarms scheduled.</p>
         : <ul className="pg-card pg-rows" aria-label="Alarms">{alarms.map((alarm) => <AlarmRow key={alarm.id} alarm={alarm} state={state} ready={ready} now={now} />)}</ul>}
     </Section>
     <Section title="Last 7 days" count={wakes.length === 1 ? "1 wake" : `${String(wakes.length)} wakes`}>

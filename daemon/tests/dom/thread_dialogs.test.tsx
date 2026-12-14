@@ -55,10 +55,10 @@ test("archiving a thread says that Shore switches to the most recently active of
   const toasts = await toastSpy();
   app.answer((request) => request["name"] === "archive_thread" ? LISTING : undefined);
   const elsewhere = await threadDialog("archive", "side", await chrome());
-  expect(elsewhere.text()).toBe("The thread moves to Archived. ada no longer sees it in its overview, and its messages stay searchable.");
+  expect(elsewhere.text()).toBe("This thread will move to Archived. ada will no longer see it in its overview, though its messages remain searchable.");
   await elsewhere.unmount();
   const here = await threadDialog("archive", "side", await chrome({ thread: "side" }));
-  expect([here.title(), here.text(), submit()?.className]).toEqual(["Archive “By the lamp”?", "The thread moves to Archived, and Shore switches to the most recently active of the others. ada no longer sees it in its overview, and its messages stay searchable.", "button danger"]);
+  expect([here.title(), here.text(), submit()?.className]).toEqual(["Archive “By the lamp”?", "This thread will move to Archived and Shore will switch to your most recently active thread. ada will no longer see it in its overview, though its messages remain searchable.", "button danger"]);
   const since = app.socket().sent.length;
   await click(submit());
   await settle();
@@ -91,7 +91,7 @@ test("a thread with no name of the user's own opens with the model to name it, i
   const MODEL: ThreadView = { ...LAMP, id: "trip", label: "Lamp trip", auto_label: true };
   for (const [thread, shown] of [["lamp", "lamp"], ["trip", "Lamp trip"]] as const) {
     const view = await threadDialog("rename", thread, await chrome({ threads: [HOME, SIDE, LAMP, MODEL] }));
-    expect([name()?.value, name()?.disabled, name()?.hasAttribute("data-autofocus"), ask()?.checked, hint(), document.activeElement === submit()]).toEqual([shown, true, false, true, "The thread’s model names it from its latest messages.", true]);
+    expect([name()?.value, name()?.disabled, name()?.hasAttribute("data-autofocus"), ask()?.checked, hint(), document.activeElement === submit()]).toEqual([shown, true, false, true, "Generate a title from recent messages using the thread’s model.", true]);
     const since = app.socket().sent.length;
     await click(submit());
     await settle();
@@ -134,5 +134,5 @@ test("moving a thread offers the live projects, and the archived one it is in, w
   since = app.socket().sent.length;
   await click(submit());
   await settle();
-  expect([commands(since), toasts().at(-1), out.closed()]).toEqual([[["thread_project", { name: "lamp", project: null }]], "Moved out of its project", 1]);
+  expect([commands(since), toasts().at(-1), out.closed()]).toEqual([[["thread_project", { name: "lamp", project: null }]], "Removed from project", 1]);
 });

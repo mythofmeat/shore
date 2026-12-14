@@ -32,5 +32,5 @@ test("a call refused for its arguments is marked refused and took as long as che
 test("a tool's picture that can't be sent to the model makes its result an error", async () => {
   const picture = carryToolMedia({ value: "look", media: [{ mime_type: "image/x-unknown", data: "AAAA", label: "a drawing" }], extra: [] });
   const run = await runToolUse({ id: "t1", name: "mcp__lamp__look", input: {} }, execution({ mcpCall: async () => picture }));
-  expect([run.isError, run.output.includes("[a drawing not sent to the model: ")]).toEqual([true, true]);
+  expect([run.isError, run.output.includes("[a drawing not sent: ")]).toEqual([true, true]);
 });

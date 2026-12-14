@@ -27,6 +27,8 @@ import type { BetaMessage, BetaRawMessageStreamEvent } from "@anthropic-ai/sdk/r
 import type { RawMessageStreamEvent } from "@anthropic-ai/sdk/resources/messages";
 
 import { shoreLog } from "../../log.ts";
+import { shippedText } from "../../texts/registry.ts";
+import { Texts } from "../../texts/texts.ts";
 import { noteFootprint, turnOf } from "../../storage/footprints.ts";
 import {
   anthropicContentEvents,
@@ -1096,8 +1098,7 @@ export class ClaudeAgentProvider implements SidecarProvider {
 const MCP_TOOL_TIMEOUT_MS = 2 * 60 * 60 * 1000;
 const MCP_OUTPUT_CEILING_TOKENS = 1_000_000;
 
-export const TOOL_BUDGET_SPENT =
-  "You have used the tool budget for this turn. Answer with what you already have.";
+export const TOOL_BUDGET_SPENT = shippedText("tool_budget_spent");
 
 function withBareName(event: StreamEvent, names: ToolNames): StreamEvent {
   return event.type === "tool_use" ? { ...event, name: names.bareOf(event.name) ?? event.name } : event;
@@ -1456,7 +1457,7 @@ export async function* claudeAgentToolLoopEvents(
 
   const refusalNow = (toolName: string): string | undefined => {
     if (names.bareOf(toolName) === undefined) return `${toolName} is not one of shore's tools`;
-    if (cap !== undefined && round.iterations >= cap) return TOOL_BUDGET_SPENT;
+    if (cap !== undefined && round.iterations >= cap) return (req.texts ?? new Texts()).always("tool_budget_spent");
     const blocked = budgetBlockFor(current);
     return blocked !== undefined && blocked.login_limit !== true ? blocked.message : undefined;
   };

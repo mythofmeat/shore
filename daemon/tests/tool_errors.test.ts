@@ -35,7 +35,7 @@ test("each kind of failure keeps a message for the log that says what it is, and
     "NotImplemented: c: not yet implemented",
     "ToolTimedOut: timed out after 5s",
   ]);
-  expect(errorText(new Texts(), new ToolTimedOut(5, true, { stdout: "out", stderr: "" }))).toBe("timed out after 5s and was cancelled\nOutput before it was stopped:\nout");
+  expect(errorText(new Texts(), new ToolTimedOut(5, true, { stdout: "out", stderr: "" }))).toBe("Timed out after 5s.\nPartial output:\nout");
 });
 
 test("a failure from the helper that runs a character's tools as its own user is told as it would be had it happened in the daemon", () => {

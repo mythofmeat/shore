@@ -1,1 +1,1 @@
-{{path}}: folder
+{{path}}: directory

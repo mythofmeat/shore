@@ -1,1 +1,1 @@
-This shell can't do that: Shore runs it without what that needs.
+`shore self` is unavailable in this shell.

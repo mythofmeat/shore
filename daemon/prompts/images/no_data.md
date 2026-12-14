@@ -1,1 +1,1 @@
-it carried no image data
+empty image data

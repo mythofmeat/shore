@@ -26,7 +26,7 @@ describe("the segments page", () => {
     const none = await mount(<SegmentsPage state={{ ...snapshot, character: null }} />);
     await mount(<SegmentsPage state={{ ...snapshot, character: "ada", status: "reconnecting" }} />);
     await settle();
-    expect(none.host.textContent).toContain("Choose a character");
+    expect(none.host.textContent).toContain("Select a character");
     expect(askedFor(before)).toEqual([]);
     app.answer((request) => request["name"] !== "segments" ? undefined : (request["args"] as { thread: string }).thread === "main" ? listing("main", []) : listing("story", [
       summary(1, { label: "The start", note: "keep", excluded: true }),
@@ -38,7 +38,7 @@ describe("the segments page", () => {
     await settle();
     expect(askedFor(before), "every thread is asked once").toEqual([{ thread: "main" }, { thread: "story" }]);
     expect(view.host.querySelector("h2")?.textContent).toBe("Segments in ada");
-    expect(view.host.querySelector(".settings-description")?.textContent).toBe("When a thread is compacted, its older turns become a segment. The character can search segments for past conversations, unless you exclude one from search.");
+    expect(view.host.querySelector(".settings-description")?.textContent).toBe("Compacting a thread archives older turns into a segment. Characters can search segments for past context unless excluded.");
     const picker = view.host.querySelector<HTMLSelectElement>("select[aria-label=Thread]");
     expect([picker?.value, [...(picker?.options ?? [])].map((option) => [option.value, option.textContent])]).toEqual(["story", [["", "All threads"], ["story", "story"]]]);
     expect(segmentRows(view.host).map(([label]) => label)).toEqual(["Segment 4", "Segment 2", "Segment 3", "The startexcluded"]);
@@ -65,7 +65,7 @@ describe("the segments page", () => {
     await settle();
     const picker = view.host.querySelector<HTMLSelectElement>("select[aria-label=Thread]");
     expect([...(picker?.children ?? [])].map((child) => child instanceof HTMLOptGroupElement ? [child.label, [...child.children].map((option) => (option as HTMLOptionElement).value)] : (child as HTMLOptionElement).value)).toEqual(["", "story", "quiet", ["Archived", ["old"]]]);
-    expect(view.host.querySelector(".settings-empty")?.textContent).toBe("No segments yet. They appear when a thread is compacted.");
+    expect(view.host.querySelector(".settings-empty")?.textContent).toBe("No segments yet. Segments are created when a thread is compacted.");
     await type(picker, "old");
     await settle();
     expect(segmentRows(view.host).map(([label]) => label)).toEqual(["Segment 1"]);
@@ -134,11 +134,11 @@ describe("the segments page", () => {
     app.answer((request) => request["name"] === "segments" ? listing("story", []) : undefined);
     const empty = await mount(<SegmentsPage state={snapshot} />);
     await settle();
-    expect(empty.host.querySelector(".settings-empty")?.textContent).toBe("No segments yet. They appear when a thread is compacted.");
+    expect(empty.host.querySelector(".settings-empty")?.textContent).toBe("No segments yet. Segments are created when a thread is compacted.");
     app.answer((request) => request["name"] === "segments" ? { character: "ada", thread: "story", action: "exclude", segment: summary(1) } : undefined);
     const odd = await mount(<SegmentsPage state={snapshot} />);
     await settle();
-    expect(odd.host.querySelector(".settings-empty")?.textContent, "an answer that is not a listing lists nothing").toBe("No segments yet. They appear when a thread is compacted.");
+    expect(odd.host.querySelector(".settings-empty")?.textContent, "an answer that is not a listing lists nothing").toBe("No segments yet. Segments are created when a thread is compacted.");
     app.answer((request) => {
       if (request["name"] !== "segments") return undefined;
       if ((request["args"] as { thread: string }).thread === "story") throw new Error("no index");
@@ -311,7 +311,7 @@ describe("the segments page", () => {
     });
     const host = await mountStory();
     await click(button(host, "Auto-label"));
-    expect([dialog()?.querySelector("h2")?.textContent, dialog()?.querySelector(".form-text")?.textContent, calls.asked]).toEqual(["Replace this label?", "The chat model will read the segment and write a new label in place of “Old name”.", []]);
+    expect([dialog()?.querySelector("h2")?.textContent, dialog()?.querySelector(".form-text")?.textContent, calls.asked]).toEqual(["Replace label?", "The chat model will read this segment and generate a new label to replace “Old name”.", []]);
     await click(button(dialog() ?? host, "Cancel"));
     expect([dialog(), calls.asked]).toEqual([null, []]);
     await click(button(host, "Auto-label"));
@@ -352,12 +352,12 @@ describe("the diagnostics page", () => {
     app.answer((asked) => { if (asked["name"] !== "status") return undefined; reads += 1; return report(); });
     const view = await mount(<DiagnosticsPage state={{ ...app.state().workspace.getSnapshot(), character: "ada" }} />);
     await settle();
-    expect(view.host.querySelector(".settings-description")?.textContent).toBe("What ada is doing, and how its recent calls to the model went.");
+    expect(view.host.querySelector(".settings-description")?.textContent).toBe("Current status and recent model calls for ada.");
     expect([...view.host.querySelectorAll(".stat")].map((stat) => [stat.querySelector(".stat-label")?.textContent, stat.querySelector(".stat-value")?.textContent])).toEqual([
       ["Turns", "56"], ["Context tokens", (7890).toLocaleString()], ["Model", "opus"],
     ]);
     expect(view.host.querySelector("select[aria-label='Status section']")).toBeNull();
-    expect([...view.host.querySelectorAll(".kv-row dt")].map((term) => term.textContent)).toEqual(["Tokens", "When you write", "Search", "Configuration folder", "Data folder", "Cache folder"]);
+    expect([...view.host.querySelectorAll(".kv-row dt")].map((term) => term.textContent)).toEqual(["Tokens", "Active hours", "Search index", "Configuration folder", "Data folder", "Cache folder"]);
     await click(view.host.querySelector(":scope > .settings-section-head button"));
     await settle();
     expect(reads).toBe(2);
@@ -373,7 +373,7 @@ describe("the diagnostics page", () => {
     const before = app.socket().sent.length;
     const none = await mount(<DiagnosticsPage state={{ ...app.state().workspace.getSnapshot(), character: null }} />);
     await settle();
-    expect([none.host.textContent?.includes("Choose a character"), app.sent(before).some((asked) => asked["name"] === "status"), none.host.querySelector("h2")?.textContent]).toEqual([true, false, "Recent requests"]);
+    expect([none.host.textContent?.includes("Select a character"), app.sent(before).some((asked) => asked["name"] === "status"), none.host.querySelector("h2")?.textContent]).toEqual([true, false, "Recent requests"]);
   });
 
   test("lists recent requests with what to do about each, settling the uncertain ones the list knows", async () => {
@@ -397,10 +397,10 @@ describe("the diagnostics page", () => {
     expect(acknowledge.mock.calls, "an uncertain request the daemon still lists is settled").toEqual([["r_2"]]);
     const rows = [...view.host.querySelectorAll(".archive")];
     expect(rows.map((row) => [row.getAttribute("aria-label"), row.querySelector(".status-text")?.className, row.querySelector("button")?.textContent ?? null])).toEqual([
-      ["Request 1 request", "status-text wait", null], ["Request 2 request", "status-text bad", "I checked it"], ["Request 3 request", "status-text ok", "Dismiss"],
+      ["Request 1 request", "status-text wait", null], ["Request 2 request", "status-text bad", "Acknowledge"], ["Request 3 request", "status-text ok", "Dismiss"],
     ]);
     expect(rows[1]?.querySelector(".setting-description")?.textContent).toContain("Daemon · ");
-    expect(rows[1]?.querySelector(".setting-description")?.textContent).toContain(" · result too large to keep");
+    expect(rows[1]?.querySelector(".setting-description")?.textContent).toContain(" · result too large to store");
     expect(rows[0]?.querySelector(".setting-description")?.textContent?.startsWith("ada / story · ")).toBe(true);
     await click(button(view.host, "Dismiss"));
     await settle();
@@ -424,6 +424,6 @@ describe("the diagnostics page", () => {
     await offline.unmount();
     const view = await mount(<DiagnosticsPage state={{ ...app.state().workspace.getSnapshot(), character: null, status: "ready" }} />);
     await settle();
-    expect(view.host.querySelector("[role=alert]")?.textContent).toBe("Couldn’t load request history. Try again after reconnecting.");
+    expect(view.host.querySelector("[role=alert]")?.textContent).toBe("Could not load request history. Try again after reconnecting.");
   });
 });

@@ -7,12 +7,12 @@ const LOOPBACK_V4 = /^127(?:\.\d{1,3}){3}$/;
 
 export function parseAddress(input: string): ParsedAddress {
   const text = input.trim();
-  if (text === "") return { ok: false, message: "Enter the address of the daemon's browser listener." };
+  if (text === "") return { ok: false, message: "Enter the daemon's web address." };
   const explicit = SCHEME.test(text);
   let url: URL;
-  try { url = new URL(explicit ? text : `http://${text}`); } catch { return { ok: false, message: "That isn't a valid address." }; }
+  try { url = new URL(explicit ? text : `http://${text}`); } catch { return { ok: false, message: "Invalid address." }; }
   if (url.protocol !== "http:" && url.protocol !== "https:") return { ok: false, message: "Use an http:// or https:// address." };
-  if (url.username !== "" || url.password !== "") return { ok: false, message: "Leave the user name and password out of the address. You sign in with the daemon's access token next." };
+  if (url.username !== "" || url.password !== "") return { ok: false, message: "Do not include a username or password in the address. You will sign in on the next screen." };
   if (!explicit && url.port === "") url.port = String(DEFAULT_WEB_PORT);
   return { ok: true, origin: url.origin };
 }

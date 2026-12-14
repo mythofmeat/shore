@@ -16,12 +16,12 @@ describe("the appearance page", () => {
     const state = app.state();
     const view = await mount(<AppearancePage state={state.workspace.getSnapshot()} />);
     expect(view.host.querySelectorAll(":scope > .settings-description").length).toBe(1);
-    expect(view.host.querySelector(".settings-description")?.textContent).toBe("The daemon keeps the theme, text size and thread display, so every browser and device shows the same. Notifications are chosen for each browser.");
+    expect(view.host.querySelector(".settings-description")?.textContent).toBe("Theme, text size, and thread display settings sync across all browsers via the daemon. Notification settings are per browser.");
     expect([...view.host.querySelectorAll(".settings-section-head")].map((head) => [head.querySelector("h2")?.textContent, head.querySelector(".settings-description")?.textContent])).toEqual([
       ["Theme", undefined],
       ["Text size", undefined],
       ["Thread display", undefined],
-      ["Notifications", "A new browser starts with your latest choice."],
+      ["Notifications", "New browsers inherit your most recent setting."],
     ]);
     const themes = [...view.host.querySelectorAll("[aria-label=Theme] [role=radio]")];
     expect(themes.map((item) => [item.textContent?.startsWith(item.querySelector(".theme-name")?.textContent ?? "x"), item.getAttribute("aria-checked"), item.className, item.querySelector(".theme-swatch")?.getAttribute("data-theme")])).toEqual([
@@ -55,11 +55,11 @@ describe("the appearance page", () => {
     app.restores.push(() => { Object.defineProperty(state.display, "storage", { configurable: true, value: original }); state.display.reset(); state.kept.setItem(state.STREAM_KEY, "true"); });
     const view = await mount(<AppearancePage state={state.workspace.getSnapshot()} />);
     const labels = [...view.host.querySelectorAll("[role=switch]")].map((item) => item.getAttribute("aria-label"));
-    expect(labels).toEqual(["Stream replies", "Timestamps", "Reasoning", "Tool calls and results", "Inline images", "Message metadata", "Notes for the model", "Notify when unfocused", "Push to this browser"]);
+    expect(labels).toEqual(["Stream replies", "Timestamps", "Reasoning", "Tool calls and results", "Inline images", "Message metadata", "Model notes", "Notify when unfocused", "Push to this browser"]);
     expect([checked(view.host, "Stream replies"), checked(view.host, "Message metadata"), checked(view.host, "Timestamps")]).toEqual(["true", "false", "true"]);
     const push = view.host.querySelector<HTMLButtonElement>("[aria-label='Push to this browser']");
     expect([push?.disabled, checked(view.host, "Push to this browser")], "a page with no push support can't turn it on").toEqual([true, "false"]);
-    expect(view.host.textContent).toContain("This browser can’t take pushes here: it needs HTTPS or localhost, and on an iPhone or iPad, Shore added to the Home Screen.");
+    expect(view.host.textContent).toContain("Push notifications are unavailable here (requires HTTPS or localhost; on iOS/iPadOS, add Shore to the Home Screen).");
     await click(view.host.querySelector("[aria-label='Stream replies']"));
     await click(view.host.querySelector("[aria-label='Message metadata']"));
     await click(view.host.querySelector("[aria-label='Timestamps']"));
@@ -77,10 +77,10 @@ describe("the appearance page", () => {
     const { AppearancePage } = await import("../../src/browser/settings/Appearance.tsx");
     const state = app.state();
     const description = () => view.host.querySelector(".setting-row:has([aria-label='Notify when unfocused']) .setting-description")?.textContent ?? "";
-    const base = "When this tab isn’t focused, show a desktop notification and a count in the tab title for new replies, messages sent from wakes, and errors.";
+    const base = "Show desktop notifications and an unread count in the tab title for new replies, wake messages, and errors while this tab is unfocused.";
     const view = await mount(<AppearancePage state={state.workspace.getSnapshot()} />);
     expect(state.notifier.getSnapshot().permission, "no secure context in tests").toBe("unavailable");
-    expect(description()).toBe(`${base} This browser only allows desktop notifications over HTTPS or localhost, so only the tab title count is shown.`);
+    expect(description()).toBe(`${base} Desktop notifications require HTTPS or localhost; only the tab title count will be shown.`);
     const enable = spyOn(state.notifier, "enable");
     const disable = spyOn(state.notifier, "disable");
     app.restores.push(() => { enable.mockRestore(); disable.mockRestore(); });
@@ -91,8 +91,8 @@ describe("the appearance page", () => {
     expect(disable.mock.calls.length).toBe(1);
     const permission = (value: string, enabled: boolean) => spyOn(state.notifier, "getSnapshot").mockReturnValue({ enabled, permission: value as never });
     for (const [value, enabled, note] of [
-      ["denied", false, " Notifications are blocked for this site in the browser’s settings, so only the tab title count is shown."],
-      ["default", true, " The browser hasn’t allowed desktop notifications for this site yet, so only the tab title count is shown. Turn this off and on again to be asked."],
+      ["denied", false, " Notifications are blocked in browser settings; only the tab title count will be shown."],
+      ["default", true, " Browser notification permission has not been granted yet; only the tab title count will be shown. Toggle off and on again to prompt for permission."],
       ["default", false, ""],
       ["granted", true, ""],
     ] as const) {
@@ -143,16 +143,16 @@ describe("the settings screen", () => {
     const { Settings } = await import("../../src/browser/settings/Settings.tsx");
     const view = await mount(<Settings state={app.state().workspace.getSnapshot()} page="models" sidebarOpen toggleSidebar={() => {}} />);
     const nav = [...view.host.querySelectorAll(".settings-nav > button")].map((item) => item.textContent);
-    expect(nav).toEqual(["Back to chat", "What the words mean"]);
+    expect(nav).toEqual(["Back to chat", "Glossary"]);
     expect(document.querySelector("dialog")).toBeNull();
-    await click(button(view.host, "What the words mean"));
+    await click(button(view.host, "Glossary"));
     const dialog = document.querySelector("dialog");
-    expect(dialog?.querySelector("h2")?.textContent).toBe("What the words mean");
+    expect(dialog?.querySelector("h2")?.textContent).toBe("Glossary");
     expect([...dialog?.querySelectorAll(".kv-row") ?? []].map((row) => [row.querySelector("dt")?.textContent, row.querySelector("dd")?.textContent])).toEqual([
-      ["Compact, segment", "Compacting moves a thread’s older turns out of the model’s context into a segment. You can still open a segment, and the character can still search it."],
-      ["Wake", "A turn the character takes on its own, without a message from you. Its schedules decide when."],
-      ["Dormant", "Not waking on its own. After a run of wakes without you, a character goes dormant until you write again."],
-      ["Prompt files", "Files, and the output of commands, kept in a thread’s prompt."],
+      ["Compact, segment", "Compacting moves older turns out of active context into a segment. Segments remain viewable and searchable by the character."],
+      ["Wake", "An autonomous turn initiated by the character on a schedule or alarm without a user message."],
+      ["Dormant", "Idle state after consecutive wakes without user activity; autonomous wakes pause until you send a message."],
+      ["Prompt files", "Workspace files and command outputs pinned into a thread’s system prompt."],
     ]);
     await click(button(dialog ?? document.body, "Close"));
     expect(document.querySelector("dialog")).toBeNull();
@@ -166,7 +166,7 @@ describe("the settings screen", () => {
     expect(groups.map((group) => [group.getAttribute("aria-label"), [...group.querySelectorAll("button")].map((item) => item.textContent)])).toEqual([
       ["Chat", ["Models", "Characters", "Appearance", "Keyboard shortcuts"]],
       ["Daemon", ["Providers", "Usage & budgets", "Configuration", "Devices"]],
-      ["Advanced", ["Segments", "Diagnostics", "Traces & call log", "Tool runner", "Texts for the model", "Export and import", "Debug"]],
+      ["Advanced", ["Segments", "Diagnostics", "Traces & call log", "Tool runner", "Prompt templates", "Export & import", "Debug"]],
     ]);
     const current = button(view.host, "Keyboard shortcuts");
     expect([current.className, current.getAttribute("aria-current"), button(view.host, "Models").hasAttribute("aria-current")]).toEqual(["settings-nav-item on", "page", false]);
@@ -182,7 +182,7 @@ describe("the settings screen", () => {
     const dialog = (): HTMLDialogElement => { const open = asked(); if (open === null) throw new Error("no dialog is open"); return open; };
     await click(button(view.host, "Sign out"));
     expect([asked()?.querySelector("h2")?.textContent, logout.mock.calls.length]).toEqual(["Sign out of this browser?", 0]);
-    expect(asked()?.textContent).toContain("you'll need a sign-in code from a device that is still signed in (Settings › Devices), or shore devices link on the daemon's machine");
+    expect(asked()?.textContent).toContain("To sign back in, use a sign-in code from another signed-in device (Settings › Devices), or run shore devices link on the daemon host.");
     await click(button(dialog(), "Cancel"));
     expect([asked(), logout.mock.calls.length]).toEqual([null, 0]);
     await click(button(view.host, "Sign out"));
@@ -238,9 +238,9 @@ describe("the settings screen", () => {
     await settle();
     const toggle = () => view.host.querySelector<HTMLButtonElement>(".settings-nav-item.halt");
     const look = () => [toggle()?.title, toggle()?.disabled];
-    expect(look()).toEqual(["Cut off every model call now, and start no reply, wake or schedule check until you resume", false]);
+    expect(look()).toEqual(["Immediately halt all model calls, wakes, and scheduled checks until resumed", false]);
     await view.update(settings({ halt: { halted: true, since: "2026-12-03T14:02:00.000Z" } }));
-    expect(look()).toEqual(["Let Shore call models and start wakes and schedule checks again", false]);
+    expect(look()).toEqual(["Resume model calls, wakes, and scheduled checks", false]);
     await view.update(settings({ halt: { halted: true }, status: "reconnecting" }));
     expect(toggle()?.disabled).toBe(true);
 

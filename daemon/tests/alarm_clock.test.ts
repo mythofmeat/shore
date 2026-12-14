@@ -80,13 +80,13 @@ async function world(options: { enabled?: boolean; checkLimitMs?: number } = {})
 }
 
 const opening = (lines: { id: number; every?: string; from?: string; set?: string; note: string; output?: string; project?: string; check?: string; failed?: string; late?: string }) => [
-  `[Alarm #${String(lines.id)} went off at Wednesday 2026-11-18 · 2:30 PM. You set it ${lines.set ?? "Tuesday 2026-11-17 · 9:00 AM"}${lines.from === undefined ? "" : ` in "${lines.from}"`}${lines.every === undefined ? "" : `, to go off every ${lines.every}`}.${lines.late === undefined ? "" : ` ${lines.late}`}${lines.failed === undefined ? " Its note:]" : "]"}`,
-  ...(lines.failed === undefined ? [] : ["", `[Its check, \`${lines.check ?? ""}\`, failed: ${lines.failed}`, "The note was written before the check ran, so what it says may not have happened. The note:]"]),
+  `[Alarm #${String(lines.id)} fired at Wednesday 2026-11-18 · 2:30 PM (set ${lines.set ?? "Tuesday 2026-11-17 · 9:00 AM"}${lines.from === undefined ? "" : ` in "${lines.from}"`}${lines.every === undefined ? "" : `, repeating every ${lines.every}`}).${lines.late === undefined ? "" : ` ${lines.late}`}${lines.failed === undefined ? " Note:]" : "]"}`,
+  ...(lines.failed === undefined ? [] : ["", `[Check command \`${lines.check ?? ""}\` failed: ${lines.failed}`, "The note was written before the check ran, so what it says may not have happened. Note:]"]),
   "",
   lines.note,
-  ...(lines.output === undefined ? [] : ["", "[Its check printed:]", lines.output]),
+  ...(lines.output === undefined ? [] : ["", "[Check command output:]", lines.output]),
   "",
-  `[This is a new thread of your own${lines.project === undefined ? "" : `, in the project ${lines.project}`}, not a message from Sam. Write here and it's marked new for them. Write nothing and they won't see it unless they go looking.]`,
+  `[This is a new wake thread${lines.project === undefined ? "" : ` in project "${lines.project}"`}, not a message from Sam. Replies mark it unread for Sam; an empty wake stays hidden unless Sam looks for it.]`,
 ].join("\n");
 
 describe("an alarm going off", () => {
@@ -201,8 +201,8 @@ describe("an alarm that goes off once", () => {
       expect(w.seen.made.map(([id]) => id)).toEqual(["water"]);
       expect(w.seen.woken.map(([thread, text]) => [thread, text])).toEqual([["water", opening(opened)], ["water", ""], ["water", ""]]);
       expect(w.seen.readied).toEqual([
-        ["water", opening({ ...opened, late: "It's Wednesday 2026-11-18 · 2:32 PM now: Shore couldn't wake you sooner (no internet)." })],
-        ["water", opening({ ...opened, late: "It's Wednesday 2026-11-18 · 2:40 PM now: Shore couldn't wake you sooner (still none)." })],
+        ["water", opening({ ...opened, late: "It is now Wednesday 2026-11-18 · 2:32 PM; waking you failed until now (no internet)." })],
+        ["water", opening({ ...opened, late: "It is now Wednesday 2026-11-18 · 2:40 PM; waking you failed until now (still none)." })],
       ]);
       expect([w.seen.agains, w.left()]).toEqual([[false, true, true], []]);
     });
@@ -253,7 +253,7 @@ describe("an alarm that goes off once", () => {
         await w.clock.ring("ada", later(2));
         const thread = lose === "archive" ? "water-2" : "water";
         expect([w.seen.made.at(-1)?.[0], w.seen.woken.at(-1)?.slice(0, 2), w.seen.readied, w.left()]).toEqual([
-          thread, [thread, opening({ id: 1, note: "Water", late: "It's Wednesday 2026-11-18 · 2:32 PM now: Shore couldn't wake you sooner (no internet)." })], [], [],
+          thread, [thread, opening({ id: 1, note: "Water", late: "It is now Wednesday 2026-11-18 · 2:32 PM; waking you failed until now (no internet)." })], [], [],
         ]);
       }
     });
@@ -303,7 +303,7 @@ describe("an alarm that goes off once", () => {
       w.alarms([alarm(1, ISO, "Water")]);
       w.endWith("water", { kind: "failed", problem: `\n${"x".repeat(501)}` });
       await w.clock.ring("ada", NOW);
-      expect(w.left()[0]?.waking?.failed?.text).toBe(`${"x".repeat(500)}… [cut]`);
+      expect(w.left()[0]?.waking?.failed?.text).toBe(`${"x".repeat(500)}… [truncated]`);
     });
   });
 });
@@ -337,10 +337,10 @@ describe("an alarm with a check", () => {
       w.alarms([alarm(1, ISO, "The download is done, go tell Sam", { check })]);
       w.endWith("the-download-is-done-go", { kind: "failed", problem: "no internet" });
       await w.clock.ring("ada", NOW);
-      const opened = { id: 1, note: "The download is done, go tell Sam", check, failed: "it exited with status 7: no route" };
+      const opened = { id: 1, note: "The download is done, go tell Sam", check, failed: "exited with status 7: no route" };
       expect(w.seen.woken.map(([, text]) => text)).toEqual([opening(opened)]);
       await w.clock.ring("ada", NOW + 120_000);
-      expect(w.seen.readied.map(([, text]) => text)).toEqual([opening({ ...opened, late: "It's Wednesday 2026-11-18 · 2:32 PM now: Shore couldn't wake you sooner (no internet)." })]);
+      expect(w.seen.readied.map(([, text]) => text)).toEqual([opening({ ...opened, late: "It is now Wednesday 2026-11-18 · 2:32 PM; waking you failed until now (no internet)." })]);
       expect(w.left()).toEqual([]);
     } finally {
       logged.mockRestore();
@@ -359,7 +359,7 @@ describe("an alarm with a check", () => {
     w.alarms([alarm(1, "2026-11-18T09:00:00.000Z", "Water", { check: "echo dry soil >&2; exit 3", every: "1d" })]);
     await w.clock.ring("ada", NOW);
     expect([w.seen.made, w.seen.changed, w.left()]).toEqual([[], [undefined], [
-      alarm(1, "2026-11-19T09:00:00.000Z", "Water", { check: "echo dry soil >&2; exit 3", every: "1d", failed: { at: ISO, text: "it exited with status 3: dry soil" } }),
+      alarm(1, "2026-11-19T09:00:00.000Z", "Water", { check: "echo dry soil >&2; exit 3", every: "1d", failed: { at: ISO, text: "exited with status 3: dry soil" } }),
     ]]);
   });
 });
@@ -373,16 +373,16 @@ describe("a check's run", () => {
   test("is quiet when it prints nothing but space, and what it prints is trimmed and cut past two thousand characters", async () => {
     expect([await checking("printf '  \\n'"), await checking("printf '  ok  \\n'")]).toEqual([{ kind: "quiet" }, { kind: "printed", output: "ok" }]);
     expect(await checking("printf 'é%.0s' $(seq 2000)")).toEqual({ kind: "printed", output: "é".repeat(2000) });
-    expect(await checking("printf 'é%.0s' $(seq 2001)")).toEqual({ kind: "printed", output: `${"é".repeat(2000)}… [cut]` });
+    expect(await checking("printf 'é%.0s' $(seq 2001)")).toEqual({ kind: "printed", output: `${"é".repeat(2000)}… [truncated]` });
   });
 
   test("that fails says its status and what it said, cut past five hundred characters, and one that ran too long says so", async () => {
-    expect(await checking("exit 4")).toEqual({ kind: "failed", problem: "it exited with status 4" });
-    expect(await checking("printf 'x%.0s' $(seq 501) >&2; exit 1")).toEqual({ kind: "failed", problem: `it exited with status 1: ${"x".repeat(500)}… [cut]` });
-    expect(await checking("printf 'x%.0s' $(seq 500) >&2; exit 1")).toEqual({ kind: "failed", problem: `it exited with status 1: ${"x".repeat(500)}` });
-    expect(await checking("sleep 5", { checkLimitMs: 100 })).toEqual({ kind: "failed", problem: "it was still running at its time limit and was stopped" });
+    expect(await checking("exit 4")).toEqual({ kind: "failed", problem: "exited with status 4" });
+    expect(await checking("printf 'x%.0s' $(seq 501) >&2; exit 1")).toEqual({ kind: "failed", problem: `exited with status 1: ${"x".repeat(500)}… [truncated]` });
+    expect(await checking("printf 'x%.0s' $(seq 500) >&2; exit 1")).toEqual({ kind: "failed", problem: `exited with status 1: ${"x".repeat(500)}` });
+    expect(await checking("sleep 5", { checkLimitMs: 100 })).toEqual({ kind: "failed", problem: "timed out" });
     const missing = await checking("pwd", { cwd: "nowhere" });
-    expect([missing.kind, missing.kind === "failed" && /^it could not be run: ENOENT\b/.test(missing.problem)]).toEqual(["failed", true]);
+    expect([missing.kind, missing.kind === "failed" && /^failed to run: ENOENT\b/.test(missing.problem)]).toEqual(["failed", true]);
   });
 
   test("stopped from outside is stopped, not reported as a failure", async () => {

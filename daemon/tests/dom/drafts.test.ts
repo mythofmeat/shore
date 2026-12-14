@@ -584,7 +584,7 @@ describe("draft storage that cannot be used", () => {
       await draft.load();
       await draft.send("r_1", { text: "hello", images: [] });
       swap(IDBObjectStore.prototype, "delete", function (this: IDBObjectStore) { this.transaction.abort(); });
-      expect(await forgetSending("r_1").then(() => "", failure)).toBe("Error: Could not update the sent message");
+      expect(await forgetSending("r_1").then(() => "", failure)).toBe("Error: Could not update sent message state");
       restores.pop()?.();
       await seed("attachments", [[[image("orphan.png")], "orphan"]]);
       swap(IDBObjectStore.prototype, "delete", function (this: IDBObjectStore) { this.transaction.abort(); });

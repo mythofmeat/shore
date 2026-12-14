@@ -7,12 +7,12 @@ import { Form, useSubmit } from "./dialogs.tsx";
 function HandoverDialog({ text, close }: { text: string; close: () => void }) {
   const { busy, error, run } = useSubmit(close);
   const [draft, setDraft] = useState(text);
-  return <Form title={text === "" ? "Add a handover" : "Edit the handover"} close={close} busy={busy} error={error} action="Save" disabled={draft.trim() === text.trim()} submit={() => run(async () => {
+  return <Form title={text === "" ? "Add handover" : "Edit handover"} close={close} busy={busy} error={error} action="Save" disabled={draft.trim() === text.trim()} submit={() => run(async () => {
     await workspace.actions.run("segments", { action: "handover", value: draft.trim() === "" ? null : draft.trim() });
     return undefined;
   })}>
     <label className="field"><span>Handover</span><textarea className="input textarea handover-text" data-autofocus rows={16} value={draft} onChange={(event) => setDraft(event.target.value)} /></label>
-    <p className="form-hint">The thread opens with this in place of the turns that were compacted. A change counts from the next message, which misses the prompt cache. Leave it empty to remove it.</p>
+    <p className="form-hint">Included at the start of the thread in place of compacted turns. Changes take effect on the next message (and invalidate the prompt cache). Leave empty to remove.</p>
   </Form>;
 }
 
@@ -36,7 +36,7 @@ export function HandoverCard({ title, detail, text, open = false, edit }: { titl
 export function AddHandover({ ready }: { ready: boolean }) {
   const [editing, setEditing] = useState(false);
   return <>
-    <button type="button" className="button ghost handover-add" disabled={!ready} onClick={() => setEditing(true)}>Add a handover</button>
+    <button type="button" className="button ghost handover-add" disabled={!ready} onClick={() => setEditing(true)}>Add handover</button>
     {editing ? <HandoverDialog text="" close={() => setEditing(false)} /> : null}
   </>;
 }

@@ -1,5 +1,5 @@
-[The conversation before this was compacted. This is the handover you wrote from it:]
+[Earlier messages in this thread were compacted. Handover summary:]
 
 {{handover}}
 
-[The handover ends here, and the conversation goes on.]
+[End of handover. Conversation continues below.]

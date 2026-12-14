@@ -58,7 +58,7 @@ describe("running a command line", () => {
     const env = { SHORE_ADDR: "http://x" };
     expect(await shore(["--help"], env)).toEqual({ code: 0, stdout: renderHelp([ROOT], env), stderr: "" });
     expect(await shore([], env)).toEqual({ code: 0, stdout: renderHelp([ROOT], env), stderr: "" });
-    expect((await shore(["devices", "-h"], env)).stdout).toStartWith("List what's signed in to the daemon");
+    expect((await shore(["devices", "-h"], env)).stdout).toStartWith("List signed-in devices or sign them out");
   });
 
   test("a command that fails prints its error once and exits 1", async () => {
@@ -105,11 +105,11 @@ describe("the version", () => {
     const home = cliHome();
     mkdirSync(required(home["SHORE_RUNTIME_DIR"]), { recursive: true });
     writeFileSync(instancesPath(home), JSON.stringify([{ addr: "http://127.0.0.1:1" }, { addr: "http://127.0.0.1:2" }]));
-    expect((await shore(["--version"], home)).stdout).toBe(`shore ${CLIENT_VERSION}\ndaemon: not found (discovery error: 2 daemons are running (http://127.0.0.1:1, http://127.0.0.1:2); name one with --addr or SHORE_ADDR, or set default_address in client.toml)\n`);
+    expect((await shore(["--version"], home)).stdout).toBe(`shore ${CLIENT_VERSION}\ndaemon: not found (discovery error: 2 daemons running (http://127.0.0.1:1, http://127.0.0.1:2); specify one with --addr, SHORE_ADDR, or default_address in client.toml)\n`);
     writeFileSync(instancesPath(home), JSON.stringify([{ addr: "http://127.0.0.1:1" }]));
     const unreachable = await shore(["--version"], home);
     expect(unreachable.code).toBe(0);
-    expect(unreachable.stdout).toStartWith(`shore ${CLIENT_VERSION}\ndaemon: not reachable at http://127.0.0.1:1 (connection failed: nothing answered at http://127.0.0.1:1 (`);
+    expect(unreachable.stdout).toStartWith(`shore ${CLIENT_VERSION}\ndaemon: not reachable at http://127.0.0.1:1 (connection failed: could not connect to http://127.0.0.1:1 (`);
   });
 
   test("says which side to upgrade when the versions differ", async () => {
@@ -128,13 +128,13 @@ describe("the version", () => {
     } finally {
       timeout.mockRestore();
     }
-    expect(older.terminal.stdout).toBe(`shore ${CLIENT_VERSION}\ndaemon 0.0.1 at desk\nThis client is ${CLIENT_VERSION} and the daemon is 0.0.1. Upgrade the daemon, or restart it if it has been upgraded.\n`);
+    expect(older.terminal.stdout).toBe(`shore ${CLIENT_VERSION}\ndaemon 0.0.1 at desk\nClient version is ${CLIENT_VERSION}, daemon version is 0.0.1. Upgrade or restart the daemon.\n`);
     const newer = invocation("desk");
     await printVersion(newer, answering("999.0.0"));
-    expect(newer.terminal.stdout).toBe(`shore ${CLIENT_VERSION}\ndaemon 999.0.0 at desk\nThis client is ${CLIENT_VERSION} and the daemon is 999.0.0. Upgrade the client.\n`);
+    expect(newer.terminal.stdout).toBe(`shore ${CLIENT_VERSION}\ndaemon 999.0.0 at desk\nClient version is ${CLIENT_VERSION}, daemon version is 999.0.0. Upgrade the CLI.\n`);
     const stranger = invocation("desk");
     await printVersion(stranger, async () => new Response("hi"));
-    expect(stranger.terminal.stdout).toBe(`shore ${CLIENT_VERSION}\ndaemon: not reachable at desk (protocol error: something answered at http://desk:7340, but it isn't a Shore daemon)\n`);
+    expect(stranger.terminal.stdout).toBe(`shore ${CLIENT_VERSION}\ndaemon: not reachable at desk (protocol error: endpoint at http://desk:7340 is not a Shore daemon)\n`);
   });
 });
 
@@ -186,10 +186,10 @@ describe("one program for the daemon and the CLI", () => {
     try {
       await shoreMain(["daemon", "--help"]);
       expect(process.exitCode).toBe(0);
-      expect(String(out.mock.calls[0]?.[0])).toStartWith("Run the daemon in the foreground\n\nThis is what the systemd service");
+      expect(String(out.mock.calls[0]?.[0])).toStartWith("Run the daemon in the foreground\n\nRuns the foreground server used by systemd");
       await shoreMain(["-c", "ada", "daemon"]);
       expect(process.exitCode).toBe(1);
-      expect(err.mock.calls).toEqual([["error: `shore daemon` must come first, before any other option\n"]]);
+      expect(err.mock.calls).toEqual([["error: `shore daemon` must be the first argument, before any options\n"]]);
     } finally {
       out.mockRestore();
       err.mockRestore();

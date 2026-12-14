@@ -27,7 +27,7 @@ test("compacting the context closes the dialog, then says how many turns were ar
   await settle();
   const asked = app.sent(before).filter((request) => request["type"] === "command").map((request) => [request["name"], request["args"]]);
   expect(asked).toEqual([["compact", { keep_turns: 1, focus: "the lamp, mostly" }], ["list_threads", {}], ["switch_thread", { name: "story", resync: true }]]);
-  expect(shown.mock.calls.map(([text]) => text)).toEqual(["Compacted 3 turns and kept the last 1. The handover is at the top of the thread."]);
+  expect(shown.mock.calls.map(([text]) => text)).toEqual(["Compacted 3 turns, keeping the last 1. Handover added at the top of the thread."]);
 });
 
 test("a compaction that finishes after the user has moved on names the thread it compacted", async () => {
@@ -44,7 +44,7 @@ test("a compaction that finishes after the user has moved on names the thread it
   const view = await mount(<ConversationDialogs dialog="compact" state={elsewhere} close={() => {}} />);
   await click(button(view.host, "Compact"));
   await settle();
-  expect(shown.mock.calls.map(([text]) => text)).toEqual(["“Side”: Compacted 2 turns and kept none. The handover is at the top of the thread."]);
+  expect(shown.mock.calls.map(([text]) => text)).toEqual(["“Side”: Compacted 2 turns, keeping none. Handover added at the top of the thread."]);
 });
 
 test("adding a system message waits for some text, then sends it trimmed and closes", async () => {

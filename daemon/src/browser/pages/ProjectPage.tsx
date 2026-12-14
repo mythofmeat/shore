@@ -21,15 +21,15 @@ function listed(names: readonly string[]): string {
 
 export function changeWords(change: ProjectChangeView, character: string): string {
   const who = change.by === "user" ? "You" : character;
-  if (change.made === true) return `${who} made the project`;
+  if (change.made === true) return `${who} created the project`;
   if (change.renamed !== undefined) return `${who} renamed it “${change.renamed}”`;
   if (change.instructions !== undefined) return `${who} ${{ set: "added", changed: "changed", cleared: "cleared" }[change.instructions]} the instructions`;
   if (change.archived !== undefined) return `${who} ${change.archived ? "archived" : "unarchived"} it`;
-  if (change.folder !== undefined) return change.folder === "" ? `${who} took it out of its folder` : `${who} moved it to ${change.folder}`;
+  if (change.folder !== undefined) return change.folder === "" ? `${who} removed it from its folder` : `${who} moved it to ${change.folder}`;
   if (change.model !== undefined) return change.model === "" ? `${who} cleared the model` : `${who} set the model to ${shortModel(change.model)}`;
   const added = change.added ?? [];
   const removed = change.removed ?? [];
-  const parts = [added.length === 0 ? [] : [`added ${listed(added)}`], removed.length === 0 ? [] : [`took out ${listed(removed)}`]].flat();
+  const parts = [added.length === 0 ? [] : [`added ${listed(added)}`], removed.length === 0 ? [] : [`removed ${listed(removed)}`]].flat();
   return parts.length === 0 ? `${who} reordered the files` : `${who} ${parts.join(" and ")}`;
 }
 
@@ -56,14 +56,14 @@ export function ProjectDialog({ state, project, folder: startIn, folders = [], c
   })}>
     <label className="field"><span>Name</span><input className="input" data-autofocus value={name} onChange={(event) => setName(event.target.value)} /></label>
     <FolderField value={folder} change={setFolder} folders={folders} />
-    <label className="field"><span>Instructions <span className="muted">(optional)</span></span><textarea className="input textarea" rows={4} value={instructions} placeholder="What every thread in the project should know" onChange={(event) => setInstructions(event.target.value)} /></label>
-    <PinsField label="Files" value={files} change={setFiles} note="optional, one per line" hint="Added to every thread in the project: a workspace path or [[link]], or a shell command after a ! whose output is shown instead." />
+    <label className="field"><span>Instructions <span className="muted">(optional)</span></span><textarea className="input textarea" rows={4} value={instructions} placeholder="Instructions shared across all threads in this project" onChange={(event) => setInstructions(event.target.value)} /></label>
+    <PinsField label="Files" value={files} change={setFiles} note="optional, one per line" hint="Included in every thread in this project: workspace paths, [[links]], or !commands (whose output is included)." />
     <div className="field">
       <span>Model</span>
       <button type="button" className="button thread-model" aria-label={`Model: ${model ?? `${character}’s default`}. Change model`} onClick={() => setPicking(true)}><span className="mono">{model === null ? `${character}’s default` : shortModel(model)}</span></button>
     </div>
-    <p className="form-hint">Every thread in the project uses it unless the thread has a model of its own, and so do the wakes {character} has in it.</p>
-    {picking ? <ModelPicker state={state} close={() => setPicking(false)} target={{ kind: "project", id: project?.id ?? "", name: name.trim() }} scopes={false} current={model} pick={setModel} title="Model for the project" /> : null}
+    <p className="form-hint">Default model for all threads and wakes in this project, unless a thread overrides it.</p>
+    {picking ? <ModelPicker state={state} close={() => setPicking(false)} target={{ kind: "project", id: project?.id ?? "", name: name.trim() }} scopes={false} current={model} pick={setModel} title="Project model" /> : null}
   </Form>;
 }
 
@@ -75,7 +75,7 @@ export function ProjectPage({ frame, id }: { frame: Frame; id: string }) {
   const ready = state.status === "ready";
   const project = state.projects.find((each) => each.id === id);
   const character = state.character ?? "The character";
-  if (project === undefined) return <Page frame={frame} label="Project" crumbs={[{ label: "Project" }]}><p className="pg-none">{state.projects.length === 0 ? "Loading…" : "There’s no such project."}</p></Page>;
+  if (project === undefined) return <Page frame={frame} label="Project" crumbs={[{ label: "Project" }]}><p className="pg-none">{state.projects.length === 0 ? "Loading…" : "Project not found."}</p></Page>;
   const archived = project.archived !== undefined;
   const threads = projectThreads(state.threads, project.id);
   const alarms = state.alarms.filter((alarm) => alarm.project === project.id);
@@ -85,7 +85,7 @@ export function ProjectPage({ frame, id }: { frame: Frame; id: string }) {
   });
   return <Page frame={frame} label={project.name} crumbs={[...(project.folder === undefined ? [] : [{ label: project.folder }]), { label: project.name }]} actions={archived ? undefined
     : <button type="button" className="button primary small" aria-label={`New thread in ${project.name}`} disabled={!ready} onClick={() => navigate({ view: "new", project: project.id })}><Icon name="plus" size={15} /><span className="pg-action-label">{frame.mobile ? "New thread" : `New thread in ${project.name}`}</span></button>}>
-    <PageTitle icon="folder" title={project.name} action={archived ? undefined : <button type="button" className="button small" disabled={!ready} onClick={() => setEditing(true)}><Icon name="edit" size={14} />Edit project</button>}>Started {shortDay(project.created_at, now)}{project.created_by === "character" ? ` by ${character}` : ""}.{project.chat_model === undefined ? "" : ` Its threads use ${shortModel(project.chat_model)} unless they have a model of their own.`}{archived ? " Archived: its threads stay as they are." : ""}</PageTitle>
+    <PageTitle icon="folder" title={project.name} action={archived ? undefined : <button type="button" className="button small" disabled={!ready} onClick={() => setEditing(true)}><Icon name="edit" size={14} />Edit project</button>}>Created {shortDay(project.created_at, now)}{project.created_by === "character" ? ` by ${character}` : ""}.{project.chat_model === undefined ? "" : ` Default model: ${shortModel(project.chat_model)}.`}{archived ? " Archived (existing threads are unchanged)." : ""}</PageTitle>
     <div className="pg-grid">
       <div>
         <Section title="Threads" count={String(threads.length)}>
@@ -98,19 +98,19 @@ export function ProjectPage({ frame, id }: { frame: Frame; id: string }) {
           </ul>}
         </Section>
         <Section title="Alarms">
-          {alarms.length === 0 ? <p className="pg-card pg-empty">None. {character} only works on {project.name} when you’re both here.</p>
+          {alarms.length === 0 ? <p className="pg-card pg-empty">No alarms scheduled for this project.</p>
             : <ul className="pg-card pg-rows" aria-label="Alarms">{alarms.map((alarm) => <AlarmRow key={alarm.id} alarm={alarm} state={state} ready={ready} now={now} />)}</ul>}
         </Section>
       </div>
       <div>
-        <Section title={`Added to every thread in ${project.name}`}>
+        <Section title="Project context">
           <div className="pg-card pg-rows">
             {project.instructions === undefined ? <p className="pg-empty">No instructions.</p> : <div className="pg-instructions"><div className="pg-kv"><Icon name="info" size={14} />Instructions</div>{project.instructions}</div>}
             {project.files.map((file) => <div key={file} className="pg-file"><Icon name={file.startsWith("!") ? "terminal" : "edit"} size={14} /><span className="mono">{file}</span></div>)}
             <div className="pg-history">{project.history.toReversed().slice(0, 6).map((change, index) => <div key={`${change.at}-${String(index)}`}>{changeWords(change, character)} · {shortDay(change.at, now)}</div>)}</div>
           </div>
         </Section>
-        <p className="pg-aside"><button type="button" className="link-button" disabled={!ready || busy} onClick={() => archive(!archived)}>{archived ? "Unarchive this project" : "Archive this project"}</button></p>
+        <p className="pg-aside"><button type="button" className="link-button" disabled={!ready || busy} onClick={() => archive(!archived)}>{archived ? "Unarchive project" : "Archive project"}</button></p>
       </div>
     </div>
     {editing ? <ProjectDialog state={state} project={project} folders={folderNames(state.projects)} close={() => setEditing(false)} /> : null}

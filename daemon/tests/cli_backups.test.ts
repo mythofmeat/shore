@@ -166,15 +166,15 @@ describe("the tar reader", () => {
     const archive = tar([{ name: "a.md", content: "alpha" }]);
     const flipped = archive.slice();
     flipped[0] = 0x62;
-    expect(failure(() => unpacked(written(dir, flipped)))).toBe("the archive has a damaged header");
+    expect(failure(() => unpacked(written(dir, flipped)))).toBe("corrupt tar header");
     const sizeless = archive.slice();
     sizeless.set(bytes("zzzzzzzzzzz\0"), 124);
     sizeless.fill(32, 148, 156);
     sizeless.set(bytes(`${sizeless.subarray(0, 512).reduce((sum, byte) => sum + byte, 0).toString(8).padStart(6, "0")}\0 `), 148);
-    expect(failure(() => unpacked(written(dir, sizeless)))).toBe("the archive has a damaged header");
-    expect(failure(() => unpacked(written(dir, archive.subarray(0, 300))))).toBe("the archive has a damaged header");
+    expect(failure(() => unpacked(written(dir, sizeless)))).toBe("corrupt tar header");
+    expect(failure(() => unpacked(written(dir, archive.subarray(0, 300))))).toBe("corrupt tar header");
     const extended = tar([{ name: "PaxHeader/x", type: "ExtendedHeader", content: record("path", "workspace/a.md") }, { name: "x", content: "x" }]);
-    expect(failure(() => unpacked(written(dir, extended.subarray(0, 520))))).toBe("the archive ends before its last entry does");
+    expect(failure(() => unpacked(written(dir, extended.subarray(0, 520))))).toBe("unexpected end of tar archive");
   });
 });
 
@@ -275,9 +275,9 @@ describe("a backup folder", () => {
     const { dir, folder } = backupFolder();
     const before = database(10240, 0);
     first(folder, before);
-    expect(failure(() => commitUpdate(folder, delta(folder, [["shore.db.blocks/4096", new Uint8Array(4096)]], manifest(laterEntries(), database(10240, 3)))))).toBe("database block 1 arrived damaged");
+    expect(failure(() => commitUpdate(folder, delta(folder, [["shore.db.blocks/4096", new Uint8Array(4096)]], manifest(laterEntries(), database(10240, 3)))))).toBe("database block 1 checksum mismatch");
     for (const name of ["../escape.md", "workspace/../../escape.md", "elsewhere/escape.md"]) {
-      expect(failure(() => commitUpdate(folder, delta(folder, [[name, "x"]], manifest(laterEntries(), before))))).toBe(`the backup names an unsafe path: ${name}`);
+      expect(failure(() => commitUpdate(folder, delta(folder, [[name, "x"]], manifest(laterEntries(), before))))).toBe(`unsafe path in backup: ${name}`);
       expect(existsSync(join(dir, "escape.md"))).toBe(false);
     }
     expect(onDisk(join(folder, "data/shore.db"))).toEqual(before);
@@ -348,16 +348,16 @@ describe("a backup folder", () => {
     const good = manifest([file("workspace/ada/a.md", 0o644, "a", "1")], bytes("db"));
     const refusal = (listed: unknown): string => failure(() => parseManifest(bytes(typeof listed === "string" ? listed : JSON.stringify(listed))));
     expect<unknown>(parseManifest(bytes(JSON.stringify(good))).entries).toEqual(good["entries"]);
-    expect(refusal({ ...good, format: "tarball" })).toBe("this is a tarball version 2 manifest; this shore reads shore-backup version 2");
-    expect(refusal({ ...good, version: 1 })).toBe("this is a shore-backup version 1 manifest; this shore reads shore-backup version 2");
+    expect(refusal({ ...good, format: "tarball" })).toBe("unsupported backup manifest (tarball v2); expected shore-backup v2");
+    expect(refusal({ ...good, version: 1 })).toBe("unsupported backup manifest (shore-backup v1); expected shore-backup v2");
     for (const path of ["etc/passwd", "workspace/a\0b", "workspace/../escape", "/workspace/a"]) {
-      expect(refusal(manifest([file(path, 0o644, "a", "1")], bytes("db")))).toBe(`the backup names an unsafe path: ${path}`);
+      expect(refusal(manifest([file(path, 0o644, "a", "1")], bytes("db")))).toBe(`unsafe path in backup: ${path}`);
     }
-    expect(refusal({ ...good, database: { bytes: 2, block_bytes: 0, blocks: [] } })).toBe("the manifest's database has no block size");
-    expect(refusal({ ...good, created_at: "yesterday" })).toBe("the manifest's time cannot be read: yesterday");
-    expect(refusal([good])).toBe("not a Shore backup manifest: it is not a JSON object");
-    expect(refusal({ ...good, entries: "none" })).toBe("not a Shore backup manifest: Malformed Shore backup manifest");
-    expect(refusal("{")).toStartWith("not a Shore backup manifest: ");
+    expect(refusal({ ...good, database: { bytes: 2, block_bytes: 0, blocks: [] } })).toBe("manifest database block_bytes must be greater than 0");
+    expect(refusal({ ...good, created_at: "yesterday" })).toBe("invalid manifest timestamp: yesterday");
+    expect(refusal([good])).toBe("invalid Shore backup manifest: expected a JSON object");
+    expect(refusal({ ...good, entries: "none" })).toBe("invalid Shore backup manifest: Malformed Shore backup manifest");
+    expect(refusal("{")).toStartWith("invalid Shore backup manifest: ");
   });
 
   test("database bytes that do not match the manifest are refused", () => {
@@ -366,13 +366,13 @@ describe("a backup folder", () => {
     first(folder, before);
     const refused = (files: Files, listed = manifest(laterEntries(), before)): string => failure(() => commitUpdate(folder, delta(folder, files, listed)));
     const block = before.subarray(0, 4096);
-    expect(refused([["shore.db.blocks/100", block]])).toBe("the backup sent a database block at 100 it does not list");
-    expect(refused([["shore.db.blocks/12288", block]])).toBe("the backup sent a database block at 12288 it does not list");
-    expect(refused([["data/shore.db", database(10240, 1)]])).toBe("the database arrived damaged");
-    expect(refused([["shore.db.blocks/8192", block]])).toBe("database block 2 arrived damaged");
+    expect(refused([["shore.db.blocks/100", block]])).toBe("unexpected database block offset 100");
+    expect(refused([["shore.db.blocks/12288", block]])).toBe("unexpected database block offset 12288");
+    expect(refused([["data/shore.db", database(10240, 1)]])).toBe("database checksum mismatch");
+    expect(refused([["shore.db.blocks/8192", block]])).toBe("database block 2 checksum mismatch");
     const listing = (bytesListed: number, count: number): Json => ({ ...manifest(laterEntries(), before), database: { bytes: bytesListed, block_bytes: 4096, blocks: blocks(database(4096 * count, 0)) } });
-    expect(refused([["shore.db.blocks/12288", block]], listing(10240, 4))).toBe("the manifest's database size does not match its blocks");
-    expect(refused([["shore.db.blocks/4096", block]], listing(10240, 2))).toBe("the manifest's database size does not match its blocks");
+    expect(refused([["shore.db.blocks/12288", block]], listing(10240, 4))).toBe("manifest database size does not match block list");
+    expect(refused([["shore.db.blocks/4096", block]], listing(10240, 2))).toBe("manifest database size does not match block list");
     expect(onDisk(join(folder, "data/shore.db"))).toEqual(before);
   });
 
@@ -396,10 +396,10 @@ describe("a backup folder", () => {
     first(folder, before);
     const db = join(folder, "data/shore.db");
     writeFileSync(db, "short");
-    expect(failure(() => commitUpdate(folder, delta(folder, LATER, manifest(laterEntries(), before))))).toBe("data/shore.db in the backup folder is the wrong size; run the export again with --full");
+    expect(failure(() => commitUpdate(folder, delta(folder, LATER, manifest(laterEntries(), before))))).toBe("data/shore.db size does not match manifest; re-run export with --full");
     rmSync(join(folder, PENDING));
     unlinkSync(db);
-    expect(failure(() => commitUpdate(folder, delta(folder, [["shore.db.blocks/0", before.subarray(0, 4096)]], manifest(firstEntries(), before))))).toBe("the backup folder lost data/shore.db; run the export again with --full");
+    expect(failure(() => commitUpdate(folder, delta(folder, [["shore.db.blocks/0", before.subarray(0, 4096)]], manifest(firstEntries(), before))))).toBe("missing data/shore.db in backup directory; re-run export with --full");
   });
 
   test("folders and links in an update are passed over and made from the manifest instead", () => {
@@ -424,11 +424,11 @@ describe("a backup folder", () => {
     first(folder, before);
     const listed = { name: "manifest.json", content: JSON.stringify(manifest(laterEntries(), before)) };
     const refused = (members: readonly Member[]): string => failure(() => commitUpdate(folder, written(folder, tar(members))));
-    expect(refused([{ name: "workspace/ada/hard", type: "Link", linkpath: "workspace/ada/SOUL.md" }, listed])).toBe("the backup holds something other than files, folders and links");
-    expect(refused([{ name: "shore.db.blocks/first", content: "x" }, listed])).toBe("the backup names a database block it cannot place: shore.db.blocks/first");
-    expect(refused([{ name: "workspace/ada/notes.md", content: "two, longer\n" }, listed])).toBe("the backup sent workspace/ada/notes.md, which its manifest does not list at that size");
-    expect(refused([{ name: "workspace/ada/extra.md", content: "x" }, listed])).toBe("the backup sent workspace/ada/extra.md, which its manifest does not list at that size");
-    expect(refused([{ name: "workspace/ada/notes.md", content: "two\n" }])).toBe("the backup has no manifest.json");
+    expect(refused([{ name: "workspace/ada/hard", type: "Link", linkpath: "workspace/ada/SOUL.md" }, listed])).toBe("unsupported tar entry type in backup (only files, directories, and symlinks are allowed)");
+    expect(refused([{ name: "shore.db.blocks/first", content: "x" }, listed])).toBe("invalid database block entry name: shore.db.blocks/first");
+    expect(refused([{ name: "workspace/ada/notes.md", content: "two, longer\n" }, listed])).toBe("unexpected size for workspace/ada/notes.md in backup archive");
+    expect(refused([{ name: "workspace/ada/extra.md", content: "x" }, listed])).toBe("unexpected size for workspace/ada/extra.md in backup archive");
+    expect(refused([{ name: "workspace/ada/notes.md", content: "two\n" }])).toBe("backup archive is missing manifest.json");
     expect(leftovers(folder)).toEqual([]);
     expect(text(join(folder, "workspace/ada/notes.md"))).toBe("one\n");
   });
@@ -438,7 +438,7 @@ describe("a backup folder", () => {
     const before = database(10240, 0);
     first(folder, before);
     const archive = tar([{ name: "manifest.json", content: JSON.stringify(manifest(laterEntries(), before)) }, { name: "workspace/ada/new.md", content: "hello\n" }], false);
-    expect(failure(() => commitUpdate(folder, written(folder, archive.subarray(0, archive.length - 510))))).toBe("the archive ends before its last entry does");
+    expect(failure(() => commitUpdate(folder, written(folder, archive.subarray(0, archive.length - 510))))).toBe("unexpected end of tar archive");
     expect(readdirSync(join(folder, "workspace/ada")).filter((name) => name.startsWith("."))).toEqual([]);
   });
 
@@ -450,13 +450,13 @@ describe("a backup folder", () => {
       spoil(join(folder, "workspace/ada/SOUL.md"));
       return failure(() => commitUpdate(folder, delta(folder, LATER, manifest(laterEntries(), before))));
     };
-    const changed = "workspace/ada/SOUL.md in the backup folder is not what the backup says; run the export again with --full";
+    const changed = "workspace/ada/SOUL.md does not match backup manifest; re-run export with --full";
     expect(attempt((path) => writeFileSync(path, "changed"))).toBe(changed);
     expect(attempt((path) => {
       unlinkSync(path);
       symlinkSync("a".repeat(SOUL.length), path);
     })).toBe(changed);
-    expect(attempt((path) => unlinkSync(path))).toBe("the backup folder lost workspace/ada/SOUL.md; run the export again with --full");
+    expect(attempt((path) => unlinkSync(path))).toBe("missing workspace/ada/SOUL.md in backup directory; re-run export with --full");
   });
 
   test("whatever stands where the backup puts a folder, file or link is replaced", () => {
@@ -513,7 +513,7 @@ describe("a backup folder", () => {
   test("a folder holding other things is not used as a backup", () => {
     const dir = scratch();
     writeFileSync(join(dir, "photo.jpg"), "not a backup");
-    const refusal = `${dir} holds other files and no Shore backup; choose a new or empty folder`;
+    const refusal = `${dir} is not empty and is not a Shore backup directory; choose a new or empty directory`;
     expect(failure(() => prepareFolder(dir, false))).toBe(refusal);
     expect(failure(() => prepareFolder(dir, true))).toBe(refusal);
     mkdirSync(join(dir, "empty"));
@@ -524,7 +524,7 @@ describe("a backup folder", () => {
     const { dir, folder } = backupFolder();
     first(folder, database(10240, 0));
     writeFileSync(join(folder, "data/shore.db"), "short");
-    expect(await outcomeOf(writeRestoreArchive(required(openBackup(folder)), join(dir, "restore.tar")))).toThrow("data/shore.db in the backup folder is not what the backup says");
+    expect(await outcomeOf(writeRestoreArchive(required(openBackup(folder)), join(dir, "restore.tar")))).toThrow("data/shore.db size does not match backup manifest");
     expect(readdirSync(dir)).toEqual(["shore-backup"]);
   });
 });

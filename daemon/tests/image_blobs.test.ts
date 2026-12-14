@@ -65,9 +65,9 @@ test("a tool's sound or video is kept the same way, and one no longer kept is to
   const gone = imageBlobs(freshCache(), "ada", false);
   const video = picture({ type: "shore_image", sha256, media_type: "video/mp4", bytes: 12 }, "media");
   expect(withImageData([...stored, video, picture(reference)], gone, texts)).toEqual([
-    { type: "text", text: `[sound omitted: ${sha256.slice(0, 12)}.bin — no longer cached]` },
-    { type: "text", text: `[video omitted: ${sha256.slice(0, 12)}.bin — no longer cached]` },
-    { type: "text", text: `[image omitted: ${GIF_SHA256.slice(0, 12)}.gif — no longer cached]` },
+    { type: "text", text: `[audio omitted: ${sha256.slice(0, 12)}.bin, no longer cached]` },
+    { type: "text", text: `[video omitted: ${sha256.slice(0, 12)}.bin, no longer cached]` },
+    { type: "text", text: `[image omitted: ${GIF_SHA256.slice(0, 12)}.gif, no longer cached]` },
   ]);
 });
 

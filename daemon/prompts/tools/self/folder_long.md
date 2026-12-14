@@ -1,1 +1,1 @@
-A folder's name can be at most {{max}} characters.
+Folder name exceeds {{max}} characters.

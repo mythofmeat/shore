@@ -31,7 +31,7 @@ export function unplacedPictures(images: readonly ImageRef[], texts: readonly st
 function SentVideo({ image }: { image: ImageRef }) {
   const caption = pictureCaption(image);
   const [failed, setFailed] = useState(false);
-  if (failed) return <NamedPicture name={image.name ?? caption} title="This video can’t play here" video />;
+  if (failed) return <NamedPicture name={image.name ?? caption} title="Unable to play this video" video />;
   return <video className="picture picture-video" src={pictureUrl(image.path)} poster={mediaSource(image.data)} aria-label={caption} controls autoPlay loop muted playsInline preload="metadata" onError={() => setFailed(true)} />;
 }
 
@@ -47,7 +47,7 @@ export function SentPicture({ image, open }: { image: ImageRef; open: OpenPictur
 export function FullPicture({ source, caption }: { source: string; caption: string }) {
   const [actual, setActual] = useState(false);
   return <div className={`lightbox-frame ${actual ? "actual" : ""}`}>
-    <button type="button" className="lightbox-zoom" aria-pressed={actual} aria-label={actual ? "Fit the picture to the window" : "Show the picture at full size"} onClick={() => setActual(!actual)}>
+    <button type="button" className="lightbox-zoom" aria-pressed={actual} aria-label={actual ? "Fit image to window" : "View full size"} onClick={() => setActual(!actual)}>
       <img className="lightbox-image" src={source} alt={caption} />
     </button>
   </div>;
@@ -69,7 +69,7 @@ export function EmbeddedPicture({ embed }: { embed: Embed }): ReactNode {
   const name = embed.label ?? embedName(embed);
   if (image === undefined || !isSentPicture(image)) {
     const video = isVideoFile(embedName(embed));
-    const why = image?.problem ?? (pictures.live ? "Sending…" : video ? "This video was not sent" : "This picture was not sent");
+    const why = image?.problem ?? (pictures.live ? "Sending…" : video ? "Video not sent" : "Image not sent");
     return <NamedPicture name={name} title={why} video={video} />;
   }
   if (!pictures.shown) return <NamedPicture name={image.name ?? name} title={pictureCaption(image)} video={isVideoFile(image.path)} />;

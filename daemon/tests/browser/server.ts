@@ -173,16 +173,16 @@ const provider: SidecarProvider = {
       return;
     }
     if (request.context?.call_type === "compaction") {
-      const focus = /asked for this handover to focus on this: (.*)/.exec(question)?.[1];
+      const focus = /asked this handover to focus on: (.*)/.exec(question)?.[1];
       const text = `<label>The lamp was lit</label>\n<handover>\nThey lit **the lamp**.${focus === undefined ? "" : ` Above all: ${focus}`}\n</handover>`;
       yield { type: "text", text };
       yield { type: "done", content: text, finish_reason: "end_turn", usage: { input_tokens: 4, output_tokens: 2, cache_read_tokens: 0, cache_creation_tokens: 0 }, timing: { total_ms: 1, time_to_first_token_ms: 1 } };
       return;
     }
-    const titling = request.context?.call_type === "label" && question.includes("Write a title for the thread");
+    const titling = request.context?.call_type === "label" && question.includes("Write a short sidebar title for it");
     const conversation = request.messages.findLast((message) => message.role === "user")?.content.find((block) => block.type === "text");
     const lines = (conversation?.type === "text" ? conversation.text : "").split("\n").map((line) => line.slice(line.indexOf(": ") + 2));
-    const latest = question.includes("asked for a new one");
+    const latest = question.includes("asked for a new title");
     const title = question.includes("lighthouse photos") ? "Sorting the lighthouse photos." : latest ? `Now ${lines.at(-1) ?? ""}` : lines[0] ?? "";
     const text = titling ? JSON.stringify({ title }) : `Answer ${String(generation)}: ${question}`;
     yield { type: "text", text };

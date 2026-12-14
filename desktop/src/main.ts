@@ -107,7 +107,7 @@ class Desktop {
     contents.on("will-redirect", (event) => {
       if (this.#onDaemon(event.url)) return;
       event.preventDefault();
-      if (event.isMainFrame) this.#failAfterLoad({ title: "This address redirects somewhere else", detail: `It sent Shore to ${event.url}. If that is the daemon, use that address instead.` });
+      if (event.isMainFrame) this.#failAfterLoad({ title: "Address redirects elsewhere", detail: `Redirected to ${event.url}. If that is your daemon, use that address instead.` });
     });
     contents.on("did-fail-load", (_event, code, description, url, mainFrame) => {
       if (mainFrame && code !== ERR_ABORTED && this.#onDaemon(url)) this.#failAfterLoad(describeLoadFailure(description));
@@ -121,7 +121,7 @@ class Desktop {
       contents.navigationHistory.clear();
     });
     contents.on("render-process-gone", (_event, details) => {
-      if (details.reason !== "clean-exit") this.#showFailure({ title: "The page stopped unexpectedly", detail: `Chromium reported: ${details.reason}` });
+      if (details.reason !== "clean-exit") this.#showFailure({ title: "Page closed unexpectedly", detail: `Chromium reported: ${details.reason}` });
     });
     contents.on("zoom-changed", (_event, direction) => { this.#zoom(direction === "in" ? 1 : -1); });
     contents.on("page-title-updated", (_event, title) => { this.#updateUnread(title); });
@@ -160,7 +160,7 @@ class Desktop {
       if (!MAC) tray.on("click", () => { this.#toggle(); });
       return tray;
     } catch (error) {
-      console.error("shore-desktop: no system tray, so closing the window quits", error);
+      console.error("shore-desktop: system tray unavailable; closing the window will quit", error);
       return null;
     }
   }
@@ -179,7 +179,7 @@ class Desktop {
 
   #notify(title: unknown, body: unknown): void {
     if (!MAC || typeof title !== "string" || typeof body !== "string") return;
-    execFile(OSASCRIPT, notificationArgs(title, body), (error) => { if (error !== null) console.error("shore-desktop: couldn't post a notification", error); });
+    execFile(OSASCRIPT, notificationArgs(title, body), (error) => { if (error !== null) console.error("shore-desktop: failed to send notification", error); });
     if (this.#window?.isFocused() !== true) app.dock?.bounce("informational");
   }
 
@@ -244,7 +244,7 @@ class Desktop {
   }
 
   #connect(event: IpcMainInvokeEvent, input: unknown): string | null {
-    if (!this.#fromShell(event) || typeof input !== "string") return "Only Shore's own address page can change the address.";
+    if (!this.#fromShell(event) || typeof input !== "string") return "Daemon address can only be changed from the connection page.";
     const parsed = parseAddress(input);
     if (!parsed.ok) return parsed.message;
     this.#save({ address: parsed.origin });
@@ -281,7 +281,7 @@ class Desktop {
 
   #save(patch: Partial<Settings>): void {
     this.#settings = { ...this.#settings, ...patch };
-    try { writeSettings(this.settingsPath, this.#settings); } catch (error) { console.error("shore-desktop: couldn't save settings", error); }
+    try { writeSettings(this.settingsPath, this.#settings); } catch (error) { console.error("shore-desktop: failed to save settings", error); }
   }
 }
 

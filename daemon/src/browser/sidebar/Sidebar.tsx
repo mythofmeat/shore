@@ -33,7 +33,7 @@ function SideLabel({ id, children, action }: { id: string; children: string; act
 function ActivityNav({ open }: { open: () => void }) {
   const current = useRoute().view === "activity";
   return <nav className="sidebar-nav" aria-label="Sections">
-    <button type="button" className={`sidebar-item sidebar-nav-item ${current ? "on" : ""}`} aria-current={current ? "page" : undefined} title="Everything the character did on its own, and its alarms" onClick={open}>
+    <button type="button" className={`sidebar-item sidebar-nav-item ${current ? "on" : ""}`} aria-current={current ? "page" : undefined} title="Autonomous wakes and scheduled alarms" onClick={open}>
       <Icon name="activity" size={16} /><span className="sidebar-name">Activity</span>
     </button>
   </nav>;
@@ -151,7 +151,7 @@ export function Sidebar({ state, mobile, close, collapse, newCharacter, newThrea
     <CharacterHeader state={state} mobile={mobile} ready={ready} close={close} collapse={collapse} newThread={newThread} newCharacter={newCharacter} openCharacters={pickCharacters} selectCharacter={selectCharacter} />
     <div className="sidebar-tools">
       <button type="button" className="sidebar-search" onClick={() => { if (mobile) close(); openSwitcher(); }}>
-        <Icon name="search" size={16} /><span className="sidebar-search-text">Find a thread or command</span>{mobile || palette === undefined ? null : <kbd>{chordParts(palette).join(" ")}</kbd>}
+        <Icon name="search" size={16} /><span className="sidebar-search-text">Search threads or commands</span>{mobile || palette === undefined ? null : <kbd>{chordParts(palette).join(" ")}</kbd>}
       </button>
     </div>
     {state.character === null ? null : <ActivityNav open={() => openPage({ view: "activity" })} />}

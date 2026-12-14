@@ -179,7 +179,7 @@ test("reloading between sending and the daemon saving the message never loses it
   await page.reload();
   await expect(box).toHaveValue("A message the daemon never received");
   await expect(page.getByRole("button", { name: "Remove pixel.png" })).toBeVisible();
-  await expect(page.getByText("Your earlier message to wren wasn’t saved, so it’s back in its message box.")).toBeVisible();
+  await expect(page.getByText("Your previous message to wren was not saved and has been restored to the draft.")).toBeVisible();
   await expect(page.locator("article.message.user")).toHaveCount(1);
   expect(await unconfirmedSends(page)).toBe(0);
 
@@ -232,7 +232,7 @@ test("a message the daemon saved is never brought back when the thread switches 
   await expect(page.locator("article.message.user")).toHaveCount(2);
   await expect(page.locator("article.message.user").last()).toContainText("Please fail this reply once it is saved");
   await expect(box).toHaveValue("");
-  await expect(page.getByText(/Your draft was restored|back in its message box/)).toHaveCount(0);
+  await expect(page.getByText(/Draft restored|restored to the draft/)).toHaveCount(0);
   await check();
 });
 
@@ -249,7 +249,7 @@ test("archiving the open thread takes every tab on it to the latest of the other
   await expect(otherTab.locator("article.message.user").last()).toContainText("A message for the side thread");
   await otherTab.getByRole("button", { name: "Thread options" }).click();
   await otherTab.getByRole("menuitem", { name: "Compact…" }).click();
-  await expect(otherTab.getByRole("dialog", { name: "Compact this thread" })).toBeVisible();
+  await expect(otherTab.getByRole("dialog", { name: "Compact thread" })).toBeVisible();
 
   await page.bringToFront();
   await page.getByRole("button", { name: "Thread options" }).click();
@@ -282,7 +282,7 @@ test("vim mode edits with vim keys, keeps the draft over a reload, attaches past
   await createCharacter(page, "vesper");
   await page.evaluate("location.hash = '#settings/keyboard'");
   await page.getByRole("switch", { name: "Vim mode", exact: true }).click();
-  await expect(page.getByText("Stop a response, or move focus to the thread, in insert mode (Esc itself switches to normal mode)", { exact: true })).toBeVisible();
+  await expect(page.getByText("Stop response, or focus thread (in insert mode; Esc enters normal mode)", { exact: true })).toBeVisible();
   await page.evaluate("location.hash = ''");
   const box = page.getByRole("textbox", { name: "Message", exact: true }).and(page.locator("[contenteditable]"));
   await expect(box).toBeFocused();
@@ -343,23 +343,23 @@ test("a full thread says so, doesn't send the next message and leaves it in the 
   await createCharacter(page, "wren");
   await page.getByRole("button", { name: "New thread", exact: true }).click();
   await page.locator(".model-chip").click();
-  await page.getByRole("dialog", { name: "Model for the new thread" }).getByRole("option", { name: /^anthropic:fast-fixture/ }).click();
+  await page.getByRole("dialog", { name: "Model for new thread" }).getByRole("option", { name: /^anthropic:fast-fixture/ }).click();
   const box = page.getByLabel("Message", { exact: true });
   await box.fill(`Fill it up\n${"the lamp ".repeat(4500)}`);
   await box.press("Enter");
   await expect(page.locator("article.message.assistant")).toHaveCount(1);
-  const notice = page.locator(".banner", { hasText: "This thread is full." });
-  await expect(notice).toContainText("A new message won’t be sent until you compact it.");
+  const notice = page.locator(".banner", { hasText: "Context is full." });
+  await expect(notice).toContainText("Compact this thread before sending another message.");
   await expect(page.getByRole("button", { name: "Context 100%", exact: true })).toBeVisible();
 
   await box.fill("Is there room?");
   await box.press("Enter");
-  await expect(page.getByText("This thread is full, so your message wasn't sent.").first()).toBeVisible();
+  await expect(page.getByText("This thread is full; message not sent.").first()).toBeVisible();
   await expect(box).toHaveValue("Is there room?");
   await expect(page.locator("article.message.user")).toHaveCount(1);
 
   await notice.getByRole("button", { name: "Compact…" }).click();
-  const dialog = page.getByRole("dialog", { name: "Compact this thread" });
+  const dialog = page.getByRole("dialog", { name: "Compact thread" });
   await dialog.getByLabel("Turns to keep").fill("0");
   await dialog.getByRole("button", { name: "Compact", exact: true }).click();
   await expect(page.locator(".handover-card-body")).toHaveText("They lit the lamp.");
@@ -378,9 +378,9 @@ test("compacting from the palette starts on Enter, archives all but the turns as
   await send(page, "Keep the recent turn");
 
   await page.keyboard.press("ControlOrMeta+k");
-  await page.getByLabel("Search commands").fill("Compact this thread");
+  await page.getByLabel("Search commands").fill("Compact thread");
   await page.keyboard.press("Enter");
-  const dialog = page.getByRole("dialog", { name: "Compact this thread" });
+  const dialog = page.getByRole("dialog", { name: "Compact thread" });
   await expect(dialog.getByRole("button", { name: "Compact", exact: true })).toBeFocused();
   await dialog.getByLabel("Focus").fill("the oil");
   await dialog.getByLabel("Turns to keep").fill("1");
@@ -392,7 +392,7 @@ test("compacting from the palette starts on Enter, archives all but the turns as
   const card = page.locator(".handover-card");
   await expect(card.locator(".handover-card-body")).toHaveText("They lit the lamp. Above all: the oil");
   await card.getByRole("button", { name: "Edit", exact: true }).click();
-  const editing = page.getByRole("dialog", { name: "Edit the handover" });
+  const editing = page.getByRole("dialog", { name: "Edit handover" });
   await expect(editing.getByLabel("Handover")).toBeFocused();
   await editing.getByLabel("Handover").fill("They put the lamp out.");
   await editing.getByRole("button", { name: "Save", exact: true }).click();
@@ -410,11 +410,11 @@ test("compacting from the palette starts on Enter, archives all but the turns as
   await expect(card.locator(".handover-card-body")).toHaveText("They lit the lamp.");
   await page.getByLabel("Message", { exact: true }).fill("What now?");
   await page.keyboard.press("Enter");
-  await expect(page.locator("article.message.assistant").last(), "the next reply is asked for with the handover first").toContainText(/This is the handover you wrote from it:\]\s*They lit the lamp\.\s*\[The handover ends here/);
+  await expect(page.locator("article.message.assistant").last(), "the next reply is asked for with the handover first").toContainText(/Handover summary:\]\s*They lit the lamp\.\s*\[End of handover\./);
   await page.getByRole("button", { name: "View", exact: true }).click();
   await expect(card).toHaveCount(2);
-  await expect(card.first()).toContainText("What these turns opened with");
-  await expect(card.last()).toContainText("Written when these turns were compacted");
+  await expect(card.first()).toContainText("Handover at the start of this segment");
+  await expect(card.last()).toContainText("Handover generated when this segment was compacted");
   await check();
 });
 
@@ -437,11 +437,11 @@ test("a thread's menu in the sidebar renames, pins and archives it without openi
   await threads.getByRole("button", { name: "Options for main" }).click();
   await page.getByRole("menuitem", { name: "Rename" }).click();
   const rename = page.getByRole("dialog", { name: "Rename thread" });
-  const byModel = rename.getByRole("checkbox", { name: "Let the model name it" });
+  const byModel = rename.getByRole("checkbox", { name: "Auto-generate title" });
   await expect(byModel).toBeChecked();
   await expect(rename.getByLabel("Name", { exact: true })).toBeDisabled();
   await rename.getByRole("button", { name: "Rename", exact: true }).click();
-  await expect(rename.getByRole("alert")).toHaveText("There's nothing in this thread to name it from yet.");
+  await expect(rename.getByRole("alert")).toHaveText("Thread has no messages to generate a title from.");
   await byModel.uncheck();
   await expect(rename.getByLabel("Name", { exact: true })).toBeFocused();
   await rename.getByLabel("Name", { exact: true }).fill("Everyday");
@@ -471,7 +471,7 @@ test("a thread's menu in the sidebar renames, pins and archives it without openi
   await threads.getByRole("button", { name: "Everyday", exact: true }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Archive" }).click();
   const everyday = page.getByRole("dialog", { name: "Archive “Everyday”?" });
-  await expect(everyday).toContainText("The thread moves to Archived. plover no longer sees it");
+  await expect(everyday).toContainText("This thread will move to Archived. plover will no longer see it");
   await everyday.getByRole("button", { name: "Archive", exact: true }).click();
   await expect(everyday).toBeHidden();
   await expect(threads.locator(".thread-row .sidebar-name")).toHaveText(["later"]);
@@ -479,7 +479,7 @@ test("a thread's menu in the sidebar renames, pins and archives it without openi
 
   await threads.getByRole("button", { name: "later", exact: true }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Rename" }).click();
-  await expect(rename.getByRole("checkbox", { name: "Let the model name it" })).toBeChecked();
+  await expect(rename.getByRole("checkbox", { name: "Auto-generate title" })).toBeChecked();
   await expect(rename.getByLabel("Name", { exact: true })).toHaveValue("later");
   await expect(rename.getByRole("button", { name: "Rename", exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
@@ -742,7 +742,7 @@ async function expectOfferInsideNote(note: Locator): Promise<void> {
     if (box === null) throw new Error("a part of the note is not on the page");
     return { left: box.x, right: box.x + box.width, top: box.y, bottom: box.y + box.height };
   };
-  const [around, words, offer] = await Promise.all([edges(note), edges(note.locator(".prose")), edges(note.getByRole("button", { name: "Continue the reply" }))]);
+  const [around, words, offer] = await Promise.all([edges(note), edges(note.locator(".prose")), edges(note.getByRole("button", { name: "Continue response" }))]);
   expect(await note.evaluate((part: Sized) => part.scrollWidth - part.clientWidth)).toBe(0);
   expect(offer.left).toBeGreaterThanOrEqual(around.left);
   expect(offer.right).toBeLessThanOrEqual(around.right);
@@ -755,7 +755,7 @@ test("a reply cut short by a restart says so in its thread and carries on at a c
   await signIn(page);
   await createCharacter(page, "stray");
   const note = page.locator("div.system-note").filter({ hasText: INTERRUPTED_REPLY_NOTE });
-  const offer = note.getByRole("button", { name: "Continue the reply" });
+  const offer = note.getByRole("button", { name: "Continue response" });
   await expect(offer).toBeEnabled();
   await expectOfferInsideNote(note);
 
@@ -814,7 +814,7 @@ test("a reply stays one row from its first frame to its saved message when the e
     await expect(page.getByText(text, { exact: true })).toHaveCount(1);
   };
 
-  await answer(() => page.getByRole("button", { name: "Continue the reply" }).click(), "Answer 1: ", 1);
+  await answer(() => page.getByRole("button", { name: "Continue response" }).click(), "Answer 1: ", 1);
   const box = page.getByLabel("Message", { exact: true });
   await answer(async () => { await box.fill("A plain question"); await box.press("Enter"); }, "Answer 2: A plain question", 2);
   await answer(async () => { await box.fill("Run the tool loop fixture"); await box.press("Enter"); }, "Found both notes.", 3);

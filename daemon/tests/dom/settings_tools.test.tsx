@@ -46,7 +46,7 @@ describe("the tools page", () => {
     const view = await page();
     const told = view.host.querySelector<HTMLDetailsElement>(".tool-runner details.tool-description");
     expect([told?.open, told?.querySelector("summary")?.textContent, [...told?.querySelectorAll(".prose-readout p") ?? []].map((paragraph) => paragraph.textContent), told?.querySelector("strong")?.textContent]).toEqual([
-      false, "What the character is told about it", ["Edits files with a patch.", "Use one patch for related changes."], "one",
+      false, "Tool description", ["Edits files with a patch.", "Use one patch for related changes."], "one",
     ]);
     expect(view.host.querySelector(".tool-runner .setting-description"), "an enabled tool says nothing more").toBeNull();
   });
@@ -55,10 +55,10 @@ describe("the tools page", () => {
     const before = app.socket().sent.length;
     serve(() => listing([["zeta", true], ["alpha", false], ["beta", true], ["delta", false]], ["mcp__web__fetch"]), (tool) => definition(tool));
     const none = await page(null);
-    expect(none.host.textContent).toBe("Choose a character in the sidebar first; these settings belong to a character.");
+    expect(none.host.textContent).toBe("Select a character in the sidebar to view these settings.");
     expect(app.sent(before).map((request) => request["name"])).not.toContain("tools");
     const view = await page();
-    expect(view.host.querySelector(".settings-description")?.textContent).toBe("Run one of ada’s tools by hand, as the character would. Results aren’t added to the conversation.");
+    expect(view.host.querySelector(".settings-description")?.textContent).toBe("Manually invoke ada’s tools for testing. Output is not added to the conversation.");
     const select = view.host.querySelector<HTMLSelectElement>("select[aria-label=Tool]");
     expect([...view.host.querySelectorAll("select[aria-label=Tool] option")].map((option) => option.getAttribute("value"))).toEqual(["beta", "zeta", "alpha", "delta", "mcp__web__fetch"]);
     expect([select?.value, described(view.host)]).toEqual(["beta", "What beta does."]);
@@ -77,7 +77,7 @@ describe("the tools page", () => {
     expect(failing.host.querySelector("[role=alert]")?.textContent).toBe("no tools here");
     serve(() => listing([]), (tool) => definition(tool));
     const empty = await page();
-    expect([empty.host.querySelector(".settings-empty")?.textContent, empty.host.querySelector(".tool-runner")]).toEqual(["No tools are available.", null]);
+    expect([empty.host.querySelector(".settings-empty")?.textContent, empty.host.querySelector(".tool-runner")]).toEqual(["No tools available.", null]);
   });
 
   test("a tool runs only once it is described, which says when it is not enabled or why it could not be read", async () => {
@@ -177,14 +177,14 @@ describe("the tools page", () => {
     };
     const ms = (1234).toLocaleString();
     expect(await outcome()).toEqual({
-      status: ["status-text ok", `Finished in ${ms} ms · output truncated to ${(5000).toLocaleString()} characters`], output: "the file",
+      status: ["status-text ok", `Completed in ${ms} ms · output truncated to ${(5000).toLocaleString()} characters`], output: "the file",
       pictures: [[`data:image/png;base64,${PNG}`, "a.png"], [`data:image/png;base64,${PNG}`, "Cat"]],
       details: [["Raw result", "{\"raw\":true}"]],
     });
     expect(await outcome()).toEqual({
       status: ["status-text bad", `Failed in ${ms} ms`], output: "(no output)", pictures: [[`data:image/png;base64,${PNG}`, "only.png"]], details: [],
     });
-    expect(await outcome()).toEqual({ status: ["status-text bad", `Rejected before running in ${ms} ms`], output: "the file", pictures: null, details: [] });
-    expect(await outcome()).toEqual({ status: ["status-text ok", `Finished in ${ms} ms`], output: "plain", pictures: null, details: [] });
+    expect(await outcome()).toEqual({ status: ["status-text bad", `Rejected in ${ms} ms`], output: "the file", pictures: null, details: [] });
+    expect(await outcome()).toEqual({ status: ["status-text ok", `Completed in ${ms} ms`], output: "plain", pictures: null, details: [] });
   });
 });

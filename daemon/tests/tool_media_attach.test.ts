@@ -66,7 +66,7 @@ test("a picture kept in the cache is sent to the user's screen, and its result s
   const sent = frames.find((frame) => frame.type === "send_image");
   expect(sent).toMatchObject({ type: "send_image", rid: "r1", caption: "the lamp", data: PNG });
   const path = (sent as { path: string }).path;
-  expect(shape).toEqual([`looked\n[the lamp attached; its file is ${path}]`, "image"]);
+  expect(shape).toEqual([`looked\n[the lamp attached; saved at ${path}]`, "image"]);
   expect(run.pictures.map(({ path: kept, caption, sha256 }) => [kept, caption, /^[0-9a-f]{64}$/.test(sha256 ?? "")])).toEqual([[path, "the lamp", true]]);
   expect((await world([picture("the lamp")], { cache: true })).frames.find((frame) => frame.type === "send_image")).not.toHaveProperty("rid");
 });
@@ -75,7 +75,7 @@ test("at most twenty pictures go to the model in one result, and the rest are na
   const many = Array.from({ length: 21 }, (_, n) => picture(`shot ${String(n + 1)}`));
   const { shape, images } = await world(many, { cache: true });
   expect(shape.filter((part) => part === "image")).toHaveLength(20);
-  expect(shape[0]).toStartWith("looked\n[shot 21 not sent to the model: at most 20 images and 5242880 bytes of prepared image data are sent per tool result]\n[shot 1 attached");
+  expect(shape[0]).toStartWith("looked\n[shot 21 omitted: exceeds per-result limit (20 images, 5242880 bytes)]\n[shot 1 attached");
   expect(images).toHaveLength(21);
 });
 
@@ -85,36 +85,36 @@ test("pictures go to the model until their prepared bytes reach the limit, the l
   expect(exact.shape.filter((part) => part === "image")).toHaveLength(2);
   const over = await world([picture("one"), picture("two"), picture("three")], { maxBytes: bytes * 2 - 1, cache: true });
   expect(over.shape.filter((part) => part === "image")).toHaveLength(1);
-  expect(over.shape[0]).toStartWith(`looked\n[two, three not sent to the model: at most 20 images and ${String(bytes * 2 - 1)} bytes of prepared image data are sent per tool result]\n[one attached`);
+  expect(over.shape[0]).toStartWith(`looked\n[two, three omitted: exceeds per-result limit (20 images, ${String(bytes * 2 - 1)} bytes)]\n[one attached`);
   const full = await world([picture("one"), picture("odd", { mime_type: "image/x-unknown" })], { maxBytes: bytes, cache: true });
   expect(full.run.isError).toBe(false);
-  expect(full.shape[0]).toStartWith(`looked\n[odd not sent to the model: at most 20 images and ${String(bytes)} bytes of prepared image data are sent per tool result]\n[one attached`);
+  expect(full.shape[0]).toStartWith(`looked\n[odd omitted: exceeds per-result limit (20 images, ${String(bytes)} bytes)]\n[one attached`);
 });
 
 test("pictures switched off for a tool are all named as not sent, and say so", async () => {
   const { shape } = await world([picture("one"), picture("two")], { maxBytes: 0, cache: true });
-  expect(shape).toEqual(["looked\n[one, two not sent to the model: inline images are disabled for this tool]"]);
+  expect(shape).toEqual(["looked\n[one, two omitted: inline images disabled]"]);
 });
 
 test("a picture that can't be prepared makes the result an error and says why, and one placed in the text goes where it was", async () => {
   const broken = await world([picture("a drawing", { mime_type: "image/x-unknown" })], { cache: true });
   expect(broken.run.isError).toBe(true);
-  expect(broken.shape).toEqual(["looked\n[a drawing not sent to the model: image/x-unknown is not a supported format]"]);
+  expect(broken.shape).toEqual(["looked\n[a drawing not sent: image/x-unknown is not a supported format]"]);
   const placed = await world([picture("the map", { at: 4 })], { value: "see:\nthe map above", cache: true });
   expect(placed.shape.slice(1)).toEqual(["image", "\nthe map above"]);
-  expect(placed.shape[0]).toStartWith("see:\n[the map attached; its file is ");
+  expect(placed.shape[0]).toStartWith("see:\n[the map attached; saved at ");
 });
 
 test("a picture held back without a copy saved says both, and is still offered to the user's screen, however it was held back", async () => {
   const unsaved = (label: string) => `[${label}: a separate media copy could not be saved]`;
   const off = await world([picture("one")], { maxBytes: 0 });
-  expect(off.shape).toEqual([`looked\n${unsaved("one")}\n[one not sent to the model: inline images are disabled for this tool]`]);
+  expect(off.shape).toEqual([`looked\n${unsaved("one")}\n[one omitted: inline images disabled]`]);
   expect(off.images.map((image) => image.caption)).toEqual(["one"]);
   const over = await world([picture("one")], { maxBytes: 1 });
-  expect(over.shape).toEqual([`looked\n${unsaved("one")}\n[one not sent to the model: at most 20 images and 1 bytes of prepared image data are sent per tool result]`]);
+  expect(over.shape).toEqual([`looked\n${unsaved("one")}\n[one omitted: exceeds per-result limit (20 images, 1 bytes)]`]);
   expect(over.images.map((image) => image.caption)).toEqual(["one"]);
   const broken = await world([picture("odd", { mime_type: "image/x-unknown" })]);
-  expect(broken.shape).toEqual([`looked\n${unsaved("odd")}\n[odd not sent to the model: image/x-unknown is not a supported format]`]);
+  expect(broken.shape).toEqual([`looked\n${unsaved("odd")}\n[odd not sent: image/x-unknown is not a supported format]`]);
   expect(broken.images.map((image) => image.caption)).toEqual(["odd"]);
 });
 
@@ -126,7 +126,7 @@ test("a picture read made smaller before it reached the model says so, even when
   const ctx: ToolContext = { texts: new Texts(), userName: "eve", characterName: "ada", workspaceDir, characterDataDir: root, conversationDir: root, historyDbPath: join(root, "h.db"), configDir: root };
   const exec: ToolExecution = { ctx, sendDirect: () => {}, limits: { timeout_ms: 0, max_result_chars: 0 }, now: () => "2026-11-24T00:00:00Z", newMessageId: () => "m_1" };
   const run = await runToolUse({ id: "t1", name: "read", input: { file_path: "padded.png" } }, exec);
-  expect(run.output).toContain(`[${join(workspaceDir, "padded.png")}: reduced from 40×40 PNG`);
+  expect(run.output).toContain(`[${join(workspaceDir, "padded.png")}: resized from 40×40 PNG`);
 });
 
 test("pictures placed in the text go in order of where they were placed, whatever order they came in", async () => {
@@ -137,7 +137,7 @@ test("pictures placed in the text go in order of where they were placed, whateve
 
 test("a picture placed at the very end of the text goes there, and one placed past it goes after everything else said", async () => {
   const odd = picture("odd", { mime_type: "image/x-unknown" });
-  const notes = "[odd: a separate media copy could not be saved]\n[odd not sent to the model: image/x-unknown is not a supported format]";
+  const notes = "[odd: a separate media copy could not be saved]\n[odd not sent: image/x-unknown is not a supported format]";
   const sent = "[map: a separate media copy could not be saved]\n[map attached]";
   expect((await world([picture("map", { at: 3 }), odd], { value: "see" })).shape).toEqual([`see\n${sent}`, "image", notes]);
   expect((await world([picture("map", { at: 4 }), odd], { value: "see" })).shape).toEqual([`see\n${notes}\n${sent}`, "image"]);
@@ -184,7 +184,7 @@ test("under an image ceiling, a picture larger than it goes first as a preview w
   expect(capped.sent[0]?.[1]).toBeLessThanOrEqual(9_000);
   expect(capped.sent[1]).toEqual(["image/png", base64Bytes(data)]);
   expect(capped.shape.slice(0, 2)).toEqual(["looked\n[big: a separate media copy could not be saved]\n[big attached]", "image"]);
-  expect(capped.shape[2]).toMatch(/^\[big is sent twice: first as a small preview, \d+×\d+ JPEG, then as the picture itself, 200×200 PNG\. Each picture in this result is saved to a file, and the files are named in the same order as the pictures: open the picture itself with read_file to see it in detail\.\]$/);
+  expect(capped.shape[2]).toMatch(/^\[big: preview \d+×\d+ JPEG shown inline; full image 200×200 PNG saved to file \(open with read_file for full detail\)\]$/);
   expect(capped.shape.slice(3)).toEqual(["image"]);
   const png = { ...defaultImagesConfig(), mcp: { ...defaultImagesConfig().mcp, format: "png" as const } };
   const kept = await world([big], { imageCeiling: 9_000, images: png });
@@ -214,6 +214,6 @@ test("under an image ceiling, a picture read goes as a preview and as itself, cu
   const run = await withResultCeiling(9_000, () => runToolUse({ id: "t1", name: "read", input: { file_path: "noise.png" } }, exec), "bytes", 9_000);
   const content = (run.block as Extract<ContentBlock, { type: "tool_result" }>).content as ContentBlock[];
   expect(content.map((block) => block.type === "image" ? block.source.media_type : block.type)).toEqual(["text", "image/webp", "text", "image/webp"]);
-  expect(run.output).toContain(`[${join(workspaceDir, "noise.png")} is sent twice: first as a small preview, `);
-  expect(run.output).toContain(", then as the picture itself, 200×200 WebP.");
+  expect(run.output).toContain(`[${join(workspaceDir, "noise.png")}: preview `);
+  expect(run.output).toContain(" shown inline; full image 200×200 WebP saved to file");
 });

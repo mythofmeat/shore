@@ -104,9 +104,9 @@ describe("running an operation", () => {
     const b = await bare();
     expect(await refusal(() => runRegisteredOperation("list_threads", { session: b.session, deps: b.deps }, {}))).toEqual(["invalid_request", "This operation requires a character"]);
     expect(await refusal(() => runRegisteredOperation("usage", { session: b.session, deps: b.deps }, {})))
-      .toEqual(["internal_error", "provider error: usage reports need a ledger on disk; this client has none configured"]);
+      .toEqual(["internal_error", "Usage reports require a configured usage ledger"]);
     expect(await refusal(() => runRegisteredOperation("all_threads", { session: b.session, deps: b.deps }, {})))
-      .toEqual(["internal_error", "thread commands need a character registry, and this one has none"]);
+      .toEqual(["internal_error", "Thread commands require a character registry"]);
     expect(await refusal(() => runRegisteredOperation("export_character", { session: b.session, deps: b.deps }, { character: "ada" })))
       .toEqual(["internal_error", "export_character is not available in this build"]);
   });

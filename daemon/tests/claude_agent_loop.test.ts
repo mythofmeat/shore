@@ -151,7 +151,7 @@ describe("the tool budget", () => {
     );
     expect(tools.dispatched).toHaveLength(1);
     expect(agent.toolOutcomes[1]?.allowed).toBe(false);
-    expect(agent.toolOutcomes[1]?.denial).toContain("tool budget");
+    expect(agent.toolOutcomes[1]?.denial).toContain("Tool call limit reached");
     expect(done(events)).toMatchObject({ content: "what I have is enough", finish_reason: "end_turn" });
     expect(tools.recorded.map((entry) => entry.role)).toEqual(["assistant", "user", "assistant"]);
     expect(tools.finishedTurns).toHaveLength(3);
@@ -259,7 +259,7 @@ describe("Claude Code's own Bash and Read", () => {
       { blocks: [{ kind: "text", text: "Enough." }] },
     ] }, tools, request({ tools: SHELL_TOOLS, max_tool_rounds: 1 }));
     expect(tools.began.map((use) => use.name)).toEqual(["bash"]);
-    expect(agent.toolOutcomes[1]).toMatchObject({ name: "Read", allowed: false, denial: expect.stringContaining("tool budget") as string });
+    expect(agent.toolOutcomes[1]).toMatchObject({ name: "Read", allowed: false, denial: expect.stringContaining("Tool call limit reached") as string });
   });
 
   test("are left to Shore's server for a tool phase that can't hand them over", async () => {

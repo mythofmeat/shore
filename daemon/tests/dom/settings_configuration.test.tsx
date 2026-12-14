@@ -82,7 +82,7 @@ describe("the configuration page", () => {
   test("groups the settable settings by their first part and shows each value, what it does, its tags and a default that differs", async () => {
     serve();
     const view = await page();
-    expect(view.host.querySelector(":scope > .settings-description")?.textContent).toBe("The daemon’s configuration file, as it applies to ada. Tables such as providers and budgets are edited in the file itself.");
+    expect(view.host.querySelector(":scope > .settings-description")?.textContent).toBe("Daemon configuration as applied to ada. Tables such as providers and budgets must be edited directly in config.toml.");
     expect(groups(view.host)).toEqual([["model1", false], ["chat3", false], ["api3", false], ["lists2", false], ["misc7", false]]);
     expect(view.host.querySelector(".config-group summary .mono")?.textContent).toBe("model");
     expect(rows(view.host)).toEqual([
@@ -112,7 +112,7 @@ describe("the configuration page", () => {
     expect(row(view.host, "model").querySelector(".config-value .muted")?.textContent).toBe(" · default haiku");
     expect([view.host.querySelector(".config-search svg")?.getAttribute("width"), view.host.querySelector(".config-group summary svg")?.getAttribute("width"), view.host.querySelector(".config-group summary svg")?.getAttribute("class")]).toEqual(["16", "14", "config-chevron"]);
     const unnamed = await page(null);
-    expect(unnamed.host.querySelector(":scope > .settings-description")?.textContent).toContain("as it applies to the current character.");
+    expect(unnamed.host.querySelector(":scope > .settings-description")?.textContent).toContain("as applied to the current character.");
   });
 
   test("searches settings by key, opening the groups that match, and says when none do", async () => {
@@ -182,7 +182,7 @@ describe("the configuration page", () => {
       { key: "chat.max_tokens", value: "2048" }, { key: "api.key", value: "sk-2" }, { key: "chat.stream", value: "false" }, { key: "chat.temperature", value: "0.7" },
     ]);
     expect(toasts()).toEqual([
-      ["Saved chat.max_tokens. Restart the daemon to apply it.", "info"], ["Saved, but a browser preference overrides it", "info"], ["Saved chat.stream", "info"], ["Saved chat.temperature", "info"],
+      ["Saved chat.max_tokens. Restart the daemon to apply.", "info"], ["Saved, but overridden by a browser preference", "info"], ["Saved chat.stream", "info"], ["Saved chat.temperature", "info"],
       ["Enter a value before saving", "error"],
     ]);
   });
@@ -216,24 +216,24 @@ describe("the configuration page", () => {
     await click(button(view.host, "Check configuration"));
     await settle();
     const box = () => maintenance?.querySelector(".notice-box");
-    expect([box()?.className, box()?.querySelector(".setting-label svg")?.outerHTML === tick, box()?.querySelector(".setting-label")?.textContent]).toEqual(["notice-box ", true, " The configuration is valid."]);
+    expect([box()?.className, box()?.querySelector(".setting-label svg")?.outerHTML === tick, box()?.querySelector(".setting-label")?.textContent]).toEqual(["notice-box ", true, " Configuration is valid."]);
     expect([...box()?.querySelectorAll(".setting-description") ?? []].map((line) => line.textContent)).toEqual(["Warning: slow disk", "Note: 3 models"]);
     expect([...box()?.querySelectorAll(".kv-row") ?? []].map((line) => [line.querySelector("dt")?.textContent, line.querySelector("dd")?.textContent, line.querySelector("dd")?.className])).toEqual([
       ["Config folder", "/cfg", "mono"], ["Data folder", "/data", "mono"], ["Cache folder", "/cache", "mono"], ["Chat models / providers", "3 / 2", ""],
     ]);
     await click(button(view.host, "Check configuration"));
     await settle();
-    expect([box()?.className, box()?.querySelector(".setting-label svg")?.outerHTML === warn, box()?.querySelector(".setting-label")?.textContent, box()?.querySelectorAll(".setting-description").length]).toEqual(["notice-box bad", true, " The configuration has problems.", 0]);
+    expect([box()?.className, box()?.querySelector(".setting-label svg")?.outerHTML === warn, box()?.querySelector(".setting-label")?.textContent, box()?.querySelectorAll(".setting-description").length]).toEqual(["notice-box bad", true, " Configuration has errors.", 0]);
     const before = app.socket().sent.length;
     await click(button(view.host, "Reload from disk…"));
     await settle();
     const notice = () => maintenance?.querySelectorAll(".notice-box")[1];
     expect([...notice()?.querySelectorAll("p") ?? []].map((line) => line.textContent)).toEqual([
-      "Reloading would pick up the files below.", "/cfg/config.toml", "Changed prompt files: SOUL.md, TOOLS.md", "Needs a daemon restart: port",
+      "Preview of changes from disk:", "/cfg/config.toml", "Changed prompt files: SOUL.md, TOOLS.md", "Daemon restart required: port",
     ]);
     await click(button(view.host, "Apply and refresh prompts"));
     await settle();
-    expect([...notice()?.querySelectorAll("p") ?? []].map((line) => line.textContent)).toEqual(["Reloaded the configuration from disk.", "/cfg/config.toml", "No prompt files changed."]);
+    expect([...notice()?.querySelectorAll("p") ?? []].map((line) => line.textContent)).toEqual(["Configuration reloaded from disk.", "/cfg/config.toml", "No prompt files changed."]);
     expect([notice()?.querySelector("button"), configReads(before), toasts()]).toEqual([null, 1, [["Configuration reloaded", "info"]]]);
     await click(button(view.host, "Reload from disk…"));
     await settle();
@@ -259,7 +259,7 @@ describe("the configuration page", () => {
     serve();
     const view = await page();
     const access = section(view.host, "Tool access");
-    expect(access?.querySelector(".settings-section-head .settings-description")?.textContent).toBe("Which tools the character can use.");
+    expect(access?.querySelector(".settings-section-head .settings-description")?.textContent).toBe("Tools enabled for this character.");
     expect([...access?.querySelectorAll("tbody tr") ?? []].map((line) => [...line.querySelectorAll("td")].map((cell) => [cell.textContent, cell.className]))).toEqual([
       [["read", "mono"], ["Yes", ""]], [["write", "mono"], ["No", ""]],
     ]);

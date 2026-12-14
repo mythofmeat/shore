@@ -1,1 +1,1 @@
-{{#if files}}its files are now {{files}}{{else}}it has no files now{{/if}}
+{{#if files}}files: {{files}}{{else}}files cleared{{/if}}

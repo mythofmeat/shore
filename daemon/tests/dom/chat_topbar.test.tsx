@@ -100,8 +100,8 @@ test("an archived thread opens to read, with a notice that unarchives it, a note
   const view = await chat(await chrome({ thread: "side", threads: [HOME, archived] }));
   const notice = () => view.host.querySelector(".banner[role=status]");
   expect([notice()?.textContent, view.host.querySelector(".composer-note")?.textContent, view.host.querySelector("textarea, .cm-editor")]).toEqual([
-    "Archived. ada doesn't see this thread, and nothing more can be written here until it is unarchived.Unarchive",
-    "This thread is archived, to read. Unarchive it to write to ada here.",
+    "This thread is archived. ada cannot see it, and it is read-only until unarchived.Unarchive",
+    "This thread is archived and read-only. Unarchive it to send messages to ada.",
     null,
   ]);
   const labels = (await view.menu()).map(([label, disabled, danger]) => [label, disabled, danger]);
@@ -121,7 +121,7 @@ test("an archived thread opens to read, with a notice that unarchives it, a note
 test("a full thread asks to be compacted, unless it is archived and nothing can be written in it", async () => {
   app.answer((request) => request["name"] === "context_use" ? { thread: "side", turns: 12, message_tokens: 120_000, message_budget: 108_000, room: "none" } : undefined);
   const view = await chat(await chrome({ thread: "side" }));
-  const asks = () => [...view.host.querySelectorAll(".banner")].filter((banner) => /This thread is full/.test(banner.textContent ?? "")).length;
+  const asks = () => [...view.host.querySelectorAll(".banner")].filter((banner) => /Context is full/.test(banner.textContent ?? "")).length;
   expect(asks()).toBe(1);
   await view.rerender(await chrome({ thread: "side", threads: [HOME, { ...SIDE, archived: "2026-11-27T10:00:00Z" }] }));
   expect(asks()).toBe(0);
@@ -215,7 +215,7 @@ test("a dialog asked for from elsewhere opens over the chat, closes when the thr
   await view.rerender(await chrome({ thread: "side" }));
   expect(title()).toBeUndefined();
   await acting(() => { openConversationDialog("compact"); });
-  expect(title()).toBe("Compact this thread");
+  expect(title()).toBe("Compact thread");
   await view.rerender(await chrome({ character: "bo", thread: "side" }));
   expect(title()).toBeUndefined();
 
@@ -242,12 +242,12 @@ test("on a phone the topbar leaves the context and usage chips out", async () =>
 test("the context chip sits in the topbar, not over the message box, and opens the compact dialog with how full the thread is", async () => {
   app.answer((request) => request["name"] === "context_use" ? { thread: "side", turns: 3, message_tokens: 150, message_budget: 773_000, room: "enough" } : undefined);
   const view = await chat(await chrome({ thread: "side" }));
-  const chip = view.host.querySelector<HTMLButtonElement>(".topbar button[title$='Compact it…']");
-  expect([chip?.textContent, view.host.querySelectorAll("button[title$='Compact it…']").length]).toEqual(["Context 0%", 1]);
+  const chip = view.host.querySelector<HTMLButtonElement>(".topbar button[title$='Compact thread…']");
+  expect([chip?.textContent, view.host.querySelectorAll("button[title$='Compact thread…']").length]).toEqual(["Context 0%", 1]);
   await click(chip);
   await settle();
   const dialog = document.body.querySelector("dialog");
-  expect([dialog?.querySelector("h2")?.textContent, dialog?.querySelector(".context-limit")?.textContent]).toEqual(["Compact this thread", "Messages150 of 773k tokens"]);
+  expect([dialog?.querySelector("h2")?.textContent, dialog?.querySelector(".context-limit")?.textContent]).toEqual(["Compact thread", "Messages150 of 773k tokens"]);
 });
 
 test("with the sidebar closed the topbar offers to open it, as a menu on a phone, and marks unread messages in another thread only", async () => {
@@ -286,6 +286,6 @@ test("with no character open the chat asks for one to be chosen, or to be made w
     await view.unmount();
     return shown;
   };
-  expect(await empty([])).toEqual(["Shore", "No characters yet", "Make one with New character in the sidebar."]);
-  expect(await empty([{ name: "ada" }])).toEqual(["Shore", "Choose a character", "Pick a character from the menu at the top of the sidebar to open their threads."]);
+  expect(await empty([])).toEqual(["Shore", "No characters yet", "Create one using New character in the sidebar."]);
+  expect(await empty([{ name: "ada" }])).toEqual(["Shore", "Choose a character", "Select a character from the sidebar menu to view their threads."]);
 });

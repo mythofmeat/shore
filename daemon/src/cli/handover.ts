@@ -20,14 +20,14 @@ async function found(connection: Connection, terminal: Terminal, index: number |
 
 function nothing(index: number | undefined, compacted: boolean): string {
   if (index !== undefined) return `segment ${String(index)} has no handover`;
-  return compacted ? "this thread opens with no handover" : "this thread hasn't been compacted, so it has no handover";
+  return compacted ? "thread has no opening handover" : "thread has not been compacted yet";
 }
 
 async function save(invocation: Invocation, connection: Connection, index: number | undefined, value: string | null): Promise<void> {
   const { terminal } = invocation;
   const changed = await connection.operation("segments", { action: "handover", value, ...optional("index", index) }, terminal);
   if (flag(invocation, "json")) printJson(terminal, changed);
-  else terminal.out(value === null ? "Cleared the handover\n" : `Saved the handover${index === undefined ? "; it counts from the next message" : ""}\n`);
+  else terminal.out(value === null ? "Cleared handover\n" : `Saved handover${index === undefined ? " (active on next message)" : ""}\n`);
 }
 
 async function handover(invocation: Invocation): Promise<void> {
@@ -38,14 +38,14 @@ async function handover(invocation: Invocation): Promise<void> {
   if (flag(invocation, "clear")) return await save(invocation, connection, index, null);
   if (flag(invocation, "edit") && !terminal.inIsTerminal) {
     const typed = (await terminal.readInput()).trim();
-    if (typed === "") throw new Error("no text came in to save as the handover; --clear removes it");
+    if (typed === "") throw new Error("empty input; pass --clear to remove the handover");
     return await save(invocation, connection, index, typed);
   }
   const current = await found(connection, terminal, index);
   if (flag(invocation, "edit")) {
     if (!current.compacted) throw new Error(nothing(index, false));
     const edited = editedText(current.handover ?? "", await editText(chosenEditor(terminal.env), current.handover ?? ""));
-    if (edited === undefined) terminal.out("Left the handover as it was\n");
+    if (edited === undefined) terminal.out("Handover unchanged\n");
     else await save(invocation, connection, index, edited);
     return;
   }
@@ -56,14 +56,14 @@ async function handover(invocation: Invocation): Promise<void> {
 
 export const HANDOVER: CommandSpec = {
   name: "handover",
-  about: "Show or edit what a compacted thread opens with",
-  more: "Compacting a thread has its character write a handover, which the thread then opens with in place of the turns that were compacted.",
+  about: "Show, edit, or clear a thread's handover",
+  more: "Compacting a thread generates a handover summary that replaces archived turns at the start of the context.",
   examples: ["shore handover", "shore handover --edit", "shore handover --edit < handover.md", "shore handover --segment 2"],
   readsThread: true,
   options: [
-    { long: "edit", short: "e", help: "Change it in $EDITOR, or to the text piped in; the thread's next message uses the new one" },
-    { long: "clear", conflicts: ["edit"], help: "Remove it, so that the thread only says earlier turns aren't shown" },
-    { long: "segment", short: "s", value: "INDEX", help: "The handover written when this segment was compacted, instead of the one the thread opens with now", check: wholeNumber(U32_MAX), completes: "segments" },
+    { long: "edit", short: "e", help: "Edit in $EDITOR or read from standard input (active on next message)" },
+    { long: "clear", conflicts: ["edit"], help: "Remove the handover" },
+    { long: "segment", short: "s", value: "INDEX", help: "Show or edit the compaction handover for segment INDEX instead of the opening handover", check: wholeNumber(U32_MAX), completes: "segments" },
     { long: "json", help: "Output raw JSON" },
   ],
   run: handover,

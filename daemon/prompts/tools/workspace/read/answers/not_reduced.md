@@ -1,1 +1,1 @@
-{{path}}: image could not be reduced: {{error}}
+{{path}}: failed to resize image: {{error}}

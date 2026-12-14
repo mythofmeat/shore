@@ -1,1 +1,1 @@
-You have no alarm #{{id}}.
+Alarm #{{id}} not found.

@@ -80,7 +80,7 @@ describe("a keepalive ping sent now", () => {
     cached(w);
     expect(await keepalivePingNowCommand("ada", w.ctx)).toEqual({
       status: "warm", character: "ada", source: "cached_last_request", input_tokens: 7, cache_read_tokens: 900, cache_creation_tokens: 0,
-      note: "Read the cached prefix, which is what the keepalive exists to do.",
+      note: "Cache hit: refreshed the cached prefix.",
     });
   });
 
@@ -89,13 +89,13 @@ describe("a keepalive ping sent now", () => {
     cached(rewrote);
     expect(await keepalivePingNowCommand("ada", rewrote.ctx)).toMatchObject({
       status: "cold", cache_read_tokens: 0, cache_creation_tokens: 1,
-      note: "Read 0 and paid a write: this ping recreated the prefix at full price rather than refreshing it. The autonomous keepalive treats this as proof the prefix is gone and disarms.",
+      note: "Cache miss (0 cached tokens read; prefix recreated at full write cost). Autonomous keepalive treats this as an expired prefix and disarms.",
     });
     const missed = await world(() => answer(0, 0));
     cached(missed);
     expect(await keepalivePingNowCommand("ada", missed.ctx)).toMatchObject({
       status: "cold", cache_creation_tokens: 0,
-      note: "Read 0 cached tokens, and this provider itemises no write — the prefix is not in the cache, so the ping paid full input price for nothing. The autonomous keepalive disarms on this.",
+      note: "Cache miss (0 cached tokens read; provider does not report cache writes). The prefix is not cached, so autonomous keepalive disarms.",
     });
   });
 

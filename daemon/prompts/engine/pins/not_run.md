@@ -1,1 +1,1 @@
-(It couldn't be run: {{error}}.)
+(Failed to run: {{error}}.)

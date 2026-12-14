@@ -38,11 +38,11 @@ describe("shore handover", () => {
       const ran = await daemon.run(["handover", ...more], { inTerminal: true }, { EDITOR: "echo changed >" });
       return [ran.code, ran.stdout, ran.stderr];
     };
-    expect(await failed(answering(null))).toEqual([1, "", "error: this thread hasn't been compacted, so it has no handover\n"]);
-    expect(await failed(answering(null, true))).toEqual([1, "", "error: this thread opens with no handover\n"]);
+    expect(await failed(answering(null))).toEqual([1, "", "error: thread has not been compacted yet\n"]);
+    expect(await failed(answering(null, true))).toEqual([1, "", "error: thread has no opening handover\n"]);
     expect(await failed(answering(null), "-s", "2")).toEqual([1, "", "error: segment 2 has no handover\n"]);
     const never = answering(null);
-    expect(await failed(never, "--edit")).toEqual([1, "", "error: this thread hasn't been compacted, so it has no handover\n"]);
+    expect(await failed(never, "--edit")).toEqual([1, "", "error: thread has not been compacted yet\n"]);
     expect(sent(never)).toEqual([["log", { turns: 1 }]]);
     expect(JSON.parse((await answering(null).run(["handover", "--json"])).stdout)).toEqual({ index: null, handover: null });
   });
@@ -50,25 +50,25 @@ describe("shore handover", () => {
   test("--edit opens it in the editor and saves what changed, starts from nothing where there is none, and leaves it alone unchanged", async () => {
     const edits = async (daemon: StandIn, editor: string, ...more: string[]) => (await daemon.run(["handover", "--edit", ...more], { inTerminal: true }, { EDITOR: editor })).stdout;
     const lit = answering("The lamp is lit.");
-    expect(await edits(lit, "sed -i s/lit/out/")).toBe("Saved the handover; it counts from the next message\n");
-    expect(await edits(lit, "sed -i s/lit/out/", "--segment", "2")).toBe("Saved the handover\n");
-    expect(await edits(lit, "true")).toBe("Left the handover as it was\n");
+    expect(await edits(lit, "sed -i s/lit/out/")).toBe("Saved handover (active on next message)\n");
+    expect(await edits(lit, "sed -i s/lit/out/", "--segment", "2")).toBe("Saved handover\n");
+    expect(await edits(lit, "true")).toBe("Handover unchanged\n");
     expect(sent(lit)).toEqual([
       ["log", { turns: 1 }], ["segments", { action: "handover", value: "The lamp is out." }],
       ["segments", { action: "show", index: 2 }], ["segments", { action: "handover", value: "The lamp is out.", index: 2 }],
       ["log", { turns: 1 }],
     ]);
     const bare = answering(null, true);
-    expect(await edits(bare, "echo It is dark. >")).toBe("Saved the handover; it counts from the next message\n");
+    expect(await edits(bare, "echo It is dark. >")).toBe("Saved handover (active on next message)\n");
     expect(sent(bare).at(-1)).toEqual(["segments", { action: "handover", value: "It is dark." }]);
   });
 
   test("--edit takes piped text without reading the old one, and refuses to save nothing; --clear removes it", async () => {
     const daemon = answering("The lamp is lit.");
-    expect((await daemon.run(["handover", "--edit"], { input: "\n It is dark. \n" })).stdout).toBe("Saved the handover; it counts from the next message\n");
+    expect((await daemon.run(["handover", "--edit"], { input: "\n It is dark. \n" })).stdout).toBe("Saved handover (active on next message)\n");
     const empty = await daemon.run(["handover", "--edit"], { input: " \n" });
-    expect([empty.code, empty.stderr]).toEqual([1, "error: no text came in to save as the handover; --clear removes it\n"]);
-    expect((await daemon.run(["handover", "--clear"])).stdout).toBe("Cleared the handover\n");
+    expect([empty.code, empty.stderr]).toEqual([1, "error: empty input; pass --clear to remove the handover\n"]);
+    expect((await daemon.run(["handover", "--clear"])).stdout).toBe("Cleared handover\n");
     expect(JSON.parse((await daemon.run(["handover", "--clear", "-s", "2", "--json"])).stdout)).toMatchObject({ index: 2, handover: null });
     expect(sent(daemon)).toEqual([["segments", { action: "handover", value: "It is dark." }], ["segments", { action: "handover", value: null }], ["segments", { action: "handover", value: null, index: 2 }]]);
     expect((await daemon.run(["handover", "--clear", "--edit"])).code).toBe(2);

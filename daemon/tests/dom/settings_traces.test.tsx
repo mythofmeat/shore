@@ -49,9 +49,9 @@ describe("the traces page", () => {
     const before = app.socket().sent.length;
     app.answer((request) => request["name"] === "list_threads" || request["name"] === "discover_operations" || request["name"] === "list_characters" ? undefined : HOLD);
     const none = await traces(null);
-    expect([none.host.textContent, asked(before)]).toEqual(["Choose a character in the sidebar first; these settings belong to a character.", []]);
+    expect([none.host.textContent, asked(before)]).toEqual(["Select a character in the sidebar to view these settings.", []]);
     const view = await traces();
-    expect(view.host.querySelector(":scope > .settings-description")?.textContent).toBe("Stored diagnostics for ada: model calls, the thread log and errors.");
+    expect(view.host.querySelector(":scope > .settings-description")?.textContent).toBe("Stored diagnostics for ada: model calls, thread log, and errors.");
     const names = ["Model calls", "Thread log", "Errors"];
     expect([...view.host.querySelectorAll("[role=tab]")].map((item) => item.textContent)).toEqual(names);
     const selected = () => names.map((name) => button(view.host, name).getAttribute("aria-selected"));
@@ -80,10 +80,10 @@ describe("the traces page", () => {
     const before = app.socket().sent.length;
     const view = await traces();
     const count = view.host.querySelector("select[aria-label='Entries to show']");
-    const kind = view.host.querySelector("select[aria-label='For']");
+    const kind = view.host.querySelector("select[aria-label='Call type']");
     expect([options(count), (count as HTMLSelectElement | null)?.value]).toEqual([[["10", "Last 10"], ["25", "Last 25"], ["50", "Last 50"], ["100", "Last 100"]], "25"]);
-    expect(options(kind)).toEqual([["", "Every kind of call"], ["message", "Reply"], ["wake", "Wake"], ["compaction", "Compaction"], ["keepalive", "Cache keepalive"]]);
-    expect([...view.host.querySelectorAll("thead th")].map((cell) => [cell.textContent, cell.className])).toEqual([["#", "number"], ["When", ""], ["For", ""], ["Model", ""], ["In", "number"], ["Out", "number"], ["ms", "number"], ["Result", ""]]);
+    expect(options(kind)).toEqual([["", "All call types"], ["message", "Reply"], ["wake", "Wake"], ["compaction", "Compaction"], ["keepalive", "Cache keepalive"]]);
+    expect([...view.host.querySelectorAll("thead th")].map((cell) => [cell.textContent, cell.className])).toEqual([["#", "number"], ["Time", ""], ["Type", ""], ["Model", ""], ["In", "number"], ["Out", "number"], ["ms", "number"], ["Result", ""]]);
     const n = (value: number) => [value.toLocaleString(), "number"];
     expect(cells(view.host)).toEqual([
       [n(7), time(DAY), "Reply", ["opus", "mono"], n(1200), n(34), n(2500), "end_turn"],
@@ -93,7 +93,7 @@ describe("the traces page", () => {
     expect([empty(view.host), [...view.host.querySelectorAll("tbody tr")].map((item) => [item.className, item.getAttribute("tabindex")])[0]]).toEqual([[], ["clickable", "0"]]);
     await type(count, "50");
     await settle();
-    expect(empty(view.host)).toEqual(["Call logging is off. Enable diagnostics.call_log in the configuration."]);
+    expect(empty(view.host)).toEqual(["Call logging is disabled. Enable diagnostics.call_log in configuration."]);
     await type(kind, "wake");
     await settle();
     expect([view.host.querySelector(".settings-empty [role=status]") !== null, view.host.querySelector("tbody")], "an answer that is not a listing shows nothing yet").toEqual([true, null]);
@@ -120,7 +120,7 @@ describe("the traces page", () => {
     await settle();
     const facts = () => [...dialog()?.querySelectorAll(".kv-row") ?? []].map((item) => [item.querySelector("dt")?.textContent, item.querySelector("dd")?.textContent, item.querySelector("dd")?.className]);
     expect(facts()).toEqual([
-      ["When", time(DAY), ""], ["Model", "anthropic:opus", "mono"], ["For", "Reply · end_turn", ""],
+      ["Time", time(DAY), ""], ["Model", "anthropic:opus", "mono"], ["Type", "Reply · end_turn", ""],
       ["Tokens", `${(1200).toLocaleString()} in · 34 out · 5 cache read · 6 cache write`, ""], ["Duration", `${(2500).toLocaleString()} ms`, ""],
     ]);
     const payloads = () => [...dialog()?.querySelectorAll("details.payload") ?? []].map((item) => [item.querySelector("summary")?.textContent, item.querySelector("pre")?.textContent]);
@@ -144,7 +144,7 @@ describe("the traces page", () => {
     await settle();
     expect([button(view.host, "Compare").disabled, button(view.host, "Reload").disabled]).toEqual([false, false]);
     expect(facts()).toEqual([
-      ["When", time(DAY), ""], ["Model", ":unknown", "mono"], ["For", "— · no finish reason", ""],
+      ["Time", time(DAY), ""], ["Model", ":unknown", "mono"], ["Type", "— · no finish reason", ""],
       ["Tokens", `${(1200).toLocaleString()} in · 34 out · 5 cache read · 6 cache write`, ""], ["Duration", "—", ""], ["Error", "rate limited", "form-error"],
     ]);
     const compared = dialog()?.querySelector(".rows.padded");
@@ -184,7 +184,7 @@ describe("the traces page", () => {
       [["5", "Last 5 turns"], ["10", "Last 10 turns"], ["25", "Last 25 turns"], ["50", "Last 50 turns"]], "10",
       [["", "All roles"], ["user", "You"], ["assistant", "Character"], ["system", "System"]],
     ]);
-    expect(view.host.querySelector(".settings-section .setting-description")?.textContent).toBe(`${(1234).toLocaleString()} turns in the current context.`);
+    expect(view.host.querySelector(".settings-section .setting-description")?.textContent).toBe(`${(1234).toLocaleString()} turns in current context.`);
     expect([...view.host.querySelectorAll(".segment-message")].map((item) => [item.querySelector(".setting-label")?.textContent, item.querySelector("strong")?.textContent ?? null])).toEqual([[`user · ${time(DAY)}`, "there"], [`assistant · ${time(DAY)}`, null]]);
     await type(turns, "25");
     await type(role, "assistant");
@@ -208,7 +208,7 @@ describe("the traces page", () => {
     const heads = () => [...view.host.querySelectorAll(".settings-section thead")].map((head) => head.textContent);
     const count = () => view.host.querySelector("select[aria-label='Entries to show']");
     await tab(view.host, "Errors");
-    expect([heads(), view.host.querySelector(".tool-label")?.textContent, empty(view.host)]).toEqual([["WhenTypeMessageContext", "WhenProviderModelFrom → toReason"], "API key fallbacks", []]);
+    expect([heads(), view.host.querySelector(".tool-label")?.textContent, empty(view.host)]).toEqual([["TimeTypeMessageContext", "TimeProviderModelFrom → toReason"], "API key fallbacks", []]);
     const tables = () => [...view.host.querySelectorAll(".settings-section .table-wrap")].map((wrap) => cells(wrap));
     expect(tables()).toEqual([
       [[time(DAY), "provider", "boom", ["turn 4", "mono"]]],

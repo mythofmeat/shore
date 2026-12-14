@@ -1,1 +1,1 @@
-{{path}}: {{type}}, {{bytes}} bytes; it could not be made into an MP3 this model takes, because ffmpeg is missing or could not decode it
+{{path}}: {{type}}, {{bytes}} bytes; failed to transcode to MP3 (ffmpeg missing or decode failed)

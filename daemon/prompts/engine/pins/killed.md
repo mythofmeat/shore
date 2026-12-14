@@ -1,1 +1,1 @@
-(It was killed before it finished.)
+(Killed before completion.)

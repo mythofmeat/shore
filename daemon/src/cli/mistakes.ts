@@ -15,8 +15,8 @@ function bareName(root: CommandSpec, words: readonly string[]): FlagProblem | un
   if (name === undefined || verb === undefined) return undefined;
   const parent = subcommand(root, command);
   if (parent === undefined || subcommand(parent, name) !== undefined) return undefined;
-  if (LISTING_VERBS.includes(name)) return { message: `\`shore ${command}\` has no \`${name}\`; on its own, it lists them`, lines: [`  shore ${command}`] };
-  const message = verb === "use" ? `select a name with \`shore ${command} use\`` : `the command comes before the name: \`shore ${command} ${verb}\``;
+  if (LISTING_VERBS.includes(name)) return { message: `\`shore ${command}\` has no \`${name}\` subcommand; run \`shore ${command}\` to list`, lines: [`  shore ${command}`] };
+  const message = verb === "use" ? `use \`shore ${command} use\` to select one` : `put the subcommand before the name: \`shore ${command} ${verb}\``;
   return { message, lines: [`  shore ${command} ${verb} ${name}`] };
 }
 

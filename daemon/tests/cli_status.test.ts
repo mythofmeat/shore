@@ -15,7 +15,7 @@ const ESC = String.fromCharCode(27);
 const TONES = { muted: 8, heading: 15, active: 14, good: 10, warn: 11, bad: 9, thinking: 13 } as const;
 const NOW = new Date(1_795_521_600_000);
 const SPREAD = Array.from({ length: 24 }, (_, hour) => [0, 1, 2, 4, 8][hour] ?? 0);
-const STOPPED = "Stopped since this morning: no model calls or alarms until `shore resume`\n";
+const STOPPED = "Stopped since this morning: model calls and alarms paused until `shore resume`\n";
 
 afterEach(async () => {
   await Promise.all(running.splice(0).map((daemon) => daemon.stop()));
@@ -70,10 +70,10 @@ const sectionShown = (data: unknown, name: string): string[] => words(statusSect
 describe("the status view", () => {
   test("says first when shore is stopped, and how to start it again", () => {
     expect(statusShown({ character: "ada", turn_count: 1, halted_since: "this morning" }).slice(1, 3)).toEqual([
-      "stopped since this morning: no model calls or alarms until `shore resume`",
+      "stopped since this morning: model calls and alarms paused until `shore resume`",
       "model (none set)",
     ]);
-    expect(statusView(COLOURED, { character: "ada", halted_since: "now" }, "", NOW)).toContain(toned("bad", "since now: no model calls or alarms until `shore resume`"));
+    expect(statusView(COLOURED, { character: "ada", halted_since: "now" }, "", NOW)).toContain(toned("bad", "since now: model calls and alarms paused until `shore resume`"));
   });
 
   test("names the character and says what it runs and how much history it holds", () => {
@@ -100,7 +100,7 @@ describe("the status view", () => {
       "session 0 turns in history",
       "alarms 1 · next in 1m",
       "pending edits 2",
-      "running wake for ada · 1m · stopping once this finishes, by soon at the latest",
+      "running wake for ada · 1m · draining until current work finishes (deadline: soon)",
       "mcp 2/3 connected · 1 unavailable",
       "",
       "! keepalive halted for opus on ada: cache cold",
@@ -135,15 +135,15 @@ describe("the status view", () => {
 
   test("the running row says whether it is safe to restart", () => {
     const runningRow = (state: unknown): string | undefined => statusShown({ character: "ada", running: state }).find((line) => line.startsWith("running "));
-    expect(runningRow({ work: [] })).toBe("running nothing · safe to restart");
+    expect(runningRow({ work: [] })).toBe("running idle · safe to restart");
     expect(runningRow({ work: [{ kind: "wake", character: "ada" }] })).toBe("running wake for ada · 0s");
-    expect(runningRow({ work: [], shutdown: { deadline: "soon" } })).toBe("running nothing · stopping");
+    expect(runningRow({ work: [], shutdown: { deadline: "soon" } })).toBe("running idle · shutting down");
     expect(runningRow({ work: [{ kind: "wake", character: "ada", running_secs: 75 }, { kind: "recap", character: "bo", running_secs: 5 }], shutdown: null })).toBe("running wake for ada · 1m, recap for bo · 5s");
     const colour = (state: unknown): string => statusView(COLOURED, { character: "ada", running: state }, "", NOW);
-    expect(colour({ work: [] })).toContain(toned("good", "nothing · safe to restart"));
-    expect(colour({ work: [], shutdown: { deadline: "soon" } })).toContain(toned("warn", "nothing · stopping"));
+    expect(colour({ work: [] })).toContain(toned("good", "idle · safe to restart"));
+    expect(colour({ work: [], shutdown: { deadline: "soon" } })).toContain(toned("warn", "idle · shutting down"));
     expect(colour({ work: [{ kind: "wake", character: "ada", running_secs: 5 }] })).toContain(toned("active", "wake for ada · 5s"));
-    expect(colour({ work: [{ kind: "wake", character: "ada", running_secs: 5 }], shutdown: { deadline: "soon" } })).toContain(toned("warn", "wake for ada · 5s · stopping once this finishes, by soon at the latest"));
+    expect(colour({ work: [{ kind: "wake", character: "ada", running_secs: 5 }], shutdown: { deadline: "soon" } })).toContain(toned("warn", "wake for ada · 5s · draining until current work finishes (deadline: soon)"));
   });
 
   test("an alarms report adds its row, even when there are none", () => {
@@ -154,7 +154,7 @@ describe("the status view", () => {
 describe("status sections", () => {
   test("a section that has not started says what it waits on", () => {
     const data = { activity: null, history_index: null, mcp: null, keepalive: null };
-    expect(sectionShown(data, "activity")).toEqual(["(nothing recorded yet · activity is learned from your messages)"]);
+    expect(sectionShown(data, "activity")).toEqual(["(no activity recorded yet · tracked automatically from user messages)"]);
     expect(sectionShown(data, "history_index")).toEqual(["(no history index for this character)"]);
     expect(sectionShown(data, "mcp")).toEqual(["(no MCP servers configured)"]);
     expect(sectionShown(data, "keepalive")).toEqual(["(not started)"]);
@@ -172,20 +172,20 @@ describe("status sections", () => {
     ], shutdown: { deadline: "soon" } } }, "running")).toEqual([
       "wake ada · 1m · thread main · since earlier",
       "recap bo · 5s · since just now",
-      "shutdown stopping once this finishes, by soon at the latest",
+      "shutdown draining until current work finishes (deadline: soon)",
     ]);
-    expect(sectionShown({ running: { work: [], shutdown: { deadline: "soon" } } }, "running")).toEqual(["shutdown stopping once this finishes, by soon at the latest"]);
-    expect(sectionShown({ running: { work: [], shutdown: null } }, "running")).toEqual(["(nothing running; safe to restart)"]);
+    expect(sectionShown({ running: { work: [], shutdown: { deadline: "soon" } } }, "running")).toEqual(["shutdown draining until current work finishes (deadline: soon)"]);
+    expect(sectionShown({ running: { work: [], shutdown: null } }, "running")).toEqual(["(idle; safe to restart)"]);
     const coloured = statusSection(COLOURED, { running: { work: [{ kind: "wake", character: "ada", running_secs: 1, started_at: "x" }], shutdown: { deadline: "soon" } } }, "running") ?? "";
     expect(coloured).toContain(toned("active", "ada · 1s · since x"));
-    expect(coloured).toContain(toned("warn", "stopping once this finishes, by soon at the latest"));
+    expect(coloured).toContain(toned("warn", "draining until current work finishes (deadline: soon)"));
   });
 
   test("the chat log section says how many messages are indexed and why indexing fails", () => {
     const index = (history: unknown): string[] => sectionShown({ history_index: history }, "history_index");
     expect(index({ messages: 0 })).toEqual(["(no messages indexed yet)"]);
     expect(index({ messages: 12 })).toEqual(["messages 12"]);
-    expect(index({ error: "locked" })).toEqual(["! the chat log index could not be read: locked"]);
+    expect(index({ error: "locked" })).toEqual(["! failed to read chat log index: locked"]);
     expect(index({ messages: 12, background: { last_error: "disk full", failures: 2, retry_in_secs: 30 } })).toEqual(["messages 12", "indexing failing", "last error disk full", "failures 2", "retrying in 30s"]);
     expect(index({ messages: 12, background: { last_error: "disk full" } })).toEqual(["messages 12", "indexing failing", "last error disk full", "failures 0"]);
     expect(index({ messages: 12, background: { failures: 3, retry_in_secs: 30 } })).toEqual(["messages 12"]);
@@ -221,7 +221,7 @@ describe("status sections", () => {
   });
 
   test("the alarms section is drawn in full, and the activity section to the screen's width", () => {
-    expect(sectionShown({ character: "ada", alarms: [] }, "alarms")).toEqual(["(none, so ada only works while you're there)"]);
+    expect(sectionShown({ character: "ada", alarms: [] }, "alarms")).toEqual(["(no alarms scheduled)"]);
     expect(words(statusSection(NARROW, { activity: activity(SPREAD, day("normal"), 3) }, "activity") ?? "")[0]).toBe(rule("activity", 40));
   });
 });
@@ -281,7 +281,7 @@ describe("the activity heatmap", () => {
   });
 
   test("with no messages it says so, and a malformed day shows nothing", () => {
-    expect(lines(NARROW, activity(SPREAD, normal, 0))).toEqual([rule("activity", 40), "  nothing recorded yet · activity is learned from your messages", ""]);
+    expect(lines(NARROW, activity(SPREAD, normal, 0))).toEqual([rule("activity", 40), "  no activity recorded yet · tracked automatically from user messages", ""]);
     expect(activitySection(NARROW, activity(SPREAD.slice(0, 23), normal, 3))).toBe("");
     expect(activitySection(NARROW, activity(SPREAD, normal.slice(0, 23), 3))).toBe("");
     expect(activitySection(NARROW, activity([...SPREAD.slice(0, 23), "x" as unknown as number], normal, 3))).toBe("");
@@ -303,7 +303,7 @@ describe("alarms", () => {
     expect(words(alarmsSection(PLAIN, [{ id: 3, at: stamp, every: "1d", note: "Trim the lamp.\nAnd the wick." }, { id: 12, at: "later", note: "" }], "ada"))).toEqual([
       rule("alarms"), "#3 2026-11-17 09:05 · every 1d Trim the lamp.", "#12 later",
     ]);
-    expect(words(alarmsSection(PLAIN, [], "bo"))).toEqual([rule("alarms"), "(none, so bo only works while you're there)"]);
+    expect(words(alarmsSection(PLAIN, [], "bo"))).toEqual([rule("alarms"), "(no alarms scheduled)"]);
   });
 });
 
@@ -326,7 +326,7 @@ describe("stop and resume", () => {
 
   test("resume asks the daemon to start again, and JSON prints what it answered", async () => {
     const daemon = answering(() => ({ halted: false }));
-    expect(await daemon.run(["resume"])).toEqual({ code: 0, stdout: "Running: Shore can call models and ring alarms again\n", stderr: "" });
+    expect(await daemon.run(["resume"])).toEqual({ code: 0, stdout: "Running: model calls and alarms enabled\n", stderr: "" });
     expect(sent(daemon)).toEqual([["halt", { on: false }]]);
     const raw = answering(() => ({ halted: true, since: "this morning" }));
     expect(JSON.parse((await raw.run(["stop", "--json"])).stdout)).toEqual({ halted: true, since: "this morning" });
@@ -351,7 +351,7 @@ describe("the status command", () => {
   test("a character the daemon is not serving is refused before anything is asked", async () => {
     const daemon = answering(() => report());
     const ran = await daemon.run(["--character", "bo", "status"]);
-    expect([ran.code, ran.stderr]).toEqual([1, "error: no character named \"bo\"; `shore character` lists them\n"]);
+    expect([ran.code, ran.stderr]).toEqual([1, "error: character \"bo\" not found; run `shore character` to list available characters\n"]);
     expect(daemon.calls).toEqual([]);
   });
 
@@ -364,14 +364,14 @@ describe("the status command", () => {
     const one = answering(() => report({ sections: ["activity"], activity: activity(day(0.5), day("normal"), 1) }));
     expect((await one.run(["status", "--section", "activity"])).stdout).toContain("sessions/day · 1 message\n");
     const none = answering(() => report({ sections: ["activity"], activity: activity(day(0.5), day("normal"), 0) }));
-    expect((await none.run(["status", "--section", "activity"])).stdout).toContain("nothing recorded yet");
+    expect((await none.run(["status", "--section", "activity"])).stdout).toContain("no activity recorded yet");
   });
 
   test("a section the daemon doesn't have is refused, and so is any section from a daemon that names none", async () => {
     const daemon = answering(() => report({ sections: ["activity", "mcp"] }));
-    expect(await daemon.run(["status", "--section", "nope"])).toEqual({ code: 1, stdout: "", stderr: "error: no status section named \"nope\"; the sections are activity, mcp\n" });
+    expect(await daemon.run(["status", "--section", "nope"])).toEqual({ code: 1, stdout: "", stderr: "error: unknown status section \"nope\"; available sections: activity, mcp\n" });
     const old = answering(() => report());
-    expect((await old.run(["status", "--section", "activity"])).stderr).toBe("error: this daemon doesn't report status sections; it is older than this CLI\n");
+    expect((await old.run(["status", "--section", "activity"])).stderr).toBe("error: daemon does not support status sections (daemon is older than this CLI)\n");
   });
 });
 

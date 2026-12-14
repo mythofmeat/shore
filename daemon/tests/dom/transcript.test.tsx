@@ -225,7 +225,7 @@ test("an archived segment is shown read-only under a banner, with the way to the
   await settle();
   expect([view.host.querySelector(".segment-banner-name")?.textContent, view.log()?.getAttribute("aria-label"), view.ids(), view.host.querySelectorAll(".message.streaming").length]).toEqual(["Viewing Segment 3 · The lamp", "Segment 3 · The lamp with ada", ["s_1", "s_2"], 0]);
   expect([present(view.host.querySelector("article [aria-label='Edit']")), view.last()], "nothing in an archive can be changed").toEqual([false, []]);
-  expect([...view.host.querySelectorAll(".segment-link-name")].map((link) => link.textContent)).toEqual(["Before this: Segment 2", "After this: the current context"]);
+  expect([...view.host.querySelectorAll(".segment-link-name")].map((link) => link.textContent)).toEqual(["Previous: Segment 2", "Next: current context"]);
   await click(button(view.host, "Back to current"));
   expect([present(view.host.querySelector(".segment-banner")), view.ids()]).toEqual([false, ["m_1"]]);
 });
@@ -235,7 +235,7 @@ test("the first segment starts the thread, and a segment with earlier pages load
   const start = await transcript();
   await acting(async () => { await app.state().workspace.openSegment(0); });
   await settle();
-  expect([start.host.querySelector(".divider[role=separator]")?.textContent, [...start.host.querySelectorAll(".segment-link-name")].map((link) => link.textContent)]).toEqual(["Start of the thread", ["After this: Segment 1"]]);
+  expect([start.host.querySelector(".divider[role=separator]")?.textContent, [...start.host.querySelectorAll(".segment-link-name")].map((link) => link.textContent)]).toEqual(["Start of thread", ["Next: Segment 1"]]);
   await start.unmount();
   app.state().workspace.closeSegment();
 
@@ -611,7 +611,7 @@ test("a reply on its way carries its character's avatar at the size for the scre
 
   await frame({ type: "stream_start", rid: "r_long", regen: false });
   await frame({ type: "tool_call", rid: "r_long", tool_id: "t_big", tool_name: "write", input: { text: "x".repeat(512 * 1024) } });
-  expect([...view.host.querySelectorAll(".message.streaming .notice-inline")].map((notice) => notice.textContent)).toEqual(["Showing the most recent part of a long response."]);
+  expect([...view.host.querySelectorAll(".message.streaming .notice-inline")].map((notice) => notice.textContent)).toEqual(["Showing only the most recent portion of a long response."]);
 });
 
 test("an empty thread shows its own character's avatar", async () => {
@@ -630,7 +630,7 @@ test("a thread whose earlier turns were archived starts with the way to them, wh
   await acting(() => { app.socket().receive({ type: "history", messages: [message("m_1", "user")], config: {}, revision, selected_character: "ada", selected_thread: "story", previous_segment: segment(2, "The lamp") }); });
   const edge = () => view.host.querySelector(".segment-edge");
   const open = () => edge()?.querySelector<HTMLButtonElement>("button");
-  expect([edge()?.querySelector(".segment-link-name")?.textContent, edge()?.querySelector(".divider")?.textContent, open()?.textContent, open()?.disabled]).toEqual(["Before this: Segment 2 · The lamp", "Context starts here", "View", false]);
+  expect([edge()?.querySelector(".segment-link-name")?.textContent, edge()?.querySelector(".divider")?.textContent, open()?.textContent, open()?.disabled]).toEqual(["Previous: Segment 2 · The lamp", "Context starts here", "View", false]);
   let release = () => {};
   app.answer((request) => {
     if (request["name"] !== "history_page") return undefined;
@@ -692,7 +692,7 @@ test("a request in flight when the connection dropped is listed once the daemon 
   await settle(20);
   daemonRequests.splice(0);
   const notice = view.host.querySelector(".notice-card");
-  expect(notice?.querySelector(":scope > span")?.textContent).toBe("The connection dropped while a request was in flight. Shore keeps working on it, and this notice clears when it finishes.");
+  expect(notice?.querySelector(":scope > span")?.textContent).toBe("Connection dropped while a request was in flight. Shore is still processing it; this notice will clear when it finishes.");
   const { Icon } = await import("../../src/browser/ui/icons.tsx");
   const alert = await mount(<Icon name="alert" size={16} />);
   expect(notice?.querySelector("svg")?.outerHTML).toBe(alert.host.innerHTML);

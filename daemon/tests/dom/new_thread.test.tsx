@@ -67,7 +67,7 @@ test("a new thread starts as an empty page with only the message box, and its fi
   });
   const view = await page();
   expect(view.topbar()).toEqual(["New thread", false, false]);
-  expect(view.empty()).toEqual(["New thread with ada", "Your first message starts it and gives it its name."]);
+  expect(view.empty()).toEqual(["New thread with ada", "Send a message to start the thread and generate its title."]);
   expect(view.box()?.placeholder).toBe("Message ada");
 
   const { subscribeRoute } = await import("../../src/browser/app/route.ts");
@@ -152,7 +152,7 @@ test("the new thread page offers the character's default model and its effort, n
 
   await click(view.host.querySelector(".model-chip"));
   const picker = () => document.body.querySelector("dialog");
-  expect([picker()?.querySelector("h2")?.textContent, picker()?.querySelector(".form-text")?.textContent]).toEqual(["Model for the new thread", "Currently using anthropic:opus."]);
+  expect([picker()?.querySelector("h2")?.textContent, picker()?.querySelector(".form-text")?.textContent]).toEqual(["Model for new thread", "Active model: anthropic:opus."]);
   await click([...document.body.querySelectorAll<HTMLButtonElement>("[role=option]")].find((option) => option.textContent.includes("anthropic:haiku")));
   await until(() => chips()[1] === "Effort low", "the chosen model's effort");
   expect(chips()).toEqual(["haiku", "Effort low"]);
@@ -221,8 +221,8 @@ test("a new thread in a project says so, shows the project in its trail and as a
   });
   const garden = { id: "garden", name: "Garden", files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user" as const, history: [] };
   const view = await page("garden", { projects: [garden] });
-  expect(view.empty()).toEqual(["New thread in Garden", "Your first message starts it and gives it its name. ada sees the project’s instructions and files in it."]);
-  expect([view.host.querySelector(".topbar-crumb")?.textContent, view.host.querySelector(".project-chip")?.textContent, view.host.querySelector(".project-chip")?.getAttribute("title")]).toEqual(["Garden", "Garden", "The new thread goes in Garden"]);
+  expect(view.empty()).toEqual(["New thread in Garden", "Send a message to start the thread and generate its title. Project instructions and pinned files will be included for ada."]);
+  expect([view.host.querySelector(".topbar-crumb")?.textContent, view.host.querySelector(".project-chip")?.textContent, view.host.querySelector(".project-chip")?.getAttribute("title")]).toEqual(["Garden", "Garden", "New thread will be created in Garden"]);
   const since = app.socket().sent.length;
   await type(view.box(), FIRST);
   await click(view.send());
@@ -231,8 +231,8 @@ test("a new thread in a project says so, shows the project in its trail and as a
   await view.unmount();
 
   const unknown = await page("ghost");
-  expect([unknown.empty()[0], unknown.empty()[1], unknown.host.querySelector(".topbar-crumb")?.textContent, unknown.host.querySelector(".project-chip")?.textContent]).toEqual(["New thread with ada", "Your first message starts it and gives it its name.", "ghost", "ghost"]);
-  await click(unknown.host.querySelector("[aria-label='Don’t put it in ghost']"));
+  expect([unknown.empty()[0], unknown.empty()[1], unknown.host.querySelector(".topbar-crumb")?.textContent, unknown.host.querySelector(".project-chip")?.textContent]).toEqual(["New thread with ada", "Send a message to start the thread and generate its title.", "ghost", "ghost"]);
+  await click(unknown.host.querySelector("[aria-label='Remove from ghost']"));
   expect(parseRoute(location.hash)).toEqual({ view: "new" });
   await click(unknown.host.querySelector(".topbar-crumb"));
   expect(parseRoute(location.hash)).toEqual({ view: "project", id: "ghost" });

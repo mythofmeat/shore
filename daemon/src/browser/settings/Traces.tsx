@@ -35,9 +35,9 @@ function CallDialog({ id, close }: { id: number; close: () => void }) {
   return <Dialog title={`Call ${String(id)}`} close={close} wide>
     {call === undefined ? <Spinner label="Loading call" /> : <>
       <dl className="kv">
-        <div className="kv-row"><dt>When</dt><dd>{formatTime(call.ts)}</dd></div>
+        <div className="kv-row"><dt>Time</dt><dd>{formatTime(call.ts)}</dd></div>
         <div className="kv-row"><dt>Model</dt><dd className="mono">{call.provider ?? ""}:{call.model ?? "unknown"}</dd></div>
-        <div className="kv-row"><dt>For</dt><dd>{call.call_type === null ? "—" : callTypeLabel(call.call_type)} · {call.finish_reason ?? "no finish reason"}</dd></div>
+        <div className="kv-row"><dt>Type</dt><dd>{call.call_type === null ? "—" : callTypeLabel(call.call_type)} · {call.finish_reason ?? "no finish reason"}</dd></div>
         <div className="kv-row"><dt>Tokens</dt><dd>{formatNumber(call.usage.input_tokens)} in · {formatNumber(call.usage.output_tokens)} out · {formatNumber(call.usage.cache_read_tokens)} cache read · {formatNumber(call.usage.cache_write_tokens)} cache write</dd></div>
         <div className="kv-row"><dt>Duration</dt><dd>{call.duration_ms === null ? "—" : `${formatNumber(call.duration_ms)} ms`}</dd></div>
         {call.error === null ? null : <div className="kv-row"><dt>Error</dt><dd className="form-error">{call.error}</dd></div>}
@@ -68,12 +68,12 @@ function Calls({ state }: { state: ChromeSnapshot }) {
   const listing = calls.data !== undefined && "entries" in calls.data ? calls.data : undefined;
   return <>
     <div className="usage-controls"><Count value={count} change={setCount} />
-      <select className="select" aria-label="For" value={callType} onChange={(event) => setCallType(event.target.value)}>{["", "message", "wake", "compaction", "keepalive"].map((type) => <option key={type} value={type}>{type === "" ? "Every kind of call" : callTypeLabel(type)}</option>)}</select>
+      <select className="select" aria-label="Call type" value={callType} onChange={(event) => setCallType(event.target.value)}>{["", "message", "wake", "compaction", "keepalive"].map((type) => <option key={type} value={type}>{type === "" ? "All call types" : callTypeLabel(type)}</option>)}</select>
     </div>
     <Loading error={calls.error} ready={listing !== undefined}>
-      {listing?.enabled === false ? <p className="settings-empty">Call logging is off. Enable <code>diagnostics.call_log</code> in the configuration.</p> : null}
+      {listing?.enabled === false ? <p className="settings-empty">Call logging is disabled. Enable <code>diagnostics.call_log</code> in configuration.</p> : null}
       <div className="table-wrap"><table className="data-table">
-        <thead><tr><th className="number">#</th><th>When</th><th>For</th><th>Model</th><th className="number">In</th><th className="number">Out</th><th className="number">ms</th><th>Result</th></tr></thead>
+        <thead><tr><th className="number">#</th><th>Time</th><th>Type</th><th>Model</th><th className="number">In</th><th className="number">Out</th><th className="number">ms</th><th>Result</th></tr></thead>
         <tbody>{listing?.entries.map((entry) => <tr key={entry.id} className="clickable" tabIndex={0} onClick={() => setOpen(entry.id)} onKeyDown={(event) => { if (event.key === "Enter") setOpen(entry.id); }}>
           <td className="number">{entry.id}</td><td>{formatTime(entry.ts)}</td><td>{entry.call_type === null ? "—" : callTypeLabel(entry.call_type)}</td><td className="mono">{entry.model ?? "—"}</td>
           <td className="number">{formatNumber(entry.usage.input_tokens)}</td><td className="number">{formatNumber(entry.usage.output_tokens)}</td><td className="number">{formatNumber(entry.duration_ms)}</td>
@@ -95,7 +95,7 @@ function ConversationLog({ state }: { state: ChromeSnapshot }) {
       <select className="select" aria-label="Role" value={role} onChange={(event) => setRole(event.target.value as Role | "")}><option value="">All roles</option><option value="user">You</option><option value="assistant">Character</option><option value="system">System</option></select>
     </div>
     <Loading error={log.error} ready={log.data !== undefined}>
-      <p className="setting-description">{formatNumber(log.data?.total_turns)} turns in the current context.</p>
+      <p className="setting-description">{formatNumber(log.data?.total_turns)} turns in current context.</p>
       <div className="segment-messages">{log.data?.messages.map((message) => <div key={message.msg_id} className="segment-message"><span className="setting-label">{message.role} · {formatTime(message.timestamp)}</span><Markdown text={message.content} /></div>)}</div>
     </Loading>
   </>;
@@ -107,10 +107,10 @@ function Errors({ state }: { state: ChromeSnapshot }) {
   return <>
     <div className="usage-controls"><Count value={count} change={setCount} /></div>
     <Loading error={errors.error} ready={errors.data !== undefined}>
-      <div className="table-wrap"><table className="data-table"><thead><tr><th>When</th><th>Type</th><th>Message</th><th>Context</th></tr></thead>
+      <div className="table-wrap"><table className="data-table"><thead><tr><th>Time</th><th>Type</th><th>Message</th><th>Context</th></tr></thead>
         <tbody>{errors.data?.errors.recent.map((entry, index) => <tr key={index}><td>{formatTime(entry.timestamp)}</td><td>{entry.error_type}</td><td>{entry.message}</td><td className="mono">{entry.context}</td></tr>)}</tbody></table></div>
       {errors.data?.errors.recent.length === 0 ? <p className="settings-empty">No errors recorded.</p> : null}
-      {errors.data === undefined || errors.data.key_fallbacks.recent.length === 0 ? null : <><div className="tool-label">API key fallbacks</div><div className="table-wrap"><table className="data-table"><thead><tr><th>When</th><th>Provider</th><th>Model</th><th>From → to</th><th>Reason</th></tr></thead>
+      {errors.data === undefined || errors.data.key_fallbacks.recent.length === 0 ? null : <><div className="tool-label">API key fallbacks</div><div className="table-wrap"><table className="data-table"><thead><tr><th>Time</th><th>Provider</th><th>Model</th><th>From → to</th><th>Reason</th></tr></thead>
         <tbody>{errors.data.key_fallbacks.recent.map((entry, index) => <tr key={index}><td>{formatTime(entry.timestamp)}</td><td>{entry.provider}</td><td className="mono">{entry.model}</td><td>{entry.from_key} → {entry.to_key ?? "none"}</td><td>{entry.reason}</td></tr>)}</tbody></table></div></>}
     </Loading>
   </>;
@@ -120,7 +120,7 @@ export function TracesPage({ state }: { state: ChromeSnapshot }) {
   const [tab, setTab] = useState<Tab>("calls");
   if (state.character === null) return <NeedsCharacter />;
   return <>
-    <p className="settings-description">Stored diagnostics for {state.character}: model calls, the thread log and errors.</p>
+    <p className="settings-description">Stored diagnostics for {state.character}: model calls, thread log, and errors.</p>
     <SettingsSection title="Traces">
       <div className="segmented wrap" role="tablist" aria-label="Trace type">{TABS.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>
       {tab === "calls" ? <Calls state={state} /> : tab === "log" ? <ConversationLog state={state} /> : <Errors state={state} />}

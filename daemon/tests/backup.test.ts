@@ -123,7 +123,7 @@ const blockHashes = (data: Buffer, size: number): string[] => {
   for (let offset = 0; offset < data.length; offset += size) hashes.push(new Bun.CryptoHasher("sha256").update(data.subarray(offset, offset + size)).digest("hex").slice(0, 32));
   return hashes;
 };
-const CHANGED = (path: string): string => `${path} changed while it was being backed up; run the backup again`;
+const CHANGED = (path: string): string => `${path} changed during backup; retry the backup`;
 
 describe("a full backup", () => {
   test("holds the config, data, workspace and picture caches with their folders, links, modes and times, and the database in hashed blocks", async () => {
@@ -572,9 +572,9 @@ describe("a previous backup's manifest", () => {
     };
 
     expect(await readTreeManifest(at("good.json"))).toEqual(valid() as unknown as TreeManifest);
-    expect(await why("bad.json")).toBe("The previous backup's manifest is not JSON");
-    expect(await why("other.json")).toBe("The previous backup's manifest is not a Shore backup manifest");
-    expect(await why("limit.json")).toBe("The previous backup's manifest is not JSON");
-    expect(await why("over.json")).toBe("The previous backup's manifest is too large");
+    expect(await why("bad.json")).toBe("Base backup manifest is not valid JSON");
+    expect(await why("other.json")).toBe("Base backup manifest is not a valid Shore backup manifest");
+    expect(await why("limit.json")).toBe("Base backup manifest is not valid JSON");
+    expect(await why("over.json")).toBe("Base backup manifest exceeds maximum size");
   });
 });

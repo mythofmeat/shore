@@ -82,7 +82,7 @@ describe("swiping between a reply's versions", () => {
     actions.showWorkspaceNote({ restored: [], skipped: [] });
     expect(toasts()).toEqual([]);
     actions.showWorkspaceNote({ restored: [], skipped: [], kept: "later_turns" });
-    expect(toasts()).toEqual([["Workspace files kept: later turns build on this one", "info"]]);
+    expect(toasts()).toEqual([["Workspace files kept (referenced by later turns)", "info"]]);
   });
 });
 
@@ -119,7 +119,7 @@ describe("thread actions", () => {
     const before = socket.sent.length;
     await actions.markUnreadFrom({ timestamp: "2026-11-10T00:00:00Z" });
     expect(sentSince(before)).toMatchObject([{ name: "mark_thread_unread", args: { name: thread, from: "2026-11-10T00:00:00Z" } }]);
-    expect([held.mock.calls, released.mock.calls.length, toasts()]).toEqual([[[character, thread]], 0, [["Marked unread until you come back to this thread", "info"]]]);
+    expect([held.mock.calls, released.mock.calls.length, toasts()]).toEqual([[[character, thread]], 0, [["Marked as unread", "info"]]]);
     answer = (request) => { if (request["name"] === "mark_thread_unread") throw new Error("unread failed"); return catalogue(request); };
     await actions.markUnreadFrom({ timestamp: "2026-11-10T00:00:00Z" });
     expect([released.mock.calls.length, toasts().at(-1)]).toEqual([1, ["unread failed", "error"]]);

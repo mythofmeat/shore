@@ -158,9 +158,9 @@ test("only the first ten pictures in a message are sent, the rest saying so, and
   const { dir, sender } = await world();
   for (let n = 1; n <= 11; n += 1) await writeFile(join(dir, `p${String(n)}.png`), transparentPng(2, 2));
   const text = Array.from({ length: 11 }, (_, n) => `![[p${String(n + 1)}]]`).join(" ");
-  expect(await pictureProblems([text], sender.workspace)).toEqual(["![[p11]]: only the first 10 pictures in a message are sent"]);
+  expect(await pictureProblems([text], sender.workspace)).toEqual(["![[p11]]: at most 10 images are sent per message"]);
   const images = await sendPictures([text], sender);
-  expect(images.map(({ problem }) => problem)).toEqual([...Array.from({ length: 10 }, () => undefined), "only the first 10 pictures in a message are sent"]);
+  expect(images.map(({ problem }) => problem)).toEqual([...Array.from({ length: 10 }, () => undefined), "at most 10 images are sent per message"]);
   expect(await sendPictures(["see ![[#top]]"], sender)).toEqual([]);
   expect(await pictureProblems(["see ![[#top]]"], sender.workspace)).toEqual([]);
 });
@@ -188,7 +188,7 @@ test("a picture whose file turns out not to be one, or can't be read and says no
   }) as never);
   const notPicture = read([{ data: Buffer.from("plain text here").toString("base64") }]);
   try {
-    expect((await sendPictures(["![[harbor]]"], sender)).map(({ problem }) => problem)).toEqual(["it could not be sent: it is not a PNG, JPEG, GIF or WebP picture, or an MP4 or WebM video"]);
+    expect((await sendPictures(["![[harbor]]"], sender)).map(({ problem }) => problem)).toEqual(["it could not be sent: unsupported format (expected PNG, JPEG, GIF, WebP, MP4, or WebM)"]);
   } finally {
     notPicture.mockRestore();
   }
@@ -222,7 +222,7 @@ test("only MP4 and WebM go through as videos, whatever the file is called", asyn
   await writeFile(join(dir, "matroska.webm"), Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x82, 0x88]), Buffer.from("matroska"), Buffer.alloc(64)]));
   await writeFile(join(dir, "clip.txt"), "not a video");
   const images = await sendPictures(["![[quicktime.mp4]] ![[still.mp4]] ![[matroska.webm]] ![[clip.txt]]"], sender);
-  for (const image of images.slice(0, 3)) expect(image.problem).toContain("not a PNG, JPEG, GIF or WebP picture, or an MP4 or WebM video");
+  for (const image of images.slice(0, 3)) expect(image.problem).toContain("unsupported format (expected PNG, JPEG, GIF, WebP, MP4, or WebM)");
   expect(images[3]?.problem).toBe("clip.txt is not a picture or video");
 });
 
@@ -238,7 +238,7 @@ test("reading a note shows pictures only: a video it embeds is reported, not rea
 test("reading a video that can't be decoded says so instead of reading it as text", async () => {
   const { dir } = await world();
   await writeFile(join(dir, "clip.mp4"), Buffer.concat([mp4Header(), Buffer.alloc(64)]));
-  expect(await refusal(handleRead({ file_path: "clip.mp4" }, dir, new Texts()))).toContain("its first frame could not be read");
+  expect(await refusal(handleRead({ file_path: "clip.mp4" }, dir, new Texts()))).toContain("could not extract first frame");
 });
 
 test("a picture named twice in a message is sent once", async () => {

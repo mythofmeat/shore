@@ -1,1 +1,1 @@
-only the first {{count}} pictures in a message are sent
+at most {{count}} images are sent per message

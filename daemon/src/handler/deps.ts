@@ -610,6 +610,7 @@ function commandDeps(a: CommandAssembly): CommandDeps {
       handover: {
         ...(a.env === undefined ? {} : { env: a.env }),
         mcpRegistry: runtime.mcp,
+        tools: (charName, turn) => chatToolDeps(a, charName, turn),
         generate: handoverGenerate({
           providers: a.providers,
           config: (character) => runtime.registry.effectiveConfig(character),

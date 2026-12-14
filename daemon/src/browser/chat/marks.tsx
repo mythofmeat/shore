@@ -36,9 +36,9 @@ export function MarkToggles({ message, scope, attempt, position, place = "row" }
       : replyMarks.mark(scope, message, position, { kind }).then(() => { replyMarks.edit({ ref: message.msg_id, position, phrase: null, place }); });
     void work.catch(failed).finally(() => setBusy(false));
   };
-  return <span className="mark-toggles" role="group" aria-label={`Your mark on response ${String(position)}`}>
-    <IconButton icon="like" size={15} className={`mark-toggle like${held?.kind === "like" ? " on" : ""}`} label={held?.kind === "like" ? "Liked; remove the like" : "Like"} aria-pressed={held?.kind === "like"} disabled={busy} onClick={() => press("like")} />
-    <IconButton icon="dislike" size={15} className={`mark-toggle dislike${held?.kind === "dislike" ? " on" : ""}`} label={held?.kind === "dislike" ? "Disliked; remove the dislike" : "Dislike"} aria-pressed={held?.kind === "dislike"} disabled={busy} onClick={() => press("dislike")} />
+  return <span className="mark-toggles" role="group" aria-label={`Rating for response ${String(position)}`}>
+    <IconButton icon="like" size={15} className={`mark-toggle like${held?.kind === "like" ? " on" : ""}`} label={held?.kind === "like" ? "Remove like" : "Like"} aria-pressed={held?.kind === "like"} disabled={busy} onClick={() => press("like")} />
+    <IconButton icon="dislike" size={15} className={`mark-toggle dislike${held?.kind === "dislike" ? " on" : ""}`} label={held?.kind === "dislike" ? "Remove dislike" : "Dislike"} aria-pressed={held?.kind === "dislike"} disabled={busy} onClick={() => press("dislike")} />
   </span>;
 }
 
@@ -49,7 +49,7 @@ export function MarkChips({ message, attempt, position, place = "row" }: { messa
     {marks.map((mark) => {
       const why = reasonText(mark);
       const what = mark.phrase === null ? VERB[mark.kind] : `“${mark.phrase}”`;
-      return <button key={mark.phrase ?? ""} type="button" className={`mark-chip ${mark.kind}${mark.phrase === null ? " whole" : ""}`} title={why === "" ? "Add a reason" : why}
+      return <button key={mark.phrase ?? ""} type="button" className={`mark-chip ${mark.kind}${mark.phrase === null ? " whole" : ""}`} title={why === "" ? "Add reason" : why}
         aria-label={`${mark.phrase === null ? VERB[mark.kind] : `${VERB[mark.kind]} “${mark.phrase}”`}${why === "" ? "" : `: ${why}`}. Change`}
         onClick={() => replyMarks.edit({ ref: message.msg_id, position, phrase: mark.phrase, place })}>
         <Icon name={mark.kind} size={13} /><span className="mark-chip-what">{what}</span>{why === "" ? null : <span className="mark-chip-why">{why}</span>}
@@ -78,7 +78,7 @@ export function MarkEditor({ message, scope, editing, attempt }: { message: Repl
   const choose = (option: MarkKind) => { setKind(option); setTags(option === held?.kind ? held.tags : []); };
   const offered = [...new Set([...replyMarks.tags(kind), ...(kind === held?.kind ? held.tags : [])])];
   const what = editing.phrase === null ? "this response" : `“${editing.phrase}”`;
-  return <div className="mark-editor" role="group" aria-label={`Your mark on ${what}`} onKeyDown={(event) => {
+  return <div className="mark-editor" role="group" aria-label={`Edit rating for ${what}`} onKeyDown={(event) => {
     if (event.key === "Escape") { event.preventDefault(); close(); }
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); save(); }
   }}>
@@ -93,9 +93,9 @@ export function MarkEditor({ message, scope, editing, attempt }: { message: Repl
     {offered.length === 0 ? null : <div className="mark-tags" role="group" aria-label="Reasons">
       {offered.map((tag) => <button key={tag} type="button" className={`mark-tag ${tags.includes(tag) ? "on" : ""}`} aria-pressed={tags.includes(tag)} onClick={() => toggle(tag)}>{tag}</button>)}
     </div>}
-    <textarea ref={area} className="input textarea mark-reason" rows={2} aria-label="Why, in your own words" placeholder="Why? (optional)" value={reason} disabled={busy} onChange={(event) => setReason(event.target.value)} />
+    <textarea ref={area} className="input textarea mark-reason" rows={2} aria-label="Reason" placeholder="Reason (optional)" value={reason} disabled={busy} onChange={(event) => setReason(event.target.value)} />
     <div className="edit-actions">
-      {held === undefined ? null : <button type="button" className="button ghost" disabled={busy} onClick={remove}>Remove mark</button>}
+      {held === undefined ? null : <button type="button" className="button ghost" disabled={busy} onClick={remove}>Remove</button>}
       <span className="edit-hint">Esc to close · Ctrl+Enter to save</span>
       <button type="button" className="button" onClick={close}>Close</button>
       <button type="button" className="button primary" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save"}</button>

@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { CLI_TEXTS } from "../llm/providers/claude_agent_injections.ts";
 import type { TextEntry, TextListing } from "../protocol/operations.ts";
 import {
-  ARG_COMMON_TEXTS, FILE_TEXTS, IMAGE_TEXTS, MCP_ERROR_TEXTS, MCP_TEXTS, MEDIA_TEXTS, MESSAGE_TEXTS, MISC_TOOL_TEXTS, NAME_TEXTS, OTHER_TEXTS,
+  AGY_TEXTS, ARG_COMMON_TEXTS, FILE_TEXTS, IMAGE_TEXTS, MCP_ERROR_TEXTS, MCP_TEXTS, MEDIA_TEXTS, MESSAGE_TEXTS, MISC_TOOL_TEXTS, NAME_TEXTS, OTHER_TEXTS,
   PICTURE_SEND_TEXTS, PIN_TEXTS, READ_TEXTS, SELF_TEXTS, SYSTEM_TEXTS, THREAD_REFUSAL_TEXTS, TOOL_ARG_TEXTS, TOOL_COMMON_TEXTS,
   TOOL_OUTPUT_TEXTS, TOOL_RESULT_TEXTS, TOOL_TEXTS, VALUE_TEXTS, type TextSpec,
 } from "./registry.ts";
@@ -23,6 +23,7 @@ export const TEXT_GROUPS: readonly (readonly [string, readonly TextSpec[]])[] = 
   ["Tool results and errors", [...TOOL_RESULT_TEXTS, ...TOOL_OUTPUT_TEXTS, ...TOOL_ARG_TEXTS, ...TOOL_COMMON_TEXTS, ...ARG_COMMON_TEXTS, ...OTHER_TEXTS]],
   ["Other tools", MISC_TOOL_TEXTS],
   ["MCP servers", [...MCP_TEXTS, ...MCP_ERROR_TEXTS]],
+  ["Antigravity (agy)", AGY_TEXTS],
 ];
 
 const CLI_GROUP = "Written by the Claude CLI";

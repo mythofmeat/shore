@@ -131,11 +131,11 @@ test("a fork's id is made from its name, which becomes its label, copies the tur
     expect([document.body.querySelector("dialog h2")?.textContent, submit()?.textContent, submit()?.disabled]).toEqual(["Fork “story”", "Fork", true]);
     const since = app.socket().sent.length;
     await type(field(document.body, "Name"), name);
-    await type(field(document.body, "Copy only the last turns"), "0");
+    await type(field(document.body, "Keep only the last N turns"), "0");
     const none = submit()?.disabled;
-    await type(field(document.body, "Copy only the last turns"), "1");
+    await type(field(document.body, "Keep only the last N turns"), "1");
     expect([none, submit()?.disabled], "no turns can't be copied, one can").toEqual([true, false]);
-    await type(field(document.body, "Copy only the last turns"), turns);
+    await type(field(document.body, "Keep only the last N turns"), turns);
     const ready = submit()?.disabled;
     await click(submit());
     await settle();

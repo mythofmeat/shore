@@ -116,7 +116,7 @@ export async function shortReplyCall(
 ): Promise<ShortReplyCall> {
   const view = configView(effective);
   const find: FindEffectiveModel = (v, c, n, h) => findEffectiveModel(v, c, n, h);
-  if (options.model !== undefined && pinnedModel(view, options.model, find) === undefined) throw new Error(`no model named ${JSON.stringify(options.model)}`);
+  if (options.model !== undefined && pinnedModel(view, options.model, find) === undefined) throw new Error(`unknown model: ${JSON.stringify(options.model)}`);
   const pinned = options.model ?? await threadChatModel(effective.dirs.data, character, thread);
   const resolved = required(resolveChatModelForCharacter(view, character, find, pinned === undefined ? {} : { model: pinned }));
   const model = toRequestModel(resolved);
@@ -184,12 +184,12 @@ export class SegmentLabels {
         const labelling = ask().then((label) => {
           if (label !== undefined) labelIfUnlabelled(effective.dirs.data, character, thread, segment, label);
         }).catch((error: unknown) => {
-          shoreLog.warn(`shore: segment ${String(segment)} of ${key} was left unlabelled: ${String(error)}`);
+          shoreLog.warn(`shore: failed to label segment ${String(segment)} of ${key}: ${String(error)}`);
         });
         this.#pending = Promise.all([this.#pending, labelling]);
       };
     } catch (error) {
-      shoreLog.warn(`shore: the newest segment of ${key} will be left unlabelled: ${String(error)}`);
+      shoreLog.warn(`shore: failed to prepare label for newest segment of ${key}: ${String(error)}`);
       return undefined;
     }
   };

@@ -101,7 +101,7 @@ test("with nothing pinned the sidebar lists everyone as before, and the picker s
   await side.unmount();
 
   const view = await picker(state);
-  expect(view.note()).toBe("Nothing is pinned, so the character menu in the sidebar lists everyone. Pin the ones to keep there.");
+  expect(view.note()).toBe("No characters are pinned, so all characters appear in the sidebar menu. Pin characters to filter the menu.");
   expect(view.sections().map(([title, rows]) => [title, (rows as string[][]).map(([name]) => name)])).toEqual([["Recent", ["cy", "bo", "ada", "eli", "dee"]]]);
   expect((view.sections()[0]?.[1] as (string | null)[][] | undefined)?.map(([name, unread]) => [name, unread])).toEqual([["cy", "(1 unread message)"], ["bo", "(2 unread messages)"], ["ada", null], ["eli", null], ["dee", "(4 unread messages)"]]);
   expect(view.lit()).toEqual(["cy"]);
@@ -163,7 +163,7 @@ test("the picker finds a character by name, moves with the arrow keys, and opens
   expect(closed).toEqual(["closed"]);
   expect(app.sent(since).filter((request) => request["name"] === "switch_character").map((request) => request["args"])).toEqual([{ name: "dee" }]);
   await view.search("zzz");
-  expect([view.sections(), view.host.querySelector(".picker-empty")?.textContent]).toEqual([[], "Nothing matches."]);
+  expect([view.sections(), view.host.querySelector(".picker-empty")?.textContent]).toEqual([[], "No characters match."]);
 });
 
 test("choosing the character already open only closes the picker", async () => {

@@ -11,8 +11,8 @@ export const SETTINGS_PAGES = [
   { id: "diagnostics", label: "Diagnostics", group: "Advanced" },
   { id: "traces", label: "Traces & call log", group: "Advanced" },
   { id: "tools", label: "Tool runner", group: "Advanced" },
-  { id: "texts", label: "Texts for the model", group: "Advanced" },
-  { id: "export", label: "Export and import", group: "Advanced" },
+  { id: "texts", label: "Prompt templates", group: "Advanced" },
+  { id: "export", label: "Export & import", group: "Advanced" },
   { id: "debug", label: "Debug", group: "Advanced" },
 ] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]["id"];

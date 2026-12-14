@@ -17,7 +17,7 @@ const REMOVED: readonly (readonly [keyof Omit<PurgeRemoved, "messages">, string,
   ["commits", "commit", "commits"],
 ];
 
-const MATCHED: Readonly<Record<PurgeReader["matched"], string>> = { id: "names a purged message", time: "looked at the purged time", text: "quotes purged words" };
+const MATCHED: Readonly<Record<PurgeReader["matched"], string>> = { id: "references a purged message ID", time: "queried purged time range", text: "quotes purged text" };
 
 function many(count: number, one: string, more: string): string {
   return `${String(count)} ${count === 1 ? one : more}`;
@@ -47,13 +47,13 @@ export function purgedText(screen: Screen, data: Purged): string {
     return `Purged ${many(each.deleted.length, "message", "messages")} from ${where}\n`;
   });
   const elsewhere = data.removed.messages - data.threads.reduce((sum, each) => sum + each.deleted.length, 0);
-  if (elsewhere > 0) lines.push(`Purged ${many(elsewhere, "message", "messages")} it posted in other threads\n`);
+  if (elsewhere > 0) lines.push(`Purged ${many(elsewhere, "message", "messages")} cross-posted in other threads\n`);
   const also = REMOVED.filter(([key]) => data.removed[key] > 0).map(([key, one, more]) => many(data.removed[key], one, more));
   if (also.length > 0) lines.push(`Also removed ${also.join(", ")}\n`);
-  if (data.pushed.length > 0) lines.push(section(screen, "Pushed, so left in place", "the command under each takes it off the remote"), ...data.pushed.map(pushedLines));
-  if (data.moved.length > 0) lines.push(section(screen, "Changed since, so left in place"), ...data.moved.map(commitLine));
-  if (data.readers.length > 0) lines.push(section(screen, "Later turns that read it"), ...data.readers.map(readerLine));
-  if (data.handovers.length > 0) lines.push(section(screen, "Handovers written since", "they may still tell of what was purged"), ...data.handovers.map(handoverLine));
+  if (data.pushed.length > 0) lines.push(section(screen, "Pushed commits left in place", "run the command under each to revert on remote"), ...data.pushed.map(pushedLines));
+  if (data.moved.length > 0) lines.push(section(screen, "Modified commits left in place"), ...data.moved.map(commitLine));
+  if (data.readers.length > 0) lines.push(section(screen, "Subsequent turns referencing purged messages"), ...data.readers.map(readerLine));
+  if (data.handovers.length > 0) lines.push(section(screen, "Subsequent handovers", "may still reference purged messages"), ...data.handovers.map(handoverLine));
   return lines.join("");
 }
 

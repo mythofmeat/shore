@@ -85,7 +85,7 @@ describe("each thread command line sends the daemon exactly this command", () =>
       expect([gone, (await daemon.run(gone)).code]).toEqual([gone, 2]);
     }
     const tags = await daemon.run(["thread", "tag", "rename", "Stories", "Tales"]);
-    expect([tags.code, tags.stderr.split("\n")[0]]).toEqual([1, "error: select a name with `shore thread use`"]);
+    expect([tags.code, tags.stderr.split("\n")[0]]).toEqual([1, "error: use `shore thread use` to select one"]);
     expect(daemon.calls).toEqual([]);
   });
 });
@@ -113,13 +113,13 @@ describe("changing a thread", () => {
 
   test("nothing to change, or a change and its opposite, is refused before anything is sent", async () => {
     const daemon = answering(() => LISTING);
-    expect(await daemon.run(["thread", "set", "main"])).toEqual({ code: 1, stdout: "", stderr: "error: say what to change; `shore thread set --help` lists what can be\n" });
+    expect(await daemon.run(["thread", "set", "main"])).toEqual({ code: 1, stdout: "", stderr: "error: no changes specified; see `shore thread set --help`\n" });
     for (const [on, off, value] of [["label", "no-label", " <LABEL>"], ["project", "no-project", " <PROJECT>"], ["pin", "no-pin", ""], ["model", "no-model", " <MODEL>"], ["archive", "no-archive", ""]] as const) {
       const both = await daemon.run(["thread", "set", "main", `--${on}`, ...(value === "" ? [] : ["x"]), `--${off}`]);
       expect([on, both.code, both.stderr.split("\n")[0]]).toEqual([on, 2, `error: the argument '--${on}${value}' cannot be used with '--${off}'`]);
     }
     const labelled = await daemon.run(["thread", "set", "main", "--label", "x", "--auto-label"]);
-    expect([labelled.code, labelled.stderr]).toEqual([1, "error: give --label or --auto-label, not both\n"]);
+    expect([labelled.code, labelled.stderr]).toEqual([1, "error: cannot combine --label and --auto-label\n"]);
     expect(daemon.calls).toEqual([]);
   });
 });
@@ -140,8 +140,8 @@ describe("thread listings", () => {
       "── threads · ada",
       "* main daily",
       "side pinned · in garden · 2 new",
-      "lamp woken by alarm 3, kept quiet Trim the lamp.",
-      "wick woken by alarm 3 The wick",
+      "lamp alarm 3, quiet Trim the lamp.",
+      "wick alarm 3 The wick",
       "",
     ]);
   });
@@ -184,8 +184,8 @@ describe("thread listings", () => {
 
   test("a fork is noted as a snapshot of what it copied", () => {
     const fork = (scope: string, turns: number): string => threadList(PLAIN, { ...LISTING, fork: { fork_id: "f_1", thread: "draft", source: "main", created_at: "x", turns, scope: scope as "full" } });
-    expect(fork("full", 4)).toEndWith("\n\n  draft started as a copy of main: the whole active context, 4 turns. From here, each changes on its own\n");
-    expect(fork("last_turns", 1)).toContain("draft started as a copy of main: the last 1 turn. From here");
+    expect(fork("full", 4)).toEndWith("\n\n  Forked draft from main: full active context (4 turns). Changes to either thread are independent\n");
+    expect(fork("last_turns", 1)).toContain("Forked draft from main: last 1 turn. Changes to either thread are independent");
   });
 
   test("the bare listing and every kind of change start at the heading, and print JSON when asked", async () => {
@@ -202,11 +202,11 @@ describe("thread listings", () => {
 describe("choosing and archiving threads", () => {
   test("switching thread saves it once the daemon serves it, and refuses one it doesn't", async () => {
     const daemon = answering(() => ({}), { hello: (asked) => ({ character: "ada", thread: asked.thread === "garden" ? "garden" : "main" }) });
-    expect(await daemon.run(["thread", "use", "garden"])).toEqual({ code: 0, stderr: "", stdout: "Talking in thread garden\n" });
+    expect(await daemon.run(["thread", "use", "garden"])).toEqual({ code: 0, stderr: "", stdout: "Active thread set to garden\n" });
     const shadowed = await daemon.run(["thread", "use", "garden"], {}, { SHORE_THREAD: "main" });
-    expect([shadowed.stdout, shadowed.stderr]).toEqual(["Talking in thread garden\n", "warning: SHORE_THREAD names main in this shell, so commands here still talk in main; unset it to use garden\n"]);
+    expect([shadowed.stdout, shadowed.stderr]).toEqual(["Active thread set to garden\n", "warning: SHORE_THREAD is set to main in this shell and overrides the saved selection; unset it to use garden\n"]);
     expect(saved(daemon, "active_thread/ada")).toBe("garden");
-    expect(await daemon.run(["thread", "use", "nowhere"])).toEqual({ code: 1, stdout: "", stderr: "error: no thread named \"nowhere\" for ada; `shore thread` lists them\n" });
+    expect(await daemon.run(["thread", "use", "nowhere"])).toEqual({ code: 1, stdout: "", stderr: "error: thread \"nowhere\" not found for ada; run `shore thread` to list available threads\n" });
     expect(saved(daemon, "active_thread/ada")).toBe("garden");
     expect(daemon.calls).toEqual([]);
   });
@@ -220,7 +220,7 @@ describe("choosing and archiving threads", () => {
       const archived = await daemon.run(["thread", "set", "lighthouse", "--archive"]);
       expect(archived.code).toBe(0);
       expect(archived.stdout).not.toContain("was your saved thread");
-      expect(archived.stderr).toStartWith("error: could not forget thread lighthouse: ");
+      expect(archived.stderr).toStartWith("error: failed to clear active thread lighthouse: ");
     } finally {
       chmodSync(folder, 0o755);
     }
@@ -231,13 +231,13 @@ describe("choosing and archiving threads", () => {
     save(daemon, "active_thread/ada", "lighthouse");
     const archived = await daemon.run(["thread", "set", "lighthouse", "--archive"]);
     expect(archived.stdout).toStartWith("── threads · ada");
-    expect([archived.stderr, saved(daemon, "active_thread/ada")]).toEqual(["lighthouse was the thread you talked in; back to the most recently active one\n", undefined]);
+    expect([archived.stderr, saved(daemon, "active_thread/ada")]).toEqual(["Cleared active thread lighthouse; falling back to most recently active thread\n", undefined]);
     const named = await daemon.run(["thread", "set", "lighthouse", "--archive"], {}, { SHORE_THREAD: "lighthouse" });
-    expect(named.stderr).toBe("warning: SHORE_THREAD still names lighthouse in this shell; unset it\n");
+    expect(named.stderr).toBe("warning: SHORE_THREAD is still set to lighthouse in this shell; unset it\n");
     save(daemon, "active_thread/ada", "garden");
     const json = await daemon.run(["thread", "set", "garden", "--archive", "--json"]);
     expect(JSON.parse(json.stdout)).toEqual(LISTING);
-    expect(json.stderr).toBe("garden was the thread you talked in; back to the most recently active one\n");
+    expect(json.stderr).toBe("Cleared active thread garden; falling back to most recently active thread\n");
     expect(saved(daemon, "active_thread/ada")).toBeUndefined();
     save(daemon, "active_thread/ada", "garden");
     await daemon.run(["thread", "set", "other", "--archive"]);
@@ -264,7 +264,7 @@ describe("a thread's prompt", () => {
 
   test("it shows each part of the system prompt and what each prompt file shows", async () => {
     const ran = await answering(() => PROMPT).run(["thread", "prompt", "story"]);
-    expect(ran.stdout).toBe(`── SOUL.md · changed in the workspace since; --refresh shows the new version ────────\n  Frank keeps the lighthouse.\n  He writes at night.\n\n── project ${"─".repeat(69)}\n  The lighthouse story.\n\n  ## notes/plan.md\n\n  Chapter three.\n\n── project files ${"─".repeat(63)}\n  notes/plan.md          14 B  changed in the workspace since; --refresh shows the new version\n  stories/long.md        32.5 KB, cut: past what a project's files can take together\n  stories/longer.md      1 KB, left out: past what a project's files can take together\n  notes/gone.md          empty, or not in the workspace\n  !git log --oneline -5  hasn't run yet; it runs with the next message\n`);
+    expect(ran.stdout).toBe(`── SOUL.md · modified in workspace; pass --refresh to reload ${"─".repeat(19)}\n  Frank keeps the lighthouse.\n  He writes at night.\n\n── project ${"─".repeat(69)}\n  The lighthouse story.\n\n  ## notes/plan.md\n\n  Chapter three.\n\n── project files ${"─".repeat(63)}\n  notes/plan.md          14 B  modified in workspace; pass --refresh to reload\n  stories/long.md        32.5 KB, truncated (exceeded project file size limit)\n  stories/longer.md      1 KB, omitted (exceeded project file size limit)\n  notes/gone.md          empty or missing in workspace\n  !git log --oneline -5  pending (runs on next message)\n`);
     expect(JSON.parse((await answering(() => PROMPT).run(["thread", "prompt", "story", "--json"])).stdout)).toEqual(PROMPT);
   });
 
@@ -272,17 +272,17 @@ describe("a thread's prompt", () => {
     const bare = await answering(() => ({ thread: "bare", parts: [{ label: "SOUL.md", text: "Frank.", changed: false }], pins: [], handover: null })).run(["thread", "prompt", "bare", "--refresh"]);
     expect(bare.stdout).toBe("── SOUL.md ─────────────────────────────────────────────────────────────────────\n  Frank.\n");
     expect(threadPrompt(PLAIN, { thread: "bare", parts: [], pins: [], handover: null })).toBe("  (no system prompt)\n");
-    expect(threadPrompt(PLAIN, { thread: "bare", parts: [], pins: [], handover: "The lamp is lit.\nThe door is shut." })).toBe(`  (no system prompt)\n\n── handover · opens the conversation ${"─".repeat(43)}\n  The lamp is lit.\n  The door is shut.\n`);
+    expect(threadPrompt(PLAIN, { thread: "bare", parts: [], pins: [], handover: "The lamp is lit.\nThe door is shut." })).toBe(`  (no system prompt)\n\n── handover · opening handover ${"─".repeat(49)}\n  The lamp is lit.\n  The door is shut.\n`);
     expect(threadPrompt(PLAIN, { thread: "bare", parts: [], pins: [{ pin: "a.md", bytes: 1023, shown: "whole", changed: false }], handover: null })).toBe(`  (no system prompt)\n\n── project files ${"─".repeat(63)}\n  a.md  1023 B\n`);
   });
 
   test("a project file's state is coloured by whether the character sees it", () => {
     const coloured = threadPrompt({ coloured: true, decorated: true, width: 80 }, PROMPT);
-    expect(coloured).toContain(`${ESC}[38;5;11m32.5 KB, cut`);
-    expect(coloured).toContain(`${ESC}[38;5;9m1 KB, left out`);
-    expect(coloured).toContain(`${ESC}[38;5;9mempty, or not in the workspace`);
-    expect(coloured).toContain(`${ESC}[38;5;8mhasn't run yet`);
-    expect(coloured).toContain(`  ${ESC}[38;5;8mnotes/plan.md${ESC}[0m          14 B  ${ESC}[38;5;8mchanged`);
+    expect(coloured).toContain(`${ESC}[38;5;11m32.5 KB, truncated`);
+    expect(coloured).toContain(`${ESC}[38;5;9m1 KB, omitted`);
+    expect(coloured).toContain(`${ESC}[38;5;9mempty or missing in workspace`);
+    expect(coloured).toContain(`${ESC}[38;5;8mpending (runs on next message)`);
+    expect(coloured).toContain(`  ${ESC}[38;5;8mnotes/plan.md${ESC}[0m          14 B  ${ESC}[38;5;8mmodified`);
     expect(threadPrompt(PLAIN, { thread: "t", parts: [], pins: [{ pin: "big", bytes: 2047, shown: "whole", changed: false }, { pin: "two", bytes: 2048, shown: "whole", changed: false }], handover: null })).toContain("  big  1.9 KB\n  two  2 KB\n");
   });
 });

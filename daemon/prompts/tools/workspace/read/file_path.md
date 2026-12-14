@@ -1,1 +1,1 @@
-File to read. Absolute, relative to the workspace root, or a [[link]] copied from a Markdown file.
+Path (absolute or workspace-relative) or Markdown wikilink ([[name]]).

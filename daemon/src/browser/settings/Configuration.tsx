@@ -34,8 +34,8 @@ function ConfigRow({ entry, effective, fallback, sources, saved }: { entry: Conf
     const result = await workspace.actions.run("config", { key: entry.key, value: settingText(entry, value) });
     setEditing(false); saved();
     if (!("set" in result)) return `Saved ${entry.key}`;
-    if (result.masked_by_preference !== null) return `Saved, but ${result.masked_by_preference} overrides it`;
-    return result.restart_required.length > 0 ? `Saved ${entry.key}. Restart the daemon to apply it.` : `Saved ${entry.key}`;
+    if (result.masked_by_preference !== null) return `Saved, but overridden by ${result.masked_by_preference}`;
+    return result.restart_required.length > 0 ? `Saved ${entry.key}. Restart the daemon to apply.` : `Saved ${entry.key}`;
   });
   return <div className="config-row">
     <div className="config-main">
@@ -53,7 +53,7 @@ function ConfigRow({ entry, effective, fallback, sources, saved }: { entry: Conf
 
 function CheckResult({ result }: { result: ConfigCheckResult }) {
   return <div className={`notice-box ${result.valid ? "" : "bad"}`}>
-    <p className="setting-label"><Icon name={result.valid ? "check" : "alert"} size={16} /> {result.valid ? "The configuration is valid." : "The configuration has problems."}</p>
+    <p className="setting-label"><Icon name={result.valid ? "check" : "alert"} size={16} /> {result.valid ? "Configuration is valid." : "Configuration has errors."}</p>
     {[...result.warnings.map((text) => ["Warning", text]), ...result.info.map((text) => ["Note", text])].map(([kind, text], index) => <p key={index} className="setting-description">{kind}: {text}</p>)}
     <dl className="kv">
       <div className="kv-row"><dt>Config folder</dt><dd className="mono">{result.config_dir}</dd></div>
@@ -66,10 +66,10 @@ function CheckResult({ result }: { result: ConfigCheckResult }) {
 
 function ReloadResult({ result, apply, busy }: { result: ConfigReloadResult; apply: () => void; busy: boolean }) {
   return <div className="notice-box">
-    <p className="setting-label">{result.applied ? "Reloaded the configuration from disk." : "Reloading would pick up the files below."}</p>
+    <p className="setting-label">{result.applied ? "Configuration reloaded from disk." : "Preview of changes from disk:"}</p>
     <p className="setting-description mono">{result.config_path}</p>
     {result.changed_prompt_files.length === 0 ? <p className="setting-description">No prompt files changed.</p> : <p className="setting-description">Changed prompt files: <span className="mono">{result.changed_prompt_files.join(", ")}</span></p>}
-    {(result.restart_required ?? []).length === 0 ? null : <p className="setting-description">Needs a daemon restart: <span className="mono">{result.restart_required?.join(", ")}</span></p>}
+    {(result.restart_required ?? []).length === 0 ? null : <p className="setting-description">Daemon restart required: <span className="mono">{result.restart_required?.join(", ")}</span></p>}
     {result.applied ? null : <div className="actions-row"><button type="button" className="button primary" disabled={busy} onClick={apply}>Apply and refresh prompts</button></div>}
   </div>;
 }
@@ -91,7 +91,7 @@ export function ConfigurationPage({ state }: { state: ChromeSnapshot }) {
     return [...map.entries()];
   }, [schema.data, needle]);
   return <>
-    <p className="settings-description">The daemon’s configuration file, as it applies to {state.character ?? "the current character"}. Tables such as providers and budgets are edited in the file itself.</p>
+    <p className="settings-description">Daemon configuration as applied to {state.character ?? "the current character"}. Tables such as providers and budgets must be edited directly in config.toml.</p>
     <SettingsSection title="Maintenance">
       <div className="actions-row tight">
         <button type="button" className="button" disabled={action.busy} onClick={() => void action.run(async () => { setCheck(await workspace.actions.run("config_check", {})); return undefined; })}>Check configuration</button>
@@ -108,7 +108,7 @@ export function ConfigurationPage({ state }: { state: ChromeSnapshot }) {
         </details>)}
       </Loading>
     </SettingsSection>
-    <SettingsSection title="Tool access" description="Which tools the character can use.">
+    <SettingsSection title="Tool access" description="Tools enabled for this character.">
       <Loading error={tools.error} ready={tools.data !== undefined}>
         {tools.data === undefined ? null : <>
           <div className="table-wrap"><table className="data-table">

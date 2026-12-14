@@ -18,7 +18,7 @@ const WATER: ToolDefinition = {
 };
 const PRUNE: ToolDefinition = { name: "mcp__garden__prune", description: "Cut a plant back.", input_schema: { type: "object", properties: {} } };
 
-const HOW = "You have the tools below. To use one, call `call_mcp_tool` with `ServerName` set to `shore`, `ToolName` set to the tool's name as it is written here, and `Arguments` set to a JSON object of its arguments, `{}` when it takes none. `shore` has no resources, so `list_resources` and `read_resource` find nothing there.";
+const HOW = 'Call these via `call_mcp_tool` with `ServerName: "shore"`, `ToolName`, and `Arguments` (JSON object, `{}` if none). `shore` exposes no MCP resources.';
 const GUIDE = [
   "# Tools",
   "",
@@ -28,13 +28,13 @@ const GUIDE = [
   "",
   "Water one plant in the walled garden.",
   "",
-  'Arguments, as a JSON Schema: {"type":"object","properties":{"plant":{"type":"string"}},"required":["plant"]}',
+  'Arguments (JSON Schema): {"type":"object","properties":{"plant":{"type":"string"}},"required":["plant"]}',
   "",
   "## mcp__garden__prune",
   "",
   "Cut a plant back.",
   "",
-  'Arguments, as a JSON Schema: {"type":"object","properties":{}}',
+  'Arguments (JSON Schema): {"type":"object","properties":{}}',
 ].join("\n");
 
 function telling(text: string, failed = false): AgyToolAnswer {
@@ -66,16 +66,16 @@ function from(sessionId: string, name: string): unknown {
 test("the prompt tells the model how to call each tool Shore gives it, in Shore's order, and says nothing of tools when there are none", () => {
   expect(agyToolGuide([WATER, PRUNE])).toBe(GUIDE);
   expect(agyPromptWith("You are Ada.", [WATER, PRUNE])).toBe(`You are Ada.\n\n${GUIDE}`);
-  expect(agyPromptWith("You are Ada.", [PRUNE])).toBe(`You are Ada.\n\n# Tools\n\n${HOW}\n\n## mcp__garden__prune\n\nCut a plant back.\n\nArguments, as a JSON Schema: {"type":"object","properties":{}}`);
+  expect(agyPromptWith("You are Ada.", [PRUNE])).toBe(`You are Ada.\n\n# Tools\n\n${HOW}\n\n## mcp__garden__prune\n\nCut a plant back.\n\nArguments (JSON Schema): {"type":"object","properties":{}}`);
   expect(agyPromptWith("You are Ada.", [])).toBe("You are Ada.");
 });
 
 test("Shore's note on agy's own tools comes after the system prompt and before the guide to the tools Shore serves, and each of the two is there only when there is something to say", () => {
-  expect(agyPromptWith("You are Ada.", [PRUNE], "About your shell.")).toBe(`You are Ada.\n\nAbout your shell.\n\n# Tools\n\n${HOW}\n\n## mcp__garden__prune\n\nCut a plant back.\n\nArguments, as a JSON Schema: {"type":"object","properties":{}}`);
+  expect(agyPromptWith("You are Ada.", [PRUNE], "About your shell.")).toBe(`You are Ada.\n\nAbout your shell.\n\n# Tools\n\n${HOW}\n\n## mcp__garden__prune\n\nCut a plant back.\n\nArguments (JSON Schema): {"type":"object","properties":{}}`);
   expect(agyPromptWith("You are Ada.", [], "About your shell.")).toBe("You are Ada.\n\nAbout your shell.");
   expect(agyPromptWith("You are Ada.", [], undefined)).toBe("You are Ada.");
   const read: ToolDefinition = { name: "read", description: "Read a file.", input_schema: { type: "object", properties: {} } };
-  expect(agyToolGuide([read])).toBe(`# Tools\n\n${HOW}\n\n## read\n\nRead a file.\n\nArguments, as a JSON Schema: {"type":"object","properties":{}}`);
+  expect(agyToolGuide([read])).toBe(`# Tools\n\n${HOW}\n\n## read\n\nRead a file.\n\nArguments (JSON Schema): {"type":"object","properties":{}}`);
 });
 
 test("a call agy makes through its MCP tool to Shore's server is read as a call of the tool it names, and any other call is left as agy's own", () => {
@@ -129,7 +129,7 @@ test("a result Shore left for a call is collected once, by the conversation and 
   expect(await desk.collect("s1", PRUNE.name)).toEqual(telling(AGY_NO_RESULT, true));
   expect(await desk.collect("s1", WATER.name)).toEqual(telling("third"));
   expect(await desk.collect("s1", WATER.name)).toEqual(telling(AGY_NO_RESULT, true));
-  expect(AGY_NO_RESULT).toBe("Shore has no result for this call. It answers a call here only once it has run it.");
+  expect(AGY_NO_RESULT).toBe("No result recorded for this tool call.");
 });
 
 test("a call that reaches the desk while Shore is still running the tool waits for its result, each waiting call for its own, and is told there is none if the call ends first", async () => {
@@ -188,7 +188,7 @@ test("asked for the list of tools when their guide would not fit in what agy han
     desk.open("s1", [{ ...PRUNE, description }, WATER]);
     return await desk.collect("s1", "list_tools");
   };
-  const named = telling('The tools Shore gives this conversation are: mcp__garden__prune, mcp__garden__water_plant. Each one is described, with the arguments it takes, under "# Tools" in your instructions.');
+  const named = telling('Available tools: mcp__garden__prune, mcp__garden__water_plant. See "# Tools" in your system prompt for schemas.');
   expect(AGY_RESULT_CEILING_BYTES).toBe(9_000);
   expect(await listed("x".repeat(spare))).toEqual(telling(agyToolGuide([{ ...PRUNE, description: "x".repeat(spare) }, WATER])));
   expect(await listed("x".repeat(spare + 1))).toEqual(named);
@@ -200,7 +200,7 @@ test("a call Shore did not run is answered by the desk itself: the list of tools
   desk.open("s1", [WATER, PRUNE]);
   expect(await desk.collect("s1", "list_tools")).toEqual(telling(GUIDE));
   expect(await desk.collect("s1", "mcp__garden__burn")).toEqual(
-    telling("mcp__garden__burn is not a tool Shore gives this conversation. The tools it gives are: mcp__garden__water_plant, mcp__garden__prune", true),
+    telling("Unknown tool: mcp__garden__burn. Available tools: mcp__garden__water_plant, mcp__garden__prune.", true),
   );
   desk.expect("s1", "c0", "mcp__garden__burn");
   desk.leave("s1", "c0", telling("Shore ran it and refused it", true));
@@ -208,7 +208,7 @@ test("a call Shore did not run is answered by the desk itself: the list of tools
   expect(await desk.collect("s9", WATER.name)).toEqual(telling(AGY_NO_TURN, true));
   expect(await desk.collect(undefined, WATER.name)).toEqual(telling(AGY_NO_TURN, true));
   expect(await desk.collect(7, "list_tools")).toEqual(telling(AGY_NO_TURN, true));
-  expect(AGY_NO_TURN).toBe("Shore is not running a turn in this conversation, so it has no tools for it here.");
+  expect(AGY_NO_TURN).toBe("No active turn; Shore tools are unavailable.");
   desk.expect("s1", "c1", WATER.name);
   desk.leave("s1", "c1", telling("left"));
   desk.close("s1");
@@ -304,7 +304,7 @@ test("a tool call that reaches the endpoint is answered with what Shore left for
   expect(await post(handler, url, rpc("tools/call"))).toEqual([200, { jsonrpc: "2.0", id: 7, result: { content: [{ type: "text", text: AGY_NO_TURN }], isError: true } }]);
   expect(await post(handler, url, rpc("tools/call", { _meta: { "antigravity.google/conversation_id": "s1" } }))).toEqual([200, {
     jsonrpc: "2.0", id: 7,
-    result: { content: [{ type: "text", text: "undefined is not a tool Shore gives this conversation. The tools it gives are: mcp__garden__water_plant" }], isError: true },
+    result: { content: [{ type: "text", text: "Unknown tool: undefined. Available tools: mcp__garden__water_plant." }], isError: true },
   }]);
 });
 

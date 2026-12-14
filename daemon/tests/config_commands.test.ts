@@ -255,8 +255,8 @@ describe("a tool looked up by name", () => {
     expect([describeTool("Ada", run, { tool: "bash" }).enabled, describeTool("Ada", run, { tool: "bash" }).kind]).toEqual([false, "builtin"]);
     expect(describeTool("Ada", run, { tool: "mcp__web__fetch" })).toMatchObject({ kind: "mcp", enabled: true, description: "Fetches a page" });
     expect(describeTool("Ada", run, { tool: "mcp__web__bare" })).toMatchObject({ kind: "mcp", enabled: false, description: "" });
-    expect(() => describeTool("Ada", run, { tool: "nope" })).toThrow("There is no tool named 'nope'. Built-in tools: read, bash. MCP tools are called as mcp__<server>__<tool>.");
-    expect(() => describeTool("Ada", run, { tool: "mcp__web__gone" })).toThrow("There is no MCP tool named 'mcp__web__gone'. Connected: mcp__web__fetch, mcp__web__bare");
+    expect(() => describeTool("Ada", run, { tool: "nope" })).toThrow("Unknown tool 'nope'. Built-in tools: read, bash. MCP tools are called as mcp__<server>__<tool>.");
+    expect(() => describeTool("Ada", run, { tool: "mcp__web__gone" })).toThrow("Unknown MCP tool 'mcp__web__gone'. Connected: mcp__web__fetch, mcp__web__bare");
   });
 });
 

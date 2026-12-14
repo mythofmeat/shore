@@ -112,9 +112,9 @@ describe("a time to ring", () => {
     expect(requireWhen(" in 2h ", NOW, "UTC")).toBe(NOW + 2 * HOUR);
     expect(refusal(() => requireWhen(" soonish ", NOW, "UTC"))).toEqual({
       kind: "invalid_when", name: "alarms_when_form",
-      message: "\"soonish\" isn't a time Shore can read. Give a local time like 18:00, 6pm, \"tomorrow 9:00\", \"fri 18:00\" or \"2026-12-24 08:00\", or a length like \"in 2h\".",
+      message: "Invalid time \"soonish\". Examples: 18:00, 6pm, \"tomorrow 9:00\", \"fri 18:00\", \"2026-12-24 08:00\", \"in 2h\".",
     });
-    expect(refusal(() => requireWhen("today 9am", NOW, "UTC"))).toEqual({ kind: "invalid_when", name: "alarms_when_past", message: "\"today 9am\" has already passed." });
+    expect(refusal(() => requireWhen("today 9am", NOW, "UTC"))).toEqual({ kind: "invalid_when", name: "alarms_when_past", message: "\"today 9am\" is in the past." });
     expect(refusal(() => requireWhen("2026-11-18T14:30:00Z", NOW, "UTC"))?.name).toBe("alarms_when_past");
     let thrown: unknown;
     try {
@@ -148,7 +148,7 @@ describe("how often an alarm rings again", () => {
     expect([everyKey({ count: 30, unit: "m" }), everyKey(requireEvery(" daily "))]).toEqual(["30m", "1d"]);
     expect(refusal(() => requireEvery(" 1 dog "))).toEqual({
       kind: "invalid_every", name: "alarms_every_form",
-      message: "\"1 dog\" isn't how often Shore can read. Give a number and m, h, d or w, a year at most, like 30m, 2h, 1d or 1w.",
+      message: "Invalid interval \"1 dog\". Use a number with m, h, d, or w (max 1 year), e.g. 30m, 2h, 1d, 1w.",
     });
   });
 
@@ -178,16 +178,16 @@ describe("how often an alarm rings again", () => {
 describe("an alarm's note", () => {
   test("is trimmed, and refused when empty or too long", () => {
     expect([cleanNote("  water the plants \n"), cleanNote("x".repeat(MAX_NOTE_LENGTH)).length]).toEqual(["water the plants", 4000]);
-    expect(refusal(() => cleanNote(" \n "))).toEqual({ kind: "invalid_note", name: "alarms_note_empty", message: "Give the alarm a note: what it is for. It is what you are told when it goes off." });
+    expect(refusal(() => cleanNote(" \n "))).toEqual({ kind: "invalid_note", name: "alarms_note_empty", message: "Alarm note is required." });
     expect(refusal(() => cleanNote("x".repeat(MAX_NOTE_LENGTH + 1)))).toEqual({
-      kind: "invalid_note", name: "alarms_note_long", message: "The note is too long. Keep it under 4000 characters, and put the rest in a file the note names.",
+      kind: "invalid_note", name: "alarms_note_long", message: "Alarm note exceeds 4000 characters.",
     });
     expect(cleanNote(` ${"x".repeat(MAX_NOTE_LENGTH)} `).length).toBe(MAX_NOTE_LENGTH);
   });
 
   test("a refusal is worded again by the texts given, with the values it was refused with", () => {
     const error = refusal(() => withoutAlarm(index([]), 7));
-    expect(error).toEqual({ kind: "not_found", name: "alarms_not_found", message: "You have no alarm #7." });
+    expect(error).toEqual({ kind: "not_found", name: "alarms_not_found", message: "Alarm #7 not found." });
     try {
       withoutAlarm(index([]), 7);
     } catch (thrown) {

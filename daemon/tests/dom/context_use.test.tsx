@@ -47,7 +47,7 @@ test("the chip shows how full the open thread is and opens the compact dialog, a
   await view.update(<Chip state={await chrome()} />);
   await settle();
   const shown = () => [chip()?.textContent, chip()?.title, chip()?.querySelector<HTMLElement>(".budget-chip-bar span")?.style.width];
-  expect([asked(since), ...shown()]).toEqual([1, "Context 48%", "The thread is 48% full. Compact it…", "48%"]);
+  expect([asked(since), ...shown()]).toEqual([1, "Context 48%", "Context is 48% full. Compact thread…", "48%"]);
   await click(chip());
   expect(opened).toBe(1);
 
@@ -93,11 +93,11 @@ test("the details say how much of the thread's room its messages take, and what 
   const view = await mount(<ContextLimits state={await chrome()} />);
   await settle();
   const rows = () => [...view.host.querySelectorAll(".context-limit")].map((row) => [row.querySelector("dt")?.textContent, row.querySelector("dd")?.textContent, row.querySelector<HTMLElement>(".budget-chip-bar span")?.style.width]);
-  expect(rows()).toEqual([["Messages", "52k of 108k tokens", "48%"], ["Your turns", "12", undefined]]);
+  expect(rows()).toEqual([["Messages", "52k of 108k tokens", "48%"], ["Turns", "12", undefined]]);
   answering = USE;
   await view.update(<ContextLimits state={await chrome({ threads: [{ ...HOME, last_active: "2026-11-28T10:00:00Z" }] })} />);
   await settle();
-  expect(rows()).toEqual([["Messages", "52k of 108k tokens", "48%"], ["Your turns", "12", undefined], ["Everything sent last time", "81k tokens", undefined]]);
+  expect(rows()).toEqual([["Messages", "52k of 108k tokens", "48%"], ["Turns", "12", undefined], ["Last request context", "81k tokens", undefined]]);
 });
 
 test("a nearly full thread asks to be compacted, a full one says no message goes until it is, and the button opens the compact dialog", async () => {
@@ -113,11 +113,11 @@ test("a nearly full thread asks to be compacted, a full one says no message goes
   await view.update(<CompactBanner state={await chrome()} use={undefined} />);
   expect(banner()).toBeNull();
   await view.update(<CompactBanner state={await chrome()} use={{ ...USE, room: "little" }} />);
-  expect(banner()).toEqual(["status", "banner", "This thread is nearly full. Compact it to make room: the character writes a handover, and the older turns move out."]);
+  expect(banner()).toEqual(["status", "banner", "Context is nearly full. Compact this thread to summarize older turns into a handover and free up space."]);
   await click(button());
   expect(asked).toEqual(["compact"]);
   await view.update(<CompactBanner state={await chrome()} use={{ ...USE, room: "none" }} />);
-  expect([banner(), button()?.disabled]).toEqual([["alert", "banner halted", "This thread is full. A new message won’t be sent until you compact it."], false]);
+  expect([banner(), button()?.disabled]).toEqual([["alert", "banner halted", "Context is full. Compact this thread before sending another message."], false]);
   await view.update(<CompactBanner state={await chrome({ status: "reconnecting" })} use={{ ...USE, room: "none" }} />);
   expect(button()?.disabled, "compacting needs the connection").toBe(true);
   removeEventListener(CONVERSATION_DIALOG_EVENT, hear);
@@ -133,7 +133,7 @@ test("while a thread is being compacted its banner says who is writing, only in 
   const work = Promise.withResolvers<string>();
   let ended: unknown;
   await acting(() => { whileCompacting({ character: "ada", thread: "story" }, () => work.promise).catch((error: unknown) => { ended = error; }); });
-  expect([here.host.textContent, there.host.textContent]).toEqual(["ada is writing the handover. The older turns move out once it’s done.", ""]);
+  expect([here.host.textContent, there.host.textContent]).toEqual(["Compacting thread: ada is writing the handover.", ""]);
   await acting(() => { work.reject(new Error("overloaded")); });
   await settle();
   expect([String(ended), here.host.querySelector(".banner")?.getAttribute("role")]).toEqual(["Error: overloaded", "alert"]);

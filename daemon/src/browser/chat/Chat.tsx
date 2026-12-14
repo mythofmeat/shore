@@ -89,12 +89,12 @@ function ChatTopbar({ state, use, sidebarOpen, toggleSidebar, mobile, fresh, pro
 function NoCharacter({ state }: { state: ChromeSnapshot }) {
   return <div className="empty">
     <p className="empty-title">{state.characters.length === 0 ? "No characters yet" : "Choose a character"}</p>
-    <p className="empty-text">{state.characters.length === 0 ? "Make one with New character in the sidebar." : "Pick a character from the menu at the top of the sidebar to open their threads."}</p>
+    <p className="empty-text">{state.characters.length === 0 ? "Create one using New character in the sidebar." : "Select a character from the sidebar menu to view their threads."}</p>
   </div>;
 }
 
 export function keptNote(character: string): string {
-  return `This thread is archived, to read. Unarchive it to write to ${character} here.`;
+  return `This thread is archived and read-only. Unarchive it to send messages to ${character}.`;
 }
 
 function NewThread({ state, character, mobile, project }: { state: ChromeSnapshot; character: string; mobile: boolean; project?: string | undefined }) {
@@ -104,7 +104,7 @@ function NewThread({ state, character, mobile, project }: { state: ChromeSnapsho
     <div className="transcript-wrap"><div className="empty">
       <Avatar name={character} avatar={info?.avatar} size={56} />
       <p className="empty-title">{inProject === undefined ? `New thread with ${character}` : `New thread in ${inProject.name}`}</p>
-      <p className="empty-text">{inProject === undefined ? "Your first message starts it and gives it its name." : `Your first message starts it and gives it its name. ${character} sees the project’s instructions and files in it.`}</p>
+      <p className="empty-text">{inProject === undefined ? "Send a message to start the thread and generate its title." : `Send a message to start the thread and generate its title. Project instructions and pinned files will be included for ${character}.`}</p>
     </div></div>
     <Composer key={`new:${character}:${project ?? ""}`} state={state} character={character} mobile={mobile} fresh project={project} />
   </>;
@@ -137,7 +137,7 @@ export function Chat({ state, sidebarOpen, toggleSidebar, mobile, fresh = false,
     <ConnectionBanner state={state} />
     <HaltBanner state={state} />
     {kept ? null : <CompactBanner state={state} use={use} />}
-    {open?.archived === undefined ? null : <div className="banner" role="status">{`Archived. ${state.character ?? ""} doesn't see this thread, and nothing more can be written here until it is unarchived.`}
+    {open?.archived === undefined ? null : <div className="banner" role="status">{`This thread is archived. ${state.character ?? "The character"} cannot see it, and it is read-only until unarchived.`}
       <button type="button" className="button" disabled={state.status !== "ready"} onClick={() => void unarchiveThread(open)}>Unarchive</button></div>}
     {state.character === null ? <NoCharacter state={state} /> : <>
       <Transcript key={`${state.character}/${state.thread ?? ""}/${String(state.segmentView?.segment.index ?? "current")}`} character={state.character} mobile={mobile} readOnly={kept} />

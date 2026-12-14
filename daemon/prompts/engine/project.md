@@ -1,5 +1,5 @@
-This thread is in the project {{name}}.{{#if instructions}}
+This thread belongs to project "{{name}}".{{#if instructions}}
 
 {{instructions}}{{/if}}{{#if files}}
 
-The project's files follow: workspace files, and the output of commands. Changes show up here after a long pause in this thread, or after it compacts; commands run again then.{{/if}}
+Pinned project files and command outputs are included below. Edits and fresh command output appear here after an idle refresh or thread compaction.{{/if}}

@@ -1,1 +1,1 @@
-Maximum text lines to return. Default 2000, maximum 2000. The result character budget can shorten the page.
+Max lines to return (default and max 2000; may be shortened by result size limit).

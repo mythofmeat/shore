@@ -19,10 +19,10 @@ export const ACTIONS: readonly ShortcutAction[] = [
   { id: "sidebar", description: "Show or hide the sidebar", where: "Anywhere", keys: ["Mod+\\"] },
   { id: "settings", description: "Open settings", where: "Anywhere", keys: ["Mod+,"] },
   { id: "help", description: "Show keyboard shortcuts", where: "Anywhere", keys: ["?"] },
-  { id: "edit-last", description: "Edit your last message when the box is empty", where: "Message box", keys: ["ArrowUp"] },
-  { id: "previous-response", description: "Previous response when the box is empty", where: "Message box", keys: ["ArrowLeft"] },
-  { id: "next-response", description: "Next response when the box is empty, or a new one after the last", where: "Message box", keys: ["ArrowRight"] },
-  { id: "stop", description: "Stop a response, or move focus to the thread", where: "Message box", keys: ["Escape"] },
+  { id: "edit-last", description: "Edit last message (when input is empty)", where: "Message box", keys: ["ArrowUp"] },
+  { id: "previous-response", description: "Previous response (when input is empty)", where: "Message box", keys: ["ArrowLeft"] },
+  { id: "next-response", description: "Next response, or regenerate after the last (when input is empty)", where: "Message box", keys: ["ArrowRight"] },
+  { id: "stop", description: "Stop response, or focus thread", where: "Message box", keys: ["Escape"] },
 ];
 
 function byAction(keys: (action: ShortcutAction) => readonly string[]): Bindings {
@@ -107,8 +107,8 @@ export function currentBindings(): Bindings {
 
 export function refusal(where: ShortcutAction["where"], chord: string, mac = IS_MAC): string | undefined {
   const { held, key } = splitChord(chord);
-  if (key === "Enter") return `${chordText(chord, mac)} can’t be a shortcut: Enter sends messages, starts new lines and presses buttons.`;
-  if (where === "Message box" && held.every((name) => name === "Shift") && (typed(key) || key === "Space")) return `${chordText(chord, mac)} types text in the message box, so it can’t be a shortcut there.`;
+  if (key === "Enter") return `${chordText(chord, mac)} cannot be bound: Enter is reserved for sending messages, inserting newlines, and activating buttons.`;
+  if (where === "Message box" && held.every((name) => name === "Shift") && (typed(key) || key === "Space")) return `${chordText(chord, mac)} inserts text in the message input and cannot be bound there.`;
   return undefined;
 }
 
@@ -137,22 +137,22 @@ export function boxAction(event: KeyInput, bindings: Bindings = DEFAULT_BINDINGS
 }
 
 const VIM: Readonly<Partial<Record<ShortcutId, string>>> = {
-  "edit-last": "Edit your last message when the box is empty, in insert mode",
-  "previous-response": "Previous response when the box is empty, in insert mode",
-  "next-response": "Next response when the box is empty, or a new one after the last, in insert mode",
-  stop: "Stop a response, or move focus to the thread, in insert mode (Esc itself switches to normal mode)",
+  "edit-last": "Edit last message (in insert mode, when input is empty)",
+  "previous-response": "Previous response (in insert mode, when input is empty)",
+  "next-response": "Next response, or regenerate after the last (in insert mode, when input is empty)",
+  stop: "Stop response, or focus thread (in insert mode; Esc enters normal mode)",
 };
 
 export function shortcutRows(bindings: Bindings, enterSends: boolean, vim = false): ShortcutRow[] {
   const send: ShortcutRow = enterSends
-    ? { description: vim ? "Send in insert mode (Shift+Enter for a new line)" : "Send (Shift+Enter for a new line)", where: "Message box", keys: ["Enter"], fixed: "Set by Enter sends" }
-    : { description: vim ? "Send from any mode (Enter adds a new line in insert mode)" : "Send (Enter for a new line)", where: "Message box", keys: ["Mod+Enter"], fixed: "Set by Enter sends" };
+    ? { description: vim ? "Send in insert mode (Shift+Enter for a newline)" : "Send (Shift+Enter for a newline)", where: "Message box", keys: ["Enter"], fixed: "Controlled by Enter sends" }
+    : { description: vim ? "Send from any mode (Enter inserts a newline in insert mode)" : "Send (Enter for a newline)", where: "Message box", keys: ["Mod+Enter"], fixed: "Controlled by Enter sends" };
   const actions = ACTIONS.map((action): ShortcutRow => ({ id: action.id, description: vim ? VIM[action.id] ?? action.description : action.description, where: action.where, keys: bindings[action.id] }));
   return [
     ...actions.filter((row) => row.where === "Anywhere"),
     send,
     ...actions.filter((row) => row.where === "Message box"),
-    { description: "Scroll the thread", where: "Thread", keys: ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"], fixed: "Your browser’s own scrolling keys" },
+    { description: "Scroll the thread", where: "Thread", keys: ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"], fixed: "Browser default scrolling" },
   ];
 }
 

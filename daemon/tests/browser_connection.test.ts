@@ -305,7 +305,7 @@ describe("staying connected", () => {
     setSystemTime(new Date(Date.now() + 1));
     expect(() => link.connection.submit(MESSAGE, "r_after")).toThrow("Wait for Shore to reconnect before sending");
     expect(link.socket.frames().map((frame) => (frame as { type: string; rid?: string }).rid ?? (frame as { type: string }).type)).toEqual(["hello", "r_before"]);
-    expect([link.statuses().at(-1), link.socket.closed]).toEqual(["reconnecting: This page was asleep; reconnecting", true]);
+    expect([link.statuses().at(-1), link.socket.closed]).toEqual(["reconnecting: Tab was suspended; reconnecting", true]);
     expect(await lost).toBe("InterruptedRequestError");
     expect(link.connection.live()).toBe(false);
     jest.advanceTimersByTime(0);
@@ -320,7 +320,7 @@ describe("staying connected", () => {
     setSystemTime(new Date(Date.now() + 90_000));
     expect(() => link.connection.cancel()).toThrow("Cancellation needs an active connection");
     expect(link.socket.frames().map((frame) => (frame as { type: string }).type)).toEqual(["hello"]);
-    expect([link.statuses().at(-1), link.socket.closed]).toEqual(["reconnecting: This page was asleep; reconnecting", true]);
+    expect([link.statuses().at(-1), link.socket.closed]).toEqual(["reconnecting: Tab was suspended; reconnecting", true]);
     link.connection.stop();
   });
 
@@ -351,7 +351,7 @@ describe("staying connected", () => {
     expect(link.connection.status).toBe("ready");
     setSystemTime(new Date(Date.now() + 60_000));
     jest.advanceTimersByTime(30_000);
-    expect(link.statuses().slice(seen)[0]).toBe("reconnecting: This page was asleep; reconnecting");
+    expect(link.statuses().slice(seen)[0]).toBe("reconnecting: Tab was suspended; reconnecting");
     const quiet = await ready({ retryDelayMs: HOUR });
     quiet.connection.stop();
     link.connection.stop();
@@ -678,7 +678,7 @@ describe("sending requests", () => {
     link.socket.fire("close", { code: 1006, reason: "gone" });
     const error = await failure;
     expect(error).toBeInstanceOf(InterruptedRequestError);
-    expect(error).toMatchObject({ name: "InterruptedRequestError", rid: "r_1", message: "Connection interrupted. This request may have completed. Refresh and inspect its outcome before trying again." });
+    expect(error).toMatchObject({ name: "InterruptedRequestError", rid: "r_1", message: "Connection interrupted. This request may have completed. Refresh and inspect its outcome before retrying." });
     const uncertain = link.updates.find((update) => update.kind === "uncertain");
     expect(uncertain).toEqual({ kind: "uncertain", rid: "r_1", request, selection: { character: "ada", thread: "story", messageRevision: 0, snapshotRevision: 1 } });
     expect(uncertain?.kind === "uncertain" ? uncertain.request : undefined).not.toBe(request);
@@ -764,7 +764,7 @@ describe("signing in and out", () => {
     expect(link.calls.at(-1)?.init.signal).toBeInstanceOf(AbortSignal);
     expect(link.statuses().slice(-2)).toEqual(["stopped: Connection stopped", "signed_out: "]);
     link.answer("/api/logout", () => problem(500));
-    expect(await link.connection.signOut().then(() => "", (error: unknown) => (error as Error).message)).toBe("Could not end the server session. Try signing out again.");
+    expect(await link.connection.signOut().then(() => "", (error: unknown) => (error as Error).message)).toBe("Could not end server session. Try signing out again.");
   });
 
   test("each sign-in request has a deadline, ten seconds unless told otherwise", async () => {
@@ -793,7 +793,7 @@ describe("signing in and out", () => {
     const failure = async () => await link.connection.loginCode().then(() => "", (error: unknown) => (error as Error).message);
     expect(await failure()).toBe("Not here");
     expect(await failure()).toBe("Could not create a sign-in code");
-    expect(await failure()).toBe("The daemon sent an unexpected sign-in code. Reload the page.");
+    expect(await failure()).toBe("Unexpected sign-in code response from daemon. Reload the page.");
   });
 
   test("whether the daemon has a password is asked with a GET and checked", async () => {
@@ -805,7 +805,7 @@ describe("signing in and out", () => {
     const failure = async () => await link.connection.signInState().then(() => "", (error: unknown) => (error as Error).message);
     expect(await failure()).toBe("The daemon is not ready");
     expect(await failure()).toBe("Could not reach the daemon");
-    expect(await failure()).toBe("The daemon sent an unexpected answer. Reload the page.");
+    expect(await failure()).toBe("Unexpected response from daemon. Reload the page.");
   });
 
   test("a password is chosen with the new one alone, and changed with the current one too", async () => {
@@ -834,15 +834,15 @@ describe("managing devices from the page", () => {
     const failure = async (work: () => Promise<unknown>) => await work().then(() => "", (error: unknown) => (error as Error).message);
 
     expect(await link.connection.devices()).toEqual({ devices: [device] });
-    expect(await failure(() => link.connection.devices())).toBe("The daemon sent an unexpected device list. Reload the page.");
+    expect(await failure(() => link.connection.devices())).toBe("Unexpected device list from daemon. Reload the page.");
     expect(await failure(() => link.connection.devices())).toBe("Keys can't list devices");
-    expect(await failure(() => link.connection.devices())).toBe("Could not list the signed-in devices");
+    expect(await failure(() => link.connection.devices())).toBe("Could not list signed-in devices");
 
     await link.connection.revokeDevice("c1");
-    expect(await failure(() => link.connection.revokeDevice("c1"))).toBe("Could not sign that device out");
+    expect(await failure(() => link.connection.revokeDevice("c1"))).toBe("Could not revoke device");
 
     expect(await link.connection.automationKey("Phone", ["presence"])).toEqual({ device: { ...device, kind: "automation", operations: ["presence"] }, token: "shore_k" });
-    expect(await failure(() => link.connection.automationKey("Phone", ["presence"]))).toBe("The daemon sent an unexpected key. Reload the page.");
+    expect(await failure(() => link.connection.automationKey("Phone", ["presence"]))).toBe("Unexpected automation key response from daemon. Reload the page.");
     expect(await failure(() => link.connection.automationKey("Phone", []))).toBe("Choose at least one operation the key may run");
 
     const sent = (path: string) => link.calls.filter((call) => call.path === path).map((call) => JSON.parse(typeof call.init.body === "string" ? call.init.body : "null") as unknown);
@@ -863,12 +863,12 @@ describe("pushes from the page", () => {
     const target = { endpoint: "https://push.example/a", keys: { p256dh: "p", auth: "a" } };
 
     expect(await link.connection.pushKey()).toBe(key);
-    expect(await failure(() => link.connection.pushKey())).toBe("The daemon sent an unexpected push key. Reload the page.");
+    expect(await failure(() => link.connection.pushKey())).toBe("Unexpected push key from daemon. Reload the page.");
     expect(await failure(() => link.connection.pushKey())).toBe("This daemon can’t send pushes");
     await link.connection.subscribePush(target);
-    expect(await failure(() => link.connection.subscribePush(target))).toBe("Could not give the daemon this browser’s push subscription");
+    expect(await failure(() => link.connection.subscribePush(target))).toBe("Could not register push subscription");
     await link.connection.unsubscribePush(target.endpoint);
-    expect(await failure(() => link.connection.unsubscribePush(target.endpoint))).toBe("Could not tell the daemon to stop pushing to this browser");
+    expect(await failure(() => link.connection.unsubscribePush(target.endpoint))).toBe("Could not unregister push subscription");
 
     const sent = (path: string) => link.calls.filter((call) => call.path === path).map((call) => JSON.parse(typeof call.init.body === "string" ? call.init.body : "null") as unknown);
     expect([sent("/api/push/key"), sent("/api/push/subscribe"), sent("/api/push/unsubscribe")]).toEqual([[null, null, null], [target, target], [{ endpoint: target.endpoint }, { endpoint: target.endpoint }]]);

@@ -18,8 +18,8 @@ describe("conversation requests", () => {
   test("are checked against the protocol before they go", () => {
     expect(conversationRequest("message", { text: "hi", stream: true, images: [] })).toEqual({ type: "message", text: "hi", stream: true, images: [] });
     expect(conversationRequest("regen", { stream: false, reason: "shorter", tags: ["too long"] })).toEqual({ type: "regen", stream: false, reason: "shorter", tags: ["too long"] });
-    expect(() => conversationRequest("message", { text: 3, stream: true, images: [] })).toThrow("Check the conversation request fields before sending.");
-    expect(() => conversationRequest("regen", { stream: "yes" })).toThrow("Check the conversation request fields before sending.");
+    expect(() => conversationRequest("message", { text: 3, stream: true, images: [] })).toThrow("Invalid conversation request fields.");
+    expect(() => conversationRequest("regen", { stream: "yes" })).toThrow("Invalid conversation request fields.");
   });
 
   test("keep the options a user changed for the next message, and always the stream switch", () => {
@@ -31,7 +31,7 @@ describe("conversation requests", () => {
 describe("attachments", () => {
   test("are refused past the count, the name and type length, the size of one, or the size of all", () => {
     expect(() => checkAttachments([image(10)])).not.toThrow();
-    expect(() => checkAttachments(Array.from({ length: MAX_ATTACHMENTS + 1 }, () => image(1)))).toThrow(`Attach at most ${String(MAX_ATTACHMENTS)} files`);
+    expect(() => checkAttachments(Array.from({ length: MAX_ATTACHMENTS + 1 }, () => image(1)))).toThrow(`Maximum ${String(MAX_ATTACHMENTS)} attachments allowed`);
     expect(() => checkAttachments(Array.from({ length: MAX_ATTACHMENTS }, () => image(1)))).not.toThrow();
     expect(() => checkAttachments([image(1, "a".repeat(MAX_FILENAME_BYTES + 1))])).toThrow("Attachment filename or media type is too long");
     expect(() => checkAttachments([image(1, "a".repeat(MAX_FILENAME_BYTES))]), "a name exactly at the limit").not.toThrow();
@@ -40,7 +40,7 @@ describe("attachments", () => {
     expect(() => checkAttachments([{ ...image(1), mime_type: "x".repeat(MAX_MIME_TYPE_BYTES + 1) }])).toThrow("Attachment filename or media type is too long");
     expect(() => checkAttachments([{ filename: "a.png", data: "AAAA" }])).not.toThrow();
     expect(() => checkAttachments([image(MAX_ATTACHMENT_BYTES)])).not.toThrow();
-    expect(() => checkAttachments([image(MAX_ATTACHMENT_BYTES + 1)])).toThrow("Choose files no larger than 20 MiB");
+    expect(() => checkAttachments([image(MAX_ATTACHMENT_BYTES + 1)])).toThrow("Files must be at most 20 MiB");
     const quarter = MAX_TOTAL_ATTACHMENT_BYTES / 4;
     expect(() => checkAttachments([image(quarter), image(quarter), image(quarter), image(quarter)])).not.toThrow();
     expect(() => checkAttachments([image(quarter), image(quarter), image(quarter), image(quarter), image(1)])).toThrow("Attachments exceed 20 MiB");
@@ -223,15 +223,15 @@ describe("a conversation's requests in flight", () => {
     expect([link.cancels(), toasts.getSnapshot()]).toEqual([1, []]);
     link.refuseCancels();
     requests.cancel();
-    expect(toasts.getSnapshot().map(({ text, tone }) => ({ text, tone }))).toEqual([{ text: "Shore was reconnecting, so the reply wasn't stopped. Try again in a moment.", tone: "error" }]);
+    expect(toasts.getSnapshot().map(({ text, tone }) => ({ text, tone }))).toEqual([{ text: "Could not stop response while reconnecting. Try again shortly.", tone: "error" }]);
   });
 
   test("continuing a reply sends a message with nothing in it, and one that does not complete says why", async () => {
     const outcomes: [RequestFinished["outcome"], string | undefined, string][] = [
       ["completed", undefined, "continued"],
       ["failed", "the provider is down", "Error: the provider is down"],
-      ["cancelled", undefined, "Error: The reply was stopped"],
-      ["superseded", undefined, "Error: The reply didn't finish"],
+      ["cancelled", undefined, "Error: Response stopped"],
+      ["superseded", undefined, "Error: Response did not complete"],
     ];
     for (const [outcome, error, said] of outcomes) {
       const link = connection();

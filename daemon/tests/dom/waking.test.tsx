@@ -82,7 +82,7 @@ test("Stop pressed right after a sleep sends nothing into the dead socket, says 
   setSystemTime(new Date(Date.now() + 10 * 60_000));
   await acting(() => { stop()?.click(); });
   expect(socket.sent.slice(asleep)).toEqual([]);
-  expect(shown.errors()).toEqual(["Shore was reconnecting, so the reply wasn't stopped. Try again in a moment."]);
+  expect(shown.errors()).toEqual(["Could not stop response while reconnecting. Try again shortly."]);
   const next = await opened(sockets);
   await acting(() => { next.receive({ type: "stream_start", rid: "r_reply", regen: false }); });
   await acting(() => { stop()?.click(); });
@@ -108,9 +108,9 @@ test("a connection that drops with requests in flight shows a notice only for wh
   expect([await reading, await writing, await losing]).toEqual(["interrupted", "interrupted", "interrupted"]);
   expect(shown.cards(), "nothing is claimed before the daemon is asked").toBe(0);
   const next = await opened(sockets);
-  expect(shown.notices()).toEqual(["The connection dropped while a request was in flight. Shore keeps working on it, and this notice clears when it finishes.", "Shore lost track of a request that was in flight, so it can't tell whether it finished. Review it to check what happened."]);
+  expect(shown.notices()).toEqual(["Connection dropped while a request was in flight. Shore is still processing it; this notice will clear when it finishes.", "Shore lost track of an in-flight request and cannot confirm whether it completed. Review it to check the outcome."]);
   await acting(() => { next.receive({ type: "request_finished", rid: writingRid, outcome: "completed" }); });
-  expect(shown.notices()).toEqual(["Shore lost track of a request that was in flight, so it can't tell whether it finished. Review it to check what happened."]);
+  expect(shown.notices()).toEqual(["Shore lost track of an in-flight request and cannot confirm whether it completed. Review it to check the outcome."]);
 });
 
 test("with Recent requests open across a drop, what it lists counts as seen, even when it hears back before the notices are settled", async () => {

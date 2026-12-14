@@ -43,16 +43,16 @@ export function CharacterPicker({ state, close }: { state: ChromeSnapshot; close
     <div role="list">{rows.map((pick, at) => row(pick, from + at))}</div>
   </section>;
   return <Dialog title="Characters" close={close}>
-    <label className="sidebar-search picker-search"><Icon name="search" size={16} /><input type="search" data-autofocus aria-label="Search characters" placeholder="Type a name" value={query}
+    <label className="sidebar-search picker-search"><Icon name="search" size={16} /><input type="search" data-autofocus aria-label="Search characters" placeholder="Search characters" value={query}
       onChange={(event) => { setQuery(event.target.value); setActive(0); }}
       onKeyDown={(event) => {
         if (event.key === "ArrowDown") { event.preventDefault(); setActive(Math.min(current + 1, flat.length - 1)); }
         if (event.key === "ArrowUp") { event.preventDefault(); setActive(Math.max(current - 1, 0)); }
         if (event.key === "Enter") { event.preventDefault(); const pick = flat[current]; if (pick !== undefined) open(pick.character.name); }
       }} /></label>
-    {pinned === null ? <p className="character-picker-note">Nothing is pinned, so the character menu in the sidebar lists everyone. Pin the ones to keep there.</p> : null}
+    {pinned === null ? <p className="character-picker-note">No characters are pinned, so all characters appear in the sidebar menu. Pin characters to filter the menu.</p> : null}
     <div className="palette-list character-picker" ref={list}>
-      {flat.length === 0 ? <p className="picker-empty">Nothing matches.</p> : null}
+      {flat.length === 0 ? <p className="picker-empty">No characters match.</p> : null}
       {section("Pinned", picks.pinned, 0)}
       {section("Recent", picks.others, picks.pinned.length)}
     </div>

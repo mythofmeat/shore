@@ -105,7 +105,7 @@ describe("counting what the user thought of replies", () => {
     expect(counted({ last: "7d", character: "frank" })).toEqual(["2026-11-13T12:00:00+00:00", 1, []]);
     expect(counted({ last: "1d" })).toEqual(["2026-11-19T12:00:00+00:00", 0, []]);
     expect(counted({ last: "2d" })[1]).toBe(2);
-    expect(await outcomeOf(Promise.resolve().then(() => markReport({ ledger: w.ledger, timezone: "UTC", now: NOW }, { last: "fortnight" })))).toThrow("Unknown period \"fortnight\"; give today, week, month, all, or a count such as 4h, 7d, 2w or 1M");
+    expect(await outcomeOf(Promise.resolve().then(() => markReport({ ledger: w.ledger, timezone: "UTC", now: NOW }, { last: "fortnight" })))).toThrow("Unknown period \"fortnight\"; expected today, week, month, all, or a duration such as 4h, 7d, 2w, or 1M");
   });
 
   test("run as an operation, it reads the daemon's ledger in the usage time zone, on the daemon's clock", async () => {
@@ -116,6 +116,6 @@ describe("counting what the user thought of replies", () => {
     expect([report.since, report.rows.map((row) => row.week)]).toEqual(["2026-11-20T00:00:00+00:00", []]);
     const later = await commandOperations.mark_report.invoke({ session, deps: { ledgerPath: w.ledger } } as never, { by: "week" });
     expect(later.rows.map((row) => row.week)).toEqual(["2026-11-16"]);
-    expect(await outcomeOf(Promise.resolve().then(() => markReport({ ledger: join(w.data, "missing", "deep", "shore.db"), timezone: "UTC" }, {})))).toThrow("The usage ledger at");
+    expect(await outcomeOf(Promise.resolve().then(() => markReport({ ledger: join(w.data, "missing", "deep", "shore.db"), timezone: "UTC" }, {})))).toThrow("Failed to open usage ledger at");
   });
 });

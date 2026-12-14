@@ -50,7 +50,7 @@ describe("character info", () => {
   test("refuses a name that isn't usable or a character, but describes the active one even without its folder", async () => {
     const { config, data, workspaces } = await place();
     const ctx = { configDir: config, dataDir: data, active: "cy", workspaceFor: (name: string) => new CharacterWorkspace(join(workspaces, name)) };
-    expect(await outcomeOf(characterInfo(ctx, { name: "../ada" }))).toThrow("Not a usable character name: ../ada");
+    expect(await outcomeOf(characterInfo(ctx, { name: "../ada" }))).toThrow("Invalid character name: ../ada");
     expect(await outcomeOf(characterInfo(ctx, { name: "dee" }))).toThrow("Character not found: dee");
     expect((await characterInfo(ctx, {})).name).toBe("cy");
   });
@@ -63,7 +63,7 @@ describe("switching character", () => {
     expect(switchCharacter(config, "ada", { name: "bo" })).toEqual({ character: "bo", changed: true });
     expect(switchCharacter(config, undefined, { name: "bo" })).toEqual({ character: "bo", changed: true });
     expect(() => switchCharacter(config, "ada", {})).toThrow("Missing required argument: name");
-    expect(() => switchCharacter(config, "..", { name: ".." })).toThrow("Not a usable character name: ..");
+    expect(() => switchCharacter(config, "..", { name: ".." })).toThrow("Invalid character name: ..");
     expect(() => switchCharacter(config, "ada", { name: "dee" })).toThrow(CommandError);
     expect(() => switchCharacter(config, "ada", { name: "dee" })).toThrow("Character not found: dee");
   });

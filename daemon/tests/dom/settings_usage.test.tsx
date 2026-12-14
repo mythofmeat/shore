@@ -43,7 +43,7 @@ async function page() {
     ...view,
     section,
     titles: () => [...view.host.querySelectorAll(".settings-section h2")].map((title) => title.textContent),
-    lines: () => [...(section("Worth a look")?.querySelectorAll(".diagnosis p") ?? [])].map((line) => line.textContent),
+    lines: () => [...(section("Anomalies & warnings")?.querySelectorAll(".diagnosis p") ?? [])].map((line) => line.textContent),
     stats: () => [...view.host.querySelectorAll(".usage-totals .stat")].map((stat) => [stat.querySelector(".stat-label")?.textContent, stat.querySelector(".stat-value")?.textContent]),
     options: (label: string) => [...view.host.querySelectorAll(`select[aria-label='${label}'] option`)].map((option) => [option.getAttribute("value"), option.textContent]),
   };
@@ -78,16 +78,16 @@ describe("the usage page", () => {
       ]),
     }) });
     const view = await page();
-    expect(view.host.querySelector(":scope > .settings-description")?.textContent).toBe("What the daemon has spent on models, and how close it is to each limit. The costs come from the daemon’s record of every call.");
-    expect(view.titles()).toEqual(["Limits", "Spending", "Worth a look", "In the chat"]);
-    expect(view.section("Limits")?.querySelector(".settings-description")?.textContent).toBe("How much of each limit is used. Each has its own window, whatever the period below.");
+    expect(view.host.querySelector(":scope > .settings-description")?.textContent).toBe("Model spending and limit status recorded by the daemon.");
+    expect(view.titles()).toEqual(["Limits", "Spending", "Anomalies & warnings", "Chat header"]);
+    expect(view.section("Limits")?.querySelector(".settings-description")?.textContent).toBe("Current usage against configured limits. Each limit uses its own rolling window regardless of the period selected below.");
     const resets = format.time(DAY);
     const track = (name: string, valueNow: string, width: string, kind = "ok", title: string | null = null) => [`budget-track ${kind}`, name, "0", "100", valueNow, width, title];
     expect(bars(view.section("Limits"))).toEqual([
-      { head: ["Claude 5-hour limit", "120% of the plan"], tracks: [track("Claude 5-hour limit", "100", "100%", "over_limit")], notes: [`resets ${resets} · past its 90% limit, so it pauses background work`] },
-      { head: ["Claude weekly limit", "0% of the plan"], tracks: [track("Claude weekly limit", "0", "0.4%")], notes: ["no reset reported"] },
-      { head: ["work (in use)", "a@b.c · max"], tracks: [track("work Claude 5-hour limit", "100", "100%", "over_limit", `Claude 5-hour limit: 100%, resets ${resets}`), track("work Claude weekly limit", "0", "0.4%", "over_limit", "Claude weekly limit: 0%")], notes: ["at a limit: 5-hour window full", "Sign in with claude login"] },
-      { head: ["home", ""], tracks: [track("home Claude weekly limit", "25", "25%", "ok", "Claude weekly limit: 25%")], notes: ["not checked: never checked"] },
+      { head: ["Claude 5-hour limit", "120% used"], tracks: [track("Claude 5-hour limit", "100", "100%", "over_limit")], notes: [`resets ${resets} · exceeded 90% threshold (pauses background work)`] },
+      { head: ["Claude weekly limit", "0% used"], tracks: [track("Claude weekly limit", "0", "0.4%")], notes: ["no reset reported"] },
+      { head: ["work (in use)", "a@b.c · max"], tracks: [track("work Claude 5-hour limit", "100", "100%", "over_limit", `Claude 5-hour limit: 100%, resets ${resets}`), track("work Claude weekly limit", "0", "0.4%", "over_limit", "Claude weekly limit: 0%")], notes: ["at limit: 5-hour window full", "Sign in with claude login"] },
+      { head: ["home", ""], tracks: [track("home Claude weekly limit", "25", "25%", "ok", "Claude weekly limit: 25%")], notes: ["unchecked: never checked"] },
       { head: ["daily", `${format.cost(2.012)} of ${format.cost(2)}`], tracks: [track("daily budget", "100", "100%", "over_limit")], notes: [`101% used · day · resets ${resets} · over limit (block) · pace 50%`] },
       { head: ["tiny", `${format.cost(0.5)} of ${format.cost(2)}`], tracks: [track("tiny budget", "0", "0.4%")], notes: [`0% used · day · resets ${resets}`] },
     ]);
@@ -106,16 +106,16 @@ describe("the usage page", () => {
     const view = await page();
     const resets = format.time(DAY);
     expect(bars(view.section("Limits")).map((bar) => [...bar.head, ...bar.notes])).toEqual([
-      ["Claude 5-hour limit", "100% of the plan", `resets ${resets} · past its 90% limit, so it blocks Claude calls`],
-      ["agy Gemini Models 5-hour limit", "25% of the plan", `resets ${resets}`],
-      ["agy Gemini Models weekly limit", "100% of the plan", `resets ${resets} · past its 90% limit, so it blocks agy calls`],
-      ["agy Claude and GPT models weekly limit", "0% of the plan", "no reset reported"],
+      ["Claude 5-hour limit", "100% used", `resets ${resets} · exceeded 90% threshold (blocks Claude calls)`],
+      ["agy Gemini Models 5-hour limit", "25% used", `resets ${resets}`],
+      ["agy Gemini Models weekly limit", "100% used", `resets ${resets} · exceeded 90% threshold (blocks agy calls)`],
+      ["agy Claude and GPT models weekly limit", "0% used", "no reset reported"],
     ]);
   });
 
   test("with no limits set the page says how to set one, and a plan limit or a budget alone shows on its own", async () => {
     const answers = [summary(), summary({ claude_plan_limits: plans([limit("seven_day")]) }), summary({ agy_plan_limits: { updated_at: DAY, groups: [{ name: "Gemini Models", windows: [limit("seven_day")] }] } }), summary({ budgets: [budget("daily")] })];
-    for (const [heads, empty] of [[[], "No spending limits are set. Add a [[budgets]] section to the configuration to cap what is spent."], [["Claude weekly limit"], null], [["agy Gemini Models weekly limit"], null], [["daily"], null]] as const) {
+    for (const [heads, empty] of [[[], "No spending limits configured. Add a [[budgets]] section in configuration to cap spending."], [["Claude weekly limit"], null], [["agy Gemini Models weekly limit"], null], [["daily"], null]] as const) {
       const next = answers.shift();
       serve({ summary: () => next });
       const view = await page();
@@ -139,13 +139,13 @@ describe("the usage page", () => {
       rows: [[["anthropic opus", ""], [(1234).toLocaleString(), number], [format.cost(0.5), number], ["1", number], ["2", number], ["3", number], ["4", number]]],
       empty: null,
     });
-    expect(view.options("Split by")).toEqual([
-      ["model", "By model"], ["provider", "By provider"], ["call_type", "By what it was for"], ["kind", "By kind of call"], ["api_key", "By API key"], ["cost_source", "By where the price came from"],
+    expect(view.options("Group by")).toEqual([
+      ["model", "By model"], ["provider", "By provider"], ["call_type", "By call type"], ["kind", "By call kind"], ["api_key", "By API key"], ["cost_source", "By pricing source"],
     ]);
-    await type(view.host.querySelector("select[aria-label='Split by']"), "cost_source");
+    await type(view.host.querySelector("select[aria-label='Group by']"), "cost_source");
     await settle();
     const split = table(view.section("Spending"));
-    expect([split.head[0], split.rows, split.empty]).toEqual([["Price from", ""], [], "No usage recorded for this period."]);
+    expect([split.head[0], split.rows, split.empty]).toEqual([["Pricing source", ""], [], "No usage recorded for this period."]);
     const quiet = await (async () => { await view.unmount(); serve(); return await page(); })();
     expect([quiet.stats(), quiet.section("Spending")?.querySelector(":scope > .settings-description")]).toEqual([[["Spent", format.cost(0)], ["Calls", "0"]], null]);
   });
@@ -175,14 +175,14 @@ describe("the usage page", () => {
     expect(view.host.querySelectorAll(".settings-empty [role=status]").length, "both reports are on their way").toBe(2);
     expect(usageArgs(before), "the filters' choices wait until they are opened").toEqual([{}, { group_by: "model" }]);
     await type(view.host.querySelector("select[aria-label=Period]"), "30d");
-    await type(view.host.querySelector("select[aria-label='Split by']"), "call_type");
+    await type(view.host.querySelector("select[aria-label='Group by']"), "call_type");
     const filters = view.host.querySelector<HTMLDetailsElement>(".usage-filters");
     await acting(() => { if (filters !== null) { filters.open = true; filters.dispatchEvent(new Event("toggle")); } });
     await settle();
     const filter = (name: string) => [...view.host.querySelectorAll(".filter-grid label")].find((label) => label.querySelector("span")?.textContent === name)?.querySelector("select");
     const choices = (name: string) => [...filter(name)?.querySelectorAll("option") ?? []].map((option) => [option.getAttribute("value"), option.textContent]);
-    expect([view.host.querySelector(".usage-filters summary")?.textContent, [...view.host.querySelectorAll(".filter-grid label span")].map((label) => label.textContent)]).toEqual(["Only calls that match", ["Provider", "Model", "API key", "For", "Character"]]);
-    expect(["Provider", "Model", "API key", "For", "Character"].map(choices)).toEqual([
+    expect([view.host.querySelector(".usage-filters summary")?.textContent, [...view.host.querySelectorAll(".filter-grid label span")].map((label) => label.textContent)]).toEqual(["Filters", ["Provider", "Model", "API key", "Type", "Character"]]);
+    expect(["Provider", "Model", "API key", "Type", "Character"].map(choices)).toEqual([
       [["", "Any"], ["anthropic", "anthropic"], ["openai", "openai"]],
       [["", "Any"], ["opus", "opus"]],
       [["", "Any"], ["main", "main"], ["unknown", "Not recorded"]],
@@ -191,7 +191,7 @@ describe("the usage page", () => {
     ]);
     await type(filter("Provider"), "anthropic");
     await type(filter("API key"), "main");
-    await type(filter("For"), "wake");
+    await type(filter("Type"), "wake");
     await type(filter("Character"), "ada");
     await settle();
     const filtered = { last: "30d", provider: "anthropic", api_key: "main", call_type: "wake", character: "ada" };
@@ -240,14 +240,14 @@ describe("the usage page", () => {
     } as Record<string, unknown[]>)[String(args["group_by"])] ?? [] }) });
     const view = await page();
     const first = async (dimension: string) => {
-      await type(view.host.querySelector("select[aria-label='Split by']"), dimension);
+      await type(view.host.querySelector("select[aria-label='Group by']"), dimension);
       await settle();
       return [...(view.section("Spending")?.querySelectorAll("tbody tr") ?? [])].map((row) => [row.querySelector("td")?.textContent, row.querySelector("td .mono") !== null]);
     };
     expect(await first("model")).toEqual([["anthropic opus", true]]);
-    expect(await first("call_type")).toEqual([["Reply, after a tool", false], ["mystery", false]]);
-    expect(await first("kind")).toEqual([["Reply that used tools", false]]);
-    expect(await first("cost_source")).toEqual([["Reported by the provider", false]]);
+    expect(await first("call_type")).toEqual([["Reply (tool loop)", false], ["mystery", false]]);
+    expect(await first("kind")).toEqual([["Reply (with tools)", false]]);
+    expect(await first("cost_source")).toEqual([["Provider-reported", false]]);
     expect(await first("api_key")).toEqual([["Not recorded", false], ["main", true]]);
   });
 
@@ -265,32 +265,32 @@ describe("the usage page", () => {
       { ts: DAY, character: "bo", model: "haiku", call_type: "keepalive", anomaly: null, cache_read_tokens: 0, cache_write_tokens: 0 },
     ] }) });
     const view = await page();
-    expect(view.section("Worth a look")?.querySelector(".settings-description")?.textContent).toBe("Calls that cost more than they should have, or that these costs may not show.");
+    expect(view.section("Anomalies & warnings")?.querySelector(".settings-description")?.textContent).toBe("Unexpected cache misses, unresolved calls, and unpriced usage.");
     expect(view.lines()).toEqual([
-      "1 call in the last 7 days wrote the prompt cache again instead of reading it.",
-      "2 calls in the last 7 days found the cache expired while it was being kept warm.",
-      "1 call in the last 7 days kept the cache warm after it had already gone cold.",
-      "1 call in the last 7 days kept the cache warm by writing much of it again.",
-      "2 calls in the last 7 days kept the cache warm and missed it twice in a row.",
-      "1 call in the last 7 days had “odd”.",
-      `3 calls haven’t said how they ended, so up to ${format.cost(0.25)} may be missing from these costs.`,
-      "1 call had no price, so it counts as nothing here.",
-      "3 calls had no price, so they count as nothing here.",
-      "bo’s prompt cache has been cold for 2 calls in a row.",
-      `api.example allows 40 of 50 requests now, until ${format.time(DAY)}.`,
-      "other allows 5 of — requests now.",
-      "quiet allows an unknown number of requests now.",
+      "1 call in the last 7 days: rewrote the prompt cache instead of reading it.",
+      "2 calls in the last 7 days: cache expired during keepalive.",
+      "1 call in the last 7 days: keepalive ran on a cold cache.",
+      "1 call in the last 7 days: keepalive rewrote most of the cache.",
+      "2 calls in the last 7 days: keepalive missed the cache twice consecutively.",
+      "1 call in the last 7 days: odd.",
+      `3 calls unresolved (up to ${format.cost(0.25)} may be missing from totals).`,
+      "1 unpriced call (counted as $0).",
+      "3 calls unpriced (counted as $0).",
+      "bo’s prompt cache has been cold for 2 consecutive calls.",
+      `api.example: 40 / 50 requests remaining (resets ${format.time(DAY)}).`,
+      "other: 5 / — requests remaining.",
+      "quiet: unknown requests remaining.",
     ]);
     const since = app.socket().sent.length;
-    const more = view.section("Worth a look")?.querySelector<HTMLDetailsElement>("details.usage-anomalies");
-    expect([more?.querySelector("summary")?.textContent, usageArgs(since)]).toEqual(["The calls that cost more", []]);
+    const more = view.section("Anomalies & warnings")?.querySelector<HTMLDetailsElement>("details.usage-anomalies");
+    expect([more?.querySelector("summary")?.textContent, usageArgs(since)]).toEqual(["Anomalous calls", []]);
     await acting(() => { if (more !== null && more !== undefined) { more.open = true; more.dispatchEvent(new Event("toggle")); } });
     await settle();
     expect(usageArgs(since)).toEqual([{ anomalies: true }]);
     expect(table(more ?? undefined)).toEqual({
-      head: [["When", ""], ["Character", ""], ["Model", ""], ["For", ""], ["What happened", ""], ["Cache read", "number"], ["Cache write", "number"]],
+      head: [["Time", ""], ["Character", ""], ["Model", ""], ["Type", ""], ["Anomaly", ""], ["Cache read", "number"], ["Cache write", "number"]],
       rows: [
-        [[format.time(DAY), ""], ["ada", ""], ["opus", ""], ["Reply", ""], ["wrote the prompt cache again instead of reading it", ""], [(1000).toLocaleString(), "number"], ["2", "number"]],
+        [[format.time(DAY), ""], ["ada", ""], ["opus", ""], ["Reply", ""], ["rewrote the prompt cache instead of reading it", ""], [(1000).toLocaleString(), "number"], ["2", "number"]],
         [[format.time(DAY), ""], ["bo", ""], ["haiku", ""], ["Wake", ""], ["strange", ""], ["0", "number"], ["5", "number"]],
         [[format.time(DAY), ""], ["bo", ""], ["haiku", ""], ["Cache keepalive", ""], ["—", ""], ["0", "number"], ["0", "number"]],
       ],
@@ -301,11 +301,11 @@ describe("the usage page", () => {
   test("worth a look says when nothing is unusual, and hides the costly calls when there were none", async () => {
     serve({ summary: () => summary({ call_attempts: attempts(1, 0), cost_sources: [{ cost_source: "catalog", calls: 1, unpriced_calls: 0, total_cost: 1 }], cache_health: [{ character: "ada", state: "cold", streak: 1 }] }) });
     const view = await page();
-    expect([view.lines(), view.section("Worth a look")?.querySelector("details")]).toEqual([[`1 call hasn’t said how it ended, so up to ${(await formats()).cost(0.25)} may be missing from these costs.`], null]);
+    expect([view.lines(), view.section("Anomalies & warnings")?.querySelector("details")]).toEqual([[`1 unresolved call (up to ${(await formats()).cost(0.25)} may be missing from totals).`], null]);
     await view.unmount();
     serve();
     const calm = await page();
-    expect(calm.lines()).toEqual(["Nothing unusual."]);
+    expect(calm.lines()).toEqual(["No anomalies detected."]);
   });
 
   test("a report that can't be read says why where it would be", async () => {
@@ -314,7 +314,7 @@ describe("the usage page", () => {
       throw new Error((request["args"] as Record<string, unknown>)["group_by"] === undefined ? "no ledger" : "no split");
     });
     const view = await page();
-    expect([[...view.host.querySelectorAll("[role=alert]")].map((alert) => alert.textContent), view.titles()]).toEqual([["no ledger", "no split"], ["Spending", "In the chat"]]);
+    expect([[...view.host.querySelectorAll("[role=alert]")].map((alert) => alert.textContent), view.titles()]).toEqual([["no ledger", "no split"], ["Spending", "Chat header"]]);
   });
 
   test("exports the report as CSV or TSV, and says when no export came back", async () => {
@@ -360,10 +360,10 @@ describe("the usage page", () => {
     const usage = view.host.querySelector<HTMLSelectElement>("select[aria-label='Usage display']");
     const chosen = view.host.querySelector<HTMLSelectElement>("select[aria-label=Budget]");
     const measure = view.host.querySelector<HTMLSelectElement>("select[aria-label='Budget measure']");
-    expect([...(view.section("In the chat")?.querySelectorAll(".setting-row .setting-text") ?? [])].map((row) => [row.querySelector(".setting-label")?.textContent, row.querySelector(".setting-description")?.textContent])).toEqual([
-      ["Usage display", "Show a budget chip in the top bar."], ["Budget focus", "Which budget the chip follows, and whether it tracks the cap or the pace."],
+    expect([...(view.section("Chat header")?.querySelectorAll(".setting-row .setting-text") ?? [])].map((row) => [row.querySelector(".setting-label")?.textContent, row.querySelector(".setting-description")?.textContent])).toEqual([
+      ["Usage display", "Show a budget chip in the top bar."], ["Budget focus", "Which budget the chip tracks and whether it follows the cap or pace."],
     ]);
-    expect(view.section("In the chat")?.querySelector(".settings-section-head .settings-description")).toBeNull();
+    expect(view.section("Chat header")?.querySelector(".settings-section-head .settings-description")).toBeNull();
     expect([view.options("Usage display"), view.options("Budget measure")]).toEqual([[["off", "Never"], ["warn", "Only near a limit"], ["always", "Always"]], [["auto", "Whichever is higher"], ["cap", "Spending cap"], ["pace", "Pace"]]]);
     expect([usage?.value, chosen?.value, measure?.value, view.options("Budget")]).toEqual(["off", "", "auto", [["", "Most used"], ["daily", "daily"], ["odd:name", "odd:name"]]]);
     await type(usage, "warn");

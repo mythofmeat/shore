@@ -1195,7 +1195,7 @@ test("a character with bash but no file reader of its own is refused a read outs
   expect(w.fake.failed).toEqual([`tool call denied by pre-tool hook: ${AGY_READS_ONLY_ITS_OWN}`]);
   expect(w.fake.ran.map((run) => run.name)).toEqual(["run_command"]);
   expect(log.filter((entry) => (entry as unknown[])[0] === "begin")).toEqual([["begin", "call_2", "bash", { command: "ls" }]]);
-  expect(AGY_CALL_REFUSED).toBe("Shore does not let this conversation make that call.");
+  expect(AGY_CALL_REFUSED).toBe("Tool call not permitted in this conversation.");
 });
 
 test("a turn without agy's own tools has no folder to run in but agy's empty one, even when the request names the character's", async () => {

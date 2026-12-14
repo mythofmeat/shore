@@ -74,7 +74,7 @@ describe("which models take sound and video", () => {
     expect(toolResultMedia([{ type: "text", text: "hi" }, sound])).toEqual([sound]);
     expect(toolResultMedia("text only")).toEqual([]);
     const texts = new Texts();
-    expect(mediaFromTool(texts, sound, "read", "t1")).toBe("Sound from tool read (tool_call_id: t1):");
+    expect(mediaFromTool(texts, sound, "read", "t1")).toBe("Audio from tool read (tool_call_id: t1):");
     expect(mediaFromTool(texts, media("video/mp4"), "read", "t1")).toBe("Video from tool read (tool_call_id: t1):");
   });
 });
@@ -97,11 +97,11 @@ describe("sound and video on their way to a provider", () => {
     const limited = limitRequestMedia({ ...request(original, mediaSupportFor("openai", "gpt-audio")), sdk: "openai", model: "gpt-audio" });
     expect(limited.messages).toEqual([
       said,
-      { role: "user", content: [{ type: "tool_result", tool_use_id: "t0", content: "plain" }, { type: "text", text: "and" }, { type: "text", text: "[video omitted: video/webm — openai/gpt-audio does not accept it]" }] },
-      heard([{ type: "text", text: "clip.ogg: audio/ogg" }, { type: "text", text: "[sound omitted: audio/ogg — openai/gpt-audio does not accept it]" }, media("audio/wav")]),
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "t0", content: "plain" }, { type: "text", text: "and" }, { type: "text", text: "[video omitted: video/webm, openai/gpt-audio does not accept it]" }] },
+      heard([{ type: "text", text: "clip.ogg: audio/ogg" }, { type: "text", text: "[audio omitted: audio/ogg, openai/gpt-audio does not accept it]" }, media("audio/wav")]),
     ]);
-    expect(limitRequestMedia({ ...request([heard([media("audio/wav")])]), provider_key: "google" }).messages).toEqual([heard([{ type: "text", text: "[sound omitted: audio/wav — google/gemini-3-flash does not accept it]" }])]);
-    expect(limitRequestMedia(request([heard([media("audio/wav")])])).messages).toEqual([heard([{ type: "text", text: "[sound omitted: audio/wav — gemini/gemini-3-flash does not accept it]" }])]);
+    expect(limitRequestMedia({ ...request([heard([media("audio/wav")])]), provider_key: "google" }).messages).toEqual([heard([{ type: "text", text: "[audio omitted: audio/wav, google/gemini-3-flash does not accept it]" }])]);
+    expect(limitRequestMedia(request([heard([media("audio/wav")])])).messages).toEqual([heard([{ type: "text", text: "[audio omitted: audio/wav, gemini/gemini-3-flash does not accept it]" }])]);
     const silent = { ...request([heard([media("audio/wav")])]), texts: Texts.from({ media_omitted: "" }) };
     expect(limitRequestMedia(silent).messages).toEqual([heard([])]);
   });
@@ -113,7 +113,7 @@ describe("sound and video on their way to a provider", () => {
     expect(limitRequestMedia(exact)).toBe(exact);
     const over = request([heard([media("audio/wav", "A".repeat(half))]), heard([media("audio/wav", "B".repeat(half + 1))])], support);
     const limited = limitRequestMedia(over);
-    expect(limited.messages[0]).toEqual(heard([{ type: "text", text: `[sound omitted: audio/wav — only the newest sound and video, up to ${String(MAX_REQUEST_MEDIA_BASE64_CHARS)} base64 characters in total, are sent per request]` }]));
+    expect(limited.messages[0]).toEqual(heard([{ type: "text", text: `[audio omitted: audio/wav, only the newest audio and video (up to ${String(MAX_REQUEST_MEDIA_BASE64_CHARS)} base64 characters total) are sent per request]` }]));
     expect(limited.messages[1]).toEqual(over.messages[1]);
   });
 });

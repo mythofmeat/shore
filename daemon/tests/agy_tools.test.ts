@@ -123,21 +123,20 @@ test("agy's own tools for a character's shell and file reader are run_command an
 });
 
 test("Shore's note on agy's own tools explains the hook line on each command's result, names the time limit in whole seconds when there is one, says read_file wants an absolute path and how much media a turn may open; a character with neither tool gets no note", () => {
-  const hook = "Each result of `run_command` starts by saying that a pre-tool hook changed the arguments of the call. That is Shore giving the command your shell's environment: the command that ran is the one you wrote.";
-  const read = "Give `read_file` an absolute path: it refuses a relative one. A picture, sound file, video or PDF that `read_file` shows you is sent along again with every later step, in later turns too, and slows each one down, so a turn may open at most 10 MB of them: cut a long recording down to the part you need, or re-encode it smaller, before you open it.";
+  const hook = "`run_command` results start with a pre-tool hook notice; that is Shore injecting your shell environment (your command ran unchanged).";
+  const read = "`read_file` requires absolute paths. Opened media (images, audio, video, PDFs) stays in context across turns, so each turn is capped at 10 MB.";
   expect(agyToolNote(OWN, undefined)).toBe(`${hook}\n\n${read}`);
-  expect(agyToolNote(["run_command"], 20_000)).toBe(`${hook} Shore stops a command that is still running after 20 seconds, and it then exits with code 124.`);
-  expect(agyToolNote(["run_command"], 1_001)).toContain("after 2 seconds");
+  expect(agyToolNote(["run_command"], 20_000)).toBe(`${hook} Commands time out after 20s (exit code 124).`);
+  expect(agyToolNote(["run_command"], 1_001)).toContain("after 2s");
   expect(agyToolNote(["read_file"], 20_000)).toBe(read);
   expect(agyToolNote([], 20_000)).toBeUndefined();
 });
 
 test("a turn on agy may open 10 MB of media, and a read past that is refused with the file's size, what the turn has opened already, and what to do instead", () => {
   expect(AGY_TURN_MEDIA_BYTES).toBe(10_000_000);
-  const tail = ": a turn may open at most 10 MB of pictures, sound, video and PDFs, since each one is sent again with every later step, in later turns too. Cut it down to the part you need, or re-encode it smaller, and open that instead.";
-  expect(agyMediaRefusal(12_345_678, 0)).toBe(`Shore did not open this 12.3 MB file${tail}`);
-  expect(agyMediaRefusal(1_400_000, 9_960_000)).toBe(`Shore did not open this 1.4 MB file on top of the 10 MB this turn has opened already${tail}`);
-  expect(agyMediaRefusal(1_250_000, 8_000_001)).toBe(`Shore did not open this 1.3 MB file on top of the 8 MB this turn has opened already${tail}`);
+  expect(agyMediaRefusal(12_345_678, 0)).toBe("Refused 12.3 MB file: per-turn media limit is 10 MB.");
+  expect(agyMediaRefusal(1_400_000, 9_960_000)).toBe("Refused 1.4 MB file (10 MB already opened this turn): per-turn media limit is 10 MB.");
+  expect(agyMediaRefusal(1_250_000, 8_000_001)).toBe("Refused 1.3 MB file (8 MB already opened this turn): per-turn media limit is 10 MB.");
 });
 
 test("a call for one of Shore's tools through agy's MCP tool is Shore's to run, and one for the list of tools is free", () => {
@@ -171,7 +170,7 @@ test("a read in the conversation's own folder is free whether or not read_file i
   expect(agyAsk(call("search_web", { query: "herons" }), OWN, BRAIN)).toEqual({ kind: "refused", reason: AGY_CALL_REFUSED });
   expect(agyAsk({ sessionUpdate: "tool_call", toolCallId: "c1" }, OWN, BRAIN)).toEqual({ kind: "refused", reason: AGY_CALL_REFUSED });
   expect(agyAsk(call("call_mcp_tool", { ServerName: "other", ToolName: "water" }), OWN, BRAIN)).toEqual({ kind: "refused", reason: AGY_CALL_REFUSED });
-  expect(AGY_READS_ONLY_ITS_OWN).toBe("Here `read_file` opens only the files a tool result names for it.");
+  expect(AGY_READS_ONLY_ITS_OWN).toBe("`read_file` is limited to files returned by tool results.");
 });
 
 test("what a command came to is read out of agy's report: its output alone when it exited with 0, the exit code first and a failed call when it did not, without agy's time stamps or carriage returns", () => {
@@ -259,7 +258,7 @@ test("Shore's hook is told what Shore decided about a call: to let it run, with 
   const dropped = new AgyCall(true);
   dropped.abandon();
   expect(await dropped.verdict()).toStrictEqual({ decision: "deny", reason: AGY_CALL_ABANDONED });
-  expect([AGY_CALL_REFUSED, AGY_CALL_ABANDONED]).toEqual(["Shore does not let this conversation make that call.", "agy stopped before this call finished, so Shore has no result for it."]);
+  expect([AGY_CALL_REFUSED, AGY_CALL_ABANDONED]).toEqual(["Tool call not permitted in this conversation.", "Tool call did not finish before agy stopped."]);
 });
 
 test("one of agy's own calls is let run only when Shore's hook was asked about it and Shore had allowed it by the time agy asks to run it", async () => {

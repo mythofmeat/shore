@@ -118,7 +118,7 @@ function modelChoice(model: string | undefined): ThreadChoice {
 
 export function threadEffortValue(ctx: ModelsContext, threadModel: string | undefined, effort: string): string {
   const model = effectiveChatModel(ctx.config, requireCharacter(ctx), modelChoice(threadModel), ctx.preferences);
-  if (model === undefined) throw invalidRequest("no chat model resolves for this thread, so there is no reasoning effort to set");
+  if (model === undefined) throw invalidRequest("No chat model configured for this thread; cannot set reasoning_effort");
   const failure = capabilityCheck(model.sdk, EFFORT_KEY, effort, model.support, model.modelId);
   if (failure !== undefined) throw failure;
   const sampler: SamplerSettings = {};

@@ -23,7 +23,7 @@ function inspectValue(target: Inspect): string {
 
 const SETTING_LABELS: Readonly<Record<string, string>> = {
   temperature: "Temperature", top_p: "Top P", reasoning_effort: "Reasoning effort", reasoning_budget_tokens: "Thinking budget", max_output_tokens: "Max output tokens",
-  cache_ttl: "Prompt cache TTL", cache_keepalive: "Cache keepalive", cache_keepalive_pings: "Keepalive pings after each reply", sdk: "SDK", reasoning_replay: "Send back earlier reasoning",
+  cache_ttl: "Prompt cache TTL", cache_keepalive: "Cache keepalive", cache_keepalive_pings: "Keepalive pings per reply", sdk: "SDK", reasoning_replay: "Replay prior reasoning",
   max_tool_rounds: "Tool rounds", openrouter_routing: "OpenRouter routing", gemini_thinking_mode: "Gemini thinking mode", zai_clear_reasoning: "Z.ai clear reasoning", supports_images: "Images",
 };
 
@@ -69,10 +69,10 @@ function SamplerRow({ entry, detail, scope, saved }: { entry: ModelSettingSchema
     if (!("setting_schema" in result)) return undefined;
     const global = result.saved_global?.[entry.key];
     const own = result.saved_character?.[entry.key];
-    setScopes([own === undefined ? "Not set for this character" : `Set for this character: ${display(own)}`, global === undefined ? "not set for all characters" : `set for all characters: ${display(global)}`, `in effect: ${display(result.effective_sampler[entry.key])}`, result.scopes[entry.key] === null || result.scopes[entry.key] === undefined ? "" : `from ${String(result.scopes[entry.key])}`].filter(Boolean).join("; "));
+    setScopes([own === undefined ? "Not set for character" : `Character override: ${display(own)}`, global === undefined ? "not set globally" : `global override: ${display(global)}`, `effective: ${display(result.effective_sampler[entry.key])}`, result.scopes[entry.key] === null || result.scopes[entry.key] === undefined ? "" : `source: ${String(result.scopes[entry.key])}`].filter(Boolean).join("; "));
     return undefined;
   });
-  const note = entry.applicability === "ignored" ? "This model’s provider ignores it. Reset it to remove it." : `Current value: ${display(effective)}`;
+  const note = entry.applicability === "ignored" ? "Ignored by this provider. Reset to clear." : `Current value: ${display(effective)}`;
   return <SettingRow label={settingLabel(entry.key)} description={scopes ?? note}>
     <Field control={control} value={value} change={setValue} label={settingLabel(entry.key)} id={`sampler-${entry.key}`} />
     <button type="button" className="button" disabled={busy || JSON.stringify(value) === JSON.stringify(stored)} onClick={() => void save(value)}>Save</button>
@@ -90,7 +90,7 @@ function ModelSettings({ state }: { state: ChromeSnapshot }) {
   const [version, setVersion] = useState({});
   const { data, error } = useOperation(state, "model_settings", {}, [version]);
   const detail = data !== undefined && "setting_schema" in data ? data : undefined;
-  return <SettingsSection title={detail === undefined ? "Model settings" : `Settings for ${shortModel(detail.model)}`} description="Only the settings this model’s provider uses. Empty fields use the model’s configured value."
+  return <SettingsSection title={detail === undefined ? "Model settings" : `Settings for ${shortModel(detail.model)}`} description="Settings supported by this model’s provider. Empty fields inherit the configured default."
     actions={<div className="segmented" role="radiogroup" aria-label="Save settings for">
       <button type="button" role="radio" aria-checked={scope === "character"} onClick={() => setScope("character")}>{state.character}</button>
       <button type="button" role="radio" aria-checked={scope === "global"} onClick={() => setScope("global")}>All characters</button>
@@ -117,7 +117,7 @@ export function ModelsPage({ state }: { state: ChromeSnapshot }) {
     <button type="button" className="select-button" onClick={() => setPicker({ target, current: model ?? null })}><span className="mono">{model ?? "Not set"}</span></button>
   </SettingRow>;
   return <>
-    <p className="settings-description">Which models {state.character} uses. Changes apply to the next response.</p>
+    <p className="settings-description">Model selection for {state.character}. Changes apply on the next response.</p>
     <SettingsSection title="Chat">
       <div className="rows">
         {row({ kind: "character" }, chat?.model, chat?.source)}

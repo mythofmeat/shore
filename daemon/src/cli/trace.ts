@@ -95,7 +95,7 @@ function oneCall(screen: Screen, call: unknown): string {
   const heading = `${section(screen, "call", textOr(call, "call_id", "?"))}${painted(screen, "muted", `  ${textOr(call, "ts", "?")} · ${served(call)} · ${textOr(call, "call_type", "?")} · ${tokens(usage)} · ${formatDurationMs(whole(call, "duration_ms"))}`)}\n`;
   const request = jsonPayload(payloadBody(field(call, "request")));
   const response = streamPayload(payloadBody(field(call, "response")));
-  return `${heading}${painted(screen, "active", "  request:")}\n${cut(request, CALL_BODY_PREVIEW)}\n\n${painted(screen, "active", "  response:")}\n${cut(response, CALL_BODY_PREVIEW)}\n\n${note(screen, "--json prints the whole call, untruncated")}`;
+  return `${heading}${painted(screen, "active", "  request:")}\n${cut(request, CALL_BODY_PREVIEW)}\n\n${painted(screen, "active", "  response:")}\n${cut(response, CALL_BODY_PREVIEW)}\n\n${note(screen, "pass --json for full untruncated payload")}`;
 }
 
 function hasWireBody(exchange: unknown): boolean {
@@ -104,7 +104,7 @@ function hasWireBody(exchange: unknown): boolean {
 
 function wireExchanges(screen: Screen, wire: unknown): string {
   if (!Array.isArray(wire)) return "";
-  if (wire.length === 0) return empty(screen, "no HTTP exchange recorded for this call");
+  if (wire.length === 0) return empty(screen, "no HTTP exchanges recorded for this call");
   const drawn = wire.map((exchange: unknown) => {
     const status = natural(field(exchange, "status"));
     const shown = status === undefined ? "no response" : `${String(status)} ${text(exchange, "status_text")}`.trimEnd();
@@ -115,7 +115,7 @@ function wireExchanges(screen: Screen, wire: unknown): string {
     return `${painted(screen, "thinking", `  #${String(whole(exchange, "seq"))} ${textOr(exchange, "method", "?")} ${textOr(exchange, "url", "?")}`)}\n`
       + `${painted(screen, "muted", `     → ${shown} · ${formatDurationMs(whole(exchange, "duration_ms"))} · ${bytes(whole(exchange, "request_bytes"))} sent, ${bytes(whole(exchange, "response_bytes"))} received${failure(exchange)}`)}\n${bodies}`;
   }).join("");
-  const hint = wire.some(hasWireBody) ? "" : note(screen, "--wire adds the request and response bodies");
+  const hint = wire.some(hasWireBody) ? "" : note(screen, "pass --wire to include request and response bodies");
   return `\n${section(screen, "HTTP", wire.length === 1 ? "1 exchange" : `${String(wire.length)} exchanges`)}${drawn}${hint}`;
 }
 
@@ -140,11 +140,11 @@ function callDiff(screen: Screen, call: unknown, diff: unknown): string {
       drawn += `${skipped()}${painted(screen, tone, `  ${sign} ${flattened(body, DIFF_CHUNK_PREVIEW)}`)}\n`;
     }
   }
-  return `${drawn}${skipped()}\n${note(screen, "`shore trace calls <id>` shows the call in full; --json prints the diff as JSON")}`;
+  return `${drawn}${skipped()}\n${note(screen, "Run `shore trace calls <id>` for full call details, or pass --json for raw diff")}`;
 }
 
 export function callLogText(screen: Screen, data: unknown): string {
-  if (field(data, "enabled") === false) return section(screen, "calls") + empty(screen, "call capture is turned off");
+  if (field(data, "enabled") === false) return section(screen, "calls") + empty(screen, "call capture is disabled");
   const call = present(data, "call");
   if (call !== undefined) {
     const diff = present(data, "diff");
@@ -154,7 +154,7 @@ export function callLogText(screen: Screen, data: unknown): string {
   if (entries.length === 0) return section(screen, "calls") + empty(screen, "no calls recorded");
   return section(screen, "calls", `${String(entries.length)} ${entries.length === 1 ? "call" : "calls"}`)
     + entries.map((entry) => callRow(screen, entry)).join("")
-    + note(screen, "`shore trace calls <id>` shows one in full");
+    + note(screen, "Run `shore trace calls <id>` for full call details");
 }
 
 function clockTime(stamp: string): string {
@@ -178,7 +178,7 @@ export function errorLogText(screen: Screen, data: unknown): string {
   const fallbacks = errorSection(screen, "key fallbacks", field(data, "key_fallbacks"), (event) => {
     const to = field(event, "to_key");
     const status = natural(field(event, "status"));
-    const target = typeof to === "string" ? to : painted(screen, "bad", "nothing");
+    const target = typeof to === "string" ? to : painted(screen, "bad", "none");
     return `${textOr(event, "provider", "?")}: ${textOr(event, "from_key", "?")} → ${target}${painted(screen, "muted", `  ${textOr(event, "kind", "?")}`)}${status === undefined ? "" : painted(screen, "muted", ` ${String(status)}`)}${painted(screen, "muted", `  ${textOr(event, "reason", "?")}`)}`;
   });
   return `${errors}\n${fallbacks}`;
@@ -221,28 +221,28 @@ const JSON_OPTION: OptionSpec = { long: "json", help: "Output raw JSON" };
 
 export const TRACE: CommandSpec = {
   name: "trace",
-  about: "Show model calls and errors",
+  about: "Inspect recent model calls and daemon errors",
   commands: [
     {
       name: "calls",
-      about: "List recent model calls, or show one call's request and response",
+      about: "List recent model calls or inspect a single call's request and response",
       examples: ["shore trace calls", "shore trace calls 42 --diff"],
-      args: [{ name: "ID", optional: true, completes: "calls", check: wholeNumber(ID_LIMIT), help: "The call to show, by its number in the list" }],
+      args: [{ name: "ID", optional: true, completes: "calls", check: wholeNumber(ID_LIMIT), help: "Call ID to inspect" }],
       options: [
-        countOption("How many calls to list"),
-        { long: "call-type", value: "CALL_TYPE", completes: "call-types", help: "Only calls made for this, such as message, wake or compaction" },
-        { long: "diff", requires: "id", help: "Also show what changed since the call before it" },
-        { long: "against", value: "ID", requires: "diff", completes: "calls", check: wholeNumber(ID_LIMIT), help: "With --diff, compare with this call instead" },
-        { long: "wire", requires: "id", help: "Also show the HTTP request and response bodies, untruncated" },
+        countOption("Maximum number of calls to list"),
+        { long: "call-type", value: "CALL_TYPE", completes: "call-types", help: "Filter by call type, e.g. message, wake, or compaction" },
+        { long: "diff", requires: "id", help: "Show diff against the previous call" },
+        { long: "against", value: "ID", requires: "diff", completes: "calls", check: wholeNumber(ID_LIMIT), help: "Compare against a specific call ID instead of the previous call (requires --diff)" },
+        { long: "wire", requires: "id", help: "Include untruncated HTTP request and response bodies" },
         JSON_OPTION,
       ],
       run: traceCalls,
     },
     {
       name: "errors",
-      about: "Show errors, and each time a provider moved on to another key",
-      more: "These are kept from when the daemon started; restarting it clears them.",
-      options: [countOption("How many entries to show"), JSON_OPTION],
+      about: "Show recent daemon errors and credential failover events",
+      more: "Stored in memory since daemon startup; cleared on restart.",
+      options: [countOption("Maximum number of entries to show"), JSON_OPTION],
       run: (invocation) => show(invocation, "error_log", { count: counted(invocation) }, errorLogText),
     },
   ],

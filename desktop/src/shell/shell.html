@@ -14,21 +14,21 @@
     <span class="wordmark">shore</span>
     <div>
       <h1>Daemon address</h1>
-      <p class="hint">Where the daemon serves its browser client, set by [daemon.web] bind_addr.</p>
+      <p class="hint">The daemon's web listener address, configured by [daemon.web] bind_addr.</p>
     </div>
     <label class="field">
       <span>Address</span>
       <input class="input" id="address" autocomplete="off" spellcheck="false" placeholder="localhost:7340">
     </label>
-    <p class="hint">If you leave them out, Shore uses http:// and port 7340.</p>
+    <p class="hint">Defaults to http:// and port 7340 if omitted.</p>
     <button class="button primary block" id="connect-submit" type="submit">Continue</button>
     <p class="error" id="connect-error" role="alert" hidden></p>
   </form>
   <section class="panel delayed" id="connecting" hidden>
     <span class="wordmark">shore</span>
     <div>
-      <h1>Connecting to the daemon</h1>
-      <p class="hint">Shore opens as soon as it answers.</p>
+      <h1>Connecting to daemon</h1>
+      <p class="hint">Shore will open once the daemon responds.</p>
     </div>
     <p class="address" id="connecting-address"></p>
     <div class="actions">

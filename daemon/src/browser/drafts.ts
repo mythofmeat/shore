@@ -119,7 +119,7 @@ function cleanAttachments(tx: IDBTransaction, records: StoredDraft[]): void {
 }
 
 class SendingTaken extends Error {
-  constructor() { super("Another tab already put this message back in its message box"); }
+  constructor() { super("Another tab already restored this message to its draft"); }
 }
 
 async function readSending(rid: string): Promise<SendingMessage | undefined> {
@@ -133,7 +133,7 @@ export async function forgetSending(rid: string): Promise<void> {
     const tx = db.transaction("sending", "readwrite", { durability: "strict" });
     tx.objectStore("sending").delete(rid);
     tx.oncomplete = () => resolve();
-    tx.onabort = () => reject(tx.error ?? new Error("Could not update the sent message"));
+    tx.onabort = () => reject(tx.error ?? new Error("Could not update sent message state"));
   });
 }
 

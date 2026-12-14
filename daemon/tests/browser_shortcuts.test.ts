@@ -137,10 +137,10 @@ describe("changing a shortcut's keys", () => {
   });
 
   test("can't use Enter anywhere, or a key that types text in the message box", () => {
-    expect(refusal("Anywhere", "Enter", false)).toBe("Enter can’t be a shortcut: Enter sends messages, starts new lines and presses buttons.");
-    expect(refusal("Message box", "Mod+Enter", false)).toBe("Ctrl+Enter can’t be a shortcut: Enter sends messages, starts new lines and presses buttons.");
-    expect(refusal("Message box", "Shift+Enter", true)).toBe("Shift+Enter can’t be a shortcut: Enter sends messages, starts new lines and presses buttons.");
-    for (const chord of ["A", "Shift+A", "Space", "Shift+Space", "?"]) expect(refusal("Message box", chord, false), chord).toBe(`${chordText(chord, false)} types text in the message box, so it can’t be a shortcut there.`);
+    expect(refusal("Anywhere", "Enter", false)).toBe("Enter cannot be bound: Enter is reserved for sending messages, inserting newlines, and activating buttons.");
+    expect(refusal("Message box", "Mod+Enter", false)).toBe("Ctrl+Enter cannot be bound: Enter is reserved for sending messages, inserting newlines, and activating buttons.");
+    expect(refusal("Message box", "Shift+Enter", true)).toBe("Shift+Enter cannot be bound: Enter is reserved for sending messages, inserting newlines, and activating buttons.");
+    for (const chord of ["A", "Shift+A", "Space", "Shift+Space", "?"]) expect(refusal("Message box", chord, false), chord).toBe(`${chordText(chord, false)} inserts text in the message input and cannot be bound there.`);
     for (const chord of ["Alt+A", "Mod+Space", "ArrowUp", "Shift+ArrowUp", "Escape", "F2"]) expect(refusal("Message box", chord, false), chord).toBeUndefined();
     for (const chord of ["A", "Space", "?", "ArrowUp"]) expect(refusal("Anywhere", chord, false), chord).toBeUndefined();
   });
@@ -219,27 +219,27 @@ describe("the shortcut list", () => {
   test("has the shortcuts anywhere, then the message box's with how to send, then the browser's own scrolling", () => {
     const expected: ShortcutRow[] = [
       ...ACTIONS.filter((action) => action.where === "Anywhere").map((action): ShortcutRow => ({ id: action.id, description: action.description, where: "Anywhere", keys: action.keys })),
-      { description: "Send (Shift+Enter for a new line)", where: "Message box", keys: ["Enter"], fixed: "Set by Enter sends" },
-      { id: "edit-last", description: "Edit your last message when the box is empty", where: "Message box", keys: ["ArrowUp"] },
-      { id: "previous-response", description: "Previous response when the box is empty", where: "Message box", keys: ["ArrowLeft"] },
-      { id: "next-response", description: "Next response when the box is empty, or a new one after the last", where: "Message box", keys: ["ArrowRight"] },
-      { id: "stop", description: "Stop a response, or move focus to the thread", where: "Message box", keys: ["Escape"] },
-      { description: "Scroll the thread", where: "Thread", keys: ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"], fixed: "Your browser’s own scrolling keys" },
+      { description: "Send (Shift+Enter for a newline)", where: "Message box", keys: ["Enter"], fixed: "Controlled by Enter sends" },
+      { id: "edit-last", description: "Edit last message (when input is empty)", where: "Message box", keys: ["ArrowUp"] },
+      { id: "previous-response", description: "Previous response (when input is empty)", where: "Message box", keys: ["ArrowLeft"] },
+      { id: "next-response", description: "Next response, or regenerate after the last (when input is empty)", where: "Message box", keys: ["ArrowRight"] },
+      { id: "stop", description: "Stop response, or focus thread", where: "Message box", keys: ["Escape"] },
+      { description: "Scroll the thread", where: "Thread", keys: ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"], fixed: "Browser default scrolling" },
     ];
     expect(shortcutRows(DEFAULT_BINDINGS, true)).toEqual(expected);
   });
 
   test("says how to send for the way the box is set to send, speaks of modes for vim, and shows the keys chosen", () => {
     const rows = (enterSends: boolean, vim: boolean) => shortcutRows(only({ stop: ["Alt+S"] }), enterSends, vim);
-    expect(rows(false, false).find((row) => row.fixed === "Set by Enter sends")).toEqual({ description: "Send (Enter for a new line)", where: "Message box", keys: ["Mod+Enter"], fixed: "Set by Enter sends" });
+    expect(rows(false, false).find((row) => row.fixed === "Controlled by Enter sends")).toEqual({ description: "Send (Enter for a newline)", where: "Message box", keys: ["Mod+Enter"], fixed: "Controlled by Enter sends" });
     expect(rows(true, true).filter((row) => row.where === "Message box").map((row) => [row.description, row.keys])).toEqual([
-      ["Send in insert mode (Shift+Enter for a new line)", ["Enter"]],
-      ["Edit your last message when the box is empty, in insert mode", ["ArrowUp"]],
-      ["Previous response when the box is empty, in insert mode", ["ArrowLeft"]],
-      ["Next response when the box is empty, or a new one after the last, in insert mode", ["ArrowRight"]],
-      ["Stop a response, or move focus to the thread, in insert mode (Esc itself switches to normal mode)", ["Alt+S"]],
+      ["Send in insert mode (Shift+Enter for a newline)", ["Enter"]],
+      ["Edit last message (in insert mode, when input is empty)", ["ArrowUp"]],
+      ["Previous response (in insert mode, when input is empty)", ["ArrowLeft"]],
+      ["Next response, or regenerate after the last (in insert mode, when input is empty)", ["ArrowRight"]],
+      ["Stop response, or focus thread (in insert mode; Esc enters normal mode)", ["Alt+S"]],
     ]);
-    expect(rows(false, true).find((row) => row.fixed === "Set by Enter sends")?.description).toBe("Send from any mode (Enter adds a new line in insert mode)");
+    expect(rows(false, true).find((row) => row.fixed === "Controlled by Enter sends")?.description).toBe("Send from any mode (Enter inserts a newline in insert mode)");
     expect(rows(true, true).filter((row) => row.where !== "Message box")).toEqual(rows(true, false).filter((row) => row.where !== "Message box"));
   });
 });
@@ -276,7 +276,7 @@ describe("moving between threads", () => {
       const mac = await macShortcuts("mac");
       expect([mac.keyLabel("Mod"), mac.chordText("Mod+K"), mac.chordOf(key("k", { metaKey: true }))]).toEqual(["⌘", "⌘+K", "Mod+K"]);
       expect([mac.globalAction(key("k", { metaKey: true }), false), mac.globalAction(key("k", { ctrlKey: true }), false)]).toEqual(["palette", undefined]);
-      expect([mac.parseChord("Ctrl+K"), mac.bindingsFrom(JSON.stringify({ palette: ["Ctrl+K"] })).palette, mac.refusal("Anywhere", "Mod+Enter"), mac.boxAction(key("ArrowUp"))]).toEqual(["Ctrl+K", ["Ctrl+K"], "⌘+Enter can’t be a shortcut: Enter sends messages, starts new lines and presses buttons.", "edit-last"]);
+      expect([mac.parseChord("Ctrl+K"), mac.bindingsFrom(JSON.stringify({ palette: ["Ctrl+K"] })).palette, mac.refusal("Anywhere", "Mod+Enter"), mac.boxAction(key("ArrowUp"))]).toEqual(["Ctrl+K", ["Ctrl+K"], "⌘+Enter cannot be bound: Enter is reserved for sending messages, inserting newlines, and activating buttons.", "edit-last"]);
     } finally {
       if (platform === undefined) Reflect.deleteProperty(navigator, "platform"); else Object.defineProperty(navigator, "platform", platform);
     }

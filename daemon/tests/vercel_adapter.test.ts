@@ -137,7 +137,7 @@ describe("turns as the ai SDK takes them", () => {
         { type: "tool-result", toolCallId: "tc_2", toolName: "look", output: { type: "text", value: "" } },
       ] },
       { role: "user", content: [
-        { type: "text", text: "Sound from tool search (tool_call_id: tc_1):" },
+        { type: "text", text: "Audio from tool search (tool_call_id: tc_1):" },
         { type: "file", data: "T2dn", mediaType: "audio/ogg" },
         { type: "text", text: "Video from tool look (tool_call_id: tc_2):" },
         { type: "file", data: "T2dn", mediaType: "video/mp4" },
@@ -167,10 +167,10 @@ describe("turns as the ai SDK takes them", () => {
         { type: "text", text: "Images from tool search (tool_call_id: tc_1):" },
         { type: "image", image: ONE_PIXEL_GIF, mediaType: "image/gif" },
         { type: "text", text: "Images from tool look (tool_call_id: tc_2):" },
-        { type: "text", text: "[image omitted: a tool result image — image/tiff is not a supported format]" },
+        { type: "text", text: "[image omitted: a tool result image: image/tiff is not a supported format]" },
         { type: "text", text: "and this" },
         { type: "image", image: ONE_PIXEL_GIF, mediaType: "image/gif" },
-        { type: "text", text: "[image omitted: an attached image — image/tiff is not a supported format]" },
+        { type: "text", text: "[image omitted: an attached image: image/tiff is not a supported format]" },
       ] },
     ]);
   });

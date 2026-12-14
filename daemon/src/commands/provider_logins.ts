@@ -67,7 +67,7 @@ function clock(ctx: LoginContext): number {
 
 export function refuseOtherLoginProvider(provider: string): void {
   const owner = claudeLoginSettings().provider;
-  if (owner !== provider) throw invalidRequest(`Claude logins are managed on ${owner}, which holds their settings; name it instead, as in \`shore provider auth add ${owner}\``);
+  if (owner !== provider) throw invalidRequest(`Claude logins are managed under provider ${owner}; specify ${owner} instead (e.g. \`shore provider auth add ${owner}\`)`);
 }
 
 export function loginStanding(login: Pick<ClaudeLoginReport, "signed_out" | "state">): CredentialStanding {
@@ -90,15 +90,15 @@ function findLogin(logins: readonly ClaudeLoginReport[], raw: string): ClaudeLog
 function requireLogin(ctx: LoginContext, target: LoginTarget, raw: string): ClaudeLoginReport {
   const { logins } = claudeLoginOverview(clock(ctx));
   const login = findLogin(logins, raw);
-  if (login === undefined) throw notFound(`${target.provider} has no login named ${JSON.stringify(raw)}; its logins are ${logins.map((l) => l.account.name).join(", ")}`);
+  if (login === undefined) throw notFound(`${target.provider} has no login named ${JSON.stringify(raw)} (available: ${logins.map((l) => l.account.name).join(", ")})`);
   return login;
 }
 
 function requireNewName(logins: readonly ClaudeLoginReport[], name: string, target: LoginTarget): void {
-  if (!isLoginFolderName(name)) throw invalidRequest(`login names use letters, digits, ., _, @ and -, starting with a letter or digit: ${JSON.stringify(name)}`);
-  if (name.toLowerCase() === DEFAULT_CLAUDE_ACCOUNT) throw invalidRequest(`"${DEFAULT_CLAUDE_ACCOUNT}" is what ${target.provider} calls the daemon's own Claude login; pick another name`);
+  if (!isLoginFolderName(name)) throw invalidRequest(`Invalid login name ${JSON.stringify(name)}: must start with a letter or digit and contain only letters, digits, ., _, @, and -`);
+  if (name.toLowerCase() === DEFAULT_CLAUDE_ACCOUNT) throw invalidRequest(`"${DEFAULT_CLAUDE_ACCOUNT}" is reserved for the daemon's default Claude login on ${target.provider}; choose another name`);
   const taken = findLogin(logins, name);
-  if (taken !== undefined) throw invalidRequest(`${target.provider} already has a login named ${JSON.stringify(taken.account.name)}${taken.email === null ? "" : ` (${taken.email})`}; pick another name, or sign that one in again with \`${claudeLoginCommand(taken.account, target.provider)}\``);
+  if (taken !== undefined) throw invalidRequest(`${target.provider} already has a login named ${JSON.stringify(taken.account.name)}${taken.email === null ? "" : ` (${taken.email})`}; choose another name or re-authenticate with \`${claudeLoginCommand(taken.account, target.provider)}\``);
 }
 
 function indexOf(target: LoginTarget, name: string): number {
@@ -123,8 +123,8 @@ export function updateLogin(ctx: LoginContext, target: LoginTarget, args: Operat
   const { provider } = target;
   const login = requireLogin(ctx, target, args.credential);
   const name = login.account.name;
-  if (args.secret !== undefined) throw invalidRequest(`${provider} signs in with Claude logins, so "${name}" has no key to replace; sign it in again with \`${claudeLoginCommand(login.account, provider)}\``);
-  if (args.warn_on_fallback !== undefined) throw invalidRequest("a Claude login has no fallback warning; logins move on by room left");
+  if (args.secret !== undefined) throw invalidRequest(`${provider} uses Claude logins rather than API keys; re-authenticate "${name}" with \`${claudeLoginCommand(login.account, provider)}\``);
+  if (args.warn_on_fallback !== undefined) throw invalidRequest("warn_on_fallback is not supported for Claude logins; selection is based on available quota");
   const edits: ((text: string) => string)[] = [];
   const said: string[] = [];
   if (args.enabled === true && indexOf(target, name) >= 0) {
@@ -135,17 +135,17 @@ export function updateLogin(ctx: LoginContext, target: LoginTarget, args: Operat
   }
   if (args.enabled === false) {
     edits.push(withEntry(target, login, (text, index) => setTomlArrayTableValue(text, keysPath(provider), index, "enabled", "false")));
-    said.push("disabled: nothing new starts on it");
+    said.push("disabled");
     if (login.pinned) {
       edits.push((text) => unsetTomlValue(text, [...providerPath(provider), "pin"]).text);
-      said.push("no longer the only login used");
+      said.push("unpinned");
     }
   }
   let renamed: string | undefined;
   if (args.rename !== undefined) {
     const to = args.rename.trim();
     if (to !== name) {
-      if (login.account.configDir === undefined) throw invalidRequest(`"${name}" is the daemon's own Claude login and keeps that name`);
+      if (login.account.configDir === undefined) throw invalidRequest(`"${name}" is the daemon's default Claude login and cannot be renamed`);
       requireNewName(claudeLoginOverview(clock(ctx)).logins.filter((other) => other.account.name !== name), to, target);
       renamed = to;
       const folder = login.account.folder;
@@ -164,7 +164,7 @@ export function updateLogin(ctx: LoginContext, target: LoginTarget, args: Operat
       said.push(`renamed to "${to}" (earlier usage stays under "${name}")`);
     }
   }
-  if (said.length === 0) throw invalidRequest("nothing to change");
+  if (said.length === 0) throw invalidRequest("No changes specified");
   commit(ctx, target, (before) => edits.reduce((text, edit) => edit(text), before), `changing login ${name} of ${provider}`);
   if (renamed !== undefined) renameClaudeAccount(name, renamed);
   rescanClaudeAccounts(clock(ctx), true);
@@ -177,9 +177,9 @@ export function removeLogin(ctx: LoginContext, target: LoginTarget, credential: 
   const name = login.account.name;
   const { configDir, folder } = login.account;
   if (configDir === undefined || folder === undefined) {
-    throw invalidRequest(`"${name}" is the daemon's own Claude login, kept outside ${claudeLoginsRoot()}, so shore leaves it alone; sign it out on the daemon's machine with \`claude auth logout\``);
+    throw invalidRequest(`"${name}" is the daemon's default Claude login (stored outside ${claudeLoginsRoot()}) and cannot be removed by Shore; run \`claude auth logout\` on the daemon host to sign out`);
   }
-  if (login.busy) throw busy(`"${name}" is in use by a reply or check right now; remove it once that's finished, or disable it first so nothing new starts on it`);
+  if (login.busy) throw busy(`"${name}" is currently in use; wait for active requests to finish, or disable it first`);
   cancelSignIn(provider, name);
   const now = clock(ctx);
   const aside = join(claudeLoginsRoot(), REMOVED, `${folder}-${new Date(now).toISOString().replace(/[:.]/g, "-")}`);
@@ -203,26 +203,26 @@ export function removeLogin(ctx: LoginContext, target: LoginTarget, credential: 
   const { logins } = claudeLoginOverview(now);
   const own = logins.find((other) => other.account.configDir === undefined);
   const after = own === undefined
-    ? next === undefined || !login.in_use ? "" : `; calls now go to "${next}"`
-    : `; no logins are left in ${claudeLoginsRoot()}, so ${provider} uses the daemon's own Claude login`;
-  const kept = moved ? `, and the rest of its folder moved to ${aside}` : "";
-  return { file: target.file, message: `Removed ${provider} login "${name}": its saved sign-in is deleted${kept}${login.pinned ? ", and it's no longer the only login used" : ""}${after}` };
+    ? next === undefined || !login.in_use ? "" : `; active login switched to "${next}"`
+    : `; no managed logins remain in ${claudeLoginsRoot()}, falling back to the daemon's default Claude login`;
+  const kept = moved ? `, remaining files archived to ${aside}` : "";
+  return { file: target.file, message: `Removed ${provider} login "${name}" (credentials deleted${kept}${login.pinned ? ", unpinned" : ""})${after}` };
 }
 
 export function pinLogin(ctx: LoginContext, target: LoginTarget, credential: string | null): LoginChange {
   const { provider } = target;
   if (credential === null) {
-    commit(ctx, target, (before) => unsetTomlValue(before, [...providerPath(provider), "pin"]).text, `letting ${provider} pick its login`);
-    return { file: target.file, message: `${provider} picks its login automatically again: one with room, preferring the one whose week resets soonest` };
+    commit(ctx, target, (before) => unsetTomlValue(before, [...providerPath(provider), "pin"]).text, `unpinning ${provider}`);
+    return { file: target.file, message: `${provider} unpinned; automatic login selection restored` };
   }
   const login = requireLogin(ctx, target, credential);
   const name = login.account.name;
-  if (!login.enabled) throw invalidRequest(`"${name}" is disabled; enable it before using only it`);
-  if (login.signed_out) throw invalidRequest(`"${name}" isn't signed in; sign it in first with \`${claudeLoginCommand(login.account, provider)}\``);
-  commit(ctx, target, withEntry(target, login, (text) => setTomlValue(text, [...providerPath(provider), "pin"], toml(name)).text), `making ${provider} use only ${name}`);
+  if (!login.enabled) throw invalidRequest(`"${name}" is disabled; enable it before pinning`);
+  if (login.signed_out) throw invalidRequest(`"${name}" is signed out; sign in first with \`${claudeLoginCommand(login.account, provider)}\``);
+  commit(ctx, target, withEntry(target, login, (text) => setTomlValue(text, [...providerPath(provider), "pin"], toml(name)).text), `pinning ${provider} to ${name}`);
   rescanClaudeAccounts(clock(ctx), true);
-  useClaudeAccount(name, `set to use only "${name}"`);
-  return { file: target.file, message: `${provider} now uses only "${name}"; at its limit, or when Claude refuses it, calls fail instead of moving to another login. A reply already running stays on the login it started on` };
+  useClaudeAccount(name, `pinned to "${name}"`);
+  return { file: target.file, message: `${provider} pinned to "${name}"; fallback to other logins is disabled. In-flight requests continue on their current login.` };
 }
 
 function windowOf(raw: string): keyof WindowLimits | undefined {
@@ -242,29 +242,29 @@ export function limitLogin(ctx: LoginContext, target: LoginTarget, args: Operati
   const { provider } = target;
   const login = requireLogin(ctx, target, args.credential);
   const name = login.account.name;
-  if (args.cost_usd !== undefined && args.cost_usd !== null) throw invalidRequest(`a Claude login runs on its plan, so it has no spending to limit; limit its session or weekly window instead`);
+  if (args.cost_usd !== undefined && args.cost_usd !== null) throw invalidRequest("Claude logins do not support spend limits; set session or weekly window limits instead");
   const windows = args.windows ?? [];
-  if (windows.length === 0) throw invalidRequest("say which window to limit: session or weekly");
+  if (windows.length === 0) throw invalidRequest("Specify at least one window limit: session or weekly");
   const edits: ((text: string, index: number) => string)[] = [];
   const said: string[] = [];
   for (const { window, limit } of windows) {
     const which = windowOf(window);
-    if (which === undefined) throw notFound(`a Claude login has session and weekly windows, not ${JSON.stringify(window)}`);
+    if (which === undefined) throw notFound(`Invalid window ${JSON.stringify(window)}: expected "session" or "weekly"`);
     const field = WINDOW_LIMIT_FIELDS[which];
     if (limit === null) {
       edits.push((text, index) => unsetTomlArrayTableValue(text, keysPath(provider), index, field));
-      said.push(`no ${which} limit of its own`);
+      said.push(`${which} limit cleared`);
       continue;
     }
-    if (!Number.isFinite(limit) || limit <= 0 || limit > 1) throw invalidRequest(`a limit is a share of the window, above 0% and at most 100%: ${String(limit)}`);
+    if (!Number.isFinite(limit) || limit <= 0 || limit > 1) throw invalidRequest(`Invalid window limit ${String(limit)}: must be > 0 and <= 1`);
     edits.push((text, index) => setTomlArrayTableValue(text, keysPath(provider), index, field, tomlFloat(limit)));
     said.push(`${which} limit ${String(Math.round(limit * 100))}%`);
   }
   commit(ctx, target, withEntry(target, login, (before, index) => edits.reduce((text, edit) => edit(text, index), before)), `limiting login ${name} of ${provider}`);
   const others = claudeLoginOverview(clock(ctx)).logins.some((other) => other.account.name !== name && other.enabled && !other.signed_out);
   const past = settingLimit(ctx, target, name)
-    ? login.pinned || !others ? "; past a limit its calls are refused" : "; past a limit calls move on to a login with room, or are refused if none has any"
-    : "; shore moves off it near the end of a window when another login has room";
+    ? login.pinned || !others ? "; requests rejected when exceeded" : "; falls back to another login when exceeded, or rejects if none available"
+    : "; uses automatic rollover near window limits";
   return { file: target.file, message: `${provider} login "${name}": ${said.join(", ")}${past}` };
 }
 
@@ -315,7 +315,7 @@ async function stagedFlow(folder: string, detail: (staging: string) => SignInDet
 }
 
 function startFailure(e: unknown): Error {
-  return providerError(`Couldn't start signing in: ${e instanceof Error ? e.message : String(e)}`);
+  return providerError(`Failed to start sign-in: ${e instanceof Error ? e.message : String(e)}`);
 }
 
 export async function startLoginSignIn(ctx: LoginContext, target: LoginTarget, args: OperationInput<"start_sign_in">): Promise<OperationResult<"start_sign_in">> {
@@ -328,13 +328,13 @@ export async function startLoginSignIn(ctx: LoginContext, target: LoginTarget, a
   if (args.add === true) {
     if (requested !== "" && pendingSignIn(provider, requested) === undefined) {
       requireNewName(logins, requested, target);
-      if (existsSync(join(claudeLoginsRoot(), requested))) throw invalidRequest(`${join(claudeLoginsRoot(), requested)} is already there, so a new login can't use that name`);
+      if (existsSync(join(claudeLoginsRoot(), requested))) throw invalidRequest(`Directory ${join(claudeLoginsRoot(), requested)} already exists; choose another login name`);
     }
     credential = requested === "" ? nextFolder(logins, provider) : requested;
     const replaces = logins.find((login) => login.account.configDir === undefined && !login.signed_out)?.account.name;
     start = () => stagedFlow(credential, (staging) => ({ kind: "add", folder: credential, staging, named: requested !== "", replaces }));
   } else {
-    if (requested === "") throw invalidRequest(`name the login to sign in, or add a new one with \`shore provider auth add ${provider}\``);
+    if (requested === "") throw invalidRequest(`Specify a login name to sign in, or add a new one with \`shore provider auth add ${provider}\``);
     const login = findLogin(logins, requested);
     if (login === undefined) throw notFound(`${provider} has no login named ${JSON.stringify(requested)}; add it with \`shore provider auth add ${provider} ${requested}\``);
     credential = login.account.name;
@@ -351,7 +351,7 @@ export async function startLoginSignIn(ctx: LoginContext, target: LoginTarget, a
     credential,
     url: pending.flow.url,
     expires_at: toRfc3339(pending.expiresAt),
-    message: `Open this link, sign in to the Claude account for "${credential}", and paste back the code it shows`,
+    message: `Open this URL, sign in to the Claude account for "${credential}", and paste the authorization code`,
   };
 }
 
@@ -364,17 +364,17 @@ export async function finishLoginSignIn(ctx: LoginContext, target: LoginTarget, 
   const { provider } = target;
   const credential = args.credential.trim();
   const waiting = pendingSignIn<SignInDetail>(provider, credential);
-  if (waiting === undefined) throw notFound(`no sign-in is waiting for "${credential}"; it may have timed out. Start again with \`shore provider auth login ${provider} ${credential}\`, or \`shore provider auth add ${provider}\` for a new login`);
+  if (waiting === undefined) throw notFound(`No pending sign-in for "${credential}"; it may have timed out. Run \`shore provider auth login ${provider} ${credential}\` (or \`shore provider auth add ${provider}\` for a new login) to start again.`);
   const pasted = readPastedCode(args.code);
-  if (pasted === undefined) throw invalidRequest("that isn't the whole code; the page shows one long code with a # in the middle. Paste all of it");
-  if (pasted.state !== waiting.flow.state) throw invalidRequest("that code is from a different sign-in. Open the link from this sign-in, and paste the code that page shows");
+  if (pasted === undefined) throw invalidRequest("Incomplete authorization code: paste the full code including the # separator");
+  if (pasted.state !== waiting.flow.state) throw invalidRequest("Authorization code state mismatch: use the code from the current sign-in URL");
   const taken = required(takeSignIn<SignInDetail>(provider, credential));
   let signedIn: SignedIn;
   try {
     signedIn = await taken.flow.submit(pasted.code, pasted.state);
   } catch (e) {
     taken.cleanup();
-    throw providerError(`Claude didn't accept that code (${e instanceof Error ? e.message : String(e)}), and nothing changed. A code works once and soon expires, so sign in again`);
+    throw providerError(`Claude rejected the authorization code (${e instanceof Error ? e.message : String(e)}); no changes made. Codes are single-use and expire quickly; start sign-in again.`);
   }
   const now = clock(ctx);
   const detail = taken.detail;
@@ -388,12 +388,12 @@ export async function finishLoginSignIn(ctx: LoginContext, target: LoginTarget, 
       const twin = claudeLoginOverview(now).logins.find((login) => login.email?.toLowerCase() === signedIn.email?.toLowerCase() && login.account.configDir !== undefined);
       if (twin !== undefined) {
         taken.cleanup();
-        throw invalidRequest(`that was ${signedIn.email}, which is already the login "${twin.account.name}", so nothing was added. To add another login, sign in to a different Claude account; a private browser window helps if the page signs you straight in`);
+        throw invalidRequest(`Account ${signedIn.email} is already configured as "${twin.account.name}"; no login added. Sign in with a different Claude account (use a private browser window if auto-signed in).`);
       }
     }
     if (existsSync(final)) {
       taken.cleanup();
-      throw invalidRequest(`${final} appeared while you were signing in, so nothing was added; pick another name`);
+      throw invalidRequest(`Directory ${final} was created concurrently; no login added. Choose another name.`);
     }
     renameSync(detail.staging, final);
     if (detail.kind === "restore") {
@@ -406,10 +406,10 @@ export async function finishLoginSignIn(ctx: LoginContext, target: LoginTarget, 
           commit(ctx, target, (before) => appendTomlArrayTable(before, keysPath(provider), fields, providerPath(provider)), `naming login ${detail.folder}`);
         } catch (e) {
           name = signedIn.email ?? detail.folder;
-          notes.push(`it goes by its email because shore couldn't save the name: ${e instanceof Error ? e.message : String(e)}`);
+          notes.push(`using email as name because saving the custom name failed: ${e instanceof Error ? e.message : String(e)}`);
         }
       }
-      if (detail.replaces !== undefined) notes.push(`${provider} now uses the logins in ${claudeLoginsRoot()} instead of the daemon's own Claude login`);
+      if (detail.replaces !== undefined) notes.push(`${provider} now uses managed logins in ${claudeLoginsRoot()} instead of the daemon's default login`);
     }
   }
   await refreshClaudeAccount(name, now);
@@ -418,5 +418,5 @@ export async function finishLoginSignIn(ctx: LoginContext, target: LoginTarget, 
 
 export function cancelLoginSignIn(target: LoginTarget, credential: string): OperationResult<"cancel_sign_in"> {
   const ended = cancelSignIn(target.provider, credential.trim());
-  return { provider: target.provider, credential, message: ended ? `Stopped signing in "${credential}"; nothing changed` : `No sign-in was waiting for "${credential}"` };
+  return { provider: target.provider, credential, message: ended ? `Cancelled sign-in for "${credential}"; no changes made` : `No pending sign-in for "${credential}"` };
 }

@@ -39,9 +39,9 @@ describe("colour", () => {
       "error: it broke",
       "warning: careful",
       "error: no such thing",
-      "warning: shore.toml wasn't applied: bad key; the daemon keeps the last config that loaded",
-      "warning: prompt.md for ada wasn't applied: too long; the daemon keeps the last config that loaded",
-      "warning: x.toml wasn't applied: odd; the daemon keeps the last config that loaded",
+      "warning: shore.toml not applied: bad key; keeping previous configuration",
+      "warning: prompt.md for ada not applied: too long; keeping previous configuration",
+      "warning: x.toml not applied: odd; keeping previous configuration",
       "",
     ].join("\n"));
     const coloured = captured({}, { errTerminal: true });
@@ -49,7 +49,7 @@ describe("colour", () => {
     printWarning(coloured, "careful");
     printServerError(coloured, "y");
     printConfigWarning(coloured, { path: "p", message: "m" });
-    expect(coloured.stderr).toBe(`${ESC}[38;5;9merror${ESC}[0m: it broke\n${ESC}[38;5;11mwarning${ESC}[0m: careful\n${ESC}[38;5;9merror${ESC}[0m: y\n${ESC}[38;5;11mwarning${ESC}[0m: p wasn't applied: m; the daemon keeps the last config that loaded\n`);
+    expect(coloured.stderr).toBe(`${ESC}[38;5;9merror${ESC}[0m: it broke\n${ESC}[38;5;11mwarning${ESC}[0m: careful\n${ESC}[38;5;9merror${ESC}[0m: y\n${ESC}[38;5;11mwarning${ESC}[0m: p not applied: m; keeping previous configuration\n`);
   });
 });
 
@@ -109,7 +109,7 @@ describe("typing a password", () => {
       let written = "";
       const reading = readSecret(keys, (text) => { written += text; }, "> ");
       ending(keys);
-      expect((await rejectionOf(reading) as Error).message).toBe("cancelled; nothing changed");
+      expect((await rejectionOf(reading) as Error).message).toBe("cancelled; no changes made");
       expect([written, keys.raw, keys.paused, keys.listenerCount("data"), keys.listenerCount("end")]).toEqual(["> \n", [true, false], true, 0, 0]);
     }
   });

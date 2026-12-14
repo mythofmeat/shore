@@ -48,7 +48,7 @@ export class ThemeStore {
   }
   select(theme: ThemeId): void {
     let error = "";
-    try { this.storage?.setItem(THEME_STORAGE_KEY, theme); } catch { error = "This browser couldn't save the theme, so it will reset on reload."; }
+    try { this.storage?.setItem(THEME_STORAGE_KEY, theme); } catch { error = "Could not save theme in this browser; it will reset on reload."; }
     this.#set(theme, error);
   }
   reload(): void {

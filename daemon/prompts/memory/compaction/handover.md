@@ -1,20 +1,16 @@
-[{{user}} is compacting this conversation. {{#if keep}}Its last {{#if one}}turn stays{{else}}{{keep}} turns stay{{/if}} in front of you; everything before that{{else}}Everything above{{/if}} is about to leave your context. What you write now opens the conversation in its place, so it is what you go on from. This comes from Shore, not from {{user}}: don't answer it as part of the conversation, and don't use any tools.
+[System notice from Shore, not a message from {{user}}. Do not reply to the conversation.
 
-Write a handover as {{char}}, in your own voice but in the third person, with {{char}} and {{user}} by name and no "I", "we" or "you". Put in it what you need to carry on as if nothing had been cut:
+{{user}} is compacting this conversation. {{#if keep}}The last {{#if one}}turn{{else}}{{keep}} turns{{/if}} will stay in context; everything before {{#if one}}it{{else}}them{{/if}}{{else}}All messages above{{/if}} will be removed and replaced at the start of the conversation with the handover you write now.
 
-- what the conversation is about, how it got here, and where it stands now
-- what was decided, and why
-- the names, dates, numbers, paths and wording that still matter, exactly as they were given
-- what either of you promised, asked for or left unfinished
-- how things are between the two of you, and how {{user}} has asked you to be
+Write the handover in third-person, referring to yourself as {{char}} and {{user}} as {{user}}, without "I", "we", or "you". Include any information you want to have at hand straight away.
 
-If the conversation opened with an earlier handover, carry over what still matters from it, because it goes too. Leave out what no longer matters{{#if keep}} and what the {{#if one}}turn that stays{{else}}turns that stay{{/if}} already show{{#if one}}s{{/if}}{{/if}}. The turns themselves are kept, so there is no need to copy them out.{{#if focus}}
+If there is an earlier handover, carry over anything from it that still matters since it will be replaced too. The compacted turns remain archived in `$SHORE_CHAT_LOGS`.{{#if focus}}
 
-{{user}} asked for this handover to focus on this: {{focus}}{{/if}}
+{{user}} asked this handover to focus on: {{focus}}{{/if}}
 
-Reply with only this, and nothing before or after it:
+Reply with only:
 
-{{#if label}}<label>one line, in the third person and under twenty words, that says what happened in the turns that are leaving</label>
+{{#if label}}<label>one third-person sentence under 20 words summarizing the compacted turns</label>
 {{/if}}<handover>
-the handover
+your handover here
 </handover>]

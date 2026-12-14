@@ -118,14 +118,14 @@ test("the list names every text with whose wording is in use, a file of the user
   const row = (name: string) => required(listed.find((entry) => entry.name === name));
   expect(row("time")).toEqual({
     name: "time", place: required(TEXT_SPECS.get("time")).where, group: "Messages", owner: "yours", required: false, wording: "[now: {{now}}]", shipped: "[{{now}}]",
-    file: join(dir, "time.md"), error: null, values: [{ name: "now", about: "the time, like Friday 2026-10-30 · 12:00 PM, with the day named as weekday has it" }], changed: false, previous: null,
+    file: join(dir, "time.md"), error: null, values: [{ name: "now", about: "formatted timestamp (e.g. Friday 2026-10-30 · 12:00 PM) using the weekday template" }], changed: false, previous: null,
   });
   expect([row("overview_more").owner, row("overview_more").wording, row("overview_more").shipped]).toEqual(["off", null, "- and {{count}} more"]);
   expect([row("label").owner, row("label").wording, row("label").required, row("label").error]).toEqual(["yours", null, true, `text "label" could not be read at ${join(dir, "gone.md")}: ENOENT: no such file or directory, open '${join(dir, "gone.md")}'`]);
   expect([row("alarm_wake").owner, row("alarm_wake").wording === row("alarm_wake").shipped, row("alarm_wake").file, row("alarm_wake").changed, row("alarm_wake").previous]).toEqual(["shore", true, null, false, null]);
   expect([row("output_cut").owner, row("output_cut").wording, row("output_cut").values]).toEqual(["shore", "[process output truncated]", []]);
   const { place, ...identity } = row("cli_identity");
-  expect(place).toStartWith("The first line of the system prompt on claude_agent.");
+  expect(place).toStartWith("First line of the system prompt on claude_agent.");
   expect(identity).toEqual({
     name: "cli_identity", group: "Written by the Claude CLI", owner: "cli", required: false,
     wording: "You are a Claude agent, built on Anthropic's Claude Agent SDK.", shipped: "You are a Claude agent, built on Anthropic's Claude Agent SDK.", file: null, error: null, values: [],
@@ -178,9 +178,9 @@ test("each text's key in config says where the text goes, and whether it can be 
   const entries = configSchema({ instancesAt: (path) => path === "mcp" ? ["time"] : [] });
   const described = (key: string): string | undefined => entries.find((entry) => entry.key === key)?.description;
   expect(described("texts.time")).toBe(required(TEXT_SPECS.get("time")).where);
-  expect(described("texts.label")).toBe(`${required(TEXT_SPECS.get("label")).where} It can't be switched off.`);
+  expect(described("texts.label")).toBe(`${required(TEXT_SPECS.get("label")).where} Cannot be disabled.`);
   expect(described("texts.overview")).toBe(required(TEXT_SPECS.get("overview")).where);
-  expect(described("mcp.time.command")).toBe("Program that starts this server, for a server spoken to over stdio.");
+  expect(described("mcp.time.command")).toBe("Executable to launch for a stdio MCP server.");
 });
 
 test("a tool's text and each of its parameters' texts are named after the tool and the parameter", () => {

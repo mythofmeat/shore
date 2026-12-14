@@ -52,7 +52,7 @@ export async function markUnreadFrom(message: Pick<Message, "timestamp">): Promi
   readMarks.hold(character, thread);
   try {
     await workspace.actions.run("mark_thread_unread", { name: thread, from: message.timestamp });
-    toasts.show("Marked unread until you come back to this thread");
+    toasts.show("Marked as unread");
   } catch (error) {
     readMarks.release();
     toasts.show(errorText(error), "error");

@@ -228,7 +228,7 @@ describe("the log", () => {
       rule("── ada · 09:59 "),
       " │ ◌ Thinking",
       " │   Check the log.",
-      "  This reply failed partway through: agy went silent",
+      "  Reply failed partway through: agy went silent",
       "",
       "",
     ].join("\n"));
@@ -278,11 +278,11 @@ describe("the log", () => {
     }), ["log", "--segment", "3"], DRAWN);
     expect(stdout).toBe([
       rule("── segment 3 \"storm\" · Nov 1 2019 – Nov 3 2019 · 30 turns · excluded from search "),
-      "before this: segment 2 · shore log --segment 2",
+      "previous: segment 2 · shore log --segment 2",
       "",
       "(no messages in this segment)",
       "",
-      "after this: segment 4 \"calm\" · shore log --segment 4",
+      "next: segment 4 \"calm\" · shore log --segment 4",
       "",
     ].join("\n"));
     expect(sent).toEqual([["log", { turns: 64, segment: 3 }]]);
@@ -294,7 +294,7 @@ describe("the log", () => {
       "",
       "(no messages in this segment)",
       "",
-      "--- after this: the current context · shore log ---",
+      "--- next: current context · shore log ---",
       "",
     ].join("\n"));
   });
@@ -302,9 +302,9 @@ describe("the log", () => {
   test("an empty current context says so and names the segment before it with its day", async () => {
     expect((await asked(page([], false, { total_turns: 0, previous_segment: segment(2, null, "2019-10-01T08:00:00Z", "2019-10-01T09:00:00Z") }), ["log"])).stdout).toBe([
       "--- current context · 0 turns ---",
-      "--- before this: segment 2 · Oct 1 2019 · 30 turns · shore log --segment 2 ---",
+      "--- previous: segment 2 · Oct 1 2019 · 30 turns · shore log --segment 2 ---",
       "",
-      "(no messages in the current context yet)",
+      "(no messages in current context)",
       "",
       "",
     ].join("\n"));
@@ -315,17 +315,17 @@ describe("the log", () => {
     const first = conversation().slice(0, 1);
     const opened = { handover: "The lamp is lit." };
     expect(await lines(page(first, false, opened), [])).toEqual([
-      "--- current context · 30 turns · since Nov 23 09:58 ---", "--- handover from before this ---", "The lamp is lit.", "you [09:58]:", "Is the lamp lit?",
+      "--- current context · 30 turns · since Nov 23 09:58 ---", "--- Opening handover ---", "The lamp is lit.", "you [09:58]:", "Is the lamp lit?",
     ]);
     expect((await lines(page(first, true, opened), [])).filter((line) => line.includes("lamp is lit"))).toEqual([]);
     const closed = { ...opened, segment: { ...segment(4, null, null, null, 1, false), handover: "The lamp went out." } };
     expect(await lines(page(first, false, closed), ["-s", "4"])).toEqual([
-      "--- segment 4 · 1 turn ---", "--- handover from before this ---", "The lamp is lit.", "you [09:58]:", "Is the lamp lit?",
-      "--- handover written when this was compacted ---", "The lamp went out.", "--- after this: the current context · shore log ---",
+      "--- segment 4 · 1 turn ---", "--- Opening handover ---", "The lamp is lit.", "you [09:58]:", "Is the lamp lit?",
+      "--- Compaction handover ---", "The lamp went out.", "--- next: current context · shore log ---",
     ]);
     const drawn = (await asked(page(first, false, closed), ["log", "-s", "4"], DRAWN)).stdout;
-    expect(drawn).toContain(`${rule("── handover from before this ")}\nThe lamp is lit.\n\n`);
-    expect(drawn).toContain(`${rule("── handover written when this was compacted ")}\nThe lamp went out.\n\nafter this: `);
+    expect(drawn).toContain(`${rule("── Opening handover ")}\nThe lamp is lit.\n\n`);
+    expect(drawn).toContain(`${rule("── Compaction handover ")}\nThe lamp went out.\n\nnext: `);
   });
 
   test("following along shows the handover when the thread is compacted", async () => {
@@ -339,7 +339,7 @@ describe("the log", () => {
     expect(archived.stdout).toContain("segment 3 · 30 turns");
     const current = await asked(page([], false, { previous_segment: segment(2, null, null, null, 1, false) }), ["log"]);
     expect(current.stdout).toContain("current context · 30 turns");
-    expect(current.stdout).toContain("before this: segment 2 · 1 turn · shore log --segment 2");
+    expect(current.stdout).toContain("previous: segment 2 · 1 turn · shore log --segment 2");
   });
 
   test("takes its length in turns, and no longer by a count", async () => {
@@ -396,7 +396,7 @@ async function followedWith(args: readonly string[], events: readonly unknown[] 
   const ran = await daemon.run(["log", "--follow", ...args]);
   expect(ran.code).toBe(0);
   expect(ran.stderr.split("\n").filter((line) => line !== "" && !line.startsWith("opus · in "))).toEqual([]);
-  return ran.stdout.split("(no messages in the current context yet)\n\n")[1] ?? "";
+  return ran.stdout.split("(no messages in current context)\n\n")[1] ?? "";
 }
 
 describe("the log's command line", () => {
@@ -457,7 +457,7 @@ describe("following the log", () => {
       " │ → read · lamp.log\n │   path: lamp.log\n │\n │ ✓ result\n │   lit\n",
       "ada [10:00]:\nAfter the reply.\n",
       "ada [10:00]:\nA wake note.\n",
-      "--- earlier messages are now segment 4 · new context starts here ---\n",
+      "--- earlier messages archived as segment 4 · new context starts here ---\n",
     ]) expect(shown).toContain(part);
     for (const leftOut of ["pondering", "The reply, whole.", "Between rounds.", "segment 3", "segment 5"]) expect(shown).not.toContain(leftOut);
   });
@@ -470,11 +470,11 @@ describe("following the log", () => {
   });
 
   test("one role shows only its messages, and only the character's role shows the stream", async () => {
-    expect(await followedWith(["--tools", "--role", "user"])).toBe("you [10:00]:\nFrom you.\n\n--- earlier messages are now segment 4 · new context starts here ---\n\n");
+    expect(await followedWith(["--tools", "--role", "user"])).toBe("you [10:00]:\nFrom you.\n\n--- earlier messages archived as segment 4 · new context starts here ---\n\n");
     const theirs = await followedWith(["--role", "character"]);
     for (const part of ["After the reply.", "Streamed words."]) expect(theirs).toContain(part);
     for (const part of ["From you.", "Quiet hours."]) expect(theirs).not.toContain(part);
-    expect(await followedWith(["--role", "system"])).toBe("system [10:00]:\nQuiet hours.\n\n--- earlier messages are now segment 4 · new context starts here ---\n\n");
+    expect(await followedWith(["--role", "system"])).toBe("system [10:00]:\nQuiet hours.\n\n--- earlier messages archived as segment 4 · new context starts here ---\n\n");
   });
 
   test("a reply's rounds run on, and only its last round is followed by a blank line", async () => {
@@ -500,13 +500,13 @@ describe("following the log", () => {
     const gone = answering(() => page([], false, { total_turns: 0 }), [said("user", "hi")]);
     const dropped = await gone.run(["log", "-f"]);
     expect(dropped.code).toBe(1);
-    expect(dropped.stderr).toContain("lost the connection to the daemon");
+    expect(dropped.stderr).toContain("connection to daemon lost");
   });
 
   test("a followed message from another character is named for it, drawn when the terminal is", async () => {
     const shown = await answering(() => page([], false, { total_turns: 0 }), [{ ...said("assistant", "Hello."), character: "bo" }, said("user", "Hi."), said("system", "Note."), { type: "stream_start", regen: true }, { type: "shutdown" }]).run(["log", "-f"], {}, DRAWN);
     expect(shown.stdout).toContain(`${rule("── bo · 10:00 ")}\nHello.\n\n${rule("── You · 10:00 ")}\nHi.\n\n${rule("── system · 10:00 ")}\nNote.\n\n── ada · `);
-    expect(shown.stdout).toMatch(/── ada · \d\d:\d\d · new response ─+\n$/);
+    expect(shown.stdout).toMatch(/── ada · \d\d:\d\d · regenerated ─+\n$/);
   });
 });
 
@@ -563,12 +563,12 @@ describe("transcript pieces", () => {
   });
 
   test("a segment boundary is centred across the terminal, or plain where nothing is drawn", () => {
-    const label = " earlier messages are now segment 7 · new context starts here ";
+    const label = " earlier messages archived as segment 7 · new context starts here ";
     expect(segmentBoundary(screenOf(captured({})), 7)).toBe(`---${label}---\n\n`);
     const drawn = (columns: number): string => segmentBoundary(screenOf({ ...captured(DRAWN), columns }), 7);
-    expect(drawn(80)).toBe(`${"─".repeat(9)}${label}${"─".repeat(9)}\n\n`);
-    expect(drawn(81)).toBe(`${"─".repeat(9)}${label}${"─".repeat(10)}\n\n`);
-    expect(drawn(62)).toBe(`${label.trim()}\n\n`);
-    expect(drawn(63)).toBe(`${label}─\n\n`);
+    expect(drawn(80)).toBe(`${"─".repeat(7)}${label}${"─".repeat(7)}\n\n`);
+    expect(drawn(81)).toBe(`${"─".repeat(7)}${label}${"─".repeat(8)}\n\n`);
+    expect(drawn(66)).toBe(`${label.trim()}\n\n`);
+    expect(drawn(67)).toBe(`${label}─\n\n`);
   });
 });

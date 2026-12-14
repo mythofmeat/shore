@@ -150,7 +150,7 @@ test("what is typed is kept as the draft and comes back with the box, and a draf
   const failing = await composer();
   replace(app.restores, failing.store, "save", () => Promise.reject(new Error("The disk is full")));
   await failing.type("Not kept");
-  expect([failing.box()?.value, failing.status(), app.state().workspace.getSnapshot().error]).toEqual(["Not kept", "Draft not saved in this browser", "The disk is full"]);
+  expect([failing.box()?.value, failing.status(), app.state().workspace.getSnapshot().error]).toEqual(["Not kept", "Draft not saved locally", "The disk is full"]);
   await acting(() => { app.state().workspace.dismissError(); });
   const since = app.socket().sent.length;
   await failing.press("Enter");
@@ -178,7 +178,7 @@ test("a draft changed elsewhere shows in the box, and says it isn't kept only on
   };
   app.restores.push(() => { Reflect.deleteProperty(store, "unsaved"); Reflect.deleteProperty(store, "saving"); });
   const told = listener;
-  for (const [unsaved, saving, shown] of [[true, true, ""], [false, false, ""], [true, false, "Draft not saved in this browser"]] as const) {
+  for (const [unsaved, saving, shown] of [[true, true, ""], [false, false, ""], [true, false, "Draft not saved locally"]] as const) {
     state(unsaved, saving);
     await acting(() => { told?.({ text: "x", images: [] }); });
     expect(view.status(), JSON.stringify([unsaved, saving])).toBe(shown);
@@ -191,7 +191,7 @@ test("a draft that can't be read leaves the box to type in, saying the draft isn
   const store = await draftStore();
   replace(app.restores, store, "load", () => Promise.reject(new Error("Storage is blocked")));
   const view = await composer();
-  expect([view.box()?.disabled, view.status()]).toEqual([false, "Draft not saved in this browser"]);
+  expect([view.box()?.disabled, view.status()]).toEqual([false, "Draft not saved locally"]);
 });
 
 test("the box grows with what is in it, up to a bound that is lower on a phone", async () => {
@@ -333,7 +333,7 @@ test("pictures and other files are attached from the button, a paste or a drop, 
   await choose([picture("huge.wav", "audio/wav", 20 * 1024 * 1024 + 1)]);
   await choose(Array.from({ length: 16 }, (_, index) => index === 15 ? picture("huge.png", "image/png", 5 * 1024 * 1024 + 1) : picture(`${String(index)}.png`)));
   await choose([picture(`${"x".repeat(300)}.png`)]);
-  expect(view.toasts(), "too many is said before any is read").toEqual([["Choose pictures no larger than 5 MiB", "error"], ["Choose files no larger than 20 MiB", "error"], ["Attach at most 16 files", "error"], ["Attachment filename or media type is too long", "error"]]);
+  expect(view.toasts(), "too many is said before any is read").toEqual([["Images must be at most 5 MiB", "error"], ["Files must be at most 20 MiB", "error"], ["Maximum 16 attachments allowed", "error"], ["Attachment filename or media type is too long", "error"]]);
   expect(shown().map(([alt]) => alt)).toEqual(["two.gif"]);
   await choose([picture("note.txt", "text/plain"), picture("talk.wav", "audio/wav", 5 * 1024 * 1024 + 1)]);
   expect([shown().map(([alt]) => alt), fileChips()], "a file that isn't a picture is shown by its name, and may be bigger than a picture").toEqual([["two.gif"], [["note.txt", "note.txt", "16"], ["talk.wav", "talk.wav", "16"]]]);
@@ -382,7 +382,7 @@ test("a picture whose bytes can't be read says so, and one too big is refused by
     await acting(() => { input?.dispatchEvent(new Event("change", { bubbles: true })); });
     await until(() => view.toasts().length > told, "the failure being said");
   }
-  expect([view.toasts(), reader.mock.calls.length]).toEqual([[["Couldn’t read broken.png", "error"], ["Choose pictures no larger than 5 MiB", "error"], ["Couldn’t read largest.png", "error"]], 2]);
+  expect([view.toasts(), reader.mock.calls.length]).toEqual([[["Failed to read broken.png", "error"], ["Images must be at most 5 MiB", "error"], ["Failed to read largest.png", "error"]], 2]);
 });
 
 test("while a reply is on its way here the box offers Stop instead of Send, which stops it once, and a finished stream doesn't count", async () => {
@@ -574,7 +574,7 @@ test("nothing is sent from an empty box, while a reply is on its way, or away fr
   await view.type("Too soon");
   await frame({ type: "stream_start", rid: "r_live", regen: false });
   await view.press("Enter");
-  expect([view.toasts(), view.box()?.value]).toEqual([[["Wait for the reply to finish, or stop it, before sending again.", "error"]], "Too soon"]);
+  expect([view.toasts(), view.box()?.value]).toEqual([[["Wait for the current response to finish or stop it before sending.", "error"]], "Too soon"]);
   await frame({ type: "stream_end", metadata: META, rid: "r_live", content: "", is_final: true });
   await view.rerender({ status: "reconnecting" });
   await view.press("Enter");
@@ -589,7 +589,7 @@ test("a message isn't sent once the thread it was written in is no longer the op
   replace(app.restores, app.state().workspace.connection, "status", "reconnecting");
   const since = app.socket().sent.length;
   await view.press("Enter");
-  expect([messages(since), view.toasts(), view.box()?.value]).toEqual([[], [["The thread changed before sending. Your draft was kept.", "error"]], "For the story"]);
+  expect([messages(since), view.toasts(), view.box()?.value]).toEqual([[], [["Thread changed before sending. Your draft was preserved.", "error"]], "For the story"]);
   app.restores.pop()?.();
 
   const workspace = app.state().workspace;
@@ -602,7 +602,7 @@ test("a message isn't sent once the thread it was written in is no longer the op
   });
   await view.press("Enter");
   await until(() => view.toasts().length === 2 && view.box()?.value === "For the story", "the draft coming back");
-  expect([messages(since), view.toasts().at(-1), view.box()?.value]).toEqual([[], ["The thread changed before sending. Your draft was kept.", "error"], "For the story"]);
+  expect([messages(since), view.toasts().at(-1), view.box()?.value]).toEqual([[], ["Thread changed before sending. Your draft was preserved.", "error"], "For the story"]);
 });
 
 test("each part of the open thread must still match: what the page shows and what the daemon was told", async () => {
@@ -664,7 +664,7 @@ test("a picture too big to send is refused before anything goes", async () => {
 
 test("once the daemon took a message, a failed reply says so and the draft stays empty", async () => {
   const view = await composer();
-  for (const [error, said] of [[{ code: "internal_error", message: "The model refused" }, "The model refused"], [undefined, "The reply failed."]] as const) {
+  for (const [error, said] of [[{ code: "internal_error", message: "The model refused" }, "The model refused"], [undefined, "Response failed."]] as const) {
     await view.type("Taken");
     const since = app.socket().sent.length;
     await view.press("Enter");
@@ -690,8 +690,8 @@ test("a message the daemon never took comes back to the box, saying why unless i
   const view = await composer({ draft: { text: "", images: [] } });
   const cases: [string, Record<string, unknown>, [string, string] | undefined][] = [
     ["failed", { error: { code: "invalid_request", message: "Too long for the model" } }, ["Too long for the model", "error"]],
-    ["failed", {}, ["The message wasn’t sent (failed). Your draft was restored.", "error"]],
-    ["superseded", {}, ["The message wasn’t sent (superseded). Your draft was restored.", "error"]],
+    ["failed", {}, ["Message not sent (failed). Draft restored.", "error"]],
+    ["superseded", {}, ["Message not sent (superseded). Draft restored.", "error"]],
     ["cancelled", {}, undefined],
   ];
   for (const [outcome, extra, said] of cases) {
@@ -756,7 +756,7 @@ test("a message whose draft couldn't be put aside still goes, and comes back fro
   await view.type("Unkept");
   const since = app.socket().sent.length;
   await view.press("Enter");
-  expect([(await outgoing(since)).map((request) => request["text"]), view.status(), app.state().workspace.getSnapshot().error]).toEqual([["Unkept"], "Draft not saved in this browser", "Storage is full"]);
+  expect([(await outgoing(since)).map((request) => request["text"]), view.status(), app.state().workspace.getSnapshot().error]).toEqual([["Unkept"], "Draft not saved locally", "Storage is full"]);
   await acting(() => { app.state().workspace.dismissError(); });
   await finish(messages(since)[0]?.["rid"], "failed", { error: { code: "internal_error", message: "No" } });
   await until(() => view.box()?.value === "Unkept", "the draft coming back");

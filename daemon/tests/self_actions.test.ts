@@ -81,7 +81,7 @@ describe("a thread the character starts", () => {
     const w = await world();
     w.project("Old", { archived: ISO });
     expect(await outcomeOf(w.self.newThread({ text: "Hi.", project: "old" }))).toThrow();
-    expect(await outcomeOf(w.self.newThread({ text: "Look: ![x](missing.png)" }))).toThrow("not started: these pictures in the opening could not be sent:\n- ![x](missing.png): no file matches\nStart it again with the names fixed.");
+    expect(await outcomeOf(w.self.newThread({ text: "Look: ![x](missing.png)" }))).toThrow("Not started, images could not be sent:\n- ![x](missing.png): no file matches");
     expect([w.registry.listThreads("ada").map((record) => record.id), w.events]).toEqual([["main"], []]);
   });
 

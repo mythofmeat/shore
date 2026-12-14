@@ -102,17 +102,17 @@ export function segmentFrame(page: ConversationPage, now: Date): SegmentFrame {
   if (page.has_more_before) title.push(`last ${turns(shown)} shown`);
   const previous = page.previous_segment;
   const older = previous === null ? undefined : [
-    `before this: ${segmentName(previous)}`,
+    `previous: ${segmentName(previous)}`,
     ...(page.segment === null ? [...segmentDates(previous, now), turns(previous.turn_count)] : []),
     `shore log --segment ${String(previous.index)}`,
   ].join(` ${DOT} `);
   const next = page.next_segment;
-  const after = next === null ? `after this: the current context ${DOT} shore log` : `after this: ${segmentName(next)} ${DOT} shore log --segment ${String(next.index)}`;
+  const after = next === null ? `next: current context ${DOT} shore log` : `next: ${segmentName(next)} ${DOT} shore log --segment ${String(next.index)}`;
   return {
     title: title.join(` ${DOT} `),
     older,
     newer: page.segment === null ? undefined : after,
-    empty: page.segment === null ? "(no messages in the current context yet)" : "(no messages in this segment)",
+    empty: page.segment === null ? "(no messages in current context)" : "(no messages in this segment)",
     opening: page.has_more_before ? undefined : page.handover ?? undefined,
     closing: page.segment?.handover ?? undefined,
   };
@@ -127,11 +127,11 @@ export function handoverSection(screen: Screen, title: string, handover: string)
   return `${painted(screen, "muted", ruled(`${RULE}${RULE} ${title} `, screen.width))}\n${handover}\n\n`;
 }
 
-const OPENS_WITH = "handover from before this";
-const CLOSED_WITH = "handover written when this was compacted";
+const OPENS_WITH = "Opening handover";
+const CLOSED_WITH = "Compaction handover";
 
 export function segmentBoundary(screen: Screen, index: number): string {
-  const label = ` earlier messages are now segment ${String(index)} ${DOT} new context starts here `;
+  const label = ` earlier messages archived as segment ${String(index)} ${DOT} new context starts here `;
   if (!screen.decorated) return `---${label}---\n\n`;
   const room = screen.width - Array.from(label).length;
   const left = Math.floor(room / 2);
@@ -227,7 +227,7 @@ export function drawnLog(screen: Screen, messages: readonly Shown[], frame: Segm
     if (!isToolResults(message)) text += speakerHeading(screen, message.role, name, time);
     text += drawnContent(screen, message, filter);
     text += message.images.map((image) => `${GUTTER}${painted(screen, "warn", `\u{1F4CE} ${attachmentLabel(image)}`)}\n`).join("");
-    if (message.failed !== undefined) text += `${GUTTER}${painted(screen, "bad", `This reply failed partway through: ${message.failed}`)}\n`;
+    if (message.failed !== undefined) text += `${GUTTER}${painted(screen, "bad", `Reply failed partway through: ${message.failed}`)}\n`;
     text += "\n";
   }
   if (frame?.closing !== undefined) text += handoverSection(screen, CLOSED_WITH, frame.closing);
@@ -278,5 +278,5 @@ export function followedMessage(screen: Screen, env: Env, message: Pick<NewMessa
 }
 
 export function followedReplyStart(screen: Screen, name: string, now: Date, regenerated = false): string {
-  return speakerLine(screen, "assistant", name, regenerated ? `${clock(now)} ${DOT} new response` : clock(now));
+  return speakerLine(screen, "assistant", name, regenerated ? `${clock(now)} ${DOT} regenerated` : clock(now));
 }

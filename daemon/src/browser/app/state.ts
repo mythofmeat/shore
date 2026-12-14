@@ -42,7 +42,7 @@ export const readMarks = new ReadMarks(workspace, () => document.hasFocus());
 export const replyMarks = new ReplyMarkStore(async (name, input) => await workspace.actions.run(name, input));
 export const unsent = new UnsentMessages(workspace.connection, listRequests, (message, dropped) => {
   const character = conversationCharacter(message.conversation);
-  toasts.show(`Your earlier message${character === undefined ? "" : ` to ${character}`} wasn’t saved, so it’s back in its message box.${droppedNotice(dropped)}`, "error");
+  toasts.show(`Your previous message${character === undefined ? "" : ` to ${character}`} was not saved and has been restored to the draft.${droppedNotice(dropped)}`, "error");
 });
 export const STREAM_KEY = "shore.stream";
 export const ENTER_SENDS_KEY = "shore.enter-sends";

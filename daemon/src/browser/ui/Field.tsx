@@ -59,7 +59,7 @@ function ArrayField({ control, value, change, label, id }: FieldProps<"array">) 
       <Field control={control.item} value={item} change={(next) => change(items.map((existing, position) => position === index ? next : existing))} label={`${label} ${String(index + 1)}`} id={`${id}-${String(index)}`} />
       <IconButton icon="close" label={`Remove ${label} ${String(index + 1)}`} onClick={() => change(items.filter((_, position) => position !== index))} />
     </div>)}
-    <button type="button" className="button ghost field-add" onClick={() => change([...items, initialValue(control.item)])}>Add {items.length === 0 ? "an item" : "another"}</button>
+    <button type="button" className="button ghost field-add" onClick={() => change([...items, initialValue(control.item)])}>Add {items.length === 0 ? "item" : "another"}</button>
   </div>;
 }
 
@@ -94,12 +94,12 @@ function AdditionalFields({ control, keys, value, change, id }: { control: Contr
 function unionLabel(control: Control): string {
   switch (control.kind) {
     case "string": return control.choices === undefined ? "Text" : "Choice";
-    case "integer": return "Whole number";
+    case "integer": return "Integer";
     case "number": return "Number";
-    case "boolean": return "Yes or no";
-    case "null": return "Nothing";
+    case "boolean": return "Boolean";
+    case "null": return "Null";
     case "array": return "List";
-    case "object": return "Group";
+    case "object": return "Object";
     case "json": return "JSON";
     case "union": return "Other";
   }

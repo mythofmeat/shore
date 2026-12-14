@@ -1,1 +1,1 @@
-it is {{bytes}} bytes, over the {{limit}}-byte limit for {{#if video}}videos{{else}}pictures{{/if}}
+{{bytes}} bytes exceeds the {{limit}}-byte limit for {{#if video}}videos{{else}}images{{/if}}

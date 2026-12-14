@@ -11,8 +11,8 @@ import { callTypeLabel, costSourceLabel } from "./format.ts";
 
 const PERIODS = [["today", "Today"], ["week", "This week"], ["month", "This month"], ["7d", "Last 7 days"], ["30d", "Last 30 days"], ["all", "All time"]] as const;
 const DIMENSIONS: readonly [UsageDimension, string, string][] = [
-  ["model", "Model", "By model"], ["provider", "Provider", "By provider"], ["call_type", "For", "By what it was for"], ["kind", "Kind of call", "By kind of call"],
-  ["api_key", "API key", "By API key"], ["cost_source", "Price from", "By where the price came from"],
+  ["model", "Model", "By model"], ["provider", "Provider", "By provider"], ["call_type", "Type", "By call type"], ["kind", "Kind", "By call kind"],
+  ["api_key", "API key", "By API key"], ["cost_source", "Pricing source", "By pricing source"],
 ];
 
 function BudgetBar({ budget }: { budget: UsageBudget }) {
@@ -31,15 +31,15 @@ function PlanLimitBar({ name, limit, plan }: NamedPlanLimit & { plan: string }) 
   const used = limit.percent_used * 100;
   const percent = Math.min(100, Math.max(0, used));
   const action = limit.action === "block" ? `blocks ${plan} calls` : PLAN_ACTIONS[limit.action];
-  const past = limit.over_limit ? ` · past its ${String(Math.round(limit.limit_at * 100))}% limit, so it ${action}` : "";
+  const past = limit.over_limit ? ` · exceeded ${String(Math.round(limit.limit_at * 100))}% threshold (${action})` : "";
   return <div className="budget">
-    <div className="budget-head"><span className="setting-label">{name}</span><span className="mono">{Math.round(used)}% of the plan</span></div>
+    <div className="budget-head"><span className="setting-label">{name}</span><span className="mono">{Math.round(used)}% used</span></div>
     <div className={`budget-track ${limit.status}`} role="progressbar" aria-label={name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent)}><span style={{ width: `${String(percent)}%` }} /></div>
     <div className="setting-description">{limit.resets_at === null ? "no reset reported" : `resets ${formatTime(limit.resets_at)}`}{past}</div>
   </div>;
 }
 
-const ACCOUNT_STATES = { ok: "has room", limited: "at a limit", out: "can't be used", unknown: "not checked" } as const;
+const ACCOUNT_STATES = { ok: "available", limited: "at limit", out: "unavailable", unknown: "unchecked" } as const;
 
 function ClaudeAccount({ account }: { account: ClaudeAccountReport }) {
   const who = [account.email, account.subscription_type].filter((part) => part !== null && part !== account.name).join(" · ");
@@ -76,8 +76,8 @@ const totals = (row: { call_count: number; total_input: number; total_output: nu
 function Limits({ result }: { result: Extract<UsageResult, { mode: "summary" }> }) {
   const plan = result.claude_plan_limits;
   const agy = result.agy_plan_limits;
-  return <SettingsSection title="Limits" description="How much of each limit is used. Each has its own window, whatever the period below.">
-    {result.budgets.length === 0 && plan === null && agy === null ? <p className="settings-empty">No spending limits are set. Add a <code>[[budgets]]</code> section to the configuration to cap what is spent.</p> : null}
+  return <SettingsSection title="Limits" description="Current usage against configured limits. Each limit uses its own rolling window regardless of the period selected below.">
+    {result.budgets.length === 0 && plan === null && agy === null ? <p className="settings-empty">No spending limits configured. Add a <code>[[budgets]]</code> section in configuration to cap spending.</p> : null}
     {plan === null ? null : <PlanLimits report={plan} />}
     {agy === null ? null : <div className="budgets">{agyPlanLimits(agy).map((limit) => <PlanLimitBar key={limit.name} {...limit} plan="agy" />)}</div>}
     {result.budgets.length === 0 ? null : <div className="budgets">{result.budgets.map((budget) => <BudgetBar key={budget.name} budget={budget} />)}</div>}
@@ -85,14 +85,14 @@ function Limits({ result }: { result: Extract<UsageResult, { mode: "summary" }> 
 }
 
 const ANOMALIES: Readonly<Record<string, string>> = {
-  unexpected_write: "wrote the prompt cache again instead of reading it",
-  keepalive_miss: "found the cache expired while it was being kept warm",
-  cold_keepalive: "kept the cache warm after it had already gone cold",
-  keepalive_rewrote: "kept the cache warm by writing much of it again",
-  keepalive_double_miss: "kept the cache warm and missed it twice in a row",
+  unexpected_write: "rewrote the prompt cache instead of reading it",
+  keepalive_miss: "cache expired during keepalive",
+  cold_keepalive: "keepalive ran on a cold cache",
+  keepalive_rewrote: "keepalive rewrote most of the cache",
+  keepalive_double_miss: "keepalive missed the cache twice consecutively",
 };
 
-const FILTERS = [["provider", "Provider"], ["model", "Model"], ["api_key", "API key"], ["call_type", "For"], ["character", "Character"]] as const;
+const FILTERS = [["provider", "Provider"], ["model", "Model"], ["api_key", "API key"], ["call_type", "Type"], ["character", "Character"]] as const;
 type FilterKey = (typeof FILTERS)[number][0];
 
 function groupLabel(dimension: UsageDimension, value: string): ReactNode {
@@ -122,7 +122,7 @@ function useFilterChoices(state: ChromeSnapshot, open: boolean): Record<FilterKe
 function Filters({ state, filters, change }: { state: ChromeSnapshot; filters: Record<FilterKey, string>; change: (filters: Record<FilterKey, string>) => void }) {
   const [open, setOpen] = useState(false);
   const choices = useFilterChoices(state, open);
-  return <details className="disclosure usage-filters" onToggle={(event) => setOpen(event.currentTarget.open)}><summary>Only calls that match</summary>
+  return <details className="disclosure usage-filters" onToggle={(event) => setOpen(event.currentTarget.open)}><summary>Filters</summary>
     <div className="filter-grid">
       {FILTERS.map(([key, label]) => {
         const values = choices[key].includes(filters[key]) || filters[key] === "" ? choices[key] : [filters[key], ...choices[key]];
@@ -142,19 +142,19 @@ function Problems({ state, result, args }: { state: ChromeSnapshot; result: Extr
   const attempts = result.call_attempts;
   const unsettled = attempts.pending + attempts.unresolved;
   const lines = [
-    ...result.anomaly_counts_7d.map((item) => ({ key: `a:${item.anomaly}`, text: `${calls(item.calls)} in the last 7 days ${ANOMALIES[item.anomaly] ?? `had “${item.anomaly}”`}.` })),
-    ...(unsettled === 0 ? [] : [{ key: "attempts", text: `${unsettled === 1 ? "1 call hasn’t said how it" : `${calls(unsettled)} haven’t said how they`} ended, so up to ${formatCost(attempts.estimated_cost_at_risk)} may be missing from these costs.` }]),
-    ...result.cost_sources.filter((source) => source.unpriced_calls > 0).map((source) => ({ key: `p:${source.cost_source}`, text: source.unpriced_calls === 1 ? "1 call had no price, so it counts as nothing here." : `${calls(source.unpriced_calls)} had no price, so they count as nothing here.` })),
-    ...result.cache_health.filter((item) => item.state === "cold" && item.streak > 1).map((item) => ({ key: `c:${item.character}`, text: `${item.character}’s prompt cache has been cold for ${formatNumber(item.streak)} calls in a row.` })),
+    ...result.anomaly_counts_7d.map((item) => ({ key: `a:${item.anomaly}`, text: `${calls(item.calls)} in the last 7 days: ${ANOMALIES[item.anomaly] ?? item.anomaly}.` })),
+    ...(unsettled === 0 ? [] : [{ key: "attempts", text: `${unsettled === 1 ? "1 unresolved call" : `${calls(unsettled)} unresolved`} (up to ${formatCost(attempts.estimated_cost_at_risk)} may be missing from totals).` }]),
+    ...result.cost_sources.filter((source) => source.unpriced_calls > 0).map((source) => ({ key: `p:${source.cost_source}`, text: source.unpriced_calls === 1 ? "1 unpriced call (counted as $0)." : `${calls(source.unpriced_calls)} unpriced (counted as $0).` })),
+    ...result.cache_health.filter((item) => item.state === "cold" && item.streak > 1).map((item) => ({ key: `c:${item.character}`, text: `${item.character}’s prompt cache has been cold for ${formatNumber(item.streak)} consecutive calls.` })),
   ];
-  return <SettingsSection title="Worth a look" description="Calls that cost more than they should have, or that these costs may not show.">
+  return <SettingsSection title="Anomalies & warnings" description="Unexpected cache misses, unresolved calls, and unpriced usage.">
     <div className="rows padded diagnosis">
-      {lines.length === 0 ? <p>Nothing unusual.</p> : lines.map((line) => <p key={line.key}>{line.text}</p>)}
-      {result.rate_limits.map((limit) => <p key={limit.host}>{limit.host} allows {limit.requests_remaining === undefined ? "an unknown number of" : `${formatNumber(limit.requests_remaining)} of ${formatNumber(limit.requests_limit)}`} requests now{limit.resets_at === undefined ? "" : `, until ${formatTime(limit.resets_at)}`}.</p>)}
+      {lines.length === 0 ? <p>No anomalies detected.</p> : lines.map((line) => <p key={line.key}>{line.text}</p>)}
+      {result.rate_limits.map((limit) => <p key={limit.host}>{limit.host}: {limit.requests_remaining === undefined ? "unknown" : `${formatNumber(limit.requests_remaining)} / ${formatNumber(limit.requests_limit)}`} requests remaining{limit.resets_at === undefined ? "" : ` (resets ${formatTime(limit.resets_at)})`}.</p>)}
     </div>
-    {result.anomaly_count_7d === 0 ? null : <details className="disclosure usage-anomalies" onToggle={(event) => setOpen(event.currentTarget.open)}><summary>The calls that cost more</summary>
+    {result.anomaly_count_7d === 0 ? null : <details className="disclosure usage-anomalies" onToggle={(event) => setOpen(event.currentTarget.open)}><summary>Anomalous calls</summary>
       <Loading error={listing.error} ready={listing.data !== undefined}>
-        {listing.data?.mode === "anomalies" ? <Table head={["When", "Character", "Model", "For", "What happened", ["Cache read", "number"], ["Cache write", "number"]]} rows={listing.data.anomalies.map((item) => [formatTime(item.ts), item.character, <span className="mono">{item.model}</span>, callTypeLabel(item.call_type), item.anomaly === null ? "—" : ANOMALIES[item.anomaly] ?? item.anomaly, formatNumber(item.cache_read_tokens), formatNumber(item.cache_write_tokens)])} /> : null}
+        {listing.data?.mode === "anomalies" ? <Table head={["Time", "Character", "Model", "Type", "Anomaly", ["Cache read", "number"], ["Cache write", "number"]]} rows={listing.data.anomalies.map((item) => [formatTime(item.ts), item.character, <span className="mono">{item.model}</span>, callTypeLabel(item.call_type), item.anomaly === null ? "—" : ANOMALIES[item.anomaly] ?? item.anomaly, formatNumber(item.cache_read_tokens), formatNumber(item.cache_write_tokens)])} /> : null}
       </Loading>
     </details>}
   </SettingsSection>;
@@ -192,7 +192,7 @@ export function UsagePage({ state }: { state: ChromeSnapshot }) {
   const budgetNames = summary?.budgets.map((budget) => budget.name) ?? [];
   const focus = budgetFocus(values.budget);
   return <>
-    <p className="settings-description">What the daemon has spent on models, and how close it is to each limit. The costs come from the daemon’s record of every call.</p>
+    <p className="settings-description">Model spending and limit status recorded by the daemon.</p>
     <Loading error={report.error} ready={summary !== undefined}>{summary === undefined ? null : <Limits result={summary} />}</Loading>
     <SettingsSection title="Spending" actions={<div className="actions-row tight">
       <button type="button" className="button" disabled={busy} onClick={() => exportAs("csv")}>Export CSV</button>
@@ -203,7 +203,7 @@ export function UsagePage({ state }: { state: ChromeSnapshot }) {
           <option value="">{windowed ? "This budget window" : "Today"}</option>
           {PERIODS.filter(([id]) => windowed || id !== "today").map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select>
-        <select className="select" aria-label="Split by" value={dimension} onChange={(event) => setDimension(event.target.value as UsageDimension)}>{DIMENSIONS.map(([id, , choice]) => <option key={id} value={id}>{choice}</option>)}</select>
+        <select className="select" aria-label="Group by" value={dimension} onChange={(event) => setDimension(event.target.value as UsageDimension)}>{DIMENSIONS.map(([id, , choice]) => <option key={id} value={id}>{choice}</option>)}</select>
       </div>
       <Filters state={state} filters={filters} change={setFilters} />
       {summary === undefined ? null : <>
@@ -215,14 +215,14 @@ export function UsagePage({ state }: { state: ChromeSnapshot }) {
       </Loading>
     </SettingsSection>
     {summary === undefined ? null : <Problems state={state} result={summary} args={args} />}
-    <SettingsSection title="In the chat">
+    <SettingsSection title="Chat header">
       <div className="rows">
         <SettingRow label={VIEW_CONTROLS.usage.label} description="Show a budget chip in the top bar.">
           <select className="select" aria-label={VIEW_CONTROLS.usage.label} value={values.usage} onChange={(event) => display.change("usage", event.target.value)}>
             <option value="off">Never</option><option value="warn">Only near a limit</option><option value="always">Always</option>
           </select>
         </SettingRow>
-        <SettingRow label={VIEW_CONTROLS.budget.label} description="Which budget the chip follows, and whether it tracks the cap or the pace.">
+        <SettingRow label={VIEW_CONTROLS.budget.label} description="Which budget the chip tracks and whether it follows the cap or pace.">
           <select className="select" aria-label="Budget" value={focus.name ?? ""} onChange={(event) => { try { display.change("budget", event.target.value === "" ? focus.scope : focus.scope === "auto" ? event.target.value : `${event.target.value}:${focus.scope}`); } catch (error) { toasts.show(String(error), "error"); } }}>
             <option value="">Most used</option>{budgetNames.map((name) => <option key={name} value={name}>{name}</option>)}
           </select>

@@ -49,7 +49,7 @@ test("reasoning is folded into a chip that opens and closes, says it is thinking
 
   expect((await body([thought("Weighing it.")], { live: true })).host.querySelector(".reasoning button.chip")?.textContent).toBe("Thinking…");
   const hidden = await body([{ type: "redacted_thinking", data: "sealed" }]);
-  expect([hidden.host.querySelector(".chip.static")?.textContent, has(hidden.host, "button")]).toEqual(["Reasoning hidden by the provider", false]);
+  expect([hidden.host.querySelector(".chip.static")?.textContent, has(hidden.host, "button")]).toEqual(["Reasoning hidden by provider", false]);
 });
 
 test("a tool call is a chip with the tool's name, its first argument and how it went, that opens on what went in and what came out", async () => {

@@ -80,16 +80,16 @@ async function opened(answer: (url: string) => Response | Promise<Response>, cha
 describe("reaching the daemon", () => {
   test("nothing answering names the port tried and suggests the daemon's own", async () => {
     const said = async (url: string): Promise<string> => (await failure(() => reach(() => Promise.reject(new TypeError("refused")), url, {}))).message;
-    expect(await said("http://shore-daemon/api/sign-in")).toBe("connection failed: nothing answered at http://shore-daemon:80 (refused). The daemon listens on port 7340 unless changed: try http://shore-daemon:7340, or check that it is running");
-    expect(await said("https://[::1]/api/hello")).toBe("connection failed: nothing answered at https://[::1]:443 (refused). The daemon listens on port 7340 unless changed: try https://[::1]:7340, or check that it is running");
-    expect(await said("http://desk:7340/api/hello")).toBe("connection failed: nothing answered at http://desk:7340 (refused). Check that the daemon is running there, or give its address with --addr");
-    expect(await said("http://desk:8080/api/hello")).toBe("connection failed: nothing answered at http://desk:8080 (refused). The daemon listens on port 7340 unless changed: try http://desk:7340, or check that it is running");
+    expect(await said("http://shore-daemon/api/sign-in")).toBe("connection failed: could not connect to http://shore-daemon:80 (refused). The default daemon port is 7340: try http://shore-daemon:7340, or verify that the daemon is running");
+    expect(await said("https://[::1]/api/hello")).toBe("connection failed: could not connect to https://[::1]:443 (refused). The default daemon port is 7340: try https://[::1]:7340, or verify that the daemon is running");
+    expect(await said("http://desk:7340/api/hello")).toBe("connection failed: could not connect to http://desk:7340 (refused). Verify that the daemon is running, or specify its address with --addr");
+    expect(await said("http://desk:8080/api/hello")).toBe("connection failed: could not connect to http://desk:8080 (refused). The default daemon port is 7340: try http://desk:7340, or verify that the daemon is running");
     expect((await failure(() => reach(() => Promise.reject(new Error("bad url")), "http://[::", {}))).message).toBe("connection failed: bad url");
   });
 
   test("a deadline passing says the daemon did not answer in time", async () => {
     const late = await failure(() => reach(() => Promise.reject(new DOMException("late", "TimeoutError")), ORIGIN, {}));
-    expect([late.kind, late.message]).toEqual(["timeout", "request timed out: the daemon did not answer in time"]);
+    expect([late.kind, late.message]).toEqual(["timeout", "request timed out: daemon did not respond in time"]);
     const aborted = await failure(() => reach(() => Promise.reject(new DOMException("stop", "AbortError")), `${ORIGIN}/x`, {}));
     expect(aborted.kind).toBe("connect");
   });
@@ -106,13 +106,13 @@ describe("reaching the daemon", () => {
     expect(untimed.retryAfterMs).toBeUndefined();
     const other = await refused(404, JSON.stringify({ code: "not_found", message: "No thread named x" }));
     expect([other.kind, other.message]).toEqual(["refused", "No thread named x"]);
-    expect((await refused(502, "<html>")).message).toBe("the daemon answered HTTP 502 Bad Gateway");
-    expect((await refused(500, "null")).message).toBe("the daemon answered HTTP 500 Internal Server Error");
-    expect((await refused(500, JSON.stringify({ code: "x" }))).message).toBe("the daemon answered HTTP 500 Internal Server Error");
-    expect((await refused(500, JSON.stringify({ message: "x" }))).message).toBe("the daemon answered HTTP 500 Internal Server Error");
-    expect((await failure(() => checked(new Response("", { status: 599 }), ""))).message).toBe("the daemon answered HTTP 599");
+    expect((await refused(502, "<html>")).message).toBe("daemon returned HTTP 502 Bad Gateway");
+    expect((await refused(500, "null")).message).toBe("daemon returned HTTP 500 Internal Server Error");
+    expect((await refused(500, JSON.stringify({ code: "x" }))).message).toBe("daemon returned HTTP 500 Internal Server Error");
+    expect((await refused(500, JSON.stringify({ message: "x" }))).message).toBe("daemon returned HTTP 500 Internal Server Error");
+    expect((await failure(() => checked(new Response("", { status: 599 }), ""))).message).toBe("daemon returned HTTP 599");
     const broken = new Response(new ReadableStream({ start: (controller) => { controller.error(new Error("cut")); } }), { status: 500 });
-    expect((await failure(() => checked(broken, ""))).message).toBe("the daemon answered HTTP 500 Internal Server Error");
+    expect((await failure(() => checked(broken, ""))).message).toBe("daemon returned HTTP 500 Internal Server Error");
     const fine = new Response("ok");
     expect(await checked(fine, "")).toBe(fine);
   });
@@ -134,15 +134,15 @@ describe("reading the daemon's lines", () => {
     expect(await all(lines(stream(["12345\n"]), 6))).toEqual(["12345\n"]);
     expect(await all(lines(stream(["123", "45\n", "6789\n"]), 6))).toEqual(["12345\n", "6789\n"]);
     const over = await failure(() => all(lines(stream(["123456\n"]), 6)));
-    expect([over.kind, over.message]).toEqual(["protocol", "protocol error: the daemon sent a message over 6 bytes"]);
-    expect((await failure(() => all(lines(stream(["1234", "567"]), 6)))).message).toContain("a message over 6 bytes");
+    expect([over.kind, over.message]).toEqual(["protocol", "protocol error: daemon message exceeded maximum size of 6 bytes"]);
+    expect((await failure(() => all(lines(stream(["1234", "567"]), 6)))).message).toContain("exceeded maximum size of 6 bytes");
   });
 
   test("bytes that aren't UTF-8 are refused, in a line or at the end", async () => {
     for (const chunks of [[Uint8Array.of(0xFF, 10)], [Uint8Array.of(0xFF)]]) {
       const broken = await failure(() => all(lines(stream(chunks), 6)));
       expect(broken.kind).toBe("protocol");
-      expect(broken.message).toStartWith("protocol error: the daemon sent text that isn't UTF-8: TypeError");
+      expect(broken.message).toStartWith("protocol error: daemon returned invalid UTF-8: TypeError");
     }
   });
 });
@@ -190,7 +190,7 @@ describe("a connection", () => {
     expect((await failure(() => Connection.open("desk", captured(cliHome()), undefined, undefined, fetcher))).kind).toBe("unauthorized");
     expect(calls).toEqual([]);
     const unread = await failure(() => Connection.open("desk", captured(signedIn()), undefined, undefined, fetcher));
-    expect([unread.kind, unread.message]).toEqual(["protocol", "protocol error: the daemon's hello could not be read"]);
+    expect([unread.kind, unread.message]).toEqual(["protocol", "protocol error: invalid daemon handshake response"]);
     const refused = fake(() => Response.json({ code: "unauthorized", message: "Signed out." }, { status: 401 }));
     expect((await failure(() => Connection.open("desk", captured(signedIn()), undefined, undefined, refused.fetcher))).message).toBe(`signed out; run \`shore sign-in ${ORIGIN}\``);
   });
@@ -208,7 +208,7 @@ describe("a connection", () => {
       headers: { authorization: "Bearer tok", accept: "application/x-ndjson", "content-type": "application/json" },
       body: "{}",
     });
-    expect(terminal.stderr).toBe("warning: shore.toml wasn't applied: odd; the daemon keeps the last config that loaded\n");
+    expect(terminal.stderr).toBe("warning: shore.toml not applied: odd; keeping previous configuration\n");
   });
 
   test("an operation's error is printed and reported, and an ending without an answer is a disconnection", async () => {
@@ -217,18 +217,18 @@ describe("a connection", () => {
     expect(refused.terminal.stderr).toStartWith("error: no thread named x\n");
     const ended = await opened(() => ndjson({ type: "command_output", name: "other", data: 1 }));
     const disconnected = await failure(() => ended.connection.operation("list_threads", {}, ended.terminal));
-    expect([disconnected.kind, disconnected.message]).toEqual(["disconnected", "lost the connection to the daemon"]);
+    expect([disconnected.kind, disconnected.message]).toEqual(["disconnected", "connection to daemon lost"]);
   });
 
   test("an answer this CLI can't read says so, and which side to upgrade", async () => {
     const { connection, terminal } = await opened(() => ndjson({ type: "command_output", name: "list_threads", data: { not: "a list" } }));
     const unreadable = await connection.operation("list_threads", {}, terminal).then(() => undefined, (error: unknown) => error);
     expect(unreadable).toBeInstanceOf(UnreadableResult);
-    expect((unreadable as Error).message).toBe(`couldn't read the daemon's answer to \`list_threads\`: it doesn't match what this CLI expects\n${skewHint(CLIENT_VERSION, "4.0.0") ?? ""}`);
+    expect((unreadable as Error).message).toBe(`invalid response for \`list_threads\`: incompatible with this CLI version\n${skewHint(CLIENT_VERSION, "4.0.0") ?? ""}`);
   });
 
   test("a line from the daemon that isn't a message is a protocol error", async () => {
-    for (const [body, said] of [["nope\n", "protocol error: the daemon sent a line that isn't JSON: SyntaxError: "], ["{\"no\":1}\n", "protocol error: the daemon sent a message without a type"], ["[]\n", "protocol error: the daemon sent a message without a type"], ["null\n", "protocol error: the daemon sent a message without a type"]] as const) {
+    for (const [body, said] of [["nope\n", "protocol error: daemon returned invalid JSON: SyntaxError: "], ["{\"no\":1}\n", "protocol error: daemon message missing required 'type' field"], ["[]\n", "protocol error: daemon message missing required 'type' field"], ["null\n", "protocol error: daemon message missing required 'type' field"]] as const) {
       const { connection, terminal } = await opened(() => new Response(body));
       expect((await failure(() => connection.operation("list_threads", {}, terminal))).message).toStartWith(said);
     }
@@ -251,7 +251,7 @@ describe("a connection", () => {
     expect(await connection.postWeb("/api/devices/list", { a: 1 })).toEqual({ ok: true });
     expect(calls[1]).toEqual({ url: "http://desk:7340/api/devices/list", method: "POST", headers: { authorization: "Bearer tok", "content-type": "application/json" }, body: "{\"a\":1}" });
     expect(await connection.postWeb("/api/x", {})).toBeUndefined();
-    expect((await failure(() => connection.postWeb("/api/x", {}))).message).toStartWith("protocol error: the daemon's answer to /api/x could not be read: SyntaxError: ");
+    expect((await failure(() => connection.postWeb("/api/x", {}))).message).toStartWith("protocol error: invalid response from /api/x: SyntaxError: ");
     expect((await failure(() => connection.postWeb("/api/x", {}))).message).toBe("Bad.");
   });
 });
@@ -269,7 +269,7 @@ describe("probing an address", () => {
   test("something that answers without the version isn't a Shore daemon", async () => {
     const { fetcher } = fake(() => new Response(null));
     const other = await failure(() => probe("http://desk:80", 2000, fetcher));
-    expect([other.kind, other.message]).toEqual(["protocol", "protocol error: something answered at http://desk:80, but it isn't a Shore daemon"]);
+    expect([other.kind, other.message]).toEqual(["protocol", "protocol error: endpoint at http://desk:80 is not a Shore daemon"]);
   });
 
   test("a deadline stops the wait", async () => {
@@ -282,13 +282,13 @@ describe("probing an address", () => {
 
 describe("version skew", () => {
   test("a newer daemon means upgrade the client, and an older one means upgrade the daemon", () => {
-    expect(skewHint("4.59.0", "4.60.0")).toBe("This client is 4.59.0 and the daemon is 4.60.0. Upgrade the client.");
-    expect(skewHint("4.9.0", "4.10.0")).toBe("This client is 4.9.0 and the daemon is 4.10.0. Upgrade the client.");
-    expect(skewHint("4.60.1", "4.60.0")).toBe("This client is 4.60.1 and the daemon is 4.60.0. Upgrade the daemon, or restart it if it has been upgraded.");
-    expect(skewHint("4.60", "4.60.0")).toBe("This client is 4.60 and the daemon is 4.60.0. Upgrade the client.");
-    expect(skewHint("4.60.0", "4.60")).toBe("This client is 4.60.0 and the daemon is 4.60. Upgrade the daemon, or restart it if it has been upgraded.");
-    expect(skewHint("3.99.0", "4.0.0")).toBe("This client is 3.99.0 and the daemon is 4.0.0. Upgrade the client.");
-    expect(skewHint("5.0.0-dev", "4.60.0+local")).toBe("This client is 5.0.0-dev and the daemon is 4.60.0+local. Upgrade the daemon, or restart it if it has been upgraded.");
+    expect(skewHint("4.59.0", "4.60.0")).toBe("Client version is 4.59.0, daemon version is 4.60.0. Upgrade the CLI.");
+    expect(skewHint("4.9.0", "4.10.0")).toBe("Client version is 4.9.0, daemon version is 4.10.0. Upgrade the CLI.");
+    expect(skewHint("4.60.1", "4.60.0")).toBe("Client version is 4.60.1, daemon version is 4.60.0. Upgrade or restart the daemon.");
+    expect(skewHint("4.60", "4.60.0")).toBe("Client version is 4.60, daemon version is 4.60.0. Upgrade the CLI.");
+    expect(skewHint("4.60.0", "4.60")).toBe("Client version is 4.60.0, daemon version is 4.60. Upgrade or restart the daemon.");
+    expect(skewHint("3.99.0", "4.0.0")).toBe("Client version is 3.99.0, daemon version is 4.0.0. Upgrade the CLI.");
+    expect(skewHint("5.0.0-dev", "4.60.0+local")).toBe("Client version is 5.0.0-dev, daemon version is 4.60.0+local. Upgrade or restart the daemon.");
   });
 
   test("the same release, or a version that can't be compared, gets no hint", () => {
@@ -305,6 +305,6 @@ describe("version skew", () => {
   test("the client's version is the package's", async () => {
     const { version } = (await Bun.file(new URL("../package.json", import.meta.url)).json()) as { version: string };
     expect(CLIENT_VERSION).toBe(version);
-    expect(new UnreadableResult("x", undefined).message).toBe("couldn't read the daemon's answer to `x`: it doesn't match what this CLI expects");
+    expect(new UnreadableResult("x", undefined).message).toBe("invalid response for `x`: incompatible with this CLI version");
   });
 });

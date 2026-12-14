@@ -70,7 +70,7 @@ export function liveInstances(path: string): Instance[] | undefined {
   } catch (error) {
     throw new DaemonError("discovery", `corrupt instances registry ${path}: ${String(error)}`);
   }
-  if (!Array.isArray(entries) || !entries.every(anInstance)) throw new DaemonError("discovery", `corrupt instances registry ${path}: it isn't a list of daemons with their addresses`);
+  if (!Array.isArray(entries) || !entries.every(anInstance)) throw new DaemonError("discovery", `corrupt instances registry ${path}: expected a JSON array of daemon instances`);
   return entries.filter((entry) => entry.addr !== "" && (entry.pid === undefined || alive(entry.pid)));
 }
 
@@ -117,7 +117,7 @@ export function discoverAddress(terminal: Terminal): string {
   if (only === undefined) return DEFAULT_ADDR;
   if (others.length === 0) return only.addr;
   const described = live.map((entry) => (entry.id === undefined ? entry.addr : `${entry.id} at ${entry.addr}`)).join(", ");
-  throw new DaemonError("discovery", `${String(live.length)} daemons are running (${described}); name one with --addr or SHORE_ADDR, or set default_address in client.toml`);
+  throw new DaemonError("discovery", `${String(live.length)} daemons running (${described}); specify one with --addr, SHORE_ADDR, or default_address in client.toml`);
 }
 
 export function chosenAddress(given: string | undefined, terminal: Terminal): string {

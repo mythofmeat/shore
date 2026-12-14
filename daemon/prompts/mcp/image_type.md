@@ -1,1 +1,1 @@
-[image omitted: {{#if type}}{{type}}{{else}}an unlabelled type{{/if}} is not a supported format]
+[image omitted: {{#if type}}{{type}}{{else}}unknown type{{/if}} is not a supported format]

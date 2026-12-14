@@ -70,7 +70,7 @@ export function Page({ frame, label, crumbs, actions, children }: { frame: Frame
     <HaltBanner state={state} />
     <main className="pg-scroll" aria-label={label}>
       <div className="pg-page">
-        {state.character === null ? <p className="pg-none">Choose a character in the sidebar first.</p> : children}
+        {state.character === null ? <p className="pg-none">Select a character in the sidebar first.</p> : children}
       </div>
     </main>
   </div>;

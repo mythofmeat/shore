@@ -6,10 +6,10 @@ import { SettingsSection } from "./layout.tsx";
 import { Loading, useAction, useOperation } from "./shared.tsx";
 
 const WHOSE: Record<TextEntry["owner"], string> = {
-  shore: "Shore’s wording",
-  yours: "Your wording",
-  off: "Switched off",
-  cli: "The CLI’s wording",
+  shore: "Default",
+  yours: "Custom",
+  off: "Disabled",
+  cli: "Claude CLI",
 };
 
 function changeMark(text: TextEntry): string {
@@ -25,13 +25,13 @@ function Text({ text }: { text: TextEntry }) {
   return <details className="disclosure payload">
     <summary><span className="mono">{text.name}</span> · {WHOSE[text.owner]}{changeMark(text)}</summary>
     <dl className="kv">
-      <div className="kv-row"><dt>Where</dt><dd>{text.place}{text.required ? " It can’t be switched off." : ""}</dd></div>
+      <div className="kv-row"><dt>Where</dt><dd>{text.place}{text.required ? " Cannot be disabled." : ""}</dd></div>
       {text.file === null ? null : <div className="kv-row"><dt>File</dt><dd className="mono">{text.file}</dd></div>}
       {text.error === null ? null : <div className="kv-row"><dt>Error</dt><dd className="form-error" role="alert">{text.error}</dd></div>}
       {text.values.map((value) => <div key={value.name} className="kv-row"><dt className="mono">{`{{${value.name}}}`}</dt><dd>{value.about}</dd></div>)}
-      <Wording title="In use" wording={text.wording} />
-      {text.wording === text.shipped ? null : <Wording title="Shore’s" wording={text.shipped} />}
-      {text.previous === null ? null : <Wording title="Shore’s before" wording={text.previous} />}
+      <Wording title="Active" wording={text.wording} />
+      {text.wording === text.shipped ? null : <Wording title="Default" wording={text.shipped} />}
+      {text.previous === null ? null : <Wording title="Previous default" wording={text.previous} />}
     </dl>
   </details>;
 }
@@ -50,10 +50,10 @@ export function TextsPage({ state }: { state: ChromeSnapshot }) {
   const shown = texts.filter((text) => !text.changed && matches(text, words));
   const groups = [...new Set(shown.map((text) => text.group))];
   return <>
-    <p className="settings-description">Everything Shore writes for {state.character ?? "a character"}’s model besides your messages and files: what each text is, where it goes and whose wording is in use. Under [texts] in config.toml, point a name at a file of your own, or set it to false to switch it off.</p>
+    <p className="settings-description">Model-facing templates Shore uses for {state.character ?? "a character"}. Override any template under [texts] in config.toml by pointing it at a file, or set it to false to disable it.</p>
     {changed.length === 0 ? null : <SettingsSection
-      title="Changed in an update"
-      description={changed.length === 1 ? "1 of Shore’s texts in use is new or reworded since you last marked them seen." : `${String(changed.length)} of Shore’s texts in use are new or reworded since you last marked them seen.`}
+      title="Updated templates"
+      description={changed.length === 1 ? "1 default template has changed since you last marked updates seen." : `${String(changed.length)} default templates have changed since you last marked updates seen.`}
       actions={<button type="button" className="button" disabled={busy} onClick={() => { void run(async () => {
         await workspace.actions.run("texts_seen", {});
         await listing.reload();
@@ -62,7 +62,7 @@ export function TextsPage({ state }: { state: ChromeSnapshot }) {
     >
       {changed.map((text) => <Text key={text.name} text={text} />)}
     </SettingsSection>}
-    <div className="usage-controls"><input className="input" type="search" aria-label="Find a text" placeholder="Find a text by its name, where it goes or its words" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
+    <div className="usage-controls"><input className="input" type="search" aria-label="Filter templates" placeholder="Filter by name, location, or text" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
     <Loading error={listing.error} ready={listing.data !== undefined}>
       {groups.length === 0 ? <p className="settings-empty">{words === "" ? "No texts." : "No texts match."}</p> : groups.map((group) => {
         const inGroup = shown.filter((text) => text.group === group);

@@ -184,12 +184,12 @@ test("a folder's menu starts a project in it, renames it or takes its projects o
   const noted = () => workspace.getSnapshot().projects.map((each) => [each.id, each.folder ?? null]);
   const choose = async (label: string, item: string) => { await click((await view.menu(label)).find((each) => each.textContent === item)); await settle(); };
   const dialog = () => document.querySelector("dialog");
-  expect((await view.menu("Options for the folder rp")).map((item) => item.textContent)).toEqual(["New project here…", "Rename folder…", "Remove folder"]);
-  await choose("Options for the folder rp", "New project here…");
+  expect((await view.menu("Options for folder rp")).map((item) => item.textContent)).toEqual(["New project here…", "Rename folder…", "Remove folder"]);
+  await choose("Options for folder rp", "New project here…");
   expect(view.steps).toEqual(["new project in rp"]);
   await acting(() => { openFolders.set("ada", "rp", true); });
   const since = app.socket().sent.length;
-  await choose("Options for the folder rp", "Rename folder…");
+  await choose("Options for folder rp", "Rename folder…");
   expect([dialog()?.querySelector("h2")?.textContent, dialog()?.querySelector("input")?.value, button(dialog() ?? document, "Rename").disabled]).toEqual(["Rename rp", "rp", true]);
   await type(dialog()?.querySelector("input"), "   ");
   expect(button(dialog() ?? document, "Rename").disabled, "nor to no name").toBe(true);
@@ -198,14 +198,14 @@ test("a folder's menu starts a project in it, renames it or takes its projects o
   await settle();
   expect([sent(since, "rename_project_folder"), openFolders.isOpen("ada", "roleplay"), openFolders.isOpen("ada", "rp")], "an open folder stays open under its new name").toEqual([[{ from: "rp", to: "Roleplay" }], true, false]);
   expect([said(), noted()]).toEqual([["Renamed rp to Roleplay"], [["saltmarsh", "Roleplay"], ["homepage", null], ["magic", "games"]]]);
-  await choose("Options for the folder rp", "Rename folder…");
+  await choose("Options for folder rp", "Rename folder…");
   await type(dialog()?.querySelector("input"), "GAMES");
   await click(button(dialog() ?? document, "Rename"));
   await settle();
   expect(said().at(-1), "putting it with another folder says that folder's name as the daemon spells it").toBe("Renamed rp to games");
   await acting(() => { openFolders.set("ada", "games", true); });
-  await choose("Options for the folder games", "Remove folder");
-  expect([sent(since, "rename_project_folder").at(-1), openFolders.isOpen("ada", "games"), said().at(-1), noted()]).toEqual([{ from: "games", to: null }, false, "Took 1 project out of games", [["saltmarsh", "rp"], ["homepage", null], ["magic", null]]]);
+  await choose("Options for folder games", "Remove folder");
+  expect([sent(since, "rename_project_folder").at(-1), openFolders.isOpen("ada", "games"), said().at(-1), noted()]).toEqual([{ from: "games", to: null }, false, "Removed folder games (1 project moved to top level)", [["saltmarsh", "rp"], ["homepage", null], ["magic", null]]]);
   expect((await view.menu("Options for Homepage")).map((item) => item.textContent)).toEqual(["Move to folder…"]);
   await choose("Options for Homepage", "Move to folder…");
   const folderBox = () => dialog()?.querySelector("input");
@@ -221,9 +221,9 @@ test("a folder's menu starts a project in it, renames it or takes its projects o
   await click(button(dialog() ?? document, "Move"));
   await settle();
   expect(sent(since, "edit_project")).toEqual([{ id: "homepage", folder: "GAMES" }, { id: "saltmarsh", folder: null }]);
-  expect([said().at(-1), noted()[0]]).toEqual(["Took Saltmarsh out of its folder", ["saltmarsh", null]]);
+  expect([said().at(-1), noted()[0]]).toEqual(["Removed Saltmarsh from its folder", ["saltmarsh", null]]);
   await view.rerender({ status: "connecting" });
-  const items = await view.menu("Options for the folder rp");
+  const items = await view.menu("Options for folder rp");
   expect(items.map((item) => [item.textContent, item.disabled || item.getAttribute("aria-disabled") === "true"]), "nothing in a folder's menu works until the page is connected").toEqual([["New project here…", true], ["Rename folder…", true], ["Remove folder", true]]);
 });
 
@@ -238,7 +238,7 @@ test("a folder's row counts its projects in words and points its arrow by whethe
   expect([await iconsIn(item("rp") ?? document.createElement("div")), present(item("rp")?.querySelector(".unread-dot")), present(item("games")?.querySelector(".unread-dot"))]).toEqual([["chevronRight 14"], true, false]);
   await click(item("rp"));
   expect([await iconsIn(item("rp") ?? document.createElement("div")), present(item("rp")?.querySelector(".unread-dot"))], "an open folder leaves the dot to its project").toEqual([["chevronDown 14"], false]);
-  for (const [box, label] of [[() => row("rp"), "Options for the folder rp"], [() => view.host.querySelector(".project-row"), "Options for Saltmarsh"]] as const) {
+  for (const [box, label] of [[() => row("rp"), "Options for folder rp"], [() => view.host.querySelector(".project-row"), "Options for Saltmarsh"]] as const) {
     const more = box()?.querySelector<HTMLElement>(".thread-more");
     expect([await iconsIn(more ?? document.createElement("div")), more?.getAttribute("aria-label"), more?.getAttribute("aria-expanded"), box()?.classList.contains("menu-open")]).toEqual([["more 16"], label, "false", false]);
     await click(more);
@@ -269,7 +269,7 @@ test("the Activity entry sits above the threads, opens its page where it is the 
   const view = await sidebar({ threads: [HOME, thread("side")] });
   const nav = view.host.querySelector(".sidebar-nav");
   expect([nav?.getAttribute("aria-label"), nav?.nextElementSibling?.className, view.activity()?.textContent, view.activity()?.getAttribute("title"), current(view.activity())]).toEqual([
-    "Sections", "sidebar-list", "Activity", "Everything the character did on its own, and its alarms", [false, null],
+    "Sections", "sidebar-list", "Activity", "Autonomous wakes and scheduled alarms", [false, null],
   ]);
   await click(view.activity());
   expect([location.hash, current(view.activity()), view.steps, current(view.named("story")?.querySelector(".sidebar-item"))]).toEqual(["#activity", [true, "page"], [], [false, null]]);

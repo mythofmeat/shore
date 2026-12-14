@@ -135,8 +135,8 @@ describe("the app's state", () => {
     state.unsent.restored({ rid: "r_1", conversation: JSON.stringify(["ada", "story"]), tab: null, text: "hi", images: [], sent: 0 }, 0);
     state.unsent.restored({ rid: "r_2", conversation: "not json", tab: null, text: "hi", images: [], sent: 0 }, 2);
     expect(shown.mock.calls).toEqual([
-      ["Your earlier message to ada wasn’t saved, so it’s back in its message box.", "error"],
-      ["Your earlier message wasn’t saved, so it’s back in its message box. 2 images attached while it was sending didn’t fit and were removed.", "error"],
+      ["Your previous message to ada was not saved and has been restored to the draft.", "error"],
+      ["Your previous message was not saved and has been restored to the draft. 2 attachments added while sending exceeded the limit and were removed.", "error"],
     ]);
   });
 

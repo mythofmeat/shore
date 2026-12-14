@@ -2,15 +2,19 @@ import { resolveDisplayName } from "../../config/app.ts";
 import type { LoadedConfig } from "../../config/loader.ts";
 import { threadRequest, type RebuildDeps } from "../../cache/rebuild.ts";
 import type { ContentBlock, Message } from "../../engine/types.ts";
-import { ASIDE_CALL_TYPE, ASIDE_TOOL_ROUNDS, refusingTools } from "../../llm/aside.ts";
+import type { ToolTurn } from "../../handler/generation.ts";
+import { buildToolContext, type ToolContextDeps } from "../../handler/tool_context.ts";
+import { ASIDE_CALL_TYPE } from "../../llm/aside.ts";
 import { describeError } from "../../llm/errors.ts";
 import type { GenerationOptions, KeySource } from "../../llm/generate.ts";
+import { imageLimitsFor } from "../../llm/prepare_images.ts";
 import type { GenerateResponse, SidecarRequest, WireMessage } from "../../llm/types.ts";
 import { Texts } from "../../texts/texts.ts";
+import { toolLimitsFrom } from "../../tools/dispatch.ts";
+import { toolPhase } from "../../tools/execute.ts";
+import { schemasFrom } from "../../tools/validate.ts";
 import { labelFromReply } from "./label.ts";
 import { CompactionError } from "./types.ts";
-
-const TOOLS_REFUSED = "No tools run while this conversation is being compacted. Write the handover.";
 
 export interface Handover {
   text: string;
@@ -24,6 +28,7 @@ export interface HandoverDeps extends Pick<RebuildDeps, "env" | "mcpRegistry" | 
     character: string,
     options: Pick<GenerationOptions, "signal" | "tools">,
   ) => Promise<GenerateResponse>;
+  tools?: (character: string, turn: ToolTurn) => ToolContextDeps;
 }
 
 export interface HandoverAsk {
@@ -73,16 +78,46 @@ export function handoverFromReply(blocks: readonly ContentBlock[]): Handover | u
 
 async function replyTo(config: LoadedConfig, deps: HandoverDeps, ask: HandoverAsk): Promise<GenerateResponse> {
   const built = await threadRequest(ask.character, ask.thread, config, [...ask.messages], deps, true);
-  if (built === undefined) throw CompactionError.noHandover("no chat model is set for this thread");
+  if (built === undefined) throw CompactionError.noHandover("no chat model configured for this thread");
+  const signal = ask.signal ?? new AbortController().signal;
+  const now = () => new Date().toISOString();
+  const newMessageId = () => crypto.randomUUID();
+  const toolCtx = (built.request.tools ?? []).length > 0
+    ? await buildToolContext(config, config.dirs.data, ask.character, {
+        ...deps.tools?.(ask.character, {
+          thread: ask.thread,
+          send: () => {},
+          now,
+          newMessageId,
+          signal,
+        }),
+        signal,
+        thread: ask.thread,
+      })
+    : undefined;
   const request: SidecarRequest = {
     ...built.request,
     messages: withInstruction(built.request.messages, handoverInstruction(config, ask)),
-    max_tool_rounds: ASIDE_TOOL_ROUNDS,
+    ...(toolCtx !== undefined && built.resolved.maxToolRounds !== undefined
+      ? { max_tool_rounds: built.resolved.maxToolRounds }
+      : {}),
     context: { character: ask.character, thread: ask.thread, call_type: ASIDE_CALL_TYPE, thinking_enabled: false },
   };
+  const tools = toolCtx === undefined
+    ? undefined
+    : toolPhase({
+        sendDirect: () => {},
+        ctx: toolCtx,
+        limits: toolLimitsFrom(config.app.tools),
+        imageLimits: imageLimitsFor(request.sdk, request.model),
+        media: request.media,
+        now,
+        newMessageId,
+        schemas: schemasFrom(request.tools),
+      });
   return await deps.generate(request, { providerKey: built.resolved.providerKey, apiKeyEnv: built.resolved.apiKeyEnv }, ask.character, {
     ...(ask.signal === undefined ? {} : { signal: ask.signal }),
-    tools: refusingTools(TOOLS_REFUSED),
+    ...(tools === undefined ? {} : { tools }),
   });
 }
 
@@ -93,9 +128,9 @@ export async function writeHandover(config: LoadedConfig, deps: HandoverDeps, as
   } catch (error) {
     throw error instanceof CompactionError ? error : CompactionError.noHandover(describeError(error), error);
   }
-  if (reply.finish_reason === "refusal") throw CompactionError.noHandover("the model declined to write it");
-  if (reply.finish_reason === "max_tokens" || reply.finish_reason === "length") throw CompactionError.noHandover("the reply was cut off at the model's output limit");
+  if (reply.finish_reason === "refusal") throw CompactionError.noHandover("model refused the request");
+  if (reply.finish_reason === "max_tokens" || reply.finish_reason === "length") throw CompactionError.noHandover("handover was truncated at the output token limit");
   const handover = handoverFromReply(reply.content_blocks);
-  if (handover === undefined) throw CompactionError.noHandover("the model's reply was empty");
+  if (handover === undefined) throw CompactionError.noHandover("model returned an empty response");
   return handover;
 }

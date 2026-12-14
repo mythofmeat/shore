@@ -102,7 +102,7 @@ test("a note that a reply was cut short offers to continue it while it is the ne
   expect([offer(await row(note)), offer(await row(note, true, { readOnly: true })), offer(await row(message({ role: "system", content: "Something else." }), true))]).toEqual([null, null, null]);
   expect(offer(await row(note, true, { busy: true }))?.disabled).toBe(true);
   const newest = await row(note, true);
-  expect([newest.querySelector("div.system-note")?.textContent, offer(newest)?.disabled]).toEqual([`${INTERRUPTED_REPLY_NOTE}Continue the reply`, false]);
+  expect([newest.querySelector("div.system-note")?.textContent, offer(newest)?.disabled]).toEqual([`${INTERRUPTED_REPLY_NOTE}Continue response`, false]);
   const before = app.socket().sent.length;
   await click(offer(newest));
   expect(app.sent(before).find((request) => request["type"] === "message")).toMatchObject({ type: "message", text: "", images: [], stream: true });
@@ -182,12 +182,12 @@ test("what Shore put with a message for the model is shown word for word where t
   const noted = await row({ ...asked(), notes: NOTED });
   expect(notesOf(noted)).toEqual([
     [["before", "[earlier conversation not shown]"]],
-    [["start", '[Their status: "tired" for 2 hours]'], ["start", "[3 hours later · Monday 2026-11-23 · 9:41 PM]"], ["instead", "Read in its place[wake]\n\nRead this instead."]],
+    [["start", '[Their status: "tired" for 2 hours]'], ["start", "[3 hours later · Monday 2026-11-23 · 9:41 PM]"], ["instead", "Sent to model instead[wake]\n\nRead this instead."]],
     [["end", "[sent an image]"], ["after", "Write it again."]],
   ]);
   const main = [...(noted.querySelector(".message-main")?.children ?? [])].map((child) => child.className);
   expect(main.slice(0, 5)).toEqual(["message-notes", "message-meta", "message-notes", "message-body", "message-notes"]);
-  expect(noted.querySelector(".message-notes")?.getAttribute("aria-label")).toBe("Notes for the model");
+  expect(noted.querySelector(".message-notes")?.getAttribute("aria-label")).toBe("Model notes");
   expect(noted.querySelector(".message-body")?.textContent).toBe("And then?");
 
   expect(notesOf(await row({ ...asked(), notes: NOTED }, false, { display: { notes: "off" } }))).toEqual([]);
@@ -198,13 +198,13 @@ test("what Shore put with a message for the model is shown word for word where t
 test("a wake's opening, a line Shore left and a note in the thread show their notes under their own words, and none when notes are off", async () => {
   const read = [{ place: "start" as const, text: "[noon]" }, { place: "instead" as const, text: "[wake]\n\nThe whole opening." }];
   const wake = await row(message({ origin: "autonomous", content: '[wake]\n\n[Your trigger "show" fired.]', notes: read }));
-  expect(notesOf(wake)).toEqual([[["start", "[noon]"], ["instead", "Read in its place[wake]\n\nThe whole opening."]]]);
+  expect(notesOf(wake)).toEqual([[["start", "[noon]"], ["instead", "Sent to model instead[wake]\n\nThe whole opening."]]]);
   expect(wake.querySelector("details .message-notes")).not.toBeNull();
   expect(notesOf(await row(message({ origin: "autonomous", content: '[wake]\n\n[Your trigger "show" fired.]', notes: read }), false, { display: { notes: "off" } }))).toEqual([]);
 
   const kept = [{ place: "instead" as const, text: "[Your working in this wake isn't shown here: 2 tool calls.]" }];
   const line = await row(message({ role: "system", origin: "autonomous", content: 'This wake\'s working is in "Wakes": 2 tool calls.', notes: kept }));
-  expect(line.querySelector("div.system-note .message-notes .message-note")?.textContent).toBe("Read in its place[Your working in this wake isn't shown here: 2 tool calls.]");
+  expect(line.querySelector("div.system-note .message-notes .message-note")?.textContent).toBe("Sent to model instead[Your working in this wake isn't shown here: 2 tool calls.]");
 
   const left = await row(message({ role: "system", content: "Compacted.", notes: [{ place: "before", text: "[wake]" }] }));
   expect(notesOf(left)).toEqual([[["before", "[wake]"]]]);
@@ -411,15 +411,15 @@ test("the list of responses loads under a spinner, shows another when picked, an
   await click(button(shown, "Response 2 / 2. Show all responses"));
   expect([document.querySelector("dialog [role=status]")?.getAttribute("aria-label"), document.querySelector("dialog [role=alert]") === null, asks(held)]).toEqual(["Loading responses", true, [["list_alternatives", { ref: "m1" }]]]);
   await held[0]?.finish(LISTED("Try"));
-  expect([document.querySelector("dialog [role=status]") === null, picks()]).toEqual([true, [["Response 1. Show it", "Try 1", false], ["Response 2, shown", "Try 2", false]]]);
-  await click(button(document.body, "Response 1. Show it"));
+  expect([document.querySelector("dialog [role=status]") === null, picks()]).toEqual([true, [["Response 1. Select", "Try 1", false], ["Response 2, active", "Try 2", false]]]);
+  await click(button(document.body, "Response 1. Select"));
   expect([asks(held).at(-1), picks().map(([, , disabled]) => disabled)]).toEqual([["alt", { ref: "m1", position: 1 }], [true, true]]);
   await held[1]?.finish({ ref: "m1", alt_index: 0, position: 1, alt_count: 2, content: "Try 1" });
   expect(document.querySelector("dialog")).toBeNull();
 
   await click(button(shown, "Response 2 / 2. Show all responses"));
   await held[2]?.finish(LISTED("Try"));
-  await click(button(document.body, "Response 1. Show it"));
+  await click(button(document.body, "Response 1. Select"));
   await held[3]?.fail("that response is gone");
   expect([document.querySelector("dialog [role=alert]")?.textContent, picks().map(([, , disabled]) => disabled)]).toEqual(["that response is gone", [false, false]]);
   await click(button(document.body, "Close"));
@@ -431,7 +431,7 @@ test("the list of responses loads under a spinner, shows another when picked, an
 
 test("a reply that failed partway says so, with why, and the list of responses tags each one that failed", async () => {
   const failed = await row(message({ role: "assistant", content: "Half of", content_blocks: [{ type: "text", text: "Half of" }], failed: "agy went silent" }), true);
-  expect(failed.querySelector(".reply-failed")?.textContent).toBe("This reply failed partway through: agy went silent");
+  expect(failed.querySelector(".reply-failed")?.textContent).toBe("Response failed partway through: agy went silent");
   expect((await row(message({ role: "assistant", content: "Whole." }), true)).querySelector(".reply-failed")).toBeNull();
 
   const held = hold(["list_alternatives"]);
@@ -439,7 +439,7 @@ test("a reply that failed partway says so, with why, and the list of responses t
   await click(button(shown, "Response 2 / 2. Show all responses"));
   const listing = LISTED("Try");
   await held[0]?.finish({ ...listing, alternatives: listing.alternatives.map((alternative) => alternative.position === 1 ? { ...alternative, failed: "agy went silent" } : alternative) });
-  expect([...document.querySelectorAll("dialog .alternative-head")].map((head) => [...head.querySelectorAll(".tag")].map((tag) => tag.textContent))).toEqual([["failed"], ["shown"]]);
+  expect([...document.querySelectorAll("dialog .alternative-head")].map((head) => [...head.querySelectorAll(".tag")].map((tag) => tag.textContent))).toEqual([["failed"], ["active"]]);
 });
 
 test("the list of responses moved to another message shows that message's, and a failure that arrives late for the one before says nothing", async () => {

@@ -1,1 +1,1 @@
-Give the alarm's number, as shore self alarm list shows it.
+Invalid alarm ID. See `shore self alarm list`.

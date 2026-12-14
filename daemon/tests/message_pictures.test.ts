@@ -27,9 +27,9 @@ test("a picture in a message is looked up as a file that is a picture or video w
   expect(found).toEqual([
     { path: join(dir, "limit.png") },
     { problem: `${join(dir, "folder.png")} is not a regular file` },
-    { problem: "it is not a PNG, JPEG, GIF or WebP picture, or an MP4 or WebM video" },
-    { problem: `it is ${String(MAX_READ_IMAGE_BYTES + 1)} bytes, over the ${String(MAX_READ_IMAGE_BYTES)}-byte limit for pictures` },
-    { problem: `it is ${String(MAX_SENT_VIDEO_BYTES + 1)} bytes, over the ${String(MAX_SENT_VIDEO_BYTES)}-byte limit for videos` },
+    { problem: "unsupported format (expected PNG, JPEG, GIF, WebP, MP4, or WebM)" },
+    { problem: `${String(MAX_READ_IMAGE_BYTES + 1)} bytes exceeds the ${String(MAX_READ_IMAGE_BYTES)}-byte limit for images` },
+    { problem: `${String(MAX_SENT_VIDEO_BYTES + 1)} bytes exceeds the ${String(MAX_SENT_VIDEO_BYTES)}-byte limit for videos` },
   ]);
 });
 

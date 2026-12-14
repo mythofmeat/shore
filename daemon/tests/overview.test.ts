@@ -123,41 +123,48 @@ describe("the overview as the character reads it", () => {
   test("says where the character is, when it was written, each section that has something in it, and how to change them", async () => {
     const data = await world(garden(), projects(), alarms());
     writeConversation(conversationOf(data, "ada", "a"), serializeMessages([said]));
-    expect(render(await overviewOf(data, "ada", "main", NOW))).toBe(`You're in "Main" (main), in the project Garden. This overview was written Wednesday 2026-11-18 · 2:30 PM; it is written again when a thread starts, after a long pause, and after compaction.
+    expect(render(await overviewOf(data, "ada", "main", NOW))).toBe(`Current thread: "Main" (main) in project "Garden".
+Overview generated Wednesday 2026-11-18 · 2:30 PM (refreshed on thread start, after an idle period, and after compaction).
 
-Pinned
+Pinned threads:
 - "d", last Friday 2026-10-02 · 12:00 AM
 - "c", in Garden, last Monday 2026-10-05 · 12:00 AM
 
-Projects
+Projects:
 - Empty: 0 threads
 - Lawn (folder Outside): 1 thread, newest "Mow", Tuesday 2026-10-06 · 12:00 AM
 - Garden: 3 threads, newest "c", Monday 2026-10-05 · 12:00 AM
 - Bare: 0 threads
 
-Threads
+Recent threads:
 - "a", last Thursday 2026-10-08 · 12:00 PM
 - "Bee" (b), last Saturday 2026-10-03 · 12:00 AM
 
-Alarms
+Alarms:
 - #1 Thursday 2026-11-19 · 9:00 AM: ${"x".repeat(89)}…
 - #3 Thursday 2026-11-19 · 9:00 AM: Same time
 - #2 Friday 2026-11-20 · 9:00 AM, every 1d, Garden: Water the plants
 
-Everything you and Mara have written, in every thread, is in the sqlite database at $SHORE_CHAT_LOGS.
-  shore self thread new [--project P] "message"      start a thread with Mara
+All message history across threads is in the SQLite database at \`$SHORE_CHAT_LOGS\`.
+
+Commands:
+  shore self thread new [--project P] "message"
   shore self alarm add WHEN [--project P] [--every E] [--check CMD] "note"
-  shore self alarm list  ·  shore self alarm cancel ID
-  shore self project new NAME [--folder F]  ·  shore self project edit NAME  ·  shore self project list
-Mara sees a project's threads on the project's page, and other threads in their list.
-When an alarm wakes you, you're in a new thread of your own, in the alarm's project if it has one. Write in it and it's marked new for Mara. Write nothing and they won't see it unless they go looking.`);
+  shore self alarm list | shore self alarm cancel ID
+  shore self project new NAME [--folder F] | shore self project edit NAME | shore self project list
+
+Project threads appear on the project page; other threads appear in Mara's main thread list.
+When an alarm fires, you wake in a new thread (inside the alarm's project, if set). Replies mark it unread for Mara; an empty wake stays hidden unless Mara looks for it.`);
   });
 
   test("leaves out each section with nothing in it, and names a thread without a label by its id", () => {
     const text = render(empty);
-    expect(text.split("\n")[0]).toBe("You're in \"lamp\". This overview was written Wednesday 2026-11-18 · 2:30 PM; it is written again when a thread starts, after a long pause, and after compaction.");
-    expect(["Pinned", "Projects", "Threads", "Alarms"].map((heading) => text.includes(`\n${heading}\n`))).toEqual([false, false, false, false]);
-    expect(render({ ...empty, here: { id: "lamp", project: { id: "garden", name: "Garden", files: [] } } }).split("\n")[0]).toStartWith("You're in \"lamp\", in the project Garden. ");
+    expect(text.split("\n").slice(0, 2)).toEqual([
+      "Current thread: \"lamp\".",
+      "Overview generated Wednesday 2026-11-18 · 2:30 PM (refreshed on thread start, after an idle period, and after compaction).",
+    ]);
+    expect(["Pinned threads:", "Projects:", "Recent threads:", "Alarms:"].map((heading) => text.includes(`\n${heading}\n`))).toEqual([false, false, false, false]);
+    expect(render({ ...empty, here: { id: "lamp", project: { id: "garden", name: "Garden", files: [] } } }).split("\n")[0]).toBe("Current thread: \"lamp\" in project \"Garden\".");
   });
 
   test("counts what it left out, cuts a long note to one line of ninety characters, and shows a time it can't read as no time", () => {
@@ -172,9 +179,9 @@ When an alarm wakes you, you're in a new thread of your own, in the alarm's proj
       ],
       more_alarms: 1,
     });
-    expect(text).toContain("\nThreads\n- \"a\"\n- \"b\"\n- and 3 more\n");
-    expect(text).toContain("\nProjects\n- Plans: 1 thread, newest \"n\"\n");
-    expect(text).toContain(`\nAlarms\n- #1 Thursday 2026-11-19 · 9:00 AM: ${"a".repeat(88)}…\n- #2 Thursday 2026-11-19 · 9:00 AM: ${"y".repeat(90)}\n- #3 Thursday 2026-11-19 · 9:00 AM: ${"🌱".repeat(89)}…\n- and 1 more\n`);
+    expect(text).toContain("\nRecent threads:\n- \"a\"\n- \"b\"\n- and 3 more\n");
+    expect(text).toContain("\nProjects:\n- Plans: 1 thread, newest \"n\"\n");
+    expect(text).toContain(`\nAlarms:\n- #1 Thursday 2026-11-19 · 9:00 AM: ${"a".repeat(88)}…\n- #2 Thursday 2026-11-19 · 9:00 AM: ${"y".repeat(90)}\n- #3 Thursday 2026-11-19 · 9:00 AM: ${"🌱".repeat(89)}…\n- and 1 more\n`);
   });
 
   test("says under an alarm when its check last failed and why, on one line of ninety characters, and nothing under one whose check works", async () => {

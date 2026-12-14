@@ -117,7 +117,7 @@ describe("small settings pieces", () => {
       <SettingsSection title="Title" description="About it" actions={<button type="button">Act</button>}><p>inside</p></SettingsSection>
       <SettingsSection title="Bare"><SettingRow label="Plain" /><SettingRow label="Linked" htmlFor="field" description="Help"><input id="field" /></SettingRow></SettingsSection>
     </>);
-    expect(view.host.querySelector(".settings-description")?.textContent).toBe("Choose a character in the sidebar first; these settings belong to a character.");
+    expect(view.host.querySelector(".settings-description")?.textContent).toBe("Select a character in the sidebar to view these settings.");
     expect(view.host.querySelector(".settings-empty [role=status]")).not.toBeNull();
     expect(view.host.querySelector("[role=alert]")?.textContent).toBe("broken");
     expect(view.host.querySelector("#content")?.textContent).toBe("content");
@@ -267,14 +267,14 @@ describe("pages and banners", () => {
     app.restores.push(() => { asked.mockRestore(); chosen.mockRestore(); signIn.mockRestore(); });
     const view = await mount(<SignIn detail="Connection stopped" />);
     await acting(() => Promise.resolve());
-    expect([view.host.querySelector("h1")?.textContent, view.host.querySelector(".signin-hint")?.textContent]).toEqual(["Choose a password", "This daemon has no password yet. Every browser and command line signs in with the one you choose here."]);
+    expect([view.host.querySelector("h1")?.textContent, view.host.querySelector(".signin-hint")?.textContent]).toEqual(["Set a password", "No password is set on this daemon yet. All browsers and CLI clients will sign in with this password."]);
     const [first, again] = [...view.host.querySelectorAll("input")];
     expect([first?.autocomplete, again?.autocomplete]).toEqual(["new-password", "new-password"]);
     const go = button(view.host, "Set password and sign in");
     await type(first ?? null, "first pass");
     expect([go.disabled, view.host.querySelector("[role=alert]")], "nothing typed again yet is not a mismatch").toEqual([true, null]);
     await type(again ?? null, "first pasz");
-    expect([go.disabled, view.host.querySelector("[role=alert]")?.textContent]).toEqual([true, "The two passwords differ."]);
+    expect([go.disabled, view.host.querySelector("[role=alert]")?.textContent]).toEqual([true, "Passwords do not match."]);
     await type(again ?? null, "first pass");
     expect(go.disabled).toBe(false);
     await click(go);
@@ -329,13 +329,13 @@ describe("pages and banners", () => {
     app.restores.push(() => { shown.mockRestore(); });
     const snapshot = app.state().workspace.getSnapshot();
     const view = await mount(<DebugPage state={{ ...snapshot, character: null }} />);
-    expect(view.host.textContent).toContain("Choose a character");
+    expect(view.host.textContent).toContain("Select a character");
     const results: Record<string, unknown> = {
       keepalive_ping_now: { status: "skipped", character: "ada", reason: "cold" }, session_activate: { character: "ada", registered: true, keepalive: { status: "off" } },
     };
     app.answer((request) => results[request["name"] as string]);
     await view.update(<DebugPage state={{ ...snapshot, character: "ada" }} />);
-    expect(view.host.querySelector(".settings-description")?.textContent).toBe("Controls for ada’s prompt cache. Each acts as soon as you press it.");
+    expect(view.host.querySelector(".settings-description")?.textContent).toBe("Prompt cache controls for ada. Actions run immediately.");
     for (const title of ["Ping", "Start"]) {
       await click(button(view.host, title));
       await acting(() => Bun.sleep(5));

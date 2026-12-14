@@ -1,0 +1,1 @@
+`{{tool}}` results start with a pre-tool hook notice; that is Shore injecting your shell environment (your command ran unchanged).{{#if limit}} Commands time out after {{limit}}s (exit code 124).{{/if}}

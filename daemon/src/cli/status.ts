@@ -17,7 +17,7 @@ const HOUR_COLUMN = 15;
 const DOT = "·";
 
 const NOT_STARTED: Readonly<Record<string, string>> = {
-  activity: `nothing recorded yet ${DOT} activity is learned from your messages`,
+  activity: `no activity recorded yet ${DOT} tracked automatically from user messages`,
   history_index: "no history index for this character",
   mcp: "no MCP servers configured",
 };
@@ -82,9 +82,9 @@ export function alarmsRow(alarms: readonly unknown[], now: Date): readonly [stri
   return [`${String(alarms.length)} ${DOT} ${next}`, "plain"];
 }
 
-export function alarmsSection(screen: Screen, alarms: readonly unknown[], character: string): string {
+export function alarmsSection(screen: Screen, alarms: readonly unknown[], _character: string): string {
   const drawn = section(screen, "alarms");
-  if (alarms.length === 0) return drawn + empty(screen, `none, so ${character} only works while you're there`);
+  if (alarms.length === 0) return drawn + empty(screen, "no alarms scheduled");
   const rows = new Rows();
   for (const alarm of alarms) {
     const every = text(alarm, "every");
@@ -98,21 +98,21 @@ function elapsed(item: unknown): string {
 }
 
 function stopping(window: unknown): string {
-  return `stopping once this finishes, by ${localTimestamp(text(window, "deadline"))} at the latest`;
+  return `draining until current work finishes (deadline: ${localTimestamp(text(window, "deadline"))})`;
 }
 
 export function runningRow(running: unknown): readonly [string, Tint] {
   const work = listed(running, "work");
   const window = present(running, "shutdown");
   const busy = work.map((item) => `${text(item, "kind")} for ${text(item, "character")} ${DOT} ${elapsed(item)}`).join(", ");
-  if (window !== undefined) return [work.length === 0 ? `nothing ${DOT} stopping` : `${busy} ${DOT} ${stopping(window)}`, "warn"];
-  return work.length === 0 ? [`nothing ${DOT} safe to restart`, "good"] : [busy, "active"];
+  if (window !== undefined) return [work.length === 0 ? `idle ${DOT} shutting down` : `${busy} ${DOT} ${stopping(window)}`, "warn"];
+  return work.length === 0 ? [`idle ${DOT} safe to restart`, "good"] : [busy, "active"];
 }
 
 export function runningSection(screen: Screen, running: unknown): string {
   const work = listed(running, "work");
   const window = present(running, "shutdown");
-  if (work.length === 0 && window === undefined) return section(screen, "running") + empty(screen, "nothing running; safe to restart");
+  if (work.length === 0 && window === undefined) return section(screen, "running") + empty(screen, "idle; safe to restart");
   const rows = new Rows();
   for (const item of work) {
     const thread = text(item, "thread");
@@ -125,7 +125,7 @@ export function runningSection(screen: Screen, running: unknown): string {
 export function historySection(screen: Screen, index: unknown): string {
   let drawn = section(screen, "chat logs");
   const error = field(index, "error");
-  if (typeof error === "string") return drawn + warning(screen, `the chat log index could not be read: ${error}`);
+  if (typeof error === "string") return drawn + warning(screen, `failed to read chat log index: ${error}`);
   const messages = whole(index, "messages");
   drawn += messages === 0 ? empty(screen, "no messages indexed yet") : row(screen, "messages", String(messages));
   const background = field(index, "background");
@@ -181,7 +181,7 @@ export function statusView(screen: Screen, data: unknown, character: string, now
   const name = character === "" ? text(data, "character") : character;
   const rows = new Rows();
   const since = field(data, "halted_since");
-  if (typeof since === "string") rows.add("stopped", `since ${localTimestamp(since)}: no model calls or alarms until \`shore resume\``, { tone: "bad" });
+  if (typeof since === "string") rows.add("stopped", `since ${localTimestamp(since)}: model calls and alarms paused until \`shore resume\``, { tone: "bad" });
   const model = text(data, "active_model");
   rows.add("model", model === "" ? "(none set)" : model, { tone: model === "" ? "warn" : "plain" });
   rows.add("session", sessionLine(data));
@@ -242,9 +242,9 @@ export function statusSection(screen: Screen, data: unknown, name: string): stri
 }
 
 export function haltText(data: unknown): string {
-  if (field(data, "halted") !== true) return "Running: Shore can call models and ring alarms again";
+  if (field(data, "halted") !== true) return "Running: model calls and alarms enabled";
   const at = field(data, "since");
-  return `Stopped${typeof at === "string" ? ` since ${localTimestamp(at)}` : ""}: no model calls or alarms until \`shore resume\``;
+  return `Stopped${typeof at === "string" ? ` since ${localTimestamp(at)}` : ""}: model calls and alarms paused until \`shore resume\``;
 }
 
 async function showStatus(invocation: Invocation): Promise<void> {
@@ -259,8 +259,8 @@ async function showStatus(invocation: Invocation): Promise<void> {
     return;
   }
   const known = sectionsOf(data);
-  if (known.length === 0) throw new Error("this daemon doesn't report status sections; it is older than this CLI");
-  if (!known.includes(asked)) throw new Error(`no status section named ${JSON.stringify(asked)}; the sections are ${known.join(", ")}`);
+  if (known.length === 0) throw new Error("daemon does not support status sections (daemon is older than this CLI)");
+  if (!known.includes(asked)) throw new Error(`unknown status section ${JSON.stringify(asked)}; available sections: ${known.join(", ")}`);
   if (json) printJson(terminal, field(data, asked) ?? null);
   else terminal.out(statusSection(screenOf(terminal), data, asked) ?? "");
 }
@@ -277,22 +277,22 @@ const JSON_OPTION = { long: "json", help: "Output raw JSON" };
 
 export const STATUS: CommandSpec = {
   name: "status",
-  about: "Show what the character and the daemon are doing",
-  options: [{ long: "section", value: "SECTION", help: "Show only this section", completes: "sections" }, JSON_OPTION],
+  about: "Show character and daemon status",
+  options: [{ long: "section", value: "SECTION", help: "Show a single status section", completes: "sections" }, JSON_OPTION],
   run: showStatus,
 };
 
 export const STOP: CommandSpec = {
   name: "stop",
-  about: "Stop all model calls and alarms until `shore resume`",
-  more: "Model calls in flight are cut off, and none starts until you resume.",
+  about: "Pause all model calls and alarms until `shore resume`",
+  more: "Cancels in-flight model calls and blocks new calls and alarms until resumed.",
   options: [JSON_OPTION],
   run: (invocation) => setHalt(invocation, true),
 };
 
 export const RESUME: CommandSpec = {
   name: "resume",
-  about: "Start model calls and alarms again after `shore stop`",
+  about: "Resume model calls and alarms after `shore stop`",
   options: [JSON_OPTION],
   run: (invocation) => setHalt(invocation, false),
 };

@@ -1,1 +1,1 @@
-"{{every}}" isn't how often Shore can read. Give a number and m, h, d or w, a year at most, like 30m, 2h, 1d or 1w.
+Invalid interval "{{every}}". Use a number with m, h, d, or w (max 1 year), e.g. 30m, 2h, 1d, 1w.

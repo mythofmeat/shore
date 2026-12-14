@@ -4,7 +4,7 @@ import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, MAX_TOTAL_ATTACHMENT_BYTES, MAX_
 
 export function conversationRequest<N extends "message" | "regen">(name: N, values: Record<string, unknown>): Extract<ClientMessage, { type: N }> {
   const request = { ...values, type: name };
-  if (!validClientMessage(request) || request.type !== name) throw new Error("Check the conversation request fields before sending.");
+  if (!validClientMessage(request) || request.type !== name) throw new Error("Invalid conversation request fields.");
   return request as Extract<ClientMessage, { type: N }>;
 }
 
@@ -36,13 +36,13 @@ export function restoredDraft<T extends { text: string; images: ImageUpload[] }>
 }
 
 export function checkAttachments(images: readonly ImageUpload[]): void {
-  if (images.length > MAX_ATTACHMENTS) throw new Error(`Attach at most ${MAX_ATTACHMENTS} files`);
+  if (images.length > MAX_ATTACHMENTS) throw new Error(`Maximum ${MAX_ATTACHMENTS} attachments allowed`);
   let total = 0;
   const encoder = new TextEncoder();
   for (const image of images) {
     if (encoder.encode(image.filename).length > MAX_FILENAME_BYTES || encoder.encode(image.mime_type ?? "").length > MAX_MIME_TYPE_BYTES) throw new Error("Attachment filename or media type is too long");
     const bytes = attachmentBytes(image);
-    if (bytes > MAX_ATTACHMENT_BYTES) throw new Error(`Choose files no larger than ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MiB`);
+    if (bytes > MAX_ATTACHMENT_BYTES) throw new Error(`Files must be at most ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MiB`);
     total += bytes;
   }
   if (total > MAX_TOTAL_ATTACHMENT_BYTES) throw new Error(`Attachments exceed ${MAX_TOTAL_ATTACHMENT_BYTES / 1024 / 1024} MiB`);

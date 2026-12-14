@@ -43,14 +43,14 @@ test("a read is held to the result size, the inline picture budget and the pictu
   };
   expect(await note({})).toEqual([["image/png"], []]);
   expect(await note({ maxInlineImageBytes: 10 })).toEqual([
-    [], ["[Markdown image(s) ![[lamp.png]] not read: they would not fit the 10-byte inline image budget for this read. Read those image files directly to view them.]"],
+    [], ["[Markdown image(s) ![[lamp.png]] skipped: exceeds 10-byte inline image budget]"],
   ]);
 
   const original = async (extra: Partial<ToolContext>) => await refused(dispatchTool("read", { file_path: "lamp.png", original: true }, { ...ctx, ...extra }));
   expect(await original({})).toBe("");
   const images = defaultImagesConfig();
   expect(await original({ images: { ...images, read: { ...images.read, allow_original: false } } })).toBe(
-    "invalid args: original is turned off by images.read.allow_original; images are sent at the configured size",
+    "invalid args: original: true is disabled by images.read.allow_original",
   );
 });
 

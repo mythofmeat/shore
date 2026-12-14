@@ -49,8 +49,8 @@ const messages: Message[] = [{
   timestamp: NOW,
 }];
 
-const FILES = "The project's files follow: workspace files, and the output of commands. Changes show up here after a long pause in this thread, or after it compacts; commands run again then.";
-const HEADER = `This thread is in the project Story.\n\n${FILES}`;
+const FILES = "Pinned project files and command outputs are included below. Edits and fresh command output appear here after an idle refresh or thread compaction.";
+const HEADER = `This thread belongs to project "Story".\n\n${FILES}`;
 
 async function setup(files: Record<string, string> = {}, cacheTtl?: string) {
   const root = testTmp(`thread-prompt-${crypto.randomUUID()}`);
@@ -112,7 +112,7 @@ describe("a thread's prompt", () => {
     expect(before.thread).toBe("story");
     expect(before.parts.map(({ label }) => label)).toEqual(["system.md", "SOUL.md", "overview", "project"]);
     expect(before.parts[0]?.text).toBe("frank talks with Sam.");
-    expect(before.parts[3]?.text).toBe(`This thread is in the project Story.\n\nMara's winter.\n\n${FILES}\n\n## notes/plan.md\n\nChapter three next.`);
+    expect(before.parts[3]?.text).toBe(`This thread belongs to project "Story".\n\nMara's winter.\n\n${FILES}\n\n## notes/plan.md\n\nChapter three next.`);
     expect(before.pins).toEqual([{ pin: "notes/plan.md", bytes: 19, shown: "whole", changed: false }]);
     talking();
     expect(shownParts(before)).toEqual(required(await sent()));
@@ -130,7 +130,7 @@ describe("a thread's prompt", () => {
 
     const fresh = await view();
     expect(fresh.pins).toEqual([{ pin: "!echo run >> runs.log; wc -l < runs.log", bytes: 0, shown: "nothing", changed: false }]);
-    expect(fresh.parts.at(-1)?.text).toBe(`${HEADER}\n\n## $ echo run >> runs.log; wc -l < runs.log\n\n(This command hasn't run yet.)`);
+    expect(fresh.parts.at(-1)?.text).toBe(`${HEADER}\n\n## $ echo run >> runs.log; wc -l < runs.log\n\n(Command has not run yet.)`);
     expect(await Bun.file(join(workspace, "runs.log")).exists()).toBe(false);
     expect(stored()).toEqual(untouched);
 
@@ -202,7 +202,7 @@ describe("a thread's prompt", () => {
       const refreshing = await view();
       expect(refreshing.pins.map(({ bytes, shown, changed }) => [bytes, shown, changed])).toEqual([[13, "whole", false], [0, "nothing", false]]);
       expect(refreshing.parts.find(({ label }) => label === "SOUL.md")).toEqual({ label: "SOUL.md", text: "Frank sails.", changed: false });
-      expect(refreshing.parts.at(-1)?.text).toBe(`${HEADER}\n\n## notes/plan.md\n\nChapter four.\n\n## $ echo printed\n\n(This command hasn't run yet.)`);
+      expect(refreshing.parts.at(-1)?.text).toBe(`${HEADER}\n\n## notes/plan.md\n\nChapter four.\n\n## $ echo printed\n\n(Command has not run yet.)`);
     }
   });
 

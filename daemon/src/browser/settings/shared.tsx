@@ -44,7 +44,7 @@ export function useAction(): { busy: boolean; run: (work: () => Promise<string |
 }
 
 export function NeedsCharacter() {
-  return <p className="settings-description">Choose a character in the sidebar first; these settings belong to a character.</p>;
+  return <p className="settings-description">Select a character in the sidebar to view these settings.</p>;
 }
 
 export function Loading({ error, children, ready }: { error: string; ready: boolean; children: ReactNode }) {

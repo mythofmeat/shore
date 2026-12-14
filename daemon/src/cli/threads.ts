@@ -28,7 +28,7 @@ export function threadFacts(thread: ThreadView): string {
   return [
     thread.pinned === undefined ? [] : ["pinned"],
     project === "" ? [] : [`in ${project}`],
-    thread.wake === undefined ? [] : [`woken by alarm ${String(thread.wake.alarm)}${thread.quiet === true ? ", kept quiet" : ""}`],
+    thread.wake === undefined ? [] : [`alarm ${String(thread.wake.alarm)}${thread.quiet === true ? ", quiet" : ""}`],
     unread > 0 ? [`${String(unread)} new`] : [],
     thread.turns === undefined || thread.turns === null ? [] : [threadTurns(thread.turns, typeof thread.last_active === "string")],
     thread.warm === true ? ["cache warm"] : [],
@@ -47,8 +47,8 @@ function forkNote(data: ThreadListing | ThreadForkResult): string | undefined {
   if (!("fork" in data)) return undefined;
   const { fork } = data;
   const copied = turns(fork.turns);
-  const scope = fork.scope === "last_turns" ? `the last ${copied}` : `the whole active context, ${copied}`;
-  return `${fork.thread} started as a copy of ${fork.source}: ${scope}. From here, each changes on its own`;
+  const scope = fork.scope === "last_turns" ? `last ${copied}` : `full active context (${copied})`;
+  return `Forked ${fork.thread} from ${fork.source}: ${scope}. Changes to either thread are independent`;
 }
 
 export function threadList(screen: Screen, data: ThreadListing | ThreadForkResult): string {
@@ -68,13 +68,13 @@ function size(bytes: number): string {
   return tenths % 10 === 0 ? `${whole} KB` : `${whole}.${String(tenths % 10)} KB`;
 }
 
-const PAST_LIMIT = "past what a project's files can take together";
-const CHANGED = "changed in the workspace since; --refresh shows the new version";
+const PAST_LIMIT = "exceeded project file size limit";
+const CHANGED = "modified in workspace; pass --refresh to reload";
 
 const PIN_STATES: Readonly<Record<Exclude<PinShown, "nothing">, { readonly words: string; readonly tone: Tint }>> = {
   whole: { words: "", tone: "plain" },
-  cut: { words: `, cut: ${PAST_LIMIT}`, tone: "warn" },
-  left_out: { words: `, left out: ${PAST_LIMIT}`, tone: "bad" },
+  cut: { words: `, truncated (${PAST_LIMIT})`, tone: "warn" },
+  left_out: { words: `, omitted (${PAST_LIMIT})`, tone: "bad" },
 };
 
 function pinState(pin: ThreadPinStatus): { readonly words: string; readonly tone: Tint } {
@@ -82,7 +82,7 @@ function pinState(pin: ThreadPinStatus): { readonly words: string; readonly tone
     const state = PIN_STATES[pin.shown];
     return { words: `${size(pin.bytes)}${state.words}`, tone: state.tone };
   }
-  return pin.pin.startsWith("!") ? { words: "hasn't run yet; it runs with the next message", tone: "muted" } : { words: "empty, or not in the workspace", tone: "bad" };
+  return pin.pin.startsWith("!") ? { words: "pending (runs on next message)", tone: "muted" } : { words: "empty or missing in workspace", tone: "bad" };
 }
 
 function indented(shown: string): string {
@@ -92,7 +92,7 @@ function indented(shown: string): string {
 export function threadPrompt(screen: Screen, view: ThreadPromptView): string {
   const parts = view.parts.map((part) => `${section(screen, part.label, part.changed ? CHANGED : undefined)}${indented(part.text)}`);
   let shown = view.parts.length === 0 ? empty(screen, "no system prompt") : parts.join("\n");
-  if (view.handover !== null) shown += `\n${section(screen, "handover", "opens the conversation")}${indented(view.handover)}`;
+  if (view.handover !== null) shown += `\n${section(screen, "handover", "opening handover")}${indented(view.handover)}`;
   if (view.pins.length === 0) return shown;
   const rows = new Rows();
   for (const pin of view.pins) {
@@ -132,23 +132,23 @@ async function choose(invocation: Invocation): Promise<void> {
   const name = named(invocation);
   const { connection, character } = await connect(invocation);
   const hello = await connection.hello(character, name, helloDeadline());
-  if (hello.selected_thread !== name) throw new Error(`no thread named ${JSON.stringify(name)} for ${character}; \`shore thread\` lists them`);
+  if (hello.selected_thread !== name) throw new Error(`thread ${JSON.stringify(name)} not found for ${character}; run \`shore thread\` to list available threads`);
   writeActiveThread(terminal.env, character, name);
-  terminal.out(`Talking in thread ${name}\n`);
+  terminal.out(`Active thread set to ${name}\n`);
   const shell = terminal.env["SHORE_THREAD"];
-  if (shell !== undefined && shell !== "" && shell !== name) printWarning(terminal, `SHORE_THREAD names ${shell} in this shell, so commands here still talk in ${shell}; unset it to use ${name}`);
+  if (shell !== undefined && shell !== "" && shell !== name) printWarning(terminal, `SHORE_THREAD is set to ${shell} in this shell and overrides the saved selection; unset it to use ${name}`);
 }
 
 function forgetArchived(terminal: Terminal, character: string, archived: string): void {
   if (readActiveThread(terminal.env, character) === archived) {
     try {
       clearActiveThread(terminal.env, character);
-      terminal.err(`${archived} was the thread you talked in; back to the most recently active one\n`);
+      terminal.err(`Cleared active thread ${archived}; falling back to most recently active thread\n`);
     } catch (error) {
-      printError(terminal, `could not forget thread ${archived}: ${(error as Error).message}`);
+      printError(terminal, `failed to clear active thread ${archived}: ${(error as Error).message}`);
     }
   }
-  if (terminal.env["SHORE_THREAD"] === archived) printWarning(terminal, `SHORE_THREAD still names ${archived} in this shell; unset it`);
+  if (terminal.env["SHORE_THREAD"] === archived) printWarning(terminal, `SHORE_THREAD is still set to ${archived} in this shell; unset it`);
 }
 
 async function prompt(invocation: Invocation): Promise<void> {
@@ -182,7 +182,7 @@ function threadChanges(invocation: Invocation): Change[] {
   const changes: Change[] = [];
   if (flag(invocation, "no-archive")) changes.push(change("unarchive_thread", { name }));
   const label = cleared(invocation, "label");
-  if (label !== undefined && flag(invocation, "auto-label")) throw new Error("give --label or --auto-label, not both");
+  if (label !== undefined && flag(invocation, "auto-label")) throw new Error("cannot combine --label and --auto-label");
   if (label !== undefined) changes.push(change("thread_label", { name, label }));
   if (flag(invocation, "auto-label")) changes.push(change("thread_label", { name, auto: true }));
   const project = cleared(invocation, "project");
@@ -197,7 +197,7 @@ function threadChanges(invocation: Invocation): Change[] {
 
 async function setThread(invocation: Invocation): Promise<void> {
   const changes = threadChanges(invocation);
-  if (changes.length === 0) throw new Error("say what to change; `shore thread set --help` lists what can be");
+  if (changes.length === 0) throw new Error("no changes specified; see `shore thread set --help`");
   const { terminal } = invocation;
   const { connection, character } = await connect(invocation);
   let data: ThreadListing | undefined;
@@ -213,22 +213,22 @@ function forked(invocation: Invocation): OperationInput<"fork_thread"> {
   return { name: named(invocation), from: text(invocation, "from") ?? null, turns: count === undefined ? null : Number(count) };
 }
 
-const THREAD: ArgSpec = { name: "NAME", help: "The thread's id, as `shore thread` lists it", completes: "threads" };
-const NEW_NAME = "The new thread's id: letters, digits, dots, dashes or underscores";
+const THREAD: ArgSpec = { name: "NAME", help: "Thread ID from `shore thread`", completes: "threads" };
+const NEW_NAME = "Thread ID (letters, digits, dots, hyphens, or underscores)";
 
-const LABEL: OptionSpec = { long: "label", value: "LABEL", help: "The name the thread list shows" };
-const PROJECT: OptionSpec = { long: "project", value: "PROJECT", help: "The project it is in, as `shore project` lists it", completes: "projects" };
-const MODEL: OptionSpec = { long: "model", value: "MODEL", help: "A chat model for this thread alone", completes: "models" };
+const LABEL: OptionSpec = { long: "label", value: "LABEL", help: "Display label shown in thread lists" };
+const PROJECT: OptionSpec = { long: "project", value: "PROJECT", help: "Project ID from `shore project`", completes: "projects" };
+const MODEL: OptionSpec = { long: "model", value: "MODEL", help: "Thread-specific chat model override", completes: "models" };
 
 export const THREADS: CommandSpec = {
   name: "thread",
-  about: "List threads, switch to one, or change one",
+  about: "List, switch, create, or update threads",
   options: [{ long: "json", help: "Output raw JSON", inherited: true }],
   commands: [
-    { name: "use", about: "Talk in another thread", args: [THREAD], run: choose },
+    { name: "use", about: "Set the active thread", args: [THREAD], run: choose },
     {
       name: "new",
-      about: "Start a new, empty thread",
+      about: "Create an empty thread",
       examples: ["shore thread new garden --label 'The garden' --project garden"],
       args: [{ name: "NAME", help: NEW_NAME }],
       options: [LABEL, PROJECT, MODEL],
@@ -236,36 +236,36 @@ export const THREADS: CommandSpec = {
     },
     {
       name: "set",
-      about: "Change a thread's label, project, model, or whether it is pinned or archived",
-      more: "Give as many changes as you like.",
+      about: "Update a thread's label, project, model, pin, or archive status",
+      more: "Multiple options can be combined.",
       examples: ["shore thread set side --label 'Side quests' --pin", "shore thread set side --auto-label", "shore thread set garden --project garden", "shore thread set old --archive"],
       args: [THREAD],
       options: [
-        ...clearable(LABEL, "Clear the label"),
-        { long: "auto-label", help: "Have the thread's chat model name it from its latest messages" },
-        ...clearable(PROJECT, "Take it out of its project"),
-        ...toggle("pin", "Keep it at the top of the thread list", "Stop keeping it there"),
-        ...clearable(MODEL, "Go back to the character's chat model"),
-        ...toggle("archive", "Archive it: it stays listed and searchable, but can't be written in", "Bring it back from the archive"),
+        ...clearable(LABEL, "Clear label"),
+        { long: "auto-label", help: "Generate a label from recent messages using the thread's chat model" },
+        ...clearable(PROJECT, "Remove from project"),
+        ...toggle("pin", "Pin thread to top of list", "Unpin thread"),
+        ...clearable(MODEL, "Reset to character default model"),
+        ...toggle("archive", "Archive thread (read-only, remains searchable)", "Unarchive thread"),
       ],
       run: setThread,
     },
     {
       name: "prompt",
-      about: "Show the system prompt a thread's next message sends",
-      more: "It is shown part by part, followed by what each prompt file shows.",
+      about: "Show the system prompt for a thread",
+      more: "Displays each prompt section followed by attached project file statuses.",
       args: [THREAD],
-      options: [{ long: "refresh", help: "Read the prompt files and run their commands again first; the next message then misses the prompt cache" }],
+      options: [{ long: "refresh", help: "Reload prompt files and re-run commands first (invalidates prompt cache)" }],
       run: prompt,
     },
     {
       name: "fork",
-      about: "Start a new thread with a copy of another one's conversation",
-      more: "After that the two are separate: a change in one leaves the other alone.",
+      about: "Fork a new thread from an existing thread",
+      more: "Creates an independent copy; subsequent changes do not affect the source thread.",
       args: [{ name: "NAME", help: NEW_NAME }],
       options: [
-        { long: "from", value: "THREAD", help: "The thread to copy; defaults to the one you are talking in", completes: "threads" },
-        { long: "turns", value: "N", help: "Copy only your last N turns, with their tool calls; without it, the whole current context is copied", check: wholeNumber(U32_MAX) },
+        { long: "from", value: "THREAD", help: "Source thread to fork (default: active thread)", completes: "threads" },
+        { long: "turns", value: "N", help: "Copy only the last N turns including tool calls (default: full active context)", check: wholeNumber(U32_MAX) },
       ],
       run: changing("fork_thread", forked),
     },

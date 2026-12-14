@@ -37,7 +37,7 @@ import { asConversation } from "./support/storage.ts";
 const MINUTE = 60_000;
 const T0 = Date.UTC(2026, 9, 30, 12);
 const at = (minutes: number): string => new Date(T0 + minutes * MINUTE).toISOString();
-const NOT_SENT = "[These pictures in your last message were not sent, so only their names were shown:\n- ![[gone]]: no picture matches\nSend a picture again in a new message if you meant to show it.]";
+const NOT_SENT = "[These images in your last message were not sent:\n- ![[gone]]: no picture matches]";
 const GONE: ImageRef = { path: "", embed: "![[gone]]", problem: "no picture matches" };
 
 function said(id: string, role: Message["role"], words: string | ContentBlock[], minutes: number, extra: Partial<Message> = {}): Message {
@@ -79,7 +79,7 @@ test("each note Shore puts at the start of a user's message is recorded word for
 });
 
 test("a reply that failed partway ends with a note that it was cut short there, recorded on it, and has none once that note is turned off", async () => {
-  const cut = "[your reply failed partway through and was cut short here]";
+  const cut = "[reply failed partway through and was cut off here]";
   const history = [
     said("u1", "user", "hello", 0),
     said("a1", "assistant", [{ type: "thinking", thinking: "hm", signature: "s" }, { type: "text", text: "Half of" }], 1, { failed: "the model went away" }),
@@ -99,7 +99,7 @@ test("a reply that failed partway ends with a note that it was cut short there, 
 test("a time line is recorded on the message it went into, which is the next with words of its own when a tool's result or a picture sent alone came first", async () => {
   const call: ContentBlock = { type: "tool_use", id: "t1", name: "read", input: {} };
   const result: ContentBlock = { type: "tool_result", tool_use_id: "t1", content: "done" };
-  const omitted = "[image omitted: cat.png — no longer cached]";
+  const omitted = "[image omitted: cat.png, no longer cached]";
   const { wire, sent } = await request([
     said("u1", "user", "hello", 0),
     said("a1", "assistant", [{ type: "text", text: "Let me look." }, call], 1),
@@ -163,10 +163,10 @@ test("a picture's name is recorded ahead of the other notes, a missing one says 
   ];
 
   const words = await request(messages);
-  expect(texts(words.wire[0])).toEqual([`[picture: ${kept}]`, "<image>", "[image omitted: dog.png — no longer cached]", "look"]);
+  expect(texts(words.wire[0])).toEqual([`[picture: ${kept}]`, "<image>", "[image omitted: dog.png, no longer cached]", "look"]);
   expect(texts(words.wire[1])).toEqual(["Here is mine.", "[sent an image: a cat]", "[sent an image]"]);
   expect(words.sent).toEqual([
-    { msg_id: "u1", notes: [start(`[picture: ${kept}]`), start("[image omitted: dog.png — no longer cached]")] },
+    { msg_id: "u1", notes: [start(`[picture: ${kept}]`), start("[image omitted: dog.png, no longer cached]")] },
     { msg_id: "a1", notes: [{ place: "end", text: "[sent an image: a cat]" }, { place: "end", text: "[sent an image]" }] },
   ]);
 });

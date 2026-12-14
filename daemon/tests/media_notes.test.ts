@@ -16,27 +16,27 @@ const item = (label: string, extra: Partial<ToolMediaItem> = {}): ToolMediaItem 
 test("a picture made smaller says what it was and what was sent, with their cost in tokens, and how to read it whole when that is offered", () => {
   const big = reduced(version("image/png", 4000, 3000), version("image/png", 1568, 1176));
   const note = (over: Partial<Parameters<typeof reductionNote>[1]>) => reductionNote(texts, { item: item("big.png", { path: "photos/big.png" }), reduced: big, tier: STANDARD_IMAGE_TIER, fullSize: { width: 1568, height: 1176 }, offerOriginal: true, ...over });
-  expect(note({})).toBe("[big.png: reduced from 4000×3000 PNG (1,564 tokens) to 1568×1176 PNG (1,564 tokens). Read photos/big.png with original: true for the full image.]");
-  expect(note({ item: item("big.png") })).toBe("[big.png: reduced from 4000×3000 PNG (1,564 tokens) to 1568×1176 PNG (1,564 tokens). Read it with original: true for the full image.]");
-  expect(note({ offerOriginal: false })).toBe("[big.png: reduced from 4000×3000 PNG (1,564 tokens) to 1568×1176 PNG (1,564 tokens).]");
-  expect(note({ fullSize: undefined, offerOriginal: false })).toBe("[big.png: reduced from 4000×3000 PNG (1,568 tokens) to 1568×1176 PNG (1,564 tokens).]");
-  expect(note({ item: item("big.png", { original: true }) })).toBe("[big.png: 4000×3000 PNG sent at 1568×1176 PNG (1,564 tokens), the full resolution this model accepts.]");
+  expect(note({})).toBe("[big.png: resized from 4000×3000 PNG (1,564 tokens) to 1568×1176 PNG (1,564 tokens). Read photos/big.png with original: true for full resolution.]");
+  expect(note({ item: item("big.png") })).toBe("[big.png: resized from 4000×3000 PNG (1,564 tokens) to 1568×1176 PNG (1,564 tokens). Read it with original: true for full resolution.]");
+  expect(note({ offerOriginal: false })).toBe("[big.png: resized from 4000×3000 PNG (1,564 tokens) to 1568×1176 PNG (1,564 tokens).]");
+  expect(note({ fullSize: undefined, offerOriginal: false })).toBe("[big.png: resized from 4000×3000 PNG (1,568 tokens) to 1568×1176 PNG (1,564 tokens).]");
+  expect(note({ item: item("big.png", { original: true }) })).toBe("[big.png: 4000×3000 PNG sent at 1568×1176 PNG (1,564 tokens) (full resolution)]");
 });
 
 test("a moving picture says only its first frame was sent, and a picture of one patch costs one token", () => {
   const moving = reduced(version("image/gif", 56, 28), version("image/png", 28, 28));
   expect(reductionNote(texts, { item: item("loop.gif"), reduced: moving, tier: STANDARD_IMAGE_TIER, fullSize: { width: 56, height: 28 }, offerOriginal: false }))
-    .toBe("[loop.gif: reduced from 56×28 GIF (2 tokens) to 28×28 PNG (1 token), first frame only.]");
+    .toBe("[loop.gif: resized from 56×28 GIF (2 tokens) to 28×28 PNG (1 token), first frame only.]");
   expect(reductionNote(texts, { item: item("loop.gif", { original: true }), reduced: moving, tier: STANDARD_IMAGE_TIER, fullSize: undefined, offerOriginal: false }))
-    .toBe("[loop.gif: 56×28 GIF sent at 28×28 PNG (1 token), the full resolution this model accepts, first frame only.]");
+    .toBe("[loop.gif: 56×28 GIF sent at 28×28 PNG (1 token) (full resolution, first frame only)]");
   const odd = reduced(version("image/bmp"), version("image/webp", 28, 56));
   expect(reductionNote(texts, { item: item("odd.bmp"), reduced: odd, tier: STANDARD_IMAGE_TIER, fullSize: undefined, offerOriginal: false }))
-    .toBe("[odd.bmp: reduced from image/bmp (1,568 tokens) to 28×56 WebP (2 tokens).]");
+    .toBe("[odd.bmp: resized from image/bmp (1,568 tokens) to 28×56 WebP (2 tokens).]");
 });
 
 test("a result shown without its pictures names each one, after what the tool said", () => {
-  expect(renderPayload(texts, { value: "looked", media: [item("one"), item("two")], extra: ["more"], notes: ["a note"] })).toBe("looked\nmore\na note\n[one returned, not included here]\n[two returned, not included here]");
-  expect(renderPayload(texts, { value: "", media: [item("one")], extra: [] })).toBe("[one returned, not included here]");
+  expect(renderPayload(texts, { value: "looked", media: [item("one"), item("two")], extra: ["more"], notes: ["a note"] })).toBe("looked\nmore\na note\n[one omitted]\n[two omitted]");
+  expect(renderPayload(texts, { value: "", media: [item("one")], extra: [] })).toBe("[one omitted]");
   expect(renderPayload(Texts.from({ tool_media_left_out: null }), { value: "looked", media: [item("one")], extra: [] })).toBe("looked");
 });
 

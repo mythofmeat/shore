@@ -129,10 +129,10 @@ test("links open in the system browser and the window stays on the daemon", asyn
 test("an unreachable daemon explains itself, retries, and the address can change", async ({ daemon, launch }) => {
   const port = await closedPort();
   const { page, settings } = await launch({ address: `127.0.0.1:${String(port)}` });
-  await expect(page.getByRole("heading", { name: "Nothing is listening at this address" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Connection refused" })).toBeVisible();
   await expect(page.getByText(`http://127.0.0.1:${String(port)}`, { exact: true })).toBeVisible();
-  await expect(page.getByText(/^Trying again in [12] s$/)).toBeVisible();
-  await expect(page.getByText(/^Trying again in [345] s$/)).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText(/^Retrying in [12]s$/)).toBeVisible();
+  await expect(page.getByText(/^Retrying in [345]s$/)).toBeVisible({ timeout: 10_000 });
   await page.getByRole("button", { name: "Change address" }).click();
   await expect(page.getByLabel("Address")).toHaveValue(`http://127.0.0.1:${String(port)}`);
   await page.getByLabel("Address").fill(daemon.origin);
@@ -146,7 +146,7 @@ test("a port that answers without speaking HTTP is recognized as not being Shore
   await new Promise<void>((resolve) => { server.listen(0, "127.0.0.1", resolve); });
   try {
     const { page } = await launch({ address: `127.0.0.1:${String((server.address() as AddressInfo).port)}` });
-    await expect(page.getByRole("heading", { name: "Something answered, but not Shore's browser listener" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Not a Shore web server" })).toBeVisible();
   } finally {
     server.close();
   }
@@ -161,10 +161,10 @@ test("a starting daemon and a redirect elsewhere are explained", async ({ launch
   await new Promise<void>((resolve) => { server.listen(0, "127.0.0.1", resolve); });
   try {
     const { page } = await launch({ address: `127.0.0.1:${String((server.address() as AddressInfo).port)}` });
-    await expect(page.getByRole("heading", { name: "The daemon isn't ready yet" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Daemon is still starting" })).toBeVisible();
     redirect = true;
     await page.getByRole("button", { name: "Try again" }).click();
-    await expect(page.getByRole("heading", { name: "This address redirects somewhere else" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Address redirects elsewhere" })).toBeVisible();
     await expect(page.getByText("https://example.com/elsewhere", { exact: false })).toBeVisible();
     await page.getByRole("button", { name: "Change address" }).click();
     await expect(page.getByLabel("Address")).toBeFocused();

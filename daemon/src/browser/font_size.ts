@@ -51,7 +51,7 @@ export class FontSizeStore {
   }
   select(size: FontSizeId): void {
     let error = "";
-    try { this.storage?.setItem(FONT_SIZE_STORAGE_KEY, size); } catch { error = "This browser couldn't save the text size, so it will reset on reload."; }
+    try { this.storage?.setItem(FONT_SIZE_STORAGE_KEY, size); } catch { error = "Could not save text size in this browser; it will reset on reload."; }
     this.#set(size, error);
   }
   reload(): void {
