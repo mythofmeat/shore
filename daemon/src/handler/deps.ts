@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { HISTORY_DB_FILE } from "../engine/history_store.ts";
 import { onSegmentArchive } from "../memory/compaction/archive.ts";
 import { SegmentLabels } from "../memory/compaction/label.ts";
-import { ThreadTitles } from "./thread_title.ts";
+import { ThreadTitles, UnnamedThread } from "./thread_title.ts";
 import { selfActions } from "./self_actions.ts";
 import { shoreLog } from "../log.ts";
 
@@ -12,7 +12,10 @@ import type { TurnAutonomyBridge } from "../autonomy/registration.ts";
 import { CharacterError, type CharacterRegistry } from "../characters.ts";
 import { ArchiveSpool } from "../commands/archive_spool.ts";
 import type { CommandDeps } from "../commands/dispatch.ts";
-import type { ThreadReads } from "../commands/threads.ts";
+import type { ThreadNamer, ThreadReads } from "../commands/threads.ts";
+import { invalidRequest, notFound, providerError } from "../commands/errors.ts";
+import type { Message } from "../engine/types.ts";
+import { describeError } from "../llm/errors.ts";
 import type { ConfigRuntime } from "../commands/config.ts";
 import {
   characterConfigDir,
@@ -100,7 +103,7 @@ export function buildGenerationDeps(a: GenerationAssembly): GenerationDeps {
     newlyCrossedUsageBudgetWarnings: usageBudgetWarnings(ledgerPath, usage, a.now),
     newlyCrossedPlanLimitWarnings: planLimitWarnings(ledgerPath, usage, a.now),
     ledgerPath,
-    tools: (charName, turn) => chatToolDeps(a, charName, turn, (character, thread, text) => { titles.name(character, thread, text); }),
+    tools: (charName, turn) => chatToolDeps(a, charName, turn, (character, thread, messages) => { titles.name(character, thread, messages); }),
     ...(a.env === undefined ? {} : { env: a.env }),
   };
 }
@@ -165,7 +168,7 @@ export function chatToolDeps(
   a: ToolAssembly,
   charName: string,
   turn: ToolTurn,
-  nameThread?: (character: string, thread: string, text: string) => void,
+  nameThread?: (character: string, thread: string, messages: readonly Message[]) => void,
 ): ToolContextDeps {
   const { runtime } = a;
   return {
@@ -206,7 +209,7 @@ export function labelNewSegments(a: GenerationAssembly): { stop: () => void; set
   return { stop: onSegmentArchive(join(runtime.config.dirs.data, HISTORY_DB_FILE), labels.hook), settled: () => labels.settled() };
 }
 
-export function nameNewThreads(a: GenerationAssembly): ThreadTitles {
+export function nameNewThreads(a: Pick<GenerationAssembly, "runtime" | "providers" | "env"> & { emitEvent?: ((message: ServerMessage) => void) | undefined }): ThreadTitles {
   const { runtime } = a;
   return new ThreadTitles(() => ({
     config: (character) => runtime.registry.effectiveConfig(character),
@@ -216,10 +219,26 @@ export function nameNewThreads(a: GenerationAssembly): ThreadTitles {
       env: a.env,
     }),
     label: async (character, thread, label) => {
-      if (await runtime.registry.setAutoLabel(character, thread, label) !== undefined) a.emitEvent({ type: "threads_changed", character, thread });
+      if (await runtime.registry.setAutoLabel(character, thread, label) !== undefined) a.emitEvent?.({ type: "threads_changed", character, thread });
     },
     env: a.env,
   }));
+}
+
+export function renameThreads(runtime: ShoreRuntime, titles: Pick<ThreadTitles, "rename">): ThreadNamer {
+  return {
+    rename: async (character, thread, signal) => {
+      if (!runtime.registry.listThreads(character).some((record) => record.id === thread)) throw notFound(`Thread not found: ${thread}`);
+      const engine = await runtime.registry.getOrCreate(character, thread);
+      let title: string;
+      try {
+        title = await titles.rename(character, thread, engine.messages());
+      } catch (error) {
+        throw error instanceof UnnamedThread ? invalidRequest(error.message) : providerError(`The model couldn't name the thread: ${describeError(error)}`);
+      }
+      return await runtime.registry.setModelLabel(character, thread, title, signal);
+    },
+  };
 }
 
 export function usageBudgetWarnings(
@@ -586,6 +605,7 @@ function commandDeps(a: CommandAssembly): CommandDeps {
   const { runtime } = a;
   const ledgerPath = rustJoin(runtime.config.dirs.data, "shore.db");
   return {
+    titles: renameThreads(runtime, nameNewThreads(a)),
     threads: runtime.registry,
     ...(a.reads === undefined ? {} : { reads: a.reads }),
     halt: runtime.halt,

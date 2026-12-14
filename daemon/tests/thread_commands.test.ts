@@ -106,6 +106,21 @@ describe("changing a thread's settings", () => {
     expect(await made({ name: "e", compaction: "yes" })).toMatchObject({ compaction: false });
   });
 
+  test("a label asked of the model comes from the daemon's namer, never with a label given too, and a daemon with no namer says it can't", async () => {
+    const { user } = await ada();
+    const asked: [string, string, AbortSignal | undefined][] = [];
+    const titles = { rename: async (character: string, thread: string, signal?: AbortSignal) => { asked.push([character, thread, signal]); return await user.registry.setThreadLabel(character, thread, "By the model"); } };
+    const signal = new AbortController().signal;
+    const named = await threadLabel({ ...user, titles, signal }, { name: "main", auto: true });
+    expect([named.threads.find((thread) => thread.id === "main")?.label, asked]).toEqual(["By the model", [["ada", "main", signal]]]);
+    expect((await threadLabel({ ...user, titles }, { name: "main", label: "Typed", auto: false })).threads.find((thread) => thread.id === "main")?.label).toBe("Typed");
+    expect(await refusal(() => threadLabel({ ...user, titles }, { name: "main", label: "Both", auto: true }))).toEqual(["invalid_request", "Give a label, or auto for the model to name the thread, not both"]);
+    expect(await refusal(() => threadLabel(user, { name: "main", auto: true }))).toEqual(["internal_error", "this daemon can't ask a model to name a thread"]);
+    expect(asked.length, "only the first asked the namer").toBe(1);
+    const failing = { rename: () => Promise.reject(new CommandError("invalid_request", "The model gave no name. Try again, or type one.")) };
+    expect(await refusal(() => threadLabel({ ...user, titles: failing }, { name: "main", auto: true }))).toEqual(["invalid_request", "The model gave no name. Try again, or type one."]);
+  });
+
   test("a label or project that isn't text is refused by name", async () => {
     const { user } = await ada();
     expect(await refusal(() => threadLabel(user, { name: "main", label: 5 }))).toEqual(["invalid_request", "label must be a string"]);

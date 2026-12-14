@@ -24,6 +24,7 @@ export interface ChatWorld {
   workspace: string;
   runtime: ChatRuntime;
   say: (text: string, thread?: string) => Promise<void>;
+  regenerate: (thread?: string) => Promise<void>;
 }
 
 export interface ChatWorldOptions {
@@ -85,19 +86,20 @@ export async function afterFirstChat(options: ChatWorldOptions, run: (world: Cha
     const deps = buildGenerationDeps({
       runtime, providers: runtime.providers, autonomy, diagnostics: new Diagnostics(), env, emitEvent: () => {},
     });
-    const say = async (text: string, thread = "main"): Promise<void> => {
+    const generate = async (text: string, thread: string, regen: boolean): Promise<void> => {
       await runGeneration(deps, {
         meta: {
           session: { sessionId: 1, clientId: 1, clientType: "test", clientName: "test", capabilities: [], selectedCharacter: "ada", selectedThread: thread },
           rid: "chat", kind: "message",
         },
         body: { rid: "chat", text, stream: true, images: [], image_data: [] },
-        charName: "ada", regen: false, rid: "chat", signal: new AbortController().signal, send: async () => {},
+        charName: "ada", regen, rid: "chat", signal: new AbortController().signal, send: async () => {},
       });
       await autonomy.settled("ada");
     };
+    const say = async (text: string, thread = "main"): Promise<void> => { await generate(text, thread, false); };
     await say("hello");
-    await run({ root, config, workspace, runtime, say });
+    await run({ root, config, workspace, runtime, say, regenerate: async (thread = "main") => { await generate("", thread, true); } });
   } finally {
     await stop?.();
     await runtime.autonomy.shutdown();

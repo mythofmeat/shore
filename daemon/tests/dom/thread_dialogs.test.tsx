@@ -35,7 +35,10 @@ async function toastSpy() {
 
 const commands = (since: number) => app.sent(since).filter((request) => request["type"] === "command").map((request) => [request["name"], request["args"]]);
 const submit = () => document.body.querySelector<HTMLButtonElement>("dialog button[type=submit]");
-const field = (name: string) => [...document.body.querySelectorAll("dialog input, dialog select")].find((control) => (control.closest("label")?.textContent ?? "").startsWith(name));
+const name = () => document.body.querySelector<HTMLInputElement>("dialog label.field input");
+const ask = () => document.body.querySelector<HTMLInputElement>("dialog label.check input[type=checkbox]");
+const hint = () => document.body.querySelector("dialog p.form-hint")?.textContent ?? undefined;
+const field = (label: string) => [...document.body.querySelectorAll("dialog input, dialog select")].find((control) => (control.closest("label")?.textContent ?? "").startsWith(label));
 
 async function dialog(element: (close: () => void) => ReactElement) {
   let closed = 0;
@@ -72,20 +75,50 @@ test("renaming a thread starts from the name it shows, sends the new label, or n
   const back = { ...LISTING, threads: [HOME, { ...SIDE, label: "The lamp" }] };
   app.answer((request) => request["name"] === "thread_label" ? back : undefined);
   const named = await threadDialog("rename", "side", await chrome());
-  expect([named.title(), (field("Name") as HTMLInputElement | undefined)?.value, submit()?.textContent]).toEqual(["Rename thread", "By the lamp", "Rename"]);
-  await type(field("Name"), "  The lamp ");
+  expect([named.title(), name()?.value, name()?.disabled, ask()?.checked, hint(), submit()?.textContent], "a name the user typed is edited by hand").toEqual(["Rename thread", "By the lamp", false, false, undefined, "Rename"]);
+  await type(name(), "  The lamp ");
   let since = app.socket().sent.length;
   await click(submit());
   await settle();
   expect([commands(since), app.state().workspace.getSnapshot().threads.find((thread) => thread.id === "side")?.label, named.closed()]).toEqual([[["thread_label", { name: "side", label: "The lamp" }]], "The lamp", 1]);
   await named.unmount();
   const unnamed = await threadDialog("rename", "lamp", await chrome());
-  expect([(field("Name") as HTMLInputElement | undefined)?.value, (field("Name") as HTMLInputElement | undefined)?.placeholder]).toEqual(["lamp", "lamp"]);
-  await type(field("Name"), " ");
+  await click(ask());
+  expect([name()?.value, name()?.placeholder, name()?.disabled, ask()?.checked]).toEqual(["lamp", "lamp", false, false]);
+  await type(name(), " ");
   since = app.socket().sent.length;
   await click(submit());
   await settle();
   expect([commands(since), unnamed.closed()]).toEqual([[["thread_label", { name: "lamp", label: null }]], 1]);
+});
+
+test("a thread with no name of the user's own opens with the model to name it, its name shown but not editable, and Rename or Enter asks the model; unticked, the name is focused to be typed", async () => {
+  app.answer((request) => request["name"] === "thread_label" ? LISTING : undefined);
+  const MODEL: ThreadView = { ...LAMP, id: "trip", label: "Lamp trip", auto_label: true };
+  for (const [thread, shown] of [["lamp", "lamp"], ["trip", "Lamp trip"]] as const) {
+    const view = await threadDialog("rename", thread, await chrome({ threads: [HOME, SIDE, LAMP, MODEL] }));
+    expect([name()?.value, name()?.disabled, name()?.hasAttribute("data-autofocus"), ask()?.checked, hint(), document.activeElement === submit()]).toEqual([shown, true, false, true, "The thread’s model names it from its latest messages.", true]);
+    const since = app.socket().sent.length;
+    await click(submit());
+    await settle();
+    expect([commands(since), view.closed()]).toEqual([[["thread_label", { name: thread, auto: true }]], 1]);
+    await view.unmount();
+  }
+
+  const view = await threadDialog("rename", "lamp", await chrome());
+  await click(ask());
+  await acting(async () => { await new Promise<void>((resolve) => { requestAnimationFrame(() => { resolve(); }); }); });
+  expect([name()?.disabled, hint(), document.activeElement === name(), name()?.selectionStart, name()?.selectionEnd]).toEqual([false, undefined, true, 0, 4]);
+  await click(ask());
+  expect([name()?.disabled, ask()?.checked, document.activeElement === ask()], "ticked again, the name is the model's to write, and Enter on the box asks it").toEqual([true, true, true]);
+  const other = new KeyboardEvent("keydown", { key: "a", bubbles: true, cancelable: true });
+  await acting(() => { ask()?.dispatchEvent(other); });
+  expect([other.defaultPrevented, view.closed()]).toEqual([false, 0]);
+  const since = app.socket().sent.length;
+  const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  await acting(() => { ask()?.dispatchEvent(enter); });
+  await settle();
+  expect([enter.defaultPrevented, commands(since), view.closed()]).toEqual([true, [["thread_label", { name: "lamp", auto: true }]], 1]);
 });
 
 test("moving a thread offers the live projects, and the archived one it is in, waits for a change, and says where it went", async () => {

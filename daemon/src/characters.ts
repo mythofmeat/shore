@@ -27,6 +27,7 @@ import {
   noticeThread,
   setHomeThread,
   setAutoLabel,
+  setModelLabel,
   setThreadLabel,
   setThreadCompaction,
   setThreadModel,
@@ -339,6 +340,19 @@ export class CharacterRegistry {
           name,
           await setThreadLabel(this.#dataDir, name, id, label, new Date().toISOString()),
         ),
+      signal,
+    );
+  }
+
+  async setModelLabel(
+    name: string,
+    id: string,
+    label: string,
+    signal?: AbortSignal,
+  ): Promise<ThreadsIndex> {
+    return await this.#withThreadIndex(
+      name,
+      async () => this.#remember(name, await setModelLabel(this.#dataDir, name, id, label, new Date().toISOString())),
       signal,
     );
   }

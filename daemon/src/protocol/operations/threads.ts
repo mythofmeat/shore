@@ -36,6 +36,7 @@ export type SwitchThreadArgs = Static<typeof SwitchThreadArgs>;
 export const ThreadLabelArgs = Type.Object({
   name: Type.String(),
   label: Type.Optional(Nullable(Type.String())),
+  auto: Type.Optional(Nullable(Type.Boolean())),
 }, { additionalProperties: false });
 export type ThreadLabelArgs = Static<typeof ThreadLabelArgs>;
 

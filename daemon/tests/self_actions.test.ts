@@ -9,6 +9,7 @@ import { ProviderRegistry } from "../src/config/providers.ts";
 import { readAlarms, writeAlarms } from "../src/engine/alarms.ts";
 import { readProjects, withNewProject, writeProjects } from "../src/engine/projects.ts";
 import { selfActions } from "../src/handler/self_actions.ts";
+import type { Message } from "../src/engine/types.ts";
 import type { ServerMessage } from "../src/protocol/server.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { closeStorageConnections } from "../src/storage/store.ts";
@@ -42,7 +43,7 @@ async function world(options: { named?: boolean; emits?: boolean } = {}) {
     registry,
     dataDir: dirs.data,
     ...(options.emits === false ? {} : { emitEvent: (message: ServerMessage) => { events.push(message); } }),
-    ...(options.named === false ? {} : { nameThread: (character: string, thread: string, text: string) => { named.push([character, thread, text]); } }),
+    ...(options.named === false ? {} : { nameThread: (character: string, thread: string, messages: readonly Message[]) => { named.push([character, thread, messages.map((message) => `${message.role}: ${message.content}`).join("\n")]); } }),
     now: () => NOW,
     zone: () => "UTC",
   }, "ada", "main");
@@ -61,7 +62,7 @@ describe("a thread the character starts", () => {
     expect(started).toEqual({ thread: { id: "the-lamp-is-lit-tonight", created_at: expect.any(String) as string, created_by: "character", compaction: false, auto_label: true }, project: undefined });
     const engine = await w.registry.getOrCreate("ada", "the-lamp-is-lit-tonight");
     expect(engine.messages().map((message) => [message.role, message.content, message.timestamp, message.images])).toEqual([["assistant", "The lamp is lit tonight, finally.", ISO, []]]);
-    expect(w.named).toEqual([["ada", "the-lamp-is-lit-tonight", "The lamp is lit tonight, finally."]]);
+    expect(w.named, "the titler reads the character's opening message").toEqual([["ada", "the-lamp-is-lit-tonight", "assistant: The lamp is lit tonight, finally."]]);
     expect(w.types()).toEqual(["new_message", "threads_changed"]);
     expect(w.events.at(-1)).toEqual({ type: "threads_changed", character: "ada", thread: "the-lamp-is-lit-tonight" });
   });

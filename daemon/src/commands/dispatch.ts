@@ -20,7 +20,7 @@ import type { SessionActivateContext } from "./activate.ts";
 import type { KeepalivePingContext } from "./keepalive.ts";
 import type { RunToolContext } from "./run_tool.ts";
 
-import type { ThreadReads, ThreadRegistry } from "./threads.ts";
+import type { ThreadNamer, ThreadReads, ThreadRegistry } from "./threads.ts";
 import { commandOperations, isRegisteredOperation, runRegisteredOperation } from "./registry.ts";
 import type { HistoryIndexSource } from "./history_index.ts";
 import type { McpServerStatus } from "../tools/mcp_registry.ts";
@@ -46,6 +46,7 @@ export interface CommandSession {
 
 export interface CommandDeps {
   threads?: ThreadRegistry;
+  titles?: ThreadNamer;
   reads?: ThreadReads;
   halt?: Pick<Halt, "halted" | "set" | "state">;
   autonomy: AutonomyService;

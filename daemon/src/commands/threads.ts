@@ -86,8 +86,13 @@ export interface ThreadRegistry {
   getOrCreate(character: string, thread: string): Promise<ConversationEngine>;
 }
 
+export interface ThreadNamer {
+  rename(character: string, thread: string, signal?: AbortSignal): Promise<ThreadsIndex>;
+}
+
 export interface ThreadContext {
   registry: ThreadRegistry;
+  titles?: ThreadNamer;
   character: string;
   current: string;
   projects?: (character: string) => readonly string[];
@@ -227,8 +232,11 @@ export async function threadHome(ctx: ThreadContext, args: Args): Promise<Thread
 export async function threadLabel(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
   const id = requiredId(args);
   const label = optionalText(args["label"], "label");
+  const titles = args["auto"] === true ? ctx.titles : undefined;
+  if (args["auto"] === true && label !== undefined) throw invalidRequest("Give a label, or auto for the model to name the thread, not both");
+  if (args["auto"] === true && titles === undefined) throw internalError("this daemon can't ask a model to name a thread");
   try {
-    return listing(ctx, await ctx.registry.setThreadLabel(ctx.character, id, label, ctx.signal));
+    return listing(ctx, titles === undefined ? await ctx.registry.setThreadLabel(ctx.character, id, label, ctx.signal) : await titles.rename(ctx.character, id, ctx.signal));
   } catch (e) {
     throw threadCommandError(e);
   }

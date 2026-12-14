@@ -344,6 +344,13 @@ test("a thread's menu in the sidebar renames, pins and archives it without openi
   await threads.getByRole("button", { name: "Options for main" }).click();
   await page.getByRole("menuitem", { name: "Rename" }).click();
   const rename = page.getByRole("dialog", { name: "Rename thread" });
+  const byModel = rename.getByRole("checkbox", { name: "Let the model name it" });
+  await expect(byModel).toBeChecked();
+  await expect(rename.getByLabel("Name", { exact: true })).toBeDisabled();
+  await rename.getByRole("button", { name: "Rename", exact: true }).click();
+  await expect(rename.getByRole("alert")).toHaveText("There's nothing in this thread to name it from yet.");
+  await byModel.uncheck();
+  await expect(rename.getByLabel("Name", { exact: true })).toBeFocused();
   await rename.getByLabel("Name", { exact: true }).fill("Everyday");
   await rename.getByRole("button", { name: "Rename", exact: true }).click();
   await expect(rename).toBeHidden();
@@ -376,6 +383,15 @@ test("a thread's menu in the sidebar renames, pins and archives it without openi
   await expect(home).toBeHidden();
   await expect(threads.locator(".thread-row .sidebar-name")).toHaveText(["later"]);
   await expect(page.locator(".topbar-thread")).toHaveText("later");
+
+  await threads.getByRole("button", { name: "later", exact: true }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await expect(rename.getByRole("checkbox", { name: "Let the model name it" })).toBeChecked();
+  await expect(rename.getByLabel("Name", { exact: true })).toHaveValue("later");
+  await expect(rename.getByRole("button", { name: "Rename", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(rename).toBeHidden();
+  await expect(page.locator(".topbar-thread")).toHaveText(/^Now Answer \d+: later$/);
   await finish();
 });
 

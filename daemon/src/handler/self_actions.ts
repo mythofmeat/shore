@@ -20,7 +20,7 @@ export interface SelfActionDeps {
   registry: CharacterRegistry;
   dataDir: string;
   emitEvent?: ((message: ServerMessage) => void) | undefined;
-  nameThread?: ((character: string, thread: string, text: string) => void) | undefined;
+  nameThread?: ((character: string, thread: string, messages: readonly Message[]) => void) | undefined;
   now?: () => number;
   zone?: () => string;
 }
@@ -69,7 +69,7 @@ export function selfActions(deps: SelfActionDeps, character: string, from: strin
         await engine.appendMessage(message);
       });
       if (deps.emitEvent !== undefined) emitNewMessageEvent(deps.emitEvent, character, "assistant_reply", engine.currentRevision(), message, id);
-      if (label === undefined) deps.nameThread?.(character, id, request.text);
+      if (label === undefined) deps.nameThread?.(character, id, [message]);
       deps.emitEvent?.({ type: "threads_changed", character, thread: id });
       return { thread: required(created.threads.find((record) => record.id === id)), project: project?.name };
     },

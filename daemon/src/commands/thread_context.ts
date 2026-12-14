@@ -31,6 +31,7 @@ export function threadContext(
   }
   return {
     registry,
+    ...(deps.titles === undefined ? {} : { titles: deps.titles }),
     character: engine.characterName,
     current: engine.thread,
     ...(signal === undefined ? {} : { signal }),

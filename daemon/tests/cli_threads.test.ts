@@ -111,6 +111,9 @@ describe("changing a thread", () => {
     const back = answering(() => LISTING);
     await back.run(["thread", "set", "old", "--label", "L", "--no-archive"]);
     expect(back.calls.map((call) => call.name)).toEqual(["unarchive_thread", "thread_label"]);
+    const asked = answering(() => LISTING);
+    expect((await asked.run(["thread", "set", "old", "--auto-label", "--pin"])).code).toBe(0);
+    expect(asked.calls.map((call) => [call.name, call.body])).toEqual([["thread_label", { name: "old", auto: true }], ["thread_pin", { name: "old", pinned: true }]]);
   });
 
   test("nothing to change, or a change and its opposite, is refused before anything is sent", async () => {
@@ -120,6 +123,8 @@ describe("changing a thread", () => {
       const both = await daemon.run(["thread", "set", "main", `--${on}`, ...(value === "" ? [] : ["x"]), `--${off}`]);
       expect([on, both.code, both.stderr.split("\n")[0]]).toEqual([on, 2, `error: the argument '--${on}${value}' cannot be used with '--${off}'`]);
     }
+    const labelled = await daemon.run(["thread", "set", "main", "--label", "x", "--auto-label"]);
+    expect([labelled.code, labelled.stderr]).toEqual([1, "error: give --label or --auto-label, not both\n"]);
     expect(daemon.calls).toEqual([]);
   });
 });

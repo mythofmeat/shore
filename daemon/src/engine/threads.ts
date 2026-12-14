@@ -611,6 +611,19 @@ export async function setAutoLabel(
   return next;
 }
 
+export async function setModelLabel(
+  data: string,
+  character: string,
+  id: string,
+  label: string,
+  now: string,
+): Promise<ThreadsIndex> {
+  const index = await ensureThreads(data, character, now);
+  const next = replaceThread(index, { ...requireThread(index, character, id), label, auto_label: true });
+  await writeThreadsIndex(data, character, next);
+  return next;
+}
+
 export async function setThreadModel(
   data: string,
   character: string,

@@ -329,8 +329,6 @@ async function runGenerationCore(
       ...arrival.annotations,
       ...(autonomous ? { origin: "autonomous" as const } : {}),
     });
-    const named = deps.registry.listThreads(charName).find((record) => record.id === engine.thread);
-    if (!regen && awaitsAutoLabel(named)) deps.threadTitles?.name(charName, engine.thread, named?.wake?.note ?? params.body.text);
     if (arrival.cold) {
       try {
         await deps.compaction.applyDeferredEdits(characterDataDir(deps.dataDir, charName), workspace, engine.thread);
@@ -475,6 +473,8 @@ async function runGenerationCore(
     throw error;
   }
   await settleWorkspace();
+  const named = deps.registry.listThreads(charName).find((record) => record.id === engine.thread);
+  if (awaitsAutoLabel(named)) deps.threadTitles?.name(charName, engine.thread, engine.messages(), named?.wake?.note);
 
   const compaction = config.app.compaction;
   const active = engine.messages();

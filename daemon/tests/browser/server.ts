@@ -172,9 +172,11 @@ const provider: SidecarProvider = {
       return;
     }
     const titling = request.context?.call_type === "label" && question.includes("Write a title for the thread");
-    const first = request.messages.findLast((message) => message.role === "user")?.content.find((block) => block.type === "text");
-    const title = question.includes("lighthouse photos") ? "“Sorting the lighthouse photos.”" : first?.type === "text" ? first.text : "";
-    const text = titling ? title : `Answer ${String(generation)}: ${question}`;
+    const conversation = request.messages.findLast((message) => message.role === "user")?.content.find((block) => block.type === "text");
+    const lines = (conversation?.type === "text" ? conversation.text : "").split("\n").map((line) => line.slice(line.indexOf(": ") + 2));
+    const latest = question.includes("asked for a new one");
+    const title = question.includes("lighthouse photos") ? "Sorting the lighthouse photos." : latest ? `Now ${lines.at(-1) ?? ""}` : lines[0] ?? "";
+    const text = titling ? JSON.stringify({ title }) : `Answer ${String(generation)}: ${question}`;
     yield { type: "text", text };
     yield { type: "done", content: text, finish_reason: "end_turn", usage: { input_tokens: 4, output_tokens: 2, cache_read_tokens: 0, cache_creation_tokens: 0 }, timing: { total_ms: 1, time_to_first_token_ms: 1 } };
   },

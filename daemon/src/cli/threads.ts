@@ -180,7 +180,9 @@ function threadChanges(invocation: Invocation): Change[] {
   const changes: Change[] = [];
   if (flag(invocation, "no-archive")) changes.push(change("unarchive_thread", { name }));
   const label = cleared(invocation, "label");
+  if (label !== undefined && flag(invocation, "auto-label")) throw new Error("give --label or --auto-label, not both");
   if (label !== undefined) changes.push(change("thread_label", { name, label }));
+  if (flag(invocation, "auto-label")) changes.push(change("thread_label", { name, auto: true }));
   const project = cleared(invocation, "project");
   if (project !== undefined) changes.push(change("thread_project", { name, project }));
   const pinned = switched(invocation, "pin");
@@ -238,10 +240,11 @@ export const THREADS: CommandSpec = {
       name: "set",
       about: "Change a thread's label, project, model, or whether it is pinned or archived",
       more: "Give as many changes as you like.",
-      examples: ["shore thread set side --label 'Side quests' --pin", "shore thread set garden --project garden", "shore thread set old --archive"],
+      examples: ["shore thread set side --label 'Side quests' --pin", "shore thread set side --auto-label", "shore thread set garden --project garden", "shore thread set old --archive"],
       args: [THREAD],
       options: [
         ...clearable(LABEL, "Clear the label"),
+        { long: "auto-label", help: "Have the thread's chat model name it from its latest messages" },
         ...clearable(PROJECT, "Take it out of its project"),
         ...toggle("pin", "Keep it at the top of the thread list", "Stop keeping it there"),
         ...clearable(MODEL, "Go back to the character's chat model"),

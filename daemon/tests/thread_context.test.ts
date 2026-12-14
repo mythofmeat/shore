@@ -33,6 +33,8 @@ test("a thread command without a character registry is refused, and one with a r
   const request = new AbortController();
   expect(threadContext(deps, engine, request.signal).signal).toBe(request.signal);
   expect("signal" in threadContext(deps, engine)).toBe(false);
+  const titles = { rename: () => Promise.reject(new Error("unused")) };
+  expect([threadContext({ ...deps, titles }, engine).titles, "titles" in threadContext(deps, engine)], "a namer goes with the context only when the daemon has one").toEqual([titles, false]);
 });
 
 test("work that waits for a snapshot is not started once its request is cancelled, and otherwise runs through the snapshot", async () => {

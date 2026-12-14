@@ -530,7 +530,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   }, async (context, args) => threadHome(await threadListingContext(context.deps, engineOf(context), context.session), args)),
   thread_label: register("thread_label", {
     ...threadPresentation, label: "Label thread", effects: ["history_write"],
-    fields: { name: threadName, label: { label: "Label", hint: "Leave empty to clear" } },
+    fields: { name: threadName, label: { label: "Label", hint: "Leave empty to clear" }, auto: { label: "Let the model name it", hint: "The thread's chat model names it from its latest turns, in place of a label" } },
   }, async (context, args) => threadLabel(await threadListingContext(context.deps, engineOf(context), context.session), args)),
   thread_prompt: register("thread_prompt", {
     ...threadPresentation, label: "Show thread prompt", fields: { name: threadName },

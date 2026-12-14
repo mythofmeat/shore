@@ -1,6 +1,7 @@
 import { resolveDisplayName } from "../config/app.ts";
 import type { LoadedConfig } from "../config/loader.ts";
-import { shortReplyCall } from "../memory/compaction/label.ts";
+import type { Message } from "../engine/types.ts";
+import { conversationLines, lineSize, shortReplyCall, spokenText } from "../memory/compaction/label.ts";
 import type { ResolvedModel } from "../llm/request.ts";
 import type { GenerateResponse, SidecarRequest } from "../llm/types.ts";
 import { shoreLog } from "../log.ts";
@@ -8,7 +9,9 @@ import { Texts } from "../texts/texts.ts";
 
 export const TITLE_CHARS = 60;
 
-const TITLE_MESSAGE_BYTES = 2_000;
+const TITLE_MESSAGE_BYTES = 1_000;
+
+const TITLE_CONVERSATION_BYTES = 3_000;
 
 const FALLBACK_WORDS = 6;
 
@@ -16,11 +19,22 @@ const CUT = "…";
 
 const WRAPPING = /^["'“”‘’«»*_`#\s]+|["'“”‘’«»*_`.。\s]+$/gu;
 
+const QUOTED_TITLE = /"title"\s*:\s*("(?:[^"\\]|\\.)*")/u;
+
+export type TitleFrom = "start" | "latest";
+
 export interface ThreadTitleDeps {
   config: (character: string) => LoadedConfig;
   generate: (request: SidecarRequest, model: ResolvedModel, character: string) => Promise<GenerateResponse>;
   label: (character: string, thread: string, label: string) => Promise<void>;
   env?: NodeJS.ProcessEnv | undefined;
+}
+
+export class UnnamedThread extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UnnamedThread";
+  }
 }
 
 function shortened(text: string, room: number): string {
@@ -31,10 +45,20 @@ function shortened(text: string, room: number): string {
   return `${kept.join("").trimEnd()}${CUT}`;
 }
 
+function jsonTitle(reply: string): string | undefined {
+  const quoted = QUOTED_TITLE.exec(reply)?.[1];
+  if (quoted === undefined) return undefined;
+  try {
+    return JSON.parse(quoted) as string;
+  } catch {
+    return undefined;
+  }
+}
+
 export function titleFromReply(reply: string): string | undefined {
-  const line = reply.split("\n").map((each) => each.trim()).find((each) => each !== "");
+  const line = jsonTitle(reply) ?? reply.split("\n").map((each) => each.trim()).find((each) => each !== "");
   if (line === undefined) return undefined;
-  const bare = line.replace(/^title\s*:/iu, "").replace(WRAPPING, "");
+  const bare = line.replace(/\s+/gu, " ").replace(/^\s*title\s*:/iu, "").replace(WRAPPING, "");
   return bare === "" ? undefined : shortened(bare, TITLE_CHARS);
 }
 
@@ -46,25 +70,32 @@ export function titleFromWords(text: string): string | undefined {
   return words.length > FALLBACK_WORDS && !title.endsWith(CUT) ? `${title}${CUT}` : title;
 }
 
-function messageCut(text: string): { text: string; cut: boolean } {
-  if (Buffer.byteLength(text, "utf8") <= TITLE_MESSAGE_BYTES) return { text, cut: false };
-  let room = TITLE_MESSAGE_BYTES;
+export function titleConversation(messages: readonly Message[], names: { char: string; user: string }, from: TitleFrom): { text: string; cut: boolean } {
+  const { lines, cut } = conversationLines(messages, names, TITLE_MESSAGE_BYTES);
   const kept: string[] = [];
-  for (const char of text) {
-    room -= Buffer.byteLength(char, "utf8");
+  let room = TITLE_CONVERSATION_BYTES;
+  for (const line of from === "start" ? lines : [...lines].reverse()) {
+    room -= lineSize(line);
     if (room < 0) break;
-    kept.push(char);
+    kept.push(line);
   }
-  return { text: `${kept.join("").trimEnd()}${CUT}`, cut: true };
+  if (from === "latest") kept.reverse();
+  return { text: kept.join("\n"), cut: cut || kept.length < lines.length };
 }
 
-export async function askThreadTitle(deps: ThreadTitleDeps, character: string, thread: string, text: string): Promise<string | undefined> {
+export async function askThreadTitle(deps: ThreadTitleDeps, character: string, thread: string, messages: readonly Message[], from: TitleFrom): Promise<string | undefined> {
   const effective = deps.config(character);
-  const message = messageCut(text.trim());
-  const prompt = Texts.of(effective).always("thread_title", { char: character, user: resolveDisplayName(effective.app.chat), cut: message.cut ? "yes" : undefined }).trim();
-  const { request, model } = await shortReplyCall(character, thread, effective, [{ type: "text", text: message.text }, { type: "text", text: prompt }], deps.env);
+  const names = { char: character, user: resolveDisplayName(effective.app.chat) };
+  const conversation = titleConversation(messages, names, from);
+  if (conversation.text === "") return undefined;
+  const prompt = Texts.of(effective).always("thread_title", { ...names, cut: conversation.cut ? "yes" : undefined, latest: from === "latest" ? "yes" : undefined }).trim();
+  const { request, model } = await shortReplyCall(character, thread, effective, [{ type: "text", text: conversation.text }, { type: "text", text: prompt }], deps.env);
   const reply = await deps.generate(request, model, character);
   return reply.finish_reason === "refusal" ? undefined : titleFromReply(reply.content);
+}
+
+function firstSpoken(messages: readonly Message[]): string {
+  return messages.map(spokenText).find((text) => text.trim() !== "") ?? "";
 }
 
 export class ThreadTitles {
@@ -76,26 +107,33 @@ export class ThreadTitles {
     this.#deps = deps;
   }
 
-  name(character: string, thread: string, text: string): void {
+  name(character: string, thread: string, messages: readonly Message[], fallback?: string): void {
     const key = `${character}\u0000${thread}`;
-    if (text.trim() === "" || this.#running.has(key)) return;
+    if (this.#running.has(key)) return;
     this.#running.add(key);
-    const naming = this.#name(character, thread, text)
+    const naming = this.#name(character, thread, messages, fallback)
       .catch((error: unknown) => { shoreLog.warn(`shore: thread ${thread} of ${character} was left unnamed: ${String(error)}`); })
       .finally(() => { this.#running.delete(key); });
     this.#pending = Promise.all([this.#pending, naming]);
   }
 
-  async #name(character: string, thread: string, text: string): Promise<void> {
+  async #name(character: string, thread: string, messages: readonly Message[], fallback: string | undefined): Promise<void> {
     const deps = this.#deps();
     let title: string | undefined;
     try {
-      title = await askThreadTitle(deps, character, thread, text);
+      title = await askThreadTitle(deps, character, thread, messages, "start");
     } catch (error) {
       shoreLog.warn(`shore: the model gave no title for thread ${thread} of ${character}, so its first words name it: ${String(error)}`);
     }
-    const label = title ?? titleFromWords(text);
+    const label = title ?? titleFromWords(fallback ?? firstSpoken(messages));
     if (label !== undefined) await deps.label(character, thread, label);
+  }
+
+  async rename(character: string, thread: string, messages: readonly Message[]): Promise<string> {
+    if (firstSpoken(messages) === "") throw new UnnamedThread("There's nothing in this thread to name it from yet.");
+    const title = await askThreadTitle(this.#deps(), character, thread, messages, "latest");
+    if (title === undefined) throw new UnnamedThread("The model gave no name. Try again, or type one.");
+    return title;
   }
 
   async settled(): Promise<void> {

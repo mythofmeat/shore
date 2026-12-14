@@ -49,25 +49,33 @@ function shortenLabel(chars: readonly string[]): string {
   return `${words.join("").trimEnd()}${CUT}`;
 }
 
-export function labelConversation(messages: readonly Message[], names: { char: string; user: string }): { text: string; cut: boolean } {
+export function spokenText(message: Message): string {
+  return message.role === "system" || (message.role === "user" && message.origin === "autonomous") ? "" : deriveContentFromBlocks(message.content_blocks, false);
+}
+
+export function conversationLines(messages: readonly Message[], names: { char: string; user: string }, messageBytes: number): { lines: string[]; cut: boolean } {
   let cut = false;
   const lines = messages.flatMap((message) => {
-    if (message.role === "system" || (message.role === "user" && message.origin === "autonomous")) return [];
-    const text = deriveContentFromBlocks(message.content_blocks, false);
+    const text = spokenText(message);
     if (text === "") return [];
-    const shown = cutMessage(text);
+    const shown = cutMessage(text, messageBytes);
     if (shown !== text) cut = true;
     return [`${message.role === "user" ? names.user : names.char}: ${shown}`];
   });
+  return { lines, cut };
+}
+
+export function labelConversation(messages: readonly Message[], names: { char: string; user: string }): { text: string; cut: boolean } {
+  const { lines, cut } = conversationLines(messages, names, LABEL_MESSAGE_BYTES);
   if (lines.reduce((total, line) => total + lineSize(line), 0) <= LABEL_CONVERSATION_BYTES) return { text: lines.join("\n"), cut };
   return { text: cutMiddle(lines).join("\n"), cut: true };
 }
 
-const lineSize = (line: string): number => bytes(line) + 1;
+export const lineSize = (line: string): number => bytes(line) + 1;
 
-function cutMessage(text: string): string {
-  if (bytes(text) <= LABEL_MESSAGE_BYTES) return text;
-  let room = LABEL_MESSAGE_BYTES;
+function cutMessage(text: string, most: number): string {
+  if (bytes(text) <= most) return text;
+  let room = most;
   const kept: string[] = [];
   for (const char of text) {
     room -= bytes(char);
