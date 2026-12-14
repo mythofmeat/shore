@@ -190,3 +190,25 @@ test("a provider that is no harness runs Shore's own bash, so its system prompt 
   expect(sent.system?.map((block) => block.label)).not.toContain("shell");
   expect(sent.tools?.find((tool) => tool.name === "bash")).not.toHaveProperty("shell");
 });
+
+test("a character with tools, on a model that only summarizes text written before a tool call, is told last of all to put what the user should read after its last one", async () => {
+  const note = { label: "text_before_tools", text: required(new Texts().render("text_before_tools", { user: "eve" })) };
+  const labels = async (modelId: string, enabled: string[], tune: (app: AppConfig, model: Record<string, unknown>) => void = () => {}) => {
+    const { request } = await world(undefined, (app, model) => {
+      model["modelId"] = modelId;
+      app.tools.enabled = enabled;
+      tune(app, model);
+    });
+    return (await request([said("hello")])).system ?? [];
+  };
+  expect(note.text).toContain("may not reach eve");
+  expect((await labels("claude-fable-5-2", ["read"])).at(-1)).toEqual(note);
+  const harness = await labels("claude-opus-5-5", ["bash"], (_, model) => { model["sdk"] = "claude_agent"; });
+  expect(harness.slice(-2).map((block) => block.label)).toEqual(["shell", "text_before_tools"]);
+  expect(harness.at(-1)).toEqual(note);
+
+  expect(await labels("claude-opus-5", ["read"])).not.toContainEqual(note);
+  expect(await labels("claude-fable-5-2", [])).not.toContainEqual(note);
+  const off = await labels("claude-fable-5-2", ["read"], (app) => { app.texts = { text_before_tools: false }; });
+  expect(off.map((block) => block.label)).not.toContain("text_before_tools");
+});

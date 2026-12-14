@@ -28,6 +28,7 @@ import {
 } from "../memory/deferred_edits.ts";
 import type { CharacterWorkspace } from "../tools/character_workspace.ts";
 import { buildRequestWithProviderKeys, type BuiltRequest } from "../llm/request.ts";
+import { summarizesTextBeforeTools } from "../llm/claude_version.ts";
 import { imageTierForModel } from "../llm/image_tokens.ts";
 import { isHarness } from "../llm/harness.ts";
 import type { Sdk, SystemBlock, ToolDefinition, WireMessage } from "../llm/types.ts";
@@ -195,7 +196,14 @@ export async function prepareChatContext(
   const shell = isHarness(resolved.sdk) && toolEnabled(config.app.tools, "bash")
     ? shellText(texts, { user: displayName, char: character })
     : undefined;
-  const system = shell === undefined ? built : [...built, { text: shell, label: "shell" }];
+  const beforeTools = toolsAvailable && summarizesTextBeforeTools(resolved.modelId)
+    ? texts.render("text_before_tools", { user: displayName })
+    : undefined;
+  const system = [
+    ...built,
+    ...(shell === undefined ? [] : [{ text: shell, label: "shell" }]),
+    ...(beforeTools === undefined ? [] : [{ text: beforeTools, label: "text_before_tools" }]),
+  ];
 
   const toolDefs = toolsAvailable
     ? assembleToolSurface(

@@ -10,6 +10,7 @@ import engine__overview_project from "../../prompts/engine/overview_project.md" 
 import engine__overview_alarm from "../../prompts/engine/overview_alarm.md" with { type: "text" };
 import engine__overview_more from "../../prompts/engine/overview_more.md" with { type: "text" };
 import engine__thread_title from "../../prompts/engine/thread_title.md" with { type: "text" };
+import engine__text_before_tools from "../../prompts/engine/text_before_tools.md" with { type: "text" };
 import engine__project from "../../prompts/engine/project.md" with { type: "text" };
 import engine__alarm_wake from "../../prompts/engine/alarm_wake.md" with { type: "text" };
 import memory__compaction__label from "../../prompts/memory/compaction/label.md" with { type: "text" };
@@ -347,6 +348,7 @@ export const SYSTEM_TEXTS: readonly TextSpec[] = [
   text("pinned_command", engine__pinned_command, "A command in a project's files, in the project part.", { command: "the command", output: "what it printed, once it has run" }),
   text("pin_left_out", engine__pin_left_out, "In place of a project file that doesn't fit in what a project's files can take together.", { limit: "how much they can take, like 128 KB", path: "the file, when it is a file rather than a command" }),
   text("pin_cut", engine__pin_cut, "After the part of a project file that fits, when the rest doesn't.", { limit: "how much a project's files can take, like 128 KB", path: "the file, when it is a file rather than a command" }),
+  text("text_before_tools", engine__text_before_tools, "At the end of the system prompt, for a character with tools on a Claude model that gives Shore only a summary of longer text written before a tool call: Fable 5 and later, Mythos 5.1 and later, and Opus and Sonnet 5.5 and later.", { user: "the user's name" }),
 ];
 
 export const OTHER_TEXTS: readonly TextSpec[] = [
@@ -546,7 +548,7 @@ export const PIN_TEXTS: readonly TextSpec[] = [
 ];
 
 export const MISC_TOOL_TEXTS: readonly TextSpec[] = [
-  must("shell", tools__bash__shell, "What a character's shell has from Shore: its chat logs and the shore self commands. It follows bash's description, and under claude_agent and agy ends the system prompt.", { user: "the user's name", char: "the character's name" }),
+  must("shell", tools__bash__shell, "What a character's shell has from Shore: its chat logs and the shore self commands. It follows bash's description, and under claude_agent and agy goes at the end of the system prompt.", { user: "the user's name", char: "the character's name" }),
   must("bash_command_form", t__tools__answers__bash_command_form, "bash's error for a command that is blank or has a NUL byte in it."),
   must("bash_workdir_form", t__tools__answers__bash_workdir_form, "bash's error for a workdir with a NUL byte in it."),
   must("bash_not_run", t__tools__answers__bash_not_run, "bash's error when the command couldn't be started.", { workdir: "where it was to run", error: "why" }),
