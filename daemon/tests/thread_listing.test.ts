@@ -59,6 +59,8 @@ test("every character's threads come in one listing, each with its unread replie
 test("the open thread's context use says how far it is from its next compaction or trim, in the trigger's own terms", async () => {
   await withCharacter(async ({ runtime, command, say, workspace, data }) => {
     const use = async (thread = "main") => (await command("context_use", {}, thread) as unknown as { data: ThreadContextUse }).data;
+    expect((await use()).mode, "a new character's first thread compacts only when asked").toBe("trim");
+    await command("thread_compaction", { name: "main", compaction: true });
     const fresh = await use();
     expect(fresh).toMatchObject({ thread: "main", mode: "compaction", turns: 0, min_turns: 2, max_turns: 6, max_context_tokens: 9000, message_tokens: 0 });
     expect(fresh).not.toHaveProperty("context_tokens");
@@ -90,6 +92,7 @@ test("the open thread's context use says how far it is from its next compaction 
     app.compaction.max_context_tokens = 9000;
   });
   await withCharacter(async ({ command }) => {
+    await command("thread_compaction", { name: "main", compaction: true });
     expect((await command("context_use", {}) as unknown as { data: ThreadContextUse }).data.mode).toBe("off");
   });
 });

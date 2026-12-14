@@ -53,7 +53,6 @@ export function selfActions(deps: SelfActionDeps, character: string, from: strin
       const created = await registry.createThread(character, id, {
         ...(label === undefined ? { auto_label: true as const } : { label }),
         created_by: "character",
-        compaction: true,
         ...(project === undefined ? {} : { project: project.id }),
       });
       const engine = await registry.getOrCreate(character, id);

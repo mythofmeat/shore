@@ -111,7 +111,7 @@ export function defaultThreadsIndex(now: string): ThreadsIndex {
   return {
     version: 1,
     home: MAIN_THREAD,
-    threads: [{ id: MAIN_THREAD, created_at: now, compaction: true }],
+    threads: [{ id: MAIN_THREAD, created_at: now, compaction: false }],
   };
 }
 

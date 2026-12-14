@@ -316,6 +316,12 @@ test("the context chip sits in the top bar without widening it, at the largest t
   await signIn(page);
   await createCharacter(page, "petrel");
   await send(page, "hello there");
+  await page.getByRole("button", { name: "Thread options" }).click();
+  await page.getByRole("menuitem", { name: "Thread settings…" }).click();
+  const settings = page.getByRole("dialog", { name: "Thread settings" });
+  await settings.getByLabel("Compact older turns").selectOption("compact");
+  await settings.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(settings).toBeHidden();
   const chip = page.getByRole("button", { name: /^Context \d+%$/ });
   const dialog = page.getByRole("dialog", { name: "Compact context" });
   const measureDialog = async (where: string, oneLine: boolean) => {

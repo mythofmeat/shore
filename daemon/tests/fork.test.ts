@@ -107,7 +107,7 @@ describe("forking a thread", () => {
     snapshot(root, "the soul the source saw");
     const index = await readThreadsIndex(root, "ada");
     if (index === undefined) throw new Error("no threads");
-    await writeThreadsIndex(root, "ada", { ...index, threads: index.threads.map((thread) => ({ ...thread, chat_model: "anthropic:claude-x", reasoning_effort: "high" })) });
+    await writeThreadsIndex(root, "ada", { ...index, threads: index.threads.map((thread) => ({ ...thread, chat_model: "anthropic:claude-x", reasoning_effort: "high", compaction: true })) });
     const result = await forkThread(root, "ada", "main", "spin", { now: () => NOW, newForkId: () => "fk_test" });
     expect(await loadActivePromptFile(characterDataDir(root, "ada"), "SOUL.md", "spin")).toBe("the soul the source saw");
     expect(result.child).toStrictEqual({
@@ -157,7 +157,7 @@ describe("forking a thread", () => {
     await writeThreadsIndex(root, "ada", { ...index, threads: earlier });
     const spin = (await readThreadsIndex(root, "ada"))?.threads.find((thread) => thread.id === "spin");
     expect(spin?.forked_from).toStrictEqual({ fork_id: "fk_test", source: "main", created_at: NOW, turns: 1 });
-    expect((await readThreadsIndex(root, "ada"))?.threads.find((thread) => thread.id === "main")).toStrictEqual({ id: "main", created_at: NOW, compaction: true });
+    expect((await readThreadsIndex(root, "ada"))?.threads.find((thread) => thread.id === "main")).toStrictEqual({ id: "main", created_at: NOW, compaction: false });
   });
 
   test("forks of different threads of one character run one at a time, so each lands in the index", async () => {
