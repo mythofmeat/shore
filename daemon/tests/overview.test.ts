@@ -177,6 +177,24 @@ When an alarm wakes you, you're in a new thread of your own, in the alarm's proj
     expect(text).toContain(`\nAlarms\n- #1 Thursday 2026-11-19 · 9:00 AM: ${"a".repeat(88)}…\n- #2 Thursday 2026-11-19 · 9:00 AM: ${"y".repeat(90)}\n- #3 Thursday 2026-11-19 · 9:00 AM: ${"🌱".repeat(89)}…\n- and 1 more\n`);
   });
 
+  test("says under an alarm when its check last failed and why, on one line of ninety characters, and nothing under one whose check works", async () => {
+    const data = await world([thread("main", "09-01")], [], [
+      alarm(1, "2026-11-19T09:00:00.000Z", "Backups", { every: "1h", check: "backup --late", failed: { at: "2026-11-18T14:00:00.000Z", text: "exited with status 3: disk\n  full" } }),
+      alarm(2, "2026-11-19T10:00:00.000Z", "Index", { every: "1d", check: "index --stale", failed: { at: "2026-11-18T10:00:00.000Z", text: "z".repeat(91) } }),
+      alarm(3, "2026-11-19T11:00:00.000Z", "Beans", { every: "1d", check: "true" }),
+    ]);
+    const overview = await overviewOf(data, "ada", "main", NOW);
+    expect(overview.alarms.map((each) => each.failed?.at)).toEqual(["2026-11-18T14:00:00.000Z", "2026-11-18T10:00:00.000Z", undefined]);
+    expect(render(overview)).toContain([
+      "- #1 Thursday 2026-11-19 · 9:00 AM, every 1h: Backups",
+      "  Check failed Wednesday 2026-11-18 · 2:00 PM: exited with status 3: disk full",
+      "- #2 Thursday 2026-11-19 · 10:00 AM, every 1d: Index",
+      `  Check failed Wednesday 2026-11-18 · 10:00 AM: ${"z".repeat(89)}…`,
+      "- #3 Thursday 2026-11-19 · 11:00 AM, every 1d: Beans",
+      "",
+    ].join("\n"));
+  });
+
   test("is nothing when its text is switched off", () => {
     expect(renderOverview(Texts.from({ overview: null }), empty, "Mara", "UTC")).toBeUndefined();
   });

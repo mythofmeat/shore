@@ -333,7 +333,7 @@ export const SYSTEM_TEXTS: readonly TextSpec[] = [
   }),
   text("overview_thread", engine__overview_thread, "A thread in the overview.", { thread: "its id", label: "its label, when it has one", project: "its project, when it is in one", when: `when it was last active: ${WHEN}` }),
   text("overview_project", engine__overview_project, "A project in the overview.", { name: "its name", folder: "the folder it is in, when it is in one", count: "how many threads are in it", one: "set when that is one", newest: "its newest thread's label", when: `when that thread was last active: ${WHEN}` }),
-  text("overview_alarm", engine__overview_alarm, "An alarm in the overview.", { id: "its number", when: `when it goes off next: ${WHEN}`, every: "how often it repeats, like 1d or 2h, when it does", project: "its project, when it has one", note: "its note, on one line and cut short" }),
+  text("overview_alarm", engine__overview_alarm, "An alarm in the overview.", { id: "its number", when: `when it goes off next: ${WHEN}`, every: "how often it repeats, like 1d or 2h, when it does", project: "its project, when it has one", note: "its note, on one line and cut short", failed: "why its check failed last time, on one line and cut short, when it did", failed_at: `when that was: ${WHEN}` }),
   text("overview_more", engine__overview_more, "After the overview's threads or alarms, when there are more than it lists.", { count: "how many more" }),
   must("alarm_wake", engine__alarm_wake, "The message that opens the thread an alarm wakes the character in.", {
     id: "the alarm's number",

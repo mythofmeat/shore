@@ -1,6 +1,10 @@
 import { afterAll, afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
 
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
 import { writeAlarms } from "../src/engine/alarms.ts";
+import { systemToText } from "../src/llm/types.ts";
 import { shoreLog } from "../src/log.ts";
 import { NotificationService } from "../src/notifications.ts";
 import { restoreTestEnv } from "./support/env.ts";
@@ -72,5 +76,27 @@ test("each thread a repeating alarm starts is named from what the character wrot
       warned.mockRestore();
       notified.mockRestore();
     }
+  });
+});
+
+test("a check that fails is in the prompt of the next thread the character is in, until a run of it works", async () => {
+  await withCharacter(async ({ runtime, data, script, say, workspace }) => {
+    await runtime.registry.createThread("ada", "after", {});
+    await runtime.registry.createThread("ada", "later", {});
+    writeAlarms(data, "ada", { version: 1, next_id: 2, alarms: [{ id: 1, at: new Date(T0 - 60_000).toISOString(), every: "1h", note: "Look after the jobs", check: "test -e fixed || { echo broken on purpose >&2; exit 3; }", created_at: new Date(T0 - 3_600_000).toISOString(), created_by: "character" }] });
+    const alarmLines = async (thread: string): Promise<string[]> => {
+      await say("hello", thread);
+      const lines = systemToText(script.replies.at(-1)?.system).split("\n");
+      const first = lines.findIndex((line) => line.startsWith("- #1 "));
+      return lines.slice(first, first + 2).map((line) => line.replace(/\w+ \d{4}-\d\d-\d\d · \d+:\d\d [AP]M/u, "<when>"));
+    };
+    await runtime.alarms.ring("ada", T0);
+    expect(script.wakes).toEqual([]);
+    const [alarm, failure] = await alarmLines("after");
+    expect(alarm).toBe("- #1 <when>, every 1h: Look after the jobs");
+    expect(failure).toMatch(/^ {2}Check failed <when>: .*exited with status 3: broken on purpose$/u);
+    await writeFile(join(workspace, "fixed"), "");
+    await runtime.alarms.ring("ada", T0 + 3_600_000);
+    expect(await alarmLines("later")).toEqual(["- #1 <when>, every 1h: Look after the jobs", ""]);
   });
 });

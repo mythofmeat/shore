@@ -1,6 +1,6 @@
 import { characterDataDir } from "../config/dirs.ts";
 import type { Texts } from "../texts/texts.ts";
-import { readAlarms, upcoming } from "./alarms.ts";
+import { readAlarms, upcoming, type AlarmFailure } from "./alarms.ts";
 import { formatWallClock } from "./wall_clock.ts";
 import { readProjects, type ProjectRecord } from "./projects.ts";
 import { readThreadsIndexIn, threadActivityNow, type ThreadRecord } from "./threads.ts";
@@ -9,7 +9,7 @@ export const OVERVIEW_THREADS = 15;
 
 export const OVERVIEW_ALARMS = 12;
 
-const NOTE_CHARS = 90;
+const LINE_CHARS = 90;
 
 export interface OverviewThread {
   id: string;
@@ -32,6 +32,7 @@ export interface OverviewAlarm {
   every?: string;
   project?: string;
   note: string;
+  failed?: AlarmFailure;
 }
 
 export interface OverviewHere {
@@ -108,6 +109,7 @@ export async function overviewOf(data: string, character: string, thread: string
       ...(alarm.every === undefined ? {} : { every: alarm.every }),
       ...(project === undefined ? {} : { project }),
       note: alarm.note,
+      ...(alarm.failed === undefined ? {} : { failed: alarm.failed }),
     };
   });
   return {
@@ -136,7 +138,7 @@ function when(texts: Texts, iso: string | undefined, timeZone: string): string |
 function oneLine(text: string): string {
   const flat = text.replace(/\s+/g, " ").trim();
   const chars = Array.from(flat);
-  return chars.length <= NOTE_CHARS ? flat : `${chars.slice(0, NOTE_CHARS - 1).join("").trimEnd()}…`;
+  return chars.length <= LINE_CHARS ? flat : `${chars.slice(0, LINE_CHARS - 1).join("").trimEnd()}…`;
 }
 
 function threadRow(texts: Texts, thread: OverviewThread, timeZone: string): string | undefined {
@@ -172,6 +174,8 @@ export function renderOverview(texts: Texts, overview: Overview, user: string, t
       every: alarm.every,
       project: alarm.project,
       note: oneLine(alarm.note),
+      failed: alarm.failed === undefined ? undefined : oneLine(alarm.failed.text),
+      failed_at: when(texts, alarm.failed?.at, timeZone),
     })), more(overview.more_alarms)]),
   })?.trim();
 }
