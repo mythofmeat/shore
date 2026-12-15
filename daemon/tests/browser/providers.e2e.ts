@@ -31,11 +31,11 @@ test("a key typed into the Providers page is checked first, never shown again, a
   await card.getByRole("button", { name: "Add key", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Add API key to fixture" });
   await dialog.getByLabel("Name").fill("spare");
-  await dialog.getByLabel("API key").fill("a-key-the-fixture-turns-away");
+  await dialog.getByLabel("API key", { exact: true }).fill("a-key-the-fixture-turns-away");
   await dialog.getByRole("button", { name: "Add key", exact: true }).click();
   await expect(dialog.getByRole("alert")).toContainText("rejected: HTTP 401");
 
-  await dialog.getByLabel("API key").fill("private-discovery-fixture-key");
+  await dialog.getByLabel("API key", { exact: true }).fill("private-discovery-fixture-key");
   await dialog.getByRole("button", { name: "Add key", exact: true }).click();
   await expect(dialog).toBeHidden();
   const row = card.locator("li.credential", { hasText: "spare" });
