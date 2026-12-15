@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -11,8 +11,10 @@ import type { Message } from "../src/engine/types.ts";
 import { FullThreadError, refuseWhenFull, roomLeft, threadRoom, type ThreadRoomParams } from "../src/handler/thread_room.ts";
 import type { TurnBody } from "../src/handler/turn.ts";
 import { imageTierForModel } from "../src/llm/image_tokens.ts";
+import { initializeDatabase } from "../src/storage/database.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
 import { outcomeOf } from "./support/outcome.ts";
+import { writePromptSnapshotFile } from "./support/storage.ts";
 import { testTmp } from "./support/tmp.ts";
 
 const NOW = "2026-12-14T10:00:00.000Z";
@@ -97,4 +99,17 @@ test("a thread's handover takes its room from the messages", async () => {
   const after = await threadRoom(at);
   expect(after.messageTokens).toBe(before.messageTokens);
   expect(before.messageBudget - after.messageBudget).toBeGreaterThan(1700);
+});
+
+test("when a thread already has an active prompt snapshot, room measurement uses the snapshot and any supplied prior context", async () => {
+  const at = await thread(TALK);
+  initializeDatabase(at.dataDir);
+  const characterDir = join(at.dataDir, "ada");
+  writePromptSnapshotFile(characterDir, ".snapshot", "1", "main");
+  writePromptSnapshotFile(characterDir, "SOUL.md", "You are Ada.", "main");
+  writeFileSync(join(at.config.dirs.config, "characters", "ada", "workspace", "SOUL.md"), tokens(5000));
+  const fromSnapshot = await threadRoom({ ...at, prior: { archived: false } });
+  const withHandover = await threadRoom({ ...at, prior: { archived: true, handover: tokens(2000) } });
+  expect(fromSnapshot.messageBudget - withHandover.messageBudget).toBeGreaterThan(1700);
+  expect(fromSnapshot.messageBudget).toBeGreaterThan(15_000);
 });

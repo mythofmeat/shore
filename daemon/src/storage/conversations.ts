@@ -84,9 +84,17 @@ export function replaceConversationSuffix(conversation: Conversation, keep: numb
 }
 
 export function updateConversationLine(conversation: Conversation, index: number, line: string): void {
+  updateConversationLines(conversation, [[index, line]]);
+}
+
+export function updateConversationLines(conversation: Conversation, updates: readonly (readonly [number, string])[]): void {
+  if (updates.length === 0) return;
   stored(conversation, (db, character, thread) => db.transaction(() => {
-    const result = db.query("UPDATE conversation_lines SET content = ?1 WHERE character = ?2 AND thread = ?3 AND seq = ?4").run(pack(line), character, thread, index);
-    if (result.changes !== 1) throw new Error(`Missing message row ${character}/${thread}:${String(index)}`);
+    const update = db.query("UPDATE conversation_lines SET content = ?1 WHERE character = ?2 AND thread = ?3 AND seq = ?4");
+    for (const [index, line] of updates) {
+      const result = update.run(pack(line), character, thread, index);
+      if (result.changes !== 1) throw new Error(`Missing message row ${character}/${thread}:${String(index)}`);
+    }
     revise(db, character, thread);
   })());
 }

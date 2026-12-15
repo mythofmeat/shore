@@ -5,11 +5,12 @@ import { estimateHistoryTokens, messageBudgetFor, NEARLY_FULL_FRACTION, threadOp
 import { estimateTokens } from "../engine/tokens.ts";
 import type { Message } from "../engine/types.ts";
 import { imageTierForModel } from "../llm/image_tokens.ts";
+import type { PriorContext } from "../engine/segments.ts";
 import { priorContext } from "../memory/compaction/archive.ts";
 import { canArchiveTurns } from "../memory/compaction/plan.ts";
 import type { ThreadRoomLeft } from "../protocol/operations.ts";
 import { Texts } from "../texts/texts.ts";
-import { previewThreadPrompt } from "./context.ts";
+import { loadThreadSystem } from "./context.ts";
 import type { ErrorCode } from "../protocol/types.ts";
 import type { TurnBody } from "./turn.ts";
 
@@ -29,6 +30,7 @@ export interface ThreadRoomParams {
   resolved: ResolvedModel;
   thread: string;
   messages: readonly Message[];
+  prior?: PriorContext;
 }
 
 export interface ThreadRoom {
@@ -38,8 +40,9 @@ export interface ThreadRoom {
 
 export async function threadRoom(params: ThreadRoomParams): Promise<ThreadRoom> {
   const { character, config, resolved, thread } = params;
-  const { system } = await previewThreadPrompt({ character, characterDataDir: characterDataDir(params.dataDir, character), config, resolved, thread, refreshing: false });
-  const opening = threadOpening(Texts.of(config), priorContext(params.dataDir, character, thread).handover);
+  const system = await loadThreadSystem({ character, characterDataDir: characterDataDir(params.dataDir, character), config, resolved, thread });
+  const prior = params.prior ?? priorContext(params.dataDir, character, thread);
+  const opening = threadOpening(Texts.of(config), prior.handover);
   return {
     messageTokens: estimateHistoryTokens(params.messages, imageTierForModel(resolved.modelId)),
     messageBudget: messageBudgetFor(system, resolved.maxContextTokens, resolved.maxOutputTokens, opening),

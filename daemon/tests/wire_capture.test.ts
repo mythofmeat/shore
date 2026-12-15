@@ -134,6 +134,30 @@ describe("an HTTP exchange made during a call is recorded", () => {
     expect([exchange?.method, exchange?.url, exchange?.request_body]).toEqual(["GET", ENDPOINT, null]);
   });
 
+  test("a streaming request body does not delay upstream fetch dispatch", async () => {
+    let releaseBody: (() => void) | undefined;
+    let upstreamStarted = false;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode("part1-"));
+        releaseBody = () => {
+          controller.enqueue(encoder.encode("part2"));
+          controller.close();
+        };
+      },
+    });
+    const wire = capture(async (request) => {
+      upstreamStarted = true;
+      releaseBody?.();
+      expect(await request.text()).toBe("part1-part2");
+      return new Response("ok");
+    });
+    const response = await inCall(() => fetch(ENDPOINT, { method: "POST", body, duplex: "half" }));
+    expect([upstreamStarted, await response.text()]).toEqual([true, "ok"]);
+    const [exchange] = await recorded(wire);
+    expect(text(exchange?.request_body ?? null)).toBe("part1-part2");
+  });
+
   test("a request body that fails to read is recorded as absent, and the exchange still is", async () => {
     const wire = capture(() => new Response("ok"));
     const body = new ReadableStream({

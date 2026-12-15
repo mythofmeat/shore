@@ -14,6 +14,7 @@ import {
   resetActivePromptSnapshotIfEmpty,
 } from "../src/memory/deferred_edits.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
+import { withStorage } from "../src/storage/store.ts";
 import { readPromptSnapshotFile, writePromptSnapshotFile } from "./support/storage.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
 import { rejectionOf } from "./support/outcome.ts";
@@ -131,5 +132,17 @@ describe("a conversation's prompt snapshot", () => {
     await mkdir(join(workspace, "SOUL.md"));
     const refused = await rejectionOf(ensureActivePromptSnapshot(dir, new CharacterWorkspace(workspace, undefined, ["SOUL.md"])));
     expect(refused).toMatchObject({ code: "EISDIR", message: "EISDIR: illegal operation on a directory, read" });
+  });
+
+  test("makes no database writes when the snapshot is already seeded", async () => {
+    const { dir, workspace } = await character();
+    const listed = new CharacterWorkspace(workspace, undefined, ["SOUL.md"]);
+    await writeFile(join(workspace, "SOUL.md"), "Ada.");
+    await ensureActivePromptSnapshot(dir, listed);
+    const data = join(dir, "..");
+    const changesBefore = withStorage(data, (db) => (db.query("SELECT total_changes() AS n").get() as { n: number }).n);
+    await ensureActivePromptSnapshot(dir, listed);
+    const changesAfter = withStorage(data, (db) => (db.query("SELECT total_changes() AS n").get() as { n: number }).n);
+    expect(changesAfter).toBe(changesBefore);
   });
 });

@@ -22,7 +22,9 @@ import {
   loadThreadPins,
   previewPromptFile,
   previewThreadPins,
+  readPromptSnapshot,
   resetActivePromptSnapshot,
+  SNAPSHOT_MARK,
   type PinPreview,
   type ThreadPin,
 } from "../memory/deferred_edits.ts";
@@ -93,9 +95,41 @@ async function threadPrompt<P extends ThreadPin>(
   thread: string,
   refreshing: boolean,
   loadPins: PinLoader<P>,
+  snapshot?: ReadonlyMap<string, string>,
 ): Promise<ThreadPrompt & { pins: P[] }> {
-  const overview = await loadOverview(characterDataDir, thread, refreshing);
+  const overview = await loadOverview(characterDataDir, thread, refreshing, snapshot);
   return { overview, pins: await loadPins(texts, characterDataDir, workspace, thread, overview.here.project?.files ?? []) };
+}
+
+function nonBlank(content: string | undefined): string | undefined {
+  return content?.trim() === "" ? undefined : content;
+}
+
+export async function loadThreadSystem(params: {
+  character: string;
+  characterDataDir: string;
+  config: LoadedConfig;
+  resolved: ResolvedModel;
+  thread: string;
+}): Promise<AssembledPrompt["system"]> {
+  const { character, characterDataDir, config, resolved, thread } = params;
+  const workspace = characterWorkspace(config, character);
+  const texts = Texts.of(config);
+  const snapshot = readPromptSnapshot(characterDataDir, thread);
+  const hasSnapshot = snapshot.has(SNAPSHOT_MARK);
+  const sections = await promptSections(config, resolved, async (path) => hasSnapshot
+    ? nonBlank(snapshot.get(path))
+    : await loadPromptFile(characterDataDir, workspace, path, thread));
+  const prompt = await threadPrompt(
+    texts,
+    characterDataDir,
+    workspace,
+    thread,
+    false,
+    async (...args) => await loadThreadPins(...args, snapshot, false),
+    snapshot,
+  );
+  return buildSystemBlocks({ thread: prompt, character_name: character, display_name: resolveDisplayName(config.app.chat), sections, texts });
 }
 
 export interface ThreadPromptPreview {
@@ -162,16 +196,29 @@ export async function prepareChatContext(
     }
   }
 
+  const thread = params.thread ?? MAIN_THREAD;
+  const snapshot = readPromptSnapshot(characterDataDir, thread);
+  const hasSnapshot = snapshot.has(SNAPSHOT_MARK);
   const texts = Texts.of(config);
-  const sections = await promptSections(config, resolved, async (path) => await loadPromptFile(
-    characterDataDir,
-    workspace,
-    path,
-    params.thread,
-  ));
+  const sections = await promptSections(config, resolved, async (path) => hasSnapshot
+    ? nonBlank(snapshot.get(path))
+    : await loadPromptFile(
+        characterDataDir,
+        workspace,
+        path,
+        params.thread,
+      ));
 
   const promptParams = {
-    thread: await threadPrompt(texts, characterDataDir, workspace, params.thread ?? MAIN_THREAD, false, loadThreadPins),
+    thread: await threadPrompt(
+      texts,
+      characterDataDir,
+      workspace,
+      thread,
+      false,
+      async (...args) => await loadThreadPins(...args, snapshot),
+      snapshot,
+    ),
     character_name: character,
     display_name: displayName,
     sections,

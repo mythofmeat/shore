@@ -30,12 +30,27 @@ export function isCompiledDaemon(modulePath: string = import.meta.path): boolean
   return modulePath.startsWith("/$bunfs/") || /^[A-Za-z]:\\~BUN\\/.test(modulePath);
 }
 
+let hostPlatform: string | undefined;
+
 export function claudeCodePlatform(
-  platform: string = process.platform,
-  arch: string = process.arch,
-  glibc: string | null = (process.report.getReport() as { header?: { glibcVersionRuntime?: string } }).header?.glibcVersionRuntime ?? null,
+  platform?: string,
+  arch?: string,
+  glibc?: string | null,
 ): string {
-  return `${platform}-${arch}${platform === "linux" && glibc === null ? "-musl" : ""}`;
+  if (platform === undefined && arch === undefined && glibc === undefined) {
+    hostPlatform ??= claudeCodePlatform(
+      process.platform,
+      process.arch,
+      (process.report.getReport() as { header?: { glibcVersionRuntime?: string } }).header?.glibcVersionRuntime ?? null,
+    );
+    return hostPlatform;
+  }
+  const os = platform ?? process.platform;
+  const cpu = arch ?? process.arch;
+  const runtime = glibc === undefined
+    ? (process.report.getReport() as { header?: { glibcVersionRuntime?: string } }).header?.glibcVersionRuntime ?? null
+    : glibc;
+  return `${os}-${cpu}${os === "linux" && runtime === null ? "-musl" : ""}`;
 }
 
 export interface ClaudeCodeDownload {

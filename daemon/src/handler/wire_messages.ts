@@ -31,24 +31,24 @@ function fileLabel(file: ImageRef, texts: Texts): string {
   return texts.always("attachment", { name, path: file.path });
 }
 
+async function renderImage(img: ImageRef, texts: Texts): Promise<ContentBlock[]> {
+  if (img.file === true) return [{ type: "text", text: fileLabel(img, texts) }];
+  const source = await encodeImageBlock(img);
+  const kept = existsSync(img.path);
+  const label = source !== undefined && kept ? texts.render("picture", { path: img.path }) : undefined;
+  const blocks: ContentBlock[] = [];
+  if (label !== undefined) blocks.push({ type: "text", text: label });
+  if (source !== undefined) blocks.push({ type: "image", source });
+  else if (!kept) blocks.push({ type: "text", text: texts.always("picture_gone", { name: imageLabel(img) }) });
+  return blocks;
+}
+
 async function renderMessageContent(m: PromptMessage, texts: Texts): Promise<ContentBlock[] | undefined> {
   const images = m.images.filter((image) => image.embed === undefined);
   const own = m.role === "assistant";
   const turnImages = own || isToolResultOnly(m) ? [] : images;
 
-  const content: ContentBlock[] = [];
-  for (const img of turnImages) {
-    if (img.file === true) {
-      content.push({ type: "text", text: fileLabel(img, texts) });
-      continue;
-    }
-    const source = await encodeImageBlock(img);
-    const kept = existsSync(img.path);
-    const label = source !== undefined && kept ? texts.render("picture", { path: img.path }) : undefined;
-    if (label !== undefined) content.push({ type: "text", text: label });
-    if (source !== undefined) content.push({ type: "image", source });
-    else if (!kept) content.push({ type: "text", text: texts.always("picture_gone", { name: imageLabel(img) }) });
-  }
+  const content: ContentBlock[] = (await Promise.all(turnImages.map((img) => renderImage(img, texts)))).flat();
   content.push(...m.content_blocks.filter((block) => !(block.type === "text" && block.text.trim() === "")));
   if (own) for (const img of images) content.push({ type: "text", text: texts.always("sent_picture", { caption: img.caption?.trim() }) });
 
@@ -69,8 +69,9 @@ export async function buildLlmMessages(
   const sent: SentMessage[] = [];
   let added: string[] = [];
 
+  const rendered = await Promise.all(prompt.messages.map((m) => renderMessageContent(m, texts)));
   for (const [index, m] of prompt.messages.entries()) {
-    const content = await renderMessageContent(m, texts);
+    const content = rendered[index];
     if (content === undefined) {
       continue;
     }

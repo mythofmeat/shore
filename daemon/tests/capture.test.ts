@@ -141,6 +141,17 @@ describe("a streamed call is recorded when it ends", () => {
     expect(lines(store.records[0])).toEqual([{ type: "tool_use", error: "event not serializable" }, done]);
   });
 
+  test("a streamed call records the initial request even if the provider mutates req.messages while streaming", async () => {
+    const store = recorder();
+    const req = request();
+    await Array.fromAsync(capturedEvents(store, req, async function* () {
+      req.messages.push({ role: "assistant", content: [{ type: "text", text: "mutated" }] });
+      yield done;
+    }));
+    const recorded = JSON.parse(store.records[0]?.request_body ?? "{}") as { messages?: unknown[] };
+    expect(recorded.messages).toEqual([{ role: "user", content: [{ type: "text", text: "hi" }] }]);
+  });
+
   test("each call's id counts on by one from the call before it", async () => {
     const store = recorder();
     await streamed(store, [done]);

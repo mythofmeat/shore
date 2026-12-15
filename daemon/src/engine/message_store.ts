@@ -1,4 +1,4 @@
-import { appendConversationLine, conversationPath, readConversation, replaceConversationSuffix, startConversation, updateConversationLine, writeConversation, conversationLines, type Conversation } from "../storage/conversations.ts";
+import { appendConversationLine, conversationPath, readConversation, replaceConversationSuffix, startConversation, updateConversationLine, updateConversationLines, writeConversation, conversationLines, type Conversation } from "../storage/conversations.ts";
 import { required } from "../util/required.ts";
 
 import { shoreLog } from "../log.ts";
@@ -428,17 +428,20 @@ export class MessageStore {
   async setNotes(sent: readonly { msg_id: string; notes: MessageNote[] }[]): Promise<number | undefined> {
     const at = new Map(this.#messages.map((message, index) => [message.msg_id, index]));
     let first: number | undefined;
+    const updates: [number, Message, string][] = [];
     for (const { msg_id, notes } of sent) {
       const index = at.get(msg_id);
       if (index === undefined) continue;
       const { notes: saved = [], ...msg } = required(this.#messages[index]);
       if (JSON.stringify(saved) === JSON.stringify(notes)) continue;
       const noted: Message = notes.length === 0 ? msg : { ...msg, notes: structuredClone(notes) };
-      this.#prepareRows();
-      updateConversationLine(this.#conversation, index, `${serializeForStorage(noted)}\n`);
-      this.#messages[index] = noted;
+      updates.push([index, noted, `${serializeForStorage(noted)}\n`]);
       first = Math.min(first ?? index, index);
     }
+    if (updates.length === 0) return undefined;
+    this.#prepareRows();
+    updateConversationLines(this.#conversation, updates.map(([index, _noted, line]) => [index, line]));
+    for (const [index, noted] of updates) this.#messages[index] = noted;
     return first;
   }
 

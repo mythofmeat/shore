@@ -43,6 +43,7 @@ import {
   SESSION_KEY_SEPARATOR,
   bookPath,
   readBook,
+  readSession,
   sessionKey,
   writeBook,
   writeSession,
@@ -965,7 +966,7 @@ export class ClaudeAgentProvider implements SidecarProvider {
     };
 
     const key = conversationKey(req);
-    const record = readBook(path)[key];
+    const record = readSession(path, key);
     let plan = planTurn(record, req.messages);
 
     const abort = new AbortController();
@@ -1051,7 +1052,7 @@ export class ClaudeAgentProvider implements SidecarProvider {
     const startedAt = Date.now();
     const path = this.#bookPath();
     const key = conversationKey(req);
-    const plan = await keepalivePlan(req, readBook(path)[key], path, key);
+    const plan = await keepalivePlan(req, readSession(path, key), path, key);
     const abort = new AbortController();
     if (signal?.aborted) abort.abort();
     signal?.addEventListener("abort", () => abort.abort());
@@ -1407,12 +1408,12 @@ export async function* claudeAgentToolLoopEvents(
   deps: ClaudeAgentDeps = {},
   options: ToolLoopOptions = {},
 ): AsyncIterable<StreamEvent> {
-  req = await limitRequestImages(req);
   const defs = req.tools ?? [];
   if (defs.length === 0) {
     yield* new ClaudeAgentProvider(deps).stream(req, signal);
     return;
   }
+  req = { ...req, messages: [...req.messages] };
 
   const startedAt = Date.now();
   let firstTokenAt = 0;
@@ -1426,8 +1427,8 @@ export async function* claudeAgentToolLoopEvents(
   let current = req;
 
   const key = conversationKey(req);
-  const record = readBook(path)[key];
-  let plan = planTurn(record, req.messages);
+  const record = readSession(path, key);
+  let plan: TurnPlan = coldStart(req.messages);
 
   const abort = new AbortController();
   if (signal?.aborted) abort.abort();

@@ -241,6 +241,27 @@ const DISPLAY_ASSISTANT = 1;
 const DISPLAY_TOOL_ASSISTANT = 2;
 const DISPLAY_TOOL_RESULT = 3;
 
+export function queryLastTimes(db: Database, character: string): { user: string | null; latest: string | null } {
+  return db
+    .query(
+      `SELECT
+         (SELECT m.timestamp
+          FROM history_messages m
+          JOIN history_segments s ON s.character = m.character AND s.idx = m.segment
+          WHERE m.character = ?1 AND s.committed = 1 AND m.is_user_turn = 1
+            AND (m.origin IS NULL OR m.origin <> 'autonomous')
+          ORDER BY m.display_seq DESC
+          LIMIT 1) AS user,
+         (SELECT m.timestamp
+          FROM history_messages m
+          JOIN history_segments s ON s.character = m.character AND s.idx = m.segment
+          WHERE m.character = ?1 AND s.committed = 1
+          ORDER BY m.display_seq DESC
+          LIMIT 1) AS latest`,
+    )
+    .get(character) as { user: string | null; latest: string | null };
+}
+
 export class HistoryStore {
   readonly #db: Database;
   readonly #data: string | undefined;
@@ -421,24 +442,7 @@ export class HistoryStore {
   }
 
   lastTimes(character: string): { user: string | null; latest: string | null } {
-    return this.#db
-      .query(
-        `SELECT
-           (SELECT m.timestamp
-            FROM history_messages m
-            JOIN history_segments s ON s.character = m.character AND s.idx = m.segment
-            WHERE m.character = ?1 AND s.committed = 1 AND m.is_user_turn = 1
-              AND (m.origin IS NULL OR m.origin <> 'autonomous')
-            ORDER BY m.display_seq DESC
-            LIMIT 1) AS user,
-           (SELECT m.timestamp
-            FROM history_messages m
-            JOIN history_segments s ON s.character = m.character AND s.idx = m.segment
-            WHERE m.character = ?1 AND s.committed = 1
-            ORDER BY m.display_seq DESC
-            LIMIT 1) AS latest`,
-      )
-      .get(character) as { user: string | null; latest: string | null };
+    return queryLastTimes(this.#db, character);
   }
 
   userTurnTimes(character: string): string[] {

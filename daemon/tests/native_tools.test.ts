@@ -115,6 +115,28 @@ test("a file read keeps the pictures it shows, and shows them with its result", 
   });
 });
 
+test("opening the harness shell does not wait for the history index, while running a bash command still syncs it", async () => {
+  await withWorkspace(async (_dir, make) => {
+    let synced = 0;
+    const { exec } = make({
+      historyUpToDate: () => {
+        synced += 1;
+        return Promise.resolve();
+      },
+    });
+    const tools = nativeTools(exec);
+    const shell = await tools.shell();
+    try {
+      expect(synced).toBe(0);
+      const start = finishing(await tools.begin({ id: "toolu_1", name: "bash", input: { command: "true" } }));
+      expect(synced).toBe(1);
+      await start.finish({ output: "", isError: false });
+    } finally {
+      shell.close();
+    }
+  });
+});
+
 test("the shell for a run carries the turn, the chat logs, the character's git name and the shore command ahead of the PATH", async () => {
   await withWorkspace(async (dir, make) => {
     const { exec } = make({ historyIndexPath: join(dir, "chat_logs.db") });

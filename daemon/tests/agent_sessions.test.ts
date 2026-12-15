@@ -8,6 +8,7 @@ import {
   bookPathIn,
   forgetThreadSessions,
   readBook,
+  readSession,
   sessionKey,
   sessionKeyOwner,
   sessionKeyThread,
@@ -61,6 +62,19 @@ test("a session recorded at this release's book version, 7, is picked up again",
   const next: WireMessage = { role: "user", content: [{ type: "text", text: "and then?" }] };
   const entries = nextEntries({ fork: false, keptEntries: [], delivered: [hello] }, undefined);
   expect(planTurn({ version: 7, sessionId: "s1", entries }, [hello, next])).toEqual({ resume: "s1", fork: false, keptEntries: entries, delivered: [next] });
+});
+
+test("a single session can be read directly by its key, returning undefined when absent", () => {
+  const data = dataDir("single-read");
+  const path = bookPathIn(data);
+  const firstKey = sessionKey("ada", "", "main");
+  const secondKey = sessionKey("ada", "", "side");
+  expect(readSession(path, firstKey)).toBeUndefined();
+  writeSession(path, firstKey, record("s1"));
+  writeSession(path, secondKey, record("s2"));
+  expect(readSession(path, firstKey)).toEqual(record("s1"));
+  expect(readSession(path, secondKey)).toEqual(record("s2"));
+  expect(readSession(path, sessionKey("ada", "", "missing"))).toBeUndefined();
 });
 
 test("a session is written unless the book changed since it was read, in which case the new session is retired instead", () => {

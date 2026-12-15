@@ -287,7 +287,7 @@ async function runGenerationCore(
     throw new ImagesUnsupportedError(resolved.qualifiedName, incomingImages);
   }
   const present = regen ? engine.messagesThroughLastUserTurn() : engine.messages();
-  await refuseWhenFull({ character: charName, dataDir: deps.dataDir, config, resolved, thread: engine.thread, messages: present }, body, regen);
+  await refuseWhenFull({ character: charName, dataDir: deps.dataDir, config, resolved, thread: engine.thread, messages: present, prior: engine.priorContext() }, body, regen);
 
   const workspace = characterWorkspace(config, charName);
   const workspaceTurns = workspaceTurnsFor(config.dirs, charName, workspace);

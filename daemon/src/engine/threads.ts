@@ -14,7 +14,8 @@ import {
   threadDocument,
   threadsIndexIn,
 } from "../config/dirs.ts";
-import { HISTORY_DB_FILE, HistoryStore } from "./history_store.ts";
+import { withStorage } from "../storage/store.ts";
+import { HISTORY_DB_FILE, HistoryStore, queryLastTimes } from "./history_store.ts";
 import { deriveContentFromBlocks, isToolResultOnly } from "./message_store.ts";
 import type { Message } from "./types.ts";
 import { forgetThreadSessions } from "../llm/providers/agent_sessions.ts";
@@ -256,12 +257,12 @@ interface LastTimes {
 }
 
 function archivedTimes(data: string, character: string, id: string): LastTimes {
-  const store = HistoryStore.open(join(data, HISTORY_DB_FILE));
+  if (!existsSync(join(data, HISTORY_DB_FILE))) return { user: Number.NaN, latest: Number.NaN };
   try {
-    const times = store.lastTimes(archiveKey(character, id));
+    const times = withStorage(data, (db) => queryLastTimes(db, archiveKey(character, id)));
     return { user: Date.parse(times.user ?? ""), latest: Date.parse(times.latest ?? "") };
-  } finally {
-    store.close();
+  } catch {
+    return { user: Number.NaN, latest: Number.NaN };
   }
 }
 
