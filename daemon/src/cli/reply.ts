@@ -4,7 +4,7 @@ import { DaemonError } from "./failure.ts";
 import { abbreviateModel, channelRule, formatDurationMs, painted, primaryToolArg, processBody, screenOf, sigilHeader, SIGIL, thinkingLine, type Screen } from "./drawing.ts";
 import { picture } from "./pictures.ts";
 import { settledReasoning } from "./reasoning.ts";
-import { colourFor, paint, printConfigWarning, printServerError, printWarning, Reported, type Terminal, type Tone } from "./terminal.ts";
+import { colourFor, paint, printConfigWarning, printJson, printServerError, printWarning, Reported, type Terminal, type Tone } from "./terminal.ts";
 import { formatToolInput, formatToolOutput, MAX_TOOL_INPUT } from "./tool_display.ts";
 import { count } from "./vocab.ts";
 import { followedMessage, followedReplyStart, handoverSection, segmentBoundary, type LogFilter } from "./transcript.ts";
@@ -211,14 +211,48 @@ function failed(terminal: Terminal, message: string): Reported {
   return new Reported(message);
 }
 
-export async function streamReply(frames: AsyncIterable<ServerMessage>, terminal: Terminal, now?: () => number): Promise<void> {
+export interface StreamReplyOptions {
+  readonly content?: boolean;
+  readonly quiet?: boolean;
+  readonly thinking?: boolean;
+  readonly tools?: boolean;
+  readonly json?: boolean;
+  readonly signal?: AbortSignal;
+}
+
+function aborted(error: unknown, signal?: AbortSignal): boolean {
+  return signal?.aborted === true || (error instanceof DOMException && error.name === "AbortError");
+}
+
+export async function streamReply(
+  frames: AsyncIterable<ServerMessage>,
+  terminal: Terminal,
+  now?: () => number,
+  options: StreamReplyOptions = {},
+): Promise<void> {
+  const contentOnly = options.content === true;
+  const json = options.json === true;
+  const quiet = json || contentOnly || options.quiet === true;
+  const showThinking = !contentOnly && options.thinking !== false;
+  const showTools = !contentOnly && options.tools !== false;
   const screen = screenOf(terminal);
+  let wroteOut = false;
+  let endedWithNewline = true;
   const write = (text: string): void => {
+    if (text === "") return;
+    wroteOut = true;
+    endedWithNewline = text.endsWith("\n");
     terminal.out(text);
   };
-  const reply = new ReplyWriter(screen, write, replyNotes(terminal));
-  const spinner = new Spinner(screen, terminal.outIsTerminal, write, now);
+  const notes: ReplyNotes = quiet
+    ? { summary: () => {}, warn: (text) => { printWarning(terminal, text); } }
+    : replyNotes(terminal);
+  const reply = new ReplyWriter(screen, write, notes);
+  const spinner = new Spinner(screen, !quiet && terminal.outIsTerminal, (text) => { terminal.out(text); }, now);
   let done = false;
+  let collectedText = "";
+  let collectedThinking = "";
+  let lastEnd: StreamEnd | undefined;
   spinner.start();
   try {
     for await (const frame of frames) {
@@ -228,7 +262,18 @@ export async function streamReply(frames: AsyncIterable<ServerMessage>, terminal
           spinner.clear();
           throw failed(terminal, error.message);
         }
-        if (done || outcome === "completed") return;
+        if (done || outcome === "completed") {
+          if (json) {
+            printJson(terminal, {
+              content: collectedText,
+              ...(collectedThinking === "" ? {} : { thinking: collectedThinking }),
+              ...(lastEnd?.metadata === undefined ? {} : { metadata: lastEnd.metadata }),
+              ...(lastEnd?.finish_reason === undefined ? {} : { finish_reason: lastEnd.finish_reason }),
+              ...(lastEnd?.msg_id === undefined ? {} : { msg_id: lastEnd.msg_id }),
+            });
+          }
+          return;
+        }
         throw new Error(`reply ${outcome} before completion`);
       }
       if (done) continue;
@@ -241,21 +286,37 @@ export async function streamReply(frames: AsyncIterable<ServerMessage>, terminal
         warn(terminal, frame);
       } else if (frame.type === "stream_chunk") {
         spinner.clear();
-        reply.chunk(frame);
+        if (json) {
+          if (frame.content_type === "thinking") collectedThinking += frame.text;
+          else collectedText += frame.text;
+        } else if (frame.content_type !== "thinking" || showThinking) {
+          reply.chunk(frame);
+        }
       } else if (frame.type === "stream_end") {
         spinner.clear();
         if (frame.finish_reason === "tool_use") spinner.start();
         else {
-          reply.streamEnd(frame);
+          lastEnd = frame;
+          if (!json) reply.streamEnd(frame);
           done = true;
         }
       } else if (frame.type === "tool_call") {
         spinner.clear();
-        reply.toolCall(frame);
-      } else if (frame.type === "tool_result") reply.toolResult(frame);
-      else if (frame.type === "send_image") write(picture(terminal.env, frame.path, frame.caption, frame.data));
-      else if (frame.type === "phase") spinner.setPhase(frame);
+        if (!json && showTools) reply.toolCall(frame);
+      } else if (frame.type === "tool_result") {
+        if (!json && showTools) reply.toolResult(frame);
+      } else if (frame.type === "send_image") {
+        if (!json && !contentOnly) write(picture(terminal.env, frame.path, frame.caption, frame.data));
+      } else if (frame.type === "phase") spinner.setPhase(frame);
     }
+  } catch (error) {
+    if (aborted(error, options.signal)) {
+      spinner.clear();
+      if (wroteOut && !endedWithNewline) terminal.out("\n");
+      terminal.err("Cancelled\n");
+      return;
+    }
+    throw error;
   } finally {
     spinner.clear();
   }
@@ -271,6 +332,17 @@ export interface Following {
   readonly name: string;
   readonly filter: LogFilter;
   readonly previousSegment: number | undefined;
+}
+
+export async function followJsonEvents(events: AsyncIterable<ServerMessage>, terminal: Terminal, role: Role | undefined): Promise<void> {
+  for await (const frame of events) {
+    if (frame.type === "shutdown") return;
+    if (frame.type === "error" && frame.code === "busy") throw failed(terminal, frame.message);
+    if (frame.type === "new_message" && role !== undefined && frame.role !== role) continue;
+    if (frame.type === "ping") continue;
+    terminal.out(`${JSON.stringify(frame)}\n`);
+  }
+  throw new DaemonError("disconnected", "connection to daemon lost");
 }
 
 export async function followEvents(events: AsyncIterable<ServerMessage>, terminal: Terminal, following: Following): Promise<void> {

@@ -49,11 +49,12 @@ async function readAttachment(file: File): Promise<ImageUpload> {
 export const vimEditorModule: { loaded: typeof VimEditorView | undefined; load: () => Promise<{ default: typeof VimEditorView }> } = { loaded: undefined, load: () => import("./VimEditor.tsx") };
 
 export function Composer({ state, character, mobile, fresh = false, project }: { state: ChromeSnapshot; character: string; mobile: boolean; fresh?: boolean; project?: string | undefined }) {
-  const key = fresh ? newThreadDraft(character) : JSON.stringify([state.character, state.thread]);
+  const key = fresh ? newThreadDraft(character, project) : JSON.stringify([state.character, state.thread]);
   const [store] = useState(() => browserDraft(key));
   const [draft, setDraft] = useState<DraftContent>({ text: "", images: [] });
   const current = useRef(draft);
   const submitting = useRef(false);
+  const [sending, setSending] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [unsaved, setUnsaved] = useState(false);
@@ -114,7 +115,11 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
     addEventListener(QUOTE_EVENT, onQuote);
     return () => removeEventListener(QUOTE_EVENT, onQuote);
   });
-  useEffect(() => { if (loaded) dispatchEvent(new Event(QUOTE_READY_EVENT)); }, [loaded]);
+  useEffect(() => {
+    if (!loaded) return;
+    dispatchEvent(new Event(QUOTE_READY_EVENT));
+    return () => { dispatchEvent(new Event("shore:quote-unready")); };
+  }, [loaded]);
   useLayoutEffect(() => {
     const node = area.current;
     if (!quoted.current) return;
@@ -148,7 +153,8 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
     const submitted = current.current;
     if (!sendable(submitted) || !attachmentsFit(submitted)) return;
     submitting.current = true;
-    try { await startThread(character, submitted, state.threads.map((thread) => thread.id), project); } catch (error) { toasts.show(errorText(error), "error"); } finally { submitting.current = false; }
+    setSending(true);
+    try { await startThread(character, submitted, state.threads.map((thread) => thread.id), project); } catch (error) { toasts.show(errorText(error), "error"); } finally { submitting.current = false; setSending(false); }
   };
   const sendHere = async () => {
     const submitted = current.current;
@@ -173,6 +179,7 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
     };
     let finished: Promise<RequestFinished>;
     submitting.current = true;
+    setSending(true);
     try {
       await store.send(rid, submitted).catch((error: unknown) => { kept = false; setUnsaved(true); workspace.report(error); });
       if (!unchanged()) { await restore("Thread changed before sending. Your draft was preserved."); return; }
@@ -180,7 +187,7 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
         accepted = true;
         void forgetSending(rid).catch(() => {});
       } });
-    } finally { submitting.current = false; }
+    } finally { submitting.current = false; setSending(false); }
     try {
       const result = await finished;
       if (result.outcome === "completed" || accepted) {
@@ -214,7 +221,7 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
     if (streaming) return false;
     const last = workspace.getSnapshot().messages.findLast((message) => message.role === "assistant");
     if (last === undefined) return false;
-    void swipe(last, action === "previous-response" ? "prev" : "next", true).catch((error: unknown) => toasts.show(errorText(error), "error"));
+    void swipe(last, action === "previous-response" ? "prev" : "next", false).catch((error: unknown) => toasts.show(errorText(error), "error"));
     return true;
   };
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -252,7 +259,7 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
         {fresh ? <NewThreadChips state={state} character={character} project={project} /> : <><ModelChip state={state} /><EffortChip state={state} /></>}
         <span className="composer-status">{unsaved ? "Draft not saved locally" : ""}</span>
         {streaming ? <button type="button" className="stop" disabled={stopping} onClick={() => { setStopping(true); conversation.cancel(); }}>{stopping ? <><span className="spinner chip-spinner" aria-hidden="true" />Stopping…</> : <><Icon name="stop" size={14} />Stop</>}</button>
-          : <button type="button" className="send" aria-label="Send" title={halted ? "Shore is stopped" : "Send"} disabled={empty || !ready} onClick={() => void send()}><Icon name="send" /></button>}
+          : <button type="button" className="send" aria-label={sending ? "Sending" : "Send"} title={halted ? "Shore is stopped" : "Send"} disabled={empty || !ready || sending} onClick={() => void send()}>{sending ? <span className="spinner chip-spinner" aria-hidden="true" /> : <Icon name="send" />}</button>}
       </div>
     </div>
   </div>;

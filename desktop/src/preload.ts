@@ -1,12 +1,13 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { DesktopBridge } from "./bridge.ts";
 
-declare const location: { readonly protocol: string };
+declare const location: { readonly protocol: string; hash: string };
 declare function dispatchEvent(event: Event): boolean;
 
 if (location.protocol === "file:") {
   const bridge: DesktopBridge = {
     connect: (address) => ipcRenderer.invoke("shell:connect", address) as Promise<string | null>,
+    cancel: () => { ipcRenderer.send("shell:cancel"); },
     retry: () => { ipcRenderer.send("shell:retry"); },
     edit: () => { ipcRenderer.send("shell:edit"); },
   };
@@ -14,7 +15,8 @@ if (location.protocol === "file:") {
 } else {
   contextBridge.executeInMainWorld({
     func: (raise: () => void) => {
-      const scope = globalThis as unknown as { focus(): void };
+      const scope = globalThis as unknown as { focus(): void; __shoreDesktop?: boolean };
+      scope.__shoreDesktop = true;
       const focus = scope.focus.bind(scope);
       scope.focus = () => { raise(); focus(); };
     },
@@ -36,5 +38,7 @@ if (location.protocol === "file:") {
     });
   }
   addEventListener("shore:quote-ready", () => { ipcRenderer.send("page:quote-ready"); });
+  addEventListener("shore:quote-unready", () => { ipcRenderer.send("page:quote-unready"); });
   ipcRenderer.on("page:quote", () => { dispatchEvent(new Event("shore:quote-selection")); });
+  ipcRenderer.on("page:open-settings", () => { location.hash = "#settings/models"; });
 }

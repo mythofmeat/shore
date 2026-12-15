@@ -113,7 +113,7 @@ export async function persistAndNotify(
       pings: params.keepalivePings,
       cachedTokens: cachedPrefixTokens(result.context_usage ?? result.usage),
     }, engine.thread);
-    ctx.notifier.notifyMessageComplete(charName, `Shore - ${charName}`, notifyContent, params.wallClockMs, firstSentPicture(sentImages));
+    ctx.notifier.notifyMessageComplete(charName, `Shore - ${charName}`, notifyContent, params.wallClockMs, firstSentPicture(sentImages), engine.thread);
   }
   await emitUsageBudgetWarnings(ctx, charName, request.rid);
   if (params.plan !== undefined) {

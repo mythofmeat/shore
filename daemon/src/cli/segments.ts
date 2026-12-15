@@ -2,7 +2,7 @@ import type { OperationInput } from "../operations/types.ts";
 import type { CompactionReport, FoundMessage, MessageCopy, SegmentsResult, SegmentSummary } from "../protocol/operations.ts";
 import { required } from "../util/required.ts";
 import { charCount, screenOf, type Screen } from "./drawing.ts";
-import { purgeSegment } from "./purge.ts";
+import { PURGE_OPTIONS, purgeSegment } from "./purge.ts";
 import { connect } from "./session.ts";
 import { clearable, cleared, flag, list, optional, switched, text, toggle, U32_MAX, wholeNumber, type ArgSpec, type CommandSpec, type Invocation } from "./spec.ts";
 import { printJson } from "./terminal.ts";
@@ -180,6 +180,7 @@ export const SEGMENTS: CommandSpec = {
       more: "Behaves like `shore msg purge`. The segment remains listed as empty and excluded from search.",
       readsThread: true,
       args: [INDEX],
+      options: [...PURGE_OPTIONS],
       run: purgeSegment,
     },
   ],

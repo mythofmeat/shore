@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { OperationResult } from "../../operations/types.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
-import { EFFORT_MENU_EVENT } from "../app/intents.ts";
+import { EFFORT_MENU_EVENT, takeEffortMenu } from "../app/intents.ts";
 import { configAt } from "../settings_forms.ts";
 import { useOperation } from "../settings/shared.tsx";
 import { Menu, type MenuItem } from "../ui/controls.tsx";
@@ -15,11 +15,11 @@ let lastDetail: { character: string | null; detail: Extract<OperationResult<"mod
 
 export function EffortChip({ state }: { state: ChromeSnapshot }) {
   const settings = useOperation(state, "model_settings", {}, [state.thread, configAt(state.config, "active_model")], state.character !== null);
-  const [requested, setRequested] = useState(false);
+  const [requested, setRequested] = useState(() => takeEffortMenu());
   const [pending, setPending] = useState<{ value: string | null } | null>(null);
   const latest = useRef(0);
   useEffect(() => {
-    const request = () => setRequested(true);
+    const request = (event: Event) => { event.preventDefault(); takeEffortMenu(); setRequested(true); };
     addEventListener(EFFORT_MENU_EVENT, request);
     return () => removeEventListener(EFFORT_MENU_EVENT, request);
   }, []);

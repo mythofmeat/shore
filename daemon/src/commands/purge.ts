@@ -289,6 +289,16 @@ export async function purge(ctx: PurgeContext, args: Args): Promise<OperationRes
   try {
     const taken = (await targets(here, store, args)).filter((each) => each.messages.length > 0);
     if (taken.length === 0) throw notFound("No matching messages to purge");
+    if (args.dry_run === true) {
+      const threads: PurgedThread[] = taken.map((each) => ({
+        thread: each.thread,
+        deleted: each.messages.map((message) => message.msg_id),
+        segment: "segment" in each ? each.segment : null,
+      }));
+      const removed: PurgeRemoved = { messages: threads.reduce((sum, each) => sum + each.deleted.length, 0), sessions: 0, transcript_entries: 0, claude_code_files: 0, captures: 0, pictures: 0, commits: 0 };
+      const readers = findReaders(await liveThreads(here), taken.map(spanOf), ctx.zone);
+      return { dry_run: true, threads, removed, pushed: [], moved: [], readers, handovers: handoversSince(store, ctx.character, taken) };
+    }
     const threads: PurgedThread[] = [];
     for (const each of taken) threads.push(await removeTaken(here, store, each));
     const removed: PurgeRemoved = { messages: threads.reduce((sum, each) => sum + each.deleted.length, 0), sessions: 0, transcript_entries: 0, claude_code_files: 0, captures: 0, pictures: 0, commits: 0 };

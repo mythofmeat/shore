@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { Avatar } from "../ui/avatar.tsx";
 import { Dialog, Spinner } from "../ui/controls.tsx";
@@ -27,6 +27,32 @@ function DeleteCharacterDialog({ name, close }: { name: string; close: () => voi
   </Dialog>;
 }
 
+function PromptEditor({ state, name }: { state: ChromeSnapshot; name: string }) {
+  const loaded = useOperation(state, "character_prompt", { name }, [name]);
+  const [draft, setDraft] = useState<string>();
+  const { busy, run } = useAction();
+  useEffect(() => { setDraft(undefined); }, [name]);
+  if (loaded.error !== "") return null;
+  const saved = loaded.data?.content ?? "";
+  const value = draft ?? saved;
+  const dirty = draft !== undefined && draft !== saved;
+  return <div className="form">
+    <label className="field">
+      <span>System prompt {loaded.data === undefined ? null : <span className="muted mono">({loaded.data.file})</span>}</span>
+      <textarea className="input textarea" rows={6} disabled={loaded.data === undefined || busy} placeholder="Write this character’s instructions and personality…" value={value} onChange={(event) => setDraft(event.target.value)} />
+    </label>
+    <div className="actions-row tight">
+      <button type="button" className="button primary" disabled={!dirty || busy} onClick={() => void run(async () => {
+        await workspace.actions.run("character_prompt", { name, content: value });
+        setDraft(undefined);
+        loaded.refresh();
+        return `Saved prompt for ${name}`;
+      })}>{busy ? "Saving…" : "Save prompt"}</button>
+      {dirty ? <button type="button" className="button" disabled={busy} onClick={() => setDraft(undefined)}>Discard</button> : null}
+    </div>
+  </div>;
+}
+
 function CharacterDetails({ state, name }: { state: ChromeSnapshot; name: string }) {
   const info = useOperation(state, "character_info", { name }, [name]);
   const [deleting, setDeleting] = useState(false);
@@ -34,6 +60,7 @@ function CharacterDetails({ state, name }: { state: ChromeSnapshot; name: string
   return <div className="rows padded">
     {info.error === "" ? null : <p className="form-error" role="alert">{info.error}</p>}
     {details === undefined ? info.error === "" ? <Spinner label="Loading character" /> : null : <>
+      <PromptEditor state={state} name={name} />
       <dl className="kv">
         <div className="kv-row"><dt>Configuration</dt><dd>{details.has_config_override ? "Custom overrides" : "Shared configuration"}</dd></div>
         <div className="kv-row"><dt>Workspace</dt><dd className="mono">{details.workspace_dir}</dd></div>
@@ -56,7 +83,7 @@ export function CharactersPage({ state }: { state: ChromeSnapshot }) {
   const [creating, setCreating] = useState(false);
   const current = state.characters.some((item) => item.name === selected) ? selected : state.characters[0]?.name ?? null;
   return <>
-    <p className="settings-description">All characters configured on this daemon. Select one to inspect its paths or delete it.</p>
+    <p className="settings-description">Create characters, edit their system prompts, or remove them.</p>
     <SettingsSection title="All characters" actions={<button type="button" className="button" onClick={() => setCreating(true)}>New character</button>}>
       <div className="character-grid" role="listbox" aria-label="Characters">
         {state.characters.map((character) => <button key={character.name} type="button" role="option" aria-selected={character.name === current} className={`character-card ${character.name === current ? "on" : ""}`} onClick={() => setSelected(character.name)}>

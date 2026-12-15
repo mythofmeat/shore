@@ -15,6 +15,7 @@ export class ThreadUnreadTracker implements ThreadReads {
   readonly #data: string;
   readonly #broadcast: (message: ServerMessage) => void;
   readonly #now: () => number;
+  readonly #readAt = new Map<string, number>();
 
   constructor(options: ThreadUnreadOptions) {
     this.#data = options.dataDir;
@@ -33,8 +34,15 @@ export class ThreadUnreadTracker implements ThreadReads {
   }
 
   markRead(character: string, thread: string, through: number): ThreadUnread {
-    markThreadRead(this.#data, character, thread, Math.min(through, this.#now()));
+    const now = this.#now();
+    this.#readAt.set(`${character}\0${thread}`, now);
+    markThreadRead(this.#data, character, thread, Math.min(through, now));
     return this.#announce(character, thread);
+  }
+
+  recentlyRead(character: string, thread: string, withinMs: number): boolean {
+    const seen = this.#readAt.get(`${character}\0${thread}`);
+    return seen !== undefined && this.#now() - seen <= withinMs;
   }
 
   markUnread(character: string, thread: string, from: number): ThreadUnread {

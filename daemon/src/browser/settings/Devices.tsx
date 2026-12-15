@@ -6,6 +6,7 @@ import { deviceOrigin, loginLink, loopbackOrigin } from "../login_link.ts";
 import { useStoredText } from "../ui/hooks.ts";
 import { QrCode } from "../ui/qr.tsx";
 import { workspace } from "../app/state.ts";
+import { Form } from "../chat/dialogs.tsx";
 import { SettingRow, SettingsSection } from "./layout.tsx";
 import { useAction } from "./shared.tsx";
 
@@ -50,9 +51,10 @@ function SignInCode() {
   return <SettingsSection title="Sign in another browser" description="Scan the QR code or open the link on another device to sign in without entering your password. Each link is single-use and expires after 5 minutes.">
     <div className="rows padded">
       <label className="field">
-        <span>Daemon address for other device</span>
+        <span>Server address for other device</span>
         <input className="input mono" value={address} placeholder="my-computer:7340" spellCheck={false} autoCapitalize="off" autoCorrect="off" onChange={(event) => setAddress(event.target.value)} />
       </label>
+      {address.trim() === "" ? <p className="setting-description">Enter a LAN, Tailscale, or domain address reachable from the other device to generate a sign-in code.</p> : null}
       {address.trim() !== "" && origin === undefined ? <p className="form-error" role="alert">{ADDRESS_HINT}</p> : null}
       {origin !== undefined && loopbackOrigin(origin) ? <p className="setting-description">{origin} is only reachable on this machine. Enter a network or tailnet address the other device can reach.</p> : null}
       <div className="actions-row tight"><button type="button" className="button primary" disabled={busy || origin === undefined} onClick={show}>{code === undefined ? "Generate sign-in code" : "Generate new code"}</button></div>
@@ -148,6 +150,7 @@ function NewKey({ state, made }: { state: ChromeSnapshot; made: () => void }) {
 
 export function DevicesPage({ state }: { state: ChromeSnapshot }) {
   const [list, setList] = useState<WebDeviceList>();
+  const [confirmSelf, setConfirmSelf] = useState<WebDevice | null>(null);
   const [error, setError] = useState("");
   const [now, setNow] = useState(() => Date.now());
   const { busy, run } = useAction();
@@ -161,18 +164,22 @@ export function DevicesPage({ state }: { state: ChromeSnapshot }) {
   }, [refresh]);
   const revoke = (device: WebDevice) => void run(async () => {
     await workspace.connection.revokeDevice(device.id);
+    setConfirmSelf(null);
     refresh();
     return `Signed out ${device.name}`;
   });
   return <>
-    <p className="settings-description">All browsers, CLI sessions, and automation keys with access to this daemon. Revoke access for any device here.</p>
+    <p className="settings-description">All browsers, desktop apps, CLI sessions, and automation keys with access to Shore. Revoke access for any device here.</p>
     <PasswordSection />
     <SettingsSection title="Signed in" description={<>To sign in from the CLI, run <code>shore sign-in {location.origin}</code> and enter the password.</>}>
       {error !== "" ? <p className="form-error" role="alert">{error}</p> : null}
       <div className="rows">{(list?.devices ?? []).map((device) => <SettingRow key={device.id} label={<>{device.name}{device.current ? <span className="device-current"> · current</span> : null}</>} description={deviceDetail(device, now)}>
-        <button type="button" className="button" disabled={busy} onClick={() => revoke(device)}>Sign out</button>
+        <button type="button" className="button" disabled={busy} onClick={() => device.current ? setConfirmSelf(device) : revoke(device)}>Sign out</button>
       </SettingRow>)}</div>
     </SettingsSection>
+    {confirmSelf === null ? null : <Form title="Sign out this device?" close={() => setConfirmSelf(null)} action="Sign out" danger busy={busy} error="" submit={() => revoke(confirmSelf)}>
+      <p className="form-text">This is your current session. You will need your password or a sign-in link to sign back in.</p>
+    </Form>}
     <SignInCode />
     <NewKey state={state} made={refresh} />
   </>;

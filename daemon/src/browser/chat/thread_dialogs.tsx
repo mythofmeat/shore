@@ -31,7 +31,7 @@ function ThreadSettingsDialog({ state, thread, close }: { state: ChromeSnapshot;
   const project = threadProject(state.projects, thread);
   const inherited = project?.chat_model === undefined ? `${character}’s default` : `${project.name}’s model, ${shortModel(project.chat_model)}`;
   return <Form title="Thread settings" close={close} busy={busy} error={error} action="Save" submit={() => run(async () => await saveThreadSettings(thread, { label, model }))}>
-    <label className="field"><span>Label</span><input className="input" data-autofocus value={label} placeholder={thread.id} onChange={(event) => setLabel(event.target.value)} /></label>
+    <label className="field"><span>Name</span><input className="input" data-autofocus value={label} placeholder={thread.id} onChange={(event) => setLabel(event.target.value)} /></label>
     <p className="form-hint">Leave empty to use the thread ID (“{thread.id}”).</p>
     <div className="field">
       <span>Model</span>
@@ -48,23 +48,20 @@ function ThreadSettingsDialog({ state, thread, close }: { state: ChromeSnapshot;
 
 function RenameDialog({ thread, close }: { thread: ThreadView; close: () => void }) {
   const { busy, error, run } = useSubmit(close);
-  const [label, setLabel] = useState(threadLabel(thread));
-  const [auto, setAuto] = useState(thread.label === undefined || thread.auto_label === true);
+  const [label, setLabel] = useState(thread.label ?? "");
   const field = useRef<HTMLInputElement>(null);
-  const choose = (next: boolean, box: HTMLInputElement) => {
-    setAuto(next);
-    if (next) box.focus();
-    else requestAnimationFrame(() => { field.current?.focus(); field.current?.select(); });
-  };
   return <Form title="Rename thread" close={close} busy={busy} error={error} action="Rename" submit={() => run(async () => {
     const trimmed = label.trim();
-    workspace.applyThreadListing(await workspace.actions.run("thread_label", auto ? { name: thread.id, auto: true } : { name: thread.id, label: trimmed === "" ? null : trimmed }));
+    workspace.applyThreadListing(await workspace.actions.run("thread_label", { name: thread.id, label: trimmed === "" ? null : trimmed }));
     return undefined;
   })}>
-    <label className="field"><span>Name</span><input ref={field} className="input" data-autofocus={auto ? undefined : true} disabled={auto} value={label} placeholder={thread.id} onChange={(event) => setLabel(event.target.value)} /></label>
-    <label className="check"><input type="checkbox" checked={auto} onChange={(event) => choose(event.target.checked, event.currentTarget)}
-      onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />Auto-generate title</label>
-    {auto ? <p className="form-hint">Generate a title from recent messages using the thread’s model.</p> : null}
+    <label className="field"><span>Name</span><input ref={field} className="input" data-autofocus value={label} placeholder={threadLabel(thread)} onChange={(event) => setLabel(event.target.value)} onFocus={(event) => event.currentTarget.select()} /></label>
+    <div className="pin-actions">
+      <button type="button" className="button" disabled={busy} onClick={() => run(async () => {
+        workspace.applyThreadListing(await workspace.actions.run("thread_label", { name: thread.id, auto: true }));
+        return undefined;
+      })}>Auto-generate title</button>
+    </div>
   </Form>;
 }
 

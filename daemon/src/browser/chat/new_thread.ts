@@ -31,8 +31,8 @@ export function useNewThreadChoice(character: string): NewThreadChoice {
   return useSyncExternalStore(newThreadChoices.subscribe, () => newThreadChoices.of(character));
 }
 
-export function newThreadDraft(character: string): string {
-  return JSON.stringify([character, null, "new"]);
+export function newThreadDraft(character: string, project?: string): string {
+  return project === undefined ? JSON.stringify([character, null, "new"]) : JSON.stringify([character, null, "new", project]);
 }
 
 export function takeFirstMessage(conversation: string): boolean {
@@ -63,5 +63,5 @@ export async function startThread(character: string, draft: DraftContent, taken:
     throw error;
   }
   if (parseRoute(location.hash).view === "new") replaceRoute({ view: "chat" });
-  await browserDraft(newThreadDraft(character)).save({ text: "", images: [] });
+  await browserDraft(newThreadDraft(character, project)).save({ text: "", images: [] });
 }

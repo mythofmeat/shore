@@ -513,15 +513,19 @@ async function added(running: Running, args: OperationInput<"add_provider">, key
   const data = (await performed(running, call("add_provider", args))) as ProviderChanged;
   if (key === undefined) return;
   const usable = data.provider.credentials.find((credential) => credential.standing !== "missing");
+  const noteOut = (message: string): void => {
+    if (running.json) terminal.err(message);
+    else terminal.out(`\n${message}`);
+  };
   if (key.source.kind === "prompt" && usable !== undefined) {
-    terminal.out(`\nUsing ${usable.env ? `$${usable.env}` : "the environment variable"} from the daemon environment; add another key with \`shore provider auth add ${key.provider}\`\n`);
+    noteOut(`Using ${usable.env ? `$${usable.env}` : "the environment variable"} from the daemon environment; add another key with \`shore provider auth add ${key.provider}\`\n`);
     return;
   }
   if (key.source.kind === "prompt" && (!terminal.inIsTerminal || running.json)) {
-    terminal.out(`\nAdd an API key with \`shore provider auth add ${key.provider}\`, or pass one via --stdin\n`);
+    noteOut(`Add an API key with \`shore provider auth add ${key.provider}\`, or pass one via --stdin\n`);
     return;
   }
-  terminal.out("\n");
+  if (!running.json) terminal.out("\n");
   await addKey(running, key);
 }
 

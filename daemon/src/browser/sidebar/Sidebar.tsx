@@ -7,6 +7,7 @@ import { Avatar } from "../ui/avatar.tsx";
 import { IconButton, Menu, type MenuItem } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { navigate, openSettings, useRoute, type Route } from "../app/route.ts";
+import { threadPath } from "../app/thread_url.ts";
 import { conversation, perform, useActiveRequests, useOpenFolders, usePinnedCharacters, workspace } from "../app/state.ts";
 import { unsentConversations, watchUnsent } from "../drafts.ts";
 import { pinnedAmong, sidebarCharacters } from "./characters.ts";
@@ -44,6 +45,13 @@ function ThreadList({ state, shownThread, ready, select, openPage, newProject }:
   const groupId = useId();
   const open = useOpenFolders(character);
   const [dialog, setDialog] = useState<FolderDialogKind | null>(null);
+  const [collapsedProjects, setCollapsedProjects] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleProject = (id: string) => setCollapsedProjects((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  });
   const unsent = useUnsentDrafts();
   const focused = useWindowFocused();
   const now = useNow();
@@ -57,8 +65,14 @@ function ThreadList({ state, shownThread, ready, select, openPage, newProject }:
   const openThread = state.threads.find((thread) => thread.id === shownThread);
   const projectShown = (id: string) => route.view === "project" ? route.id === id : route.view === "new" ? route.project === id : chatShown && openThread?.project === id;
   const projectUnread = (each: ProjectRow) => each.threads.some((thread) => unreadOf(thread) > 0);
-  const projectItem = (each: ProjectRow) => <ProjectItem key={each.project.id} row={each} current={projectShown(each.project.id)} ready={ready} unread={projectUnread(each)}
-    open={() => openPage({ view: "project", id: each.project.id })} move={() => setDialog({ kind: "move", project: each.project })} />;
+  const projectItem = (each: ProjectRow) => {
+    const expanded = !collapsedProjects.has(each.project.id) || (chatShown && openThread?.project === each.project.id);
+    return <ProjectItem key={each.project.id} row={each} current={projectShown(each.project.id)} ready={ready} unread={projectUnread(each)}
+      expanded={expanded} toggle={() => toggleProject(each.project.id)}
+      open={() => openPage({ view: "project", id: each.project.id })} move={() => setDialog({ kind: "move", project: each.project })}>
+      {each.threads.map(row)}
+    </ProjectItem>;
+  };
   return <nav className="sidebar-list" aria-label={`${character} threads`}>
     <div className="thread-group" role="group" aria-labelledby={`${groupId}-projects`}>
       <SideLabel id={`${groupId}-projects`} action={<IconButton icon="plus" size={14} className="side-label-action" label="New project" disabled={!ready} onClick={() => newProject()} />}>Projects</SideLabel>
@@ -91,18 +105,20 @@ function CharacterHeader({ state, mobile, ready, close, collapse, newThread, new
   const opening = state.opening;
   const shown = opening?.character ?? state.character;
   const threadsOf = new Map(threadsByCharacter(state).map((each) => [each.character, each.threads]));
-  const { shown: listed, hidden } = sidebarCharacters(state.characters, pinnedAmong(state.characters, usePinnedCharacters()), shown);
+  const { pinned: first, others } = sidebarCharacters(state.characters, pinnedAmong(state.characters, usePinnedCharacters()));
   const unreadOf = (name: string) => name === state.character ? 0 : totalUnread(threadsOf.get(name) ?? []);
-  const hiddenUnread = hidden.reduce((total, character) => total + unreadOf(character.name), 0);
   const elsewhere = state.characters.some((character) => character.name !== shown && unreadOf(character.name) > 0);
   const unreadWords = (count: number) => count > 0 ? `${String(count)} unread` : undefined;
+  const entry = (character: ChromeSnapshot["characters"][number]): MenuItem => {
+    const detail = unreadWords(unreadOf(character.name));
+    return { label: character.name, lead: <Avatar name={character.name} avatar={character.avatar} size={22} />, current: character.name === shown, ...(detail === undefined ? {} : { detail }), onSelect: () => selectCharacter(character.name), disabled: !ready };
+  };
   const items: MenuItem[] = [
-    ...listed.map((character): MenuItem => {
-      const detail = unreadWords(unreadOf(character.name));
-      return { label: character.name, lead: <Avatar name={character.name} avatar={character.avatar} size={22} />, current: character.name === shown, ...(detail === undefined ? {} : { detail }), onSelect: () => selectCharacter(character.name), disabled: !ready };
-    }),
-    ...(listed.length === 0 ? [] : ["separator" as const]),
-    { label: "All characters…", icon: "people", ...(hiddenUnread > 0 ? { detail: `${String(hiddenUnread)} unread` } : {}), onSelect: openCharacters, disabled: !ready },
+    ...first.map(entry),
+    ...(first.length > 0 && others.length > 0 ? ["separator" as const] : []),
+    ...others.map(entry),
+    ...(first.length === 0 && others.length === 0 ? [] : ["separator" as const]),
+    { label: "All characters…", icon: "people", onSelect: openCharacters, disabled: !ready },
     { label: "New character…", icon: "plus", onSelect: newCharacter, disabled: !ready },
   ];
   const avatar = state.characters.find((character) => character.name === shown)?.avatar;
@@ -142,7 +158,7 @@ export function Sidebar({ state, mobile, close, collapse, newCharacter, newThrea
     if (name !== shownCharacter) perform(() => workspace.openCharacter(name));
   };
   const selectThread = (name: string) => {
-    navigate({ view: "chat" });
+    navigate({ view: "chat" }, state.character === null ? location.pathname : threadPath(state.character, name));
     if (mobile) close();
     if (name !== shownThread) perform(() => workspace.openThread(name));
   };
@@ -161,7 +177,7 @@ export function Sidebar({ state, mobile, close, collapse, newCharacter, newThrea
     </> : null}</div>
       : <ThreadList state={state} shownThread={shownThread} ready={ready} select={selectThread} openPage={openPage} newProject={(folder) => { if (mobile) close(); newProject(folder); }} />}
     <div className="sidebar-footer">
-      <button type="button" className="sidebar-item" onClick={() => { openSettings(); if (mobile) close(); }}><Icon name="settings" /><span className="sidebar-name">Settings</span></button>
+      <button type="button" className="sidebar-item" onClick={() => { openSettings(state.character !== null); if (mobile) close(); }}><Icon name="settings" /><span className="sidebar-name">Settings</span></button>
       <ConnectionStatus status={state.status} />
     </div>
     {resizer}

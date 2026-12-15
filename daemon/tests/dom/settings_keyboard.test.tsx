@@ -57,8 +57,8 @@ test("the keyboard page lists every shortcut with its keys, which ones can't be 
     ["Show keyboard shortcuts", null, [["?", "?"]], change],
     ["Send (Shift+Enter for a newline)", "Controlled by Enter sends", [["Enter", "Enter"]], []],
     ["Edit last message (when input is empty)", null, [["↑", "↑"]], change],
-    ["Previous response (when input is empty)", null, [["←", "←"]], change],
-    ["Next response, or regenerate after the last (when input is empty)", null, [["→", "→"]], change],
+    ["Previous response (when input is empty)", null, [["Alt+←", "Alt ←"]], change],
+    ["Next response (when input is empty)", null, [["Alt+→", "Alt →"]], change],
     ["Stop response, or focus thread", null, [["Esc", "Esc"]], change],
     ["Scroll the thread", "Browser default scrolling", [["↑", "↑"], ["↓", "↓"], ["PgUp", "PgUp"], ["PgDn", "PgDn"], ["Home", "Home"], ["End", "End"]], []],
   ]);

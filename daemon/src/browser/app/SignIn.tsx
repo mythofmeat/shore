@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { workspace } from "./state.ts";
 
 const said = (failure: unknown): string => failure instanceof Error ? failure.message : String(failure);
@@ -9,9 +9,11 @@ export function SignIn({ detail }: { detail: string }) {
   const [again, setAgain] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  useEffect(() => {
+  const loadState = useCallback(() => {
+    setError("");
     workspace.connection.signInState().then((state) => { setPasswordSet(state.password_set); }, (failure: unknown) => { setError(said(failure)); });
   }, []);
+  useEffect(() => { loadState(); }, [loadState]);
   const choosing = passwordSet === false;
   const submit = async () => {
     setBusy(true); setError("");
@@ -29,7 +31,7 @@ export function SignIn({ detail }: { detail: string }) {
       <span className="wordmark">shore</span>
       <div>
         <h1>{choosing ? "Set a password" : "Sign in"}</h1>
-        {choosing ? <p className="signin-hint">No password is set on this daemon yet. All browsers and CLI clients will sign in with this password.</p> : null}
+        {choosing ? <p className="signin-hint">Choose a password to protect this Shore instance. You’ll use it to sign in from browsers, the desktop app, and the CLI.</p> : null}
       </div>
       <label className="field">
         <span>Password</span>
@@ -41,6 +43,7 @@ export function SignIn({ detail }: { detail: string }) {
       </label> : null}
       {differ ? <p className="signin-error" role="alert">Passwords do not match.</p> : null}
       <button className="button primary block" type="submit" disabled={busy || passwordSet === undefined || password === "" || (choosing && again !== password)}>{busy ? "Signing in…" : choosing ? "Set password and sign in" : "Sign in"}</button>
+      {passwordSet === undefined && error !== "" ? <button className="button block" type="button" onClick={loadState}>Retry connection</button> : null}
       {message === "" ? null : <p className="signin-error" role="alert">{message}</p>}
     </form>
   </main>;

@@ -75,7 +75,7 @@ function ContextStart({ previous, handover, character, ready, readOnly }: { prev
     {previous === null ? null : <SegmentLink lead="Previous:" segment={previous} ready={ready} />}
     <div className="divider context" role="separator">Context starts here</div>
     {handover === null ? readOnly ? null : <AddHandover ready={ready} />
-      : <HandoverCard title="Handover" detail={`Summary provided to ${character} in place of earlier compacted turns`} text={handover} open {...(readOnly ? {} : { edit: { ready } })} />}
+      : <HandoverCard title="Handover" detail={`Summary provided to ${character} in place of earlier compacted turns`} text={handover} {...(readOnly ? {} : { edit: { ready } })} />}
   </div>;
 }
 
@@ -102,9 +102,10 @@ export function Transcript({ character, mobile, readOnly }: { character: string;
   const busy = conversation.activeIn({ character: state.character, thread: state.thread }) || state.streams.some((stream) => !stream.final);
   const scroller = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
+  const jumping = useRef(false);
   const [away, setAway] = useState(false);
   const [image, setImage] = useState<{ source: string; caption: string }>();
-  const anchor = useRef<{ height: number; top: number; messages: readonly Message[] } | null>(null);
+  const anchor = useRef<{ height: number; top: number; count: number; messages: readonly Message[] } | null>(null);
   const [loading, setLoading] = useState(false);
   const live = view === null;
   const streams = live ? visibleStreams(state.streams, state.messages, active) : [];
@@ -124,9 +125,15 @@ export function Transcript({ character, mobile, readOnly }: { character: string;
   const [rowLimit, setRowLimit] = useState(FIRST_ROWS);
   useEffect(() => {
     if (items.length <= rowLimit) { setRowLimit(Infinity); return; }
-    const timer = setTimeout(() => { startTransition(() => { setRowLimit((limit) => limit + MORE_ROWS); }); }, 0);
+    const timer = setTimeout(() => {
+      const node = scroller.current;
+      if (node !== null && !follow.current && anchor.current === null) {
+        anchor.current = { height: node.scrollHeight, top: node.scrollTop, count: Math.min(items.length, rowLimit), messages: visibleMessages };
+      }
+      startTransition(() => { setRowLimit((limit) => limit + MORE_ROWS); });
+    }, 0);
     return () => clearTimeout(timer);
-  }, [rowLimit, items.length]);
+  }, [rowLimit, items.length, visibleMessages]);
   const rows = items.slice(-rowLimit);
   const markable = rows.flatMap((item) => item.kind === "message" && item.message.role === "assistant" ? [item.message] : []);
   useEffect(() => { if (state.opening === null) replyMarks.want(markScope(state.character, state.thread), markable); });
@@ -137,14 +144,14 @@ export function Transcript({ character, mobile, readOnly }: { character: string;
   const loadEarlier = (segment: SegmentView) => {
     const node = scroller.current;
     if (node === null || loading || !ready) return;
-    anchor.current = { height: node.scrollHeight, top: node.scrollTop, messages: segment.messages };
+    anchor.current = { height: node.scrollHeight, top: node.scrollTop, count: rows.length, messages: segment.messages };
     setLoading(true);
     perform(async () => { try { await workspace.loadEarlierInSegment(); } finally { setLoading(false); setTimeout(() => { anchor.current = null; }); } });
   };
   useLayoutEffect(() => {
     const node = scroller.current;
     const saved = anchor.current;
-    if (node !== null && saved !== null && saved.messages !== visibleMessages) {
+    if (node !== null && saved !== null && (saved.messages !== visibleMessages || saved.count !== rows.length)) {
       node.scrollTop = saved.top + (node.scrollHeight - saved.height);
       anchor.current = null;
     } else if (node !== null && follow.current) node.scrollTop = node.scrollHeight;
@@ -166,18 +173,25 @@ export function Transcript({ character, mobile, readOnly }: { character: string;
   const onScroll = (event: UIEvent<HTMLDivElement>) => {
     const node = event.currentTarget;
     const atBottom = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
+    if (jumping.current) {
+      if (atBottom) jumping.current = false;
+      else return;
+    }
     follow.current = atBottom;
     setAway(!atBottom);
     if (node.scrollTop < 120 && view !== null && view.hasEarlier && rowLimit === Infinity) loadEarlier(view);
   };
+  const cancelJump = () => { jumping.current = false; };
   const jump = () => {
     const node = scroller.current;
-    follow.current = true; setAway(false);
+    follow.current = true;
+    jumping.current = true;
+    setAway(false);
     if (node !== null) node.scrollTo({ top: node.scrollHeight, behavior: "smooth" });
   };
   return <div className="transcript-wrap" data-opening={state.opening !== null} aria-busy={state.opening !== null}>
     {view === null ? null : <SegmentBanner view={view} state={state} />}
-    <div className="transcript" ref={scroller} onScroll={onScroll} tabIndex={-1} role="log" aria-label={view === null ? `Thread with ${character}` : `${segmentName(view.segment)} with ${character}`} aria-live="off">
+    <div className="transcript" ref={scroller} onScroll={onScroll} onWheel={cancelJump} onTouchStart={cancelJump} tabIndex={-1} role="log" aria-label={view === null ? `Thread with ${character}` : `${segmentName(view.segment)} with ${character}`} aria-live="off">
       <div className="transcript-column">
         {view === null ? <ContextStart previous={state.previousSegment} handover={state.handover} character={character} ready={ready} readOnly={readOnly} />
           : view.hasEarlier ? <div className="load-earlier">{loading ? <Spinner label="Loading earlier messages" /> : <button type="button" className="button ghost" onClick={() => loadEarlier(view)}>Load earlier messages</button>}</div>
@@ -196,8 +210,8 @@ export function Transcript({ character, mobile, readOnly }: { character: string;
         {view === null || view.segment.handover === null ? null : <HandoverCard title="Handover" detail="Handover generated when this segment was compacted" text={view.segment.handover} />}
         {view === null ? null : <SegmentLink lead="Next:" segment={view.next} ready={ready} />}
         {state.uncertain.filter((item) => item.phase !== "checking").map((item) => <div key={item.rid} className="notice-card" role="alert">
-          <Icon name="alert" size={16} /><span>{item.phase === "lost" ? "Shore lost track of an in-flight request and cannot confirm whether it completed. Review it to check the outcome." : "Connection dropped while a request was in flight. Shore is still processing it; this notice will clear when it finishes."}</span>
-          <button type="button" className="button" onClick={() => navigate({ view: "settings", page: "diagnostics" })}>Review</button>
+          <Icon name="alert" size={16} /><span>{item.phase === "lost" ? "Connection dropped while a request was in flight, and Shore could not confirm whether it finished." : "Connection dropped while a request was in flight. Shore is still processing it."}</span>
+          <button type="button" className="button" onClick={() => navigate({ view: "settings", page: "diagnostics" })}>Details</button>
           <button type="button" className="button ghost" onClick={() => workspace.acknowledge(item.rid)}>Dismiss</button>
         </div>)}
       </div>

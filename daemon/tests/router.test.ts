@@ -662,10 +662,10 @@ describe("replies", () => {
       [new UnknownTagError("rude", [], "dislike_tags"), "invalid_request", "\"rude\" isn't one of your dislike tags: marks.dislike_tags in your config is empty. Add it to marks.dislike_tags to use it.", undefined],
       [new CharacterConfigError("ada", new Error("bad toml")), "invalid_request", `invalid config for character "ada": bad toml`, undefined],
       [new DOMException("too slow", "TimeoutError"), "timeout", "too slow", undefined],
-      [{ kind: "stream_errored", message: "cut off", usage, timing, timeout: true }, "timeout", "stream errored after partial usage: cut off", undefined],
-      [{ kind: "stream_errored", message: "cut off", usage, timing }, "provider_error", "stream errored after partial usage: cut off", undefined],
+      [{ kind: "stream_errored", message: "cut off", usage, timing, timeout: true }, "timeout", "Stream interrupted: cut off", undefined],
+      [{ kind: "stream_errored", message: "cut off", usage, timing }, "provider_error", "Stream interrupted: cut off", undefined],
       [{ kind: "http_status", status: 429, body: "slow down", retry_after_ms: 1500 }, "provider_error", "HTTP 429: slow down", 1500],
-      [{ kind: "provider", message: "overloaded" }, "provider_error", "provider error: overloaded", undefined],
+      [{ kind: "provider", message: "overloaded" }, "provider_error", "Provider error: overloaded", undefined],
       [{ kind: "launch_failed", message: "no claude binary" }, "provider_error", "no claude binary", undefined],
       [new Error("boom"), "internal_error", "boom", undefined],
     ];

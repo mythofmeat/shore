@@ -38,6 +38,7 @@ export const PurgeArgs = Type.Object({
   segment: Type.Optional(Nullable(U64({ maximum: Number.MAX_SAFE_INTEGER }))),
   since: Type.Optional(Nullable(Type.String())),
   thread: Type.Optional(Nullable(Type.String())),
+  dry_run: Type.Optional(Type.Boolean()),
 }, { additionalProperties: false });
 export type PurgeArgs = Static<typeof PurgeArgs>;
 
@@ -120,6 +121,7 @@ export const PurgeHandover = Type.Object({ thread: Type.String(), segment: Usize
 export type PurgeHandover = Static<typeof PurgeHandover>;
 
 export const Purged = Type.Object({
+  dry_run: Omittable(Type.Boolean()),
   threads: Type.Array(Ref(PurgedThread)),
   removed: Ref(PurgeRemoved),
   pushed: Type.Array(Ref(PurgeCommit)),

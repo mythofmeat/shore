@@ -63,7 +63,7 @@ test("the palette opens on everything with its first entry picked and small icon
   const since = app.socket().sent.length;
   const view = await palette(await chrome());
   await settle();
-  expect(view.labels().slice(0, 5), "the threads come before the commands").toEqual(["lamp-a", "lamp-b", "lamp-c", "New thread", "Another take"]);
+  expect(view.labels().slice(0, 6), "the threads come before the commands").toEqual(["lamp-a", "lamp-b", "lamp-c", "New thread", "Regenerate response", "Another take"]);
   expect([view.picked(), view.lit()]).toEqual([["lamp-a"], ["lamp-a"]]);
   expect([...view.host.querySelectorAll(".picker-search svg, [role=option] svg")].map((icon) => icon.getAttribute("width")).filter((width) => width !== "16")).toEqual([]);
   expect(asked(since, "config_schema")).toEqual([]);
@@ -314,10 +314,10 @@ test("a shortcut that is no command is found by what it does, with the keys the 
   const { navigate } = await import("../../src/browser/app/route.ts");
   app.restores.push(() => { navigate({ view: "chat" }); localStorage.clear(); });
   const view = await palette(await chrome());
-  expect(view.labels().filter((label) => /response|Scroll|Send/.test(label)), "none is listed until it is looked for").toEqual([]);
+  expect(view.labels().filter((label) => /Previous response|Next response|Scroll|Send/.test(label)), "none is listed until it is looked for").toEqual([]);
   await view.search("shortcut");
   await settle();
-  expect(view.labels()).toEqual(["Keyboard shortcuts", "Send (Shift+Enter for a newline)", "Edit last message (when input is empty)", "Previous response (when input is empty)", "Next response, or regenerate after the last (when input is empty)", "Stop response, or focus thread", "Scroll the thread"]);
+  expect(view.labels()).toEqual(["Keyboard shortcuts", "Send (Shift+Enter for a newline)", "Edit last message (when input is empty)", "Previous response (when input is empty)", "Next response (when input is empty)", "Stop response, or focus thread", "Scroll the thread"]);
   expect([view.row("Stop response, or focus thread"), view.row("Edit last message (when input is empty)"), view.row("Scroll the thread")]).toEqual([
     [{ detail: "Shortcut · Alt+S, Esc", keys: null }], [{ detail: "Shortcut · unassigned", keys: null }], [{ detail: "Shortcut · ↑, ↓, PgUp, PgDn, Home, End", keys: null }],
   ]);
@@ -369,7 +369,7 @@ test("a command is put before a thread whose name fits as well", async () => {
   expect(view.labels()[0], "and a thread before a shortcut that is only to be read about").toBe("Send flowers");
 });
 
-test("Enter pressed before the settings keys have come opens the one it finds when they do, unless more is typed first or something was found already", async () => {
+test("Enter pressed before the settings keys have come does not blindly execute whatever loads later", async () => {
   app.answer((request) => request["name"] === "config_schema" ? HOLD : undefined);
   const { navigate } = await import("../../src/browser/app/route.ts");
   const { takeConfigSearch } = await import("../../src/browser/app/intents.ts");
@@ -391,9 +391,7 @@ test("Enter pressed before the settings keys have come opens the one it finds wh
     await view.unmount();
     return [before, closed, location.hash, takeConfigSearch()];
   };
-  expect(await early(async (view) => { await view.search("max_t"); await view.press("Enter"); })).toEqual([0, 1, "#settings/configuration", "chat.max_tokens"]);
-  expect(await early(async (view) => { await view.search("max_t"); await view.press("Enter"); await view.search("max_tu"); })).toEqual([0, 0, "", ""]);
-  expect(await early(async (view) => { await view.search("nothing"); await view.press("Enter"); })).toEqual([0, 0, "", ""]);
+  expect(await early(async (view) => { await view.search("max_t"); await view.press("Enter"); })).toEqual([0, 0, "", ""]);
   expect(await early(async (view) => { await view.search("appearance"); await view.press("Enter"); })).toEqual([1, 1, "#settings/appearance", ""]);
 });
 

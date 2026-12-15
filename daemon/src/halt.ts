@@ -9,7 +9,7 @@ import { deleteDocument, readDocument, writeDocument } from "./storage/documents
 export const HALT_STATE = "halt.json";
 
 export const HALTED_MESSAGE =
-  "Shore is stopped, so it calls no model and no reminder wakes the character. Run `shore resume`, or press Resume in the web UI, to start it again.";
+  "Shore is paused. Model calls and reminders won’t run until you run `shore resume` or click Resume in the web UI.";
 
 export class HaltedError extends AbortError {
   constructor() {
@@ -80,19 +80,19 @@ export class Halt {
       this.#since = since;
       this.#persist(() => { if (this.#dataDir !== undefined) writeDocument(join(this.#dataDir, HALT_STATE), JSON.stringify({ since })); });
       this.#controller.abort(new HaltedError());
-      shoreLog.warn("shore: STOPPED; every model call in flight was cut off, and none starts, nor does any reminder wake the character, until Shore is resumed");
+      shoreLog.warn("shore: paused; active model calls were cancelled and reminders are paused until resumed");
     } else {
       this.#persist(() => { if (this.#dataDir !== undefined) deleteDocument(join(this.#dataDir, HALT_STATE)); });
       this.#since = undefined;
       this.#controller = new AbortController();
-      shoreLog.info("shore: resumed; model calls and reminders may start again");
+      shoreLog.info("shore: resumed");
     }
     const state = this.state();
     for (const listener of this.#listeners) {
       try {
         listener(state);
       } catch (error) {
-        shoreLog.error(`shore: acting on a stop or resume failed: ${String(error)}`);
+        shoreLog.error(`shore: halt listener failed: ${String(error)}`);
       }
     }
     return state;
@@ -102,7 +102,7 @@ export class Halt {
     try {
       write();
     } catch (error) {
-      shoreLog.error(`shore: could not save whether Shore is stopped, so a restart may not keep it: ${String(error)}`);
+      shoreLog.error(`shore: failed to save pause state: ${String(error)}`);
     }
   }
 }

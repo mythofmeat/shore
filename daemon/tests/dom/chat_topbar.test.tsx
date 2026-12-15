@@ -95,13 +95,12 @@ test("the thread menu leaves redoing a reply to the reply itself, with a reply t
   expect(await labels(view)).toEqual(offered);
 });
 
-test("an archived thread opens to read, with a notice that unarchives it, a note where the message box was, and a menu that unarchives it instead of offering to redo or move it", async () => {
+test("an archived thread opens to read, with one bar that unarchives it, and a menu that unarchives it instead of offering to redo or move it", async () => {
   const archived: ThreadView = { ...SIDE, archived: "2026-11-27T10:00:00Z" };
   const view = await chat(await chrome({ thread: "side", threads: [HOME, archived] }));
-  const notice = () => view.host.querySelector(".banner[role=status]");
-  expect([notice()?.textContent, view.host.querySelector(".composer-note")?.textContent, view.host.querySelector("textarea, .cm-editor")]).toEqual([
-    "This thread is archived. ada cannot see it, and it is read-only until unarchived.Unarchive",
-    "This thread is archived and read-only. Unarchive it to send messages to ada.",
+  const notice = () => view.host.querySelector(".archived-bar[role=status]");
+  expect([notice()?.textContent, view.host.querySelector("textarea, .cm-editor")]).toEqual([
+    "This thread is archived and read-only. Unarchive it to send messages to ada.Unarchive",
     null,
   ]);
   const labels = (await view.menu()).map(([label, disabled, danger]) => [label, disabled, danger]);
@@ -286,6 +285,6 @@ test("with no character open the chat asks for one to be chosen, or to be made w
     await view.unmount();
     return shown;
   };
-  expect(await empty([])).toEqual(["Shore", "No characters yet", "Create one using New character in the sidebar."]);
-  expect(await empty([{ name: "ada" }])).toEqual(["Shore", "Choose a character", "Select a character from the sidebar menu to view their threads."]);
+  expect(await empty([])).toEqual(["Shore", "Welcome to Shore", "Connect a model provider and create your first character to start chatting."]);
+  expect(await empty([{ name: "ada" }])).toEqual(["Shore", "Choose a character", "Select a character from the sidebar to view their threads."]);
 });

@@ -136,6 +136,13 @@ export class SessionRouter {
     return this.#clients.get(sessionId)?.thread ?? null;
   }
 
+  viewing(character: string, thread: string): boolean {
+    for (const client of this.#clients.values()) {
+      if (client.character === character && (client.thread ?? "main") === thread) return true;
+    }
+    return false;
+  }
+
   receivesAllCharacters(sessionId: number): boolean {
     return this.#clients.get(sessionId)?.capabilities.includes(ALL_CHARACTERS_CAPABILITY) ?? false;
   }

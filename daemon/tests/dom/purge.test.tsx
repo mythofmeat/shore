@@ -35,7 +35,6 @@ const dialog = () => document.body.querySelector("dialog");
 const title = () => dialog()?.querySelector("h2")?.textContent;
 const texts = () => [...dialog()?.querySelectorAll("p.form-text") ?? []].map((each) => each.textContent);
 const submit = () => document.body.querySelector<HTMLButtonElement>("dialog button[type=submit]");
-const LEFT_BEHIND = "cross-thread posts, unpushed commits, model sessions, Claude Code session files, subsequent captured calls in this thread, unreferenced images, and chat log database entries. Freed space is wiped and cannot be undone.";
 
 const NOTHING_ELSE: Purged["removed"] = { messages: 1, sessions: 0, transcript_entries: 0, claude_code_files: 0, captures: 0, pictures: 0, commits: 0 };
 
@@ -49,17 +48,17 @@ test("each kind of purge asks first in its own words, can be called off, and say
   expect(dialog()).toBeNull();
   await view.ask({ kind: "reply", ref: "m1" });
   expect([title(), texts(), submit()?.textContent, submit()?.className, submit()?.disabled]).toEqual([
-    "Purge this reply?", [`Permanently deletes this reply, its tool calls, and all associated data: ${LEFT_BEHIND}`], "Purge", "button danger", false,
+    "Purge this reply?", ["Permanently deletes this reply, its tool calls, and related stored history and images. This cannot be undone."], "Purge", "button danger", false,
   ]);
   await click(button(document.body, "Cancel"));
   expect(dialog()).toBeNull();
   await view.ask({ kind: "message", ref: "m2" });
-  expect([title(), texts()]).toEqual(["Purge this message and its replies?", [`Permanently deletes your message, all replies up to your next message, and all associated data: ${LEFT_BEHIND}`]]);
+  expect([title(), texts()]).toEqual(["Purge this message and its replies?", ["Permanently deletes your message, all replies up to your next message, and related stored history and images. This cannot be undone."]]);
   await purgeIt();
   await view.ask({ kind: "reply", ref: "m3" });
   await purgeIt();
   await view.ask({ kind: "segment", thread: "old", index: 2 });
-  expect([title(), texts()]).toEqual(["Purge segment 2?", [`Permanently deletes all messages in this segment and all associated data: ${LEFT_BEHIND} The segment remains in the list as empty, without a handover, and excluded from search.`]]);
+  expect([title(), texts()]).toEqual(["Purge segment 2?", ["Permanently deletes all messages in this compacted segment and its related data. This cannot be undone."]]);
   await purgeIt();
   expect(held.map((each) => each.args)).toEqual([{ refs: ["m2"] }, { refs: ["m3"] }, { segment: 2, thread: "old" }]);
 });
@@ -70,7 +69,7 @@ test("a rollback waits for a time, sends it as a moment, and one that fails says
   await view.ask({ kind: "rollback" });
   expect([title(), texts(), submit()?.textContent, submit()?.disabled]).toEqual([
     "Roll back to timestamp",
-    [`Permanently deletes every reply, wake, and user message from this timestamp onward across all threads and compacted segments, along with all associated data: ${LEFT_BEHIND}`],
+    ["Permanently deletes every message, reply, and compacted segment from this time onward across all threads for this character. This cannot be undone."],
     "Roll back", true,
   ]);
   await type(dialog()?.querySelector("input[type=datetime-local]"), "2026-12-09T14:30");

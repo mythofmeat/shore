@@ -30,11 +30,16 @@ function timedOut(error: unknown): boolean {
   return error instanceof DOMException && error.name === "TimeoutError";
 }
 
+function aborted(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
+}
+
 export async function reach(fetcher: Fetch, url: string, init: RequestInit): Promise<Response> {
   try {
     return await fetcher(url, init);
   } catch (error) {
     if (timedOut(error)) throw new DaemonError("timeout", "daemon did not respond in time");
+    if (init.signal?.aborted === true && aborted(error)) throw error;
     const why = (error as Error).message;
     throw new DaemonError("connect", URL.canParse(url) ? unanswered(new URL(url), why) : why);
   }
@@ -156,13 +161,26 @@ export class Connection {
     return await helloFrom(await (await checked(response, this.origin)).json());
   }
 
-  async *request(name: string, body: unknown): AsyncGenerator<ServerMessage> {
+  async *request(name: string, body: unknown, signal?: AbortSignal): AsyncGenerator<ServerMessage> {
     const response = await reach(this.#fetch, `${this.base}/api/op/${name}${selection(this.character, this.thread)}`, {
       method: "POST",
       headers: this.#headers({ accept: STREAM_TYPE, "content-type": "application/json" }),
       body: JSON.stringify(body),
+      ...(signal === undefined ? {} : { signal }),
     });
     for await (const line of lines((await checked(response, this.origin)).body)) yield frame(line);
+  }
+
+  async cancel(): Promise<void> {
+    try {
+      const response = await this.#fetch(`${this.base}/api/op/cancel${selection(this.character, this.thread)}`, {
+        method: "POST",
+        headers: this.#headers({ "content-type": "application/json" }),
+        body: "{}",
+        signal: AbortSignal.timeout(3000),
+      });
+      await response.body?.cancel();
+    } catch {}
   }
 
   async follow(): Promise<AsyncGenerator<ServerMessage>> {

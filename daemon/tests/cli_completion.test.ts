@@ -55,10 +55,10 @@ describe("what is offered", () => {
   });
 
   test("flags are offered once a dash is typed, short where they have one, or when nothing else is left", async () => {
-    expect(await offered(["devices"], "-")).toEqual(["--json", "-h"]);
-    expect(await offered(["devices"], "--")).toEqual(["--json", "--help"]);
+    expect(await offered(["devices"], "-")).toEqual(["--json", "-c", "-t", "--addr", "-h"]);
+    expect(await offered(["devices"], "--")).toEqual(["--json", "--character", "--thread", "--addr", "--help"]);
     expect(await offered(["devices"], "--j")).toEqual(["--json"]);
-    expect(await offered(["devices", "link"], "")).toEqual(["--address", "--help"]);
+    expect(await offered(["devices", "link"], "")).toEqual(["--address", "--json", "--help"]);
     expect(await offered([], "-")).toEqual(["-c", "-t", "--addr", "-V", "-h"]);
     expect(await offered(["sign-in"], "")).toEqual(["--name", "--stdin", "--help"]);
     const withHidden: CommandSpec = { name: "x", about: "", options: [{ long: "seen", help: "" }, { long: "unseen", help: "", hidden: true }] };
@@ -82,7 +82,7 @@ describe("what is offered", () => {
     expect(await offered(["-z", "lock"], "", WITH_THREADS, lookup)).toEqual(["main", "story"]);
     expect(await offered(["--nope=x", "-V", "lock"], "", WITH_THREADS, lookup)).toEqual(["main", "story"]);
     expect(await offered(["-zx", "--version", "lock"], "", WITH_THREADS, lookup)).toEqual(["main", "story"]);
-    expect(await offered(["devices", "--json", "link"], "")).toEqual(["--address", "--help"]);
+    expect(await offered(["devices", "--json", "link"], "")).toEqual(["--address", "--json", "--help"]);
     expect(asked).toEqual([
       "characters []",
       "characters []",
@@ -361,8 +361,8 @@ describe("one lookup per completion", () => {
     expect(forms).toContain("--global");
     expect(forms.filter((form) => form.includes("=") || form.includes("wake"))).toEqual([]);
     expect(await offered(["model", "list"], "-", ROOT, catalog)).toContain("-f");
-    expect(await offered(["model", "use"], "-", ROOT, catalog)).toEqual(["--json", "-h"]);
-    expect(await offered(["model", "use"], "--", ROOT, catalog)).toEqual(["--json", "--help"]);
+    expect(await offered(["model", "use"], "-", ROOT, catalog)).toEqual(["--json", "-c", "-t", "--addr", "-h"]);
+    expect(await offered(["model", "use"], "--", ROOT, catalog)).toEqual(["--json", "--character", "--thread", "--addr", "--help"]);
     expect(await offered(["model", "use"], "--j", ROOT, catalog)).toEqual(["--json"]);
     expect(await offered(["model", "use"], "", ROOT, catalog)).toEqual(["sonnet", "opus"]);
   });

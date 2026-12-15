@@ -372,7 +372,7 @@ describe("the characters page", () => {
     const facts = () => [...view.host.querySelectorAll(".kv-row")].map((row) => `${row.querySelector("dt")?.textContent ?? ""}: ${row.querySelector("dd")?.textContent ?? ""}`);
     expect(facts()).toEqual(["Configuration: Custom overrides", "Workspace: /ws/ada", "Config folder: /cfg/ada", "Data folder: /data/ada", "Prompt files: A.md, B.md", "Pending edits: C.md"]);
     expect([...view.host.querySelectorAll(".kv-row dd")].map((dd) => dd.className)).toEqual(["", "mono", "mono", "mono", "mono", "mono"]);
-    expect(view.host.querySelector(".settings-description")?.textContent).toBe("All characters configured on this daemon. Select one to inspect its paths or delete it.");
+    expect(view.host.querySelector(".settings-description")?.textContent).toBe("Create characters, edit their system prompts, or remove them.");
     expect(view.host.querySelector(".settings-section:nth-of-type(2) h2")?.textContent).toBe("bo");
     expect(() => button(view.host, "Open threads"), "the active character is already open").toThrow();
     await click(view.host.querySelector("[role=option]"));

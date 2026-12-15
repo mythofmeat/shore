@@ -82,6 +82,7 @@ export interface PromptParams {
   max_output_tokens?: number | undefined;
   user_timestamp_mode: UserTimestampMode;
   image_tier?: ImageTier | undefined;
+  has_bash?: boolean | undefined;
   texts: Texts;
 }
 
@@ -129,7 +130,7 @@ function projectBlock(texts: Texts, thread: ThreadPrompt): string | undefined {
   return [heading, ...thread.pins.map(({ pin, content }) => pinSection(texts, pin, content))].filter((part) => part !== undefined).join("\n\n");
 }
 
-export type SystemParams = Pick<PromptParams, "thread" | "character_name" | "display_name" | "sections" | "texts">;
+export type SystemParams = Pick<PromptParams, "thread" | "character_name" | "display_name" | "sections" | "has_bash" | "texts">;
 
 export function buildSystemBlocks(params: SystemParams, timeZone: string = hostZone()): SystemBlock[] {
   const vars = new Map<string, string>([
@@ -148,7 +149,7 @@ export function buildSystemBlocks(params: SystemParams, timeZone: string = hostZ
     const thread = params.thread;
     if (thread === undefined) return [];
     const content = section.shore === "overview"
-      ? renderOverview(params.texts, thread.overview, params.display_name, timeZone)
+      ? renderOverview(params.texts, thread.overview, params.display_name, timeZone, params.has_bash ?? true)
       : projectBlock(params.texts, thread);
     return content === undefined || content === "" ? [] : [{ label: section.shore, content }];
   });

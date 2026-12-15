@@ -11,7 +11,7 @@ Recent threads:
 {{threads}}{{/if}}{{#if reminders}}
 
 Reminders:
-{{reminders}}{{/if}}
+{{reminders}}{{/if}}{{#if has_bash}}
 
 All message history across threads is in the SQLite database at `$SHORE_CHAT_LOGS`.
 
@@ -20,7 +20,7 @@ Commands:
   shore self reminder add WHEN [--project P] [--every E] [--check CMD] "note"
   shore self reminder edit ID [--when W] [--note N] [--every E | --no-every] [--check CMD | --no-check]
   shore self reminder list | shore self reminder cancel ID
-  shore self project new NAME [--folder F] | shore self project edit NAME | shore self project list
+  shore self project new NAME [--folder F] | shore self project edit NAME | shore self project list{{/if}}
 
 Project threads appear on the project page; other threads appear in {{user}}'s main thread list.
 When a reminder comes due, you wake in a new thread (in its project, if it has one). Replies mark it unread for {{user}}; an empty wake stays hidden unless {{user}} looks for it.

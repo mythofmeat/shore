@@ -22,7 +22,11 @@ function controlFor(entry: ConfigSchemaEntry, sources: ConfigSources | undefined
   const control = settingControl(entry);
   const source = entry.source ?? entry.key_source;
   const choices = source === undefined ? undefined : sources?.[source];
-  if (control.kind === "string" && control.choices === undefined && choices !== undefined && choices.length > 0) return { kind: "string", choices: ["", ...choices] };
+  if (choices === undefined || choices.length === 0) return control;
+  if (control.kind === "string" && control.choices === undefined) return { kind: "string", choices: ["", ...choices] };
+  if (control.kind === "array" && control.item.kind === "string" && control.item.choices === undefined) {
+    return { kind: "array", item: { kind: "string", choices: ["", ...choices] } };
+  }
   return control;
 }
 
@@ -85,20 +89,20 @@ export function ConfigurationPage({ state }: { state: ChromeSnapshot }) {
   const config = view.data !== undefined && "config" in view.data ? view.data : undefined;
   const needle = query.trim().toLowerCase();
   const groups = useMemo(() => {
-    const entries = (schema.data?.schema ?? []).filter((entry) => entry.settable && !entry.key.includes("<") && (needle === "" || entry.key.toLowerCase().includes(needle)));
+    const entries = (schema.data?.schema ?? []).filter((entry) => entry.settable && !entry.key.includes("<") && !entry.key.startsWith("texts.") && (needle === "" || entry.key.toLowerCase().includes(needle) || (entry.description?.toLowerCase().includes(needle) ?? false)));
     const map = new Map<string, ConfigSchemaEntry[]>();
     for (const entry of entries) { const group = entry.key.split(".")[0] ?? entry.key; map.set(group, [...(map.get(group) ?? []), entry]); }
     return [...map.entries()];
   }, [schema.data, needle]);
   return <>
-    <p className="settings-description">Daemon configuration as applied to {state.character ?? "the current character"}. Tables such as providers and budgets must be edited directly in config.toml.</p>
+    <p className="settings-description">Configuration applied to {state.character ?? "Shore"}. Providers can be managed under Settings › Providers; table sections such as budgets are edited in config.toml.</p>
     <SettingsSection title="Maintenance">
       <div className="actions-row tight">
         <button type="button" className="button" disabled={action.busy} onClick={() => void action.run(async () => { setCheck(await workspace.actions.run("config_check", {})); return undefined; })}>Check configuration</button>
         <button type="button" className="button" disabled={action.busy} onClick={() => void action.run(async () => { setReload(await workspace.actions.run("config_reload", {})); return undefined; })}>Reload from disk…</button>
       </div>
       {check === undefined ? null : <CheckResult result={check} />}
-      {reload === undefined ? null : <ReloadResult result={reload} busy={action.busy} apply={() => void action.run(async () => { setReload(await workspace.actions.run("config_reload", { apply: true, refresh_prompts: true })); view.refresh(); return "Configuration reloaded"; })} />}
+      {reload === undefined ? null : <ReloadResult result={reload} busy={action.busy} apply={() => void action.run(async () => { setReload(await workspace.actions.run("config_reload", { apply: true, ...(state.character === null ? {} : { refresh_prompts: true }) })); view.refresh(); return "Configuration reloaded"; })} />}
     </SettingsSection>
     <SettingsSection title="Settings" actions={<label className="sidebar-search config-search"><Icon name="search" size={16} /><input type="search" aria-label="Search settings" placeholder="Search settings" value={query} onChange={(event) => setQuery(event.target.value)} /></label>}>
       <Loading error={schema.error || view.error} ready={schema.data !== undefined && config !== undefined}>

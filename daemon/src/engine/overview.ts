@@ -152,10 +152,11 @@ function rows(parts: readonly (string | undefined)[]): string | undefined {
   return kept.length === 0 ? undefined : kept.join("\n");
 }
 
-export function renderOverview(texts: Texts, overview: Overview, user: string, timeZone: string): string | undefined {
+export function renderOverview(texts: Texts, overview: Overview, user: string, timeZone: string, hasBash = true): string | undefined {
   const more = (count: number) => count === 0 ? undefined : texts.render("overview_more", { count: String(count) });
   return texts.render("overview", {
     user,
+    has_bash: hasBash ? "yes" : undefined,
     thread: overview.here.id,
     label: overview.here.label,
     project: overview.here.project?.name,

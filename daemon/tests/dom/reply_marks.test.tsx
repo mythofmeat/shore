@@ -189,7 +189,7 @@ test("the newest reply offers another take, in the toolbar and the phone menu, a
   app.restores.push(() => { removeEventListener(CONVERSATION_DIALOG_EVENT, listen); });
   const toolbar = (host: HTMLElement) => [...host.querySelectorAll(".message-actions > button")].map((item) => [item.getAttribute("aria-label"), (item as HTMLButtonElement).disabled]);
   const view = await row(reply(), { last: true });
-  expect(toolbar(view.host)).toEqual([["Copy", false], ["Edit", false], ["Another take…", false], ["Mark unread", false], ["Delete", false]]);
+  expect(toolbar(view.host)).toEqual([["Copy", false], ["Edit", false], ["Regenerate", false], ["Another take…", false], ["Mark unread", false], ["Delete", false]]);
   const before = app.socket().sent.length;
   await click(button(view.host, "Another take…"));
   expect([opened, app.sent(before).filter((request) => request["type"] === "regen")]).toEqual([["take"], []]);
@@ -197,7 +197,7 @@ test("the newest reply offers another take, in the toolbar and the phone menu, a
 
   const phone = await row(reply(), { last: true, mobile: true });
   await click(button(phone.host, "Message actions"));
-  expect([...phone.host.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].map((item) => [item.textContent, item.disabled])).toEqual([["Copy", false], ["Edit", false], ["Another take…", false], ["Mark unread", false], ["Delete", false]]);
+  expect([...phone.host.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].map((item) => [item.textContent, item.disabled])).toEqual([["Copy", false], ["Edit", false], ["Regenerate", false], ["Another take…", false], ["Mark unread", false], ["Delete", false]]);
   await click([...phone.host.querySelectorAll("[role=menuitem]")].find((item) => item.textContent === "Another take…"));
   expect(opened).toEqual(["take", "take"]);
   const busyPhone = await row(reply(), { last: true, mobile: true, busy: true });
@@ -262,7 +262,7 @@ test("another take needs nothing more, and a tag or words go with it as the reas
   expect([plain.host.querySelector("dialog h2")?.textContent, action(plain.host)?.textContent, action(plain.host)?.disabled]).toEqual(["Another take", "Generate another take", false]);
   expect([...plain.host.querySelectorAll(".form-text, .form-hint")].map((text) => text.textContent)).toEqual([
     "Generates a new response while showing previous attempts so the model avoids repeating them. Providing feedback marks the current response as disliked.",
-    "To regenerate from scratch without previous attempts, use the next arrow below the last response.",
+    "To regenerate from scratch without previous attempts, use the Regenerate button on the last response.",
   ]);
   const asked = app.socket().sent.length;
   await click(action(plain.host));
@@ -345,7 +345,7 @@ test("the palette offers another take once and the thread menu not at all, and t
 
   const palette = await mount(<Palette state={chrome} close={() => {}} act={() => {}} newProject={() => {}} newCharacter={() => {}} openCharacters={() => {}} />);
   const offered = [...palette.host.querySelectorAll("[role=option]")].map((item) => item.querySelector(".palette-label")?.textContent ?? "");
-  expect(offered.filter((label) => /take|regenerate|with a reason/i.test(label))).toEqual(["Another take"]);
+  expect(offered.filter((label) => /take|regenerate|with a reason/i.test(label))).toEqual(["Regenerate response", "Another take"]);
 });
 
 function patch(target: object, name: string, value: PropertyDescriptor): void {

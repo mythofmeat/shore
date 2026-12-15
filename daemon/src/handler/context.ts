@@ -129,7 +129,7 @@ export async function loadThreadSystem(params: {
     async (...args) => await loadThreadPins(...args, snapshot, false),
     snapshot,
   );
-  return buildSystemBlocks({ thread: prompt, character_name: character, display_name: resolveDisplayName(config.app.chat), sections, texts });
+  return buildSystemBlocks({ thread: prompt, character_name: character, display_name: resolveDisplayName(config.app.chat), sections, has_bash: toolEnabled(config.app.tools, "bash"), texts });
 }
 
 export interface ThreadPromptPreview {
@@ -156,7 +156,7 @@ export async function previewThreadPrompt(params: {
     return file.content;
   });
   const prompt = await threadPrompt(texts, characterDataDir, workspace, thread, refreshing, async (...args) => await previewThreadPins(...args, refreshing));
-  const system = buildSystemBlocks({ thread: prompt, character_name: character, display_name: resolveDisplayName(config.app.chat), sections, texts });
+  const system = buildSystemBlocks({ thread: prompt, character_name: character, display_name: resolveDisplayName(config.app.chat), sections, has_bash: toolEnabled(config.app.tools, "bash"), texts });
   return { system, changed, pins: prompt.pins };
 }
 
@@ -230,6 +230,7 @@ export async function prepareChatContext(
     max_output_tokens: resolved.maxOutputTokens,
     user_timestamp_mode: config.app.chat.user_timestamps,
     image_tier: imageTierForModel(resolved.modelId),
+    has_bash: toolEnabled(config.app.tools, "bash"),
     texts,
   };
   const prompt =

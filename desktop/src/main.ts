@@ -30,6 +30,7 @@ function trayImage(unread: boolean): NativeImage {
 
 class Desktop {
   #settings: Settings;
+  #address: string | null;
   #window: BrowserWindow | null = null;
   #tray: Tray | null = null;
   #quitting = false;
@@ -41,13 +42,14 @@ class Desktop {
 
   constructor(readonly settingsPath: string) {
     this.#settings = readSettings(settingsPath);
+    this.#address = this.#settings.address;
     const requested = process.argv.find((arg) => arg.startsWith(ADDRESS_FLAG));
     if (requested !== undefined) {
       const parsed = parseAddress(requested.slice(ADDRESS_FLAG.length));
-      if (parsed.ok) this.#save({ address: parsed.origin });
+      if (parsed.ok) this.#address = parsed.origin;
       else console.error(`shore-desktop: ${parsed.message}`);
     }
-    const address = this.#settings.address;
+    const address = this.#address;
     this.#secureOrigin = address !== null && needsSecureOverride(address) ? address : null;
     if (this.#secureOrigin !== null) app.commandLine.appendSwitch("unsafely-treat-insecure-origin-as-secure", this.#secureOrigin);
   }
@@ -57,11 +59,15 @@ class Desktop {
     app.on("activate", () => { this.#show(); });
     app.on("before-quit", () => { this.#quitting = true; });
     ipcMain.handle("shell:connect", (event, input: unknown) => this.#connect(event, input));
+    ipcMain.on("shell:cancel", (event) => { if (this.#fromShell(event) && this.#address !== null) this.#showDaemon(); });
     ipcMain.on("shell:retry", (event) => { if (this.#fromShell(event)) this.#showDaemon(); });
     ipcMain.on("shell:edit", (event) => { if (this.#fromShell(event)) this.#showConnect(); });
     ipcMain.on("page:focus", (event) => { if (this.#onDaemon(event.senderFrame?.url ?? "")) this.#show(); });
     ipcMain.on("page:quote-ready", (event) => { if (this.#onDaemon(event.senderFrame?.url ?? "")) this.#quotable = true; });
-    ipcMain.on("page:notify", (event, title: unknown, body: unknown) => { if (this.#onDaemon(event.senderFrame?.url ?? "")) this.#notify(title, body); });
+    ipcMain.on("page:quote-unready", (event) => { if (this.#onDaemon(event.senderFrame?.url ?? "")) this.#quotable = false; });
+    ipcMain.on("page:notify", (event, title: unknown, body: unknown) => {
+      if (this.#onDaemon(event.senderFrame?.url ?? "")) this.#notify(title, body);
+    });
     void app.whenReady().then(() => { this.#ready(); });
   }
 
@@ -79,6 +85,11 @@ class Desktop {
   readonly #menuActions: MenuActions = {
     show: () => { this.#show(); },
     changeAddress: () => { this.#show(); this.#showConnect(); },
+    openSettings: () => {
+      this.#show();
+      const contents = this.#window?.webContents;
+      if (contents !== undefined && this.#onDaemon(contents.getURL())) contents.send("page:open-settings");
+    },
     reload: () => { this.#reload(); },
     setCloseToTray: (enabled) => { this.#save({ closeToTray: enabled }); this.#refreshMenus(); },
     zoom: (step) => { this.#zoom(step); },
@@ -91,9 +102,9 @@ class Desktop {
   }
 
   #createWindow(): BrowserWindow {
-    const { width, height, maximized } = this.#settings.window;
+    const { width, height, x, y, maximized } = this.#settings.window;
     const window = new BrowserWindow({
-      width, height, minWidth: 360, minHeight: 420, title: "Shore", icon: ICON, backgroundColor: "#111214", autoHideMenuBar: true,
+      width, height, ...(x === undefined || y === undefined ? {} : { x, y }), minWidth: 360, minHeight: 420, title: "Shore", icon: ICON, backgroundColor: "#111214", autoHideMenuBar: true,
       webPreferences: { preload: join(ROOT, "preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, backgroundThrottling: false, spellcheck: true },
     });
     if (maximized) window.maximize();
@@ -107,7 +118,15 @@ class Desktop {
     contents.on("will-redirect", (event) => {
       if (this.#onDaemon(event.url)) return;
       event.preventDefault();
-      if (event.isMainFrame) this.#failAfterLoad({ title: "Address redirects elsewhere", detail: `Redirected to ${event.url}. If that is your daemon, use that address instead.` });
+      if (event.isMainFrame) {
+        const parsed = parseAddress(event.url);
+        this.#failAfterLoad({
+          title: "Server redirects to another address",
+          detail: `This address redirected to ${event.url}. Switch to that address if it is your Shore server.`,
+          retryable: false,
+          ...(parsed.ok ? { redirect: parsed.origin } : {}),
+        });
+      }
     });
     contents.on("did-fail-load", (_event, code, description, url, mainFrame) => {
       if (mainFrame && code !== ERR_ABORTED && this.#onDaemon(url)) this.#failAfterLoad(describeLoadFailure(description));
@@ -121,7 +140,7 @@ class Desktop {
       contents.navigationHistory.clear();
     });
     contents.on("render-process-gone", (_event, details) => {
-      if (details.reason !== "clean-exit") this.#showFailure({ title: "Page closed unexpectedly", detail: `Chromium reported: ${details.reason}` });
+      if (details.reason !== "clean-exit") this.#showFailure({ title: "Shore closed unexpectedly", detail: "The page stopped responding. Click Try again to reload.", retryable: false });
     });
     contents.on("zoom-changed", (_event, direction) => { this.#zoom(direction === "in" ? 1 : -1); });
     contents.on("page-title-updated", (_event, title) => { this.#updateUnread(title); });
@@ -139,7 +158,7 @@ class Desktop {
     });
     window.on("close", (event) => {
       const bounds = window.getNormalBounds();
-      this.#save({ window: { width: bounds.width, height: bounds.height, maximized: window.isMaximized() } });
+      this.#save({ window: { width: bounds.width, height: bounds.height, x: bounds.x, y: bounds.y, maximized: window.isMaximized() } });
       if (this.#quitting || (!MAC && (!this.#settings.closeToTray || this.#tray === null))) return;
       event.preventDefault();
       if (MAC && window.isFullScreen()) {
@@ -192,12 +211,12 @@ class Desktop {
   }
 
   #toggle(): void {
-    if (this.#window?.isVisible() === true && this.#window.isFocused()) this.#window.hide();
+    if (this.#window?.isVisible() === true && !this.#window.isMinimized()) this.#window.hide();
     else this.#show();
   }
 
   #showDaemon(): void {
-    const address = this.#settings.address;
+    const address = this.#address;
     const contents = this.#window?.webContents;
     if (address === null) { this.#showConnect(); return; }
     if (contents === undefined) return;
@@ -215,7 +234,7 @@ class Desktop {
   }
 
   #showConnect(): void {
-    this.#showShell({ view: "connect", address: this.#settings.address ?? "" });
+    this.#showShell({ view: "connect", address: this.#address ?? "", ...(this.#address === null ? {} : { canCancel: "1" }) });
   }
 
   #failAfterLoad(failure: Failure): void {
@@ -225,7 +244,14 @@ class Desktop {
 
   #showFailure(failure: Failure): void {
     this.#attempt += 1;
-    this.#showShell({ view: "unreachable", address: this.#settings.address ?? "", title: failure.title, detail: failure.detail, retry: String(retryDelay(this.#attempt)) });
+    this.#showShell({
+      view: "unreachable",
+      address: this.#address ?? "",
+      title: failure.title,
+      detail: failure.detail,
+      ...(failure.retryable === false ? {} : { retry: String(retryDelay(this.#attempt)) }),
+      ...(failure.redirect === undefined ? {} : { redirect: failure.redirect }),
+    });
   }
 
   #reload(): void {
@@ -244,9 +270,10 @@ class Desktop {
   }
 
   #connect(event: IpcMainInvokeEvent, input: unknown): string | null {
-    if (!this.#fromShell(event) || typeof input !== "string") return "Daemon address can only be changed from the connection page.";
+    if (!this.#fromShell(event) || typeof input !== "string") return "Server address can only be changed from the connection page.";
     const parsed = parseAddress(input);
     if (!parsed.ok) return parsed.message;
+    this.#address = parsed.origin;
     this.#save({ address: parsed.origin });
     this.#attempt = 0;
     if (needsSecureOverride(parsed.origin) && parsed.origin !== this.#secureOrigin) {
@@ -264,7 +291,7 @@ class Desktop {
   }
 
   #onDaemon(url: string): boolean {
-    return this.#settings.address !== null && sameOrigin(url, this.#settings.address);
+    return this.#address !== null && sameOrigin(url, this.#address);
   }
 
   #isShell(url: string): boolean {

@@ -115,6 +115,7 @@ export function QuoteButton() {
   if (reply === undefined) return quoteButton;
   const mark = (kind: MarkKind) => {
     const selection = getSelection();
+    setSpot(null);
     if (selection !== null) markPhrase(reply, kind, renderedText(selection, spot.range));
   };
   const half = (width ?? 0) / 2;

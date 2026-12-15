@@ -33,30 +33,45 @@ export async function compact(
   const focus = args.focus?.trim() ?? "";
   const character = engine.characterName;
 
+  const runPass = async (keepTurns: number | undefined): Promise<CompactionOutcome> => await runCompactionPass(
+    character,
+    {
+      config: ctx.config,
+      handover: async (config, ask) => await writeHandover(config, ctx.handover, ask),
+      afterArchive: async (thread) => { await ctx.repoint?.(character, ctx.config, thread); },
+    },
+    {
+      dryRun,
+      thread: engine.thread,
+      ...(keepTurns === undefined ? {} : { keepTurnsOverride: keepTurns }),
+      ...(focus === "" ? {} : { focus }),
+      ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
+    },
+  );
+
   let outcome: CompactionOutcome;
   try {
-    outcome = await runCompactionPass(
-      character,
-      {
-        config: ctx.config,
-        handover: async (config, ask) => await writeHandover(config, ctx.handover, ask),
-        afterArchive: async (thread) => { await ctx.repoint?.(character, ctx.config, thread); },
-      },
-      {
-        dryRun,
-        thread: engine.thread,
-        ...(keepTurnsOverride === undefined ? {} : { keepTurnsOverride }),
-        ...(focus === "" ? {} : { focus }),
-        ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
-      },
-    );
+    outcome = await runPass(keepTurnsOverride);
   } catch (e) {
-    if (e instanceof CompactionError) {
-      if (e.kind === "busy" || e.kind === "changed") throw new CommandError("busy", e.message);
-      if (e.kind === "insufficient_messages") throw invalidRequest(e.message);
-      if (e.kind === "no_handover") throw providerError(e.message);
+    if (e instanceof CompactionError && e.kind === "insufficient_messages" && keepTurnsOverride === undefined) {
+      try {
+        outcome = await runPass(0);
+      } catch (fallbackError) {
+        if (fallbackError instanceof CompactionError) {
+          if (fallbackError.kind === "busy" || fallbackError.kind === "changed") throw new CommandError("busy", fallbackError.message);
+          if (fallbackError.kind === "insufficient_messages") throw invalidRequest(fallbackError.message);
+          if (fallbackError.kind === "no_handover") throw providerError(fallbackError.message);
+        }
+        throw fallbackError;
+      }
+    } else {
+      if (e instanceof CompactionError) {
+        if (e.kind === "busy" || e.kind === "changed") throw new CommandError("busy", e.message);
+        if (e.kind === "insufficient_messages") throw invalidRequest(e.message);
+        if (e.kind === "no_handover") throw providerError(e.message);
+      }
+      throw e;
     }
-    throw e;
   }
 
   shoreLog.info(

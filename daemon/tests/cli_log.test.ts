@@ -508,6 +508,17 @@ describe("following the log", () => {
     expect(shown.stdout).toContain(`${rule("── bo · 10:00 ")}\nHello.\n\n${rule("── You · 10:00 ")}\nHi.\n\n${rule("── system · 10:00 ")}\nNote.\n\n── ada · `);
     expect(shown.stdout).toMatch(/── ada · \d\d:\d\d · regenerated ─+\n$/);
   });
+
+  test("following with --json emits valid NDJSON lines and filters new messages by role", async () => {
+    const daemon = answering(() => page([], false, { total_turns: 0 }), [{ type: "ping" }, said("user", "Hi."), said("assistant", "Hello."), { type: "shutdown" }]);
+    const ran = await daemon.run(["log", "--follow", "--json", "--role", "character"]);
+    expect([ran.code, ran.stderr]).toEqual([0, ""]);
+    const parsed = ran.stdout.trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(parsed).toHaveLength(2);
+    expect(parsed[0]?.["messages"]).toEqual([]);
+    expect(parsed[1]?.["type"]).toBe("new_message");
+    expect(parsed[1]?.["content"]).toBe("Hello.");
+  });
 });
 
 describe("transcript pieces", () => {

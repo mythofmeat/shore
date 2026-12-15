@@ -357,6 +357,7 @@ export const SYSTEM_TEXTS: readonly TextSpec[] = [
     projects: "projects list (overview_project lines), if any",
     threads: "recent non-project threads (overview_thread lines), if any",
     reminders: "upcoming reminders (overview_reminder lines), if any",
+    has_bash: "set when the bash tool is enabled for this character",
   }),
   text("overview_thread", engine__overview_thread, "Single thread entry in the overview.", { thread: "thread ID", label: "thread label, if set", project: "project name, if in a project", when: `last activity time: ${WHEN}` }),
   text("overview_project", engine__overview_project, "Single project entry in the overview.", { name: "project name", folder: "folder name, if set", count: "thread count", one: "set when count is 1", newest: "label of the newest thread", when: `last activity time of the newest thread: ${WHEN}` }),

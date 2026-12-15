@@ -389,7 +389,8 @@ describe("adding a provider", () => {
     const ran = await daemon.run(["provider", "add", "openrouter"]);
     expect(ran.stdout).toEndWith("(none)\n\nAdd an API key with `shore provider auth add openrouter`, or pass one via --stdin\n");
     const json = await daemon.run(["provider", "add", "openrouter", "--json"], { inTerminal: true });
-    expect(json.stdout).toEndWith("}\n\nAdd an API key with `shore provider auth add openrouter`, or pass one via --stdin\n");
+    expect(() => { JSON.parse(json.stdout); }).not.toThrow();
+    expect(json.stderr).toBe("Add an API key with `shore provider auth add openrouter`, or pass one via --stdin\n");
     expect(sent(daemon).map(([name]) => name)).toEqual(["add_provider", "add_provider"]);
   });
 

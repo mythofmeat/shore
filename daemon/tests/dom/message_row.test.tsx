@@ -83,7 +83,7 @@ test("a message the character sent from a wake is tagged wake, and what the user
   const reply = await row(message({ role: "assistant", content: "Hello.", content_blocks: [{ type: "text", text: "Hello." }] }), true);
   expect(reply.querySelector(".message-meta .tag")).toBeNull();
   expect(reply.querySelector("article")?.className).toBe("message assistant  last");
-  expect([...reply.querySelectorAll(".message-actions button")].map((each) => each.getAttribute("aria-label"))).toEqual(["Copy", "Edit", "Another take…", "Mark unread", "Delete"]);
+  expect([...reply.querySelectorAll(".message-actions button")].map((each) => each.getAttribute("aria-label"))).toEqual(["Copy", "Edit", "Regenerate", "Another take…", "Mark unread", "Delete"]);
 
   const asked = await row(message({ content: "And then?", content_blocks: [{ type: "text", text: "And then?" }] }));
   expect(asked.querySelector("article.message.user")?.getAttribute("aria-label")).toBe(`You, ${clock}`);
@@ -378,14 +378,14 @@ const swipe = (host: HTMLElement) => {
   return group === null ? null : [...group.querySelectorAll<HTMLButtonElement>("button")].map((each) => [each.getAttribute("aria-label"), each.textContent, each.disabled]);
 };
 
-test("a reply's responses can be stepped through, and the newest reply can always ask for another", async () => {
+test("a reply's responses can be stepped through when more than one exists", async () => {
   expect(swipe(await row(reply()))).toBeNull();
-  const newest = await row(reply(), true);
-  expect(swipe(newest)).toEqual([["Previous response", "", true], ["Response 1 / 1. Show all responses", "1 / 1", true], ["Regenerate", "", false]]);
-  expect([...newest.querySelectorAll(".swipe .icon-button svg")].map((icon) => icon.getAttribute("width"))).toEqual(["16", "16"]);
-  expect(swipe(await row(swiped(0, 2)))).toEqual([["Previous response", "", true], ["Response 1 / 2. Show all responses", "1 / 2", false], ["Next response", "", false]]);
-  expect(swipe(await row(swiped(1, 2)))).toEqual([["Previous response", "", false], ["Response 2 / 2. Show all responses", "2 / 2", false], ["Regenerate", "", true]]);
-  expect(swipe(await row(swiped(1, 2), true))).toEqual([["Previous response", "", false], ["Response 2 / 2. Show all responses", "2 / 2", false], ["Regenerate", "", false]]);
+  expect(swipe(await row(reply(), true))).toBeNull();
+  const multi = await row(swiped(0, 2));
+  expect(swipe(multi)).toEqual([["Previous response", "", true], ["Response 1 / 2. Show all responses", "1 / 2", false], ["Next response", "", false]]);
+  expect([...multi.querySelectorAll(".swipe .icon-button svg")].map((icon) => icon.getAttribute("width"))).toEqual(["16", "16"]);
+  expect(swipe(await row(swiped(1, 2)))).toEqual([["Previous response", "", false], ["Response 2 / 2. Show all responses", "2 / 2", false], ["Next response", "", true]]);
+  expect(swipe(await row(swiped(1, 2), true))).toEqual([["Previous response", "", false], ["Response 2 / 2. Show all responses", "2 / 2", false], ["Next response", "", true]]);
   expect(swipe(await row(swiped(1, 3), false, { busy: true }))).toEqual([["Previous response", "", true], ["Response 2 / 3. Show all responses", "2 / 3", false], ["Next response", "", true]]);
 });
 
@@ -464,12 +464,12 @@ function answerHeld(name: string, data: unknown): void {
 const swipeButtons = (host: HTMLElement) => [...host.querySelectorAll<HTMLButtonElement>(".swipe button")].map((item) => [item.getAttribute("aria-label"), item.disabled]);
 const takes = (alt_index: number, alt_count: number) => ({ ...reply(), alt_index, alt_count });
 
-test("the newest reply, and an older one with more than one response, can be stepped through, and the arrows wait while the reply is busy or a step is being taken", async () => {
+test("a reply with more than one response can be stepped through, and the arrows wait while the reply is busy or a step is being taken", async () => {
   expect((await row(reply())).querySelector(".swipe")).toBeNull();
-  expect(swipeButtons(await row(reply(), true))).toEqual([["Previous response", true], ["Response 1 / 1. Show all responses", true], ["Regenerate", false]]);
+  expect((await row(reply(), true)).querySelector(".swipe")).toBeNull();
   expect(swipeButtons(await row(takes(0, 2)))).toEqual([["Previous response", true], ["Response 1 / 2. Show all responses", false], ["Next response", false]]);
   const older = await row(takes(1, 2));
-  expect(swipeButtons(older)).toEqual([["Previous response", false], ["Response 2 / 2. Show all responses", false], ["Regenerate", true]]);
+  expect(swipeButtons(older)).toEqual([["Previous response", false], ["Response 2 / 2. Show all responses", false], ["Next response", true]]);
   expect([...older.querySelectorAll(".swipe .icon-button svg")].map((icon) => icon.getAttribute("width"))).toEqual(["16", "16"]);
   expect(swipeButtons(await row(takes(1, 3), true, { busy: true }))).toEqual([["Previous response", true], ["Response 2 / 3. Show all responses", false], ["Next response", true]]);
 
@@ -478,10 +478,10 @@ test("the newest reply, and an older one with more than one response, can be ste
   const since = app.socket().sent.length;
   await click(newest.querySelector("button[aria-label='Previous response']"));
   expect(app.sent(since).filter((request) => request["name"] === "alt").map((request) => request["args"])).toEqual([{ ref: "m1", direction: "prev" }]);
-  expect(swipeButtons(newest)).toEqual([["Previous response", true], ["Response 2 / 2. Show all responses", false], ["Regenerate", true]]);
+  expect(swipeButtons(newest)).toEqual([["Previous response", true], ["Response 2 / 2. Show all responses", false], ["Next response", true]]);
   await acting(() => { answerHeld("alt", { ref: "m1", alt_index: 0, position: 1, alt_count: 2, content: "Hello." }); });
   await settle();
-  expect(swipeButtons(newest)).toEqual([["Previous response", false], ["Response 2 / 2. Show all responses", false], ["Regenerate", false]]);
+  expect(swipeButtons(newest)).toEqual([["Previous response", false], ["Response 2 / 2. Show all responses", false], ["Next response", true]]);
 });
 
 const FOUND_LINE = "▶ 2026-11-10 Tue 09:06  you: the match  m_7 (thread story)";

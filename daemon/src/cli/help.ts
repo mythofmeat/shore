@@ -44,8 +44,15 @@ export function usage(path: Path): string {
   return [...words, leaf.run === undefined ? "<COMMAND>" : "[COMMAND]"].join(" ");
 }
 
-function optionSection(options: readonly OptionSpec[], env: Env): string {
-  return `Options:\n${rows(options.map((option) => optionRow(option, env)))}`;
+const LOCAL_ONLY_COMMANDS = new Set(["daemon", "completions"]);
+
+function globalOptionsIn(path: Path): OptionSpec[] {
+  if (path.length <= 1 || LOCAL_ONLY_COMMANDS.has(path[1]?.name ?? "")) return [];
+  return (path[0].options ?? []).filter((option) => option.global === true && option.hidden !== true);
+}
+
+function optionSection(options: readonly OptionSpec[], env: Env, heading = "Options"): string {
+  return `${heading}:\n${rows(options.map((option) => optionRow(option, env)))}`;
 }
 
 function examples(leaf: CommandSpec): string[] {
@@ -70,6 +77,8 @@ export function renderHelp(path: Path, env: Env): string {
   const args = leaf.args ?? [];
   if (args.length > 0) sections.push(`Arguments:\n${rows(args.map((arg) => [argLabel(arg), `${arg.help}${arg.choices === undefined ? "" : ` [possible values: ${arg.choices.join(", ")}]`}`]))}`);
   sections.push(optionSection(shownIn(path), env));
+  const globals = globalOptionsIn(path);
+  if (globals.length > 0) sections.push(optionSection(globals, env, "Global Options"));
   sections.push(...examples(leaf));
   return `${sections.join("\n\n")}\n`;
 }

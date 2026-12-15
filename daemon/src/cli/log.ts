@@ -1,6 +1,6 @@
 import type { Role } from "../protocol/types.ts";
 import { screenOf } from "./drawing.ts";
-import { followEvents } from "./reply.ts";
+import { followEvents, followJsonEvents } from "./reply.ts";
 import { connect } from "./session.ts";
 import { flag, messageRef, text, U32_MAX, wholeNumber, type CommandSpec, type Invocation } from "./spec.ts";
 import { MESSAGE_REFS } from "./msg.ts";
@@ -28,8 +28,16 @@ async function log(invocation: Invocation): Promise<void> {
   const events = flag(invocation, "follow") ? await connection.follow() : undefined;
   const segment = text(invocation, "segment");
   const page = await connection.operation("log", { turns: Number(text(invocation, "turns")), ...roleArg, ...(segment === undefined ? {} : { segment: Number(segment) }) }, terminal);
-  if (flag(invocation, "json")) printJson(terminal, page);
-  else if (flag(invocation, "content")) terminal.out(page.messages.map((message) => `${message.content}\n`).join(""));
+  if (flag(invocation, "json")) {
+    if (events !== undefined) {
+      terminal.out(`${JSON.stringify(page)}\n`);
+      await followJsonEvents(events, terminal, role);
+      return;
+    }
+    printJson(terminal, page);
+    return;
+  }
+  if (flag(invocation, "content")) terminal.out(page.messages.map((message) => `${message.content}\n`).join(""));
   else terminal.out(shown(page.messages, segmentFrame(page, new Date())));
   if (events !== undefined) await followEvents(events, terminal, { role, name: character, filter, previousSegment: page.previous_segment?.index });
 }

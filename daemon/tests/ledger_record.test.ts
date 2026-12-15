@@ -364,7 +364,7 @@ test("a failed call records how long it ran and why it failed, or a stock reason
   recordGenerateError(ctx, req, 1000, () => 1250, beginCallAttempt(ctx, req));
   recordGenerateError(undefined, req, 0);
   expect(rows(path).map((row) => [row.finish_reason, row.total_ms, row.ttft_ms])).toEqual([["error", 250, 0], ["error", 250, 0]]);
-  expect(attemptRows(path).map((row) => [row.status, row.error])).toEqual([["error", "HTTP request failed: upstream said no"], ["error", "provider call failed"]]);
+  expect(attemptRows(path).map((row) => [row.status, row.error])).toEqual([["error", "Request failed: upstream said no"], ["error", "provider call failed"]]);
   expect(errors()).toEqual([]);
 });
 

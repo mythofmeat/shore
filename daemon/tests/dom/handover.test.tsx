@@ -38,7 +38,7 @@ test("a compacted thread starts with its handover, open and shown as written, an
   await history();
   expect([view.cards(), view.host.querySelector(".segment-edge")]).toEqual([[], null]);
   await history({ previous_segment: segment(2), handover: "The lamp is **lit**." });
-  expect(view.told()).toEqual([["Summary provided to ada in place of earlier compacted turns", true, "The lamp is lit."]]);
+  expect(view.told()).toEqual([["Summary provided to ada in place of earlier compacted turns", false, "The lamp is lit."]]);
   expect(view.cards()[0]?.querySelector("strong")?.textContent).toBe("lit");
   expect(view.cards()[0]?.querySelector("summary svg")?.getAttribute("width")).toBe("18");
   await history({ handover: "They forked by the lamp." });

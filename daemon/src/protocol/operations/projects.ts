@@ -94,6 +94,16 @@ export type ReminderListing = Static<typeof ReminderListing>;
 export const CancelReminderArgs = Type.Object({ id: U64() }, { additionalProperties: false });
 export type CancelReminderArgs = Static<typeof CancelReminderArgs>;
 
+export const AddReminderArgs = Type.Object({
+  when: Type.String(),
+  note: Type.String(),
+  every: Type.Optional(Nullable(Type.String())),
+  project: Type.Optional(Nullable(Type.String())),
+  check: Type.Optional(Nullable(Type.String())),
+  cwd: Type.Optional(Nullable(Type.String())),
+}, { additionalProperties: false });
+export type AddReminderArgs = Static<typeof AddReminderArgs>;
+
 export const EditReminderArgs = Type.Object({
   id: U64(),
   when: Type.Optional(Type.String()),

@@ -71,7 +71,8 @@ interface Ringing {
   reminder: ReminderRecord;
 }
 
-const OUT_OF_TIME = "it ran out of time before the character had done anything";
+const OUT_OF_TIME = "Timed out before the character responded";
+const MAX_WAKE_RETRIES = 5;
 
 export class ReminderClock {
   readonly #deps: ReminderClockDeps;
@@ -143,12 +144,18 @@ export class ReminderClock {
       return;
     }
     const problem = cut(Texts.of(config), end.kind === "failed" ? end.problem.trim() : OUT_OF_TIME, CHECK_ERROR_CHARS);
+    if (waking.tries >= MAX_WAKE_RETRIES) {
+      await changeReminders(data, character, (index) => ({ index: afterRinging(index, reminder.id, now, this.#zone(), problem), value: undefined }));
+      this.#deps.changed(character);
+      shoreLog.error(`shore: reminder ${String(reminder.id)} for ${character} failed ${String(waking.tries)} times (${problem}); stopping retries`);
+      return;
+    }
     const again = await changeReminders(data, character, (index) => {
       const next = wakeFailed(index, reminder.id, problem, (this.#deps.now ?? Date.now)());
       return { index: next.index, value: next.reminder };
     });
     this.#deps.changed(character);
-    shoreLog.error(`shore: reminder ${String(reminder.id)} for ${character} failed: ${problem}${again === undefined ? "" : `; trying again at ${again.at}`}`);
+    shoreLog.error(`shore: reminder ${String(reminder.id)} for ${character} failed: ${problem}${again === undefined ? "" : `; retrying at ${again.at}`}`);
   }
 
   async #wakeIn(ringing: Ringing, waking: ReminderWaking, kept: ThreadRecord | undefined, now: number): Promise<WakeEnd> {

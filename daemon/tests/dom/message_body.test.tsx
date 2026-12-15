@@ -55,7 +55,7 @@ test("reasoning is folded into a chip that opens and closes, says it is thinking
 test("a tool call is a chip with the tool's name, its first argument and how it went, that opens on what went in and what came out", async () => {
   const view = await body([used("t1", "read_file", { path: "notes.md", limit: 3 }), result("t1", "line one")]);
   const head = () => view.host.querySelector<HTMLButtonElement>(".tool-head");
-  expect([has(view.host, ".activity"), view.host.querySelector(".tool")?.className, head()?.getAttribute("aria-expanded"), head()?.textContent, has(view.host, ".tool-body")]).toEqual([false, "tool ", "false", "read_filenotes.mdDone", false]);
+  expect([has(view.host, ".activity-head"), view.host.querySelector(".tool")?.className, head()?.getAttribute("aria-expanded"), head()?.textContent, has(view.host, ".tool-body")]).toEqual([false, "tool ", "false", "read_filenotes.mdDone", false]);
   expect(icons(head())).toEqual([await drawn("terminal", 14), await drawn("check", 14), await drawn("chevronDown", 14)]);
   await click(head());
   expect([view.host.querySelector(".tool")?.className, head()?.getAttribute("aria-expanded"), icons(head()).at(-1)]).toEqual(["tool open", "true", await drawn("chevronUp", 14)]);

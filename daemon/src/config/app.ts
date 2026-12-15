@@ -330,11 +330,16 @@ const DAEMON: StructSpec<DaemonConfig> = {
   },
 };
 
+const SYSTEM_USERNAMES = new Set(["root", "shore", "nobody", "daemon", "node", "bun", "app", "www-data"]);
+
 export function resolveDisplayName(
   chat: Pick<ChatConfig, "display_name">,
   env: Record<string, string | undefined> = process.env,
 ): string {
-  return chat.display_name ?? env["USER"] ?? "User";
+  if (chat.display_name !== undefined && chat.display_name.trim() !== "") return chat.display_name;
+  const user = env["USER"]?.trim();
+  if (user !== undefined && user !== "" && !SYSTEM_USERNAMES.has(user.toLowerCase())) return user;
+  return "User";
 }
 
 type UserTimestampMode = "auto" | "always" | "never";

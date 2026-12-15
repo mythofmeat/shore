@@ -19,13 +19,13 @@ import type { OperationInput, OperationName, OperationResult } from "../operatio
 import { defineOperation, discoverOperations, type OperationPresentation, type OperationRegistry } from "../operations/registry.ts";
 import type { CommandDeps, CommandSession } from "./dispatch.ts";
 import { internalError, invalidRequest } from "./errors.ts";
-import { characterInfo, createCharacter, listCharacters, switchCharacter } from "./navigation.ts";
+import { characterInfo, characterPrompt, createCharacter, listCharacters, switchCharacter } from "./navigation.ts";
 import { discoverCharacters } from "../config/dirs.ts";
 import { required } from "../util/required.ts";
 import { allThreads, archiveThread, forkThread, listThreads, markRead, markUnread, newThread, switchThread, unarchiveThread, threadLabel, threadModel, threadEffort, threadPin, threadProject } from "./threads.ts";
 import { threadModelOf } from "../engine/threads.ts";
 import { readProjects } from "../engine/projects.ts";
-import { cancelReminder, createProject, editReminder, editProject, listReminders, listProjects, renameProjectFolder, type ProjectsContext } from "./projects.ts";
+import { addReminder, cancelReminder, createProject, editReminder, editProject, listReminders, listProjects, renameProjectFolder, type ProjectsContext } from "./projects.ts";
 import { archiveWithSignal, threadContext, threadListingContext } from "./thread_context.ts";
 import { contextUse, refreshThreadPrompt, threadPrompt, type ThreadPromptContext } from "./thread_prompt.ts";
 import { alt, deleteMessages, edit, get, historyPage, injectSystem, listAlternatives, log } from "./conversation.ts";
@@ -293,6 +293,14 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   } }, (context, args) => callLog({ characterName: engineOf(context).characterName, callStore: context.deps.callStore }, args)),
   list_reminders: register("list_reminders", { ...reminderPresentation, label: "List reminders", fields: {} },
     (context) => listReminders(projectsContext(context))),
+  add_reminder: register("add_reminder", { ...reminderPresentation, label: "Schedule reminder", effects: ["runtime_write"], fields: {
+    when: { label: "When", hint: "When it comes due: a local time ('18:00', 'tomorrow 9:00', '2026-12-24 08:00'), 'in 2h', or an ISO instant" },
+    note: { label: "Note", multiline: true, hint: "What the character is told when the reminder comes due" },
+    every: { label: "Repeats every", hint: "Optional interval such as 30m, 2h, 1d or 1w" },
+    project: { label: "Project", hint: "Optional project name or ID the wake thread belongs to" },
+    check: { label: "Check", hint: "Optional command run first; wakes only if it prints output" },
+    cwd: { label: "Check folder", hint: "Optional workspace folder the check runs in" },
+  } }, async (context, args) => await addReminder(projectsContext(context), args)),
   cancel_reminder: register("cancel_reminder", { ...reminderPresentation, label: "Cancel reminder", effects: ["runtime_write"], fields: { id: { label: "Reminder", hint: "Reminder ID" } } },
     async (context, args) => await cancelReminder(projectsContext(context), args)),
   edit_reminder: register("edit_reminder", { ...reminderPresentation, label: "Change reminder", effects: ["runtime_write"], fields: {
@@ -432,6 +440,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     segment: { label: "Segment", hint: "Segment index in this thread to purge completely" },
     since: { label: "Since", hint: "Timestamp; purges all messages from this time onward across all threads" },
     thread: { label: "Thread", choices: "threads", hint: "Target thread for refs or segment (omit for active thread)" },
+    dry_run: { label: "Dry run", hint: "Preview what would be purged without deleting anything" },
   } }, (context, args) => purge(purgeContext(context), args)),
   list_alternatives: register("list_alternatives", { ...conversationPresentation, label: "Browse alternative responses", fields: { ref: { ...messageRef, hint: "Omit for the latest assistant message" } } },
     (context, args) => listAlternatives(engineOf(context), args)),
@@ -464,7 +473,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   }, ({ session, engine }) => listCharacters(session.config.dirs.config, engine?.characterName)),
   create_character: register("create_character", {
     ...characterPresentation, label: "Create character", effects: ["workspace_write"],
-    fields: { name: { label: "Character name" } },
+    fields: { name: { label: "Character name" }, prompt: { label: "System prompt", multiline: true } },
   }, ({ session, deps }, args) => {
     const creating = createCharacter(session.config.dirs.config, args, (name) => characterWorkspace(session.config, name));
     return deps.onCharacterCreated === undefined
@@ -482,6 +491,15 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     ...characterPresentation, label: "Inspect character", scope: "character",
     fields: { name: { label: "Character", choices: "characters", hint: "Omit for the selected character" } },
   }, (context, args) => characterInfo({
+    configDir: context.session.config.dirs.config,
+    dataDir: context.session.dataDir,
+    active: engineOf(context).characterName,
+    workspaceFor: (name) => characterWorkspace(context.session.config, name),
+  }, args)),
+  character_prompt: register("character_prompt", {
+    ...characterPresentation, label: "Read or update character prompt", scope: "character", effects: ["workspace_write"],
+    fields: { name: { label: "Character", choices: "characters", hint: "Omit for the selected character" }, content: { label: "Prompt content", multiline: true } },
+  }, (context, args) => characterPrompt({
     configDir: context.session.config.dirs.config,
     dataDir: context.session.dataDir,
     active: engineOf(context).characterName,

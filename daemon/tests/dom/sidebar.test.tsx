@@ -155,7 +155,7 @@ test("another character's unread replies show in the switcher and as a dot on it
   await acting(() => { pinnedCharacters.toggle("ada"); pinnedCharacters.toggle("cy"); });
   app.restores.push(() => { pinnedCharacters.toggle("ada"); pinnedCharacters.toggle("cy"); });
   const pinned = await sideBar({ characters: [{ name: "ada" }, { name: "bo" }, { name: "cy" }, { name: "dee" }], allThreads });
-  expect((await pinned.shown()).map((item) => [item[0], item[1]])).toEqual([["ada", null], ["cy", null], ["All characters…", "4 unread"], ["New character…", null]]);
+  expect((await pinned.shown()).map((item) => [item[0], item[1]])).toEqual([["ada", null], ["cy", null], ["bo", "3 unread"], ["dee", "1 unread"], ["All characters…", null], ["New character…", null]]);
   await pinned.unmount();
   const one = await sideBar({ allThreads: [{ character: "bo", threads: [thread("main", { unread: 1 })] }] });
   expect(dot(one), "one unread message is enough").toBe("(unread messages from other characters)");

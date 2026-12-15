@@ -108,20 +108,24 @@ export interface BrowserPushes {
   push(title: string, body: string): Promise<void>;
 }
 
+export type SuppressPush = (character: string, thread: string | undefined, event: NotificationEvent, totalMs?: number) => boolean;
+
 export type NotificationSettings = (character: string) => NotificationsConfig;
 
 export class NotificationService {
   readonly #settings: NotificationSettings;
   readonly #sink: NotificationSink;
   readonly #pushes: BrowserPushes | undefined;
+  readonly #suppressPush: SuppressPush | undefined;
 
-  constructor(settings: NotificationSettings, sink: NotificationSink = realSink, pushes?: BrowserPushes) {
+  constructor(settings: NotificationSettings, sink: NotificationSink = realSink, pushes?: BrowserPushes, suppressPush?: SuppressPush) {
     this.#settings = settings;
     this.#sink = sink;
     this.#pushes = pushes;
+    this.#suppressPush = suppressPush;
   }
 
-  notify(character: string, event: NotificationEvent, title: string, body: string, picture?: NotificationPicture): void {
+  notify(character: string, event: NotificationEvent, title: string, body: string, picture?: NotificationPicture, thread?: string, totalMs?: number): void {
     const config = this.#settings(character);
     if (!config.events.includes(event)) return;
     const via = config.via;
@@ -131,14 +135,16 @@ export class NotificationService {
         shoreLog.warn(`shore: notification dispatch failed: ${String(e)}`);
       });
     }
-    this.#pushes?.push(title, summary).catch((e: unknown) => {
-      shoreLog.warn(`shore: browser pushes failed: ${String(e)}`);
-    });
+    if (this.#suppressPush?.(character, thread, event, totalMs) !== true) {
+      this.#pushes?.push(title, summary).catch((e: unknown) => {
+        shoreLog.warn(`shore: browser pushes failed: ${String(e)}`);
+      });
+    }
   }
 
-  notifyMessageComplete(character: string, title: string, body: string, totalMs: number, picture?: NotificationPicture): void {
+  notifyMessageComplete(character: string, title: string, body: string, totalMs: number, picture?: NotificationPicture, thread?: string): void {
     if (!this.meetsGenerationThreshold(character, totalMs)) return;
-    this.notify(character, "message_complete", title, body, picture);
+    this.notify(character, "message_complete", title, body, picture, thread, totalMs);
   }
 
   meetsGenerationThreshold(character: string, totalMs: number): boolean {

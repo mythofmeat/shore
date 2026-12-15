@@ -108,9 +108,9 @@ test("a connection that drops with requests in flight shows a notice only for wh
   expect([await reading, await writing, await losing]).toEqual(["interrupted", "interrupted", "interrupted"]);
   expect(shown.cards(), "nothing is claimed before the daemon is asked").toBe(0);
   const next = await opened(sockets);
-  expect(shown.notices()).toEqual(["Connection dropped while a request was in flight. Shore is still processing it; this notice will clear when it finishes.", "Shore lost track of an in-flight request and cannot confirm whether it completed. Review it to check the outcome."]);
+  expect(shown.notices()).toEqual(["Connection dropped while a request was in flight. Shore is still processing it.", "Connection dropped while a request was in flight, and Shore could not confirm whether it finished."]);
   await acting(() => { next.receive({ type: "request_finished", rid: writingRid, outcome: "completed" }); });
-  expect(shown.notices()).toEqual(["Shore lost track of an in-flight request and cannot confirm whether it completed. Review it to check the outcome."]);
+  expect(shown.notices()).toEqual(["Connection dropped while a request was in flight, and Shore could not confirm whether it finished."]);
 });
 
 test("with Recent requests open across a drop, what it lists counts as seen, even when it hears back before the notices are settled", async () => {

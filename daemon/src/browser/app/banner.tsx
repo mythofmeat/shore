@@ -7,14 +7,14 @@ const stoppedAt = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", time
 export function ConnectionBanner({ state }: { state: ChromeSnapshot }) {
   if (state.status === "ready") return null;
   if (state.status === "reload_required") return <div className="banner" role="status">Shore was updated. <button type="button" className="button" onClick={() => location.reload()}>Reload</button></div>;
-  return <div className="banner" role="status">{state.status === "error" ? state.detail || "Can’t reach the daemon." : "Reconnecting…"}
+  return <div className="banner" role="status">{state.status === "error" ? state.detail || "Can’t reach Shore." : "Reconnecting…"}
     <button type="button" className="button" onClick={() => workspace.connection.reconnect()}>Retry now</button></div>;
 }
 
 export function haltedText(since: string | undefined): string {
   const at = since === undefined ? Number.NaN : Date.parse(since);
   const when = Number.isNaN(at) ? "" : ` since ${stoppedAt.format(at)}`;
-  return `Shore is stopped${when}. Model calls, wakes, and scheduled checks are paused until you resume.`;
+  return `Shore is paused${when}. Model calls and reminders won’t run until you resume.`;
 }
 
 export function HaltBanner({ state }: { state: ChromeSnapshot }) {

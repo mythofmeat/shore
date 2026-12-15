@@ -9,14 +9,14 @@ import { CompactArgs, SegmentsArgs, SegmentsResult, CompactionReport } from "./o
 import { DiagnosticCountArgs, CallLogArgs, ErrorLogResult, StatusReport } from "./operations/status.ts";
 import { CallLogResult } from "./operations/calls.ts";
 import { HaltArgs, HaltState, KeepalivePingResult, SessionActivated } from "./operations/control.ts";
-import { ProjectListing, CreateProjectArgs, EditProjectArgs, RenameProjectFolderArgs, ReminderListing, CancelReminderArgs, EditReminderArgs } from "./operations/projects.ts";
+import { ProjectListing, CreateProjectArgs, EditProjectArgs, RenameProjectFolderArgs, ReminderListing, AddReminderArgs, CancelReminderArgs, EditReminderArgs } from "./operations/projects.ts";
 import { ListModelsArgs, FavoriteModelArgs, ModelInfoArgs, SwitchModelArgs, ResetModelArgs, ModelSettingsArgs, SetModelSettingArgs, ModelListing, ModelFavorite, ModelInfoResult, ModelSwitchResult, ModelResetResult, ModelSettingChanged, ModelSettingsResult } from "./operations/models.ts";
 import { ConfigSchemaResult, ConfigArgs, ConfigReloadArgs, ConfigResult, ConfigCheckResult, ConfigReloadResult } from "./operations/config.ts";
 import { ToolAccessResult } from "./operations/tool_access.ts";
 import { TextListing } from "./operations/texts.ts";
 import { ProviderArgs, ProviderModelsArgs, ProviderStatus, ProviderListing, ProviderPresetListing, AddProviderArgs, UpdateProviderArgs, ProviderChanged, ProviderRemoved, AddCredentialArgs, UpdateCredentialArgs, CredentialArgs, OrderCredentialsArgs, SelectCredentialArgs, SetCredentialLimitArgs, StartSignInArgs, SignInStarted, FinishSignInArgs, SignInCancelled, CredentialTested, ProviderModelListing, ProviderRefreshed, ProvidersRefreshed } from "./operations/providers.ts";
 import { ConversationLogArgs, HistoryPageArgs, GetMessageArgs, EditMessageArgs, DeleteMessagesArgs, PurgeArgs, Purged, ListAlternativesArgs, SelectAlternativeArgs, InjectSystemArgs, ConversationPage, MessageEdited, MessagesDeleted, AlternativeListing, AlternativeSelected, MarkArgs, UnmarkArgs, ListMarksArgs, MarkListing, MarkChanged, MarkReportArgs, MarkReport, SystemInjected } from "./operations/messages.ts";
-import { EmptyOperationArgs, NamedOperationArgs, ArchiveThreadArgs, CharacterInfoArgs, CreateThreadArgs, SwitchCharacterArgs, SwitchThreadArgs, ThreadLabelArgs, WorkspaceFileListing, ThreadPromptView, AllThreads, ThreadContextUse, ThreadPinArgs, ThreadProjectArgs, ThreadModelArgs, ThreadEffortArgs, MarkThreadReadArgs, MarkThreadUnreadArgs, ForkThreadArgs, CharacterListing, CharacterCreated, CharacterDetails, CharacterSelection, ThreadSelection, ThreadUnread, ThreadListing, ThreadForkResult } from "./operations/threads.ts";
+import { EmptyOperationArgs, NamedOperationArgs, ArchiveThreadArgs, CreateCharacterArgs, CharacterInfoArgs, CharacterPromptArgs, CharacterPromptView, CreateThreadArgs, SwitchCharacterArgs, SwitchThreadArgs, ThreadLabelArgs, WorkspaceFileListing, ThreadPromptView, AllThreads, ThreadContextUse, ThreadPinArgs, ThreadProjectArgs, ThreadModelArgs, ThreadEffortArgs, MarkThreadReadArgs, MarkThreadUnreadArgs, ForkThreadArgs, CharacterListing, CharacterCreated, CharacterDetails, CharacterSelection, ThreadSelection, ThreadUnread, ThreadListing, ThreadForkResult } from "./operations/threads.ts";
 
 export * from "./operations/catalogue.ts";
 export * from "./operations/archives.ts";
@@ -49,6 +49,7 @@ export const operationContracts = {
   error_log: { input: DiagnosticCountArgs, output: ErrorLogResult },
   call_log: { input: CallLogArgs, output: CallLogResult },
   list_reminders: { input: EmptyOperationArgs, output: ReminderListing },
+  add_reminder: { input: AddReminderArgs, output: ReminderListing },
   cancel_reminder: { input: CancelReminderArgs, output: ReminderListing },
   edit_reminder: { input: EditReminderArgs, output: ReminderListing },
   halt: { input: HaltArgs, output: HaltState },
@@ -102,9 +103,10 @@ export const operationContracts = {
   mark_report: { input: MarkReportArgs, output: MarkReport },
   inject_system: { input: InjectSystemArgs, output: SystemInjected },
   list_characters: { input: EmptyOperationArgs, output: CharacterListing },
-  create_character: { input: NamedOperationArgs, output: CharacterCreated },
+  create_character: { input: CreateCharacterArgs, output: CharacterCreated },
   switch_character: { input: SwitchCharacterArgs, output: CharacterSelection },
   character_info: { input: CharacterInfoArgs, output: CharacterDetails },
+  character_prompt: { input: CharacterPromptArgs, output: CharacterPromptView },
   list_threads: { input: EmptyOperationArgs, output: ThreadListing },
   all_threads: { input: EmptyOperationArgs, output: AllThreads },
   workspace_files: { input: EmptyOperationArgs, output: WorkspaceFileListing },

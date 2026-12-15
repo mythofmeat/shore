@@ -12,18 +12,20 @@ function circular(): Record<string, unknown> {
 describe("describing a failure", () => {
   test("each kind of failure reads as what went wrong", () => {
     const cases: [LlmError, string][] = [
-      [{ kind: "transport", message: "socket hang up" }, "HTTP request failed: socket hang up"],
+      [{ kind: "transport", message: "socket hang up" }, "Request failed: socket hang up"],
       [{ kind: "http_status", status: 503, body: "busy" }, "HTTP 503: busy"],
-      [{ kind: "serialize", message: "circular" }, "failed to serialize request: circular"],
-      [{ kind: "deserialize", message: "bad json" }, "failed to parse response: bad json"],
-      [{ kind: "incomplete_stream" }, "stream ended without done event"],
-      [{ kind: "stream_errored", message: "reset", usage: { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 }, timing: { total_ms: 0, time_to_first_token_ms: 0 } }, "stream errored after partial usage: reset"],
-      [{ kind: "missing_api_key", var: "ANTHROPIC_API_KEY" }, "API key environment variable ANTHROPIC_API_KEY is not set"],
-      [{ kind: "missing_api_key", var: 'stored key "work"' }, 'the stored key "work" has no value saved on the daemon'],
+      [{ kind: "http_status", status: 400, body: '{"error":{"message":"Invalid model"}}' }, "HTTP 400: Invalid model"],
+      [{ kind: "http_status", status: 502, body: "<!DOCTYPE html><html><body>Bad gateway</body></html>" }, "HTTP 502: Bad gateway"],
+      [{ kind: "serialize", message: "circular" }, "Failed to encode request: circular"],
+      [{ kind: "deserialize", message: "bad json" }, "Failed to read provider response: bad json"],
+      [{ kind: "incomplete_stream" }, "The model stream ended unexpectedly before finishing."],
+      [{ kind: "stream_errored", message: "reset", usage: { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 }, timing: { total_ms: 0, time_to_first_token_ms: 0 } }, "Stream interrupted: reset"],
+      [{ kind: "missing_api_key", var: "ANTHROPIC_API_KEY" }, "API key environment variable ANTHROPIC_API_KEY is not set. Add a key in Settings › Providers or set ANTHROPIC_API_KEY."],
+      [{ kind: "missing_api_key", var: 'stored key "work"' }, 'The stored key "work" has no value saved. Add an API key in Settings › Providers.'],
       [{ kind: "launch_failed", message: "claude exited with code 1" }, "claude exited with code 1"],
-      [{ kind: "provider", message: "quota exceeded" }, "provider error: quota exceeded"],
+      [{ kind: "provider", message: "quota exceeded" }, "Provider error: quota exceeded"],
       [{ kind: "budget_blocked", message: "weekly cap reached" }, "weekly cap reached"],
-      [{ kind: "aborted", message: "stopped" }, "request was cancelled: stopped"],
+      [{ kind: "aborted", message: "stopped" }, "Request cancelled: stopped"],
     ];
     for (const [error, text] of cases) expect(describeLlmError(error), error.kind).toBe(text);
   });

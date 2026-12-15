@@ -74,11 +74,11 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
       case "focus": navigate({ view: "chat" }); requestAnimationFrame(() => document.getElementById("message-composer")?.focus()); break;
       case "new-thread": if (state.character !== null) newThread(); break;
       case "sidebar": toggle(); break;
-      case "settings": openSettings(); break;
+      case "settings": openSettings(state.character !== null); break;
       case "help": navigate({ view: "settings", page: "keyboard" }); break;
       case "previous-thread": case "next-thread": {
         const from = state.opening?.thread ?? state.thread;
-        const ids = threadsOnScreen(state.threads, from, Date.now()).map((thread) => thread.id);
+        const ids = threadsOnScreen(state.threads, from, Date.now(), state.projects).map((thread) => thread.id);
         const next = adjacent(ids, from ?? undefined, action === "next-thread" ? 1 : -1);
         if (next !== undefined && next !== from && state.status === "ready") perform(() => workspace.openThread(next));
         break;
@@ -113,7 +113,7 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
         : route.view === "activity" ? <ActivityPage frame={frame} />
         : route.view === "archived" ? <ArchivedPage frame={frame} />
         : route.view === "project" ? <ProjectPage frame={frame} id={route.id} />
-        : <Chat state={state} sidebarOpen={open} toggleSidebar={toggle} mobile={mobile} fresh={route.view === "new"} project={route.view === "new" ? route.project : undefined} />}
+        : <Chat state={state} sidebarOpen={open} toggleSidebar={toggle} mobile={mobile} fresh={route.view === "new"} project={route.view === "new" ? route.project : undefined} newCharacter={() => setDialog("character")} />}
     </div>
     {dialog === "character" ? <NewCharacterDialog close={() => setDialog(null)} /> : null}
     {dialog === "characters" ? <CharacterPicker state={state} close={() => setDialog(null)} /> : null}

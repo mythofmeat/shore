@@ -3,17 +3,12 @@ export const SETTINGS_PAGES = [
   { id: "characters", label: "Characters", group: "Chat" },
   { id: "appearance", label: "Appearance", group: "Chat" },
   { id: "keyboard", label: "Keyboard shortcuts", group: "Chat" },
-  { id: "providers", label: "Providers", group: "Daemon" },
-  { id: "usage", label: "Usage & budgets", group: "Daemon" },
-  { id: "configuration", label: "Configuration", group: "Daemon" },
-  { id: "devices", label: "Devices", group: "Daemon" },
-  { id: "segments", label: "Segments", group: "Advanced" },
-  { id: "diagnostics", label: "Diagnostics", group: "Advanced" },
-  { id: "traces", label: "Traces & call log", group: "Advanced" },
-  { id: "tools", label: "Tool runner", group: "Advanced" },
-  { id: "texts", label: "Prompt templates", group: "Advanced" },
+  { id: "providers", label: "Providers", group: "Account" },
+  { id: "usage", label: "Usage & limits", group: "Account" },
+  { id: "devices", label: "Devices", group: "Account" },
+  { id: "configuration", label: "Configuration", group: "Advanced" },
   { id: "export", label: "Export & import", group: "Advanced" },
-  { id: "debug", label: "Debug", group: "Advanced" },
+  { id: "diagnostics", label: "Diagnostics", group: "Advanced" },
 ] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]["id"];
 export type Route = { view: "chat" } | { view: "new"; project?: string } | { view: "activity" } | { view: "archived" } | { view: "project"; id: string } | { view: "settings"; page: SettingsPage };

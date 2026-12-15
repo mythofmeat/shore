@@ -105,11 +105,13 @@ describe("the version", () => {
     const home = cliHome();
     mkdirSync(required(home["SHORE_RUNTIME_DIR"]), { recursive: true });
     writeFileSync(instancesPath(home), JSON.stringify([{ addr: "http://127.0.0.1:1" }, { addr: "http://127.0.0.1:2" }]));
-    expect((await shore(["--version"], home)).stdout).toBe(`shore ${CLIENT_VERSION}\ndaemon: not found (discovery error: 2 daemons running (http://127.0.0.1:1, http://127.0.0.1:2); specify one with --addr, SHORE_ADDR, or default_address in client.toml)\n`);
+    expect((await shore(["--version"], home)).stdout).toBe(`shore ${CLIENT_VERSION}\n`);
+    expect((await shore(["--version"], home)).stderr).toBe("daemon: not found (discovery error: 2 daemons running (http://127.0.0.1:1, http://127.0.0.1:2); specify one with --addr, SHORE_ADDR, or default_address in client.toml)\n");
     writeFileSync(instancesPath(home), JSON.stringify([{ addr: "http://127.0.0.1:1" }]));
     const unreachable = await shore(["--version"], home);
     expect(unreachable.code).toBe(0);
-    expect(unreachable.stdout).toStartWith(`shore ${CLIENT_VERSION}\ndaemon: not reachable at http://127.0.0.1:1 (connection failed: could not connect to http://127.0.0.1:1 (`);
+    expect(unreachable.stdout).toBe(`shore ${CLIENT_VERSION}\n`);
+    expect(unreachable.stderr).toStartWith("daemon: not reachable at http://127.0.0.1:1 (connection failed: could not connect to http://127.0.0.1:1 (");
   });
 
   test("says which side to upgrade when the versions differ", async () => {
@@ -124,7 +126,7 @@ describe("the version", () => {
     const timeout = spyOn(AbortSignal, "timeout");
     try {
       await printVersion(older, answering("0.0.1"));
-      expect(timeout.mock.calls).toEqual([[2000]]);
+      expect(timeout.mock.calls).toEqual([[400]]);
     } finally {
       timeout.mockRestore();
     }
@@ -134,7 +136,8 @@ describe("the version", () => {
     expect(newer.terminal.stdout).toBe(`shore ${CLIENT_VERSION}\ndaemon 999.0.0 at desk\nClient version is ${CLIENT_VERSION}, daemon version is 999.0.0. Upgrade the CLI.\n`);
     const stranger = invocation("desk");
     await printVersion(stranger, async () => new Response("hi"));
-    expect(stranger.terminal.stdout).toBe(`shore ${CLIENT_VERSION}\ndaemon: not reachable at desk (protocol error: endpoint at http://desk:7340 is not a Shore daemon)\n`);
+    expect(stranger.terminal.stdout).toBe(`shore ${CLIENT_VERSION}\n`);
+    expect(stranger.terminal.stderr).toBe("daemon: not reachable at desk (protocol error: endpoint at http://desk:7340 is not a Shore daemon)\n");
   });
 });
 

@@ -13,6 +13,7 @@ import { Icon } from "../ui/icons.tsx";
 import { toasts } from "../ui/toast.tsx";
 import { conversation, errorText, perform, replyMarks, streamReplies, useWorkspaceValue, workspace } from "../app/state.ts";
 import { openConversationDialog } from "../app/intents.ts";
+import { keyLabel } from "../app/shortcuts.ts";
 import { openMessage } from "./focus.ts";
 import { markScope, MarkChips, MarkEditor, MarkToggles, RowMarkEditor, usePhraseHighlights, useReplyMarks } from "./marks.tsx";
 import { shownAttempt } from "./reply_marks.ts";
@@ -38,7 +39,7 @@ function truncatedLine(text: string): string {
 export type OpenImage = (source: string, caption: string) => void;
 
 function ReasoningChip({ text, redacted, live }: { text: string; redacted: boolean; live: boolean }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(live);
   if (redacted) return <div className="chip static"><span>Reasoning hidden by provider</span></div>;
   return <div className="reasoning">
     <button type="button" className="chip" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -117,20 +118,18 @@ function Step({ step, live, openImage }: { step: StepView; live: boolean; openIm
 }
 
 function Activity({ steps, live, openImage, expanded }: { steps: StepView[]; live: boolean; openImage: OpenImage; expanded: boolean }) {
-  const [open, setOpen] = useState(expanded);
-  const [only] = steps;
-  if (only !== undefined && steps.length === 1) return <Step step={only} live={live} openImage={openImage} />;
+  const [open, setOpen] = useState(expanded || live);
   const { label, detail } = activityHeadline(steps, live);
   const failed = steps.filter((step) => step.kind === "tool" && step.error).length;
   return <div className={`activity ${open ? "open" : ""}`}>
-    <button type="button" className="activity-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+    {steps.length > 1 ? <button type="button" className="activity-head" aria-expanded={open} onClick={() => setOpen(!open)}>
       <Icon name={open ? "chevronDown" : "chevronRight"} size={14} />
       <span className="activity-label">{label}</span>
       {detail === "" ? null : <span className="activity-detail mono">{detail}</span>}
       {failed === 0 ? null : <span className="tool-status error"><Icon name="alert" size={14} />{failed} failed</span>}
       {live ? <span className="spinner" aria-label="Working" /> : null}
-    </button>
-    {open ? <div className="activity-steps">{steps.map((step, index) => <Step key={step.key} step={step} live={live && index === steps.length - 1} openImage={openImage} />)}</div> : null}
+    </button> : null}
+    {steps.length === 1 || open ? <div className={steps.length === 1 ? undefined : "activity-steps"}>{steps.map((step, index) => <Step key={step.key} step={step} live={live && index === steps.length - 1} openImage={openImage} />)}</div> : null}
   </div>;
 }
 
@@ -192,7 +191,7 @@ function EditBox({ message, done }: { message: Message; done: () => void }) {
       if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void save(); }
     }} />
     <div className="edit-actions">
-      <span className="edit-hint">Esc to cancel · Ctrl+Enter to save</span>
+      <span className="edit-hint">Esc to cancel · {keyLabel("Mod")}+Enter to save</span>
       <button type="button" className="button" onClick={done}>Cancel</button>
       <button type="button" className="button primary" disabled={busy || text.trim() === ""} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</button>
     </div>
@@ -256,19 +255,19 @@ function AlternativesDialog({ message, scope, close }: { message: Message; scope
   </Dialog>;
 }
 
-function Swipe({ message, last, busy, scope }: { message: Message; last: boolean; busy: boolean; scope: string }) {
+function Swipe({ message, busy, scope }: { message: Message; busy: boolean; scope: string }) {
   const swipe = swipeState(message);
   const [listing, setListing] = useState(false);
   const [moving, setMoving] = useState(false);
   const move = (direction: "prev" | "next") => {
     setMoving(true);
-    void swipeTo(message, direction, last).catch((error: unknown) => toasts.show(errorText(error), "error")).finally(() => setMoving(false));
+    void swipeTo(message, direction, false).catch((error: unknown) => toasts.show(errorText(error), "error")).finally(() => setMoving(false));
   };
-  if (!last && swipe.count <= 1) return null;
+  if (swipe.count <= 1) return null;
   return <div className="swipe" role="group" aria-label="Alternative responses">
     <IconButton icon="chevronLeft" label="Previous response" size={16} disabled={busy || moving || !swipe.canPrevious} onClick={() => move("prev")} />
-    <button type="button" className="swipe-count" aria-live="polite" aria-label={`Response ${String(swipe.position)} / ${String(swipe.count)}. Show all responses`} title="Show all responses" disabled={swipe.count <= 1} onClick={() => setListing(true)}><span className="swipe-current">{swipe.position}</span> / {swipe.count}</button>
-    <IconButton icon="chevronRight" label={swipe.atLast ? "Regenerate" : "Next response"} size={16} disabled={busy || moving || (swipe.atLast && !last)} onClick={() => move("next")} />
+    <button type="button" className="swipe-count" aria-live="polite" aria-label={`Response ${String(swipe.position)} / ${String(swipe.count)}. Show all responses`} title="Show all responses" onClick={() => setListing(true)}><span className="swipe-current">{swipe.position}</span> / {swipe.count}</button>
+    <IconButton icon="chevronRight" label="Next response" size={16} disabled={busy || moving || swipe.atLast} onClick={() => move("next")} />
     {listing ? <AlternativesDialog message={message} scope={scope} close={() => { replyMarks.edit(null); setListing(false); }} /> : null}
   </div>;
 }
@@ -359,7 +358,10 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
     { label: "Copy", icon: "copy", onSelect: copy },
     { label: "Edit", icon: "edit", onSelect: () => setMode("edit") },
     ...(answer ? [{ label: "Generate reply", icon: "send" as const, onSelect: reply, disabled: busy }] : []),
-    ...(take ? [{ label: "Another take…", icon: "shuffle" as const, onSelect: () => openConversationDialog("take"), disabled: busy }] : []),
+    ...(take ? [
+      { label: "Regenerate", icon: "regenerate" as const, onSelect: reply, disabled: busy },
+      { label: "Another take…", icon: "shuffle" as const, onSelect: () => openConversationDialog("take"), disabled: busy },
+    ] : []),
     ...(assistant ? [{ label: "Mark unread", icon: "dot" as const, onSelect: unread }] : []),
     { label: "Delete", icon: "trash", onSelect: () => setMode("delete"), danger: true },
   ];
@@ -372,6 +374,7 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
       {readOnly ? null : <>
         <IconButton icon="edit" label="Edit" onClick={() => setMode("edit")} />
         {answer ? <IconButton icon="send" label="Generate reply" disabled={busy} onClick={reply} /> : null}
+        {take ? <IconButton icon="regenerate" label="Regenerate" disabled={busy} onClick={reply} /> : null}
         {take ? <IconButton icon="shuffle" label="Another take…" disabled={busy} onClick={() => openConversationDialog("take")} /> : null}
         {assistant ? <IconButton icon="dot" label="Mark unread" onClick={unread} /> : null}
         <IconButton icon="trash" label="Delete" onClick={() => setMode("delete")} />
@@ -395,7 +398,7 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
         <MarkChips message={message} attempt={shown} position={position} />
         <div className="reply-footer">
           <MarkToggles message={message} scope={scope} attempt={shown} position={position} />
-          {readOnly ? null : <Swipe message={message} last={last} busy={busy} scope={scope} />}
+          {readOnly ? null : <Swipe message={message} busy={busy} scope={scope} />}
         </div>
         <RowMarkEditor message={message} scope={scope} attempt={shown} position={position} />
       </> : null}

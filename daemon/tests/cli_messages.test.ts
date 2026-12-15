@@ -329,3 +329,26 @@ describe("commands that read the chosen thread", () => {
     }
   });
 });
+
+describe("streamed reply output flags", () => {
+  const META = { model: "opus", tokens: { input: 10, output: 5, cache_read: 0, cache_write: 0 }, timing: { total_ms: 100, ttft_ms: 20 } };
+  const replyFrames = (rid: string) => [
+    { type: "stream_chunk", rid, content_type: "thinking", text: "pondering" },
+    { type: "tool_call", rid, tool_id: "t1", tool_name: "read", input: { path: "notes.md" } },
+    { type: "tool_result", rid, tool_id: "t1", tool_name: "read", output: "ok", is_error: false },
+    { type: "stream_chunk", rid, content_type: "text", text: "Hello there." },
+    { type: "stream_end", rid, content: "Hello there.", finish_reason: "end_turn", is_final: true, msg_id: "m_1", metadata: META },
+    { type: "request_finished", rid, outcome: "completed" },
+  ];
+
+  test("msg send supports --content, --no-thinking, --no-tools, --quiet, and --json", async () => {
+    const daemon = standIn(() => replyFrames("r_1"));
+    running.push(daemon);
+    const content = await daemon.run(["msg", "send", "--content", "hi"]);
+    expect([content.code, content.stdout, content.stderr]).toEqual([0, "Hello there.\n", ""]);
+    const noNoise = await daemon.run(["msg", "send", "--quiet", "--no-thinking", "--no-tools", "hi"]);
+    expect([noNoise.code, noNoise.stdout, noNoise.stderr]).toEqual([0, "Hello there.\n", ""]);
+    const json = await daemon.run(["msg", "send", "--json", "hi"]);
+    expect([json.code, json.stderr, JSON.parse(json.stdout)]).toEqual([0, "", { content: "Hello there.", thinking: "pondering", metadata: META, finish_reason: "end_turn", msg_id: "m_1" }]);
+  });
+});

@@ -3,6 +3,7 @@ import type { AttemptMarks, MarkKind, MarkView } from "../../protocol/operations
 import { plainOf } from "../../util/phrase.ts";
 import { required } from "../../util/required.ts";
 import { errorText, replyMarks } from "../app/state.ts";
+import { keyLabel } from "../app/shortcuts.ts";
 import { IconButton } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { toasts } from "../ui/toast.tsx";
@@ -96,7 +97,7 @@ export function MarkEditor({ message, scope, editing, attempt }: { message: Repl
     <textarea ref={area} className="input textarea mark-reason" rows={2} aria-label="Reason" placeholder="Reason (optional)" value={reason} disabled={busy} onChange={(event) => setReason(event.target.value)} />
     <div className="edit-actions">
       {held === undefined ? null : <button type="button" className="button ghost" disabled={busy} onClick={remove}>Remove</button>}
-      <span className="edit-hint">Esc to close · Ctrl+Enter to save</span>
+      <span className="edit-hint">Esc to close · {keyLabel("Mod")}+Enter to save</span>
       <button type="button" className="button" onClick={close}>Close</button>
       <button type="button" className="button primary" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save"}</button>
     </div>

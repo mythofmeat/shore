@@ -19,11 +19,9 @@ export function askPurge(request: PurgeRequest): void {
   dispatchEvent(new CustomEvent<PurgeRequest>(PURGE_EVENT, { detail: request }));
 }
 
-const LEFT_BEHIND = "cross-thread posts, unpushed commits, model sessions, Claude Code session files, subsequent captured calls in this thread, unreferenced images, and chat log database entries. Freed space is wiped and cannot be undone.";
-
 const ASKED: Readonly<Record<Exclude<PurgeRequest["kind"], "rollback" | "segment">, { title: string; text: string }>> = {
-  reply: { title: "Purge this reply?", text: `Permanently deletes this reply, its tool calls, and all associated data: ${LEFT_BEHIND}` },
-  message: { title: "Purge this message and its replies?", text: `Permanently deletes your message, all replies up to your next message, and all associated data: ${LEFT_BEHIND}` },
+  reply: { title: "Purge this reply?", text: "Permanently deletes this reply, its tool calls, and related stored history and images. This cannot be undone." },
+  message: { title: "Purge this message and its replies?", text: "Permanently deletes your message, all replies up to your next message, and related stored history and images. This cannot be undone." },
 };
 
 const REMOVED: readonly (readonly [keyof Omit<Purged["removed"], "messages">, string, string])[] = [
@@ -43,7 +41,7 @@ function many(count: number, one: string, more: string): string {
 
 function RollbackFields({ value, change }: { value: string; change: (value: string) => void }) {
   return <>
-    <p className="form-text">{`Permanently deletes every reply, wake, and user message from this timestamp onward across all threads and compacted segments, along with all associated data: ${LEFT_BEHIND}`}</p>
+    <p className="form-text">Permanently deletes every message, reply, and compacted segment from this time onward across all threads for this character. This cannot be undone.</p>
     <label className="field"><span>From</span><input className="input" type="datetime-local" data-autofocus value={value} onChange={(event) => change(event.target.value)} /></label>
   </>;
 }
@@ -69,7 +67,7 @@ function PurgeForm({ request, close, done }: { request: PurgeRequest; close: () 
   const title = rollback ? "Roll back to timestamp" : request.kind === "segment" ? `Purge segment ${String(request.index)}?` : ASKED[request.kind].title;
   return <Form title={title} close={close} submit={submit} busy={busy} error={error} action={rollback ? "Roll back" : "Purge"} danger disabled={rollback && Number.isNaN(Date.parse(since))}>
     {rollback ? <RollbackFields value={since} change={setSince} />
-      : <p className="form-text">{request.kind === "segment" ? `Permanently deletes all messages in this segment and all associated data: ${LEFT_BEHIND} The segment remains in the list as empty, without a handover, and excluded from search.` : ASKED[request.kind].text}</p>}
+      : <p className="form-text">{request.kind === "segment" ? "Permanently deletes all messages in this compacted segment and its related data. This cannot be undone." : ASKED[request.kind].text}</p>}
   </Form>;
 }
 

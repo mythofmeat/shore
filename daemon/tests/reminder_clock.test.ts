@@ -196,7 +196,7 @@ describe("a reminder that goes off once", () => {
       expect(during, "kept on disk the whole time, so a crash doesn't lose it").toEqual([[2], [1, 2]]);
       expect(w.shown()).toEqual([1, 2]);
       expect(w.left()[0]).toEqual(reminder(1, iso(NOW + 90_000), "Water", { waking: { thread: "water", rang: ISO, tries: 1, failed: { at: iso(NOW + 30_000), text: "no internet" } } }));
-      expect([w.seen.changed, w.seen.agains, logged()]).toEqual([[undefined, "water", undefined], [false], [`shore: reminder 1 for ada failed: no internet; trying again at ${iso(NOW + 90_000)}`]]);
+      expect([w.seen.changed, w.seen.agains, logged()]).toEqual([[undefined, "water", undefined], [false], [`shore: reminder 1 for ada failed: no internet; retrying at ${iso(NOW + 90_000)}`]]);
     });
   });
 
@@ -272,17 +272,19 @@ describe("a reminder that goes off once", () => {
     });
   });
 
-  test("waits longer after each failure, up to an hour, and never gives up", async () => {
+  test("waits longer after each failure and stops retrying after 5 failures", async () => {
     await quietly(async () => {
       const w = await world();
       w.reminders([reminder(1, ISO, "Water")]);
-      w.endWith("water", ...Array.from({ length: 10 }, () => FAILED));
+      w.endWith("water", ...Array.from({ length: 6 }, () => FAILED));
       const waits: number[] = [];
-      for (let n = 0; n < 10; n += 1) {
+      for (let n = 0; n < 4; n += 1) {
         await w.clock.ring("ada", later(n * 100));
         waits.push((Date.parse(w.left()[0]?.at ?? "") - NOW - 30_000) / 60_000);
       }
-      expect(waits).toEqual([1, 2, 4, 8, 16, 32, 60, 60, 60, 60]);
+      expect(waits).toEqual([1, 2, 4, 8]);
+      await w.clock.ring("ada", later(400));
+      expect(w.left()).toEqual([]);
     });
   });
 
@@ -294,7 +296,7 @@ describe("a reminder that goes off once", () => {
         w.endWith("water", { kind: "out_of_time" });
         w.standings["water"] = standing;
         await w.clock.ring("ada", NOW);
-        expect([standing, w.left().length, w.left()[0]?.waking?.failed?.text]).toEqual([standing, left, left === 0 ? undefined : "it ran out of time before the character had done anything"]);
+        expect([standing, w.left().length, w.left()[0]?.waking?.failed?.text]).toEqual([standing, left, left === 0 ? undefined : "Timed out before the character responded"]);
       }
     });
   });

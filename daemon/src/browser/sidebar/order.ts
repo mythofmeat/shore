@@ -127,8 +127,18 @@ export function threadSections(threads: readonly ThreadView[], projects: readonl
   };
 }
 
-export function threadsOnScreen(threads: readonly ThreadView[], open: string | null, now: number): ThreadView[] {
-  return [...pinnedOf(threads), ...byDate(looseOf(threads, open), now).flatMap((group) => group.threads)];
+export function threadsOnScreen(threads: readonly ThreadView[], open: string | null, now: number, projects: readonly ProjectView[] = []): ThreadView[] {
+  const { folders, unfiled } = projectFolders(projectRows(projects, threads));
+  const inProjects = [...folders.flatMap((folder) => folder.rows), ...unfiled].flatMap((row) => row.threads);
+  const pinned = pinnedOf(threads);
+  const seen = new Set<string>();
+  const combined: ThreadView[] = [];
+  for (const thread of [...inProjects, ...pinned, ...byDate(looseOf(threads, open), now).flatMap((group) => group.threads)]) {
+    if (seen.has(thread.id)) continue;
+    seen.add(thread.id);
+    combined.push(thread);
+  }
+  return combined;
 }
 
 export function sortThreads(threads: readonly ThreadView[]): ThreadView[] {

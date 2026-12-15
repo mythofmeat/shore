@@ -93,6 +93,21 @@ const FILE = { long: "file", value: "FILE", repeats: true, help: "File added to 
 
 const REMINDER_ID = { name: "ID", help: "Reminder ID from `shore reminder`", check: wholeNumber(U32_MAX) } as const;
 
+function addedReminder(invocation: Invocation): OperationInput<"add_reminder"> {
+  const every = text(invocation, "every");
+  const project = text(invocation, "project");
+  const check = text(invocation, "check");
+  const cwd = text(invocation, "in");
+  return {
+    when: text(invocation, "when") ?? "",
+    note: list(invocation, "note").join(" "),
+    ...(every === undefined ? {} : { every }),
+    ...(project === undefined ? {} : { project }),
+    ...(check === undefined ? {} : { check }),
+    ...(cwd === undefined ? {} : { cwd }),
+  };
+}
+
 function changedReminder(invocation: Invocation): OperationInput<"edit_reminder"> {
   const every = cleared(invocation, "every");
   const check = cleared(invocation, "check");
@@ -109,10 +124,27 @@ function changedReminder(invocation: Invocation): OperationInput<"edit_reminder"
 
 export const REMINDER: CommandSpec = {
   name: "reminder",
-  about: "List, change, or cancel the character's reminders",
+  about: "List, schedule, change, or cancel the character's reminders",
   more: "When a reminder comes due, the character wakes in a new thread.",
   options: [JSON_OPTION],
   commands: [
+    {
+      name: "add",
+      about: "Schedule a new reminder",
+      more: "WHEN accepts local times ('18:00', 'tomorrow 9:00', 'fri 18:00', '2026-12-24 08:00'), delays ('in 2h'), or ISO instants.",
+      examples: ["shore reminder add 'tomorrow 9:00' Check on the garden", "shore reminder add 'in 2h' --every 1d --project work Review open PRs"],
+      args: [
+        { name: "WHEN", help: "When the reminder comes due" },
+        { name: "NOTE", help: "What the character is told when it comes due", many: true },
+      ],
+      options: [
+        { long: "every", value: "EVERY", help: "Recurrence interval, e.g. 30m, 2h, 1d, 1w" },
+        { long: "project", value: "PROJECT", help: "Project name or ID the wake thread belongs to", completes: "projects" },
+        { long: "check", value: "COMMAND", help: "Shell command run first; wakes only on output" },
+        { long: "in", value: "FOLDER", help: "Workspace folder the check runs in" },
+      ],
+      run: shown("add_reminder", addedReminder, reminderList),
+    },
     {
       name: "set",
       about: "Change a reminder's time, note, repeat interval, or check",

@@ -32,7 +32,7 @@ test("a purge says what went from each thread, what else went, what it left, whi
     readers: [{ thread: "main", msg_id: "m_9", at: new Date(2026, 11, 9, 12, 21).toISOString(), tool: "bash", matched: "text" }],
     handovers: [{ thread: "main", segment: 3 }],
   };
-  const { shown, sent } = await asked(data, ["msg", "purge", "-1"]);
+  const { shown, sent } = await asked(data, ["msg", "purge", "-y", "-1"]);
   expect(sent).toEqual([["purge", { refs: ["-1"] }]]);
   expect(shown.map((line) => line.replace(/^─+ (.+?) ─*$/, "$1"))).toEqual([
     'Purged 2 messages from "main"',
@@ -52,9 +52,9 @@ test("a purge says what went from each thread, what else went, what it left, whi
 
 test("a purge that took only what was asked says just that, and a branch that moved on since is listed without a command", async () => {
   const only: Purged = { threads: [{ thread: "main", deleted: ["u1", "r1"], segment: null }, { thread: "garden", deleted: [], segment: null }], removed: { ...NOTHING_ELSE, messages: 2 }, pushed: [], moved: [], readers: [], handovers: [] };
-  expect((await asked(only, ["msg", "purge", "-1"])).shown).toEqual(['Purged 2 messages from "main"']);
+  expect((await asked(only, ["msg", "purge", "-y", "-1"])).shown).toEqual(['Purged 2 messages from "main"']);
   const moved: Purged = { ...only, removed: { ...NOTHING_ELSE, messages: 2, sessions: 1 }, moved: [{ repo: "/workspace/ada/notes", ref: "refs/heads/dev", from: "c".repeat(40), to: "d".repeat(40) }] };
-  expect((await asked(moved, ["msg", "purge", "-1"])).shown.map((line) => line.replace(/^─+ (.+?) ─*$/, "$1"))).toEqual([
+  expect((await asked(moved, ["msg", "purge", "-y", "-1"])).shown.map((line) => line.replace(/^─+ (.+?) ─*$/, "$1"))).toEqual([
     'Purged 2 messages from "main"',
     "Also removed 1 model session",
     "Modified commits left in place",
@@ -64,7 +64,21 @@ test("a purge that took only what was asked says just that, and a branch that mo
 
 test("a rollback sends its time as written, a segment purge its index, and either prints raw JSON when asked", async () => {
   const data: Purged = { threads: [{ thread: "main", deleted: ["u1"], segment: null }], removed: { ...NOTHING_ELSE, messages: 1 }, pushed: [], moved: [], readers: [], handovers: [] };
-  expect((await asked(data, ["msg", "rollback", "2026-12-09 14:30"])).sent).toEqual([["purge", { since: "2026-12-09 14:30" }]]);
-  const segment = await asked(data, ["segments", "purge", "3", "--json"]);
+  expect((await asked(data, ["msg", "rollback", "-y", "2026-12-09 14:30"])).sent).toEqual([["purge", { since: "2026-12-09 14:30" }]]);
+  const segment = await asked(data, ["segments", "purge", "-y", "3", "--json"]);
   expect([segment.sent, JSON.parse(segment.stdout)]).toEqual([[["purge", { segment: 3 }]], data]);
+});
+
+test("purge requires confirmation or --yes unless --dry-run is used", async () => {
+  const preview: Purged = { dry_run: true, threads: [{ thread: "main", deleted: ["u1"], segment: null }], removed: { ...NOTHING_ELSE, messages: 1 }, pushed: [], moved: [], readers: [], handovers: [] };
+  const daemon = standIn((call) => output(call, preview));
+  running.push(daemon);
+  const refused = await daemon.run(["msg", "purge", "-1"], {});
+  expect(refused.code).toBe(1);
+  expect(refused.stderr).toContain("pass --yes to confirm");
+  expect(daemon.calls).toEqual([]);
+  const cancelled = await daemon.run(["msg", "purge", "-1"], { inTerminal: true, input: "n\n" });
+  expect([cancelled.code, cancelled.stderr.includes("Cancelled; nothing purged"), daemon.calls]).toEqual([0, true, []]);
+  const dry = await daemon.run(["msg", "purge", "--dry-run", "-1"], {});
+  expect([dry.code, dry.stdout, daemon.calls.map(({ body }) => body)]).toEqual([0, 'Would purge 1 message from "main"\n', [{ refs: ["-1"], dry_run: true }]]);
 });

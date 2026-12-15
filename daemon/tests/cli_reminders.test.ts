@@ -91,6 +91,8 @@ describe("each reminder and project command line sends the daemon exactly this c
     expect(JSON.parse((await daemon.run(["project", "--json"])).stdout)).toEqual(PROJECTS);
     expect((await daemon.run(["project"])).stdout).toBe(projectList({ coloured: false, decorated: false, width: 80 }, PROJECTS));
     for (const argv of [["reminder", "cancel", "1", "--json"], ["reminder", "--json", "cancel", "1"]]) expect([argv.join(" "), JSON.parse((await daemon.run(argv)).stdout)]).toEqual([argv.join(" "), REMINDERS]);
+    const added = await daemon.run(["reminder", "add", "tomorrow 9:00", "--every", "1d", "--project", "club", "Water", "the", "plants", "--json"]);
+    expect([added.code, JSON.parse(added.stdout), daemon.calls.at(-1)?.name, daemon.calls.at(-1)?.body]).toEqual([0, REMINDERS, "add_reminder", { when: "tomorrow 9:00", note: "Water the plants", every: "1d", project: "club" }]);
     for (const argv of [["project", "new", "Club", "--json"], ["project", "set", "club", "--archive", "--json"]]) expect([argv.join(" "), JSON.parse((await daemon.run(argv)).stdout)]).toEqual([argv.join(" "), PROJECTS]);
   });
 });

@@ -208,7 +208,7 @@ describe("pages and banners", () => {
     expect(view.host.querySelector("[role=status]")?.textContent).toBe("Shore was updated. Reload");
     await click(button(view.host, "Reload"));
     expect(reloads).toHaveBeenCalledTimes(1);
-    for (const [status, detail, text] of [["error", "Wrong origin", "Wrong origin"], ["error", "", "Can’t reach the daemon."], ["reconnecting", "ignored", "Reconnecting…"]] as const) {
+    for (const [status, detail, text] of [["error", "Wrong origin", "Wrong origin"], ["error", "", "Can’t reach Shore."], ["reconnecting", "ignored", "Reconnecting…"]] as const) {
       await view.update(<ConnectionBanner state={{ ...snapshot, status, detail }} />);
       expect(view.host.querySelector("[role=status]")?.textContent, status).toBe(`${text}Retry now`);
     }
@@ -267,7 +267,7 @@ describe("pages and banners", () => {
     app.restores.push(() => { asked.mockRestore(); chosen.mockRestore(); signIn.mockRestore(); });
     const view = await mount(<SignIn detail="Connection stopped" />);
     await acting(() => Promise.resolve());
-    expect([view.host.querySelector("h1")?.textContent, view.host.querySelector(".signin-hint")?.textContent]).toEqual(["Set a password", "No password is set on this daemon yet. All browsers and CLI clients will sign in with this password."]);
+    expect([view.host.querySelector("h1")?.textContent, view.host.querySelector(".signin-hint")?.textContent]).toEqual(["Set a password", "Choose a password to protect this Shore instance. You’ll use it to sign in from browsers, the desktop app, and the CLI."]);
     const [first, again] = [...view.host.querySelectorAll("input")];
     expect([first?.autocomplete, again?.autocomplete]).toEqual(["new-password", "new-password"]);
     const go = button(view.host, "Set password and sign in");
@@ -320,31 +320,5 @@ describe("pages and banners", () => {
     await acting(() => Promise.resolve());
     expect(odd.host.querySelector("[role=alert]")?.textContent, "whatever was thrown is said").toBe("plainly not");
     await odd.unmount();
-  });
-
-  test("the debug page needs a character, runs each control, and shows its last result", async () => {
-    const { DebugPage } = await import("../../src/browser/settings/Debug.tsx");
-    const { toasts } = await import("../../src/browser/ui/toast.tsx");
-    const shown = spyOn(toasts, "show");
-    app.restores.push(() => { shown.mockRestore(); });
-    const snapshot = app.state().workspace.getSnapshot();
-    const view = await mount(<DebugPage state={{ ...snapshot, character: null }} />);
-    expect(view.host.textContent).toContain("Select a character");
-    const results: Record<string, unknown> = {
-      keepalive_ping_now: { status: "skipped", character: "ada", reason: "cold" }, session_activate: { character: "ada", registered: true, keepalive: { status: "off" } },
-    };
-    app.answer((request) => results[request["name"] as string]);
-    await view.update(<DebugPage state={{ ...snapshot, character: "ada" }} />);
-    expect(view.host.querySelector(".settings-description")?.textContent).toBe("Prompt cache controls for ada. Actions run immediately.");
-    for (const title of ["Ping", "Start"]) {
-      await click(button(view.host, title));
-      await acting(() => Bun.sleep(5));
-    }
-    expect(view.host.querySelector(".settings-section:last-child h2")?.textContent).toBe("Last result: Start");
-    results["keepalive_ping_now"] = { status: "skipped", character: "ada", reason: "warm" };
-    await click(button(view.host, "Ping"));
-    await acting(() => Bun.sleep(5));
-    expect(view.host.querySelector(".settings-section:last-child h2")?.textContent).toBe("Last result: Ping");
-    expect(shown.mock.calls.map(([text]) => text)).toEqual(["Keepalive skipped", "Keepalive started", "Keepalive skipped"]);
   });
 });

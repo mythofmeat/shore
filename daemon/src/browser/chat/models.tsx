@@ -4,7 +4,7 @@ import type { ChromeSnapshot } from "../workspace.ts";
 import { Dialog, IconButton, Spinner } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { toasts } from "../ui/toast.tsx";
-import { CONVERSATION_DIALOG_EVENT } from "../app/intents.ts";
+import { CONVERSATION_DIALOG_EVENT, takeConversationDialog } from "../app/intents.ts";
 import { errorText, workspace } from "../app/state.ts";
 
 export type ModelTarget = { kind: "thread"; id?: string } | { kind: "project"; id: string; name: string } | { kind: "character" };
@@ -59,7 +59,8 @@ export function ModelChip({ state }: { state: ChromeSnapshot }) {
   const [picking, setPicking] = useState(false);
   const pending = usePendingModel(state);
   useEffect(() => {
-    const open = (event: Event) => { if ((event as CustomEvent<string>).detail === "model") setPicking(true); };
+    if (takeConversationDialog(["model"]) === "model") setPicking(true);
+    const open = (event: Event) => { if ((event as CustomEvent<string>).detail === "model") { takeConversationDialog(["model"]); setPicking(true); } };
     addEventListener(CONVERSATION_DIALOG_EVENT, open);
     return () => removeEventListener(CONVERSATION_DIALOG_EVENT, open);
   }, []);
@@ -115,12 +116,14 @@ export function ModelPicker({ state, close, target: initial, changed, scopes = t
   const thread = state.threads.find((item) => item.id === state.thread);
   const project = threadProject(state.projects, thread);
   const projectScope: Extract<ModelTarget, { kind: "project" }> | undefined = project === undefined || project.archived !== undefined ? undefined : { kind: "project", id: project.id, name: project.name };
-  const [target, setTarget] = useState<ModelTarget>(initial ?? (thread?.chat_model !== undefined ? { kind: "thread" } : project?.chat_model !== undefined && projectScope !== undefined ? projectScope : { kind: "character" }));
+  const [target, setTarget] = useState<ModelTarget>(initial ?? { kind: "thread" });
   const subject = target.kind === "thread" && target.id !== undefined ? state.threads.find((item) => item.id === target.id) : thread;
   const inherited = threadProject(state.projects, subject);
   const [busy, setBusy] = useState(false);
+  const [focused, setFocused] = useState(0);
   const needle = query.trim().toLowerCase();
   const models = useMemo(() => flattenModels(listing).filter((model) => model.qualified_name.toLowerCase().includes(needle) || model.name.toLowerCase().includes(needle)), [listing, needle]);
+  useEffect(() => { setFocused(0); }, [needle, favorites, hidden]);
   const active = current !== undefined ? current : listing?.active ?? null;
   const chosenToast = (model: string | null) => model === null ? `${targetLabel(target, state.character)} now uses the default model` : `${targetLabel(target, state.character)} now uses ${shortModel(model)}`;
   const chooseForChat = (model: string | null) => {
@@ -171,16 +174,21 @@ export function ModelPicker({ state, close, target: initial, changed, scopes = t
     </div> : null}
     <p className="form-text">Active model: <span className="mono">{active ?? "default"}</span>.</p>
     <div className="picker-tools">
-      <label className="sidebar-search picker-search"><Icon name="search" size={16} /><input type="search" data-autofocus aria-label="Search models" placeholder="Search models" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+      <label className="sidebar-search picker-search"><Icon name="search" size={16} /><input type="search" data-autofocus aria-label="Search models" placeholder="Search models" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => {
+        if (models.length === 0) return;
+        if (event.key === "ArrowDown") { event.preventDefault(); setFocused((index) => (index + 1) % models.length); }
+        else if (event.key === "ArrowUp") { event.preventDefault(); setFocused((index) => (index - 1 + models.length) % models.length); }
+        else if (event.key === "Enter" && !busy) { event.preventDefault(); const picked = models[focused]; if (picked !== undefined) void choose(picked.qualified_name); }
+      }} /></label>
       <label className="check"><input type="checkbox" checked={favorites} onChange={(event) => setFavorites(event.target.checked)} />Favorites</label>
       <label className="check"><input type="checkbox" checked={hidden} onChange={(event) => setHidden(event.target.checked)} />Show hidden</label>
     </div>
     {error === "" ? null : <p className="form-error" role="alert">{error}</p>}
     <div className="picker-list" role="listbox" aria-label="Models">
       {resettable ? <button type="button" className="picker-item" disabled={busy} onClick={() => void choose(null)}><span className="picker-name">{resetLabel}</span></button> : null}
-      {listing === undefined ? <div className="picker-empty"><Spinner label="Loading models" /></div> : models.length === 0 ? <p className="picker-empty">{favorites ? "No favorite models yet. Star a model to add it." : "No models match."}</p> : models.map((model) =>
-        <div key={model.qualified_name} className={`picker-row ${model.qualified_name === active ? "on" : ""}`}>
-          <button type="button" role="option" aria-selected={model.qualified_name === active} className="picker-item" disabled={busy} onClick={() => void choose(model.qualified_name)}>
+      {listing === undefined ? <div className="picker-empty"><Spinner label="Loading models" /></div> : models.length === 0 ? <p className="picker-empty">{favorites ? "No favorite models yet. Star a model to add it." : "No models match."}</p> : models.map((model, index) =>
+        <div key={model.qualified_name} className={`picker-row ${model.qualified_name === active ? "on" : ""}${index === focused && needle !== "" ? " focused" : ""}`}>
+          <button type="button" role="option" aria-selected={model.qualified_name === active} className="picker-item" disabled={busy} onMouseEnter={() => setFocused(index)} onClick={() => void choose(model.qualified_name)}>
             <span className="picker-name mono">{model.qualified_name}</span>
             {model.name !== model.model_id ? <span className="picker-detail">{model.name}</span> : null}
             {model.hidden ? <span className="tag muted-tag">hidden</span> : null}

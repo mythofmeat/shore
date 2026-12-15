@@ -119,7 +119,7 @@ describe("the keepalive by hand", () => {
 
   test("debug on its own prints its help, which lists what it can do, without asking the daemon", async () => {
     const daemon = answering(() => ({}));
-    expect((await daemon.run(["debug"])).stdout).toBe(renderHelp([ROOT, DEBUG], {}));
+    expect((await daemon.run(["debug"])).stdout).toBe(renderHelp([ROOT, DEBUG], daemon.env));
     expect(daemon.calls).toEqual([]);
   });
 });

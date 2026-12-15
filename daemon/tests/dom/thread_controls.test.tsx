@@ -162,7 +162,7 @@ test("a thread's settings open on what the thread has, save nothing that wasn't 
   const kept: ThreadView = { ...SIDE, id: "kept", label: "Lighthouse", chat_model: "anthropic:opus" };
   const state = { ...chromeOf(undefined, app.state().workspace.getSnapshot()), threads: [HOME, SIDE, kept] };
   const dialogs = () => [...document.body.querySelectorAll("dialog")].map((dialog) => dialog.querySelector("h2")?.textContent);
-  const label = () => (field(document.body, "Label") as HTMLInputElement | undefined)?.value;
+  const label = () => (field(document.body, "Name") as HTMLInputElement | undefined)?.value;
   const model = () => document.body.querySelector(".thread-model")?.textContent;
 
   const mine = await mount(<ThreadDialogs state={state} request={{ kind: "settings", thread: "kept" }} close={() => {}} />);
@@ -199,7 +199,7 @@ test("saving a thread's settings sends each change: a cleared label, and going b
 
   const view = await mount(<ThreadDialogs state={state} request={{ kind: "settings", thread: "kept" }} close={() => {}} />);
   const since = app.socket().sent.length;
-  await type(field(document.body, "Label"), "  ");
+  await type(field(document.body, "Name"), "  ");
   await click(document.body.querySelector(".thread-model"));
   await click(button(document.body, "Use ada’s default"));
   await click(button(document.body, "Save"));

@@ -430,7 +430,7 @@ async function leftover(rid: unknown): Promise<string[]> {
   return (await unclaimedSending()).filter((row) => row.rid === rid).map((row) => row.text);
 }
 
-test("in an empty box ↑ opens the last message to edit, and ← and → step through the responses, → after the last asking for another", async () => {
+test("in an empty box ↑ opens the last message to edit, and Alt+← / Alt+→ step through existing responses without regenerating", async () => {
   await history([asked("m_ask"), { ...reply("m_reply"), alt_index: 1, alt_count: 2 }]);
   const edits: unknown[] = [];
   const edit = () => { edits.push("edit"); };
@@ -441,26 +441,26 @@ test("in an empty box ↑ opens the last message to edit, and ← and → step t
   expect(await view.press("ArrowUp")).toBe(true);
   expect(edits).toEqual(["edit"]);
   const since = app.socket().sent.length;
-  expect(await view.press("ArrowLeft")).toBe(true);
+  expect(await view.press("ArrowLeft", { altKey: true })).toBe(true);
   expect(app.sent(since).filter((request) => request["name"] === "alt").map((request) => request["args"])).toEqual([{ ref: "m_reply", direction: "prev" }]);
   const regens = app.socket().sent.length;
-  expect(await view.press("ArrowRight")).toBe(true);
-  expect(app.sent(regens).filter((request) => request["type"] === "regen").map((request) => request["stream"])).toEqual([true]);
-  expect([await view.press("ArrowLeft", { altKey: true }), await view.press("ArrowUp", { shiftKey: true }), await view.press("a"), edits.length]).toEqual([false, false, false, 1]);
+  expect(await view.press("ArrowRight", { altKey: true })).toBe(true);
+  expect(app.sent(regens).filter((request) => request["type"] === "regen")).toEqual([]);
+  expect([await view.press("ArrowLeft"), await view.press("ArrowUp", { shiftKey: true }), await view.press("a"), edits.length]).toEqual([false, false, false, 1]);
 });
 
 test("the response keys wait for an answer to step through and for the reply to finish, and say why a step failed", async () => {
   await history([asked("m_ask")]);
   const view = await composer();
-  expect(await view.press("ArrowLeft"), "no answer yet").toBe(false);
+  expect(await view.press("ArrowLeft", { altKey: true }), "no answer yet").toBe(false);
   await history([asked("m_ask"), { ...reply("m_reply"), alt_index: 1, alt_count: 2 }]);
   await frame({ type: "stream_start", rid: "r_live", regen: false });
   const since = app.socket().sent.length;
-  expect([await view.press("ArrowLeft"), await view.press("ArrowUp")], "↑ still edits while a reply comes").toEqual([false, true]);
+  expect([await view.press("ArrowLeft", { altKey: true }), await view.press("ArrowUp")], "↑ still edits while a reply comes").toEqual([false, true]);
   expect(app.sent(since).filter((request) => request["name"] === "alt")).toEqual([]);
   await frame({ type: "stream_end", metadata: META, rid: "r_live", content: "", is_final: true });
   app.answer((request) => { if (request["name"] === "alt") throw new Error("That response is gone"); return undefined; });
-  expect(await view.press("ArrowLeft")).toBe(true);
+  expect(await view.press("ArrowLeft", { altKey: true })).toBe(true);
   await until(() => view.toasts().length > 0, "the failure being said");
   expect(view.toasts()).toEqual([["That response is gone", "error"]]);
 });

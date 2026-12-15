@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { initialValue, acceptsKind, type Control, type ControlKind } from "../forms.ts";
 import { IconButton, Switch } from "./controls.tsx";
 import { fieldLabel } from "./labels.ts";
@@ -21,14 +21,34 @@ function TextField({ control, value, change, label, id, secret = false }: FieldP
 
 function NumberField({ control, value, change, label, id }: FieldProps<"integer" | "number">) {
   const [text, setText] = useState(typeof value === "number" ? String(value) : "");
-  return <input id={id} className="input compact" aria-label={label} inputMode={control.kind === "integer" ? "numeric" : "decimal"} value={text}
-    onChange={(event) => {
-      setText(event.target.value);
-      const trimmed = event.target.value.trim();
-      if (trimmed === "") { change(undefined); return; }
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const next = typeof value === "number" ? String(value) : "";
+    setText((current) => {
+      const trimmed = current.trim();
+      if (trimmed === "" && value === undefined) return current;
       const parsed = Number(trimmed);
-      if (Number.isFinite(parsed) && (control.kind !== "integer" || Number.isInteger(parsed))) change(parsed);
-    }} min={control.minimum} max={control.maximum} />;
+      if (typeof value === "number" && Number.isFinite(parsed) && parsed === value) return current;
+      setError("");
+      return next;
+    });
+  }, [value]);
+  return <div className="field-stack">
+    <input id={id} className="input compact" aria-label={label} inputMode={control.kind === "integer" ? "numeric" : "decimal"} value={text}
+      onChange={(event) => {
+        setText(event.target.value);
+        const trimmed = event.target.value.trim();
+        if (trimmed === "") { setError(""); change(undefined); return; }
+        const parsed = Number(trimmed);
+        if (Number.isFinite(parsed) && (control.kind !== "integer" || Number.isInteger(parsed))) {
+          setError("");
+          change(parsed);
+        } else {
+          setError(control.kind === "integer" ? "Enter a whole number" : "Enter a valid number");
+        }
+      }} min={control.minimum} max={control.maximum} />
+    {error === "" ? null : <span className="form-error">{error}</span>}
+  </div>;
 }
 
 function BooleanField({ value, change, label }: FieldProps<"boolean">) {
@@ -40,8 +60,20 @@ function NullField(_: FieldProps<"null">) {
 }
 
 function JsonField({ value, change, label, id }: FieldProps<"json">) {
-  const [text, setText] = useState(() => value === undefined ? "" : typeof value === "string" ? value : JSON.stringify(value, null, 2));
+  const formatted = value === undefined ? "" : typeof value === "string" ? value : JSON.stringify(value, null, 2);
+  const [text, setText] = useState(formatted);
   const [error, setError] = useState("");
+  useEffect(() => {
+    setText((current) => {
+      if (value === undefined && current.trim() === "") return current;
+      try {
+        if (current.trim() !== "" && JSON.stringify(JSON.parse(current)) === JSON.stringify(value)) return current;
+      } catch {
+      }
+      setError("");
+      return formatted;
+    });
+  }, [formatted, value]);
   return <div className="field-stack">
     <textarea id={id} className="input textarea mono" aria-label={label} rows={4} value={text} onChange={(event) => {
       setText(event.target.value);

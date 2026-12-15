@@ -624,7 +624,7 @@ describe("the providers page", () => {
       dialogTitle(view.host), [...(field(view.host, "Provider") as HTMLSelectElement).options].map((item) => [item.textContent, item.disabled]), form(view.host), texts(view.host), typed(view.host), submitButton(view.host),
     ]).toEqual([
       "Add provider",
-      [["openrouter (added)", true], ["groq", false], ["anthropic", false], ["claude_agent", false], ["agy", false], ["Custom provider or local server…", false]],
+      [["OpenRouter (added)", true], ["groq", false], ["Anthropic", false], ["Claude Subscription", false], ["Antigravity (agy)", false], ["Custom provider or local server…", false]],
       [["Provider", "groq"], ["Discover models automatically", true], ...radios("key"), ["API key", ""], unchecked],
       ["openai · https://api.groq.com/openai/v1"], [[null, "false"]], ["Add", true, "button primary"],
     ]);
@@ -652,7 +652,7 @@ describe("the providers page", () => {
     await submit(view.host);
     expect([named(since, "add_provider").at(-1), named(since, "add_credential").at(-1), lists() - listed, texts(view.host), submitButton(view.host)]).toEqual([
       { name: "anthropic", discover: false }, { provider: "anthropic", env: "ANTHROPIC_KEY" }, 1,
-      ["anthropic", "Added anthropic, but failed to save API key: ANTHROPIC_KEY is not set on the daemon"], ["Add", false, "button primary"],
+      ["anthropic", "Added anthropic, but failed to save API key: ANTHROPIC_KEY is not set on the daemon"], ["Save API key", false, "button primary"],
     ]);
     keying = () => HOLD;
     await submit(view.host);

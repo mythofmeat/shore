@@ -72,7 +72,7 @@ export default function VimEditor({ ref, text, placeholder, editable, autoFocus,
           editing.of(EditorView.editable.of(editable)),
           EditorView.domEventHandlers({
             paste: (event) => {
-              const pasted = [...event.clipboardData?.files ?? []].filter((file) => file.type.startsWith("image/"));
+              const pasted = [...event.clipboardData?.files ?? []];
               if (pasted.length === 0) return false;
               latest.current.paste(pasted);
               return true;

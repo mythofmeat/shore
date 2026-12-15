@@ -196,7 +196,7 @@ describe("a runtime coming up", () => {
       await runtime.reminders.ring("ada", Date.parse("2026-01-01T00:01:00.000Z"));
       const [kept] = readReminders(config.dirs.data, "ada").reminders;
       expect(kept?.waking?.failed?.text).toBe("Shore can't start a wake before it takes messages");
-      expect(failed.mock.calls.map(([line]) => String(line))).toEqual([`shore: reminder 1 for ada failed: Shore can't start a wake before it takes messages; trying again at ${kept?.at ?? ""}`]);
+      expect(failed.mock.calls.map(([line]) => String(line))).toEqual([`shore: reminder 1 for ada failed: Shore can't start a wake before it takes messages; retrying at ${kept?.at ?? ""}`]);
     } finally {
       failed.mockRestore();
     }

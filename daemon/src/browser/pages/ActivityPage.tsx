@@ -56,6 +56,45 @@ export function reminderChanges(reminder: ReminderView, form: { when: string; no
   };
 }
 
+export function NewReminderDialog({ character, projects, close }: { character: string; projects: readonly ProjectView[]; close: () => void }) {
+  const { busy, error, run } = useSubmit(close);
+  const [when, setWhen] = useState(() => localInput(new Date(Date.now() + 60 * 60 * 1000).toISOString()));
+  const [note, setNote] = useState("");
+  const [project, setProject] = useState("");
+  const [every, setEvery] = useState("");
+  const [check, setCheck] = useState("");
+  const [cwd, setCwd] = useState("");
+  const activeProjects = projects.filter((each) => each.archived === undefined);
+  return <Form title="New reminder" close={close} busy={busy} error={error} action="Schedule" disabled={note.trim() === "" || when === ""} submit={() => run(async () => {
+    const trimmedCheck = check.trim();
+    await workspace.actions.run("add_reminder", {
+      when: new Date(when).toISOString(),
+      note: note.trim(),
+      ...(every.trim() === "" ? {} : { every: every.trim() }),
+      ...(project === "" ? {} : { project }),
+      ...(trimmedCheck === "" ? {} : { check: trimmedCheck }),
+      ...(trimmedCheck === "" || cwd.trim() === "" ? {} : { cwd: cwd.trim() }),
+    });
+    await workspace.refreshReminders();
+    return "Reminder scheduled";
+  })}>
+    <label className="field"><span>Note</span><textarea className="input textarea" data-autofocus rows={4} placeholder={`What should ${character} check or follow up on?`} value={note} onChange={(event) => setNote(event.target.value)} /></label>
+    <p className="form-hint">What {character} is told when the reminder comes due.</p>
+    <label className="field"><span>When</span><input className="input" type="datetime-local" value={when} onChange={(event) => setWhen(event.target.value)} /></label>
+    {activeProjects.length === 0 ? null : <label className="field"><span>Project <span className="muted">(optional)</span></span>
+      <select className="input" value={project} onChange={(event) => setProject(event.target.value)}>
+        <option value="">No project</option>
+        {activeProjects.map((each) => <option key={each.id} value={each.id}>{each.name}</option>)}
+      </select>
+    </label>}
+    <label className="field"><span>Repeats every <span className="muted">(optional)</span></span><input className="input mono" value={every} placeholder="30m, 2h, 1d, 1w" onChange={(event) => setEvery(event.target.value)} /></label>
+    <p className="form-hint">Leave empty for a reminder that comes due once. Day and week intervals keep the time of day.</p>
+    <label className="field"><span>Check <span className="muted">(optional)</span></span><input className="input mono" value={check} onChange={(event) => setCheck(event.target.value)} /></label>
+    <p className="form-hint">A command run first, without calling the model. {character} wakes only if it prints something.</p>
+    {check.trim() === "" ? null : <label className="field"><span>Check folder <span className="muted">(optional)</span></span><input className="input mono" value={cwd} placeholder="workspace root" onChange={(event) => setCwd(event.target.value)} /></label>}
+  </Form>;
+}
+
 export function ReminderDialog({ reminder, character, close }: { reminder: ReminderView; character: string; close: () => void }) {
   const { busy, error, run } = useSubmit(close);
   const [when, setWhen] = useState(localInput(reminder.at));
@@ -138,13 +177,14 @@ function WakeRow({ thread, projects }: { thread: Woken; projects: readonly Proje
 export function ActivityPage({ frame }: { frame: Frame }) {
   const { state } = frame;
   const now = useNow();
+  const [adding, setAdding] = useState(false);
   const ready = state.status === "ready";
   const character = state.character ?? "The character";
   const reminders = state.reminders;
   const trying = new Set(reminders.map((reminder) => reminder.wake_failed?.thread));
   const wakes = recentWakes(state.threads, now).filter((thread) => !trying.has(thread.id));
   return <Page frame={frame} label="Activity" crumbs={[{ label: "Activity" }]}>
-    <PageTitle icon="activity" title="Activity">Autonomous activity for {character}, including quiet wakes.</PageTitle>
+    <PageTitle icon="activity" title="Activity" action={<button type="button" className="button primary" disabled={!ready} onClick={() => setAdding(true)}>New reminder</button>}>Autonomous activity for {character}, including quiet wakes.</PageTitle>
     <Section title="Scheduled" count={reminders.length === 1 ? "1 reminder" : `${String(reminders.length)} reminders`}>
       {reminders.length === 0 ? <p className="pg-card pg-empty">No reminders scheduled.</p>
         : <ul className="pg-card pg-rows" aria-label="Reminders">{reminders.map((reminder) => <ReminderRow key={reminder.id} reminder={reminder} state={state} ready={ready} now={now} />)}</ul>}
@@ -153,5 +193,6 @@ export function ActivityPage({ frame }: { frame: Frame }) {
       {wakes.length === 0 ? <p className="pg-card pg-empty">No wakes this week.</p>
         : <ul className="pg-card pg-rows" aria-label="Wakes">{wakes.map((thread) => <WakeRow key={thread.id} thread={thread} projects={state.projects} />)}</ul>}
     </Section>
+    {adding ? <NewReminderDialog character={character} projects={state.projects} close={() => setAdding(false)} /> : null}
   </Page>;
 }

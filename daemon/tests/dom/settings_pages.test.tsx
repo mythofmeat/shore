@@ -16,19 +16,19 @@ describe("the appearance page", () => {
     const state = app.state();
     const view = await mount(<AppearancePage state={state.workspace.getSnapshot()} />);
     expect(view.host.querySelectorAll(":scope > .settings-description").length).toBe(1);
-    expect(view.host.querySelector(".settings-description")?.textContent).toBe("Theme, text size, and thread display settings sync across all browsers via the daemon. Notification settings are per browser.");
+    expect(view.host.querySelector(".settings-description")?.textContent).toBe("Theme, text size, and thread display settings sync across your devices. Notification settings apply to this browser.");
     expect([...view.host.querySelectorAll(".settings-section-head")].map((head) => [head.querySelector("h2")?.textContent, head.querySelector(".settings-description")?.textContent])).toEqual([
       ["Theme", undefined],
       ["Text size", undefined],
       ["Thread display", undefined],
-      ["Notifications", "New browsers inherit your most recent setting."],
+      ["Notifications", undefined],
     ]);
     const themes = [...view.host.querySelectorAll("[aria-label=Theme] [role=radio]")];
     expect(themes.map((item) => [item.textContent?.startsWith(item.querySelector(".theme-name")?.textContent ?? "x"), item.getAttribute("aria-checked"), item.className, item.querySelector(".theme-swatch")?.getAttribute("data-theme")])).toEqual([
-      [true, "true", "theme-card on", "default"], [true, "false", "theme-card ", "fog"],
+      [true, "true", "theme-card on", "default"], [true, "false", "theme-card ", "light"], [true, "false", "theme-card ", "fog"],
     ]);
-    await click(themes[1]);
-    expect([state.themes.getSnapshot(), themes[1]?.getAttribute("aria-checked"), themes[1]?.className]).toEqual(["fog", "true", "theme-card on"]);
+    await click(themes[2]);
+    expect([state.themes.getSnapshot(), themes[2]?.getAttribute("aria-checked"), themes[2]?.className]).toEqual(["fog", "true", "theme-card on"]);
     const sizes = [...view.host.querySelectorAll("[aria-label='Text size'] [role=radio]")];
     expect(sizes.map((item) => item.textContent)).toEqual(["Small", "Default", "Large", "Larger"]);
     await click(sizes[3]);
@@ -77,10 +77,10 @@ describe("the appearance page", () => {
     const { AppearancePage } = await import("../../src/browser/settings/Appearance.tsx");
     const state = app.state();
     const description = () => view.host.querySelector(".setting-row:has([aria-label='Notify when unfocused']) .setting-description")?.textContent ?? "";
-    const base = "Show desktop notifications and an unread count in the tab title for new replies, wake messages, and errors while this tab is unfocused.";
+    const base = "Show desktop notifications and an unread count for new replies, reminders, and errors while Shore is unfocused.";
     const view = await mount(<AppearancePage state={state.workspace.getSnapshot()} />);
     expect(state.notifier.getSnapshot().permission, "no secure context in tests").toBe("unavailable");
-    expect(description()).toBe(`${base} Desktop notifications require HTTPS or localhost; only the tab title count will be shown.`);
+    expect(description()).toBe(`${base} Desktop notifications require HTTPS or localhost.`);
     const enable = spyOn(state.notifier, "enable");
     const disable = spyOn(state.notifier, "disable");
     app.restores.push(() => { enable.mockRestore(); disable.mockRestore(); });
@@ -91,8 +91,8 @@ describe("the appearance page", () => {
     expect(disable.mock.calls.length).toBe(1);
     const permission = (value: string, enabled: boolean) => spyOn(state.notifier, "getSnapshot").mockReturnValue({ enabled, permission: value as never });
     for (const [value, enabled, note] of [
-      ["denied", false, " Notifications are blocked in browser settings; only the tab title count will be shown."],
-      ["default", true, " Browser notification permission has not been granted yet; only the tab title count will be shown. Toggle off and on again to prompt for permission."],
+      ["denied", false, " Notifications are blocked in your browser or system settings."],
+      ["default", true, " Notification permission has not been granted yet. Toggle off and on again to prompt for permission."],
       ["default", false, ""],
       ["granted", true, ""],
     ] as const) {
@@ -139,25 +139,6 @@ describe("the appearance page", () => {
 });
 
 describe("the settings screen", () => {
-  test("the words Shore uses are explained at the top of the list, once, in a dialog that closes", async () => {
-    const { Settings } = await import("../../src/browser/settings/Settings.tsx");
-    const view = await mount(<Settings state={app.state().workspace.getSnapshot()} page="models" sidebarOpen toggleSidebar={() => {}} />);
-    const nav = [...view.host.querySelectorAll(".settings-nav > button")].map((item) => item.textContent);
-    expect(nav).toEqual(["Back to chat", "Glossary"]);
-    expect(document.querySelector("dialog")).toBeNull();
-    await click(button(view.host, "Glossary"));
-    const dialog = document.querySelector("dialog");
-    expect(dialog?.querySelector("h2")?.textContent).toBe("Glossary");
-    expect([...dialog?.querySelectorAll(".kv-row") ?? []].map((row) => [row.querySelector("dt")?.textContent, row.querySelector("dd")?.textContent])).toEqual([
-      ["Compact, segment", "Compacting moves older turns out of active context into a segment. Segments remain viewable and searchable by the character."],
-      ["Wake", "An autonomous turn initiated by the character on a schedule or reminder without a user message."],
-      ["Dormant", "Idle state after consecutive wakes without user activity; autonomous wakes pause until you send a message."],
-      ["Prompt files", "Workspace files and command outputs pinned into a thread’s system prompt."],
-    ]);
-    await click(button(dialog ?? document.body, "Close"));
-    expect(document.querySelector("dialog")).toBeNull();
-  });
-
   test("lists every page by group, marks the open one, and moves between them and back to the chat", async () => {
     const { Settings } = await import("../../src/browser/settings/Settings.tsx");
     const state = app.state();
@@ -165,14 +146,14 @@ describe("the settings screen", () => {
     const groups = [...view.host.querySelectorAll(".settings-nav-group")];
     expect(groups.map((group) => [group.getAttribute("aria-label"), [...group.querySelectorAll("button")].map((item) => item.textContent)])).toEqual([
       ["Chat", ["Models", "Characters", "Appearance", "Keyboard shortcuts"]],
-      ["Daemon", ["Providers", "Usage & budgets", "Configuration", "Devices"]],
-      ["Advanced", ["Segments", "Diagnostics", "Traces & call log", "Tool runner", "Prompt templates", "Export & import", "Debug"]],
+      ["Account", ["Providers", "Usage & limits", "Devices"]],
+      ["Advanced", ["Configuration", "Export & import", "Diagnostics"]],
     ]);
     const current = button(view.host, "Keyboard shortcuts");
     expect([current.className, current.getAttribute("aria-current"), button(view.host, "Models").hasAttribute("aria-current")]).toEqual(["settings-nav-item on", "page", false]);
     expect([view.host.querySelector("h1")?.textContent, view.host.querySelector("main")?.getAttribute("aria-label"), view.host.querySelector(".settings-topbar")]).toEqual(["Keyboard shortcuts", "Keyboard shortcuts", null]);
-    await click(button(view.host, "Debug"));
-    expect(location.hash).toBe("#settings/debug");
+    await click(button(view.host, "Diagnostics"));
+    expect(location.hash).toBe("#settings/diagnostics");
     await click(view.host.querySelector(".settings-nav-item.back"));
     expect(location.hash).toBe("");
     const logout = spyOn(state.workspace.connection, "signOut").mockRejectedValueOnce(new Error("the daemon went away")).mockResolvedValue();
@@ -182,7 +163,7 @@ describe("the settings screen", () => {
     const dialog = (): HTMLDialogElement => { const open = asked(); if (open === null) throw new Error("no dialog is open"); return open; };
     await click(button(view.host, "Sign out"));
     expect([asked()?.querySelector("h2")?.textContent, logout.mock.calls.length]).toEqual(["Sign out of this browser?", 0]);
-    expect(asked()?.textContent).toContain("To sign back in, use a sign-in code from another signed-in device (Settings › Devices), or run shore devices link on the daemon host.");
+    expect(asked()?.textContent).toContain("You can sign back in with your password, or with a one-time link from another signed-in device.");
     await click(button(dialog(), "Cancel"));
     expect([asked(), logout.mock.calls.length]).toEqual([null, 0]);
     await click(button(view.host, "Sign out"));
@@ -193,7 +174,7 @@ describe("the settings screen", () => {
     await view.unmount();
   });
 
-  test("Stop everything sits above Sign out, stops Shore at once, and while it is stopped the same place resumes it", async () => {
+  test("Pause Shore sits above Sign out, pauses Shore at once, and while paused the same place resumes it", async () => {
     const since = "2026-12-03T14:02:00.000Z";
     app.answer((request) => {
       if (request["name"] !== "halt") return undefined;
@@ -206,9 +187,9 @@ describe("the settings screen", () => {
     expect(workspace.getSnapshot().halt).toEqual({ halted: false });
     const view = await mount(settings());
     await settle();
-    expect([...view.host.querySelectorAll(".settings-nav-footer > button")].map((item) => item.textContent)).toEqual(["Stop everything", "Sign out"]);
+    expect([...view.host.querySelectorAll(".settings-nav-footer > button")].map((item) => item.textContent)).toEqual(["Pause Shore", "Sign out"]);
     const toggle = () => view.host.querySelector<HTMLButtonElement>(".settings-nav-item.halt");
-    expect([toggle()?.textContent, toggle()?.hasAttribute("aria-pressed")]).toEqual(["Stop everything", false]);
+    expect([toggle()?.textContent, toggle()?.hasAttribute("aria-pressed")]).toEqual(["Pause Shore", false]);
 
     const asked = app.socket().sent.length;
     await acting(() => { toggle()?.click(); });
@@ -227,7 +208,7 @@ describe("the settings screen", () => {
     await view.unmount();
   });
 
-  test("the stop in settings says what it will do, can't be pressed while offline or while its answer is awaited, and a refusal is shown", async () => {
+  test("the pause toggle in settings says what it will do, can't be pressed while offline or while its answer is awaited, and a refusal is shown", async () => {
     let answer: () => unknown = () => HOLD;
     app.answer((request) => request["name"] === "halt" && request["args"] !== undefined && Object.keys(request["args"] as object).length > 0 ? answer() : undefined);
     const { Settings } = await import("../../src/browser/settings/Settings.tsx");
@@ -238,9 +219,9 @@ describe("the settings screen", () => {
     await settle();
     const toggle = () => view.host.querySelector<HTMLButtonElement>(".settings-nav-item.halt");
     const look = () => [toggle()?.title, toggle()?.disabled];
-    expect(look()).toEqual(["Immediately halt all model calls, wakes, and scheduled checks until resumed", false]);
+    expect(look()).toEqual(["Pause all model calls and reminders until resumed", false]);
     await view.update(settings({ halt: { halted: true, since: "2026-12-03T14:02:00.000Z" } }));
-    expect(look()).toEqual(["Resume model calls, wakes, and scheduled checks", false]);
+    expect(look()).toEqual(["Resume model calls and reminders", false]);
     await view.update(settings({ halt: { halted: true }, status: "reconnecting" }));
     expect(toggle()?.disabled).toBe(true);
 
@@ -272,7 +253,7 @@ describe("the settings screen", () => {
     await click(button(view.host, "Expand sidebar"));
     expect(toggled).toBe(1);
     const original = globalThis.matchMedia;
-    globalThis.matchMedia = ((query: string) => ({ matches: query === "(max-width: 700px)", addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof matchMedia;
+    globalThis.matchMedia = ((query: string) => ({ matches: query === "(max-width: 860px)", addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof matchMedia;
     app.restores.push(() => { globalThis.matchMedia = original; });
     const narrow = await mount(<Settings state={state.workspace.getSnapshot()} page="keyboard" sidebarOpen toggleSidebar={() => { toggled += 1; }} />);
     expect([narrow.host.querySelector(".topbar-title")?.textContent, narrow.host.querySelector(".settings-nav-mobile summary")?.textContent]).toEqual(["Settings/Keyboard shortcuts", "Keyboard shortcuts"]);

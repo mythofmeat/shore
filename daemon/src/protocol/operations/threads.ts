@@ -14,8 +14,28 @@ export const ArchiveThreadArgs = Type.Object({
 }, { additionalProperties: false });
 export type ArchiveThreadArgs = Static<typeof ArchiveThreadArgs>;
 
+export const CreateCharacterArgs = Type.Object({
+  name: Type.String(),
+  prompt: Type.Optional(Nullable(Type.String())),
+}, { additionalProperties: false });
+export type CreateCharacterArgs = Static<typeof CreateCharacterArgs>;
+
 export const CharacterInfoArgs = Type.Object({ name: Type.Optional(Nullable(Type.String())) }, { additionalProperties: false });
 export type CharacterInfoArgs = Static<typeof CharacterInfoArgs>;
+
+export const CharacterPromptArgs = Type.Object({
+  name: Type.Optional(Nullable(Type.String())),
+  content: Type.Optional(Nullable(Type.String())),
+}, { additionalProperties: false });
+export type CharacterPromptArgs = Static<typeof CharacterPromptArgs>;
+
+export const CharacterPromptView = Type.Object({
+  character: Type.String(),
+  file: Type.String(),
+  content: Type.String(),
+  exists: Type.Boolean(),
+});
+export type CharacterPromptView = Static<typeof CharacterPromptView>;
 
 export const CreateThreadArgs = Type.Object({
   name: Type.String(),

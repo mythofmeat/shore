@@ -1,6 +1,6 @@
-import { ReminderError, changeReminders, readReminders, requireEdit, upcoming, withoutReminder, withReminderEdit, type RemindersIndex } from "../engine/reminders.ts";
+import { ReminderError, changeReminders, readReminders, requireEdit, requireEvery, requireWhen, upcoming, withNewReminder, withoutReminder, withReminderEdit, type RemindersIndex } from "../engine/reminders.ts";
 import { hostZone } from "../ledger/zoned.ts";
-import { changeProjects, ProjectError, readProjects, withFolderRenamed, withNewProject, withProjectEdit, type ProjectRecord } from "../engine/projects.ts";
+import { changeProjects, ProjectError, readProjects, requireLiveProject, withFolderRenamed, withNewProject, withProjectEdit, type ProjectRecord } from "../engine/projects.ts";
 import type { OperationInput, OperationResult } from "../operations/types.ts";
 import type { ReminderView, ProjectView } from "../protocol/operations.ts";
 import { invalidRequest, notFound } from "./errors.ts";
@@ -99,6 +99,26 @@ export function reminderViews(index: RemindersIndex): ReminderView[] {
 
 export function listReminders(ctx: ProjectsContext): OperationResult<"list_reminders"> {
   return { character: ctx.character, reminders: reminderViews(readReminders(ctx.data, ctx.character)) };
+}
+
+export async function addReminder(ctx: ProjectsContext, args: OperationInput<"add_reminder">): Promise<OperationResult<"add_reminder">> {
+  const now = (ctx.now ?? Date.now)();
+  try {
+    const at = requireWhen(args.when, now, (ctx.zone ?? hostZone)());
+    const every = args.every === undefined || args.every === null || args.every.trim() === "" ? undefined : requireEvery(args.every);
+    const projectRef = args.project?.trim() ?? "";
+    const project = projectRef === "" ? undefined : requireLiveProject(readProjects(ctx.data, ctx.character), projectRef).id;
+    const check = args.check?.trim() || undefined;
+    const cwd = check === undefined ? undefined : args.cwd?.trim() || undefined;
+    await changeReminders(ctx.data, ctx.character, (index) => {
+      const made = withNewReminder(index, { at, every, project, note: args.note, check, cwd, by: "user" }, now);
+      return { index: made.index, value: undefined };
+    });
+  } catch (error) {
+    throw refused(error);
+  }
+  ctx.changed?.("reminders");
+  return listReminders(ctx);
 }
 
 export async function cancelReminder(ctx: ProjectsContext, args: OperationInput<"cancel_reminder">): Promise<OperationResult<"cancel_reminder">> {

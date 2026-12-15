@@ -395,7 +395,7 @@ describe("how a loop fails", () => {
     expect(last).toMatchObject({ type: "error", message: "stopped", usage: SECOND, aborted: true });
     const step = new StreamAccumulator().handle(last, false, () => {});
     expect(step).toStrictEqual({ kind: "error", error: { kind: "aborted", message: "stopped" } });
-    if (step.kind === "error") expect(describeLlmError(step.error)).toBe("request was cancelled: stopped");
+    if (step.kind === "error") expect(describeLlmError(step.error)).toBe("Request cancelled: stopped");
   });
 
   test("an error that follows the caller's cancellation ends the loop as aborted", async () => {

@@ -115,7 +115,7 @@ test("what is typed is reported, a new draft from outside replaces the text with
   expect(view.calls.at(-1), "the newest handler hears it").toEqual(["changed again"]);
 });
 
-test("pictures pasted in go to the message box and nothing else is taken from the paste, and dropped files are left to the box", async () => {
+test("files pasted in go to the message box and dropped files are left to the box", async () => {
   const view = await editor({ text: "" });
   const paste = async (files: File[], text: string) => {
     const event = new Event("paste", { bubbles: true, cancelable: true });
@@ -123,9 +123,9 @@ test("pictures pasted in go to the message box and nothing else is taken from th
     await acting(() => { view.content()?.dispatchEvent(event); });
     return event.defaultPrevented;
   };
-  expect([await paste([new File(["x"], "note.txt", { type: "text/plain" })], "words"), view.doc()], "the editor pastes words itself").toEqual([true, "words"]);
+  expect([await paste([], "words"), view.doc()], "the editor pastes words itself").toEqual([true, "words"]);
   expect([await paste([new File(["x"], "one.png", { type: "image/png" }), new File(["x"], "note.txt", { type: "text/plain" })], " and more"), view.doc()]).toEqual([true, "words"]);
-  expect(view.calls.filter(([name]) => name === "paste")).toEqual([["paste", ["one.png"]]]);
+  expect(view.calls.filter(([name]) => name === "paste")).toEqual([["paste", ["one.png", "note.txt"]]]);
   await acting(() => { view.cm.dispatch({ changes: { from: 0, to: view.cm.state.doc.length, insert: "" } }); });
 
   const dispatch = document.dispatchEvent.bind(document);

@@ -769,6 +769,11 @@ button.topbar-thread {
   cursor: pointer;
 }
 
+.shell[data-layout="mobile"] button.topbar-thread {
+  margin-left: 0;
+  padding: 0;
+}
+
 button.topbar-thread:hover:not(:disabled) {
   background: var(--surface);
   color: var(--text);
@@ -776,6 +781,58 @@ button.topbar-thread:hover:not(:disabled) {
 
 button.topbar-thread:disabled {
   cursor: default;
+}
+
+.project-branch {
+  display: flex;
+  flex-direction: column;
+}
+
+.project-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-3);
+  flex-shrink: 0;
+}
+
+.project-toggle:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.project-threads {
+  display: flex;
+  flex-direction: column;
+  margin-left: 14px;
+  padding-left: 8px;
+  border-left: 1px solid var(--line);
+}
+
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.archived-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.picker-row.focused {
+  background: var(--hover);
+  border-radius: var(--radius-sm);
 }
 
 .folder-projects .sidebar-item.thread {

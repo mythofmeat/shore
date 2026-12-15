@@ -376,11 +376,11 @@ async function runGenerationCore(
     let streamedBeforeFailing: ContentBlock[] = [];
     const keepFailedReply = async (error: unknown): Promise<void> => {
       const blocks = failedReplyBlocks(streamedBeforeFailing, rounds);
-      if (params.signal.aborted || (blocks.length === 0 && !intermediatePersisted)) return;
+      if (blocks.length === 0 && !intermediatePersisted) return;
       const failed: Message = {
         ...messageFromResponse({ now, newMessageId }, { role: "assistant", content_blocks: blocks }, resolved.providerKey, request.model),
         attempt: plan.attempt,
-        failed: describeError(error),
+        failed: params.signal.aborted ? "Stopped" : describeError(error),
       };
       try {
         const cutOff = unansweredToolResults(rounds, Texts.of(config).always("reply_failed_tool"), { msg_id: newMessageId(), timestamp: failed.timestamp });
@@ -579,10 +579,16 @@ async function streamTurn(
     cutShort: params.cutShort,
     onFallback: (event) => recordKeyFallback(deps, params, event),
     onRetry: (error, attemptIndex, delayMs) => {
+      const seconds = Math.max(1, Math.round(delayMs / 1000));
       deps.log?.warn?.("retrying provider stream", {
         attempt: attemptIndex + 1,
         delay_ms: delayMs,
         error: describeError(error),
+      });
+      params.send({
+        type: "provider_warning",
+        ...(params.rid === undefined ? {} : { rid: params.rid }),
+        message: `Temporary error (${describeError(error)}). Retrying in ${String(seconds)}s…`,
       });
     },
     tools: (call, sink) => {

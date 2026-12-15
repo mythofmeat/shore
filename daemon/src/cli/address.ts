@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { resolveShoreDirs } from "../config/dirs.ts";
 import { DaemonError } from "./failure.ts";
@@ -109,8 +109,25 @@ export function instancesPath(env: Env): string {
   return join(resolveShoreDirs(env).runtime, "instances.json");
 }
 
+export function clientConfigPath(env: Env): string {
+  return join(resolveShoreDirs(env).config, "client.toml");
+}
+
+export function saveClientDefaultIfUnset(env: Env, origin: string): boolean {
+  if (origin === DEFAULT_ADDR) return false;
+  const path = clientConfigPath(env);
+  if (existsSync(path)) return false;
+  try {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, `default_address = ${JSON.stringify(origin)}\n`, "utf8");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function discoverAddress(terminal: Terminal): string {
-  const configured = clientDefault(join(resolveShoreDirs(terminal.env).config, "client.toml"), terminal);
+  const configured = clientDefault(clientConfigPath(terminal.env), terminal);
   if (configured !== undefined) return configured;
   const live = liveInstances(instancesPath(terminal.env)) ?? [];
   const [only, ...others] = live;

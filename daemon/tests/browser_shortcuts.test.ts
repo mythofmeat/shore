@@ -88,7 +88,7 @@ describe("the bindings kept for the user", () => {
     expect(ACTIONS.map((action) => [action.id, DEFAULT_BINDINGS[action.id]])).toEqual([
       ["palette", ["Mod+K"]], ["focus", ["Mod+/"]], ["new-thread", ["Mod+Shift+O"]], ["previous-thread", ["Alt+ArrowUp"]], ["next-thread", ["Alt+ArrowDown"]],
       ["next-unread-thread", ["Alt+Shift+ArrowDown"]], ["sidebar", ["Mod+\\"]], ["settings", ["Mod+,"]], ["help", ["?"]],
-      ["edit-last", ["ArrowUp"]], ["previous-response", ["ArrowLeft"]], ["next-response", ["ArrowRight"]], ["stop", ["Escape"]],
+      ["edit-last", ["ArrowUp"]], ["previous-response", ["Alt+ArrowLeft"]], ["next-response", ["Alt+ArrowRight"]], ["stop", ["Escape"]],
     ]);
     for (const stored of [null, "", "not json", "null", "7", "\"text\"", "[[\"Mod+P\"]]", "{\"nothing\": [\"Mod+P\"]}", "{\"palette\": \"Mod+P\"}"]) expect(bindingsFrom(stored, false), String(stored)).toEqual(DEFAULT_BINDINGS);
   });
@@ -207,7 +207,7 @@ describe("keys that work anywhere", () => {
 
 describe("keys in the message box", () => {
   test("edit, move between responses and stop, with the keys the user chose, and nothing that works anywhere", () => {
-    expect([key("ArrowUp"), key("ArrowLeft"), key("ArrowRight"), key("Escape")].map((pressed) => boxAction(pressed, DEFAULT_BINDINGS, false))).toEqual(["edit-last", "previous-response", "next-response", "stop"]);
+    expect([key("ArrowUp"), key("ArrowLeft", { altKey: true }), key("ArrowRight", { altKey: true }), key("Escape")].map((pressed) => boxAction(pressed, DEFAULT_BINDINGS, false))).toEqual(["edit-last", "previous-response", "next-response", "stop"]);
     expect([key("ArrowUp", { altKey: true }), key("Escape", { shiftKey: true }), key("k", { ctrlKey: true }), key("Control")].map((pressed) => boxAction(pressed, DEFAULT_BINDINGS, false))).toEqual([undefined, undefined, undefined, undefined]);
     const moved = only({ stop: ["Mod+."], "edit-last": ["Alt+ArrowUp"], "previous-thread": [] });
     expect([key(".", { ctrlKey: true }), key("Escape"), key("ArrowUp", { altKey: true })].map((pressed) => boxAction(pressed, moved, false))).toEqual(["stop", undefined, "edit-last"]);
@@ -221,8 +221,8 @@ describe("the shortcut list", () => {
       ...ACTIONS.filter((action) => action.where === "Anywhere").map((action): ShortcutRow => ({ id: action.id, description: action.description, where: "Anywhere", keys: action.keys })),
       { description: "Send (Shift+Enter for a newline)", where: "Message box", keys: ["Enter"], fixed: "Controlled by Enter sends" },
       { id: "edit-last", description: "Edit last message (when input is empty)", where: "Message box", keys: ["ArrowUp"] },
-      { id: "previous-response", description: "Previous response (when input is empty)", where: "Message box", keys: ["ArrowLeft"] },
-      { id: "next-response", description: "Next response, or regenerate after the last (when input is empty)", where: "Message box", keys: ["ArrowRight"] },
+      { id: "previous-response", description: "Previous response (when input is empty)", where: "Message box", keys: ["Alt+ArrowLeft"] },
+      { id: "next-response", description: "Next response (when input is empty)", where: "Message box", keys: ["Alt+ArrowRight"] },
       { id: "stop", description: "Stop response, or focus thread", where: "Message box", keys: ["Escape"] },
       { description: "Scroll the thread", where: "Thread", keys: ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"], fixed: "Browser default scrolling" },
     ];
@@ -235,8 +235,8 @@ describe("the shortcut list", () => {
     expect(rows(true, true).filter((row) => row.where === "Message box").map((row) => [row.description, row.keys])).toEqual([
       ["Send in insert mode (Shift+Enter for a newline)", ["Enter"]],
       ["Edit last message (in insert mode, when input is empty)", ["ArrowUp"]],
-      ["Previous response (in insert mode, when input is empty)", ["ArrowLeft"]],
-      ["Next response, or regenerate after the last (in insert mode, when input is empty)", ["ArrowRight"]],
+      ["Previous response (in insert mode, when input is empty)", ["Alt+ArrowLeft"]],
+      ["Next response (in insert mode, when input is empty)", ["Alt+ArrowRight"]],
       ["Stop response, or focus thread (in insert mode; Esc enters normal mode)", ["Alt+S"]],
     ]);
     expect(rows(false, true).find((row) => row.fixed === "Controlled by Enter sends")?.description).toBe("Send from any mode (Enter inserts a newline in insert mode)");

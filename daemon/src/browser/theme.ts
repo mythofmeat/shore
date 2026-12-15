@@ -1,5 +1,6 @@
 export const THEMES = [
   { id: "default", label: "Shore", description: "Dark with orange accents" },
+  { id: "light", label: "Light", description: "Bright neutral canvas with warm accents" },
   { id: "fog", label: "Sodium fog", description: "Grey-green haze, serif text, lamp-orange accents" },
 ] as const;
 export type ThemeId = (typeof THEMES)[number]["id"];

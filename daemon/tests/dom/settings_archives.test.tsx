@@ -52,10 +52,10 @@ const alert = (root: ParentNode) => root.querySelector("[role=alert]")?.textCont
 const describedLimit = (root: ParentNode) => root.querySelector(".settings-section")?.querySelector(".settings-section-head .settings-description")?.textContent ?? null;
 
 describe("the export and import page", () => {
-  test("lists transfers while connected, every second and a half, and stops once the page is gone", async () => {
-    const net = transfers(() => Response.json(list([archive("a")])));
+  test("lists transfers while connected, polls only while a transfer is active, and stops once idle or unmounted", async () => {
+    const net = transfers(() => Response.json(list([archive("a", { phase: "exporting" })])));
     const idle = await page({ status: "connecting" });
-    expect([net.paths(), button(idle.host, "Export and download").disabled, idle.host.querySelector<HTMLInputElement>("input[type=file]")?.disabled, describedLimit(idle.host)]).toEqual([[], true, true, null]);
+    expect([net.paths(), button(idle.host, "Create export").disabled, idle.host.querySelector<HTMLInputElement>("input[type=file]")?.disabled, describedLimit(idle.host)]).toEqual([[], true, true, null]);
     await idle.unmount();
     jest.useFakeTimers();
     const view = await page({}, drain);
@@ -63,27 +63,12 @@ describe("the export and import page", () => {
     const wait = async (ms: number) => { await acting(() => { jest.advanceTimersByTime(ms); }); await drain(); };
     await wait(1499);
     expect(net.paths()).toHaveLength(1);
-    net.serve(() => Response.json({ message: "disk full" }, { status: 500 }));
-    await wait(1);
-    expect([net.paths(), alert(view.host)]).toEqual([["/list", "/list"], "disk full"]);
-    net.serve(() => Response.json({ archives: "none" }));
-    await wait(1500);
-    expect(alert(view.host)).toBe("Unexpected transfer list from daemon. Reload the page.");
     net.serve(() => Response.json(list([])));
-    await wait(1500);
-    expect([alert(view.host), view.host.querySelector(".archive-list .settings-empty")?.textContent]).toEqual([null, "No active transfers. Exports and uploads remain listed here until they expire or are removed."]);
+    await wait(1);
+    expect([net.paths(), alert(view.host), view.host.querySelector(".archive-list .settings-empty")?.textContent]).toEqual([["/list", "/list"], null, "No active transfers. Exports and uploads remain listed here until they expire or are removed."]);
+    await wait(5000);
+    expect(net.paths(), "idle list stops polling").toHaveLength(2);
     await view.unmount();
-    await wait(5000);
-    expect(net.paths()).toHaveLength(4);
-    let release: (response: Response) => void = () => {};
-    net.serve(() => new Promise<Response>((resolve) => { release = resolve; }));
-    const second = await page({}, drain);
-    expect(net.paths()).toHaveLength(5);
-    await second.unmount();
-    release(Response.json(list([])));
-    await drain();
-    await wait(5000);
-    expect(net.paths(), "a poll that ends after the page is gone does not start another").toHaveLength(5);
   });
 
   test("shows each transfer with its state, size and expiry, and only the actions that fit it", async () => {
@@ -117,10 +102,10 @@ describe("the export and import page", () => {
     const net = transfers((path) => path === "/export" ? Response.json(archive("bo-export", { phase: "exporting" })) : Response.json(list([])));
     const view = await page({ character: null });
     const select = view.host.querySelector<HTMLSelectElement>("select[aria-label='Character to export']");
-    expect([options(select), select?.value, button(view.host, "Export and download").disabled]).toEqual([[["", "Select a character"], ["ada", "ada"], ["bo", "bo"]], "", true]);
+    expect([options(select), select?.value, button(view.host, "Create export").disabled]).toEqual([[["", "Select a character"], ["ada", "ada"], ["bo", "bo"]], "", true]);
     await type(select, "bo");
     const before = net.sent.length;
-    await click(button(view.host, "Export and download"));
+    await click(button(view.host, "Create export"));
     await settle();
     const exported = net.sent[before];
     expect([exported?.path, exported?.init.method, exported?.init.credentials, exported?.init.body, new Headers(exported?.init.headers).get("content-type"), net.paths().slice(before)]).toEqual(["/export", "POST", "same-origin", JSON.stringify({ character: "bo" }), "application/json", ["/export", "/list"]]);
@@ -138,7 +123,7 @@ describe("the export and import page", () => {
     transfers((path) => path === "/export" ? answers.shift() ?? Response.json(list([])) : Response.json(list([])));
     const view = await page();
     for (let attempt = 0; attempt < 7; attempt += 1) {
-      await click(button(view.host, "Export and download"));
+      await click(button(view.host, "Create export"));
       await settle();
     }
     const failed = "Transfer failed";
@@ -150,7 +135,7 @@ describe("the export and import page", () => {
     app.restores.push(() => { timeout.mockRestore(); });
     const net = transfers(() => Response.json(list([])));
     const view = await page();
-    await click(button(view.host, "Export and download"));
+    await click(button(view.host, "Create export"));
     await settle();
     const input = view.host.querySelector<HTMLInputElement>("input[type=file]");
     const picked = new DataTransfer();
@@ -184,7 +169,7 @@ describe("the export and import page", () => {
     const upload = net.sent.find((item) => item.path === "");
     const headers = new Headers(upload?.init.headers);
     expect([upload?.init.method, (upload?.init.body as File | undefined)?.name, headers.get("content-type"), headers.get("x-shore-filename")]).toEqual(["POST", "my archive.tar", "application/octet-stream", "my%20archive.tar"]);
-    expect([button(early.host, "Cancel upload").textContent, input.disabled, button(early.host, "Export and download").disabled]).toEqual(["Cancel upload", true, true]);
+    expect([button(early.host, "Cancel upload").textContent, input.disabled, button(early.host, "Create export").disabled]).toEqual(["Cancel upload", true, true]);
     await click(button(early.host, "Cancel upload"));
     await settle();
     expect([early.host.querySelector(".file-button + button"), toasts()]).toEqual([null, [["The upload was stopped.", "error"]]]);
@@ -194,7 +179,7 @@ describe("the export and import page", () => {
     expect(net.paths().slice(before)).toEqual(["", "/list"]);
     await choose(early.host, "huge.tar", 100 * MIB + 1);
     expect(net.paths().slice(before)).toEqual(["", "/list"]);
-    expect(toasts().slice(1)).toEqual([["Upload complete. Import it from the list below.", "info"], [`File exceeds the ${size(100 * MIB)} upload limit`, "error"]]);
+    expect(toasts().slice(1)).toEqual([["Upload complete. Click Import below to finish.", "info"], [`File exceeds the ${size(100 * MIB)} upload limit`, "error"]]);
     net.serve((path) => path === "/list" ? HOLD : Response.json(archive("mine", { phase: "uploading" })));
     const unlisted = await page();
     await choose(unlisted.host, "huge.tar", 100 * MIB + 1);

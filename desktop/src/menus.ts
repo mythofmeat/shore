@@ -16,6 +16,7 @@ export interface ContextActions {
 export interface MenuActions {
   show(): void;
   changeAddress(): void;
+  openSettings?(): void;
   reload(): void;
   setCloseToTray(enabled: boolean): void;
   zoom(step: -1 | 0 | 1): void;
@@ -61,9 +62,11 @@ export function contextMenuTemplate(params: ContextParams, actions: ContextActio
 }
 
 export function applicationMenuTemplate(closeToTray: boolean, actions: MenuActions, mac: boolean): MenuItemConstructorOptions[] {
-  const changeAddress: MenuItemConstructorOptions = { label: "Change Daemon Address…", click: () => { actions.changeAddress(); } };
+  const changeAddress: MenuItemConstructorOptions = { label: "Change Server Address…", accelerator: "CmdOrCtrl+Shift+L", click: () => { actions.changeAddress(); } };
   const reload: MenuItemConstructorOptions = { label: "Reload", accelerator: "CmdOrCtrl+R", click: () => { actions.reload(); } };
   const view: MenuItemConstructorOptions[] = [
+    reload,
+    { type: "separator" },
     { label: "Actual Size", accelerator: "CmdOrCtrl+0", click: () => { actions.zoom(0); } },
     { label: "Zoom In", accelerator: "CmdOrCtrl+=", click: () => { actions.zoom(1); } },
     { label: "Zoom Out", accelerator: "CmdOrCtrl+-", click: () => { actions.zoom(-1); } },
@@ -76,6 +79,7 @@ export function applicationMenuTemplate(closeToTray: boolean, actions: MenuActio
       { role: "appMenu", submenu: [
         { role: "about" },
         { type: "separator" },
+        ...(actions.openSettings === undefined ? [] : [{ label: "Settings…", accelerator: "Cmd+,", click: () => { actions.openSettings?.(); } }]),
         changeAddress,
         { type: "separator" },
         { role: "services" },
@@ -88,14 +92,13 @@ export function applicationMenuTemplate(closeToTray: boolean, actions: MenuActio
       ] },
       { role: "fileMenu" },
       { role: "editMenu" },
-      { label: "View", submenu: [reload, { type: "separator" }, ...view] },
+      { label: "View", submenu: view },
       { role: "windowMenu" },
     ];
   }
   return [
     { label: "&Shore", submenu: [
       changeAddress,
-      reload,
       { type: "separator" },
       closeToTrayItem(closeToTray, actions),
       { type: "separator" },
@@ -110,7 +113,7 @@ export function trayMenuTemplate(closeToTray: boolean, actions: MenuActions, mac
   const closing: MenuItemConstructorOptions[] = mac ? [] : [closeToTrayItem(closeToTray, actions), { type: "separator" }];
   return [
     { label: "Show Shore", click: () => { actions.show(); } },
-    { label: "Change Daemon Address…", click: () => { actions.changeAddress(); } },
+    { label: "Change Server Address…", click: () => { actions.changeAddress(); } },
     { type: "separator" },
     ...closing,
     { label: "Quit Shore", click: () => { actions.quit(); } },

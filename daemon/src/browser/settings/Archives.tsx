@@ -55,6 +55,7 @@ export function ArchivesPage({ state }: { state: ChromeSnapshot }) {
   const [confirm, setConfirm] = useState<WebArchiveInfo>();
   const [error, setError] = useState("");
   const [version, setVersion] = useState({});
+  const [uploading, setUploading] = useState(false);
   const upload = useRef<AbortController | null>(null);
   const { busy, run } = useAction();
   const ready = state.status === "ready";
@@ -63,12 +64,17 @@ export function ArchivesPage({ state }: { state: ChromeSnapshot }) {
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const poll = async () => {
+      let active = false;
       try {
         const value: unknown = await (await transfer("/list")).json();
         if (!validWebArchiveList(value)) throw new Error("Unexpected transfer list from daemon. Reload the page.");
-        if (alive) { setListing(value); setError(""); }
+        if (alive) {
+          setListing(value);
+          setError("");
+          active = value.archives.some((item) => ["uploading", "exporting", "importing"].includes(item.phase));
+        }
       } catch (failure) { if (alive) setError(errorText(failure)); }
-      finally { if (alive) timer = setTimeout(() => { void poll(); }, 1500); }
+      finally { if (alive && active) timer = setTimeout(() => { void poll(); }, 1500); }
     };
     void poll();
     return () => { alive = false; clearTimeout(timer); };
@@ -76,10 +82,10 @@ export function ArchivesPage({ state }: { state: ChromeSnapshot }) {
   const refresh = () => { setVersion({}); };
   const receive = (file: File) => void run(async () => {
     if (listing !== undefined && file.size > listing.max_upload_bytes) throw new Error(`File exceeds the ${mib(listing.max_upload_bytes)} upload limit`);
-    const controller = new AbortController(); upload.current = controller;
+    const controller = new AbortController(); upload.current = controller; setUploading(true);
     try { await expectArchive(await transfer("", file, { "content-type": "application/octet-stream", "x-shore-filename": encodeURIComponent(file.name) }, controller.signal)); }
-    finally { upload.current = null; refresh(); }
-    return "Upload complete. Import it from the list below.";
+    finally { upload.current = null; setUploading(false); refresh(); }
+    return "Upload complete. Click Import below to finish.";
   });
   const download = (archive: WebArchiveInfo) => void run(async () => {
     const response = await transfer(`/${archive.id}/download`);
@@ -97,10 +103,10 @@ export function ArchivesPage({ state }: { state: ChromeSnapshot }) {
       <div className="rows padded">
         <div className="inline-form wrap">
           <select className="select" aria-label="Character to export" value={selected} onChange={(event) => setSelected(event.target.value)}><option value="">Select a character</option>{state.characters.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}</select>
-          <button type="button" className="button primary" disabled={!ready || busy || selected === ""} onClick={() => void run(async () => { await expectArchive(await transfer("/export", JSON.stringify({ character: selected }), { "content-type": "application/json" })); refresh(); return undefined; })}>Export and download</button>
+          <button type="button" className="button primary" disabled={!ready || busy || selected === ""} onClick={() => void run(async () => { await expectArchive(await transfer("/export", JSON.stringify({ character: selected }), { "content-type": "application/json" })); refresh(); return undefined; })}>Create export</button>
         </div>
-        <label className="button file-button">Upload archive to import<input type="file" accept=".tar,.tar.gz,.tgz,application/x-tar,application/gzip" disabled={!ready || busy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file !== undefined) receive(file); }} /></label>
-        {upload.current === null ? null : <button type="button" className="button ghost" onClick={() => upload.current?.abort()}>Cancel upload</button>}
+        <label className="button file-button">Upload archive<input type="file" accept=".tar,.tar.gz,.tgz,application/x-tar,application/gzip" disabled={!ready || busy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file !== undefined) receive(file); }} /></label>
+        {uploading ? <button type="button" className="button ghost" onClick={() => upload.current?.abort()}>Cancel upload</button> : null}
       </div>
       {error === "" ? null : <p className="form-error" role="alert">{error}</p>}
       <div className="archive-list">

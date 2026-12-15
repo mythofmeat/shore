@@ -20,8 +20,8 @@ export const ACTIONS: readonly ShortcutAction[] = [
   { id: "settings", description: "Open settings", where: "Anywhere", keys: ["Mod+,"] },
   { id: "help", description: "Show keyboard shortcuts", where: "Anywhere", keys: ["?"] },
   { id: "edit-last", description: "Edit last message (when input is empty)", where: "Message box", keys: ["ArrowUp"] },
-  { id: "previous-response", description: "Previous response (when input is empty)", where: "Message box", keys: ["ArrowLeft"] },
-  { id: "next-response", description: "Next response, or regenerate after the last (when input is empty)", where: "Message box", keys: ["ArrowRight"] },
+  { id: "previous-response", description: "Previous response (when input is empty)", where: "Message box", keys: ["Alt+ArrowLeft"] },
+  { id: "next-response", description: "Next response (when input is empty)", where: "Message box", keys: ["Alt+ArrowRight"] },
   { id: "stop", description: "Stop response, or focus thread", where: "Message box", keys: ["Escape"] },
 ];
 
@@ -139,7 +139,7 @@ export function boxAction(event: KeyInput, bindings: Bindings = DEFAULT_BINDINGS
 const VIM: Readonly<Partial<Record<ShortcutId, string>>> = {
   "edit-last": "Edit last message (in insert mode, when input is empty)",
   "previous-response": "Previous response (in insert mode, when input is empty)",
-  "next-response": "Next response, or regenerate after the last (in insert mode, when input is empty)",
+  "next-response": "Next response (in insert mode, when input is empty)",
   stop: "Stop response, or focus thread (in insert mode; Esc enters normal mode)",
 };
 

@@ -692,7 +692,7 @@ test("a request in flight when the connection dropped is listed once the daemon 
   await settle(20);
   daemonRequests.splice(0);
   const notice = view.host.querySelector(".notice-card");
-  expect(notice?.querySelector(":scope > span")?.textContent).toBe("Connection dropped while a request was in flight. Shore is still processing it; this notice will clear when it finishes.");
+  expect(notice?.querySelector(":scope > span")?.textContent).toBe("Connection dropped while a request was in flight. Shore is still processing it.");
   const { Icon } = await import("../../src/browser/ui/icons.tsx");
   const alert = await mount(<Icon name="alert" size={16} />);
   expect(notice?.querySelector("svg")?.outerHTML).toBe(alert.host.innerHTML);

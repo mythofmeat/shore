@@ -72,11 +72,13 @@ test("the projects lead, then the pinned threads, then the rest by last message 
     ],
     projects: [project("stories", "Stories"), project("tales", "Tales"), project("shelved", "Shelved", { archived: "2026-11-03T00:00:00Z" })],
   });
-  expect(view.layout()).toEqual(["# Projects", "▸ Stories", "▸ Tales", "# Pinned", "first", "later", "# Today", "story", "side", "# Previous 7 days", "week", "# Previous 30 days", "month", "# Older", "old", "Archived"]);
+  expect(view.layout()).toEqual(["# Projects", "▸ Stories", "first", "lighthouse", "▸ Tales", "read", "# Pinned", "first", "later", "# Today", "story", "side", "# Previous 7 days", "week", "# Previous 30 days", "month", "# Older", "old", "Archived"]);
   const labelled = [...view.host.querySelectorAll(".sidebar-list [role=group][aria-labelledby]")].map((group) => document.getElementById(group.getAttribute("aria-labelledby") ?? "")?.textContent);
   expect(labelled, "each group is named by its heading").toEqual(["Projects", "Pinned", "Today", "Previous 7 days", "Previous 30 days", "Older"]);
   expect([view.unread("story"), view.unread("side"), view.unread("later"), view.unread("old")]).toEqual([null, "2", "3", null]);
-  expect([view.projectRow("Stories")?.classList.contains("unread"), view.projectRow("Stories")?.querySelector(".sr-only")?.textContent, view.projectRow("Tales")?.classList.contains("unread")], "a project carries a dot while one of its threads has unread messages").toEqual([true, "(unread messages)", false]);
+  expect([view.projectRow("Stories")?.classList.contains("unread"), view.projectRow("Tales")?.classList.contains("unread")]).toEqual([true, false]);
+  await click(view.host.querySelector("[aria-label='Collapse Stories threads']"));
+  expect([view.projectRow("Stories")?.querySelector(".sr-only")?.textContent, view.layout().includes("lighthouse")]).toEqual(["(unread messages)", false]);
   expect(present(view.named("story")?.querySelector(".sidebar-item.on"))).toBe(true);
   await view.rerender({ thread: "side" });
   expect([view.unread("story"), view.unread("side")], "once another thread is open, home's own count shows").toEqual(["5", null]);
@@ -149,7 +151,7 @@ test("projects in a folder sit under it, folders first by name and shut until op
   await acting(() => { navigate({ view: "project", id: "saltmarsh" }); });
   expect([folder("rp")?.classList.contains("on"), folder("games")?.classList.contains("on")], "and is marked while one of its projects is open").toEqual([true, false]);
   await click(folder("rp"));
-  expect(view.layout()).toEqual(["# Projects", "> games", "v rp", "  ▸ Saltmarsh", "  ▸ Cyrodiil", "▸ Homepage", "# Today", "story"]);
+  expect(view.layout()).toEqual(["# Projects", "> games", "v rp", "  ▸ Saltmarsh", "  ▸ Cyrodiil", "road", "▸ Homepage", "# Today", "story"]);
   expect([folder("rp")?.classList.contains("on"), folder("rp")?.classList.contains("unread"), view.projectRow("Saltmarsh")?.classList.contains("on"), view.projectRow("Cyrodiil")?.classList.contains("unread")], "an open folder leaves both to its projects").toEqual([false, false, true, true]);
   expect(JSON.parse(kept.getItem("shore.projects.open-folders") ?? "null"), "which folders are open is kept").toEqual({ ada: ["rp"] });
   await click(folder("rp"));

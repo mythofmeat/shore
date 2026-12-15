@@ -82,6 +82,26 @@ function keyInput(provider: string, source: KeySource, secret: string, env: stri
   };
 }
 
+const PROVIDER_LABELS: Readonly<Record<string, string>> = {
+  anthropic: "Anthropic",
+  openai: "OpenAI",
+  gemini: "Google Gemini",
+  openrouter: "OpenRouter",
+  deepseek: "DeepSeek",
+  moonshotai: "Moonshot AI",
+  zhipuai: "Zhipu AI",
+  "zai-api": "Z.ai (API)",
+  "zai-sub": "Z.ai (Subscription)",
+  nanogpt: "NanoGPT",
+  "opencode-go": "OpenCode Go",
+  claude_agent: "Claude Subscription",
+  agy: "Antigravity (agy)",
+};
+
+function providerLabel(name: string): string {
+  return PROVIDER_LABELS[name] ?? name;
+}
+
 function AddProviderDialog({ presets, sdks, close, done }: { presets: readonly ProviderPreset[]; sdks: readonly string[]; close: () => void; done: () => void }) {
   const [choice, setChoice] = useState(presets.find((preset) => !preset.configured)?.name ?? "custom");
   const [name, setName] = useState("");
@@ -93,20 +113,25 @@ function AddProviderDialog({ presets, sdks, close, done }: { presets: readonly P
   const [secret, setSecret] = useState("");
   const [env, setEnv] = useState("");
   const [noCheck, setNoCheck] = useState(false);
+  const [addedProvider, setAddedProvider] = useState<string | null>(null);
   const preset = presets.find((item) => item.name === choice);
   const custom = preset === undefined;
   const login = preset?.credential_kind === "login";
   const ownSignIn = preset?.credential_kind === "none";
   const wantsKey = !login && !ownSignIn && !(custom && noAuth);
   const provider = custom ? name.trim() : choice;
-  const ready = provider !== "" && (!custom || baseUrl.trim() !== "" || sdk !== "openai") && (!wantsKey || source === "later" || (source === "key" ? secret.trim() !== "" : env.trim() !== ""));
-  return <FormDialog title="Add provider" close={close} action="Add" disabled={!ready} submit={async () => {
-    await workspace.actions.run("add_provider", {
-      name: provider,
-      ...(custom ? { sdk, ...(baseUrl.trim() === "" ? {} : { base_url: baseUrl.trim() }), ...(noAuth ? { no_auth: true } : {}) } : {}),
-      ...(discover ? {} : { discover: false }),
-    });
-    done();
+  const needsBaseUrl = custom && sdk === "openai" && baseUrl.trim() === "";
+  const ready = provider !== "" && !needsBaseUrl && (!wantsKey || source === "later" || (source === "key" ? secret.trim() !== "" : env.trim() !== ""));
+  return <FormDialog title="Add provider" close={close} action={addedProvider === provider ? "Save API key" : "Add"} disabled={!ready} submit={async () => {
+    if (addedProvider !== provider) {
+      await workspace.actions.run("add_provider", {
+        name: provider,
+        ...(custom ? { sdk, ...(baseUrl.trim() === "" ? {} : { base_url: baseUrl.trim() }), ...(noAuth ? { no_auth: true } : {}) } : {}),
+        ...(discover ? {} : { discover: false }),
+      });
+      setAddedProvider(provider);
+      done();
+    }
     const key = wantsKey ? keyInput(provider, source, secret, env, noCheck) : undefined;
     if (key === undefined) return `Added ${provider}`;
     try {
@@ -117,17 +142,18 @@ function AddProviderDialog({ presets, sdks, close, done }: { presets: readonly P
       throw new Error(`Added ${provider}, but failed to save API key: ${errorText(failure)}`);
     }
   }}>
-    <label className="field"><span>Provider</span><select className="select" value={choice} onChange={(event) => setChoice(event.target.value)}>
-      {presets.map((item) => <option key={item.name} value={item.name} disabled={item.configured}>{item.name}{item.configured ? " (added)" : ""}</option>)}
+    <label className="field"><span>Provider</span><select className="select" value={choice} disabled={addedProvider !== null} onChange={(event) => setChoice(event.target.value)}>
+      {presets.map((item) => <option key={item.name} value={item.name} disabled={item.configured}>{providerLabel(item.name)}{item.configured ? " (added)" : ""}</option>)}
       <option value="custom">Custom provider or local server…</option>
     </select></label>
     {preset === undefined ? <>
-      <label className="field"><span>Name</span><input className="input mono" spellCheck={false} placeholder="local" value={name} onChange={(event) => setName(event.target.value.toLowerCase())} /></label>
-      <label className="field"><span>SDK</span><select className="select" value={sdk} onChange={(event) => setSdk(event.target.value)}>{sdks.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
-      <label className="field"><span>Base URL</span><input className="input mono" spellCheck={false} placeholder="http://localhost:11434/v1" value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} /></label>
-      <label className="check"><input type="checkbox" checked={noAuth} onChange={(event) => setNoAuth(event.target.checked)} />No API key required</label>
+      <label className="field"><span>Name</span><input className="input mono" spellCheck={false} placeholder="local" disabled={addedProvider !== null} value={name} onChange={(event) => setName(event.target.value.toLowerCase())} /></label>
+      <label className="field"><span>SDK</span><select className="select" disabled={addedProvider !== null} value={sdk} onChange={(event) => setSdk(event.target.value)}>{sdks.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
+      <label className="field"><span>Base URL</span><input className="input mono" spellCheck={false} placeholder="http://localhost:11434/v1" disabled={addedProvider !== null} value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} /></label>
+      {needsBaseUrl ? <p className="form-hint">Enter the OpenAI-compatible base URL for this custom server.</p> : null}
+      <label className="check"><input type="checkbox" disabled={addedProvider !== null} checked={noAuth} onChange={(event) => setNoAuth(event.target.checked)} />No API key required</label>
     </> : <p className="form-text">{preset.sdk}{preset.base_url === null ? "" : ` · ${preset.base_url}`}</p>}
-    <label className="check"><input type="checkbox" checked={discover} onChange={(event) => setDiscover(event.target.checked)} />Discover models automatically</label>
+    <label className="check"><input type="checkbox" disabled={addedProvider !== null} checked={discover} onChange={(event) => setDiscover(event.target.checked)} />Discover models automatically</label>
     {login ? <p className="form-text">This provider uses Claude OAuth logins instead of API keys. Sign in from the provider card after adding it.</p> : null}
     {ownSignIn ? <p className="form-text">This provider uses {preset.sdk} with its own Google sign-in. Sign in from the provider card after adding it.</p> : null}
     {wantsKey ? <KeyFields source={source} setSource={setSource} secret={secret} setSecret={setSecret} env={env} setEnv={setEnv} noCheck={noCheck} setNoCheck={setNoCheck} later envHint={preset?.api_key_env ?? "LLM_API_KEY"} /> : null}

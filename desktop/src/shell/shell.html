@@ -13,22 +13,25 @@
   <form class="panel" id="connect" hidden>
     <span class="wordmark">shore</span>
     <div>
-      <h1>Daemon address</h1>
-      <p class="hint">The daemon's web listener address, configured by [daemon.web] bind_addr.</p>
+      <h1>Server address</h1>
+      <p class="hint">Enter the address of your Shore server.</p>
     </div>
     <label class="field">
       <span>Address</span>
       <input class="input" id="address" autocomplete="off" spellcheck="false" placeholder="localhost:7340">
     </label>
-    <p class="hint">Defaults to http:// and port 7340 if omitted.</p>
-    <button class="button primary block" id="connect-submit" type="submit">Continue</button>
+    <p class="hint">Defaults to http:// and port 7340 if omitted. Use https:// for TLS or reverse-proxied servers.</p>
+    <div class="actions">
+      <button class="button primary" id="connect-submit" type="submit">Continue</button>
+      <button class="button" id="connect-cancel" type="button" hidden>Cancel</button>
+    </div>
     <p class="error" id="connect-error" role="alert" hidden></p>
   </form>
   <section class="panel delayed" id="connecting" hidden>
     <span class="wordmark">shore</span>
     <div>
-      <h1>Connecting to daemon</h1>
-      <p class="hint">Shore will open once the daemon responds.</p>
+      <h1>Connecting to Shore</h1>
+      <p class="hint">Shore will open once the server responds.</p>
     </div>
     <p class="address" id="connecting-address"></p>
     <div class="actions">
@@ -42,8 +45,9 @@
       <p class="hint" id="failure-detail"></p>
     </div>
     <p class="address" id="failure-address"></p>
-    <p class="hint" id="countdown" aria-live="polite"></p>
+    <p class="hint" id="countdown" aria-live="polite" hidden></p>
     <div class="actions">
+      <button class="button primary" id="use-redirect" type="button" hidden></button>
       <button class="button primary" id="retry" type="button">Try again</button>
       <button class="button" id="edit" type="button">Change address</button>
     </div>

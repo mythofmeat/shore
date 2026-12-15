@@ -1,7 +1,7 @@
 import { hostname } from "node:os";
 
 import type { WebDevice, WebDeviceList, WebLoginCode, WebSignInGranted, WebSignInState } from "../protocol/web.ts";
-import { baseUrl, originOf } from "./address.ts";
+import { baseUrl, clientConfigPath, discoverAddress, originOf, saveClientDefaultIfUnset } from "./address.ts";
 import { answeredStatus, reach, type Fetch } from "./connection.ts";
 import { screenOf, type Screen } from "./drawing.ts";
 import { DaemonError } from "./failure.ts";
@@ -54,7 +54,7 @@ async function chosenPassword(terminal: Terminal, base: string, origin: string, 
 
 export async function signIn(invocation: Invocation, fetcher: Fetch = fetch): Promise<void> {
   const { terminal } = invocation;
-  const address = text(invocation, "address") ?? "";
+  const address = text(invocation, "address") ?? invocation.leading.addr ?? discoverAddress(terminal);
   const fromInput = flag(invocation, "stdin");
   const base = baseUrl(address);
   const origin = originOf(address);
@@ -65,7 +65,11 @@ export async function signIn(invocation: Invocation, fetcher: Fetch = fetch): Pr
   const granted: WebSignInGranted = read(await answered(await reach(fetcher, `${base}/api/sign-in`, posted({ name: called, password: given }))), validWebSignInGranted, "sign-in");
   const path = signInsPath(terminal.env);
   saveSignIn(path, origin, granted.token);
-  terminal.out(`Signed in to ${origin}; credentials saved to ${path}\nTo skip --addr, set SHORE_ADDR=${origin} or default_address in client.toml\n`);
+  const savedDefault = saveClientDefaultIfUnset(terminal.env, origin);
+  const next = savedDefault
+    ? `Saved ${origin} as default_address in ${clientConfigPath(terminal.env)}`
+    : `To skip --addr, set SHORE_ADDR=${origin} or default_address in client.toml`;
+  terminal.out(`Signed in to ${origin}; credentials saved to ${path}\n${next}\n`);
 }
 
 const pad = (part: number): string => String(part).padStart(2, "0");
@@ -103,7 +107,7 @@ export async function signOut(invocation: Invocation, fetcher: Fetch = fetch): P
   const { connection } = await connect(invocation, fetcher);
   const id = text(invocation, "id") ?? "";
   await connection.postWeb("/api/devices/revoke", { id });
-  invocation.terminal.out(`Signed out ${id}\n`);
+  invocation.terminal.out(flag(invocation, "json") ? pretty({ revoked: id }) : `Signed out ${id}\n`);
 }
 
 export async function link(invocation: Invocation, fetcher: Fetch = fetch): Promise<void> {

@@ -115,7 +115,7 @@ test("the chat's model chip waits for the daemon, then asks for the shown models
   expect(other.shown()[2], "another character's model isn't shown for this one").toBe("…");
 });
 
-test("the chip opens the picker when clicked or asked for by name, on this thread when it has its own model, and the picker closes", async () => {
+test("the chip opens the picker when clicked or asked for by name, defaulting to this thread, and the picker closes", async () => {
   serve({ list_models: () => listing("anthropic:opus") });
   const { openConversationDialog } = await import("../../src/browser/app/intents.ts");
   const scopes = () => [...document.body.querySelectorAll("[role=radiogroup][aria-label='Apply to'] [role=radio]")].map((item) => [item.textContent, item.getAttribute("aria-checked")]);
@@ -124,9 +124,9 @@ test("the chip opens the picker when clicked or asked for by name, on this threa
   expect(dialogs()).toEqual([]);
   await acting(() => { openConversationDialog("model"); });
   await settle();
-  expect([dialogs(), scopes()]).toEqual([["Choose a model"], [["This thread", "false"], ["ada’s default", "true"]]]);
-  await click(button(document.body, "This thread"));
-  expect(scopes()).toEqual([["This thread", "true"], ["ada’s default", "false"]]);
+  expect([dialogs(), scopes()]).toEqual([["Choose a model"], [["This thread", "true"], ["ada’s default", "false"]]]);
+  await click(button(document.body, "ada’s default"));
+  expect(scopes()).toEqual([["This thread", "false"], ["ada’s default", "true"]]);
   await click(button(document.body, "Close"));
   expect(dialogs()).toEqual([]);
   await view.unmount();
@@ -142,7 +142,7 @@ test("the chip opens the picker when clicked or asked for by name, on this threa
 test("a model chosen from the chip shows as saving until it is saved, then the threads and models are fetched again and the chip names what the daemon now uses", async () => {
   const toasts = await toastSpy();
   let active = "anthropic:opus";
-  serve({ list_models: () => listing(active), switch_model: () => HOLD });
+  serve({ list_models: () => listing(active), thread_model: () => HOLD });
   const view = await chip(await chrome());
   const beside = await chip(await chrome({ thread: "side" }));
   await click(view.host.querySelector(".model-chip"));
@@ -153,18 +153,18 @@ test("a model chosen from the chip shows as saving until it is saved, then the t
   expect(view.shown()).toEqual(["model-chip pending", "Chat model: openai:gpt, saving. Choose a model", "gpt", false, null, true]);
   expect(beside.shown()[0], "another thread's chip isn't saving").toBe("model-chip ");
   active = "openai:gpt";
-  await reply("switch_model", SAVED.switch_model);
+  await reply("thread_model", SAVED.thread_model);
   await settle();
   expect(view.shown()).toEqual(["model-chip ", "Chat model: openai:gpt. Choose a model", "gpt", false, "14", false]);
   expect(app.sent(since).filter((request) => request["type"] === "command").map((request) => [request["name"], request["args"]])).toEqual([
-    ["switch_model", { name: "openai:gpt", include_hidden: false }], ["list_threads", {}], ["list_models", { include_hidden: false }],
+    ["thread_model", { name: "story", model: "openai:gpt" }], ["list_threads", {}], ["list_models", { include_hidden: false }],
   ]);
-  expect([configAt(app.state().workspace.getSnapshot().config, "active_model"), toasts()]).toEqual(["openai:gpt", [["ada’s default now uses gpt", "info"]]]);
+  expect([configAt(app.state().workspace.getSnapshot().config, "active_model"), toasts()]).toEqual(["openai:gpt", [["This thread now uses gpt", "info"]]]);
 });
 
 test("only the newest of two quick choices ends the chip's saving, and a choice that fails says why and stops saving", async () => {
   const toasts = await toastSpy();
-  serve({ list_models: () => listing("anthropic:opus"), switch_model: () => HOLD });
+  serve({ list_models: () => listing("anthropic:opus"), thread_model: () => HOLD });
   const view = await chip(await chrome());
   const pick = async (name: string) => {
     await click(view.host.querySelector(".model-chip"));
@@ -173,14 +173,14 @@ test("only the newest of two quick choices ends the chip's saving, and a choice 
   };
   await pick("openai:gpt");
   await pick("anthropic:haiku");
-  await reply("switch_model", SAVED.switch_model);
+  await reply("thread_model", SAVED.thread_model);
   await settle();
   expect(view.shown().slice(0, 3)).toEqual(["model-chip pending", "Chat model: anthropic:haiku, saving. Choose a model", "haiku"]);
-  await reply("switch_model", SAVED.switch_model);
+  await reply("thread_model", SAVED.thread_model);
   await settle();
   expect(view.shown()[0]).toBe("model-chip ");
 
-  serve({ list_models: () => listing("anthropic:opus"), switch_model: () => { throw new Error("no such model"); } });
+  serve({ list_models: () => listing("anthropic:opus"), thread_model: () => { throw new Error("no such model"); } });
   await pick("openai:gpt");
   await settle();
   expect(view.shown().slice(0, 3)).toEqual(["model-chip ", "Chat model: anthropic:opus. Choose a model", "opus"]);
@@ -188,7 +188,7 @@ test("only the newest of two quick choices ends the chip's saving, and a choice 
 });
 
 test("the store of models being saved tells whoever is listening about each choice and its end, until they leave", async () => {
-  serve({ list_models: () => listing("anthropic:opus"), switch_model: () => HOLD });
+  serve({ list_models: () => listing("anthropic:opus"), thread_model: () => HOLD });
   const { pendingModels } = await import("../../src/browser/chat/models.tsx");
   const heard: (string | null | undefined)[] = [];
   const leave = pendingModels.subscribe(() => { heard.push(pendingModels.getSnapshot()?.model); });
@@ -199,12 +199,12 @@ test("the store of models being saved tells whoever is listening about each choi
     await click(option(document.body, name));
   };
   await pick("openai:gpt");
-  await reply("switch_model", SAVED.switch_model);
+  await reply("thread_model", SAVED.thread_model);
   await settle();
   expect(heard).toEqual(["openai:gpt", undefined]);
   leave();
   await pick("anthropic:haiku");
-  await reply("switch_model", SAVED.switch_model);
+  await reply("thread_model", SAVED.thread_model);
   await settle();
   expect([heard, pendingModels.getSnapshot()]).toEqual([["openai:gpt", undefined], null]);
 });
@@ -394,10 +394,9 @@ test("in a thread of a project the picker can choose for the project, starts the
   const closed: string[] = [];
   const view = await mount(<ModelPicker state={await chrome({ threads: [story, side], projects: [club] })} close={() => { closed.push("closed"); }} />);
   await settle();
-  expect([scopes(), options(view.host)[0]?.[0]]).toEqual([[["This thread", "false"], ["This project", "true"], ["ada’s default", "false"]], "Use ada’s default"]);
-  await click(radio("This thread"));
-  expect(options(view.host)[0]?.[0], "the thread has no model of its own to clear").toBe("anthropic:haiku");
+  expect([scopes(), options(view.host)[0]?.[0]]).toEqual([[["This thread", "true"], ["This project", "false"], ["ada’s default", "false"]], "anthropic:haiku"]);
   await click(radio("This project"));
+  expect(options(view.host)[0]?.[0]).toBe("Use ada’s default");
   const since = app.socket().sent.length;
   await click(option(view.host, "anthropic:opus"));
   await settle();

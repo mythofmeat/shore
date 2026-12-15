@@ -5,6 +5,7 @@ import { hostname } from "node:os";
 import { deviceLines, signIn, thisComputer, usedAt } from "../src/cli/access.ts";
 import { ROOT } from "../src/cli/commands.ts";
 import type { Fetch } from "../src/cli/connection.ts";
+import { clientConfigPath } from "../src/cli/address.ts";
 import { signInsPath } from "../src/cli/sign_ins.ts";
 import { subcommand } from "../src/cli/spec.ts";
 import type { WebDeviceList } from "../src/protocol/web.ts";
@@ -16,7 +17,7 @@ const PLAIN = { coloured: false, decorated: false, width: 80 };
 const CHOOSE = (origin: string): string => `${origin} has no password yet. Set an initial password for all browsers and CLIs:\n`;
 
 function signedInSaying(origin: string, env: Record<string, string>): string {
-  return `Signed in to ${origin}; credentials saved to ${signInsPath(env)}\nTo skip --addr, set SHORE_ADDR=${origin} or default_address in client.toml\n`;
+  return `Signed in to ${origin}; credentials saved to ${signInsPath(env)}\nSaved ${origin} as default_address in ${clientConfigPath(env)}\n`;
 }
 
 function kept(env: Record<string, string>): string | undefined {

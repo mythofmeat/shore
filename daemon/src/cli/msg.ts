@@ -6,8 +6,8 @@ import type { ImageUpload } from "../protocol/client.ts";
 import type { Message } from "../protocol/types.ts";
 import { charCount, GUTTER, painted, screenOf, textLines, type Screen } from "./drawing.ts";
 import { chosenEditor, editedText, editText } from "./editor.ts";
-import { purgeRefs, purgeSince } from "./purge.ts";
-import { streamReply } from "./reply.ts";
+import { PURGE_OPTIONS, purgeRefs, purgeSince } from "./purge.ts";
+import { streamReply, type StreamReplyOptions } from "./reply.ts";
 import { connect } from "./session.ts";
 import { flag, list, messageRef, optional, text, U32_MAX, wholeNumber, type ArgSpec, type CommandSpec, type Invocation, type OptionSpec } from "./spec.ts";
 import { printJson } from "./terminal.ts";
@@ -95,6 +95,44 @@ function upload(path: string): ImageUpload {
   return { filename: basename(path), data: bytes.toString("base64") };
 }
 
+const STREAM_OPTIONS: readonly OptionSpec[] = [
+  { long: "content", help: "Print reply text only (omit thinking, tools, and metadata)" },
+  { long: "quiet", short: "q", help: "Suppress spinner and response summary" },
+  { long: "no-thinking", help: "Omit model reasoning output" },
+  { long: "no-tools", help: "Omit tool calls and results" },
+  JSON_OPTION,
+];
+
+function replyOptions(invocation: Invocation, signal: AbortSignal): StreamReplyOptions {
+  return {
+    content: flag(invocation, "content"),
+    quiet: flag(invocation, "quiet"),
+    thinking: !flag(invocation, "no-thinking"),
+    tools: !flag(invocation, "no-tools"),
+    json: flag(invocation, "json"),
+    signal,
+  };
+}
+
+async function runStreamed(
+  invocation: Invocation,
+  connection: Awaited<ReturnType<typeof connect>>["connection"],
+  name: "message" | "regen",
+  body: Record<string, unknown>,
+): Promise<void> {
+  const stop = new AbortController();
+  const onSigint = (): void => {
+    void connection.cancel();
+    stop.abort();
+  };
+  process.once("SIGINT", onSigint);
+  try {
+    await streamReply(connection.request(name, body, stop.signal), invocation.terminal, undefined, replyOptions(invocation, stop.signal));
+  } finally {
+    process.off("SIGINT", onSigint);
+  }
+}
+
 async function send(invocation: Invocation): Promise<void> {
   const { terminal } = invocation;
   const { connection } = await connect(invocation);
@@ -103,18 +141,19 @@ async function send(invocation: Invocation): Promise<void> {
   const typed = words.length > 0 ? words.join(" ") : terminal.inIsTerminal ? await editText(chosenEditor(terminal.env), "") : (await terminal.readInput()).trim();
   if (typed === "" && images.length === 0) return;
   if (flag(invocation, "system")) {
-    await connection.operation("inject_system", { text: typed }, terminal);
-    terminal.out("Added system instruction\n");
+    const result = await connection.operation("inject_system", { text: typed }, terminal);
+    if (flag(invocation, "json")) printJson(terminal, result);
+    else terminal.out("Added system instruction\n");
     return;
   }
   const attached = images.map(upload);
-  await streamReply(connection.request("message", { text: typed, stream: true, images, image_data: attached }), terminal);
+  await runStreamed(invocation, connection, "message", { text: typed, stream: true, images, image_data: attached });
 }
 
 async function regen(invocation: Invocation): Promise<void> {
   const { connection } = await connect(invocation);
   const body = { stream: true, another_take: flag(invocation, "another-take"), tags: list(invocation, "tag"), ...optional("reason", text(invocation, "reason")) };
-  await streamReply(connection.request("regen", body), invocation.terminal);
+  await runStreamed(invocation, connection, "regen", body);
 }
 
 function marking(kind: "like" | "dislike"): (invocation: Invocation) => Promise<void> {
@@ -238,7 +277,7 @@ export const MSG: CommandSpec = {
       more: "If MESSAGE is omitted, opens $EDITOR (or reads standard input when piped).",
       examples: ["shore msg send what did we decide yesterday", "shore msg send -a recording.m4a 'what is this?'", "git diff | shore msg send"],
       args: [{ name: "MESSAGE", help: "Message text (multiple arguments are joined with spaces)", optional: true, many: true }],
-      options: [{ long: "attach", short: "a", value: "FILE", help: "Attach an image or file (repeatable)", repeats: true }, { long: "system", help: "Inject as a system instruction without triggering a reply" }],
+      options: [{ long: "attach", short: "a", value: "FILE", help: "Attach an image or file (repeatable)", repeats: true }, { long: "system", help: "Inject as a system instruction without triggering a reply" }, ...STREAM_OPTIONS],
       run: send,
     },
     {
@@ -249,6 +288,7 @@ export const MSG: CommandSpec = {
         { long: "another-take", help: "Show previous attempts to the model and request a different approach" },
         { long: "reason", short: "r", value: "REASON", help: "Feedback explaining what to change (also marks the current response as disliked)" },
         { long: "tag", value: "TAG", help: "Dislike tag from marks.dislike_tags in config (repeatable; works with or without --reason)", repeats: true, completes: "dislike-tags" },
+        ...STREAM_OPTIONS,
       ],
       run: regen,
     },
@@ -292,7 +332,7 @@ export const MSG: CommandSpec = {
       more: "Removes replies with their tool calls, user messages and wake notes with their replies, cross-posted messages, unpushed commits, associated model sessions, Claude Code session files, captured calls from that point onward, unreferenced images, and chat log index entries. Reclaims freed space and reports subsequent turns or handovers that may still reference purged content.",
       examples: ["shore msg purge -1", "shore msg purge m_3f9a2c"],
       args: [refArg("MSG_REFS", `Target messages (${MESSAGE_REFS})`, { many: true })],
-      options: [JSON_OPTION],
+      options: [...PURGE_OPTIONS, JSON_OPTION],
       run: purgeRefs,
     },
     {
@@ -300,7 +340,7 @@ export const MSG: CommandSpec = {
       more: "Purges every reply, wake, and user message starting at or after TIME across all threads and archived segments, along with all associated artifacts (same behavior as `shore msg purge`).",
       examples: ["shore msg rollback '2026-12-09 14:30'"],
       args: [{ name: "TIME", help: "Local timestamp (e.g. '2026-12-09 14:30') or RFC 3339 timestamp (e.g. 2026-12-09T14:30:00+11:00)" }],
-      options: [JSON_OPTION],
+      options: [...PURGE_OPTIONS, JSON_OPTION],
       run: purgeSince,
     },
   ],

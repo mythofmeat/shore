@@ -117,7 +117,7 @@ describe("compacting from a command", () => {
     guard?.release();
     expect(await refusal("main", {}, command(w.config, () => Promise.reject(new Error("overloaded"))))).toEqual(["provider_error", "Failed to generate handover (nothing archived): overloaded"]);
     const keyless = command(w.config);
-    expect(await refusal("main", {}, { ...keyless, handover: { ...keyless.handover, env: {} } })).toEqual(["provider_error", "Failed to generate handover (nothing archived): API key environment variable SHORE_COMPACT_COMMAND_KEY is not set"]);
+    expect(await refusal("main", {}, { ...keyless, handover: { ...keyless.handover, env: {} } })).toEqual(["provider_error", "Failed to generate handover (nothing archived): API key environment variable SHORE_COMPACT_COMMAND_KEY is not set. Add a key in Settings › Providers or set SHORE_COMPACT_COMMAND_KEY."]);
     expect([w.archived("main"), w.active("main").split("\n").filter(Boolean)]).toEqual([0, TALK.map((message) => JSON.stringify(message))]);
   });
 

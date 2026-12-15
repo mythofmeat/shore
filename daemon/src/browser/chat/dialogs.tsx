@@ -45,7 +45,7 @@ function TakeForm({ close, busy, error }: { close: () => void; busy: boolean; er
     void conversation.regenerate({ anotherTake: true, reason: text, tags }, streamReplies()).catch((failure: unknown) => toasts.show(errorText(failure), "error"));
   }}>
     <p className="form-text">Generates a new response while showing previous attempts so the model avoids repeating them. Providing feedback marks the current response as disliked.</p>
-    <p className="form-hint">To regenerate from scratch without previous attempts, use the next arrow below the last response.</p>
+    <p className="form-hint">To regenerate from scratch without previous attempts, use the Regenerate button on the last response.</p>
     {offered.length === 0 ? null : <div className="mark-tags" role="group" aria-label="Reasons">
       {offered.map((tag) => <button key={tag} type="button" className={`mark-tag ${tags.includes(tag) ? "on" : ""}`} aria-pressed={tags.includes(tag)} onClick={() => setTags(tags.includes(tag) ? tags.filter((item) => item !== tag) : [...tags, tag])}>{tag}</button>)}
     </div>}

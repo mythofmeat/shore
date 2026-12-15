@@ -2,6 +2,7 @@ import { Fragment, type ReactNode } from "react";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { ConnectionBanner, HaltBanner } from "../app/banner.tsx";
 import { navigate, type Route } from "../app/route.ts";
+import { threadPath } from "../app/thread_url.ts";
 import { perform, workspace } from "../app/state.ts";
 import { Avatar } from "../ui/avatar.tsx";
 import { IconButton } from "../ui/controls.tsx";
@@ -27,7 +28,8 @@ export function dayAndTime(at: string): { day: string; time: string } {
 }
 
 export function openThreadNamed(thread: string): void {
-  navigate({ view: "chat" });
+  const character = workspace.getSnapshot().character;
+  navigate({ view: "chat" }, character === null ? location.pathname : threadPath(character, thread));
   perform(() => workspace.openThread(thread));
 }
 

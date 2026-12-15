@@ -82,7 +82,7 @@ describe("the configuration page", () => {
   test("groups the settable settings by their first part and shows each value, what it does, its tags and a default that differs", async () => {
     serve();
     const view = await page();
-    expect(view.host.querySelector(":scope > .settings-description")?.textContent).toBe("Daemon configuration as applied to ada. Tables such as providers and budgets must be edited directly in config.toml.");
+    expect(view.host.querySelector(":scope > .settings-description")?.textContent).toBe("Configuration applied to ada. Providers can be managed under Settings › Providers; table sections such as budgets are edited in config.toml.");
     expect(groups(view.host)).toEqual([["model1", false], ["chat3", false], ["api3", false], ["lists2", false], ["misc7", false]]);
     expect(view.host.querySelector(".config-group summary .mono")?.textContent).toBe("model");
     expect(rows(view.host)).toEqual([
@@ -112,7 +112,7 @@ describe("the configuration page", () => {
     expect(row(view.host, "model").querySelector(".config-value .muted")?.textContent).toBe(" · default haiku");
     expect([view.host.querySelector(".config-search svg")?.getAttribute("width"), view.host.querySelector(".config-group summary svg")?.getAttribute("width"), view.host.querySelector(".config-group summary svg")?.getAttribute("class")]).toEqual(["16", "14", "config-chevron"]);
     const unnamed = await page(null);
-    expect(unnamed.host.querySelector(":scope > .settings-description")?.textContent).toContain("as applied to the current character.");
+    expect(unnamed.host.querySelector(":scope > .settings-description")?.textContent).toContain("Configuration applied to Shore.");
   });
 
   test("searches settings by key, opening the groups that match, and says when none do", async () => {

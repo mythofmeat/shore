@@ -319,7 +319,7 @@ describe("trace on its own", () => {
   test("prints its help, which lists what each trace shows, without asking the daemon", async () => {
     const daemon = answering(() => ({}));
     const ran = await daemon.run(["trace"]);
-    expect([ran.code, ran.stdout]).toEqual([0, renderHelp(pathTo(ROOT, "trace"), {})]);
+    expect([ran.code, ran.stdout]).toEqual([0, renderHelp(pathTo(ROOT, "trace"), daemon.env)]);
     expect(daemon.calls).toEqual([]);
   });
 

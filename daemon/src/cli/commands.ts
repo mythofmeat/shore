@@ -79,7 +79,7 @@ export const ROOT: CommandSpec = {
       name: "sign-in",
       about: "Sign in to a Shore daemon",
       more: "Prompts for the daemon password, or sets an initial password if none is configured. Credentials are saved per daemon address.",
-      args: [{ name: "ADDRESS", help: ADDRESS_HELP }],
+      args: [{ name: "ADDRESS", help: ADDRESS_HELP, optional: true }],
       options: [
         { long: "name", value: "NAME", help: "Device name shown in the daemon's device list (default: hostname)" },
         { long: "stdin", help: "Read password from standard input (e.g. piped from a password manager)" },
@@ -90,7 +90,7 @@ export const ROOT: CommandSpec = {
       name: "devices",
       about: "List signed-in devices or sign them out",
       more: "Browsers, CLIs, and automation keys each have their own session.",
-      options: [{ long: "json", help: "Output raw JSON" }],
+      options: [{ long: "json", inherited: true, help: "Output raw JSON" }],
       commands: [
         { name: "sign-out", about: "Revoke a browser, CLI, or automation key session", args: [{ name: "ID", help: "Device ID from `shore devices`" }], run: (invocation) => signOut(invocation) },
         { name: "link", about: "Generate a one-time browser sign-in link", options: [{ long: "address", value: "ADDRESS", help: "Base URL for the browser link (default: CLI daemon address)" }], run: (invocation) => link(invocation) },

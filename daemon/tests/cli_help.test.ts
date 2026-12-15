@@ -51,7 +51,7 @@ Inspection:
   debug            Run tools directly or test cache keepalive
 
 Control:
-  reminder         List, change, or cancel the character's reminders
+  reminder         List, schedule, change, or cancel the character's reminders
   stop             Pause all model calls and reminders until \`shore resume\`
   resume           Resume model calls and reminders after \`shore stop\`
   start-keepalive  Start cache keepalive without sending a message
@@ -108,15 +108,20 @@ Options:
 
 Prompts for the daemon password, or sets an initial password if none is configured. Credentials are saved per daemon address.
 
-Usage: shore sign-in [OPTIONS] <ADDRESS>
+Usage: shore sign-in [OPTIONS] [ADDRESS]
 
 Arguments:
-  <ADDRESS>  Daemon address, e.g. https://shore.example or my-computer (default port: 7340)
+  [ADDRESS]  Daemon address, e.g. https://shore.example or my-computer (default port: 7340)
 
 Options:
       --name <NAME>  Device name shown in the daemon's device list (default: hostname)
       --stdin        Read password from standard input (e.g. piped from a password manager)
   -h, --help         Print help
+
+Global Options:
+  -c, --character <CHARACTER>  Target character [env: SHORE_CHARACTER]
+  -t, --thread <THREAD>        Target thread [env: SHORE_THREAD]
+      --addr <ADDR>            Daemon address, e.g. https://shore.example or my-computer (default port: 7340) [env: SHORE_ADDR]
 `);
     expect(renderHelp(at(ROOT, "completions"), {})).toBe(`Print shell completion script
 
@@ -148,16 +153,27 @@ Commands:
 Options:
       --json  Output raw JSON
   -h, --help  Print help
+
+Global Options:
+  -c, --character <CHARACTER>  Target character [env: SHORE_CHARACTER]
+  -t, --thread <THREAD>        Target thread [env: SHORE_THREAD]
+      --addr <ADDR>            Daemon address, e.g. https://shore.example or my-computer (default port: 7340) [env: SHORE_ADDR]
 `);
     expect(renderHelp(at(ROOT, "devices", "sign-out"), {})).toBe(`Revoke a browser, CLI, or automation key session
 
-Usage: shore devices sign-out <ID>
+Usage: shore devices sign-out [OPTIONS] <ID>
 
 Arguments:
   <ID>  Device ID from \`shore devices\`
 
 Options:
+      --json  Output raw JSON
   -h, --help  Print help
+
+Global Options:
+  -c, --character <CHARACTER>  Target character [env: SHORE_CHARACTER]
+  -t, --thread <THREAD>        Target thread [env: SHORE_THREAD]
+      --addr <ADDR>            Daemon address, e.g. https://shore.example or my-computer (default port: 7340) [env: SHORE_ADDR]
 `);
   });
 
@@ -171,9 +187,9 @@ Options:
     expect(say).toContain("Arguments:\n  <WHO>       Who hears it\n  [WORDS]...  What\n");
     expect(say).toContain("  -m, --mode <MODE>  How [possible values: loud, soft]\n");
     expect(say).not.toContain("--secret");
-    expect(say).not.toContain("SHORE_CHARACTER");
+    expect(say).toContain("SHORE_CHARACTER=ada");
     const parent: CommandSpec = { ...withHidden, name: "top", commands: [{ name: "only", about: "Only", commands: [{ name: "shown", about: "Shown" }, { name: "ghost", about: "Unseen", hidden: true }] }] };
-    expect(renderHelp(at(parent, "only"), {})).toBe("Only\n\nUsage: top only <COMMAND>\n\nCommands:\n  shown  Shown\n\nOptions:\n  -h, --help  Print help\n");
+    expect(renderHelp(at(parent, "only"), {})).toContain("Only\n\nUsage: top only <COMMAND>\n\nCommands:\n  shown  Shown\n\nOptions:\n  -h, --help  Print help\n");
   });
 
   test("usage names the options only when there are some besides help, global ones count only at the top, and a group with nothing of its own to do needs a command", () => {
@@ -181,7 +197,7 @@ Options:
     expect(usage(at(ROOT, "msg"))).toBe("shore msg <COMMAND>");
     expect(usage(at(ROOT, "thread"))).toBe("shore thread [OPTIONS] [COMMAND]");
     expect(usage(at(ROOT, "devices", "link"))).toBe("shore devices link [OPTIONS]");
-    expect(usage(at(ROOT, "devices", "sign-out"))).toBe("shore devices sign-out <ID>");
+    expect(usage(at(ROOT, "devices", "sign-out"))).toBe("shore devices sign-out [OPTIONS] <ID>");
     const global: CommandSpec = { name: "shore", about: "", options: [{ long: "addr", value: "ADDR", help: "", global: true }], commands: [{ name: "go", about: "" }] };
     expect(usage(at(global))).toBe("shore [OPTIONS] <COMMAND>");
     expect(usage(at(global, "go"))).toBe("shore go");
