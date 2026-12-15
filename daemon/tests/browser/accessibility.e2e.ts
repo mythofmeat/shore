@@ -34,7 +34,7 @@ for (const theme of ["default", "fog"]) {
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(page.getByText("Connected", { exact: true })).toBeVisible();
     await check("workspace with no character");
-    await page.getByRole("button", { name: "New character", exact: true }).click();
+    await page.getByRole("complementary", { name: "Characters and threads" }).getByRole("button", { name: "New character", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "New character" })).toBeVisible();
     await check("new character dialog");
     await page.keyboard.press("Escape");

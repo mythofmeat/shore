@@ -207,7 +207,7 @@ test("another character's unread replies light the header's chevron, count besid
   await finish();
 });
 
-test("pinned threads lead, then a row for each project, then the rest by day; the Archived entry counts archived threads and opens their page; and a long character name gives way to the header's buttons, at the largest text and on the narrowest phone", async ({ page }) => {
+test("a row for each project leads with its threads under it, then pinned threads, then the rest by day; the Archived entry counts archived threads and opens their page; and a long character name gives way to the header's buttons, at the largest text and on the narrowest phone", async ({ page }) => {
   const finish = await watchPage(page);
   const long = "a-character-whose-name-runs-on-past-the-sidebar";
   await signIn(page);
@@ -227,7 +227,7 @@ test("pinned threads lead, then a row for each project, then the rest by day; th
   const list = page.getByRole("navigation", { name: `${long} threads` });
   const archived = list.locator("button.system");
   await expect(list.locator(".thread-group-name")).toHaveText(["Projects", "Pinned", "Today"]);
-  await expect(list.locator(".thread-row .sidebar-name"), "a project's threads are left to its page").toHaveText(["kept", "loose", "main"]);
+  await expect(list.locator(".thread-row .sidebar-name"), "a project's threads are listed under it").toHaveText(["shelved", "kept", "loose", "main"]);
   await expect(list.locator(".project-item .sidebar-name")).toHaveText(["Shelf"]);
   await expect(archived.locator(".sidebar-count")).toHaveText("1");
 

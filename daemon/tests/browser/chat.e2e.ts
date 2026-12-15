@@ -391,6 +391,9 @@ test("compacting from the palette starts on Enter, archives all but the turns as
 
   const card = page.locator(".handover-card");
   await expect(card.locator(".handover-card-body")).toHaveText("They lit the lamp. Above all: the oil");
+  await expect(card.locator(".handover-card-body"), "the card starts folded").toBeHidden();
+  await card.locator("summary").click();
+  await expect(card.locator(".handover-card-body")).toBeVisible();
   await card.getByRole("button", { name: "Edit", exact: true }).click();
   const editing = page.getByRole("dialog", { name: "Edit handover" });
   await expect(editing.getByLabel("Handover")).toBeFocused();
@@ -437,13 +440,10 @@ test("a thread's menu in the sidebar renames, pins and archives it without openi
   await threads.getByRole("button", { name: "Options for main" }).click();
   await page.getByRole("menuitem", { name: "Rename" }).click();
   const rename = page.getByRole("dialog", { name: "Rename thread" });
-  const byModel = rename.getByRole("checkbox", { name: "Auto-generate title" });
-  await expect(byModel).toBeChecked();
-  await expect(rename.getByLabel("Name", { exact: true })).toBeDisabled();
-  await rename.getByRole("button", { name: "Rename", exact: true }).click();
-  await expect(rename.getByRole("alert")).toHaveText("Thread has no messages to generate a title from.");
-  await byModel.uncheck();
+  const byModel = rename.getByRole("button", { name: "Auto-generate title" });
   await expect(rename.getByLabel("Name", { exact: true })).toBeFocused();
+  await byModel.click();
+  await expect(rename.getByRole("alert")).toHaveText("Thread has no messages to generate a title from.");
   await rename.getByLabel("Name", { exact: true }).fill("Everyday");
   await rename.getByRole("button", { name: "Rename", exact: true }).click();
   await expect(rename).toBeHidden();
@@ -479,16 +479,15 @@ test("a thread's menu in the sidebar renames, pins and archives it without openi
 
   await threads.getByRole("button", { name: "later", exact: true }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Rename" }).click();
-  await expect(rename.getByRole("checkbox", { name: "Auto-generate title" })).toBeChecked();
   await expect(rename.getByLabel("Name", { exact: true })).toHaveValue("later");
-  await expect(rename.getByRole("button", { name: "Rename", exact: true })).toBeFocused();
-  await page.keyboard.press("Enter");
+  await expect(rename.getByLabel("Name", { exact: true })).toBeFocused();
+  await byModel.click();
   await expect(rename).toBeHidden();
   await expect(page.locator(".topbar-thread")).toHaveText(/^Now Answer \d+: later$/);
   await finish();
 });
 
-test("the projects lead and pinned threads follow, a project's threads stay off the list, Alt and the arrows follow the list as shown, and a new message in a project's thread lights its project's row", async ({ page }) => {
+test("the projects lead with their threads under them and pinned threads follow, Alt and the arrows follow the list as shown, and a new message in a project's thread lights its row, or its project's row when that is folded", async ({ page }) => {
   const finish = await watchPage(page);
   await signIn(page);
   await createCharacter(page, "marten");
@@ -510,7 +509,7 @@ test("the projects lead and pinned threads follow, a project's threads stay off 
   await move.getByLabel("Project").selectOption({ label: "Stories" });
   await move.getByRole("button", { name: "Move", exact: true }).click();
   await expect(move).toBeHidden();
-  await expect(rows()).toHaveText(["first", "third", "main"]);
+  await expect(rows()).toHaveText(["second", "first", "third", "main"]);
   const stories = threads.locator(".project-item", { hasText: "Stories" });
   await expect(stories).toBeVisible();
 
@@ -519,20 +518,25 @@ test("the projects lead and pinned threads follow, a project's threads stay off 
   await expect(page.locator(".topbar-thread")).toBeEnabled();
   await page.reload();
   await expect(page.getByText("Connected", { exact: true })).toBeVisible();
-  await expect(rows()).toHaveText(["first", "third", "main"]);
+  await expect(rows()).toHaveText(["second", "first", "third", "main"]);
 
   await page.keyboard.press("Alt+ArrowDown");
-  await expect(page.locator(".topbar-thread"), "down from the bottom is the top").toHaveText("first");
+  await expect(page.locator(".topbar-thread"), "down from the bottom is the top, in the project").toHaveText("second");
   await page.keyboard.press("Alt+ArrowDown");
-  await expect(page.locator(".topbar-thread"), "second is in a project, so it is passed over").toHaveText("third");
+  await expect(page.locator(".topbar-thread")).toHaveText("first");
 
-  await expect(stories.locator(".unread-dot")).toHaveCount(0);
+  const second = threads.getByRole("group", { name: "Stories threads" }).locator(".thread-row", { hasText: "second" });
+  await expect(second.locator(".unread-dot")).toHaveCount(0);
   const other = await page.context().newPage();
   await other.addInitScript("document.hasFocus = () => false");
   await other.goto("/workspace/marten/second");
   await send(other, "written from another tab");
   await other.close();
-  await expect(stories.locator(".unread-dot"), "the project's row says one of its threads has a new message").toBeVisible();
+  await expect(second.locator(".unread-dot"), "the thread's own row says it has a new message").toBeVisible();
+  await expect(stories.locator(".unread-dot")).toHaveCount(0);
+  await threads.getByRole("button", { name: "Collapse Stories threads" }).click();
+  await expect(rows()).toHaveText(["first", "third", "main"]);
+  await expect(stories.locator(".unread-dot"), "the folded project's row says one of its threads has a new message").toBeVisible();
   await expect(stories).toContainText("(unread messages)");
   await stories.click();
   await expect(page.getByRole("heading", { name: "Stories", level: 1 })).toBeVisible();
@@ -558,7 +562,7 @@ test("effort and model sit together in the message box, a change shows at once a
   await expect(picker).toBeHidden();
   const model = page.getByRole("button", { name: /^Chat model:/ });
   await expect(model).toContainText("fast-fixture");
-  await expect(page.getByText("ibis’s default now uses fast-fixture")).toBeVisible();
+  await expect(page.getByText("This thread now uses fast-fixture")).toBeVisible();
 
   await page.reload();
   await expect(page.getByText("Connected", { exact: true })).toBeVisible();
@@ -566,7 +570,7 @@ test("effort and model sit together in the message box, a change shows at once a
 
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page).toHaveURL(/#settings\/models$/);
-  await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "Usage & budgets" }).click();
+  await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "Usage & limits" }).click();
   await page.getByRole("button", { name: "Back to chat" }).click();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page).toHaveURL(/#settings\/usage$/);

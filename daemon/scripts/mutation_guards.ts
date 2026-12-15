@@ -103,7 +103,7 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/browser/markdown.tsx:markdownBlocks: …ion?.start.offset ?? Infinity) 「<= → <」 complete);",
   "src/browser/markdown.tsx:render: …on?.start.offset === undefined 「|| → &&」 node.position.end.offset === u…",
   "src/browser/markdown.tsx:textWithPictures: if (raw === undefined 「|| → &&」 !value.includes(\"![[\")) return…",
-  "src/browser/markdown.tsx:textWithPictures: …ned || !value.includes(\"![[\")) 「return value; → {}」",
+  "src/browser/markdown.tsx:textWithPictures: …ned || !value.includes(\"![[\")) 「return renderPlainSegment(value, key); → {}」",
   "src/browser/chat/models.tsx:<module>: let pendingAttempts = 「0 → 1」;",
   "src/browser/chat/models.tsx:useModelListing: …ersion, setVersion] = useState(「0 → 1」);",
   "src/browser/chat/models.tsx:useModelListing: …=> setVersion((value) => value 「+ → -」 1), []);",

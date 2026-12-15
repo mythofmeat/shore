@@ -5,7 +5,7 @@ test("the menu bar has macOS's own menus, with Shore's commands in them", async 
   const { app } = await launch();
   const menus = await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.items.map((item) => [item.label, item.submenu?.items.map((entry) => entry.label).filter((label) => label !== "")]));
   expect(menus?.map(([label]) => label)).toEqual(["Shore", "File", "Edit", "View", "Window"]);
-  expect(menus?.[0]?.[1]).toEqual(["About Shore", "Change Daemon Address…", "Services", "Hide Shore", "Hide Others", "Show All", "Quit Shore"]);
+  expect(menus?.[0]?.[1]).toEqual(["About Shore", "Settings…", "Change Server Address…", "Services", "Hide Shore", "Hide Others", "Show All", "Quit Shore"]);
   expect(menus?.[1]?.[1]).toEqual(["Close Window"]);
   expect(menus?.[3]?.[1]?.[0]).toBe("Reload");
 });

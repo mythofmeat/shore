@@ -27,7 +27,7 @@ test("a sign-in code from Settings › Devices signs in another browser once, an
   await signIn(page);
   await page.goto(`${new URL(page.url()).pathname}#settings/devices`);
   await expect(page.locator(".settings-page h1")).toHaveText("Devices");
-  const address = page.getByLabel("Daemon address for other device");
+  const address = page.getByLabel("Server address for other device");
   await expect(address).toHaveValue("");
   const show = page.getByRole("button", { name: "Generate sign-in code" });
   await expect(show).toBeDisabled();

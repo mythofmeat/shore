@@ -132,7 +132,7 @@ test("other characters' threads are listed under their names, the visit before f
 
 test("Another take from the palette opens its dialog in the chat, and isn't offered for a thread kept to read", async () => {
   const { navigate } = await import("../../src/browser/app/route.ts");
-  const { CONVERSATION_DIALOG_EVENT } = await import("../../src/browser/app/intents.ts");
+  const { CONVERSATION_DIALOG_EVENT, takeConversationDialog } = await import("../../src/browser/app/intents.ts");
   app.restores.push(() => { navigate({ view: "chat" }); });
   const heard: unknown[] = [];
   const hear = (event: Event) => { heard.push((event as CustomEvent).detail); };
@@ -144,6 +144,7 @@ test("Another take from the palette opens its dialog in the chat, and isn't offe
   await view.choose("Another take");
   await frame();
   expect([location.hash, heard, app.sent(since).filter((request) => request["type"] === "regen")]).toEqual(["", ["take"], []]);
+  expect(takeConversationDialog(["take"]), "with no chat on screen to open it, it waits for one").toBe("take");
   await view.unmount();
   const kept = await palette(await chrome({ threads: [{ ...HOME, archived: "2026-11-27T10:00:00Z" }, ...LAMPS] }));
   expect(kept.labels().filter((label) => label.includes("take"))).toEqual([]);
@@ -419,7 +420,7 @@ test("a search works while the settings keys can't be had: none are asked for un
 test("the palette opens thread and conversation dialogs, and characters, in the chat from wherever the user is", async () => {
   app.answer((request) => request["name"] === "switch_character" ? { character: "bo", changed: true } : undefined);
   const { navigate } = await import("../../src/browser/app/route.ts");
-  const { CONVERSATION_DIALOG_EVENT, THREAD_DIALOG_EVENT } = await import("../../src/browser/app/intents.ts");
+  const { CONVERSATION_DIALOG_EVENT, THREAD_DIALOG_EVENT, takeConversationDialog } = await import("../../src/browser/app/intents.ts");
   app.restores.push(() => { navigate({ view: "chat" }); });
   const heard: unknown[] = [];
   const listen = (name: string) => {
@@ -440,6 +441,7 @@ test("the palette opens thread and conversation dialogs, and characters, in the 
   expect(location.hash).toBe("");
   await frame();
   expect(heard.at(-1)).toEqual([CONVERSATION_DIALOG_EVENT, "compact"]);
+  expect(takeConversationDialog(["compact"]), "with no chat on screen to open it, it waits for one").toBe("compact");
 
   navigate({ view: "settings", page: "models" });
   const since = app.socket().sent.length;
