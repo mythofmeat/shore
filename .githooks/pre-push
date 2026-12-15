@@ -103,5 +103,9 @@ git merge -q --ff-only "$updated" >"$logs/merge" 2>&1 || leave "not updated: dev
 for package in daemon desktop; do
   [ ! -d "$package/node_modules" ] || (cd "$package" && bun install --frozen-lockfile) </dev/null >"$logs/install-$package" 2>&1 || say "run bun install in $package/: it failed, see $logs/install-$package"
 done
-say "updated and committed to dev as $(git rev-parse --short HEAD); it goes up with your next push"
+case ${2:-} in
+  http*) when="this push, though git status says dev is ahead until the next fetch" ;;
+  *) when="your next push" ;;
+esac
+say "updated and committed to dev as $(git rev-parse --short HEAD); it goes up with $when"
 exit 0
