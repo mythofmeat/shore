@@ -18,9 +18,9 @@
     "icons": "bun run scripts/icons.ts"
   },
   "devDependencies": {
-    "@playwright/test": "^1.63.0",
-    "@types/bun": "^1.4.2",
-    "electron": "^44.4.5",
+    "@playwright/test": "^1.66.0",
+    "@types/bun": "^1.4.5",
+    "electron": "^45.7.0",
     "typescript": "^7.0.2"
   },
   "trustedDependencies": []
