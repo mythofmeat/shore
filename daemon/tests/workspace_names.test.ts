@@ -100,6 +100,38 @@ test("the workspace's own git folder is not looked into", async () => {
   expect(await found(root, ".git")).toBe("tried as [[.git]]: no file or folder matches");
 });
 
+test("a git worktree inside the workspace offers neither its files nor itself, but a submodule and a nested clone do", async () => {
+  const root = await workspaceWith({
+    "photos/boat.png": transparentPng(2, 2),
+    "test/plan.txt": "plan",
+    ".worktrees/test/.git": "gitdir: /home/someone/workspace/.git/worktrees/test\n",
+    ".worktrees/test/photos/boat.png": transparentPng(2, 2),
+    ".worktrees/test/test/plan.txt": "plan",
+    "copy/.git": "gitdir: ../.git/worktrees/copy\n",
+    "copy/photos/boat.png": transparentPng(2, 2),
+    "bare/.git": "gitdir: ../.git/worktrees/bare\n",
+    "assets/.git": "gitdir: ../.git/modules/assets\n",
+    "assets/harbour.png": transparentPng(2, 2),
+    "clone/.git/config": "git",
+    "clone/island.png": transparentPng(2, 2),
+  });
+  const names = await workspaceNames(root);
+  expect(await embeddedPicture(texts, names, "boat.png", 5)).toBe(join(root, "photos/boat.png"));
+  expect(await embeddedPicture(texts, names, "boat", 5)).toBe(join(root, "photos/boat.png"));
+  expect(await linkedFile(texts, names, false, "photos/")).toBe(join(root, "photos"));
+  expect(await linkedFile(texts, names, false, "test/")).toBe(join(root, "test"));
+  expect(names.byFolder.has("copy")).toBe(false);
+  expect(names.byFolder.has("bare")).toBe(false);
+  expect(await embeddedPicture(texts, names, "harbour.png", 5)).toBe(join(root, "assets/harbour.png"));
+  expect(await embeddedPicture(texts, names, "island.png", 5)).toBe(join(root, "clone/island.png"));
+  expect(await listedWorkspaceFiles(root)).toEqual(["test/plan.txt"]);
+});
+
+test("a workspace that is itself a git worktree still offers its files", async () => {
+  const root = await workspaceWith({ ".git": "gitdir: /home/someone/repo/.git/worktrees/workspace\n", "notes.md": "notes" });
+  expect(await found(root, "notes")).toBe("[[notes]]");
+});
+
 test("looking at the workspace stops when asked to", async () => {
   const root = await workspaceWith(notes("one"));
   const controller = new AbortController();

@@ -1,4 +1,5 @@
-import { readdir } from "node:fs/promises";
+import type { Dirent } from "node:fs";
+import { readdir, readFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { openRegularFile } from "./file_access.ts";
 import { IMAGE_EXTENSIONS } from "./read_image.ts";
@@ -55,19 +56,31 @@ const isNote = (file: string) => file.endsWith(".md");
 
 const stem = (file: string) => file.slice(0, file.length - extname(file).length);
 
+const LINKED_WORKTREE = /^gitdir: .*\/worktrees\/[^/]+$/;
+
+async function isLinkedWorktree(folder: string, entries: readonly Dirent[]): Promise<boolean> {
+  return entries.some((entry) => entry.name === ".git")
+    && LINKED_WORKTREE.test((await readFile(join(folder, ".git"), "utf8").catch(() => "")).trim());
+}
+
 export async function workspaceNames(root: string, signal?: AbortSignal): Promise<WorkspaceNames> {
   const files: NamedFile[] = [];
   const subfolders: NamedFile[] = [];
-  const pending: string[][] = [[]];
-  for (let folders = pending.pop(); folders !== undefined; folders = pending.pop()) {
+  const pending: (NamedFile | undefined)[] = [undefined];
+  while (pending.length > 0) {
     signal?.throwIfAborted();
-    const entries = await readdir(join(root, ...folders), { withFileTypes: true }).catch(() => []);
+    const folder = pending.pop();
+    const folders = folder === undefined ? [] : [...folder.folders, folder.file];
+    const path = join(root, ...folders);
+    const entries = await readdir(path, { withFileTypes: true }).catch(() => []);
+    if (folder !== undefined) {
+      if (await isLinkedWorktree(path, entries)) continue;
+      subfolders.push(folder);
+    }
     for (const entry of entries) {
       const named = { path: [...folders, entry.name].join("/"), folders, file: entry.name };
       if (entry.isDirectory()) {
-        if (entry.name === ".git") continue;
-        subfolders.push(named);
-        pending.push([...folders, entry.name]);
+        if (entry.name !== ".git") pending.push(named);
       } else if (entry.isFile() && !(isNote(entry.name) && named.path.split("/").some((part) => part.startsWith(".")))) {
         files.push(named);
       }
