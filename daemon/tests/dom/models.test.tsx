@@ -139,6 +139,29 @@ test("the chip opens the picker when clicked or asked for by name, defaulting to
   expect(scopes()).toEqual([["This thread", "false"], ["ada’s default", "true"]]);
 });
 
+test("the picker asked for from the palette opens once, at once or when the chip is next shown, and not again in the next thread", async () => {
+  serve({ list_models: () => listing("anthropic:opus") });
+  const { openConversationDialog } = await import("../../src/browser/app/intents.ts");
+  const view = await chip(await chrome());
+  await acting(() => { openConversationDialog("model", true); });
+  await settle();
+  expect(dialogs()).toEqual(["Choose a model"]);
+  await click(button(document.body, "Close"));
+  await view.unmount();
+  const next = await chip(await chrome({ thread: "side" }));
+  expect(dialogs()).toEqual([]);
+  await next.unmount();
+
+  openConversationDialog("model", true);
+  const later = await chip(await chrome());
+  await settle();
+  expect(dialogs()).toEqual(["Choose a model"]);
+  await click(button(document.body, "Close"));
+  await later.unmount();
+  await chip(await chrome());
+  expect(dialogs()).toEqual([]);
+});
+
 test("a model chosen from the chip shows as saving until it is saved, then the threads and models are fetched again and the chip names what the daemon now uses", async () => {
   const toasts = await toastSpy();
   let active = "anthropic:opus";

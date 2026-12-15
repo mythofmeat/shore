@@ -60,7 +60,7 @@ export function ModelChip({ state }: { state: ChromeSnapshot }) {
   const pending = usePendingModel(state);
   useEffect(() => {
     if (takeConversationDialog(["model"]) === "model") setPicking(true);
-    const open = (event: Event) => { if ((event as CustomEvent<string>).detail === "model") { takeConversationDialog(["model"]); setPicking(true); } };
+    const open = (event: Event) => { if ((event as CustomEvent<string>).detail === "model") { event.preventDefault(); setPicking(true); } };
     addEventListener(CONVERSATION_DIALOG_EVENT, open);
     return () => removeEventListener(CONVERSATION_DIALOG_EVENT, open);
   }, []);
