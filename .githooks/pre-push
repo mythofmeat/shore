@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+files=(daemon/.bun-version daemon/package.json daemon/bun.lock desktop/package.json desktop/bun.lock)
+state=${XDG_CACHE_HOME:-$HOME/.cache}/shore-deps
+tree=$state/checkout
+logs=$state/logs
+
+say() { printf 'deps: %s\n' "$*" >&2; }
+leave() { say "$@"; exit 0; }
+
+zero=0000000000000000000000000000000000000000
+pushed=""
+while read -r _ local_sha remote_ref remote_sha; do
+  [ "$remote_ref" = refs/heads/dev ] && [ "$local_sha" != "$zero" ] && pushed=$local_sha && remote=$remote_sha
+done
+[ -n "$pushed" ] || exit 0
+
+root=$(git rev-parse --show-toplevel) || exit 0
+while read -r name; do unset "$name"; done < <(git rev-parse --local-env-vars)
+cd "$root" || exit 0
+
+git merge-base --is-ancestor "$remote" "$pushed" 2>/dev/null || exit 0
+[ "$(git symbolic-ref -q HEAD)" = refs/heads/dev ] && [ "$(git rev-parse HEAD)" = "$pushed" ] || exit 0
+[ -z "$(git status --porcelain -- "${files[@]}")" ] || leave "not updated: package.json, bun.lock or .bun-version has uncommitted changes"
+
+mkdir -p "$logs" || exit 0
+exec 9>"$state/lock"
+flock -n 9 || leave "not updated: another push is updating them"
+
+if [ -e "$tree/.git" ]; then
+  git -C "$tree" reset -q --hard && git -C "$tree" checkout -q --detach "$pushed"
+else
+  git worktree add -q --force --detach "$tree" "$pushed"
+fi >"$logs/checkout" 2>&1 || leave "not updated: no checkout to test in, see $logs/checkout"
+
+in_dir() { (cd "$tree/$1" && shift && "$@") </dev/null 9>&-; }
+check() {
+  local name=$1
+  shift
+  in_dir "$@" >"$logs/$name" 2>&1 || echo "$name" >>"$state/failing"
+}
+check_twice() {
+  local name=$1
+  shift
+  in_dir "$@" >"$logs/$name" 2>&1 || check "$name" "$@"
+}
+
+settle() {
+  local before
+  for _ in 1 2 3; do
+    before=$(sha256sum package.json bun.lock)
+    timeout 120 bun update --latest || return 1
+    [ "$(sha256sum package.json bun.lock)" != "$before" ] || return 0
+  done
+}
+updating=()
+for package in daemon desktop; do
+  in_dir "$package" settle >"$logs/update-$package" 2>&1 &
+  updating+=($!)
+done
+for pid in "${updating[@]}"; do
+  wait "$pid" || leave "not updated: bun update failed, see $logs/update-daemon and $logs/update-desktop"
+done
+bun=$(bun --version)
+pinned=$(<"$tree/daemon/.bun-version")
+[ "$(printf '%s\n' "$pinned" "$bun" | sort -V | tail -n 1)" = "$pinned" ] || echo "$bun" >"$tree/daemon/.bun-version"
+
+git -C "$tree" diff --quiet -- "${files[@]}" && exit 0
+changes=$(git -C "$tree" diff -U0 -- '*package.json' daemon/.bun-version | sed -nE 's/^\+ +"([^"]+)": "([^"]+)",?$/\1 \2/p; s/^\+([0-9][0-9.]*)$/bun \1/p' | sort -u)
+changes=${changes:-"packages the direct ones depend on"}
+digest=$(cd "$tree" && sha256sum "${files[@]}" | sha256sum | cut -d' ' -f1)
+if [ -n "$(find "$state/failed-$digest" -mmin -240 2>/dev/null)" ]; then
+  leave "still not updated: $(tr '\n' ' ' <"$state/failed-$digest")failed with these versions, see $logs"
+fi
+
+say "testing an update before this push:"
+printf '%s\n' "$changes" | sed 's/^/  /' >&2
+rm -f "$state"/failing "$state"/failed-*
+check generate daemon bun run generate
+if [ ! -e "$state/failing" ]; then
+  check typecheck daemon bun run typecheck &
+  check lint daemon bun run lint &
+  check build daemon bun run build:shore &
+  for shard in 1 2 3; do check_twice "test-$shard" daemon bun test --shard="$shard/3" & done
+  check desktop-typecheck desktop bun run typecheck &
+  check desktop-test desktop bun test &
+  check desktop-build desktop bun run build &
+  wait
+fi
+if [ -e "$state/failing" ]; then
+  sort "$state/failing" >"$state/failed-$digest"
+  while read -r name; do
+    say "$name failed, $logs/$name ends:"
+    grep -E '^\(fail\)|error' "$logs/$name" | tail -n 10 | sed 's/^/  /' >&2
+  done <"$state/failed-$digest"
+  leave "not updated; your push goes ahead without it. The next try is in 4 hours, or when a version changes."
+fi
+
+git -C "$tree" commit -q --no-verify -m "chore(deps): update" -m "$changes" -- "${files[@]}" >"$logs/commit" 2>&1 || leave "not updated: the commit failed, see $logs/commit"
+updated=$(git -C "$tree" rev-parse HEAD)
+git merge -q --ff-only "$updated" >"$logs/merge" 2>&1 || leave "not updated: dev or its files changed during the tests, see $logs/merge"
+for package in daemon desktop; do
+  [ ! -d "$package/node_modules" ] || (cd "$package" && bun install --frozen-lockfile) </dev/null >"$logs/install-$package" 2>&1 || say "run bun install in $package/: it failed, see $logs/install-$package"
+done
+say "updated and committed to dev as $(git rev-parse --short HEAD); it goes up with your next push"
+exit 0
