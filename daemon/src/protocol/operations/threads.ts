@@ -8,6 +8,12 @@ export type EmptyOperationArgs = Static<typeof EmptyOperationArgs>;
 export const NamedOperationArgs = Type.Object({ name: Type.String() }, { additionalProperties: false });
 export type NamedOperationArgs = Static<typeof NamedOperationArgs>;
 
+export const ArchiveThreadArgs = Type.Object({
+  name: Type.String(),
+  exclude: Type.Optional(Nullable(Type.Boolean())),
+}, { additionalProperties: false });
+export type ArchiveThreadArgs = Static<typeof ArchiveThreadArgs>;
+
 export const CharacterInfoArgs = Type.Object({ name: Type.Optional(Nullable(Type.String())) }, { additionalProperties: false });
 export type CharacterInfoArgs = Static<typeof CharacterInfoArgs>;
 

@@ -190,8 +190,9 @@ export async function newThread(ctx: ThreadContext, args: Args): Promise<ThreadL
 
 export async function archiveThread(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
   const id = requiredId(args);
+  const exclude = args["exclude"] === true;
   try {
-    const index = await ctx.registry.archiveThread(ctx.character, id, undefined, ctx.signal);
+    const index = await ctx.registry.archiveThread(ctx.character, id, exclude ? { exclude: true } : undefined, ctx.signal);
     return listing(ctx.current === id ? { ...ctx, current: ctx.registry.latestThread(ctx.character) } : ctx, index);
   } catch (e) {
     throw threadCommandError(e);

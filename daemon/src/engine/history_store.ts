@@ -575,6 +575,13 @@ export class HistoryStore {
     ).run(character, idx, excluded).changes > 0;
   }
 
+  setAllExcluded(character: string, excluded: boolean): number {
+    return this.#db.query(
+      `UPDATE history_segments SET excluded = ?2
+       WHERE character = ?1 AND committed = 1 AND excluded != ?2`,
+    ).run(character, excluded ? 1 : 0).changes;
+  }
+
   recordThreadFork(character: string, record: ThreadForkRecord): void {
     this.#db
       .query(

@@ -65,6 +65,29 @@ test("archiving a thread says that Shore switches to the most recently active of
   expect([commands(since), toasts(), here.closed()]).toEqual([[["archive_thread", { name: "side" }], ["list_threads", {}]], ["Archived “By the lamp”"], 1]);
 });
 
+test("archiving a thread can also exclude it from character search, changing the wording, button, command args and toast", async () => {
+  const toasts = await toastSpy();
+  app.answer((request) => request["name"] === "archive_thread" ? LISTING : undefined);
+  const view = await threadDialog("archive", "side", await chrome());
+  expect([ask()?.checked, submit()?.textContent]).toEqual([false, "Archive"]);
+  await click(ask());
+  expect([ask()?.checked, submit()?.textContent, view.text()]).toEqual([
+    true,
+    "Archive and exclude",
+    "This thread will move to Archived. ada will no longer see it in its overview, and its segments will be excluded from search.",
+  ]);
+  const since = app.socket().sent.length;
+  const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  await acting(() => { ask()?.dispatchEvent(enter); });
+  await settle();
+  expect([enter.defaultPrevented, commands(since), toasts(), view.closed()]).toEqual([
+    true,
+    [["archive_thread", { name: "side", exclude: true }], ["list_threads", {}]],
+    ["Archived “By the lamp” and excluded from search"],
+    1,
+  ]);
+});
+
 test("renaming a thread starts from the name it shows, sends the new label, or none when emptied, and the sidebar takes the list that comes back", async () => {
   const back = { ...LISTING, threads: [HOME, { ...SIDE, label: "The lamp" }] };
   app.answer((request) => request["name"] === "thread_label" ? back : undefined);

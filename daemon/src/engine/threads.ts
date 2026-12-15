@@ -1,6 +1,7 @@
 import { withConversation } from "./lifecycle.ts";
 import { conversationLinesAfter, conversationMark, conversationOf, forgetThreadState, readConversation, type ConversationMark } from "../storage/conversations.ts";
 import { readDocument, writeDocument } from "../storage/documents.ts";
+import { existsSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -683,6 +684,7 @@ export async function threadChatChoice(
 export interface ArchiveThreadOptions {
   now?: () => string;
   newId?: () => string;
+  exclude?: boolean;
 }
 
 export async function archiveThread(
@@ -701,20 +703,33 @@ export async function archiveThread(
 
     const dir = threadDataDir(data, character, id);
     const active = readConversation(conversationOf(data, character, id)) ?? "";
+    const exclude = options.exclude === true;
+    const dbPath = join(data, HISTORY_DB_FILE);
+    const key = archiveKey(character, id);
 
     if (active.trim() !== "") {
       await archiveAndRetain(
         dir,
         {
-          dbPath: join(data, HISTORY_DB_FILE),
-          archiveKey: archiveKey(character, id),
+          dbPath,
+          archiveKey: key,
         },
         0,
         active,
         now,
         options.newId ?? (() => crypto.randomUUID()),
         `thread-archive-${crypto.randomUUID()}`,
+        exclude ? { excluded: true } : {},
       );
+    }
+
+    if (exclude && existsSync(dbPath)) {
+      const store = HistoryStore.open(dbPath);
+      try {
+        store.setAllExcluded(key, true);
+      } finally {
+        store.close();
+      }
     }
 
     await rm(dir, { recursive: true, force: true });

@@ -116,6 +116,27 @@ test("an archived thread is kept to read: the character finds it marked archived
   });
 });
 
+test("archiving a thread with exclude hides its compacted and active turns from chat logs and keeps them excluded after unarchiving", async () => {
+  await withCharacter(async ({ runtime, data, say, command }) => {
+    await runtime.registry.createThread("ada", "garden", { label: "Beans" });
+    await say("first sowing", "garden");
+    await compactByHand(runtime, "garden");
+    await say("second sowing", "garden");
+    await say("hello on main");
+    expect((await chatLogRows<{ text: string }>(data, "ada", "SELECT text FROM messages WHERE thread = 'garden' AND speaker = 'user' ORDER BY id")).map((row) => row.text)).toEqual(["first sowing", "second sowing"]);
+
+    expect(await command("archive_thread", { name: "garden", exclude: true })).toMatchObject({ type: "command_output" });
+    expect(await chatLogRows(data, "ada", "SELECT text FROM messages WHERE thread = 'garden'")).toEqual([]);
+    expect(await chatLogRows(data, "ada", "SELECT number FROM conversations WHERE thread = 'garden'")).toEqual([]);
+    expect((await chatLogRows<{ text: string }>(data, "ada", "SELECT text FROM messages WHERE thread = 'main' AND speaker = 'user'")).map((row) => row.text)).toEqual(["hello on main"]);
+
+    expect(await command("unarchive_thread", { name: "garden" })).toMatchObject({ type: "command_output" });
+    expect(await chatLogRows(data, "ada", "SELECT text FROM messages WHERE thread = 'garden'")).toEqual([]);
+    await say("fresh start", "garden");
+    expect((await chatLogRows<{ text: string }>(data, "ada", "SELECT text FROM messages WHERE thread = 'garden' AND speaker = 'user'")).map((row) => row.text)).toEqual(["fresh start"]);
+  }, keepNothing);
+});
+
 
 test("coming back to a thread, the note on where the user was counts messages in the others after this one's last and up to now, passes over a thread they never wrote in, and at a tie names the thread made first", async () => {
   await withCharacter(async ({ runtime, say, thread }) => {

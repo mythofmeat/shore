@@ -103,13 +103,22 @@ function ForkDialog({ thread, taken, close }: { thread: ThreadView; taken: reado
 
 function ArchiveDialog({ state, thread, close }: { state: ChromeSnapshot; thread: ThreadView; close: () => void }) {
   const { busy, error, run } = useSubmit(close);
+  const [exclude, setExclude] = useState(false);
   const label = threadLabel(thread);
-  return <Form title={`Archive “${label}”?`} close={close} busy={busy} error={error} action="Archive" danger submit={() => run(async () => {
-    await workspace.actions.run("archive_thread", { name: thread.id });
+  const character = state.character ?? "The character";
+  return <Form title={`Archive “${label}”?`} close={close} busy={busy} error={error} action={exclude ? "Archive and exclude" : "Archive"} danger submit={() => run(async () => {
+    await workspace.actions.run("archive_thread", exclude ? { name: thread.id, exclude: true } : { name: thread.id });
     await workspace.refreshThreads();
-    return `Archived “${label}”`;
+    return exclude ? `Archived “${label}” and excluded from search` : `Archived “${label}”`;
   })}>
-    <p className="form-text">{thread.id === state.thread ? "This thread will move to Archived and Shore will switch to your most recently active thread." : "This thread will move to Archived."} {state.character ?? "The character"} will no longer see it in its overview, though its messages remain searchable.</p>
+    <p className="form-text">
+      {thread.id === state.thread ? "This thread will move to Archived and Shore will switch to your most recently active thread." : "This thread will move to Archived."}{" "}
+      {exclude
+        ? `${character} will no longer see it in its overview, and its segments will be excluded from search.`
+        : `${character} will no longer see it in its overview, though its messages remain searchable.`}
+    </p>
+    <label className="check"><input type="checkbox" checked={exclude} onChange={(event) => setExclude(event.target.checked)}
+      onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />Exclude from character search</label>
   </Form>;
 }
 

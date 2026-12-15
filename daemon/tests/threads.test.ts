@@ -861,4 +861,58 @@ describe("archiving a thread", () => {
     const back = await unarchiveThread(data, "ada", "side", now);
     expect(back.threads.map((thread) => [thread.id, thread.project, thread.pinned, thread.archived])).toEqual([["main", undefined, undefined, undefined], ["side", "stories", undefined, undefined]]);
   });
+
+  test("archiving with exclude marks newly archived and prior segments excluded, leaves other threads alone, and keeps them excluded on unarchive", async () => {
+    const data = join(mkdtempSync(testTmp("shore-thread-archive-exclude-")), "data");
+    const dbPath = join(data, HISTORY_DB_FILE);
+    const turn = (id: string, text: string, minute: number) => JSON.stringify({
+      msg_id: id, role: "user", content: text, images: [], content_blocks: [{ type: "text", text }], timestamp: `2026-11-03T00:0${String(minute)}:00.000Z`,
+    });
+    await createThread(data, "ada", "side", now);
+    await createThread(data, "ada", "other", now);
+    await archiveAndRetain(threadDataDir(data, "ada", "side"), { dbPath, archiveKey: archiveKey("ada", "side") }, 0, `${turn("m1", "earlier", 1)}\n`, () => now);
+    await archiveAndRetain(threadDataDir(data, "ada", "other"), { dbPath, archiveKey: archiveKey("ada", "other") }, 0, `${turn("o1", "keep me", 1)}\n`, () => now);
+    writeConversation(conversationOf(data, "ada", "side"), `${turn("m2", "later", 2)}\n`);
+
+    await archiveThread(data, "ada", "side", { now: () => now, exclude: true });
+
+    const segmentsOf = (thread: string) => {
+      const store = HistoryStore.open(dbPath);
+      try {
+        return store.entries(archiveKey("ada", thread)).map((entry) => [entry.idx, entry.excluded === true]);
+      } finally {
+        store.close();
+      }
+    };
+    expect(segmentsOf("side")).toEqual([[0, true], [1, true]]);
+    expect(segmentsOf("other")).toEqual([[0, false]]);
+
+    await unarchiveThread(data, "ada", "side", now);
+    expect(segmentsOf("side")).toEqual([[0, true], [1, true]]);
+  });
+
+  test("archiving an empty thread with exclude excludes its prior segments and leaves a thread with none empty", async () => {
+    const fresh = join(mkdtempSync(testTmp("shore-thread-archive-empty-fresh-")), "data");
+    await createThread(fresh, "ada", "empty", now);
+    await archiveThread(fresh, "ada", "empty", { now: () => now, exclude: true });
+    const freshStore = HistoryStore.open(join(fresh, HISTORY_DB_FILE));
+    try {
+      expect(freshStore.entries(archiveKey("ada", "empty"))).toEqual([]);
+    } finally {
+      freshStore.close();
+    }
+
+    const withPrior = join(mkdtempSync(testTmp("shore-thread-archive-empty-prior-")), "data");
+    const dbPath = join(withPrior, HISTORY_DB_FILE);
+    await createThread(withPrior, "ada", "side", now);
+    const line = JSON.stringify({ msg_id: "m1", role: "user", content: "old", images: [], content_blocks: [{ type: "text", text: "old" }], timestamp: now });
+    await archiveAndRetain(threadDataDir(withPrior, "ada", "side"), { dbPath, archiveKey: archiveKey("ada", "side") }, 0, `${line}\n`, () => now);
+    await archiveThread(withPrior, "ada", "side", { now: () => now, exclude: true });
+    const store = HistoryStore.open(dbPath);
+    try {
+      expect(store.entries(archiveKey("ada", "side")).map((entry) => [entry.idx, entry.excluded === true])).toEqual([[0, true]]);
+    } finally {
+      store.close();
+    }
+  });
 });

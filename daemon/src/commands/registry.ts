@@ -503,10 +503,15 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   }, async (context, args) => newThread(await threadListingContext(context.deps, engineOf(context), context.session), args)),
   archive_thread: register("archive_thread", {
     ...threadPresentation, label: "Archive thread", effects: ["history_write"], confirmation: "archive",
-    fields: { name: threadName },
+    fields: {
+      name: threadName,
+      exclude: { label: "Exclude from search", hint: "Exclude all segments of this thread from character search" },
+    },
   }, async (context, args) => {
     const engine = engineOf(context);
-    const result = await archiveThread(await threadListingContext(context.deps, engine, context.session), args);
+    const run = async () => await archiveThread(await threadListingContext(context.deps, engine, context.session), args);
+    const indexPath = context.deps.historyIndex?.progressFor?.(engine.characterName)?.indexPath;
+    const result = indexPath === undefined ? await run() : await withHistoryIndexLock(indexPath, run);
     context.deps.historyIndex?.noteMutation?.(engine.characterName);
     return result;
   }),

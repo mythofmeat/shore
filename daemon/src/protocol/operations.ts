@@ -16,7 +16,7 @@ import { ToolAccessResult } from "./operations/tool_access.ts";
 import { TextListing } from "./operations/texts.ts";
 import { ProviderArgs, ProviderModelsArgs, ProviderStatus, ProviderListing, ProviderPresetListing, AddProviderArgs, UpdateProviderArgs, ProviderChanged, ProviderRemoved, AddCredentialArgs, UpdateCredentialArgs, CredentialArgs, OrderCredentialsArgs, SelectCredentialArgs, SetCredentialLimitArgs, StartSignInArgs, SignInStarted, FinishSignInArgs, SignInCancelled, CredentialTested, ProviderModelListing, ProviderRefreshed, ProvidersRefreshed } from "./operations/providers.ts";
 import { ConversationLogArgs, HistoryPageArgs, GetMessageArgs, EditMessageArgs, DeleteMessagesArgs, PurgeArgs, Purged, ListAlternativesArgs, SelectAlternativeArgs, InjectSystemArgs, ConversationPage, MessageEdited, MessagesDeleted, AlternativeListing, AlternativeSelected, MarkArgs, UnmarkArgs, ListMarksArgs, MarkListing, MarkChanged, MarkReportArgs, MarkReport, SystemInjected } from "./operations/messages.ts";
-import { EmptyOperationArgs, NamedOperationArgs, CharacterInfoArgs, CreateThreadArgs, SwitchCharacterArgs, SwitchThreadArgs, ThreadLabelArgs, WorkspaceFileListing, ThreadPromptView, AllThreads, ThreadContextUse, ThreadPinArgs, ThreadProjectArgs, ThreadModelArgs, ThreadEffortArgs, MarkThreadReadArgs, MarkThreadUnreadArgs, ForkThreadArgs, CharacterListing, CharacterCreated, CharacterDetails, CharacterSelection, ThreadSelection, ThreadUnread, ThreadListing, ThreadForkResult } from "./operations/threads.ts";
+import { EmptyOperationArgs, NamedOperationArgs, ArchiveThreadArgs, CharacterInfoArgs, CreateThreadArgs, SwitchCharacterArgs, SwitchThreadArgs, ThreadLabelArgs, WorkspaceFileListing, ThreadPromptView, AllThreads, ThreadContextUse, ThreadPinArgs, ThreadProjectArgs, ThreadModelArgs, ThreadEffortArgs, MarkThreadReadArgs, MarkThreadUnreadArgs, ForkThreadArgs, CharacterListing, CharacterCreated, CharacterDetails, CharacterSelection, ThreadSelection, ThreadUnread, ThreadListing, ThreadForkResult } from "./operations/threads.ts";
 
 export * from "./operations/catalogue.ts";
 export * from "./operations/archives.ts";
@@ -109,7 +109,7 @@ export const operationContracts = {
   workspace_files: { input: EmptyOperationArgs, output: WorkspaceFileListing },
   switch_thread: { input: SwitchThreadArgs, output: ThreadSelection },
   create_thread: { input: CreateThreadArgs, output: ThreadListing },
-  archive_thread: { input: NamedOperationArgs, output: ThreadListing },
+  archive_thread: { input: ArchiveThreadArgs, output: ThreadListing },
   unarchive_thread: { input: NamedOperationArgs, output: ThreadListing },
   fork_thread: { input: ForkThreadArgs, output: ThreadForkResult },
   thread_label: { input: ThreadLabelArgs, output: ThreadListing },
