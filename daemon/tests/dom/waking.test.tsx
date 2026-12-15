@@ -60,7 +60,7 @@ async function sleepAndWake(socket: FakeSocket, wake: number): Promise<FakeSocke
   expect(socket.sent.slice(asleep), `wake ${String(wake)}`).toEqual([]);
   await acting(() => { socket.fire("close", { code: 1006, reason: "" }); });
   const next = await opened(sockets);
-  expect(next.sent.some((request) => request["name"] === "list_alarms"), "the alarms are asked for again once connected").toBe(true);
+  expect(next.sent.some((request) => request["name"] === "list_reminders"), "the reminders are asked for again once connected").toBe(true);
   return next;
 }
 

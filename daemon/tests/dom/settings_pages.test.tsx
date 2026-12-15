@@ -150,7 +150,7 @@ describe("the settings screen", () => {
     expect(dialog?.querySelector("h2")?.textContent).toBe("Glossary");
     expect([...dialog?.querySelectorAll(".kv-row") ?? []].map((row) => [row.querySelector("dt")?.textContent, row.querySelector("dd")?.textContent])).toEqual([
       ["Compact, segment", "Compacting moves older turns out of active context into a segment. Segments remain viewable and searchable by the character."],
-      ["Wake", "An autonomous turn initiated by the character on a schedule or alarm without a user message."],
+      ["Wake", "An autonomous turn initiated by the character on a schedule or reminder without a user message."],
       ["Dormant", "Idle state after consecutive wakes without user activity; autonomous wakes pause until you send a message."],
       ["Prompt files", "Workspace files and command outputs pinned into a thread’s system prompt."],
     ]);

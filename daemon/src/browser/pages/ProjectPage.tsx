@@ -10,7 +10,7 @@ import { FolderField } from "../sidebar/folders.tsx";
 import { folderNames, projectThreads, threadLabel } from "../sidebar/order.ts";
 import { useNow } from "../sidebar/row_time.ts";
 import { Icon } from "../ui/icons.tsx";
-import { AlarmRow } from "./ActivityPage.tsx";
+import { ReminderRow } from "./ActivityPage.tsx";
 import { openThreadNamed, Page, PageTitle, Section, shortDay, type Frame } from "./Page.tsx";
 import type { ChromeSnapshot } from "../workspace.ts";
 
@@ -78,7 +78,7 @@ export function ProjectPage({ frame, id }: { frame: Frame; id: string }) {
   if (project === undefined) return <Page frame={frame} label="Project" crumbs={[{ label: "Project" }]}><p className="pg-none">{state.projects.length === 0 ? "Loading…" : "Project not found."}</p></Page>;
   const archived = project.archived !== undefined;
   const threads = projectThreads(state.threads, project.id);
-  const alarms = state.alarms.filter((alarm) => alarm.project === project.id);
+  const reminders = state.reminders.filter((reminder) => reminder.project === project.id);
   const archive = (on: boolean) => void run(async () => {
     workspace.noteProjects((await workspace.actions.run("edit_project", { id: project.id, archived: on })).projects);
     return on ? `Archived ${project.name}` : `Unarchived ${project.name}`;
@@ -97,9 +97,9 @@ export function ProjectPage({ frame, id }: { frame: Frame; id: string }) {
             </button></li>)}
           </ul>}
         </Section>
-        <Section title="Alarms">
-          {alarms.length === 0 ? <p className="pg-card pg-empty">No alarms scheduled for this project.</p>
-            : <ul className="pg-card pg-rows" aria-label="Alarms">{alarms.map((alarm) => <AlarmRow key={alarm.id} alarm={alarm} state={state} ready={ready} now={now} />)}</ul>}
+        <Section title="Reminders">
+          {reminders.length === 0 ? <p className="pg-card pg-empty">No reminders scheduled for this project.</p>
+            : <ul className="pg-card pg-rows" aria-label="Reminders">{reminders.map((reminder) => <ReminderRow key={reminder.id} reminder={reminder} state={state} ready={ready} now={now} />)}</ul>}
         </Section>
       </div>
       <div>

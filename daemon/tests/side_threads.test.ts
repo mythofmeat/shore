@@ -110,7 +110,7 @@ describe("a thread's name and quiet", () => {
 
   test("a wake's thread is quiet until it is noticed, once", async () => {
     const data = (await setup()).dirs.data;
-    await createThread(data, "frank", "sky", NOW, { created_by: "character", wake: { alarm: 1, note: "Look at the sky", at: NOW, set: NOW } });
+    await createThread(data, "frank", "sky", NOW, { created_by: "character", wake: { reminder: 1, note: "Look at the sky", at: NOW, set: NOW } });
     expect((await stored(data, "sky"))?.quiet).toBe(true);
     expect(await noticeThread(data, "frank", "main", NOW)).toBeUndefined();
     expect((await noticeThread(data, "frank", "sky", NOW))?.threads.find((each) => each.id === "sky")?.quiet).toBeUndefined();

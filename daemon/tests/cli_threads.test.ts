@@ -125,8 +125,8 @@ describe("changing a thread", () => {
 });
 
 describe("thread listings", () => {
-  test("a thread list shows each thread's facts and its label, or the first line of the note of the alarm that woke it", () => {
-    const woke = { alarm: 3, note: "Trim the lamp.\nAnd the wick.", at: "2026-11-01T09:00:00Z", set: "2026-10-31T09:00:00Z" };
+  test("a thread list shows each thread's facts and its label, or the first line of the note of the reminder that woke it", () => {
+    const woke = { reminder: 3, note: "Trim the lamp.\nAnd the wick.", at: "2026-11-01T09:00:00Z", set: "2026-10-31T09:00:00Z" };
     const lines = shown(threadList(PLAIN, {
       character: "ada", current: "main",
       threads: [
@@ -140,8 +140,8 @@ describe("thread listings", () => {
       "── threads · ada",
       "* main daily",
       "side pinned · in garden · 2 new",
-      "lamp alarm 3, quiet Trim the lamp.",
-      "wick alarm 3 The wick",
+      "lamp reminder 3, quiet Trim the lamp.",
+      "wick reminder 3 The wick",
       "",
     ]);
   });
@@ -174,7 +174,7 @@ describe("thread listings", () => {
     expect(threadFacts(thread("a", { turns: 7 }))).toBe("7 turns");
     expect(threadFacts(thread("a", { chat_model: "anthropic:opus", forked_from: { fork_id: "f", source: "main", created_at: "x", turns: 2 } }))).toBe("anthropic:opus · forked from main");
     expect(threadFacts(thread("a", { chat_model: "", project: "", forked_from: { fork_id: "f", source: "", created_at: "x", turns: 2 } }))).toBe("");
-    const woke = (note: string) => ({ alarm: 1, note, at: "x" });
+    const woke = (note: string) => ({ reminder: 1, note, at: "x" });
     expect(threadNote({ label: "L" })).toBe("L");
     expect(threadNote({})).toBe("");
     expect(threadNote({ label: "", wake: woke("Trim.\nMore.") })).toBe("Trim.");

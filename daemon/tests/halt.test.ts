@@ -92,7 +92,7 @@ test("Shore that comes up stopped says so in its log, and one that comes up runn
     expect(warned.mock.calls).toEqual([]);
     writeDocument(join(dir, HALT_STATE), JSON.stringify({ since: AT }));
     Halt.load(dir);
-    expect(warned.mock.calls).toEqual([[`shore: STOPPED since ${AT}; no model calls or alarms until it is resumed`]]);
+    expect(warned.mock.calls).toEqual([[`shore: STOPPED since ${AT}; no model calls or reminders until it is resumed`]]);
   } finally {
     warned.mockRestore();
   }

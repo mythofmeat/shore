@@ -629,11 +629,11 @@ describe("a reply's turn", () => {
     const run = await runTurn({
       history: [], regen: false, thread: "ring", events: answered, sideThreads: ["ring", "garden"],
       tools: ["bash"],
-      toolRound: [{ type: "tool_use", id: "tool_hand", name: "bash", input: { command: "shore self alarm list" } }],
+      toolRound: [{ type: "tool_use", id: "tool_hand", name: "bash", input: { command: "shore self reminder list" } }],
       adjust: (generation) => {
         generation.tools = (_character, turn) => {
           handed.push(turn.thread);
-          return { self: (_name, thread) => { from.push(thread); return { alarms: () => [] } as unknown as SelfActions; } };
+          return { self: (_name, thread) => { from.push(thread); return { reminders: () => [] } as unknown as SelfActions; } };
         };
       },
     });

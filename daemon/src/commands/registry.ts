@@ -25,7 +25,7 @@ import { required } from "../util/required.ts";
 import { allThreads, archiveThread, forkThread, listThreads, markRead, markUnread, newThread, switchThread, unarchiveThread, threadLabel, threadModel, threadEffort, threadPin, threadProject } from "./threads.ts";
 import { threadModelOf } from "../engine/threads.ts";
 import { readProjects } from "../engine/projects.ts";
-import { cancelAlarm, createProject, editProject, listAlarms, listProjects, renameProjectFolder, type ProjectsContext } from "./projects.ts";
+import { cancelReminder, createProject, editReminder, editProject, listReminders, listProjects, renameProjectFolder, type ProjectsContext } from "./projects.ts";
 import { archiveWithSignal, threadContext, threadListingContext } from "./thread_context.ts";
 import { contextUse, refreshThreadPrompt, threadPrompt, type ThreadPromptContext } from "./thread_prompt.ts";
 import { alt, deleteMessages, edit, get, historyPage, injectSystem, listAlternatives, log } from "./conversation.ts";
@@ -161,7 +161,7 @@ const characterPresentation = {
 const diagnosticPresentation = { category: "Diagnostics", scope: "character", prerequisites: [], effects: ["read"], confirmation: "none" } as const;
 const diagnosticCount = { label: "Recent entries", hint: "Zero returns an empty list; omit for the command's default" } as const;
 const storedDiagnosticCount = { ...diagnosticCount, hint: "Zero returns all stored entries; omit for the command's default" } as const;
-const alarmPresentation = { category: "Alarms", scope: "character", prerequisites: ["threads"], effects: ["read"], confirmation: "none" } as const;
+const reminderPresentation = { category: "Reminders", scope: "character", prerequisites: ["threads"], effects: ["read"], confirmation: "none" } as const;
 const modelPresentation = { category: "Models", scope: "optional_character", prerequisites: [], effects: ["read"], confirmation: "none" } as const;
 const modelTargetFields = {
   name: { label: "Model", choices: "models", hint: "Omit for the active model; do not combine with role selectors" },
@@ -291,12 +291,20 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     diff: { label: "Compare calls", hint: "Compare the chosen call with its previous call or an explicit comparison ID" },
     against: { label: "Compare against call ID" }, wire: { label: "Include full HTTP bodies", hint: "Inspect captured request/response bodies and redacted headers" },
   } }, (context, args) => callLog({ characterName: engineOf(context).characterName, callStore: context.deps.callStore }, args)),
-  list_alarms: register("list_alarms", { ...alarmPresentation, label: "List alarms", fields: {} },
-    (context) => listAlarms(projectsContext(context))),
-  cancel_alarm: register("cancel_alarm", { ...alarmPresentation, label: "Cancel alarm", effects: ["runtime_write"], fields: { id: { label: "Alarm", hint: "Alarm ID" } } },
-    async (context, args) => await cancelAlarm(projectsContext(context), args)),
+  list_reminders: register("list_reminders", { ...reminderPresentation, label: "List reminders", fields: {} },
+    (context) => listReminders(projectsContext(context))),
+  cancel_reminder: register("cancel_reminder", { ...reminderPresentation, label: "Cancel reminder", effects: ["runtime_write"], fields: { id: { label: "Reminder", hint: "Reminder ID" } } },
+    async (context, args) => await cancelReminder(projectsContext(context), args)),
+  edit_reminder: register("edit_reminder", { ...reminderPresentation, label: "Change reminder", effects: ["runtime_write"], fields: {
+    id: { label: "Reminder", hint: "Reminder ID" },
+    when: { label: "When", hint: "Next time it is due: a local time ('18:00', 'tomorrow 9:00', '2026-12-24 08:00'), 'in 2h', or an ISO instant; omit to keep" },
+    note: { label: "Note", multiline: true, hint: "What the character is told when it comes due; omit to keep" },
+    every: { label: "Repeats every", hint: "Interval such as 30m, 2h, 1d or 1w; empty makes it one-shot; omit to keep" },
+    check: { label: "Check", hint: "Command run first; wakes only on output; empty removes it; omit to keep" },
+    cwd: { label: "Check folder", hint: "Workspace folder the check runs in; empty for the workspace root; omit to keep" },
+  } }, async (context, args) => await editReminder(projectsContext(context), args)),
   halt: register("halt", { category: "Application", scope: "global", prerequisites: [], effects: ["runtime_write"], confirmation: "none", label: "Halt or resume daemon", fields: {
-    on: { label: "Halted", hint: "When true, aborts in-flight model calls and pauses new calls and alarms until false; omit to check status" },
+    on: { label: "Halted", hint: "When true, aborts in-flight model calls and pauses new calls and reminders until false; omit to check status" },
   }, policies: [{ condition: { kind: "absent", field: "on" }, effects: ["read"], confirmation: "none" }] }, (context, args) => haltCommand(context.deps.halt, args, context.deps.now?.())),
   keepalive_ping_now: register("keepalive_ping_now", { ...diagnosticPresentation, prerequisites: ["keepalive"], label: "Send cache keepalive ping", effects: ["runtime_write", "provider_call"], fields: {} },
     (context) => keepalivePingNowCommand(engineOf(context).characterName, { ...required(context.deps.keepalive), config: context.session.config, dataDir: context.session.dataDir })),

@@ -20,7 +20,7 @@ import { decodeClientMessage } from "../src/swp/framing.ts";
 import { DATA_DIRECTORY_LEASE_FILE } from "../src/daemon/data_directory_lease.ts";
 import type { InstanceInfo } from "../src/daemon/instances.ts";
 import type { SidecarProvider, SidecarRequest } from "../src/llm/types.ts";
-import { writeAlarms } from "../src/engine/alarms.ts";
+import { writeReminders } from "../src/engine/reminders.ts";
 import { threadActivityNow } from "../src/engine/threads.ts";
 import { shoreLog } from "../src/log.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
@@ -408,12 +408,12 @@ describe("what a client gets", () => {
     }
   });
 
-  test("an alarm going off wakes the character in a new thread of its own, and its reply lands there", async () => {
+  test("a reminder going off wakes the character in a new thread of its own, and its reply lands there", async () => {
     const place = await layout(`${MODEL_CONFIG}\n[wakes]\nenabled = true\n`);
     const daemon = await start(place, [], { anthropic: scriptedProvider("The sky is clear.") });
     const now = Date.now();
-    writeAlarms(daemon.runtime.config.dirs.data, "ada", { version: 1, next_id: 2, alarms: [{ id: 1, at: new Date(now - 60_000).toISOString(), note: "Look at the sky", created_at: new Date(now - 3_600_000).toISOString(), created_by: "character" }] });
-    await daemon.runtime.alarms.ring("ada", now);
+    writeReminders(daemon.runtime.config.dirs.data, "ada", { version: 1, next_id: 2, reminders: [{ id: 1, at: new Date(now - 60_000).toISOString(), note: "Look at the sky", created_at: new Date(now - 3_600_000).toISOString(), created_by: "character" }] });
+    await daemon.runtime.reminders.ring("ada", now);
     const engine = await daemon.runtime.registry.getOrCreate("ada", "look-at-the-sky");
     expect(engine.messages().map((message) => [message.role, message.origin ?? null, message.role === "assistant" ? message.content : null])).toEqual([["user", "autonomous", null], ["assistant", null, "The sky is clear."]]);
   });

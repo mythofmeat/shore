@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 import { capturesPath, ZERO_USAGE } from "../src/call_store.ts";
 import { characterCacheDir, characterThreadsIndex, characterWorkspaceDir, pluginsDir } from "../src/config/dirs.ts";
-import { readAlarms, writeAlarms } from "../src/engine/alarms.ts";
+import { readReminders, writeReminders } from "../src/engine/reminders.ts";
 import { readProjects } from "../src/engine/projects.ts";
 import { writeDocument } from "../src/storage/documents.ts";
 import { historyIndexPath } from "../src/memory/history_index.ts";
@@ -156,7 +156,7 @@ function cachedPrefix(character: string, sdk: SidecarRequest["sdk"], intervalMs 
 }
 
 describe("a runtime coming up", () => {
-  test("moves each character's old threads to projects and alarms once, saying so, and leaves a character with nothing old alone", async () => {
+  test("moves each character's old threads to projects and reminders once, saying so, and leaves a character with nothing old alone", async () => {
     const config = await install("", ["ada", "bo"]);
     const made = "2026-10-01T00:00:00.000Z";
     writeDocument(characterThreadsIndex(config.dirs.data, "ada"), JSON.stringify({ version: 1, home: "main", threads: [{ id: "main", created_at: made }, { id: "story", created_at: made, purpose: "Write it." }] }));
@@ -164,7 +164,7 @@ describe("a runtime coming up", () => {
     const failed = spyOn(shoreLog, "error").mockImplementation(() => {});
     try {
       await start(config);
-      expect(said.mock.calls.map(([line]) => String(line)).filter((line) => line.includes("to projects"))).toEqual(["shore: moved ada to projects and alarms: 1 projects, 0 alarms, 0 threads archived"]);
+      expect(said.mock.calls.map(([line]) => String(line)).filter((line) => line.includes("to projects"))).toEqual(["shore: moved ada to projects and reminders: 1 projects, 0 reminders, 0 threads archived"]);
       expect(failed.mock.calls.map(([line]) => String(line)).filter((line) => line.includes("to projects"))).toEqual([]);
     } finally {
       said.mockRestore();
@@ -173,16 +173,30 @@ describe("a runtime coming up", () => {
     expect(readProjects(config.dirs.data, "ada").projects.map((project) => [project.id, project.instructions])).toEqual([["story", "Write it."]]);
   });
 
-  test("an alarm that goes off before the runtime takes messages fails, saying why, and is kept to be tried again", async () => {
+  test("moves a character's alarms to reminders once, keeping their numbers, and says so", async () => {
+    const config = await install("", ["ada", "bo"]);
+    const alarm = { id: 7, at: "2026-12-21T05:21:00.000Z", note: "Write to Ren.", created_at: "2026-12-13T09:42:43.637Z", created_by: "character" as const };
+    writeDocument(join(config.dirs.data, "ada", "alarms.json"), JSON.stringify({ version: 1, next_id: 9, alarms: [alarm] }));
+    const said = spyOn(shoreLog, "info").mockImplementation(() => {});
+    try {
+      await start(config);
+      expect(said.mock.calls.map(([line]) => String(line)).filter((line) => line.includes("alarms"))).toEqual(["shore: moved ada's 1 alarms to reminders.json; alarms.json is kept under retired/"]);
+    } finally {
+      said.mockRestore();
+    }
+    expect(readReminders(config.dirs.data, "ada")).toEqual({ version: 1, next_id: 9, reminders: [alarm] });
+  });
+
+  test("a reminder that goes off before the runtime takes messages fails, saying why, and is kept to be tried again", async () => {
     const config = await install("[wakes]\nenabled = true\n");
     const runtime = await start(config);
-    writeAlarms(config.dirs.data, "ada", { version: 1, next_id: 2, alarms: [{ id: 1, at: "2026-01-01T00:00:00.000Z", note: "Water the beans", created_at: "2025-12-31T00:00:00.000Z", created_by: "character" }] });
+    writeReminders(config.dirs.data, "ada", { version: 1, next_id: 2, reminders: [{ id: 1, at: "2026-01-01T00:00:00.000Z", note: "Water the beans", created_at: "2025-12-31T00:00:00.000Z", created_by: "character" }] });
     const failed = spyOn(shoreLog, "error").mockImplementation(() => {});
     try {
-      await runtime.alarms.ring("ada", Date.parse("2026-01-01T00:01:00.000Z"));
-      const [kept] = readAlarms(config.dirs.data, "ada").alarms;
+      await runtime.reminders.ring("ada", Date.parse("2026-01-01T00:01:00.000Z"));
+      const [kept] = readReminders(config.dirs.data, "ada").reminders;
       expect(kept?.waking?.failed?.text).toBe("Shore can't start a wake before it takes messages");
-      expect(failed.mock.calls.map(([line]) => String(line))).toEqual([`shore: alarm 1 for ada failed: Shore can't start a wake before it takes messages; trying again at ${kept?.at ?? ""}`]);
+      expect(failed.mock.calls.map(([line]) => String(line))).toEqual([`shore: reminder 1 for ada failed: Shore can't start a wake before it takes messages; trying again at ${kept?.at ?? ""}`]);
     } finally {
       failed.mockRestore();
     }

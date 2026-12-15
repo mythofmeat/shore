@@ -75,20 +75,20 @@ export function activitySection(screen: Screen, activity: unknown): string {
   ].join("");
 }
 
-export function alarmsRow(alarms: readonly unknown[], now: Date): readonly [string, Tint] {
-  if (alarms.length === 0) return ["none", "plain"];
-  const at = parseTimestamp(text(alarms[0], "at"));
+export function remindersRow(reminders: readonly unknown[], now: Date): readonly [string, Tint] {
+  if (reminders.length === 0) return ["none", "plain"];
+  const at = parseTimestamp(text(reminders[0], "at"));
   const next = at === undefined || at <= now ? "next due now" : `next in ${compactDuration(Math.trunc((at.getTime() - now.getTime()) / 1000))}`;
-  return [`${String(alarms.length)} ${DOT} ${next}`, "plain"];
+  return [`${String(reminders.length)} ${DOT} ${next}`, "plain"];
 }
 
-export function alarmsSection(screen: Screen, alarms: readonly unknown[], _character: string): string {
-  const drawn = section(screen, "alarms");
-  if (alarms.length === 0) return drawn + empty(screen, "no alarms scheduled");
+export function remindersSection(screen: Screen, reminders: readonly unknown[], _character: string): string {
+  const drawn = section(screen, "reminders");
+  if (reminders.length === 0) return drawn + empty(screen, "no reminders scheduled");
   const rows = new Rows();
-  for (const alarm of alarms) {
-    const every = text(alarm, "every");
-    rows.add(`#${String(whole(alarm, "id"))}`, `${localTimestamp(text(alarm, "at"))}${every === "" ? "" : ` ${DOT} every ${every}`}`, { note: text(alarm, "note").split("\n")[0] ?? "" });
+  for (const reminder of reminders) {
+    const every = text(reminder, "every");
+    rows.add(`#${String(whole(reminder, "id"))}`, `${localTimestamp(text(reminder, "at"))}${every === "" ? "" : ` ${DOT} every ${every}`}`, { note: text(reminder, "note").split("\n")[0] ?? "" });
   }
   return drawn + rows.drawn(screen);
 }
@@ -181,13 +181,13 @@ export function statusView(screen: Screen, data: unknown, character: string, now
   const name = character === "" ? text(data, "character") : character;
   const rows = new Rows();
   const since = field(data, "halted_since");
-  if (typeof since === "string") rows.add("stopped", `since ${localTimestamp(since)}: model calls and alarms paused until \`shore resume\``, { tone: "bad" });
+  if (typeof since === "string") rows.add("stopped", `since ${localTimestamp(since)}: model calls and reminders paused until \`shore resume\``, { tone: "bad" });
   const model = text(data, "active_model");
   rows.add("model", model === "" ? "(none set)" : model, { tone: model === "" ? "warn" : "plain" });
   rows.add("session", sessionLine(data));
-  if (field(data, "alarms") !== undefined) {
-    const [line, tone] = alarmsRow(listed(data, "alarms"), now);
-    rows.add("alarms", line, { tone });
+  if (field(data, "reminders") !== undefined) {
+    const [line, tone] = remindersRow(listed(data, "reminders"), now);
+    rows.add("reminders", line, { tone });
   }
   const pending = whole(data, "pending_deferred_edit_count");
   if (pending > 0) rows.add("pending edits", String(pending), { tone: "warn" });
@@ -234,7 +234,7 @@ export function statusSection(screen: Screen, data: unknown, name: string): stri
   if (raw === undefined) return undefined;
   if (raw === null) return section(screen, name) + empty(screen, NOT_STARTED[name] ?? "not started");
   if (name === "activity") return activitySection(screen, raw);
-  if (name === "alarms") return alarmsSection(screen, listed(data, "alarms"), text(data, "character"));
+  if (name === "reminders") return remindersSection(screen, listed(data, "reminders"), text(data, "character"));
   if (name === "history_index") return historySection(screen, raw);
   if (name === "mcp") return mcpSection(screen, raw);
   if (name === "running") return runningSection(screen, raw);
@@ -242,9 +242,9 @@ export function statusSection(screen: Screen, data: unknown, name: string): stri
 }
 
 export function haltText(data: unknown): string {
-  if (field(data, "halted") !== true) return "Running: model calls and alarms enabled";
+  if (field(data, "halted") !== true) return "Running: model calls and reminders enabled";
   const at = field(data, "since");
-  return `Stopped${typeof at === "string" ? ` since ${localTimestamp(at)}` : ""}: model calls and alarms paused until \`shore resume\``;
+  return `Stopped${typeof at === "string" ? ` since ${localTimestamp(at)}` : ""}: model calls and reminders paused until \`shore resume\``;
 }
 
 async function showStatus(invocation: Invocation): Promise<void> {
@@ -284,15 +284,15 @@ export const STATUS: CommandSpec = {
 
 export const STOP: CommandSpec = {
   name: "stop",
-  about: "Pause all model calls and alarms until `shore resume`",
-  more: "Cancels in-flight model calls and blocks new calls and alarms until resumed.",
+  about: "Pause all model calls and reminders until `shore resume`",
+  more: "Cancels in-flight model calls and blocks new calls and reminders until resumed.",
   options: [JSON_OPTION],
   run: (invocation) => setHalt(invocation, true),
 };
 
 export const RESUME: CommandSpec = {
   name: "resume",
-  about: "Resume model calls and alarms after `shore stop`",
+  about: "Resume model calls and reminders after `shore stop`",
   options: [JSON_OPTION],
   run: (invocation) => setHalt(invocation, false),
 };

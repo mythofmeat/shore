@@ -1,13 +1,13 @@
 import { characterDataDir } from "../config/dirs.ts";
 import type { Texts } from "../texts/texts.ts";
-import { readAlarms, upcoming, type AlarmFailure } from "./alarms.ts";
+import { readReminders, upcoming, type ReminderFailure } from "./reminders.ts";
 import { formatWallClock } from "./wall_clock.ts";
 import { readProjects, type ProjectRecord } from "./projects.ts";
 import { readThreadsIndexIn, threadActivityNow, type ThreadRecord } from "./threads.ts";
 
 export const OVERVIEW_THREADS = 15;
 
-export const OVERVIEW_ALARMS = 12;
+export const OVERVIEW_REMINDERS = 12;
 
 const LINE_CHARS = 90;
 
@@ -26,14 +26,14 @@ export interface OverviewProject {
   newest?: OverviewThread;
 }
 
-export interface OverviewAlarm {
+export interface OverviewReminder {
   id: number;
   at: string;
   every?: string;
   project?: string;
   note: string;
-  failed?: AlarmFailure;
-  wake_failed?: AlarmFailure;
+  failed?: ReminderFailure;
+  wake_failed?: ReminderFailure;
 }
 
 export interface OverviewHere {
@@ -49,8 +49,8 @@ export interface Overview {
   projects: OverviewProject[];
   threads: OverviewThread[];
   more_threads: number;
-  alarms: OverviewAlarm[];
-  more_alarms: number;
+  reminders: OverviewReminder[];
+  more_reminders: number;
 }
 
 function lastActive(data: string, character: string, record: ThreadRecord): string {
@@ -102,16 +102,16 @@ export async function overviewOf(data: string, character: string, thread: string
     const newest = inside[0];
     return { at: newest?.at ?? project.created_at, view: { id: project.id, name: project.name, ...(project.folder === undefined ? {} : { folder: project.folder }), threads: inside.length, ...(newest === undefined ? {} : { newest }) } };
   }).sort(newestFirst).map(({ view }) => view);
-  const alarms = upcoming(readAlarms(data, character)).map((alarm): OverviewAlarm => {
-    const project = alarm.project === undefined ? undefined : projects.get(alarm.project)?.name;
+  const reminders = upcoming(readReminders(data, character)).map((reminder): OverviewReminder => {
+    const project = reminder.project === undefined ? undefined : projects.get(reminder.project)?.name;
     return {
-      id: alarm.id,
-      at: alarm.at,
-      ...(alarm.every === undefined ? {} : { every: alarm.every }),
+      id: reminder.id,
+      at: reminder.at,
+      ...(reminder.every === undefined ? {} : { every: reminder.every }),
       ...(project === undefined ? {} : { project }),
-      note: alarm.note,
-      ...(alarm.failed === undefined ? {} : { failed: alarm.failed }),
-      ...(alarm.waking?.failed === undefined ? {} : { wake_failed: alarm.waking.failed }),
+      note: reminder.note,
+      ...(reminder.failed === undefined ? {} : { failed: reminder.failed }),
+      ...(reminder.waking?.failed === undefined ? {} : { wake_failed: reminder.waking.failed }),
     };
   });
   return {
@@ -121,15 +121,15 @@ export async function overviewOf(data: string, character: string, thread: string
     projects: live,
     threads: loose.slice(0, OVERVIEW_THREADS),
     more_threads: Math.max(0, loose.length - OVERVIEW_THREADS),
-    alarms: alarms.slice(0, OVERVIEW_ALARMS),
-    more_alarms: Math.max(0, alarms.length - OVERVIEW_ALARMS),
+    reminders: reminders.slice(0, OVERVIEW_REMINDERS),
+    more_reminders: Math.max(0, reminders.length - OVERVIEW_REMINDERS),
   };
 }
 
 export function isOverview(raw: unknown): raw is Overview {
   if (typeof raw !== "object" || raw === null) return false;
   const value = raw as Partial<Overview>;
-  return typeof value.written === "string" && typeof value.here?.id === "string" && Array.isArray(value.pinned) && Array.isArray(value.projects) && Array.isArray(value.threads) && Array.isArray(value.alarms);
+  return typeof value.written === "string" && typeof value.here?.id === "string" && Array.isArray(value.pinned) && Array.isArray(value.projects) && Array.isArray(value.threads) && Array.isArray(value.reminders);
 }
 
 function when(texts: Texts, iso: string | undefined, timeZone: string): string | undefined {
@@ -170,16 +170,16 @@ export function renderOverview(texts: Texts, overview: Overview, user: string, t
       when: when(texts, project.newest?.at, timeZone),
     }))),
     threads: rows([...overview.threads.map((thread) => threadRow(texts, thread, timeZone)), more(overview.more_threads)]),
-    alarms: rows([...overview.alarms.map((alarm) => texts.render("overview_alarm", {
-      id: String(alarm.id),
-      when: when(texts, alarm.at, timeZone),
-      every: alarm.every,
-      project: alarm.project,
-      note: oneLine(alarm.note),
-      failed: alarm.failed === undefined ? undefined : oneLine(alarm.failed.text),
-      failed_at: when(texts, alarm.failed?.at, timeZone),
-      wake_failed: alarm.wake_failed === undefined ? undefined : oneLine(alarm.wake_failed.text),
-      wake_failed_at: when(texts, alarm.wake_failed?.at, timeZone),
-    })), more(overview.more_alarms)]),
+    reminders: rows([...overview.reminders.map((reminder) => texts.render("overview_reminder", {
+      id: String(reminder.id),
+      when: when(texts, reminder.at, timeZone),
+      every: reminder.every,
+      project: reminder.project,
+      note: oneLine(reminder.note),
+      failed: reminder.failed === undefined ? undefined : oneLine(reminder.failed.text),
+      failed_at: when(texts, reminder.failed?.at, timeZone),
+      wake_failed: reminder.wake_failed === undefined ? undefined : oneLine(reminder.wake_failed.text),
+      wake_failed_at: when(texts, reminder.wake_failed?.at, timeZone),
+    })), more(overview.more_reminders)]),
   })?.trim();
 }

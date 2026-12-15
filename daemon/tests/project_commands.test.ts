@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 
 import { CommandError } from "../src/commands/errors.ts";
-import { cancelAlarm, createProject, editProject, listAlarms, listProjects, renameProjectFolder, type ProjectsContext } from "../src/commands/projects.ts";
-import { changeAlarms, withNewAlarm } from "../src/engine/alarms.ts";
+import { cancelReminder, createProject, editProject, editReminder, listReminders, listProjects, renameProjectFolder, type ProjectsContext } from "../src/commands/projects.ts";
+import { changeReminders, withNewReminder } from "../src/engine/reminders.ts";
 import { testTmp } from "./support/tmp.ts";
 
 const NOW = "2026-11-18T14:30:00.000Z";
@@ -73,16 +73,33 @@ test("a project's folder is given when it is made, changed or cleared by an edit
   expect(told.length).toBe(6);
 });
 
-test("alarms are listed soonest first, and cancelling one takes it out and says the alarms changed, or says it isn't there", async () => {
+test("reminders are listed soonest first, and cancelling one takes it out and says the reminders changed, or says it isn't there", async () => {
   const { ctx, told } = await context();
   const now = Date.parse(NOW);
-  await changeAlarms(ctx.data, ctx.character, (index) => {
-    const first = withNewAlarm(index, { at: now + 7_200_000, note: "later", by: "character" }, now);
-    return { index: withNewAlarm(first.index, { at: now + 3_600_000, note: "sooner", by: "user" }, now).index, value: undefined };
+  await changeReminders(ctx.data, ctx.character, (index) => {
+    const first = withNewReminder(index, { at: now + 7_200_000, note: "later", by: "character" }, now);
+    return { index: withNewReminder(first.index, { at: now + 3_600_000, note: "sooner", by: "user" }, now).index, value: undefined };
   });
-  expect(listAlarms(ctx).alarms.map((alarm) => [alarm.id, alarm.note])).toEqual([[2, "sooner"], [1, "later"]]);
-  const left = await cancelAlarm(ctx, { id: 2 });
-  expect([left.character, left.alarms.map((alarm) => alarm.id), told]).toEqual(["ada", [1], ["alarms"]]);
-  expect(await refusal(() => cancelAlarm(ctx, { id: 9 }))).toEqual(["not_found", expect.stringContaining("9")]);
-  expect(told).toEqual(["alarms"]);
+  expect(listReminders(ctx).reminders.map((reminder) => [reminder.id, reminder.note])).toEqual([[2, "sooner"], [1, "later"]]);
+  const left = await cancelReminder(ctx, { id: 2 });
+  expect([left.character, left.reminders.map((reminder) => reminder.id), told]).toEqual(["ada", [1], ["reminders"]]);
+  expect(await refusal(() => cancelReminder(ctx, { id: 9 }))).toEqual(["not_found", expect.stringContaining("9")]);
+  expect(told).toEqual(["reminders"]);
+});
+
+test("the user changes a reminder by its number, read on the clock of the zone given, and is stamped as having changed it; nothing new says nothing changed, and a bad change is refused or not found", async () => {
+  const { ctx, told } = await context();
+  ctx.zone = () => "America/New_York";
+  const now = Date.parse(NOW);
+  await changeReminders(ctx.data, ctx.character, (index) => ({ index: withNewReminder(index, { at: now + 3_600_000, every: { count: 1, unit: "d" }, note: "Water", check: "./dry", cwd: "beds", by: "character" }, now).index, value: undefined }));
+  const listing = await editReminder(ctx, { id: 1, when: "tomorrow 9:00", note: " Water the roses ", every: null, check: "./wet", cwd: null });
+  expect(listing).toEqual({ character: "ada", reminders: [{ id: 1, at: "2026-11-19T14:00:00.000Z", note: "Water the roses", check: "./wet", created_at: NOW, created_by: "character", changed_at: NOW, changed_by: "user" }] });
+  expect(told).toEqual(["reminders"]);
+  expect(await editReminder(ctx, { id: 1, note: "Water the roses" })).toEqual(listing);
+  expect(told, "a change to what it already is says nothing changed").toEqual(["reminders"]);
+  expect(await refusal(() => editReminder(ctx, { id: 9, note: "x" }))).toEqual(["not_found", expect.stringContaining("9")]);
+  for (const bad of [{ when: "whenever" }, { when: "2026-11-18 09:00" }, { every: "monthly" }, { note: " " }]) {
+    expect(await refusal(() => editReminder(ctx, { id: 1, ...bad }))).toEqual(["invalid_request", expect.any(String)]);
+  }
+  expect(told).toEqual(["reminders"]);
 });

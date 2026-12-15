@@ -12,7 +12,7 @@ const report = {
   pending_deferred_edit_count: 0, pending_deferred_edits: [],
   tokens: { input: 0, output: 0, cache_read: 0, cache_write: 0 },
   activity: null, history_index: null,
-  sections: ["tokens", "alarms", "activity", "history_index"],
+  sections: ["tokens", "reminders", "activity", "history_index"],
 };
 
 const STARTED = "2026-11-18T12:00:00+00:00";
@@ -51,27 +51,27 @@ describe("the diagnostics page's answers", () => {
     expect([0, 999, 1000, 2450, 59_940, 60_000, 61_500, 125_400].map(seconds)).toEqual(["0 ms", "999 ms", "1.0 s", "2.5 s", "59.9 s", "1 min 0 s", "1 min 2 s", "2 min 5 s"]);
   });
 
-  test("right now says what the character is running here and how long for, whether the daemon is stopping, and when its next alarm rings", async () => {
-    const alarm = (id: number, rings: string, note: string) => ({ id, at: rings, note, created_at: STARTED, created_by: "character" });
+  test("right now says what the character is running here and how long for, whether the daemon is stopping, and when its next reminder rings", async () => {
+    const reminder = (id: number, rings: string, note: string) => ({ id, at: rings, note, created_at: STARTED, created_by: "character" });
     const view = await diagnose({ ...report, running: { work: [
       { kind: "message", character: "ada", thread: "story", started_at: STARTED, running_secs: 12 },
       { kind: "wake", character: "ada", thread: null, started_at: STARTED, running_secs: 75 },
       { kind: "message", character: "ada", thread: "aside", started_at: STARTED, running_secs: 59 },
       { kind: "message", character: "bo", thread: "else", started_at: STARTED, running_secs: 3 },
-    ], shutdown: { requested_at: STARTED, deadline: "2026-11-18T12:05:00+00:00" } }, alarms: [alarm(2, "2026-11-18T13:00:00+00:00", "Trim the lamp."), alarm(1, "2026-11-19T09:00:00+00:00", "Later.")] });
+    ], shutdown: { requested_at: STARTED, deadline: "2026-11-18T12:05:00+00:00" } }, reminders: [reminder(2, "2026-11-18T13:00:00+00:00", "Trim the lamp."), reminder(1, "2026-11-19T09:00:00+00:00", "Later.")] });
     expect(view.lines("Current status")).toEqual([
       [`Replying in “story” for 12.0 s, since ${at(STARTED)}.`, ""],
       [`Running wake for 1 min 15 s, since ${at(STARTED)}.`, ""],
       [`Replying in “aside” for 59.0 s, since ${at(STARTED)}.`, ""],
       [`Daemon is shutting down. In-flight work has until ${at("2026-11-18T12:05:00+00:00")} to finish.`, "status-text wait"],
-      [`2 alarms scheduled. Next at ${at("2026-11-18T13:00:00+00:00")}: “Trim the lamp.”`, ""],
+      [`2 reminders scheduled. Next at ${at("2026-11-18T13:00:00+00:00")}: “Trim the lamp.”`, ""],
     ]);
-    const one = await diagnose({ ...report, running: { work: [], shutdown: null }, alarms: [alarm(1, "2026-11-19T09:00:00+00:00", "Later.")] });
-    expect(one.lines("Current status")).toEqual([["Idle (no active replies or wakes).", ""], [`1 alarm scheduled. Next at ${at("2026-11-19T09:00:00+00:00")}: “Later.”`, ""]]);
-    const none = await diagnose({ ...report, alarms: [] });
-    expect(none.lines("Current status")).toEqual([["Idle (no active replies or wakes).", ""], ["No alarms scheduled.", ""]]);
+    const one = await diagnose({ ...report, running: { work: [], shutdown: null }, reminders: [reminder(1, "2026-11-19T09:00:00+00:00", "Later.")] });
+    expect(one.lines("Current status")).toEqual([["Idle (no active replies or wakes).", ""], [`1 reminder scheduled. Next at ${at("2026-11-19T09:00:00+00:00")}: “Later.”`, ""]]);
+    const none = await diagnose({ ...report, reminders: [] });
+    expect(none.lines("Current status")).toEqual([["Idle (no active replies or wakes).", ""], ["No reminders scheduled.", ""]]);
     const unknown = await diagnose({ ...report });
-    expect(unknown.lines("Current status")).toEqual([["Idle (no active replies or wakes).", ""], ["No alarms scheduled.", ""]]);
+    expect(unknown.lines("Current status")).toEqual([["Idle (no active replies or wakes).", ""], ["No reminders scheduled.", ""]]);
   });
 
   test("the recent calls say what each was for, how long it took and how it ended, with failures and problems marked", async () => {

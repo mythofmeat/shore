@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 
-import { writeAlarms, type AlarmRecord } from "../src/engine/alarms.ts";
+import { writeReminders, type ReminderRecord } from "../src/engine/reminders.ts";
 import { serializeMessages } from "../src/engine/message_store.ts";
-import { isOverview, OVERVIEW_ALARMS, OVERVIEW_THREADS, overviewOf, renderOverview, type Overview } from "../src/engine/overview.ts";
+import { isOverview, OVERVIEW_REMINDERS, OVERVIEW_THREADS, overviewOf, renderOverview, type Overview } from "../src/engine/overview.ts";
 import { writeProjects, type ProjectRecord } from "../src/engine/projects.ts";
 import { writeThreadsIndex, type ThreadRecord } from "../src/engine/threads.ts";
 import type { Message } from "../src/engine/types.ts";
@@ -22,17 +22,17 @@ function project(id: string, name: string, created: string, extra: Partial<Proje
   return { id, name, created_at: day(created), created_by: "user", history: [], ...extra };
 }
 
-function alarm(id: number, at: string, note: string, extra: Partial<AlarmRecord> = {}): AlarmRecord {
+function reminder(id: number, at: string, note: string, extra: Partial<ReminderRecord> = {}): ReminderRecord {
   return { id, at, note, created_at: day("11-01"), created_by: "character", ...extra };
 }
 
 const said: Message = { msg_id: "u1", role: "user", content: "hello", images: [], content_blocks: [{ type: "text", text: "hello" }], timestamp: "2026-10-08T12:00:00.000Z" };
 
-async function world(threads: ThreadRecord[], projects: ProjectRecord[] = [], alarms: AlarmRecord[] = []): Promise<string> {
+async function world(threads: ThreadRecord[], projects: ProjectRecord[] = [], reminders: ReminderRecord[] = []): Promise<string> {
   const data = await mkdtemp(testTmp("overview-"));
   await writeThreadsIndex(data, "ada", { version: 1, threads });
   writeProjects(data, "ada", { version: 1, projects });
-  writeAlarms(data, "ada", { version: 1, next_id: 100, alarms });
+  writeReminders(data, "ada", { version: 1, next_id: 100, reminders });
   return data;
 }
 
@@ -58,15 +58,15 @@ const projects = () => [
   project("bare", "Bare", "09-01"),
 ];
 
-const alarms = () => [
-  alarm(2, "2026-11-20T09:00:00.000Z", "Water\n  the   plants", { every: "1d", project: "garden" }),
-  alarm(1, "2026-11-19T09:00:00.000Z", "x".repeat(100), { project: "ghost" }),
-  alarm(3, "2026-11-19T09:00:00.000Z", "Same time"),
+const reminders = () => [
+  reminder(2, "2026-11-20T09:00:00.000Z", "Water\n  the   plants", { every: "1d", project: "garden" }),
+  reminder(1, "2026-11-19T09:00:00.000Z", "x".repeat(100), { project: "ghost" }),
+  reminder(3, "2026-11-19T09:00:00.000Z", "Same time"),
 ];
 
-describe("the overview of a character's threads, projects and alarms", () => {
+describe("the overview of a character's threads, projects and reminders", () => {
   test("names the thread it is written for and its project, lists the others but leaves out quiet, archived and archived projects' threads, and counts each live project's threads", async () => {
-    const data = await world(garden(), projects(), alarms());
+    const data = await world(garden(), projects(), reminders());
     writeConversation(conversationOf(data, "ada", "a"), serializeMessages([said]));
     expect(await overviewOf(data, "ada", "main", NOW)).toEqual({
       written: "2026-11-18T14:30:00.000Z",
@@ -80,12 +80,12 @@ describe("the overview of a character's threads, projects and alarms", () => {
       ],
       threads: [{ id: "a", at: "2026-10-08T12:00:00.000Z" }, { id: "b", label: "Bee", at: day("10-03") }],
       more_threads: 0,
-      alarms: [
+      reminders: [
         { id: 1, at: "2026-11-19T09:00:00.000Z", note: "x".repeat(100) },
         { id: 3, at: "2026-11-19T09:00:00.000Z", note: "Same time" },
         { id: 2, at: "2026-11-20T09:00:00.000Z", every: "1d", project: "Garden", note: "Water\n  the   plants" },
       ],
-      more_alarms: 0,
+      more_reminders: 0,
     });
   });
 
@@ -100,28 +100,28 @@ describe("the overview of a character's threads, projects and alarms", () => {
     expect((await overviewOf(data, "ada", "x", NOW)).here).toEqual({ id: "x" });
   });
 
-  test("lists at most fifteen threads and twelve alarms, and counts the rest", async () => {
+  test("lists at most fifteen threads and twelve reminders, and counts the rest", async () => {
     const many = Array.from({ length: OVERVIEW_THREADS + 2 }, (_, n) => thread(`t${String(n).padStart(2, "0")}`, `10-${String(n + 1).padStart(2, "0")}`));
-    const ringing = Array.from({ length: OVERVIEW_ALARMS + 1 }, (_, n) => alarm(n + 1, `2026-11-${String(n + 19)}T09:00:00.000Z`, `alarm ${String(n + 1)}`));
+    const ringing = Array.from({ length: OVERVIEW_REMINDERS + 1 }, (_, n) => reminder(n + 1, `2026-11-${String(n + 19)}T09:00:00.000Z`, `reminder ${String(n + 1)}`));
     const overview = await overviewOf(await world([thread("main", "09-01"), ...many], [], ringing), "ada", "main", NOW);
     expect([overview.threads.length, overview.threads[0]?.id, overview.threads.at(-1)?.id, overview.more_threads]).toEqual([15, "t16", "t02", 2]);
-    expect([overview.alarms.length, overview.alarms.at(-1)?.id, overview.more_alarms]).toEqual([12, 12, 1]);
+    expect([overview.reminders.length, overview.reminders.at(-1)?.id, overview.more_reminders]).toEqual([12, 12, 1]);
     const exactly = await overviewOf(await world([thread("main", "09-01"), ...many.slice(2)], [], ringing.slice(1)), "ada", "main", NOW);
-    expect([exactly.threads.length, exactly.more_threads, exactly.alarms.length, exactly.more_alarms]).toEqual([15, 0, 12, 0]);
+    expect([exactly.threads.length, exactly.more_threads, exactly.reminders.length, exactly.more_reminders]).toEqual([15, 0, 12, 0]);
   });
 
   test("with nothing kept yet is the thread alone", async () => {
     const data = await mkdtemp(testTmp("overview-"));
-    expect(await overviewOf(data, "ada", "main", NOW)).toEqual({ written: "2026-11-18T14:30:00.000Z", here: { id: "main" }, pinned: [], projects: [], threads: [], more_threads: 0, alarms: [], more_alarms: 0 });
+    expect(await overviewOf(data, "ada", "main", NOW)).toEqual({ written: "2026-11-18T14:30:00.000Z", here: { id: "main" }, pinned: [], projects: [], threads: [], more_threads: 0, reminders: [], more_reminders: 0 });
   });
 });
 
 describe("the overview as the character reads it", () => {
-  const empty: Overview = { written: "2026-11-18T14:30:00.000Z", here: { id: "lamp" }, pinned: [], projects: [], threads: [], more_threads: 0, alarms: [], more_alarms: 0 };
+  const empty: Overview = { written: "2026-11-18T14:30:00.000Z", here: { id: "lamp" }, pinned: [], projects: [], threads: [], more_threads: 0, reminders: [], more_reminders: 0 };
   const render = (overview: Overview) => renderOverview(new Texts(), overview, "Mara", "UTC") ?? "";
 
   test("says where the character is, when it was written, each section that has something in it, and how to change them", async () => {
-    const data = await world(garden(), projects(), alarms());
+    const data = await world(garden(), projects(), reminders());
     writeConversation(conversationOf(data, "ada", "a"), serializeMessages([said]));
     expect(render(await overviewOf(data, "ada", "main", NOW))).toBe(`Current thread: "Main" (main) in project "Garden".
 Overview generated Wednesday 2026-11-18 · 2:30 PM (refreshed on thread start, after an idle period, and after compaction).
@@ -140,7 +140,7 @@ Recent threads:
 - "a", last Thursday 2026-10-08 · 12:00 PM
 - "Bee" (b), last Saturday 2026-10-03 · 12:00 AM
 
-Alarms:
+Reminders:
 - #1 Thursday 2026-11-19 · 9:00 AM: ${"x".repeat(89)}…
 - #3 Thursday 2026-11-19 · 9:00 AM: Same time
 - #2 Friday 2026-11-20 · 9:00 AM, every 1d, Garden: Water the plants
@@ -149,12 +149,13 @@ All message history across threads is in the SQLite database at \`$SHORE_CHAT_LO
 
 Commands:
   shore self thread new [--project P] "message"
-  shore self alarm add WHEN [--project P] [--every E] [--check CMD] "note"
-  shore self alarm list | shore self alarm cancel ID
+  shore self reminder add WHEN [--project P] [--every E] [--check CMD] "note"
+  shore self reminder edit ID [--when W] [--note N] [--every E | --no-every] [--check CMD | --no-check]
+  shore self reminder list | shore self reminder cancel ID
   shore self project new NAME [--folder F] | shore self project edit NAME | shore self project list
 
 Project threads appear on the project page; other threads appear in Mara's main thread list.
-When an alarm fires, you wake in a new thread (inside the alarm's project, if set). Replies mark it unread for Mara; an empty wake stays hidden unless Mara looks for it.`);
+When a reminder comes due, you wake in a new thread (in its project, if it has one). Replies mark it unread for Mara; an empty wake stays hidden unless Mara looks for it.`);
   });
 
   test("leaves out each section with nothing in it, and names a thread without a label by its id", () => {
@@ -163,7 +164,7 @@ When an alarm fires, you wake in a new thread (inside the alarm's project, if se
       "Current thread: \"lamp\".",
       "Overview generated Wednesday 2026-11-18 · 2:30 PM (refreshed on thread start, after an idle period, and after compaction).",
     ]);
-    expect(["Pinned threads:", "Projects:", "Recent threads:", "Alarms:"].map((heading) => text.includes(`\n${heading}\n`))).toEqual([false, false, false, false]);
+    expect(["Pinned threads:", "Projects:", "Recent threads:", "Reminders:"].map((heading) => text.includes(`\n${heading}\n`))).toEqual([false, false, false, false]);
     expect(render({ ...empty, here: { id: "lamp", project: { id: "garden", name: "Garden", files: [] } } }).split("\n")[0]).toBe("Current thread: \"lamp\" in project \"Garden\".");
   });
 
@@ -172,26 +173,26 @@ When an alarm fires, you wake in a new thread (inside the alarm's project, if se
       ...empty,
       threads: [{ id: "a" }, { id: "b", at: "never" }], more_threads: 3,
       projects: [{ id: "p", name: "Plans", threads: 1, newest: { id: "n" } }],
-      alarms: [
+      reminders: [
         { id: 1, at: "2026-11-19T09:00:00.000Z", note: `${"a".repeat(88)} bbb` },
         { id: 2, at: "2026-11-19T09:00:00.000Z", note: "y".repeat(90) },
         { id: 3, at: "2026-11-19T09:00:00.000Z", note: "🌱".repeat(91) },
       ],
-      more_alarms: 1,
+      more_reminders: 1,
     });
     expect(text).toContain("\nRecent threads:\n- \"a\"\n- \"b\"\n- and 3 more\n");
     expect(text).toContain("\nProjects:\n- Plans: 1 thread, newest \"n\"\n");
-    expect(text).toContain(`\nAlarms:\n- #1 Thursday 2026-11-19 · 9:00 AM: ${"a".repeat(88)}…\n- #2 Thursday 2026-11-19 · 9:00 AM: ${"y".repeat(90)}\n- #3 Thursday 2026-11-19 · 9:00 AM: ${"🌱".repeat(89)}…\n- and 1 more\n`);
+    expect(text).toContain(`\nReminders:\n- #1 Thursday 2026-11-19 · 9:00 AM: ${"a".repeat(88)}…\n- #2 Thursday 2026-11-19 · 9:00 AM: ${"y".repeat(90)}\n- #3 Thursday 2026-11-19 · 9:00 AM: ${"🌱".repeat(89)}…\n- and 1 more\n`);
   });
 
-  test("says under an alarm when its check last failed and why, on one line of ninety characters, and nothing under one whose check works", async () => {
+  test("says under a reminder when its check last failed and why, on one line of ninety characters, and nothing under one whose check works", async () => {
     const data = await world([thread("main", "09-01")], [], [
-      alarm(1, "2026-11-19T09:00:00.000Z", "Backups", { every: "1h", check: "backup --late", failed: { at: "2026-11-18T14:00:00.000Z", text: "exited with status 3: disk\n  full" } }),
-      alarm(2, "2026-11-19T10:00:00.000Z", "Index", { every: "1d", check: "index --stale", failed: { at: "2026-11-18T10:00:00.000Z", text: "z".repeat(91) } }),
-      alarm(3, "2026-11-19T11:00:00.000Z", "Beans", { every: "1d", check: "true" }),
+      reminder(1, "2026-11-19T09:00:00.000Z", "Backups", { every: "1h", check: "backup --late", failed: { at: "2026-11-18T14:00:00.000Z", text: "exited with status 3: disk\n  full" } }),
+      reminder(2, "2026-11-19T10:00:00.000Z", "Index", { every: "1d", check: "index --stale", failed: { at: "2026-11-18T10:00:00.000Z", text: "z".repeat(91) } }),
+      reminder(3, "2026-11-19T11:00:00.000Z", "Beans", { every: "1d", check: "true" }),
     ]);
     const overview = await overviewOf(data, "ada", "main", NOW);
-    expect(overview.alarms.map((each) => each.failed?.at)).toEqual(["2026-11-18T14:00:00.000Z", "2026-11-18T10:00:00.000Z", undefined]);
+    expect(overview.reminders.map((each) => each.failed?.at)).toEqual(["2026-11-18T14:00:00.000Z", "2026-11-18T10:00:00.000Z", undefined]);
     expect(render(overview)).toContain([
       "- #1 Thursday 2026-11-19 · 9:00 AM, every 1h: Backups",
       "  Check failed Wednesday 2026-11-18 · 2:00 PM: exited with status 3: disk full",
@@ -202,13 +203,13 @@ When an alarm fires, you wake in a new thread (inside the alarm's project, if se
     ].join("\n"));
   });
 
-  test("says under an alarm it couldn't be woken for when that was and why, and leaves out where it keeps how the wake stands", async () => {
+  test("says under a reminder it couldn't be woken for when that was and why, and leaves out where it keeps how the wake stands", async () => {
     const data = await world([thread("main", "09-01")], [], [
-      alarm(1, "2026-11-19T09:00:00.000Z", "Beans", { waking: { thread: "beans", rang: "2026-11-18T14:00:00.000Z", tries: 2, failed: { at: "2026-11-18T14:10:00.000Z", text: "no\n internet" } } }),
+      reminder(1, "2026-11-19T09:00:00.000Z", "Beans", { waking: { thread: "beans", rang: "2026-11-18T14:00:00.000Z", tries: 2, failed: { at: "2026-11-18T14:10:00.000Z", text: "no\n internet" } } }),
     ]);
     const overview = await overviewOf(data, "ada", "main", NOW);
-    expect(overview.alarms).toEqual([{ id: 1, at: "2026-11-19T09:00:00.000Z", note: "Beans", wake_failed: { at: "2026-11-18T14:10:00.000Z", text: "no\n internet" } }]);
-    expect(render(overview)).toContain("- #1 Thursday 2026-11-19 · 9:00 AM: Beans\n  Went off, but waking you failed Wednesday 2026-11-18 · 2:10 PM, and is tried again at the time above: no internet\n");
+    expect(overview.reminders).toEqual([{ id: 1, at: "2026-11-19T09:00:00.000Z", note: "Beans", wake_failed: { at: "2026-11-18T14:10:00.000Z", text: "no\n internet" } }]);
+    expect(render(overview)).toContain("- #1 Thursday 2026-11-19 · 9:00 AM: Beans\n  Came due, but waking you failed Wednesday 2026-11-18 · 2:10 PM, and is tried again at the time above: no internet\n");
   });
 
   test("is nothing when its text is switched off", () => {
@@ -218,9 +219,9 @@ When an alarm fires, you wake in a new thread (inside the alarm's project, if se
 
 describe("a kept overview", () => {
   test("is one only with when it was written, where it is, and its lists", () => {
-    const kept = { written: "2026-11-18T14:30:00.000Z", here: { id: "main" }, pinned: [], projects: [], threads: [], more_threads: 0, alarms: [], more_alarms: 0 };
+    const kept = { written: "2026-11-18T14:30:00.000Z", here: { id: "main" }, pinned: [], projects: [], threads: [], more_threads: 0, reminders: [], more_reminders: 0 };
     expect(isOverview(kept)).toBe(true);
-    const without = (["written", "here", "pinned", "projects", "threads", "alarms"] as const).map((key) => ({ ...kept, [key]: key === "written" ? 3 : key === "here" ? "main" : {} }));
+    const without = (["written", "here", "pinned", "projects", "threads", "reminders"] as const).map((key) => ({ ...kept, [key]: key === "written" ? 3 : key === "here" ? "main" : {} }));
     expect([null, "overview", 3, {}, { ...kept, here: null }, { ...kept, here: { id: 3 } }, ...without].map(isOverview)).toEqual(Array.from<boolean>({ length: 12 }).fill(false));
   });
 });

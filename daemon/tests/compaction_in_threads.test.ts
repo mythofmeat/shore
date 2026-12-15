@@ -1,7 +1,7 @@
 import { afterAll, afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
 
 import { rebuildRequestFromDisk } from "../src/cache/rebuild.ts";
-import { changeAlarms, withNewAlarm } from "../src/engine/alarms.ts";
+import { changeReminders, withNewReminder } from "../src/engine/reminders.ts";
 import { markThreadRead, threadActivityNow } from "../src/engine/threads.ts";
 import { required } from "../src/util/required.ts";
 import { restoreTestEnv } from "./support/env.ts";
@@ -13,8 +13,8 @@ import { MINUTE, T0, archivedIn, at, compactByHand, keepNothing, repliedAt, turn
 afterAll(restoreTestEnv);
 afterEach(() => setSystemTime());
 
-async function setAlarm(runtime: Harness["runtime"], data: string, minute: number, note: string): Promise<void> {
-  await changeAlarms(data, "ada", (index) => ({ index: withNewAlarm(index, { at: T0 + minute * MINUTE, note, by: "character" }, T0).index, value: undefined }));
+async function setReminder(runtime: Harness["runtime"], data: string, minute: number, note: string): Promise<void> {
+  await changeReminders(data, "ada", (index) => ({ index: withNewReminder(index, { at: T0 + minute * MINUTE, note, by: "character" }, T0).index, value: undefined }));
   expect(runtime.registry.listThreads("ada").some((record) => record.wake !== undefined)).toBe(false);
 }
 
@@ -79,19 +79,19 @@ test("after a compaction that kept nothing, the next reply and the request rebui
   }, keepNothing);
 });
 
-test("an alarm wakes the character in a thread of its own, which the user is shown once the wake has written something, and the wake never compacts the thread it was in", async () => {
+test("a reminder wakes the character in a thread of its own, which the user is shown once the wake has written something, and the wake never compacts the thread it was in", async () => {
   await withCharacter(async ({ runtime, script, data, say, ring }) => {
     await say("hello");
     const before = archivedIn(data);
     script.closing = "The keeper's log runs on. ".repeat(400).trim();
-    await setAlarm(runtime, data, 20, "Read the keeper's log.");
+    await setReminder(runtime, data, 20, "Read the keeper's log.");
     await ring(20);
     const woken = runtime.registry.listThreads("ada").find((record) => record.wake !== undefined);
-    expect(woken).toMatchObject({ id: "read-the-keeper-s-log", created_by: "character", auto_label: true, wake: { alarm: 1, note: "Read the keeper's log.", at: new Date(T0 + 20 * MINUTE).toISOString(), set: new Date(T0).toISOString() } });
+    expect(woken).toMatchObject({ id: "read-the-keeper-s-log", created_by: "character", auto_label: true, wake: { reminder: 1, note: "Read the keeper's log.", at: new Date(T0 + 20 * MINUTE).toISOString(), set: new Date(T0).toISOString() } });
     expect(woken).not.toHaveProperty("quiet");
     expect(archivedIn(data), "the thread the user is in isn't compacted by a wake elsewhere").toBe(before);
     const messages = await runtime.registry.getOrCreate("ada", woken?.id ?? "").then((engine) => engine.messages());
-    expect(messages.map((message) => [message.role, message.origin ?? ""]), "the alarm's opening is the wake's, and the turn after it is an ordinary one").toEqual([["user", "autonomous"], ["assistant", ""], ["user", ""], ["assistant", ""]]);
+    expect(messages.map((message) => [message.role, message.origin ?? ""]), "the reminder's opening is the wake's, and the turn after it is an ordinary one").toEqual([["user", "autonomous"], ["assistant", ""], ["user", ""], ["assistant", ""]]);
     expect(script.wakes).toHaveLength(2);
   }, keepNothing);
 });

@@ -18,7 +18,7 @@ const local = (day: number, hour = 12) => new Date(2026, 10, day, hour).toISOStr
 const NOW = new Date(2026, 10, 20, 15).getTime();
 
 describe("the sidebar's thread order", () => {
-  const woke = { alarm: 1, note: "Trim the lamp.", at: local(20, 6) };
+  const woke = { reminder: 1, note: "Trim the lamp.", at: local(20, 6) };
   const threads = [
     thread("main", { last_active: local(20, 14) }),
     thread("fresh", { last_active: local(20, 9) }),

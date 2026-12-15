@@ -33,7 +33,7 @@ function SideLabel({ id, children, action }: { id: string; children: string; act
 function ActivityNav({ open }: { open: () => void }) {
   const current = useRoute().view === "activity";
   return <nav className="sidebar-nav" aria-label="Sections">
-    <button type="button" className={`sidebar-item sidebar-nav-item ${current ? "on" : ""}`} aria-current={current ? "page" : undefined} title="Autonomous wakes and scheduled alarms" onClick={open}>
+    <button type="button" className={`sidebar-item sidebar-nav-item ${current ? "on" : ""}`} aria-current={current ? "page" : undefined} title="Autonomous wakes and scheduled reminders" onClick={open}>
       <Icon name="activity" size={16} /><span className="sidebar-name">Activity</span>
     </button>
   </nav>;

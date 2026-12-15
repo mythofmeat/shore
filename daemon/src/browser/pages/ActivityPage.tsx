@@ -1,5 +1,7 @@
-import type { AlarmView, ProjectView, ThreadView, ThreadWakeView } from "../../protocol/operations.ts";
+import { useState } from "react";
+import type { ReminderView, ProjectView, ThreadView, ThreadWakeView } from "../../protocol/operations.ts";
 import { workspace } from "../app/state.ts";
+import { Form, useSubmit } from "../chat/dialogs.tsx";
 import { useAction } from "../settings/shared.tsx";
 import { threadLabel } from "../sidebar/order.ts";
 import { useNow } from "../sidebar/row_time.ts";
@@ -29,33 +31,90 @@ function projectName(projects: readonly ProjectView[], id: string | undefined): 
   return id === undefined ? "No project" : projects.find((project) => project.id === id)?.name ?? id;
 }
 
-export function AlarmRow({ alarm, state, ready, now }: { alarm: AlarmView; state: Frame["state"]; ready: boolean; now: number }) {
+function localInput(iso: string): string {
+  const at = new Date(iso);
+  const two = (value: number) => String(value).padStart(2, "0");
+  return `${String(at.getFullYear())}-${two(at.getMonth() + 1)}-${two(at.getDate())}T${two(at.getHours())}:${two(at.getMinutes())}`;
+}
+
+function changedText(value: string, was: string | undefined): { value: string | null } | undefined {
+  const trimmed = value.trim();
+  if (trimmed === (was ?? "")) return undefined;
+  return { value: trimmed === "" ? null : trimmed };
+}
+
+export function reminderChanges(reminder: ReminderView, form: { when: string; note: string; every: string; check: string; cwd: string }): Record<string, string | null> {
+  const every = changedText(form.every, reminder.every);
+  const check = changedText(form.check, reminder.check);
+  const cwd = form.check.trim() === "" ? undefined : changedText(form.cwd, reminder.cwd);
+  return {
+    ...(form.when === localInput(reminder.at) ? {} : { when: new Date(form.when).toISOString() }),
+    ...(form.note.trim() === reminder.note ? {} : { note: form.note.trim() }),
+    ...(every === undefined ? {} : { every: every.value }),
+    ...(check === undefined ? {} : { check: check.value }),
+    ...(cwd === undefined ? {} : { cwd: cwd.value }),
+  };
+}
+
+export function ReminderDialog({ reminder, character, close }: { reminder: ReminderView; character: string; close: () => void }) {
+  const { busy, error, run } = useSubmit(close);
+  const [when, setWhen] = useState(localInput(reminder.at));
+  const [note, setNote] = useState(reminder.note);
+  const [every, setEvery] = useState(reminder.every ?? "");
+  const [check, setCheck] = useState(reminder.check ?? "");
+  const [cwd, setCwd] = useState(reminder.cwd ?? "");
+  return <Form title={`Edit reminder #${String(reminder.id)}`} close={close} busy={busy} error={error} action="Save" disabled={note.trim() === "" || when === ""} submit={() => run(async () => {
+    const changes = reminderChanges(reminder, { when, note, every, check, cwd });
+    if (Object.keys(changes).length === 0) return undefined;
+    await workspace.actions.run("edit_reminder", { id: reminder.id, ...changes });
+    await workspace.refreshReminders();
+    return "Reminder saved";
+  })}>
+    <label className="field"><span>Note</span><textarea className="input textarea" data-autofocus rows={6} value={note} onChange={(event) => setNote(event.target.value)} /></label>
+    <p className="form-hint">What {character} is told when the reminder comes due. When it wakes, {character} also sees that you changed it.</p>
+    <label className="field"><span>When</span><input className="input" type="datetime-local" value={when} onChange={(event) => setWhen(event.target.value)} /></label>
+    <label className="field"><span>Repeats every <span className="muted">(optional)</span></span><input className="input mono" value={every} placeholder="30m, 2h, 1d, 1w" onChange={(event) => setEvery(event.target.value)} /></label>
+    <p className="form-hint">Leave empty for a reminder that comes due once. Day and week intervals keep the time of day.</p>
+    <label className="field"><span>Check <span className="muted">(optional)</span></span><input className="input mono" value={check} onChange={(event) => setCheck(event.target.value)} /></label>
+    <p className="form-hint">A command run first, without calling the model. {character} wakes only if it prints something.</p>
+    {check.trim() === "" ? null : <label className="field"><span>Check folder <span className="muted">(optional)</span></span><input className="input mono" value={cwd} placeholder="workspace root" onChange={(event) => setCwd(event.target.value)} /></label>}
+  </Form>;
+}
+
+export function ReminderRow({ reminder, state, ready, now }: { reminder: ReminderView; state: Frame["state"]; ready: boolean; now: number }) {
   const { busy, run } = useAction();
-  const when = dayAndTime(alarm.at);
-  const every = everyWords(alarm.every);
-  const from = alarm.created_in === undefined ? undefined : state.threads.find((thread) => thread.id === alarm.created_in);
-  const wakeFailed = alarm.wake_failed;
+  const [editing, setEditing] = useState(false);
+  const character = state.character ?? "The character";
+  const when = dayAndTime(reminder.at);
+  const every = everyWords(reminder.every);
+  const from = reminder.created_in === undefined ? undefined : state.threads.find((thread) => thread.id === reminder.created_in);
+  const wakeFailed = reminder.wake_failed;
   const tried = wakeFailed === undefined ? undefined : state.threads.find((thread) => thread.id === wakeFailed.thread);
-  return <li className="act-row" data-alarm={alarm.id}>
+  return <li className="act-row" data-reminder={reminder.id}>
     <div className="act-when">{when.day}<span>{[when.time, every].filter((part) => part !== undefined).join(" · ")}</span></div>
     <div className="act-main">
-      <div className="act-head"><Icon name="alarm" size={15} /><span className="act-where">{projectName(state.projects, alarm.project)}</span></div>
-      <p className="act-note">“{alarm.note}”</p>
+      <div className="act-head"><Icon name="reminder" size={15} /><span className="act-where">{projectName(state.projects, reminder.project)}</span></div>
+      <p className="act-note">“{reminder.note}”</p>
       <div className="act-out">
-        <span><Icon name="chat" size={13} />Set {shortDay(alarm.created_at, now)}{alarm.created_in === undefined ? "" : " in "}{from === undefined ? alarm.created_in ?? "" : <button type="button" className="link-button" onClick={() => openThreadNamed(from.id)}>{threadLabel(from)}</button>}</span>
-        {alarm.check === undefined ? null : <span><Icon name="terminal" size={13} />Checks <code>{alarm.check}</code></span>}
-        {alarm.failed === undefined ? null : <span className="act-failed"><Icon name="alert" size={13} />Check failed {shortDay(alarm.failed.at, now)}: {alarm.failed.text.split("\n")[0]}</span>}
+        <span><Icon name="chat" size={13} />Set {shortDay(reminder.created_at, now)}{reminder.created_in === undefined ? "" : " in "}{from === undefined ? reminder.created_in ?? "" : <button type="button" className="link-button" onClick={() => openThreadNamed(from.id)}>{threadLabel(from)}</button>}</span>
+        {reminder.changed_at === undefined ? null : <span><Icon name="person" size={13} />Changed {shortDay(reminder.changed_at, now)} by {reminder.changed_by === "user" ? "you" : character}</span>}
+        {reminder.check === undefined ? null : <span><Icon name="terminal" size={13} />Checks <code>{reminder.check}</code></span>}
+        {reminder.failed === undefined ? null : <span className="act-failed"><Icon name="alert" size={13} />Check failed {shortDay(reminder.failed.at, now)}: {reminder.failed.text.split("\n")[0]}</span>}
         {wakeFailed === undefined ? null : <>
           <span className="act-failed"><Icon name="alert" size={13} />Waking failed {shortDay(wakeFailed.at, now)}, trying again: {wakeFailed.text.split("\n")[0]}</span>
           <span><Icon name="chat" size={13} />In <button type="button" className="link-button" onClick={() => openThreadNamed(wakeFailed.thread)}>{tried === undefined ? wakeFailed.thread : threadLabel(tried)}</button></span>
         </>}
       </div>
     </div>
-    <div><button type="button" className="button small ghost" disabled={!ready || busy} onClick={() => void run(async () => {
-      await workspace.actions.run("cancel_alarm", { id: alarm.id });
-      await workspace.refreshAlarms();
-      return "Alarm cancelled";
-    })}>Cancel</button></div>
+    <div className="act-actions">
+      <button type="button" className="button small" disabled={!ready || busy} onClick={() => setEditing(true)}>Edit</button>
+      <button type="button" className="button small ghost" disabled={!ready || busy} onClick={() => void run(async () => {
+        await workspace.actions.run("cancel_reminder", { id: reminder.id });
+        await workspace.refreshReminders();
+        return "Reminder cancelled";
+      })}>Cancel</button>
+    </div>
+    {editing ? <ReminderDialog reminder={reminder} character={character} close={() => setEditing(false)} /> : null}
   </li>;
 }
 
@@ -81,14 +140,14 @@ export function ActivityPage({ frame }: { frame: Frame }) {
   const now = useNow();
   const ready = state.status === "ready";
   const character = state.character ?? "The character";
-  const alarms = state.alarms;
-  const trying = new Set(alarms.map((alarm) => alarm.wake_failed?.thread));
+  const reminders = state.reminders;
+  const trying = new Set(reminders.map((reminder) => reminder.wake_failed?.thread));
   const wakes = recentWakes(state.threads, now).filter((thread) => !trying.has(thread.id));
   return <Page frame={frame} label="Activity" crumbs={[{ label: "Activity" }]}>
     <PageTitle icon="activity" title="Activity">Autonomous activity for {character}, including quiet wakes.</PageTitle>
-    <Section title="Scheduled" count={alarms.length === 1 ? "1 alarm" : `${String(alarms.length)} alarms`}>
-      {alarms.length === 0 ? <p className="pg-card pg-empty">No alarms scheduled.</p>
-        : <ul className="pg-card pg-rows" aria-label="Alarms">{alarms.map((alarm) => <AlarmRow key={alarm.id} alarm={alarm} state={state} ready={ready} now={now} />)}</ul>}
+    <Section title="Scheduled" count={reminders.length === 1 ? "1 reminder" : `${String(reminders.length)} reminders`}>
+      {reminders.length === 0 ? <p className="pg-card pg-empty">No reminders scheduled.</p>
+        : <ul className="pg-card pg-rows" aria-label="Reminders">{reminders.map((reminder) => <ReminderRow key={reminder.id} reminder={reminder} state={state} ready={ready} now={now} />)}</ul>}
     </Section>
     <Section title="Last 7 days" count={wakes.length === 1 ? "1 wake" : `${String(wakes.length)} wakes`}>
       {wakes.length === 0 ? <p className="pg-card pg-empty">No wakes this week.</p>

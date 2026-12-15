@@ -19,7 +19,7 @@ export function catalogue(request: Record<string, unknown>): unknown {
     case "list_threads": return LISTING;
     case "all_threads": return { characters: [{ character: "ada", threads: LISTING.threads }] };
     case "list_projects": return { character: "ada", projects: [] };
-    case "list_alarms": return { character: "ada", alarms: [] };
+    case "list_reminders": return { character: "ada", reminders: [] };
     case "halt": return { halted: false };
     case "context_use": return { thread: "story", turns: 0, message_tokens: 0, message_budget: 100_000, room: "enough" };
     default: return undefined;

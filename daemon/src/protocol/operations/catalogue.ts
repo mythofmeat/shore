@@ -10,7 +10,7 @@ export type ProviderRefreshSucceeded = Static<typeof ProviderRefreshSucceeded>;
 export const ProviderRefreshFailed = Type.Literal(false);
 export type ProviderRefreshFailed = Static<typeof ProviderRefreshFailed>;
 
-export const OperationCategory = Enum(["Application", "Characters", "Threads", "Conversation", "Providers", "Configuration", "Models", "Diagnostics", "Memory", "Tools", "Usage", "Alarms"]);
+export const OperationCategory = Enum(["Application", "Characters", "Threads", "Conversation", "Providers", "Configuration", "Models", "Diagnostics", "Memory", "Tools", "Usage", "Reminders"]);
 export type OperationCategory = Static<typeof OperationCategory>;
 
 export const OperationScope = Enum(["global", "selection", "character", "optional_character"]);

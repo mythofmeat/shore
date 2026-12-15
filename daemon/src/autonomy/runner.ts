@@ -2,7 +2,7 @@ import { ActivityTracker, weekdayOf, type ActivityStats } from "./activity.ts";
 import { saveState, type AutonomyStateFile, type PersistedKeepalive } from "./state_file.ts";
 
 export interface AutonomyExecutor {
-  ringAlarms(character: string, now: number): Promise<void>;
+  ringReminders(character: string, now: number): Promise<void>;
 }
 
 interface RunnerState {
@@ -62,7 +62,7 @@ export class CharacterAutonomy {
 
   async tick(): Promise<void> {
     try {
-      await this.#executor.ringAlarms(this.#character, this.#now());
+      await this.#executor.ringReminders(this.#character, this.#now());
     } finally {
       await this.persist();
     }

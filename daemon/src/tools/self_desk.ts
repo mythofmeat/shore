@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { isCompiledDaemon } from "../llm/providers/claude_code.ts";
 
 export const SELF_TURN_VAR = "SHORE_TURN";
-export const SELF_COMMANDS = ["thread", "alarm", "project"] as const;
+export const SELF_COMMANDS = ["thread", "reminder", "project"] as const;
 export type SelfCommand = (typeof SELF_COMMANDS)[number];
 
 export interface SelfAnswer {

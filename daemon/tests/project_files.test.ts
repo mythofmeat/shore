@@ -183,7 +183,7 @@ describe("a command in a project's files", () => {
     const { system } = assemblePrompt({
       texts: new Texts(),
       thread: {
-        overview: { written: NOW, here: { id: "story", project: { id: "story", name: "Story", files: ["!date", "notes.md"] } }, pinned: [], projects: [], threads: [], more_threads: 0, alarms: [], more_alarms: 0 },
+        overview: { written: NOW, here: { id: "story", project: { id: "story", name: "Story", files: ["!date", "notes.md"] } }, pinned: [], projects: [], threads: [], more_threads: 0, reminders: [], more_reminders: 0 },
         pins: [{ pin: "!date", content: undefined }, { pin: "notes.md", content: undefined }],
       },
       character_name: "frank",

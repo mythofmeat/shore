@@ -1,1 +1,1 @@
-Alarm note is required.
+Reminder note is required.

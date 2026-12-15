@@ -1,21 +1,23 @@
-import { AlarmError, changeAlarms, readAlarms, upcoming, withoutAlarm, type AlarmsIndex } from "../engine/alarms.ts";
+import { ReminderError, changeReminders, readReminders, requireEdit, upcoming, withoutReminder, withReminderEdit, type RemindersIndex } from "../engine/reminders.ts";
+import { hostZone } from "../ledger/zoned.ts";
 import { changeProjects, ProjectError, readProjects, withFolderRenamed, withNewProject, withProjectEdit, type ProjectRecord } from "../engine/projects.ts";
 import type { OperationInput, OperationResult } from "../operations/types.ts";
-import type { AlarmView, ProjectView } from "../protocol/operations.ts";
+import type { ReminderView, ProjectView } from "../protocol/operations.ts";
 import { invalidRequest, notFound } from "./errors.ts";
 
 export interface ProjectsContext {
   data: string;
   character: string;
   resolveFiles: (files: readonly string[]) => Promise<string[]>;
-  changed?: (what: "projects" | "alarms") => void;
+  changed?: (what: "projects" | "reminders") => void;
   now?: (() => number) | undefined;
+  zone?: (() => string) | undefined;
 }
 
 function refused(error: unknown): unknown {
   if (error instanceof ProjectError && error.kind === "archived") return invalidRequest(`${error.text?.values["project"] ?? "Project"} is archived. Unarchive it before editing.`);
   if (error instanceof ProjectError) return error.kind === "not_found" ? notFound(error.message) : invalidRequest(error.message);
-  if (error instanceof AlarmError) return notFound(error.message);
+  if (error instanceof ReminderError) return error.kind === "not_found" ? notFound(error.message) : invalidRequest(error.message);
   return error;
 }
 
@@ -91,20 +93,36 @@ export async function renameProjectFolder(ctx: ProjectsContext, args: OperationI
   return listProjects(ctx);
 }
 
-export function alarmViews(index: AlarmsIndex): AlarmView[] {
-  return upcoming(index).map(({ waking, ...alarm }) => waking?.failed === undefined ? alarm : { ...alarm, wake_failed: { ...waking.failed, thread: waking.thread } });
+export function reminderViews(index: RemindersIndex): ReminderView[] {
+  return upcoming(index).map(({ waking, ...reminder }) => waking?.failed === undefined ? reminder : { ...reminder, wake_failed: { ...waking.failed, thread: waking.thread } });
 }
 
-export function listAlarms(ctx: ProjectsContext): OperationResult<"list_alarms"> {
-  return { character: ctx.character, alarms: alarmViews(readAlarms(ctx.data, ctx.character)) };
+export function listReminders(ctx: ProjectsContext): OperationResult<"list_reminders"> {
+  return { character: ctx.character, reminders: reminderViews(readReminders(ctx.data, ctx.character)) };
 }
 
-export async function cancelAlarm(ctx: ProjectsContext, args: OperationInput<"cancel_alarm">): Promise<OperationResult<"cancel_alarm">> {
+export async function cancelReminder(ctx: ProjectsContext, args: OperationInput<"cancel_reminder">): Promise<OperationResult<"cancel_reminder">> {
   try {
-    await changeAlarms(ctx.data, ctx.character, (index) => ({ index: withoutAlarm(index, args.id).index, value: undefined }));
+    await changeReminders(ctx.data, ctx.character, (index) => ({ index: withoutReminder(index, args.id).index, value: undefined }));
   } catch (error) {
     throw refused(error);
   }
-  ctx.changed?.("alarms");
-  return listAlarms(ctx);
+  ctx.changed?.("reminders");
+  return listReminders(ctx);
+}
+
+export async function editReminder(ctx: ProjectsContext, args: OperationInput<"edit_reminder">): Promise<OperationResult<"edit_reminder">> {
+  const now = (ctx.now ?? Date.now)();
+  let changed: boolean;
+  try {
+    const edit = requireEdit(args, now, (ctx.zone ?? hostZone)());
+    changed = await changeReminders(ctx.data, ctx.character, (index) => {
+      const made = withReminderEdit(index, args.id, edit, "user", now);
+      return { index: made.index, value: made.changed };
+    });
+  } catch (error) {
+    throw refused(error);
+  }
+  if (changed) ctx.changed?.("reminders");
+  return listReminders(ctx);
 }

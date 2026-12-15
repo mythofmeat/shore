@@ -37,7 +37,7 @@ async function world(): Promise<World> {
   const rang: number[] = [];
   const during: World["during"] = {};
   const executor: AutonomyExecutor = {
-    ringAlarms: async (_character, now) => {
+    ringReminders: async (_character, now) => {
       rang.push(now);
       await during.ring?.();
     },
@@ -59,7 +59,7 @@ async function loadedConfig(): Promise<LoadedConfig> {
   };
 }
 
-test("each look rings the character's alarms at the time it is", async () => {
+test("each look rings the character's reminders at the time it is", async () => {
   const { service, rang, clock } = await world();
   clock.now = T0 + HOUR;
   await service.runDue();
@@ -68,7 +68,7 @@ test("each look rings the character's alarms at the time it is", async () => {
   expect(rang).toEqual([T0 + HOUR, T0 + 2 * HOUR]);
 });
 
-test("while Shore is stopped no alarm rings, and the next look after it is resumed rings them", async () => {
+test("while Shore is stopped no reminder rings, and the next look after it is resumed rings them", async () => {
   const { service, rang, clock } = await world();
   let stopped = true;
   service.pauseWhile(() => stopped);

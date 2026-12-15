@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { characterDataDir, threadsIndexIn } from "../config/dirs.ts";
 import { readDocument, writeDocument } from "../storage/documents.ts";
-import { readAlarms, withNewAlarm, writeAlarms, type AlarmsIndex, type Every } from "./alarms.ts";
+import { readReminders, withNewReminder, writeReminders, type RemindersIndex, type Every } from "./reminders.ts";
 import { readProjects, withNewProject, writeProjects, type ProjectsIndex } from "./projects.ts";
 import { archiveThread, writeThreadsIndex, type ThreadRecord, type ThreadsIndex } from "./threads.ts";
 
@@ -52,7 +52,7 @@ interface OldAsked {
 export interface Moved {
   projects: number;
   archived: string[];
-  alarms: number;
+  reminders: number;
   skipped: string[];
 }
 
@@ -104,14 +104,14 @@ function every(ms: number): Every | undefined {
   return undefined;
 }
 
-function scheduleAlarms(alarms: AlarmsIndex, schedule: OldSchedule, now: number): { alarms: AlarmsIndex; made: boolean } {
+function scheduleReminders(reminders: RemindersIndex, schedule: OldSchedule, now: number): { reminders: RemindersIndex; made: boolean } {
   const text = typeof schedule.text === "string" ? schedule.text.trim() : "";
   const check = typeof schedule.check === "string" ? schedule.check.trim() : "";
   const wakes = schedule.wakes !== false;
   const span = typeof schedule.when?.everyMs === "number" ? every(schedule.when.everyMs) : undefined;
-  if (schedule.when?.kind !== "every" || span === undefined || (!wakes && check === "")) return { alarms, made: false };
+  if (schedule.when?.kind !== "every" || span === undefined || (!wakes && check === "")) return { reminders, made: false };
   const cwd = typeof schedule.folder === "string" ? schedule.folder : undefined;
-  const made = withNewAlarm(alarms, {
+  const made = withNewReminder(reminders, {
     at: now + span.count * { m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 }[span.unit],
     every: span,
     note: text === "" ? typeof schedule.name === "string" ? schedule.name : "schedule" : text,
@@ -119,14 +119,14 @@ function scheduleAlarms(alarms: AlarmsIndex, schedule: OldSchedule, now: number)
     ...(cwd === undefined ? {} : { cwd }),
     by: "character",
   }, now);
-  return { alarms: made.index, made: true };
+  return { reminders: made.index, made: true };
 }
 
-function askedAlarms(alarms: AlarmsIndex, asked: OldAsked, now: number): AlarmsIndex {
+function askedReminders(reminders: RemindersIndex, asked: OldAsked, now: number): RemindersIndex {
   const text = typeof asked.text === "string" ? asked.text.trim() : "";
-  if (text === "") return alarms;
+  if (text === "") return reminders;
   const at = typeof asked.at === "number" ? asked.at : now;
-  return withNewAlarm(alarms, {
+  return withNewReminder(reminders, {
     at,
     note: text,
     by: "character",
@@ -181,21 +181,21 @@ export async function moveToProjects(data: string, character: string, nowMs: num
   writeProjects(data, character, projects);
   await writeThreadsIndex(data, character, { ...rest, threads: records });
 
-  let alarms = readAlarms(data, character);
+  let reminders = readReminders(data, character);
   const skipped: string[] = [];
   let count = 0;
   for (const [name, schedule] of Object.entries(schedules?.last ?? {})) {
-    const made = scheduleAlarms(alarms, schedule, nowMs);
-    alarms = made.alarms;
+    const made = scheduleReminders(reminders, schedule, nowMs);
+    reminders = made.reminders;
     if (made.made) count += 1;
     else skipped.push(name);
   }
   for (const wake of asked?.waiting ?? []) {
-    const before = alarms.alarms.length;
-    alarms = askedAlarms(alarms, wake, nowMs);
-    count += alarms.alarms.length - before;
+    const before = reminders.reminders.length;
+    reminders = askedReminders(reminders, wake, nowMs);
+    count += reminders.reminders.length - before;
   }
-  writeAlarms(data, character, alarms);
+  writeReminders(data, character, reminders);
   retire(dir);
 
   for (const id of toArchive) {
@@ -205,5 +205,5 @@ export async function moveToProjects(data: string, character: string, nowMs: num
       skipped.push(id);
     }
   }
-  return { projects: projects.projects.length, archived: toArchive, alarms: count, skipped };
+  return { projects: projects.projects.length, archived: toArchive, reminders: count, skipped };
 }

@@ -1,1 +1,1 @@
-Alarm note exceeds {{max}} characters.
+Reminder note exceeds {{max}} characters.

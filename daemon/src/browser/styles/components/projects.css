@@ -333,6 +333,11 @@ button.pg-row:hover {
   font-size: var(--text-xs);
 }
 
+.act-actions {
+  display: flex;
+  gap: 6px;
+}
+
 .act-failed {
   color: var(--danger-text);
 }

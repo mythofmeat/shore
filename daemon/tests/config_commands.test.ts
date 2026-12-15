@@ -75,7 +75,7 @@ async function build(
   };
 }
 
-describe("the switch for a character's alarms", () => {
+describe("the switch for a character's reminders", () => {
   test("is shown under [wakes], on or off, and a setting from the old wakes is read past without being one", async () => {
     const on = await build(undefined, '[wakes]\nenabled = true\nmax_idle_wakes = 9\nmodel = "anthropic:gone"\n[texts]\nwake = "Wake up."\n');
     expect(config(on.ctx, { key: "wakes.enabled" })).toMatchObject({ key: "wakes.enabled", config: true });

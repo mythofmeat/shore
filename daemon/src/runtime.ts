@@ -13,7 +13,7 @@ import { KeepaliveService, startKeepaliveTimer } from "./cache/keepalive.ts";
 import { LastRequestCache } from "./cache/last_request.ts";
 import { CachedRequestRefresher } from "./cache/refresh.ts";
 import { AutonomyService, startAutonomyTimer } from "./autonomy/service.ts";
-import { AlarmClock, type AlarmClockDeps } from "./autonomy/alarm_clock.ts";
+import { ReminderClock, type ReminderClockDeps } from "./autonomy/reminder_clock.ts";
 import { deriveContentFromBlocks } from "./engine/message_store.ts";
 import { CallStore, capturesPath } from "./call_store.ts";
 import { CharacterRegistry } from "./characters.ts";
@@ -27,6 +27,7 @@ import {
   MAIN_THREAD,
 } from "./config/dirs.ts";
 import { moveToProjects } from "./engine/move_to_projects.ts";
+import { adoptAlarms } from "./engine/reminders.ts";
 import { wakeStanding } from "./engine/wake_standing.ts";
 import { HISTORY_DB_FILE } from "./engine/history_store.ts";
 import { mcpBearerToken, type McpServerConfig } from "./config/app.ts";
@@ -105,14 +106,14 @@ export interface ShoreRuntime {
   readonly notifier: NotificationService;
   readonly keepalive: KeepaliveService;
   readonly autonomy: AutonomyService;
-  readonly alarms: AlarmClock;
+  readonly reminders: ReminderClock;
   readonly historyIndex: HistoryIndexService;
   readonly snapshotGate: SnapshotGate;
   readonly halt: Halt;
   refreshHistoryIndexes(): Promise<void>;
   refreshMcpCaches(): Promise<void>;
   reconnectMcp(): Promise<boolean>;
-  wakeWith(wake: AlarmClockDeps["wake"]): void;
+  wakeWith(wake: ReminderClockDeps["wake"]): void;
   shutdown(): Promise<void>;
 }
 
@@ -240,9 +241,9 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
     )),
   });
 
-  let wake: AlarmClockDeps["wake"] | undefined;
+  let wake: ReminderClockDeps["wake"] | undefined;
   const emitEvent = options.emitEvent;
-  const alarms = new AlarmClock({
+  const reminders = new ReminderClock({
     config: (character) => registry.effectiveConfig(character),
     threads: (character) => registry.listThreads(character),
     createThread: async (character, id, threadOptions) => { await registry.createThread(character, id, threadOptions); },
@@ -264,12 +265,12 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
       notifier.notify(character, "autonomous_message", `Shore - ${character}`, wrote);
     },
     changed: (character, thread) => {
-      if (thread === undefined) emitEvent?.({ type: "alarms_changed", character });
+      if (thread === undefined) emitEvent?.({ type: "reminders_changed", character });
       else emitEvent?.({ type: "threads_changed", character, thread });
     },
     env: options.env,
   });
-  const autonomy = new AutonomyService({ ringAlarms: async (character, now) => { await alarms.ring(character, now); } });
+  const autonomy = new AutonomyService({ ringReminders: async (character, now) => { await reminders.ring(character, now); } });
   autonomy.attachKeepalive(keepalive);
   autonomy.pauseWhile(() => halt.halted);
 
@@ -286,7 +287,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
     notifier,
     keepalive,
     autonomy,
-    alarms,
+    reminders,
     historyIndex,
     snapshotGate,
     halt,
@@ -356,11 +357,17 @@ export function startRuntimeClocks(
 async function moveCharactersToProjects(config: LoadedConfig): Promise<void> {
   for (const character of discoverCharacters(config.dirs.config)) {
     try {
+      const adopted = adoptAlarms(config.dirs.data, character);
+      if (adopted !== undefined) shoreLog.info(`shore: moved ${character}'s ${String(adopted)} alarms to reminders.json; alarms.json is kept under retired/`);
+    } catch (error) {
+      shoreLog.error(`shore: couldn't move ${character}'s alarms to reminders.json: ${String(error)}`);
+    }
+    try {
       const moved = await moveToProjects(config.dirs.data, character);
       if (moved === undefined) continue;
-      shoreLog.info(`shore: moved ${character} to projects and alarms: ${String(moved.projects)} projects, ${String(moved.alarms)} alarms, ${String(moved.archived.length)} threads archived${moved.skipped.length === 0 ? "" : `; left as they were: ${moved.skipped.join(", ")}`}`);
+      shoreLog.info(`shore: moved ${character} to projects and reminders: ${String(moved.projects)} projects, ${String(moved.reminders)} reminders, ${String(moved.archived.length)} threads archived${moved.skipped.length === 0 ? "" : `; left as they were: ${moved.skipped.join(", ")}`}`);
     } catch (error) {
-      shoreLog.error(`shore: couldn't move ${character} to projects and alarms: ${String(error)}`);
+      shoreLog.error(`shore: couldn't move ${character} to projects and reminders: ${String(error)}`);
     }
   }
 }

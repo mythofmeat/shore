@@ -68,7 +68,7 @@ export type ThreadPromptView = Static<typeof ThreadPromptView>;
 export const ThreadForkOrigin = Type.Object({ fork_id: Type.String(), source: Type.String(), created_at: Type.String(), turns: U64() });
 export type ThreadForkOrigin = Static<typeof ThreadForkOrigin>;
 
-export const ThreadWakeView = Type.Object({ alarm: U64(), note: Type.String(), at: Type.String(), set: Omittable(Type.String()), every: Omittable(Type.String()), from: Omittable(Type.String()) });
+export const ThreadWakeView = Type.Object({ reminder: U64(), note: Type.String(), at: Type.String(), set: Omittable(Type.String()), every: Omittable(Type.String()), from: Omittable(Type.String()) });
 export type ThreadWakeView = Static<typeof ThreadWakeView>;
 
 export const ThreadView = Type.Object({

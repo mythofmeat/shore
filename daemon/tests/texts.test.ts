@@ -47,10 +47,10 @@ test("a text is Shore's wording until config points it at a file, which is read 
   const dir = await mkdtemp(testTmp("texts-"));
   await mkdir(join(dir, "mine"));
   await writeFile(join(dir, "mine", "time.md"), "[it is {{now}}]\n\n");
-  const texts = new Texts({ time: "mine/time.md", overview_more: false, alarm_wake: undefined }, dir);
+  const texts = new Texts({ time: "mine/time.md", overview_more: false, reminder_wake: undefined }, dir);
   expect(texts.wording("time")).toBe("[it is {{now}}]\n");
   expect(texts.wording("overview_more")).toBeUndefined();
-  expect(texts.wording("alarm_wake")).toBe(required(TEXT_SPECS.get("alarm_wake")).shipped);
+  expect(texts.wording("reminder_wake")).toBe(required(TEXT_SPECS.get("reminder_wake")).shipped);
   await writeFile(join(dir, "mine", "time.md"), "changed\n");
   expect(texts.render("time", { now: "noon" })).toBe("[it is noon]\n");
   expect(Texts.of({ app: { texts: { time: "mine/time.md" } }, dirs: { config: dir } }).render("time")).toBe("changed");
@@ -62,7 +62,7 @@ test("texts sent elsewhere as their overrides alone come back with the same word
   const overrides = new Texts({ time: "time.md", overview_more: false }, dir).overrides();
   expect(overrides).toEqual({ time: "[at {{now}}]", overview_more: null });
   const back = Texts.from(overrides);
-  expect([back.render("time", { now: "noon" }), back.render("overview_more"), back.wording("alarm_wake")]).toEqual(["[at noon]", undefined, required(TEXT_SPECS.get("alarm_wake")).shipped]);
+  expect([back.render("time", { now: "noon" }), back.render("overview_more"), back.wording("reminder_wake")]).toEqual(["[at noon]", undefined, required(TEXT_SPECS.get("reminder_wake")).shipped]);
 });
 
 test("a text is given its values, a value left unset reads as empty, and a text that comes out blank is left out, or refused where Shore needs it", async () => {
@@ -122,7 +122,7 @@ test("the list names every text with whose wording is in use, a file of the user
   });
   expect([row("overview_more").owner, row("overview_more").wording, row("overview_more").shipped]).toEqual(["off", null, "- and {{count}} more"]);
   expect([row("label").owner, row("label").wording, row("label").required, row("label").error]).toEqual(["yours", null, true, `text "label" could not be read at ${join(dir, "gone.md")}: ENOENT: no such file or directory, open '${join(dir, "gone.md")}'`]);
-  expect([row("alarm_wake").owner, row("alarm_wake").wording === row("alarm_wake").shipped, row("alarm_wake").file, row("alarm_wake").changed, row("alarm_wake").previous]).toEqual(["shore", true, null, false, null]);
+  expect([row("reminder_wake").owner, row("reminder_wake").wording === row("reminder_wake").shipped, row("reminder_wake").file, row("reminder_wake").changed, row("reminder_wake").previous]).toEqual(["shore", true, null, false, null]);
   expect([row("output_cut").owner, row("output_cut").wording, row("output_cut").values]).toEqual(["shore", "[process output truncated]", []]);
   const { place, ...identity } = row("cli_identity");
   expect(place).toStartWith("First line of the system prompt on claude_agent.");
@@ -141,7 +141,7 @@ test("every text of Shore's is in exactly one group, the list goes group by grou
   const order = [...new Set(listed.map((entry) => entry.group))];
   expect(order).toEqual([...TEXT_GROUPS.map(([group]) => group), "Written by the Claude CLI"]);
   expect(listed.filter((entry) => entry.group === "Project files").map((entry) => entry.name)).toEqual(PIN_TEXTS.map((spec) => spec.name));
-  expect(listed.find((entry) => entry.name === "alarm_wake")?.group).toBe("The system prompt");
+  expect(listed.find((entry) => entry.name === "reminder_wake")?.group).toBe("The system prompt");
 });
 
 test("a text of Shore's whose wording changed since it was last marked seen says so with the wording before, a new one says it is new, and one the user replaced or switched off says nothing", async () => {
@@ -149,14 +149,14 @@ test("a text of Shore's whose wording changed since it was last marked seen says
   await writeFile(join(dir, "time.md"), "[now: {{now}}]\n");
   const seen = Object.fromEntries(TEXTS.filter((spec) => spec.name !== "wake_turn").map((spec) => [spec.name, spec.shipped]));
   const listed = listTexts({ app: { texts: { time: "time.md", overview_more: false } }, dirs: { config: dir } }, {
-    ...seen, alarm_wake: "Wake up.", time: "[old {{now}}]", overview_more: "[old more]",
+    ...seen, reminder_wake: "Wake up.", time: "[old {{now}}]", overview_more: "[old more]",
   }).texts;
   const row = (name: string) => required(listed.find((entry) => entry.name === name));
-  expect([row("alarm_wake").changed, row("alarm_wake").previous]).toEqual([true, "Wake up."]);
+  expect([row("reminder_wake").changed, row("reminder_wake").previous]).toEqual([true, "Wake up."]);
   expect([row("wake_turn").changed, row("wake_turn").previous]).toEqual([true, null]);
   expect([row("time").changed, row("time").previous, row("overview_more").changed, row("overview_more").previous]).toEqual([false, null, false, null]);
   expect([row("picture").changed, row("picture").previous, row("cli_identity").changed]).toEqual([false, null, false]);
-  expect(listed.filter((entry) => entry.changed).map((entry) => entry.name).sort()).toEqual(["alarm_wake", "wake_turn"]);
+  expect(listed.filter((entry) => entry.changed).map((entry) => entry.name).sort()).toEqual(["reminder_wake", "wake_turn"]);
 });
 
 test("Shore keeps the wording it first runs with, keeps it until the user marks the list seen, and then keeps the wording it has now", async () => {

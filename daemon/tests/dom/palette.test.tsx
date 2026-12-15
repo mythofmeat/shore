@@ -76,7 +76,7 @@ test("Activity and Archived say what is there and open their pages, a project op
   const projects = [{ id: "stories", name: "Stories", files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user" as const, history: [] }, { id: "old", name: "Old", files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user" as const, history: [], archived: "2026-11-02T00:00:00Z" }];
   const view = await palette(await chrome({ projects }), () => { closed += 1; });
   const detail = (label: string) => [...view.host.querySelectorAll("[role=option]")].find((item) => item.querySelector(".palette-label")?.textContent === label)?.querySelector(".palette-detail")?.textContent;
-  expect([detail("Activity"), detail("Archived"), detail("Stories"), detail("Old")]).toEqual(["ada · alarms and wakes", "ada · archived threads and projects", "Project", undefined]);
+  expect([detail("Activity"), detail("Archived"), detail("Stories"), detail("Old")]).toEqual(["ada · reminders and wakes", "ada · archived threads and projects", "Project", undefined]);
   await view.choose("Activity");
   expect([location.hash, closed]).toEqual(["#activity", 1]);
   await view.choose("Archived");

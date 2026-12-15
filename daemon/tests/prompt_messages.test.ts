@@ -256,7 +256,7 @@ test("what was cut or archived before the first message shown still counts for h
 });
 
 test("the system prompt has a block for each listed part that has something in it, in the order listed", () => {
-  const overview = { written: new Date(T0).toISOString(), here: { id: "story", project: { id: "story", name: "Story", files: ["notes.md"] } }, pinned: [], projects: [], threads: [], more_threads: 0, alarms: [], more_alarms: 0 };
+  const overview = { written: new Date(T0).toISOString(), here: { id: "story", project: { id: "story", name: "Story", files: ["notes.md"] } }, pinned: [], projects: [], threads: [], more_threads: 0, reminders: [], more_reminders: 0 };
   const thread = { overview, pins: [{ pin: "notes.md", content: "Chapter three." }] };
   const sections: PromptSection[] = [
     { shore: "project" },

@@ -45,7 +45,7 @@ describe("registering with a shell", () => {
 
 describe("what is offered", () => {
   test("an empty word offers the commands, an argument's choices, and nothing hidden", async () => {
-    expect(await offered([], "")).toEqual(["msg", "compact", "handover", "segments", "character", "thread", "project", "model", "provider", "config", "log", "export", "import", "status", "stop", "resume", "alarm", "start-keepalive", "usage", "marks", "trace", "debug", "daemon", "completions", "sign-in", "devices"]);
+    expect(await offered([], "")).toEqual(["msg", "compact", "handover", "segments", "character", "thread", "project", "model", "provider", "config", "log", "export", "import", "status", "stop", "resume", "reminder", "start-keepalive", "usage", "marks", "trace", "debug", "daemon", "completions", "sign-in", "devices"]);
     expect(await offered([], "d")).toEqual(["debug", "daemon", "devices"]);
     expect(await offered(["completions"], "")).toEqual(["bash", "fish", "zsh"]);
     expect(await offered(["completions"], "z")).toEqual(["zsh"]);

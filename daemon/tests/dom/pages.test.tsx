@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 
-import type { AlarmView, ProjectView, ThreadView } from "../../src/protocol/operations.ts";
+import type { ReminderView, ProjectView, ThreadView } from "../../src/protocol/operations.ts";
 import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
 import { useApp } from "./app.ts";
 import { acting, button, click, mount, type } from "./dom.ts";
@@ -22,7 +22,7 @@ const DAY = 86_400_000;
 
 const thread = (id: string, more: Partial<ThreadView> = {}): ThreadView => ({ id, created_at: AT, current: false, ...more });
 const project = (id: string, name: string, more: Partial<ProjectView> = {}): ProjectView => ({ id, name, files: [], created_at: AT, created_by: "user", history: [], ...more });
-const alarm = (id: number, more: Partial<AlarmView> = {}): AlarmView => ({ id, at: AT, note: `Note ${String(id)}`, created_at: AT, created_by: "character", ...more });
+const reminder = (id: number, more: Partial<ReminderView> = {}): ReminderView => ({ id, at: AT, note: `Note ${String(id)}`, created_at: AT, created_by: "character", ...more });
 
 const MODELS = {
   models: { anthropic: [{ name: "fable", qualified_name: "anthropic:fable", sdk: "anthropic", model_id: "fable", source: "static", hidden: false, favorite: false }] },
@@ -31,7 +31,7 @@ const MODELS = {
 
 async function chrome(over: Partial<ChromeSnapshot> = {}): Promise<ChromeSnapshot> {
   const { chromeOf } = await import("../../src/browser/chrome.ts");
-  return { ...chromeOf(undefined, app.state().workspace.getSnapshot()), status: "ready", character: "ada", thread: "main", threads: [], projects: [], alarms: [], requests: [], opening: null, ...over };
+  return { ...chromeOf(undefined, app.state().workspace.getSnapshot()), status: "ready", character: "ada", thread: "main", threads: [], projects: [], reminders: [], requests: [], opening: null, ...over };
 }
 
 async function render(page: "project" | "activity" | "archived", over: Partial<ChromeSnapshot> = {}, id = "garden") {
@@ -94,7 +94,7 @@ describe("the words for a project's history", () => {
 });
 
 describe("a project's page", () => {
-  test("shows its live threads newest first with their turns and unread, its alarms, what it adds to every thread, and its latest history", async () => {
+  test("shows its live threads newest first with their turns and unread, its reminders, what it adds to every thread, and its latest history", async () => {
     const history = [
       { at: AT, by: "user" as const, made: true },
       ...["a", "b", "c", "d", "e"].map((name) => ({ at: AT, by: "character" as const, added: [`${name}.md`] })),
@@ -109,19 +109,19 @@ describe("a project's page", () => {
         thread("elsewhere"),
       ],
       projects: [project("garden", "Garden", { instructions: "Water often.", files: ["notes/plan.md", "!date"], created_by: "character", history })],
-      alarms: [alarm(1, { project: "garden", every: "1d" }), alarm(2)],
+      reminders: [reminder(1, { project: "garden", every: "1d" }), reminder(2)],
     });
     expect(view.crumbs()).toEqual(["ada", "/", "Garden"]);
     expect(view.text(".pg-title")).toEqual(["Garden"]);
     expect(view.text(".pg-sub")).toEqual([`Created ${day(AT)} by ada.`]);
     expect(view.text(".pg-actions")).toEqual(["New thread in Garden"]);
-    expect([view.text(".pg-title-row .button"), view.text(".pg-h2")], "the project is edited from beside its name, not from beside what it adds").toEqual([["Edit project"], ["Threads3", "Alarms", "Project context"]]);
+    expect([view.text(".pg-title-row .button"), view.text(".pg-h2")], "the project is edited from beside its name, not from beside what it adds").toEqual([["Edit project"], ["Threads3", "Reminders", "Project context"]]);
     expect(view.rows("Threads").map((row) => [row.querySelector(".pg-row-name")?.textContent, row.querySelector(".pg-row-meta")?.textContent, row.querySelector(".unread-dot") !== null])).toEqual([
       ["New thread", `${day(AT)} · 12 turns`, true],
       ["quiet", "No messages yet", false],
       ["Old one", `${day(`${String(YEAR)}-01-02T00:00:00.000Z`)} · 1 turn`, false],
     ]);
-    expect(view.rows("Alarms").map((row) => row.getAttribute("data-alarm"))).toEqual(["1"]);
+    expect(view.rows("Reminders").map((row) => row.getAttribute("data-reminder"))).toEqual(["1"]);
     expect(view.text(".pg-instructions")).toEqual(["InstructionsWater often."]);
     expect(view.text(".pg-file")).toEqual(["notes/plan.md", "!date"]);
     expect([...view.host.querySelectorAll(".pg-file svg")].length).toBe(2);
@@ -154,8 +154,8 @@ describe("a project's page", () => {
     answer((request) => request["name"] === "edit_project" ? { character: "ada", projects: [project("garden", "Garden")] } : undefined);
     const view = await render("project", { projects: [project("garden", "Garden", { archived: AT })] });
     expect([view.text(".pg-sub"), view.text(".pg-actions"), view.text(".pg-h2"), view.text(".pg-empty")]).toEqual([
-      [`Created ${day(AT)}. Archived (existing threads are unchanged).`], [], ["Threads0", "Alarms", "Project context"],
-      ["No threads yet.", "No alarms scheduled for this project.", "No instructions."],
+      [`Created ${day(AT)}. Archived (existing threads are unchanged).`], [], ["Threads0", "Reminders", "Project context"],
+      ["No threads yet.", "No reminders scheduled for this project.", "No instructions."],
     ]);
     const since = app.socket().sent.length;
     await click(button(view.host, "Unarchive project"));
@@ -290,23 +290,23 @@ describe("a new project", () => {
 });
 
 describe("the activity page", () => {
-  test("lists the alarms coming up, with when, how often, where, where they were set, their check and how it last failed", async () => {
+  test("lists the reminders coming up, with when, how often, where, where they were set, their check and how it last failed", async () => {
     const view = await render("activity", {
       threads: [thread("lamp", { label: "The lamp" })],
       projects: [project("garden", "Garden")],
-      alarms: [
-        alarm(1, { every: "1d", project: "garden", created_in: "lamp", check: "test -f dry", failed: { at: AT, text: "exit 1\nmore" } }),
-        alarm(2, { every: "2h", project: "ghost", created_in: "gone" }),
-        alarm(3, { every: "1w" }),
-        alarm(4, { every: "1h" }),
-        alarm(5, { every: "1m" }),
-        alarm(6, { every: "3w" }),
-        alarm(7, { every: "fortnightly" }),
+      reminders: [
+        reminder(1, { every: "1d", project: "garden", created_in: "lamp", check: "test -f dry", failed: { at: AT, text: "exit 1\nmore" } }),
+        reminder(2, { every: "2h", project: "ghost", created_in: "gone" }),
+        reminder(3, { every: "1w" }),
+        reminder(4, { every: "1h" }),
+        reminder(5, { every: "1m" }),
+        reminder(6, { every: "3w" }),
+        reminder(7, { every: "fortnightly" }),
       ],
     });
     expect([view.crumbs(), view.text(".pg-title"), view.text(".pg-sub")]).toEqual([["ada", "/", "Activity"], ["Activity"], ["Autonomous activity for ada, including quiet wakes."]]);
-    expect(view.text(".pg-h2")).toEqual(["Scheduled7 alarms", "Last 7 days0 wakes"]);
-    const rows = view.rows("Alarms");
+    expect(view.text(".pg-h2")).toEqual(["Scheduled7 reminders", "Last 7 days0 wakes"]);
+    const rows = view.rows("Reminders");
     expect(rows.map((row) => row.querySelector(".act-when")?.textContent)).toEqual([
       "daily", "every 2 hours", "weekly", "hourly", "every minute", "every 3 weeks", "every fortnightly",
     ].map((every) => `${weekday(AT)}${clock(AT)} · ${every}`));
@@ -321,45 +321,113 @@ describe("the activity page", () => {
     expect(view.text(".pg-empty")).toEqual(["No wakes this week."]);
   });
 
-  test("cancels an alarm and lists them again, or says why it couldn't", async () => {
-    let listed: AlarmView[] = [alarm(1), alarm(2)];
+  test("cancels a reminder and lists them again, or says why it couldn't", async () => {
+    let listed: ReminderView[] = [reminder(1), reminder(2)];
     let refuse = false;
     answer((request) => {
-      if (request["name"] === "cancel_alarm") { if (refuse) return new Error("gone"); listed = listed.filter((each) => each.id !== (request["args"] as { id: number }).id); return { character: "ada", alarms: listed }; }
-      if (request["name"] === "list_alarms") return { character: "ada", alarms: listed };
+      if (request["name"] === "cancel_reminder") { if (refuse) return new Error("gone"); listed = listed.filter((each) => each.id !== (request["args"] as { id: number }).id); return { character: "ada", reminders: listed }; }
+      if (request["name"] === "list_reminders") return { character: "ada", reminders: listed };
       return undefined;
     });
-    const view = await render("activity", { alarms: listed });
+    const view = await render("activity", { reminders: listed });
     const since = app.socket().sent.length;
-    await click(view.rows("Alarms")[0]?.querySelector("button") ?? null);
+    await click(button(view.rows("Reminders")[0] ?? view.host, "Cancel"));
     await until(() => view.toasts().length === 1, "the cancel");
-    expect([asked(since, "cancel_alarm"), asked(since, "list_alarms").length, view.toasts(), app.state().workspace.getSnapshot().alarms.map((each) => each.id)]).toEqual([[{ id: 1 }], 1, ["Alarm cancelled"], [2]]);
+    expect([asked(since, "cancel_reminder"), asked(since, "list_reminders").length, view.toasts(), app.state().workspace.getSnapshot().reminders.map((each) => each.id)]).toEqual([[{ id: 1 }], 1, ["Reminder cancelled"], [2]]);
     refuse = true;
-    await click(view.rows("Alarms")[1]?.querySelector("button") ?? null);
+    await click(button(view.rows("Reminders")[1] ?? view.host, "Cancel"));
     await until(() => view.toasts().length === 2, "the refusal");
     expect(view.toasts()[1]).toEqual([expect.any(String), "error"]);
   });
 
-  test("shows an alarm that is being tried again with why its wake failed and the thread it is tried in, which isn't listed as a wake it kept quiet", async () => {
-    const wake = { alarm: 1, note: "Note 1", at: new Date().toISOString() };
-    const view = await render("activity", {
-      threads: [thread("water", { label: "Watering", wake, quiet: true }), thread("sky", { label: "Sky", wake: { ...wake, alarm: 2 }, quiet: true })],
-      alarms: [alarm(1, { wake_failed: { at: AT, text: "no internet\nat all", thread: "water" } }), alarm(3, { wake_failed: { at: AT, text: "no", thread: "gone" } })],
+  test("edits a reminder in a dialog that sends only what changed, null to make it come due once, and says who changed it", async () => {
+    const set = reminder(1, { every: "1d", check: "./dry", cwd: "garden" });
+    let listed: ReminderView[] = [set];
+    answer((request) => {
+      if (request["name"] === "edit_reminder") { listed = [{ ...set, note: "Water the roses", changed_at: AT, changed_by: "user" }]; return { character: "ada", reminders: listed }; }
+      if (request["name"] === "list_reminders") return { character: "ada", reminders: listed };
+      return undefined;
     });
-    const facts = view.rows("Alarms").map((row) => [...row.querySelectorAll(".act-out > span")].map((span) => span.textContent));
+    const view = await render("activity", { reminders: listed });
+    const dialog = () => document.querySelector("dialog");
+    await click(button(view.rows("Reminders")[0] ?? view.host, "Edit"));
+    expect(dialog()?.querySelector("h2")?.textContent).toBe("Edit reminder #1");
+    const fields = () => [...(dialog()?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea") ?? [])];
+    const [note, when, every] = fields();
+    expect(fields().map((field) => field.value).filter((_, at) => at !== 1)).toEqual(["Note 1", "1d", "./dry", "garden"]);
+    expect(new Date(when?.value ?? "").toISOString(), "the time shown is the reminder's, in local time").toBe(AT);
+    let since = app.socket().sent.length;
+    await click(button(dialog() ?? document, "Save"));
+    await until(() => dialog() === null, "the dialog closing unchanged");
+    expect(asked(since, "edit_reminder"), "nothing changed sends nothing").toEqual([]);
+    await click(button(view.rows("Reminders")[0] ?? view.host, "Edit"));
+    const [again, , often] = fields();
+    await type(again, "  Water the roses ");
+    await type(often, " ");
+    expect(note).not.toBe(again);
+    expect(every).not.toBe(often);
+    since = app.socket().sent.length;
+    await click(button(dialog() ?? document, "Save"));
+    await until(() => dialog() === null, "the dialog closing");
+    expect([asked(since, "edit_reminder"), asked(since, "list_reminders").length, view.toasts()]).toEqual([[{ id: 1, note: "Water the roses", every: null }], 1, ["Reminder saved"]]);
+    expect(app.state().workspace.getSnapshot().reminders.map((each) => [each.note, each.changed_by])).toEqual([["Water the roses", "user"]]);
+  });
+
+  test("says when a reminder was changed, and by whom", async () => {
+    const view = await render("activity", { reminders: [reminder(1, { changed_at: AT, changed_by: "user" }), reminder(2, { changed_at: AT, changed_by: "character" })] });
+    expect(view.rows("Reminders").map((row) => [...row.querySelectorAll(".act-out > span")].map((span) => span.textContent))).toEqual([
+      [`Set ${day(AT)}`, `Changed ${day(AT)} by you`],
+      [`Set ${day(AT)}`, `Changed ${day(AT)} by ada`],
+    ]);
+  });
+
+  test("sends a new time as an instant and a check taken away as null, hides the check's folder once there's no check, and stays open with why it was refused", async () => {
+    let refuse = false;
+    answer((request) => {
+      if (request["name"] === "edit_reminder") { if (refuse) throw new Error("That time is past"); return { character: "ada", reminders: [reminder(1)] }; }
+      if (request["name"] === "list_reminders") return { character: "ada", reminders: [reminder(1)] };
+      return undefined;
+    });
+    const view = await render("activity", { reminders: [reminder(1, { check: "./dry", cwd: "garden" })] });
+    const dialog = () => document.querySelector("dialog");
+    const fields = () => [...(dialog()?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea") ?? [])];
+    await click(button(view.rows("Reminders")[0] ?? view.host, "Edit"));
+    const [, when, , check] = fields();
+    await type(when, "2030-05-06T07:08");
+    await type(check, "  ");
+    expect(fields().length, "no folder field without a check").toBe(4);
+    const since = app.socket().sent.length;
+    await click(button(dialog() ?? document, "Save"));
+    await until(() => dialog() === null, "the dialog closing");
+    expect(asked(since, "edit_reminder")).toEqual([{ id: 1, when: new Date("2030-05-06T07:08").toISOString(), check: null }]);
+    refuse = true;
+    await click(button(view.rows("Reminders")[0] ?? view.host, "Edit"));
+    await type(fields()[1], "2030-05-06T07:09");
+    await click(button(dialog() ?? document, "Save"));
+    await until(() => (dialog()?.querySelector(".form-error") ?? null) !== null, "the refusal");
+    expect(dialog()?.querySelector(".form-error")?.textContent).toContain("That time is past");
+  });
+
+  test("shows a reminder that is being tried again with why its wake failed and the thread it is tried in, which isn't listed as a wake it kept quiet", async () => {
+    const wake = { reminder: 1, note: "Note 1", at: new Date().toISOString() };
+    const view = await render("activity", {
+      threads: [thread("water", { label: "Watering", wake, quiet: true }), thread("sky", { label: "Sky", wake: { ...wake, reminder: 2 }, quiet: true })],
+      reminders: [reminder(1, { wake_failed: { at: AT, text: "no internet\nat all", thread: "water" } }), reminder(3, { wake_failed: { at: AT, text: "no", thread: "gone" } })],
+    });
+    const facts = view.rows("Reminders").map((row) => [...row.querySelectorAll(".act-out > span")].map((span) => span.textContent));
     expect(facts).toEqual([
       [`Set ${day(AT)}`, `Waking failed ${day(AT)}, trying again: no internet`, "In Watering"],
       [`Set ${day(AT)}`, `Waking failed ${day(AT)}, trying again: no`, "In gone"],
     ]);
     expect(view.rows("Wakes").map((row) => row.querySelector(".act-thread")?.textContent)).toEqual(["Sky"]);
     const since = app.socket().sent.length;
-    await click(view.rows("Alarms")[0]?.querySelector(".act-out .link-button") ?? null);
+    await click(view.rows("Reminders")[0]?.querySelector(".act-out .link-button") ?? null);
     await until(() => asked(since, "switch_thread").length > 0, "the thread opening");
     expect(asked(since, "switch_thread")).toEqual([{ name: "water", resync: true }]);
   });
 
-  test("opens the thread an alarm was set in", async () => {
-    const view = await render("activity", { threads: [thread("lamp", { label: "The lamp" })], alarms: [alarm(1, { created_in: "lamp" })] });
+  test("opens the thread a reminder was set in", async () => {
+    const view = await render("activity", { threads: [thread("lamp", { label: "The lamp" })], reminders: [reminder(1, { created_in: "lamp" })] });
     const since = app.socket().sent.length;
     await click(button(view.host, "The lamp"));
     await until(() => asked(since, "switch_thread").length === 1, "the thread opening");
@@ -367,7 +435,7 @@ describe("the activity page", () => {
   });
 
   test("lists the last week's wakes newest first, whether each messaged you or kept quiet, and opens one", async () => {
-    const wake = (at: string) => ({ alarm: 1, note: `Woke ${at}`, at, set: AT });
+    const wake = (at: string) => ({ reminder: 1, note: `Woke ${at}`, at, set: AT });
     const recent = ago(DAY);
     const newest = ago(60_000);
     const edge = ago(7 * DAY - 60_000);
@@ -381,7 +449,7 @@ describe("the activity page", () => {
         thread("plain"),
       ],
     });
-    expect(view.text(".pg-h2")).toEqual(["Scheduled0 alarms", "Last 7 days3 wakes"]);
+    expect(view.text(".pg-h2")).toEqual(["Scheduled0 reminders", "Last 7 days3 wakes"]);
     const rows = view.rows("Wakes");
     expect(rows.map((row) => [row.querySelector(".pill")?.textContent, row.querySelector(".act-thread")?.textContent, row.querySelector(".act-where")?.textContent, row.querySelector(".act-note")?.textContent])).toEqual([
       ["Quiet", "New thread", "No project", `“Woke ${newest}”`],
@@ -389,16 +457,16 @@ describe("the activity page", () => {
       ["Sent message", "edge", "No project", `“Woke ${edge}”`],
     ]);
     expect(rows[0]?.querySelector(".act-when")?.textContent).toBe(`${weekday(newest)}${clock(newest)}`);
-    expect(view.text(".pg-empty")).toEqual(["No alarms scheduled."]);
+    expect(view.text(".pg-empty")).toEqual(["No reminders scheduled."]);
     const since = app.socket().sent.length;
     await click(button(rows[1] ?? document, "Open"));
     await until(() => asked(since, "switch_thread").length === 1, "the thread opening");
     expect(asked(since, "switch_thread")).toEqual([{ name: "one", resync: true }]);
   });
 
-  test("counts one alarm and one wake as one", async () => {
-    const view = await render("activity", { alarms: [alarm(1)], threads: [thread("one", { wake: { alarm: 1, note: "n", at: ago(1000), set: AT } })] });
-    expect(view.text(".pg-h2")).toEqual(["Scheduled1 alarm", "Last 7 days1 wake"]);
+  test("counts one reminder and one wake as one", async () => {
+    const view = await render("activity", { reminders: [reminder(1)], threads: [thread("one", { wake: { reminder: 1, note: "n", at: ago(1000), set: AT } })] });
+    expect(view.text(".pg-h2")).toEqual(["Scheduled1 reminder", "Last 7 days1 wake"]);
   });
 });
 
@@ -462,8 +530,8 @@ describe("the archived page", () => {
 });
 
 describe("while Shore is away", () => {
-  test("no alarm can be cancelled and nothing archived can be unarchived", async () => {
-    const activity = await render("activity", { status: "connecting", alarms: [alarm(1)] });
+  test("no reminder can be cancelled and nothing archived can be unarchived", async () => {
+    const activity = await render("activity", { status: "connecting", reminders: [reminder(1)] });
     expect(button(activity.host, "Cancel").disabled).toBe(true);
     const archived = await render("archived", { status: "connecting", projects: [project("garden", "Garden", { archived: AT })], threads: [thread("b", { archived: AT })] });
     expect([...archived.host.querySelectorAll<HTMLButtonElement>("button")].filter((each) => each.textContent === "Unarchive").map((each) => each.disabled)).toEqual([true, true]);
@@ -474,7 +542,7 @@ describe("the last week's wakes", () => {
   test("go back exactly seven days", async () => {
     const { recentWakes } = await import("../../src/browser/pages/ActivityPage.tsx");
     const now = Date.parse(AT);
-    const at = (ms: number) => thread(String(ms), { wake: { alarm: 1, note: "n", at: new Date(now - ms).toISOString() } });
+    const at = (ms: number) => thread(String(ms), { wake: { reminder: 1, note: "n", at: new Date(now - ms).toISOString() } });
     expect(recentWakes([at(7 * DAY + 1), at(7 * DAY), at(0)], now).map((each) => each.id)).toEqual(["0", String(7 * DAY)]);
   });
 });
@@ -484,14 +552,14 @@ describe("every page's icons", () => {
     const garden = await render("project", {
       threads: [thread("new", { project: "garden", last_active: AT, turns: 12, unread: 2 })],
       projects: [project("garden", "Garden", { instructions: "Water often.", files: ["notes/plan.md", "!date"] })],
-      alarms: [alarm(1, { project: "garden" })],
+      reminders: [reminder(1, { project: "garden" })],
     });
-    expect(await iconsIn(garden.host)).toEqual(["plus 15", "folder 22", "edit 14", "chat 16", "alarm 15", "chat 13", "info 14", "edit 14", "terminal 14"]);
+    expect(await iconsIn(garden.host)).toEqual(["plus 15", "folder 22", "edit 14", "chat 16", "reminder 15", "chat 13", "info 14", "edit 14", "terminal 14"]);
     const activity = await render("activity", {
-      threads: [thread("lamp", { label: "The lamp" }), thread("one", { wake: { alarm: 1, note: "n", at: ago(1000), set: AT } }), thread("two", { quiet: true, wake: { alarm: 1, note: "n", at: ago(2000), set: AT } })],
-      alarms: [alarm(1, { created_in: "lamp", check: "test -f dry", failed: { at: AT, text: "exit 1" } })],
+      threads: [thread("lamp", { label: "The lamp" }), thread("one", { wake: { reminder: 1, note: "n", at: ago(1000), set: AT } }), thread("two", { quiet: true, wake: { reminder: 1, note: "n", at: ago(2000), set: AT } })],
+      reminders: [reminder(1, { created_in: "lamp", check: "test -f dry", failed: { at: AT, text: "exit 1" } })],
     });
-    expect(await iconsIn(activity.host)).toEqual(["activity 22", "alarm 15", "chat 13", "terminal 13", "alert 13", "chat 13", "quiet 13"]);
+    expect(await iconsIn(activity.host)).toEqual(["activity 22", "reminder 15", "chat 13", "terminal 13", "alert 13", "chat 13", "quiet 13"]);
     const archived = await render("archived", { projects: [project("garden", "Garden", { archived: AT })], threads: [thread("b", { archived: AT })] });
     expect(await iconsIn(archived.host)).toEqual(["archive 22", "folder 16", "unarchive 14", "search 15", "chat 16", "unarchive 14"]);
     await archived.rerender({}, false, true);

@@ -7,13 +7,13 @@ import engine__regenerate from "../../prompts/engine/regenerate.md" with { type:
 import engine__overview from "../../prompts/engine/overview.md" with { type: "text" };
 import engine__overview_thread from "../../prompts/engine/overview_thread.md" with { type: "text" };
 import engine__overview_project from "../../prompts/engine/overview_project.md" with { type: "text" };
-import engine__overview_alarm from "../../prompts/engine/overview_alarm.md" with { type: "text" };
+import engine__overview_reminder from "../../prompts/engine/overview_reminder.md" with { type: "text" };
 import engine__overview_more from "../../prompts/engine/overview_more.md" with { type: "text" };
 import engine__thread_title from "../../prompts/engine/thread_title.md" with { type: "text" };
 import engine__text_before_tools from "../../prompts/engine/text_before_tools.md" with { type: "text" };
 import engine__project from "../../prompts/engine/project.md" with { type: "text" };
-import engine__alarm_wake from "../../prompts/engine/alarm_wake.md" with { type: "text" };
-import engine__alarm_wake_again from "../../prompts/engine/alarm_wake_again.md" with { type: "text" };
+import engine__reminder_wake from "../../prompts/engine/reminder_wake.md" with { type: "text" };
+import engine__reminder_wake_again from "../../prompts/engine/reminder_wake_again.md" with { type: "text" };
 import engine__attempt_heading from "../../prompts/engine/attempt_heading.md" with { type: "text" };
 import engine__attempt_mark from "../../prompts/engine/attempt_mark.md" with { type: "text" };
 import engine__claude_agent_resume from "../../prompts/engine/claude_agent_resume.md" with { type: "text" };
@@ -230,18 +230,21 @@ import values__length from "../../prompts/values/length.md" with { type: "text" 
 import values__weekday from "../../prompts/values/weekday.md" with { type: "text" };
 import t__tools__self__thread_started from "../../prompts/tools/self/thread_started.md" with { type: "text" };
 import t__tools__self__thread_no_text from "../../prompts/tools/self/thread_no_text.md" with { type: "text" };
-import t__tools__self__alarm_set from "../../prompts/tools/self/alarm_set.md" with { type: "text" };
-import t__tools__self__alarm_line from "../../prompts/tools/self/alarm_line.md" with { type: "text" };
-import t__tools__self__alarm_none from "../../prompts/tools/self/alarm_none.md" with { type: "text" };
-import t__tools__self__alarm_cancelled from "../../prompts/tools/self/alarm_cancelled.md" with { type: "text" };
-import t__tools__self__alarm_id_form from "../../prompts/tools/self/alarm_id_form.md" with { type: "text" };
-import t__tools__self__alarm_no_when from "../../prompts/tools/self/alarm_no_when.md" with { type: "text" };
+import t__tools__self__reminder_set from "../../prompts/tools/self/reminder_set.md" with { type: "text" };
+import t__tools__self__reminder_line from "../../prompts/tools/self/reminder_line.md" with { type: "text" };
+import t__tools__self__reminder_none from "../../prompts/tools/self/reminder_none.md" with { type: "text" };
+import t__tools__self__reminder_cancelled from "../../prompts/tools/self/reminder_cancelled.md" with { type: "text" };
+import t__tools__self__reminder_id_form from "../../prompts/tools/self/reminder_id_form.md" with { type: "text" };
+import t__tools__self__reminder_no_when from "../../prompts/tools/self/reminder_no_when.md" with { type: "text" };
 import t__tools__self__when_form from "../../prompts/tools/self/when_form.md" with { type: "text" };
 import t__tools__self__when_past from "../../prompts/tools/self/when_past.md" with { type: "text" };
 import t__tools__self__every_form from "../../prompts/tools/self/every_form.md" with { type: "text" };
 import t__tools__self__note_empty from "../../prompts/tools/self/note_empty.md" with { type: "text" };
 import t__tools__self__note_long from "../../prompts/tools/self/note_long.md" with { type: "text" };
-import t__tools__self__alarm_not_found from "../../prompts/tools/self/alarm_not_found.md" with { type: "text" };
+import t__tools__self__reminder_not_found from "../../prompts/tools/self/reminder_not_found.md" with { type: "text" };
+import t__tools__self__reminder_changed from "../../prompts/tools/self/reminder_changed.md" with { type: "text" };
+import t__tools__self__reminder_unchanged from "../../prompts/tools/self/reminder_unchanged.md" with { type: "text" };
+import t__tools__self__reminder_edit_nothing from "../../prompts/tools/self/reminder_edit_nothing.md" with { type: "text" };
 import t__tools__self__project_made from "../../prompts/tools/self/project_made.md" with { type: "text" };
 import t__tools__self__project_changed from "../../prompts/tools/self/project_changed.md" with { type: "text" };
 import t__tools__self__change_name from "../../prompts/tools/self/change_name.md" with { type: "text" };
@@ -344,7 +347,7 @@ export const VALUE_TEXTS: readonly TextSpec[] = [
 ];
 
 export const SYSTEM_TEXTS: readonly TextSpec[] = [
-  text("overview", engine__overview, "System prompt overview section listing the active thread, pinned threads, projects, recent threads, and alarms.", {
+  text("overview", engine__overview, "System prompt overview section listing the active thread, pinned threads, projects, recent threads, and reminders.", {
     user: "user display name",
     thread: "current thread ID",
     label: "current thread label, if set",
@@ -353,29 +356,31 @@ export const SYSTEM_TEXTS: readonly TextSpec[] = [
     pinned: "pinned threads list (overview_thread lines), if any",
     projects: "projects list (overview_project lines), if any",
     threads: "recent non-project threads (overview_thread lines), if any",
-    alarms: "upcoming alarms (overview_alarm lines), if any",
+    reminders: "upcoming reminders (overview_reminder lines), if any",
   }),
   text("overview_thread", engine__overview_thread, "Single thread entry in the overview.", { thread: "thread ID", label: "thread label, if set", project: "project name, if in a project", when: `last activity time: ${WHEN}` }),
   text("overview_project", engine__overview_project, "Single project entry in the overview.", { name: "project name", folder: "folder name, if set", count: "thread count", one: "set when count is 1", newest: "label of the newest thread", when: `last activity time of the newest thread: ${WHEN}` }),
-  text("overview_alarm", engine__overview_alarm, "Single alarm entry in the overview.", { id: "alarm ID", when: `next fire time: ${WHEN}`, every: "recurrence interval (e.g. 1d, 2h), if recurring", project: "project name, if set", note: "alarm note (single line, truncated)", failed: "last check failure message (single line, truncated), if any", failed_at: `time of last check failure: ${WHEN}`, wake_failed: "last wake failure message (single line, truncated), if a retry is pending", wake_failed_at: `time of last wake failure: ${WHEN}` }),
-  text("overview_more", engine__overview_more, "Overflow line shown when more threads or alarms exist than are listed in the overview.", { count: "number of omitted items" }),
-  must("alarm_wake", engine__alarm_wake, "Opening message delivered when an alarm wakes the character in a new thread.", {
-    id: "alarm ID",
-    now: `time the alarm fired: ${WHEN}`,
-    set: `time the alarm was created: ${WHEN}`,
-    from: "source thread ID where the alarm was set, if any",
+  text("overview_reminder", engine__overview_reminder, "Single reminder entry in the overview.", { id: "reminder ID", when: `next due time: ${WHEN}`, every: "recurrence interval (e.g. 1d, 2h), if recurring", project: "project name, if set", note: "reminder note (single line, truncated)", failed: "last check failure message (single line, truncated), if any", failed_at: `time of last check failure: ${WHEN}`, wake_failed: "last wake failure message (single line, truncated), if a retry is pending", wake_failed_at: `time of last wake failure: ${WHEN}` }),
+  text("overview_more", engine__overview_more, "Overflow line shown when more threads or reminders exist than are listed in the overview.", { count: "number of omitted items" }),
+  must("reminder_wake", engine__reminder_wake, "Opening message delivered when a reminder wakes the character in a new thread.", {
+    id: "reminder ID",
+    now: `time the reminder came due: ${WHEN}`,
+    set: `time the reminder was created: ${WHEN}`,
+    from: "source thread ID where the reminder was set, if any",
     every: "recurrence interval (e.g. 1d, 2h), if recurring",
+    changed: `time the reminder was last changed, if it was: ${WHEN}`,
+    by_user: "set when the user made that change",
     late: `current time, if an earlier wake attempt failed: ${WHEN}`,
     problem: "why that attempt failed",
     check: "check command, if set",
-    failed: "check failure message, if it failed (one-shot alarms only)",
-    note: "alarm note",
-    output: "check command output, if the alarm has a check",
-    project: "project name, if the alarm belongs to a project",
+    failed: "check failure message, if it failed (one-shot reminders only)",
+    note: "reminder note",
+    output: "check command output, if the reminder has a check",
+    project: "project name, if the reminder belongs to a project",
     user: "user display name",
   }),
-  must("alarm_wake_again", engine__alarm_wake_again, "Message delivered when an alarm wakes the character again after a wake was cut off partway.", {
-    id: "alarm ID",
+  must("reminder_wake_again", engine__reminder_wake_again, "Message delivered when a reminder wakes the character again after a wake was cut off partway.", {
+    id: "reminder ID",
     now: `current time: ${WHEN}`,
     problem: "why the earlier wake was cut off, if known",
   }),
@@ -592,10 +597,10 @@ export const MISC_TOOL_TEXTS: readonly TextSpec[] = [
   must("bash_workdir_form", t__tools__answers__bash_workdir_form, "Error when bash receives a workdir containing a NUL byte."),
   must("bash_not_run", t__tools__answers__bash_not_run, "Error when the bash process cannot be spawned.", { workdir: "working directory", error: "error message" }),
   must("workspace_not_made", t__tools__answers__workspace_not_made, "Error when Shore cannot create the character workspace directory.", { dir: "workspace path", user: "configured tools.user, if any", error: "error message" }),
-  must("check_timed_out", t__tools__answers__check_timed_out, "Failure message recorded when an alarm check command times out."),
-  must("check_not_run", t__tools__answers__check_not_run, "Failure message recorded when an alarm check command cannot be started.", { error: "error message" }),
-  must("check_failed", t__tools__answers__check_failed, "Failure message recorded when an alarm check command exits non-zero.", { code: "exit status code", said: "stderr excerpt (max 500 chars), if any" }),
-  text("check_cut", t__tools__answers__check_cut, "Truncation suffix for oversized alarm check output, stderr, or wake failure messages.", { text: "retained prefix" }),
+  must("check_timed_out", t__tools__answers__check_timed_out, "Failure message recorded when a reminder check command times out."),
+  must("check_not_run", t__tools__answers__check_not_run, "Failure message recorded when a reminder check command cannot be started.", { error: "error message" }),
+  must("check_failed", t__tools__answers__check_failed, "Failure message recorded when a reminder check command exits non-zero.", { code: "exit status code", said: "stderr excerpt (max 500 chars), if any" }),
+  text("check_cut", t__tools__answers__check_cut, "Truncation suffix for oversized reminder check output, stderr, or wake failure messages.", { text: "retained prefix" }),
 ];
 
 export const NAME_TEXTS: readonly TextSpec[] = [
@@ -646,18 +651,21 @@ export const TOOL_TEXTS: readonly TextSpec[] = Object.entries(TOOL_TEXTS_SHIPPED
 export const SELF_TEXTS: readonly TextSpec[] = [
   text("self_thread_started", t__tools__self__thread_started, "Confirmation printed by shore self thread new.", { thread: "new thread ID", label: "thread label or ID", project: "project name, if set", user: "user display name" }),
   must("self_thread_no_text", t__tools__self__thread_no_text, "Error when shore self thread new is called with no message text."),
-  text("self_alarm_set", t__tools__self__alarm_set, "Confirmation printed by shore self alarm add.", { id: "alarm ID", when: `first fire time: ${WHEN}`, every: "recurrence interval, if set", project: "project name, if set", check: "check command, if set" }),
-  text("self_alarm_line", t__tools__self__alarm_line, "Single alarm entry printed by shore self alarm list.", { id: "alarm ID", when: `next fire time: ${WHEN}`, every: "recurrence interval, if set", project: "project name, if set", check: "check command, if set", note: "alarm note", failed: "last check failure message, if any", failed_at: `time of last check failure: ${WHEN}`, wake_failed: "last wake failure message, if a retry is pending", wake_failed_at: `time of last wake failure: ${WHEN}` }),
-  text("self_alarm_none", t__tools__self__alarm_none, "Output of shore self alarm list when no alarms are set."),
-  text("self_alarm_cancelled", t__tools__self__alarm_cancelled, "Confirmation printed by shore self alarm cancel.", { id: "alarm ID", note: "cancelled alarm note" }),
-  must("self_alarm_id_form", t__tools__self__alarm_id_form, "Error when shore self alarm cancel receives a non-numeric ID."),
-  must("self_alarm_no_when", t__tools__self__alarm_no_when, "Error when shore self alarm add is called without a time."),
-  must("alarms_when_form", t__tools__self__when_form, "Error when an alarm time string cannot be parsed.", { when: "input string" }),
-  must("alarms_when_past", t__tools__self__when_past, "Error when an alarm time is in the past.", { when: "input string" }),
-  must("alarms_every_form", t__tools__self__every_form, "Error when an alarm --every interval cannot be parsed.", { every: "input string" }),
-  must("alarms_note_empty", t__tools__self__note_empty, "Error when an alarm note is empty."),
-  must("alarms_note_long", t__tools__self__note_long, "Error when an alarm note exceeds the character limit.", { max: "maximum characters" }),
-  must("alarms_not_found", t__tools__self__alarm_not_found, "Error when cancelling an alarm ID that does not exist.", { id: "requested alarm ID" }),
+  text("self_reminder_set", t__tools__self__reminder_set, "Confirmation printed by shore self reminder add.", { id: "reminder ID", when: `first due time: ${WHEN}`, every: "recurrence interval, if set", project: "project name, if set", check: "check command, if set" }),
+  text("self_reminder_line", t__tools__self__reminder_line, "Single reminder entry printed by shore self reminder list.", { id: "reminder ID", when: `next due time: ${WHEN}`, every: "recurrence interval, if set", project: "project name, if set", check: "check command, if set", note: "reminder note", failed: "last check failure message, if any", failed_at: `time of last check failure: ${WHEN}`, wake_failed: "last wake failure message, if a retry is pending", wake_failed_at: `time of last wake failure: ${WHEN}` }),
+  text("self_reminder_none", t__tools__self__reminder_none, "Output of shore self reminder list when no reminders are set."),
+  text("self_reminder_cancelled", t__tools__self__reminder_cancelled, "Confirmation printed by shore self reminder cancel.", { id: "reminder ID", note: "cancelled reminder note" }),
+  must("self_reminder_id_form", t__tools__self__reminder_id_form, "Error when shore self reminder edit or cancel receives a non-numeric ID."),
+  text("self_reminder_changed", t__tools__self__reminder_changed, "Confirmation printed by shore self reminder edit.", { id: "reminder ID", when: `next due time: ${WHEN}`, every: "recurrence interval, if set", project: "project name, if set", check: "check command, if set" }),
+  text("self_reminder_unchanged", t__tools__self__reminder_unchanged, "Output of shore self reminder edit when nothing differs from the reminder as it was.", { id: "reminder ID" }),
+  must("self_reminder_edit_nothing", t__tools__self__reminder_edit_nothing, "Error when shore self reminder edit is given nothing to change."),
+  must("self_reminder_no_when", t__tools__self__reminder_no_when, "Error when shore self reminder add is called without a time."),
+  must("reminders_when_form", t__tools__self__when_form, "Error when a reminder time string cannot be parsed.", { when: "input string" }),
+  must("reminders_when_past", t__tools__self__when_past, "Error when a reminder time is in the past.", { when: "input string" }),
+  must("reminders_every_form", t__tools__self__every_form, "Error when a reminder --every interval cannot be parsed.", { every: "input string" }),
+  must("reminders_note_empty", t__tools__self__note_empty, "Error when a reminder note is empty."),
+  must("reminders_note_long", t__tools__self__note_long, "Error when a reminder note exceeds the character limit.", { max: "maximum characters" }),
+  must("reminders_not_found", t__tools__self__reminder_not_found, "Error when changing or cancelling a reminder ID that does not exist.", { id: "requested reminder ID" }),
   text("self_project_made", t__tools__self__project_made, "Confirmation printed by shore self project new.", { name: "project name", project: "project ID", folder: "folder name, if set", files: "comma-separated pinned files, if any" }),
   text("self_project_changed", t__tools__self__project_changed, "Confirmation printed by shore self project edit.", { name: "project name", changes: "semicolon-separated summary from self_change_* templates" }),
   text("self_change_name", t__tools__self__change_name, "Change fragment in self_project_changed when the project is renamed.", { name: "new name" }),

@@ -1,5 +1,5 @@
 import { SELF_TURN_VAR, type SelfAnswer, type SelfCommand } from "../tools/self_desk.ts";
-import { cleared, flag, list, optional, text, type CommandSpec, type Invocation } from "./spec.ts";
+import { clearable, cleared, flag, list, optional, text, type CommandSpec, type Invocation } from "./spec.ts";
 import { Reported } from "./terminal.ts";
 
 const NOT_IN_A_TURN = `shore self can only be run inside a character command shell (${SELF_TURN_VAR} is not set)`;
@@ -59,18 +59,18 @@ const THREAD: CommandSpec = {
   ],
 };
 
-const ALARM: CommandSpec = {
-  name: "alarm",
-  about: "Create, list, or cancel self-alarms",
+const REMINDER: CommandSpec = {
+  name: "reminder",
+  about: "Set, change, list, or cancel reminders for yourself",
   commands: [
     {
       name: "add",
-      about: "Schedule an alarm to wake in a new thread",
-      more: "WHEN accepts local times ('18:00', '6pm', 'tomorrow 9:00', 'fri 18:00', '2026-12-24 08:00') or relative durations ('in 2h', '90m'). Use --every for recurring alarms (day/week intervals preserve time of day). Use --check to run a command first and wake only if it produces output.",
-      examples: ["shore self alarm add 'thu 18:00' 'Ask how the report went.'", "shore self alarm add 'sun 10:00' --every 1w --project 'Album club' 'Update listened.md from the week.'", "shore self alarm add 'in 10m' --every 10m --check ./new-mail 'Read the new mail it printed.'"],
+      about: "Set a reminder that wakes you in a new thread",
+      more: "WHEN accepts local times ('18:00', '6pm', 'tomorrow 9:00', 'fri 18:00', '2026-12-24 08:00') or relative durations ('in 2h', '90m'). Use --every for recurring reminders (day/week intervals preserve time of day). Use --check to run a command first and wake only if it produces output.",
+      examples: ["shore self reminder add 'thu 18:00' 'Ask how the report went.'", "shore self reminder add 'sun 10:00' --every 1w --project 'Album club' 'Update listened.md from the week.'", "shore self reminder add 'in 10m' --every 10m --check ./new-mail 'Read the new mail it printed.'"],
       args: [
-        { name: "WHEN", help: "Initial trigger time or relative delay" },
-        { name: "NOTE", help: "Reminder message shown when the alarm fires (omit or pass '-' for stdin)", optional: true, hyphens: true },
+        { name: "WHEN", help: "When it is first due: a local time or a delay" },
+        { name: "NOTE", help: "What you are told when the reminder comes due (omit or pass '-' for stdin)", optional: true, hyphens: true },
       ],
       options: [
         { long: "every", value: "EVERY", help: "Recurrence interval, e.g. 30m, 2h, 1d, 1w" },
@@ -80,7 +80,7 @@ const ALARM: CommandSpec = {
       ],
       run: async (invocation) => {
         const note = text(invocation, "note");
-        await ask(invocation, "alarm", {
+        await ask(invocation, "reminder", {
           action: "add",
           when: text(invocation, "when"),
           note: note === undefined || note === "-" ? (await invocation.terminal.readInput()).replace(/\n$/, "") : note,
@@ -93,14 +93,42 @@ const ALARM: CommandSpec = {
     },
     {
       name: "list",
-      about: "List scheduled alarms ordered by next trigger time",
-      run: async (invocation) => await ask(invocation, "alarm", { action: "list" }),
+      about: "List your reminders, soonest first",
+      run: async (invocation) => await ask(invocation, "reminder", { action: "list" }),
+    },
+    {
+      name: "edit",
+      about: "Change a reminder's time, note, repeat interval, or check",
+      more: "Only the options given change. --when takes the same forms as WHEN for `add`. --no-every makes the reminder one-shot and --no-check removes its check. Pass --note - to read the note from standard input.",
+      examples: ["shore self reminder edit 4 --when 'fri 18:00'", "shore self reminder edit 11 --every 2d --note 'Look at the notebook again.'", "shore self reminder edit 16 --no-check"],
+      args: [{ name: "ID", help: "Reminder ID from `shore self reminder list`" }],
+      options: [
+        { long: "when", value: "WHEN", help: "Next time it is due, in the forms `add` takes" },
+        { long: "note", value: "NOTE", help: "New note ('-' reads standard input)", hyphens: true },
+        ...clearable({ long: "every", value: "EVERY", help: "Recurrence interval, e.g. 30m, 2h, 1d, 1w" }, "Make the reminder one-shot"),
+        ...clearable({ long: "check", value: "COMMAND", help: "Shell command to run before waking (wakes only if stdout is non-empty)" }, "Remove the check"),
+        { long: "in", value: "FOLDER", help: "Working directory for the check relative to workspace" },
+      ],
+      run: async (invocation) => {
+        const note = text(invocation, "note");
+        const every = cleared(invocation, "every");
+        const check = cleared(invocation, "check");
+        await ask(invocation, "reminder", {
+          action: "edit",
+          id: text(invocation, "id"),
+          ...optional("when", text(invocation, "when")),
+          ...(note === undefined ? {} : { note: note === "-" ? (await invocation.terminal.readInput()).replace(/\n$/, "") : note }),
+          ...(every === undefined ? {} : { every: every ?? "" }),
+          ...(check === undefined ? {} : { check: check ?? "" }),
+          ...optional("cwd", text(invocation, "in")),
+        });
+      },
     },
     {
       name: "cancel",
-      about: "Cancel a scheduled alarm",
-      args: [{ name: "ID", help: "Alarm ID from `shore self alarm list`" }],
-      run: async (invocation) => await ask(invocation, "alarm", { action: "cancel", id: text(invocation, "id") }),
+      about: "Cancel a scheduled reminder",
+      args: [{ name: "ID", help: "Reminder ID from `shore self reminder list`" }],
+      run: async (invocation) => await ask(invocation, "reminder", { action: "cancel", id: text(invocation, "id") }),
     },
   ],
 };
@@ -174,5 +202,5 @@ export const SELF: CommandSpec = {
   about: "Internal commands available inside character shells",
   more: `Available only in shells spawned by Shore for character tool execution (where ${SELF_TURN_VAR} is set).`,
   hidden: true,
-  commands: [THREAD, ALARM, PROJECT],
+  commands: [THREAD, REMINDER, PROJECT],
 };

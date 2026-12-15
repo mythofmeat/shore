@@ -172,7 +172,7 @@ test("your message goes with the replies to it, up to your next message", async 
   expect(main.engine.messages().map((message) => message.msg_id)).toEqual(["u1", "r1", "u3", "r3"]);
 });
 
-test("a wake kept from before alarms goes whole when its opening is picked, with its agy sessions and the copies made after it began, and what read it is listed", async () => {
+test("a wake kept from before reminders goes whole when its opening is picked, with its agy sessions and the copies made after it began, and what read it is listed", async () => {
   const w = await world();
   const main = fake("main", [
     user("u1", 0, "hello"), reply("r1", 1, "hi"),

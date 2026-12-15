@@ -1,5 +1,5 @@
 import type { OperationInput, OperationName, OperationResult } from "../operations/types.ts";
-import type { AlarmListing, AlarmView, ProjectListing, ProjectView } from "../protocol/operations.ts";
+import type { ReminderListing, ReminderView, ProjectListing, ProjectView } from "../protocol/operations.ts";
 import { screenOf, type Screen } from "./drawing.ts";
 import { connect } from "./session.ts";
 import { clearable, cleared, flag, list, text, toggle, wholeNumber, U32_MAX, type CommandSpec, type Invocation } from "./spec.ts";
@@ -13,22 +13,22 @@ function firstLine(value: string): string {
   return value.split("\n")[0] ?? "";
 }
 
-export function alarmFacts(alarm: AlarmView): string {
+export function reminderFacts(reminder: ReminderView): string {
   return [
-    localTimestamp(alarm.at),
-    alarm.every === undefined ? [] : [`every ${alarm.every}`],
-    alarm.project === undefined ? [] : [`in ${alarm.project}`],
-    alarm.check === undefined ? [] : [`checks \`${alarm.check}\``],
-    alarm.failed === undefined ? [] : [`last check failed: ${firstLine(alarm.failed.text)}`],
-    alarm.wake_failed === undefined ? [] : [`trying again, the last wake failed: ${firstLine(alarm.wake_failed.text)}`],
+    localTimestamp(reminder.at),
+    reminder.every === undefined ? [] : [`every ${reminder.every}`],
+    reminder.project === undefined ? [] : [`in ${reminder.project}`],
+    reminder.check === undefined ? [] : [`checks \`${reminder.check}\``],
+    reminder.failed === undefined ? [] : [`last check failed: ${firstLine(reminder.failed.text)}`],
+    reminder.wake_failed === undefined ? [] : [`trying again, the last wake failed: ${firstLine(reminder.wake_failed.text)}`],
   ].flat().join(DOT);
 }
 
-export function alarmList(screen: Screen, data: AlarmListing): string {
-  const heading = section(screen, "alarms", data.character);
-  if (data.alarms.length === 0) return `${heading}${empty(screen, "no alarms scheduled")}`;
+export function reminderList(screen: Screen, data: ReminderListing): string {
+  const heading = section(screen, "reminders", data.character);
+  if (data.reminders.length === 0) return `${heading}${empty(screen, "no reminders scheduled")}`;
   const rows = new Rows();
-  for (const alarm of data.alarms) rows.add(`#${String(alarm.id)}`, alarmFacts(alarm), { note: firstLine(alarm.note), tone: alarm.failed === undefined && alarm.wake_failed === undefined ? "plain" : "warn" });
+  for (const reminder of data.reminders) rows.add(`#${String(reminder.id)}`, reminderFacts(reminder), { note: firstLine(reminder.note), tone: reminder.failed === undefined && reminder.wake_failed === undefined ? "plain" : "warn" });
   return `${heading}${rows.drawn(screen)}`;
 }
 
@@ -91,20 +91,51 @@ const INSTRUCTIONS = { long: "instructions", value: "TEXT", help: "Instructions 
 const MODEL = { long: "model", value: "MODEL", help: "Default chat model for threads in this project without a thread override", completes: "models" } as const;
 const FILE = { long: "file", value: "FILE", repeats: true, help: "File added to every thread in this project (workspace path, [[link]], or !command; repeatable)", completes: "workspace-files" } as const;
 
-export const ALARM: CommandSpec = {
-  name: "alarm",
-  about: "List or cancel scheduled alarms",
-  more: "When an alarm fires, the character wakes in a new thread.",
+const REMINDER_ID = { name: "ID", help: "Reminder ID from `shore reminder`", check: wholeNumber(U32_MAX) } as const;
+
+function changedReminder(invocation: Invocation): OperationInput<"edit_reminder"> {
+  const every = cleared(invocation, "every");
+  const check = cleared(invocation, "check");
+  const cwd = cleared(invocation, "in");
+  return {
+    id: Number(text(invocation, "id") ?? "0"),
+    ...(text(invocation, "when") === undefined ? {} : { when: text(invocation, "when") ?? "" }),
+    ...(text(invocation, "note") === undefined ? {} : { note: text(invocation, "note") ?? "" }),
+    ...(every === undefined ? {} : { every }),
+    ...(check === undefined ? {} : { check }),
+    ...(cwd === undefined ? {} : { cwd }),
+  };
+}
+
+export const REMINDER: CommandSpec = {
+  name: "reminder",
+  about: "List, change, or cancel the character's reminders",
+  more: "When a reminder comes due, the character wakes in a new thread.",
   options: [JSON_OPTION],
   commands: [
     {
+      name: "set",
+      about: "Change a reminder's time, note, repeat interval, or check",
+      more: "Only the options given change. --when accepts local times ('18:00', 'tomorrow 9:00', 'fri 18:00', '2026-12-24 08:00') or delays ('in 2h'). The character is told the reminder was changed, and by you, when it comes due.",
+      examples: ["shore reminder set 4 --when 'fri 18:00'", "shore reminder set 11 --every 2d --note 'Look at the notebook again.'", "shore reminder set 16 --no-check"],
+      args: [REMINDER_ID],
+      options: [
+        { long: "when", value: "WHEN", help: "Next time it is due" },
+        { long: "note", value: "NOTE", help: "What the character is told when it comes due" },
+        ...clearable({ long: "every", value: "EVERY", help: "Recurrence interval, e.g. 30m, 2h, 1d, 1w" }, "Make the reminder one-shot"),
+        ...clearable({ long: "check", value: "COMMAND", help: "Shell command run first; wakes only on output" }, "Remove the check"),
+        ...clearable({ long: "in", value: "FOLDER", help: "Workspace folder the check runs in" }, "Run the check in the workspace root"),
+      ],
+      run: shown("edit_reminder", changedReminder, reminderList),
+    },
+    {
       name: "cancel",
-      about: "Cancel an alarm",
-      args: [{ name: "ID", help: "Alarm ID from `shore alarm`", check: wholeNumber(U32_MAX) }],
-      run: shown("cancel_alarm", (invocation) => ({ id: Number(text(invocation, "id") ?? "0") }), alarmList),
+      about: "Cancel a reminder",
+      args: [REMINDER_ID],
+      run: shown("cancel_reminder", (invocation) => ({ id: Number(text(invocation, "id") ?? "0") }), reminderList),
     },
   ],
-  run: shown("list_alarms", () => ({}), alarmList),
+  run: shown("list_reminders", () => ({}), reminderList),
 };
 
 export const PROJECT_COMMAND: CommandSpec = {

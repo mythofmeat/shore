@@ -588,7 +588,7 @@ test("Purge… in place of a delete closes the question and asks to purge the re
   expect([asks(held), button(busy, "Purge…").disabled]).toEqual([[["delete", { refs: "m4" }]], true]);
 });
 
-describe("in a thread an alarm opened", () => {
+describe("in a thread a reminder opened", () => {
   const SET = "2026-10-28T08:00:00.000Z";
   const day = (at: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(undefined, options).format(Date.parse(at));
   const rang = day(AT, { weekday: "long", hour: "numeric", minute: "2-digit" });
@@ -603,11 +603,11 @@ describe("in a thread an alarm opened", () => {
   });
   const opener = message({ origin: "autonomous", content: "Water the beans.\n\nIt's been dry." });
 
-  test("the note that opened it is a card that says whose alarm, when it rang, how often, and when and where it was set, folded over the note in full", async () => {
-    await acting(async () => { app.state().workspace.applyThreadListing(listing({ alarm: 1, note: "Water the beans", at: AT, set: SET, every: "1d", from: "garden" })); });
+  test("the note that opened it is a card that says whose reminder, when it rang, how often, and when and where it was set, folded over the note in full", async () => {
+    await acting(async () => { app.state().workspace.applyThreadListing(listing({ reminder: 1, note: "Water the beans", at: AT, set: SET, every: "1d", from: "garden" })); });
     const card = await row(opener);
     const summary = card.querySelector("details.wake-card summary");
-    expect(summary?.querySelector(".wake-card-head")?.textContent).toBe(`ada’s alarm · ${rang} · daily · set ${set} in Garden talk`);
+    expect(summary?.querySelector(".wake-card-head")?.textContent).toBe(`ada’s reminder · ${rang} · daily · set ${set} in Garden talk`);
     expect(summary?.querySelector(".wake-card-note")?.textContent).toBe("“Water the beans”");
     expect(summary?.querySelector("svg")?.getAttribute("width")).toBe("18");
     expect(card.querySelector(".wake-card-body")?.textContent).toBe("Water the beans.It's been dry.");
@@ -615,17 +615,17 @@ describe("in a thread an alarm opened", () => {
   });
 
   test("names the thread it was set in by its id when that thread is gone, and leaves out what it doesn't know", async () => {
-    await acting(async () => { app.state().workspace.applyThreadListing(listing({ alarm: 1, note: "Water the beans", at: AT, set: SET, from: "gone" })); });
-    expect((await row(opener)).querySelector(".wake-card-head")?.textContent).toBe(`ada’s alarm · ${rang} · set ${set} in gone`);
-    await acting(async () => { app.state().workspace.applyThreadListing(listing({ alarm: 1, note: "Water the beans", at: AT, set: SET })); });
-    expect((await row(opener)).querySelector(".wake-card-head")?.textContent).toBe(`ada’s alarm · ${rang} · set ${set}`);
-    await acting(async () => { app.state().workspace.applyThreadListing(listing({ alarm: 1, note: "Water the beans", at: AT, from: "garden" })); });
-    expect((await row(opener)).querySelector(".wake-card-head")?.textContent).toBe(`ada’s alarm · ${rang}`);
+    await acting(async () => { app.state().workspace.applyThreadListing(listing({ reminder: 1, note: "Water the beans", at: AT, set: SET, from: "gone" })); });
+    expect((await row(opener)).querySelector(".wake-card-head")?.textContent).toBe(`ada’s reminder · ${rang} · set ${set} in gone`);
+    await acting(async () => { app.state().workspace.applyThreadListing(listing({ reminder: 1, note: "Water the beans", at: AT, set: SET })); });
+    expect((await row(opener)).querySelector(".wake-card-head")?.textContent).toBe(`ada’s reminder · ${rang} · set ${set}`);
+    await acting(async () => { app.state().workspace.applyThreadListing(listing({ reminder: 1, note: "Water the beans", at: AT, from: "garden" })); });
+    expect((await row(opener)).querySelector(".wake-card-head")?.textContent).toBe(`ada’s reminder · ${rang}`);
   });
 
   test("the thread it was set in opens, and the click doesn't also unfold the card", async () => {
     app.answer((request) => request["name"] === "switch_thread" ? { character: "ada", thread: "garden", changed: true } : undefined);
-    await acting(async () => { app.state().workspace.applyThreadListing(listing({ alarm: 1, note: "Water the beans", at: AT, set: SET, from: "garden" })); });
+    await acting(async () => { app.state().workspace.applyThreadListing(listing({ reminder: 1, note: "Water the beans", at: AT, set: SET, from: "garden" })); });
     const card = await row(opener);
     const since = app.socket().sent.length;
     const linkClick = new MouseEvent("click", { bubbles: true, cancelable: true });
@@ -633,11 +633,11 @@ describe("in a thread an alarm opened", () => {
     expect([linkClick.defaultPrevented, app.sent(since).filter((request) => request["name"] === "switch_thread").map((request) => request["args"])]).toEqual([true, [{ name: "garden", resync: true }]]);
   });
 
-  test("only the user's side of the opening is a card, and only in the thread the alarm opened", async () => {
-    await acting(async () => { app.state().workspace.applyThreadListing(listing({ alarm: 1, note: "Water the beans", at: AT })); });
+  test("only the user's side of the opening is a card, and only in the thread the reminder opened", async () => {
+    await acting(async () => { app.state().workspace.applyThreadListing(listing({ reminder: 1, note: "Water the beans", at: AT })); });
     expect((await row(message({ content: "Water the beans." }))).querySelector(".wake-card")).toBeNull();
     expect((await row(message({ role: "system", origin: "autonomous", content: "Shore stopped this wake at its time limit." }))).querySelector(".wake-card")).toBeNull();
-    await acting(async () => { app.state().workspace.applyThreadListing(listing({ alarm: 1, note: "Water the beans", at: AT }, "garden")); });
+    await acting(async () => { app.state().workspace.applyThreadListing(listing({ reminder: 1, note: "Water the beans", at: AT }, "garden")); });
     expect((await row(opener)).querySelector(".wake-card")).toBeNull();
   });
 });

@@ -230,10 +230,10 @@ describe("what the chat logs hold", () => {
     expect(messageText(message("u2", "a picture", 1, { images: [{ path: kept, name: "lamp.png" }] }), new Texts())).toBe(`[picture: ${kept}]\na picture`);
   });
 
-  test("lists the threads, one an alarm woke marked as a wake with its note, and when each was last written to by the user", async () => {
+  test("lists the threads, one a reminder woke marked as a wake with its note, and when each was last written to by the user", async () => {
     const w = await archive();
     await createThread(w.data, "frank", "ring", "2026-11-01T00:00:00Z");
-    await createThread(w.data, "frank", "lamp", "2026-11-01T00:00:00Z", { wake: { alarm: 3, note: "Trim the lamp.", at: "2026-11-01T09:00:00Z", set: "2026-10-31T09:00:00Z" }, created_by: "character" });
+    await createThread(w.data, "frank", "lamp", "2026-11-01T00:00:00Z", { wake: { reminder: 3, note: "Trim the lamp.", at: "2026-11-01T09:00:00Z", set: "2026-10-31T09:00:00Z" }, created_by: "character" });
     w.live("ring", [message("u1", "a ring", 0)]);
     await w.refresh();
     expect(record(w, "ring")).toEqual([["message", null, "u1", "a ring"]]);

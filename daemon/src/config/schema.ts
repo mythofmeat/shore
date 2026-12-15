@@ -169,8 +169,8 @@ const PLAN_LIMIT_DESCRIPTIONS: Record<string, string> = {
 };
 
 const WAKE_DESCRIPTIONS: Record<string, string> = {
-  enabled: "Enable character alarms set via `shore self alarm add` (one-shot or recurring). Alarms with a `--check` command run the check first without calling the model and wake only on output, or on failure for one-shot alarms. One-shot alarms are kept until a wake succeeds, retried in the same thread after 1m and then at doubling intervals up to 1h. Disabled by default.",
-  check_time_limit: "Maximum runtime for an alarm check command or pinned project command before termination. Defaults to 60s.",
+  enabled: "Enable character reminders set via `shore self reminder add` (one-shot or recurring). Reminders with a `--check` command run the check first without calling the model and wake only on output, or on failure for one-shot reminders. One-shot reminders are kept until a wake succeeds, retried in the same thread after 1m and then at doubling intervals up to 1h. Disabled by default.",
+  check_time_limit: "Maximum runtime for a reminder check command or pinned project command before termination. Defaults to 60s.",
   time_limit: "Maximum runtime for a wake turn before termination. Defaults to 30m.",
 };
 
@@ -208,7 +208,7 @@ const PROMPT_DESCRIPTIONS: Record<string, string> = {
   prompt: "Ordered list of system prompt sections (each specifies `file`, `workspace`, or `shore`). A character-level list replaces the global list.",
   file: "Config-directory template file (`{{char}}`, `{{user}}`), unreadable by the character and loaded fresh on each request. Missing files fail the request.",
   workspace: "Workspace-relative file readable and editable by the character, sent verbatim. Snapshotted at thread start and refreshed on idle pause or compaction. Missing or empty files are skipped.",
-  shore: "Built-in Shore section: `overview` (active thread, pinned threads, projects, alarms) or `project` (project instructions and pinned files). Legacy names `thread` and `thread_pins` remain supported.",
+  shore: "Built-in Shore section: `overview` (active thread, pinned threads, projects, reminders) or `project` (project instructions and pinned files). Legacy names `thread` and `thread_pins` remain supported.",
   model: "Regex matched against `provider:model_id` to restrict which models receive this section (e.g. `claude-opus-5`, `gemini-4`, `^agy:`). Unset sends to all models.",
 };
 

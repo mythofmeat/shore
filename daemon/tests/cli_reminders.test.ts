@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { alarmFacts, alarmList, projectFacts, projectList } from "../src/cli/alarms.ts";
+import { reminderFacts, reminderList, projectFacts, projectList } from "../src/cli/reminders.ts";
 import type { Screen } from "../src/cli/drawing.ts";
 import { localTimestamp } from "../src/cli/status.ts";
-import type { AlarmView, ProjectView } from "../src/protocol/operations.ts";
+import type { ReminderView, ProjectView } from "../src/protocol/operations.ts";
 import { output, standIn, type Call, type StandIn } from "./support/cli_stand_in.ts";
 
 const running: StandIn[] = [];
@@ -21,21 +21,24 @@ function answering(data: (call: Call) => unknown): StandIn {
   return daemon;
 }
 
-function alarm(id: number, more: Partial<AlarmView> = {}): AlarmView {
-  return { id, at: AT, note: `Alarm ${String(id)}.`, created_at: "2026-11-01T00:00:00Z", created_by: "character", ...more };
+function reminder(id: number, more: Partial<ReminderView> = {}): ReminderView {
+  return { id, at: AT, note: `Reminder ${String(id)}.`, created_at: "2026-11-01T00:00:00Z", created_by: "character", ...more };
 }
 
 function project(id: string, more: Partial<ProjectView> = {}): ProjectView {
   return { id, name: id[0]?.toUpperCase() + id.slice(1), files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user", history: [], ...more };
 }
 
-const ALARMS = { character: "ada", alarms: [alarm(1)] };
+const REMINDERS = { character: "ada", reminders: [reminder(1)] };
 const PROJECTS = { character: "ada", projects: [project("garden")] };
 
-describe("each alarm and project command line sends the daemon exactly this command", () => {
+describe("each reminder and project command line sends the daemon exactly this command", () => {
   const cases: [readonly string[], string, unknown][] = [
-    [["alarm"], "list_alarms", {}],
-    [["alarm", "cancel", "3"], "cancel_alarm", { id: 3 }],
+    [["reminder"], "list_reminders", {}],
+    [["reminder", "cancel", "3"], "cancel_reminder", { id: 3 }],
+    [["reminder", "set", "3"], "edit_reminder", { id: 3 }],
+    [["reminder", "set", "3", "--when", "fri 18:00", "--note", "Water the roses.", "--every", "2d", "--check", "./dry", "--in", "beds"], "edit_reminder", { id: 3, when: "fri 18:00", note: "Water the roses.", every: "2d", check: "./dry", cwd: "beds" }],
+    [["reminder", "set", "3", "--no-every", "--no-check", "--no-in"], "edit_reminder", { id: 3, every: null, check: null, cwd: null }],
     [["project"], "list_projects", {}],
     [["project", "new", "Album club"], "create_project", { name: "Album club" }],
     [["project", "new", "Album club", "--instructions", "One a week.", "--file", "club/so-far.md", "--file", "!date"], "create_project", { name: "Album club", instructions: "One a week.", files: ["club/so-far.md", "!date"] }],
@@ -53,7 +56,7 @@ describe("each alarm and project command line sends the daemon exactly this comm
   ];
   for (const [argv, name, body] of cases) {
     test(argv.join(" "), async () => {
-      const daemon = answering(() => (name.endsWith("alarm") || name === "list_alarms" ? ALARMS : PROJECTS));
+      const daemon = answering(() => (name.endsWith("reminder") || name === "list_reminders" ? REMINDERS : PROJECTS));
       const ran = await daemon.run(argv);
       expect([ran.code, ran.stderr]).toEqual([0, ""]);
       expect(daemon.calls.map((call): unknown[] => [call.name, call.body])).toEqual([[name, body]]);
@@ -66,9 +69,9 @@ describe("each alarm and project command line sends the daemon exactly this comm
     expect(daemon.calls).toEqual([]);
   });
 
-  test("an alarm is cancelled by a whole number, and nothing is sent for anything else", async () => {
-    const daemon = answering(() => ALARMS);
-    for (const id of ["-1", "x", "1.5", "4294967296"]) expect([id, (await daemon.run(["alarm", "cancel", id])).code]).toEqual([id, 2]);
+  test("a reminder is cancelled by a whole number, and nothing is sent for anything else", async () => {
+    const daemon = answering(() => REMINDERS);
+    for (const id of ["-1", "x", "1.5", "4294967296"]) expect([id, (await daemon.run(["reminder", "cancel", id])).code]).toEqual([id, 2]);
     expect(daemon.calls).toEqual([]);
   });
 
@@ -82,34 +85,34 @@ describe("each alarm and project command line sends the daemon exactly this comm
   });
 
   test("what the daemon answers is drawn, or printed as it is with --json", async () => {
-    const daemon = answering((call) => (call.name.includes("alarm") ? ALARMS : PROJECTS));
-    expect((await daemon.run(["alarm"])).stdout).toBe(alarmList({ coloured: false, decorated: false, width: 80 }, ALARMS));
-    expect(JSON.parse((await daemon.run(["alarm", "--json"])).stdout)).toEqual(ALARMS);
+    const daemon = answering((call) => (call.name.includes("reminder") ? REMINDERS : PROJECTS));
+    expect((await daemon.run(["reminder"])).stdout).toBe(reminderList({ coloured: false, decorated: false, width: 80 }, REMINDERS));
+    expect(JSON.parse((await daemon.run(["reminder", "--json"])).stdout)).toEqual(REMINDERS);
     expect(JSON.parse((await daemon.run(["project", "--json"])).stdout)).toEqual(PROJECTS);
     expect((await daemon.run(["project"])).stdout).toBe(projectList({ coloured: false, decorated: false, width: 80 }, PROJECTS));
-    for (const argv of [["alarm", "cancel", "1", "--json"], ["alarm", "--json", "cancel", "1"]]) expect([argv.join(" "), JSON.parse((await daemon.run(argv)).stdout)]).toEqual([argv.join(" "), ALARMS]);
+    for (const argv of [["reminder", "cancel", "1", "--json"], ["reminder", "--json", "cancel", "1"]]) expect([argv.join(" "), JSON.parse((await daemon.run(argv)).stdout)]).toEqual([argv.join(" "), REMINDERS]);
     for (const argv of [["project", "new", "Club", "--json"], ["project", "set", "club", "--archive", "--json"]]) expect([argv.join(" "), JSON.parse((await daemon.run(argv)).stdout)]).toEqual([argv.join(" "), PROJECTS]);
   });
 });
 
-describe("alarm listings", () => {
+describe("reminder listings", () => {
   test("say when each rings, how often, where, what it checks and how its last check failed, beside the first line of its note", () => {
-    expect(alarmFacts(alarm(1))).toBe(localTimestamp(AT));
-    expect(alarmFacts(alarm(2, { every: "1d", project: "garden", check: "./dry.sh", failed: { at: AT, text: "exit 1\nmore" } }))).toBe(
+    expect(reminderFacts(reminder(1))).toBe(localTimestamp(AT));
+    expect(reminderFacts(reminder(2, { every: "1d", project: "garden", check: "./dry.sh", failed: { at: AT, text: "exit 1\nmore" } }))).toBe(
       `${localTimestamp(AT)} · every 1d · in garden · checks \`./dry.sh\` · last check failed: exit 1`,
     );
-    expect(alarmFacts(alarm(3, { wake_failed: { at: AT, text: "no internet\nat all", thread: "water" } }))).toBe(`${localTimestamp(AT)} · trying again, the last wake failed: no internet`);
-    expect(alarmList(PLAIN, { character: "ada", alarms: [alarm(1, { note: "Water the plants.\nAll of them." }), alarm(12, { every: "2h" })] })).toBe([
-      `── alarms · ada ${"─".repeat(44)}`,
+    expect(reminderFacts(reminder(3, { wake_failed: { at: AT, text: "no internet\nat all", thread: "water" } }))).toBe(`${localTimestamp(AT)} · trying again, the last wake failed: no internet`);
+    expect(reminderList(PLAIN, { character: "ada", reminders: [reminder(1, { note: "Water the plants.\nAll of them." }), reminder(12, { every: "2h" })] })).toBe([
+      `── reminders · ada ${"─".repeat(41)}`,
       `  #1   ${localTimestamp(AT).padEnd(27)}  Water the plants.`,
-      `  #12  ${localTimestamp(AT)} · every 2h  Alarm 12.`,
+      `  #12  ${localTimestamp(AT)} · every 2h  Reminder 12.`,
       "",
     ].join("\n"));
   });
 
-  test("say when there are none, and mark an alarm whose check or wake failed", () => {
-    expect(alarmList(PLAIN, { character: "ada", alarms: [] })).toBe(`── alarms · ada ${"─".repeat(44)}\n  (no alarms scheduled)\n`);
-    const coloured = alarmList({ coloured: true, decorated: true, width: 80 }, { character: "ada", alarms: [alarm(1), alarm(2, { failed: { at: AT, text: "no" } }), alarm(3, { wake_failed: { at: AT, text: "no", thread: "t" } })] });
+  test("say when there are none, and mark a reminder whose check or wake failed", () => {
+    expect(reminderList(PLAIN, { character: "ada", reminders: [] })).toBe(`── reminders · ada ${"─".repeat(41)}\n  (no reminders scheduled)\n`);
+    const coloured = reminderList({ coloured: true, decorated: true, width: 80 }, { character: "ada", reminders: [reminder(1), reminder(2, { failed: { at: AT, text: "no" } }), reminder(3, { wake_failed: { at: AT, text: "no", thread: "t" } })] });
     expect([coloured.split("\n")[1]?.includes(`${ESC}[38;5;11m`), coloured.split("\n")[2]?.includes(`${ESC}[38;5;11m${localTimestamp(AT)} · last check failed: no${ESC}[0m`), coloured.split("\n")[3]?.includes(`${ESC}[38;5;11m`)]).toEqual([false, true, true]);
   });
 });

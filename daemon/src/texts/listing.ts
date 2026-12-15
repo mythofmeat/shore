@@ -15,7 +15,7 @@ export const TEXT_GROUPS: readonly (readonly [string, readonly TextSpec[]])[] = 
   ["Times and lengths", VALUE_TEXTS],
   ["The system prompt", SYSTEM_TEXTS],
   ["Project files", PIN_TEXTS],
-  ["Threads, projects and alarms", [...SELF_TEXTS, ...THREAD_REFUSAL_TEXTS]],
+  ["Threads, projects and reminders", [...SELF_TEXTS, ...THREAD_REFUSAL_TEXTS]],
   ["Pictures", [...IMAGE_TEXTS, ...PICTURE_SEND_TEXTS, ...NAME_TEXTS]],
   ["Sound and video", MEDIA_TEXTS],
   ["Files and edits", [...READ_TEXTS, ...FILE_TEXTS]],

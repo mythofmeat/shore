@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { changeAlarms, withNewAlarm } from "../src/engine/alarms.ts";
+import { changeReminders, withNewReminder } from "../src/engine/reminders.ts";
 import { isWakeOpener } from "../src/engine/threads.ts";
 import { historyIndexPath } from "../src/memory/history_index.ts";
 import type { Purged } from "../src/protocol/operations.ts";
@@ -68,7 +68,7 @@ test("purging a wake takes what it wrote in its thread, with the commit it made 
   await withCharacter(async ({ runtime, script, workspace, data, say, ring, thread, command }) => {
     const { repo, start } = notesRepo(workspace);
     await say("the keeper's name is Mara");
-    await changeAlarms(data, "ada", (index) => ({ index: withNewAlarm(index, { at: T0 + 10 * MINUTE, note: "Look in on the notes", by: "character" }, T0).index, value: undefined }));
+    await changeReminders(data, "ada", (index) => ({ index: withNewReminder(index, { at: T0 + 10 * MINUTE, note: "Look in on the notes", by: "character" }, T0).index, value: undefined }));
     script.beatTool = { name: "bash", input: { command: COMMIT } };
     script.closing = `The cat is called Pip. ${randomBytes(12_000).toString("base64")}`;
     await ring(10);

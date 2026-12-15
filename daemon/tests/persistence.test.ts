@@ -151,7 +151,7 @@ describe("a reply that is kept", () => {
     expect(unmarked.kept.map((message) => "attempt" in message)).toEqual([false, false]);
   });
 
-  test("is what the cache is kept warm with and is announced as done, unless an alarm woke the character for it", async () => {
+  test("is what the cache is kept warm with and is announced as done, unless a reminder woke the character for it", async () => {
     const told = async (wake: boolean | undefined): Promise<number[]> => {
       const { ctx, lastRequests, completed } = world();
       await persistAndNotify(ctx, new Thread(), params(wake === undefined ? {} : { wake }));

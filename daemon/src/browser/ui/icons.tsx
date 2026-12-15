@@ -55,7 +55,7 @@ const ICONS = {
   flag: stroke(<path d="M6 21V4M6 4.5h11l-2.5 4 2.5 4H6" />),
   filter: stroke(<path d="M4 5.5h16l-6.2 7.3V18l-3.6 1.8v-7z" />),
   activity: stroke(<path d="M3 12h4l3-8 4 16 3-8h4" />),
-  alarm: stroke(<><circle cx="12" cy="13" r="7" /><path d="M12 10v3l2 2M5 4 3 6M19 4l2 2" /></>),
+  reminder: stroke(<><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 8 2.5 8h-17S6 15 6 9" /><path d="M10.3 20.5a2 2 0 0 0 3.4 0" /></>),
   quiet: stroke(<path d="M8.7 3.7A6 6 0 0 1 18 8c0 2.6.4 4.6.9 6M17 17H3s3-2 3-9c0-.6.1-1.2.3-1.8M10 21a2 2 0 0 0 4 0M3 3l18 18" />),
   move: stroke(<><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><path d="M10 13h6M13 10l3 3-3 3" /></>),
   unarchive: stroke(<><rect x="3" y="4" width="18" height="4" rx="1" /><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M12 18v-6M9.5 14.5 12 12l2.5 2.5" /></>),

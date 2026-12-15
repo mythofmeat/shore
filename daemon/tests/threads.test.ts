@@ -338,6 +338,15 @@ async function readMessages(path: string): Promise<Message[]> {
   return [...store.messages()];
 }
 
+describe("a thread a reminder woke", () => {
+  test("written when reminders were alarms reads its alarm's number as its reminder's", async () => {
+    const root = await freshDataDir();
+    const old = { alarm: 3, note: "Water", at: NOW } as unknown as NonNullable<ThreadRecord["wake"]>;
+    await writeThreadsIndex(root, "ada", { version: 1, threads: [{ id: "water", created_at: NOW, wake: old }, { id: "sky", created_at: NOW, wake: { reminder: 4, note: "Sky", at: NOW } }, { id: "main", created_at: NOW }] });
+    expect((await readThreadsIndex(root, "ada"))?.threads.map((thread) => thread.wake)).toEqual([{ reminder: 3, note: "Water", at: NOW }, { reminder: 4, note: "Sky", at: NOW }, undefined]);
+  });
+});
+
 describe("choosing what a fork copies", () => {
 
   test("a tool exchange travels whole, results attached to the call that made them", () => {

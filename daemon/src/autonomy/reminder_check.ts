@@ -17,7 +17,7 @@ export type CheckOutcome =
 export interface CheckRun {
   workspace: CharacterWorkspace;
   character: string;
-  alarm: number;
+  reminder: number;
   cwd: string | undefined;
   command: string;
   signal?: AbortSignal | undefined;
@@ -30,7 +30,7 @@ export function cut(texts: Texts, text: string, limit: number): string {
   return texts.render("check_cut", { text: kept }) ?? kept;
 }
 
-export async function runAlarmCheck(run: CheckRun): Promise<CheckOutcome> {
+export async function runReminderCheck(run: CheckRun): Promise<CheckOutcome> {
   const root = resolve(run.workspace.dir);
   const folder = resolve(root, run.cwd ?? ".");
   const texts = run.workspace.texts;
@@ -39,7 +39,7 @@ export async function runAlarmCheck(run: CheckRun): Promise<CheckOutcome> {
   try {
     output = await run.workspace.run("bash", [...BASH_ARGS, run.command], {
       cwd: folder,
-      env: { ...bashEnvironment(run.character, root, folder, chatLogsEnvironment(run.workspace.tools.chatLogs)), SHORE_ALARM: String(run.alarm) },
+      env: { ...bashEnvironment(run.character, root, folder, chatLogsEnvironment(run.workspace.tools.chatLogs)), SHORE_REMINDER: String(run.reminder), SHORE_ALARM: String(run.reminder) },
       signal: run.signal === undefined ? limit : AbortSignal.any([run.signal, limit]),
     });
   } catch (error) {

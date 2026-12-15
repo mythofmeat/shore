@@ -9,7 +9,7 @@ import { CompactArgs, SegmentsArgs, SegmentsResult, CompactionReport } from "./o
 import { DiagnosticCountArgs, CallLogArgs, ErrorLogResult, StatusReport } from "./operations/status.ts";
 import { CallLogResult } from "./operations/calls.ts";
 import { HaltArgs, HaltState, KeepalivePingResult, SessionActivated } from "./operations/control.ts";
-import { ProjectListing, CreateProjectArgs, EditProjectArgs, RenameProjectFolderArgs, AlarmListing, CancelAlarmArgs } from "./operations/projects.ts";
+import { ProjectListing, CreateProjectArgs, EditProjectArgs, RenameProjectFolderArgs, ReminderListing, CancelReminderArgs, EditReminderArgs } from "./operations/projects.ts";
 import { ListModelsArgs, FavoriteModelArgs, ModelInfoArgs, SwitchModelArgs, ResetModelArgs, ModelSettingsArgs, SetModelSettingArgs, ModelListing, ModelFavorite, ModelInfoResult, ModelSwitchResult, ModelResetResult, ModelSettingChanged, ModelSettingsResult } from "./operations/models.ts";
 import { ConfigSchemaResult, ConfigArgs, ConfigReloadArgs, ConfigResult, ConfigCheckResult, ConfigReloadResult } from "./operations/config.ts";
 import { ToolAccessResult } from "./operations/tool_access.ts";
@@ -48,8 +48,9 @@ export const operationContracts = {
   status: { input: EmptyOperationArgs, output: StatusReport },
   error_log: { input: DiagnosticCountArgs, output: ErrorLogResult },
   call_log: { input: CallLogArgs, output: CallLogResult },
-  list_alarms: { input: EmptyOperationArgs, output: AlarmListing },
-  cancel_alarm: { input: CancelAlarmArgs, output: AlarmListing },
+  list_reminders: { input: EmptyOperationArgs, output: ReminderListing },
+  cancel_reminder: { input: CancelReminderArgs, output: ReminderListing },
+  edit_reminder: { input: EditReminderArgs, output: ReminderListing },
   halt: { input: HaltArgs, output: HaltState },
   keepalive_ping_now: { input: EmptyOperationArgs, output: KeepalivePingResult },
   session_activate: { input: EmptyOperationArgs, output: SessionActivated },

@@ -304,9 +304,9 @@ function WakeCard({ wake, character, text }: { wake: ThreadWakeView; character: 
   const set = wake.set;
   return <details className="wake-card">
     <summary>
-      <Icon name="alarm" size={18} />
+      <Icon name="reminder" size={18} />
       <span className="wake-card-text">
-        <span className="wake-card-head"><b>{`${character}’s alarm`}</b>{` · ${wakeDay.format(Date.parse(wake.at))}`}{every === undefined ? "" : ` · ${every}`}{set === undefined ? null : <>{` · set ${setDay.format(Date.parse(set))}`}{wake.from === undefined ? null : <>{" in "}{from === undefined ? wake.from : <button type="button" className="link-button" onClick={(event) => { event.preventDefault(); openMessage({ thread: from.id, askedAt: set }); }}>{threadLabel(from)}</button>}</>}</>}</span>
+        <span className="wake-card-head"><b>{`${character}’s reminder`}</b>{` · ${wakeDay.format(Date.parse(wake.at))}`}{every === undefined ? "" : ` · ${every}`}{set === undefined ? null : <>{` · set ${setDay.format(Date.parse(set))}`}{wake.from === undefined ? null : <>{" in "}{from === undefined ? wake.from : <button type="button" className="link-button" onClick={(event) => { event.preventDefault(); openMessage({ thread: from.id, askedAt: set }); }}>{threadLabel(from)}</button>}</>}</>}</span>
         <span className="wake-card-note">“{wake.note}”</span>
       </span>
     </summary>

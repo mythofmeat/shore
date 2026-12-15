@@ -51,9 +51,9 @@ Inspection:
   debug            Run tools directly or test cache keepalive
 
 Control:
-  alarm            List or cancel scheduled alarms
-  stop             Pause all model calls and alarms until \`shore resume\`
-  resume           Resume model calls and alarms after \`shore stop\`
+  reminder         List, change, or cancel the character's reminders
+  stop             Pause all model calls and reminders until \`shore resume\`
+  resume           Resume model calls and reminders after \`shore stop\`
   start-keepalive  Start cache keepalive without sending a message
 
 Daemon:

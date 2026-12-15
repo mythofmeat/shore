@@ -90,7 +90,7 @@ test("with nothing but home the list says there are no projects, and with nothin
 });
 
 test("a quiet wake has a row only while it is open", async () => {
-  const woke = { alarm: 1, note: "Trim the lamp.", at: daysAgo(0) };
+  const woke = { reminder: 1, note: "Trim the lamp.", at: daysAgo(0) };
   const view = await sidebar({ threads: [HOME, thread("lamp", { quiet: true, wake: woke, last_active: daysAgo(0) })] });
   expect(view.names()).toEqual(["story"]);
   await view.rerender({ thread: "lamp" });
@@ -269,7 +269,7 @@ test("the Activity entry sits above the threads, opens its page where it is the 
   const view = await sidebar({ threads: [HOME, thread("side")] });
   const nav = view.host.querySelector(".sidebar-nav");
   expect([nav?.getAttribute("aria-label"), nav?.nextElementSibling?.className, view.activity()?.textContent, view.activity()?.getAttribute("title"), current(view.activity())]).toEqual([
-    "Sections", "sidebar-list", "Activity", "Autonomous wakes and scheduled alarms", [false, null],
+    "Sections", "sidebar-list", "Activity", "Autonomous wakes and scheduled reminders", [false, null],
   ]);
   await click(view.activity());
   expect([location.hash, current(view.activity()), view.steps, current(view.named("story")?.querySelector(".sidebar-item"))]).toEqual(["#activity", [true, "page"], [], [false, null]]);

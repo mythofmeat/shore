@@ -458,7 +458,7 @@ describe("the characters page", () => {
       const since = app.socket().sent.length;
       await acting(async () => { dialog?.querySelector("form")?.requestSubmit(); await Bun.sleep(5); });
       expect(view.host.querySelector("dialog")).toBeNull();
-      expect(app.sent(since).map((request) => request["name"]), "the characters and threads are listed again").toEqual(["delete_character", "list_threads", "list_projects", "list_alarms", "discover_operations", "list_characters", "all_threads"]);
+      expect(app.sent(since).map((request) => request["name"]), "the characters and threads are listed again").toEqual(["delete_character", "list_threads", "list_projects", "list_reminders", "discover_operations", "list_characters", "all_threads"]);
       await view.unmount();
     }
     expect(reloads, "deleting never reloads the page").toEqual([false, false]);

@@ -64,13 +64,13 @@ export const RenameProjectFolderArgs = Type.Object({
 }, { additionalProperties: false });
 export type RenameProjectFolderArgs = Static<typeof RenameProjectFolderArgs>;
 
-export const AlarmFailure = Type.Object({ at: Type.String(), text: Type.String() });
-export type AlarmFailure = Static<typeof AlarmFailure>;
+export const ReminderFailure = Type.Object({ at: Type.String(), text: Type.String() });
+export type ReminderFailure = Static<typeof ReminderFailure>;
 
-export const AlarmWakeFailure = Type.Object({ at: Type.String(), text: Type.String(), thread: Type.String() });
-export type AlarmWakeFailure = Static<typeof AlarmWakeFailure>;
+export const ReminderWakeFailure = Type.Object({ at: Type.String(), text: Type.String(), thread: Type.String() });
+export type ReminderWakeFailure = Static<typeof ReminderWakeFailure>;
 
-export const AlarmView = Type.Object({
+export const ReminderView = Type.Object({
   id: U64(),
   at: Type.String(),
   every: Omittable(Type.String()),
@@ -81,13 +81,25 @@ export const AlarmView = Type.Object({
   created_at: Type.String(),
   created_by: Ref(ProjectAuthor),
   created_in: Omittable(Type.String()),
-  failed: Omittable(Ref(AlarmFailure)),
-  wake_failed: Omittable(Ref(AlarmWakeFailure)),
+  changed_at: Omittable(Type.String()),
+  changed_by: Omittable(Ref(ProjectAuthor)),
+  failed: Omittable(Ref(ReminderFailure)),
+  wake_failed: Omittable(Ref(ReminderWakeFailure)),
 });
-export type AlarmView = Static<typeof AlarmView>;
+export type ReminderView = Static<typeof ReminderView>;
 
-export const AlarmListing = Type.Object({ character: Type.String(), alarms: Type.Array(Ref(AlarmView)) });
-export type AlarmListing = Static<typeof AlarmListing>;
+export const ReminderListing = Type.Object({ character: Type.String(), reminders: Type.Array(Ref(ReminderView)) });
+export type ReminderListing = Static<typeof ReminderListing>;
 
-export const CancelAlarmArgs = Type.Object({ id: U64() }, { additionalProperties: false });
-export type CancelAlarmArgs = Static<typeof CancelAlarmArgs>;
+export const CancelReminderArgs = Type.Object({ id: U64() }, { additionalProperties: false });
+export type CancelReminderArgs = Static<typeof CancelReminderArgs>;
+
+export const EditReminderArgs = Type.Object({
+  id: U64(),
+  when: Type.Optional(Type.String()),
+  note: Type.Optional(Type.String()),
+  every: Type.Optional(Nullable(Type.String())),
+  check: Type.Optional(Nullable(Type.String())),
+  cwd: Type.Optional(Nullable(Type.String())),
+}, { additionalProperties: false });
+export type EditReminderArgs = Static<typeof EditReminderArgs>;

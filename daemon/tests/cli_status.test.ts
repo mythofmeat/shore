@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { ROOT } from "../src/cli/commands.ts";
 import { candidates, daemonLookup } from "../src/cli/completion.ts";
 import type { Screen } from "../src/cli/drawing.ts";
-import { activitySection, alarmsRow, alarmsSection, compactDuration, densityBlock, haltText, hourTone, localTimestamp, statusSection, statusView } from "../src/cli/status.ts";
+import { activitySection, remindersRow, remindersSection, compactDuration, densityBlock, haltText, hourTone, localTimestamp, statusSection, statusView } from "../src/cli/status.ts";
 import { captured } from "./support/cli.ts";
 import { output, standIn, type Call, type StandIn } from "./support/cli_stand_in.ts";
 
@@ -15,7 +15,7 @@ const ESC = String.fromCharCode(27);
 const TONES = { muted: 8, heading: 15, active: 14, good: 10, warn: 11, bad: 9, thinking: 13 } as const;
 const NOW = new Date(1_795_521_600_000);
 const SPREAD = Array.from({ length: 24 }, (_, hour) => [0, 1, 2, 4, 8][hour] ?? 0);
-const STOPPED = "Stopped since this morning: model calls and alarms paused until `shore resume`\n";
+const STOPPED = "Stopped since this morning: model calls and reminders paused until `shore resume`\n";
 
 afterEach(async () => {
   await Promise.all(running.splice(0).map((daemon) => daemon.stop()));
@@ -70,10 +70,10 @@ const sectionShown = (data: unknown, name: string): string[] => words(statusSect
 describe("the status view", () => {
   test("says first when shore is stopped, and how to start it again", () => {
     expect(statusShown({ character: "ada", turn_count: 1, halted_since: "this morning" }).slice(1, 3)).toEqual([
-      "stopped since this morning: model calls and alarms paused until `shore resume`",
+      "stopped since this morning: model calls and reminders paused until `shore resume`",
       "model (none set)",
     ]);
-    expect(statusView(COLOURED, { character: "ada", halted_since: "now" }, "", NOW)).toContain(toned("bad", "since now: model calls and alarms paused until `shore resume`"));
+    expect(statusView(COLOURED, { character: "ada", halted_since: "now" }, "", NOW)).toContain(toned("bad", "since now: model calls and reminders paused until `shore resume`"));
   });
 
   test("names the character and says what it runs and how much history it holds", () => {
@@ -92,13 +92,13 @@ describe("the status view", () => {
       mcp: { configured: 3, connected: 2, unavailable: 1 },
       running: { work: [{ kind: "wake", character: "ada", running_secs: 75 }], shutdown: { deadline: "soon" } },
       keepalive_halts: [{ character: "ada", model: "opus", reason: "cache cold" }, { character: "bo" }],
-      alarms: [{ id: 2, at: at(90), note: "Trim the lamp." }],
+      reminders: [{ id: 2, at: at(90), note: "Trim the lamp." }],
       history_index: { messages: 40 },
     };
     expect(statusShown(data).slice(1)).toEqual([
       "model opus",
       "session 0 turns in history",
-      "alarms 1 · next in 1m",
+      "reminders 1 · next in 1m",
       "pending edits 2",
       "running wake for ada · 1m · draining until current work finishes (deadline: soon)",
       "mcp 2/3 connected · 1 unavailable",
@@ -146,8 +146,8 @@ describe("the status view", () => {
     expect(colour({ work: [{ kind: "wake", character: "ada", running_secs: 5 }], shutdown: { deadline: "soon" } })).toContain(toned("warn", "wake for ada · 5s · draining until current work finishes (deadline: soon)"));
   });
 
-  test("an alarms report adds its row, even when there are none", () => {
-    expect(statusShown({ character: "ada", alarms: [] })).toContain("alarms none");
+  test("an reminders report adds its row, even when there are none", () => {
+    expect(statusShown({ character: "ada", reminders: [] })).toContain("reminders none");
   });
 });
 
@@ -162,7 +162,7 @@ describe("status sections", () => {
   });
 
   test("a section the daemon did not send is not written", () => {
-    expect(statusSection(PLAIN, {}, "alarms")).toBeUndefined();
+    expect(statusSection(PLAIN, {}, "reminders")).toBeUndefined();
   });
 
   test("the running section lists each piece of work and when the daemon will stop", () => {
@@ -220,8 +220,8 @@ describe("status sections", () => {
     ]);
   });
 
-  test("the alarms section is drawn in full, and the activity section to the screen's width", () => {
-    expect(sectionShown({ character: "ada", alarms: [] }, "alarms")).toEqual(["(no alarms scheduled)"]);
+  test("the reminders section is drawn in full, and the activity section to the screen's width", () => {
+    expect(sectionShown({ character: "ada", reminders: [] }, "reminders")).toEqual(["(no reminders scheduled)"]);
     expect(words(statusSection(NARROW, { activity: activity(SPREAD, day("normal"), 3) }, "activity") ?? "")[0]).toBe(rule("activity", 40));
   });
 });
@@ -289,21 +289,21 @@ describe("the activity heatmap", () => {
   });
 });
 
-describe("alarms", () => {
-  test("the row counts the alarms and says when the next one rings", () => {
-    expect(alarmsRow([], NOW)).toEqual(["none", "plain"]);
-    expect(alarmsRow([{ id: 1, at: at(3_660) }, { id: 2, at: at(7_200) }], NOW)).toEqual(["2 · next in 1h 1m", "plain"]);
-    expect(alarmsRow([{ id: 1, at: at(0) }], NOW)).toEqual(["1 · next due now", "plain"]);
-    expect(alarmsRow([{ id: 1, at: at(-60) }], NOW)).toEqual(["1 · next due now", "plain"]);
-    expect(alarmsRow([{ id: 1, at: "whenever" }], NOW)).toEqual(["1 · next due now", "plain"]);
+describe("reminders", () => {
+  test("the row counts the reminders and says when the next one rings", () => {
+    expect(remindersRow([], NOW)).toEqual(["none", "plain"]);
+    expect(remindersRow([{ id: 1, at: at(3_660) }, { id: 2, at: at(7_200) }], NOW)).toEqual(["2 · next in 1h 1m", "plain"]);
+    expect(remindersRow([{ id: 1, at: at(0) }], NOW)).toEqual(["1 · next due now", "plain"]);
+    expect(remindersRow([{ id: 1, at: at(-60) }], NOW)).toEqual(["1 · next due now", "plain"]);
+    expect(remindersRow([{ id: 1, at: "whenever" }], NOW)).toEqual(["1 · next due now", "plain"]);
   });
 
-  test("the section lists each alarm by number with when it rings, how often, and the first line of its note", () => {
+  test("the section lists each reminder by number with when it rings, how often, and the first line of its note", () => {
     const stamp = new Date(2026, 10, 17, 9, 5).toISOString();
-    expect(words(alarmsSection(PLAIN, [{ id: 3, at: stamp, every: "1d", note: "Trim the lamp.\nAnd the wick." }, { id: 12, at: "later", note: "" }], "ada"))).toEqual([
-      rule("alarms"), "#3 2026-11-17 09:05 · every 1d Trim the lamp.", "#12 later",
+    expect(words(remindersSection(PLAIN, [{ id: 3, at: stamp, every: "1d", note: "Trim the lamp.\nAnd the wick." }, { id: 12, at: "later", note: "" }], "ada"))).toEqual([
+      rule("reminders"), "#3 2026-11-17 09:05 · every 1d Trim the lamp.", "#12 later",
     ]);
-    expect(words(alarmsSection(PLAIN, [], "bo"))).toEqual([rule("alarms"), "(no alarms scheduled)"]);
+    expect(words(remindersSection(PLAIN, [], "bo"))).toEqual([rule("reminders"), "(no reminders scheduled)"]);
   });
 });
 
@@ -326,7 +326,7 @@ describe("stop and resume", () => {
 
   test("resume asks the daemon to start again, and JSON prints what it answered", async () => {
     const daemon = answering(() => ({ halted: false }));
-    expect(await daemon.run(["resume"])).toEqual({ code: 0, stdout: "Running: model calls and alarms enabled\n", stderr: "" });
+    expect(await daemon.run(["resume"])).toEqual({ code: 0, stdout: "Running: model calls and reminders enabled\n", stderr: "" });
     expect(sent(daemon)).toEqual([["halt", { on: false }]]);
     const raw = answering(() => ({ halted: true, since: "this morning" }));
     expect(JSON.parse((await raw.run(["stop", "--json"])).stdout)).toEqual({ halted: true, since: "this morning" });
@@ -375,7 +375,7 @@ describe("the status command", () => {
   });
 });
 
-describe("status and its alarms", () => {
+describe("status and its reminders", () => {
   const lines = async (data: Record<string, unknown>, argv: readonly string[]): Promise<string[]> => {
     const daemon = answering(() => data);
     const ran = await daemon.run(argv);
@@ -383,21 +383,21 @@ describe("status and its alarms", () => {
     return words(ran.stdout);
   };
   const rings = new Date(Date.now() + 90 * 60_000 + 30_000).toISOString();
-  const withAlarms = report({ active_model: "anthropic:opus", sections: ["alarms"], alarms: [{ id: 4, at: rings, note: "Water the garden.", every: "1d", created_at: at(-60), created_by: "user" }] });
+  const withReminders = report({ active_model: "anthropic:opus", sections: ["reminders"], reminders: [{ id: 4, at: rings, note: "Water the garden.", every: "1d", created_at: at(-60), created_by: "user" }] });
 
-  test("status has a row for the alarms saying when the next rings", async () => {
-    expect(await lines(withAlarms, ["status"])).toContain("alarms 1 · next in 1h 30m");
+  test("status has a row for the reminders saying when the next rings", async () => {
+    expect(await lines(withReminders, ["status"])).toContain("reminders 1 · next in 1h 30m");
   });
 
-  test("the alarms section lists each one", async () => {
-    expect((await lines(withAlarms, ["status", "--section", "alarms"])).slice(1)).toEqual([`#4 ${localTimestamp(rings)} · every 1d Water the garden.`]);
+  test("the reminders section lists each one", async () => {
+    expect((await lines(withReminders, ["status", "--section", "reminders"])).slice(1)).toEqual([`#4 ${localTimestamp(rings)} · every 1d Water the garden.`]);
   });
 });
 
 describe("completing status command lines", () => {
   test("the daemon supplies the sections", async () => {
-    const daemon = answering(() => report({ sections: ["alarms", "mcp"] }));
-    expect(await daemonLookup(captured(daemon.env))("sections", { given: new Map<string, string>() })).toEqual([{ value: "alarms" }, { value: "mcp" }]);
+    const daemon = answering(() => report({ sections: ["reminders", "mcp"] }));
+    expect(await daemonLookup(captured(daemon.env))("sections", { given: new Map<string, string>() })).toEqual([{ value: "reminders" }, { value: "mcp" }]);
   });
 
   test("each position offers the values it accepts", async () => {

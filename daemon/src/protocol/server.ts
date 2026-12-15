@@ -207,7 +207,7 @@ export const ServerMessage = OneOf([
   Tagged("type", "request_finished", RequestFinished),
   Tagged("type", "threads_changed", ThreadsChanged),
   Tagged("type", "projects_changed", CharacterChanged),
-  Tagged("type", "alarms_changed", CharacterChanged),
+  Tagged("type", "reminders_changed", CharacterChanged),
   Tagged("type", "thread_unread", ThreadUnread),
   Tagged("type", "halt_changed", HaltState),
 ]);

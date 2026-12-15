@@ -66,7 +66,7 @@ export interface CommandDeps {
   archive?: ArchiveContext;
   onCharacterCreated?: (character: string) => Promise<void>;
   threadsChanged?: (character: string, thread: string) => void;
-  characterChanged?: (character: string, what: "projects" | "alarms") => void;
+  characterChanged?: (character: string, what: "projects" | "reminders") => void;
 }
 
 export async function runCommand(

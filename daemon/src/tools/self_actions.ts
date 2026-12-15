@@ -1,4 +1,4 @@
-import type { AlarmRecord } from "../engine/alarms.ts";
+import type { ReminderChange, ReminderRecord } from "../engine/reminders.ts";
 import type { ProjectRecord } from "../engine/projects.ts";
 import type { ThreadRecord } from "../engine/threads.ts";
 
@@ -8,7 +8,7 @@ export interface NewThreadRequest {
   label?: string | undefined;
 }
 
-export interface NewAlarmRequest {
+export interface NewReminderRequest {
   when: string;
   note: string;
   every?: string | undefined;
@@ -40,9 +40,10 @@ export interface ListedProject {
 
 export interface SelfActions {
   newThread(request: NewThreadRequest): Promise<{ thread: ThreadRecord; project?: string | undefined }>;
-  addAlarm(request: NewAlarmRequest): Promise<{ alarm: AlarmRecord; project?: string | undefined }>;
-  alarms(): { alarm: AlarmRecord; project?: string | undefined }[];
-  cancelAlarm(id: number): Promise<AlarmRecord>;
+  addReminder(request: NewReminderRequest): Promise<{ reminder: ReminderRecord; project?: string | undefined }>;
+  reminders(): { reminder: ReminderRecord; project?: string | undefined }[];
+  editReminder(id: number, change: ReminderChange): Promise<{ reminder: ReminderRecord; project?: string | undefined; changed: boolean }>;
+  cancelReminder(id: number): Promise<ReminderRecord>;
   newProject(request: NewProjectRequest): Promise<ProjectRecord>;
   editProject(ref: string, edit: ProjectEditRequest): Promise<{ project: ProjectRecord; changed: boolean }>;
   projects(): ListedProject[];

@@ -28,7 +28,7 @@ export function threadFacts(thread: ThreadView): string {
   return [
     thread.pinned === undefined ? [] : ["pinned"],
     project === "" ? [] : [`in ${project}`],
-    thread.wake === undefined ? [] : [`alarm ${String(thread.wake.alarm)}${thread.quiet === true ? ", quiet" : ""}`],
+    thread.wake === undefined ? [] : [`reminder ${String(thread.wake.reminder)}${thread.quiet === true ? ", quiet" : ""}`],
     unread > 0 ? [`${String(unread)} new`] : [],
     thread.turns === undefined || thread.turns === null ? [] : [threadTurns(thread.turns, typeof thread.last_active === "string")],
     thread.warm === true ? ["cache warm"] : [],

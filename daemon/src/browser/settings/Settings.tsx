@@ -14,7 +14,7 @@ const GROUPS = ["Chat", "Daemon", "Advanced"] as const;
 
 export const GLOSSARY: readonly (readonly [string, string])[] = [
   ["Compact, segment", "Compacting moves older turns out of active context into a segment. Segments remain viewable and searchable by the character."],
-  ["Wake", "An autonomous turn initiated by the character on a schedule or alarm without a user message."],
+  ["Wake", "An autonomous turn initiated by the character on a schedule or reminder without a user message."],
   ["Dormant", "Idle state after consecutive wakes without user activity; autonomous wakes pause until you send a message."],
   ["Prompt files", "Workspace files and command outputs pinned into a thread’s system prompt."],
 ];

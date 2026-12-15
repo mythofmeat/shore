@@ -53,7 +53,7 @@ function requestTexts(request: SidecarRequest): string[] {
   ];
 }
 
-test("with every text Shore writes pointed at a marker, replies and an alarm's wake hold nothing of Shore's but the markers, and each text is given the values the list names", async () => {
+test("with every text Shore writes pointed at a marker, replies and a reminder's wake hold nothing of Shore's but the markers, and each text is given the values the list names", async () => {
   const watching = spyOn(Texts.prototype, "render");
   const rendered: Parameters<Texts["render"]>[] = [];
   const enabled = ALL_TOOLS.map((tool) => tool.name);
@@ -80,7 +80,7 @@ test("with every text Shore writes pointed at a marker, replies and an alarm's w
       ]) await engine.appendMessage(each);
       at(124);
       await say("tell me a story in parts", "ring");
-      script.replyTool = shellCall("alarm", "add", "in 10m", "--every", "1h", "--project", "Ring", "--check", "cat notes.md", "Trim the lamp");
+      script.replyTool = shellCall("reminder", "add", "in 10m", "--every", "1h", "--project", "Ring", "--check", "cat notes.md", "Trim the lamp");
       await say("go on");
       script.again = 1;
       script.aside = "Let me look.";
@@ -115,9 +115,9 @@ test("with every text Shore writes pointed at a marker, replies and an alarm's w
 
   const toolTexts = ALL_TOOLS.flatMap((tool) => [toolText(tool.name), ...Object.keys((tool.parameters as { properties: Record<string, unknown> }).properties).map((parameter) => parameterText(tool.name, parameter))]);
   expect([...given.keys()].filter((name) => !toolTexts.includes(name)).sort()).toEqual([
-    "alarm_wake", "embed_not_sent", "length", "opened_by_you", "output_bash", "output_cut", "overview", "overview_alarm", "overview_project", "overview_thread",
+    "reminder_wake", "embed_not_sent", "length", "opened_by_you", "output_bash", "output_cut", "overview", "overview_reminder", "overview_project", "overview_thread",
     "picture", "picture_gone", "picture_send_problem", "pictures_not_sent", "pinned_command", "pinned_file", "project", "read_end", "read_line_cut", "read_lines",
-    "self_alarm_set", "sent_picture", "shell", "thread_title", "time", "time_later", "wake_turn", "weekday",
+    "self_reminder_set", "sent_picture", "shell", "thread_title", "time", "time_later", "wake_turn", "weekday",
 ].sort());
   expect(toolTexts.filter((name) => !given.has(name))).toEqual([]);
   const mismatched = [...given].flatMap(([name, calls]) => {
@@ -134,11 +134,11 @@ test("with every text Shore writes pointed at a marker, replies and an alarm's w
 test("a runtime keeps the wording it first runs with, the list shows Shore's texts an update reworded until they are marked seen, and marking them seen answers with the list as it is now", async () => {
   await withCharacter(async ({ data, command }) => {
     expect(seenWordings(data)).toEqual(Object.fromEntries(TEXTS.map((spec) => [spec.name, spec.shipped])));
-    writeDocument(join(data, "texts_seen.json"), JSON.stringify({ ...seenWordings(data), alarm_wake: "Wake up." }));
+    writeDocument(join(data, "texts_seen.json"), JSON.stringify({ ...seenWordings(data), reminder_wake: "Wake up." }));
     const listed = async (name: string) => (await command(name, {}) as unknown as { data: { texts: { name: string; changed: boolean; previous: string | null }[] } }).data.texts;
-    expect((await listed("texts")).filter((text) => text.changed).map((text) => [text.name, text.previous])).toEqual([["alarm_wake", "Wake up."]]);
+    expect((await listed("texts")).filter((text) => text.changed).map((text) => [text.name, text.previous])).toEqual([["reminder_wake", "Wake up."]]);
     expect((await listed("texts_seen")).filter((text) => text.changed)).toEqual([]);
     expect((await listed("texts")).filter((text) => text.changed)).toEqual([]);
-    expect(seenWordings(data)?.["alarm_wake"]).toBe(required(TEXT_SPECS.get("alarm_wake")).shipped);
+    expect(seenWordings(data)?.["reminder_wake"]).toBe(required(TEXT_SPECS.get("reminder_wake")).shipped);
   });
 });

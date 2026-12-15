@@ -91,14 +91,14 @@ const DOING = { message: "Replying", wake: "Running wake" } as const;
 
 function Now({ report }: { report: StatusReport }) {
   const work = report.running?.work.filter((item) => item.character === report.character) ?? [];
-  const alarms = report.alarms ?? [];
-  const next = alarms[0];
+  const reminders = report.reminders ?? [];
+  const next = reminders[0];
   return <SettingsSection title="Current status">
     <div className="rows padded diagnosis">
       {work.length === 0 ? <p>Idle (no active replies or wakes).</p> : work.map((item, index) => <p key={index}>{DOING[item.kind]}{item.thread === null ? "" : ` in “${item.thread}”`} for {seconds(item.running_secs * 1000)}, since {formatTime(item.started_at)}.</p>)}
       {report.running?.shutdown === null || report.running?.shutdown === undefined ? null : <p className="status-text wait">Daemon is shutting down. In-flight work has until {formatTime(report.running.shutdown.deadline)} to finish.</p>}
-      {next === undefined ? <p>No alarms scheduled.</p>
-        : <p>{alarms.length === 1 ? "1 alarm scheduled" : `${formatNumber(alarms.length)} alarms scheduled`}. Next at {formatTime(next.at)}: “{next.note}”</p>}
+      {next === undefined ? <p>No reminders scheduled.</p>
+        : <p>{reminders.length === 1 ? "1 reminder scheduled" : `${formatNumber(reminders.length)} reminders scheduled`}. Next at {formatTime(next.at)}: “{next.note}”</p>}
     </div>
   </SettingsSection>;
 }
@@ -151,7 +151,7 @@ export function DiagnosticsPage({ state }: { state: ChromeSnapshot }) {
   return <>
     <div className="settings-section-head"><p className="settings-description">Current status and recent model calls for {state.character}.</p>
       <button type="button" className="button" onClick={refresh}>Refresh</button></div>
-    <p className="settings-description wakes-pointer">View scheduled alarms and wake history on the <button type="button" className="link-button" onClick={() => navigate({ view: "activity" })}>Activity page</button>.</p>
+    <p className="settings-description wakes-pointer">View scheduled reminders and wake history on the <button type="button" className="link-button" onClick={() => navigate({ view: "activity" })}>Activity page</button>.</p>
     <Loading error={status.error} ready={status.data !== undefined}>{status.data === undefined ? null : <>
       <Now report={status.data} />
     </>}</Loading>

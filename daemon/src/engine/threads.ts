@@ -76,7 +76,7 @@ interface ThreadForkOrigin {
 }
 
 export interface ThreadWake {
-  alarm: number;
+  reminder: number;
   note: string;
   at: string;
   set?: string;
@@ -432,8 +432,14 @@ function isThreadsIndex(raw: unknown): raw is ThreadsIndex {
   return threads.every(isThreadRecord);
 }
 
+function wakeOf(stored: ThreadWake & { alarm?: number }): ThreadWake {
+  const { alarm, ...wake } = stored;
+  return alarm === undefined || typeof wake.reminder === "number" ? wake : { ...wake, reminder: alarm };
+}
+
 function withoutRetiredFields(stored: ThreadRecord & { compaction?: unknown }): ThreadRecord {
-  const { compaction: _retired, ...record } = stored;
+  const { compaction: _retired, ...kept } = stored;
+  const record = kept.wake === undefined ? kept : { ...kept, wake: wakeOf(kept.wake) };
   if (record.forked_from === undefined) return record;
   const { fork_id, source, created_at, turns } = record.forked_from;
   return { ...record, forked_from: { fork_id, source, created_at, turns } };

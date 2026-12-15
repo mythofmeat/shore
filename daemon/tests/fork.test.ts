@@ -129,7 +129,7 @@ describe("forking a thread", () => {
     if (index === undefined) throw new Error("no threads");
     await writeThreadsIndex(root, "ada", {
       ...index,
-      threads: index.threads.map((thread) => thread.id === "side" ? { ...thread, label: "Side", project: "walk", pinned: NOW, wake: { alarm: 2, note: "Plan the walk.", at: NOW, set: NOW }, created_by: "character" as const } : thread),
+      threads: index.threads.map((thread) => thread.id === "side" ? { ...thread, label: "Side", project: "walk", pinned: NOW, wake: { reminder: 2, note: "Plan the walk.", at: NOW, set: NOW }, created_by: "character" as const } : thread),
     });
 
     const forked = await forkThread(root, "ada", "side", "spin", { now: () => NOW, newForkId: () => "fk_side" });

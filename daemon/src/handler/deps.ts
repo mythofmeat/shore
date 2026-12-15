@@ -644,7 +644,7 @@ function commandDeps(a: CommandAssembly): CommandDeps {
     ...(a.running === undefined ? {} : { running: a.running }),
     ...(a.emitEvent === undefined ? {} : {
       threadsChanged: (character: string, thread: string) => a.emitEvent?.({ type: "threads_changed", character, thread }),
-      characterChanged: (character: string, what: "projects" | "alarms") => a.emitEvent?.({ type: what === "projects" ? "projects_changed" : "alarms_changed", character }),
+      characterChanged: (character: string, what: "projects" | "reminders") => a.emitEvent?.({ type: what === "projects" ? "projects_changed" : "reminders_changed", character }),
     }),
     historyIndex: {
       progressFor: (character) => runtime.historyIndex.progress(character),
