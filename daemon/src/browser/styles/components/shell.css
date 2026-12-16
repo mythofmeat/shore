@@ -176,7 +176,7 @@
   flex: 1;
   align-items: center;
   height: 28px;
-  margin: 10px 0 0;
+  margin: 0;
   padding: 0 10px;
   color: var(--text-3);
   font-size: var(--text-sm);
@@ -185,7 +185,8 @@
 
 .side-label {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
+  margin-top: 10px;
 }
 
 .side-label-action {
@@ -209,8 +210,7 @@
 }
 
 .waiting-count {
-  align-self: center;
-  margin: 10px 12px 0 0;
+  margin-right: 12px;
 }
 
 .waiting-words {
@@ -240,8 +240,8 @@
 
 .waiting-done {
   flex-shrink: 0;
-  width: 30px;
-  height: 30px;
+  width: 26px;
+  height: 26px;
   margin: 0 4px;
   color: var(--text-3);
 }
@@ -379,32 +379,53 @@ button.sidebar-search:hover {
   cursor: default;
 }
 
+.menu-row:is(:hover, .menu-open) .sidebar-item:not(:disabled, .on) {
+  background: var(--surface);
+  color: var(--text);
+}
+
 .thread-more {
   position: absolute;
   right: 4px;
   width: 26px;
   height: 26px;
   opacity: 0;
-  background: var(--surface-3);
 }
 
-.menu-row:hover .thread-more,
-.menu-row:focus-within .thread-more,
-.menu-row.menu-open .thread-more {
+.menu-row:is(:hover, :has(:focus-visible), .menu-open) .thread-more {
   opacity: 1;
 }
 
 @media (hover: hover) {
-  .menu-row:hover .sidebar-item,
-  .menu-row:focus-within .sidebar-item,
-  .menu-row.menu-open .sidebar-item {
-    padding-right: 34px;
+  .sidebar-list {
+    --row-more: 26px;
   }
 
-  .shell[data-layout="mobile"] .menu-row:hover .sidebar-item,
-  .shell[data-layout="mobile"] .menu-row:focus-within .sidebar-item,
-  .shell[data-layout="mobile"] .menu-row.menu-open .sidebar-item {
-    padding-right: calc(var(--touch) + 8px);
+  .shell[data-layout="mobile"] .sidebar-list {
+    --row-more: var(--touch);
+  }
+
+  .menu-row:not(.waiting-row) .sidebar-item:has(.sidebar-draft, .sidebar-replying, .unread-dot),
+  .menu-row:not(.waiting-row):is(:hover, :has(:focus-visible), .menu-open) .sidebar-item {
+    padding-right: calc(var(--row-more) + 8px);
+  }
+
+  .menu-row:not(.waiting-row) .sidebar-item:has(> .sidebar-count) {
+    padding-right: 4px;
+  }
+
+  .sidebar-item > .sidebar-count {
+    min-width: var(--row-more);
+    margin-left: -6px;
+    text-align: center;
+  }
+
+  .sidebar-item.system > .sidebar-count {
+    margin-right: -6px;
+  }
+
+  .menu-row:is(:hover, :has(:focus-visible), .menu-open) .sidebar-count {
+    visibility: hidden;
   }
 }
 
@@ -760,6 +781,10 @@ button.sidebar-search:hover {
   display: none;
 }
 
+.shell[data-layout="mobile"] .pg .topbar-thread:not(:last-child) {
+  display: none;
+}
+
 .shell[data-layout="mobile"] .topbar-thread {
   max-width: 100%;
   color: var(--text-3);
@@ -840,23 +865,35 @@ button.topbar-thread:disabled {
   cursor: default;
 }
 
+.project-folder,
+.folder-projects,
 .project-branch {
   display: flex;
   flex-direction: column;
+  gap: 2px;
+}
+
+.folder-projects {
+  --row-indent: 16px;
+}
+
+.project-item {
+  padding-left: calc(var(--row-indent, 0px) + 10px);
 }
 
 .project-toggle {
+  position: absolute;
+  left: calc(var(--row-indent, 0px) + 5px);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-xs);
   background: transparent;
   color: var(--text-3);
-  flex-shrink: 0;
 }
 
 .project-toggle:hover {
@@ -864,12 +901,59 @@ button.topbar-thread:disabled {
   color: var(--text);
 }
 
+.project-toggle + .project-item .sidebar-icon {
+  visibility: hidden;
+}
+
+@media (hover: hover) {
+  .project-row:not(:hover, :has(:focus-visible), .menu-open) .project-toggle[aria-expanded="true"] {
+    opacity: 0;
+  }
+
+  .project-row:not(:hover, :has(:focus-visible), .menu-open) .project-toggle[aria-expanded="true"] + .project-item .sidebar-icon {
+    visibility: visible;
+  }
+}
+
+.shell[data-layout="mobile"] .project-toggle {
+  left: var(--row-indent, 0px);
+  width: 36px;
+  height: 100%;
+}
+
+.project-row:has(+ .project-threads .sidebar-item.on):not(:hover, .menu-open) .project-item.on {
+  background: transparent;
+}
+
 .project-threads {
+  position: relative;
   display: flex;
   flex-direction: column;
-  margin-left: 14px;
-  padding-left: 8px;
-  border-left: 1px solid var(--line);
+  gap: 2px;
+}
+
+.project-threads::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--row-indent, 0px) + 18px);
+  z-index: 1;
+  width: 1px;
+  background: var(--line-2);
+  pointer-events: none;
+}
+
+.project-threads .sidebar-item {
+  padding-left: calc(var(--row-indent, 0px) + 36px);
+}
+
+.project-threads .sidebar-icon {
+  order: 1;
+}
+
+.project-threads .unread-dot {
+  order: 2;
 }
 
 .empty-actions {
@@ -890,8 +974,4 @@ button.topbar-thread:disabled {
 .picker-row.focused {
   background: var(--hover);
   border-radius: var(--radius-sm);
-}
-
-.folder-projects .sidebar-item.thread {
-  padding-left: 26px;
 }

@@ -76,7 +76,7 @@ export function ProjectItem({ row, current, unread, ready, open, move, expanded 
   return <div className="project-branch">
     <div className={`menu-row project-row ${menu.at === null ? "" : "menu-open"}`} {...menu.handlers}>
       {hasThreads && toggle !== undefined ? <button type="button" className="project-toggle" aria-expanded={expanded} aria-label={`${expanded ? "Collapse" : "Expand"} ${name} threads`} onClick={toggle}>
-        <Icon name={expanded ? "chevronDown" : "chevronRight"} size={12} />
+        <Icon name={expanded ? "chevronDown" : "chevronRight"} size={14} />
       </button> : null}
       <button type="button" className={`sidebar-item thread project-item ${current ? "on" : ""} ${unread ? "unread" : ""}`} aria-current={current ? "page" : undefined} disabled={!ready} onClick={() => { if (!menu.swallowClick()) open(); }}>
         <span className="sidebar-icon" aria-hidden="true"><Icon name="folder" size={14} /></span>
@@ -114,8 +114,9 @@ export function FolderItem({ character, folder, open, holdsCurrent, unread, read
         title={`${folder.name}: ${projectsIn(count)}`} onClick={() => { if (!menu.swallowClick()) openFolders.set(character, folder.name, !open); }}>
         <span className="sidebar-icon" aria-hidden="true"><Icon name={open ? "chevronDown" : "chevronRight"} size={14} /></span>
         <span className="sidebar-name">{folder.name}</span>
-        {open ? null : <><span className="sidebar-count" aria-hidden="true">{String(count)}</span><span className="sr-only">{`(${projectsIn(count)})`}</span></>}
+        {open ? null : <span className="sr-only">{`(${projectsIn(count)})`}</span>}
         {!open && unread ? <><span className="unread-dot" aria-hidden="true" /><span className="sr-only">(unread messages)</span></> : null}
+        {open ? null : <span className="sidebar-count" aria-hidden="true">{String(count)}</span>}
       </button>
       <IconButton icon="more" size={16} className="thread-more" label={`Options for folder ${folder.name}`} aria-haspopup="menu" aria-expanded={menu.at !== null} onClick={menu.openFrom} />
       {menu.at === null ? null : <PointMenu label={`Options for folder ${folder.name}`} items={items} at={menu.at} close={menu.close} />}

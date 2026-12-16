@@ -120,7 +120,7 @@ export function ReminderDialog({ reminder, character, close }: { reminder: Remin
   </Form>;
 }
 
-export function ReminderRow({ reminder, state, ready, now }: { reminder: ReminderView; state: Frame["state"]; ready: boolean; now: number }) {
+export function ReminderRow({ reminder, state, ready, now, inProject = false }: { reminder: ReminderView; state: Frame["state"]; ready: boolean; now: number; inProject?: boolean }) {
   const { busy, run } = useAction();
   const [editing, setEditing] = useState(false);
   const character = state.character ?? "The character";
@@ -132,12 +132,12 @@ export function ReminderRow({ reminder, state, ready, now }: { reminder: Reminde
   return <li className="act-row" data-reminder={reminder.id}>
     <div className="act-when">{when.day}<span>{[when.time, every].filter((part) => part !== undefined).join(" · ")}</span></div>
     <div className="act-main">
-      <div className="act-head"><Icon name="reminder" size={15} /><span className="act-where">{projectName(state.projects, reminder.project)}</span></div>
+      {inProject ? null : <div className="act-head"><Icon name="reminder" size={15} /><span className="act-where">{projectName(state.projects, reminder.project)}</span></div>}
       <p className="act-note">“{reminder.note}”</p>
       <div className="act-out">
         <span><Icon name="chat" size={13} />Set {shortDay(reminder.created_at, now)}{reminder.created_in === undefined ? "" : " in "}{from === undefined ? reminder.created_in ?? "" : <button type="button" className="link-button" onClick={() => openThreadNamed(from.id)}>{threadLabel(from)}</button>}</span>
         {reminder.changed_at === undefined ? null : <span><Icon name="person" size={13} />Changed {shortDay(reminder.changed_at, now)} by {reminder.changed_by === "user" ? "you" : character}</span>}
-        {reminder.check === undefined ? null : <span><Icon name="terminal" size={13} />Checks <code>{reminder.check}</code></span>}
+        {reminder.check === undefined ? null : <span><Icon name="terminal" size={13} />Checks <code>{reminder.check.split(/(\s+)/).map((part, index) => part.trim() === "" ? part : <span key={index}>{part}</span>)}</code></span>}
         {reminder.failed === undefined ? null : <span className="act-failed"><Icon name="alert" size={13} />Check failed {shortDay(reminder.failed.at, now)}: {reminder.failed.text.split("\n")[0]}</span>}
         {wakeFailed === undefined ? null : <>
           <span className="act-failed"><Icon name="alert" size={13} />Waking failed {shortDay(wakeFailed.at, now)}, trying again: {wakeFailed.text.split("\n")[0]}</span>

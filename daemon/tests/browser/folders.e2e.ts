@@ -1,6 +1,6 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { createCharacter, createProject, signIn, watchPage } from "./helpers.ts";
+import { createCharacter, createProject, PASSWORD, send, signIn, watchPage } from "./helpers.ts";
 
 async function moveToFolder(page: Page, project: string, folder: string): Promise<void> {
   await page.locator(".sidebar-list .project-row", { hasText: project }).hover();
@@ -32,5 +32,102 @@ test("projects are filed into folders from the sidebar, a folder is shut until o
   await expect(list.locator(".folder-item", { hasText: "rp" })).toHaveAttribute("aria-expanded", "true");
   await list.locator(".project-item", { hasText: "Saltmarsh" }).click();
   await expect(page.locator(".topbar-title")).toContainText("rp");
+  await finish();
+});
+
+async function leftOf(part: Locator): Promise<number> {
+  const box = await part.boundingBox();
+  if (box === null) throw new Error("a part of the row is not on the page");
+  return Math.round(box.x);
+}
+
+async function startThreadIn(page: Page, project: string, message: string): Promise<void> {
+  await page.locator(".sidebar-list .project-item", { hasText: project }).click();
+  await page.getByRole("button", { name: `New thread in ${project}`, exact: true }).click();
+  await send(page, message);
+}
+
+test("a project keeps its place whether or not it has threads, its threads line up with its name, hovering a folder moves none of its marks, and only the open thread looks selected", async ({ page, browser, baseURL }) => {
+  test.setTimeout(90_000);
+  const finish = await watchPage(page);
+  await signIn(page);
+  await createCharacter(page, "wren");
+  for (const name of ["Saltmarsh", "Cyrodiil"]) { await createProject(page, name); await moveToFolder(page, name, "rp"); }
+  const list = page.locator(".sidebar-list");
+  const folder = list.locator(".folder-item", { hasText: "rp" });
+  const project = (name: string) => list.locator(".project-row", { hasText: name });
+  await folder.click();
+  await startThreadIn(page, "Saltmarsh", "the road north");
+  const thread = list.locator(".project-threads .thread-row");
+  await page.mouse.move(900, 500);
+  for (const part of [".sidebar-icon", ".sidebar-name"]) expect(await leftOf(project("Saltmarsh").locator(part)), `${part} of a project with threads and one without`).toBe(await leftOf(project("Cyrodiil").locator(part)));
+  expect(await leftOf(thread.locator(".sidebar-name")), "a thread's name under its project's name").toBe(await leftOf(project("Saltmarsh").locator(".sidebar-name")));
+  expect(await leftOf(project("Cyrodiil").locator(".sidebar-icon")), "a project is further in than its folder").toBeGreaterThan(await leftOf(folder.locator(".sidebar-icon")));
+  await expect(thread.locator(".sidebar-item")).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(project("Saltmarsh").locator(".project-item"), "its project is marked by its name alone").toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(project("Saltmarsh").locator(".project-toggle")).toHaveCSS("opacity", "0");
+  await project("Saltmarsh").hover();
+  await expect(project("Saltmarsh").locator(".project-toggle"), "the arrow takes the icon's place").toHaveCSS("opacity", "1");
+  await expect(project("Saltmarsh").locator(".sidebar-icon")).toBeHidden();
+
+  const phone = await browser.newContext({ baseURL: baseURL ?? "", viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const held = await phone.newPage();
+  await held.goto("/workspace/wren/main");
+  await held.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await held.getByRole("button", { name: "Sign in", exact: true }).click();
+  await held.getByRole("button", { name: /^Open sidebar/ }).click();
+  await expect(held.locator(".folder-item", { hasText: "rp" })).toHaveAttribute("aria-expanded", "true");
+  await expect(held.locator(".project-toggle"), "a touch screen has no hover to show the arrow").toHaveCSS("opacity", "1");
+  await held.locator(".project-toggle").tap();
+  await expect(held.locator(".project-threads")).toHaveCount(0);
+  await phone.close();
+
+  await list.locator(".thread-row", { hasText: "main" }).locator(".sidebar-item").click();
+  await expect(page.locator(".topbar-thread")).toHaveText("main");
+  const other = await page.context().newPage();
+  await other.addInitScript("document.hasFocus = () => false");
+  await other.goto("/workspace/wren/main");
+  await other.locator(".sidebar-list .project-threads .sidebar-item").click();
+  await send(other, "written from another tab");
+  await other.close();
+  await folder.click();
+  await expect(folder.locator(".unread-dot")).toBeVisible();
+  await page.mouse.move(900, 500);
+  const dot = await leftOf(folder.locator(".unread-dot"));
+  const count = await leftOf(folder.locator(".sidebar-count"));
+  await folder.hover();
+  expect(await leftOf(folder.locator(".unread-dot")), "the dot stays where it was").toBe(dot);
+  expect(await leftOf(list.locator(".folder-row .thread-more")), "the options button takes the count's place").toBe(count);
+  await expect(folder.locator(".sidebar-count")).toBeHidden();
+  await list.locator(".thread-row", { hasText: "main" }).hover();
+  await expect(list.locator(".folder-row .thread-more"), "a row clicked earlier lets go of its button").toHaveCSS("opacity", "0");
+  await finish();
+});
+
+test("a reminder's long note and command stay inside its card on the project's page, at full width and on a phone", async ({ page }) => {
+  const finish = await watchPage(page);
+  await signIn(page);
+  await createCharacter(page, "wren");
+  await createProject(page, "Homepage");
+  await page.getByRole("button", { name: "Activity", exact: true }).click();
+  await page.getByRole("button", { name: "New reminder", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "New reminder" });
+  await dialog.getByLabel("Note").fill("look over the site and write only if something on it needs the user to know. ".repeat(4));
+  await dialog.getByLabel("Project").selectOption({ label: "Homepage" });
+  await dialog.getByLabel("Repeats every").fill("10m");
+  await dialog.locator("label", { hasText: /^Check/ }).locator("input").fill("/home/wren/projects/homepage/maintenance/maintenance-of-the-site --only homepage");
+  await dialog.getByRole("button", { name: "Schedule", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await page.locator(".sidebar-list .project-item").click();
+  const card = page.getByRole("list", { name: "Reminders" });
+  const inside = async (where: string) => {
+    const [around, note, code] = await Promise.all([card.boundingBox(), card.locator(".act-note").boundingBox(), card.locator("code").boundingBox()]);
+    if (around === null || note === null || code === null) throw new Error("the reminder is not on the page");
+    expect(code.x + code.width, `${where}: the command ends inside the card`).toBeLessThanOrEqual(around.x + around.width);
+    expect(note.width, `${where}: the note has the card's width to itself`).toBeGreaterThan(around.width * 0.85);
+  };
+  await inside("beside the project's context");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await inside("phone");
   await finish();
 });

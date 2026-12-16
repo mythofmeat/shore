@@ -99,7 +99,7 @@ export function ProjectPage({ frame, id }: { frame: Frame; id: string }) {
         </Section>
         <Section title="Reminders">
           {reminders.length === 0 ? <p className="pg-card pg-empty">No reminders scheduled for this project.</p>
-            : <ul className="pg-card pg-rows" aria-label="Reminders">{reminders.map((reminder) => <ReminderRow key={reminder.id} reminder={reminder} state={state} ready={ready} now={now} />)}</ul>}
+            : <ul className="pg-card pg-rows" aria-label="Reminders">{reminders.map((reminder) => <ReminderRow key={reminder.id} reminder={reminder} state={state} ready={ready} now={now} inProject />)}</ul>}
         </Section>
       </div>
       <div>

@@ -554,7 +554,7 @@ describe("every page's icons", () => {
       projects: [project("garden", "Garden", { instructions: "Water often.", files: ["notes/plan.md", "!date"] })],
       reminders: [reminder(1, { project: "garden" })],
     });
-    expect(await iconsIn(garden.host)).toEqual(["plus 15", "folder 22", "edit 14", "chat 16", "reminder 15", "chat 13", "info 14", "edit 14", "terminal 14"]);
+    expect(await iconsIn(garden.host)).toEqual(["plus 15", "folder 22", "edit 14", "chat 16", "chat 13", "info 14", "edit 14", "terminal 14"]);
     const activity = await render("activity", {
       threads: [thread("lamp", { label: "The lamp" }), thread("one", { wake: { reminder: 1, note: "n", at: ago(1000), set: AT } }), thread("two", { quiet: true, wake: { reminder: 1, note: "n", at: ago(2000), set: AT } })],
       reminders: [reminder(1, { created_in: "lamp", check: "test -f dry", failed: { at: AT, text: "exit 1" } })],
