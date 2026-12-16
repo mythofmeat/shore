@@ -8,7 +8,7 @@ import { IconButton, Menu, type MenuItem } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { navigate, openSettings, useRoute, type Route } from "../app/route.ts";
 import { threadPath } from "../app/thread_url.ts";
-import { conversation, perform, useActiveRequests, useOpenFolders, usePinnedCharacters, workspace } from "../app/state.ts";
+import { collapsedProjects, conversation, perform, useActiveRequests, useCollapsedProjects, useOpenFolders, usePinnedCharacters, workspace } from "../app/state.ts";
 import { unsentConversations, watchUnsent } from "../drafts.ts";
 import { pinnedAmong, sidebarCharacters } from "./characters.ts";
 import { FolderDialogs, FolderItem, ProjectItem, type FolderDialogKind } from "./folders.tsx";
@@ -45,14 +45,8 @@ function ThreadList({ state, shownThread, ready, select, openPage, newProject }:
   const character = state.character ?? "";
   const groupId = useId();
   const open = useOpenFolders(character);
+  const collapsed = useCollapsedProjects(character);
   const [dialog, setDialog] = useState<FolderDialogKind | null>(null);
-  const [collapsedProjects, setCollapsedProjects] = useState<ReadonlySet<string>>(() => new Set());
-  const toggleProject = (id: string) => setCollapsedProjects((prev) => {
-    const next = new Set(prev);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    return next;
-  });
   const unsent = useUnsentDrafts();
   const focused = useWindowFocused();
   const now = useNow();
@@ -67,9 +61,9 @@ function ThreadList({ state, shownThread, ready, select, openPage, newProject }:
   const projectShown = (id: string) => route.view === "project" ? route.id === id : route.view === "new" ? route.project === id : chatShown && openThread?.project === id;
   const projectUnread = (each: ProjectRow) => each.threads.some((thread) => unreadOf(thread) > 0);
   const projectItem = (each: ProjectRow) => {
-    const expanded = !collapsedProjects.has(each.project.id) || (chatShown && openThread?.project === each.project.id);
+    const expanded = !collapsed.includes(each.project.id);
     return <ProjectItem key={each.project.id} row={each} current={projectShown(each.project.id)} ready={ready} unread={projectUnread(each)}
-      expanded={expanded} toggle={() => toggleProject(each.project.id)}
+      expanded={expanded} toggle={() => collapsedProjects.set(character, each.project.id, expanded)}
       open={() => openPage({ view: "project", id: each.project.id })} move={() => setDialog({ kind: "move", project: each.project })}>
       {each.threads.map(row)}
     </ProjectItem>;

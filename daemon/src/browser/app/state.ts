@@ -50,9 +50,10 @@ export const VIM_MODE_KEY = "shore.vim-mode";
 export const SIDEBAR_KEY = "shore.sidebar";
 const PINNED_CHARACTERS_KEY = "shore.characters.pinned";
 const OPEN_FOLDERS_KEY = "shore.projects.open-folders";
+const COLLAPSED_PROJECTS_KEY = "shore.projects.collapsed";
 
 export const kept = new KeptSettings(browserStorage(), {
-  everywhere: [THEME_STORAGE_KEY, FONT_SIZE_STORAGE_KEY, STREAM_KEY, ENTER_SENDS_KEY, VIM_MODE_KEY, KEY_BINDINGS_KEY, PINNED_CHARACTERS_KEY, OPEN_FOLDERS_KEY, ...VIEW_KEYS.map((key) => `${PREFERENCE_STORAGE_KEY}.${key}`)],
+  everywhere: [THEME_STORAGE_KEY, FONT_SIZE_STORAGE_KEY, STREAM_KEY, ENTER_SENDS_KEY, VIM_MODE_KEY, KEY_BINDINGS_KEY, PINNED_CHARACTERS_KEY, OPEN_FOLDERS_KEY, COLLAPSED_PROJECTS_KEY, ...VIEW_KEYS.map((key) => `${PREFERENCE_STORAGE_KEY}.${key}`)],
   perBrowser: [NOTIFY_KEY, SIDEBAR_KEY, SIDEBAR_WIDTH_KEY, LAST_PAGE_KEY],
 }, daemonSettings, () => workspace.connection.status === "ready", reloadStored);
 followStoredWrites(kept.wrote);
@@ -63,7 +64,7 @@ export const browserPush = new BrowserPush(browserPushPlatform(), workspace.conn
 export const notifier = new Notifier({ storage: kept, quiet: browserPush.pushing, open: (character, thread) => { navigate({ view: "chat" }); perform(() => workspace.openThreadIn(character, thread)); } });
 
 function reloadStored(): void {
-  themes.reload(); fontSizes.reload(); display.reload(); notifier.reload(); pinnedCharacters.reload(); openFolders.reload();
+  themes.reload(); fontSizes.reload(); display.reload(); notifier.reload(); pinnedCharacters.reload(); openFolders.reload(); collapsedProjects.reload();
   storedChanged();
 }
 
@@ -166,45 +167,56 @@ export function usePinnedCharacters(): readonly string[] | null {
   return useSyncExternalStore(pinnedCharacters.subscribe, pinnedCharacters.names);
 }
 
-const NO_FOLDERS: readonly string[] = [];
+const NONE: readonly string[] = [];
 
-export class OpenFolders {
+class NamesByCharacter {
   readonly #listeners = new Set<() => void>();
   #raw: string | null = null;
-  #open: Readonly<Record<string, readonly string[]>> = {};
-  constructor(readonly storage: Pick<Storage, "getItem" | "setItem">) { this.reload(); }
+  #names: Readonly<Record<string, readonly string[]>> = {};
+  constructor(readonly storage: Pick<Storage, "getItem" | "setItem">, readonly key: string) { this.reload(); }
   subscribe = (listener: () => void): (() => void) => { this.#listeners.add(listener); return () => { this.#listeners.delete(listener); }; };
   reload(): void {
-    const raw = this.storage.getItem(OPEN_FOLDERS_KEY);
+    const raw = this.storage.getItem(this.key);
     if (raw === this.#raw) return;
     this.#raw = raw;
     try {
       const parsed: unknown = JSON.parse(raw ?? "{}");
       const entries = typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? Object.entries(parsed) : [];
-      this.#open = Object.fromEntries(entries.map(([character, names]) => [character, Array.isArray(names) ? names.filter((name): name is string => typeof name === "string") : []]));
-    } catch { this.#open = {}; }
+      this.#names = Object.fromEntries(entries.map(([character, names]) => [character, Array.isArray(names) ? names.filter((name): name is string => typeof name === "string") : []]));
+    } catch { this.#names = {}; }
     for (const listener of this.#listeners) listener();
   }
-  of = (character: string): readonly string[] => this.#open[character] ?? NO_FOLDERS;
-  isOpen(character: string, folder: string): boolean {
-    return this.of(character).includes(folder.toLowerCase());
-  }
-  set(character: string, folder: string, open: boolean): void {
-    const key = folder.toLowerCase();
-    const rest = this.of(character).filter((name) => name !== key);
-    const next = open ? [...rest, key] : rest;
-    const { [character]: _was, ...others } = this.#open;
-    this.#open = next.length === 0 ? others : { ...others, [character]: next };
-    this.#raw = JSON.stringify(this.#open);
-    try { this.storage.setItem(OPEN_FOLDERS_KEY, this.#raw); } catch {}
+  of = (character: string): readonly string[] => this.#names[character] ?? NONE;
+  set(character: string, name: string, on: boolean): void {
+    const rest = this.of(character).filter((each) => each !== name);
+    const next = on ? [...rest, name] : rest;
+    const { [character]: _was, ...others } = this.#names;
+    this.#names = next.length === 0 ? others : { ...others, [character]: next };
+    this.#raw = JSON.stringify(this.#names);
+    try { this.storage.setItem(this.key, this.#raw); } catch {}
     for (const listener of this.#listeners) listener();
   }
 }
 
+export class OpenFolders extends NamesByCharacter {
+  constructor(storage: Pick<Storage, "getItem" | "setItem">) { super(storage, OPEN_FOLDERS_KEY); }
+  isOpen(character: string, folder: string): boolean {
+    return this.of(character).includes(folder.toLowerCase());
+  }
+  override set(character: string, folder: string, open: boolean): void {
+    super.set(character, folder.toLowerCase(), open);
+  }
+}
+
 export const openFolders = new OpenFolders(kept);
+export const collapsedProjects = new NamesByCharacter(kept, COLLAPSED_PROJECTS_KEY);
 
 export function useOpenFolders(character: string): readonly string[] {
   return useSyncExternalStore(openFolders.subscribe, () => openFolders.of(character));
+}
+
+export function useCollapsedProjects(character: string): readonly string[] {
+  return useSyncExternalStore(collapsedProjects.subscribe, () => collapsedProjects.of(character));
 }
 
 export function errorText(error: unknown): string {

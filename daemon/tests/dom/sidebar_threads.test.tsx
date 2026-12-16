@@ -57,6 +57,7 @@ const sent = (since: number, name: string) => app.sent(since).filter((request) =
 const current = (item: Element | null | undefined) => [item?.classList.contains("on"), item?.getAttribute("aria-current") ?? null];
 
 test("the projects lead, then the pinned threads, then the rest by last message under Today, Previous 7 days, Previous 30 days and Older; the open thread counts no unread messages", async () => {
+  app.restores.push(() => { app.state().collapsedProjects.set("ada", "stories", false); });
   const view = await sidebar({
     threads: [
       HOME,
@@ -82,6 +83,23 @@ test("the projects lead, then the pinned threads, then the rest by last message 
   expect(present(view.named("story")?.querySelector(".sidebar-item.on"))).toBe(true);
   await view.rerender({ thread: "side" });
   expect([view.unread("story"), view.unread("side")], "once another thread is open, home's own count shows").toEqual(["5", null]);
+});
+
+test("a project's arrow folds its threads away even while one of them is open, marking the project in its place, and the fold is kept for that character", async () => {
+  const { collapsedProjects, kept } = app.state();
+  app.restores.push(() => { collapsedProjects.set("ada", "stories", false); });
+  const over = { thread: "lighthouse", threads: [HOME, thread("lighthouse", { project: "stories" })], projects: [project("stories", "Stories")] };
+  const view = await sidebar(over);
+  const arrow = () => view.host.querySelector(".project-toggle");
+  expect([arrow()?.getAttribute("aria-expanded"), present(view.named("lighthouse"))]).toEqual(["true", true]);
+  await click(arrow());
+  expect([arrow()?.getAttribute("aria-expanded"), arrow()?.getAttribute("aria-label"), present(view.named("lighthouse")), current(view.projectRow("Stories"))]).toEqual(["false", "Expand Stories threads", false, [true, "page"]]);
+  expect(JSON.parse(kept.getItem("shore.projects.collapsed") ?? "null")).toEqual({ ada: ["stories"] });
+  await view.unmount();
+  const again = await sidebar(over);
+  expect(present(again.named("lighthouse")), "it is still folded when the page is opened again").toBe(false);
+  await click(again.host.querySelector(".project-toggle"));
+  expect([present(again.named("lighthouse")), JSON.parse(kept.getItem("shore.projects.collapsed") ?? "null")]).toEqual([true, {}]);
 });
 
 test("with nothing but home the list says there are no projects, and with nothing at all no other threads", async () => {

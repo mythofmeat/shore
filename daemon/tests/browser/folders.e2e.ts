@@ -41,6 +41,12 @@ async function leftOf(part: Locator): Promise<number> {
   return Math.round(box.x);
 }
 
+async function saved(page: Page, work: () => Promise<void>): Promise<void> {
+  const answered = page.waitForResponse((response) => response.url().endsWith("/api/preferences"));
+  await work();
+  expect((await answered).ok()).toBe(true);
+}
+
 async function startThreadIn(page: Page, project: string, message: string): Promise<void> {
   await page.locator(".sidebar-list .project-item", { hasText: project }).click();
   await page.getByRole("button", { name: `New thread in ${project}`, exact: true }).click();
@@ -78,8 +84,10 @@ test("a project keeps its place whether or not it has threads, its threads line 
   await held.getByRole("button", { name: /^Open sidebar/ }).click();
   await expect(held.locator(".folder-item", { hasText: "rp" })).toHaveAttribute("aria-expanded", "true");
   await expect(held.locator(".project-toggle"), "a touch screen has no hover to show the arrow").toHaveCSS("opacity", "1");
-  await held.locator(".project-toggle").tap();
+  await saved(held, async () => { await held.locator(".project-toggle").tap(); });
   await expect(held.locator(".project-threads")).toHaveCount(0);
+  await saved(held, async () => { await held.locator(".project-toggle").tap(); });
+  await expect(held.locator(".project-threads")).toHaveCount(1);
   await phone.close();
 
   await list.locator(".thread-row", { hasText: "main" }).locator(".sidebar-item").click();
@@ -101,6 +109,42 @@ test("a project keeps its place whether or not it has threads, its threads line 
   await expect(folder.locator(".sidebar-count")).toBeHidden();
   await list.locator(".thread-row", { hasText: "main" }).hover();
   await expect(list.locator(".folder-row .thread-more"), "a row clicked earlier lets go of its button").toHaveCSS("opacity", "0");
+  await finish();
+});
+
+test("a project's threads fold away while one of them is open, the project is then the row that looks selected, and they stay folded after a reload and in another browser", async ({ page, browser, baseURL }) => {
+  const finish = await watchPage(page);
+  await signIn(page);
+  await createCharacter(page, "wren");
+  await createProject(page, "Saltmarsh");
+  await startThreadIn(page, "Saltmarsh", "the road north");
+  const list = page.locator(".sidebar-list");
+  const project = list.locator(".project-item", { hasText: "Saltmarsh" });
+  await expect(list.locator(".project-threads .thread-row")).toHaveCount(1);
+  await saved(page, async () => { await page.getByRole("button", { name: "Collapse Saltmarsh threads" }).click(); });
+  const folded = async (where: Page) => {
+    const rows = where.locator(".sidebar-list");
+    await expect(where.getByRole("button", { name: "Expand Saltmarsh threads" })).toBeVisible();
+    await expect(rows.locator(".project-threads")).toHaveCount(0);
+    await expect(rows.locator(".project-item")).toHaveAttribute("aria-current", "page");
+    await expect(rows.locator(".project-item")).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  };
+  await folded(page);
+  await page.reload();
+  await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+  await expect(page.locator("article.message.assistant")).toContainText("the road north");
+  await folded(page);
+
+  const elsewhere = await browser.newContext({ baseURL: baseURL ?? "" });
+  const second = await elsewhere.newPage();
+  await signIn(second, new URL(page.url()).pathname);
+  await folded(second);
+  await elsewhere.close();
+
+  await page.getByRole("button", { name: "Expand Saltmarsh threads" }).click();
+  await expect(list.locator(".project-threads .thread-row")).toHaveCount(1);
+  await page.mouse.move(900, 500);
+  await expect(project).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await finish();
 });
 
