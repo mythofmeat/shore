@@ -193,10 +193,6 @@ function isReplyLine(raw: unknown): boolean {
   return msg.role === "assistant" && Array.isArray(msg.content_blocks) && deriveContentFromBlocks(msg.content_blocks, false) !== "";
 }
 
-function isUnpromptedLine(raw: unknown): boolean {
-  return (raw as Partial<Message>).origin === "autonomous";
-}
-
 const READ_MARK_FILE = "read.json";
 
 interface ReadMark {
@@ -277,14 +273,13 @@ interface ActiveScan {
   latest: number;
   latestUser: number;
   replies: Reply[];
-  wakeTurn: boolean;
   seen: number;
   toolLoop: "none" | "tool_use" | "tool_result";
   reply: Reply | undefined;
 }
 
 function emptyScan(): ActiveScan {
-  return { turns: 0, userTurns: 0, latest: -Infinity, latestUser: -Infinity, replies: [], wakeTurn: false, seen: 0, toolLoop: "none", reply: undefined };
+  return { turns: 0, userTurns: 0, latest: -Infinity, latestUser: -Infinity, replies: [], seen: 0, toolLoop: "none", reply: undefined };
 }
 
 function followToolLoop(scan: ActiveScan, line: unknown, at: number): void {
@@ -309,12 +304,13 @@ function scanInto(scan: ActiveScan, lines: readonly unknown[]): ActiveScan {
     const time = messageTime(line);
     if (isUserTurnLine(line)) {
       scan.turns += 1;
-      scan.wakeTurn = isWakeOpener(line as Message);
-      if (!scan.wakeTurn) scan.userTurns += 1;
-      if (time > scan.latestUser && !scan.wakeTurn) scan.latestUser = time;
+      if (!isWakeOpener(line as Message)) {
+        scan.userTurns += 1;
+        if (time > scan.latestUser) scan.latestUser = time;
+      }
     }
     followToolLoop(scan, line, at);
-    if (isReplyLine(line) && (!scan.wakeTurn || isUnpromptedLine(line)) && scan.reply !== undefined) scan.reply.time = time;
+    if (isReplyLine(line) && scan.reply !== undefined) scan.reply.time = time;
     if (time > scan.latest) scan.latest = time;
   }
   return scan;

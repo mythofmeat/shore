@@ -109,17 +109,41 @@ test("a reply marked unread counts with every reply after it until the thread is
   expect(tracker.markRead("ada", "garden", Date.parse(at(3))).unread, "a read before the marked reply leaves it unread").toBe(1);
 });
 
-test("a reply already read, a wake's working that isn't for the user, or a mark of reading carries no reply", async () => {
+test("a reply already read or a mark of reading carries no reply, and what the character writes in a wake does", async () => {
   const read = said(2, "seen already");
   const opener = asked(5, "a wake", { origin: "autonomous" });
-  const working = said(6, "checking the beds");
-  const spoken = said(7, "the frost is coming", { origin: "autonomous" });
-  const { announced, tracker, sent } = await tracked([asked(1, "hi"), read, opener, working, spoken], 3);
+  const spoken = said(7, "the frost is coming");
+  const { announced, tracker, sent } = await tracked([asked(1, "hi"), read, opener, spoken], 3);
   const replies = (frames: ServerMessage[]) => frames.map((frame) => frame.type === "thread_unread" ? frame.reply ?? null : frame.type);
   expect(replies(await announced(read))).toEqual([null]);
-  expect(replies(await announced(working))).toEqual([null]);
+  expect(replies(await announced(opener))).toEqual([null]);
   expect(replies(await announced(spoken))).toEqual(["the frost is coming"]);
   sent.length = 0;
   expect(tracker.markRead("ada", "garden", Date.parse(at(7)))).toEqual({ character: "ada", thread: "garden", unread: 0, last_active: at(7) });
   expect(sent).toEqual([{ type: "thread_unread", character: "ada", thread: "garden", unread: 0, last_active: at(7) }]);
+});
+
+test("a thread a reminder started is unread once the character writes in it, and stays read when the wake wrote nothing", async () => {
+  const opener = asked(1, "[Reminder #1] water the beans", { origin: "autonomous" });
+  const looked = said(2, "", { content_blocks: [{ type: "tool_use", id: "c1", name: "read", input: {} }] });
+  const found = line({ role: "user", timestamp: at(3), content_blocks: [{ type: "tool_result", tool_use_id: "c1", content: "dry" }] });
+  const told = said(4, "the beans were dry, so I watered them");
+  const silent = said(4, "");
+  const counts = async (last: Message) => {
+    const data = join(mkdtempSync(testTmp("shore-thread-unread-")), "data");
+    mkdirSync(data, { recursive: true });
+    initializeDatabase(data);
+    await createThread(data, "ada", "beans", at(0));
+    const sent: ServerMessage[] = [];
+    const tracker = new ThreadUnreadTracker({ dataDir: data, broadcast: (message) => sent.push(message), now: () => Date.parse(at(59)) });
+    const lines = [opener, looked, found, last];
+    for (const message of lines) {
+      writeConversation(conversationOf(data, "ada", "beans"), lines.slice(0, lines.indexOf(message) + 1).map((each) => `${JSON.stringify(each)}\n`).join(""));
+      tracker.observe({ type: "new_message", revision: 1, character: "ada", thread: "beans", ...message });
+      await Bun.sleep(5);
+    }
+    return sent.map((frame) => frame.type === "thread_unread" ? frame.unread : frame.type);
+  };
+  expect(await counts(told)).toEqual([0, 0, 0, 1]);
+  expect(await counts(silent)).toEqual([0, 0, 0, 0]);
 });
