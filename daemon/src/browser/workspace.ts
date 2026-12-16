@@ -67,7 +67,11 @@ export function touchThread(threads: ThreadView[], character: string | null, mes
 }
 
 export function applyThreadUnread(threads: ThreadView[], update: ThreadUnread): ThreadView[] {
-  return threads.map((item) => item.id === update.thread ? { ...item, unread: update.unread, ...(update.last_active === undefined ? {} : { last_active: update.last_active }) } : item);
+  return threads.map((item) => {
+    if (item.id !== update.thread) return item;
+    const { waiting: _was, ...kept } = item;
+    return { ...kept, unread: update.unread, ...(update.waiting === true ? { waiting: true } : {}), ...(update.last_active === undefined ? {} : { last_active: update.last_active }) };
+  });
 }
 
 function retainImages(messages: readonly Message[], previous: readonly Message[], live: readonly SendImage[] = []): Message[] {
@@ -265,8 +269,8 @@ export class Workspace {
   noteThreads(threads: ThreadView[]): void {
     this.#patch({ threads });
   }
-  noteThreadRead(id: string): void {
-    this.#patch({ threads: this.#state.threads.map((thread) => thread.id === id ? { ...thread, unread: 0 } : thread) });
+  noteThreadDone(id: string): void {
+    this.#patch({ threads: this.#state.threads.map((thread) => thread.id === id ? { ...thread, unread: 0, waiting: false } : thread) });
   }
   async openThread(name: string): Promise<void> {
     await this.#open({ character: this.#state.character, thread: name }, async () => { await this.actions.run("switch_thread", { name, resync: true }); });

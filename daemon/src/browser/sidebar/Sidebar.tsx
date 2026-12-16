@@ -16,6 +16,7 @@ import { folderNames, shownUnread, threadLabel, threadSections, threadsByCharact
 import { useNow } from "./row_time.ts";
 import { useWindowFocused } from "../ui/hooks.ts";
 import { ThreadRow } from "./ThreadRow.tsx";
+import { Waiting } from "./Waiting.tsx";
 
 function useUnsentDrafts(): ReadonlySet<string> {
   const [unsent, setUnsent] = useState<ReadonlySet<string>>(() => new Set());
@@ -74,6 +75,7 @@ function ThreadList({ state, shownThread, ready, select, openPage, newProject }:
     </ProjectItem>;
   };
   return <nav className="sidebar-list" aria-label={`${character} threads`}>
+    <Waiting key={character} threads={state.threads} projects={state.projects} open={state.thread} shown={chatShown ? shownThread : null} focused={focused} ready={ready} now={now} select={select} />
     <div className="thread-group" role="group" aria-labelledby={`${groupId}-projects`}>
       <SideLabel id={`${groupId}-projects`} action={<IconButton icon="plus" size={14} className="side-label-action" label="New project" disabled={!ready} onClick={() => newProject()} />}>Projects</SideLabel>
       {sections.folders.map((folder) => <FolderItem key={folder.name} character={character} folder={folder} open={open.includes(folder.name.toLowerCase())} ready={ready}

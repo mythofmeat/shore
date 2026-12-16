@@ -59,6 +59,8 @@ sdk = "openai"
 base_url = "${discovery.url.href}broken"
 api_key_env = "SHORE_BROWSER_DISCOVERY_KEY"
 discover = true
+[wakes]
+enabled = true
 [providers.off]
 enabled = false
 [daemon.web]

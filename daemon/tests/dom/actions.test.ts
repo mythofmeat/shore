@@ -88,22 +88,22 @@ describe("swiping between a reply's versions", () => {
 
 describe("thread actions", () => {
   const story = { id: "story", label: "The story", created_at: "2026-11-01T00:00:00Z", current: true, unread: 2 };
-  const side = { id: "side", created_at: "2026-11-01T00:00:00Z", current: false, unread: 3 };
+  const side = { id: "side", created_at: "2026-11-01T00:00:00Z", current: false, unread: 3, waiting: true };
   const threads = [story, side];
 
-  test("marking a thread read clears its count at once, and relists with the reason when it fails", async () => {
+  test("marking a thread done clears its count and takes it off the waiting ones at once, and relists with the reason when it fails", async () => {
     const { actions, state, toasts } = await load();
     state.workspace.noteThreads(threads);
     answer = (request) => request["name"] === "mark_thread_read" ? { character: "ada", thread: "side", unread: 0 } : catalogue(request);
     const before = socket.sent.length;
-    const marking = actions.markRead({ id: "side" });
-    expect(state.workspace.getSnapshot().threads.map((thread) => thread.unread)).toEqual([2, 0]);
+    const marking = actions.markDone({ id: "side" });
+    expect(state.workspace.getSnapshot().threads.map((thread) => [thread.unread, thread.waiting === true])).toEqual([[2, false], [0, false]]);
     await marking;
-    expect(sentSince(before)).toMatchObject([{ name: "mark_thread_read", args: { name: "side" } }]);
+    expect(sentSince(before)).toMatchObject([{ name: "mark_thread_read", args: { name: "side", done: true } }]);
     expect(toasts()).toEqual([]);
     answer = (request) => { if (request["name"] === "mark_thread_read") throw new Error("read failed"); return catalogue(request); };
     const failed = socket.sent.length;
-    await actions.markRead({ id: "side" });
+    await actions.markDone({ id: "side" });
     expect(sentSince(failed).map((request) => request["name"])).toEqual(["mark_thread_read", "list_threads"]);
     expect(toasts()).toEqual([["read failed", "error"]]);
   });

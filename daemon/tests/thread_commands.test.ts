@@ -204,6 +204,14 @@ describe("marking a thread read", () => {
     expect(await refusal(() => markRead(user, reads, { name: "main", through: "yesterday" }))).toEqual(["invalid_request", "Invalid through value: must be a valid timestamp"]);
   });
 
+  test("as done also ends its wait for the user, and only then", async () => {
+    const { user } = await ada();
+    const asked: unknown[][] = [];
+    const reads = { markRead: (...args: unknown[]) => { asked.push(args); return { character: "ada", thread: "main", unread: 0 }; }, markUnread: () => { throw new Error("not asked for"); } };
+    for (const done of [undefined, null, false, true]) markRead(user, reads, { name: "main", through: at(3), ...(done === undefined ? {} : { done }) });
+    expect(asked).toEqual([false, false, false, true].map((done) => ["ada", "main", Date.parse(at(3)), done]));
+  });
+
   test("is refused for a thread that isn't there, and by a daemon that keeps no read state", async () => {
     const { user, dataDir } = await ada();
     const reads = new ThreadUnreadTracker({ dataDir, broadcast: () => {} });

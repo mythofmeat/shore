@@ -51,8 +51,16 @@ function live(thread: ThreadView): boolean {
   return thread.archived === undefined;
 }
 
+function heard(thread: ThreadView, open: string | null): boolean {
+  return thread.quiet !== true || thread.id === open;
+}
+
 function loose(thread: ThreadView, open: string | null): boolean {
-  return live(thread) && thread.pinned === undefined && thread.project === undefined && (thread.quiet !== true || thread.id === open);
+  return live(thread) && thread.pinned === undefined && thread.project === undefined && heard(thread, open);
+}
+
+export function waitingOf(threads: readonly ThreadView[], open: string | null, focused: boolean): ThreadView[] {
+  return threads.filter((thread) => live(thread) && thread.quiet !== true && (thread.waiting === true || shownUnread(thread, open, focused) > 0)).sort(newestFirst);
 }
 
 function dayStart(now: number, back: number): number {
@@ -81,8 +89,9 @@ export function projectThreads(threads: readonly ThreadView[], project: string):
   return threads.filter((thread) => live(thread) && thread.project === project).sort(newestFirst);
 }
 
-export function projectRows(projects: readonly ProjectView[], threads: readonly ThreadView[]): ProjectRow[] {
-  return projects.filter((project) => project.archived === undefined).map((project) => ({ project, threads: projectThreads(threads, project.id) }));
+export function projectRows(projects: readonly ProjectView[], threads: readonly ThreadView[], open: string | null): ProjectRow[] {
+  const shown = threads.filter((thread) => heard(thread, open));
+  return projects.filter((project) => project.archived === undefined).map((project) => ({ project, threads: projectThreads(shown, project.id) }));
 }
 
 function byName(a: string, b: string): number {
@@ -117,7 +126,7 @@ export function archivedOf(threads: readonly ThreadView[]): ThreadView[] {
 }
 
 export function threadSections(threads: readonly ThreadView[], projects: readonly ProjectView[], open: string | null, now: number): ThreadSections {
-  const { folders, unfiled } = projectFolders(projectRows(projects, threads));
+  const { folders, unfiled } = projectFolders(projectRows(projects, threads, open));
   return {
     pinned: pinnedOf(threads),
     folders,
@@ -128,7 +137,7 @@ export function threadSections(threads: readonly ThreadView[], projects: readonl
 }
 
 export function threadsOnScreen(threads: readonly ThreadView[], open: string | null, now: number, projects: readonly ProjectView[] = []): ThreadView[] {
-  const { folders, unfiled } = projectFolders(projectRows(projects, threads));
+  const { folders, unfiled } = projectFolders(projectRows(projects, threads, open));
   const inProjects = [...folders.flatMap((folder) => folder.rows), ...unfiled].flatMap((row) => row.threads);
   const pinned = pinnedOf(threads);
   const seen = new Set<string>();

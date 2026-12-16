@@ -195,6 +195,63 @@
   color: var(--text-3);
 }
 
+.waiting {
+  margin-bottom: 6px;
+}
+
+.waiting-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.waiting-count {
+  align-self: center;
+  margin: 10px 12px 0 0;
+}
+
+.waiting-words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding: 5px 0;
+}
+
+.waiting-words .sidebar-name {
+  flex: none;
+}
+
+.waiting-detail {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--text-sm);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu-row.waiting-row .sidebar-item {
+  padding-right: 10px;
+}
+
+.waiting-done {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  margin: 0 4px;
+  color: var(--text-3);
+}
+
+.waiting-more {
+  align-self: flex-start;
+  padding: 4px 10px;
+  font-size: var(--text-sm);
+}
+
 .sidebar-search {
   display: flex;
   align-items: center;

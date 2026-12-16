@@ -59,7 +59,7 @@ test("a thread's first reply starts its read mark just before it, so the reply c
   const tracker = new ThreadUnreadTracker({ dataDir: data, broadcast: (message) => sent.push(message) });
   tracker.observe({ type: "new_message", revision: 1, character: "ada", thread: "garden", ...reply });
   await Bun.sleep(5);
-  expect(sent).toEqual([{ type: "thread_unread", character: "ada", thread: "garden", unread: 1, last_active: at(2), reply: "first words here" }]);
+  expect(sent).toEqual([{ type: "thread_unread", character: "ada", thread: "garden", unread: 1, waiting: true, last_active: at(2), reply: "first words here" }]);
 });
 
 test("only a new message with a character, a time and a thread that exists is followed, without a warning for the rest", async () => {
@@ -119,8 +119,12 @@ test("a reply already read or a mark of reading carries no reply, and what the c
   expect(replies(await announced(opener))).toEqual([null]);
   expect(replies(await announced(spoken))).toEqual(["the frost is coming"]);
   sent.length = 0;
-  expect(tracker.markRead("ada", "garden", Date.parse(at(7)))).toEqual({ character: "ada", thread: "garden", unread: 0, last_active: at(7) });
-  expect(sent).toEqual([{ type: "thread_unread", character: "ada", thread: "garden", unread: 0, last_active: at(7) }]);
+  const left = { character: "ada", thread: "garden", unread: 0, last_active: at(7) };
+  expect(tracker.markRead("ada", "garden", Date.parse(at(7))), "reading what the character wrote unasked doesn't answer it").toEqual({ ...left, waiting: true });
+  expect(sent).toEqual([{ type: "thread_unread", ...left, waiting: true }]);
+  sent.length = 0;
+  expect(tracker.markRead("ada", "garden", Infinity, true)).toEqual(left);
+  expect(sent).toEqual([{ type: "thread_unread", ...left }]);
 });
 
 test("a thread a reminder started is unread once the character writes in it, and stays read when the wake wrote nothing", async () => {

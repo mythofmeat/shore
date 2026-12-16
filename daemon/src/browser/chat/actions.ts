@@ -59,10 +59,10 @@ export async function markUnreadFrom(message: Pick<Message, "timestamp">): Promi
   }
 }
 
-export async function markRead(thread: Pick<ThreadView, "id">): Promise<void> {
+export async function markDone(thread: Pick<ThreadView, "id">): Promise<void> {
   try {
-    workspace.noteThreadRead(thread.id);
-    await workspace.actions.run("mark_thread_read", { name: thread.id });
+    workspace.noteThreadDone(thread.id);
+    await workspace.actions.run("mark_thread_read", { name: thread.id, done: true });
   } catch (error) {
     await workspace.refreshThreads();
     toasts.show(errorText(error), "error");

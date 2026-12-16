@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { ConfigSchemaEntry, ProjectView, ThreadView } from "../src/protocol/operations.ts";
-import { archivedOf, byDate, looseOf, pinnedOf, projectRows, projectThreads, readOnlyThread, recency, shownUnread, sortThreads, threadsByCharacter, threadSections, threadsOnScreen, totalUnread, unreadEverywhere, unreadIn } from "../src/browser/sidebar/order.ts";
+import { archivedOf, byDate, looseOf, pinnedOf, projectRows, projectThreads, readOnlyThread, recency, shownUnread, sortThreads, threadsByCharacter, threadSections, threadsOnScreen, totalUnread, unreadEverywhere, unreadIn, waitingOf } from "../src/browser/sidebar/order.ts";
 import { assertSettingsCoverage, configAt, settingControl, settingText } from "../src/browser/settings_forms.ts";
 
 function thread(id: string, overrides: Partial<ThreadView> = {}): ThreadView {
@@ -59,6 +59,28 @@ describe("the sidebar's thread order", () => {
     expect(groups(threadSections(threads, projects, "draft", NOW))[0]).toEqual(["Today", ["main", "fresh", "loud", "midnight"]]);
   });
 
+  test("a project's quiet wake stays out of the sidebar too, until it is open, and is still among the project's threads", () => {
+    const inside = [thread("lamp", { project: "stories", quiet: true, wake: woke, last_active: local(20, 6) }), thread("keeper", { project: "stories", last_active: local(20, 8) })];
+    const listed = (open: string | null) => threadSections(inside, projects, open, NOW).projects.map((row) => ids(row.threads));
+    expect([listed(null), listed("lamp")]).toEqual([[["keeper"], []], [["keeper", "lamp"], []]]);
+    expect([ids(threadsOnScreen(inside, null, NOW, projects)), ids(threadsOnScreen(inside, "lamp", NOW, projects))]).toEqual([["keeper"], ["keeper", "lamp"]]);
+    expect(ids(projectThreads(inside, "stories"))).toEqual(["keeper", "lamp"]);
+  });
+
+  test("the threads waiting for the user are the unread ones and those the character wrote in unasked, newest first wherever they are kept, without archived or quiet ones", () => {
+    const waiting = [
+      thread("answered", { last_active: local(20, 14), unread: 0 }),
+      thread("told", { project: "stories", waiting: true, last_active: local(18) }),
+      thread("pinned", { pinned: local(1), unread: 2, last_active: local(19) }),
+      thread("open", { unread: 1, last_active: local(20) }),
+      thread("gone", { waiting: true, archived: local(20) }),
+      thread("working", { waiting: true, unread: 1, quiet: true }),
+    ];
+    expect(ids(waitingOf(waiting, "open", true)), "what is being read isn't waiting").toEqual(["pinned", "told"]);
+    expect(ids(waitingOf(waiting, "open", false))).toEqual(["open", "pinned", "told"]);
+    expect(ids(waitingOf(waiting, "told", true)), "opening a thread the character started doesn't answer it").toEqual(["open", "pinned", "told"]);
+  });
+
   test("a day's edges are local midnights, seven and thirty days back", () => {
     const edge = (at: Date) => byDate([thread("x", { last_active: at.toISOString() })], NOW)[0]?.name;
     expect([edge(new Date(2026, 10, 20, 0)), edge(new Date(2026, 10, 19, 23, 59)), edge(new Date(2026, 10, 13, 0)), edge(new Date(2026, 10, 12, 23, 59)), edge(new Date(2026, 9, 21, 0)), edge(new Date(2026, 9, 20, 23, 59))]).toEqual([
@@ -69,7 +91,7 @@ describe("the sidebar's thread order", () => {
   test("the pieces each give what the sidebar draws from", () => {
     expect(ids(pinnedOf(threads))).toEqual(["pin1", "pin2"]);
     expect(ids(projectThreads(threads, "stories"))).toEqual(["keeper", "lighthouse"]);
-    expect(projectRows(projects, threads).map((row) => row.project.id)).toEqual(["stories", "tales"]);
+    expect(projectRows(projects, threads, null).map((row) => row.project.id)).toEqual(["stories", "tales"]);
     expect(ids(looseOf(threads, null))).toEqual(["main", "fresh", "loud", "midnight", "yesterday", "week", "month", "ancient"]);
     expect(ids(archivedOf(threads)), "latest archived first").toEqual(["gone", "long-gone"]);
     expect([recency(thread("x", { last_active: "b" })), recency(thread("x", { created_at: "a" }))]).toEqual(["b", "a"]);

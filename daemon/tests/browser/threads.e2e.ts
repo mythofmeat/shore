@@ -83,6 +83,58 @@ async function rowAction(page: Page, label: string, item: string): Promise<void>
   await page.getByRole("menuitem", { name: item, exact: true }).click();
 }
 
+test("a thread a reminder started waits for the user at the top of the sidebar, still does once opened, and is done with a click or an answer", async ({ page }) => {
+  test.setTimeout(90_000);
+  const finish = await watchPage(page);
+  await signIn(page);
+  await createCharacter(page, "sedge");
+  await createProject(page, "Beans");
+  const waiting = page.getByRole("region", { name: "Waiting for you" });
+  const remind = async (note: string) => {
+    await page.getByRole("button", { name: "Activity", exact: true }).click();
+    await page.getByRole("button", { name: "New reminder", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "New reminder" });
+    await dialog.getByLabel("Note").fill(note);
+    await dialog.getByLabel("Project").selectOption({ label: "Beans" });
+    const soon = new Date(Date.now() + 3000);
+    await dialog.getByLabel("When").fill(new Date(soon.getTime() - soon.getTimezoneOffset() * 60_000).toISOString().slice(0, 19));
+    await dialog.getByRole("button", { name: "Schedule", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(waiting.locator(".waiting-row")).toHaveCount(1, { timeout: 25_000 });
+    await expect(waiting.locator(".waiting-detail")).toHaveText(/^Beans · (now|1m)$/);
+    await expect(waiting.locator(".unread-dot")).toBeVisible();
+  };
+  await remind("water the beans");
+  await waiting.locator(".sidebar-item").click();
+  await expect(page.locator("article.message.assistant").last()).toContainText("water the beans");
+  await expect(waiting.locator(".unread-dot"), "it has been read").toHaveCount(0);
+  await expect(waiting.locator(".sidebar-item"), "and still waits").toHaveAttribute("aria-current", "page");
+  const laidOut = async (where: string) => {
+    const row = waiting.locator(".waiting-row");
+    const [around, item, done, list] = await Promise.all([edgesOf(row), edgesOf(row.locator(".sidebar-item")), edgesOf(row.locator(".waiting-done")), edgesOf(page.locator(".sidebar-list"))]);
+    expect(item.right, `${where}: Done sits beside the thread`).toBeLessThanOrEqual(done.left);
+    expect(done.right, `${where}: Done stays inside its row`).toBeLessThanOrEqual(around.right);
+    expect(around.right, `${where}: the row stays inside the list`).toBeLessThanOrEqual(list.right);
+    const [name, detail] = await Promise.all([edgesOf(row.locator(".sidebar-name")), edgesOf(row.locator(".waiting-detail"))]);
+    expect(name.bottom, `${where}: the project and age sit under the name`).toBeLessThanOrEqual(detail.top + 1);
+  };
+  await laidOut("default text");
+  await page.evaluate("localStorage.setItem('shore.font-size', 'larger')");
+  await page.reload();
+  await laidOut("largest text");
+  await waiting.getByRole("button", { name: /^Done with / }).click();
+  await expect(waiting).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+  await expect(waiting, "done is kept by the daemon").toHaveCount(0);
+
+  await remind("pick the beans");
+  await waiting.locator(".sidebar-item").click();
+  await send(page, "already picked");
+  await expect(waiting, "an answer ends the wait").toHaveCount(0);
+  await finish();
+});
+
 test("a reply marked unread keeps its thread's dot after the user leaves it, until they come back to it", async ({ page }) => {
   const finish = await watchPage(page);
   await signIn(page);

@@ -106,6 +106,7 @@ function view(ctx: ThreadContext, record: ThreadRecord, current: string): Thread
     ...record,
     current: record.id === current,
     ...(ctx.activity === undefined ? {} : { turns: activity?.turns ?? 0, unread: activity?.unread ?? 0 }),
+    ...(activity?.waiting === undefined ? {} : { waiting: activity.waiting }),
     ...(activity?.last_active === undefined ? {} : { last_active: activity.last_active }),
     ...(ctx.warm === record.id ? { warm: true } : {}),
   };
@@ -261,7 +262,7 @@ export async function threadModel(ctx: ThreadContext, args: Args): Promise<Threa
 }
 
 export interface ThreadReads {
-  markRead(character: string, thread: string, through: number): ThreadUnread;
+  markRead(character: string, thread: string, through: number, done?: boolean): ThreadUnread;
   markUnread(character: string, thread: string, from: number): ThreadUnread;
 }
 
@@ -274,7 +275,7 @@ export function markRead(ctx: ThreadContext, reads: ThreadReads | undefined, arg
   const at = through === undefined ? Number.POSITIVE_INFINITY : Date.parse(through);
   if (Number.isNaN(at)) throw invalidRequest("Invalid through value: must be a valid timestamp");
   if (reads === undefined) throw internalError("Thread read state is unavailable on this daemon");
-  return reads.markRead(ctx.character, id, at);
+  return reads.markRead(ctx.character, id, at, args["done"] === true);
 }
 
 export function markUnread(ctx: ThreadContext, reads: ThreadReads | undefined, args: Args): ThreadUnread {

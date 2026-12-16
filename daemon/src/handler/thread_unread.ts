@@ -1,6 +1,6 @@
 import { shoreLog } from "../log.ts";
 import { MAIN_THREAD } from "../config/dirs.ts";
-import { isUnreadReply, markThreadRead, markThreadUnread, readThreadsIndex, startReadMarkBefore, threadActivityNow, threadRecord } from "../engine/threads.ts";
+import { isUnreadReply, markThreadDone, markThreadRead, markThreadUnread, readThreadsIndex, startReadMarkBefore, threadActivityNow, threadRecord } from "../engine/threads.ts";
 import type { ThreadReads } from "../commands/threads.ts";
 import type { ThreadUnread } from "../protocol/operations.ts";
 import type { ServerMessage } from "../protocol/server.ts";
@@ -33,10 +33,10 @@ export class ThreadUnreadTracker implements ThreadReads {
     setTimeout(() => { void this.#follow(character, thread, at, reply); });
   }
 
-  markRead(character: string, thread: string, through: number): ThreadUnread {
+  markRead(character: string, thread: string, through: number, done = false): ThreadUnread {
     const now = this.#now();
     this.#readAt.set(`${character}\0${thread}`, now);
-    markThreadRead(this.#data, character, thread, Math.min(through, now));
+    (done ? markThreadDone : markThreadRead)(this.#data, character, thread, Math.min(through, now));
     return this.#announce(character, thread);
   }
 
@@ -68,6 +68,7 @@ export class ThreadUnreadTracker implements ThreadReads {
       character,
       thread,
       unread: activity.unread,
+      ...(activity.waiting === undefined ? {} : { waiting: activity.waiting }),
       ...(activity.last_active === undefined ? {} : { last_active: activity.last_active }),
       ...(reply === undefined ? {} : { reply }),
     };

@@ -630,7 +630,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   }),
   mark_thread_read: register("mark_thread_read", {
     ...threadPresentation, label: "Mark thread read", effects: ["runtime_write"],
-    fields: { name: threadName, through: { label: "Read through", hint: "Timestamp of the last read message; omit to mark all messages read" } },
+    fields: { name: threadName, through: { label: "Read through", hint: "Timestamp of the last read message; omit to mark all messages read" }, done: { label: "Done", hint: "Also stop listing the thread as waiting for a reply, until the character writes unprompted again" } },
   }, (context, args) => markRead(threadContext(context.deps, engineOf(context), context.session.signal), context.deps.reads, args)),
   mark_thread_unread: register("mark_thread_unread", {
     ...threadPresentation, label: "Mark thread unread", effects: ["runtime_write"],

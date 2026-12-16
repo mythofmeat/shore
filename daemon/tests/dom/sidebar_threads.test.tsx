@@ -72,7 +72,7 @@ test("the projects lead, then the pinned threads, then the rest by last message 
     ],
     projects: [project("stories", "Stories"), project("tales", "Tales"), project("shelved", "Shelved", { archived: "2026-11-03T00:00:00Z" })],
   });
-  expect(view.layout()).toEqual(["# Projects", "▸ Stories", "first", "lighthouse", "▸ Tales", "read", "# Pinned", "first", "later", "# Today", "story", "side", "# Previous 7 days", "week", "# Previous 30 days", "month", "# Older", "old", "Archived"]);
+  expect(view.layout()).toEqual(["# Waiting for you", "# Projects", "▸ Stories", "first", "lighthouse", "▸ Tales", "read", "# Pinned", "first", "later", "# Today", "story", "side", "# Previous 7 days", "week", "# Previous 30 days", "month", "# Older", "old", "Archived"]);
   const labelled = [...view.host.querySelectorAll(".sidebar-list [role=group][aria-labelledby]")].map((group) => document.getElementById(group.getAttribute("aria-labelledby") ?? "")?.textContent);
   expect(labelled, "each group is named by its heading").toEqual(["Projects", "Pinned", "Today", "Previous 7 days", "Previous 30 days", "Older"]);
   expect([view.unread("story"), view.unread("side"), view.unread("later"), view.unread("old")]).toEqual([null, "2", "3", null]);
@@ -89,6 +89,39 @@ test("with nothing but home the list says there are no projects, and with nothin
   expect(view.layout()).toEqual(["# Projects", "(No projects yet.)", "(No other threads yet.)"]);
   await view.rerender({ threads: [HOME] });
   expect(view.layout()).toEqual(["# Projects", "(No projects yet.)", "# Today", "story"]);
+});
+
+test("what waits for the user leads the list from every project and folder, five at first, each with its project and age, and opens, has the thread's menu, or is done with a click", async () => {
+  const { openFolders } = app.state();
+  openFolders.set("ada", "rp", false);
+  const ago = (hours: number) => new Date(Date.now() - hours * 60 * 60_000).toISOString();
+  const threads = [HOME, thread("road", { label: "The road", project: "cyrodiil", waiting: true, last_active: ago(2) }), thread("asked", { unread: 2, last_active: ago(1) }), thread("read", { last_active: ago(0) }),
+    ...[3, 4, 5, 6].map((hours) => thread(`old${String(hours)}`, { waiting: true, last_active: ago(hours) }))];
+  const view = await sidebar({ threads, projects: [project("cyrodiil", "Cyrodiil", { folder: "rp" })] });
+  const rows = () => [...view.host.querySelectorAll(".waiting-row")];
+  const shown = () => rows().map((row) => [row.querySelector(".sidebar-name")?.textContent, row.querySelector(".waiting-detail")?.textContent, row.querySelector(".unread-dot") !== null]);
+  const more = () => view.host.querySelector<HTMLButtonElement>(".waiting-more");
+  const first = [["asked", "1h", true], ["The road", "Cyrodiil · 2h", false], ["old3", "3h", false], ["old4", "4h", false], ["old5", "5h", false]];
+  expect(shown()).toEqual(first);
+  expect([view.host.querySelector(".waiting-count")?.textContent, more()?.textContent, view.host.querySelector(".sidebar-list")?.firstElementChild?.classList.contains("waiting")]).toEqual(["6", "Show 1 more", true]);
+  await click(more());
+  expect([shown().length, more()?.textContent, more()?.getAttribute("aria-expanded")]).toEqual([6, "Show fewer", "true"]);
+  await click(more());
+  expect(shown()).toEqual(first);
+
+  app.answer((request) => request["name"] === "mark_thread_read" ? { character: "ada", thread: "road", unread: 0 } : request["name"] === "switch_thread" ? { character: "ada", thread: "asked", changed: true } : undefined);
+  const before = app.socket().sent.length;
+  await click(view.host.querySelector("[aria-label='Done with The road']"));
+  expect(sent(before, "mark_thread_read")).toEqual([{ name: "road", done: true }]);
+  await click(rows()[0]?.querySelector(".sidebar-item"));
+  expect(sent(before, "switch_thread")).toEqual([{ name: "asked", resync: true }]);
+  await acting(() => { rows()[1]?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
+  expect([...document.body.querySelectorAll("[role=menu][aria-label='Options for The road'] [role=menuitem]")].map((item) => item.textContent)).toEqual(["Pin", "Rename", "Move to project…", "Archive"]);
+
+  await view.rerender({ threads: threads.slice(0, 2), thread: "road" });
+  expect([rows().length, current(rows()[1]?.querySelector(".sidebar-item")), more()], "opening a thread the character started leaves it waiting").toEqual([2, [true, "page"], null]);
+  await view.rerender({ threads: [HOME], thread: "story" });
+  expect(view.host.querySelector(".waiting"), "nothing waits, so there is no section").toBeNull();
 });
 
 test("a quiet wake has a row only while it is open", async () => {
@@ -146,19 +179,19 @@ test("projects in a folder sit under it, folders first by name and shut until op
   const projects = [project("saltmarsh", "Saltmarsh", { folder: "rp" }), project("homepage", "Homepage"), project("magic", "Magic", { folder: "games" }), project("cyrodiil", "Cyrodiil", { folder: "rp" })];
   const view = await sidebar({ threads: [HOME, thread("road", { project: "cyrodiil", unread: 2 })], projects });
   const folder = (name: string) => [...view.host.querySelectorAll(".folder-item")].find((row) => row.querySelector(".sidebar-name")?.textContent === name);
-  expect(view.layout()).toEqual(["# Projects", "> games", "> rp", "▸ Homepage", "# Today", "story"]);
+  expect(view.layout()).toEqual(["# Waiting for you", "# Projects", "> games", "> rp", "▸ Homepage", "# Today", "story"]);
   expect([folder("rp")?.classList.contains("unread"), folder("rp")?.querySelector(".sidebar-count")?.textContent, folder("games")?.classList.contains("unread")], "a shut folder counts its projects and carries the dot of one inside").toEqual([true, "2", false]);
   await acting(() => { navigate({ view: "project", id: "saltmarsh" }); });
   expect([folder("rp")?.classList.contains("on"), folder("games")?.classList.contains("on")], "and is marked while one of its projects is open").toEqual([true, false]);
   await click(folder("rp"));
-  expect(view.layout()).toEqual(["# Projects", "> games", "v rp", "  ▸ Saltmarsh", "  ▸ Cyrodiil", "road", "▸ Homepage", "# Today", "story"]);
+  expect(view.layout()).toEqual(["# Waiting for you", "# Projects", "> games", "v rp", "  ▸ Saltmarsh", "  ▸ Cyrodiil", "road", "▸ Homepage", "# Today", "story"]);
   expect([folder("rp")?.classList.contains("on"), folder("rp")?.classList.contains("unread"), view.projectRow("Saltmarsh")?.classList.contains("on"), view.projectRow("Cyrodiil")?.classList.contains("unread")], "an open folder leaves both to its projects").toEqual([false, false, true, true]);
   expect(JSON.parse(kept.getItem("shore.projects.open-folders") ?? "null"), "which folders are open is kept").toEqual({ ada: ["rp"] });
   await click(folder("rp"));
-  expect(view.layout().slice(0, 3)).toEqual(["# Projects", "> games", "> rp"]);
+  expect(view.layout().slice(1, 4)).toEqual(["# Projects", "> games", "> rp"]);
   await view.rerender({ projects: [project("saltmarsh", "Saltmarsh", { folder: "RP" })] });
   await acting(() => { openFolders.set("ada", "rp", true); });
-  expect(view.layout().slice(0, 3), "open is kept by the folder's name in any case").toEqual(["# Projects", "v RP", "  ▸ Saltmarsh"]);
+  expect(view.layout().slice(1, 4), "open is kept by the folder's name in any case").toEqual(["# Projects", "v RP", "  ▸ Saltmarsh"]);
 });
 
 test("a folder's menu starts a project in it, renames it or takes its projects out, and a project's menu moves it to a folder, each saying what it did", async () => {
