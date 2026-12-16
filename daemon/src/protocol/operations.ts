@@ -6,7 +6,7 @@ import { ExportCharacterArgs, ImportCharacterArgs, DeleteCharacterArgs, ExportCh
 import { UsageArgs, UsageResult } from "./operations/usage.ts";
 import { RunToolArgs, RunToolResult } from "./operations/tools.ts";
 import { CompactArgs, SegmentsArgs, SegmentsResult, CompactionReport } from "./operations/segments.ts";
-import { DiagnosticCountArgs, CallLogArgs, ErrorLogResult, StatusReport } from "./operations/status.ts";
+import { DiagnosticCountArgs, CallLogArgs, ErrorLogResult, RunningWorkList, StatusReport } from "./operations/status.ts";
 import { CallLogResult } from "./operations/calls.ts";
 import { HaltArgs, HaltState, KeepalivePingResult, SessionActivated } from "./operations/control.ts";
 import { ProjectListing, CreateProjectArgs, EditProjectArgs, RenameProjectFolderArgs, ReminderListing, AddReminderArgs, CancelReminderArgs, EditReminderArgs } from "./operations/projects.ts";
@@ -46,6 +46,7 @@ export const operationContracts = {
   compact: { input: CompactArgs, output: CompactionReport },
   segments: { input: SegmentsArgs, output: SegmentsResult },
   status: { input: EmptyOperationArgs, output: StatusReport },
+  running: { input: EmptyOperationArgs, output: RunningWorkList },
   error_log: { input: DiagnosticCountArgs, output: ErrorLogResult },
   call_log: { input: CallLogArgs, output: CallLogResult },
   list_reminders: { input: EmptyOperationArgs, output: ReminderListing },

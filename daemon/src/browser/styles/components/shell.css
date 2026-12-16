@@ -462,6 +462,7 @@ button.sidebar-search:hover {
 .sidebar-replying {
   display: inline-flex;
   flex-shrink: 0;
+  margin: 0 -2px;
 }
 
 .sidebar-draft {
@@ -498,7 +499,8 @@ button.sidebar-search:hover {
   color: var(--accent);
 }
 
-.sidebar-replying .spinner {
+.sidebar-replying .spinner,
+.pill .spinner {
   width: 12px;
   height: 12px;
 }

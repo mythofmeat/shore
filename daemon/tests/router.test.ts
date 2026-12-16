@@ -594,8 +594,10 @@ function world(options: WorldOptions) {
   const notified: string[] = [];
   const logged: string[] = [];
   const started: GenerationParams[] = [];
-  const handler = new MessageHandler({
+  const changes: string[][] = [];
+  const handler: MessageHandler = new MessageHandler({
     router,
+    generationsChanged: () => { changes.push(handler.activeGenerations().map((each) => `${each.character}/${each.thread ?? ""}`)); },
     registry: { ...registryOf(options.characters ?? ["ada"]), ...(options.resolveThread === undefined ? {} : { resolveThread: options.resolveThread }) },
     notifier: { notify: (character, _event, title, body) => { notified.push(`${character} ${title}: ${body}`); } },
     dispatchCommand: options.dispatchCommand ?? ((cmd) => Promise.resolve(commandOutput(cmd.name))),
@@ -627,7 +629,7 @@ function world(options: WorldOptions) {
     handler.handleRouted({ kind: "engine", msg: message(rid, "hi", stream), meta: metaOf(sessionId, rid) });
   const stop = (sessionId: number, rid: string | null = null): Promise<void> =>
     handler.handleRouted({ kind: "engine", msg: { type: "cancel" }, meta: metaOf(sessionId, rid, "cancel") });
-  return { router, handler, frames, reported, notified, logged, started, join, metaOf, say, stop };
+  return { router, handler, frames, reported, notified, logged, started, changes, join, metaOf, say, stop };
 }
 
 const start = (rid: string | null, regen = false): ServerMessage => ({ type: "stream_start", rid, regen });
@@ -1012,6 +1014,33 @@ describe("replies", () => {
     await h.stop(1);
     await h.stop(2);
     await h.handler.drain();
+  });
+
+  test("each reply that starts, ends, is stopped or is replaced is announced once, with what is left running", async () => {
+    let finish: () => void = () => {};
+    const h = world({
+      characters: ["ada", "bob"], sessions: [{ id: 1, thread: "side" }, { id: 2, character: "bob" }],
+      runGeneration: (params) => params.rid === "ends" ? new Promise((resolve) => { finish = resolve; }) : untilStopped(params),
+    });
+    await h.say(2, "ends");
+    await h.say(1, "r1");
+    expect(h.changes.splice(0)).toEqual([["bob/"], ["bob/", "ada/side"]]);
+    await h.say(1, "r2");
+    await Bun.sleep(1);
+    expect(h.changes.splice(0), "the reply it replaced is not announced as ended").toEqual([["bob/", "ada/side"]]);
+    finish();
+    await Bun.sleep(1);
+    expect(h.changes.splice(0)).toEqual([["ada/side"]]);
+    await h.stop(1);
+    await Bun.sleep(1);
+    expect(h.changes.splice(0)).toEqual([[]]);
+    await h.say(1, "r3");
+    await h.say(2, "r4");
+    h.changes.length = 0;
+    await h.handler.cancelAllGenerations("stopped");
+    await h.handler.cancelAllGenerations("stopped");
+    await h.handler.drain();
+    expect(h.changes).toEqual([[]]);
   });
 
   test("a frame that carries no request id is passed on as it is", () => {

@@ -318,6 +318,9 @@ export function buildMessageHandlerDeps(a: HandlerAssembly): MessageHandlerDeps 
         : await a.runtime.snapshotGate.withActivity(run);
     },
     runGeneration: runGenerationInForeground,
+    generationsChanged: () => {
+      if (a.running !== undefined) a.emitEvent?.({ type: "running_changed", work: a.running().work });
+    },
     ...(a.log === undefined ? {} : { log: a.log }),
   };
 }

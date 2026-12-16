@@ -457,6 +457,9 @@ describe("the activity page", () => {
       ["Sent message", "edge", "No project", `“Woke ${edge}”`],
     ]);
     expect(rows[0]?.querySelector(".act-when")?.textContent).toBe(`${weekday(newest)}${clock(newest)}`);
+    const underway = await render("activity", { threads: [thread("two", { wake: wake(newest), quiet: true })], running: [{ kind: "wake", character: "ada", thread: "two", started_at: newest, running_secs: 1 }] });
+    expect(underway.rows("Wakes").map((row) => row.querySelector(".pill")?.textContent), "a wake still running isn't called quiet yet").toEqual(["Running"]);
+    await underway.unmount();
     expect(view.text(".pg-empty")).toEqual(["No reminders scheduled."]);
     const since = app.socket().sent.length;
     await click(button(rows[1] ?? document, "Open"));

@@ -21,6 +21,7 @@ export function catalogue(request: Record<string, unknown>): unknown {
     case "list_projects": return { character: "ada", projects: [] };
     case "list_reminders": return { character: "ada", reminders: [] };
     case "halt": return { halted: false };
+    case "running": return { work: [] };
     case "context_use": return { thread: "story", turns: 0, message_tokens: 0, message_budget: 100_000, room: "enough" };
     default: return undefined;
   }

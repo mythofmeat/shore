@@ -1241,8 +1241,12 @@ describe("stopping everything", () => {
       await writer.awaitFrame("history");
       writer.send({ type: "message", rid: "hi", text: "hi", stream: true, images: [] });
       await writer.awaitFrame("stream_start");
+      const replying = { kind: "message", character: "ada", thread: "main", started_at: expect.any(String) as string, running_secs: expect.any(Number) as number };
+      expect(await elsewhere.awaitFrame("running_changed"), "a client on no character hears of the reply").toEqual({ type: "running_changed", work: [replying] });
+      expect(await answer(elsewhere, "running", {})).toMatchObject({ type: "command_output", data: { work: [replying] } });
 
       const stopped = await answer(elsewhere, "halt", { on: true });
+      expect(await elsewhere.awaitFrame("running_changed")).toEqual({ type: "running_changed", work: [] });
       since = (stopped["data"] as { since: string }).since;
       expect(stopped["data"]).toEqual({ halted: true, since });
       expect(await writer.awaitFrame("request_finished")).toMatchObject({ rid: "hi", outcome: "cancelled" });

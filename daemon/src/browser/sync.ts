@@ -59,6 +59,7 @@ export class SyncState {
       case "reminders_changed":
       case "thread_unread":
       case "halt_changed":
+      case "running_changed":
       case "usage_warning":
       case "plan_limit_warning":
       case "config_warning":

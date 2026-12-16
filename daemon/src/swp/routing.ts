@@ -67,7 +67,7 @@ export function eventMatchesSession(
   if (UNROUTABLE_EVENTS.has(msg.type)) return false;
   if (UNCONDITIONAL_EVENTS.has(msg.type)) return true;
   if (!sessionRegistered) return false;
-  if (receivesAllCharacters || msg.type === "thread_unread") return true;
+  if (receivesAllCharacters || msg.type === "thread_unread" || msg.type === "running_changed") return true;
   if (selectedCharacter === null) return false;
   if (msg.type === "history") {
     return msg.selected_character === selectedCharacter && threadMatches(msg.selected_thread, selectedThread);

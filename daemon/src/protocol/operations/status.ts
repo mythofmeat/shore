@@ -15,6 +15,9 @@ export const RunningWork = Type.Object({
 });
 export type RunningWork = Static<typeof RunningWork>;
 
+export const RunningWorkList = Type.Object({ work: Type.Array(Ref(RunningWork)) });
+export type RunningWorkList = Static<typeof RunningWorkList>;
+
 export const ShutdownWindow = Type.Object({ requested_at: Type.String(), deadline: Type.String() });
 export type ShutdownWindow = Static<typeof ShutdownWindow>;
 

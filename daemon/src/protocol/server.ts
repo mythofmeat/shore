@@ -1,6 +1,6 @@
 import { Type, type Static } from "typebox";
 import { EmptyObject, Enum, F64, Nullable, Omittable, OneOf, Ref, Tagged, U16, U32, U64 } from "./schema.ts";
-import { PlanWindow, HaltState, SegmentSummary, ThreadUnread } from "./operations.ts";
+import { PlanWindow, HaltState, RunningWorkList, SegmentSummary, ThreadUnread } from "./operations.ts";
 import { CharacterInfo, ContentBlock, ErrorCode, ImageRef, Message, StreamMetadata } from "./types.ts";
 
 export const ServerHello = Type.Object({
@@ -210,5 +210,6 @@ export const ServerMessage = OneOf([
   Tagged("type", "reminders_changed", CharacterChanged),
   Tagged("type", "thread_unread", ThreadUnread),
   Tagged("type", "halt_changed", HaltState),
+  Tagged("type", "running_changed", RunningWorkList),
 ]);
 export type ServerMessage = Static<typeof ServerMessage>;

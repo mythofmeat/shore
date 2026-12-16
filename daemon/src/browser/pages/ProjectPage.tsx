@@ -7,7 +7,8 @@ import { ModelPicker, shortModel } from "../chat/models.tsx";
 import { PinsField, threadPinList } from "../chat/thread_prompt.tsx";
 import { useAction } from "../settings/shared.tsx";
 import { FolderField } from "../sidebar/folders.tsx";
-import { folderNames, projectThreads, threadLabel } from "../sidebar/order.ts";
+import { folderNames, projectThreads, runningIn, threadLabel } from "../sidebar/order.ts";
+import { Replying } from "../sidebar/ThreadRow.tsx";
 import { useNow } from "../sidebar/row_time.ts";
 import { Icon } from "../ui/icons.tsx";
 import { ReminderRow } from "./ActivityPage.tsx";
@@ -78,6 +79,7 @@ export function ProjectPage({ frame, id }: { frame: Frame; id: string }) {
   if (project === undefined) return <Page frame={frame} label="Project" crumbs={[{ label: "Project" }]}><p className="pg-none">{state.projects.length === 0 ? "Loading…" : "Project not found."}</p></Page>;
   const archived = project.archived !== undefined;
   const threads = projectThreads(state.threads, project.id);
+  const running = runningIn(state.running, state.character);
   const reminders = state.reminders.filter((reminder) => reminder.project === project.id);
   const archive = (on: boolean) => void run(async () => {
     workspace.noteProjects((await workspace.actions.run("edit_project", { id: project.id, archived: on })).projects);
@@ -93,6 +95,7 @@ export function ProjectPage({ frame, id }: { frame: Frame; id: string }) {
             {threads.map((thread) => <li key={thread.id}><button type="button" className="pg-row" onClick={() => openThreadNamed(thread.id)}>
               <Icon name="chat" size={16} /><span className="pg-row-name">{threadLabel(thread)}</span>
               <span className="pg-row-meta">{thread.last_active === undefined ? "No messages yet" : shortDay(thread.last_active, now)}{thread.turns === undefined ? "" : ` · ${String(thread.turns)} ${thread.turns === 1 ? "turn" : "turns"}`}</span>
+              {running.has(thread.id) ? <Replying /> : null}
               {(thread.unread ?? 0) > 0 ? <><span className="unread-dot" aria-hidden="true" /><span className="sr-only">(unread)</span></> : null}
             </button></li>)}
           </ul>}

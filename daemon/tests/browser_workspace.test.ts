@@ -239,6 +239,33 @@ describe("the workspace", () => {
     expect(failing.state().error).toBe("");
   });
 
+  test("what is running is asked once a connection is ready, replaced by each change the daemon announces, and forgotten when the connection drops", async () => {
+    const work = (character: string, name: string) => ({ kind: "message", character, thread: name, started_at: "2026-12-03T14:02:00Z", running_secs: 0 });
+    const asked = (link: ReturnType<typeof rig>) => link.calls.filter((call) => call.name === "running");
+    const link = rig({ running: () => ({ work: [work("ada", "main")] }) });
+    expect(link.state().running).toEqual([]);
+    link.setStatus("ready");
+    await settle();
+    expect([asked(link).length, link.state().running.map((item) => item.thread)]).toEqual([1, ["main"]]);
+    link.frame({ type: "running_changed", work: [work("ada", "main"), work("bo", "side")] });
+    expect(link.state().running.map((item) => item.thread)).toEqual(["main", "side"]);
+    link.setStatus("reconnecting");
+    expect(link.state().running, "a page that can't hear of an end doesn't go on showing a start").toEqual([]);
+
+    const overtaken = rig({ running: null });
+    overtaken.setStatus("ready");
+    await settle();
+    overtaken.frame({ type: "running_changed", work: [] });
+    asked(overtaken).at(-1)?.reply({ work: [work("ada", "main")] });
+    await settle();
+    expect(overtaken.state().running, "an answer from before a change is not used").toEqual([]);
+    overtaken.setStatus("ready");
+    await settle();
+    asked(overtaken).at(-1)?.fail("the daemon is busy");
+    await settle();
+    expect(overtaken.state().error).toBe("the daemon is busy");
+  });
+
   test("a catalogue or thread list that arrives after a newer request, or after the connection dropped, is not used, and its failure is reported only while connected", async () => {
     const link = rig({ discover_operations: null, list_characters: null, list_threads: null, all_threads: null });
     link.frame(history());

@@ -28,6 +28,10 @@ export function UnreadBadge({ count }: { count: number }) {
   </span>;
 }
 
+export function Replying({ says = "(replying)" }: { says?: string }) {
+  return <span className="sidebar-replying"><span className="spinner" aria-hidden="true" /><span className="sr-only">{says}</span></span>;
+}
+
 const lastMessage = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 function rowTitle(thread: ThreadView, label: string): string {
@@ -47,7 +51,7 @@ export function ThreadRow({ thread, label, current, unread, drafted, replying, o
       {thread.pinned === undefined ? null : <span className="sidebar-icon" aria-hidden="true"><Icon name="pin" size={14} /></span>}
       <span className="sidebar-name">{label}</span>
       {drafted ? <span className="sidebar-draft" title="Unsent draft in this tab"><Icon name="edit" size={12} /><span className="sr-only">(unsent message)</span></span> : null}
-      {replying || opening ? <span className="sidebar-replying"><span className="spinner" aria-hidden="true" /><span className="sr-only">{opening ? "(opening)" : "(replying)"}</span></span> : null}
+      {replying || opening ? <Replying says={opening ? "(opening)" : "(replying)"} /> : null}
       {unread > 0 ? <><span className="unread-dot" aria-hidden="true" /><span className="sr-only">{unreadSays(unread)}</span></> : null}
     </div>
     <IconButton icon="more" size={16} className="thread-more" label={`Options for ${label}`} aria-haspopup="menu" aria-expanded={menu.at !== null} onClick={menu.openFrom} />

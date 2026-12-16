@@ -134,6 +134,7 @@ export interface MessageHandlerDeps {
     signal: AbortSignal,
   ) => Promise<ServerMessage>;
   readonly runGeneration: RunGeneration;
+  readonly generationsChanged?: () => void;
   readonly now?: () => number;
   readonly commandChangesState?: (cmd: Command) => boolean;
   readonly commandOnlyReads?: (cmd: Command) => boolean;
@@ -580,6 +581,7 @@ export class MessageHandler {
       },
     };
     this.#generations.set(scope, generation);
+    this.#deps.generationsChanged?.();
     const send = generation.send;
 
     const params: GenerationParams = {
@@ -622,7 +624,10 @@ export class MessageHandler {
         }
         if (wake !== "again") this.#deps.notifier.notify(charName, "error", `Shore - ${charName}`, message);
       } finally {
-        if (this.#generations.get(scope) === generation) this.#generations.delete(scope);
+        if (this.#generations.get(scope) === generation) {
+          this.#generations.delete(scope);
+          this.#deps.generationsChanged?.();
+        }
         await this.#finishRequest(meta, rid, generation.outcome ?? (failure === undefined ? "completed" : "failed"), failure);
       }
     })();
@@ -642,6 +647,7 @@ export class MessageHandler {
     if (generation === undefined) return;
     this.#deps.log?.info?.("cancelling active generation", { reason });
     this.#generations.delete(scope);
+    this.#deps.generationsChanged?.();
     generation.outcome = "cancelled";
     generation.abort();
     const correlations = new Set([generation.rid]);
@@ -657,6 +663,7 @@ export class MessageHandler {
   async cancelAllGenerations(reason: string): Promise<void> {
     const all = [...this.#generations.values()];
     this.#generations.clear();
+    if (all.length > 0) this.#deps.generationsChanged?.();
     await Promise.all(all.map(async (generation) => {
       this.#deps.log?.info?.("cancelling active generation", { reason, character: generation.character });
       generation.outcome = "cancelled";

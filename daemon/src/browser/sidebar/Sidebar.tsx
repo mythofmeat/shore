@@ -12,10 +12,10 @@ import { collapsedProjects, conversation, perform, useActiveRequests, useCollaps
 import { unsentConversations, watchUnsent } from "../drafts.ts";
 import { pinnedAmong, sidebarCharacters } from "./characters.ts";
 import { FolderDialogs, FolderItem, ProjectItem, type FolderDialogKind } from "./folders.tsx";
-import { folderNames, shownUnread, threadLabel, threadSections, threadsByCharacter, totalUnread, type ProjectRow } from "./order.ts";
+import { folderNames, runningIn, shownUnread, threadLabel, threadSections, threadsByCharacter, totalUnread, type ProjectRow } from "./order.ts";
 import { useNow } from "./row_time.ts";
 import { useWindowFocused } from "../ui/hooks.ts";
-import { ThreadRow } from "./ThreadRow.tsx";
+import { Replying, ThreadRow } from "./ThreadRow.tsx";
 import { Waiting } from "./Waiting.tsx";
 
 function useUnsentDrafts(): ReadonlySet<string> {
@@ -32,11 +32,11 @@ function SideLabel({ id, children, action }: { id: string; children: string; act
   return <div className="side-label"><h3 className="thread-group-name" id={id}>{children}</h3>{action}</div>;
 }
 
-function ActivityNav({ open }: { open: () => void }) {
+function ActivityNav({ waking, open }: { waking: boolean; open: () => void }) {
   const current = useRoute().view === "activity";
   return <nav className="sidebar-nav" aria-label="Sections">
     <button type="button" className={`sidebar-item sidebar-nav-item ${current ? "on" : ""}`} aria-current={current ? "page" : undefined} title="Autonomous wakes and scheduled reminders" onClick={open}>
-      <Icon name="activity" size={16} /><span className="sidebar-name">Activity</span>
+      <Icon name="activity" size={16} /><span className="sidebar-name">Activity</span>{waking ? <Replying says="(a wake is running)" /> : null}
     </button>
   </nav>;
 }
@@ -54,7 +54,9 @@ function ThreadList({ state, shownThread, ready, select, openPage, newProject }:
   const chatShown = route.view === "chat";
   const sections = threadSections(state.threads, state.projects, shownThread, now);
   const unreadOf = (thread: ThreadView) => shownUnread(thread, state.thread, focused);
-  const replyingIn = (thread: ThreadView) => thread.id !== state.thread && conversation.activeIn({ character: state.character, thread: thread.id });
+  const running = runningIn(state.running, state.character);
+  const replyingIn = (thread: ThreadView) => running.has(thread.id) || conversation.activeIn({ character: state.character, thread: thread.id });
+  const replyingUnder = (each: ProjectRow, shown: readonly ThreadView[]) => state.threads.some((thread) => thread.project === each.project.id && !shown.includes(thread) && replyingIn(thread));
   const row = (thread: ThreadView) => <ThreadRow key={thread.id} thread={thread} label={threadLabel(thread)} current={chatShown && thread.id === shownThread} unread={unreadOf(thread)} drafted={thread.id !== shownThread && unsent.has(JSON.stringify([state.character, thread.id]))} replying={replyingIn(thread)}
     opening={state.opening?.thread === thread.id && thread.id !== state.thread} ready={ready} select={() => select(thread.id)} />;
   const openThread = state.threads.find((thread) => thread.id === shownThread);
@@ -62,18 +64,18 @@ function ThreadList({ state, shownThread, ready, select, openPage, newProject }:
   const projectUnread = (each: ProjectRow) => each.threads.some((thread) => unreadOf(thread) > 0);
   const projectItem = (each: ProjectRow) => {
     const expanded = !collapsed.includes(each.project.id);
-    return <ProjectItem key={each.project.id} row={each} current={projectShown(each.project.id)} ready={ready} unread={projectUnread(each)}
+    return <ProjectItem key={each.project.id} row={each} current={projectShown(each.project.id)} ready={ready} unread={projectUnread(each)} replying={replyingUnder(each, expanded ? each.threads : [])}
       expanded={expanded} toggle={() => collapsedProjects.set(character, each.project.id, expanded)}
       open={() => openPage({ view: "project", id: each.project.id })} move={() => setDialog({ kind: "move", project: each.project })}>
       {each.threads.map(row)}
     </ProjectItem>;
   };
   return <nav className="sidebar-list" aria-label={`${character} threads`}>
-    <Waiting key={character} threads={state.threads} projects={state.projects} open={state.thread} shown={chatShown ? shownThread : null} focused={focused} ready={ready} now={now} select={select} />
+    <Waiting key={character} threads={state.threads} projects={state.projects} open={state.thread} shown={chatShown ? shownThread : null} focused={focused} replyingIn={replyingIn} ready={ready} now={now} select={select} />
     <div className="thread-group" role="group" aria-labelledby={`${groupId}-projects`}>
       <SideLabel id={`${groupId}-projects`} action={<IconButton icon="plus" size={14} className="side-label-action" label="New project" disabled={!ready} onClick={() => newProject()} />}>Projects</SideLabel>
       {sections.folders.map((folder) => <FolderItem key={folder.name} character={character} folder={folder} open={open.includes(folder.name.toLowerCase())} ready={ready}
-        holdsCurrent={folder.rows.some((each) => projectShown(each.project.id))} unread={folder.rows.some(projectUnread)}
+        holdsCurrent={folder.rows.some((each) => projectShown(each.project.id))} unread={folder.rows.some(projectUnread)} replying={folder.rows.some((each) => replyingUnder(each, []))}
         rename={() => setDialog({ kind: "rename", folder: folder.name })} newProject={() => newProject(folder.name)}>{folder.rows.map(projectItem)}</FolderItem>)}
       {sections.projects.map(projectItem)}
       {sections.folders.length === 0 && sections.projects.length === 0 ? <p className="sidebar-empty">No projects yet.</p> : null}
@@ -104,10 +106,10 @@ function CharacterHeader({ state, mobile, ready, close, collapse, newThread, new
   const { pinned: first, others } = sidebarCharacters(state.characters, pinnedAmong(state.characters, usePinnedCharacters()));
   const unreadOf = (name: string) => name === state.character ? 0 : totalUnread(threadsOf.get(name) ?? []);
   const elsewhere = state.characters.some((character) => character.name !== shown && unreadOf(character.name) > 0);
-  const unreadWords = (count: number) => count > 0 ? `${String(count)} unread` : undefined;
+  const detailOf = (name: string) => [...(unreadOf(name) > 0 ? [`${String(unreadOf(name))} unread`] : []), ...(runningIn(state.running, name).size > 0 ? ["replying"] : [])].join(" · ");
   const entry = (character: ChromeSnapshot["characters"][number]): MenuItem => {
-    const detail = unreadWords(unreadOf(character.name));
-    return { label: character.name, lead: <Avatar name={character.name} avatar={character.avatar} size={22} />, current: character.name === shown, ...(detail === undefined ? {} : { detail }), onSelect: () => selectCharacter(character.name), disabled: !ready };
+    const detail = detailOf(character.name);
+    return { label: character.name, lead: <Avatar name={character.name} avatar={character.avatar} size={22} />, current: character.name === shown, ...(detail === "" ? {} : { detail }), onSelect: () => selectCharacter(character.name), disabled: !ready };
   };
   const items: MenuItem[] = [
     ...first.map(entry),
@@ -166,7 +168,7 @@ export function Sidebar({ state, mobile, close, collapse, newCharacter, newThrea
         <Icon name="search" size={16} /><span className="sidebar-search-text">Search threads or commands</span>{mobile || palette === undefined ? null : <kbd>{chordParts(palette).join(" ")}</kbd>}
       </button>
     </div>
-    {state.character === null ? null : <ActivityNav open={() => openPage({ view: "activity" })} />}
+    {state.character === null ? null : <ActivityNav waking={state.running.some((work) => work.kind === "wake" && work.character === state.character)} open={() => openPage({ view: "activity" })} />}
     {state.character === null ? <div className="sidebar-list">{state.characters.length === 0 && ready ? <>
       <p className="sidebar-empty">No characters yet.</p>
       <button type="button" className="sidebar-item" onClick={newCharacter}><Icon name="plus" /><span className="sidebar-name">New character</span></button>

@@ -1,5 +1,5 @@
 import { accumulateMetadata } from "./metadata.ts";
-import type { ReminderView, CharacterThreads, ConversationPage, HaltState, OperationDescriptor, ProjectView, SegmentSummary, ThreadListing, ThreadUnread, ThreadView } from "../protocol/operations.ts";
+import type { ReminderView, CharacterThreads, ConversationPage, HaltState, OperationDescriptor, ProjectView, RunningWork, SegmentSummary, ThreadListing, ThreadUnread, ThreadView } from "../protocol/operations.ts";
 import type { History, SendImage, ServerMessage } from "../protocol/server.ts";
 import type { CharacterInfo, ContentBlock, Message, StreamMetadata } from "../protocol/types.ts";
 import type { WebRequestList } from "../protocol/web.ts";
@@ -33,7 +33,7 @@ export interface WorkspaceSnapshot {
   config: unknown; error: string; status: string; detail: string;
   character: string | null; thread: string | null; previousSegment: SegmentSummary | null; handover: string | null; segmentView: SegmentView | null; uncertain: UncertainRequest[];
   opening: OpeningTarget | null; spendingRequestsFinished: number;
-  allThreads: CharacterThreads[]; halt: HaltState | null; projects: ProjectView[]; reminders: ReminderView[];
+  allThreads: CharacterThreads[]; halt: HaltState | null; projects: ProjectView[]; reminders: ReminderView[]; running: RunningWork[];
 }
 
 export interface OpeningTarget { character: string | null; thread: string | null }
@@ -48,7 +48,7 @@ export const EVENT_POLICIES = {
   phase: "activity", command_output: "result", error: "warning",
   cache_warning: "warning", provider_warning: "warning", provider_fallback_warning: "warning",
   usage_warning: "warning", plan_limit_warning: "warning", config_warning: "warning", request_accepted: "completion", request_finished: "completion",
-  ping: "connection", shutdown: "connection", threads_changed: "navigation", thread_unread: "navigation", halt_changed: "navigation",
+  ping: "connection", shutdown: "connection", threads_changed: "navigation", thread_unread: "navigation", halt_changed: "navigation", running_changed: "navigation",
   projects_changed: "navigation", reminders_changed: "navigation",
 } satisfies Record<ServerMessage["type"], string>;
 
@@ -98,13 +98,14 @@ export class Workspace {
   #threadListing: object = {};
   #allListing: object = {};
   #haltListing: object = {};
+  #runningListing: object = {};
   #projectListing: object = {};
   #reminderListing: object = {};
   #eventId = 0;
   #segmentEpoch: object = {};
   #loadingEarlier = false;
   #unread = new Map<string, ThreadUnread>();
-  #state: WorkspaceSnapshot = { characters: [], threads: [], operations: [], requests: [], messages: [], metadata: {}, streams: [], media: [], mediaLimited: false, activity: [], config: {}, error: "", status: "idle", detail: "", character: null, thread: null, previousSegment: null, handover: null, segmentView: null, uncertain: [], opening: null, spendingRequestsFinished: 0, allThreads: [], halt: null, projects: [], reminders: [] };
+  #state: WorkspaceSnapshot = { characters: [], threads: [], operations: [], requests: [], messages: [], metadata: {}, streams: [], media: [], mediaLimited: false, activity: [], config: {}, error: "", status: "idle", detail: "", character: null, thread: null, previousSegment: null, handover: null, segmentView: null, uncertain: [], opening: null, spendingRequestsFinished: 0, allThreads: [], halt: null, projects: [], reminders: [], running: [] };
   constructor(readonly connection: BrowserConnection, readonly listRequests: () => Promise<WebRequestList>, frame: FrameScheduler = (callback) => { callback(); }) {
     this.#frame = frame;
     this.actions = new OperationClient(connection);
@@ -208,6 +209,14 @@ export class Workspace {
       const halt = await this.actions.run("halt", {});
       if (generation === this.#haltListing) this.#patch({ halt });
     } catch (error) { if (generation === this.#haltListing && this.connection.status === "ready") this.report(error); }
+  }
+  async #refreshRunning(): Promise<void> {
+    const generation = {};
+    this.#runningListing = generation;
+    try {
+      const { work } = await this.actions.run("running", {});
+      if (generation === this.#runningListing) this.#patch({ running: work });
+    } catch (error) { if (generation === this.#runningListing && this.connection.status === "ready") this.report(error); }
   }
   async setHalted(on: boolean): Promise<void> {
     this.#patch({ halt: await this.actions.run("halt", { on }) });
@@ -360,10 +369,10 @@ export class Workspace {
   }
   #receive(update: ConnectionUpdate): void {
     if (update.kind === "status") {
-      if (update.status !== "ready") { this.#navigation = {}; this.#threadListing = {}; this.#allListing = {}; this.#haltListing = {}; this.#projectListing = {}; this.#reminderListing = {}; }
+      if (update.status !== "ready") { this.#navigation = {}; this.#threadListing = {}; this.#allListing = {}; this.#haltListing = {}; this.#runningListing = {}; this.#projectListing = {}; this.#reminderListing = {}; }
       if (update.status === "signed_out") this.#segmentEpoch = {};
-      this.#patch({ status: update.status, detail: update.detail, streams: update.status === "ready" ? this.#state.streams : [], ...(update.status === "signed_out" ? { error: "", messages: [], metadata: {}, config: {}, media: [], mediaLimited: false, activity: [], operations: [], requests: [], threads: [], characters: [], uncertain: [], previousSegment: null, handover: null, segmentView: null, opening: null, allThreads: [], halt: null, projects: [], reminders: [] } : {}) });
-      if (update.status === "ready") { void this.refreshNavigation(); void this.#refreshHalt(); }
+      this.#patch({ status: update.status, detail: update.detail, streams: update.status === "ready" ? this.#state.streams : [], running: update.status === "ready" ? this.#state.running : [], ...(update.status === "signed_out" ? { error: "", messages: [], metadata: {}, config: {}, media: [], mediaLimited: false, activity: [], operations: [], requests: [], threads: [], characters: [], uncertain: [], previousSegment: null, handover: null, segmentView: null, opening: null, allThreads: [], halt: null, projects: [], reminders: [] } : {}) });
+      if (update.status === "ready") { void this.refreshNavigation(); void this.#refreshHalt(); void this.#refreshRunning(); }
       if (update.status === "ready" || update.status === "error" || update.status === "reload_required") void this.#settleInterrupted();
       return;
     }
@@ -439,6 +448,10 @@ export class Workspace {
       case "halt_changed":
         this.#haltListing = {};
         this.#patch({ halt: message.since === undefined ? { halted: message.halted } : { halted: message.halted, since: message.since } });
+        this.#activity(message.type, message); break;
+      case "running_changed":
+        this.#runningListing = {};
+        this.#patch({ running: message.work });
         this.#activity(message.type, message); break;
       case "thread_unread":
         this.#unread.set(JSON.stringify([message.character, message.thread]), message);

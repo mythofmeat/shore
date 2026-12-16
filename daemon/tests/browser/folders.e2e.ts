@@ -175,3 +175,45 @@ test("a reminder's long note and command stay inside its card on the project's p
   await inside("phone");
   await finish();
 });
+
+test("a reply shows in another browser's sidebar while it is being written: on its thread, on its project when folded, on its folder when shut, and nowhere once it is stopped", async ({ page, browser, baseURL }) => {
+  test.setTimeout(90_000);
+  const finish = await watchPage(page);
+  await signIn(page);
+  await createCharacter(page, "wren");
+  await createProject(page, "Saltmarsh");
+  await moveToFolder(page, "Saltmarsh", "rp");
+  await page.locator(".folder-item").click();
+  await startThreadIn(page, "Saltmarsh", "the road north");
+
+  const elsewhere = await browser.newContext({ baseURL: baseURL ?? "", viewport: { width: 1280, height: 860 } });
+  const other = await elsewhere.newPage();
+  await signIn(other, "/workspace/wren/main");
+  const list = other.locator(".sidebar-list");
+  const spinner = list.locator(".spinner");
+  const thread = list.locator(".project-threads .thread-row");
+  await expect(thread).toHaveCount(1);
+  await expect(spinner).toHaveCount(0);
+  await page.getByLabel("Message", { exact: true }).fill("hold this request");
+  await page.getByLabel("Message", { exact: true }).press("Enter");
+  await expect(thread.locator(".spinner")).toBeVisible();
+  await expect(spinner, "only its own row").toHaveCount(1);
+  await expect(page.locator(".project-threads .thread-row .spinner"), "the browser that asked shows it on its open thread").toBeVisible();
+
+  await other.reload();
+  await expect(thread.locator(".spinner"), "a page opened while it is running asks what is").toBeVisible();
+  await other.getByRole("button", { name: "Collapse Saltmarsh threads" }).click();
+  await expect(list.locator(".project-item .spinner")).toBeVisible();
+  await list.locator(".folder-item").click();
+  await expect(list.locator(".folder-item .spinner")).toBeVisible();
+  await other.mouse.move(900, 500);
+  const spinning = await leftOf(list.locator(".folder-item .sidebar-replying"));
+  await list.locator(".folder-item").hover();
+  expect(await leftOf(list.locator(".folder-item .sidebar-replying")), "hovering doesn't move it").toBe(spinning);
+
+  await page.getByRole("button", { name: /^Stop/ }).click();
+  await expect(spinner).toHaveCount(0);
+  await expect(page.locator(".sidebar-list .spinner")).toHaveCount(0);
+  await elsewhere.close();
+  await finish();
+});

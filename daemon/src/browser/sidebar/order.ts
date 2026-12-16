@@ -1,4 +1,4 @@
-import type { ProjectView, ThreadView } from "../../protocol/operations.ts";
+import type { ProjectView, RunningWork, ThreadView } from "../../protocol/operations.ts";
 
 export interface ThreadGroup { name: string; threads: ThreadView[] }
 export interface ProjectRow { project: ProjectView; threads: ThreadView[] }
@@ -57,6 +57,10 @@ function heard(thread: ThreadView, open: string | null): boolean {
 
 function loose(thread: ThreadView, open: string | null): boolean {
   return live(thread) && thread.pinned === undefined && thread.project === undefined && heard(thread, open);
+}
+
+export function runningIn(work: readonly RunningWork[], character: string | null): ReadonlySet<string> {
+  return new Set(work.filter((item) => item.character === character).map((item) => item.thread ?? "main"));
 }
 
 export function waitingOf(threads: readonly ThreadView[], open: string | null, focused: boolean): ThreadView[] {

@@ -176,6 +176,13 @@ describe("which events a session receives", () => {
     expect(eventMatchesSession(unread("bea"), "ada", false)).toBe(false);
   });
 
+  test("what is running reaches every registered session, whatever character it is on", () => {
+    const running = { type: "running_changed", work: [] } as ServerMessage;
+    expect(eventMatchesSession(running, "ada", true, false, "main")).toBe(true);
+    expect(eventMatchesSession(running, null, true)).toBe(true);
+    expect(eventMatchesSession(running, "ada", false)).toBe(false);
+  });
+
   test("an unregistered or characterless session hears only what everyone hears", () => {
     expect(eventMatchesSession({ type: "ping" }, null, false)).toBe(true);
     expect(eventMatchesSession(newMessage("ada"), "ada", false)).toBe(false);

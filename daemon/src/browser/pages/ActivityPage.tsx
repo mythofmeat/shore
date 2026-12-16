@@ -3,7 +3,7 @@ import type { ReminderView, ProjectView, ThreadView, ThreadWakeView } from "../.
 import { workspace } from "../app/state.ts";
 import { Form, useSubmit } from "../chat/dialogs.tsx";
 import { useAction } from "../settings/shared.tsx";
-import { threadLabel } from "../sidebar/order.ts";
+import { runningIn, threadLabel } from "../sidebar/order.ts";
 import { useNow } from "../sidebar/row_time.ts";
 import { Icon } from "../ui/icons.tsx";
 import { dayAndTime, openThreadNamed, Page, PageTitle, Section, shortDay, type Frame } from "./Page.tsx";
@@ -157,14 +157,14 @@ export function ReminderRow({ reminder, state, ready, now, inProject = false }: 
   </li>;
 }
 
-function WakeRow({ thread, projects }: { thread: Woken; projects: readonly ProjectView[] }) {
+function WakeRow({ thread, projects, running }: { thread: Woken; projects: readonly ProjectView[]; running: boolean }) {
   const wake = thread.wake;
   const when = dayAndTime(wake.at);
   return <li className="act-row">
     <div className="act-when">{when.day}<span>{when.time}</span></div>
     <div className="act-main">
       <div className="act-head">
-        {thread.quiet === true ? <span className="pill quiet"><Icon name="quiet" size={13} />Quiet</span> : <span className="pill told"><Icon name="chat" size={13} />Sent message</span>}
+        {running ? <span className="pill"><span className="spinner" aria-hidden="true" />Running</span> : thread.quiet === true ? <span className="pill quiet"><Icon name="quiet" size={13} />Quiet</span> : <span className="pill told"><Icon name="chat" size={13} />Sent message</span>}
         <span className="act-thread">{threadLabel(thread)}</span>
         <span className="act-where">{projectName(projects, thread.project)}</span>
       </div>
@@ -181,6 +181,7 @@ export function ActivityPage({ frame }: { frame: Frame }) {
   const ready = state.status === "ready";
   const character = state.character ?? "The character";
   const reminders = state.reminders;
+  const running = runningIn(state.running, state.character);
   const trying = new Set(reminders.map((reminder) => reminder.wake_failed?.thread));
   const wakes = recentWakes(state.threads, now).filter((thread) => !trying.has(thread.id));
   return <Page frame={frame} label="Activity" crumbs={[{ label: "Activity" }]}>
@@ -191,7 +192,7 @@ export function ActivityPage({ frame }: { frame: Frame }) {
     </Section>
     <Section title="Last 7 days" count={wakes.length === 1 ? "1 wake" : `${String(wakes.length)} wakes`}>
       {wakes.length === 0 ? <p className="pg-card pg-empty">No wakes this week.</p>
-        : <ul className="pg-card pg-rows" aria-label="Wakes">{wakes.map((thread) => <WakeRow key={thread.id} thread={thread} projects={state.projects} />)}</ul>}
+        : <ul className="pg-card pg-rows" aria-label="Wakes">{wakes.map((thread) => <WakeRow key={thread.id} thread={thread} projects={state.projects} running={running.has(thread.id)} />)}</ul>}
     </Section>
     {adding ? <NewReminderDialog character={character} projects={state.projects} close={() => setAdding(false)} /> : null}
   </Page>;

@@ -102,6 +102,39 @@ test("a project's arrow folds its threads away even while one of them is open, m
   expect([present(again.named("lighthouse")), JSON.parse(kept.getItem("shore.projects.collapsed") ?? "null")]).toEqual([true, {}]);
 });
 
+test("a reply being written anywhere spins on its thread, or on the nearest row that can be seen: its project when that is folded or the thread is hidden, its folder when that is shut, and Activity for any wake", async () => {
+  const { collapsedProjects, openFolders } = app.state();
+  app.restores.push(() => { collapsedProjects.set("ada", "cyrodiil", false); openFolders.set("ada", "rp", false); });
+  const work = (id: string | null, kind: "message" | "wake" = "message", character = "ada") => ({ kind, character, thread: id, started_at: daysAgo(0), running_secs: 0 });
+  const threads = [HOME, thread("road", { project: "cyrodiil" }), thread("lamp", { project: "cyrodiil", quiet: true }), thread("loose")];
+  const view = await sidebar({ threads, projects: [project("cyrodiil", "Cyrodiil", { folder: "rp" }), project("homepage", "Homepage")] });
+  const spinning = () => [...view.host.querySelectorAll(".sidebar-item:has(.spinner) .sidebar-name")].map((name) => name.textContent);
+  expect(spinning()).toEqual([]);
+  await view.rerender({ running: [work("story"), work("loose"), work("road"), work("loose", "message", "bo")] });
+  expect(spinning(), "the open thread too, and a shut folder for what is inside it").toEqual(["rp", "story", "loose"]);
+  expect(view.named("loose")?.querySelector(".sidebar-replying .sr-only")?.textContent).toBe("(replying)");
+  await acting(() => { openFolders.set("ada", "rp", true); });
+  expect(spinning()).toEqual(["road", "story", "loose"]);
+  await acting(() => { collapsedProjects.set("ada", "cyrodiil", true); });
+  expect(spinning()).toEqual(["Cyrodiil", "story", "loose"]);
+  await acting(() => { collapsedProjects.set("ada", "cyrodiil", false); });
+  await view.rerender({ running: [work("lamp", "wake")] });
+  expect(spinning(), "a wake that has written nothing has no row of its own").toEqual(["Activity", "Cyrodiil"]);
+  await view.rerender({ threads: [thread("main")], thread: "main", running: [work(null)] });
+  expect(spinning(), "a reply in no named thread is in main").toEqual(["main"]);
+  await view.rerender({ running: [work("main", "wake", "bo")] });
+  expect(spinning(), "another character's thread of the same name is not this one").toEqual([]);
+});
+
+test("the character menu says which characters are replying, beside their unread count", async () => {
+  const characters = ["ada", "bo", "cy"].map((name) => ({ name })) as ChromeSnapshot["characters"];
+  const running = ["ada", "bo"].map((character) => ({ kind: "message" as const, character, thread: "main", started_at: daysAgo(0), running_secs: 0 }));
+  const view = await sidebar({ characters, running, allThreads: [{ character: "bo", threads: [thread("main", { unread: 2 })] }, { character: "cy", threads: [thread("main", { unread: 1 })] }] });
+  await click(view.host.querySelector(".sidebar-character"));
+  const details = [...view.host.querySelectorAll("[role=menu][aria-label='Characters'] [role=menuitem]")].map((item) => [item.querySelector(".menu-label")?.textContent, item.querySelector(".menu-detail")?.textContent ?? null]);
+  expect(Object.fromEntries(details.slice(0, 3))).toEqual({ ada: "replying", bo: "2 unread · replying", cy: "1 unread" });
+});
+
 test("with nothing but home the list says there are no projects, and with nothing at all no other threads", async () => {
   const view = await sidebar({ threads: [] });
   expect(view.layout()).toEqual(["# Projects", "(No projects yet.)", "(No other threads yet.)"]);
@@ -362,14 +395,14 @@ test("the thread opening is marked busy, unless it is already the one shown", as
   expect(view.named("side")?.querySelector(".sidebar-item")?.getAttribute("aria-busy")).toBe("false");
 });
 
-test("a thread with a reply on the way shows it, unless it is the open thread", async () => {
+test("a thread this page has asked for a reply shows it at once, before the daemon says it is running, and the open thread is no exception", async () => {
   const { conversation } = app.state();
   const quiet = await sidebar({ threads: [HOME, thread("side")] });
   expect(quiet.host.querySelectorAll(".sidebar-replying")).toHaveLength(0);
   await quiet.unmount();
   await acting(() => { void conversation.submit("message", { text: "hello" }).catch(() => undefined); });
   const view = await sidebar({ threads: [HOME, thread("side")] });
-  expect(present(view.named("story")?.querySelector(".sidebar-replying")), "the reply is in the open thread").toBe(false);
+  expect(present(view.named("story")?.querySelector(".sidebar-replying")), "the open thread shows it, for when another page covers the chat").toBe(true);
   await view.rerender({ thread: "side" });
   expect([view.named("story")?.querySelector(".sidebar-replying .sr-only")?.textContent, present(view.named("side")?.querySelector(".sidebar-replying"))]).toEqual(["(replying)", false]);
 });
