@@ -35,6 +35,38 @@ test("projects are filed into folders from the sidebar, a folder is shut until o
   await finish();
 });
 
+test("unticking Group by project lists a project's threads by date with the rest, keeps that after a reload, and ticking it brings the projects back", async ({ page }) => {
+  const finish = await watchPage(page);
+  await signIn(page);
+  await createCharacter(page, "wren");
+  await createProject(page, "Saltmarsh");
+  await startThreadIn(page, "Saltmarsh", "the tide is out");
+  const list = page.locator(".sidebar-list");
+  const headings = list.locator(".thread-group-name");
+  const row = list.locator(".thread-row", { hasText: "the tide is out" });
+  await expect(headings.first()).toHaveText("Projects");
+  const group = page.getByRole("menuitemcheckbox", { name: "Group by project", exact: true });
+  const openView = async () => { await page.getByRole("button", { name: "Sidebar view", exact: true }).click(); };
+  await openView();
+  await expect(group).toHaveAttribute("aria-checked", "true");
+  await saved(page, async () => { await group.click(); });
+  await expect(headings).toHaveText(["Today"]);
+  await expect(list.locator(".project-item")).toHaveCount(0);
+  await expect(row).toHaveCount(1);
+  await page.reload();
+  await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+  await expect(row).toHaveCount(1);
+  await expect(list.locator(".project-item"), "it stays unticked").toHaveCount(0);
+  await openView();
+  const [menu, sidebar] = [await page.getByRole("menu", { name: "Sidebar view" }).boundingBox(), await page.locator("aside.sidebar").boundingBox()];
+  if (menu === null || sidebar === null) throw new Error("the menu or the sidebar is not on the page");
+  expect(menu.x, "the menu opens inside the sidebar").toBeGreaterThanOrEqual(sidebar.x);
+  expect(menu.x + menu.width).toBeLessThanOrEqual(sidebar.x + sidebar.width);
+  await group.click();
+  await expect(list.locator(".project-item")).toHaveText(["Saltmarsh"]);
+  await finish();
+});
+
 async function leftOf(part: Locator): Promise<number> {
   const box = await part.boundingBox();
   if (box === null) throw new Error("a part of the row is not on the page");
@@ -172,6 +204,7 @@ test("a reminder's long note and command stay inside its card on the project's p
   };
   await inside("beside the project's context");
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator(".shell"), "the page has taken its phone layout").toHaveAttribute("data-layout", "mobile");
   await inside("phone");
   await finish();
 });

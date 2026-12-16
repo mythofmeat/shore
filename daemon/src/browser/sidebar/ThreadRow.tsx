@@ -36,19 +36,19 @@ export function Working({ says }: { says: string | undefined }) {
 
 const lastMessage = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
-function rowTitle(thread: ThreadView, label: string): string {
+function rowTitle(thread: ThreadView, label: string, project: string | undefined): string {
   const when = thread.last_active === undefined ? "No messages yet" : `Last message ${lastMessage.format(Date.parse(thread.last_active))}`;
-  return [label, when].join("\n");
+  return [label, ...(project === undefined ? [] : [`In ${project}`]), when].join("\n");
 }
 
-export function ThreadRow({ thread, label, current, unread, drafted, doing, opening, ready, select }: {
-  thread: ThreadView; label: string; current: boolean; unread: number; drafted: boolean; doing: Doing | undefined; opening: boolean; ready: boolean; select: () => void;
+export function ThreadRow({ thread, label, project, current, unread, drafted, doing, opening, ready, select }: {
+  thread: ThreadView; label: string; project?: string | undefined; current: boolean; unread: number; drafted: boolean; doing: Doing | undefined; opening: boolean; ready: boolean; select: () => void;
 }) {
   const menu = useRowMenu();
   const open = () => { if (ready && !menu.swallowClick()) select(); };
   return <div className={`menu-row thread-row ${menu.at === null ? "" : "menu-open"}`} {...menu.handlers}>
     <div role="button" tabIndex={ready ? 0 : -1} className={`sidebar-item thread ${current ? "on" : ""} ${unread > 0 ? "unread" : ""}`} aria-current={current ? "page" : undefined} aria-busy={opening} aria-disabled={!ready} onClick={open}
-      title={rowTitle(thread, label)}
+      title={rowTitle(thread, label, project)}
       onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } }}>
       {thread.pinned === undefined ? null : <span className="sidebar-icon" aria-hidden="true"><Icon name="pin" size={14} /></span>}
       <span className="sidebar-name">{label}</span>

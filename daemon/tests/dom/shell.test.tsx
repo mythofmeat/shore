@@ -315,6 +315,20 @@ test("Alt and the arrows open the thread above or below, from the one opening, o
   expect(switched(since)).toEqual([]);
 });
 
+test("Alt and the arrows follow the sidebar when its threads aren't grouped by project", async () => {
+  app.restores.push(() => { localStorage.removeItem("shore.projects.group"); });
+  const project = { id: "stories", name: "Stories", files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user" as const, history: [] };
+  await shell({ threads: [HOME, SIDE, { ...NOTES, project: "stories", last_active: "2026-11-01T12:00:00Z" }], projects: [project] });
+  const up = async () => {
+    const since = app.socket().sent.length;
+    await press("ArrowUp", { altKey: true });
+    return switched(since);
+  };
+  expect(await up(), "the project's thread is above the rest").toEqual([{ name: "side", resync: true }]);
+  localStorage.setItem("shore.projects.group", "false");
+  expect(await up(), "and then among them by its last message").toEqual([{ name: "notes", resync: true }]);
+});
+
 test("Alt, Shift and Down open the next thread with unread messages, or say there is none", async () => {
   const { toasts } = await import("../../src/browser/ui/toast.tsx");
   app.restores.push(() => { for (const shown of toasts.getSnapshot()) toasts.dismiss(shown.id); });

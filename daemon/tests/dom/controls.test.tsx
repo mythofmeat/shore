@@ -108,6 +108,14 @@ describe("a menu", () => {
     expect(other?.defaultPrevented).toBe(false);
   });
 
+  test("an item that can be ticked says whether it is, with a tick when it is and room for one when it isn't", async () => {
+    const { Menu } = await controls();
+    const view = await mount(<Menu label="View" defaultOpen items={[{ label: "Group", checked: true, onSelect: () => {} }, { label: "Wide", checked: false, onSelect: () => {} }, { label: "Reset", onSelect: () => {} }]} />);
+    expect([...view.host.querySelectorAll("[role=menu] button")].map((item) => [item.textContent, item.getAttribute("role"), item.getAttribute("aria-checked"), item.querySelector(".menu-check") !== null, item.querySelector(".menu-check svg")?.getAttribute("width")])).toEqual([
+      ["Group", "menuitemcheckbox", "true", true, "12"], ["Wide", "menuitemcheckbox", "false", true, undefined], ["Reset", "menuitem", null, false, undefined],
+    ]);
+  });
+
   test("an item with a description shows it under its label, named by the label alone and described by the rest", async () => {
     const { Menu } = await controls();
     const view = await mount(<Menu label="Key" defaultOpen items={[

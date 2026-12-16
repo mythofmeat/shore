@@ -85,6 +85,40 @@ test("the projects lead, then the pinned threads, then the rest by last message 
   expect([view.unread("story"), view.unread("side")], "once another thread is open, home's own count shows").toEqual(["5", null]);
 });
 
+test("Group by project in the sidebar's view menu can be unticked, which lists every thread by its last message and names its project in its tooltip, until it is ticked again", async () => {
+  app.restores.push(() => { localStorage.removeItem("shore.projects.group"); });
+  const over = {
+    threads: [HOME, thread("lighthouse", { project: "stories", last_active: daysAgo(3) }), thread("kept", { project: "stories", pinned: "2026-11-02T00:00:00Z" }), thread("put-away", { project: "shelved" })],
+    projects: [project("stories", "Stories"), project("shelved", "Shelved", { archived: "2026-11-03T00:00:00Z" })],
+  };
+  const view = await sidebar(over);
+  const grouped = ["# Projects", "▸ Stories", "kept", "lighthouse", "# Pinned", "kept", "# Today", "story", "Archived"];
+  const tooltip = () => view.named("lighthouse")?.querySelector(".sidebar-item")?.getAttribute("title")?.split("\n").slice(0, -1);
+  const tick = async () => {
+    await click(view.host.querySelector("[aria-label='Sidebar view']"));
+    const item = view.host.querySelector<HTMLButtonElement>("[role=menu][aria-label='Sidebar view'] [role=menuitemcheckbox]");
+    const was = [item?.textContent, item?.getAttribute("aria-checked")];
+    await click(item);
+    return was;
+  };
+  expect([view.layout(), tooltip()]).toEqual([grouped, ["lighthouse"]]);
+  expect(await tick()).toEqual(["Group by project", "true"]);
+  expect([view.layout(), tooltip()]).toEqual([["# Pinned", "kept", "# Today", "story", "# Previous 7 days", "lighthouse", "Archived"], ["lighthouse", "In Stories"]]);
+  expect(app.state().groupsByProject()).toBe(false);
+  await view.unmount();
+  const again = await sidebar({ ...over, threads: [] });
+  expect(again.layout(), "it is remembered, and says when there is nothing to list").toEqual(["(No threads yet.)", "Archived"]);
+  await again.unmount();
+  const back = await sidebar(over);
+  await click(back.host.querySelector("[aria-label='Sidebar view']"));
+  const item = back.host.querySelector("[role=menuitemcheckbox]");
+  expect(item?.getAttribute("aria-checked")).toBe("false");
+  await click(item);
+  expect([back.layout(), app.state().groupsByProject()]).toEqual([grouped, true]);
+  await back.rerender({ character: null, thread: null, threads: [], projects: [] });
+  expect(back.host.querySelector("[aria-label='Sidebar view']"), "with no character there is nothing to view").toBeNull();
+});
+
 test("a project's arrow folds its threads away even while one of them is open, marking the project in its place, and the fold is kept for that character", async () => {
   const { collapsedProjects, kept } = app.state();
   app.restores.push(() => { collapsedProjects.set("ada", "stories", false); });

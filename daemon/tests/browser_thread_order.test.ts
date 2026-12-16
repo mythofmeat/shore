@@ -54,6 +54,20 @@ describe("the sidebar's thread order", () => {
     expect(threadSections(threads.filter((each) => ["main", "fresh"].includes(each.id)), [], null, NOW).groups.map((group) => group.name), "an empty group is left out").toEqual(["Today"]);
   });
 
+  test("with projects not grouped, their threads take their place by last message among the rest, without those of an archived project, and Alt and the arrows follow", () => {
+    const flat = threadSections(threads, projects, null, NOW, false);
+    expect([flat.folders, flat.projects, ids(flat.pinned), flat.archived], "pinned and archived threads are as they were").toEqual([[], [], ["pin1", "pin2"], 3]);
+    expect(groups(flat)).toEqual([
+      ["Today", ["main", "fresh", "keeper", "loud", "midnight"]],
+      ["Previous 7 days", ["yesterday", "lighthouse", "week"]],
+      ["Previous 30 days", ["month"]],
+      ["Older", ["ancient"]],
+    ]);
+    expect(groups(threadSections(threads, projects, "quiet", NOW, false))[0], "a quiet wake joins them while it is open").toEqual(["Today", ["main", "fresh", "keeper", "quiet", "loud", "midnight"]]);
+    expect(ids(threadsOnScreen(threads, null, NOW, projects, false))).toEqual(["pin1", "pin2", "main", "fresh", "keeper", "loud", "midnight", "yesterday", "lighthouse", "week", "month", "ancient"]);
+    expect(ids(threadsOnScreen(threads, null, NOW, projects)).slice(0, 4), "grouped unless it says otherwise").toEqual(["keeper", "lighthouse", "pin1", "pin2"]);
+  });
+
   test("a quiet wake joins the list while it is open, and a thread in an archived project stays out of the list", () => {
     expect(groups(threadSections(threads, projects, "quiet", NOW))[0]).toEqual(["Today", ["main", "fresh", "quiet", "loud", "midnight"]]);
     expect(groups(threadSections(threads, projects, "draft", NOW))[0]).toEqual(["Today", ["main", "fresh", "loud", "midnight"]]);

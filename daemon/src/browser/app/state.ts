@@ -51,9 +51,10 @@ export const SIDEBAR_KEY = "shore.sidebar";
 const PINNED_CHARACTERS_KEY = "shore.characters.pinned";
 const OPEN_FOLDERS_KEY = "shore.projects.open-folders";
 const COLLAPSED_PROJECTS_KEY = "shore.projects.collapsed";
+export const GROUP_BY_PROJECT_KEY = "shore.projects.group";
 
 export const kept = new KeptSettings(browserStorage(), {
-  everywhere: [THEME_STORAGE_KEY, FONT_SIZE_STORAGE_KEY, STREAM_KEY, ENTER_SENDS_KEY, VIM_MODE_KEY, KEY_BINDINGS_KEY, PINNED_CHARACTERS_KEY, OPEN_FOLDERS_KEY, COLLAPSED_PROJECTS_KEY, ...VIEW_KEYS.map((key) => `${PREFERENCE_STORAGE_KEY}.${key}`)],
+  everywhere: [THEME_STORAGE_KEY, FONT_SIZE_STORAGE_KEY, STREAM_KEY, ENTER_SENDS_KEY, VIM_MODE_KEY, KEY_BINDINGS_KEY, PINNED_CHARACTERS_KEY, OPEN_FOLDERS_KEY, COLLAPSED_PROJECTS_KEY, GROUP_BY_PROJECT_KEY, ...VIEW_KEYS.map((key) => `${PREFERENCE_STORAGE_KEY}.${key}`)],
   perBrowser: [NOTIFY_KEY, SIDEBAR_KEY, SIDEBAR_WIDTH_KEY, LAST_PAGE_KEY],
 }, daemonSettings, () => workspace.connection.status === "ready", reloadStored);
 followStoredWrites(kept.wrote);
@@ -131,6 +132,10 @@ export function streamReplies(): boolean {
 
 export function enterSends(): boolean {
   return readStored(ENTER_SENDS_KEY) !== "false";
+}
+
+export function groupsByProject(): boolean {
+  return readStored(GROUP_BY_PROJECT_KEY) !== "false";
 }
 
 class PinnedCharacters {

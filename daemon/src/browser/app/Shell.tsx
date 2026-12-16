@@ -19,7 +19,7 @@ import { Palette } from "./Palette.tsx";
 import { navigate, openSettings, useRoute, type Route } from "./route.ts";
 import { adjacent, currentBindings, globalAction, nextUnread, type GlobalAction } from "./shortcuts.ts";
 import { useThreadUrl } from "./thread_url.ts";
-import { perform, workspace } from "./state.ts";
+import { groupsByProject, perform, workspace } from "./state.ts";
 
 export function pageTitle(route: Route, state: Pick<ChromeSnapshot, "projects">, place: string): string {
   switch (route.view) {
@@ -78,7 +78,7 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
       case "help": navigate({ view: "settings", page: "keyboard" }); break;
       case "previous-thread": case "next-thread": {
         const from = state.opening?.thread ?? state.thread;
-        const ids = threadsOnScreen(state.threads, from, Date.now(), state.projects).map((thread) => thread.id);
+        const ids = threadsOnScreen(state.threads, from, Date.now(), state.projects, groupsByProject()).map((thread) => thread.id);
         const next = adjacent(ids, from ?? undefined, action === "next-thread" ? 1 : -1);
         if (next !== undefined && next !== from && state.status === "ready") perform(() => workspace.openThread(next));
         break;

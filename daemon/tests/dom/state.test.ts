@@ -187,7 +187,7 @@ describe("the app's state", () => {
 
 const EVERYWHERE = {
   "shore.theme": "fog", "shore.font-size": "large", "shore.stream": "false", "shore.enter-sends": "false", "shore.vim-mode": "true",
-  "shore.characters.pinned": JSON.stringify(["bo"]), "shore.projects.open-folders": JSON.stringify({ ada: ["rp"] }), "shore.projects.collapsed": JSON.stringify({ ada: ["stories"] }),
+  "shore.characters.pinned": JSON.stringify(["bo"]), "shore.projects.open-folders": JSON.stringify({ ada: ["rp"] }), "shore.projects.collapsed": JSON.stringify({ ada: ["stories"] }), "shore.projects.group": "false",
   "shore.view.v1.timestamps": "off", "shore.view.v1.thinking": "off", "shore.view.v1.tools": "off",
   "shore.view.v1.images": "off", "shore.view.v1.metadata": "on", "shore.view.v1.usage": "always", "shore.view.v1.budget": "pace", "shore.view.v1.notes": "off",
 };
@@ -261,7 +261,7 @@ describe("settings the daemon keeps", () => {
     expect(Object.fromEntries(Object.keys({ ...EVERYWHERE, ...PER_BROWSER }).map((key) => [key, localStorage.getItem(key)]))).toEqual({ ...EVERYWHERE, ...PER_BROWSER });
     expect([state.themes.getSnapshot(), document.documentElement.dataset["theme"], state.fontSizes.getSnapshot(), vim.current()[0]]).toEqual(["fog", "fog", "large", true]);
     expect(state.display.getSnapshot().values).toEqual({ timestamps: "off", thinking: "off", tools: "off", images: "off", metadata: "on", usage: "always", budget: "pace", notes: "off" });
-    expect([state.streamReplies(), state.enterSends(), state.notifier.getSnapshot().enabled, state.pinnedCharacters.names(), state.openFolders.of("ada"), state.collapsedProjects.of("ada")]).toEqual([false, false, true, ["bo"], ["rp"], ["stories"]]);
+    expect([state.streamReplies(), state.enterSends(), state.notifier.getSnapshot().enabled, state.pinnedCharacters.names(), state.openFolders.of("ada"), state.collapsedProjects.of("ada"), state.groupsByProject()]).toEqual([false, false, true, ["bo"], ["rp"], ["stories"], false]);
     expect(keptSettings.saves).toEqual([]);
     await vim.unmount();
   });
