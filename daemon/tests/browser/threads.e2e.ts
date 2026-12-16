@@ -111,6 +111,7 @@ test("a thread a reminder started waits for the user at the top of the sidebar, 
   await expect(waiting.locator(".sidebar-item"), "and still waits").toHaveAttribute("aria-current", "page");
   const laidOut = async (where: string) => {
     const row = waiting.locator(".waiting-row");
+    await expect(row, `${where}: the list has loaded`).toBeVisible();
     const [around, item, done, list] = await Promise.all([edgesOf(row), edgesOf(row.locator(".sidebar-item")), edgesOf(row.locator(".waiting-done")), edgesOf(page.locator(".sidebar-list"))]);
     expect(item.right, `${where}: Done sits beside the thread`).toBeLessThanOrEqual(done.left);
     expect(done.right, `${where}: Done stays inside its row`).toBeLessThanOrEqual(around.right);
