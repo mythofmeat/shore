@@ -12,12 +12,12 @@ import type { AcpContent, AcpUsage, PermissionOutcome, PermissionRequest, Sessio
 import { harnessToolsOf, servedByShore } from "../harness.ts";
 import { retryToolStream } from "../tool_loop.ts";
 import { ToolLoopStop } from "../tool_loop_control.ts";
-import { systemToText, type GenerateResponse, type SidecarProvider, type SidecarRequest, type StreamEvent, type ToolLoopOptions, type Usage, type WireMessage } from "../types.ts";
+import { streamErrorEvent, systemToText, type GenerateResponse, type SidecarProvider, type SidecarRequest, type StreamEvent, type ToolLoopOptions, type Usage, type WireMessage } from "../types.ts";
 import { withResultCeiling } from "../../tools/dispatch.ts";
 import type { NativeOutcome, NativeShell, NativeStart, ToolPhase } from "../../tools/execute.ts";
 import { required } from "../../util/required.ts";
 import type { ContentBlock } from "../../engine/types.ts";
-import { AgyUnavailable, sharedAgyConnection, type AgyConnection, type AgySession, type AgySessionSpec } from "./agy_connection.ts";
+import { sharedAgyConnection, type AgyConnection, type AgySession, type AgySessionSpec } from "./agy_connection.ts";
 import { agyBrain } from "./agy_profile.ts";
 import { AGY_IMAGE_CEILING_BYTES, AGY_RESULT_CEILING_BYTES, agyAnswerOf, agyPromptWith } from "./agy_mcp.ts";
 import { AGY_STALL_MS, AgyStalled, AgyStallWatch } from "./agy_stall.ts";
@@ -25,6 +25,7 @@ import { agyOpening, agyPrompt } from "./agy_prompt.ts";
 import { agyAgentHash, agyChain, agyMessageHash, agyTurnFootprint, continuesThread, keptSnapshots, readAgyStore, samePoint, snapshotFor, writeAgyStore, type AgyStore, type AgyThread } from "./agy_sessions.ts";
 import { AGY_COMMAND_TOOL, AGY_READ_TOOL, AGY_TOOLS, AGY_TURN_MEDIA_BYTES, AgyCall, agyAsk, agyMediaRefusal, agyOutcome, agyOutcomeOf, agyResult, agyToolNote, type AgyAsk } from "./agy_tools.ts";
 import type { AgyAccount } from "./agy_usage.ts";
+import { AgyWarningHold } from "./agy_warning.ts";
 import type { SignInFlow } from "../claude_sign_in.ts";
 import { BlockAssembler, conversationKey } from "./claude_agent.ts";
 import { addUsage } from "./generic_loop.ts";
@@ -183,6 +184,7 @@ export class AgyProvider implements SidecarProvider {
     const startedAt = this.#now();
     let firstTokenAt = 0;
     let content = "";
+    const hold = new AgyWarningHold();
     let size: number | undefined;
     yield { type: "start", model: req.model };
     const spec: AgySessionSpec = { systemPrompt: systemToText(req.system) };
@@ -221,8 +223,10 @@ export class AgyProvider implements SidecarProvider {
           if (update.sessionUpdate === RETRYING) yield { type: "provider_warning", message: text };
           if (type === undefined || text === "") continue;
           if (firstTokenAt === 0) firstTokenAt = this.#now();
-          if (type === "text") content += text;
-          yield { type, text };
+          const shown = type === "text" ? hold.take(text) : text;
+          if (shown === "") continue;
+          if (type === "text") content += shown;
+          yield { type, text: shown };
         }
       } finally {
         stop.abort();
@@ -234,7 +238,13 @@ export class AgyProvider implements SidecarProvider {
         throw error;
       });
       if (result.stopReason === "cancelled") throw stall.stalled ? this.#stalled() : new AbortError();
-      if (result.usage === undefined && content.startsWith("⚠")) throw new AgyUnavailable(`agy could not run the turn: ${content}`);
+      const failure = hold.failure(result.usage);
+      if (failure !== undefined) throw failure;
+      const held = hold.release();
+      if (held !== "") {
+        content += held;
+        yield { type: "text", text: held };
+      }
       turn.said = [{ role: "assistant", content: [{ type: "text", text: content }] }];
       const total = this.#now() - startedAt;
       yield {
@@ -288,6 +298,13 @@ export class AgyProvider implements SidecarProvider {
     let rounds = 0;
     let finish = "end_turn";
     let shell: NativeShell | undefined;
+    const say = function* (type: "text" | "thinking", shown: string): Generator<StreamEvent> {
+      if (shown === "") return;
+      if (type === "text") text += shown;
+      const event: StreamEvent = { type, text: shown };
+      assembler.absorb(event);
+      yield event;
+    };
     const answer = (reason: string, blocks: ContentBlock[]): GenerateResponse => ({
       model: req.model, content: text, content_blocks: blocks, finish_reason: reason, usage: { ...NO_USAGE }, timing: { total_ms: 0, time_to_first_token_ms: 0 },
     });
@@ -425,6 +442,7 @@ export class AgyProvider implements SidecarProvider {
         prompted.then(over, over);
         prompt = undefined;
         let cut = false;
+        const hold = new AgyWarningHold();
         const run = async (round: Round, ask: Asked): Promise<void> => {
           const { call, use } = round;
           if (ask.kind === "shore") {
@@ -459,15 +477,14 @@ export class AgyProvider implements SidecarProvider {
             const chunk = chunkText(update);
             if (type !== undefined && chunk !== "") {
               if (firstTokenAt === 0) firstTokenAt = this.#now();
-              if (type === "text") text += chunk;
-              const event: StreamEvent = { type, text: chunk };
-              assembler.absorb(event);
-              yield event;
+              if (type === "thinking") yield* say("text", hold.release());
+              yield* say(type, type === "text" ? hold.take(chunk) : chunk);
             }
             used = update.used ?? used;
             size = update.size ?? size;
             if (update.sessionUpdate === RETRYING) yield { type: "provider_warning", message: chunk };
             if (update.sessionUpdate === "tool_call") {
+              yield* say("text", hold.release());
               if (rounds + queue.length >= cap) {
                 if (!closing) prompt = [{ type: "text", text: texts.always("tool_budget_spent") }];
                 closing = true;
@@ -508,9 +525,14 @@ export class AgyProvider implements SidecarProvider {
           throw error;
         });
         usage = addUsage(usage, usageOf(result.usage));
+        const failure = cut || result.stopReason === "cancelled" ? undefined : hold.failure(result.usage);
+        if (failure !== undefined) {
+          yield { ...streamErrorEvent(failure, usage, startedAt, firstTokenAt, this.#now), cause: failure };
+          return;
+        }
+        yield* say("text", hold.release());
         if (cut) continue;
         if (result.stopReason === "cancelled") throw stall.stalled ? this.#stalled() : new AbortError();
-        if (result.usage === undefined && text.startsWith("⚠")) throw new AgyUnavailable(`agy could not run the turn: ${text}`);
         finish = result.stopReason;
       }
       if (stopped && stopAtCap) finish = "tool_use";

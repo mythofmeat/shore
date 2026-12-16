@@ -625,6 +625,23 @@ test("a reply that is agy's own warning with no usage fails the turn, and a warn
   expect((await events(w.provider, request([user("go")]), watched().phase)).at(-1)).toMatchObject({ type: "done", content: "fine", usage: NONE });
 });
 
+test("agy running out of quota after some tool calls fails the turn with the tokens it used, and a warning-like text before more of the reply is shown in its place", async () => {
+  const quota = "⚠ Individual quota reached. Resets in 3h54m43s.";
+  const used = { inputTokens: 711_627, outputTokens: 60_335, cachedReadTokens: 0, cachedWriteTokens: 0, thoughtTokens: 0, totalTokens: 771_962 };
+  const w = world((net) => ({
+    turns: [
+      { steps: [{ tool: net.call("mcp__files__open", NOTE) }, { text: quota }], usage: used },
+      { steps: [{ text: "⚠ careful, " }, { thought: "hm" }, { text: "⚠ again" }, { tool: net.call("mcp__files__open", NOTE) }, { text: "done" }] },
+    ],
+  }));
+  const failed = await events(w.provider, request([user("go")]), watched().phase);
+  expect(failed.at(-1)).toMatchObject({ type: "error", message: `agy could not finish the turn: ${quota}`, usage: { input_tokens: 711_627, output_tokens: 60_335 } });
+  expect(failed.filter((event) => event.type === "text"), "the warning is not the character's words").toEqual([]);
+  const went = await events(w.provider, request([user("go")]), watched().phase);
+  expect(went.flatMap((event) => event.type === "text" || event.type === "thinking" ? [event.text] : event.type === "tool_use" ? ["(tool)"] : [])).toEqual(["⚠ careful, ", "hm", "⚠ again", "(tool)", "done"]);
+  expect(went.at(-1)).toMatchObject({ type: "done", content: "done" });
+});
+
 test("a turn that goes on in a thread's session and fails after agy got it ends that session", async () => {
   const w = world((net) => ({ turns: [{ steps: [{ text: "hi" }] }, { steps: [{ tool: net.call("mcp__files__open", NOTE) }], error: { code: -32603, message: "internal error" } }] }));
   const first = request([user("hello")]);

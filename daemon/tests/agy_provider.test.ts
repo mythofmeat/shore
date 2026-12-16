@@ -250,6 +250,20 @@ test("a reply that is agy's own warning with no usage fails the turn as unavaila
   expect((await events(provider.stream(request()))).at(-1)).toMatchObject({ type: "done", content: "no warning" });
 });
 
+test("agy running out of quota fails the turn even when it reports tokens, whatever came before it, and shows none of the warning", async () => {
+  const quota = "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 134h58m51s.";
+  const { provider } = open({ turns: [{ steps: [{ text: quota }] }, { steps: [{ text: "Let me look." }, { text: `\n${quota}` }] }] });
+  for (const before of [[], ["Let me look."]]) {
+    const shown: string[] = [];
+    const error = await rejectionOf((async () => {
+      for await (const event of provider.stream(request())) if (event.type === "text") shown.push(event.text);
+    })());
+    expect(error).toBeInstanceOf(AgyUnavailable);
+    expect((error as Error).message).toBe(`agy could not finish the turn: ${quota}`);
+    expect(shown).toEqual(before);
+  }
+});
+
 test("a turn agy answers with an error fails with that error, and one that can't get a session never sends a prompt", async () => {
   const broken = open({ turns: [{ error: { code: -32603, message: "Internal error" } }] });
   const error = await rejectionOf(events(broken.provider.stream(request())));
