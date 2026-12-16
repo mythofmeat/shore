@@ -5,9 +5,9 @@ import { Form, useSubmit } from "../chat/dialogs.tsx";
 import { useAction } from "../settings/shared.tsx";
 import { IconButton, PointMenu, type MenuItem } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
-import type { ProjectFolder, ProjectRow } from "./order.ts";
+import type { Doing, ProjectFolder, ProjectRow } from "./order.ts";
 import { useRowMenu } from "./row_menu.ts";
-import { Replying } from "./ThreadRow.tsx";
+import { Working } from "./ThreadRow.tsx";
 
 export type FolderDialogKind = { kind: "move"; project: ProjectView } | { kind: "rename"; folder: string };
 
@@ -67,8 +67,8 @@ export function FolderDialogs({ dialog, character, projects, folders, close }: {
   return <MoveDialog project={project} folders={folders} close={close} />;
 }
 
-export function ProjectItem({ row, current, unread, replying, ready, open, move, expanded = false, toggle, children }: {
-  row: ProjectRow; current: boolean; unread: boolean; replying: boolean; ready: boolean; open: () => void; move: () => void; expanded?: boolean; toggle?: () => void; children?: ReactNode;
+export function ProjectItem({ row, current, unread, doing, ready, open, move, expanded = false, toggle, children }: {
+  row: ProjectRow; current: boolean; unread: boolean; doing: Doing | undefined; ready: boolean; open: () => void; move: () => void; expanded?: boolean; toggle?: () => void; children?: ReactNode;
 }) {
   const menu = useRowMenu();
   const name = row.project.name;
@@ -82,7 +82,7 @@ export function ProjectItem({ row, current, unread, replying, ready, open, move,
       <button type="button" className={`sidebar-item thread project-item ${current ? "on" : ""} ${unread ? "unread" : ""}`} aria-current={current ? "page" : undefined} disabled={!ready} onClick={() => { if (!menu.swallowClick()) open(); }}>
         <span className="sidebar-icon" aria-hidden="true"><Icon name="folder" size={14} /></span>
         <span className="sidebar-name">{name}</span>
-        {replying ? <Replying /> : null}
+        <Working says={doing} />
         {!expanded && unread ? <><span className="unread-dot" aria-hidden="true" /><span className="sr-only">(unread messages)</span></> : null}
       </button>
       <IconButton icon="more" size={16} className="thread-more" label={`Options for ${name}`} aria-haspopup="menu" aria-expanded={menu.at !== null} onClick={menu.openFrom} />
@@ -92,8 +92,8 @@ export function ProjectItem({ row, current, unread, replying, ready, open, move,
   </div>;
 }
 
-export function FolderItem({ character, folder, open, holdsCurrent, unread, replying, ready, rename, newProject, children }: {
-  character: string; folder: ProjectFolder; open: boolean; holdsCurrent: boolean; unread: boolean; replying: boolean; ready: boolean; rename: () => void; newProject: () => void; children: ReactNode;
+export function FolderItem({ character, folder, open, holdsCurrent, unread, doing, ready, rename, newProject, children }: {
+  character: string; folder: ProjectFolder; open: boolean; holdsCurrent: boolean; unread: boolean; doing: Doing | undefined; ready: boolean; rename: () => void; newProject: () => void; children: ReactNode;
 }) {
   const menu = useRowMenu();
   const { busy, run } = useAction();
@@ -117,7 +117,7 @@ export function FolderItem({ character, folder, open, holdsCurrent, unread, repl
         <span className="sidebar-icon" aria-hidden="true"><Icon name={open ? "chevronDown" : "chevronRight"} size={14} /></span>
         <span className="sidebar-name">{folder.name}</span>
         {open ? null : <span className="sr-only">{`(${projectsIn(count)})`}</span>}
-        {!open && replying ? <Replying /> : null}
+        <Working says={open ? undefined : doing} />
         {!open && unread ? <><span className="unread-dot" aria-hidden="true" /><span className="sr-only">(unread messages)</span></> : null}
         {open ? null : <span className="sidebar-count" aria-hidden="true">{String(count)}</span>}
       </button>

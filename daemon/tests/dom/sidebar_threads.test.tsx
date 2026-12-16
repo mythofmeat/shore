@@ -105,7 +105,7 @@ test("a project's arrow folds its threads away even while one of them is open, m
 test("a reply being written anywhere spins on its thread, or on the nearest row that can be seen: its project when that is folded or the thread is hidden, its folder when that is shut, and Activity for any wake", async () => {
   const { collapsedProjects, openFolders } = app.state();
   app.restores.push(() => { collapsedProjects.set("ada", "cyrodiil", false); openFolders.set("ada", "rp", false); });
-  const work = (id: string | null, kind: "message" | "wake" = "message", character = "ada") => ({ kind, character, thread: id, started_at: daysAgo(0), running_secs: 0 });
+  const work = (id: string | null, kind: "message" | "wake" | "compaction" = "message", character = "ada") => ({ kind, character, thread: id, started_at: daysAgo(0), running_secs: 0 });
   const threads = [HOME, thread("road", { project: "cyrodiil" }), thread("lamp", { project: "cyrodiil", quiet: true }), thread("loose")];
   const view = await sidebar({ threads, projects: [project("cyrodiil", "Cyrodiil", { folder: "rp" }), project("homepage", "Homepage")] });
   const spinning = () => [...view.host.querySelectorAll(".sidebar-item:has(.spinner) .sidebar-name")].map((name) => name.textContent);
@@ -126,13 +126,30 @@ test("a reply being written anywhere spins on its thread, or on the nearest row 
   expect(spinning(), "another character's thread of the same name is not this one").toEqual([]);
 });
 
-test("the character menu says which characters are replying, beside their unread count", async () => {
+test("a thread being compacted spins as one being replied in does, and says which, with a reply named first where both are under one row", async () => {
+  const { collapsedProjects } = app.state();
+  app.restores.push(() => { collapsedProjects.set("ada", "cyrodiil", false); });
+  const work = (id: string, kind: "message" | "compaction") => ({ kind, character: "ada", thread: id, started_at: daysAgo(0), running_secs: 0 });
+  const view = await sidebar({ threads: [HOME, thread("road", { project: "cyrodiil" }), thread("lamp", { project: "cyrodiil" })], projects: [project("cyrodiil", "Cyrodiil")], running: [work("road", "compaction")] });
+  const says = () => [...view.host.querySelectorAll(".sidebar-item:has(.spinner)")].map((item) => [item.querySelector(".sidebar-name")?.textContent, item.querySelector(".sidebar-replying .sr-only")?.textContent, item.querySelector(".sidebar-replying")?.getAttribute("title")]);
+  expect(says()).toEqual([["road", "(compacting)", "Compacting"]]);
+  await view.rerender({ running: [work("road", "message"), work("road", "compaction")] });
+  expect(says()).toEqual([["road", "(replying)", "Replying"]]);
+  await acting(() => { collapsedProjects.set("ada", "cyrodiil", true); });
+  await view.rerender({ running: [work("road", "compaction")] });
+  expect(says()).toEqual([["Cyrodiil", "(compacting)", "Compacting"]]);
+  await view.rerender({ running: [work("road", "compaction"), work("lamp", "message")] });
+  expect(says()).toEqual([["Cyrodiil", "(replying)", "Replying"]]);
+});
+
+test("the character menu says which characters are replying or compacting, beside their unread count", async () => {
   const characters = ["ada", "bo", "cy"].map((name) => ({ name })) as ChromeSnapshot["characters"];
-  const running = ["ada", "bo"].map((character) => ({ kind: "message" as const, character, thread: "main", started_at: daysAgo(0), running_secs: 0 }));
+  const work = (character: string, kind: "message" | "compaction", id = "main") => ({ kind, character, thread: id, started_at: daysAgo(0), running_secs: 0 });
+  const running = [work("ada", "compaction"), work("bo", "compaction", "side"), work("bo", "message")];
   const view = await sidebar({ characters, running, allThreads: [{ character: "bo", threads: [thread("main", { unread: 2 })] }, { character: "cy", threads: [thread("main", { unread: 1 })] }] });
   await click(view.host.querySelector(".sidebar-character"));
   const details = [...view.host.querySelectorAll("[role=menu][aria-label='Characters'] [role=menuitem]")].map((item) => [item.querySelector(".menu-label")?.textContent, item.querySelector(".menu-detail")?.textContent ?? null]);
-  expect(Object.fromEntries(details.slice(0, 3))).toEqual({ ada: "replying", bo: "2 unread · replying", cy: "1 unread" });
+  expect(Object.fromEntries(details.slice(0, 3))).toEqual({ ada: "compacting", bo: "2 unread · replying", cy: "1 unread" });
 });
 
 test("with nothing but home the list says there are no projects, and with nothing at all no other threads", async () => {

@@ -72,6 +72,7 @@ ${PROMPT_LIST_TOML}`);
 const PICTURE = (await sizedImage(48, 32)).toString("base64");
 let generation = 0;
 const answered = new Set<string>();
+const handoverWanted = Promise.withResolvers<void>();
 const provider: SidecarProvider = {
   async *stream(request, signal) {
     generation += 1;
@@ -174,8 +175,10 @@ const provider: SidecarProvider = {
       await new Promise<void>((resolve) => { if (signal?.aborted) resolve(); else signal?.addEventListener("abort", () => resolve(), { once: true }); });
       return;
     }
+    if (question.includes("finish the handover")) handoverWanted.resolve();
     if (request.context?.call_type === "compaction") {
       const focus = /asked this handover to focus on: (.*)/.exec(question)?.[1];
+      if (focus?.includes("wait to be told") === true) await handoverWanted.promise;
       const text = `<label>The lamp was lit</label>\n<handover>\nThey lit **the lamp**.${focus === undefined ? "" : ` Above all: ${focus}`}\n</handover>`;
       yield { type: "text", text };
       yield { type: "done", content: text, finish_reason: "end_turn", usage: { input_tokens: 4, output_tokens: 2, cache_read_tokens: 0, cache_creation_tokens: 0 }, timing: { total_ms: 1, time_to_first_token_ms: 1 } };

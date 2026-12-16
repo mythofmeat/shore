@@ -181,7 +181,7 @@ export function ActivityPage({ frame }: { frame: Frame }) {
   const ready = state.status === "ready";
   const character = state.character ?? "The character";
   const reminders = state.reminders;
-  const running = runningIn(state.running, state.character);
+  const running = runningIn(state.running.filter((work) => work.kind === "wake"), state.character);
   const trying = new Set(reminders.map((reminder) => reminder.wake_failed?.thread));
   const wakes = recentWakes(state.threads, now).filter((thread) => !trying.has(thread.id));
   return <Page frame={frame} label="Activity" crumbs={[{ label: "Activity" }]}>

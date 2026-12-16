@@ -101,6 +101,21 @@ test("with nothing typed the threads come first: the one visited before this one
   expect([...view.host.querySelectorAll("[role=option] .sidebar-unread [aria-hidden]")].map((badge) => badge.textContent)).toEqual(["1"]);
 });
 
+test("a thread being replied in or compacted says so beside its name, listed or searched for, whichever character it is of", async () => {
+  const work = (kind: "message" | "wake" | "compaction", character: string, thread: string) => ({ kind, character, thread, started_at: "2026-11-09T00:00:00Z", running_secs: 0 });
+  const allThreads = [{ character: "ada", threads: [HOME, lamp("a"), lamp("b")] }, { character: "bo", threads: [{ ...lamp("x"), id: "shelf" }, { ...lamp("a"), last_active: "2026-11-20T00:00:00Z" }] }];
+  const state = await chrome({ threads: [HOME, lamp("a"), lamp("b")], allThreads });
+  const view = await palette(state);
+  const says = () => [...view.host.querySelectorAll("[role=option]:has(.spinner)")].map((item) => [item.querySelector(".palette-label")?.textContent, item.querySelector(".palette-detail")?.textContent, item.querySelector(".sidebar-replying .sr-only")?.textContent]);
+  expect(says()).toEqual([]);
+  await view.rerender({ ...state, running: [work("message", "ada", "lamp-a"), work("compaction", "bo", "shelf"), work("message", "ada", "story")] });
+  expect(says().toSorted((a, b) => String(a[0]).localeCompare(String(b[0])))).toEqual([["lamp-a", "ada", "(replying)"], ["shelf", "bo", "(compacting)"]]);
+  await view.search("story");
+  expect(says(), "the open thread, which is only found by searching").toEqual([["story", "ada · current", "(replying)"]]);
+  await view.rerender({ ...state, running: [] });
+  expect(says()).toEqual([]);
+});
+
 test("Enter on the switcher as it opens goes back to the thread visited before this one", async () => {
   app.answer((request) => request["name"] === "switch_thread" ? { character: "ada", thread: "lamp-b", changed: true } : undefined);
   const { noteVisit } = await import("../../src/browser/app/recent.ts");

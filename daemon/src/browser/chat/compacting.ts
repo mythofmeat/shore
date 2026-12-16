@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import type { RunningWork } from "../../protocol/operations.ts";
 
 interface Scope { character: string | null; thread: string | null }
 
@@ -28,7 +29,8 @@ export async function whileCompacting<T>(scope: Scope, work: () => Promise<T>): 
   }
 }
 
-export function useCompacting(scope: Scope): boolean {
-  const key = keyOf(scope);
-  return useSyncExternalStore(subscribeCompacting, () => running.has(key));
+export function useCompacting({ character, thread, running: work }: Scope & { running: readonly RunningWork[] }): boolean {
+  const key = keyOf({ character, thread });
+  const asked = useSyncExternalStore(subscribeCompacting, () => running.has(key));
+  return asked || work.some((item) => item.kind === "compaction" && item.character === character && item.thread === thread);
 }

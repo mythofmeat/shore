@@ -3,7 +3,7 @@ import { shoreLog } from "../log.ts";
 
 import type { LoadedConfig } from "../config/loader.ts";
 import { writeHandover, type HandoverDeps } from "../memory/compaction/handover.ts";
-import { runCompactionPass } from "../memory/compaction/run.ts";
+import { runCompactionPass, type CompactionRunDeps } from "../memory/compaction/run.ts";
 import type { SegmentLabelDeps } from "../memory/compaction/label.ts";
 import { CompactionError, type CompactionOutcome } from "../memory/compaction/types.ts";
 import { CommandError, invalidRequest, providerError } from "./errors.ts";
@@ -21,6 +21,7 @@ export interface CompactContext {
   label?: SegmentLabelDeps["generate"];
   signal?: AbortSignal | undefined;
   repoint?: (character: string, config: LoadedConfig, thread: string) => Promise<void>;
+  underWay?: CompactionRunDeps["underWay"];
 }
 
 export async function compact(
@@ -39,6 +40,7 @@ export async function compact(
       config: ctx.config,
       handover: async (config, ask) => await writeHandover(config, ctx.handover, ask),
       afterArchive: async (thread) => { await ctx.repoint?.(character, ctx.config, thread); },
+      ...(ctx.underWay === undefined ? {} : { underWay: ctx.underWay }),
     },
     {
       dryRun,

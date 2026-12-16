@@ -314,8 +314,8 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   halt: register("halt", { category: "Application", scope: "global", prerequisites: [], effects: ["runtime_write"], confirmation: "none", label: "Halt or resume daemon", fields: {
     on: { label: "Halted", hint: "When true, aborts in-flight model calls and pauses new calls and reminders until false; omit to check status" },
   }, policies: [{ condition: { kind: "absent", field: "on" }, effects: ["read"], confirmation: "none" }] }, (context, args) => haltCommand(context.deps.halt, args, context.deps.now?.())),
-  running: register("running", { ...diagnosticPresentation, scope: "global", label: "List running replies", fields: {} }, ({ deps }) => {
-    if (deps.running === undefined) throw internalError("running replies are not tracked by this daemon");
+  running: register("running", { ...diagnosticPresentation, scope: "global", label: "List running work", fields: {} }, ({ deps }) => {
+    if (deps.running === undefined) throw internalError("running work is not tracked by this daemon");
     return { work: deps.running().work };
   }),
   keepalive_ping_now: register("keepalive_ping_now", { ...diagnosticPresentation, prerequisites: ["keepalive"], label: "Send cache keepalive ping", effects: ["runtime_write", "provider_call"], fields: {} },

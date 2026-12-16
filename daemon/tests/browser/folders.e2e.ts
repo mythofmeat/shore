@@ -217,3 +217,54 @@ test("a reply shows in another browser's sidebar while it is being written: on i
   await elsewhere.close();
   await finish();
 });
+
+test("a thread being compacted shows it in another browser, in the sidebar, the palette and the thread itself, until the handover is written", async ({ page, browser, baseURL }) => {
+  test.setTimeout(90_000);
+  const finish = await watchPage(page);
+  await signIn(page);
+  await createCharacter(page, "wren");
+  await page.getByLabel("Message", { exact: true }).fill("light the lamp");
+  await page.getByLabel("Message", { exact: true }).press("Enter");
+  await expect(page.locator("article.message.assistant")).toHaveCount(1);
+
+  const elsewhere = await browser.newContext({ baseURL: baseURL ?? "", viewport: { width: 1280, height: 860 } });
+  const other = await elsewhere.newPage();
+  await signIn(other, "/workspace/wren/main");
+  const mark = other.locator(".sidebar-list .thread-row .sidebar-replying");
+  await expect(other.locator(".sidebar-list .thread-row")).toHaveCount(1);
+  await expect(mark).toHaveCount(0);
+  await page.getByRole("button", { name: "Thread options" }).click();
+  await page.getByRole("menuitem", { name: "Compact…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Compact thread" });
+  await dialog.getByLabel("Focus").fill("wait to be told");
+  await dialog.getByLabel("Turns to keep").fill("0");
+  await dialog.getByRole("button", { name: "Compact", exact: true }).click();
+  await expect(mark).toHaveText("(compacting)");
+  const banner = other.getByText("Compacting thread: wren is writing the handover.");
+  await expect(banner).toBeVisible();
+  await other.reload();
+  await expect(mark, "a page opened while it is being compacted asks what is running").toHaveText("(compacting)");
+  await expect(banner).toBeVisible();
+
+  await page.getByRole("button", { name: "New thread", exact: true }).click();
+  await page.getByLabel("Message", { exact: true }).fill("hold this request");
+  await page.getByLabel("Message", { exact: true }).press("Enter");
+  await expect(mark).toHaveCount(2);
+  await other.keyboard.press("ControlOrMeta+k");
+  const palette = other.getByRole("dialog", { name: "Command palette" });
+  await expect(palette.locator(".palette-item .sidebar-replying"), "the new thread; the open one is found by searching").toHaveText(["(replying)"]);
+  await palette.getByLabel("Search commands").fill("main");
+  await expect(palette.locator(".palette-item").filter({ hasText: "current" }).locator(".sidebar-replying")).toHaveText("(compacting)");
+  await other.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: /^Stop/ }).click();
+  await expect(mark).toHaveText(["(compacting)"]);
+  await page.getByLabel("Message", { exact: true }).fill("finish the handover");
+  await page.getByLabel("Message", { exact: true }).press("Enter");
+  await expect(mark).toHaveCount(0);
+  await expect(banner).toBeHidden();
+  await expect(other.locator(".handover-card"), "the other browser is left on the compacted thread, not the old one").toHaveCount(1);
+  await expect(other.locator("article.message")).toHaveCount(0);
+  await elsewhere.close();
+  await finish();
+});

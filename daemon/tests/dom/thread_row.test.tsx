@@ -10,13 +10,13 @@ const present = (found: Element | null | undefined): boolean => found !== null &
 const HOME: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", current: true };
 const SIDE: ThreadView = { id: "side", created_at: "2026-11-02T00:00:00Z", current: false };
 
-interface Shown { thread?: ThreadView; current?: boolean; unread?: number; drafted?: boolean; replying?: boolean; opening?: boolean; ready?: boolean }
+interface Shown { thread?: ThreadView; current?: boolean; unread?: number; drafted?: boolean; doing?: "replying" | "compacting"; opening?: boolean; ready?: boolean }
 
 async function row(shown: Shown = {}) {
   const { ThreadRow } = await import("../../src/browser/sidebar/ThreadRow.tsx");
   const selected: number[] = [];
   const thread = shown.thread ?? SIDE;
-  const view = await mount(<ThreadRow thread={thread} label={thread.label ?? thread.id} current={shown.current ?? false} unread={shown.unread ?? 0} drafted={shown.drafted ?? false} replying={shown.replying ?? false} opening={shown.opening ?? false}
+  const view = await mount(<ThreadRow thread={thread} label={thread.label ?? thread.id} current={shown.current ?? false} unread={shown.unread ?? 0} drafted={shown.drafted ?? false} doing={shown.doing} opening={shown.opening ?? false}
     ready={shown.ready ?? true} select={() => selected.push(1)} />);
   const box = () => view.host.querySelector(".thread-row");
   const item = () => view.host.querySelector<HTMLElement>(".sidebar-item");
@@ -52,7 +52,7 @@ test("a row shows unread messages, an unsent message, and a reply or an opening 
   const many = await row({ unread: 12 });
   expect(many.item()?.querySelector(":scope > .sr-only")?.textContent).toBe("(12 unread messages)");
   await many.unmount();
-  const replying = await row({ replying: true });
+  const replying = await row({ doing: "replying" });
   expect(replying.item()?.querySelector(".sidebar-replying .sr-only")?.textContent).toBe("(replying)");
   await replying.unmount();
   const opening = await row({ opening: true });

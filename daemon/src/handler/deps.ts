@@ -318,9 +318,7 @@ export function buildMessageHandlerDeps(a: HandlerAssembly): MessageHandlerDeps 
         : await a.runtime.snapshotGate.withActivity(run);
     },
     runGeneration: runGenerationInForeground,
-    generationsChanged: () => {
-      if (a.running !== undefined) a.emitEvent?.({ type: "running_changed", work: a.running().work });
-    },
+    ...(a.runningChanged === undefined ? {} : { generationsChanged: a.runningChanged }),
     ...(a.log === undefined ? {} : { log: a.log }),
   };
 }
@@ -372,6 +370,8 @@ export interface CommandAssembly {
   providers: Partial<Record<SidecarRequest["sdk"], SidecarProvider>>;
   env?: NodeJS.ProcessEnv | undefined;
   running?: () => RunningStatusReport;
+  runningChanged?: () => void;
+  compacting?: (character: string, thread: string) => () => void;
   emitEvent?: (message: ServerMessage) => void;
   transfers?: ArchiveSpool;
 }
@@ -626,6 +626,7 @@ function commandDeps(a: CommandAssembly): CommandDeps {
         ...(a.env === undefined ? {} : { env: a.env }),
       }, { foreground: true }),
       repoint: async (character, config, thread) => { await repointAfterCompaction(a, character, config, thread); },
+      ...(a.compacting === undefined ? {} : { underWay: a.compacting }),
     },
     keepalive: {
       keepalive: runtime.keepalive,

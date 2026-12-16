@@ -58,7 +58,7 @@ const ROOM_NOTES = {
 } as const;
 
 export function CompactBanner({ state, use }: { state: ChromeSnapshot; use: ThreadContextUse | undefined }) {
-  const compacting = useCompacting({ character: state.character, thread: state.thread });
+  const compacting = useCompacting(state);
   const busy = useConversationActive({ character: state.character, thread: state.thread });
   if (compacting) return <div className="banner" role="status"><Spinner label="Compacting" />Compacting thread: {state.character} is writing the handover.</div>;
   if (use === undefined || use.room === "enough") return null;

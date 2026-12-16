@@ -31,7 +31,7 @@ import { localRfc3339 } from "../util/time.ts";
 import { startAutoDiscovery } from "./auto_discovery.ts";
 import { acquireDataDirectoryLease } from "./data_directory_lease.ts";
 import { startConfigWatcher } from "./hot_reload.ts";
-import { describeWork, runningReport, type ShutdownWindowState } from "./running.ts";
+import { describeWork, RunningCompactions, runningReport, type ShutdownWindowState } from "./running.ts";
 import { parseArgs, resolveStartup, StartupError } from "./startup.ts";
 import { OutdatedDatabaseError } from "../storage/database.ts";
 import { findSentPicture } from "../storage/sent_pictures.ts";
@@ -253,8 +253,11 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     let shutdownWindow: ShutdownWindowState | undefined;
     const running = () => runningReport({
       generations: () => handler?.activeGenerations() ?? [],
+      compactions: () => compactions.list(),
       shutdown: () => shutdownWindow,
     });
+    const runningChanged = () => broadcast({ type: "running_changed", work: running().work });
+    const compactions = new RunningCompactions(runningChanged);
 
     const assembly = {
       runtime,
@@ -267,6 +270,8 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
       diagnostics,
       env,
       running,
+      runningChanged,
+      compacting: (character: string, thread: string) => compactions.begin(character, thread),
       transfers,
       ...(log === undefined ? {} : { log }),
     };

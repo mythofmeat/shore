@@ -27,6 +27,7 @@ export interface CompactionRunDeps {
   now?: () => string;
   newId?: () => string;
   afterArchive?: (thread: string) => Promise<void>;
+  underWay?: (character: string, thread: string) => () => void;
 }
 
 export interface CompactionRunOptions {
@@ -90,6 +91,7 @@ export async function runCompactionPass(
   const thread = options.thread ?? MAIN_THREAD;
   const alone = tryBeginCompaction(dataDir, character, thread);
   if (alone === undefined) throw CompactionError.busy(thread);
+  let ended: (() => void) | undefined;
   try {
     const loaded = await underThread(deps, character, thread, async () => await loadForCompaction(dataDir, character, thread));
     const effective = effectiveConfig(character, deps.config);
@@ -99,6 +101,7 @@ export async function runCompactionPass(
     const retained = countTurns(plan.conversation.slice(plan.splitAt));
     if (options.dryRun === true) return outcomeOf(character, plan, retained);
 
+    ended = deps.underWay?.(character, thread);
     const handover = await withLogFields({ character, thread }, async () => await deps.handover(effective, {
       character,
       thread,
@@ -123,6 +126,7 @@ export async function runCompactionPass(
     }
   } finally {
     alone.release();
+    ended?.();
   }
 }
 

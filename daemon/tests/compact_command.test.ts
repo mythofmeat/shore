@@ -135,6 +135,29 @@ describe("compacting from a command", () => {
     expect(asked.map(([text, stop]) => [/focus on: ([^\\]*)/.exec(text)?.[1], stop === signal])).toEqual([["the oil", true], [undefined, false], [undefined, false]]);
   });
 
+  test("is under way from when the handover is asked for until the pass ends, however it ends, and never for a preview or a refusal", async () => {
+    const w = await world({ main: TALK, side: TALK, empty: [] });
+    const steps: string[] = [];
+    const underWay = (character: string, thread: string) => {
+      steps.push(`${character}/${thread} began`);
+      return () => {
+        const free = tryBeginCompaction(w.data, character, thread);
+        free?.release();
+        steps.push(`${character}/${thread} ended, ${free === undefined ? "still held" : "free"}`);
+      };
+    };
+    const tracked = (generate?: HandoverDeps["generate"]) => ({ ...command(w.config, generate), underWay });
+    await compact(engine("main"), tracked(), { keep_turns: 1, dry_run: true });
+    await rejectionOf(compact(engine("main"), tracked(), { keep_turns: 9 }));
+    await rejectionOf(compact(engine("empty"), tracked(), {}));
+    expect(steps).toEqual([]);
+    await rejectionOf(compact(engine("main"), tracked(() => { steps.push("asked"); return Promise.reject(new Error("overloaded")); }), {}));
+    expect(steps.splice(0)).toEqual(["ada/main began", "asked", "ada/main ended, free"]);
+    await compact(engine("side"), tracked(), {});
+    expect(steps, "a thread with too little to keep is tried again with nothing kept, and only the try that asks counts").toEqual(["ada/side began", "ada/side ended, free"]);
+    expect(w.archived("side")).toBe(1);
+  });
+
   test("passes on a failure to write the archive as it is", async () => {
     const w = await world();
     const write = spyOn(conversations, "writeConversation").mockImplementation(() => {

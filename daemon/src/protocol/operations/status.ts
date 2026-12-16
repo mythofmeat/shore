@@ -3,7 +3,7 @@ import { Enum, F64, I64, Nullable, Omittable, Ref, U32, U64, Usize } from "../sc
 import { TokenCounts } from "../types.ts";
 import { ReminderView } from "./projects.ts";
 
-export const RunningWorkKind = Enum(["message", "wake"]);
+export const RunningWorkKind = Enum(["message", "wake", "compaction"]);
 export type RunningWorkKind = Static<typeof RunningWorkKind>;
 
 export const RunningWork = Type.Object({

@@ -123,6 +123,23 @@ test("a nearly full thread asks to be compacted, a full one says no message goes
   removeEventListener(CONVERSATION_DIALOG_EVENT, hear);
 });
 
+test("a compaction asked for anywhere else shows its banner too, and holds back another, but only in the thread it is in", async () => {
+  const { CompactBanner } = await import("../../src/browser/chat/context_use.tsx");
+  const { ConversationDialogs } = await import("../../src/browser/chat/dialogs.tsx");
+  const work = (kind: "compaction" | "message", character: string, thread: string) => ({ kind, character, thread, started_at: "2026-12-03T14:02:00Z", running_secs: 0 });
+  const view = await mount(<CompactBanner state={await chrome({ running: [work("compaction", "ada", "story")] })} use={undefined} />);
+  expect(view.host.textContent).toBe("Compacting thread: ada is writing the handover.");
+  for (const other of [work("message", "ada", "story"), work("compaction", "ada", "side"), work("compaction", "bo", "story")]) {
+    await view.update(<CompactBanner state={await chrome({ running: [other] })} use={undefined} />);
+    expect(view.host.textContent).toBe("");
+  }
+  const dialog = await mount(<ConversationDialogs dialog="compact" state={await chrome({ running: [work("compaction", "ada", "story")] })} close={() => {}} />);
+  const compact = () => [...dialog.host.querySelectorAll<HTMLButtonElement>("button")].find((each) => each.textContent === "Compact")?.disabled;
+  expect(compact()).toBe(true);
+  await dialog.update(<ConversationDialogs dialog="compact" state={await chrome()} close={() => {}} />);
+  expect(compact()).toBe(false);
+});
+
 test("while a thread is being compacted its banner says who is writing, only in that thread, and goes when the work ends, however it ends", async () => {
   const { CompactBanner } = await import("../../src/browser/chat/context_use.tsx");
   const { subscribeCompacting, whileCompacting } = await import("../../src/browser/chat/compacting.ts");

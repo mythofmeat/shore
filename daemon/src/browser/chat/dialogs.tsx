@@ -76,7 +76,7 @@ export function ConversationDialogs({ dialog, state, close }: { dialog: Conversa
   const replying = useConversationActive({ character: state.character, thread: state.thread });
   const [text, setText] = useState("");
   const [turns, setTurns] = useState("");
-  const compacting = useCompacting({ character: state.character, thread: state.thread });
+  const compacting = useCompacting(state);
   const label = thread === undefined ? state.thread ?? "" : threadLabel(thread);
   switch (dialog) {
     case "compact": return <Form title="Compact thread" close={close} busy={busy} error={error} action="Compact" disabled={replying || compacting || state.status !== "ready"} submit={() => {

@@ -59,8 +59,21 @@ function loose(thread: ThreadView, open: string | null): boolean {
   return live(thread) && thread.pinned === undefined && thread.project === undefined && heard(thread, open);
 }
 
-export function runningIn(work: readonly RunningWork[], character: string | null): ReadonlySet<string> {
-  return new Set(work.filter((item) => item.character === character).map((item) => item.thread ?? "main"));
+export type Doing = "replying" | "compacting";
+
+export function foremost(doing: readonly (Doing | undefined)[]): Doing | undefined {
+  return doing.includes("replying") ? "replying" : doing.find((each) => each !== undefined);
+}
+
+export function runningIn(work: readonly RunningWork[], character: string | null): ReadonlyMap<string, Doing> {
+  const running = new Map<string, Doing>();
+  for (const item of work) {
+    if (item.character !== character) continue;
+    const thread = item.thread ?? "main";
+    const doing = foremost([running.get(thread), item.kind === "compaction" ? "compacting" : "replying"]);
+    if (doing !== undefined) running.set(thread, doing);
+  }
+  return running;
 }
 
 export function waitingOf(threads: readonly ThreadView[], open: string | null, focused: boolean): ThreadView[] {

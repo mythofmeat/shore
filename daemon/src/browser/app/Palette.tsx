@@ -3,8 +3,8 @@ import type { ChromeSnapshot } from "../workspace.ts";
 import { Dialog } from "../ui/controls.tsx";
 import { Icon, type IconName } from "../ui/icons.tsx";
 import { pinThread, unarchiveThread } from "../chat/actions.ts";
-import { readOnlyThread, threadLabel, threadsByCharacter } from "../sidebar/order.ts";
-import { UnreadBadge } from "../sidebar/ThreadRow.tsx";
+import { readOnlyThread, runningIn, threadLabel, threadsByCharacter, type Doing } from "../sidebar/order.ts";
+import { UnreadBadge, Working } from "../sidebar/ThreadRow.tsx";
 import { previousVisit, recentThreads, switcherThreads, type SwitcherThread } from "./recent.ts";
 import { openConversationDialog, openEffortMenu, openThreadDialog, requestConfigSearch, type ThreadDialogKind } from "./intents.ts";
 import { paletteMatches } from "./palette_search.ts";
@@ -13,7 +13,7 @@ import { ACTIONS, chordParts, chordText, currentBindings, shortcutRows, type Glo
 import { enterSends, errorText, perform, streamReplies, conversation as chat, workspace } from "./state.ts";
 import { toasts } from "../ui/toast.tsx";
 
-interface Command { id: string; label: string; detail?: string; keywords?: string; yields?: boolean; keys?: string | undefined; unread?: number; icon: IconName; group: string; run: () => void }
+interface Command { id: string; label: string; detail?: string; keywords?: string; yields?: boolean; keys?: string | undefined; unread?: number; doing?: Doing | undefined; icon: IconName; group: string; run: () => void }
 
 const RECENT = 6;
 const MOST = 60;
@@ -83,7 +83,7 @@ export function Palette({ state, close, act, newProject, newCharacter, openChara
     const readOnly = readOnlyThread(openThread);
     const previous = previousVisit(state.character, current);
     const threadCommand = ({ character, thread }: SwitcherThread, note?: string): Command => ({
-      id: `thread:${JSON.stringify([character, thread.id])}`, label: threadLabel(thread), detail: note === undefined ? character : `${character} · ${note}`, keywords: `${thread.id} open thread`, yields: true, unread: thread.unread ?? 0,
+      id: `thread:${JSON.stringify([character, thread.id])}`, label: threadLabel(thread), detail: note === undefined ? character : `${character} · ${note}`, keywords: `${thread.id} open thread`, yields: true, unread: thread.unread ?? 0, doing: runningIn(state.running, character).get(thread.id),
       icon: readOnlyThread(thread) ? "archive" : "chat", group: "Recent threads", run: run(() => { navigate({ view: "chat" }); perform(() => workspace.openThreadIn(character, thread.id)); }),
     });
     const listed = ({ character, thread }: SwitcherThread) => threadCommand({ character, thread }, readOnlyThread(thread) ? "archived" : undefined);
@@ -134,7 +134,7 @@ export function Palette({ state, close, act, newProject, newCharacter, openChara
     }));
     const commands = [...conversation, ...pages, ...moves, ...characters, ...settings];
     return { browsed: [...recentThreads(others, previous, RECENT).map(listed), ...commands], searched: [...commands, ...others.map(listed), ...here, ...shortcuts] };
-  }, [state.characters, state.threads, state.allThreads, state.character, state.thread, state.projects, close, act, newProject, newCharacter, openCharacters]);
+  }, [state.characters, state.threads, state.allThreads, state.character, state.thread, state.projects, state.running, close, act, newProject, newCharacter, openCharacters]);
   const visible = searching ? [...matching(searched, query), ...matching(settingsKeys, query)].slice(0, MOST) : browsed;
   const groups = searching ? [["Results", rowsOf(visible)] as const] : [...Map.groupBy(rowsOf(visible), ({ command }) => command.group)];
   const current = Math.min(active, Math.max(visible.length - 1, 0));
@@ -151,7 +151,7 @@ export function Palette({ state, close, act, newProject, newCharacter, openChara
       {visible.length === 0 ? <p className="picker-empty">{seeking ? "Searching settings…" : "No matching commands."}</p> : groups.map(([name, rows]) => <div key={name} role="group" aria-label={name}>
         {groups.length === 1 ? null : <div className="palette-heading" aria-hidden="true">{name}</div>}
         {rows.map(({ command, index }) => <button key={command.id} type="button" role="option" data-index={index} aria-selected={index === current} className={`palette-item ${index === current ? "on" : ""}`} onMouseMove={() => setActive(index)} onClick={command.run}>
-          <Icon name={command.icon} size={16} /><span className="palette-label">{command.label}</span>{command.unread !== undefined && command.unread > 0 ? <UnreadBadge count={command.unread} /> : null}<span className="palette-detail">{command.detail ?? (searching ? command.group : "")}</span>
+          <Icon name={command.icon} size={16} /><span className="palette-label">{command.label}</span><Working says={command.doing} />{command.unread !== undefined && command.unread > 0 ? <UnreadBadge count={command.unread} /> : null}<span className="palette-detail">{command.detail ?? (searching ? command.group : "")}</span>
           {command.keys === undefined ? null : <kbd>{chordParts(command.keys).join(" ")}</kbd>}
         </button>)}
       </div>)}

@@ -3,6 +3,7 @@ import { openThreadDialog } from "../app/intents.ts";
 import { pinThread, unarchiveThread } from "../chat/actions.ts";
 import { IconButton, PointMenu, type MenuItem } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
+import type { Doing } from "./order.ts";
 import { useRowMenu } from "./row_menu.ts";
 
 export function threadMenuItems(thread: ThreadView, ready: boolean): MenuItem[] {
@@ -28,8 +29,9 @@ export function UnreadBadge({ count }: { count: number }) {
   </span>;
 }
 
-export function Replying({ says = "(replying)" }: { says?: string }) {
-  return <span className="sidebar-replying"><span className="spinner" aria-hidden="true" /><span className="sr-only">{says}</span></span>;
+export function Working({ says }: { says: string | undefined }) {
+  if (says === undefined) return null;
+  return <span className="sidebar-replying" title={`${says.charAt(0).toUpperCase()}${says.slice(1)}`}><span className="spinner" aria-hidden="true" /><span className="sr-only">{`(${says})`}</span></span>;
 }
 
 const lastMessage = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -39,8 +41,8 @@ function rowTitle(thread: ThreadView, label: string): string {
   return [label, when].join("\n");
 }
 
-export function ThreadRow({ thread, label, current, unread, drafted, replying, opening, ready, select }: {
-  thread: ThreadView; label: string; current: boolean; unread: number; drafted: boolean; replying: boolean; opening: boolean; ready: boolean; select: () => void;
+export function ThreadRow({ thread, label, current, unread, drafted, doing, opening, ready, select }: {
+  thread: ThreadView; label: string; current: boolean; unread: number; drafted: boolean; doing: Doing | undefined; opening: boolean; ready: boolean; select: () => void;
 }) {
   const menu = useRowMenu();
   const open = () => { if (ready && !menu.swallowClick()) select(); };
@@ -51,7 +53,7 @@ export function ThreadRow({ thread, label, current, unread, drafted, replying, o
       {thread.pinned === undefined ? null : <span className="sidebar-icon" aria-hidden="true"><Icon name="pin" size={14} /></span>}
       <span className="sidebar-name">{label}</span>
       {drafted ? <span className="sidebar-draft" title="Unsent draft in this tab"><Icon name="edit" size={12} /><span className="sr-only">(unsent message)</span></span> : null}
-      {replying || opening ? <Replying says={opening ? "(opening)" : "(replying)"} /> : null}
+      <Working says={opening ? "opening" : doing} />
       {unread > 0 ? <><span className="unread-dot" aria-hidden="true" /><span className="sr-only">{unreadSays(unread)}</span></> : null}
     </div>
     <IconButton icon="more" size={16} className="thread-more" label={`Options for ${label}`} aria-haspopup="menu" aria-expanded={menu.at !== null} onClick={menu.openFrom} />

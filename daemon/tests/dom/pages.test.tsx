@@ -460,6 +460,9 @@ describe("the activity page", () => {
     const underway = await render("activity", { threads: [thread("two", { wake: wake(newest), quiet: true })], running: [{ kind: "wake", character: "ada", thread: "two", started_at: newest, running_secs: 1 }] });
     expect(underway.rows("Wakes").map((row) => row.querySelector(".pill")?.textContent), "a wake still running isn't called quiet yet").toEqual(["Running"]);
     await underway.unmount();
+    const later = await render("activity", { threads: [thread("two", { wake: wake(newest) })], running: [{ kind: "compaction", character: "ada", thread: "two", started_at: newest, running_secs: 1 }, { kind: "message", character: "ada", thread: "two", started_at: newest, running_secs: 1 }] });
+    expect(later.rows("Wakes").map((row) => row.querySelector(".pill")?.textContent), "a reply or a compaction in the thread later isn't the wake running").toEqual(["Sent message"]);
+    await later.unmount();
     expect(view.text(".pg-empty")).toEqual(["No reminders scheduled."]);
     const since = app.socket().sent.length;
     await click(button(rows[1] ?? document, "Open"));

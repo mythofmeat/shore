@@ -8,7 +8,7 @@ import { PinsField, threadPinList } from "../chat/thread_prompt.tsx";
 import { useAction } from "../settings/shared.tsx";
 import { FolderField } from "../sidebar/folders.tsx";
 import { folderNames, projectThreads, runningIn, threadLabel } from "../sidebar/order.ts";
-import { Replying } from "../sidebar/ThreadRow.tsx";
+import { Working } from "../sidebar/ThreadRow.tsx";
 import { useNow } from "../sidebar/row_time.ts";
 import { Icon } from "../ui/icons.tsx";
 import { ReminderRow } from "./ActivityPage.tsx";
@@ -95,7 +95,7 @@ export function ProjectPage({ frame, id }: { frame: Frame; id: string }) {
             {threads.map((thread) => <li key={thread.id}><button type="button" className="pg-row" onClick={() => openThreadNamed(thread.id)}>
               <Icon name="chat" size={16} /><span className="pg-row-name">{threadLabel(thread)}</span>
               <span className="pg-row-meta">{thread.last_active === undefined ? "No messages yet" : shortDay(thread.last_active, now)}{thread.turns === undefined ? "" : ` · ${String(thread.turns)} ${thread.turns === 1 ? "turn" : "turns"}`}</span>
-              {running.has(thread.id) ? <Replying /> : null}
+              <Working says={running.get(thread.id)} />
               {(thread.unread ?? 0) > 0 ? <><span className="unread-dot" aria-hidden="true" /><span className="sr-only">(unread)</span></> : null}
             </button></li>)}
           </ul>}

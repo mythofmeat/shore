@@ -1203,6 +1203,50 @@ describe("the web UI while a long reply runs", () => {
   });
 });
 
+test("a compaction is running work that every client hears of as it starts and ends, and status says so", async () => {
+  const written = Promise.withResolvers<void>();
+  const provider = {
+    async *stream(req: SidecarRequest) {
+      yield { type: "start", model: req.model };
+      const compacting = req.context?.call_type === "compaction";
+      if (compacting) await written.promise;
+      const content = compacting ? "<label>The lamp</label>\n<handover>\nThey lit the lamp.\n</handover>" : "lit";
+      yield { type: "text", text: content };
+      yield {
+        type: "done", content, finish_reason: "end_turn",
+        usage: { input_tokens: 4, output_tokens: 2, cache_read_tokens: 0, cache_creation_tokens: 0 },
+        timing: { total_ms: 1, time_to_first_token_ms: 1 },
+      };
+    },
+    generate: () => { throw new Error("this test never calls generate"); },
+  } as unknown as SidecarProvider;
+  const daemon = await start(await layout(MODEL_CONFIG), [], { anthropic: provider });
+  const writer = await Client.open(daemon, "ada", ["request-lifecycle"]);
+  const elsewhere = await Client.open(daemon, null);
+  const kinds = () => elsewhere.frames.filter((frame) => frame["type"] === "running_changed").map((frame) => (frame["work"] as { kind: string; thread: string }[]).map((item) => `${item.kind} ${item.thread}`));
+  try {
+    await writer.awaitFrame("history");
+    writer.send({ type: "message", rid: "hi", text: "light the lamp", stream: true, images: [] });
+    await writer.awaitFrame("request_finished");
+    await until(() => kinds().length === 2, "the reply starting and ending");
+    elsewhere.frames.length = 0;
+    writer.frames.length = 0;
+    writer.send({ type: "command", rid: "compact", name: "compact", args: { keep_turns: 0 } });
+    await until(() => kinds().length === 1, "the compaction starting");
+    expect(kinds()).toEqual([["compaction main"]]);
+    elsewhere.send({ type: "command", name: "running", args: {} });
+    expect(await elsewhere.awaitFrame("command_output")).toMatchObject({ data: { work: [{ kind: "compaction", character: "ada", thread: "main" }] } });
+    written.resolve();
+    expect(await writer.awaitFrame("request_finished")).toMatchObject({ rid: "compact", outcome: "completed" });
+    await until(() => kinds().length === 2, "the compaction ending");
+    expect(kinds()).toEqual([["compaction main"], []]);
+  } finally {
+    written.resolve();
+    writer.close();
+    elsewhere.close();
+  }
+});
+
 describe("stopping everything", () => {
   function cutOffFirst(calls: (AbortSignal | undefined)[]): SidecarProvider {
     return {

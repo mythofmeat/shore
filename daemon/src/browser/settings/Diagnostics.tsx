@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import type { ActivityStatusReport, CallLogResult, ErrorLogResult, HistoryIndexResult, StatusReport } from "../../protocol/operations.ts";
+import type { ActivityStatusReport, CallLogResult, ErrorLogResult, HistoryIndexResult, RunningWork, StatusReport } from "../../protocol/operations.ts";
 import type { WebRequestList } from "../../protocol/web.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { navigate } from "../app/route.ts";
@@ -87,7 +87,12 @@ export function seconds(ms: number): string {
   return `${String(Math.floor(ms / 60_000))} min ${String(Math.round((ms % 60_000) / 1000))} s`;
 }
 
-const DOING = { message: "Replying", wake: "Running wake" } as const;
+const DOING = { message: ["Replying", " in"], wake: ["Running wake", " in"], compaction: ["Compacting", ""] } as const;
+
+function doing({ kind, thread }: RunningWork): string {
+  const [what, where] = DOING[kind];
+  return thread === null ? what : `${what}${where} “${thread}”`;
+}
 
 function Now({ report }: { report: StatusReport }) {
   const work = report.running?.work.filter((item) => item.character === report.character) ?? [];
@@ -95,7 +100,7 @@ function Now({ report }: { report: StatusReport }) {
   const next = reminders[0];
   return <SettingsSection title="Current status">
     <div className="rows padded diagnosis">
-      {work.length === 0 ? <p>Idle (no active replies or wakes).</p> : work.map((item, index) => <p key={index}>{DOING[item.kind]}{item.thread === null ? "" : ` in “${item.thread}”`} for {seconds(item.running_secs * 1000)}, since {formatTime(item.started_at)}.</p>)}
+      {work.length === 0 ? <p>Idle (no active replies, wakes, or compactions).</p> : work.map((item, index) => <p key={index}>{doing(item)} for {seconds(item.running_secs * 1000)}, since {formatTime(item.started_at)}.</p>)}
       {report.running?.shutdown === null || report.running?.shutdown === undefined ? null : <p className="status-text wait">Daemon is shutting down. In-flight work has until {formatTime(report.running.shutdown.deadline)} to finish.</p>}
       {next === undefined ? <p>No reminders scheduled.</p>
         : <p>{reminders.length === 1 ? "1 reminder scheduled" : `${formatNumber(reminders.length)} reminders scheduled`}. Next at {formatTime(next.at)}: “{next.note}”</p>}

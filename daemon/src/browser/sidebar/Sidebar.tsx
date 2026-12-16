@@ -12,10 +12,10 @@ import { collapsedProjects, conversation, perform, useActiveRequests, useCollaps
 import { unsentConversations, watchUnsent } from "../drafts.ts";
 import { pinnedAmong, sidebarCharacters } from "./characters.ts";
 import { FolderDialogs, FolderItem, ProjectItem, type FolderDialogKind } from "./folders.tsx";
-import { folderNames, runningIn, shownUnread, threadLabel, threadSections, threadsByCharacter, totalUnread, type ProjectRow } from "./order.ts";
+import { folderNames, foremost, runningIn, shownUnread, threadLabel, threadSections, threadsByCharacter, totalUnread, type ProjectRow } from "./order.ts";
 import { useNow } from "./row_time.ts";
 import { useWindowFocused } from "../ui/hooks.ts";
-import { Replying, ThreadRow } from "./ThreadRow.tsx";
+import { ThreadRow, Working } from "./ThreadRow.tsx";
 import { Waiting } from "./Waiting.tsx";
 
 function useUnsentDrafts(): ReadonlySet<string> {
@@ -36,7 +36,7 @@ function ActivityNav({ waking, open }: { waking: boolean; open: () => void }) {
   const current = useRoute().view === "activity";
   return <nav className="sidebar-nav" aria-label="Sections">
     <button type="button" className={`sidebar-item sidebar-nav-item ${current ? "on" : ""}`} aria-current={current ? "page" : undefined} title="Autonomous wakes and scheduled reminders" onClick={open}>
-      <Icon name="activity" size={16} /><span className="sidebar-name">Activity</span>{waking ? <Replying says="(a wake is running)" /> : null}
+      <Icon name="activity" size={16} /><span className="sidebar-name">Activity</span><Working says={waking ? "a wake is running" : undefined} />
     </button>
   </nav>;
 }
@@ -55,27 +55,27 @@ function ThreadList({ state, shownThread, ready, select, openPage, newProject }:
   const sections = threadSections(state.threads, state.projects, shownThread, now);
   const unreadOf = (thread: ThreadView) => shownUnread(thread, state.thread, focused);
   const running = runningIn(state.running, state.character);
-  const replyingIn = (thread: ThreadView) => running.has(thread.id) || conversation.activeIn({ character: state.character, thread: thread.id });
-  const replyingUnder = (each: ProjectRow, shown: readonly ThreadView[]) => state.threads.some((thread) => thread.project === each.project.id && !shown.includes(thread) && replyingIn(thread));
-  const row = (thread: ThreadView) => <ThreadRow key={thread.id} thread={thread} label={threadLabel(thread)} current={chatShown && thread.id === shownThread} unread={unreadOf(thread)} drafted={thread.id !== shownThread && unsent.has(JSON.stringify([state.character, thread.id]))} replying={replyingIn(thread)}
+  const doingIn = (thread: ThreadView) => conversation.activeIn({ character: state.character, thread: thread.id }) ? "replying" : running.get(thread.id);
+  const doingUnder = (each: ProjectRow, shown: readonly ThreadView[]) => foremost(state.threads.filter((thread) => thread.project === each.project.id && !shown.includes(thread)).map(doingIn));
+  const row = (thread: ThreadView) => <ThreadRow key={thread.id} thread={thread} label={threadLabel(thread)} current={chatShown && thread.id === shownThread} unread={unreadOf(thread)} drafted={thread.id !== shownThread && unsent.has(JSON.stringify([state.character, thread.id]))} doing={doingIn(thread)}
     opening={state.opening?.thread === thread.id && thread.id !== state.thread} ready={ready} select={() => select(thread.id)} />;
   const openThread = state.threads.find((thread) => thread.id === shownThread);
   const projectShown = (id: string) => route.view === "project" ? route.id === id : route.view === "new" ? route.project === id : chatShown && openThread?.project === id;
   const projectUnread = (each: ProjectRow) => each.threads.some((thread) => unreadOf(thread) > 0);
   const projectItem = (each: ProjectRow) => {
     const expanded = !collapsed.includes(each.project.id);
-    return <ProjectItem key={each.project.id} row={each} current={projectShown(each.project.id)} ready={ready} unread={projectUnread(each)} replying={replyingUnder(each, expanded ? each.threads : [])}
+    return <ProjectItem key={each.project.id} row={each} current={projectShown(each.project.id)} ready={ready} unread={projectUnread(each)} doing={doingUnder(each, expanded ? each.threads : [])}
       expanded={expanded} toggle={() => collapsedProjects.set(character, each.project.id, expanded)}
       open={() => openPage({ view: "project", id: each.project.id })} move={() => setDialog({ kind: "move", project: each.project })}>
       {each.threads.map(row)}
     </ProjectItem>;
   };
   return <nav className="sidebar-list" aria-label={`${character} threads`}>
-    <Waiting key={character} threads={state.threads} projects={state.projects} open={state.thread} shown={chatShown ? shownThread : null} focused={focused} replyingIn={replyingIn} ready={ready} now={now} select={select} />
+    <Waiting key={character} threads={state.threads} projects={state.projects} open={state.thread} shown={chatShown ? shownThread : null} focused={focused} doingIn={doingIn} ready={ready} now={now} select={select} />
     <div className="thread-group" role="group" aria-labelledby={`${groupId}-projects`}>
       <SideLabel id={`${groupId}-projects`} action={<IconButton icon="plus" size={14} className="side-label-action" label="New project" disabled={!ready} onClick={() => newProject()} />}>Projects</SideLabel>
       {sections.folders.map((folder) => <FolderItem key={folder.name} character={character} folder={folder} open={open.includes(folder.name.toLowerCase())} ready={ready}
-        holdsCurrent={folder.rows.some((each) => projectShown(each.project.id))} unread={folder.rows.some(projectUnread)} replying={folder.rows.some((each) => replyingUnder(each, []))}
+        holdsCurrent={folder.rows.some((each) => projectShown(each.project.id))} unread={folder.rows.some(projectUnread)} doing={foremost(folder.rows.map((each) => doingUnder(each, [])))}
         rename={() => setDialog({ kind: "rename", folder: folder.name })} newProject={() => newProject(folder.name)}>{folder.rows.map(projectItem)}</FolderItem>)}
       {sections.projects.map(projectItem)}
       {sections.folders.length === 0 && sections.projects.length === 0 ? <p className="sidebar-empty">No projects yet.</p> : null}
@@ -106,7 +106,7 @@ function CharacterHeader({ state, mobile, ready, close, collapse, newThread, new
   const { pinned: first, others } = sidebarCharacters(state.characters, pinnedAmong(state.characters, usePinnedCharacters()));
   const unreadOf = (name: string) => name === state.character ? 0 : totalUnread(threadsOf.get(name) ?? []);
   const elsewhere = state.characters.some((character) => character.name !== shown && unreadOf(character.name) > 0);
-  const detailOf = (name: string) => [...(unreadOf(name) > 0 ? [`${String(unreadOf(name))} unread`] : []), ...(runningIn(state.running, name).size > 0 ? ["replying"] : [])].join(" · ");
+  const detailOf = (name: string) => [unreadOf(name) > 0 ? `${String(unreadOf(name))} unread` : undefined, foremost([...runningIn(state.running, name).values()])].filter((each) => each !== undefined).join(" · ");
   const entry = (character: ChromeSnapshot["characters"][number]): MenuItem => {
     const detail = detailOf(character.name);
     return { label: character.name, lead: <Avatar name={character.name} avatar={character.avatar} size={22} />, current: character.name === shown, ...(detail === "" ? {} : { detail }), onSelect: () => selectCharacter(character.name), disabled: !ready };
