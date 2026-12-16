@@ -263,7 +263,7 @@ export async function threadModel(ctx: ThreadContext, args: Args): Promise<Threa
 
 export interface ThreadReads {
   markRead(character: string, thread: string, through: number, done?: boolean): ThreadUnread;
-  markUnread(character: string, thread: string, from: number): ThreadUnread;
+  markLater(character: string, thread: string): ThreadUnread;
 }
 
 export function markRead(ctx: ThreadContext, reads: ThreadReads | undefined, args: Args): ThreadUnread {
@@ -278,17 +278,13 @@ export function markRead(ctx: ThreadContext, reads: ThreadReads | undefined, arg
   return reads.markRead(ctx.character, id, at, args["done"] === true);
 }
 
-export function markUnread(ctx: ThreadContext, reads: ThreadReads | undefined, args: Args): ThreadUnread {
+export function markLater(ctx: ThreadContext, reads: ThreadReads | undefined, args: Args): ThreadUnread {
   const id = requiredId(args);
   if (!ctx.registry.listThreads(ctx.character).some((t) => t.id === id)) {
     throw notFound(`Thread not found: ${id}`);
   }
-  const from = optionalText(args["from"], "from");
-  if (from === undefined) throw invalidRequest("Missing required argument: from");
-  const at = Date.parse(from);
-  if (Number.isNaN(at)) throw invalidRequest("Invalid from value: must be a valid timestamp");
   if (reads === undefined) throw internalError("Thread read state is unavailable on this daemon");
-  return reads.markUnread(ctx.character, id, at);
+  return reads.markLater(ctx.character, id);
 }
 
 function requestedTurns(value: unknown): number | undefined {

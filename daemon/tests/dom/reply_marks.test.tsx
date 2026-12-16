@@ -189,7 +189,7 @@ test("the newest reply offers another take, in the toolbar and the phone menu, a
   app.restores.push(() => { removeEventListener(CONVERSATION_DIALOG_EVENT, listen); });
   const toolbar = (host: HTMLElement) => [...host.querySelectorAll(".message-actions > button")].map((item) => [item.getAttribute("aria-label"), (item as HTMLButtonElement).disabled]);
   const view = await row(reply(), { last: true });
-  expect(toolbar(view.host)).toEqual([["Copy", false], ["Edit", false], ["Regenerate", false], ["Another take…", false], ["Mark unread", false], ["Delete", false]]);
+  expect(toolbar(view.host)).toEqual([["Copy", false], ["Edit", false], ["Regenerate", false], ["Another take…", false], ["Reply later", false], ["Delete", false]]);
   const before = app.socket().sent.length;
   await click(button(view.host, "Another take…"));
   expect([opened, app.sent(before).filter((request) => request["type"] === "regen")]).toEqual([["take"], []]);
@@ -197,17 +197,17 @@ test("the newest reply offers another take, in the toolbar and the phone menu, a
 
   const phone = await row(reply(), { last: true, mobile: true });
   await click(button(phone.host, "Message actions"));
-  expect([...phone.host.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].map((item) => [item.textContent, item.disabled])).toEqual([["Copy", false], ["Edit", false], ["Regenerate", false], ["Another take…", false], ["Mark unread", false], ["Delete", false]]);
+  expect([...phone.host.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].map((item) => [item.textContent, item.disabled])).toEqual([["Copy", false], ["Edit", false], ["Regenerate", false], ["Another take…", false], ["Reply later", false], ["Delete", false]]);
   await click([...phone.host.querySelectorAll("[role=menuitem]")].find((item) => item.textContent === "Another take…"));
   expect(opened).toEqual(["take", "take"]);
   const busyPhone = await row(reply(), { last: true, mobile: true, busy: true });
   await click(button(busyPhone.host, "Message actions"));
   expect([...busyPhone.host.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].find((item) => item.textContent === "Another take…")?.disabled).toBe(true);
   const older = await row(reply(), { last: false });
-  expect(toolbar(older.host).map(([label]) => label), "an older reply can be marked unread too").toEqual(["Copy", "Edit", "Mark unread", "Delete"]);
-  const unread = app.socket().sent.length;
-  await click(button(older.host, "Mark unread"));
-  expect(app.sent(unread).filter((request) => request["name"] === "mark_thread_unread").map((request) => (request["args"] as { from: string }).from), "it is marked from its own time").toEqual([AT]);
+  expect(toolbar(older.host).map(([label]) => label), "an older reply offers to be replied to later too").toEqual(["Copy", "Edit", "Reply later", "Delete"]);
+  const later = app.socket().sent.length;
+  await click(button(older.host, "Reply later"));
+  expect(app.sent(later).filter((request) => request["name"] === "mark_thread_later").map((request) => request["args"]), "the open thread is the one marked").toEqual([{ name: app.state().workspace.getSnapshot().thread }]);
 
   const ask = { ...reply(), msg_id: "m_ask", role: "user" as const };
   const asking = await row(ask, { last: true });

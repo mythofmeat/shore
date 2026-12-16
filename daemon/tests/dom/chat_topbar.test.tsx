@@ -170,16 +170,6 @@ test("the new thread page shows the character's own picture, large", async () =>
   expect([picture?.getAttribute("src"), picture?.style.width]).toEqual(["data:image/png;base64,YWRh", "56px"]);
 });
 
-test("leaving the conversation lets go of a thread held unread, so coming back to it marks it read", async () => {
-  const { readMarks } = app.state();
-  const released = spyOn(readMarks, "release");
-  app.restores.push(() => { released.mockRestore(); });
-  const view = await chat(await chrome());
-  expect(released).not.toHaveBeenCalled();
-  await view.unmount();
-  expect(released).toHaveBeenCalledTimes(1);
-});
-
 test("the thread menu waits for the connection, and whichever thread is open can be archived", async () => {
   const pick = (shown: unknown[][]) => shown.filter(([label]) => ["Thread settings…", "Compact…", "Fork…", "Roll back…", "Archive…"].includes(String(label)));
   const view = await chat(await chrome({ thread: "side" }));

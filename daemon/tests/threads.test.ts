@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { MAX_THREAD_ID_LENGTH, noteContextTokens, threadContextTokens, unarchiveThread, archiveThread, assertThreadId, isValidThreadId, createThread, ensureThreads, firstUnreadReply, markThreadDone, markThreadRead, markThreadUnread, readThreadsIndex, latestThread, latestThreadOf, setThreadEffort, setThreadPinned, threadActivityNow, threadChatChoice, threadChatModel, threadChoiceOf, threadModelOf, projectModelOf, threadReadMark, writeThreadsIndex, type ThreadRecord, type ThreadsIndex } from "../src/engine/threads.ts";
+import { MAX_THREAD_ID_LENGTH, noteContextTokens, threadContextTokens, unarchiveThread, archiveThread, assertThreadId, isValidThreadId, createThread, ensureThreads, firstUnreadReply, markThreadDone, markThreadLater, markThreadRead, readThreadsIndex, latestThread, latestThreadOf, setThreadEffort, setThreadPinned, threadActivityNow, threadChatChoice, threadChatModel, threadChoiceOf, threadModelOf, projectModelOf, threadReadMark, writeThreadsIndex, type ThreadRecord, type ThreadsIndex } from "../src/engine/threads.ts";
 import { projectFiles } from "../src/engine/projects.ts";
 import { readFileSync, readFile } from "./support/stored_files.ts";
 import { mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
@@ -700,7 +700,7 @@ describe("thread activity", () => {
     });
   });
 
-  test("a thread marked done waits no more and is read, stays so when it is read again or marked unread, and waits again once the character writes unasked", async () => {
+  test("a thread marked done waits no more and is read, stays so when it is read again, and waits again once the character writes unasked", async () => {
     await scanned(async (data, file) => {
       const activity = () => threadActivityNow(data, "ada", "side");
       markThreadRead(data, "ada", "side", Date.parse(at(0)));
@@ -710,12 +710,53 @@ describe("thread activity", () => {
       expect([activity().unread, activity().waiting]).toEqual([0, undefined]);
       markThreadRead(data, "ada", "side", Date.parse(at(3)));
       expect(activity().waiting).toBeUndefined();
-      markThreadUnread(data, "ada", "side", Date.parse(at(1)));
-      expect([activity().unread, activity().waiting], "marked unread it is unread, and still done").toEqual([1, undefined]);
       markThreadDone(data, "ada", "side", Date.parse(at(1)));
       expect([activity().unread, activity().waiting], "done as of an earlier time doesn't undo a later one").toEqual([0, undefined]);
       writeConversation(asConversation(file), woken(at(0)) + reply(at(1)) + woken(at(4)) + reply(at(5)));
       expect(activity()).toMatchObject({ unread: 1, waiting: true });
+    });
+  });
+
+  test("a thread to reply to later waits until the user answers, is done with it or takes it up again, and stays read and answered meanwhile", async () => {
+    await scanned(async (data, file) => {
+      const write = (...lines: string[]) => { writeConversation(asConversation(file), lines.join("")); };
+      const state = () => { const { unread, waiting } = threadActivityNow(data, "ada", "side"); return [unread, waiting === true]; };
+      const answered = [asked(at(0)), reply(at(1))];
+      write(...answered);
+      markThreadLater(data, "ada", "side", Date.parse(at(2)));
+      expect(threadReadMark(data, "ada", "side"), "it says nothing of what has been read").toBeUndefined();
+      expect(state()).toEqual([0, true]);
+      markThreadRead(data, "ada", "side", Date.parse(at(1)));
+      expect(state(), "reading it isn't answering it").toEqual([0, true]);
+      write(...answered, reply(at(3)));
+      expect(state(), "nor is the character writing more").toEqual([1, true]);
+      write(...answered, woken(at(3)), line({ role: "assistant", timestamp: at(3), content_blocks: [] }));
+      expect(state(), "nor a wake").toEqual([0, true]);
+      write(...answered, asked(at(3)), reply(at(4)));
+      expect(state(), "the user answered").toEqual([1, false]);
+      write(...answered);
+      expect(state(), "and took the answer back").toEqual([0, true]);
+      markThreadDone(data, "ada", "side", Date.parse(at(5)));
+      expect(state(), "done").toEqual([0, false]);
+      markThreadLater(data, "ada", "side", Date.parse(at(6)));
+      expect(state(), "marked again after it was done").toEqual([0, true]);
+    });
+  });
+
+  test("an answer to a thread to reply to later still counts once compaction has archived it", async () => {
+    await scanned(async (data, file) => {
+      initializeDatabase(data);
+      const waiting = () => threadActivityNow(data, "ada", "side").waiting === true;
+      const active = asked(at(0)) + reply(at(1)) + asked(at(3)) + reply(at(4));
+      writeConversation(asConversation(file), active);
+      await archiveAndRetain(threadDataDir(data, "ada", "side"), { dbPath: join(data, HISTORY_DB_FILE), archiveKey: archiveKey("ada", "side") }, 0, active);
+      expect(readConversation(asConversation(file))).toBe("");
+      markThreadLater(data, "ada", "side", Date.parse(at(2)));
+      expect(waiting()).toBe(false);
+      markThreadLater(data, "ada", "side", Date.parse(at(3)));
+      expect(waiting(), "marked as that answer was sent, it is for the next one").toBe(true);
+      markThreadLater(data, "ada", "side", Date.parse(at(5)));
+      expect(waiting(), "marked since that answer").toBe(true);
     });
   });
 

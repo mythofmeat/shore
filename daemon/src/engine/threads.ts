@@ -198,8 +198,8 @@ const READ_MARK_FILE = "read.json";
 
 interface ReadMark {
   through: number | undefined;
-  marked: boolean;
   done: number | undefined;
+  later: number | undefined;
 }
 
 function markTime(value: unknown): number | undefined {
@@ -213,24 +213,20 @@ function readMarkOf(data: string, character: string, id: string): ReadMark {
     parsed = JSON.parse(readDocument(threadDocument(data, character, id, READ_MARK_FILE)) ?? "");
   } catch {}
   const fields = typeof parsed === "object" && parsed !== null ? parsed as Record<string, unknown> : {};
-  return { through: markTime(fields["through"]), marked: fields["marked_unread"] === true, done: markTime(fields["done"]) };
+  return { through: markTime(fields["through"]), done: markTime(fields["done"]), later: markTime(fields["later"]) };
 }
 
 export function threadReadMark(data: string, character: string, id: string): number | undefined {
   return readMarkOf(data, character, id).through;
 }
 
-function writeReadMark(data: string, character: string, id: string, mark: { through: number; marked?: boolean; done?: number | undefined }): void {
-  const { through, marked = false, done = readMarkOf(data, character, id).done } = mark;
-  writeDocument(threadDocument(data, character, id, READ_MARK_FILE), `${JSON.stringify({
-    through: new Date(through).toISOString(),
-    ...(marked ? { marked_unread: true } : {}),
-    ...(done === undefined ? {} : { done: new Date(done).toISOString() }),
-  })}\n`);
+function writeReadMark(data: string, character: string, id: string, change: Partial<ReadMark>): void {
+  const times = Object.entries({ ...readMarkOf(data, character, id), ...change }).flatMap(([name, time]) => time === undefined ? [] : [[name, new Date(time).toISOString()]]);
+  writeDocument(threadDocument(data, character, id, READ_MARK_FILE), `${JSON.stringify(Object.fromEntries(times))}\n`);
 }
 
-export function markThreadUnread(data: string, character: string, id: string, from: number): void {
-  writeReadMark(data, character, id, { through: from - 1, marked: true });
+export function markThreadLater(data: string, character: string, id: string, at: number): void {
+  writeReadMark(data, character, id, { later: at });
 }
 
 export function markThreadRead(data: string, character: string, id: string, through: number): void {
@@ -345,12 +341,13 @@ function scanActive(lines: readonly unknown[]): ActiveScan {
 }
 
 function unreadReplies(scan: ActiveScan, mark: ReadMark): Reply[] {
-  const seen = mark.through === undefined ? Infinity : mark.marked ? mark.through : Math.max(mark.through, scan.latestUser);
+  const seen = mark.through === undefined ? Infinity : Math.max(mark.through, scan.latestUser);
   return scan.replies.filter((reply) => reply.time > seen);
 }
 
-function waitsForUser(scan: ActiveScan, mark: ReadMark): boolean {
-  return scan.unasked > (mark.done ?? -Infinity);
+function waitsForUser(scan: ActiveScan, mark: ReadMark, lastUser: number): boolean {
+  const later = mark.later === undefined || lastUser > mark.later ? -Infinity : mark.later;
+  return Math.max(scan.unasked, later) > (mark.done ?? -Infinity);
 }
 
 export function firstUnreadReply(data: string, character: string, id: string, messages: readonly Message[]): number | undefined {
@@ -410,7 +407,7 @@ export function threadActivityNow(data: string, character: string, id: string): 
     ...(Number.isNaN(lastActive) ? {} : { last_active: new Date(lastActive).toISOString() }),
     ...(Number.isNaN(last.user) ? {} : { last_user: new Date(last.user).toISOString() }),
     unread: unreadReplies(scan, mark).length,
-    ...(waitsForUser(scan, mark) ? { waiting: true as const } : {}),
+    ...(waitsForUser(scan, mark, last.user) ? { waiting: true as const } : {}),
   };
 }
 

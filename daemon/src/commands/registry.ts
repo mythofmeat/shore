@@ -22,7 +22,7 @@ import { internalError, invalidRequest } from "./errors.ts";
 import { characterInfo, characterPrompt, createCharacter, listCharacters, switchCharacter } from "./navigation.ts";
 import { discoverCharacters } from "../config/dirs.ts";
 import { required } from "../util/required.ts";
-import { allThreads, archiveThread, forkThread, listThreads, markRead, markUnread, newThread, switchThread, unarchiveThread, threadLabel, threadModel, threadEffort, threadPin, threadProject } from "./threads.ts";
+import { allThreads, archiveThread, forkThread, listThreads, markLater, markRead, newThread, switchThread, unarchiveThread, threadLabel, threadModel, threadEffort, threadPin, threadProject } from "./threads.ts";
 import { threadModelOf } from "../engine/threads.ts";
 import { readProjects } from "../engine/projects.ts";
 import { addReminder, cancelReminder, createProject, editReminder, editProject, listReminders, listProjects, renameProjectFolder, type ProjectsContext } from "./projects.ts";
@@ -634,12 +634,12 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   }),
   mark_thread_read: register("mark_thread_read", {
     ...threadPresentation, label: "Mark thread read", effects: ["runtime_write"],
-    fields: { name: threadName, through: { label: "Read through", hint: "Timestamp of the last read message; omit to mark all messages read" }, done: { label: "Done", hint: "Also stop listing the thread as waiting for a reply, until the character writes unprompted again" } },
+    fields: { name: threadName, through: { label: "Read through", hint: "Timestamp of the last read message; omit to mark all messages read" }, done: { label: "Done", hint: "Also stop listing the thread as waiting for a reply, until the character writes unprompted or the thread is marked to reply to later" } },
   }, (context, args) => markRead(threadContext(context.deps, engineOf(context), context.session.signal), context.deps.reads, args)),
-  mark_thread_unread: register("mark_thread_unread", {
-    ...threadPresentation, label: "Mark thread unread", effects: ["runtime_write"],
-    fields: { name: threadName, from: { label: "Unread from", hint: "Timestamp of the earliest reply to mark unread" } },
-  }, (context, args) => markUnread(threadContext(context.deps, engineOf(context), context.session.signal), context.deps.reads, args)),
+  mark_thread_later: register("mark_thread_later", {
+    ...threadPresentation, label: "Reply to thread later", effects: ["runtime_write"],
+    fields: { name: threadName },
+  }, (context, args) => markLater(threadContext(context.deps, engineOf(context), context.session.signal), context.deps.reads, args)),
 };
 
 export function isRegisteredOperation(name: string): name is OperationName {

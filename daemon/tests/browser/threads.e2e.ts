@@ -135,24 +135,33 @@ test("a thread a reminder started waits for the user at the top of the sidebar, 
   await finish();
 });
 
-test("a reply marked unread keeps its thread's dot after the user leaves it, until they come back to it", async ({ page }) => {
+test("a thread to reply to later waits at the top of the sidebar, read and left or not, until the user answers in it or is done with it", async ({ page }) => {
   const finish = await watchPage(page);
   await signIn(page);
   await createCharacter(page, "teal");
   await createThread(page, "teal", "later");
-  const reply = page.locator("article.message.assistant:not(.streaming)").last();
-  await reply.hover();
-  await reply.getByRole("button", { name: "Mark unread", exact: true }).click();
-  await expect(page.getByText("Marked as unread")).toBeVisible();
-  const row = page.locator(".sidebar-list .thread-row", { has: page.getByText("later", { exact: true }) });
+  const waiting = page.getByRole("region", { name: "Waiting for you" });
+  await expect(waiting).toHaveCount(0);
+  const replyLater = async () => {
+    const reply = page.locator("article.message.assistant:not(.streaming)").last();
+    await reply.hover();
+    await reply.getByRole("button", { name: "Reply later", exact: true }).click();
+    await expect(page.getByText("Added to Waiting for you")).toBeVisible();
+    await expect(waiting.locator(".sidebar-name")).toHaveText("later");
+  };
+  await replyLater();
+  await expect(waiting.locator(".unread-dot"), "it stays read").toHaveCount(0);
   await createThread(page, "teal", "elsewhere");
-  await expect(row.locator(".unread-dot"), "the thread left behind keeps its dot").toBeVisible();
-  await expect(row.locator(".sidebar-item > .sr-only")).toHaveText("(1 unread message)");
-  await row.locator(".sidebar-item").click();
+  await page.reload();
+  await expect(waiting.locator(".sidebar-name"), "the daemon keeps it").toHaveText("later");
+  await waiting.locator(".sidebar-item").click();
   await expect(page.locator(".topbar-thread")).toHaveText("later");
-  await page.locator(".sidebar-list .thread-row", { has: page.getByText("elsewhere", { exact: true }) }).locator(".sidebar-item").click();
-  await expect(page.locator(".topbar-thread")).toHaveText("elsewhere");
-  await expect(row.locator(".unread-dot"), "coming back to it read it").toHaveCount(0);
+  await expect(waiting.locator(".sidebar-item"), "opening it isn't answering it").toHaveAttribute("aria-current", "page");
+  await send(page, "here is my answer");
+  await expect(waiting, "an answer ends the wait").toHaveCount(0);
+  await replyLater();
+  await waiting.getByRole("button", { name: "Done with later", exact: true }).click();
+  await expect(waiting, "and so does Done").toHaveCount(0);
   await finish();
 });
 
