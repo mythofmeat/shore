@@ -52,7 +52,7 @@ test("the editor opens on the draft in insert mode, with the caret at its end, n
     const view = await editor({ text: "hello" });
     expect(shadow.mock.calls).toEqual([[{ mode: "open", delegatesFocus: true }]]);
     expect([view.host.className, view.doc(), view.head(), view.mode(), view.content()?.getAttribute("aria-label"), view.cm.state.facet(EditorView.darkTheme)]).toEqual(["vim-composer", "hello", 5, "--INSERT--", "Message", true]);
-    expect(view.root.querySelector(".cm-placeholder")).toBeNull();
+    expect(view.root.querySelector(".cm-placeholder") === null).toBe(true);
     const empty = await editor({ text: "" });
     expect(empty.root.querySelector(".cm-placeholder")?.textContent).toBe("Message ada");
   } finally { shadow.mockRestore(); }
@@ -175,7 +175,7 @@ test("a closed editor is taken down and asking it to focus or move does nothing"
   await acting(() => { view.cm.dispatch({ selection: EditorSelection.cursor(1) }); });
   const kept = view.handle.current;
   await view.unmount();
-  expect(view.root.querySelector(".cm-editor")).toBeNull();
+  expect(view.root.querySelector(".cm-editor") === null).toBe(true);
   expect(() => { kept?.focus(); kept?.toEnd(); }).not.toThrow();
   expect(view.head()).toBe(1);
 });

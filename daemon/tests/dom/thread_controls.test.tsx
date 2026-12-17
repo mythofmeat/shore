@@ -177,7 +177,7 @@ test("a thread's settings open on what the thread has, save nothing that wasn't 
   expect([label(), model(), dialogs()]).toEqual(["", "ada’s default", ["Thread settings"]]);
   await click(document.body.querySelector(".thread-model"));
   expect(dialogs()).toEqual(["Thread settings", "Model for thread side"]);
-  expect(document.body.querySelector("[role=radiogroup][aria-label='Apply to']")).toBeNull();
+  expect(document.body.querySelector("[role=radiogroup][aria-label='Apply to']") === null).toBe(true);
   const picker = [...document.body.querySelectorAll("dialog")].find((dialog) => dialog.querySelector("h2")?.textContent === "Model for thread side");
   await click(button(picker ?? document.body, "Close"));
   expect(dialogs()).toEqual(["Thread settings"]);

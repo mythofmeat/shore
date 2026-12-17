@@ -42,7 +42,7 @@ test("the keyboard page lists every shortcut with its keys, which ones can't be 
   const view = await page();
   expect(view.host.querySelector(".settings-description")?.textContent).toBe("Shortcuts are active throughout the chat interface and sync across browsers via the daemon.");
   expect([...view.host.querySelectorAll("h2")].map((title) => title.textContent)).toEqual(["Composer", "Anywhere", "Message box", "Thread"]);
-  expect(view.host.querySelector(".settings-section-head .settings-description")).toBeNull();
+  expect(view.host.querySelector(".settings-section-head .settings-description") === null).toBe(true);
   expect(view.host.textContent).toContain("When disabled, Enter inserts a newline and Ctrl+Enter sends.");
   const change = ["Change"];
   expect(view.listed()).toEqual([
@@ -62,11 +62,11 @@ test("the keyboard page lists every shortcut with its keys, which ones can't be 
     ["Stop response, or focus thread", null, [["Esc", "Esc"]], change],
     ["Scroll the thread", "Browser default scrolling", [["↑", "↑"], ["↓", "↓"], ["PgUp", "PgUp"], ["PgDn", "PgDn"], ["Home", "Home"], ["End", "End"]], []],
   ]);
-  expect([...view.host.querySelectorAll(".settings-section-head button")]).toEqual([]);
+  expect([...view.host.querySelectorAll(".settings-section-head button")]).toHaveLength(0);
   await click(view.host.querySelector("[aria-label='Enter sends']"));
   await click(view.host.querySelector("[aria-label='Vim mode']"));
   expect(view.listed().filter(([, fixed]) => fixed === "Controlled by Enter sends").map(([label, , keys]) => [label, keys])).toEqual([["Send from any mode (Enter inserts a newline in insert mode)", [["Ctrl+Enter", "Ctrl Enter"]]]]);
-  expect(view.row("Stop response, or focus thread (in insert mode; Esc enters normal mode)")).toBeDefined();
+  expect(view.row("Stop response, or focus thread (in insert mode; Esc enters normal mode)") !== undefined).toBe(true);
   expect([localStorage.getItem("shore.enter-sends"), localStorage.getItem("shore.vim-mode")]).toEqual(["false", "true"]);
   expect(app.state().kept.keys.everywhere).toContain("shore.key-bindings");
 });
@@ -79,7 +79,7 @@ test("changing a shortcut waits for a key, takes the first one pressed with its 
   expect([...(row?.querySelectorAll("button") ?? [])].map((each) => each.textContent)).toEqual(["Clear", "Cancel"]);
   expect([await view.press("Control", { ctrlKey: true }), await view.press("Tab"), view.recorder() === null], "a modifier alone, or Tab, goes on as usual").toEqual([false, false, false]);
   expect(await view.press("p", { ctrlKey: true })).toBe(true);
-  expect([view.recorder(), view.keys("Open the command palette"), view.kept()]).toEqual([null, [["Ctrl+P", "Ctrl P"]], JSON.stringify({ palette: ["Mod+P"] })]);
+  expect([view.recorder() === null, view.keys("Open the command palette"), view.kept()]).toEqual([true, [["Ctrl+P", "Ctrl P"]], JSON.stringify({ palette: ["Mod+P"] })]);
   await acting(() => Bun.sleep(10));
   expect(keptSettings.values["shore.key-bindings"], "the daemon keeps it for other browsers").toBe(JSON.stringify({ palette: ["Mod+P"] }));
   expect(view.toasts(), "it took the key from nothing").toEqual([]);
@@ -92,7 +92,7 @@ test("changing a shortcut waits for a key, takes the first one pressed with its 
   await click(button(view.host, "Reset shortcut for Open the command palette to Ctrl+K"));
   expect([view.keys("Open the command palette"), view.kept()]).toEqual([[["Ctrl+K", "Ctrl K"]], JSON.stringify({ focus: ["Mod+P"] })]);
   await click(button(view.host, "Reset shortcut for Focus the message box to Ctrl+/"));
-  expect([view.kept(), view.toasts().length, [...view.host.querySelectorAll(".settings-section-head button")]]).toEqual(["", 1, []]);
+  expect([view.kept(), view.toasts().length, [...view.host.querySelectorAll(".settings-section-head button")].length]).toEqual(["", 1, 0]);
 });
 
 test("a key that can't be a shortcut there is refused with the reason, and the page keeps waiting for another", async () => {
@@ -114,12 +114,12 @@ test("a shortcut can be left with no key, a change can be called off, and Reset 
   const view = await page();
   await view.change("Stop response, or focus thread");
   await click(button(view.host, "Clear"));
-  expect([view.recorder(), view.keys("Stop response, or focus thread"), view.kept()]).toEqual([null, "Unassigned", JSON.stringify({ stop: [] })]);
+  expect([view.recorder() === null, view.keys("Stop response, or focus thread"), view.kept()]).toEqual([true, "Unassigned", JSON.stringify({ stop: [] })]);
 
   await view.change("Open settings");
   await view.press("Enter");
   await click(button(view.host, "Cancel"));
-  expect([view.recorder(), view.problem("Open settings"), view.keys("Open settings")]).toEqual([null, null, [["Ctrl+,", "Ctrl ,"]]]);
+  expect([view.recorder() === null, view.problem("Open settings"), view.keys("Open settings")]).toEqual([true, null, [["Ctrl+,", "Ctrl ,"]]]);
   await view.change("Open settings");
   expect(view.problem("Open settings"), "the refusal went with the change it was for").toBeNull();
   await click(button(view.host, "Cancel"));

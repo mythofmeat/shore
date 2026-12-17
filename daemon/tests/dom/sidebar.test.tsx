@@ -113,7 +113,7 @@ test("the header names the shown character, or the one being opened with a spinn
   expect([...document.body.querySelectorAll<HTMLElement>("[role=menu][aria-label='Characters'] > *")].map((item) => item.getAttribute("role") === "separator" ? "—" : `${String(item.querySelector(".menu-label")?.textContent)} ${item.querySelector<HTMLElement>(".avatar")?.style.width ?? ""}`), "each character with its picture, then a line").toEqual(["ada 22px", "bo 22px", "—", "All characters… ", "New character… "]);
   await pictured.unmount();
   const settled = await sideBar({ opening: { character: "ada", thread: "side" } });
-  expect([settled.header()?.querySelector(".sidebar-character-name")?.textContent, settled.header()?.querySelector(".sidebar-replying")], "the open character opening another thread isn't busy").toEqual(["ada", null]);
+  expect([settled.header()?.querySelector(".sidebar-character-name")?.textContent, settled.header()?.querySelector(".sidebar-replying") === null], "the open character opening another thread isn't busy").toEqual(["ada", true]);
   await settled.unmount();
   const empty = (over: Record<string, unknown>) => sideBar(over).then(async (view) => {
     const button = [...view.host.querySelectorAll<HTMLButtonElement>(".sidebar-list button")].find((each) => each.textContent === "New character");
@@ -124,7 +124,7 @@ test("the header names the shown character, or the one being opened with a spinn
   });
   expect(await empty({ characters: [], character: null })).toEqual(["No characters yet.", "Shore (choose a character)", ["new character"]]);
   const nobody = await sideBar({ characters: [], character: null });
-  expect([nobody.header()?.querySelector(".character-more-icon svg")?.getAttribute("width"), (await nobody.shown()).map((item) => item[0]), document.body.querySelector("[role=menu] [role=separator]")], "no characters, no line").toEqual(["18", ["All characters…", "New character…"], null]);
+  expect([nobody.header()?.querySelector(".character-more-icon svg")?.getAttribute("width"), (await nobody.shown()).map((item) => item[0]), document.body.querySelector("[role=menu] [role=separator]") === null], "no characters, no line").toEqual(["18", ["All characters…", "New character…"], true]);
   await nobody.unmount();
   expect(await empty({ characters: [], character: null, status: "reconnecting" })).toEqual([null, "Shore (choose a character)", []]);
   expect((await empty({}))[0], "with a character open it says nothing of the kind").toBeNull();
@@ -133,7 +133,7 @@ test("the header names the shown character, or the one being opened with a spinn
 test("a reply starting elsewhere shows on its thread without the sidebar being drawn again", async () => {
   const { conversation } = app.state();
   const view = await sideBar({ thread: "side" });
-  expect(view.thread("story")?.querySelector(".sidebar-replying")).toBeNull();
+  expect(view.thread("story")?.querySelector(".sidebar-replying") === null).toBe(true);
   await acting(() => { void conversation.submit("message", { text: "hello" }).catch(() => undefined); });
   await settle();
   expect(view.thread("story")?.querySelector(".sidebar-replying .sr-only")?.textContent).toBe("(replying)");
@@ -176,13 +176,13 @@ test("the header starts a thread with its +, collapses the sidebar or closes the
   const phone = await sideBar({}, true, () => closed.push("close"));
   await acting(() => { phone.host.querySelector<HTMLButtonElement>(".sidebar-header [aria-label='Close sidebar']")?.click(); });
   await click(await phone.character("All characters…"));
-  expect([closed, phone.called, phone.host.querySelector(".sidebar-header [aria-label='Collapse sidebar']")]).toEqual([["close", "close"], ["characters"], null]);
+  expect([closed, phone.called, phone.host.querySelector(".sidebar-header [aria-label='Collapse sidebar']") === null]).toEqual([["close", "close"], ["characters"], true]);
   await phone.unmount();
   const offline = await sideBar({ status: "reconnecting" });
   expect([offline.host.querySelector<HTMLButtonElement>(".sidebar-header [aria-label='New thread']")?.disabled, (await offline.shown()).map((item) => item[3])]).toEqual([true, [true, true, true, true]]);
   await offline.unmount();
   const none = await sideBar({ character: null, characters: [] });
-  expect([none.host.querySelector(".sidebar-header [aria-label='New thread']"), none.header()?.textContent]).toEqual([null, "Shore (choose a character)"]);
+  expect([none.host.querySelector(".sidebar-header [aria-label='New thread']") === null, none.header()?.textContent]).toEqual([true, "Shore (choose a character)"]);
 });
 
 test("the sidebar's search names the palette's keys as they are now, and none once it has none", async () => {

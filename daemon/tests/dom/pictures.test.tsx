@@ -13,10 +13,10 @@ test("a sent video the browser cannot play gives way to its name, with the video
   const player = view.host.querySelector("video");
   expect(player?.getAttribute("src")).toBe("/api/pictures/abc.mp4");
   expect(player?.getAttribute("aria-label")).toBe("tide.mp4");
-  expect(view.host.querySelector(".picture-name")).toBeNull();
+  expect(view.host.querySelector(".picture-name") === null).toBe(true);
 
   await acting(() => { player?.dispatchEvent(new Event("error")); });
-  expect(view.host.querySelector("video")).toBeNull();
+  expect(view.host.querySelector("video") === null).toBe(true);
   const name = view.host.querySelector(".picture-name");
   expect(name?.textContent).toBe("tide.mp4");
   expect(name?.getAttribute("title")).toBe("Unable to play this video");

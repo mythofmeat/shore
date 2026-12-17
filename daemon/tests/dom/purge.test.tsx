@@ -45,13 +45,13 @@ test("each kind of purge asks first in its own words, can be called off, and say
     await click(submit());
     await held.at(-1)?.finish({ threads: [], removed: NOTHING_ELSE, pushed: [], moved: [], readers: [], handovers: [] } satisfies Purged);
   };
-  expect(dialog()).toBeNull();
+  expect(dialog() === null).toBe(true);
   await view.ask({ kind: "reply", ref: "m1" });
   expect([title(), texts(), submit()?.textContent, submit()?.className, submit()?.disabled]).toEqual([
     "Purge this reply?", ["Permanently deletes this reply, its tool calls, and related stored history and images. This cannot be undone."], "Purge", "button danger", false,
   ]);
   await click(button(document.body, "Cancel"));
-  expect(dialog()).toBeNull();
+  expect(dialog() === null).toBe(true);
   await view.ask({ kind: "message", ref: "m2" });
   expect([title(), texts()]).toEqual(["Purge this message and its replies?", ["Permanently deletes your message, all replies up to your next message, and related stored history and images. This cannot be undone."]]);
   await purgeIt();
@@ -79,7 +79,7 @@ test("a rollback waits for a time, sends it as a moment, and one that fails says
   await held[0]?.fail("the database is locked");
   expect([dialog()?.querySelector("[role=alert]")?.textContent, submit()?.textContent, submit()?.disabled]).toEqual(["the database is locked", "Roll back", false]);
   await click(submit());
-  expect([held.length, dialog()?.querySelector("[role=alert]")]).toEqual([2, null]);
+  expect([held.length, dialog()?.querySelector("[role=alert]") === null]).toEqual([2, true]);
 });
 
 test("what was purged is listed with what was left and the later turns that read it, the threads and other pages are told, and a reader opens its thread", async () => {
@@ -128,8 +128,8 @@ test("what was purged is listed with what was left and the later turns that read
   expect([section("Pushed commits")?.querySelector("h3")?.textContent, items(section("Pushed commits")), section("Pushed commits")?.querySelector("code")?.textContent]).toEqual([
     "Pushed commits (left in place)", [`/home/ada/notes · origin/main · aaaaaaaaaaaa..bbbbbbbbbbbb${String(pushUndo(pushed))}`], pushUndo(pushed),
   ]);
-  expect([section("Modified branches")?.querySelector("h3")?.textContent, items(section("Modified branches")), section("Modified branches")?.querySelector("code")]).toEqual([
-    "Modified branches (left in place)", ["/home/ada/notes · dev · cccccccccccc..dddddddddddd"], null,
+  expect([section("Modified branches")?.querySelector("h3")?.textContent, items(section("Modified branches")), section("Modified branches")?.querySelector("code") === null]).toEqual([
+    "Modified branches (left in place)", ["/home/ada/notes · dev · cccccccccccc..dddddddddddd"], true,
   ]);
   expect(items(section("Subsequent turns that read purged content"))).toEqual([
     `“side” · ${timeLabel(at)} · bash, queried the purged time range`,
@@ -140,7 +140,7 @@ test("what was purged is listed with what was left and the later turns that read
   expect([told, shown.mock.calls.map(([text]) => text), app.sent(since).filter((request) => request["name"] === "list_threads")]).toEqual([1, ["Restored 1 workspace file"], [expect.objectContaining({ name: "list_threads" })]]);
   await click(button(section("Subsequent turns that read purged content") ?? document.body, "“lamp”"));
   await settle();
-  expect([dialog(), opened]).toEqual([null, ["lamp"]]);
+  expect([dialog() === null, opened]).toEqual([true, ["lamp"]]);
 });
 
 test("a purge that took only what was asked lists just that, Done closes it, and asking again starts over", async () => {
@@ -155,7 +155,7 @@ test("a purge that took only what was asked lists just that, Done closes it, and
   await click(submit());
   await held[1]?.finish({ threads: [{ thread: "story", deleted: ["m2"], segment: null }], removed: NOTHING_ELSE, pushed: [], moved: [], readers: [], handovers: [] } satisfies Purged);
   await click(button(document.body, "Done"));
-  expect(dialog()).toBeNull();
+  expect(dialog() === null).toBe(true);
   const { PURGE_EVENT } = await import("../../src/browser/chat/purge.tsx");
   const removed = spyOn(globalThis, "removeEventListener");
   app.restores.push(() => { removed.mockRestore(); });

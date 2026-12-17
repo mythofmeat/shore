@@ -61,7 +61,7 @@ test("a tool call is a chip with the tool's name, its first argument and how it 
   expect([view.host.querySelector(".tool")?.className, head()?.getAttribute("aria-expanded"), icons(head()).at(-1)]).toEqual(["tool open", "true", await drawn("chevronUp", 14)]);
   expect([texts(view.host, ".tool-label"), texts(view.host, ".tool-body pre"), has(view.host, ".tool-body pre.chat-log"), has(view.host, ".tool-body .images")]).toEqual([["Input", "Output"], ["path: notes.md\nlimit: 3", "line one"], false, false]);
   await click(head());
-  expect(view.host.querySelector(".tool-body")).toBeNull();
+  expect(view.host.querySelector(".tool-body") === null).toBe(true);
 
   const running = await body([used("t2", "search", { query: "tide" })]);
   expect([running.host.querySelector(".tool-head")?.textContent, running.host.querySelector(".tool-head .spinner")?.getAttribute("aria-label"), has(running.host, ".tool-status")]).toEqual(["searchtide", "Running", false]);
@@ -187,7 +187,7 @@ test("steps taken one after another are folded together under what was done, how
   await click(head());
   expect([view.host.querySelector(".activity")?.className, head()?.getAttribute("aria-expanded"), icons(head())[0], [...view.host.querySelector(".activity-steps")?.children ?? []].map((step) => step.className)]).toEqual(["activity open", "true", await drawn("chevronDown", 14), ["reasoning", "tool ", "tool "]]);
   await click(head());
-  expect(view.host.querySelector(".activity-steps")).toBeNull();
+  expect(view.host.querySelector(".activity-steps") === null).toBe(true);
 
   const pondering = await body([thought("One."), thought("Two.")], { expanded: true });
   expect([pondering.host.querySelector(".activity-label")?.textContent, has(pondering.host, ".activity-detail"), has(pondering.host, ".activity-head .tool-status"), has(pondering.host, ".activity-head .spinner"), texts(pondering.host, ".activity-steps .chip")]).toEqual(["Reasoning", false, false, false, ["Reasoning", "Reasoning"]]);
@@ -223,7 +223,7 @@ test("pictures that came with a message are shown after it by caption or file na
   expect([...view.host.querySelectorAll(":scope > .images .image-thumb")].map((thumb) => thumb.getAttribute("aria-label"))).toEqual(["Open a lamp", "Open cat.png"]);
   await click(button(view.host, "Open cat.png"));
   expect(view.opened).toEqual([[`data:image/png;base64,${PNG}`, "cat.png"]]);
-  expect((await body([], { images, display: { images: "off" } })).host.querySelector(".images")).toBeNull();
+  expect((await body([], { images, display: { images: "off" } })).host.querySelector(".images") === null).toBe(true);
 });
 
 test("files that came with a message are named after it, pictures turned off or not, and never drawn as pictures", async () => {
@@ -233,7 +233,7 @@ test("files that came with a message are named after it, pictures turned off or 
   expect(named(view)).toEqual([["plan.pdf", "plan.pdf", "14"], ["cd34", "cd34", "14"]]);
   expect([...view.host.querySelectorAll(".image-thumb")].map((thumb) => thumb.getAttribute("aria-label"))).toEqual(["Open a lamp"]);
   expect(named(await body([], { images, display: { images: "off" } }))).toHaveLength(2);
-  expect((await body([], { images: images.slice(2) })).host.querySelector(".attached-files")).toBeNull();
+  expect((await body([], { images: images.slice(2) })).host.querySelector(".attached-files") === null).toBe(true);
 });
 
 const SENT: ImageRef[] = [
@@ -245,7 +245,7 @@ test("pictures a reply sent are drawn where its words put them, the rest after i
   const words = [{ type: "text" as const, text: "Look: ![[cat.png]]" }];
   const placed = await body(words, { images: SENT, embeds: true });
   expect([...placed.host.querySelectorAll("button.picture")].map((shown) => [shown.closest(".prose") !== null, shown.getAttribute("aria-label")])).toEqual([[true, "Open cat.png"], [false, "Open dog.png"]]);
-  expect(placed.host.querySelector(".image-thumb")).toBeNull();
+  expect(placed.host.querySelector(".image-thumb") === null).toBe(true);
   await click(button(placed.host, "Open cat.png"));
   expect(placed.opened).toEqual([["/api/pictures/abc.png", "cat.png"]]);
 

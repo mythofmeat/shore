@@ -103,9 +103,9 @@ describe("the diagnostics page's answers", () => {
     const off = await diagnose({ ...report }, { calls: { enabled: false, entries: [] }, errors: { errors: { count: 0, recent: [] }, key_fallbacks: { count: 1, recent: [{ timestamp: STARTED, provider: "openai", model: "gpt", character: "ada", from_key: "a", to_key: "b", kind: "quota", reason: "full" }] } } });
     expect([[...(off.section("Recent model calls")?.querySelectorAll(".settings-empty") ?? [])].map((note) => note.textContent), off.lines("Recent model calls")]).toEqual([["Call logging is disabled.", "No calls yet."], [[`${at(STARTED)}: openai key “a” failed for gpt (full). Fell back to “b”.`, ""]]]);
     const one = await diagnose({ ...report }, { calls: { enabled: true, entries: [call(1)] }, errors: HOLD });
-    expect([one.table("Recent model calls"), one.section("Recent model calls")?.querySelector(".diagnosis")]).toEqual([[["", at(STARTED), "Reply", "opus", "2.4 s", "Finished"]], null]);
+    expect([one.table("Recent model calls"), one.section("Recent model calls")?.querySelector(".diagnosis") === null]).toEqual([[["", at(STARTED), "Reply", "opus", "2.4 s", "Finished"]], true]);
     const inspected = await diagnose({ ...report }, { calls: { enabled: true, call: { ...call(1), request: { messages: [] }, response: "text" }, wire: [] } });
-    expect([inspected.section("Recent model calls")?.querySelector("table"), inspected.section("Recent model calls")?.querySelector(".settings-empty")]).toEqual([null, null]);
+    expect([inspected.section("Recent model calls")?.querySelector("table") === null, inspected.section("Recent model calls")?.querySelector(".settings-empty") === null]).toEqual([true, true]);
   });
 
   test("tools and connections say how each MCP server is, which cache keepalives stopped, and which edits wait", async () => {
@@ -154,7 +154,7 @@ describe("the diagnostics page's answers", () => {
       ["Configuration folder", "/config"], ["Data folder", "/data"], ["Cache folder", "/cache"],
     ]);
     expect(view.host.textContent).not.toContain("Engagement");
-    expect(view.host.querySelector("select[aria-label='Status section']")).toBeNull();
+    expect(view.host.querySelector("select[aria-label='Status section']") === null).toBe(true);
     const sparse = await diagnose({
       ...report,
       activity: { hour_histogram: [], hour_classifications: hours([], []), has_sufficient_heatmap: true, engagement_score: 0, sessions_per_day: 2, message_count: 1 },

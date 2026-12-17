@@ -99,9 +99,9 @@ test("an archived thread opens to read, with one bar that unarchives it, and a m
   const archived: ThreadView = { ...SIDE, archived: "2026-11-27T10:00:00Z" };
   const view = await chat(await chrome({ thread: "side", threads: [HOME, archived] }));
   const notice = () => view.host.querySelector(".archived-bar[role=status]");
-  expect([notice()?.textContent, view.host.querySelector("textarea, .cm-editor")]).toEqual([
+  expect([notice()?.textContent, view.host.querySelector("textarea, .cm-editor") === null]).toEqual([
     "This thread is archived and read-only. Unarchive it to send messages to ada.Unarchive",
-    null,
+    true,
   ]);
   const labels = (await view.menu()).map(([label, disabled, danger]) => [label, disabled, danger]);
   expect(labels.filter(([label]) => ["Another take", "Regenerate with a reason…", "Make home", "Archive…", "Unarchive"].includes(String(label)))).toEqual([["Unarchive", false, false]]);
@@ -114,7 +114,7 @@ test("an archived thread opens to read, with one bar that unarchives it, and a m
   await view.rerender(await chrome({ thread: "side", threads: [HOME, archived], status: "reconnecting" }));
   expect([button(view.host, "Unarchive").disabled, (await view.menu()).find(([label]) => label === "Unarchive")?.[1]]).toEqual([true, true]);
   await view.rerender(await chrome({ thread: "side" }));
-  expect([notice(), view.host.querySelector(".composer-note")]).toEqual([null, null]);
+  expect([notice() === null, view.host.querySelector(".composer-note") === null]).toEqual([true, true]);
 });
 
 test("a full thread asks to be compacted, unless it is archived and nothing can be written in it", async () => {

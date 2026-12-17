@@ -113,7 +113,7 @@ describe("the Projects page", () => {
     const { navigate } = await import("../../src/browser/app/route.ts");
     const view = await page({ projects: [project("boat", { folder: "making" }), project("comic", { folder: "Making" }), project("chess", { folder: "games" }), project("loose"), project("attic", { folder: "old", archived: ARCHIVED })] });
     const all = ["boat", "chess", "comic", "loose"];
-    expect([view.chips(), view.names(), view.host.querySelector("[aria-label^='Options for folder']")]).toEqual([[["All 4", "true"], ["games 1", "false"], ["making 2", "false"]], all, null]);
+    expect([view.chips(), view.names(), view.host.querySelector("[aria-label^='Options for folder']") === null]).toEqual([[["All 4", "true"], ["games 1", "false"], ["making 2", "false"]], all, true]);
     await click(button(view.host, "making 2"));
     expect([location.hash, view.chips().map(([, on]) => on), view.names(), view.text(".pg-sub")]).toEqual(["#projects/making", ["false", "false", "true"], ["boat", "comic"], ["2 projects are idle."]]);
     await click(button(view.host, "All 4"));
@@ -158,7 +158,7 @@ describe("the Projects page", () => {
     await type(fields()[0], "  Crafts ");
     await press(button(dialog() ?? document, "Rename"));
     await follow();
-    expect([dialog(), view.toasts(), location.hash, view.names()], "the page follows the folder to its new name").toEqual([null, ["Renamed making to Crafts"], "#projects/Crafts", ["boat", "comic"]]);
+    expect([dialog() === null, view.toasts(), location.hash, view.names()], "the page follows the folder to its new name").toEqual([true, ["Renamed making to Crafts"], "#projects/Crafts", ["boat", "comic"]]);
     await choose("Options for folder Crafts", "Rename folder…");
     await type(fields()[0], "GAMES");
     await press(button(dialog() ?? document, "Rename"));
@@ -236,12 +236,12 @@ describe("the Projects page", () => {
     await click(button(view.host, "New project"));
     expect([words("h2"), [...(dialog()?.querySelectorAll("input") ?? [])].map((input) => input.value)]).toEqual([["New project"], ["", ""]]);
     await click(button(dialog() ?? document, "Cancel"));
-    expect(dialog()).toBeNull();
+    expect(dialog() === null).toBe(true);
   });
 
   test("with no projects says so, or that they are loading, and while Shore is away nothing but pins can be changed", async () => {
     const view = await page({ status: "connecting" });
-    expect([view.text(".pg-empty"), view.text(".pg-sub"), view.host.querySelector("[role=table]")]).toEqual([["Loading…"], ["Threads in a project share its instructions, files and model."], null]);
+    expect([view.text(".pg-empty"), view.text(".pg-sub"), view.host.querySelector("[role=table]") === null]).toEqual([["Loading…"], ["Threads in a project share its instructions, files and model."], true]);
     await view.rerender({ status: "ready" });
     expect(view.text(".pg-empty")).toEqual(["No projects yet."]);
     await view.rerender({ status: "connecting", projects: [project("boat", { folder: "making" })] });

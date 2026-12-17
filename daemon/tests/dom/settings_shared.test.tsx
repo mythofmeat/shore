@@ -118,14 +118,14 @@ describe("small settings pieces", () => {
       <SettingsSection title="Bare"><SettingRow label="Plain" /><SettingRow label="Linked" htmlFor="field" description="Help"><input id="field" /></SettingRow></SettingsSection>
     </>);
     expect(view.host.querySelector(".settings-description")?.textContent).toBe("Select a character in the sidebar to view these settings.");
-    expect(view.host.querySelector(".settings-empty [role=status]")).not.toBeNull();
+    expect(view.host.querySelector(".settings-empty [role=status]") !== null).toBe(true);
     expect(view.host.querySelector("[role=alert]")?.textContent).toBe("broken");
     expect(view.host.querySelector("#content")?.textContent).toBe("content");
     const [titled, bare] = [...view.host.querySelectorAll(".settings-section")];
     expect([titled?.querySelector("h2")?.textContent, titled?.querySelector(".settings-description")?.textContent, titled?.querySelector(".settings-section-head button")?.textContent]).toEqual(["Title", "About it", "Act"]);
-    expect([bare?.querySelector(".settings-description"), bare?.querySelectorAll(".setting-row").length]).toEqual([null, 2]);
+    expect([bare?.querySelector(".settings-description") === null, bare?.querySelectorAll(".setting-row").length]).toEqual([true, 2]);
     const [plain, linked] = [...(bare?.querySelectorAll(".setting-row") ?? [])];
-    expect([plain?.querySelector("div.setting-label")?.textContent, plain?.querySelector(".setting-control"), plain?.querySelector(".setting-description")]).toEqual(["Plain", null, null]);
+    expect([plain?.querySelector("div.setting-label")?.textContent, plain?.querySelector(".setting-control") === null, plain?.querySelector(".setting-description") === null]).toEqual(["Plain", true, true]);
     expect([linked?.querySelector("label")?.htmlFor, linked?.querySelector(".setting-description")?.textContent, linked?.querySelector(".setting-control input")?.id]).toEqual(["field", "Help", "field"]);
   });
 
@@ -190,7 +190,7 @@ describe("a value tree", () => {
     expect(five.querySelector("dl dt")?.textContent).toBe("Leaf");
     const six = await inLists(6);
     expect(six.querySelectorAll("ol")).toHaveLength(6);
-    expect(six.querySelector("dl")).toBeNull();
+    expect(six.querySelector("dl") === null).toBe(true);
     expect(six.querySelector("span.mono")?.textContent).toBe('{"leaf":1}');
   });
 });
@@ -240,8 +240,8 @@ describe("pages and banners", () => {
     await acting(() => Promise.resolve());
     const fields = [...view.host.querySelectorAll("input")];
     const go = button(view.host, "Sign in");
-    expect([view.host.querySelector("h1")?.textContent, view.host.querySelector(".signin-hint"), fields.map((input) => [input.type, input.autocomplete]), go.disabled, view.host.querySelector("[role=alert]")])
-      .toEqual(["Sign in", null, [["password", "current-password"]], true, null]);
+    expect([view.host.querySelector("h1")?.textContent, view.host.querySelector(".signin-hint") === null, fields.map((input) => [input.type, input.autocomplete]), go.disabled, view.host.querySelector("[role=alert]") === null])
+      .toEqual(["Sign in", true, [["password", "current-password"]], true, true]);
     await type(fields[0] ?? null, "correct horse");
     await click(go);
     await acting(() => Promise.resolve());
@@ -250,7 +250,7 @@ describe("pages and banners", () => {
     outcome = undefined;
     await click(go);
     await acting(() => Promise.resolve());
-    expect([view.host.querySelector("[role=alert]"), fields[0]?.value, chosen.mock.calls]).toEqual([null, "", []]);
+    expect([view.host.querySelector("[role=alert]") === null, fields[0]?.value, chosen.mock.calls]).toEqual([true, "", []]);
     await view.update(<SignIn detail="This sign-in link has expired or was already used. Sign in with the password instead." />);
     expect(view.host.querySelector("[role=alert]")?.textContent).toBe("This sign-in link has expired or was already used. Sign in with the password instead.");
     await view.unmount();
@@ -272,7 +272,7 @@ describe("pages and banners", () => {
     expect([first?.autocomplete, again?.autocomplete]).toEqual(["new-password", "new-password"]);
     const go = button(view.host, "Set password and sign in");
     await type(first ?? null, "first pass");
-    expect([go.disabled, view.host.querySelector("[role=alert]")], "nothing typed again yet is not a mismatch").toEqual([true, null]);
+    expect([go.disabled, view.host.querySelector("[role=alert]") === null], "nothing typed again yet is not a mismatch").toEqual([true, true]);
     await type(again ?? null, "first pasz");
     expect([go.disabled, view.host.querySelector("[role=alert]")?.textContent]).toEqual([true, "Passwords do not match."]);
     await type(again ?? null, "first pass");

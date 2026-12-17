@@ -183,7 +183,7 @@ test("Projects and Activity sit above the threads; Projects is the place shown o
   expect([location.hash, phone.steps], "each closes the drawer on a phone").toEqual(["#archived", ["close", "close", "close"]]);
   await phone.unmount();
   const nobody = await sidebar({ character: null, thread: null, threads: [] });
-  expect(nobody.host.querySelector(".sidebar-nav")).toBeNull();
+  expect(nobody.host.querySelector(".sidebar-nav") === null).toBe(true);
 });
 
 test("Group by project in the sidebar's view menu puts each thread under its project, which is kept until it is unticked", async () => {
@@ -211,7 +211,7 @@ test("Group by project in the sidebar's view menu puts each thread under its pro
   expect(await tick(again.host)).toEqual(["Group by project", "true"]);
   expect([again.layout(), app.state().groupsByProject()]).toEqual([flat, false]);
   await again.rerender({ character: null, thread: null, threads: [], projects: [] });
-  expect(again.host.querySelector("[aria-label='Sidebar view']"), "with no character there is nothing to view").toBeNull();
+  expect(again.host.querySelector("[aria-label='Sidebar view']") === null, "with no character there is nothing to view").toBe(true);
 });
 
 test("by project, the groups with something waiting lead, then the pinned projects, then the rest by last message; a project with one thread is one row, and the last row says how many have nothing to open", async () => {
@@ -415,7 +415,7 @@ test("Archived counts the archived projects and the threads archived on their ow
   await view.rerender({ threads: [HOME, gone, thread("within", { project: "old", archived: "2026-11-03T00:00:00Z" })], projects: [project("old", "Old", { archived: "2026-11-03T00:00:00Z" }), project("older", "Older", { archived: "2026-11-01T00:00:00Z" })] });
   expect([view.archived()?.querySelector(".sidebar-count")?.textContent, view.archived()?.querySelector(".sr-only")?.textContent], "a thread that went with its project counts with it").toEqual(["3", "(3 archived)"]);
   await view.rerender({ threads: [HOME], projects: [] });
-  expect(view.archived()).toBeNull();
+  expect(view.archived() === null).toBe(true);
 });
 
 test("the sidebar's own icons, in both layouts", async () => {

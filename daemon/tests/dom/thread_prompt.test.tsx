@@ -88,14 +88,14 @@ test("the prompt shows each part with its size, opens the overview and the proje
   ]);
   expect(shown?.querySelector(".prompt-refresh .form-hint")?.textContent).toBe("Refreshes automatically after the prompt cache expires and when compacting this thread. Refreshing now re-reads files and re-runs commands, which invalidates the prompt cache on the next message.");
   await click(button(shown ?? document.body, "Close"));
-  expect(dialog("System prompt for “The lighthouse”")).toBeUndefined();
+  expect(dialog("System prompt for “The lighthouse”") === undefined).toBe(true);
   await view.unmount();
 
   app.answer((request) => request["name"] === "thread_prompt" ? { thread: "story", parts: [], pins: [], handover: null } : undefined);
   const story = await settings(HOME);
   await click(button(document.body, "System prompt…"));
   const empty = dialog("System prompt for “story”");
-  expect([empty?.querySelector(".dialog-body > .form-text:last-of-type")?.textContent, empty?.querySelector("[aria-label='Project files']")]).toEqual(["This thread has no system prompt.", null]);
+  expect([empty?.querySelector(".dialog-body > .form-text:last-of-type")?.textContent, empty?.querySelector("[aria-label='Project files']") === null]).toEqual(["This thread has no system prompt.", true]);
   await story.unmount();
 });
 
@@ -125,7 +125,7 @@ test("Add a file lists the workspace's files to search, marks the ones already i
   const box = field(document.body, "Files") as HTMLTextAreaElement;
   expect(document.activeElement === box).toBe(false);
   await click(picker?.querySelector("[role=option]"));
-  expect([dialog("Add file"), box.value]).toEqual([undefined, "notes/plan.md\nnotes/Lamp.md"]);
+  expect([dialog("Add file") === undefined, box.value]).toEqual([true, "notes/plan.md\nnotes/Lamp.md"]);
   expect([document.activeElement === box, box.selectionStart, box.selectionEnd]).toEqual([true, box.value.length, box.value.length]);
   await view.unmount();
 });
@@ -135,16 +135,16 @@ test("Add a file says why the workspace's files couldn't be listed, and shows th
   const failed = await filesField();
   await click(button(document.body, "Add file…"));
   await settle();
-  expect([dialog("Add file")?.querySelector("[role=alert]")?.textContent, dialog("Add file")?.querySelector(".spinner")]).toEqual(["the workspace helper is down", null]);
+  expect([dialog("Add file")?.querySelector("[role=alert]")?.textContent, dialog("Add file")?.querySelector(".spinner") === null]).toEqual(["the workspace helper is down", true]);
   await failed.unmount();
 
   app.answer((request) => request["name"] === "workspace_files" ? HOLD : undefined);
   const waiting = await filesField();
   await click(button(document.body, "Add file…"));
   await settle();
-  expect([dialog("Add file")?.querySelector("[role=alert]"), dialog("Add file")?.querySelector(".spinner")?.getAttribute("aria-label")]).toEqual([null, "Loading files"]);
+  expect([dialog("Add file")?.querySelector("[role=alert]") === null, dialog("Add file")?.querySelector(".spinner")?.getAttribute("aria-label")]).toEqual([true, "Loading files"]);
   await click(button(dialog("Add file") ?? document.body, "Close"));
-  expect(dialog("Add file")).toBeUndefined();
+  expect(dialog("Add file") === undefined).toBe(true);
   await waiting.unmount();
 });
 
@@ -164,7 +164,7 @@ test("Refresh now refreshes the thread's prompt and shows it again, says why it 
   expect(app.sent(since).filter((request) => request["type"] === "command").map((request) => [request["name"], request["args"]])).toEqual([["thread_prompt_refresh", { name: "side" }], ["thread_prompt", { name: "side" }]]);
   const shown = dialog("System prompt for “The lighthouse”");
   expect([...(shown?.querySelectorAll("details.prompt-part pre") ?? [])].map((pre) => pre.textContent)).toEqual(["Ada sails."]);
-  expect([shown?.querySelector("[aria-label='Saved prompt files']"), button(shown ?? document.body, "Refresh now").disabled]).toEqual([null, false]);
+  expect([shown?.querySelector("[aria-label='Saved prompt files']") === null, button(shown ?? document.body, "Refresh now").disabled]).toEqual([true, false]);
   await view.unmount();
 
   app.answer((request) => {
@@ -184,7 +184,7 @@ test("Refresh now refreshes the thread's prompt and shows it again, says why it 
   });
   await click(button(dialog("System prompt for “The lighthouse”") ?? document.body, "Refresh now"));
   await settle();
-  expect(dialog("System prompt for “The lighthouse”")?.querySelector(".prompt-refresh [role=alert]")).toBeNull();
+  expect(dialog("System prompt for “The lighthouse”")?.querySelector(".prompt-refresh [role=alert]") === null).toBe(true);
   await failing.unmount();
 
   app.answer((request) => {

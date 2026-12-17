@@ -67,7 +67,7 @@ describe("other single fields", () => {
     expect(yes.changes).toEqual([false]);
     expect((await field({ kind: "boolean" }, "true")).host.querySelector("[role=switch]")?.getAttribute("aria-checked")).toBe("false");
     const nothing = await field({ kind: "null" }, null);
-    expect([nothing.host.querySelector(".muted")?.textContent, nothing.host.querySelector("input")]).toEqual(["No value", null]);
+    expect([nothing.host.querySelector(".muted")?.textContent, nothing.host.querySelector("input") === null]).toEqual(["No value", true]);
   });
 
   test("JSON is edited as text, passed on once it parses, and flagged until then", async () => {
@@ -151,11 +151,11 @@ describe("a group field", () => {
 
   test("leaves extra JSON entries to the group's own fields, but offers them when it has none", async () => {
     const withFields = await field({ kind: "object", fields: { a: { kind: "string" } }, required: [], additional: { kind: "json" } }, { a: "x", b: 1 });
-    expect(withFields.host.querySelector("input[aria-label='New entry name']")).toBeNull();
+    expect(withFields.host.querySelector("input[aria-label='New entry name']") === null).toBe(true);
     const without = await field({ kind: "object", fields: {}, required: [], additional: { kind: "json" } }, { b: 1 });
-    expect(without.host.querySelector("input[aria-label='New entry name']")).not.toBeNull();
+    expect(without.host.querySelector("input[aria-label='New entry name']") !== null).toBe(true);
     const closed = await field({ kind: "object", fields: {}, required: [] }, { b: 1 });
-    expect(closed.host.querySelector("input[aria-label='New entry name']")).toBeNull();
+    expect(closed.host.querySelector("input[aria-label='New entry name']") === null).toBe(true);
   });
 });
 
@@ -182,7 +182,7 @@ describe("a field of several kinds", () => {
     const unset = await field({ kind: "union", options: [{ kind: "string" }, { kind: "json" }] }, undefined);
     expect([...unset.host.querySelectorAll("[role=radio]")].map((radio) => radio.getAttribute("aria-checked")), "JSON takes anything, but not an unset value").toEqual(["true", "false"]);
     const single = await field({ kind: "union", options: [{ kind: "boolean" }] }, true);
-    expect([single.host.querySelector("[role=radiogroup]"), single.host.querySelector("[role=switch]")?.getAttribute("aria-checked")]).toEqual([null, "true"]);
+    expect([single.host.querySelector("[role=radiogroup]") === null, single.host.querySelector("[role=switch]")?.getAttribute("aria-checked")]).toEqual([true, "true"]);
     const none = await field({ kind: "union", options: [] }, 1);
     expect(none.host.innerHTML).toBe("");
   });

@@ -149,7 +149,7 @@ test("the shortcuts open the palette, a new thread, settings and the keyboard he
   expect([location.hash, document.activeElement?.id, focus.dialog()]).toEqual(["", "message-composer", undefined]);
   const elsewhere = document.body.querySelector<HTMLElement>("[aria-label='Collapse sidebar']");
   elsewhere?.focus();
-  expect(document.activeElement).toBe(elsewhere);
+  expect(document.activeElement === elsewhere).toBe(true);
   await press("/", MOD, elsewhere ?? document.body);
   await frame();
   expect(document.activeElement?.id, "from the chat too").toBe("message-composer");

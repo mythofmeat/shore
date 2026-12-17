@@ -142,9 +142,9 @@ describe("the configuration page", () => {
     const tokens = row(view.host, "chat.max_tokens");
     await click(button(tokens, "Edit"));
     const input = tokens.querySelector<HTMLInputElement>("input[aria-label='chat.max_tokens']");
-    expect([input?.value, tokens.querySelector("button.ghost"), button(tokens, "Save").disabled]).toEqual(["1000", null, false]);
+    expect([input?.value, tokens.querySelector("button.ghost") === null, button(tokens, "Save").disabled]).toEqual(["1000", true, false]);
     await click(button(tokens, "Cancel"));
-    expect([tokens.querySelector(".config-editor"), button(tokens, "Edit").textContent]).toEqual([null, "Edit"]);
+    expect([tokens.querySelector(".config-editor") === null, button(tokens, "Edit").textContent]).toEqual([true, "Edit"]);
     await click(button(tokens, "Edit"));
     await type(tokens.querySelector("input[aria-label='chat.max_tokens']"), "2048");
     const before = app.socket().sent.length;
@@ -154,7 +154,7 @@ describe("the configuration page", () => {
     app.socket().receive({ type: "command_output", rid: held?.["rid"], name: "config", data: setResult("chat.max_tokens", { restart_required: ["chat.max_tokens"] }) });
     app.socket().receive({ type: "request_finished", rid: held?.["rid"], outcome: "completed" });
     await settle();
-    expect([tokens.querySelector(".config-editor"), configReads(before)]).toEqual([null, 1]);
+    expect([tokens.querySelector(".config-editor") === null, configReads(before)]).toEqual([true, 1]);
     saving = (args) => args["key"] === "api.key" ? setResult("api.key", { masked_by_preference: "a browser preference" }) : args["key"] === "chat.temperature" ? { config: 1, defaults: 1 } : setResult(String(args["key"]));
     const secret = row(view.host, "api.key");
     await click(button(secret, "Edit"));
@@ -177,7 +177,7 @@ describe("the configuration page", () => {
     expect(missing.querySelector<HTMLInputElement>("input[aria-label='misc.missing']")?.value).toBe("");
     await click(button(missing, "Save"));
     await settle();
-    expect(missing.querySelector(".config-editor"), "a value that cannot be saved keeps the editor open").not.toBeNull();
+    expect(missing.querySelector(".config-editor") !== null, "a value that cannot be saved keeps the editor open").toBe(true);
     expect(app.sent(before).filter((request) => request["name"] === "config" && request["args"] !== undefined && "key" in (request["args"] as object)).map((request) => request["args"])).toEqual([
       { key: "chat.max_tokens", value: "2048" }, { key: "api.key", value: "sk-2" }, { key: "chat.stream", value: "false" }, { key: "chat.temperature", value: "0.7" },
     ]);
@@ -234,7 +234,7 @@ describe("the configuration page", () => {
     await click(button(view.host, "Apply and refresh prompts"));
     await settle();
     expect([...notice()?.querySelectorAll("p") ?? []].map((line) => line.textContent)).toEqual(["Configuration reloaded from disk.", "/cfg/config.toml", "No prompt files changed."]);
-    expect([notice()?.querySelector("button"), configReads(before), toasts()]).toEqual([null, 1, [["Configuration reloaded", "info"]]]);
+    expect([notice()?.querySelector("button") === null, configReads(before), toasts()]).toEqual([true, 1, [["Configuration reloaded", "info"]]]);
     await click(button(view.host, "Reload from disk…"));
     await settle();
     expect(notice()?.querySelectorAll("p").length).toBe(3);
@@ -274,7 +274,7 @@ describe("the configuration page", () => {
   test("waits for the schema and the configuration, and says why either could not be read", async () => {
     serve({ config: () => setResult("x") });
     const waiting = await page();
-    expect(section(waiting.host, "Settings")?.querySelector(".settings-empty [role=status]")).not.toBeNull();
+    expect(section(waiting.host, "Settings")?.querySelector(".settings-empty [role=status]") !== null).toBe(true);
     serve({ config_schema: () => { throw new Error("no schema"); } });
     const schemaless = await page();
     expect(section(schemaless.host, "Settings")?.querySelector("[role=alert]")?.textContent).toBe("no schema");
@@ -283,6 +283,6 @@ describe("the configuration page", () => {
     expect([section(configless.host, "Settings")?.querySelector("[role=alert]")?.textContent, section(configless.host, "Tool access")?.querySelector("[role=alert]")?.textContent]).toEqual(["no config", "no tools"]);
     serve({ tools: () => HOLD });
     const toolless = await page();
-    expect([section(toolless.host, "Tool access")?.querySelector(".settings-empty [role=status]") !== null, section(toolless.host, "Tool access")?.querySelector("table")]).toEqual([true, null]);
+    expect([section(toolless.host, "Tool access")?.querySelector(".settings-empty [role=status]") !== null, section(toolless.host, "Tool access")?.querySelector("table") === null]).toEqual([true, true]);
   });
 });

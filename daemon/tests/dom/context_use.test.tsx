@@ -40,7 +40,7 @@ test("the chip shows how full the open thread is and opens the compact dialog, a
   const view = await mount(<Chip state={await chrome()} wanted={false} />);
   await settle();
   const chip = () => view.host.querySelector<HTMLButtonElement>("button");
-  expect([asked(since), chip()], "nothing is asked where there is nothing to show it on").toEqual([0, null]);
+  expect([asked(since), chip() === null], "nothing is asked where there is nothing to show it on").toEqual([0, true]);
   await view.update(<Chip state={await chrome({ character: null, thread: null, threads: [] })} />);
   await settle();
   expect(asked(since), "nor before there is a character").toBe(0);
@@ -71,7 +71,7 @@ test("the chip shows how full the open thread is and opens the compact dialog, a
   await settle();
   expect([asked(since), chip()?.textContent]).toEqual([1, "Context 90%"]);
   await view.update(<Chip state={await chrome()} />);
-  expect(chip(), "the side thread's answer isn't shown for story").toBeNull();
+  expect(chip() === null, "the side thread's answer isn't shown for story").toBe(true);
   await settle();
 
   answering = { ...USE, message_tokens: 86_400 };

@@ -56,7 +56,7 @@ describe("a menu", () => {
     </div>);
     const trigger = view.host.querySelector("button");
     expect([trigger?.getAttribute("aria-label"), trigger?.title, trigger?.getAttribute("aria-haspopup"), trigger?.getAttribute("aria-expanded"), trigger?.hasAttribute("aria-controls"), trigger?.className]).toEqual(["Thread actions", "Thread actions", "menu", "false", false, "icon-button"]);
-    expect(view.host.querySelector("[role=menu]")).toBeNull();
+    expect(view.host.querySelector("[role=menu]") === null).toBe(true);
     await acting(() => { trigger?.click(); });
     const list = view.host.querySelector("[role=menu]");
     expect([list?.getAttribute("aria-label"), list?.className, list?.id === trigger?.getAttribute("aria-controls"), trigger?.getAttribute("aria-expanded")]).toEqual(["Thread actions", "menu-list align-end below", true, "true"]);
@@ -68,13 +68,13 @@ describe("a menu", () => {
     ]);
     await acting(() => { items[1]?.click(); });
     expect(chosen).toEqual(["rename"]);
-    expect(view.host.querySelector("[role=menu]")).toBeNull();
+    expect(view.host.querySelector("[role=menu]") === null).toBe(true);
 
     await acting(() => { trigger?.click(); });
     await acting(() => { view.host.querySelector("[role=menu]")?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); });
-    expect(view.host.querySelector("[role=menu]"), "a press inside keeps it open").not.toBeNull();
+    expect(view.host.querySelector("[role=menu]") !== null, "a press inside keeps it open").toBe(true);
     await acting(() => { document.getElementById("elsewhere")?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); });
-    expect(view.host.querySelector("[role=menu]")).toBeNull();
+    expect(view.host.querySelector("[role=menu]") === null).toBe(true);
 
     await acting(() => { trigger?.click(); });
     let outer = 0;
@@ -83,11 +83,11 @@ describe("a menu", () => {
     restores.push(() => { document.removeEventListener("keydown", count); });
     let escape: KeyboardEvent | undefined;
     await acting(() => { escape = key(document.activeElement ?? view.host, "Escape"); });
-    expect(view.host.querySelector("[role=menu]")).toBeNull();
+    expect(view.host.querySelector("[role=menu]") === null).toBe(true);
     expect([escape?.defaultPrevented, outer, document.activeElement === trigger]).toEqual([true, 0, true]);
     await acting(() => { trigger?.click(); });
     await acting(() => { trigger?.click(); });
-    expect(view.host.querySelector("[role=menu]"), "its button toggles it").toBeNull();
+    expect(view.host.querySelector("[role=menu]") === null, "its button toggles it").toBe(true);
     const ignored = key(trigger ?? view.host, "ArrowDown");
     expect(ignored.defaultPrevented, "keys do nothing while closed").toBe(false);
   });
@@ -131,7 +131,7 @@ describe("a menu", () => {
     expect([parts(first), parts(second), first?.getAttribute("aria-labelledby") === second?.getAttribute("aria-labelledby")]).toEqual([
       ["Pick keys automatically", "First that works, in order", true, true], ["Pick logins automatically", "One with room", true, true], false,
     ]);
-    expect([plain?.querySelector(".menu-text"), plain?.querySelector(".menu-label")?.textContent, plain?.querySelector(".menu-detail")?.textContent, plain?.hasAttribute("aria-labelledby"), plain?.hasAttribute("aria-describedby")]).toEqual([null, "Sort by activity", "On", false, false]);
+    expect([plain?.querySelector(".menu-text") === null, plain?.querySelector(".menu-label")?.textContent, plain?.querySelector(".menu-detail")?.textContent, plain?.hasAttribute("aria-labelledby"), plain?.hasAttribute("aria-describedby")]).toEqual([true, "Sort by activity", "On", false, false]);
   });
 
   test("takes its own trigger, placement and icon, and can be opened by an event while mounted", async () => {
@@ -158,7 +158,7 @@ describe("a menu", () => {
     await acting(() => { trigger?.click(); });
     expect([view.host.querySelector("[role=menu]") !== null, presses(adds).length, presses(removes).length]).toEqual([true, 1, 0]);
     await acting(() => { trigger?.click(); });
-    expect([view.host.querySelector("[role=menu]"), presses(adds).length, presses(removes)]).toEqual([null, 1, presses(adds)]);
+    expect([view.host.querySelector("[role=menu]") === null, presses(adds).length, presses(removes).length, presses(removes)[0] === presses(adds)[0]]).toEqual([true, 1, 1, true]);
   });
 
   test("an open event stops opening it once it is gone", async () => {
@@ -181,7 +181,7 @@ describe("a menu at a point", () => {
     const items = [{ label: "Off", disabled: true, onSelect: () => {} }, { label: "Copy", icon: "copy" as const, detail: "C", onSelect: () => { chosen.push("copy"); } }, "separator" as const, { label: "Delete", danger: true, onSelect: () => {} }];
     const view = await mount(<PointMenu label="Message" items={items} at={{ x: 2000, y: 3 }} close={() => { closed.push("closed"); }} />);
     const list = document.body.querySelector<HTMLElement>(".menu-list.point");
-    expect(list?.parentElement).toBe(document.body);
+    expect(list?.parentElement === document.body).toBe(true);
     expect([list?.style.left, list?.style.top, list?.getAttribute("aria-label")]).toEqual([`${String(innerWidth - 108)}px`, "8px", "Message"]);
     expect(document.activeElement?.textContent).toBe("CopyC");
     expect([...(list?.querySelectorAll("[role=menuitem]") ?? [])].map((item) => item.className)).toEqual(["", "", "danger"]);
@@ -230,7 +230,7 @@ describe("a menu at a point", () => {
     list.dispatchEvent(context);
     expect(context.defaultPrevented).toBe(true);
     await view.unmount();
-    expect(document.activeElement).toBe(opener);
+    expect(document.activeElement === opener).toBe(true);
     await acting(() => { dispatchEvent(new Event("resize")); document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); dispatchEvent(new Event("blur")); });
     expect(closes, "nothing is listening once it is gone").toBe(5);
   });
@@ -305,7 +305,7 @@ describe("a dialog", () => {
     for (const [children, expected] of cases) {
       const view = await mount(<Dialog title="T" close={() => {}}>{children}</Dialog>);
       expect(document.activeElement?.tagName === "DIALOG" ? "DIALOG" : document.activeElement?.textContent).toBe(expected);
-      expect(view.host.querySelector(".dialog-footer")).toBeNull();
+      expect(view.host.querySelector(".dialog-footer") === null).toBe(true);
       expect(view.host.querySelector("dialog")?.className).toBe("dialog ");
       await view.unmount();
     }

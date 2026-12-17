@@ -76,7 +76,7 @@ test("Stop pressed right after a sleep sends nothing into the dead socket, says 
   const { socket } = shown;
   const stop = () => shown.view.host.querySelector<HTMLButtonElement>("button.stop");
   await acting(() => { socket.receive({ type: "stream_start", rid: "r_reply", regen: false }); });
-  expect(stop(), "a reply is being written").not.toBeNull();
+  expect(stop() !== null, "a reply is being written").toBe(true);
   const asleep = socket.sent.length;
   const sockets = FakeSocket.opened.length;
   setSystemTime(new Date(Date.now() + 10 * 60_000));
@@ -134,7 +134,7 @@ test("with Recent requests open across a drop, what it lists counts as seen, eve
   try {
     await acting(() => { socket.fire("close", { code: 1006, reason: "" }); });
     await opened(sockets);
-    expect(shown.view.host.querySelector("[aria-label='Mark thread read request']"), "Recent requests lists it").not.toBeNull();
+    expect(shown.view.host.querySelector("[aria-label='Mark thread read request']") !== null, "Recent requests lists it").toBe(true);
     await acting(() => { release(); });
     await settle(30);
     expect(workspace.getSnapshot().uncertain).toEqual([]);

@@ -23,7 +23,7 @@ describe("copying text", () => {
     const { copyText } = await import("../../src/browser/clipboard.ts");
     await copyText("hello");
     expect(written).toEqual(["hello"]);
-    expect(document.querySelector("textarea")).toBeNull();
+    expect(document.querySelector("textarea") === null).toBe(true);
   });
 
   test("without a clipboard copies from a hidden box it removes again, and puts the focus back", async () => {
@@ -41,8 +41,8 @@ describe("copying text", () => {
     const { copyText } = await import("../../src/browser/clipboard.ts");
     await copyText("hello");
     expect(copied, "the whole text is selected").toEqual(["copy:hello:sr-only:0-5"]);
-    expect(document.querySelector("textarea")).toBeNull();
-    expect(document.activeElement).toBe(button);
+    expect(document.querySelector("textarea") === null).toBe(true);
+    expect(document.activeElement === button).toBe(true);
   });
 
   test("says how to copy by hand when the browser refuses, and still cleans up", async () => {
@@ -50,7 +50,7 @@ describe("copying text", () => {
     replace(document, "execCommand", () => false);
     const { copyText } = await import("../../src/browser/clipboard.ts");
     expect(await copyText("hello").then(() => "", (error: unknown) => (error as Error).message)).toBe("Copy is unavailable in this browser. Select the message text to copy it.");
-    expect(document.querySelector("textarea")).toBeNull();
-    expect(document.activeElement).toBe(document.body);
+    expect(document.querySelector("textarea") === null).toBe(true);
+    expect(document.activeElement === document.body).toBe(true);
   });
 });

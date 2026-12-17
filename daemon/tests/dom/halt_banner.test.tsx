@@ -35,7 +35,7 @@ test("while Shore is stopped a banner says so and since when, and its Resume ask
   expect(view.host.querySelector<HTMLButtonElement>(".banner.halted button")?.disabled).toBe(true);
   for (const halt of [null, { halted: false }]) {
     await view.update(<HaltBanner state={await chrome({ halt })} />);
-    expect(banner()).toBeNull();
+    expect(banner() === null).toBe(true);
   }
 });
 

@@ -84,7 +84,7 @@ test("in Vim mode the box waits, locked, for the Vim editor and then gives way t
   await view.ready();
   watcher.disconnect();
   expect(added, "the plain box stood in, locked, until the editor came").toEqual([["message-composer", true]]);
-  expect([view.host.querySelector("textarea"), view.cm().state.doc.toString(), view.cm().contentDOM.getAttribute("contenteditable"), focused.mock.calls.length > 0]).toEqual([null, "Kept words", "true", true]);
+  expect([view.host.querySelector("textarea") === null, view.cm().state.doc.toString(), view.cm().contentDOM.getAttribute("contenteditable"), focused.mock.calls.length > 0]).toEqual([true, "Kept words", "true", true]);
   await view.unmount();
   const made = spyOn(document, "createElement");
   try {
@@ -96,7 +96,7 @@ test("in Vim mode the box waits, locked, for the Vim editor and then gives way t
 test("on a phone Vim mode keeps the plain box", async () => {
   const view = await composer({ mobile: true });
   await settle(30);
-  expect([view.host.querySelector("textarea")?.disabled, view.editor()]).toEqual([false, null]);
+  expect([view.host.querySelector("textarea")?.disabled, view.editor() === null]).toEqual([false, true]);
 });
 
 test("the Vim editor keeps the draft, is locked while another thread opens, and takes pasted pictures", async () => {

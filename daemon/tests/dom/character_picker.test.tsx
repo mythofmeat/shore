@@ -95,7 +95,7 @@ test("with nothing pinned the sidebar lists everyone as before, and the picker s
   const side = await sidebar(state);
   expect(await side.names()).toEqual(NAMES);
   const more = await side.more();
-  expect(more?.querySelector(".menu-detail")).toBeNull();
+  expect(more?.querySelector(".menu-detail") === null).toBe(true);
   await click(more);
   expect(side.steps).toEqual(["characters"]);
   await side.unmount();
@@ -121,7 +121,7 @@ test("pinning puts pinned characters at the top of the sidebar menu without hidi
   const side = await sidebar(state, true);
   expect(await side.names()).toEqual(["bo", "cy", "ada", "dee", "eli"]);
   const more = await side.more();
-  expect(more?.querySelector(".menu-detail")).toBeNull();
+  expect(more?.querySelector(".menu-detail") === null).toBe(true);
   await click(more);
   expect(side.steps, "on a phone the drawer closes first").toEqual(["close", "characters"]);
   await side.unmount();
@@ -280,7 +280,7 @@ test("the character menu's All characters shows the people icon and separates pi
   const drawn = people.host.innerHTML;
   await people.unmount();
   const more = await some.more();
-  expect([more?.querySelector("svg")?.outerHTML, more?.querySelector(".menu-detail")]).toEqual([drawn, null]);
+  expect([more?.querySelector("svg")?.outerHTML, more?.querySelector(".menu-detail") === null]).toEqual([drawn, true]);
   expect(document.body.querySelectorAll("[role=menu][aria-label='Characters'] [role=separator]").length).toBe(2);
   await some.unmount();
 });

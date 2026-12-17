@@ -31,7 +31,7 @@ async function icon(name: IconName, size: number): Promise<string> {
 
 test("a row names its thread, with its full label and when its last message was in its tooltip, marks the open one, and a pin when it is pinned", async () => {
   const home = await row({ thread: HOME, current: true });
-  expect([home.item()?.querySelector("svg"), home.item()?.classList.contains("on"), home.item()?.getAttribute("aria-current"), home.item()?.querySelector(".sidebar-name")?.textContent, home.item()?.getAttribute("title")]).toEqual([null, true, "page", "story", "story\nNo messages yet"]);
+  expect([home.item()?.querySelector("svg") === null, home.item()?.classList.contains("on"), home.item()?.getAttribute("aria-current"), home.item()?.querySelector(".sidebar-name")?.textContent, home.item()?.getAttribute("title")]).toEqual([true, true, "page", "story", "story\nNo messages yet"]);
   await home.unmount();
   const at = "2026-11-27T10:00:00Z";
   const when = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(Date.parse(at));
@@ -42,10 +42,10 @@ test("a row names its thread, with its full label and when its last message was 
 test("a row can say under its name where the thread is kept and how old it is, or give its age at its end, and can go by the name of its project", async () => {
   const long = { ...SIDE, label: "The lamp", project: "stories" };
   const lines = await row({ thread: long, project: "Stories", detail: "Stories · 2h" });
-  expect([lines.item()?.querySelector(".row-words")?.textContent, lines.item()?.querySelector(".row-detail")?.textContent, lines.item()?.querySelector(".row-time"), lines.item()?.getAttribute("title")]).toEqual(["The lampStories · 2h", "Stories · 2h", null, "The lamp\nIn Stories\nNo messages yet"]);
+  expect([lines.item()?.querySelector(".row-words")?.textContent, lines.item()?.querySelector(".row-detail")?.textContent, lines.item()?.querySelector(".row-time") === null, lines.item()?.getAttribute("title")]).toEqual(["The lampStories · 2h", "Stories · 2h", true, "The lamp\nIn Stories\nNo messages yet"]);
   await lines.unmount();
   const one = await row({ thread: { ...long, pinned: "2026-11-27T10:00:00Z" }, project: "Stories", time: "2h" });
-  expect([one.item()?.querySelector(".row-words"), one.item()?.querySelector(".row-time")?.textContent, one.item()?.querySelector(".sidebar-icon")?.classList.contains("row-end")], "the time takes the end, with the pin before it").toEqual([null, "2h", false]);
+  expect([one.item()?.querySelector(".row-words") === null, one.item()?.querySelector(".row-time")?.textContent, one.item()?.querySelector(".sidebar-icon")?.classList.contains("row-end")], "the time takes the end, with the pin before it").toEqual([true, "2h", false]);
   await one.unmount();
   const named = await row({ thread: long, project: "Stories", name: "Stories", folder: true, time: "2h" });
   expect([named.item()?.querySelector(".sidebar-name")?.textContent, named.item()?.querySelector(".sidebar-icon")?.innerHTML, named.item()?.getAttribute("title")?.split("\n")[0], named.host.querySelector(".thread-more")?.getAttribute("aria-label")]).toEqual(["Stories", await icon("folder", 14), "The lamp", "Options for Stories"]);
@@ -62,7 +62,7 @@ test("a thread that waits has a ring and says so, unless unread messages say it 
   const pinned = { ...SIDE, pinned: "2026-11-27T10:00:00Z" };
   const finish = await row({ thread: pinned, waiting: true, finish: true, detail: "2h" });
   const tick = () => finish.host.querySelector<HTMLButtonElement>(".waiting-done");
-  expect([marks(finish), finish.item()?.querySelector(".sidebar-icon"), tick()?.getAttribute("aria-label"), tick()?.innerHTML, present(finish.host.querySelector(".thread-more"))]).toEqual([[false, false, []], null, "Done with side", await icon("check", 16), false]);
+  expect([marks(finish), finish.item()?.querySelector(".sidebar-icon") === null, tick()?.getAttribute("aria-label"), tick()?.innerHTML, present(finish.host.querySelector(".thread-more"))]).toEqual([[false, false, []], true, "Done with side", await icon("check", 16), false]);
 });
 
 test("a row shows unread messages, an unsent message, and a reply or an opening under way", async () => {

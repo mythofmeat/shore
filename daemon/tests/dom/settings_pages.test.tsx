@@ -65,7 +65,7 @@ describe("the appearance page", () => {
     await click(view.host.querySelector("[aria-label='Timestamps']"));
     expect([localStorage.getItem(state.STREAM_KEY), state.display.getSnapshot().values.metadata, state.display.getSnapshot().values.timestamps]).toEqual(["false", "on", "off"]);
     expect([checked(view.host, "Stream replies"), checked(view.host, "Message metadata")]).toEqual(["false", "true"]);
-    expect(view.host.querySelector(".settings-section:nth-of-type(3) [role=alert]")).toBeNull();
+    expect(view.host.querySelector(".settings-section:nth-of-type(3) [role=alert]") === null).toBe(true);
     Object.defineProperty(state.display, "storage", { configurable: true, value: { getItem: () => null, setItem: () => { throw new Error("quota"); } } });
     await click(view.host.querySelector("[aria-label='Inline images']"));
     expect(view.host.querySelector("[role=alert]")?.textContent).toBe("Display preferences are not saved. Keep this tab open and retry saving.");
@@ -151,7 +151,7 @@ describe("the settings screen", () => {
     ]);
     const current = button(view.host, "Keyboard shortcuts");
     expect([current.className, current.getAttribute("aria-current"), button(view.host, "Models").hasAttribute("aria-current")]).toEqual(["settings-nav-item on", "page", false]);
-    expect([view.host.querySelector("h1")?.textContent, view.host.querySelector("main")?.getAttribute("aria-label"), view.host.querySelector(".settings-topbar")]).toEqual(["Keyboard shortcuts", "Keyboard shortcuts", null]);
+    expect([view.host.querySelector("h1")?.textContent, view.host.querySelector("main")?.getAttribute("aria-label"), view.host.querySelector(".settings-topbar") === null]).toEqual(["Keyboard shortcuts", "Keyboard shortcuts", true]);
     await click(button(view.host, "Diagnostics"));
     expect(location.hash).toBe("#settings/diagnostics");
     await click(view.host.querySelector(".settings-nav-item.back"));
@@ -159,18 +159,18 @@ describe("the settings screen", () => {
     const logout = spyOn(state.workspace.connection, "signOut").mockRejectedValueOnce(new Error("the daemon went away")).mockResolvedValue();
     app.restores.push(() => { logout.mockRestore(); });
     const asked = () => document.querySelector("dialog");
-    expect([asked(), view.host.querySelector(".settings-nav-item.back svg")?.getAttribute("width")]).toEqual([null, "16"]);
+    expect([asked() === null, view.host.querySelector(".settings-nav-item.back svg")?.getAttribute("width")]).toEqual([true, "16"]);
     const dialog = (): HTMLDialogElement => { const open = asked(); if (open === null) throw new Error("no dialog is open"); return open; };
     await click(button(view.host, "Sign out"));
     expect([asked()?.querySelector("h2")?.textContent, logout.mock.calls.length]).toEqual(["Sign out of this browser?", 0]);
     expect(asked()?.textContent).toContain("You can sign back in with your password, or with a one-time link from another signed-in device.");
     await click(button(dialog(), "Cancel"));
-    expect([asked(), logout.mock.calls.length]).toEqual([null, 0]);
+    expect([asked() === null, logout.mock.calls.length]).toEqual([true, 0]);
     await click(button(view.host, "Sign out"));
     await click(asked()?.querySelector("button[type='submit']"));
     expect([asked()?.querySelector("[role='alert']")?.textContent, logout.mock.calls.length]).toEqual(["the daemon went away", 1]);
     await click(asked()?.querySelector("button[type='submit']"));
-    expect([asked(), logout.mock.calls.length]).toEqual([null, 2]);
+    expect([asked() === null, logout.mock.calls.length]).toEqual([true, 2]);
     await view.unmount();
   });
 
@@ -204,7 +204,7 @@ describe("the settings screen", () => {
     expect(app.sent(asked).filter((request) => request["name"] === "halt").map((request) => request["args"])).toEqual([{ on: true }, { on: false }]);
 
     await view.update(settings({ ...workspace.getSnapshot(), halt: null }));
-    expect([toggle(), [...view.host.querySelectorAll(".settings-nav-footer > button")].map((item) => item.textContent)]).toEqual([null, ["Sign out"]]);
+    expect([toggle() === null, [...view.host.querySelectorAll(".settings-nav-footer > button")].map((item) => item.textContent)]).toEqual([true, ["Sign out"]]);
     await view.unmount();
   });
 
@@ -258,7 +258,7 @@ describe("the settings screen", () => {
     const narrow = await mount(<Settings state={state.workspace.getSnapshot()} page="keyboard" sidebarOpen toggleSidebar={() => { toggled += 1; }} />);
     expect([narrow.host.querySelector(".topbar-title")?.textContent, narrow.host.querySelector(".settings-nav-mobile summary")?.textContent]).toEqual(["Settings/Keyboard shortcuts", "Keyboard shortcuts"]);
     expect(narrow.host.querySelector(".settings-nav-mobile summary svg")?.getAttribute("width")).toBe("14");
-    expect(narrow.host.querySelector("[aria-label='Open sidebar']"), "the sidebar is open").toBeNull();
+    expect(narrow.host.querySelector("[aria-label='Open sidebar']") === null, "the sidebar is open").toBe(true);
     const closed = await mount(<Settings state={state.workspace.getSnapshot()} page="keyboard" sidebarOpen={false} toggleSidebar={() => { toggled += 1; }} />);
     await click(button(closed.host, "Open sidebar"));
     expect(toggled).toBe(2);

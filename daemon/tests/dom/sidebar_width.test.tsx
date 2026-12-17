@@ -60,7 +60,7 @@ test("the sidebar's edge says how wide the sidebar is, and whether it fits the w
   try {
     expect([view.handle.getAttribute("role"), view.handle.getAttribute("aria-orientation"), view.handle.getAttribute("aria-label"), view.handle.getAttribute("tabindex"), view.handle.getAttribute("aria-valuemin"), view.handle.getAttribute("aria-valuemax")])
       .toEqual(["separator", "vertical", "Sidebar width", "0", "240", "480"]);
-    expect(Watcher.made.flatMap((watcher) => watcher.watched)).toEqual([view.shell.querySelector("aside") as Element]);
+    expect(Watcher.made.flatMap((watcher) => watcher.watched).map((each) => each === view.shell.querySelector("aside"))).toEqual([true]);
     expect(view.said()).toEqual(["300", "Auto, 300 pixels"]);
     await view.resize(312.4);
     expect(view.said()).toEqual(["312", "Auto, 312 pixels"]);

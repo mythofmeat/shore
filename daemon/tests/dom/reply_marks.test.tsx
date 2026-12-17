@@ -90,11 +90,11 @@ test("a reply's like and dislike show its mark, liking it opens a place to say w
   await click(button(view.host, "Save"));
   await settle();
   expect(state.sent.at(-1)).toEqual(["mark", { ref: "m_reply", position: 1, kind: "like", reason: "warm but long", tags: ["warm"] }]);
-  expect(editor(view.host)).toBeNull();
+  expect(editor(view.host) === null).toBe(true);
   expect(chips(view.host)).toEqual([["mark-chip like whole", "Likedwarm; warm but long"]]);
 
   await click(button(view.host, "Liked: warm; warm but long. Change"));
-  expect(editor(view.host)).not.toBeNull();
+  expect(editor(view.host) !== null).toBe(true);
   expect(offered(), "an open mark shows the tags it holds").toEqual([["warm", "true"]]);
   await click([...view.host.querySelectorAll(".mark-editor [role=radio]")][1]);
   expect(offered()).toEqual([["too long", "false"], ["repetitive", "false"]]);
@@ -102,7 +102,7 @@ test("a reply's like and dislike show its mark, liking it opens a place to say w
   expect(offered(), "going back to the mark's own kind brings back the tags it holds").toEqual([["warm", "true"]]);
   expect((view.host.querySelector(".mark-reason") as HTMLTextAreaElement).value).toBe("warm but long");
   await click(button(view.host, "Close"));
-  expect(editor(view.host)).toBeNull();
+  expect(editor(view.host) === null).toBe(true);
 
   await click(button(view.host, "Remove like"));
   await settle();
@@ -121,21 +121,21 @@ test("the editor turns a dislike into a like, saves with Ctrl+Enter, closes with
   await acting(() => { key(editor(view.host), "Enter", true); });
   await settle();
   expect(state.sent.at(-1)).toEqual(["mark", { ref: "m_reply", position: 1, kind: "like", reason: "", tags: [] }]);
-  expect(editor(view.host)).toBeNull();
+  expect(editor(view.host) === null).toBe(true);
 
   await click(button(view.host, "Dislike"));
   await settle();
   await acting(() => { key(editor(view.host), "Enter"); });
-  expect(editor(view.host), "Enter alone doesn't save").not.toBeNull();
+  expect(editor(view.host) !== null, "Enter alone doesn't save").toBe(true);
   await acting(() => { key(editor(view.host), "Escape"); });
-  expect(editor(view.host)).toBeNull();
+  expect(editor(view.host) === null).toBe(true);
   expect(state.sent.filter(([name]) => name === "mark")).toHaveLength(3);
 
   await click(button(view.host, "Disliked. Change"));
   await click(button(view.host, "Remove"));
   await settle();
   expect(state.sent.at(-1)).toEqual(["unmark", { ref: "m_reply", position: 1 }]);
-  expect(editor(view.host)).toBeNull();
+  expect(editor(view.host) === null).toBe(true);
   expect(chips(view.host)).toEqual([]);
 });
 
@@ -167,7 +167,7 @@ test("a mark that fails is said so, and the toggles come back", async () => {
   await click(button(view.host, "Like"));
   await settle();
   expect(shown.mock.calls.map(([text, tone]) => [text, tone])).toEqual([["the daemon said no", "error"]]);
-  expect(editor(view.host)).toBeNull();
+  expect(editor(view.host) === null).toBe(true);
   expect((button(view.host, "Like")).disabled).toBe(false);
   state.fail = false;
   await click(button(view.host, "Like"));
@@ -176,7 +176,7 @@ test("a mark that fails is said so, and the toggles come back", async () => {
   await click(button(view.host, "Save"));
   await settle();
   expect(shown.mock.calls.at(-1)?.[0]).toBe("the daemon said no");
-  expect(editor(view.host), "a failed save keeps the editor open").not.toBeNull();
+  expect(editor(view.host) !== null, "a failed save keeps the editor open").toBe(true);
   expect(button(view.host, "Save").disabled).toBe(false);
 });
 
@@ -242,10 +242,10 @@ test("each response in the list has its own marks and toggles, and its editor op
   await click(button(first, "Like"));
   await settle();
   expect(state.sent.at(-1)).toEqual(["mark", { ref: "m_reply", position: 1, kind: "like" }]);
-  expect(editor(first)).not.toBeNull();
-  expect([...view.host.querySelectorAll(".mark-editor")].filter((open) => open.closest(".alternatives") === null), "the row behind the list doesn't open one too").toEqual([]);
+  expect(editor(first) !== null).toBe(true);
+  expect([...view.host.querySelectorAll(".mark-editor")].filter((open) => open.closest(".alternatives") === null), "the row behind the list doesn't open one too").toHaveLength(0);
   await click(button(first, "Close"));
-  expect(editor(first)).toBeNull();
+  expect(editor(first) === null).toBe(true);
 });
 
 test("another take needs nothing more, and a tag or words go with it as the reason", async () => {
@@ -302,7 +302,7 @@ test("selected words in a reply can be liked or disliked as well as quoted, and 
   };
   await choose("[data-msg-id=m_ask] p", 0, 4);
   expect([...view.host.querySelectorAll("button")].map((item) => item.textContent)).toEqual(["Quote"]);
-  expect(view.host.querySelector("[role=toolbar]")).toBeNull();
+  expect(view.host.querySelector("[role=toolbar]") === null).toBe(true);
   await choose("[data-msg-id=m_reply] p", 4, 7);
   expect(view.host.querySelector("[role=toolbar]")?.getAttribute("aria-label")).toBe("Selected text actions");
   expect([...view.host.querySelectorAll("button")].map((item) => item.textContent)).toEqual(["Quote", "Like", "Dislike"]);
@@ -310,7 +310,7 @@ test("selected words in a reply can be liked or disliked as well as quoted, and 
   await settle();
   expect(state.sent.at(-1)).toEqual(["mark", { ref: "m_reply", position: 1, kind: "dislike", phrase: "sea" }]);
   expect(app.state().replyMarks.editing()).toEqual({ ref: "m_reply", position: 1, phrase: "sea", place: "row" });
-  expect(view.host.querySelector("[role=toolbar]")).toBeNull();
+  expect(view.host.querySelector("[role=toolbar]") === null).toBe(true);
   host.remove();
 });
 
@@ -334,7 +334,7 @@ test("the palette offers another take once and the thread menu not at all, and t
   const view = await mount(<Chat state={chrome} sidebarOpen toggleSidebar={() => {}} mobile={false} />);
   await settle();
   expect(app.sent(before).filter((request) => request["name"] === "marks").map((request) => request["args"])).toEqual([{ refs: ["m_reply"] }]);
-  expect(view.host.querySelector(".reply-footer .mark-toggle")).not.toBeNull();
+  expect(view.host.querySelector(".reply-footer .mark-toggle") !== null).toBe(true);
 
   await click(button(view.host, "Thread options"));
   const items = [...view.host.querySelectorAll(".topbar [role=menuitem]")].map((item) => item.textContent ?? "");
@@ -376,7 +376,7 @@ test("toggles and chips are drawn at their sizes and say when a mark has no reas
   expect([...view.host.querySelectorAll(".mark-toggle")].map((toggle) => (toggle as HTMLButtonElement).disabled)).toEqual([false, false]);
   expect(state.sent).toHaveLength(1);
   const bare = await row(reply({ msg_id: "m_bare" }));
-  expect(bare.host.querySelector(".mark-chips"), "no marks, no chips").toBeNull();
+  expect(bare.host.querySelector(".mark-chips") === null, "no marks, no chips").toBe(true);
 });
 
 test("the editor takes the focus without scrolling, keeps its keys to itself, and shows it is saving", async () => {
@@ -404,7 +404,7 @@ test("the editor takes the focus without scrolling, keeps its keys to itself, an
   let escaping: KeyboardEvent | undefined;
   await acting(() => { escaping = keyed("Escape"); });
   expect(escaping?.defaultPrevented).toBe(true);
-  expect(editor(view.host)).toBeNull();
+  expect(editor(view.host) === null).toBe(true);
 });
 
 test("words are lit only in the reply's own text, across paragraphs, from where they start, and nothing breaks without the highlight API or a body", async () => {
@@ -434,7 +434,7 @@ test("words are lit only in the reply's own text, across paragraphs, from where 
   expect(lit.get("shore-dislike")?.ranges.map((range) => range.toString())).toEqual(["one.Start", "understood"]);
   expect(lit.get("shore-like")?.ranges.map((range) => [range.toString(), range.startContainer.textContent])).toEqual([["very wide", "very"]]);
   await click(button(view.host, "Edit"));
-  expect(view.host.querySelector(".edit-box"), "editing a lit reply doesn't break").not.toBeNull();
+  expect(view.host.querySelector(".edit-box") !== null, "editing a lit reply doesn't break").toBe(true);
 });
 
 test("a reply's row carries which attempt it shows, a mark made before its marks load goes on the shown attempt, and only replies being read get marks", async () => {
@@ -453,9 +453,9 @@ test("a reply's row carries which attempt it shows, a mark made before its marks
   await settle();
   expect(state.sent.at(-1)).toEqual(["mark", { ref: "m_second", position: 2, kind: "like" }]);
   const asked = await shown({ ...reply({ msg_id: "m_user" }), role: "user" });
-  expect(asked.host.querySelector(".reply-footer")).toBeNull();
+  expect(asked.host.querySelector(".reply-footer") === null).toBe(true);
   await click(button(plain.host, "Edit"));
-  expect(plain.host.querySelector(".reply-footer"), "editing hides the marks").toBeNull();
+  expect(plain.host.querySelector(".reply-footer") === null, "editing hides the marks").toBe(true);
 });
 
 test("the list of responses tags only the one shown, and closing it closes any editor open in it", async () => {
@@ -474,7 +474,7 @@ test("the list of responses tags only the one shown, and closing it closes any e
   await settle();
   expect(app.state().replyMarks.editing()?.place).toBe("dialog");
   await click(button(document.body.querySelector("dialog") ?? document.body, "Close"));
-  expect(document.body.querySelector(".alternatives")).toBeNull();
+  expect(document.body.querySelector(".alternatives") === null).toBe(true);
   expect(app.state().replyMarks.editing()).toBeNull();
 });
 
@@ -553,7 +553,7 @@ test("the another take dialog and the editor load the tags when nothing has yet,
   app.state().replyMarks.want("fresher", []);
   const none = await mount(<ConversationDialogs dialog="take" state={app.state().workspace.getSnapshot()} close={() => {}} />);
   await settle();
-  expect(none.host.querySelector(".mark-tags")).toBeNull();
+  expect(none.host.querySelector(".mark-tags") === null).toBe(true);
   await none.unmount();
 
   tags = ["only"];
@@ -581,12 +581,12 @@ test("the chat opens the another take dialog when asked by its name, and not by 
   const view = await mount(<Chat state={chrome} sidebarOpen toggleSidebar={() => {}} mobile={false} />);
   await acting(() => { openConversationDialog("nonsense"); });
   await acting(() => { openConversationDialog("reason"); });
-  expect(view.host.querySelector("dialog")).toBeNull();
+  expect(view.host.querySelector("dialog") === null).toBe(true);
   await acting(() => { openConversationDialog("take"); });
   expect(view.host.querySelector("dialog h2")?.textContent).toBe("Another take");
   const before = app.socket().sent.length;
   await click(view.host.querySelector<HTMLButtonElement>("dialog button[type=submit]"));
-  expect([view.host.querySelector("dialog"), app.sent(before).filter((request) => request["type"] === "regen").map((request) => request["another_take"])]).toEqual([null, [true]]);
+  expect([view.host.querySelector("dialog") === null, app.sent(before).filter((request) => request["type"] === "regen").map((request) => request["another_take"])]).toEqual([true, [true]]);
 });
 
 test("the palette offers another take and a model for the open thread, and taking another one returns to the chat", async () => {

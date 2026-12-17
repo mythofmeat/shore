@@ -34,7 +34,7 @@ test("a wake's opening note, and one from when Shore called it a heartbeat, are 
   const wake = await row(message({ origin: "autonomous", content: '[wake]\n\n[Your trigger "show" fired.]' }));
   expect(wake.querySelector("details.system-note.wake-note summary")?.textContent).toBe(`Wake · ${clock}`);
   expect(wake.querySelector("details")?.textContent).toBe(`Wake · ${clock}[Your trigger "show" fired.]`);
-  expect(wake.querySelector("article")).toBeNull();
+  expect(wake.querySelector("article") === null).toBe(true);
 
   const beat = await row(message({ origin: "autonomous", content: "[heartbeat]\n\nNothing new." }));
   expect(beat.querySelector("details")?.textContent).toBe(`Wake · ${clock}Nothing new.`);
@@ -54,9 +54,9 @@ test("in the wakes thread a wake's opening note says which thread it ran in", as
 
 test("the line saying where a wake's working went is shown as it is, with nothing folded under it", async () => {
   const line = await row(message({ role: "system", origin: "autonomous", content: 'This wake\'s working is in "Wakes": 4 tool calls.' }));
-  expect(line.querySelector("details")).toBeNull();
+  expect(line.querySelector("details") === null).toBe(true);
   expect(line.querySelector("div.system-note")?.textContent).toBe('This wake\'s working is in "Wakes": 4 tool calls.');
-  expect(line.querySelector("article")).toBeNull();
+  expect(line.querySelector("article") === null).toBe(true);
 });
 
 test("any other note Shore left in a thread is folded under its first line, cut at eighty characters, unless that line is all of it", async () => {
@@ -68,9 +68,9 @@ test("any other note Shore left in a thread is folded under its first line, cut 
   const over = await row(message({ origin: "autonomous", content: "d".repeat(81) }));
   expect(over.querySelector("summary")?.textContent).toBe(`${"d".repeat(79)}…`);
   const exact = await row(message({ origin: "autonomous", content: "b".repeat(80) }));
-  expect([exact.querySelector("details"), exact.querySelector("div.system-note")?.textContent]).toEqual([null, "b".repeat(80)]);
+  expect([exact.querySelector("details") === null, exact.querySelector("div.system-note")?.textContent]).toEqual([true, "b".repeat(80)]);
   const spaced = await row(message({ role: "system", origin: "autonomous", content: `  ${"c".repeat(78)}  ` }));
-  expect(spaced.querySelector("details")).toBeNull();
+  expect(spaced.querySelector("details") === null).toBe(true);
 });
 
 test("a message the character sent from a wake is tagged wake, and what the user and Shore say is shown as theirs", async () => {
@@ -78,10 +78,10 @@ test("a message the character sent from a wake is tagged wake, and what the user
   expect(sent.querySelector("article.message.assistant")?.getAttribute("aria-label")).toBe(`ada, ${clock}`);
   expect(sent.querySelector(".message-meta .tag")?.textContent).toBe("wake");
   expect(sent.querySelector(".message-name")?.textContent).toBe("ada");
-  expect(sent.querySelector("details")).toBeNull();
+  expect(sent.querySelector("details") === null).toBe(true);
 
   const reply = await row(message({ role: "assistant", content: "Hello.", content_blocks: [{ type: "text", text: "Hello." }] }), true);
-  expect(reply.querySelector(".message-meta .tag")).toBeNull();
+  expect(reply.querySelector(".message-meta .tag") === null).toBe(true);
   expect(reply.querySelector("article")?.className).toBe("message assistant  last");
   expect([...reply.querySelectorAll(".message-actions button")].map((each) => each.getAttribute("aria-label"))).toEqual(["Copy", "Edit", "Regenerate", "Another take…", "Reply later", "Delete"]);
 
@@ -93,13 +93,13 @@ test("a message the character sent from a wake is tagged wake, and what the user
 
   const system = await row(message({ role: "system", content: "Compacted." }));
   expect(system.querySelector("div.system-note")?.textContent).toBe("Compacted.");
-  expect(system.querySelector("details")).toBeNull();
+  expect(system.querySelector("details") === null).toBe(true);
 });
 
 test("a note that a reply was cut short offers to continue it while it is the newest thing here, and continuing sends no new words", async () => {
   const note = message({ role: "system", content: INTERRUPTED_REPLY_NOTE });
   const offer = (host: HTMLElement) => host.querySelector<HTMLButtonElement>("div.system-note button");
-  expect([offer(await row(note)), offer(await row(note, true, { readOnly: true })), offer(await row(message({ role: "system", content: "Something else." }), true))]).toEqual([null, null, null]);
+  expect([offer(await row(note)) === null, offer(await row(note, true, { readOnly: true })) === null, offer(await row(message({ role: "system", content: "Something else." }), true)) === null]).toEqual([true, true, true]);
   expect(offer(await row(note, true, { busy: true }))?.disabled).toBe(true);
   const newest = await row(note, true);
   expect([newest.querySelector("div.system-note")?.textContent, offer(newest)?.disabled]).toEqual([`${INTERRUPTED_REPLY_NOTE}Continue response`, false]);
@@ -113,24 +113,24 @@ const asked = (msg_id = "m1") => message({ msg_id, content: "And then?", content
 
 test("a row says when it was sent unless timestamps are off, and with metadata on, the reply's numbers or else the model it came from", async () => {
   const stamped = await row(reply());
-  expect([stamped.querySelector(".message-meta time")?.textContent, stamped.querySelector(".message-metadata")]).toEqual([clock, null]);
-  expect((await row(reply(), false, { display: { timestamps: "off" } })).querySelector("time")).toBeNull();
-  expect((await row({ ...reply(), timestamp: "never" })).querySelector("time")).toBeNull();
+  expect([stamped.querySelector(".message-meta time")?.textContent, stamped.querySelector(".message-metadata") === null]).toEqual([clock, true]);
+  expect((await row(reply(), false, { display: { timestamps: "off" } })).querySelector("time") === null).toBe(true);
+  expect((await row({ ...reply(), timestamp: "never" })).querySelector("time") === null).toBe(true);
   expect((await row(reply(), false, { display: { metadata: "on" } })).querySelector(".message-metadata")?.textContent).toBe("claude-fixture");
   const numbers: StreamMetadata = { model: "claude-counted", tokens: { input: 1, output: 2, cache_read: 3, cache_write: 4 }, timing: { total_ms: 5, ttft_ms: 6 } };
   expect((await row(reply(), false, { display: { metadata: "on" }, metadata: numbers })).querySelector(".message-metadata")?.textContent).toBe("claude-counted · in: 1 · out: 2 · cache: 3 read / 4 write · 5 ms · first token: 6 ms");
   const { model: _model, ...unnamed } = reply();
-  expect((await row(unnamed, false, { display: { metadata: "on" } })).querySelector(".message-metadata")).toBeNull();
+  expect((await row(unnamed, false, { display: { metadata: "on" } })).querySelector(".message-metadata") === null).toBe(true);
 });
 
 test("on a phone a row's actions are in its menu, where Delete is marked as dangerous, and its avatar is smaller", async () => {
   const width = (host: HTMLElement) => host.querySelector<HTMLElement>(".avatar")?.style.width;
   const desk = await row(reply());
-  expect([desk.querySelector(".message-actions") === null, desk.querySelector(".message-menu"), desk.querySelector(".avatar.user"), width(desk)]).toEqual([false, null, null, "36px"]);
+  expect([desk.querySelector(".message-actions") === null, desk.querySelector(".message-menu") === null, desk.querySelector(".avatar.user") === null, width(desk)]).toEqual([false, true, true, "36px"]);
   const deskUser = await row(asked());
   expect([deskUser.querySelector(".avatar.user") === null, width(deskUser)]).toEqual([false, "36px"]);
   const phone = await row(reply(), false, { mobile: true });
-  expect([phone.querySelector(".message-actions"), phone.querySelector(".message-menu") === null, width(phone)]).toEqual([null, false, "32px"]);
+  expect([phone.querySelector(".message-actions") === null, phone.querySelector(".message-menu") === null, width(phone)]).toEqual([true, false, "32px"]);
   expect(width(await row(asked(), false, { mobile: true }))).toBe("32px");
   await click(phone.querySelector(".message-menu button"));
   expect([...phone.querySelectorAll("[role=menuitem]")].map((item) => [item.textContent, item.className])).toEqual([["Copy", ""], ["Edit", ""], ["Reply later", ""], ["Delete", "danger"]]);
@@ -144,11 +144,11 @@ test("Delete asks before it removes a message, and Copy puts the message's words
     const shown = await row(asked());
     await click(shown.querySelector("button[aria-label=Copy]"));
     expect(written).toEqual(["And then?"]);
-    expect(shown.querySelector(".confirm-bar")).toBeNull();
+    expect(shown.querySelector(".confirm-bar") === null).toBe(true);
     await click(shown.querySelector("button[aria-label=Delete]"));
     expect(shown.querySelector(".confirm-bar")?.textContent).toBe("Delete this message?CancelPurge…Delete");
     await click([...shown.querySelectorAll(".confirm-bar button")].find((each) => each.textContent === "Cancel"));
-    expect(shown.querySelector(".confirm-bar")).toBeNull();
+    expect(shown.querySelector(".confirm-bar") === null).toBe(true);
   } finally {
     if (original === undefined) Reflect.deleteProperty(navigator, "clipboard"); else Object.defineProperty(navigator, "clipboard", original);
   }
@@ -199,7 +199,7 @@ test("a wake's opening, a line Shore left and a note in the thread show their no
   const read = [{ place: "start" as const, text: "[noon]" }, { place: "instead" as const, text: "[wake]\n\nThe whole opening." }];
   const wake = await row(message({ origin: "autonomous", content: '[wake]\n\n[Your trigger "show" fired.]', notes: read }));
   expect(notesOf(wake)).toEqual([[["start", "[noon]"], ["instead", "Sent to model instead[wake]\n\nThe whole opening."]]]);
-  expect(wake.querySelector("details .message-notes")).not.toBeNull();
+  expect(wake.querySelector("details .message-notes") !== null).toBe(true);
   expect(notesOf(await row(message({ origin: "autonomous", content: '[wake]\n\n[Your trigger "show" fired.]', notes: read }), false, { display: { notes: "off" } }))).toEqual([]);
 
   const kept = [{ place: "instead" as const, text: "[Your working in this wake isn't shown here: 2 tool calls.]" }];
@@ -305,7 +305,7 @@ test("an unchanged message just closes, a changed one is saved with Ctrl or Comm
   await acting(() => { entered = press(box(shown), "Enter", { ctrlKey: true }); });
   expect([entered?.defaultPrevented, asks(held), box(shown)?.disabled, button(shown, "Saving…").disabled]).toEqual([true, [["edit", { ref: "m1", content: "Changed." }]], true, true]);
   await held[0]?.finish({ ref: "m1", edited: true });
-  expect(box(shown)).toBeNull();
+  expect(box(shown) === null).toBe(true);
 
   await click(button(shown, "Edit"));
   await type(box(shown), "Changed again.");
@@ -367,9 +367,9 @@ const opening = (msg_id = "m1") => message({ msg_id, origin: "autonomous", conte
 
 test("an old wake's opening is only there to be read: it has nothing to press, here or where the thread can only be read", async () => {
   expect([
-    (await row(opening())).querySelector("details button"), (await row(message({ origin: "autonomous", content: '[wake in "story"]\n\nKept.' }))).querySelector("details button"),
-    (await row(opening(), false, { readOnly: true })).querySelector("details button"), (await row(message({ role: "system", origin: "autonomous", content: "[wake] was the word.\nSecond line." }))).querySelector("details button"),
-  ]).toEqual([null, null, null, null]);
+    (await row(opening())).querySelector("details button") === null, (await row(message({ origin: "autonomous", content: '[wake in "story"]\n\nKept.' }))).querySelector("details button") === null,
+    (await row(opening(), false, { readOnly: true })).querySelector("details button") === null, (await row(message({ role: "system", origin: "autonomous", content: "[wake] was the word.\nSecond line." }))).querySelector("details button") === null,
+  ]).toEqual([true, true, true, true]);
 });
 
 const swiped = (alt_index: number | null, alt_count: number | null): Message => ({ ...reply(), alt_index, alt_count });
@@ -415,7 +415,7 @@ test("the list of responses loads under a spinner, shows another when picked, an
   await click(button(document.body, "Response 1. Select"));
   expect([asks(held).at(-1), picks().map(([, , disabled]) => disabled)]).toEqual([["alt", { ref: "m1", position: 1 }], [true, true]]);
   await held[1]?.finish({ ref: "m1", alt_index: 0, position: 1, alt_count: 2, content: "Try 1" });
-  expect(document.querySelector("dialog")).toBeNull();
+  expect(document.querySelector("dialog") === null).toBe(true);
 
   await click(button(shown, "Response 2 / 2. Show all responses"));
   await held[2]?.finish(LISTED("Try"));
@@ -432,7 +432,7 @@ test("the list of responses loads under a spinner, shows another when picked, an
 test("a reply that failed partway says so, with why, and the list of responses tags each one that failed", async () => {
   const failed = await row(message({ role: "assistant", content: "Half of", content_blocks: [{ type: "text", text: "Half of" }], failed: "agy went silent" }), true);
   expect(failed.querySelector(".reply-failed")?.textContent).toBe("Response failed partway through: agy went silent");
-  expect((await row(message({ role: "assistant", content: "Whole." }), true)).querySelector(".reply-failed")).toBeNull();
+  expect((await row(message({ role: "assistant", content: "Whole." }), true)).querySelector(".reply-failed") === null).toBe(true);
 
   const held = hold(["list_alternatives"]);
   const shown = await row(swiped(1, 2), true);
@@ -465,8 +465,8 @@ const swipeButtons = (host: HTMLElement) => [...host.querySelectorAll<HTMLButton
 const takes = (alt_index: number, alt_count: number) => ({ ...reply(), alt_index, alt_count });
 
 test("a reply with more than one response can be stepped through, and the arrows wait while the reply is busy or a step is being taken", async () => {
-  expect((await row(reply())).querySelector(".swipe")).toBeNull();
-  expect((await row(reply(), true)).querySelector(".swipe")).toBeNull();
+  expect((await row(reply())).querySelector(".swipe") === null).toBe(true);
+  expect((await row(reply(), true)).querySelector(".swipe") === null).toBe(true);
   expect(swipeButtons(await row(takes(0, 2)))).toEqual([["Previous response", true], ["Response 1 / 2. Show all responses", false], ["Next response", false]]);
   const older = await row(takes(1, 2));
   expect(swipeButtons(older)).toEqual([["Previous response", false], ["Response 2 / 2. Show all responses", false], ["Next response", true]]);
@@ -579,7 +579,7 @@ test("Purge… in place of a delete closes the question and asks to purge the re
     const host = await row(shown);
     await click(button(host, opener));
     await click(button(host, "Purge…"));
-    expect(host.querySelector(".confirm-bar")).toBeNull();
+    expect(host.querySelector(".confirm-bar") === null).toBe(true);
   }
   expect(wanted).toEqual([{ kind: "message", ref: "m1" }, { kind: "reply", ref: "m2" }]);
   const busy = await row(asked("m4"));
@@ -611,7 +611,7 @@ describe("in a thread a reminder opened", () => {
     expect(summary?.querySelector(".wake-card-note")?.textContent).toBe("“Water the beans”");
     expect(summary?.querySelector("svg")?.getAttribute("width")).toBe("18");
     expect(card.querySelector(".wake-card-body")?.textContent).toBe("Water the beans.It's been dry.");
-    expect([card.querySelector("article"), card.querySelector(".system-note")]).toEqual([null, null]);
+    expect([card.querySelector("article") === null, card.querySelector(".system-note") === null]).toEqual([true, true]);
   });
 
   test("names the thread it was set in by its id when that thread is gone, and leaves out what it doesn't know", async () => {
@@ -635,9 +635,9 @@ describe("in a thread a reminder opened", () => {
 
   test("only the user's side of the opening is a card, and only in the thread the reminder opened", async () => {
     await acting(async () => { app.state().workspace.applyThreadListing(listing({ reminder: 1, note: "Water the beans", at: AT })); });
-    expect((await row(message({ content: "Water the beans." }))).querySelector(".wake-card")).toBeNull();
-    expect((await row(message({ role: "system", origin: "autonomous", content: "Shore stopped this wake at its time limit." }))).querySelector(".wake-card")).toBeNull();
+    expect((await row(message({ content: "Water the beans." }))).querySelector(".wake-card") === null).toBe(true);
+    expect((await row(message({ role: "system", origin: "autonomous", content: "Shore stopped this wake at its time limit." }))).querySelector(".wake-card") === null).toBe(true);
     await acting(async () => { app.state().workspace.applyThreadListing(listing({ reminder: 1, note: "Water the beans", at: AT }, "garden")); });
-    expect((await row(opener)).querySelector(".wake-card")).toBeNull();
+    expect((await row(opener)).querySelector(".wake-card") === null).toBe(true);
   });
 });

@@ -113,7 +113,7 @@ describe("the models page", () => {
     await settle();
     values.push(select?.value);
     expect(facts().filter((fact) => fact?.startsWith("Images") === true || fact?.startsWith("Base URL") === true || fact?.startsWith("Top P") === true)).toEqual(["Top P|0.9|", "Images|Not supported|", "Base URL|https://proxy.example|mono"]);
-    expect([facts()[0], section(view.host, "Model settings"), view.host.querySelector("[aria-label='Save settings for']")]).toEqual(["anthropic:haiku", undefined, null]);
+    expect([facts()[0], section(view.host, "Model settings") === undefined, view.host.querySelector("[aria-label='Save settings for']") === null]).toEqual(["anthropic:haiku", true, true]);
     await type(select, "character");
     await settle();
     values.push(select?.value);
@@ -129,10 +129,10 @@ describe("the models page", () => {
     expect([section(waiting.host, "Model details")?.querySelector("[aria-label='Loading model details']") !== null, section(waiting.host, "Model settings")?.querySelector("[aria-label='Loading model settings']") !== null]).toEqual([true, true]);
     serve({ model_info: () => { throw new Error("unknown model"); }, model_settings: () => { throw new Error("no settings"); } });
     const failing = await page();
-    expect([section(failing.host, "Model details")?.querySelector("[role=alert]")?.textContent, section(failing.host, "Model details")?.querySelector("[role=status]"), section(failing.host, "Model settings")?.querySelector("[role=alert]")?.textContent, section(failing.host, "Model settings")?.querySelector("[role=status]")]).toEqual(["unknown model", null, "no settings", null]);
+    expect([section(failing.host, "Model details")?.querySelector("[role=alert]")?.textContent, section(failing.host, "Model details")?.querySelector("[role=status]") === null, section(failing.host, "Model settings")?.querySelector("[role=alert]")?.textContent, section(failing.host, "Model settings")?.querySelector("[role=status]") === null]).toEqual(["unknown model", true, "no settings", true]);
     serve({ model_settings: () => ({ overview: true, character: "ada", roles: [] }) });
     const overview = await page();
-    expect(section(overview.host, "Model settings")?.querySelector("[aria-label='Loading model settings']"), "an overview is not a model's settings").not.toBeNull();
+    expect(section(overview.host, "Model settings")?.querySelector("[aria-label='Loading model settings']") !== null, "an overview is not a model's settings").toBe(true);
   });
 
   test("model settings are saved for the character or everyone, reset, and say where a value is set", async () => {
@@ -227,7 +227,7 @@ describe("the models page", () => {
     const view = await page();
     await click(choices(section(view.host, "Chat")).length > 0 ? section(view.host, "Chat")?.querySelector(".select-button") : null);
     const dialog = () => view.host.querySelector("dialog");
-    expect([dialog()?.querySelector("h2")?.textContent, dialog()?.querySelector("[role=radiogroup]"), dialog()?.querySelector(".form-text")?.textContent]).toEqual(["Model for ada’s default", null, "Active model: anthropic:opus."]);
+    expect([dialog()?.querySelector("h2")?.textContent, dialog()?.querySelector("[role=radiogroup]") === null, dialog()?.querySelector(".form-text")?.textContent]).toEqual(["Model for ada’s default", true, "Active model: anthropic:opus."]);
     listing = { ...LISTING, active: "anthropic:haiku" };
     const before = app.socket().sent.length;
     await click([...dialog()?.querySelectorAll("[role=option]") ?? []].find((option) => option.textContent?.startsWith("anthropic:haiku")));

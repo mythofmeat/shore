@@ -112,7 +112,7 @@ test("the box is one line tall and named for the character, and it and the attac
   const view = await composer();
   const box = view.box();
   expect([box?.id, box?.getAttribute("aria-label"), box?.placeholder, box?.getAttribute("rows"), box?.readOnly, box?.disabled]).toEqual(["message-composer", "Message", "Message ada", "1", false, false]);
-  expect([view.send()?.getAttribute("aria-label"), view.send()?.title, view.send()?.disabled, view.stop(), view.status()]).toEqual(["Send", "Send", true, null, ""]);
+  expect([view.send()?.getAttribute("aria-label"), view.send()?.title, view.send()?.disabled, view.stop() === null, view.status()]).toEqual(["Send", "Send", true, true, ""]);
   expect(view.host.querySelector(".composer")?.className).toBe("composer ");
 });
 
@@ -387,17 +387,17 @@ test("a picture whose bytes can't be read says so, and one too big is refused by
 
 test("while a reply is on its way here the box offers Stop instead of Send, which stops it once, and a finished stream doesn't count", async () => {
   const view = await composer();
-  expect([view.send() !== null, view.stop()]).toEqual([true, null]);
+  expect([view.send() !== null, view.stop() === null]).toEqual([true, true]);
   await frame({ type: "stream_start", rid: "r_live", regen: false });
   await frame({ type: "stream_chunk", rid: "r_live", text: "Hel", content_type: "text" });
-  expect([view.send(), view.stop()?.textContent, view.stop()?.disabled]).toEqual([null, "Stop", false]);
+  expect([view.send() === null, view.stop()?.textContent, view.stop()?.disabled]).toEqual([true, "Stop", false]);
   expect(view.stop()?.querySelector("svg")?.getAttribute("width")).toBe("14");
   const cancelled = spyOn(app.state().conversation, "cancel");
   app.restores.push(() => { cancelled.mockRestore(); });
   await click(view.stop());
   expect([view.stop()?.textContent, view.stop()?.disabled, cancelled.mock.calls.length, view.stop()?.querySelector(".spinner") !== null]).toEqual(["Stopping…", true, 1, true]);
   await frame({ type: "stream_end", metadata: META, rid: "r_live", content: "Hello", is_final: true });
-  expect([view.send() !== null, view.stop()]).toEqual([true, null]);
+  expect([view.send() !== null, view.stop() === null]).toEqual([true, true]);
   const spinners: Node[] = [];
   const watcher = new MutationObserver((records) => { spinners.push(...records.flatMap((record) => [...record.addedNodes, ...record.removedNodes]).filter((node) => node instanceof Element && node.classList.contains("spinner"))); });
   watcher.observe(view.host, { subtree: true, childList: true });
@@ -421,7 +421,7 @@ test("a message sent from this tab shows Stop until the daemon is done with it",
   const [sent] = await outgoing(since);
   expect([view.stop()?.textContent, view.box()?.value]).toEqual(["Stop", ""]);
   await finish(sent?.["rid"], "completed");
-  expect([view.stop(), view.send() !== null]).toEqual([null, true]);
+  expect([view.stop() === null, view.send() !== null]).toEqual([true, true]);
 });
 
 async function leftover(rid: unknown): Promise<string[]> {
@@ -488,7 +488,7 @@ test("Esc stops a reply on its way, and otherwise moves to the thread", async ()
   const view = await composer();
   view.box()?.focus();
   expect(await view.press("Escape")).toBe(true);
-  expect(document.activeElement).toBe(thread);
+  expect(document.activeElement === thread).toBe(true);
   await frame({ type: "stream_start", rid: "r_live", regen: false });
   const cancelled = spyOn(app.state().conversation, "cancel");
   app.restores.push(() => { cancelled.mockRestore(); });

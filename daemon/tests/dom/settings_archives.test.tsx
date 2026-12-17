@@ -93,7 +93,7 @@ describe("the export and import page", () => {
       ["broken.tar", "broken.tar", "status-text bad", "bad tar", detail, ["Remove"]],
       ["unsure.tar", "unsure.tar", "status-text bad", "Import status unknown. Check the character list before retrying.", detail, ["Remove"]],
     ]);
-    expect(view.host.querySelector(".archive-list .settings-empty")).toBeNull();
+    expect(view.host.querySelector(".archive-list .settings-empty") === null).toBe(true);
     expect(view.host.querySelector(".archive .setting-label")?.className).toBe("setting-label mono");
   });
 
@@ -172,7 +172,7 @@ describe("the export and import page", () => {
     expect([button(early.host, "Cancel upload").textContent, input.disabled, button(early.host, "Create export").disabled]).toEqual(["Cancel upload", true, true]);
     await click(button(early.host, "Cancel upload"));
     await settle();
-    expect([early.host.querySelector(".file-button + button"), toasts()]).toEqual([null, [["The upload was stopped.", "error"]]]);
+    expect([early.host.querySelector(".file-button + button") === null, toasts()]).toEqual([true, [["The upload was stopped.", "error"]]]);
     uploading = () => Response.json(archive("mine", { phase: "uploading" }));
     const before = net.sent.length;
     await choose(early.host, "fits.tar", 100 * MIB);
@@ -218,11 +218,11 @@ describe("the export and import page", () => {
     const dialog = () => view.host.querySelector("dialog");
     expect([dialog()?.querySelector("h2")?.textContent, dialog()?.querySelector(".form-text")?.textContent]).toEqual(["Import up.tar?", "Existing characters are preserved. Imports are rejected if a character with the same name already exists."]);
     await click(button(dialog() ?? view.host, "Cancel"));
-    expect([dialog(), net.paths().filter((path) => path !== "/list")]).toEqual([null, []]);
+    expect([dialog() === null, net.paths().filter((path) => path !== "/list")]).toEqual([true, []]);
     await click(button(view.host, "Import…"));
     const before = app.socket().sent.length;
     await click(button(dialog() ?? view.host, "Import"));
-    expect(dialog()).toBeNull();
+    expect(dialog() === null).toBe(true);
     await settle();
     expect(net.paths().filter((path) => path !== "/list")).toEqual(["/up/import"]);
     expect(net.paths().at(-1)).toBe("/list");

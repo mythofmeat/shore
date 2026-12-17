@@ -36,13 +36,13 @@ const edits = (since: number) => app.sent(since).filter((request) => request["na
 test("a compacted thread starts with its handover, open and shown as written, and a thread that was never compacted has none and no way to add one", async () => {
   const view = await transcript();
   await history();
-  expect([view.cards(), view.host.querySelector(".segment-edge")]).toEqual([[], null]);
+  expect([view.cards().length, view.host.querySelector(".segment-edge") === null]).toEqual([0, true]);
   await history({ previous_segment: segment(2), handover: "The lamp is **lit**." });
   expect(view.told()).toEqual([["Summary provided to ada in place of earlier compacted turns", false, "The lamp is lit."]]);
   expect(view.cards()[0]?.querySelector("strong")?.textContent).toBe("lit");
   expect(view.cards()[0]?.querySelector("summary svg")?.getAttribute("width")).toBe("18");
   await history({ handover: "They forked by the lamp." });
-  expect([view.told().length, view.host.querySelector(".segment-link"), view.host.querySelector(".divider")?.textContent], "a fork has a handover with no segment before it").toEqual([1, null, "Context starts here"]);
+  expect([view.told().length, view.host.querySelector(".segment-link") === null, view.host.querySelector(".divider")?.textContent], "a fork has a handover with no segment before it").toEqual([1, true, "Context starts here"]);
 });
 
 test("the handover can be edited in place, cleared by leaving it empty, and is kept on screen with why when saving it fails", async () => {
@@ -67,7 +67,7 @@ test("the handover can be edited in place, cleared by leaving it empty, and is k
   since = app.socket().sent.length;
   await click(button(document.body, "Save"));
   await settle();
-  expect([edits(since), dialog()]).toEqual([[{ action: "handover", value: null }], null]);
+  expect([edits(since), dialog() === null]).toEqual([[{ action: "handover", value: null }], true]);
   await view.unmount();
 });
 
@@ -76,13 +76,13 @@ test("a compacted thread without a handover offers to add one, unless nothing ca
   const view = await transcript();
   await history({ previous_segment: segment(2) });
   const since = app.socket().sent.length;
-  expect(dialog()).toBeNull();
+  expect(dialog() === null).toBe(true);
   await click(button(view.host, "Add handover"));
   expect([dialog()?.querySelector("h2")?.textContent, button(document.body, "Save").disabled]).toEqual(["Add handover", true]);
   await type(dialog()?.querySelector("textarea"), "The lamp is lit.");
   await click(button(document.body, "Save"));
   await settle();
-  expect([edits(since), dialog()]).toEqual([[{ action: "handover", value: "The lamp is lit." }], null]);
+  expect([edits(since), dialog() === null]).toEqual([[{ action: "handover", value: "The lamp is lit." }], true]);
   await view.unmount();
 
   const kept = await transcript(true);
@@ -111,5 +111,5 @@ test("an older segment shows the handover its turns opened with and the one writ
   await acting(async () => { await app.state().workspace.openSegment(2); });
   await settle();
   expect(view.told()).toEqual([["Handover at the start of this segment", false, "They met by the lamp."], written]);
-  expect([...view.host.querySelectorAll(".handover-card button")]).toEqual([]);
+  expect([...view.host.querySelectorAll(".handover-card button")]).toHaveLength(0);
 });

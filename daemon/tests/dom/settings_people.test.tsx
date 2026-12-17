@@ -77,7 +77,7 @@ describe("the devices page", () => {
     await type(field(view.host, "Confirm password"), "battery stapler");
     expect([section.querySelector("[role=alert]")?.textContent, change.disabled]).toEqual(["Passwords do not match.", true]);
     await type(field(view.host, "Confirm password"), "battery staple");
-    expect([section.querySelector("[role=alert]"), change.disabled], "the current one is still missing").toEqual([null, true]);
+    expect([section.querySelector("[role=alert]") === null, change.disabled], "the current one is still missing").toEqual([true, true]);
     await type(field(view.host, "Current password"), "correct horse");
     await click(change);
     await acting(() => Promise.resolve());
@@ -96,13 +96,13 @@ describe("the devices page", () => {
     await acting(() => Promise.resolve());
     const section = passwordSection(view.host);
     expect(section.textContent).toContain("No password is set on this daemon yet. Set one to allow browsers and CLI clients to sign in.");
-    expect(field(view.host, "Current password")).toBeNull();
+    expect(field(view.host, "Current password") === null).toBe(true);
     await type(field(view.host, "New password"), "first pass");
     await type(field(view.host, "Confirm password"), "first pass");
     await click(button(section, "Set password"));
     await acting(() => Promise.resolve());
     expect([stub.chosen.mock.calls, stub.changed.mock.calls, shown.mock.calls.at(-1)]).toEqual([[["first pass"]], [], ["Password set"]]);
-    expect(field(view.host, "Current password"), "now there is one to give").not.toBeNull();
+    expect(field(view.host, "Current password") !== null, "now there is one to give").toBe(true);
     expect(button(section, "Change password").disabled).toBe(true);
     await type(field(view.host, "Current password"), "first pass");
     expect(button(section, "Change password").disabled, "a current one alone changes nothing").toBe(true);
@@ -167,7 +167,7 @@ describe("the devices page", () => {
     expect(groups, "labels by what they're for, without the operations' own names").toEqual([
       ["Conversation", "Conversation", ["Send message"]], ["Application", "Application", ["Stop or resume everything"]], ["Diagnostics", "Diagnostics", ["Status", "Errors and key fallbacks"]],
     ]);
-    expect(view.host.querySelector(".key-operations code")).toBeNull();
+    expect(view.host.querySelector(".key-operations code") === null).toBe(true);
     await type(view.host.querySelector("input[placeholder='Phone shortcuts']"), "Phone");
     expect(make.disabled, "a key needs an operation").toBe(true);
     await click(view.host.querySelectorAll(".key-operations input")[1]);
@@ -176,7 +176,7 @@ describe("the devices page", () => {
     expect(stub.made.mock.calls).toEqual([["Phone", ["halt"]]]);
     expect(view.host.querySelector(".key-example")?.textContent).toBe("curl -X POST http://shore.test:7340/api/op/halt \\\n  -H \"Authorization: Bearer shore_secret-key\" \\\n  -H \"Content-Type: application/json\" -d '{}'");
     await click(button(view.host, "Done"));
-    expect(view.host.querySelector(".key-example")).toBeNull();
+    expect(view.host.querySelector(".key-example") === null).toBe(true);
     await view.unmount();
   });
 
@@ -190,7 +190,7 @@ describe("the devices page", () => {
     await type(input, "not a place/with/path");
     expect([view.host.querySelector("[role=alert]")?.textContent, show.disabled]).toEqual(["Enter an address such as my-computer:7340 or https://my-computer.example.", true]);
     await type(input, "   ");
-    expect(view.host.querySelector("[role=alert]"), "nothing typed is not wrong").toBeNull();
+    expect(view.host.querySelector("[role=alert]") === null, "nothing typed is not wrong").toBe(true);
     await type(input, "localhost:7340");
     expect(view.host.querySelector(".rows.padded .setting-description")?.textContent).toBe("http://localhost:7340 is only reachable on this machine. Enter a network or tailnet address the other device can reach.");
     expect(localStorage.getItem("shore.device-address")).toBe("localhost:7340");
@@ -228,7 +228,7 @@ describe("the devices page", () => {
     await acting(() => Promise.resolve());
     expect([written, shown.mock.calls.at(-1)]).toEqual([["http://desktop.lan:7340/#login=c0de"], ["Link copied"]]);
     await acting(() => { jest.advanceTimersByTime(64_000); });
-    expect([view.host.querySelector(".login-code-link"), view.host.textContent?.includes("Sign-in code expired. Generate a new one.")]).toEqual([null, true]);
+    expect([view.host.querySelector(".login-code-link") === null, view.host.textContent?.includes("Sign-in code expired. Generate a new one.")]).toEqual([true, true]);
     await view.unmount();
     localStorage.clear();
   });
@@ -278,7 +278,7 @@ describe("the devices page", () => {
     jest.setSystemTime(NOW + 2 * 3_600_000);
     await acting(() => { jest.advanceTimersByTime(5_000); });
     await acting(() => Promise.resolve());
-    expect([view.host.querySelector("[role=alert]"), view.host.querySelector(".setting-row .setting-description")?.textContent]).toEqual([null, "CLI · used 2 h ago"]);
+    expect([view.host.querySelector("[role=alert]") === null, view.host.querySelector(".setting-row .setting-description")?.textContent]).toEqual([true, "CLI · used 2 h ago"]);
     await view.unmount();
     const after = listed.mock.calls.length;
     await acting(() => { jest.advanceTimersByTime(20_000); });
@@ -346,11 +346,11 @@ describe("the devices page", () => {
     const tickers = set.mock.calls.flatMap((call, at) => call[1] === 1000 ? [set.mock.results[at]?.value as ReturnType<typeof setInterval>] : []);
     expect(tickers.length).toBeGreaterThan(0);
     await type(input, "not a place/with/path");
-    expect([view.host.querySelector(".login-code-link"), view.host.textContent?.includes("Sign-in code expired")]).toEqual([null, false]);
+    expect([view.host.querySelector(".login-code-link") === null, view.host.textContent?.includes("Sign-in code expired")]).toEqual([true, false]);
     await type(input, "desktop.lan");
     jest.setSystemTime(NOW + 900_000);
     await acting(() => { jest.advanceTimersByTime(1000); });
-    expect([view.host.querySelector(".login-code-link"), view.host.textContent?.includes("Sign-in code expired. Generate a new one.")]).toEqual([null, true]);
+    expect([view.host.querySelector(".login-code-link") === null, view.host.textContent?.includes("Sign-in code expired. Generate a new one.")]).toEqual([true, true]);
     const shown = set.mock.calls.flatMap((call, at) => call[1] === 1000 ? [set.mock.results[at]?.value as ReturnType<typeof setInterval>] : []);
     await view.unmount();
     for (const ticker of [...tickers, ...shown]) expect(cleared.mock.calls.some(([handle]) => handle === ticker), "the ticker is the one stopped").toBe(true);
@@ -367,14 +367,14 @@ describe("the characters page", () => {
     const options = () => [...view.host.querySelectorAll("[role=option]")].map((option) => [option.textContent, option.getAttribute("aria-selected"), option.className]);
     expect(options()).toEqual([["Aada", "false", "character-card "], ["Bboactive", "true", "character-card on"]]);
     expect([...view.host.querySelectorAll<HTMLElement>(".character-card .avatar")].map((avatar) => [avatar.style.width, avatar.style.height])).toEqual([["40px", "40px"], ["40px", "40px"]]);
-    expect(view.host.querySelector("dialog"), "nothing is being made or deleted yet").toBeNull();
+    expect(view.host.querySelector("dialog") === null, "nothing is being made or deleted yet").toBe(true);
     await acting(() => Bun.sleep(5));
     const facts = () => [...view.host.querySelectorAll(".kv-row")].map((row) => `${row.querySelector("dt")?.textContent ?? ""}: ${row.querySelector("dd")?.textContent ?? ""}`);
     expect(facts()).toEqual(["Configuration: Custom overrides", "Workspace: /ws/ada", "Config folder: /cfg/ada", "Data folder: /data/ada", "Prompt files: A.md, B.md", "Pending edits: C.md"]);
     expect([...view.host.querySelectorAll(".kv-row dd")].map((dd) => dd.className)).toEqual(["", "mono", "mono", "mono", "mono", "mono"]);
     expect(view.host.querySelector(".settings-description")?.textContent).toBe("Create characters, edit their system prompts, or remove them.");
     expect(view.host.querySelector(".settings-section:nth-of-type(2) h2")?.textContent).toBe("bo");
-    expect(() => button(view.host, "Open threads"), "the active character is already open").toThrow();
+    expect(() => { button(view.host, "Open threads"); }, "the active character is already open").toThrow();
     await click(view.host.querySelector("[role=option]"));
     await acting(() => Bun.sleep(5));
     expect(options()[0]?.[1]).toBe("true");
@@ -388,7 +388,7 @@ describe("the characters page", () => {
     const snapshot = { ...app.state().workspace.getSnapshot(), character: null, characters: [{ name: "ada" }, { name: "bo" }] };
     app.answer((request) => request["name"] === "character_info" ? HOLD : undefined);
     const waiting = await mount(<CharactersPage state={snapshot} />);
-    expect(waiting.host.querySelector("[aria-label='Loading character']")).not.toBeNull();
+    expect(waiting.host.querySelector("[aria-label='Loading character']") !== null).toBe(true);
     await waiting.unmount();
     app.answer((request) => request["name"] === "character_info" ? details({ has_config_override: false, has_data: false, prompt_files: [], pending_deferred_edits: [] }) : undefined);
     const view = await mount(<CharactersPage state={snapshot} />);
@@ -396,11 +396,11 @@ describe("the characters page", () => {
     expect([...view.host.querySelectorAll("[role=option]")].map((option) => option.getAttribute("aria-selected")), "with none active, the first is chosen").toEqual(["true", "false"]);
     expect([...view.host.querySelectorAll(".kv-row dd")].map((dd) => dd.textContent)).toEqual(["Shared configuration", "/ws/ada", "/cfg/ada", "No data yet", "None in workspace"]);
     expect(view.host.querySelectorAll(".kv-row dd")[4]?.className).toBe("");
-    expect(view.host.querySelector(".tag")).toBeNull();
+    expect(view.host.querySelector(".tag") === null).toBe(true);
     app.answer((request) => { if (request["name"] === "character_info") throw new Error("no such character"); return undefined; });
     const failing = await mount(<CharactersPage state={snapshot} />);
     await acting(() => Bun.sleep(5));
-    expect([failing.host.querySelector("[role=alert]")?.textContent, failing.host.querySelector("[aria-label='Loading character']")]).toEqual(["no such character", null]);
+    expect([failing.host.querySelector("[role=alert]")?.textContent, failing.host.querySelector("[aria-label='Loading character']") === null]).toEqual(["no such character", true]);
     const empty = await mount(<CharactersPage state={{ ...snapshot, characters: [] }} />);
     expect([empty.host.querySelector(".settings-empty")?.textContent, empty.host.querySelectorAll(".settings-section").length]).toEqual(["No characters yet.", 1]);
   });
@@ -420,7 +420,7 @@ describe("the characters page", () => {
     await click(button(view.host, "New character"));
     expect(view.host.querySelector("dialog")?.open).toBe(true);
     await click(button(view.host, "Cancel"));
-    expect(view.host.querySelector("dialog")).toBeNull();
+    expect(view.host.querySelector("dialog") === null).toBe(true);
   });
 
   test("deletes a character only once its name is typed, exporting it first when asked, says so, and lists the characters again without reloading the page", async () => {
@@ -457,7 +457,7 @@ describe("the characters page", () => {
       expect(submit.disabled).toBe(false);
       const since = app.socket().sent.length;
       await acting(async () => { dialog?.querySelector("form")?.requestSubmit(); await Bun.sleep(5); });
-      expect(view.host.querySelector("dialog")).toBeNull();
+      expect(view.host.querySelector("dialog") === null).toBe(true);
       expect(app.sent(since).map((request) => request["name"]), "the characters and threads are listed again").toEqual(["delete_character", "list_threads", "list_projects", "list_reminders", "discover_operations", "list_characters", "all_threads"]);
       await view.unmount();
     }
@@ -468,6 +468,6 @@ describe("the characters page", () => {
     await acting(() => Bun.sleep(5));
     await click(button(view.host, "Delete…"));
     await click(button(view.host.querySelector("dialog") ?? view.host, "Cancel"));
-    expect(view.host.querySelector("dialog")).toBeNull();
+    expect(view.host.querySelector("dialog") === null).toBe(true);
   });
 });

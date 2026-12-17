@@ -200,9 +200,9 @@ test("the new thread page's chips: effort only where the model honours a choice 
 
   await click(view.host.querySelector(".model-chip"));
   const picker = () => document.body.querySelector("dialog");
-  expect(picker()?.querySelector("[role=radiogroup]")).toBeNull();
+  expect(picker()?.querySelector("[role=radiogroup]") === null).toBe(true);
   await click([...document.body.querySelectorAll<HTMLButtonElement>("[role=option]")].find((option) => option.textContent.includes("anthropic:haiku")));
-  expect(picker()).toBeNull();
+  expect(picker() === null).toBe(true);
   await until(() => view.host.querySelector(".effort-chip")?.textContent === "Effort low", "the chosen model's effort");
 
   for (const [what, offered] of [["one the model ignores", { ...setting("reasoning_effort", ["low"]), applicability: "ignored" }], ["one with no levels", setting("reasoning_effort", [])]] as const) {
@@ -301,7 +301,7 @@ test("choosing a project keeps what was already half written there, under what i
 test("there is no project button while there is no project to choose, and nothing can be chosen while the first message is going", async () => {
   app.answer((request) => request["name"] === "create_thread" ? HOLD : undefined);
   const view = await page(undefined, { projects: [{ ...GARDEN, archived: "2026-11-02T00:00:00Z" }] });
-  expect(view.host.querySelector(".project-chip")).toBeNull();
+  expect(view.host.querySelector(".project-chip") === null).toBe(true);
   await view.rerender({ projects: PROJECTS });
   await type(view.box(), FIRST);
   await click(view.send());

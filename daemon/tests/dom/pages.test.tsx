@@ -238,7 +238,7 @@ describe("a project's page", () => {
     answer((request) => request["name"] === "edit_project" ? { character: "ada", projects: [{ ...garden, name: "Lawn" }] } : undefined);
     const view = await render("project", { projects: [garden, project("roses", "Roses", { folder: "Flowers" })] });
     const dialog = () => document.querySelector("dialog");
-    expect(dialog()).toBeNull();
+    expect(dialog() === null).toBe(true);
     await click(button(view.host, "Edit project"));
     expect(dialog()?.querySelector("h2")?.textContent).toBe("Edit Garden");
     const [name, folder, instructions, files] = [...(dialog()?.querySelectorAll("input, textarea") ?? [])];
@@ -322,7 +322,7 @@ describe("a new project", () => {
     expect(dialogs().length, "the picker waits to be asked for").toBe(1);
     await click(button(document, "Model: ada’s default. Change model"));
     await until(() => document.querySelector("[role='option']") !== null, "the models being listed");
-    expect([dialogs().map((each) => each.querySelector("h2")?.textContent), document.querySelector("[role=radiogroup]")], "the model is the project's alone, so there is nothing else to choose it for").toEqual([["New project", "Project model"], null]);
+    expect([dialogs().map((each) => each.querySelector("h2")?.textContent), document.querySelector("[role=radiogroup]") === null], "the model is the project's alone, so there is nothing else to choose it for").toEqual([["New project", "Project model"], true]);
     await click(document.querySelector("[role='option']"));
     expect([dialogs().length, button(document, "Model: anthropic:fable. Change model").textContent]).toEqual([1, "fable"]);
     const since = app.socket().sent.length;
@@ -418,8 +418,8 @@ describe("the activity page", () => {
     const [again, , often] = fields();
     await type(again, "  Water the roses ");
     await type(often, " ");
-    expect(note).not.toBe(again);
-    expect(every).not.toBe(often);
+    expect(note !== again).toBe(true);
+    expect(every !== often).toBe(true);
     since = app.socket().sent.length;
     await click(button(dialog() ?? document, "Save"));
     await until(() => dialog() === null, "the dialog closing");
@@ -635,8 +635,8 @@ describe("every page's icons", () => {
 describe("every page", () => {
   test("opens the sidebar from its top bar when it's closed, asks for a character first, and shows the trail back", async () => {
     const view = await render("activity", { character: null });
-    expect([view.text(".topbar-name"), view.text(".pg-none"), view.host.querySelector(".avatar")]).toEqual([["Shore"], ["Select a character in the sidebar first."], null]);
-    expect(view.host.querySelector("[aria-label='Expand sidebar']")).toBeNull();
+    expect([view.text(".topbar-name"), view.text(".pg-none"), view.host.querySelector(".avatar") === null]).toEqual([["Shore"], ["Select a character in the sidebar first."], true]);
+    expect(view.host.querySelector("[aria-label='Expand sidebar']") === null).toBe(true);
     await view.rerender({}, false);
     await click(button(view.host, "Expand sidebar"));
     await view.rerender({}, false, true);

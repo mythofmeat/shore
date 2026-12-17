@@ -625,7 +625,7 @@ test("a thread whose earlier turns were archived starts with the way to them, wh
   const served = pages({ first: { messages: [message("s_1", "user")], segment: segment(2, "The lamp") } }, false);
   const view = await transcript();
   await history([message("m_1", "user")]);
-  expect(view.host.querySelector(".segment-edge")).toBeNull();
+  expect(view.host.querySelector(".segment-edge") === null).toBe(true);
   revision += 1;
   await acting(() => { app.socket().receive({ type: "history", messages: [message("m_1", "user")], config: {}, revision, selected_character: "ada", selected_thread: "story", previous_segment: segment(2, "The lamp") }); });
   const edge = () => view.host.querySelector(".segment-edge");
@@ -686,7 +686,7 @@ test("a request in flight when the connection dropped is listed once the daemon 
   const socket = FakeSocket.opened.at(-1);
   await acting(() => { socket?.fire("open"); socket?.receive(HELLO); });
   await settle(20);
-  expect(view.host.querySelector(".notice-card"), "nothing is claimed in flight before the daemon is asked").toBeNull();
+  expect(view.host.querySelector(".notice-card") === null, "nothing is claimed in flight before the daemon is asked").toBe(true);
   daemonRequests.push({ id: "lost", rid, operation: "message", label: "Send message", character: "ada", thread: "story", started_at: Date.now(), expires_at: Date.now() + 60_000, phase: "running", result_omitted: false });
   await acting(() => { socket?.receive({ type: "history", messages: [], config: {}, revision: 1, selected_character: "ada", selected_thread: "story" }); });
   await settle(20);
