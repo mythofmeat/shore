@@ -1,5 +1,5 @@
-import { withConversation } from "./lifecycle.ts";
-import { conversationLinesAfter, conversationMark, conversationOf, forgetThreadState, readConversation, type ConversationMark } from "../storage/conversations.ts";
+import { refreshConversation, withConversation } from "./lifecycle.ts";
+import { conversationLinesAfter, conversationMark, conversationOf, forgetThreadState, readConversation, writeConversation, type ConversationMark } from "../storage/conversations.ts";
 import { readDocument, writeDocument } from "../storage/documents.ts";
 import { existsSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
@@ -16,7 +16,7 @@ import {
 } from "../config/dirs.ts";
 import { withStorage } from "../storage/store.ts";
 import { HISTORY_DB_FILE, HistoryStore, queryLastTimes } from "./history_store.ts";
-import { deriveContentFromBlocks, isToolResultOnly } from "./message_store.ts";
+import { deriveContentFromBlocks, isToolResultOnly, serializeMessages } from "./message_store.ts";
 import type { Message } from "./types.ts";
 import { forgetThreadSessions } from "../llm/providers/agent_sessions.ts";
 import { archiveAndRetain } from "../memory/compaction/archive.ts";
@@ -24,6 +24,7 @@ import { moveThreadStorage } from "./thread_rename.ts";
 import { Texts, type TextValues } from "../texts/texts.ts";
 import type { ThreadChoice } from "../config/preferences.ts";
 import { readProjects, type ProjectRecord } from "./projects.ts";
+import { shoreLog } from "../log.ts";
 
 export const MAX_THREAD_ID_LENGTH = 64;
 
@@ -535,6 +536,7 @@ export async function createThread(
   assertThreadId(id);
   const listed = await ensureThreads(data, character, now);
   requireNameFree(listed, character, id);
+  requireOpenProject(data, character, id, options.project);
   const index = await moveArchivedAside(data, character, listed, id);
   await mkdir(threadDataDir(data, character, id), { recursive: true });
   const record: ThreadRecord = {
@@ -569,6 +571,14 @@ type ThreadSetting = "label" | "auto_label" | "project" | "chat_model" | "reason
 
 function requireNotArchived(record: ThreadRecord, character: string, doing: string): void {
   if (record.archived !== undefined) throw new ThreadError("archived", `thread ${JSON.stringify(record.id)} for ${character} is archived, so it can't ${doing}; unarchive it first`);
+}
+
+export function isArchivedProject(data: string, character: string, project: string | undefined): boolean {
+  return project !== undefined && readProjects(data, character).projects.some((each) => each.id === project && each.archived !== undefined);
+}
+
+function requireOpenProject(data: string, character: string, id: string, project: string | undefined): void {
+  if (isArchivedProject(data, character, project)) throw new ThreadError("archived", `project ${JSON.stringify(project)} for ${character} is archived, so it can't hold thread ${JSON.stringify(id)}; unarchive it first`);
 }
 
 function withSetting<K extends ThreadSetting>(record: ThreadRecord, key: K, value: ThreadRecord[K] | undefined): ThreadRecord {
@@ -681,6 +691,7 @@ export async function setThreadProject(
   project: string | undefined,
   now: string,
 ): Promise<ThreadsIndex> {
+  requireOpenProject(data, character, id, project);
   return await setThreadField(data, character, id, "project", project, now);
 }
 
@@ -715,7 +726,10 @@ export interface ArchiveThreadOptions {
   now?: () => string;
   newId?: () => string;
   exclude?: boolean;
+  withProject?: boolean;
 }
+
+const WITH_PROJECT = "project-archive-";
 
 export async function archiveThread(
   data: string,
@@ -726,7 +740,8 @@ export async function archiveThread(
   return await withConversation(threadDataDir(data, character, id), "rewrite", async () => {
     const now = options.now ?? (() => new Date().toISOString());
     const index = await ensureThreads(data, character, now());
-    requireNotArchived(requireThread(index, character, id), character, "be archived again");
+    const record = requireThread(index, character, id);
+    requireNotArchived(record, character, "be archived again");
     if (threadsTheCharacterSees(index.threads).length === 1) {
       throw new ThreadError("last_thread", `thread ${JSON.stringify(id)} is the only thread ${character} has left, so it can't be archived; start another first`);
     }
@@ -748,8 +763,8 @@ export async function archiveThread(
         active,
         now,
         options.newId ?? (() => crypto.randomUUID()),
-        `thread-archive-${crypto.randomUUID()}`,
-        exclude ? { excluded: true } : {},
+        `${options.withProject === true ? WITH_PROJECT : "thread-archive-"}${crypto.randomUUID()}`,
+        { ...(exclude ? { excluded: true } : {}), ...(options.withProject === true ? { label: record.label ?? id } : {}) },
       );
     }
 
@@ -767,7 +782,7 @@ export async function archiveThread(
     forgetThreadSessions(data, character, id);
     const next: ThreadsIndex = {
       ...index,
-      threads: index.threads.map((t) => t.id === id ? { ...withSetting(withSetting(t, "quiet", undefined), "pinned", undefined), archived: now() } : t),
+      threads: index.threads.map((t) => t.id === id ? { ...(options.withProject === true ? t : withSetting(withSetting(t, "quiet", undefined), "pinned", undefined)), archived: now() } : t),
     };
     await writeThreadsIndex(data, character, next);
     return next;
@@ -801,18 +816,43 @@ export async function moveArchivedAside(data: string, character: string, index: 
   return next;
 }
 
+async function reopenAsItWas(data: string, character: string, id: string, now: string): Promise<void> {
+  const dir = threadDataDir(data, character, id);
+  await withConversation(dir, "rewrite", async () => {
+    const conversation = conversationOf(data, character, id);
+    if ((readConversation(conversation) ?? "") !== "") return;
+    const key = archiveKey(character, id);
+    const store = HistoryStore.open(join(data, HISTORY_DB_FILE));
+    try {
+      const last = store.latestEntry(key);
+      if (last?.compaction_id?.startsWith(WITH_PROJECT) !== true || last.excluded === true) return;
+      writeConversation(conversation, serializeMessages(store.readSegment(key, last.idx)));
+      markThreadDone(data, character, id, Date.parse(now));
+      store.abortCompaction(key, last.idx);
+    } finally {
+      store.close();
+    }
+    await refreshConversation(dir);
+  });
+}
+
 export async function unarchiveThread(data: string, character: string, id: string, now: string): Promise<ThreadsIndex> {
   const listed = await ensureThreads(data, character, now);
   const wanted = requireThread(listed, character, id);
   if (wanted.archived === undefined) throw new ThreadError("not_archived", `thread ${JSON.stringify(id)} for ${character} isn't archived`);
+  requireOpenProject(data, character, id, wanted.project);
   const index = wanted.archived_name === undefined ? listed : await moveArchivedAside(data, character, listed, wanted.archived_name);
   const { archived: _archived, archived_name: name, ...record } = requireThread(index, character, id);
+  const back = name !== undefined && threadRecord(index, name) === undefined ? name : id;
   let next = replaceThread(index, record);
-  if (name !== undefined && threadRecord(index, name) === undefined) {
-    moveThreadStorage(data, character, id, name);
+  if (back !== id) {
+    moveThreadStorage(data, character, id, back);
     const { label, ...rest } = record;
-    next = renamed(index, id, { ...rest, id: name, ...(label === undefined || label === name ? {} : { label }) });
+    next = renamed(index, id, { ...rest, id: back, ...(label === undefined || label === back ? {} : { label }) });
   }
   await writeThreadsIndex(data, character, next);
+  await reopenAsItWas(data, character, back, now).catch((error: unknown) => {
+    shoreLog.warn(`shore: could not put the messages of ${character}/${back} back in its context, so they stay in its last segment: ${String(error)}`);
+  });
   return next;
 }

@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { reminderFacts, reminderList, projectFacts, projectList } from "../src/cli/reminders.ts";
 import type { Screen } from "../src/cli/drawing.ts";
@@ -82,6 +84,21 @@ describe("each reminder and project command line sends the daemon exactly this c
       expect([on, both.code, both.stderr.split("\n")[0]]).toEqual([on, 2, `error: the argument '--${on}${value}' cannot be used with '--${off}'`]);
     }
     expect(daemon.calls).toEqual([]);
+  });
+
+  test("archiving the project of the saved thread forgets that thread, and any other saved thread stays", async () => {
+    const gone = { ...PROJECTS, threads: ["beans", "pond"] };
+    const daemon = answering(() => gone);
+    const at = join(daemon.env["SHORE_DATA_DIR"] ?? "", "active_thread", "ada");
+    const save = (thread: string) => { mkdirSync(dirname(at), { recursive: true }); writeFileSync(at, thread); };
+    save("pond");
+    const archived = await daemon.run(["project", "set", "garden", "--archive"]);
+    expect([archived.code, archived.stdout, archived.stderr, existsSync(at)]).toEqual([0, projectList({ coloured: false, decorated: false, width: 80 }, PROJECTS), "Cleared active thread pond; falling back to most recently active thread\n", false]);
+    save("pond");
+    const back = await daemon.run(["project", "set", "garden", "--no-archive", "--json"]);
+    expect([JSON.parse(back.stdout), back.stderr, existsSync(at)]).toEqual([gone, "", true]);
+    save("side");
+    expect([(await daemon.run(["project", "set", "garden", "--archive"])).stderr, readFileSync(at, "utf8")]).toEqual(["", "side"]);
   });
 
   test("what the daemon answers is drawn, or printed as it is with --json", async () => {

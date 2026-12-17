@@ -21,6 +21,7 @@ import {
 import {
   ThreadError,
   assertThreadId,
+  isArchivedProject,
   moveArchivedAside,
   readThreadsIndex,
   threadRecord,
@@ -201,7 +202,7 @@ async function forkThreadLocked(
   const record: ThreadRecord = {
     id: child,
     created_at: marker.created_at,
-    ...(sourceRecord.project === undefined ? {} : { project: sourceRecord.project }),
+    ...(sourceRecord.project === undefined || isArchivedProject(data, character, sourceRecord.project) ? {} : { project: sourceRecord.project }),
     ...(sourceRecord.chat_model === undefined ? {} : { chat_model: sourceRecord.chat_model }),
     ...(sourceRecord.reasoning_effort === undefined ? {} : { reasoning_effort: sourceRecord.reasoning_effort }),
     forked_from: {

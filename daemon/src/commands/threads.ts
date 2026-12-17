@@ -66,6 +66,8 @@ export interface ThreadRegistry {
   setThreadPinned(character: string, id: string, pinned: boolean, signal?: AbortSignal): Promise<ThreadsIndex>;
   setThreadProject(character: string, id: string, project: string | undefined, signal?: AbortSignal): Promise<ThreadsIndex>;
   unarchiveThread(character: string, id: string, signal?: AbortSignal): Promise<ThreadsIndex>;
+  archiveProjectThreads(character: string): Promise<string[]>;
+  unarchiveProjectThreads(character: string, project: string, archived: string): Promise<string[]>;
   threads?(character: string): ThreadsIndex | undefined;
   resolveProjectFiles?(character: string, files: readonly string[], forCharacter: boolean): Promise<string[]>;
   forkThread(
@@ -88,6 +90,7 @@ export interface ThreadContext {
   character: string;
   current: string;
   projects?: (character: string) => readonly string[];
+  unarchiveProject?: (project: string) => Promise<void>;
   activity?: ReadonlyMap<string, ThreadActivity>;
   warm?: string;
   signal?: AbortSignal;
@@ -202,7 +205,9 @@ export async function archiveThread(ctx: ThreadContext, args: Args): Promise<Thr
 
 export async function unarchiveThread(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
   const id = requiredId(args);
+  const record = ctx.registry.listThreads(ctx.character).find((thread) => thread.id === id);
   try {
+    if (record?.archived !== undefined && record.project !== undefined) await ctx.unarchiveProject?.(record.project);
     return listing(ctx, await ctx.registry.unarchiveThread(ctx.character, id, ctx.signal));
   } catch (e) {
     throw threadCommandError(e);

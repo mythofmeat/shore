@@ -265,6 +265,37 @@ describe("after archiving a thread", () => {
   });
 });
 
+describe("after archiving a project, or bringing one back", () => {
+  test("sessions on any of its threads are moved to the latest of the others, the warm one's request is rebuilt there, and one change is reported", async () => {
+    const { ctx, router, frames, refreshed, done } = world({ warm: "pond" });
+    router.setSelectedThread(1, "beans");
+    router.setSelectedThread(2, "pond");
+    expect(await afterCommand("edit_project", { id: "garden", archived: true }, { threads: ["beans", "pond"] }, ctx)).toEqual({ threads: ["beans", "pond"] });
+    expect([router.threadFor(1), router.threadFor(2), frames.get(1)?.length, frames.get(2)?.length]).toEqual(["main", "main", 1, 1]);
+    expect([refreshed, done]).toEqual([[["ada", "thread_change", "main"]], [["threads changed", "ada", "beans"]]]);
+  });
+
+  test("a session on another thread stays there, and its request is left alone", async () => {
+    const { ctx, router, frames, refreshed } = world({ warm: "side" });
+    router.setSelectedThread(1, "side");
+    await afterCommand("edit_project", { id: "garden", archived: true }, { threads: ["beans"] }, ctx);
+    expect([router.threadFor(1), frames.get(1), refreshed]).toEqual(["side", [], []]);
+  });
+
+  test("threads that came back are reported and nobody is moved", async () => {
+    const { ctx, router, asked, done, refreshed } = world({ warm: "beans" });
+    router.setSelectedThread(1, "beans");
+    await afterCommand("edit_project", { id: "garden", archived: false }, { threads: ["beans", "pond"] }, ctx);
+    expect([router.threadFor(1), asked, refreshed, done]).toEqual(["beans", [], [], [["threads changed", "ada", "beans"]]]);
+  });
+
+  test("an edit that moved no threads, or whose result isn't an object, changes nothing", async () => {
+    const { ctx, asked, done, refreshed } = world();
+    for (const data of [{}, { threads: [] }, { threads: "beans" }, null]) await afterCommand("edit_project", { id: "garden", archived: true }, data, ctx);
+    expect([asked, refreshed, done]).toEqual([[], [], []]);
+  });
+});
+
 describe("after choosing a thread's model", () => {
   test("a model for a thread other than the one being talked in leaves the cached request alone", async () => {
     const { ctx, router, refreshed } = world();

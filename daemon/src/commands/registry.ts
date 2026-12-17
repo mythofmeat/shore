@@ -108,6 +108,16 @@ function noted<T>(context: CommandOperationContext, result: T): T {
   return result;
 }
 
+async function withIndexHeld<T>(context: CommandOperationContext, run: () => Promise<T>): Promise<T> {
+  const character = engineOf(context).characterName;
+  const indexPath = context.deps.historyIndex?.progressFor?.(character)?.indexPath;
+  try {
+    return indexPath === undefined ? await run() : await withHistoryIndexLock(indexPath, run);
+  } finally {
+    context.deps.historyIndex?.noteMutation?.(character);
+  }
+}
+
 function markContext(context: CommandOperationContext): MarkContext {
   const now = context.deps.now;
   return {
@@ -142,6 +152,11 @@ function projectsContext(context: CommandOperationContext): ProjectsContext {
     data: context.session.dataDir,
     character,
     resolveFiles: async (files) => registry.resolveProjectFiles === undefined ? [...files] : await registry.resolveProjectFiles(character, files, false),
+    threads: {
+      listed: () => registry.listThreads(character),
+      archive: async () => await withIndexHeld(context, async () => await registry.archiveProjectThreads(character)),
+      unarchive: async (project, archived) => await withIndexHeld(context, async () => await registry.unarchiveProjectThreads(character, project, archived)),
+    },
     changed: (what) => { context.deps.characterChanged?.(character, what); },
     now: context.deps.now,
   };
@@ -537,21 +552,18 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
       name: threadName,
       exclude: { label: "Exclude from search", hint: "Exclude all segments of this thread from character search" },
     },
-  }, async (context, args) => {
-    const engine = engineOf(context);
-    const run = async () => await archiveThread(await threadListingContext(context.deps, engine, context.session), args);
-    const indexPath = context.deps.historyIndex?.progressFor?.(engine.characterName)?.indexPath;
-    const result = indexPath === undefined ? await run() : await withHistoryIndexLock(indexPath, run);
-    context.deps.historyIndex?.noteMutation?.(engine.characterName);
-    return result;
-  }),
+  }, async (context, args) => await withIndexHeld(context, async () => await archiveThread(await threadListingContext(context.deps, engineOf(context), context.session), args))),
   all_threads: register("all_threads", {
     ...threadPresentation, scope: "global", label: "List all threads", fields: {},
   }, async ({ session, deps }) => await allThreads(required(deps.threads), session.dataDir, discoverCharacters(session.config.dirs.config))),
   unarchive_thread: register("unarchive_thread", {
     ...threadPresentation, label: "Unarchive thread", effects: ["history_write"],
     fields: { name: threadName },
-  }, async (context, args) => unarchiveThread(await threadListingContext(context.deps, engineOf(context), context.session), args)),
+  }, async (context, args) => {
+    const listed = async () => await threadListingContext(context.deps, engineOf(context), context.session);
+    await withIndexHeld(context, async () => await unarchiveThread(await listed(), args));
+    return listThreads(await listed());
+  }),
   fork_thread: register("fork_thread", {
     ...threadPresentation, label: "Fork thread", effects: ["history_write"],
     fields: {
@@ -605,7 +617,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
       instructions: { label: "Instructions", multiline: true, hint: "Omit to keep current; empty clears instructions" },
       files: { label: "Files", hint: "Replacement file list (omit to keep current)" },
       model: projectModelField("omit to keep current; empty inherits character default"),
-      archived: { label: "Archived", hint: "Hide project from active list and character overview" },
+      archived: { label: "Archived", hint: "Archive the project and every thread in it, or bring back the project and the threads archived with it" },
     },
   }, async (context, args) => await editProject(projectsContext(context), withProjectModel(context.session, args))),
   rename_project_folder: register("rename_project_folder", {

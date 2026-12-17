@@ -42,7 +42,7 @@ import {
   type ThreadRecord,
   type ThreadsIndex,
 } from "./engine/threads.ts";
-import { refuseCommandFiles, resolveProjectFiles } from "./engine/projects.ts";
+import { readProjects, refuseCommandFiles, resolveProjectFiles } from "./engine/projects.ts";
 import {
   resetActivePromptSnapshotIfEmpty,
 } from "./memory/deferred_edits.ts";
@@ -158,10 +158,11 @@ export class CharacterRegistry {
     for (const name of found) {
       try {
         await recoverForks(this.#dataDir, name);
-        const index = await this.#withThreadIndex(name, async () =>
+        await this.#withThreadIndex(name, async () =>
           this.#remember(name, await ensureThreads(this.#dataDir, name, new Date().toISOString(), true)),
         );
-        for (const { id } of threadsTheCharacterSees(index.threads)) {
+        await this.#archiveLeftThreads(name);
+        for (const { id } of threadsTheCharacterSees(this.listThreads(name))) {
           await resetActivePromptSnapshotIfEmpty(
             characterDataDir(this.#dataDir, name),
             threadDataDir(this.#dataDir, name, id),
@@ -175,6 +176,15 @@ export class CharacterRegistry {
       }
     }
     return found;
+  }
+
+  async #archiveLeftThreads(name: string): Promise<void> {
+    try {
+      const left = await this.archiveProjectThreads(name);
+      if (left.length > 0) shoreLog.info(`shore: archived ${String(left.length)} of ${name}'s threads, because their projects are archived`);
+    } catch (e) {
+      shoreLog.warn(`shore: failed to archive the threads left in ${name}'s archived projects: ${String(e)}`);
+    }
   }
 
   availableCharacters(): readonly string[] {
@@ -284,6 +294,30 @@ export class CharacterRegistry {
 
   async unarchiveThread(name: string, id: string, signal?: AbortSignal): Promise<ThreadsIndex> {
     return await this.#withThreadIndex(name, async () => this.#remember(name, await unarchiveThread(this.#dataDir, name, id, new Date().toISOString())), signal);
+  }
+
+  async archiveProjectThreads(name: string): Promise<string[]> {
+    const dates = new Map(readProjects(this.#dataDir, name).projects.map((project) => [project.id, project.archived]));
+    const live = await this.#withThreadIndex(name, async () => threadsTheCharacterSees((await ensureThreads(this.#dataDir, name, new Date().toISOString(), true)).threads));
+    const archived: string[] = [];
+    for (const { id, project } of live) {
+      const at = dates.get(project ?? "");
+      if (at === undefined || archived.length === live.length - 1) continue;
+      await this.archiveThread(name, id, { now: () => at, withProject: true });
+      archived.push(id);
+    }
+    return archived;
+  }
+
+  async unarchiveProjectThreads(name: string, project: string, archived: string): Promise<string[]> {
+    const back: string[] = [];
+    for (;;) {
+      const thread = this.listThreads(name).find((each) => each.project === project && each.archived === archived);
+      if (thread === undefined) return back;
+      const live = new Set(threadsTheCharacterSees(this.listThreads(name)).map((each) => each.id));
+      const { threads } = await this.unarchiveThread(name, thread.id);
+      back.push(...threadsTheCharacterSees(threads).flatMap((each) => each.project === project && !live.has(each.id) ? [each.id] : []));
+    }
   }
 
   async forkThread(

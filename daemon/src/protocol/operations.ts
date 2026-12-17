@@ -9,7 +9,7 @@ import { CompactArgs, SegmentsArgs, SegmentsResult, CompactionReport } from "./o
 import { DiagnosticCountArgs, CallLogArgs, ErrorLogResult, RunningWorkList, StatusReport } from "./operations/status.ts";
 import { CallLogResult } from "./operations/calls.ts";
 import { HaltArgs, HaltState, KeepalivePingResult, SessionActivated } from "./operations/control.ts";
-import { ProjectListing, CreateProjectArgs, EditProjectArgs, RenameProjectFolderArgs, ReminderListing, AddReminderArgs, CancelReminderArgs, EditReminderArgs } from "./operations/projects.ts";
+import { ProjectListing, ProjectEdited, CreateProjectArgs, EditProjectArgs, RenameProjectFolderArgs, ReminderListing, AddReminderArgs, CancelReminderArgs, EditReminderArgs } from "./operations/projects.ts";
 import { ListModelsArgs, FavoriteModelArgs, ModelInfoArgs, SwitchModelArgs, ResetModelArgs, ModelSettingsArgs, SetModelSettingArgs, ModelListing, ModelFavorite, ModelInfoResult, ModelSwitchResult, ModelResetResult, ModelSettingChanged, ModelSettingsResult } from "./operations/models.ts";
 import { ConfigSchemaResult, ConfigArgs, ConfigReloadArgs, ConfigResult, ConfigCheckResult, ConfigReloadResult } from "./operations/config.ts";
 import { ToolAccessResult } from "./operations/tool_access.ts";
@@ -124,7 +124,7 @@ export const operationContracts = {
   thread_project: { input: ThreadProjectArgs, output: ThreadListing },
   list_projects: { input: EmptyOperationArgs, output: ProjectListing },
   create_project: { input: CreateProjectArgs, output: ProjectListing },
-  edit_project: { input: EditProjectArgs, output: ProjectListing },
+  edit_project: { input: EditProjectArgs, output: ProjectEdited },
   rename_project_folder: { input: RenameProjectFolderArgs, output: ProjectListing },
   thread_model: { input: ThreadModelArgs, output: ThreadListing },
   thread_effort: { input: ThreadEffortArgs, output: ThreadListing },

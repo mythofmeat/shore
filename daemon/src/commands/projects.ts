@@ -1,14 +1,22 @@
 import { ReminderError, changeReminders, readReminders, requireEdit, requireEvery, requireWhen, upcoming, withNewReminder, withoutReminder, withReminderEdit, type RemindersIndex } from "../engine/reminders.ts";
 import { hostZone } from "../ledger/zoned.ts";
-import { changeProjects, ProjectError, readProjects, requireLiveProject, withFolderRenamed, withNewProject, withProjectEdit, type ProjectRecord } from "../engine/projects.ts";
+import { changeProjects, ProjectError, readProjects, requireLiveProject, requireProject, withFolderRenamed, withNewProject, withProjectEdit, type ProjectRecord } from "../engine/projects.ts";
+import { threadsTheCharacterSees, type ThreadRecord } from "../engine/threads.ts";
 import type { OperationInput, OperationResult } from "../operations/types.ts";
 import type { ReminderView, ProjectView } from "../protocol/operations.ts";
 import { invalidRequest, notFound } from "./errors.ts";
+
+export interface ProjectThreads {
+  listed: () => readonly Pick<ThreadRecord, "archived" | "project">[];
+  archive: () => Promise<string[]>;
+  unarchive: (project: string, archived: string) => Promise<string[]>;
+}
 
 export interface ProjectsContext {
   data: string;
   character: string;
   resolveFiles: (files: readonly string[]) => Promise<string[]>;
+  threads: ProjectThreads;
   changed?: (what: "projects" | "reminders") => void;
   now?: (() => number) | undefined;
   zone?: (() => string) | undefined;
@@ -62,10 +70,21 @@ export async function createProject(ctx: ProjectsContext, args: OperationInput<"
   return listProjects(ctx);
 }
 
+function requireThreadsElsewhere(ctx: ProjectsContext, project: ProjectRecord): void {
+  const live = threadsTheCharacterSees(ctx.threads.listed());
+  if (live.length > 0 && live.every((thread) => thread.project === project.id)) throw invalidRequest(`Every thread ${ctx.character} has is in ${JSON.stringify(project.name)}, so it can't be archived. Start another thread first.`);
+}
+
+async function threadsFollowing(ctx: ProjectsContext, before: ProjectRecord, after: ProjectRecord): Promise<string[]> {
+  if (after.archived !== undefined) return await ctx.threads.archive();
+  return before.archived === undefined ? [] : await ctx.threads.unarchive(after.id, before.archived);
+}
+
 export async function editProject(ctx: ProjectsContext, args: OperationInput<"edit_project">): Promise<OperationResult<"edit_project">> {
+  let threads: string[];
   try {
     const files = args.files === undefined || args.files === null ? undefined : await ctx.resolveFiles(args.files);
-    await changeProjects(ctx.data, ctx.character, (index) => {
+    const { before, after } = await changeProjects(ctx.data, ctx.character, (index) => {
       const made = withProjectEdit(index, args.id, {
         name: args.name ?? undefined,
         folder: args.folder,
@@ -74,13 +93,18 @@ export async function editProject(ctx: ProjectsContext, args: OperationInput<"ed
         chat_model: chosenModel(args.model),
         archived: args.archived ?? undefined,
       }, "user", stamp(ctx));
-      return { index: made.index, value: undefined };
+      if (made.project.archived !== undefined) requireThreadsElsewhere(ctx, made.project);
+      return { index: made.index, value: { before: requireProject(index, args.id), after: made.project } };
     });
+    try {
+      threads = await threadsFollowing(ctx, before, after);
+    } finally {
+      ctx.changed?.("projects");
+    }
   } catch (error) {
     throw refused(error);
   }
-  ctx.changed?.("projects");
-  return listProjects(ctx);
+  return { ...listProjects(ctx), ...(threads.length === 0 ? {} : { threads }) };
 }
 
 export async function renameProjectFolder(ctx: ProjectsContext, args: OperationInput<"rename_project_folder">): Promise<OperationResult<"rename_project_folder">> {

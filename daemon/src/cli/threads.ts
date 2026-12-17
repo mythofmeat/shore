@@ -139,7 +139,7 @@ async function choose(invocation: Invocation): Promise<void> {
   if (shell !== undefined && shell !== "" && shell !== name) printWarning(terminal, `SHORE_THREAD is set to ${shell} in this shell and overrides the saved selection; unset it to use ${name}`);
 }
 
-function forgetArchived(terminal: Terminal, character: string, archived: string): void {
+export function forgetArchived(terminal: Terminal, character: string, archived: string): void {
   if (readActiveThread(terminal.env, character) === archived) {
     try {
       clearActiveThread(terminal.env, character);
@@ -246,7 +246,7 @@ export const THREADS: CommandSpec = {
         ...clearable(PROJECT, "Remove from project"),
         ...toggle("pin", "Pin thread to top of list", "Unpin thread"),
         ...clearable(MODEL, "Reset to character default model"),
-        ...toggle("archive", "Archive thread (read-only, remains searchable)", "Unarchive thread"),
+        ...toggle("archive", "Archive thread (read-only, remains searchable)", "Unarchive thread, and its project if that is archived"),
       ],
       run: setThread,
     },

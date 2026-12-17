@@ -4,6 +4,7 @@ import { screenOf, type Screen } from "./drawing.ts";
 import { connect } from "./session.ts";
 import { clearable, cleared, flag, list, text, toggle, wholeNumber, U32_MAX, type CommandSpec, type Invocation } from "./spec.ts";
 import { localTimestamp } from "./status.ts";
+import { forgetArchived } from "./threads.ts";
 import { printJson } from "./terminal.ts";
 import { empty, Rows, section } from "./vocab.ts";
 
@@ -59,6 +60,15 @@ function shown<N extends OperationName>(name: N, args: (invocation: Invocation) 
     if (flag(invocation, "json")) printJson(terminal, data);
     else terminal.out(render(screenOf(terminal), data));
   };
+}
+
+async function setProject(invocation: Invocation): Promise<void> {
+  const { terminal } = invocation;
+  const { connection, character } = await connect(invocation);
+  const data = await connection.operation("edit_project", edited(invocation), terminal);
+  if (flag(invocation, "json")) printJson(terminal, data);
+  else terminal.out(projectList(screenOf(terminal), data));
+  if (flag(invocation, "archive")) for (const thread of data.threads ?? []) forgetArchived(terminal, character, thread);
 }
 
 function files(invocation: Invocation): string[] | undefined {
@@ -193,7 +203,7 @@ export const PROJECT_COMMAND: CommandSpec = {
     {
       name: "set",
       about: "Update a project's name, folder, instructions, files, model, or archive status",
-      more: "Archiving a project does not archive its threads. Thread-level model overrides take precedence over the project model.",
+      more: "Archiving a project archives its threads, and unarchiving it brings those threads back. Thread-level model overrides take precedence over the project model.",
       examples: ["shore project set album-club --file album-club/so-far.md --file album-club/rules.md", "shore project set album-club --model anthropic:claude-fable-5-2", "shore project set album-club --archive"],
       args: [PROJECT],
       options: [
@@ -202,9 +212,9 @@ export const PROJECT_COMMAND: CommandSpec = {
         ...clearable(INSTRUCTIONS, "Clear project instructions"),
         ...clearable({ ...FILE, help: "Replace project files (repeatable)" }, "Clear project files", "no-files"),
         ...clearable(MODEL, "Reset to character default model"),
-        ...toggle("archive", "Archive project", "Unarchive project"),
+        ...toggle("archive", "Archive project and its threads", "Unarchive project and the threads archived with it"),
       ],
-      run: shown("edit_project", edited, projectList),
+      run: setProject,
     },
     {
       name: "folder",

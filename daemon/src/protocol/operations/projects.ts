@@ -38,6 +38,13 @@ export type ProjectView = Static<typeof ProjectView>;
 export const ProjectListing = Type.Object({ character: Type.String(), projects: Type.Array(Ref(ProjectView)) });
 export type ProjectListing = Static<typeof ProjectListing>;
 
+export const ProjectEdited = Type.Object({
+  character: Type.String(),
+  projects: Type.Array(Ref(ProjectView)),
+  threads: Omittable(Type.Array(Type.String())),
+});
+export type ProjectEdited = Static<typeof ProjectEdited>;
+
 export const CreateProjectArgs = Type.Object({
   name: Type.String(),
   folder: Type.Optional(Nullable(Type.String())),

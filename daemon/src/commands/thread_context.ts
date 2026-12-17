@@ -1,6 +1,6 @@
 import type { ConversationEngine } from "../engine/conversation.ts";
-import { threadActivities } from "../engine/threads.ts";
-import { readProjects } from "../engine/projects.ts";
+import { isArchivedProject, threadActivities } from "../engine/threads.ts";
+import { changeProjects, readProjects, withProjectEdit } from "../engine/projects.ts";
 import { internalError } from "./errors.ts";
 import type { CommandDeps, CommandSession } from "./dispatch.ts";
 import type { ThreadContext } from "./threads.ts";
@@ -38,6 +38,13 @@ export function threadContext(
   };
 }
 
+async function unarchiveProject(deps: CommandDeps, data: string, character: string, project: string): Promise<void> {
+  if (!isArchivedProject(data, character, project)) return;
+  const now = new Date((deps.now ?? Date.now)()).toISOString();
+  await changeProjects(data, character, (index) => ({ index: withProjectEdit(index, project, { archived: false }, "user", now).index, value: undefined }));
+  deps.characterChanged?.(character, "projects");
+}
+
 export async function threadListingContext(
   deps: CommandDeps,
   engine: ConversationEngine,
@@ -46,6 +53,7 @@ export async function threadListingContext(
   const base = {
     ...threadContext(deps, engine, session.signal),
     projects: (character: string) => readProjects(session.dataDir, character).projects.filter((project) => project.archived === undefined).map((project) => project.id),
+    unarchiveProject: async (project: string) => { await unarchiveProject(deps, session.dataDir, engine.characterName, project); },
   };
   const warm = deps.keepalive?.keepalive.warmThread(base.character);
   const archive = deps.archive;

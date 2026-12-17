@@ -10,7 +10,7 @@ const NOW = "2026-11-18T14:30:00.000Z";
 
 async function context(resolveFiles: ProjectsContext["resolveFiles"] = async (files) => await Promise.resolve(files.map((file) => `notes/${file}`))): Promise<{ ctx: ProjectsContext; told: string[] }> {
   const told: string[] = [];
-  return { told, ctx: { data: await mkdtemp(testTmp("project-commands-")), character: "ada", resolveFiles, changed: (what) => { told.push(what); }, now: () => Date.parse(NOW) } };
+  return { told, ctx: { data: await mkdtemp(testTmp("project-commands-")), character: "ada", resolveFiles, threads: { listed: () => [], archive: async () => await Promise.resolve([]), unarchive: async () => await Promise.resolve([]) }, changed: (what) => { told.push(what); }, now: () => Date.parse(NOW) } };
 }
 
 async function refusal(run: () => Promise<unknown>): Promise<unknown> {
@@ -54,6 +54,38 @@ test("an edit sets and clears instructions, archives, and says the projects chan
   expect(await refusal(() => createProject(failing.ctx, { name: "Garden", files: ["beds.md"] }))).toBe(broken);
   expect(await refusal(() => editProject(failing.ctx, { id: "garden", files: ["beds.md"] }))).toBe(broken);
   expect(failing.told).toEqual([]);
+});
+
+test("archiving a project says which threads went with it and bringing it back says which came back, and the projects are said to have changed even when its threads can't follow", async () => {
+  const { ctx, told } = await context();
+  await createProject(ctx, { name: "Garden" });
+  const asked: unknown[] = [];
+  ctx.threads = {
+    listed: () => [{ project: "garden" }, { project: "kitchen" }, { project: "kitchen", archived: NOW }],
+    archive: async () => { asked.push(["archive", told.length]); return await Promise.resolve(["beans"]); },
+    unarchive: async (...args) => { asked.push(["unarchive", ...args]); return await Promise.resolve(["beans"]); },
+  };
+  expect(await editProject(ctx, { id: "garden", instructions: "Keep it short" })).not.toHaveProperty("threads");
+  expect((await editProject(ctx, { id: "garden", archived: true })).threads).toEqual(["beans"]);
+  expect((await editProject(ctx, { id: "Garden", archived: false })).threads).toEqual(["beans"]);
+  expect([asked, told]).toEqual([[["archive", 2], ["unarchive", "garden", NOW]], ["projects", "projects", "projects", "projects"]]);
+
+  const broken = new Error("the disk is gone");
+  ctx.threads.archive = async () => { await Promise.resolve(); throw broken; };
+  expect(await refusal(() => editProject(ctx, { id: "garden", archived: true }))).toBe(broken);
+  expect([listProjects(ctx).projects[0]?.archived, told.length]).toEqual([NOW, 5]);
+});
+
+test("a project that holds every thread the character still has can't be archived, unless there are none to keep", async () => {
+  const { ctx, told } = await context();
+  await createProject(ctx, { name: "Garden" });
+  told.length = 0;
+  ctx.threads.listed = () => [{ project: "garden" }, { project: "kitchen", archived: NOW }, { project: "garden" }];
+  expect(await refusal(() => editProject(ctx, { id: "garden", archived: true }))).toEqual(["invalid_request", "Every thread ada has is in \"Garden\", so it can't be archived. Start another thread first."]);
+  expect([listProjects(ctx).projects[0]?.archived, told]).toEqual([undefined, []]);
+  expect((await editProject(ctx, { id: "garden", name: "Allotment" })).projects[0]?.name).toBe("Allotment");
+  ctx.threads.listed = () => [{ project: "garden", archived: NOW }];
+  expect((await editProject(ctx, { id: "garden", archived: true })).projects[0]?.archived).toBe(NOW);
 });
 
 test("a project's folder is given when it is made, changed or cleared by an edit, and renamed with every project in it; a folder no project is in is not found, and a bad name is refused", async () => {
