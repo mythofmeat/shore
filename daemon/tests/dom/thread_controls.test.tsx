@@ -101,13 +101,13 @@ test("each kind of thread dialog opens its own form, and one for a thread no lon
   const { ThreadDialogs } = await import("../../src/browser/chat/thread_dialogs.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
   const state = { ...chromeOf(undefined, app.state().workspace.getSnapshot()), threads: [HOME, SIDE] };
-  const title = async (kind: "settings" | "fork" | "archive" | "rename" | "move", thread = "side") => {
+  const title = async (kind: "edit" | "fork" | "archive" | "move", thread = "side") => {
     const view = await mount(<ThreadDialogs state={state} request={{ kind, thread }} close={() => {}} />);
     const shown = document.body.querySelector("dialog h2")?.textContent ?? null;
     await view.unmount();
     return shown;
   };
-  expect([await title("settings"), await title("fork"), await title("archive"), await title("rename"), await title("move"), await title("settings", "gone")]).toEqual(["Thread settings", "Fork “side”", "Archive “side”?", "Rename thread", "Move “side”", null]);
+  expect([await title("edit"), await title("fork"), await title("archive"), await title("move"), await title("edit", "gone")]).toEqual(["Edit thread", "Fork “side”", "Archive “side”?", "Move “side”", null]);
 });
 
 test("a fork's id is made from its name, which becomes its label, copies the turns asked for, and opens once made", async () => {
@@ -156,7 +156,7 @@ test("a fork's id is made from its name, which becomes its label, copies the tur
   ] });
 });
 
-test("a thread's settings open on what the thread has, save nothing that wasn't changed, and choose its model in a picker for that thread alone", async () => {
+test("editing a thread opens on what the thread has, save nothing that wasn't changed, and choose its model in a picker for that thread alone", async () => {
   const { ThreadDialogs } = await import("../../src/browser/chat/thread_dialogs.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
   const kept: ThreadView = { ...SIDE, id: "kept", label: "Lighthouse", chat_model: "anthropic:opus" };
@@ -165,39 +165,39 @@ test("a thread's settings open on what the thread has, save nothing that wasn't 
   const label = () => (field(document.body, "Name") as HTMLInputElement | undefined)?.value;
   const model = () => document.body.querySelector(".thread-model")?.textContent;
 
-  const mine = await mount(<ThreadDialogs state={state} request={{ kind: "settings", thread: "kept" }} close={() => {}} />);
-  expect([label(), model(), dialogs()]).toEqual(["Lighthouse", "opus", ["Thread settings"]]);
+  const mine = await mount(<ThreadDialogs state={state} request={{ kind: "edit", thread: "kept" }} close={() => {}} />);
+  expect([label(), model(), dialogs()]).toEqual(["Lighthouse", "opus", ["Edit thread"]]);
   const since = app.socket().sent.length;
   await click(button(document.body, "Save"));
   await settle();
   expect(app.sent(since).filter((request) => request["type"] === "command").map((request) => request["name"])).toEqual(["list_threads"]);
   await mine.unmount();
 
-  const plain = await mount(<ThreadDialogs state={state} request={{ kind: "settings", thread: "side" }} close={() => {}} />);
-  expect([label(), model(), dialogs()]).toEqual(["", "ada’s default", ["Thread settings"]]);
+  const plain = await mount(<ThreadDialogs state={state} request={{ kind: "edit", thread: "side" }} close={() => {}} />);
+  expect([label(), model(), dialogs()]).toEqual(["", "ada’s default", ["Edit thread"]]);
   await click(document.body.querySelector(".thread-model"));
-  expect(dialogs()).toEqual(["Thread settings", "Model for thread side"]);
+  expect(dialogs()).toEqual(["Edit thread", "Model for thread side"]);
   expect(document.body.querySelector("[role=radiogroup][aria-label='Apply to']") === null).toBe(true);
   const picker = [...document.body.querySelectorAll("dialog")].find((dialog) => dialog.querySelector("h2")?.textContent === "Model for thread side");
   await click(button(picker ?? document.body, "Close"));
-  expect(dialogs()).toEqual(["Thread settings"]);
+  expect(dialogs()).toEqual(["Edit thread"]);
   await plain.unmount();
 
   const club = { id: "club", name: "Album club", files: [], chat_model: "anthropic:haiku", created_at: "2026-11-01T00:00:00Z", created_by: "user" as const, history: [] };
-  const inProject = await mount(<ThreadDialogs state={{ ...state, threads: [HOME, { ...SIDE, project: "club" }], projects: [club] }} request={{ kind: "settings", thread: "side" }} close={() => {}} />);
+  const inProject = await mount(<ThreadDialogs state={{ ...state, threads: [HOME, { ...SIDE, project: "club" }], projects: [club] }} request={{ kind: "edit", thread: "side" }} close={() => {}} />);
   expect([model(), document.body.querySelector(".thread-model")?.getAttribute("aria-label")]).toEqual(["Album club’s model, haiku", "Model: Album club’s model, haiku. Change model"]);
   await inProject.unmount();
   await quiet();
 });
 
-test("saving a thread's settings sends each change: a cleared label, and going back to the default model", async () => {
+test("saving an edited thread sends each change: a cleared name, and going back to the default model", async () => {
   app.answer((request) => String(request["name"]).startsWith("thread_") ? LISTING : undefined);
   const { ThreadDialogs } = await import("../../src/browser/chat/thread_dialogs.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
   const kept: ThreadView = { ...SIDE, id: "kept", label: "Lighthouse", chat_model: "anthropic:opus" };
   const state = { ...chromeOf(undefined, app.state().workspace.getSnapshot()), threads: [HOME, kept] };
 
-  const view = await mount(<ThreadDialogs state={state} request={{ kind: "settings", thread: "kept" }} close={() => {}} />);
+  const view = await mount(<ThreadDialogs state={state} request={{ kind: "edit", thread: "kept" }} close={() => {}} />);
   const since = app.socket().sent.length;
   await type(field(document.body, "Name"), "  ");
   await click(document.body.querySelector(".thread-model"));

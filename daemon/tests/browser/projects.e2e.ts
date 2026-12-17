@@ -122,7 +122,8 @@ test("the sidebar is one list by last message until Group by project is ticked, 
   const rows = list.locator(".thread-row .sidebar-name");
   await expect(headings).toHaveText(["Recent"]);
   await expect(rows).toHaveText(["the tide is out", "main"]);
-  await expect(list.locator(".thread-row").first().locator(".row-detail"), "each thread says where it is kept").toHaveText(/^Saltmarsh · /);
+  await expect(list.locator(".thread-row").first().locator(".row-detail"), "a thread in a project says which").toHaveText("In Saltmarsh");
+  await expect(list.locator(".thread-row").last().locator(".row-detail"), "and one in none has no such line").toHaveCount(0);
   await groupByProject(page, true);
   await expect(headings).toHaveText(["Projects"]);
   await expect(rows, "a project with one thread is one row, named after the project").toHaveText(["Saltmarsh", "main"]);
@@ -284,9 +285,8 @@ test("by project, Waiting for you leaves only the threads that wait, out of a fo
   const rows = page.locator(".sidebar-list .thread-row .sidebar-name");
   const filter = page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: /^Waiting for you/ });
   await expect(filter, "nothing waits yet").toBeDisabled();
-  const reply = page.locator("article.message.assistant:not(.streaming)").last();
-  await reply.hover();
-  await reply.getByRole("button", { name: "Reply later", exact: true }).click();
+  await page.getByRole("button", { name: "Thread options" }).click();
+  await page.getByRole("menuitem", { name: "Mark as waiting", exact: true }).click();
   await page.getByRole("button", { name: "Collapse Saltmarsh threads" }).click();
   await expect(rows).toHaveText(["main"]);
   await expect(page.locator(".project-item", { hasText: "Saltmarsh" }).locator(".waiting-ring"), "the folded project says one of its threads waits").toBeVisible();
@@ -339,9 +339,8 @@ test("the Projects page keeps each project's name, what runs in it, its age and 
   await openProjects(page);
   await moveToFolder(page, long, "a folder whose name runs on past its row");
   await startThreadIn(page, long, "the road north");
-  const reply = page.locator("article.message.assistant:not(.streaming)").last();
-  await reply.hover();
-  await reply.getByRole("button", { name: "Reply later", exact: true }).click();
+  await page.getByRole("button", { name: "Thread options" }).click();
+  await page.getByRole("menuitem", { name: "Mark as waiting", exact: true }).click();
   await page.evaluate("location.hash = '#projects'");
   await expect(page.getByRole("heading", { name: "Projects", level: 1 })).toBeVisible();
   const row = rowOf(page, long);

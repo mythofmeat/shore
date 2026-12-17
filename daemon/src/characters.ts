@@ -30,6 +30,7 @@ import {
   setThreadLabel,
   setThreadModel,
   setThreadEffort,
+  setThreadHidden,
   setThreadPinned,
   setThreadProject,
   unarchiveThread,
@@ -427,6 +428,10 @@ export class CharacterRegistry {
 
   async setThreadPinned(name: string, id: string, pinned: boolean, signal?: AbortSignal): Promise<ThreadsIndex> {
     return await this.#withThreadIndex(name, async () => this.#remember(name, await setThreadPinned(this.#dataDir, name, id, pinned, new Date().toISOString())), signal);
+  }
+
+  async setThreadHidden(name: string, id: string, hidden: boolean, signal?: AbortSignal): Promise<ThreadsIndex> {
+    return await this.#withThreadIndex(name, async () => this.#remember(name, await setThreadHidden(this.#dataDir, name, id, hidden, new Date().toISOString())), signal);
   }
 
   async setThreadProject(name: string, id: string, project: string | undefined, signal?: AbortSignal): Promise<ThreadsIndex> {

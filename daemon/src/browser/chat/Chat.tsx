@@ -4,9 +4,10 @@ import type { ChromeSnapshot } from "../workspace.ts";
 import { Avatar } from "../ui/avatar.tsx";
 import { IconButton, Menu, type MenuItem } from "../ui/controls.tsx";
 import { ConnectionBanner, HaltBanner } from "../app/banner.tsx";
-import { readOnlyThread, threadLabel, threadsByCharacter, totalUnread } from "../sidebar/order.ts";
+import { readOnlyThread, threadLabel, threadsByCharacter, totalUnread, waitingOf } from "../sidebar/order.ts";
+import { threadMenuItems } from "../sidebar/ThreadRow.tsx";
 import { readMarks, useConversationActive, workspace } from "../app/state.ts";
-import { pinThread, unarchiveThread } from "./actions.ts";
+import { unarchiveThread } from "./actions.ts";
 import { askPurge } from "./purge.tsx";
 import type { ThreadContextUse } from "../../protocol/operations.ts";
 import { CompactBanner, ContextChip, useContextUse } from "./context_use.tsx";
@@ -66,20 +67,11 @@ function ChatTopbar({ state, use, sidebarOpen, toggleSidebar, mobile, fresh, pro
   const ready = state.status === "ready";
   const threadId = thread?.id ?? state.thread ?? "";
   const items: MenuItem[] = [
-    { label: "Thread settings…", icon: "settings", onSelect: () => openThreadDialog("settings", threadId), disabled: !ready },
     { label: "Images…", icon: "image", onSelect: () => setDialog("gallery") },
     { label: "Compact…", icon: "compact", onSelect: () => setDialog("compact"), disabled: !ready || busy },
     { label: "Fork…", icon: "branch", onSelect: () => openThreadDialog("fork", threadId), disabled: !ready },
     { label: "Roll back…", icon: "clock", onSelect: () => askPurge({ kind: "rollback" }), disabled: !ready || busy, danger: true },
-    "separator",
-    ...(thread === undefined || thread.archived !== undefined ? [] : [
-      { label: thread.pinned === undefined ? "Pin" : "Unpin", icon: "pin" as const, onSelect: () => { void pinThread(thread, thread.pinned === undefined); }, disabled: !ready },
-      { label: "Rename…", icon: "edit" as const, onSelect: () => openThreadDialog("rename", threadId), disabled: !ready },
-      { label: "Move to project…", icon: "move" as const, onSelect: () => openThreadDialog("move", threadId), disabled: !ready },
-    ]),
-    thread?.archived === undefined
-      ? { label: "Archive…", icon: "archive", onSelect: () => openThreadDialog("archive", threadId), disabled: !ready, danger: true }
-      : { label: "Unarchive", icon: "unarchive", onSelect: () => { void unarchiveThread(thread); }, disabled: !ready },
+    ...(thread === undefined ? [] : ["separator" as const, ...threadMenuItems(thread, ready, waitingOf([thread], thread.id, true).length > 0)]),
   ];
   return <header className="topbar">
     <SidebarToggle open={sidebarOpen} mobile={mobile} toggle={toggleSidebar} unread={unreadElsewhere(state)} />
@@ -88,7 +80,7 @@ function ChatTopbar({ state, use, sidebarOpen, toggleSidebar, mobile, fresh, pro
       <div className="topbar-title">
         <span className="topbar-name">{state.opening?.character ?? state.character}</span>
         <ProjectCrumb state={state} id={fresh ? project : shownThread?.project} />
-        {fresh ? <><span className="topbar-separator">/</span><span className="topbar-thread">New thread</span></> : state.thread === null || (state.opening !== null && state.opening.thread === null) ? null : <><span className="topbar-separator">/</span><button type="button" className="topbar-thread" title="Thread settings" aria-label={`${shownThread === undefined ? state.thread : threadLabel(shownThread)}. Thread settings`} disabled={!ready || state.opening !== null} onClick={() => openThreadDialog("settings", threadId)}>{shownThread === undefined ? state.thread : threadLabel(shownThread)}</button></>}
+        {fresh ? <><span className="topbar-separator">/</span><span className="topbar-thread">New thread</span></> : state.thread === null || (state.opening !== null && state.opening.thread === null) ? null : <><span className="topbar-separator">/</span><button type="button" className="topbar-thread" title="Edit thread" aria-label={`${shownThread === undefined ? state.thread : threadLabel(shownThread)}. Edit thread`} disabled={!ready || state.opening !== null} onClick={() => openThreadDialog("edit", threadId)}>{shownThread === undefined ? state.thread : threadLabel(shownThread)}</button></>}
       </div>
       {mobile || fresh ? null : <><ContextChip use={use} open={() => setDialog("compact")} /><BudgetChip state={state} /></>}
       {fresh ? null : <Menu label="Thread options" items={items} />}

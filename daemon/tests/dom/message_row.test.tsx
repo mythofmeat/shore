@@ -83,7 +83,7 @@ test("a message the character sent from a wake is tagged wake, and what the user
   const reply = await row(message({ role: "assistant", content: "Hello.", content_blocks: [{ type: "text", text: "Hello." }] }), true);
   expect(reply.querySelector(".message-meta .tag") === null).toBe(true);
   expect(reply.querySelector("article")?.className).toBe("message assistant  last");
-  expect([...reply.querySelectorAll(".message-actions button")].map((each) => each.getAttribute("aria-label"))).toEqual(["Copy", "Edit", "Regenerate", "Another take…", "Reply later", "Delete"]);
+  expect([...reply.querySelectorAll(".message-actions button")].map((each) => each.getAttribute("aria-label"))).toEqual(["Copy", "Edit", "Regenerate", "Another take…", "Delete"]);
 
   const asked = await row(message({ content: "And then?", content_blocks: [{ type: "text", text: "And then?" }] }));
   expect(asked.querySelector("article.message.user")?.getAttribute("aria-label")).toBe(`You, ${clock}`);
@@ -133,7 +133,7 @@ test("on a phone a row's actions are in its menu, where Delete is marked as dang
   expect([phone.querySelector(".message-actions") === null, phone.querySelector(".message-menu") === null, width(phone)]).toEqual([true, false, "32px"]);
   expect(width(await row(asked(), false, { mobile: true }))).toBe("32px");
   await click(phone.querySelector(".message-menu button"));
-  expect([...phone.querySelectorAll("[role=menuitem]")].map((item) => [item.textContent, item.className])).toEqual([["Copy", ""], ["Edit", ""], ["Reply later", ""], ["Delete", "danger"]]);
+  expect([...phone.querySelectorAll("[role=menuitem]")].map((item) => [item.textContent, item.className])).toEqual([["Copy", ""], ["Edit", ""], ["Delete", "danger"]]);
 });
 
 test("Delete asks before it removes a message, and Copy puts the message's words on the clipboard", async () => {

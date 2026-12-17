@@ -41,7 +41,7 @@ export function takeEffortMenu(): boolean {
 
 export const THREAD_DIALOG_EVENT = "shore:thread-dialog";
 
-export type ThreadDialogKind = "settings" | "fork" | "archive" | "rename" | "move";
+export type ThreadDialogKind = "edit" | "fork" | "archive" | "move";
 
 export interface ThreadDialogRequest { kind: ThreadDialogKind; thread: string }
 

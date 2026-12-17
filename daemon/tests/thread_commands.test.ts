@@ -13,6 +13,7 @@ import {
   newThread,
   switchThread,
   threadEffort,
+  threadHide,
   threadLabel,
   threadModel,
   threadPin,
@@ -220,12 +221,54 @@ describe("marking a thread read", () => {
   });
 });
 
-describe("marking a thread to reply to later", () => {
+describe("hiding a thread", () => {
+  test("keeps when it was hidden until it is shown again, and takes the place of its pin, as a pin does of it", async () => {
+    const { user } = await ada();
+    const kept = async (change: Promise<{ threads: readonly { pinned?: string; hidden?: string }[] }>) => (await change).threads.map((thread) => [thread.pinned !== undefined, thread.hidden]);
+    setSystemTime(new Date(at(10)));
+    try {
+      expect(await kept(threadPin(user, { name: "main", pinned: true }))).toEqual([[true, undefined]]);
+      expect(await kept(threadHide(user, { name: "main", hidden: true }))).toEqual([[false, at(10)]]);
+      setSystemTime(new Date(at(11)));
+      expect(await kept(threadHide(user, { name: "main", hidden: true })), "hiding it again changes nothing").toEqual([[false, at(10)]]);
+      expect(await kept(threadHide(user, { name: "main", hidden: false }))).toEqual([[false, undefined]]);
+      await threadHide(user, { name: "main", hidden: true });
+      expect(await kept(threadPin(user, { name: "main", pinned: false })), "taking off a pin it hasn't got leaves it hidden").toEqual([[false, at(11)]]);
+      expect(await kept(threadPin(user, { name: "main", pinned: true }))).toEqual([[true, undefined]]);
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  test("ends when it is archived, and is refused for an archived thread, one that isn't there, and without saying which way", async () => {
+    const { user } = await ada();
+    await newThread(user, { name: "side" });
+    await threadHide(user, { name: "side", hidden: true });
+    await archiveThread(user, { name: "side" });
+    const gone = user.registry.listThreads("ada").find((thread) => thread.archived !== undefined);
+    expect(gone).not.toHaveProperty("hidden");
+    expect((await refusal(() => threadHide(user, { name: gone?.id, hidden: true })) as unknown[])[0]).toBe("invalid_request");
+    expect((await refusal(() => threadHide(user, { name: "nowhere", hidden: true })) as unknown[])[0]).toBe("not_found");
+    expect(await refusal(() => threadHide(user, { name: "main" }))).toEqual(["invalid_request", "hidden must be true or false"]);
+  });
+});
+
+describe("marking a thread as waiting", () => {
   test("has it wait though it has been read", async () => {
     const { user, dataDir } = await ada();
     const reads = new ThreadUnreadTracker({ dataDir, broadcast: () => {}, now: () => Date.parse(at(59)) });
     markRead(user, reads, { name: "main" });
-    expect(markLater(user, reads, { name: "main" })).toEqual({ character: "ada", thread: "main", unread: 0, waiting: true, last_active: at(4) });
+    expect(await markLater(user, reads, { name: "main" })).toEqual({ character: "ada", thread: "main", unread: 0, waiting: true, last_active: at(4) });
+  });
+
+  test("lists a wake's quiet thread with the ones to open, or it would wait unseen", async () => {
+    const { user, dataDir } = await ada();
+    const reads = new ThreadUnreadTracker({ dataDir, broadcast: () => {} });
+    await user.registry.createThread("ada", "lamp", { created_by: "character", wake: { reminder: 1, note: "Trim the lamp", at: at(5), set: at(5) } });
+    const quiet = () => user.registry.listThreads("ada").map((thread) => [thread.id, thread.quiet === true]);
+    expect(quiet()).toEqual([["main", false], ["lamp", true]]);
+    expect(await markLater(user, reads, { name: "lamp" })).toMatchObject({ thread: "lamp", waiting: true });
+    expect(quiet()).toEqual([["main", false], ["lamp", false]]);
   });
 
   test("is refused for a thread that isn't there, and by a daemon that keeps no read state", async () => {

@@ -187,7 +187,7 @@ describe("the app's state", () => {
 
 const EVERYWHERE = {
   "shore.theme": "fog", "shore.font-size": "large", "shore.stream": "false", "shore.enter-sends": "false", "shore.vim-mode": "true",
-  "shore.characters.pinned": JSON.stringify(["bo"]), "shore.projects.pinned": JSON.stringify({ ada: ["rp"] }), "shore.projects.collapsed": JSON.stringify({ ada: ["stories"] }), "shore.sidebar.by-project": "true",
+  "shore.characters.pinned": JSON.stringify(["bo"]), "shore.projects.pinned": JSON.stringify({ ada: ["rp"] }), "shore.projects.collapsed": JSON.stringify({ ada: ["stories"] }), "shore.sidebar.by-project": "true", "shore.sidebar.waiting-collapsed": "true", "shore.sidebar.recent-collapsed": "true",
   "shore.view.v1.timestamps": "off", "shore.view.v1.thinking": "off", "shore.view.v1.tools": "off",
   "shore.view.v1.images": "off", "shore.view.v1.metadata": "on", "shore.view.v1.usage": "always", "shore.view.v1.budget": "pace", "shore.view.v1.notes": "off",
 };

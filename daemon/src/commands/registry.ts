@@ -22,7 +22,7 @@ import { internalError, invalidRequest } from "./errors.ts";
 import { characterInfo, characterPrompt, createCharacter, listCharacters, switchCharacter } from "./navigation.ts";
 import { discoverCharacters } from "../config/dirs.ts";
 import { required } from "../util/required.ts";
-import { allThreads, archiveThread, forkThread, listThreads, markLater, markRead, newThread, switchThread, unarchiveThread, threadLabel, threadModel, threadEffort, threadPin, threadProject } from "./threads.ts";
+import { allThreads, archiveThread, forkThread, listThreads, markLater, markRead, newThread, switchThread, unarchiveThread, threadLabel, threadModel, threadEffort, threadHide, threadPin, threadProject } from "./threads.ts";
 import { threadModelOf } from "../engine/threads.ts";
 import { readProjects } from "../engine/projects.ts";
 import { addReminder, cancelReminder, createProject, editReminder, editProject, listReminders, listProjects, renameProjectFolder, type ProjectsContext } from "./projects.ts";
@@ -594,6 +594,10 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     ...threadPresentation, label: "Pin thread", effects: ["history_write"],
     fields: { name: threadName, pinned: { label: "Pinned", hint: "Keep thread pinned at the top of the list" } },
   }, async (context, args) => threadPin(await threadListingContext(context.deps, engineOf(context), context.session), args)),
+  thread_hide: register("thread_hide", {
+    ...threadPresentation, label: "Hide thread", effects: ["history_write"],
+    fields: { name: threadName, hidden: { label: "Hidden", hint: "Keep thread out of the web sidebar; it is listed on the Hidden page instead" } },
+  }, async (context, args) => threadHide(await threadListingContext(context.deps, engineOf(context), context.session), args)),
   thread_project: register("thread_project", {
     ...threadPresentation, label: "Assign thread to project", effects: ["history_write"],
     fields: { name: threadName, project: { ...projectField, hint: "Project ID (omit or leave empty to unassign)" } },
@@ -646,10 +650,10 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   }),
   mark_thread_read: register("mark_thread_read", {
     ...threadPresentation, label: "Mark thread read", effects: ["runtime_write"],
-    fields: { name: threadName, through: { label: "Read through", hint: "Timestamp of the last read message; omit to mark all messages read" }, done: { label: "Done", hint: "Also stop listing the thread as waiting for a reply, until the character writes unprompted or the thread is marked to reply to later" } },
+    fields: { name: threadName, through: { label: "Read through", hint: "Timestamp of the last read message; omit to mark all messages read" }, done: { label: "Done", hint: "Also stop listing the thread as waiting for a reply, until the character writes unprompted or the thread is marked as waiting" } },
   }, (context, args) => markRead(threadContext(context.deps, engineOf(context), context.session.signal), context.deps.reads, args)),
   mark_thread_later: register("mark_thread_later", {
-    ...threadPresentation, label: "Reply to thread later", effects: ["runtime_write"],
+    ...threadPresentation, label: "Mark thread as waiting", effects: ["runtime_write"],
     fields: { name: threadName },
   }, (context, args) => markLater(threadContext(context.deps, engineOf(context), context.session.signal), context.deps.reads, args)),
 };
@@ -686,7 +690,7 @@ export function runRegisteredOperation<N extends OperationName>(
 
 const THREAD_CHANGES: ReadonlySet<string> = new Set([
   "create_thread", "unarchive_thread", "fork_thread", "thread_label", "thread_prompt", "thread_prompt_refresh", "thread_model", "thread_effort",
-  "thread_pin", "thread_project",
+  "thread_pin", "thread_hide", "thread_project", "mark_thread_later",
 ]);
 
 async function announced<T>(context: CommandOperationContext, thread: string, result: T | Promise<T>): Promise<T> {

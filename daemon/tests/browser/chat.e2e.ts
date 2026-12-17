@@ -422,7 +422,7 @@ test("compacting from the palette starts on Enter, archives all but the turns as
   await check();
 });
 
-test("a thread's menu in the sidebar renames, pins and archives it without opening it, archiving the open thread lands on the latest of the others, and a thread's archive warning says so only when it is the open one", async ({ page }) => {
+test("a thread's menu in the sidebar edits, pins and archives it without opening it, archiving the open thread lands on the latest of the others, and a thread's archive warning says so only when it is the open one", async ({ page }) => {
   const finish = await watchPage(page);
   await signIn(page);
   await createCharacter(page, "plover");
@@ -432,22 +432,22 @@ test("a thread's menu in the sidebar renames, pins and archives it without openi
 
   await threadIn(threads, "main").click({ button: "right" });
   const menu = page.getByRole("menu", { name: "Options for main" });
-  await expect(menu.getByRole("menuitem")).toHaveText(["Pin", "Rename", "Move to project…", "Archive"]);
-  await expect(menu.getByRole("menuitem", { name: "Archive" })).toBeEnabled();
+  await expect(menu.getByRole("menuitem")).toHaveText(["Mark as waiting", "Edit thread…", "Pin", "Move to project…", "Hide from sidebar", "Archive…"]);
+  await expect(menu.getByRole("menuitem", { name: "Archive…" })).toBeEnabled();
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
 
   await threadIn(threads, "main").hover();
   await threads.getByRole("button", { name: "Options for main" }).click();
-  await page.getByRole("menuitem", { name: "Rename" }).click();
-  const rename = page.getByRole("dialog", { name: "Rename thread" });
-  const byModel = rename.getByRole("button", { name: "Auto-generate title" });
-  await expect(rename.getByLabel("Name", { exact: true })).toBeFocused();
+  await page.getByRole("menuitem", { name: "Edit thread…" }).click();
+  const edit = page.getByRole("dialog", { name: "Edit thread" });
+  const byModel = edit.getByRole("button", { name: "Auto-generate title" });
+  await expect(edit.getByLabel("Name", { exact: true })).toBeFocused();
   await byModel.click();
-  await expect(rename.getByRole("alert")).toHaveText("Thread has no messages to generate a title from.");
-  await rename.getByLabel("Name", { exact: true }).fill("Everyday");
-  await rename.getByRole("button", { name: "Rename", exact: true }).click();
-  await expect(rename).toBeHidden();
+  await expect(edit.getByRole("alert")).toHaveText("Thread has no messages to generate a title from.");
+  await edit.getByLabel("Name", { exact: true }).fill("Everyday");
+  await edit.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(edit).toBeHidden();
   await expect(threadIn(threads, "Everyday")).toBeVisible();
   await expect(page.locator(".topbar-thread")).toHaveText("side");
 
@@ -479,11 +479,11 @@ test("a thread's menu in the sidebar renames, pins and archives it without openi
   await expect(page.locator(".topbar-thread")).toHaveText("later");
 
   await threadIn(threads, "later").click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Rename" }).click();
-  await expect(rename.getByLabel("Name", { exact: true })).toHaveValue("later");
-  await expect(rename.getByLabel("Name", { exact: true })).toBeFocused();
+  await page.getByRole("menuitem", { name: "Edit thread…" }).click();
+  await expect(edit.getByLabel("Name", { exact: true })).toHaveValue("later");
+  await expect(edit.getByLabel("Name", { exact: true })).toBeFocused();
   await byModel.click();
-  await expect(rename).toBeHidden();
+  await expect(edit).toBeHidden();
   await expect(page.locator(".topbar-thread")).toHaveText(/^Now Answer \d+: later$/);
   await finish();
 });

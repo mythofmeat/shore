@@ -196,8 +196,37 @@
   color: var(--text-3);
 }
 
-.waiting-count {
+.thread-group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 100%;
+  margin-left: -6px;
+  padding: 0 4px 0 6px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.thread-group-toggle:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.shell[data-layout="mobile"] .thread-group-name:has(.thread-group-toggle) {
+  height: var(--touch);
+}
+
+.group-count {
   margin-right: 12px;
+}
+
+.side-label > .sidebar-replying,
+.side-label > .unread-dot {
+  margin-right: 8px;
 }
 
 .row-words {
@@ -219,6 +248,51 @@
   font-weight: 400;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.row-project {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-2);
+}
+
+.row-project > svg {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+.project-path {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  white-space: pre;
+}
+
+.project-path > .sidebar-name {
+  flex: 0 1 auto;
+}
+
+.project-folder,
+.row-project-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.project-folder {
+  flex: 0 1 auto;
+  max-width: 45%;
+}
+
+.project-folder,
+.project-slash {
+  color: var(--text-3);
+  font-weight: 400;
+}
+
+.project-slash {
+  flex-shrink: 0;
 }
 
 .row-time {
@@ -357,6 +431,10 @@ button.sidebar-search:hover {
 
 .sidebar-item.thread.system {
   color: var(--text-3);
+}
+
+.thread-group + .sidebar-item.system {
+  margin-top: 10px;
 }
 
 .menu-row {
@@ -534,6 +612,7 @@ button.sidebar-search:hover {
 }
 
 .sidebar-item .unread-dot,
+.side-label > .unread-dot,
 .pg-row .unread-dot {
   position: static;
   flex-shrink: 0;

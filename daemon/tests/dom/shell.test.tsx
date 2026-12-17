@@ -349,8 +349,8 @@ test("a thread dialog asked for from elsewhere opens over the shell, and a shell
   const removed = spyOn(window, "removeEventListener");
   app.restores.push(() => { added.mockRestore(); removed.mockRestore(); });
   const threadView = await shell();
-  await acting(() => { openThreadDialog("settings", "side"); });
-  expect(threadView.dialog()).toBe("Thread settings");
+  await acting(() => { openThreadDialog("edit", "side"); });
+  expect(threadView.dialog()).toBe("Edit thread");
   await threadView.unmount();
   const listening = (calls: readonly (readonly unknown[])[]) => calls.filter(([kind]) => kind === THREAD_DIALOG_EVENT).map(([, listener]) => listener);
   expect(listening(added.mock.calls)).not.toEqual([]);
@@ -519,6 +519,8 @@ test("the tab title names the thread and character, the new-thread page, Activit
   expect([document.title, location.hash, view.host.querySelector(".pg-title")?.textContent]).toEqual(["Activity · ada", "#activity", "Activity"]);
   await acting(() => { navigate({ view: "archived" }); });
   expect([document.title, location.hash, view.host.querySelector(".pg-title")?.textContent]).toEqual(["Archived · ada", "#archived", "Archived"]);
+  await acting(() => { navigate({ view: "hidden" }); });
+  expect([document.title, location.hash, view.host.querySelector(".pg-title")?.textContent]).toEqual(["Hidden · ada", "#hidden", "Hidden"]);
   await view.rerender({ projects: [{ id: "stories", name: "Stories", files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user", history: [] }] });
   await acting(() => { navigate({ view: "projects" }); });
   expect([document.title, location.hash, view.host.querySelector(".pg-title")?.textContent]).toEqual(["Projects · ada", "#projects", "Projects"]);

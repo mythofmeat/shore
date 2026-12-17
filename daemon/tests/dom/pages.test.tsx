@@ -35,10 +35,11 @@ async function chrome(over: Partial<ChromeSnapshot> = {}): Promise<ChromeSnapsho
   return { ...chromeOf(undefined, app.state().workspace.getSnapshot()), status: "ready", character: "ada", thread: "main", threads: [], projects: [], reminders: [], requests: [], opening: null, ...over };
 }
 
-async function render(page: "project" | "activity" | "archived", over: Partial<ChromeSnapshot> = {}, id = "garden") {
+async function render(page: "project" | "activity" | "archived" | "hidden", over: Partial<ChromeSnapshot> = {}, id = "garden") {
   const { ProjectPage } = await import("../../src/browser/pages/ProjectPage.tsx");
   const { ActivityPage } = await import("../../src/browser/pages/ActivityPage.tsx");
   const { ArchivedPage } = await import("../../src/browser/pages/ArchivedPage.tsx");
+  const { HiddenPage } = await import("../../src/browser/pages/HiddenPage.tsx");
   const { toasts } = await import("../../src/browser/ui/toast.tsx");
   const { navigate } = await import("../../src/browser/app/route.ts");
   const shown = spyOn(toasts, "show");
@@ -46,7 +47,7 @@ async function render(page: "project" | "activity" | "archived", over: Partial<C
   const toggles: string[] = [];
   const element = (state: ChromeSnapshot, sidebarOpen = true, mobile = false) => {
     const frame = { state, sidebarOpen, mobile, toggleSidebar: () => { toggles.push("toggle"); } };
-    return page === "project" ? <ProjectPage frame={frame} id={id} /> : page === "activity" ? <ActivityPage frame={frame} /> : <ArchivedPage frame={frame} />;
+    return page === "project" ? <ProjectPage frame={frame} id={id} /> : page === "activity" ? <ActivityPage frame={frame} /> : page === "hidden" ? <HiddenPage frame={frame} /> : <ArchivedPage frame={frame} />;
   };
   const view = await mount(element(await chrome(over)));
   const text = (selector: string) => [...view.host.querySelectorAll(selector)].map((each) => each.textContent ?? "");
@@ -539,6 +540,36 @@ describe("the activity page", () => {
   });
 });
 
+describe("the hidden page", () => {
+  const HIDDEN = { hidden: AT };
+  test("lists the hidden threads, latest message first, with their project, age and what is new in them, opens one, and puts one back in the sidebar", async () => {
+    answer((request) => request["name"] === "thread_hide" ? { character: "ada", threads: [thread("main")], current: "main" } : undefined);
+    const view = await render("hidden", {
+      projects: [project("garden", "Garden")], running: [{ kind: "message", character: "ada", thread: "roses", started_at: AT, running_secs: 0 }],
+      threads: [thread("main"), thread("tap", { ...HIDDEN, label: "The tap", last_active: ago(3 * DAY + HOUR), waiting: true }), thread("roses", { ...HIDDEN, project: "garden", unread: 2, last_active: ago(2 * HOUR + 1000) }), thread("gone", { ...HIDDEN, archived: AT })],
+    });
+    expect([view.crumbs(), view.text(".pg-title")]).toEqual([["ada", "/", "Hidden"], ["Hidden"]]);
+    expect(view.rows("Hidden threads").map((row) => [row.querySelector(".pg-row-name")?.textContent, row.querySelector(".pg-row-meta")?.textContent, [...row.querySelectorAll(".sr-only")].map((each) => each.textContent)])).toEqual([
+      ["roses", "Garden · 2h", ["(replying)", "(2 unread messages)"]], ["The tap", "3d", ["(waiting for you)"]],
+    ]);
+    const since = app.socket().sent.length;
+    await click(button(view.host, "Show The tap in the sidebar"));
+    await until(() => asked(since, "thread_hide").length === 1, "the thread showing");
+    await click(button(view.host, "roses"));
+    await until(() => asked(since, "switch_thread").length === 1, "the thread opening");
+    expect([asked(since, "thread_hide"), asked(since, "switch_thread"), location.hash]).toEqual([[{ name: "tap", hidden: false }], [{ name: "roses", resync: true }], ""]);
+    await view.rerender({ status: "connecting" });
+    expect(view.host.querySelector("[aria-label='Show The tap in the sidebar']")?.hasAttribute("disabled")).toBe(true);
+    await view.rerender({ threads: [thread("main")] });
+    expect(view.text(".pg-empty")).toEqual(["No hidden threads. To hide one, right-click it in the sidebar."]);
+  });
+
+  test("a project's page still lists its hidden threads, and says so", async () => {
+    const view = await render("project", { projects: [project("garden", "Garden")], threads: [thread("roses", { ...HIDDEN, project: "garden" }), thread("weeds", { project: "garden" })] });
+    expect(view.rows("Threads").map((row) => row.querySelector(".pg-row-meta")?.textContent)).toEqual(["No messages yet · Hidden", "No messages yet"]);
+  });
+});
+
 describe("the archived page", () => {
   test("lists archived projects with what went with them and the threads archived on their own, newest archived first, and finds any archived thread by name, id or project", async () => {
     const JANUARY = `${String(YEAR)}-01-01T00:00:00.000Z`;
@@ -556,7 +587,7 @@ describe("the archived page", () => {
         thread("h", { label: "Frogs", archived: FEBRUARY, project: "pond" }),
       ],
     });
-    expect([view.crumbs(), view.text(".pg-sub")]).toEqual([["ada", "/", "Archived"], ["Archived threads are hidden from the sidebar and excluded from ada’s context overview, but remain searchable in chat history. A project’s threads are archived with it, and come back with it."]]);
+    expect([view.crumbs(), view.text(".pg-sub")]).toEqual([["ada", "/", "Archived"], ["Archived threads are out of the sidebar and excluded from ada’s context overview, but remain searchable in chat history. A project’s threads are archived with it, and come back with it."]]);
     expect(view.text(".pg-h2")).toEqual(["Projects3", "Threads3"]);
     const shown = (list: string) => view.rows(list).map((row) => [row.querySelector(".pg-row-name")?.textContent, row.querySelector(".pg-row-meta")?.textContent]);
     expect(shown("Archived projects")).toEqual([["Garden", `1 thread and 2 quiet wakes · ${day(AT)}`], ["Pond", `1 thread · ${day(FEBRUARY)}`], ["Shed", day(JANUARY)]]);
@@ -638,6 +669,8 @@ describe("every page's icons", () => {
     expect((await iconsIn(archived.host))[0]).toBe("menu 18");
     await archived.rerender({}, false, false);
     expect((await iconsIn(archived.host))[0]).toBe("panel 18");
+    const hidden = await render("hidden", { threads: [thread("tucked", { hidden: AT })] });
+    expect(await iconsIn(hidden.host)).toEqual(["hide 22", "chat 16", "show 14"]);
   });
 });
 

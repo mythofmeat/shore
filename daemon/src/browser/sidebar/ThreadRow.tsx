@@ -1,22 +1,30 @@
 import type { ThreadView } from "../../protocol/operations.ts";
 import { openThreadDialog } from "../app/intents.ts";
-import { markDone, pinThread, unarchiveThread } from "../chat/actions.ts";
+import { hideThread, markDone, markWaiting, pinThread, unarchiveThread } from "../chat/actions.ts";
 import { IconButton, PointMenu, type MenuItem } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { threadLabel, type Doing } from "./order.ts";
 import { useRowMenu } from "./row_menu.ts";
 import { sentenceCase } from "../ui/words.ts";
 
+function waitingItem(thread: ThreadView, ready: boolean, waiting: boolean): MenuItem {
+  return waiting ? { label: "Done", icon: "check", onSelect: () => void markDone(thread), disabled: !ready }
+    : { label: "Mark as waiting", icon: "flag", onSelect: () => void markWaiting(thread), disabled: !ready };
+}
+
 export function threadMenuItems(thread: ThreadView, ready: boolean, waiting = false): MenuItem[] {
-  if (thread.archived !== undefined) return [{ label: "Unarchive", icon: "unarchive", onSelect: () => void unarchiveThread(thread), disabled: !ready }];
+  const edit: MenuItem = { label: "Edit thread…", icon: "edit", onSelect: () => openThreadDialog("edit", thread.id), disabled: !ready };
+  if (thread.archived !== undefined) return [edit, { label: "Unarchive", icon: "unarchive", onSelect: () => void unarchiveThread(thread), disabled: !ready }];
   const pinned = thread.pinned !== undefined;
+  const hidden = thread.hidden !== undefined;
   return [
-    ...(waiting ? [{ label: "Done", icon: "check" as const, onSelect: () => void markDone(thread), disabled: !ready }] : []),
+    waitingItem(thread, ready, waiting),
+    edit,
     { label: pinned ? "Unpin" : "Pin", icon: "pin", onSelect: () => void pinThread(thread, !pinned), disabled: !ready },
-    { label: "Rename", icon: "edit", onSelect: () => openThreadDialog("rename", thread.id), disabled: !ready },
     { label: "Move to project…", icon: "move", onSelect: () => openThreadDialog("move", thread.id), disabled: !ready },
+    { label: hidden ? "Show in sidebar" : "Hide from sidebar", icon: hidden ? "show" : "hide", onSelect: () => void hideThread(thread, !hidden), disabled: !ready },
     "separator",
-    { label: "Archive", icon: "archive", onSelect: () => openThreadDialog("archive", thread.id), disabled: !ready, danger: true },
+    { label: "Archive…", icon: "archive", onSelect: () => openThreadDialog("archive", thread.id), disabled: !ready, danger: true },
   ];
 }
 
@@ -45,16 +53,22 @@ export function Pinned({ end }: { end: boolean }) {
   return <span className={`sidebar-icon ${end ? "row-end" : ""}`} aria-hidden="true"><Icon name="pin" size={14} /></span>;
 }
 
+interface RowProject { name: string; folder?: string | undefined }
+
+export function ProjectPath({ project: { name, folder }, className = "sidebar-name" }: { project: RowProject; className?: string }) {
+  return <span className="project-path">{folder === undefined ? null : <><span className="project-folder">{folder}</span><span className="project-slash">{" / "}</span></>}<span className={className}>{name}</span></span>;
+}
+
 const lastMessage = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
-function rowTitle(thread: ThreadView, project: string | undefined): string {
+function rowTitle(thread: ThreadView, project: RowProject | undefined): string {
   const when = thread.last_active === undefined ? "No messages yet" : `Last message ${lastMessage.format(Date.parse(thread.last_active))}`;
-  return [threadLabel(thread), ...(project === undefined ? [] : [`In ${project}`]), when].join("\n");
+  return [threadLabel(thread), ...(project === undefined ? [] : [`In ${project.folder === undefined ? "" : `${project.folder} / `}${project.name}`]), when].join("\n");
 }
 
 export interface ThreadRowLook {
   thread: ThreadView;
-  project: string | undefined;
+  project: RowProject | undefined;
   current: boolean;
   unread: number;
   waiting: boolean;
@@ -65,23 +79,23 @@ export interface ThreadRowLook {
   select: () => void;
 }
 
-export function ThreadRow({ thread, project, current, unread, waiting, drafted, doing, opening, ready, select, name = threadLabel(thread), detail, time, folder = false, finish = false, pinned = thread.pinned !== undefined, more = [] }: ThreadRowLook & {
-  name?: string; detail?: string; time?: string; folder?: boolean; finish?: boolean; pinned?: boolean; more?: readonly MenuItem[];
+export function ThreadRow({ thread, project, current, unread, waiting, drafted, doing, opening, ready, select, name = threadLabel(thread), filed = false, time, folder = false, finish = false, pinned = thread.pinned !== undefined, more = [] }: ThreadRowLook & {
+  name?: string; filed?: boolean; time?: string; folder?: boolean; finish?: boolean; pinned?: boolean; more?: readonly MenuItem[];
 }) {
   const menu = useRowMenu();
   const open = () => { if (ready && !menu.swallowClick()) select(); };
-  const words = <span className="sidebar-name">{name}</span>;
+  const words = folder && project !== undefined ? <ProjectPath project={project} /> : <span className="sidebar-name">{name}</span>;
   return <div className={`menu-row thread-row ${menu.at === null ? "" : "menu-open"}`} {...menu.handlers}>
     <div role="button" tabIndex={ready ? 0 : -1} className={`sidebar-item thread ${current ? "on" : ""} ${unread > 0 ? "unread" : ""}`} aria-current={current ? "page" : undefined} aria-busy={opening} aria-disabled={!ready} onClick={open}
       title={rowTitle(thread, project)}
       onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } }}>
       {folder ? <span className="sidebar-icon" aria-hidden="true"><Icon name="folder" size={14} /></span> : null}
-      {detail === undefined ? words : <span className="row-words">{words}<span className="row-detail">{detail}</span></span>}
+      {!filed || project === undefined ? words : <span className="row-words">{words}<span className="row-detail row-project"><Icon name="folder" size={12} /><span className="sr-only">In </span><ProjectPath project={project} className="row-project-name" /></span></span>}
       {drafted ? <span className="sidebar-draft" title="Unsent draft in this tab"><Icon name="edit" size={12} /><span className="sr-only">(unsent message)</span></span> : null}
       <Working says={opening ? "opening" : doing} />
       <Mark unread={unread} waiting={waiting && !finish} />
       {pinned && !finish ? <Pinned end={time === undefined} /> : null}
-      {time === undefined ? null : <span className="row-time row-end">{time}</span>}
+      {time === undefined ? null : <span className={`row-time ${finish ? "" : "row-end"}`}>{time}</span>}
     </div>
     {finish ? <IconButton icon="check" size={16} className="waiting-done" label={`Done with ${name}`} disabled={!ready} onClick={() => void markDone(thread)} />
       : <IconButton icon="more" size={16} className="thread-more" label={`Options for ${name}`} aria-haspopup="menu" aria-expanded={menu.at !== null} onClick={menu.openFrom} />}

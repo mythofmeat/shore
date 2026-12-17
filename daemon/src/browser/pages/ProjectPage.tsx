@@ -118,7 +118,7 @@ export function ProjectPage({ frame, id }: { frame: Frame; id: string }) {
           {heard.length === 0 ? <p className="pg-card pg-empty">{quiet.length === 0 ? "No threads yet." : "Nothing to open yet."}</p> : <ul className="pg-card pg-rows" aria-label="Threads">
             {heard.map((thread) => <li key={thread.id}><button type="button" className="pg-row" onClick={() => openThreadNamed(thread.id)}>
               <Icon name={thread.archived === undefined ? "chat" : "archive"} size={16} /><span className="pg-row-name">{threadLabel(thread)}</span>
-              <span className="pg-row-meta">{thread.last_active === undefined ? "No messages yet" : rowTime(thread.last_active, now).text}{thread.turns === undefined || thread.turns === 0 ? "" : ` · ${counted(thread.turns, "turn")}`}</span>
+              <span className="pg-row-meta">{thread.last_active === undefined ? "No messages yet" : rowTime(thread.last_active, now).text}{thread.turns === undefined || thread.turns === 0 ? "" : ` · ${counted(thread.turns, "turn")}`}{thread.hidden === undefined ? "" : " · Hidden"}</span>
               <Working says={running.get(thread.id)} />
               <Mark unread={shownUnread(thread, state.thread, focused)} waiting={waiting.includes(thread)} />
             </button></li>)}

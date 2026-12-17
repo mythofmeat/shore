@@ -26,7 +26,7 @@ export const SURFACES: Readonly<Record<string, Tier>> = {
     "list_characters", "create_character", "create_character.name",
     "list_threads", "create_thread", "create_thread.name", "create_thread.label", "create_thread.model", "create_thread.project",
     "thread_label", "thread_label.name", "thread_label.label", "thread_prompt", "thread_prompt.name", "thread_prompt_refresh", "thread_prompt_refresh.name",
-    "thread_pin", "thread_pin.name", "thread_pin.pinned", "thread_project", "thread_project.name", "thread_project.project", "unarchive_thread", "unarchive_thread.name",
+    "thread_pin", "thread_pin.name", "thread_pin.pinned", "thread_hide", "thread_hide.name", "thread_hide.hidden", "thread_project", "thread_project.name", "thread_project.project", "unarchive_thread", "unarchive_thread.name",
     "thread_model", "thread_model.name", "thread_model.model", "thread_effort", "thread_effort.name", "thread_effort.effort",
     "archive_thread", "archive_thread.name", "archive_thread.exclude",
     "fork_thread", "fork_thread.name", "fork_thread.from", "fork_thread.turns",

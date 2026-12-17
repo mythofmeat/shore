@@ -96,6 +96,7 @@ export interface ThreadRecord {
   chat_model?: string;
   reasoning_effort?: string;
   pinned?: string;
+  hidden?: string;
   wake?: ThreadWake;
   quiet?: true;
   archived?: string;
@@ -567,7 +568,7 @@ function replaceThread(index: ThreadsIndex, record: ThreadRecord): ThreadsIndex 
   return { ...index, threads: index.threads.map((t) => (t.id === record.id ? record : t)) };
 }
 
-type ThreadSetting = "label" | "auto_label" | "project" | "chat_model" | "reasoning_effort" | "pinned" | "quiet" | "archived";
+type ThreadSetting = "label" | "auto_label" | "project" | "chat_model" | "reasoning_effort" | "pinned" | "hidden" | "quiet" | "archived";
 
 function requireNotArchived(record: ThreadRecord, character: string, doing: string): void {
   if (record.archived !== undefined) throw new ThreadError("archived", `thread ${JSON.stringify(record.id)} for ${character} is archived, so it can't ${doing}; unarchive it first`);
@@ -679,7 +680,22 @@ export async function setThreadPinned(
   const index = await ensureThreads(data, character, now);
   const record = requireThread(index, character, id);
   if (pinned) requireNotArchived(record, character, "be pinned");
-  const next = replaceThread(index, withSetting(record, "pinned", pinned ? record.pinned ?? now : undefined));
+  const next = replaceThread(index, pinned ? withSetting(withSetting(record, "hidden", undefined), "pinned", record.pinned ?? now) : withSetting(record, "pinned", undefined));
+  await writeThreadsIndex(data, character, next);
+  return next;
+}
+
+export async function setThreadHidden(
+  data: string,
+  character: string,
+  id: string,
+  hidden: boolean,
+  now: string,
+): Promise<ThreadsIndex> {
+  const index = await ensureThreads(data, character, now);
+  const record = requireThread(index, character, id);
+  if (hidden) requireNotArchived(record, character, "be hidden");
+  const next = replaceThread(index, hidden ? withSetting(withSetting(record, "pinned", undefined), "hidden", record.hidden ?? now) : withSetting(record, "hidden", undefined));
   await writeThreadsIndex(data, character, next);
   return next;
 }
@@ -782,7 +798,7 @@ export async function archiveThread(
     forgetThreadSessions(data, character, id);
     const next: ThreadsIndex = {
       ...index,
-      threads: index.threads.map((t) => t.id === id ? { ...(options.withProject === true ? t : withSetting(withSetting(t, "quiet", undefined), "pinned", undefined)), archived: now() } : t),
+      threads: index.threads.map((t) => t.id === id ? { ...(options.withProject === true ? t : withSetting(withSetting(withSetting(t, "quiet", undefined), "pinned", undefined), "hidden", undefined)), archived: now() } : t),
     };
     await writeThreadsIndex(data, character, next);
     return next;

@@ -65,7 +65,9 @@ export interface ThreadRegistry {
     signal?: AbortSignal,
   ): Promise<ThreadsIndex>;
   setThreadPinned(character: string, id: string, pinned: boolean, signal?: AbortSignal): Promise<ThreadsIndex>;
+  setThreadHidden(character: string, id: string, hidden: boolean, signal?: AbortSignal): Promise<ThreadsIndex>;
   setThreadProject(character: string, id: string, project: string | undefined, signal?: AbortSignal): Promise<ThreadsIndex>;
+  noticeThread(character: string, id: string): Promise<void>;
   unarchiveThread(character: string, id: string, signal?: AbortSignal): Promise<ThreadsIndex>;
   archiveProjectThreads(character: string, projects: readonly ProjectRecord[]): Promise<string[]>;
   unarchiveProjectThreads(character: string, project: string, archived: string): Promise<string[]>;
@@ -237,6 +239,15 @@ export async function threadPin(ctx: ThreadContext, args: Args): Promise<ThreadL
   }
 }
 
+export async function threadHide(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
+  const id = requiredId(args);
+  try {
+    return listing(ctx, await ctx.registry.setThreadHidden(ctx.character, id, requiredFlag(args, "hidden"), ctx.signal));
+  } catch (e) {
+    throw threadCommandError(e);
+  }
+}
+
 export async function threadProject(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
   const id = requiredId(args);
   const project = liveProject(ctx, optionalText(args["project"], "project"));
@@ -284,12 +295,13 @@ export function markRead(ctx: ThreadContext, reads: ThreadReads | undefined, arg
   return reads.markRead(ctx.character, id, at, args["done"] === true);
 }
 
-export function markLater(ctx: ThreadContext, reads: ThreadReads | undefined, args: Args): ThreadUnread {
+export async function markLater(ctx: ThreadContext, reads: ThreadReads | undefined, args: Args): Promise<ThreadUnread> {
   const id = requiredId(args);
   if (!ctx.registry.listThreads(ctx.character).some((t) => t.id === id)) {
     throw notFound(`Thread not found: ${id}`);
   }
   if (reads === undefined) throw internalError("Thread read state is unavailable on this daemon");
+  await ctx.registry.noticeThread(ctx.character, id);
   return reads.markLater(ctx.character, id);
 }
 

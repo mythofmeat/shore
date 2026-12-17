@@ -53,6 +53,8 @@ describe("each thread command line sends the daemon exactly this command", () =>
     [["thread", "set", "lighthouse", "--no-project"], "thread_project", { name: "lighthouse", project: null }],
     [["thread", "set", "lighthouse", "--pin"], "thread_pin", { name: "lighthouse", pinned: true }],
     [["thread", "set", "lighthouse", "--no-pin"], "thread_pin", { name: "lighthouse", pinned: false }],
+    [["thread", "set", "lighthouse", "--hide"], "thread_hide", { name: "lighthouse", hidden: true }],
+    [["thread", "set", "lighthouse", "--no-hide"], "thread_hide", { name: "lighthouse", hidden: false }],
     [["thread", "set", "lighthouse", "--no-archive"], "unarchive_thread", { name: "lighthouse" }],
     [["thread", "set", "lighthouse", "--model", "anthropic:opus"], "thread_model", { name: "lighthouse", model: "anthropic:opus" }],
     [["thread", "set", "lighthouse", "--no-model"], "thread_model", { name: "lighthouse", model: null }],
@@ -114,12 +116,14 @@ describe("changing a thread", () => {
   test("nothing to change, or a change and its opposite, is refused before anything is sent", async () => {
     const daemon = answering(() => LISTING);
     expect(await daemon.run(["thread", "set", "main"])).toEqual({ code: 1, stdout: "", stderr: "error: no changes specified; see `shore thread set --help`\n" });
-    for (const [on, off, value] of [["label", "no-label", " <LABEL>"], ["project", "no-project", " <PROJECT>"], ["pin", "no-pin", ""], ["model", "no-model", " <MODEL>"], ["archive", "no-archive", ""]] as const) {
+    for (const [on, off, value] of [["label", "no-label", " <LABEL>"], ["project", "no-project", " <PROJECT>"], ["pin", "no-pin", ""], ["hide", "no-hide", ""], ["model", "no-model", " <MODEL>"], ["archive", "no-archive", ""]] as const) {
       const both = await daemon.run(["thread", "set", "main", `--${on}`, ...(value === "" ? [] : ["x"]), `--${off}`]);
       expect([on, both.code, both.stderr.split("\n")[0]]).toEqual([on, 2, `error: the argument '--${on}${value}' cannot be used with '--${off}'`]);
     }
     const labelled = await daemon.run(["thread", "set", "main", "--label", "x", "--auto-label"]);
     expect([labelled.code, labelled.stderr]).toEqual([1, "error: cannot combine --label and --auto-label\n"]);
+    const tucked = await daemon.run(["thread", "set", "main", "--pin", "--hide"]);
+    expect([tucked.code, tucked.stderr], "a pinned thread is shown").toEqual([1, "error: cannot combine --pin and --hide\n"]);
     expect(daemon.calls).toEqual([]);
   });
 });
@@ -134,6 +138,7 @@ describe("thread listings", () => {
         thread("side", { pinned: "2026-11-01T00:00:00Z", project: "garden", unread: 2, label: "" }),
         thread("lamp", { wake: woke, quiet: true }),
         thread("wick", { wake: woke, label: "The wick" }),
+        thread("tucked", { hidden: "2026-11-01T00:00:00Z", project: "garden" }),
       ],
     }));
     expect(lines).toEqual([
@@ -142,6 +147,7 @@ describe("thread listings", () => {
       "side pinned · in garden · 2 new",
       "lamp reminder 3, quiet Trim the lamp.",
       "wick reminder 3 The wick",
+      "tucked hidden · in garden",
       "",
     ]);
   });

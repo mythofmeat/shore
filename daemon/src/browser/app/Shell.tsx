@@ -7,6 +7,7 @@ import { PurgeDialogs } from "../chat/purge.tsx";
 import { Settings } from "../settings/Settings.tsx";
 import { ActivityPage } from "../pages/ActivityPage.tsx";
 import { ArchivedPage } from "../pages/ArchivedPage.tsx";
+import { HiddenPage } from "../pages/HiddenPage.tsx";
 import { ProjectDialog, ProjectPage } from "../pages/ProjectPage.tsx";
 import { ProjectsPage } from "../pages/ProjectsPage.tsx";
 import { CharacterPicker } from "../sidebar/CharacterPicker.tsx";
@@ -26,6 +27,7 @@ export function pageTitle(route: Route, state: Pick<ChromeSnapshot, "projects">,
   switch (route.view) {
     case "activity": return "Activity";
     case "archived": return "Archived";
+    case "hidden": return "Hidden";
     case "projects": return "Projects";
     case "project": return state.projects.find((project) => project.id === route.id)?.name ?? "Project";
     case "new": return route.project === undefined ? "New thread" : `New thread in ${state.projects.find((project) => project.id === route.project)?.name ?? route.project}`;
@@ -114,6 +116,7 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
       {route.view === "settings" ? <Settings state={state} page={route.page} sidebarOpen={open} toggleSidebar={toggle} />
         : route.view === "activity" ? <ActivityPage frame={frame} />
         : route.view === "archived" ? <ArchivedPage frame={frame} />
+        : route.view === "hidden" ? <HiddenPage frame={frame} />
         : route.view === "projects" ? <ProjectsPage frame={frame} folder={route.folder} />
         : route.view === "project" ? <ProjectPage frame={frame} id={route.id} />
         : <Chat state={state} sidebarOpen={open} toggleSidebar={toggle} mobile={mobile} fresh={route.view === "new"} project={route.view === "new" ? route.project : undefined} newCharacter={() => setDialog("character")} />}

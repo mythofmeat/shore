@@ -11,7 +11,7 @@ export const SETTINGS_PAGES = [
   { id: "diagnostics", label: "Diagnostics", group: "Advanced" },
 ] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]["id"];
-export type Route = { view: "chat" } | { view: "new"; project?: string } | { view: "activity" } | { view: "archived" } | { view: "projects"; folder?: string } | { view: "project"; id: string } | { view: "settings"; page: SettingsPage };
+export type Route = { view: "chat" } | { view: "new"; project?: string } | { view: "activity" } | { view: "archived" } | { view: "hidden" } | { view: "projects"; folder?: string } | { view: "project"; id: string } | { view: "settings"; page: SettingsPage };
 
 function decoded(raw: string): string {
   try {
@@ -27,6 +27,7 @@ export function routeHash(route: Route): string {
     case "new": return route.project === undefined ? "#new" : `#new/${encodeURIComponent(route.project)}`;
     case "activity": return "#activity";
     case "archived": return "#archived";
+    case "hidden": return "#hidden";
     case "projects": return route.folder === undefined ? "#projects" : `#projects/${encodeURIComponent(route.folder)}`;
     case "project": return `#project/${encodeURIComponent(route.id)}`;
     case "settings": return `#settings/${route.page}`;
@@ -37,6 +38,7 @@ export function parseRoute(hash: string): Route {
   if (hash === "#new") return { view: "new" };
   if (hash === "#activity") return { view: "activity" };
   if (hash === "#archived") return { view: "archived" };
+  if (hash === "#hidden") return { view: "hidden" };
   if (hash === "#projects") return { view: "projects" };
   const [, view, raw = ""] = /^#(new|projects|project)\/(.+)$/.exec(hash) ?? [];
   if (view === "new") return { view, project: decoded(raw) };

@@ -30,6 +30,16 @@ export async function pinThread(thread: Pick<ThreadView, "id">, pinned: boolean)
   }
 }
 
+export async function hideThread(thread: Pick<ThreadView, "id" | "label" | "auto_label">, hidden: boolean): Promise<void> {
+  try {
+    workspace.applyThreadListing(await workspace.actions.run("thread_hide", { name: thread.id, hidden }));
+    if (hidden) toasts.show(`Moved “${threadLabel(thread)}” to Hidden`);
+  } catch (error) {
+    await workspace.refreshThreads();
+    toasts.show(errorText(error), "error");
+  }
+}
+
 export async function moveThread(thread: Pick<ThreadView, "id">, project: string | null): Promise<void> {
   workspace.applyThreadListing(await workspace.actions.run("thread_project", { name: thread.id, project }));
 }
@@ -49,12 +59,10 @@ export async function unarchiveThread(thread: ThreadView): Promise<void> {
   }
 }
 
-export async function replyLater(): Promise<void> {
-  const { thread } = workspace.getSnapshot();
-  if (thread === null) return;
+export async function markWaiting(thread: Pick<ThreadView, "id">): Promise<void> {
   try {
-    await workspace.actions.run("mark_thread_later", { name: thread });
-    toasts.show("Added to Waiting for you");
+    await workspace.actions.run("mark_thread_later", { name: thread.id });
+    toasts.show("Marked as waiting for you");
   } catch (error) {
     toasts.show(errorText(error), "error");
   }

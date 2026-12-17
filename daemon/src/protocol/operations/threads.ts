@@ -102,6 +102,7 @@ export const ThreadView = Type.Object({
   chat_model: Omittable(Type.String()),
   reasoning_effort: Omittable(Type.String()),
   pinned: Omittable(Type.String()),
+  hidden: Omittable(Type.String()),
   wake: Omittable(Ref(ThreadWakeView)),
   quiet: Omittable(Type.Boolean()),
   archived: Omittable(Type.String()),
@@ -136,6 +137,9 @@ export type ThreadContextUse = Static<typeof ThreadContextUse>;
 
 export const ThreadPinArgs = Type.Object({ name: Type.String(), pinned: Type.Boolean() }, { additionalProperties: false });
 export type ThreadPinArgs = Static<typeof ThreadPinArgs>;
+
+export const ThreadHideArgs = Type.Object({ name: Type.String(), hidden: Type.Boolean() }, { additionalProperties: false });
+export type ThreadHideArgs = Static<typeof ThreadHideArgs>;
 
 export const ThreadProjectArgs = Type.Object({
   name: Type.String(),

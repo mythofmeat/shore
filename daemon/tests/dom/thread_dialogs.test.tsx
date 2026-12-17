@@ -45,7 +45,7 @@ async function dialog(element: (close: () => void) => ReactElement) {
   return { ...view, closed: () => closed, title: () => document.body.querySelector("dialog h2")?.textContent, text: () => document.body.querySelector("dialog p.form-text")?.textContent };
 }
 
-async function threadDialog(kind: "archive" | "rename" | "move", thread: string, state: ChromeSnapshot) {
+async function threadDialog(kind: "archive" | "edit" | "move", thread: string, state: ChromeSnapshot) {
   const { ThreadDialogs } = await import("../../src/browser/chat/thread_dialogs.tsx");
   return await dialog((close) => <ThreadDialogs state={state} request={{ kind, thread }} close={close} />);
 }
@@ -87,37 +87,43 @@ test("archiving a thread can also exclude it from character search, changing the
   ]);
 });
 
-test("renaming a thread starts editable and focused, sends the new label or none when emptied, and offers Auto-generate title as a button", async () => {
-  const back = { ...LISTING, threads: [HOME, { ...SIDE, label: "The lamp" }] };
-  app.answer((request) => request["name"] === "thread_label" ? back : undefined);
-  const named = await threadDialog("rename", "side", await chrome());
-  expect([named.title(), name()?.value, name()?.disabled, submit()?.textContent]).toEqual(["Rename thread", "By the lamp", false, "Rename"]);
+test("editing a thread starts on its name, focused, sends the new name or none when emptied, and can have the title generated instead, along with a model chosen before that", async () => {
+  app.answer((request) => request["name"] === "thread_label" || request["name"] === "thread_model" ? LISTING : undefined);
+  const changes = (since: number) => commands(since).filter(([command]) => command !== "thread_prompt");
+  const named = await threadDialog("edit", "side", await chrome());
+  expect([named.title(), name()?.value, document.activeElement === name(), name()?.selectionStart, name()?.selectionEnd, submit()?.textContent]).toEqual(["Edit thread", "By the lamp", true, 0, 11, "Save"]);
   await type(name(), "  The lamp ");
   let since = app.socket().sent.length;
   await click(submit());
   await settle();
-  expect([commands(since), app.state().workspace.getSnapshot().threads.find((thread) => thread.id === "side")?.label, named.closed()]).toEqual([[["thread_label", { name: "side", label: "The lamp" }]], "The lamp", 1]);
+  expect([changes(since), named.closed()]).toEqual([[["thread_label", { name: "side", label: "The lamp" }], ["list_threads", {}]], 1]);
   await named.unmount();
 
-  const unnamed = await threadDialog("rename", "lamp", await chrome());
-  expect([name()?.value, name()?.placeholder, name()?.disabled, document.activeElement === name()]).toEqual(["", "lamp", false, true]);
+  const emptied = await threadDialog("edit", "side", await chrome());
   await type(name(), " ");
   since = app.socket().sent.length;
   await click(submit());
   await settle();
-  expect([commands(since), unnamed.closed()]).toEqual([[["thread_label", { name: "lamp", label: null }]], 1]);
-  await unnamed.unmount();
+  expect([changes(since), emptied.closed()]).toEqual([[["thread_label", { name: "side", label: null }], ["list_threads", {}]], 1]);
+  await emptied.unmount();
 
-  const MODEL: ThreadView = { ...LAMP, id: "trip", label: "Lamp trip", auto_label: true };
-  for (const [thread, shown] of [["lamp", ""], ["trip", "Lamp trip"]] as const) {
-    const view = await threadDialog("rename", thread, await chrome({ threads: [HOME, SIDE, LAMP, MODEL] }));
-    expect([name()?.value, name()?.disabled, document.activeElement === name()]).toEqual([shown, false, true]);
-    const autoSince = app.socket().sent.length;
-    await click(button(document.body, "Auto-generate title"));
-    await settle();
-    expect([commands(autoSince), view.closed()]).toEqual([[["thread_label", { name: thread, auto: true }]], 1]);
-    await view.unmount();
-  }
+  const chosen: ThreadView = { ...SIDE, chat_model: "anthropic:opus" };
+  const generated = await threadDialog("edit", "side", await chrome({ threads: [HOME, chosen, LAMP] }));
+  await click(document.body.querySelector(".thread-model"));
+  await click(button(document.body, "Use ada’s default"));
+  since = app.socket().sent.length;
+  await click(button(document.body, "Auto-generate title"));
+  await settle();
+  expect([changes(since), generated.closed()]).toEqual([[["thread_label", { name: "side", auto: true }], ["thread_model", { name: "side", model: null }], ["list_threads", {}]], 1]);
+  await generated.unmount();
+
+  app.answer((request) => { if (request["name"] === "thread_label") throw new Error("Thread has no messages to generate a title from."); return undefined; });
+  const refused = await threadDialog("edit", "lamp", await chrome());
+  expect([name()?.value, name()?.placeholder]).toEqual(["", "lamp"]);
+  since = app.socket().sent.length;
+  await click(button(document.body, "Auto-generate title"));
+  await settle();
+  expect([changes(since), document.body.querySelector("dialog [role=alert]")?.textContent, refused.closed()], "it stays open to say why").toEqual([[["thread_label", { name: "lamp", auto: true }]], "Thread has no messages to generate a title from.", 0]);
 });
 
 test("moving a thread offers the live projects, and the archived one it is in, waits for a change, and says where it went", async () => {

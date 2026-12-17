@@ -216,11 +216,17 @@ describe("operations on a character's threads", () => {
       await run("thread_label", { name: "side", label: "Side" });
       await run("thread_pin", { name: "side", pinned: true }, "main");
       await run("thread_project", { name: "side" }, "main");
+      await run("thread_hide", { name: "side", hidden: true }, "main");
       expect(events.filter((event) => event.type === "threads_changed")).toEqual([
         { type: "threads_changed", character: "ada", thread: "side" },
         { type: "threads_changed", character: "ada", thread: "side" },
         { type: "threads_changed", character: "ada", thread: "side" },
+        { type: "threads_changed", character: "ada", thread: "side" },
       ]);
+      events.length = 0;
+      const { deps, ...rest } = await context();
+      await runRegisteredOperation("mark_thread_later", { ...rest, deps: { ...deps, reads: { markRead: () => { throw new Error("not asked for"); }, markLater: (character, thread) => ({ character, thread, unread: 0, waiting: true }) } } }, { name: "side" });
+      expect(events, "a quiet thread marked as waiting stops being quiet, so it is listed again").toEqual([{ type: "threads_changed", character: "ada", thread: "side" }]);
       events.length = 0;
       await runRegisteredOperation("list_threads", await context(), {});
       expect(events).toEqual([]);

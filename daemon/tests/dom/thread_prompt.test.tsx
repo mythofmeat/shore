@@ -39,7 +39,7 @@ async function settings(thread: ThreadView, threads: ThreadView[] = [HOME, SIDE]
   const { ThreadDialogs } = await import("../../src/browser/chat/thread_dialogs.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
   const state = { ...chromeOf(undefined, app.state().workspace.getSnapshot()), status: "ready" as const, character: "ada", threads };
-  const view = await mount(<ThreadDialogs state={state} request={{ kind: "settings", thread: thread.id }} close={() => {}} />);
+  const view = await mount(<ThreadDialogs state={state} request={{ kind: "edit", thread: thread.id }} close={() => {}} />);
   await settle();
   return view;
 }
@@ -57,7 +57,7 @@ test("What the character sees waits for the thread's prompt, and asks for none u
   app.answer((request) => request["name"] === "thread_prompt" ? HOLD : undefined);
   const since = app.socket().sent.length;
   const waiting = await settings(SIDE);
-  expect([asked(since, "thread_prompt"), [...document.body.querySelectorAll("dialog")].map((item) => item.querySelector("h2")?.textContent), button(document.body, "System prompt…").disabled]).toEqual([[{ name: "side" }], ["Thread settings"], true]);
+  expect([asked(since, "thread_prompt"), [...document.body.querySelectorAll("dialog")].map((item) => item.querySelector("h2")?.textContent), button(document.body, "System prompt…").disabled]).toEqual([[{ name: "side" }], ["Edit thread"], true]);
   await waiting.unmount();
 
   app.answer((request) => { if (request["name"] === "thread_prompt") throw new Error("no model is set up"); return undefined; });

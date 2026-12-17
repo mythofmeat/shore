@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { Dialog } from "../ui/controls.tsx";
 import { Icon, type IconName } from "../ui/icons.tsx";
-import { pinThread, unarchiveThread } from "../chat/actions.ts";
+import { hideThread, pinThread, unarchiveThread } from "../chat/actions.ts";
 import { readOnlyThread, runningIn, threadLabel, threadsByCharacter, type Doing } from "../sidebar/order.ts";
 import { UnreadBadge, Working } from "../sidebar/ThreadRow.tsx";
 import { previousVisit, recentThreads, switcherThreads, type SwitcherThread } from "./recent.ts";
@@ -19,11 +19,10 @@ const RECENT = 6;
 const MOST = 60;
 
 const THREAD_DIALOGS: Readonly<Record<ThreadDialogKind, Pick<Command, "label" | "icon" | "keywords">>> = {
-  rename: { label: "Rename thread", icon: "edit", keywords: "name title label" },
+  edit: { label: "Edit thread", icon: "edit", keywords: "rename name title label model settings options system prompt" },
   move: { label: "Move thread to project", icon: "move", keywords: "folder file" },
   archive: { label: "Archive thread", icon: "archive", keywords: "delete remove close" },
   fork: { label: "Fork thread", icon: "branch", keywords: "branch copy duplicate" },
-  settings: { label: "Thread settings", icon: "settings", keywords: "options" },
 };
 
 const DIALOGS = {
@@ -86,7 +85,7 @@ export function Palette({ state, close, act, newProject, newCharacter, openChara
       id: `thread:${JSON.stringify([character, thread.id])}`, label: threadLabel(thread), detail: note === undefined ? character : `${character} · ${note}`, keywords: `${thread.id} open thread`, yields: true, unread: thread.unread ?? 0, doing: runningIn(state.running, character).get(thread.id),
       icon: readOnlyThread(thread) ? "archive" : "chat", group: "Recent threads", run: run(() => { navigate({ view: "chat" }); perform(() => workspace.openThreadIn(character, thread.id)); }),
     });
-    const listed = ({ character, thread }: SwitcherThread) => threadCommand({ character, thread }, readOnlyThread(thread) ? "archived" : undefined);
+    const listed = ({ character, thread }: SwitcherThread) => threadCommand({ character, thread }, readOnlyThread(thread) ? "archived" : thread.hidden === undefined ? undefined : "hidden");
     const others = switcherThreads(threadsByCharacter(state), { character: state.character, thread: current }, previous);
     const here = openThread === undefined || state.character === null ? [] : [threadCommand({ character: state.character, thread: openThread }, "current")];
     const threadDialog = (kind: ThreadDialogKind, thread: string): Command => ({ ...THREAD_DIALOGS[kind], id: `thread-dialog:${kind}`, group: "Thread", run: run(() => { navigate({ view: "chat" }); openThreadDialog(kind, thread); }) });
@@ -94,9 +93,9 @@ export function Palette({ state, close, act, newProject, newCharacter, openChara
     const filing: Command[] = openThread === undefined ? [] : readOnly
       ? [{ id: "unarchive", label: "Unarchive thread", keywords: "restore", icon: "unarchive", group: "Thread", run: run(() => void unarchiveThread(openThread)) }]
       : [
-        threadDialog("rename", openThread.id),
         threadDialog("move", openThread.id),
         { id: "pin", label: openThread.pinned === undefined ? "Pin thread" : "Unpin thread", keywords: "favorite", icon: "pin", group: "Thread", run: run(() => void pinThread(openThread, openThread.pinned === undefined)) },
+        { id: "hide", label: openThread.hidden === undefined ? "Hide thread" : "Unhide thread", keywords: "hidden show", icon: openThread.hidden === undefined ? "hide" : "show", group: "Thread", run: run(() => void hideThread(openThread, openThread.hidden === undefined)) },
         threadDialog("archive", openThread.id),
       ];
     const conversation: Command[] = state.character === null ? [] : [
@@ -109,7 +108,7 @@ export function Palette({ state, close, act, newProject, newCharacter, openChara
       ]),
       ...filing,
       dialog("compact"),
-      ...(current === null ? [] : [threadDialog("fork", current), threadDialog("settings", current)]),
+      ...(current === null ? [] : [threadDialog("fork", current), threadDialog("edit", current)]),
       dialog("gallery"),
       ...(readOnly ? [] : [dialog("system")]),
     ];
@@ -117,6 +116,7 @@ export function Palette({ state, close, act, newProject, newCharacter, openChara
       { id: "projects", label: "Projects", detail: `${state.character} · every project`, keywords: "open folders list all", icon: "folder", group: "Pages and projects", run: run(() => navigate({ view: "projects" })) },
       { id: "activity", label: "Activity", detail: `${state.character} · reminders and wakes`, keywords: "open", icon: "activity", group: "Pages and projects", run: run(() => navigate({ view: "activity" })) },
       { id: "archived", label: "Archived", detail: `${state.character} · archived threads and projects`, keywords: "open", icon: "archive", group: "Pages and projects", run: run(() => navigate({ view: "archived" })) },
+      { id: "hidden", label: "Hidden", detail: `${state.character} · threads kept out of the sidebar`, keywords: "open", icon: "hide", group: "Pages and projects", run: run(() => navigate({ view: "hidden" })) },
       { id: "new-project", label: "New project…", keywords: "start create", icon: "plus", group: "Pages and projects", run: run(newProject) },
       ...state.projects.filter((project) => project.archived === undefined).map((project) => ({ id: `project:${project.id}`, label: project.name, detail: project.folder === undefined ? "Project" : `Project in ${project.folder}`, keywords: "open", icon: "folder" as const, group: "Pages and projects", run: run(() => navigate({ view: "project", id: project.id })) })),
     ];

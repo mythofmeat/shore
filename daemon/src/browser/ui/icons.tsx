@@ -36,6 +36,8 @@ const ICONS = {
   image: stroke(<><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" /><circle cx="9" cy="10" r="1.8" /><path d="M20.5 16l-5-5-9 8.5" /></>),
   video: stroke(<><rect x="3.5" y="5.5" width="17" height="13" rx="2.5" /><path d="M10 9.5v5l4.5-2.5z" /></>),
   folder: stroke(<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />),
+  hide: stroke(<><path d="M4 4l16 16M10 5.8A9.6 9.6 0 0 1 12 5.5c5 0 8.5 4.2 9.5 6.5a13 13 0 0 1-2.7 3.7M14.8 17.9a9.3 9.3 0 0 1-2.8.6c-5 0-8.5-4.2-9.5-6.5a13.2 13.2 0 0 1 4-4.8" /><path d="M10 10a2.8 2.8 0 0 0 4 4" /></>),
+  show: stroke(<><path d="M2.5 12c1-2.3 4.5-6.5 9.5-6.5s8.5 4.2 9.5 6.5c-1 2.3-4.5 6.5-9.5 6.5S3.5 14.3 2.5 12z" /><circle cx="12" cy="12" r="2.8" /></>),
   archive: stroke(<><rect x="3.5" y="4.5" width="17" height="4" rx="1" /><path d="M5 8.5V19h14V8.5M10 12h4" /></>),
   star: stroke(<path d="M12 4l2.4 5 5.4.6-4 3.7 1.1 5.3L12 16l-4.9 2.6 1.1-5.3-4-3.7 5.4-.6z" />),
   download: stroke(<path d="M12 4v11M7 10l5 5 5-5M5 20h14" />),

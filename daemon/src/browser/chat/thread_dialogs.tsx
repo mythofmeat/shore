@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { ThreadView } from "../../protocol/operations.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { conversation, workspace } from "../app/state.ts";
@@ -11,16 +11,19 @@ import { moveThread } from "./actions.ts";
 import { Form, useSubmit } from "./dialogs.tsx";
 import { ModelPicker, shortModel, threadProject } from "./models.tsx";
 
-async function saveThreadSettings(thread: ThreadView, values: { label: string; model: string | null }): Promise<undefined> {
+async function saveThread(thread: ThreadView, typed: string | null, model: string | null): Promise<undefined> {
   const name = thread.id;
-  const label = values.label.trim();
-  if (label !== (thread.label ?? "")) await workspace.actions.run("thread_label", { name, label: label === "" ? null : label });
-  if (values.model !== (thread.chat_model ?? null)) await workspace.actions.run("thread_model", { name, model: values.model });
+  if (typed === null) await workspace.actions.run("thread_label", { name, auto: true });
+  else {
+    const label = typed.trim();
+    if (label !== (thread.label ?? "")) await workspace.actions.run("thread_label", { name, label: label === "" ? null : label });
+  }
+  if (model !== (thread.chat_model ?? null)) await workspace.actions.run("thread_model", { name, model });
   await workspace.refreshThreads();
   return undefined;
 }
 
-function ThreadSettingsDialog({ state, thread, close }: { state: ChromeSnapshot; thread: ThreadView; close: () => void }) {
+function EditDialog({ state, thread, close }: { state: ChromeSnapshot; thread: ThreadView; close: () => void }) {
   const { busy, error, run } = useSubmit(close);
   const [label, setLabel] = useState(thread.label ?? "");
   const [model, setModel] = useState<string | null>(thread.chat_model ?? null);
@@ -30,9 +33,10 @@ function ThreadSettingsDialog({ state, thread, close }: { state: ChromeSnapshot;
   const character = state.character ?? "The character";
   const project = threadProject(state.projects, thread);
   const inherited = project?.chat_model === undefined ? `${character}’s default` : `${project.name}’s model, ${shortModel(project.chat_model)}`;
-  return <Form title="Thread settings" close={close} busy={busy} error={error} action="Save" submit={() => run(async () => await saveThreadSettings(thread, { label, model }))}>
-    <label className="field"><span>Name</span><input className="input" data-autofocus value={label} placeholder={thread.id} onChange={(event) => setLabel(event.target.value)} /></label>
+  return <Form title="Edit thread" close={close} busy={busy} error={error} action="Save" submit={() => run(async () => await saveThread(thread, label, model))}>
+    <label className="field"><span>Name</span><input className="input" data-autofocus value={label} placeholder={thread.id} onChange={(event) => setLabel(event.target.value)} onFocus={(event) => event.currentTarget.select()} /></label>
     <p className="form-hint">Leave empty to use the thread ID (“{thread.id}”).</p>
+    <div className="pin-actions"><button type="button" className="button" disabled={busy} onClick={() => run(async () => await saveThread(thread, null, model))}>Auto-generate title</button></div>
     <div className="field">
       <span>Model</span>
       <button type="button" className="button thread-model" aria-label={`Model: ${model ?? inherited}. Change model`} onClick={() => setPicking(true)}><span className="mono">{model === null ? inherited : shortModel(model)}</span></button>
@@ -43,25 +47,6 @@ function ThreadSettingsDialog({ state, thread, close }: { state: ChromeSnapshot;
       await workspace.actions.run("thread_prompt_refresh", { name: thread.id });
       await prompt.reload();
     }} /> : null}
-  </Form>;
-}
-
-function RenameDialog({ thread, close }: { thread: ThreadView; close: () => void }) {
-  const { busy, error, run } = useSubmit(close);
-  const [label, setLabel] = useState(thread.label ?? "");
-  const field = useRef<HTMLInputElement>(null);
-  return <Form title="Rename thread" close={close} busy={busy} error={error} action="Rename" submit={() => run(async () => {
-    const trimmed = label.trim();
-    workspace.applyThreadListing(await workspace.actions.run("thread_label", { name: thread.id, label: trimmed === "" ? null : trimmed }));
-    return undefined;
-  })}>
-    <label className="field"><span>Name</span><input ref={field} className="input" data-autofocus value={label} placeholder={threadLabel(thread)} onChange={(event) => setLabel(event.target.value)} onFocus={(event) => event.currentTarget.select()} /></label>
-    <div className="pin-actions">
-      <button type="button" className="button" disabled={busy} onClick={() => run(async () => {
-        workspace.applyThreadListing(await workspace.actions.run("thread_label", { name: thread.id, auto: true }));
-        return undefined;
-      })}>Auto-generate title</button>
-    </div>
   </Form>;
 }
 
@@ -123,10 +108,9 @@ export function ThreadDialogs({ state, request, close }: { state: ChromeSnapshot
   const thread = state.threads.find((item) => item.id === request.thread);
   if (thread === undefined) return null;
   switch (request.kind) {
-    case "settings": return <ThreadSettingsDialog state={state} thread={thread} close={close} />;
+    case "edit": return <EditDialog state={state} thread={thread} close={close} />;
     case "fork": return <ForkDialog thread={thread} taken={state.threads.map((each) => each.id)} close={close} />;
     case "archive": return <ArchiveDialog state={state} thread={thread} close={close} />;
-    case "rename": return <RenameDialog thread={thread} close={close} />;
     case "move": return <MoveDialog state={state} thread={thread} close={close} />;
   }
 }

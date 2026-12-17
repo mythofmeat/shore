@@ -27,6 +27,7 @@ export function threadFacts(thread: ThreadView): string {
   const unread = thread.unread ?? 0;
   return [
     thread.pinned === undefined ? [] : ["pinned"],
+    thread.hidden === undefined ? [] : ["hidden"],
     project === "" ? [] : [`in ${project}`],
     thread.wake === undefined ? [] : [`reminder ${String(thread.wake.reminder)}${thread.quiet === true ? ", quiet" : ""}`],
     unread > 0 ? [`${String(unread)} new`] : [],
@@ -189,6 +190,9 @@ function threadChanges(invocation: Invocation): Change[] {
   if (project !== undefined) changes.push(change("thread_project", { name, project }));
   const pinned = switched(invocation, "pin");
   if (pinned !== undefined) changes.push(change("thread_pin", { name, pinned }));
+  const hidden = switched(invocation, "hide");
+  if (hidden === true && pinned === true) throw new Error("cannot combine --pin and --hide");
+  if (hidden !== undefined) changes.push(change("thread_hide", { name, hidden }));
   const model = cleared(invocation, "model");
   if (model !== undefined) changes.push(change("thread_model", { name, model }));
   if (flag(invocation, "archive")) changes.push(change("archive_thread", { name }));
@@ -236,7 +240,7 @@ export const THREADS: CommandSpec = {
     },
     {
       name: "set",
-      about: "Update a thread's label, project, model, pin, or archive status",
+      about: "Update a thread's label, project, model, pin, hidden, or archive status",
       more: "Multiple options can be combined.",
       examples: ["shore thread set side --label 'Side quests' --pin", "shore thread set side --auto-label", "shore thread set garden --project garden", "shore thread set old --archive"],
       args: [THREAD],
@@ -245,6 +249,7 @@ export const THREADS: CommandSpec = {
         { long: "auto-label", help: "Generate a label from recent messages using the thread's chat model" },
         ...clearable(PROJECT, "Remove from project"),
         ...toggle("pin", "Pin thread to top of list", "Unpin thread"),
+        ...toggle("hide", "Hide thread from the web sidebar", "Show thread in the web sidebar again"),
         ...clearable(MODEL, "Reset to character default model"),
         ...toggle("archive", "Archive thread (read-only, remains searchable)", "Unarchive thread, and its project if that is archived"),
       ],

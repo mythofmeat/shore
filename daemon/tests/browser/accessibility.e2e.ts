@@ -40,9 +40,8 @@ for (const theme of ["default", "fog"]) {
     await page.keyboard.press("Escape");
     await createCharacter(page, "wren");
     await send(page, "hello there");
-    const reply = page.locator("article.message.assistant:not(.streaming)").last();
-    await reply.hover();
-    await reply.getByRole("button", { name: "Reply later", exact: true }).click();
+    await page.getByRole("button", { name: "Thread options" }).click();
+    await page.getByRole("menuitem", { name: "Mark as waiting", exact: true }).click();
     await expect(page.getByRole("group", { name: "Waiting for you" })).toBeVisible();
     await check("chat");
     await page.keyboard.press("ControlOrMeta+k");

@@ -4,6 +4,7 @@ import type { ThreadView } from "../../src/protocol/operations.ts";
 import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
 import { HOLD, useApp } from "./app.ts";
 import { acting, click, mount, type } from "./dom.ts";
+import { iconsIn } from "./icons.tsx";
 
 const app = useApp();
 
@@ -210,7 +211,7 @@ test("with nothing typed the commands are under headings, after no more than six
   const view = await palette(await chrome({ threads: [HOME, ...["a", "b", "c", "d", "e", "f", "g"].map(lamp)] }));
   expect(view.sections().map(([name, heading]) => [name, heading])).toEqual(["Recent threads", "Thread", "Pages and projects", "Navigation", "Characters", "Settings"].map((name) => [name, name]));
   expect(view.sections()[0]?.[2]).toBe(6);
-  expect([view.row("New thread"), view.row("Settings"), view.row("Keyboard shortcuts"), view.row("Rename thread"), view.row("Show or hide the sidebar")]).toEqual([
+  expect([view.row("New thread"), view.row("Settings"), view.row("Keyboard shortcuts"), view.row("Edit thread"), view.row("Show or hide the sidebar")]).toEqual([
     [{ detail: "", keys: "Alt N" }], [{ detail: "Last visited page", keys: null }], [{ detail: "Settings · Chat", keys: "?" }], [{ detail: "", keys: null }], [{ detail: "", keys: "Ctrl \\" }],
   ]);
 });
@@ -228,19 +229,26 @@ test("Settings opens the page last looked at", async () => {
 });
 
 test("the open thread can be pinned, unpinned and unarchived, and an archived one offers nothing that writes to it or files it", async () => {
-  const writes = ["Another take", "Choose a model", "Change reasoning effort", "Rename thread", "Move thread to project", "Pin thread", "Unpin thread", "Archive thread", "Add system message", "Unarchive thread"];
+  const writes = ["Another take", "Choose a model", "Change reasoning effort", "Move thread to project", "Pin thread", "Unpin thread", "Hide thread", "Unhide thread", "Archive thread", "Add system message", "Unarchive thread"];
   const view = await palette(await chrome());
   const offered = () => view.labels().filter((label) => writes.includes(label));
-  expect(offered()).toEqual(["Another take", "Choose a model", "Change reasoning effort", "Rename thread", "Move thread to project", "Pin thread", "Archive thread", "Add system message"]);
+  expect(offered()).toEqual(["Another take", "Choose a model", "Change reasoning effort", "Move thread to project", "Pin thread", "Hide thread", "Archive thread", "Add system message"]);
   const since = app.socket().sent.length;
   await view.choose("Pin thread");
   await view.rerender(await chrome({ threads: [{ ...HOME, pinned: "2026-11-03T00:00:00Z" }, ...LAMPS] }));
   expect(offered()).toContain("Unpin thread");
   await view.choose("Unpin thread");
   expect(asked(since, "thread_pin")).toEqual([{ name: "story", pinned: true }, { name: "story", pinned: false }]);
+  const iconOf = async (label: string) => await iconsIn([...document.body.querySelectorAll("[role=option]")].find((item) => item.textContent.startsWith(label)) ?? document.createElement("i"));
+  expect(await iconOf("Hide thread")).toEqual(["hide 16"]);
+  await view.choose("Hide thread");
+  await view.rerender(await chrome({ threads: [{ ...HOME, hidden: "2026-11-03T00:00:00Z" }, ...LAMPS] }));
+  expect(await iconOf("Unhide thread")).toEqual(["show 16"]);
+  await view.choose("Unhide thread");
+  expect(asked(since, "thread_hide")).toEqual([{ name: "story", hidden: true }, { name: "story", hidden: false }]);
   await view.rerender(await chrome({ threads: [{ ...HOME, archived: "2026-11-03T00:00:00Z" }, ...LAMPS] }));
   expect(offered()).toEqual(["Unarchive thread"]);
-  expect(view.labels().slice(3, 9)).toEqual(["New thread", "Unarchive thread", "Compact thread", "Fork thread", "Thread settings", "Images"]);
+  expect(view.labels().slice(3, 9)).toEqual(["New thread", "Unarchive thread", "Compact thread", "Fork thread", "Edit thread", "Images"]);
   await view.choose("Unarchive thread");
   expect(asked(since, "unarchive_thread")).toEqual([{ name: "story" }]);
   await view.rerender(await chrome({ thread: null }));

@@ -108,23 +108,33 @@ describe("thread actions", () => {
     expect(toasts()).toEqual([["read failed", "error"]]);
   });
 
-  test("replying later marks the open thread and says where it went, or says why it couldn't", async () => {
-    const { actions, state, toasts } = await load();
-    const { character, thread } = state.workspace.getSnapshot();
-    if (character === null || thread === null) throw new Error("no open thread");
-    answer = (request) => request["name"] === "mark_thread_later" ? { character, thread, unread: 0, waiting: true } : catalogue(request);
+  test("marking a thread as waiting says so, or says why it couldn't", async () => {
+    const { actions, toasts } = await load();
+    answer = (request) => request["name"] === "mark_thread_later" ? { character: "ada", thread: "side", unread: 0, waiting: true } : catalogue(request);
     const before = socket.sent.length;
-    await actions.replyLater();
-    expect(sentSince(before)).toMatchObject([{ name: "mark_thread_later", args: { name: thread } }]);
-    expect(toasts()).toEqual([["Added to Waiting for you", "info"]]);
+    await actions.markWaiting({ id: "side" });
+    expect(sentSince(before)).toMatchObject([{ name: "mark_thread_later", args: { name: "side" } }]);
+    expect(toasts()).toEqual([["Marked as waiting for you", "info"]]);
     answer = (request) => { if (request["name"] === "mark_thread_later") throw new Error("later failed"); return catalogue(request); };
-    await actions.replyLater();
+    await actions.markWaiting({ id: "side" });
     expect(toasts().slice(1)).toEqual([["later failed", "error"]]);
-    const away = spyOn(state.workspace, "getSnapshot").mockReturnValue({ ...state.workspace.getSnapshot(), thread: null });
-    const quiet = socket.sent.length;
-    await actions.replyLater();
-    away.mockRestore();
-    expect([sentSince(quiet), toasts().length], "with no thread open there is none to mark").toEqual([[], 2]);
+  });
+
+  test("hiding a thread shows the daemon's listing and says where the thread went, showing it again says nothing, and a failure relists with the reason", async () => {
+    const { actions, state, toasts } = await load();
+    const hidden = { ...LISTING, threads: [{ ...side, hidden: "2026-11-27T10:00:00Z" }, story] };
+    answer = (request) => request["name"] === "thread_hide" ? (request["args"] as { hidden: boolean }).hidden ? hidden : { ...LISTING, threads } : catalogue(request);
+    const before = socket.sent.length;
+    const kept = () => state.workspace.getSnapshot().threads.map((thread) => [thread.id, thread.hidden !== undefined]);
+    await actions.hideThread(side, true);
+    expect([kept(), toasts()]).toEqual([[["side", true], ["story", false]], [["Moved “side” to Hidden", "info"]]]);
+    await actions.hideThread(side, false);
+    expect([kept(), toasts().length]).toEqual([[["story", false], ["side", false]], 1]);
+    expect(sentSince(before).map((request) => request["args"])).toEqual([{ name: "side", hidden: true }, { name: "side", hidden: false }]);
+    answer = (request) => { if (request["name"] === "thread_hide") throw new Error("hide failed"); return catalogue(request); };
+    const failed = socket.sent.length;
+    await actions.hideThread(side, true);
+    expect([sentSince(failed).map((request) => request["name"]), toasts().slice(1)]).toEqual([["thread_hide", "list_threads"], [["hide failed", "error"]]]);
   });
 
   test("pinning a thread shows the daemon's listing, or relists with the reason", async () => {

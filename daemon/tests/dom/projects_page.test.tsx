@@ -205,15 +205,24 @@ describe("the Projects page", () => {
     await click(button(view.host, "Pin boat to the sidebar"));
     expect([pins()[0], pinnedProjects.of("ada")]).toEqual([["Unpin boat", "true"], ["boat"]]);
     const listed = async (label: string) => (await view.menu(label)).map((item) => item.textContent);
-    expect(await listed("Options for boat")).toEqual(["New thread", "Unpin", "Move to another folder…", "Archive"]);
+    expect(await listed("Options for boat")).toEqual(["New thread", "Edit project…", "Unpin", "Move to another folder…", "Archive…"]);
     await click((await view.menu("Options for boat")).find((item) => item.textContent === "Unpin"));
     expect(pinnedProjects.of("ada")).toEqual([]);
     const row = view.rows()[1];
     await acting(() => { row?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
     const items = [...document.body.querySelectorAll("[role=menu][aria-label='Options for loose'] [role=menuitem]")];
-    expect([items.map((item) => item.textContent), row?.classList.contains("menu-open"), row?.querySelector("[aria-haspopup]")?.getAttribute("aria-expanded")]).toEqual([["New thread", "Pin to sidebar", "Move to folder…", "Archive"], true, "true"]);
+    expect([items.map((item) => item.textContent), row?.classList.contains("menu-open"), row?.querySelector("[aria-haspopup]")?.getAttribute("aria-expanded")]).toEqual([["New thread", "Edit project…", "Pin to sidebar", "Move to folder…", "Archive…"], true, "true"]);
     await click(items[0]);
     expect([parseRoute(location.hash), row?.classList.contains("menu-open")]).toEqual([{ view: "new", project: "loose" }, false]);
+  });
+
+  test("a project's menu edits it in the dialog its own page has, filled in with what it has now and the folders there are", async () => {
+    const view = await page({ projects: [project("boat", { name: "The boat", folder: "making", instructions: "Plane with the grain.", files: ["plans.md"] }), project("chess", { folder: "games" })] });
+    await click((await view.menu("Options for The boat")).find((item) => item.textContent === "Edit project…"));
+    const values = [...(dialog()?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea") ?? [])].map((field) => field.value);
+    expect([words("h2"), values, [...(dialog()?.querySelectorAll("datalist option") ?? [])].map((option) => option.getAttribute("value"))]).toEqual([["Edit The boat"], ["The boat", "making", "Plane with the grain.", "plans.md"], ["games", "making"]]);
+    await acting(() => { dialog()?.dispatchEvent(new Event("cancel", { cancelable: true })); });
+    expect(dialog() === null).toBe(true);
   });
 
   test("a project's menu moves it to a folder, saying the folder as the daemon spells it, or out of the one it is in", async () => {
@@ -260,7 +269,7 @@ describe("the Projects page", () => {
     await click(button(view.host, "making 1"));
     const dead = async (label: string) => (await view.menu(label)).map((item) => [item.textContent, item.disabled]);
     expect([button(view.host, "New project").disabled, button(view.host, "Pin boat to the sidebar").disabled, await dead("Options for folder making"), await dead("Options for boat")]).toEqual([
-      true, false, [["New project here…", true], ["Rename folder…", true], ["Remove folder", true]], [["New thread", true], ["Pin to sidebar", false], ["Move to another folder…", true], ["Archive", true]],
+      true, false, [["New project here…", true], ["Rename folder…", true], ["Remove folder", true]], [["New thread", true], ["Edit project…", true], ["Pin to sidebar", false], ["Move to another folder…", true], ["Archive…", true]],
     ]);
   });
 

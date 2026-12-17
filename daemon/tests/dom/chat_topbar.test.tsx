@@ -52,22 +52,22 @@ test("the topbar shows the character's own picture and the open thread's label, 
   const view = await chat(await chrome());
   const avatar = view.host.querySelector<HTMLImageElement>(".topbar img.avatar");
   expect([avatar?.getAttribute("src"), avatar?.style.width]).toEqual(["data:image/png;base64,YWRh", "30px"]);
-  expect([view.name(), view.thread()]).toEqual(["ada", ["Our story", "Our story. Thread settings", false]]);
+  expect([view.name(), view.thread()]).toEqual(["ada", ["Our story", "Our story. Edit thread", false]]);
 
   await view.rerender(await chrome({ opening: { character: "ada", thread: "side" } }));
-  expect(view.thread()).toEqual(["By the lamp", "By the lamp. Thread settings", true]);
+  expect(view.thread()).toEqual(["By the lamp", "By the lamp. Edit thread", true]);
 
   await view.rerender(await chrome({ opening: { character: "bo", thread: null } }));
   expect([view.name(), view.thread()]).toEqual(["bo", null]);
 
   await view.rerender(await chrome({ thread: "gone" }));
-  expect(view.thread()).toEqual(["gone", "gone. Thread settings", false]);
+  expect(view.thread()).toEqual(["gone", "gone. Edit thread", false]);
 
   await view.rerender(await chrome({ thread: null }));
   expect(view.thread()).toBeNull();
 
   await view.rerender(await chrome({ status: "reconnecting" }));
-  expect(view.thread()).toEqual(["Our story", "Our story. Thread settings", true]);
+  expect(view.thread()).toEqual(["Our story", "Our story. Edit thread", true]);
 });
 
 test("opening the chat on a thread with unread replies marks them read at once while the window has focus", async () => {
@@ -89,7 +89,7 @@ test("the thread menu leaves redoing a reply to the reply itself, with a reply t
   const said = (id: string, role: string, revision: number) => ({ type: "history", messages: [{ msg_id: id, role, content: "hi", content_blocks: [], timestamp: "2026-11-27T10:00:00.000Z", images: [] }], config: {}, revision, selected_character: "ada", selected_thread: "side" });
   const labels = async (view: Awaited<ReturnType<typeof chat>>) => (await view.menu()).map(([label]) => label);
   const view = await chat(await chrome({ thread: "side" }));
-  const offered = ["Thread settings…", "Images…", "Compact…", "Fork…", "Roll back…", "Pin", "Rename…", "Move to project…", "Archive…"];
+  const offered = ["Images…", "Compact…", "Fork…", "Roll back…", "Mark as waiting", "Edit thread…", "Pin", "Move to project…", "Hide from sidebar", "Archive…"];
   expect(await labels(view)).toEqual(offered);
   await acting(() => { app.socket().receive(said("m_reply", "assistant", 51)); });
   expect(await labels(view)).toEqual(offered);
@@ -126,16 +126,45 @@ test("a full thread asks to be compacted, unless it is archived and nothing can 
   expect(asks()).toBe(0);
 });
 
-test("the thread menu pins the open thread or unpins it, renames it and moves it to a project, and offers none of these for an archived thread or one not in the list", async () => {
-  const listed = (shown: unknown[][]) => shown.filter(([label]) => /^(Pin|Unpin|Rename…|Move to project…)$/.test(String(label))).map(([label, disabled]) => [label, disabled]);
+test("the thread menu pins the open thread or unpins it, edits it, moves it to a project and hides it from the sidebar, only edits an archived thread, and offers none of these for one not in the list", async () => {
+  const listed = (shown: unknown[][]) => shown.filter(([label]) => /^(Pin|Unpin|Edit thread…|Move to project…|Hide from sidebar|Show in sidebar|Archive…)$/.test(String(label))).map(([label, disabled]) => [label, disabled]);
   const view = await chat(await chrome({ thread: "side" }));
-  expect(listed(await view.menu())).toEqual([["Pin", false], ["Rename…", false], ["Move to project…", false]]);
+  expect(listed(await view.menu())).toEqual([["Edit thread…", false], ["Pin", false], ["Move to project…", false], ["Hide from sidebar", false], ["Archive…", false]]);
   await view.rerender(await chrome({ thread: "side", threads: [HOME, { ...SIDE, pinned: "2026-11-27T10:00:00Z" }], status: "reconnecting" }));
-  expect(listed(await view.menu())).toEqual([["Unpin", true], ["Rename…", true], ["Move to project…", true]]);
+  expect(listed(await view.menu())).toEqual([["Edit thread…", true], ["Unpin", true], ["Move to project…", true], ["Hide from sidebar", true], ["Archive…", true]]);
   await view.rerender(await chrome({ thread: "side", threads: [HOME, { ...SIDE, archived: "2026-11-27T10:00:00Z" }] }));
-  expect(listed(await view.menu())).toEqual([]);
+  expect(listed(await view.menu())).toEqual([["Edit thread…", false]]);
+  await view.rerender(await chrome({ thread: "side", threads: [HOME, { ...SIDE, hidden: "2026-11-27T10:00:00Z" }] }));
+  expect(listed(await view.menu())).toEqual([["Edit thread…", false], ["Pin", false], ["Move to project…", false], ["Show in sidebar", false], ["Archive…", false]]);
   await view.rerender(await chrome({ thread: "gone" }));
   expect(listed(await view.menu())).toEqual([]);
+});
+
+test("the thread menu marks the open thread as waiting, or is done with it once it waits, and offers neither for an archived one", async () => {
+  app.answer((request) => request["name"] === "mark_thread_later" ? { character: "ada", thread: "side", unread: 0, waiting: true } : request["name"] === "mark_thread_read" ? { character: "ada", thread: "side", unread: 0 } : undefined);
+  const offered = async () => (await view.menu()).filter(([label]) => /waiting|Done/.test(String(label))).map(([label, disabled]) => [label, disabled]);
+  const pick = async (label: string) => {
+    await click(button(view.host, "Thread options"));
+    await click([...view.host.querySelectorAll<HTMLButtonElement>(".topbar [role=menuitem]")].find((item) => item.textContent === label));
+    await settle();
+  };
+  const since = app.socket().sent.length;
+  const marks = () => app.sent(since).filter((request) => String(request["name"]).startsWith("mark_thread")).map((request) => [request["name"], request["args"]]);
+  const view = await chat(await chrome({ thread: "side" }));
+  expect(await offered()).toEqual([["Mark as waiting", false]]);
+  await view.rerender(await chrome({ thread: "side", threads: [HOME, { ...SIDE, unread: 2 }] }));
+  expect(await offered(), "what is unread in the thread being read doesn't make it wait").toEqual([["Mark as waiting", false]]);
+  await pick("Mark as waiting");
+  expect(marks()).toEqual([["mark_thread_later", { name: "side" }]]);
+  const waits = { ...SIDE, waiting: true };
+  await view.rerender(await chrome({ thread: "side", threads: [HOME, waits] }));
+  expect(await offered()).toEqual([["Done", false]]);
+  await pick("Done");
+  expect(marks().slice(1)).toEqual([["mark_thread_read", { name: "side", done: true }]]);
+  await view.rerender(await chrome({ thread: "side", threads: [HOME, waits], status: "reconnecting" }));
+  expect(await offered()).toEqual([["Done", true]]);
+  await view.rerender(await chrome({ thread: "side", threads: [HOME, { ...SIDE, archived: "2026-11-27T10:00:00Z" }] }));
+  expect(await offered()).toEqual([]);
 });
 
 test("Pin in the thread menu pins the open thread, and Unpin unpins it", async () => {
@@ -171,13 +200,13 @@ test("the new thread page shows the character's own picture, large", async () =>
 });
 
 test("the thread menu waits for the connection, and whichever thread is open can be archived", async () => {
-  const pick = (shown: unknown[][]) => shown.filter(([label]) => ["Thread settings…", "Compact…", "Fork…", "Roll back…", "Archive…"].includes(String(label)));
+  const pick = (shown: unknown[][]) => shown.filter(([label]) => ["Edit thread…", "Compact…", "Fork…", "Roll back…", "Archive…"].includes(String(label)));
   const view = await chat(await chrome({ thread: "side" }));
-  expect(pick(await view.menu())).toEqual([["Thread settings…", false, false], ["Compact…", false, false], ["Fork…", false, false], ["Roll back…", false, true], ["Archive…", false, true]]);
+  expect(pick(await view.menu())).toEqual([["Compact…", false, false], ["Fork…", false, false], ["Roll back…", false, true], ["Edit thread…", false, false], ["Archive…", false, true]]);
   await view.rerender(await chrome());
   expect(pick(await view.menu()).at(-1)).toEqual(["Archive…", false, true]);
   await view.rerender(await chrome({ thread: "side", status: "reconnecting" }));
-  expect(pick(await view.menu())).toEqual([["Thread settings…", true, false], ["Compact…", true, false], ["Fork…", true, false], ["Roll back…", true, true], ["Archive…", true, true]]);
+  expect(pick(await view.menu())).toEqual([["Compact…", true, false], ["Fork…", true, false], ["Roll back…", true, true], ["Edit thread…", true, false], ["Archive…", true, true]]);
 });
 
 test("Roll back… in the thread menu asks for the time to roll back to", async () => {
