@@ -13,6 +13,7 @@ import {
   type ThreadsIndex,
 } from "../engine/threads.ts";
 import { ForkBusy, type ForkResult, type ForkThreadOptions } from "../engine/fork.ts";
+import type { ProjectRecord } from "../engine/projects.ts";
 import type { ConversationEngine } from "../engine/conversation.ts";
 
 const asStr = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
@@ -66,7 +67,7 @@ export interface ThreadRegistry {
   setThreadPinned(character: string, id: string, pinned: boolean, signal?: AbortSignal): Promise<ThreadsIndex>;
   setThreadProject(character: string, id: string, project: string | undefined, signal?: AbortSignal): Promise<ThreadsIndex>;
   unarchiveThread(character: string, id: string, signal?: AbortSignal): Promise<ThreadsIndex>;
-  archiveProjectThreads(character: string): Promise<string[]>;
+  archiveProjectThreads(character: string, projects: readonly ProjectRecord[]): Promise<string[]>;
   unarchiveProjectThreads(character: string, project: string, archived: string): Promise<string[]>;
   threads?(character: string): ThreadsIndex | undefined;
   resolveProjectFiles?(character: string, files: readonly string[], forCharacter: boolean): Promise<string[]>;

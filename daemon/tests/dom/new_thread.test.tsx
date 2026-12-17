@@ -5,6 +5,7 @@ import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
 import { useApp } from "./app.ts";
 import { HISTORY, HOLD, LISTING } from "./daemon.ts";
 import { acting, click, mount, type } from "./dom.ts";
+import { outcomeOf } from "../support/outcome.ts";
 
 const app = useApp();
 const settle = async (ms = 5) => { await acting(() => Bun.sleep(ms)); };
@@ -290,12 +291,28 @@ test("choosing a project keeps what was already half written there, under what i
   await chooseProject("ada", undefined, "garden");
   const held = async () => (await Promise.all([none.load(), garden.load()])).map(({ text, images }) => [text, images.map((image) => image.filename)]);
   expect([location.hash, await held()]).toEqual(["#new/garden", [["", []], ["Brought along\n\nAlready there", ["new.png", "old.png"]]]]);
+  const saves = [spyOn(none, "save"), spyOn(garden, "save")];
   await chooseProject("ada", undefined, "garden");
-  expect(await held(), "nothing typed leaves both as they are").toEqual([["", []], ["Brought along\n\nAlready there", ["new.png", "old.png"]]]);
+  expect([await held(), saves.map((save) => save.mock.calls.length)], "nothing typed leaves both as they are, and saves neither").toEqual([[["", []], ["Brought along\n\nAlready there", ["new.png", "old.png"]]], [0, 0]]);
+  for (const save of saves) save.mockRestore();
   await none.save({ text: "", images: [picture("only.png")] });
   await chooseProject("ada", undefined, "garden");
   expect((await held())[1], "a picture alone is brought too").toEqual(["Brought along\n\nAlready there", ["only.png", "new.png", "old.png"]]);
   await garden.save({ text: "", images: [] });
+});
+
+test("words that can't be saved with the project they are brought to stay where they were typed", async () => {
+  const { browserDraft } = await import("../../src/browser/drafts.ts");
+  const { chooseProject, newThreadDraft } = await import("../../src/browser/chat/new_thread.ts");
+  const { replaceRoute } = await import("../../src/browser/app/route.ts");
+  app.restores.push(() => { replaceRoute({ view: "chat" }); });
+  const [none, garden] = [browserDraft(newThreadDraft("ada")), browserDraft(newThreadDraft("ada", "garden"))];
+  await none.save({ text: "Water the roses", images: [] });
+  const full = spyOn(garden, "save").mockImplementation(async () => { await Promise.resolve(); throw new Error("Draft storage is full"); });
+  expect(await outcomeOf(chooseProject("ada", undefined, "garden"))).toThrow("Draft storage is full");
+  full.mockRestore();
+  expect((await none.load()).text).toBe("Water the roses");
+  await none.save({ text: "", images: [] });
 });
 
 test("there is no project button while there is no project to choose, and nothing can be chosen while the first message is going", async () => {

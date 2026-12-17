@@ -228,6 +228,15 @@ describe("a project's page", () => {
     expect(await says(Array.from({ length: 10 }, (_, at) => quiet(String(at), at + 1))), "ten are all shown").toEqual(["ada worked here 10 times without writing to you, the last 1h ago", 10]);
   });
 
+  test("has nothing more to ask for with exactly ten quiet wakes, and says there are no threads when there are no wakes either", async () => {
+    const view = await render("project", { threads: Array.from({ length: 10 }, (_, at) => thread(String(at), { project: "garden", quiet: true })), projects: [project("garden", "Garden")] });
+    expect([view.rows("Quiet wakes").length, view.text(".pg-more"), view.text(".pg-empty")[0]]).toEqual([10, [], "Nothing to open yet."]);
+    await view.rerender({ threads: [thread("one", { project: "garden", quiet: true })] });
+    expect(view.text(".pg-empty")[0]).toBe("Nothing to open yet.");
+    await view.rerender({ threads: [] });
+    expect([view.text(".pg-empty")[0], view.text(".pg-h2")]).toEqual(["No threads yet.", ["Threads0", "Reminders", "Project context"]]);
+  });
+
   test("marks a thread with even one unread message", async () => {
     const view = await render("project", { threads: [thread("one", { project: "garden", unread: 1 }), thread("none", { project: "garden", unread: 0 })], projects: [project("garden", "Garden")] });
     expect(view.rows("Threads").map((row) => [row.querySelector(".pg-row-name")?.textContent, row.querySelector(".unread-dot") !== null])).toEqual([["one", true], ["none", false]]);

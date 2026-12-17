@@ -4,15 +4,16 @@ import { join } from "node:path";
 
 import { archiveKey } from "../src/config/dirs.ts";
 import { HISTORY_DB_FILE, HistoryStore } from "../src/engine/history_store.ts";
-import { changeProjects, withNewProject, withProjectEdit } from "../src/engine/projects.ts";
+import { changeProjects, readProjects, withNewProject, withProjectEdit } from "../src/engine/projects.ts";
 import { threadActivityNow, type ThreadRecord } from "../src/engine/threads.ts";
+import { historyIndexPath, withHistoryIndexLock } from "../src/memory/history_index.ts";
 import type { ProjectEdited, ThreadListing } from "../src/protocol/operations.ts";
 import type { ServerMessage } from "../src/protocol/server.ts";
 import type { ShoreRuntime } from "../src/runtime.ts";
 import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
 import { T0, at, hold, withCharacter } from "./support/character_world.ts";
 import { restoreTestEnv } from "./support/env.ts";
-import { rejectionOf } from "./support/outcome.ts";
+import { outcomeOf, rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 
 afterAll(restoreTestEnv);
@@ -138,6 +139,51 @@ describe("archiving a project", () => {
     });
   });
 
+  test("takes a thread along that is being made in it just then", async () => {
+    await withCharacter(async ({ runtime, command }) => {
+      await command("create_project", { name: "Garden" });
+      const making = outcomeOf(runtime.registry.createThread("ada", "beans", { project: "garden" }));
+      await command("edit_project", { id: "garden", archived: true });
+      await making;
+      expect(runtime.registry.listThreads("ada").filter((thread) => thread.archived === undefined).map((thread) => thread.id)).toEqual(["main"]);
+    });
+  });
+
+  test("waits with its threads until the search index is free, and so does unarchiving it", async () => {
+    await withCharacter(async ({ runtime, command }) => {
+      await command("create_project", { name: "Garden" });
+      await runtime.registry.createThread("ada", "beans", { project: "garden" });
+      for (const archived of [true, false]) {
+        const before = shelved(runtime);
+        const free = Promise.withResolvers<void>();
+        const building = withHistoryIndexLock(historyIndexPath(runtime.config.dirs.cache, "ada"), () => free.promise);
+        const editing = command("edit_project", { id: "garden", archived });
+        await Bun.sleep(60);
+        expect([archived, shelved(runtime)]).toEqual([archived, before]);
+        free.resolve();
+        await building;
+        expect(dataOf<ProjectEdited>(await editing).threads).toEqual(["beans"]);
+      }
+    });
+  });
+
+  test("brings a thread back empty when what was said in it has been kept from the character since, and never takes the place of words that are there", async () => {
+    await withCharacter(async ({ runtime, data, command, say, thread }) => {
+      await command("create_project", { name: "Garden" });
+      for (const id of ["beans", "pond"]) {
+        await runtime.registry.createThread("ada", id, { project: "garden" });
+        await say("there are frogs", id);
+      }
+      await command("edit_project", { id: "garden", archived: true });
+      await command("segments", { action: "exclude", index: 0, thread: "beans" });
+      wrote(data, "pond", "A late word.");
+      expect(dataOf<ProjectEdited>(await command("edit_project", { id: "garden", archived: false })).threads).toEqual(["beans", "pond"]);
+      expect([(await thread("beans")).map((message) => message.content), (await thread("pond")).map((message) => message.content)]).toEqual([[], ["A late word."]]);
+      const said = ["there are frogs", "reply to: there are frogs"];
+      expect([segments(data, "beans"), segments(data, "pond")]).toEqual([[["beans", said]], [["pond", said]]]);
+    });
+  });
+
   test("is refused when every thread the character has is in it, and nothing is archived", async () => {
     await withCharacter(async ({ runtime, command }) => {
       await command("create_project", { name: "Garden" });
@@ -176,6 +222,18 @@ describe("a thread of an archived project", () => {
       expect(dataOf<{ projects: { archived?: string }[] }>(await command("list_projects", {})).projects[0]).not.toHaveProperty("archived");
       expect((await thread("beans")).map((message) => message.content)).toEqual(["the beans are up", "reply to: the beans are up"]);
       expect(events.map((event) => event.type).filter((type) => type.endsWith("s_changed"))).toEqual(["projects_changed", "threads_changed"]);
+    });
+  });
+
+  test("whose project is open again leaves the project as it is when it is unarchived", async () => {
+    await withCharacter(async ({ runtime, data, command, events }) => {
+      await command("create_project", { name: "Garden" });
+      await runtime.registry.createThread("ada", "beans", { project: "garden" });
+      await command("archive_thread", { name: "beans" });
+      const before = readProjects(data, "ada");
+      events.length = 0;
+      await command("unarchive_thread", { name: "beans" });
+      expect([shelved(runtime), events.map((event) => event.type).filter((type) => type.endsWith("s_changed")), readProjects(data, "ada")]).toEqual([[["main", null], ["beans", null]], ["threads_changed"], before]);
     });
   });
 
@@ -239,11 +297,15 @@ describe("threads left live in an archived project", () => {
     }, undefined, root);
   });
 
-  test("keep one when the character would be left with none", async () => {
+  test("keep one when the character would be left with none, and another project archived later takes only its own along", async () => {
     const root = await left([{ id: "main", project: "garden" }, { id: "soup", project: "kitchen" }], ["garden", "kitchen"]);
-    await withCharacter(async ({ runtime }) => {
-      await Promise.resolve();
+    at(60);
+    await withCharacter(async ({ runtime, command }) => {
       expect(shelved(runtime)).toEqual([["main", minute(2)], ["soup", null]]);
+      await command("create_project", { name: "Pond" });
+      await runtime.registry.createThread("ada", "frogs", { project: "pond" });
+      expect(dataOf<ProjectEdited>(await command("edit_project", { id: "pond", archived: true })).threads).toEqual(["frogs"]);
+      expect(shelved(runtime)).toEqual([["main", minute(2)], ["soup", null], ["frogs", minute(60)]]);
     }, undefined, root);
   });
 });

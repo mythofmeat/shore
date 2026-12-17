@@ -89,6 +89,7 @@ test("what waits for the user leads the list, then the pinned projects and threa
       thread("knots", { label: "Knots", project: "knots", last_active: hoursAgo(6) }),
       thread("read", { project: "tales", last_active: daysAgo(4) }),
       thread("lamp", { project: "tales", quiet: true }),
+      thread("wick", { project: "tales", quiet: true }),
       thread("gone", { archived: "2026-11-02T00:00:00Z" }),
     ],
     projects: [project("stories", "Stories"), project("tales", "Tales"), project("knots", "knots"), project("shelved", "Shelved", { archived: "2026-11-03T00:00:00Z" })],
@@ -156,6 +157,41 @@ test("a pinned project's row opens its page, says when something in it is being 
   expect([row()?.disabled, await items()], "only pinning works without the daemon").toEqual([true, [["New thread", true, false], ["Unpin", false, false], ["Move to folder…", true, false], ["Archive", true, true]]]);
   await choose("Unpin");
   expect([view.layout().includes("▸ Stories"), app.state().pinnedProjects.of("ada")]).toEqual([false, []]);
+});
+
+test("of two pinned projects only the one whose page is open is the place shown", async () => {
+  pinProject("stories");
+  pinProject("tales");
+  const { navigate } = await import("../../src/browser/app/route.ts");
+  const view = await sidebar({ projects: [project("stories", "Stories"), project("tales", "Tales")] });
+  await acting(() => { navigate({ view: "project", id: "tales" }); });
+  expect(["Stories", "Tales"].map((name) => current(view.projectRow(name)))).toEqual([[false, null], [true, "page"]]);
+});
+
+test("by project, a right click on a project's row opens its menu, which marks the row while it is open, and the row of those in no project has none", async () => {
+  const view = await byProject({ threads: [HOME, thread("lighthouse", { project: "stories" }), thread("keeper", { project: "stories" })], projects: [project("stories", "Stories")] });
+  const row = (name: string) => view.projectRow(name)?.closest(".menu-row");
+  const open = () => [row("Stories")?.classList.contains("menu-open"), view.host.querySelector("[aria-label='Options for Stories'][aria-haspopup]")?.getAttribute("aria-expanded"), document.body.querySelectorAll("[role=menu]").length];
+  const pressed = async (name: string) => { await acting(() => { row(name)?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); }); };
+  expect(open()).toEqual([false, "false", 0]);
+  await pressed("No project");
+  expect(open()).toEqual([false, "false", 0]);
+  await pressed("Stories");
+  expect([open(), document.body.querySelectorAll("[role=menu][aria-label='Options for Stories'] [role=menuitem]").length]).toEqual([[true, "true", 1], 4]);
+});
+
+test("by project, a pinned project's pin ends its row, unless the count of its threads does", async () => {
+  const { collapsedProjects } = app.state();
+  app.restores.push(() => { collapsedProjects.set("ada", "stories", false); });
+  for (const id of ["stories", "shelf"]) pinProject(id);
+  const view = await byProject({ threads: [HOME, thread("lighthouse", { project: "stories", waiting: true }), thread("keeper", { project: "stories" })], projects: [project("stories", "Stories"), project("shelf", "Shelf")] });
+  const ends = (name: string) => [...(view.projectRow(name)?.querySelectorAll(".row-end") ?? [])].map((each) => each.textContent === "" ? "pin" : each.textContent);
+  expect([ends("Stories"), ends("Shelf")]).toEqual([["pin"], ["0 threads"]]);
+  await click(view.nav("Waiting for you"));
+  expect([view.layout(), ends("Stories")], "with only one of its threads shown too").toEqual([["# Projects", "▸ Stories", "  lighthouse"], ["pin"]]);
+  await click(view.nav("Waiting for you (show all)"));
+  await acting(() => { collapsedProjects.set("ada", "stories", true); });
+  expect(ends("Stories")).toEqual(["2 threads"]);
 });
 
 test("Projects and Activity sit above the threads; Projects is the place shown on its page and stands for a project's page, and Archived stands for an archived one's", async () => {
@@ -237,6 +273,10 @@ test("by project, the groups with something waiting lead, then the pinned projec
   expect(last()?.textContent).toBe("All projects");
   await click(view.host.querySelector("[aria-label='New project']"));
   expect(view.steps).toEqual(["new project"]);
+  await view.rerender({ threads: [] });
+  expect(view.layout(), "projects without threads are still there to open").toEqual(["# Projects", "▸ Shelf", "4 more, nothing to open"]);
+  await view.rerender({ threads: [], projects: [project("stories", "Stories")] });
+  expect(view.layout()).toEqual(["# Projects", "1 more, nothing to open"]);
   await view.rerender({ threads: [], projects: [project("old", "Old", { archived: "2026-11-03T00:00:00Z" })], status: "connecting" });
   expect([view.layout(), view.host.querySelector<HTMLButtonElement>("[aria-label='New project']")?.disabled]).toEqual([["# Projects", "(No threads yet.)", "Archived"], true]);
   await view.unmount();
@@ -275,6 +315,7 @@ test("a project's arrow folds its threads away even while one of them is open, w
   expect(JSON.parse(kept.getItem("shore.projects.collapsed") ?? "null")).toEqual({ ada: ["stories"] });
   await click(view.projectRow("No project"));
   expect([present(view.named("story")), marks("No project")], "those in no project have no page, so their row folds them").toEqual([false, ["2 threads", true, "(5 unread messages)"]]);
+  expect([current(view.projectRow("Stories")), current(view.projectRow("No project"))], "only the row with the open thread in it stands for it").toEqual([[true, "page"], [false, null]]);
   expect([present(view.host.querySelector("[aria-label='Options for No project']")), location.hash]).toEqual([false, ""]);
   await view.unmount();
   const again = await byProject(over);
@@ -293,7 +334,9 @@ test("by project, Waiting for you shows only the threads that wait, out of folde
   const all = ["# Projects", "▸ Stories", "▸ No project", "  story", "  side", "Recipes", "All projects"];
   const says = () => [filter()?.querySelector(".sidebar-name")?.textContent, filter()?.getAttribute("aria-pressed"), filter()?.querySelector(".sidebar-count")?.textContent ?? null, filter()?.getAttribute("title"), filter()?.disabled];
   expect([view.layout(), says()]).toEqual([all, ["Waiting for you", "false", "1", "Show only the threads waiting for you", false]]);
+  expect(current(filter()), "it is lit only while it is pressed, and is never a place").toEqual([false, null]);
   await click(filter());
+  expect(current(filter())).toEqual([true, null]);
   expect([view.layout(), says(), view.host.querySelectorAll(".project-toggle").length], "there is nothing to fold away while it is pressed").toEqual([["# Projects", "▸ Stories", "  told"], ["Waiting for you (show all)", "true", "1", "Show every thread", false], 0]);
   await click(filter());
   expect(view.layout()).toEqual(all);

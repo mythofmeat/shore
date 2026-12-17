@@ -266,7 +266,7 @@ describe("the user's project commands", () => {
   async function commands(): Promise<ProjectsContext & { registry: CharacterRegistry }> {
     const { config } = await setup({ files: { "notes.md": "Notes." } });
     const registry = await CharacterRegistry.create(config.dirs.config, config.dirs.data, config);
-    return { registry, data: config.dirs.data, character: "frank", resolveFiles: async (files) => await registry.resolveProjectFiles("frank", files, false), threads: { listed: () => registry.listThreads("frank"), archive: async () => await registry.archiveProjectThreads("frank"), unarchive: async (project, archived) => await registry.unarchiveProjectThreads("frank", project, archived) }, now: () => Date.parse(NOW) };
+    return { registry, data: config.dirs.data, character: "frank", resolveFiles: async (files) => await registry.resolveProjectFiles("frank", files, false), threads: { listed: () => registry.listThreads("frank"), archive: async (project) => await registry.archiveProjectThreads("frank", [project]), unarchive: async (project, archived) => await registry.unarchiveProjectThreads("frank", project, archived) }, now: () => Date.parse(NOW) };
   }
 
   test("make a project with its files, set them, clear them when given none, and say when the project doesn't exist", async () => {

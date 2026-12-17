@@ -62,13 +62,13 @@ test("archiving a project says which threads went with it and bringing it back s
   const asked: unknown[] = [];
   ctx.threads = {
     listed: () => [{ project: "garden" }, { project: "kitchen" }, { project: "kitchen", archived: NOW }],
-    archive: async () => { asked.push(["archive", told.length]); return await Promise.resolve(["beans"]); },
+    archive: async ({ id, archived }) => { asked.push(["archive", id, archived, told.length]); return await Promise.resolve(["beans"]); },
     unarchive: async (...args) => { asked.push(["unarchive", ...args]); return await Promise.resolve(["beans"]); },
   };
   expect(await editProject(ctx, { id: "garden", instructions: "Keep it short" })).not.toHaveProperty("threads");
   expect((await editProject(ctx, { id: "garden", archived: true })).threads).toEqual(["beans"]);
   expect((await editProject(ctx, { id: "Garden", archived: false })).threads).toEqual(["beans"]);
-  expect([asked, told]).toEqual([[["archive", 2], ["unarchive", "garden", NOW]], ["projects", "projects", "projects", "projects"]]);
+  expect([asked, told]).toEqual([[["archive", "garden", NOW, 2], ["unarchive", "garden", NOW]], ["projects", "projects", "projects", "projects"]]);
 
   const broken = new Error("the disk is gone");
   ctx.threads.archive = async () => { await Promise.resolve(); throw broken; };
@@ -80,8 +80,10 @@ test("a project that holds every thread the character still has can't be archive
   const { ctx, told } = await context();
   await createProject(ctx, { name: "Garden" });
   told.length = 0;
-  ctx.threads.listed = () => [{ project: "garden" }, { project: "kitchen", archived: NOW }, { project: "garden" }];
-  expect(await refusal(() => editProject(ctx, { id: "garden", archived: true }))).toEqual(["invalid_request", "Every thread ada has is in \"Garden\", so it can't be archived. Start another thread first."]);
+  for (const live of [1, 2]) {
+    ctx.threads.listed = () => [...Array.from({ length: live }, () => ({ project: "garden" })), { project: "kitchen", archived: NOW }];
+    expect(await refusal(() => editProject(ctx, { id: "garden", archived: true })), `with ${String(live)} in it`).toEqual(["invalid_request", "Every thread ada has is in \"Garden\", so it can't be archived. Start another thread first."]);
+  }
   expect([listProjects(ctx).projects[0]?.archived, told]).toEqual([undefined, []]);
   expect((await editProject(ctx, { id: "garden", name: "Allotment" })).projects[0]?.name).toBe("Allotment");
   ctx.threads.listed = () => [{ project: "garden", archived: NOW }];

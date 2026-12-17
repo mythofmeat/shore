@@ -154,7 +154,7 @@ function projectsContext(context: CommandOperationContext): ProjectsContext {
     resolveFiles: async (files) => registry.resolveProjectFiles === undefined ? [...files] : await registry.resolveProjectFiles(character, files, false),
     threads: {
       listed: () => registry.listThreads(character),
-      archive: async () => await withIndexHeld(context, async () => await registry.archiveProjectThreads(character)),
+      archive: async (project) => await withIndexHeld(context, async () => await registry.archiveProjectThreads(character, [project])),
       unarchive: async (project, archived) => await withIndexHeld(context, async () => await registry.unarchiveProjectThreads(character, project, archived)),
     },
     changed: (what) => { context.deps.characterChanged?.(character, what); },

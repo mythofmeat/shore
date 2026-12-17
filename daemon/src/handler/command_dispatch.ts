@@ -91,11 +91,9 @@ async function annotations(
     case "thread_effort":
       return afterThreadModelChange(args, data, ctx, "model_setting_change");
     case "archive_thread":
-      if (isRecord(args) && typeof args["name"] === "string") await afterArchivingThreads([args["name"]], ctx);
-      return undefined;
+      return isRecord(args) && typeof args["name"] === "string" ? await afterArchivingThreads([args["name"]], ctx) : undefined;
     case "edit_project":
-      await afterProjectEdit(args, data, ctx);
-      return undefined;
+      return await afterProjectEdit(args, data, ctx);
     case "thread_prompt_refresh":
       return afterThreadPromptRefresh(args, ctx);
     case "segments":
@@ -223,7 +221,7 @@ async function afterSwitchThread(
   };
 }
 
-async function afterProjectEdit(args: unknown, data: unknown, ctx: DispatchContext): Promise<void> {
+async function afterProjectEdit(args: unknown, data: unknown, ctx: DispatchContext): Promise<undefined> {
   const threads = isRecord(data) && Array.isArray(data["threads"]) ? data["threads"].filter((thread) => typeof thread === "string") : [];
   const [first] = threads;
   if (first === undefined) return;
@@ -231,7 +229,7 @@ async function afterProjectEdit(args: unknown, data: unknown, ctx: DispatchConte
   else ctx.runtime.threadsChanged(ctx.character, first);
 }
 
-async function afterArchivingThreads(archived: readonly string[], ctx: DispatchContext): Promise<void> {
+async function afterArchivingThreads(archived: readonly string[], ctx: DispatchContext): Promise<undefined> {
   const next = ctx.runtime.latestThread(ctx.character);
   const left = (thread: string | null | undefined): boolean => typeof thread === "string" && archived.includes(thread);
   const viewers = ctx.router.sessions().flatMap(([sessionId, character]) =>

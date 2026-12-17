@@ -8,7 +8,7 @@ import { invalidRequest, notFound } from "./errors.ts";
 
 export interface ProjectThreads {
   listed: () => readonly Pick<ThreadRecord, "archived" | "project">[];
-  archive: () => Promise<string[]>;
+  archive: (project: ProjectRecord) => Promise<string[]>;
   unarchive: (project: string, archived: string) => Promise<string[]>;
 }
 
@@ -76,7 +76,7 @@ function requireThreadsElsewhere(ctx: ProjectsContext, project: ProjectRecord): 
 }
 
 async function threadsFollowing(ctx: ProjectsContext, before: ProjectRecord, after: ProjectRecord): Promise<string[]> {
-  if (after.archived !== undefined) return await ctx.threads.archive();
+  if (after.archived !== undefined) return await ctx.threads.archive(after);
   return before.archived === undefined ? [] : await ctx.threads.unarchive(after.id, before.archived);
 }
 

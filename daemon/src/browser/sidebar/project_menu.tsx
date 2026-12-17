@@ -27,8 +27,8 @@ export function useProjectMenu(state: ChromeSnapshot, go: (route: Route) => void
         { label: "Archive", icon: "archive", onSelect: () => setAsked({ kind: "archive", id }), disabled, danger: true },
       ];
     },
-    dialog: asked === null || project === undefined ? null
-      : asked.kind === "move" ? <MoveProjectDialog project={project} folders={folderNames(state.projects)} close={close} />
+    dialog: project === undefined ? null
+      : asked?.kind === "move" ? <MoveProjectDialog project={project} folders={folderNames(state.projects)} close={close} />
       : <ArchiveProjectDialog state={state} project={project} close={close} />,
   };
 }

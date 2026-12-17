@@ -256,4 +256,5 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/handler/router.ts:<module>: const WAKE_SESSION = -「1 → 2」;",
   "src/handler/router.ts:MessageHandler.startWake: 「clearTimeout(timer); → {}」",
   "src/runtime.ts:wrote: …Blocks(message.content_blocks, 「false → true」))",
+  "src/browser/sidebar/order.ts:rank: …inned.includes(group.id) ? 1 : 「2 → 3」;",
 ];

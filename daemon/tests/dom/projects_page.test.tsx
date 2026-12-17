@@ -88,6 +88,7 @@ describe("the Projects page", () => {
     ]);
     expect([view.text(".topbar-title > *"), view.text(".pg-title"), view.text(".pg-sub"), view.text(".pj-folder"), view.text(".pg-aside")]).toEqual([["ada", "/", "Projects"], ["Projects"], ["2 projects have threads to open, 2 run only in the background and 1 is idle."], ["making"], ["1 archived project"]]);
     expect(view.text(".pj-meta"), "what a phone shows in one line under the name").toEqual(["Every 10 minutes · 1 quiet wake", "2 waiting", "1 thread · 2 quiet wakes", "Daily", "Idle"]);
+    expect([view.text(".pj-first"), view.text(".pj-second")], "its reminders lead, and its wakes follow").toEqual([["Every 10 minutes", "2 quiet wakes", "Daily"], ["1 quiet wake"]]);
     expect([view.host.querySelector("[role=table]")?.getAttribute("aria-label"), view.text("[role=columnheader]"), view.rows()[1]?.querySelector(".pj-open")?.getAttribute("title")?.startsWith("Last message "), view.rows()[4]?.querySelector(".pj-open")?.getAttribute("title")]).toEqual(["Projects", ["Project", "Threads", "In the background", "Last active", "Options"], true, "No messages yet"]);
   });
 
@@ -171,6 +172,14 @@ describe("the Projects page", () => {
     ]);
   });
 
+  test("a folder with one project says so when it is removed", async () => {
+    const view = await page({ projects: [project("boat", { folder: "making" })] });
+    app.answer((request) => request["name"] === "rename_project_folder" ? { character: "ada", projects: [project("boat")] } : undefined);
+    await click(button(view.host, "making 1"));
+    await press((await view.menu("Options for folder making"))[2]);
+    expect(view.toasts()).toEqual(["Removed folder making and kept its project"]);
+  });
+
   test("a folder that can't be renamed or removed says why and stays", async () => {
     const view = await page({ projects: [project("boat", { folder: "making" })] });
     app.answer((request) => { if (request["name"] === "rename_project_folder") throw new Error("not now"); return undefined; });
@@ -209,11 +218,13 @@ describe("the Projects page", () => {
 
   test("a project's menu moves it to a folder, saying the folder as the daemon spells it, or out of the one it is in", async () => {
     const boat = project("boat", { folder: "making" });
+    const chess = project("chess", { folder: "games" });
     const view = await page({ projects: [boat, project("loose")] });
     app.answer((request) => {
       const args = request["args"] as { id?: string; folder?: string | null } | undefined;
-      return request["name"] === "edit_project" ? { character: "ada", projects: args?.folder === null ? [project("boat"), project("loose")] : [boat, project("loose", { folder: "making" })] } : undefined;
+      return request["name"] === "edit_project" ? { character: "ada", projects: args?.folder === null ? [chess, project("boat"), project("loose")] : [chess, boat, project("loose", { folder: "making" })] } : undefined;
     });
+    const folders = () => app.state().workspace.getSnapshot().projects.map((each) => each.folder);
     const since = app.socket().sent.length;
     const ask = async (id: string, label: string) => { await click((await view.menu(`Options for ${id}`)).find((item) => item.textContent === label)); };
     const field = () => dialog()?.querySelector("input");
@@ -222,13 +233,14 @@ describe("the Projects page", () => {
     await type(field(), "  MAKING ");
     await click(button(dialog() ?? document, "Move"));
     await until(() => dialog() === null, "the move");
+    expect(folders(), "the projects are as the daemon says from then on").toEqual(["games", "making", "making"]);
     await ask("boat", "Move to another folder…");
     await type(field(), " Making");
     expect(button(dialog() ?? document, "Move").disabled, "the same folder in other letters is where it is").toBe(true);
     await type(field(), "  ");
     await click(button(dialog() ?? document, "Move"));
     await until(() => dialog() === null, "the second move");
-    expect([asked(since, "edit_project"), view.toasts()]).toEqual([[{ id: "loose", folder: "MAKING" }, { id: "boat", folder: null }], ["Moved loose to making", "Removed boat from its folder"]]);
+    expect([asked(since, "edit_project"), view.toasts(), folders()]).toEqual([[{ id: "loose", folder: "MAKING" }, { id: "boat", folder: null }], ["Moved loose to making", "Removed boat from its folder"], ["games", undefined, undefined]]);
   });
 
   test("makes a project in no folder from its New project button", async () => {
@@ -260,6 +272,12 @@ describe("the Projects page", () => {
 });
 
 describe("the words about projects", () => {
+  test("of the projects never active, those with reminders come first, and either kind goes by name", async () => {
+    const { projectLines } = await import("../../src/browser/pages/ProjectsPage.tsx");
+    const lines = projectLines(["apse", "barn", "cove", "dene", "eaves", "ford"].map((id) => project(id)), [thread("wade", { project: "ford", last_active: ago(1) })], [reminder(1, { project: "barn" }), reminder(2, { project: "eaves" }), reminder(3, { project: "eaves" })]);
+    expect(lines.map((line) => line.project.id)).toEqual(["ford", "barn", "eaves", "apse", "cove", "dene"]);
+  });
+
   test("the summary counts those with threads to open, those that only run in the background and the idle, and leaves out what there is none of", async () => {
     const { projectLines, projectsSummary } = await import("../../src/browser/pages/ProjectsPage.tsx");
     const says = (kinds: string) => {
@@ -280,8 +298,8 @@ describe("the words about projects", () => {
     const once = reminder(1);
     const each = (...rhythms: string[]) => rhythms.map((every, at) => reminder(at, { every }));
     const day = shortDay(once.at, now);
-    expect([backgroundWords([], now), backgroundWords([once], now), backgroundWords(each("10m", "10m"), now), backgroundWords([...each("1d"), once], now), backgroundWords([...each("1d", "1w", "2h"), once], now)]).toEqual([
-      undefined, `Once on ${day}`, "Every 10 minutes", `Daily and once on ${day}`, "Daily, weekly and 2 more",
+    expect([backgroundWords([], now), backgroundWords([once], now), backgroundWords(each("10m", "10m"), now), backgroundWords([...each("1d"), once], now), backgroundWords(each("1d", "1w", "2h"), now), backgroundWords([...each("1d", "1w", "2h"), once], now)]).toEqual([
+      undefined, `Once on ${day}`, "Every 10 minutes", `Daily and once on ${day}`, "Daily, weekly and 1 more", "Daily, weekly and 2 more",
     ]);
   });
 
@@ -355,8 +373,12 @@ describe("archiving a project", () => {
       app.answer((request) => request["name"] === "edit_project" ? { character: "ada", projects: [boat], ...(back === undefined ? {} : { threads: back }) } : request["name"] === "list_threads" ? { character: "ada", threads, current: "hull" } : undefined);
       const since = app.socket().sent.length;
       let said = "";
+      const { workspace } = app.state();
+      const archived = () => workspace.getSnapshot().projects.map((each) => each.archived);
+      await acting(() => { workspace.noteProjects([{ ...boat, archived: ARCHIVED }]); });
+      expect(archived()).toEqual([ARCHIVED]);
       await acting(async () => { said = await unarchiveProject(boat); });
-      expect(asked(since, "edit_project")).toEqual([{ id: "boat", archived: false }]);
+      expect([asked(since, "edit_project"), archived()]).toEqual([[{ id: "boat", archived: false }], [undefined]]);
       return said;
     };
     expect([await unarchive(["hull", "swept"], [hull, swept, thread("sail", { project: "boat" })]), await unarchive(["hull"], [hull]), await unarchive(undefined, [hull]), await unarchive([], [])]).toEqual([

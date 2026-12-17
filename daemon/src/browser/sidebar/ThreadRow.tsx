@@ -41,7 +41,7 @@ export function Mark({ unread, waiting }: { unread: number; waiting: boolean }) 
   return waiting ? <><span className="waiting-ring" title="Waiting for you" aria-hidden="true" /><span className="sr-only">(waiting for you)</span></> : null;
 }
 
-export function Pinned({ end = false }: { end?: boolean }) {
+export function Pinned({ end }: { end: boolean }) {
   return <span className={`sidebar-icon ${end ? "row-end" : ""}`} aria-hidden="true"><Icon name="pin" size={14} /></span>;
 }
 

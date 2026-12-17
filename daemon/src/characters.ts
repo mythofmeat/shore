@@ -42,7 +42,7 @@ import {
   type ThreadRecord,
   type ThreadsIndex,
 } from "./engine/threads.ts";
-import { readProjects, refuseCommandFiles, resolveProjectFiles } from "./engine/projects.ts";
+import { readProjects, refuseCommandFiles, resolveProjectFiles, type ProjectRecord } from "./engine/projects.ts";
 import {
   resetActivePromptSnapshotIfEmpty,
 } from "./memory/deferred_edits.ts";
@@ -180,8 +180,7 @@ export class CharacterRegistry {
 
   async #archiveLeftThreads(name: string): Promise<void> {
     try {
-      const left = await this.archiveProjectThreads(name);
-      if (left.length > 0) shoreLog.info(`shore: archived ${String(left.length)} of ${name}'s threads, because their projects are archived`);
+      await this.archiveProjectThreads(name, readProjects(this.#dataDir, name).projects);
     } catch (e) {
       shoreLog.warn(`shore: failed to archive the threads left in ${name}'s archived projects: ${String(e)}`);
     }
@@ -296,14 +295,15 @@ export class CharacterRegistry {
     return await this.#withThreadIndex(name, async () => this.#remember(name, await unarchiveThread(this.#dataDir, name, id, new Date().toISOString())), signal);
   }
 
-  async archiveProjectThreads(name: string): Promise<string[]> {
-    const dates = new Map(readProjects(this.#dataDir, name).projects.map((project) => [project.id, project.archived]));
-    const live = await this.#withThreadIndex(name, async () => threadsTheCharacterSees((await ensureThreads(this.#dataDir, name, new Date().toISOString(), true)).threads));
+  async archiveProjectThreads(name: string, projects: readonly ProjectRecord[]): Promise<string[]> {
+    const dates = new Map(projects.map((project) => [project.id, project.archived]));
+    const { threads } = await this.#withThreadIndex(name, async () => await ensureThreads(this.#dataDir, name, new Date().toISOString(), true));
     const archived: string[] = [];
-    for (const { id, project } of live) {
+    for (const { id, project } of threadsTheCharacterSees(threads)) {
       const at = dates.get(project ?? "");
-      if (at === undefined || archived.length === live.length - 1) continue;
+      if (at === undefined) continue;
       await this.archiveThread(name, id, { now: () => at, withProject: true });
+      shoreLog.info(`shore: archived ${name}/${id} with its project`);
       archived.push(id);
     }
     return archived;

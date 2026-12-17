@@ -983,6 +983,34 @@ describe("archiving a thread", () => {
     expect(segmentsOf("side")).toEqual([[0, true], [1, true]]);
   });
 
+  test("a thread archived with exclude has its segment written as excluded, so it is never open to a search even when excluding the rest fails", async () => {
+    const data = join(mkdtempSync(testTmp("shore-thread-archive-excluded-")), "data");
+    await createThread(data, "ada", "side", now);
+    writeConversation(conversationOf(data, "ada", "side"), `${JSON.stringify({ msg_id: "m1", role: "user", content: "keep out", images: [], content_blocks: [{ type: "text", text: "keep out" }], timestamp: now })}\n`);
+    const failing = spyOn(HistoryStore.prototype, "setAllExcluded").mockImplementation(() => { throw new Error("the disk is gone"); });
+    try {
+      expect(await outcomeOf(archiveThread(data, "ada", "side", { now: () => now, exclude: true }))).toThrow("the disk is gone");
+    } finally {
+      failing.mockRestore();
+    }
+    const store = HistoryStore.open(join(data, HISTORY_DB_FILE));
+    try {
+      expect(store.entries(archiveKey("ada", "side")).map((entry) => entry.excluded)).toEqual([true]);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a thread put back in its context after being archived with its project leaves no history database open", async () => {
+    const data = join(mkdtempSync(testTmp("shore-thread-back-handles-")), "data");
+    await createThread(data, "ada", "side", now);
+    writeConversation(conversationOf(data, "ada", "side"), `${JSON.stringify({ msg_id: "m1", role: "user", content: "hello", images: [], content_blocks: [{ type: "text", text: "hello" }], timestamp: now })}\n`);
+    await archiveThread(data, "ada", "side", { now: () => now, withProject: true });
+    const before = handlesUnder(data);
+    await unarchiveThread(data, "ada", "side", now);
+    expect([readConversation(conversationOf(data, "ada", "side"))?.includes("hello"), handlesUnder(data)]).toEqual([true, before]);
+  });
+
   test("archiving an empty thread with exclude excludes its prior segments and leaves a thread with none empty", async () => {
     const fresh = join(mkdtempSync(testTmp("shore-thread-archive-empty-fresh-")), "data");
     await createThread(fresh, "ada", "empty", now);

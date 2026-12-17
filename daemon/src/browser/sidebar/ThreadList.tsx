@@ -75,7 +75,7 @@ function Archived({ place }: { place: Place }) {
   </button>;
 }
 
-function ProjectRow({ name, icon, current, ready, items, open, toggle, expanded = false, detail, end, marks, children }: {
+function ProjectRow({ name, icon, current, ready, items, open, toggle, expanded, detail, end, marks, children }: {
   name: string; icon: IconName; current: boolean; ready: boolean; items: readonly MenuItem[]; open?: (() => void) | undefined; toggle?: (() => void) | undefined; expanded?: boolean; detail?: string; end?: string | undefined; marks: ReactNode; children?: ReactNode;
 }) {
   const menu = useRowMenu();
@@ -123,7 +123,7 @@ function OneList({ place }: { place: Place }) {
         {pinned.map((thread) => row(thread))}
       </Group>}
       {recent.length === 0 ? null : <Group name="Recent">{recent.map((thread) => row(thread))}</Group>}
-      {waiting.length + pinned.length + projects.length + recent.length === 0 ? <p className="sidebar-empty">No threads yet.</p> : null}
+      {[waiting, pinned, projects, recent].every((each) => each.length === 0) ? <p className="sidebar-empty">No threads yet.</p> : null}
       <Archived place={place} />
     </nav>
   </>;
@@ -151,20 +151,20 @@ function ProjectBranch({ group, only, place }: { group: ProjectGroup; only: bool
   const onIt = route.view === "project" ? route.id === group.id : route.view === "new" ? route.project === group.id : collapsed && route.view === "chat" && threads.some((thread) => thread.id === looking.shown);
   const unread = threads.reduce((total, thread) => total + shownUnread(thread, looking.open, looking.focused), 0);
   const toggle = only || threads.length === 0 ? undefined : () => collapsedProjects.set(character, group.id, !folded);
-  const marks = <><Working says={doingIn(collapsed ? inside : inside.filter((thread) => !threads.includes(thread)))} />{collapsed ? <Mark unread={unread} waiting={threads.some((thread) => waiting.includes(thread))} /> : null}{pinned ? <Pinned end={!collapsed && threads.length > 0} /> : null}</>;
+  const end = collapsed || threads.length === 0 ? counted(threads.length, "thread") : undefined;
+  const marks = <><Working says={doingIn(collapsed ? inside : inside.filter((thread) => !threads.includes(thread)))} />{collapsed ? <Mark unread={unread} waiting={threads.some((thread) => waiting.includes(thread))} /> : null}{pinned ? <Pinned end={end === undefined} /> : null}</>;
   return <ProjectRow name={name} icon={group.id === NO_PROJECT ? "chat" : "folder"} current={onIt} ready={ready} items={project === undefined ? [] : menu.items(project)} marks={marks}
-    open={project === undefined ? toggle : () => openPage({ view: "project", id: project.id })} toggle={toggle} expanded={!collapsed} end={collapsed || threads.length === 0 ? counted(threads.length, "thread") : undefined}>
-    {collapsed || threads.length === 0 ? null : <div className="project-threads" role="group" aria-label={`${name} threads`}>
+    open={project === undefined ? toggle : () => openPage({ view: "project", id: project.id })} toggle={toggle} expanded={!collapsed} end={end}>
+    {end === undefined ? <div className="project-threads" role="group" aria-label={`${name} threads`}>
       {threads.map((thread) => { const { key, ...rest } = look(thread); return <ThreadRow key={key} {...rest} time={time(thread)} />; })}
-    </div>}
+    </div> : null}
   </ProjectRow>;
 }
 
 function ByProject({ place, newProject }: { place: Place; newProject: () => void }) {
   const { state, character, ready, route, looking, waiting, pinned, openPage } = place;
-  const [filtering, setFiltering] = useState(false);
-  useEffect(() => { if (waiting.length === 0) setFiltering(false); }, [waiting.length]);
-  const only = filtering && waiting.length > 0;
+  const [only, setOnly] = useState(false);
+  if (only && waiting.length === 0) setOnly(false);
   const groups = projectGroups(state.threads, state.projects, pinned, looking);
   const shown = only ? groups.filter((group) => group.threads.some((thread) => waiting.includes(thread))) : groups;
   const live = state.projects.filter((project) => project.archived === undefined);
@@ -172,7 +172,7 @@ function ByProject({ place, newProject }: { place: Place; newProject: () => void
   const onAll = route.view === "projects";
   return <>
     <nav className="sidebar-nav" aria-label="Sections">
-      <NavItem icon="flag" name={only ? "Waiting for you (show all)" : "Waiting for you"} title={waiting.length === 0 ? "Nothing is waiting for you" : only ? "Show every thread" : "Show only the threads waiting for you"} pressed={only} count={waiting.length} disabled={waiting.length === 0} open={() => setFiltering(!only)} />
+      <NavItem icon="flag" name={only ? "Waiting for you (show all)" : "Waiting for you"} title={waiting.length === 0 ? "Nothing is waiting for you" : only ? "Show every thread" : "Show only the threads waiting for you"} pressed={only} count={waiting.length} disabled={waiting.length === 0} open={() => setOnly(!only)} />
       <Activity place={place} />
     </nav>
     <nav className="sidebar-list" aria-label={`${character} threads`}>
