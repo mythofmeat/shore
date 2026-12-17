@@ -69,22 +69,24 @@ test("the palette opens on everything with its first entry picked and small icon
   expect(asked(since, "config_schema")).toEqual([]);
 });
 
-test("Activity and Archived say what is there and open their pages, a project opens its own, and with no character none is offered", async () => {
+test("Projects, Activity and Archived say what is there and open their pages, a project opens its own, and with no character none is offered", async () => {
   const { navigate } = await import("../../src/browser/app/route.ts");
   app.restores.push(() => { navigate({ view: "chat" }); });
   let closed = 0;
   const projects = [{ id: "stories", name: "Stories", files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user" as const, history: [] }, { id: "old", name: "Old", files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user" as const, history: [], archived: "2026-11-02T00:00:00Z" }];
   const view = await palette(await chrome({ projects }), () => { closed += 1; });
   const detail = (label: string) => [...view.host.querySelectorAll("[role=option]")].find((item) => item.querySelector(".palette-label")?.textContent === label)?.querySelector(".palette-detail")?.textContent;
-  expect([detail("Activity"), detail("Archived"), detail("Stories"), detail("Old")]).toEqual(["ada · reminders and wakes", "ada · archived threads and projects", "Project", undefined]);
+  expect([detail("Projects"), detail("Activity"), detail("Archived"), detail("Stories"), detail("Old")]).toEqual(["ada · every project", "ada · reminders and wakes", "ada · archived threads and projects", "Project", undefined]);
   await view.choose("Activity");
   expect([location.hash, closed]).toEqual(["#activity", 1]);
   await view.choose("Archived");
   expect([location.hash, closed]).toEqual(["#archived", 2]);
   await view.choose("Stories");
   expect([location.hash, closed]).toEqual(["#project/stories", 3]);
+  await view.choose("Projects");
+  expect([location.hash, closed]).toEqual(["#projects", 4]);
   await view.rerender(await chrome({ character: null, thread: null, threads: [] }));
-  expect(view.labels().filter((label) => ["Activity", "Archived", "Stories"].includes(label))).toEqual([]);
+  expect(view.labels().filter((label) => ["Projects", "Activity", "Archived", "Stories"].includes(label))).toEqual([]);
 });
 
 test("with nothing typed the threads come first: the one visited before this one, then the rest newest first, each with its unread count, and neither the open one nor the archived", async () => {

@@ -114,6 +114,7 @@ export function Palette({ state, close, act, newProject, newCharacter, openChara
       ...(readOnly ? [] : [dialog("system")]),
     ];
     const pages: Command[] = state.character === null ? [] : [
+      { id: "projects", label: "Projects", detail: `${state.character} · every project`, keywords: "open folders list all", icon: "folder", group: "Pages and projects", run: run(() => navigate({ view: "projects" })) },
       { id: "activity", label: "Activity", detail: `${state.character} · reminders and wakes`, keywords: "open", icon: "activity", group: "Pages and projects", run: run(() => navigate({ view: "activity" })) },
       { id: "archived", label: "Archived", detail: `${state.character} · archived threads and projects`, keywords: "open", icon: "archive", group: "Pages and projects", run: run(() => navigate({ view: "archived" })) },
       { id: "new-project", label: "New project…", keywords: "start create", icon: "plus", group: "Pages and projects", run: run(newProject) },

@@ -232,26 +232,14 @@ test("a new thread needs a character, and opens from the sidebar's drawer, which
   expect([location.hash, narrow.layout()]).toEqual(["#new", ["mobile", "closed", false, false]]);
 });
 
-test("the new project dialog goes when there is no longer a character to make it for", async () => {
-  const view = await shell();
+test("New project beside the sidebar's projects opens its dialog, which goes when there is no longer a character to make it for", async () => {
+  localStorage.setItem("shore.sidebar.by-project", "true");
+  const stories = { id: "stories", name: "Stories", folder: "making", files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user" as const, history: [] };
+  const view = await shell({ projects: [stories] });
   await click(view.host.querySelector("[aria-label='New project']"));
-  expect(view.dialog()).toBe("New project");
+  expect([view.dialog(), [...document.body.querySelectorAll<HTMLInputElement>("dialog input")].map((input) => input.value), document.body.querySelector("dialog datalist option")?.getAttribute("value")], "in no folder, with the ones there are to choose from").toEqual(["New project", ["", ""], "making"]);
   await view.rerender({ character: null, thread: null });
   expect(view.dialog()).toBeUndefined();
-});
-
-test("a folder's New project here… opens the new project dialog with the folder filled in, and the plain New project with none", async () => {
-  const { openFolders } = app.state();
-  app.restores.push(() => { openFolders.set("ada", "rp", false); });
-  const project = { id: "saltmarsh", name: "Saltmarsh", folder: "rp", files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user" as const, history: [] };
-  const view = await shell({ projects: [project] });
-  const folderBox = () => [...document.body.querySelectorAll<HTMLInputElement>("dialog input")][1];
-  await click(view.host.querySelector("[aria-label='Options for folder rp']"));
-  await click([...document.body.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].find((item) => item.textContent === "New project here…"));
-  expect([view.dialog(), folderBox()?.value, [...document.body.querySelectorAll("dialog datalist option")].map((option) => option.getAttribute("value"))]).toEqual(["New project", "rp", ["rp"]]);
-  await click([...document.body.querySelectorAll<HTMLButtonElement>("dialog button")].find((each) => each.textContent === "Cancel"));
-  await click(view.host.querySelector("[aria-label='New project']"));
-  expect([view.dialog(), folderBox()?.value]).toEqual(["New project", ""]);
 });
 
 test("the help key is a key typed into a box while typing, and other keys are left to the page", async () => {
@@ -315,18 +303,22 @@ test("Alt and the arrows open the thread above or below, from the one opening, o
   expect(switched(since)).toEqual([]);
 });
 
-test("Alt and the arrows follow the sidebar when its threads aren't grouped by project", async () => {
-  app.restores.push(() => { localStorage.removeItem("shore.projects.group"); });
-  const project = { id: "stories", name: "Stories", files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user" as const, history: [] };
-  await shell({ threads: [HOME, SIDE, { ...NOTES, project: "stories", last_active: "2026-11-01T12:00:00Z" }], projects: [project] });
-  const up = async () => {
+test("Alt and the arrows follow the sidebar's order, as one list or by project", async () => {
+  const stories = { id: "stories", name: "Stories", files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user" as const, history: [] };
+  const tales = { ...stories, id: "tales", name: "Tales" };
+  const { pinnedProjects } = app.state();
+  app.restores.push(() => { pinnedProjects.set("ada", "stories", false); });
+  await shell({ threads: [HOME, SIDE, { ...NOTES, project: "stories", last_active: "2026-11-01T12:00:00Z" }, { ...NOTES, id: "oldest", project: "tales", last_active: "2026-10-01T12:00:00Z" }], projects: [stories, tales] });
+  const beside = async () => {
     const since = app.socket().sent.length;
-    await press("ArrowUp", { altKey: true });
-    return switched(since);
+    for (const key of ["ArrowUp", "ArrowDown"]) await press(key, { altKey: true });
+    return switched(since).map((args) => (args as { name: string }).name);
   };
-  expect(await up(), "the project's thread is above the rest").toEqual([{ name: "side", resync: true }]);
-  localStorage.setItem("shore.projects.group", "false");
-  expect(await up(), "and then among them by its last message").toEqual([{ name: "notes", resync: true }]);
+  expect(await beside(), "side, notes, story, oldest").toEqual(["notes", "oldest"]);
+  localStorage.setItem("shore.sidebar.by-project", "true");
+  expect(await beside(), "side and story in no project, then notes, then oldest").toEqual(["side", "notes"]);
+  await acting(() => { pinnedProjects.set("ada", "stories", true); });
+  expect(await beside(), "notes, then side and story, then oldest").toEqual(["side", "oldest"]);
 });
 
 test("Alt, Shift and Down open the next thread with unread messages, or say there is none", async () => {
@@ -528,12 +520,14 @@ test("the tab title names the thread and character, the new-thread page, Activit
   await acting(() => { navigate({ view: "archived" }); });
   expect([document.title, location.hash, view.host.querySelector(".pg-title")?.textContent]).toEqual(["Archived · ada", "#archived", "Archived"]);
   await view.rerender({ projects: [{ id: "stories", name: "Stories", files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user", history: [] }] });
+  await acting(() => { navigate({ view: "projects" }); });
+  expect([document.title, location.hash, view.host.querySelector(".pg-title")?.textContent]).toEqual(["Projects · ada", "#projects", "Projects"]);
   await acting(() => { navigate({ view: "project", id: "stories" }); });
   expect([document.title, location.hash, view.host.querySelector(".pg-title")?.textContent]).toEqual(["Stories · ada", "#project/stories", "Stories"]);
   await acting(() => { navigate({ view: "project", id: "nowhere" }); });
   expect(document.title, "a project not in the list goes by Project").toBe("Project · ada");
   await acting(() => { navigate({ view: "new", project: "stories" }); });
-  expect([document.title, location.hash, view.host.querySelector(".empty-title")?.textContent, view.host.querySelector(".project-chip")?.textContent]).toEqual(["New thread in Stories · ada", "#new/stories", "New thread in Stories", "Stories"]);
+  expect([document.title, location.hash, view.host.querySelector(".empty-title")?.textContent, view.host.querySelector(".project-chip-name")?.textContent]).toEqual(["New thread in Stories · ada", "#new/stories", "New thread in Stories", "Stories"]);
   await acting(() => { navigate({ view: "new", project: "nowhere" }); });
   expect(document.title).toBe("New thread in nowhere · ada");
   await acting(() => { navigate({ view: "new" }); });

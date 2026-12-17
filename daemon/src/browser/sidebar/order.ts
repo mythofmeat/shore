@@ -1,9 +1,10 @@
 import type { ProjectView, RunningWork, ThreadView } from "../../protocol/operations.ts";
 
-export interface ThreadGroup { name: string; threads: ThreadView[] }
-export interface ProjectRow { project: ProjectView; threads: ThreadView[] }
-export interface ProjectFolder { name: string; rows: ProjectRow[] }
-export interface ThreadSections { pinned: ThreadView[]; folders: ProjectFolder[]; projects: ProjectRow[]; groups: ThreadGroup[]; archived: number }
+export const NO_PROJECT = "";
+
+export interface Looking { open: string | null; shown: string | null; focused: boolean }
+export interface OneList { waiting: ThreadView[]; pinned: ThreadView[]; recent: ThreadView[] }
+export interface ProjectGroup { id: string; project: ProjectView | undefined; threads: ThreadView[] }
 
 export function threadLabel(thread: Pick<ThreadView, "id" | "label" | "auto_label">): string {
   if (thread.label !== undefined && thread.label !== "") return thread.label;
@@ -51,12 +52,8 @@ function live(thread: ThreadView): boolean {
   return thread.archived === undefined;
 }
 
-function heard(thread: ThreadView, open: string | null): boolean {
-  return thread.quiet !== true || thread.id === open;
-}
-
-function loose(thread: ThreadView, open: string | null): boolean {
-  return live(thread) && thread.pinned === undefined && thread.project === undefined && heard(thread, open);
+function heard(thread: ThreadView, shown: string | null): boolean {
+  return thread.quiet !== true || thread.pinned !== undefined || thread.id === shown;
 }
 
 export type Doing = "replying" | "compacting";
@@ -80,39 +77,50 @@ export function waitingOf(threads: readonly ThreadView[], open: string | null, f
   return threads.filter((thread) => live(thread) && thread.quiet !== true && (thread.waiting === true || shownUnread(thread, open, focused) > 0)).sort(newestFirst);
 }
 
-function dayStart(now: number, back: number): number {
-  const day = new Date(now);
-  day.setHours(0, 0, 0, 0);
-  day.setDate(day.getDate() - back);
-  return day.getTime();
-}
-
-export function byDate(threads: readonly ThreadView[], now: number): ThreadGroup[] {
-  const edges = [dayStart(now, 0), dayStart(now, 7), dayStart(now, 30)];
-  const groups: ThreadGroup[] = [{ name: "Today", threads: [] }, { name: "Previous 7 days", threads: [] }, { name: "Previous 30 days", threads: [] }, { name: "Older", threads: [] }];
-  for (const thread of threads) {
-    const at = Date.parse(recency(thread));
-    const index = edges.findIndex((edge) => at >= edge);
-    groups[index === -1 ? edges.length : index]?.threads.push(thread);
-  }
-  return groups.filter((group) => group.threads.length > 0);
-}
-
 export function pinnedOf(threads: readonly ThreadView[]): ThreadView[] {
   return threads.filter((thread) => live(thread) && thread.pinned !== undefined).sort((a, b) => (a.pinned ?? "").localeCompare(b.pinned ?? ""));
 }
 
-export function projectThreads(threads: readonly ThreadView[], project: string): ThreadView[] {
-  return threads.filter((thread) => live(thread) && thread.project === project).sort(newestFirst);
+function inSidebar(threads: readonly ThreadView[], shown: string | null): ThreadView[] {
+  return threads.filter((thread) => live(thread) && heard(thread, shown)).sort(newestFirst);
 }
 
-export function projectRows(projects: readonly ProjectView[], threads: readonly ThreadView[], open: string | null): ProjectRow[] {
-  const shown = threads.filter((thread) => heard(thread, open));
-  return projects.filter((project) => project.archived === undefined).map((project) => ({ project, threads: projectThreads(shown, project.id) }));
+export function oneList(threads: readonly ThreadView[], looking: Looking): OneList {
+  const waiting = waitingOf(threads, looking.open, looking.focused);
+  const rest = inSidebar(threads, looking.shown).filter((thread) => !waiting.includes(thread));
+  return { waiting, pinned: pinnedOf(rest), recent: rest.filter((thread) => thread.pinned === undefined) };
+}
+
+export function projectGroups(threads: readonly ThreadView[], projects: readonly ProjectView[], pinned: readonly string[], looking: Looking): ProjectGroup[] {
+  const waiting = waitingOf(threads, looking.open, looking.focused);
+  const groups = new Map<string, ProjectGroup>();
+  const groupOf = (id: string): ProjectGroup => {
+    const group = groups.get(id) ?? { id, project: projects.find((project) => project.id === id), threads: [] };
+    groups.set(id, group);
+    return group;
+  };
+  for (const thread of inSidebar(threads, looking.shown)) groupOf(thread.project ?? NO_PROJECT).threads.push(thread);
+  for (const project of projects) if (project.archived === undefined && pinned.includes(project.id)) groupOf(project.id);
+  const rank = (group: ProjectGroup) => group.threads.some((thread) => waiting.includes(thread)) ? 0 : pinned.includes(group.id) ? 1 : 2;
+  const latest = ({ threads: [first] }: ProjectGroup) => first === undefined ? "" : recency(first);
+  return [...groups.values()].sort((a, b) => rank(a) - rank(b) || latest(b).localeCompare(latest(a)));
+}
+
+export function groupName(group: ProjectGroup): string {
+  return group.project?.name ?? (group.id === NO_PROJECT ? "No project" : group.id);
+}
+
+export function threadsInProject(threads: readonly ThreadView[], project: Pick<ProjectView, "id" | "archived">): { heard: ThreadView[]; quiet: ThreadView[] } {
+  const inside = threads.filter((thread) => thread.project === project.id && (live(thread) || project.archived !== undefined)).sort(newestFirst);
+  return { heard: inside.filter((thread) => thread.quiet !== true), quiet: inside.filter((thread) => thread.quiet === true) };
 }
 
 function byName(a: string, b: string): number {
   return a.localeCompare(b, undefined, { sensitivity: "base" });
+}
+
+export function liveProjects(projects: readonly ProjectView[]): ProjectView[] {
+  return projects.filter((project) => project.archived === undefined).sort((a, b) => byName(a.name, b.name));
 }
 
 export function folderNames(projects: readonly ProjectView[]): string[] {
@@ -121,66 +129,20 @@ export function folderNames(projects: readonly ProjectView[]): string[] {
   return [...names.values()].sort(byName);
 }
 
-export function projectFolders(rows: readonly ProjectRow[]): { folders: ProjectFolder[]; unfiled: ProjectRow[] } {
-  const folders = new Map<string, ProjectFolder>();
-  const unfiled: ProjectRow[] = [];
-  for (const row of rows) {
-    const name = row.project.folder;
-    if (name === undefined) { unfiled.push(row); continue; }
-    const folder = folders.get(name.toLowerCase()) ?? { name, rows: [] };
-    folder.rows.push(row);
-    folders.set(name.toLowerCase(), folder);
-  }
-  return { folders: [...folders.values()].sort((a, b) => byName(a.name, b.name)), unfiled };
-}
-
-export function looseOf(threads: readonly ThreadView[], open: string | null): ThreadView[] {
-  return threads.filter((thread) => loose(thread, open)).sort(newestFirst);
-}
-
 export function archivedOf(threads: readonly ThreadView[]): ThreadView[] {
   return threads.filter((thread) => thread.archived !== undefined).sort((a, b) => (b.archived ?? "").localeCompare(a.archived ?? ""));
 }
 
-function unshelved(threads: readonly ThreadView[], projects: readonly ProjectView[]): ThreadView[] {
-  const shelved = new Set(projects.filter((project) => project.archived !== undefined).map((project) => project.id));
-  return threads.filter((thread) => thread.project === undefined || !shelved.has(thread.project));
+export function archivedAlone(threads: readonly ThreadView[], projects: readonly ProjectView[]): ThreadView[] {
+  return archivedOf(threads).filter((thread) => projects.find((project) => project.id === thread.project)?.archived === undefined);
 }
 
-function listed(threads: readonly ThreadView[], projects: readonly ProjectView[], open: string | null, grouped: boolean): { rows: ProjectRow[]; rest: ThreadView[] } {
-  if (grouped) return { rows: projectRows(projects, threads, open), rest: looseOf(threads, open) };
-  return { rows: [], rest: unshelved(threads, projects).filter((thread) => live(thread) && thread.pinned === undefined && heard(thread, open)).sort(newestFirst) };
+export function threadsOnScreen(threads: readonly ThreadView[], projects: readonly ProjectView[], pinned: readonly string[], looking: Looking, grouped: boolean): ThreadView[] {
+  if (grouped) return projectGroups(threads, projects, pinned, looking).flatMap((group) => group.threads);
+  const list = oneList(threads, looking);
+  return [...list.waiting, ...list.pinned, ...list.recent];
 }
 
-export function threadSections(threads: readonly ThreadView[], projects: readonly ProjectView[], open: string | null, now: number, grouped = true): ThreadSections {
-  const { rows, rest } = listed(threads, projects, open, grouped);
-  const { folders, unfiled } = projectFolders(rows);
-  return {
-    pinned: pinnedOf(threads),
-    folders,
-    projects: unfiled,
-    groups: byDate(rest, now),
-    archived: archivedOf(threads).length + projects.filter((project) => project.archived !== undefined).length,
-  };
-}
-
-export function threadsOnScreen(threads: readonly ThreadView[], open: string | null, now: number, projects: readonly ProjectView[] = [], grouped = true): ThreadView[] {
-  const { rows, rest } = listed(threads, projects, open, grouped);
-  const { folders, unfiled } = projectFolders(rows);
-  const inProjects = [...folders.flatMap((folder) => folder.rows), ...unfiled].flatMap((row) => row.threads);
-  const pinned = pinnedOf(threads);
-  const seen = new Set<string>();
-  const combined: ThreadView[] = [];
-  for (const thread of [...inProjects, ...pinned, ...byDate(rest, now).flatMap((group) => group.threads)]) {
-    if (seen.has(thread.id)) continue;
-    seen.add(thread.id);
-    combined.push(thread);
-  }
-  return combined;
-}
-
-export function sortThreads(threads: readonly ThreadView[]): ThreadView[] {
-  const shown = threadsOnScreen(threads, null, Date.now());
-  const ids = new Set(shown.map((thread) => thread.id));
-  return [...shown, ...threads.filter((thread) => live(thread) && !ids.has(thread.id)).sort(newestFirst), ...archivedOf(threads)];
+export function everyThread(threads: readonly ThreadView[], first: readonly ThreadView[]): ThreadView[] {
+  return [...first, ...threads.filter((thread) => live(thread) && !first.includes(thread)).sort(newestFirst), ...archivedOf(threads)];
 }

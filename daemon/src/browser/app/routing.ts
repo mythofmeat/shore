@@ -11,7 +11,7 @@ export const SETTINGS_PAGES = [
   { id: "diagnostics", label: "Diagnostics", group: "Advanced" },
 ] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]["id"];
-export type Route = { view: "chat" } | { view: "new"; project?: string } | { view: "activity" } | { view: "archived" } | { view: "project"; id: string } | { view: "settings"; page: SettingsPage };
+export type Route = { view: "chat" } | { view: "new"; project?: string } | { view: "activity" } | { view: "archived" } | { view: "projects"; folder?: string } | { view: "project"; id: string } | { view: "settings"; page: SettingsPage };
 
 function decoded(raw: string): string {
   try {
@@ -27,6 +27,7 @@ export function routeHash(route: Route): string {
     case "new": return route.project === undefined ? "#new" : `#new/${encodeURIComponent(route.project)}`;
     case "activity": return "#activity";
     case "archived": return "#archived";
+    case "projects": return route.folder === undefined ? "#projects" : `#projects/${encodeURIComponent(route.folder)}`;
     case "project": return `#project/${encodeURIComponent(route.id)}`;
     case "settings": return `#settings/${route.page}`;
   }
@@ -36,8 +37,11 @@ export function parseRoute(hash: string): Route {
   if (hash === "#new") return { view: "new" };
   if (hash === "#activity") return { view: "activity" };
   if (hash === "#archived") return { view: "archived" };
-  const named = /^#(new|project)\/(.+)$/.exec(hash);
-  if (named !== null) return named[1] === "new" ? { view: "new", project: decoded(named[2] ?? "") } : { view: "project", id: decoded(named[2] ?? "") };
+  if (hash === "#projects") return { view: "projects" };
+  const [, view, raw = ""] = /^#(new|projects|project)\/(.+)$/.exec(hash) ?? [];
+  if (view === "new") return { view, project: decoded(raw) };
+  if (view === "projects") return { view, folder: decoded(raw) };
+  if (view === "project") return { view, id: decoded(raw) };
   const match = /^#settings(?:\/([a-z]+))?$/.exec(hash);
   if (match === null) return { view: "chat" };
   const page = SETTINGS_PAGES.find((item) => item.id === match[1])?.id ?? "models";

@@ -5,6 +5,7 @@ import { replaceRoute } from "../app/route.ts";
 import { parseRoute } from "../app/routing.ts";
 import { workspace } from "../app/state.ts";
 import { threadPath } from "../app/thread_url.ts";
+import { restoredDraft } from "../request_forms.ts";
 import { threadIdFromText } from "../../util/thread_names.ts";
 
 const firstMessages = new Set<string>();
@@ -33,6 +34,19 @@ export function useNewThreadChoice(character: string): NewThreadChoice {
 
 export function newThreadDraft(character: string, project?: string): string {
   return project === undefined ? JSON.stringify([character, null, "new"]) : JSON.stringify([character, null, "new", project]);
+}
+
+export async function chooseProject(character: string, from: string | undefined, to: string | undefined): Promise<void> {
+  if (from === to) return;
+  const here = browserDraft(newThreadDraft(character, from));
+  const there = browserDraft(newThreadDraft(character, to));
+  const [typed, kept] = await Promise.all([here.load(), there.load()]);
+  const moving = typed.text !== "" || typed.images.length > 0;
+  const saved = moving ? there.save(restoredDraft(typed, kept).content) : undefined;
+  replaceRoute(to === undefined ? { view: "new" } : { view: "new", project: to });
+  if (saved === undefined) return;
+  await saved;
+  await here.save({ text: "", images: [] });
 }
 
 export function takeFirstMessage(conversation: string): boolean {

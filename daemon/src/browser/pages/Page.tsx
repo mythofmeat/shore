@@ -4,6 +4,7 @@ import { ConnectionBanner, HaltBanner } from "../app/banner.tsx";
 import { navigate, type Route } from "../app/route.ts";
 import { threadPath } from "../app/thread_url.ts";
 import { perform, workspace } from "../app/state.ts";
+import { rowTime } from "../sidebar/row_time.ts";
 import { Avatar } from "../ui/avatar.tsx";
 import { IconButton } from "../ui/controls.tsx";
 import { Icon, type IconName } from "../ui/icons.tsx";
@@ -25,6 +26,11 @@ export function shortDay(at: string, now: number): string {
 export function dayAndTime(at: string): { day: string; time: string } {
   const time = Date.parse(at);
   return { day: weekday.format(time), time: clock.format(time) };
+}
+
+export function ago(at: string, now: number): string {
+  const { text } = rowTime(at, now);
+  return text === "now" ? "just now" : /^\d+[mhdw]$/.test(text) ? `${text} ago` : `on ${shortDay(at, now)}`;
 }
 
 export function openThreadNamed(thread: string): void {
@@ -60,7 +66,7 @@ export function Page({ frame, label, crumbs, actions, children }: { frame: Frame
           <span className="topbar-name">{state.character}</span>
           {crumbs.map((crumb, index) => {
             const route = crumb.route;
-            return <Fragment key={crumb.label}><span className="topbar-separator">/</span>
+            return <Fragment key={index}><span className="topbar-separator">/</span>
               {index === crumbs.length - 1 || route === undefined ? <span className="topbar-thread">{crumb.label}</span> : <button type="button" className="topbar-crumb" onClick={() => navigate(route)}>{crumb.label}</button>}
             </Fragment>;
           })}

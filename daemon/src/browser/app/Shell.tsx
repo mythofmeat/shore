@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { Sidebar } from "../sidebar/Sidebar.tsx";
-import { folderNames, sortThreads, threadLabel, threadsOnScreen, unreadEverywhere } from "../sidebar/order.ts";
+import { everyThread, folderNames, threadLabel, threadsOnScreen, unreadEverywhere } from "../sidebar/order.ts";
 import { Chat } from "../chat/Chat.tsx";
 import { PurgeDialogs } from "../chat/purge.tsx";
 import { Settings } from "../settings/Settings.tsx";
 import { ActivityPage } from "../pages/ActivityPage.tsx";
 import { ArchivedPage } from "../pages/ArchivedPage.tsx";
 import { ProjectDialog, ProjectPage } from "../pages/ProjectPage.tsx";
+import { ProjectsPage } from "../pages/ProjectsPage.tsx";
 import { CharacterPicker } from "../sidebar/CharacterPicker.tsx";
 import { NewCharacterDialog } from "../sidebar/dialogs.tsx";
 import { Toasts, toasts } from "../ui/toast.tsx";
@@ -19,12 +20,13 @@ import { Palette } from "./Palette.tsx";
 import { navigate, openSettings, useRoute, type Route } from "./route.ts";
 import { adjacent, currentBindings, globalAction, nextUnread, type GlobalAction } from "./shortcuts.ts";
 import { useThreadUrl } from "./thread_url.ts";
-import { groupsByProject, perform, workspace } from "./state.ts";
+import { groupsByProject, perform, pinnedProjects, workspace } from "./state.ts";
 
 export function pageTitle(route: Route, state: Pick<ChromeSnapshot, "projects">, place: string): string {
   switch (route.view) {
     case "activity": return "Activity";
     case "archived": return "Archived";
+    case "projects": return "Projects";
     case "project": return state.projects.find((project) => project.id === route.id)?.name ?? "Project";
     case "new": return route.project === undefined ? "New thread" : `New thread in ${state.projects.find((project) => project.id === route.project)?.name ?? route.project}`;
     case "chat": case "settings": return place;
@@ -40,9 +42,9 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
   const [drawer, setDrawer] = useState(false);
   const [dialog, setDialog] = useState<"character" | "characters" | "project" | "palette" | null>(null);
   const [threadDialog, setThreadDialog] = useState<ThreadDialogRequest | null>(null);
-  const [projectFolder, setProjectFolder] = useState<string | undefined>(undefined);
-  const newProject = (folder?: string) => { setProjectFolder(folder); setDialog("project"); };
-  const unread = unreadEverywhere(state, useWindowFocused());
+  const newProject = () => setDialog("project");
+  const focused = useWindowFocused();
+  const unread = unreadEverywhere(state, focused);
   useEffect(() => {
     const open = (event: Event) => { setThreadDialog((event as CustomEvent<ThreadDialogRequest>).detail); };
     addEventListener(THREAD_DIALOG_EVENT, open);
@@ -68,6 +70,8 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
   const toggle = () => { if (mobile) setDrawer(!drawer); else setExpanded(!expanded); };
   const frame = { state, sidebarOpen: open, toggleSidebar: toggle, mobile };
   const newThread = () => { setDrawer(false); navigate({ view: "new" }); };
+  const headedFor = state.opening?.thread ?? state.thread;
+  const onScreen = () => threadsOnScreen(state.threads, state.projects, pinnedProjects.of(state.character ?? ""), { open: state.thread, shown: headedFor, focused }, groupsByProject());
   const act = (action: GlobalAction) => {
     switch (action) {
       case "palette": setDialog("palette"); break;
@@ -77,14 +81,12 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
       case "settings": openSettings(state.character !== null); break;
       case "help": navigate({ view: "settings", page: "keyboard" }); break;
       case "previous-thread": case "next-thread": {
-        const from = state.opening?.thread ?? state.thread;
-        const ids = threadsOnScreen(state.threads, from, Date.now(), state.projects, groupsByProject()).map((thread) => thread.id);
-        const next = adjacent(ids, from ?? undefined, action === "next-thread" ? 1 : -1);
-        if (next !== undefined && next !== from && state.status === "ready") perform(() => workspace.openThread(next));
+        const next = adjacent(onScreen().map((thread) => thread.id), headedFor ?? undefined, action === "next-thread" ? 1 : -1);
+        if (next !== undefined && next !== headedFor && state.status === "ready") perform(() => workspace.openThread(next));
         break;
       }
       case "next-unread-thread": {
-        const next = nextUnread(sortThreads(state.threads), state.opening?.thread ?? state.thread);
+        const next = nextUnread(everyThread(state.threads, onScreen()), headedFor);
         if (next === undefined) toasts.show("No unread messages in other threads");
         else if (state.status === "ready") perform(() => workspace.openThread(next));
         break;
@@ -112,13 +114,14 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
       {route.view === "settings" ? <Settings state={state} page={route.page} sidebarOpen={open} toggleSidebar={toggle} />
         : route.view === "activity" ? <ActivityPage frame={frame} />
         : route.view === "archived" ? <ArchivedPage frame={frame} />
+        : route.view === "projects" ? <ProjectsPage frame={frame} folder={route.folder} />
         : route.view === "project" ? <ProjectPage frame={frame} id={route.id} />
         : <Chat state={state} sidebarOpen={open} toggleSidebar={toggle} mobile={mobile} fresh={route.view === "new"} project={route.view === "new" ? route.project : undefined} newCharacter={() => setDialog("character")} />}
     </div>
     {dialog === "character" ? <NewCharacterDialog close={() => setDialog(null)} /> : null}
     {dialog === "characters" ? <CharacterPicker state={state} close={() => setDialog(null)} /> : null}
-    {dialog === "project" && state.character !== null ? <ProjectDialog state={state} folder={projectFolder} folders={folderNames(state.projects)} close={() => setDialog(null)} /> : null}
-    {dialog === "palette" ? <Palette state={state} close={() => setDialog(null)} act={act} newProject={() => newProject()} newCharacter={() => setDialog("character")} openCharacters={() => setDialog("characters")} /> : null}
+    {dialog === "project" && state.character !== null ? <ProjectDialog state={state} folders={folderNames(state.projects)} close={() => setDialog(null)} /> : null}
+    {dialog === "palette" ? <Palette state={state} close={() => setDialog(null)} act={act} newProject={newProject} newCharacter={() => setDialog("character")} openCharacters={() => setDialog("characters")} /> : null}
     {threadDialog === null ? null : <ThreadDialogs state={state} request={threadDialog} close={() => setThreadDialog(null)} />}
     <PurgeDialogs />
     <Toasts />

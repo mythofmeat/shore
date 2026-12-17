@@ -170,6 +170,19 @@ describe("thread actions", () => {
     expect(toasts()).toEqual([["unarchive failed", "error"]]);
   });
 
+  test("unarchiving a thread says so when it brings an archived project back with it", async () => {
+    const { actions, state, toasts } = await load();
+    const projects = [{ id: "stories", name: "Stories", files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user" as const, history: [], archived: "2026-11-27T10:00:00Z" }, { id: "tales", name: "Tales", files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user" as const, history: [] }];
+    state.workspace.noteProjects(projects);
+    restores.push(() => { state.workspace.noteProjects([]); });
+    answer = (request) => request["name"] === "unarchive_thread" ? { ...LISTING, threads } : catalogue(request);
+    const gone = { ...side, archived: "2026-11-27T10:00:00Z" };
+    for (const project of ["tales", "nowhere", undefined]) await actions.unarchiveThread({ ...gone, ...(project === undefined ? {} : { project }) });
+    expect(toasts()).toEqual([]);
+    await actions.unarchiveThread({ ...gone, label: "The lamp", project: "stories" });
+    expect(toasts()).toEqual([["Unarchived “The lamp” and its project, Stories", "info"]]);
+  });
+
   test("unarchiving the open thread follows it when it gets its old name back, and leaves it be when it keeps its dated name or isn't open", async () => {
     const { actions, state } = await load();
     const opened: string[] = [];

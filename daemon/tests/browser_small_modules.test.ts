@@ -179,15 +179,16 @@ describe("small pieces of the page", () => {
     expect(fieldLabel("__")).toBe("__");
   });
 
-  test("the address fragment picks the new-thread page, for a project or not, Activity, Archived, a project by its id, or the settings page, defaulting to models, and anything else is the chat", () => {
+  test("the address fragment picks the new-thread page, for a project or not, Activity, Archived, every project or a folder of them, a project by its id, or the settings page, defaulting to models, and anything else is the chat", () => {
     expect(parseRoute("")).toEqual({ view: "chat" });
     expect(parseRoute("#chat")).toEqual({ view: "chat" });
     expect([parseRoute("#new"), parseRoute("#activity"), parseRoute("#archived"), parseRoute("#scheduled"), parseRoute("#wakes")]).toEqual([{ view: "new" }, { view: "activity" }, { view: "archived" }, { view: "chat" }, { view: "chat" }]);
-    expect([parseRoute("#project/stories"), parseRoute("#project/book%20club%2F2"), parseRoute("#project/"), parseRoute("#project/50%"), parseRoute("x#project/stories"), parseRoute("#new/stories"), parseRoute("#new/")]).toEqual([
+    expect([parseRoute("#project/stories"), parseRoute("#project/book%20club%2F2"), parseRoute("#project/"), parseRoute("#project/50%"), parseRoute("x#project/stories"), parseRoute("#new/stories"), parseRoute("#new/"), parseRoute("#projects"), parseRoute("#projects/book%20club%2F2"), parseRoute("#projects/"), parseRoute("#projectsx")]).toEqual([
       { view: "project", id: "stories" }, { view: "project", id: "book club/2" }, { view: "chat" }, { view: "project", id: "50%" }, { view: "chat" }, { view: "new", project: "stories" }, { view: "chat" },
+      { view: "projects" }, { view: "projects", folder: "book club/2" }, { view: "chat" }, { view: "chat" },
     ]);
-    const routes = [{ view: "chat" }, { view: "new" }, { view: "new", project: "book club/2" }, { view: "activity" }, { view: "archived" }, { view: "project", id: "book club/2" }, { view: "settings", page: "usage" }] as const;
-    expect(routes.map((route) => routeHash(route))).toEqual(["", "#new", "#new/book%20club%2F2", "#activity", "#archived", "#project/book%20club%2F2", "#settings/usage"]);
+    const routes = [{ view: "chat" }, { view: "new" }, { view: "new", project: "book club/2" }, { view: "activity" }, { view: "archived" }, { view: "projects" }, { view: "projects", folder: "book club/2" }, { view: "project", id: "book club/2" }, { view: "settings", page: "usage" }] as const;
+    expect(routes.map((route) => routeHash(route))).toEqual(["", "#new", "#new/book%20club%2F2", "#activity", "#archived", "#projects", "#projects/book%20club%2F2", "#project/book%20club%2F2", "#settings/usage"]);
     expect(routes.map((route) => parseRoute(routeHash(route)))).toEqual([...routes]);
     expect(parseRoute("#settings")).toEqual({ view: "settings", page: "models" });
     expect(parseRoute("#settings/usage")).toEqual({ view: "settings", page: "usage" });

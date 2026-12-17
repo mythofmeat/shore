@@ -3,6 +3,7 @@ import type { Message } from "../../protocol/types.ts";
 import { workspaceNote } from "./workspace_note.ts";
 import { toasts } from "../ui/toast.tsx";
 import { conversation, errorText, streamReplies, workspace } from "../app/state.ts";
+import { threadLabel } from "../sidebar/order.ts";
 import { swipeState } from "./transcript.ts";
 
 export async function swipe(message: Message, direction: "prev" | "next", last: boolean): Promise<void> {
@@ -33,10 +34,12 @@ export async function moveThread(thread: Pick<ThreadView, "id">, project: string
   workspace.applyThreadListing(await workspace.actions.run("thread_project", { name: thread.id, project }));
 }
 
-export async function unarchiveThread(thread: Pick<ThreadView, "id" | "archived_name">): Promise<void> {
+export async function unarchiveThread(thread: ThreadView): Promise<void> {
+  const project = workspace.getSnapshot().projects.find((each) => each.id === thread.project);
   try {
     const listing = await workspace.actions.run("unarchive_thread", { name: thread.id });
     workspace.applyThreadListing(listing);
+    if (project?.archived !== undefined) toasts.show(`Unarchived “${threadLabel(thread)}” and its project, ${project.name}`);
     const name = thread.archived_name;
     const open = workspace.getSnapshot().thread === thread.id;
     if (name !== undefined && open && !listing.threads.some((each) => each.id === thread.id)) await workspace.openThread(name);

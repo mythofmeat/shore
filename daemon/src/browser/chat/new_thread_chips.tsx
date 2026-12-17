@@ -3,9 +3,10 @@ import type { ChromeSnapshot } from "../workspace.ts";
 import { useOperation } from "../settings/shared.tsx";
 import { Menu, type MenuItem } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
-import { navigate } from "../app/route.ts";
+import { perform } from "../app/state.ts";
+import { liveProjects } from "../sidebar/order.ts";
 import { ModelPicker, shortModel, useModelListing } from "./models.tsx";
-import { newThreadChoices, useNewThreadChoice, type NewThreadChoice } from "./new_thread.ts";
+import { chooseProject, newThreadChoices, useNewThreadChoice, type NewThreadChoice } from "./new_thread.ts";
 
 const EFFORT = "reasoning_effort";
 
@@ -25,21 +26,23 @@ function NewThreadEffort({ state, character, model, choice }: { state: ChromeSna
     trigger={<><span className="effort-name">Effort</span>{" "}<span>{current ?? "default"}</span><Icon name="chevronUp" size={14} /></>} />;
 }
 
-function ProjectChip({ state, project }: { state: ChromeSnapshot; project: string }) {
-  const name = state.projects.find((each) => each.id === project)?.name ?? project;
-  return <span className="project-chip" title={`New thread will be created in ${name}`}>
-    <Icon name="folder" size={14} /><span>{name}</span>
-    <button type="button" className="project-chip-remove" aria-label={`Remove from ${name}`} onClick={() => navigate({ view: "new" })}><Icon name="close" size={12} /></button>
-  </span>;
+function ProjectChip({ state, character, project, sending }: { state: ChromeSnapshot; character: string; project: string | undefined; sending: boolean }) {
+  const projects = liveProjects(state.projects);
+  if (project === undefined && projects.length === 0) return null;
+  const name = project === undefined ? "No project" : state.projects.find((each) => each.id === project)?.name ?? project;
+  const item = (label: string, id: string | undefined): MenuItem => ({ label, current: id === project, disabled: sending, onSelect: () => perform(() => chooseProject(character, project, id)) });
+  return <Menu label="Project" items={[item("No project", undefined), "separator", ...projects.map((each) => item(each.name, each.id))]} align="start" placement="above" triggerClassName={`project-chip ${project === undefined ? "" : "on"}`}
+    triggerLabel={`Project: ${name}. Choose a project`}
+    trigger={<><Icon name="folder" size={14} /><span className="project-chip-name">{name}</span><Icon name="chevronUp" size={14} /></>} />;
 }
 
-export function NewThreadChips({ state, character, project }: { state: ChromeSnapshot; character: string; project?: string | undefined }) {
+export function NewThreadChips({ state, character, project, sending }: { state: ChromeSnapshot; character: string; project?: string | undefined; sending: boolean }) {
   const choice = useNewThreadChoice(character);
   const { listing } = useModelListing(state);
   const [picking, setPicking] = useState(false);
   const model = choice.model ?? listing?.character_default;
   return <>
-    {project === undefined ? null : <ProjectChip state={state} project={project} />}
+    <ProjectChip state={state} character={character} project={project} sending={sending} />
     <button type="button" className="model-chip" aria-label={`Chat model: ${model ?? "unknown"}. Choose a model`} title="Choose a model" disabled={state.status !== "ready"} onClick={() => setPicking(true)}>
       <span className="mono">{model === undefined ? "…" : shortModel(model)}</span><Icon name="chevronUp" size={14} />
     </button>

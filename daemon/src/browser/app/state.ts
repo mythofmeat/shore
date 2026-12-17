@@ -49,12 +49,12 @@ export const ENTER_SENDS_KEY = "shore.enter-sends";
 export const VIM_MODE_KEY = "shore.vim-mode";
 export const SIDEBAR_KEY = "shore.sidebar";
 const PINNED_CHARACTERS_KEY = "shore.characters.pinned";
-const OPEN_FOLDERS_KEY = "shore.projects.open-folders";
+const PINNED_PROJECTS_KEY = "shore.projects.pinned";
 const COLLAPSED_PROJECTS_KEY = "shore.projects.collapsed";
-export const GROUP_BY_PROJECT_KEY = "shore.projects.group";
+export const GROUP_BY_PROJECT_KEY = "shore.sidebar.by-project";
 
 export const kept = new KeptSettings(browserStorage(), {
-  everywhere: [THEME_STORAGE_KEY, FONT_SIZE_STORAGE_KEY, STREAM_KEY, ENTER_SENDS_KEY, VIM_MODE_KEY, KEY_BINDINGS_KEY, PINNED_CHARACTERS_KEY, OPEN_FOLDERS_KEY, COLLAPSED_PROJECTS_KEY, GROUP_BY_PROJECT_KEY, ...VIEW_KEYS.map((key) => `${PREFERENCE_STORAGE_KEY}.${key}`)],
+  everywhere: [THEME_STORAGE_KEY, FONT_SIZE_STORAGE_KEY, STREAM_KEY, ENTER_SENDS_KEY, VIM_MODE_KEY, KEY_BINDINGS_KEY, PINNED_CHARACTERS_KEY, PINNED_PROJECTS_KEY, COLLAPSED_PROJECTS_KEY, GROUP_BY_PROJECT_KEY, ...VIEW_KEYS.map((key) => `${PREFERENCE_STORAGE_KEY}.${key}`)],
   perBrowser: [NOTIFY_KEY, SIDEBAR_KEY, SIDEBAR_WIDTH_KEY, LAST_PAGE_KEY],
 }, daemonSettings, () => workspace.connection.status === "ready", reloadStored);
 followStoredWrites(kept.wrote);
@@ -65,7 +65,7 @@ export const browserPush = new BrowserPush(browserPushPlatform(), workspace.conn
 export const notifier = new Notifier({ storage: kept, quiet: browserPush.pushing, open: (character, thread) => { navigate({ view: "chat" }); perform(() => workspace.openThreadIn(character, thread)); } });
 
 function reloadStored(): void {
-  themes.reload(); fontSizes.reload(); display.reload(); notifier.reload(); pinnedCharacters.reload(); openFolders.reload(); collapsedProjects.reload();
+  themes.reload(); fontSizes.reload(); display.reload(); notifier.reload(); pinnedCharacters.reload(); pinnedProjects.reload(); collapsedProjects.reload();
   storedChanged();
 }
 
@@ -135,7 +135,7 @@ export function enterSends(): boolean {
 }
 
 export function groupsByProject(): boolean {
-  return readStored(GROUP_BY_PROJECT_KEY) !== "false";
+  return readStored(GROUP_BY_PROJECT_KEY) === "true";
 }
 
 class PinnedCharacters {
@@ -174,7 +174,7 @@ export function usePinnedCharacters(): readonly string[] | null {
 
 const NONE: readonly string[] = [];
 
-class NamesByCharacter {
+export class NamesByCharacter {
   readonly #listeners = new Set<() => void>();
   #raw: string | null = null;
   #names: Readonly<Record<string, readonly string[]>> = {};
@@ -203,21 +203,11 @@ class NamesByCharacter {
   }
 }
 
-export class OpenFolders extends NamesByCharacter {
-  constructor(storage: Pick<Storage, "getItem" | "setItem">) { super(storage, OPEN_FOLDERS_KEY); }
-  isOpen(character: string, folder: string): boolean {
-    return this.of(character).includes(folder.toLowerCase());
-  }
-  override set(character: string, folder: string, open: boolean): void {
-    super.set(character, folder.toLowerCase(), open);
-  }
-}
-
-export const openFolders = new OpenFolders(kept);
+export const pinnedProjects = new NamesByCharacter(kept, PINNED_PROJECTS_KEY);
 export const collapsedProjects = new NamesByCharacter(kept, COLLAPSED_PROJECTS_KEY);
 
-export function useOpenFolders(character: string): readonly string[] {
-  return useSyncExternalStore(openFolders.subscribe, () => openFolders.of(character));
+export function usePinnedProjects(character: string): readonly string[] {
+  return useSyncExternalStore(pinnedProjects.subscribe, () => pinnedProjects.of(character));
 }
 
 export function useCollapsedProjects(character: string): readonly string[] {

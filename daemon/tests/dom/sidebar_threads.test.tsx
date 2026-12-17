@@ -1,20 +1,23 @@
-import { expect, spyOn, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 
 import type { ProjectView, ThreadView } from "../../src/protocol/operations.ts";
 import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
 import { useApp } from "./app.ts";
-import { acting, button, click, mount, type } from "./dom.ts";
+import { acting, click, mount } from "./dom.ts";
 import { replace } from "./daemon.ts";
 
 const app = useApp();
 const present = (found: Element | null | undefined): boolean => found !== null && found !== undefined;
 
 const settle = async () => { await acting(() => Bun.sleep(5)); };
-const daysAgo = (days: number) => { const at = new Date(); at.setHours(12, 0, 0, 0); at.setDate(at.getDate() - days); return at.toISOString(); };
-const thread = (id: string, extra: Partial<ThreadView> = {}): ThreadView => ({ id, created_at: daysAgo(0), current: false, ...extra });
+const hoursAgo = (hours: number) => new Date(Date.now() - hours * 60 * 60_000 - 1000).toISOString();
+const daysAgo = (days: number) => hoursAgo(days * 24);
+const LONG_AGO = daysAgo(90);
+const thread = (id: string, extra: Partial<ThreadView> = {}): ThreadView => ({ id, created_at: LONG_AGO, current: false, ...extra });
 const project = (id: string, name: string, extra: Partial<ProjectView> = {}): ProjectView => ({ id, name, files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user", history: [], ...extra });
-const HOME = thread("story", { current: true, unread: 5, last_active: daysAgo(0) });
+const HOME = thread("story", { current: true, unread: 5, last_active: hoursAgo(0) });
+const BY_PROJECT = "shore.sidebar.by-project";
 
 async function sidebar(over: Partial<ChromeSnapshot> = {}, mobile = false) {
   const { Sidebar } = await import("../../src/browser/sidebar/Sidebar.tsx");
@@ -25,27 +28,29 @@ async function sidebar(over: Partial<ChromeSnapshot> = {}, mobile = false) {
   app.answer((request) => request["name"] === "thread_pin" ? { character: "ada", threads: [HOME], current: "story" } : undefined);
   const steps: string[] = [];
   const make = (next: Partial<ChromeSnapshot>): ChromeSnapshot => ({ ...chromeOf(undefined, app.state().workspace.getSnapshot()), status: "ready", character: "ada", thread: "story", threads: [HOME], projects: [], ...over, ...next });
-  const element = (next: Partial<ChromeSnapshot>) => <Sidebar state={make(next)} mobile={mobile} close={() => steps.push("close")} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} newProject={(folder) => steps.push(folder === undefined ? "new project" : `new project in ${folder}`)} openSwitcher={() => {}} openCharacters={() => {}} />;
+  const element = (next: Partial<ChromeSnapshot>) => <Sidebar state={make(next)} mobile={mobile} close={() => steps.push("close")} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} newProject={() => steps.push("new project")} openSwitcher={() => {}} openCharacters={() => {}} />;
   const view = await mount(element({}));
   await settle();
   const list = () => view.host.querySelector(".sidebar-list");
+  const nameOf = (part: Element | null | undefined) => part?.querySelector(".sidebar-name")?.textContent ?? "";
   const rows = () => [...(list()?.querySelectorAll(".thread-row") ?? [])];
-  const named = (name: string) => rows().find((row) => row.querySelector(".sidebar-name")?.textContent === name);
-  const projectRow = (name: string) => [...(list()?.querySelectorAll<HTMLButtonElement>(".project-item") ?? [])].find((row) => row.querySelector(".sidebar-name")?.textContent === name);
+  const named = (name: string) => rows().find((row) => nameOf(row) === name);
+  const projectRow = (name: string) => [...(list()?.querySelectorAll<HTMLButtonElement>(".project-item") ?? [])].find((row) => nameOf(row) === name);
   return {
     ...view,
     steps,
     rerender: async (next: Partial<ChromeSnapshot>) => { await view.update(element(next)); await settle(); },
-    names: () => rows().map((row) => row.querySelector(".sidebar-name")?.textContent),
-    layout: () => [...(list()?.querySelectorAll(".thread-group-name, .thread-row, .project-item, .folder-item, button.system, .sidebar-empty") ?? [])].map((part) =>
+    names: () => rows().map(nameOf),
+    layout: () => [...(list()?.querySelectorAll(".thread-group-name, .thread-row, .project-item, button.system, .sidebar-empty") ?? [])].map((part) =>
       part.matches(".thread-group-name") ? `# ${part.textContent ?? ""}` : part.matches(".sidebar-empty") ? `(${part.textContent ?? ""})`
-        : part.matches(".folder-item") ? `${part.getAttribute("aria-expanded") === "true" ? "v" : ">"} ${part.querySelector(".sidebar-name")?.textContent ?? ""}`
-        : part.matches(".project-item") ? `${part.closest(".folder-projects") === null ? "" : "  "}▸ ${part.querySelector(".sidebar-name")?.textContent ?? ""}` : part.querySelector(".sidebar-name")?.textContent),
+        : part.matches(".project-item") ? `▸ ${nameOf(part)}` : `${part.closest(".project-threads") === null ? "" : "  "}${nameOf(part)}`),
+    details: () => [...(list()?.querySelectorAll(".sidebar-item:has(.row-detail)") ?? [])].map((item) => [nameOf(item), item.querySelector(".row-detail")?.textContent]),
     named,
     projectRow,
-    archived: () => list()?.querySelector<HTMLButtonElement>("button.system"),
-    activity: () => view.host.querySelector<HTMLButtonElement>(".sidebar-nav .sidebar-nav-item"),
-    unread: (name: string) => /^\((\d+) unread/.exec(named(name)?.querySelector(".sidebar-item.unread > .sr-only:last-child")?.textContent ?? "")?.[1] ?? null,
+    archived: () => list()?.querySelector<HTMLButtonElement>("button.system:has(.sidebar-count)"),
+    nav: (name: string) => [...view.host.querySelectorAll<HTMLButtonElement>(".sidebar-nav .sidebar-nav-item")].find((item) => nameOf(item) === name),
+    unread: (name: string) => /\((\d+) unread/.exec(named(name)?.querySelector(".sidebar-item")?.textContent ?? "")?.[1] ?? null,
+    spinning: () => [...view.host.querySelectorAll(".sidebar-item:has(.spinner)")].map(nameOf),
     menu: async (label: string) => {
       await click(view.host.querySelector(`[aria-label='${label}']`));
       return [...document.body.querySelectorAll<HTMLButtonElement>(`[role=menu][aria-label='${label}'] [role=menuitem]`)];
@@ -53,118 +58,304 @@ async function sidebar(over: Partial<ChromeSnapshot> = {}, mobile = false) {
   };
 }
 
+async function byProject(over: Partial<ChromeSnapshot> = {}, mobile = false) {
+  localStorage.setItem(BY_PROJECT, "true");
+  app.restores.push(() => { localStorage.removeItem(BY_PROJECT); });
+  return await sidebar(over, mobile);
+}
+
 const sent = (since: number, name: string) => app.sent(since).filter((request) => request["name"] === name).map((request) => request["args"]);
 const current = (item: Element | null | undefined) => [item?.classList.contains("on"), item?.getAttribute("aria-current") ?? null];
+const work = (id: string | null, kind: "message" | "wake" | "compaction" = "message", character = "ada") => ({ kind, character, thread: id, started_at: hoursAgo(0), running_secs: 0 });
+const pinProject = (id: string) => {
+  const { pinnedProjects } = app.state();
+  pinnedProjects.set("ada", id, true);
+  app.restores.push(() => { pinnedProjects.set("ada", id, false); });
+};
 
-test("the projects lead, then the pinned threads, then the rest by last message under Today, Previous 7 days, Previous 30 days and Older; the open thread counts no unread messages", async () => {
-  app.restores.push(() => { app.state().collapsedProjects.set("ada", "stories", false); });
+test("what waits for the user leads the list, then the pinned projects and threads, then the rest by last message, each in it once with its project and age", async () => {
+  pinProject("tales");
+  pinProject("shelved");
   const view = await sidebar({
     threads: [
       HOME,
-      thread("old", { created_at: daysAgo(40) }),
+      thread("old"),
       thread("month", { last_active: daysAgo(20) }),
-      thread("side", { unread: 2, last_active: daysAgo(0) }),
-      thread("later", { pinned: "2026-11-05T00:00:00Z", unread: 3 }),
-      thread("first", { pinned: "2026-11-02T00:00:00Z", project: "stories" }),
-      thread("week", { last_active: daysAgo(3) }),
-      thread("lighthouse", { project: "stories", unread: 1 }),
-      thread("read", { project: "tales", unread: 0 }),
+      thread("side", { unread: 2, last_active: hoursAgo(2) }),
+      thread("later", { pinned: "2026-11-05T00:00:00Z", last_active: daysAgo(2) }),
+      thread("first", { pinned: "2026-11-02T00:00:00Z", project: "stories", last_active: daysAgo(3) }),
+      thread("told", { label: "The lamp", project: "stories", waiting: true, pinned: "2026-11-01T00:00:00Z", last_active: hoursAgo(1) }),
+      thread("lighthouse", { project: "stories", last_active: hoursAgo(5) }),
+      thread("knots", { label: "Knots", project: "knots", last_active: hoursAgo(6) }),
+      thread("read", { project: "tales", last_active: daysAgo(4) }),
+      thread("lamp", { project: "tales", quiet: true }),
       thread("gone", { archived: "2026-11-02T00:00:00Z" }),
     ],
-    projects: [project("stories", "Stories"), project("tales", "Tales"), project("shelved", "Shelved", { archived: "2026-11-03T00:00:00Z" })],
+    projects: [project("stories", "Stories"), project("tales", "Tales"), project("knots", "knots"), project("shelved", "Shelved", { archived: "2026-11-03T00:00:00Z" })],
   });
-  expect(view.layout()).toEqual(["# Waiting for you", "# Projects", "▸ Stories", "first", "lighthouse", "▸ Tales", "read", "# Pinned", "first", "later", "# Today", "story", "side", "# Previous 7 days", "week", "# Previous 30 days", "month", "# Older", "old", "Archived"]);
-  const labelled = [...view.host.querySelectorAll(".sidebar-list [role=group][aria-labelledby]")].map((group) => document.getElementById(group.getAttribute("aria-labelledby") ?? "")?.textContent);
-  expect(labelled, "each group is named by its heading").toEqual(["Projects", "Pinned", "Today", "Previous 7 days", "Previous 30 days", "Older"]);
-  expect([view.unread("story"), view.unread("side"), view.unread("later"), view.unread("old")]).toEqual([null, "2", "3", null]);
-  expect([view.projectRow("Stories")?.classList.contains("unread"), view.projectRow("Tales")?.classList.contains("unread")]).toEqual([true, false]);
-  await click(view.host.querySelector("[aria-label='Collapse Stories threads']"));
-  expect([view.projectRow("Stories")?.querySelector(".sr-only")?.textContent, view.layout().includes("lighthouse")]).toEqual(["(unread messages)", false]);
-  expect(present(view.named("story")?.querySelector(".sidebar-item.on"))).toBe(true);
+  expect(view.layout()).toEqual(["# Waiting for you", "The lamp", "side", "# Pinned", "▸ Tales", "first", "later", "# Recent", "story", "lighthouse", "Knots", "read", "month", "old", "Archived"]);
+  expect(view.details(), "a project that only repeats the thread's name is left out, and so is an archived one that was pinned").toEqual([
+    ["The lamp", "Stories · 1h"], ["side", "2h"], ["Tales", "Project · 1 thread"], ["first", "Stories · 3d"], ["later", "2d"],
+    ["story", "now"], ["lighthouse", "Stories · 5h"], ["Knots", "6h"], ["read", "Tales · 4d"], ["month", "2w"], ["old", "empty"],
+  ]);
+  const list = view.host.querySelector(".sidebar-list");
+  const groups = [...(list?.querySelectorAll("[role=group][aria-labelledby]") ?? [])].map((group) => document.getElementById(group.getAttribute("aria-labelledby") ?? "")?.textContent);
+  expect([list?.tagName, list?.getAttribute("aria-label"), groups, list?.querySelector(".waiting-count")?.textContent], "each group is named by its heading").toEqual(["NAV", "ada threads", ["Waiting for you", "Pinned", "Recent"], "2"]);
+  expect([view.unread("story"), view.unread("side"), view.unread("later")]).toEqual([null, "2", null]);
+  expect([present(view.named("story")?.querySelector(".sidebar-item.on")), view.named("side")?.querySelector(".sidebar-item")?.getAttribute("title")?.split("\n")[0], view.named("lighthouse")?.querySelector(".sidebar-item")?.getAttribute("title")?.split("\n").slice(0, 2)]).toEqual([true, "side", ["lighthouse", "In Stories"]]);
   await view.rerender({ thread: "side" });
-  expect([view.unread("story"), view.unread("side")], "once another thread is open, home's own count shows").toEqual(["5", null]);
+  expect([view.unread("story"), view.unread("side"), view.layout().slice(0, 3)], "once another thread is open, home's own count shows and it waits with the rest").toEqual(["5", null, ["# Waiting for you", "story", "The lamp"]]);
 });
 
-test("Group by project in the sidebar's view menu can be unticked, which lists every thread by its last message and names its project in its tooltip, until it is ticked again", async () => {
-  app.restores.push(() => { localStorage.removeItem("shore.projects.group"); });
+test("a thread that waits is done with a click on its tick, opens with a click on its row, and keeps waiting while it is open, until nothing waits and the section goes", async () => {
+  const threads = [HOME, thread("road", { label: "The road", project: "cyrodiil", waiting: true, last_active: hoursAgo(2) }), thread("asked", { unread: 2, last_active: hoursAgo(1) })];
+  const view = await sidebar({ threads, projects: [project("cyrodiil", "Cyrodiil")] });
+  const marks = () => view.names().slice(0, 2).map((name) => [name, present(view.named(name)?.querySelector(".unread-dot")), present(view.named(name)?.querySelector(".waiting-ring")), present(view.named(name)?.querySelector(".thread-more"))]);
+  expect(marks(), "the section says that they wait, so only the unread one is marked, and the tick takes the place of the options").toEqual([["asked", true, false, false], ["The road", false, false, false]]);
+  app.answer((request) => request["name"] === "mark_thread_read" ? { character: "ada", thread: "road", unread: 0 } : request["name"] === "switch_thread" ? { character: "ada", thread: "asked", changed: true } : undefined);
+  const before = app.socket().sent.length;
+  await click(view.host.querySelector("[aria-label='Done with The road']"));
+  expect(sent(before, "mark_thread_read")).toEqual([{ name: "road", done: true }]);
+  await click(view.named("asked")?.querySelector(".sidebar-item"));
+  expect(sent(before, "switch_thread")).toEqual([{ name: "asked", resync: true }]);
+  await acting(() => { view.named("The road")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
+  const items = [...document.body.querySelectorAll("[role=menu][aria-label='Options for The road'] [role=menuitem]")];
+  expect(items.map((item) => item.textContent)).toEqual(["Done", "Pin", "Rename", "Move to project…", "Archive"]);
+  await click(items[0]);
+  expect(sent(before, "mark_thread_read")).toEqual([{ name: "road", done: true }, { name: "road", done: true }]);
+  await view.rerender({ threads: threads.slice(0, 2), thread: "road" });
+  expect([view.layout(), current(view.named("The road")?.querySelector(".sidebar-item"))], "opening a thread the character started leaves it waiting").toEqual([["# Waiting for you", "story", "The road"], [true, "page"]]);
+  await view.rerender({ threads: [HOME], thread: "story" });
+  expect(view.layout()).toEqual(["# Recent", "story"]);
+  await view.rerender({ threads, status: "connecting" });
+  expect(view.host.querySelector<HTMLButtonElement>("[aria-label='Done with The road']")?.disabled).toBe(true);
+});
+
+test("a pinned project's row opens its page, says when something in it is being written, and has a menu that starts a thread in it, unpins it, moves it to a folder or archives it", async () => {
+  pinProject("stories");
+  const stories = project("stories", "Stories");
+  const view = await sidebar({ threads: [HOME, thread("lighthouse", { project: "stories" }), thread("lamp", { project: "stories", quiet: true })], projects: [stories, project("tales", "Tales", { folder: "rp" })], running: [work("lamp", "wake")] });
+  const row = () => view.projectRow("Stories");
+  const items = async () => (await view.menu("Options for Stories")).map((item) => [item.textContent, item.disabled, item.classList.contains("danger")]);
+  const choose = async (label: string) => { await click((await view.menu("Options for Stories")).find((item) => item.textContent === label)); await settle(); };
+  const dialog = () => document.querySelector("dialog h2")?.textContent;
+  expect([view.spinning(), present(row()?.closest(".menu-row")?.querySelector(".project-toggle"))]).toEqual([["Activity", "Stories"], false]);
+  await click(row());
+  expect([location.hash, current(row()), current(view.nav("Projects")), current(view.named("story")?.querySelector(".sidebar-item"))], "the row is the place shown, so Projects isn't").toEqual(["#project/stories", [true, "page"], [false, null], [false, null]]);
+  expect(await items()).toEqual([["New thread", false, false], ["Unpin", false, false], ["Move to folder…", false, false], ["Archive", false, true]]);
+  await choose("New thread");
+  expect(location.hash).toBe("#new/stories");
+  await choose("Move to folder…");
+  expect([dialog(), [...document.querySelectorAll("dialog datalist option")].map((option) => option.getAttribute("value"))]).toEqual(["Move Stories", ["rp"]]);
+  await acting(() => { document.querySelector("dialog")?.dispatchEvent(new Event("cancel", { cancelable: true })); });
+  await choose("Archive");
+  expect(dialog()).toBe("Archive Stories?");
+  await acting(() => { document.querySelector("dialog")?.dispatchEvent(new Event("cancel", { cancelable: true })); });
+  expect(dialog()).toBeUndefined();
+  await view.rerender({ status: "connecting" });
+  expect([row()?.disabled, await items()], "only pinning works without the daemon").toEqual([true, [["New thread", true, false], ["Unpin", false, false], ["Move to folder…", true, false], ["Archive", true, true]]]);
+  await choose("Unpin");
+  expect([view.layout().includes("▸ Stories"), app.state().pinnedProjects.of("ada")]).toEqual([false, []]);
+});
+
+test("Projects and Activity sit above the threads; Projects is the place shown on its page and stands for a project's page, and Archived stands for an archived one's", async () => {
+  const { navigate } = await import("../../src/browser/app/route.ts");
+  const projects = [project("stories", "Stories"), project("old", "Old", { archived: "2026-11-03T00:00:00Z" })];
+  const view = await sidebar({ projects });
+  const nav = view.host.querySelector(".sidebar-nav");
+  const shown = () => [view.nav("Projects"), view.nav("Activity"), view.archived()].map(current);
+  expect([nav?.getAttribute("aria-label"), nav?.nextElementSibling?.className, [...(nav?.children ?? [])].map((item) => [item.textContent, item.getAttribute("title")]), shown()]).toEqual([
+    "Sections", "sidebar-list", [["Projects", null], ["Activity", "Autonomous wakes and scheduled reminders"]], [[false, null], [false, null], [false, null]],
+  ]);
+  await click(view.nav("Projects"));
+  expect([location.hash, shown(), view.steps]).toEqual(["#projects", [[true, "page"], [false, null], [false, null]], []]);
+  await acting(() => { navigate({ view: "project", id: "stories" }); });
+  expect(shown()).toEqual([[true, "true"], [false, null], [false, null]]);
+  await acting(() => { navigate({ view: "project", id: "old" }); });
+  expect(shown()).toEqual([[false, null], [false, null], [true, "true"]]);
+  await click(view.nav("Activity"));
+  expect([location.hash, shown(), current(view.named("story")?.querySelector(".sidebar-item"))]).toEqual(["#activity", [[false, null], [true, "page"], [false, null]], [false, null]]);
+  await view.unmount();
+  const phone = await sidebar({ projects }, true);
+  await click(phone.nav("Activity"));
+  await click(phone.nav("Projects"));
+  await click(phone.archived());
+  expect([location.hash, phone.steps], "each closes the drawer on a phone").toEqual(["#archived", ["close", "close", "close"]]);
+  await phone.unmount();
+  const nobody = await sidebar({ character: null, thread: null, threads: [] });
+  expect(nobody.host.querySelector(".sidebar-nav")).toBeNull();
+});
+
+test("Group by project in the sidebar's view menu puts each thread under its project, which is kept until it is unticked", async () => {
+  app.restores.push(() => { localStorage.removeItem(BY_PROJECT); });
   const over = {
-    threads: [HOME, thread("lighthouse", { project: "stories", last_active: daysAgo(3) }), thread("kept", { project: "stories", pinned: "2026-11-02T00:00:00Z" }), thread("put-away", { project: "shelved" })],
-    projects: [project("stories", "Stories"), project("shelved", "Shelved", { archived: "2026-11-03T00:00:00Z" })],
+    threads: [HOME, thread("lighthouse", { project: "stories", last_active: daysAgo(3) }), thread("kept", { project: "stories", pinned: "2026-11-02T00:00:00Z", last_active: daysAgo(4) }), thread("bean", { project: "recipes", last_active: daysAgo(1) })],
+    projects: [project("stories", "Stories"), project("recipes", "Recipes"), project("empty", "Empty")],
   };
-  const view = await sidebar(over);
-  const grouped = ["# Projects", "▸ Stories", "kept", "lighthouse", "# Pinned", "kept", "# Today", "story", "Archived"];
-  const tooltip = () => view.named("lighthouse")?.querySelector(".sidebar-item")?.getAttribute("title")?.split("\n").slice(0, -1);
-  const tick = async () => {
-    await click(view.host.querySelector("[aria-label='Sidebar view']"));
-    const item = view.host.querySelector<HTMLButtonElement>("[role=menu][aria-label='Sidebar view'] [role=menuitemcheckbox]");
+  const flat = ["# Pinned", "kept", "# Recent", "story", "bean", "lighthouse"];
+  const grouped = ["# Projects", "▸ No project", "  story", "Recipes", "▸ Stories", "  lighthouse", "  kept", "1 more, nothing to open"];
+  const tick = async (host: HTMLElement) => {
+    await click(host.querySelector("[aria-label='Sidebar view']"));
+    const item = host.querySelector<HTMLButtonElement>("[role=menu][aria-label='Sidebar view'] [role=menuitemcheckbox]");
     const was = [item?.textContent, item?.getAttribute("aria-checked")];
     await click(item);
     return was;
   };
-  expect([view.layout(), tooltip()]).toEqual([grouped, ["lighthouse"]]);
-  expect(await tick()).toEqual(["Group by project", "true"]);
-  expect([view.layout(), tooltip()]).toEqual([["# Pinned", "kept", "# Today", "story", "# Previous 7 days", "lighthouse", "Archived"], ["lighthouse", "In Stories"]]);
-  expect(app.state().groupsByProject()).toBe(false);
-  await view.unmount();
-  const again = await sidebar({ ...over, threads: [] });
-  expect(again.layout(), "it is remembered, and says when there is nothing to list").toEqual(["(No threads yet.)", "Archived"]);
-  await again.unmount();
-  const back = await sidebar(over);
-  await click(back.host.querySelector("[aria-label='Sidebar view']"));
-  const item = back.host.querySelector("[role=menuitemcheckbox]");
-  expect(item?.getAttribute("aria-checked")).toBe("false");
-  await click(item);
-  expect([back.layout(), app.state().groupsByProject()]).toEqual([grouped, true]);
-  await back.rerender({ character: null, thread: null, threads: [], projects: [] });
-  expect(back.host.querySelector("[aria-label='Sidebar view']"), "with no character there is nothing to view").toBeNull();
-});
-
-test("a project's arrow folds its threads away even while one of them is open, marking the project in its place, and the fold is kept for that character", async () => {
-  const { collapsedProjects, kept } = app.state();
-  app.restores.push(() => { collapsedProjects.set("ada", "stories", false); });
-  const over = { thread: "lighthouse", threads: [HOME, thread("lighthouse", { project: "stories" })], projects: [project("stories", "Stories")] };
   const view = await sidebar(over);
-  const arrow = () => view.host.querySelector(".project-toggle");
-  expect([arrow()?.getAttribute("aria-expanded"), present(view.named("lighthouse"))]).toEqual(["true", true]);
-  await click(arrow());
-  expect([arrow()?.getAttribute("aria-expanded"), arrow()?.getAttribute("aria-label"), present(view.named("lighthouse")), current(view.projectRow("Stories"))]).toEqual(["false", "Expand Stories threads", false, [true, "page"]]);
-  expect(JSON.parse(kept.getItem("shore.projects.collapsed") ?? "null")).toEqual({ ada: ["stories"] });
+  expect([view.layout(), app.state().groupsByProject()]).toEqual([flat, false]);
+  expect(await tick(view.host)).toEqual(["Group by project", "false"]);
+  expect([view.layout(), app.state().groupsByProject()]).toEqual([grouped, true]);
   await view.unmount();
   const again = await sidebar(over);
-  expect(present(again.named("lighthouse")), "it is still folded when the page is opened again").toBe(false);
-  await click(again.host.querySelector(".project-toggle"));
-  expect([present(again.named("lighthouse")), JSON.parse(kept.getItem("shore.projects.collapsed") ?? "null")]).toEqual([true, {}]);
+  expect(again.layout(), "it is remembered").toEqual(grouped);
+  expect(await tick(again.host)).toEqual(["Group by project", "true"]);
+  expect([again.layout(), app.state().groupsByProject()]).toEqual([flat, false]);
+  await again.rerender({ character: null, thread: null, threads: [], projects: [] });
+  expect(again.host.querySelector("[aria-label='Sidebar view']"), "with no character there is nothing to view").toBeNull();
 });
 
-test("a reply being written anywhere spins on its thread, or on the nearest row that can be seen: its project when that is folded or the thread is hidden, its folder when that is shut, and Activity for any wake", async () => {
-  const { collapsedProjects, openFolders } = app.state();
-  app.restores.push(() => { collapsedProjects.set("ada", "cyrodiil", false); openFolders.set("ada", "rp", false); });
-  const work = (id: string | null, kind: "message" | "wake" | "compaction" = "message", character = "ada") => ({ kind, character, thread: id, started_at: daysAgo(0), running_secs: 0 });
-  const threads = [HOME, thread("road", { project: "cyrodiil" }), thread("lamp", { project: "cyrodiil", quiet: true }), thread("loose")];
-  const view = await sidebar({ threads, projects: [project("cyrodiil", "Cyrodiil", { folder: "rp" }), project("homepage", "Homepage")] });
-  const spinning = () => [...view.host.querySelectorAll(".sidebar-item:has(.spinner) .sidebar-name")].map((name) => name.textContent);
-  expect(spinning()).toEqual([]);
-  await view.rerender({ running: [work("story"), work("loose"), work("road"), work("loose", "message", "bo")] });
-  expect(spinning(), "the open thread too, and a shut folder for what is inside it").toEqual(["rp", "story", "loose"]);
-  expect(view.named("loose")?.querySelector(".sidebar-replying .sr-only")?.textContent).toBe("(replying)");
-  await acting(() => { openFolders.set("ada", "rp", true); });
-  expect(spinning()).toEqual(["road", "story", "loose"]);
+test("by project, the groups with something waiting lead, then the pinned projects, then the rest by last message; a project with one thread is one row, and the last row says how many have nothing to open", async () => {
+  pinProject("shelf");
+  const projects = [project("stories", "Stories"), project("tales", "Tales"), project("shelf", "Shelf"), project("recipes", "Recipes"), project("idle", "Idle")];
+  const threads = [
+    HOME, thread("side", { last_active: hoursAgo(3) }),
+    thread("lighthouse", { project: "stories", last_active: hoursAgo(1) }), thread("keeper", { project: "stories", last_active: hoursAgo(2) }),
+    thread("told", { project: "tales", waiting: true, last_active: daysAgo(2) }), thread("read", { project: "tales", unread: 3, last_active: daysAgo(1) }),
+    thread("bean", { label: "A pot of beans", project: "recipes", last_active: daysAgo(3) }),
+    thread("gone", { archived: "2026-11-02T00:00:00Z" }),
+  ];
+  const view = await byProject({ threads, projects });
+  expect(view.layout()).toEqual(["# Projects", "▸ Tales", "  read", "  told", "▸ Shelf", "▸ No project", "  story", "  side", "▸ Stories", "  lighthouse", "  keeper", "Recipes", "1 more, nothing to open", "Archived"]);
+  const end = (row: Element | null | undefined) => [row?.querySelector(".row-time")?.textContent ?? null, row?.querySelectorAll(".sidebar-icon").length];
+  expect([end(view.projectRow("Tales")), end(view.projectRow("Shelf")), end(view.named("Recipes")), end(view.named("read"))], "a row's own icon and then its pin; an open project leaves its count out").toEqual([[null, 1], ["0 threads", 2], ["3d", 1], ["1d", 0]]);
+  expect([present(view.named("read")?.querySelector(".unread-dot")), present(view.named("told")?.querySelector(".waiting-ring")), view.named("told")?.querySelector(".sidebar-item > .sr-only")?.textContent]).toEqual([true, true, "(waiting for you)"]);
+  expect([...view.host.querySelectorAll(".project-threads")].map((each) => each.getAttribute("aria-label"))).toEqual(["Tales threads", "No project threads", "Stories threads"]);
+  const last = () => [...view.host.querySelectorAll<HTMLButtonElement>("button.system")][0];
+  await click(last());
+  expect([location.hash, current(last())]).toEqual(["#projects", [true, "page"]]);
+  await view.rerender({ projects: projects.slice(0, 4) });
+  expect(last()?.textContent).toBe("All projects");
+  await click(view.host.querySelector("[aria-label='New project']"));
+  expect(view.steps).toEqual(["new project"]);
+  await view.rerender({ threads: [], projects: [project("old", "Old", { archived: "2026-11-03T00:00:00Z" })], status: "connecting" });
+  expect([view.layout(), view.host.querySelector<HTMLButtonElement>("[aria-label='New project']")?.disabled]).toEqual([["# Projects", "(No threads yet.)", "Archived"], true]);
+  await view.unmount();
+  const phone = await byProject({ threads, projects }, true);
+  await click(phone.host.querySelector("[aria-label='New project']"));
+  expect(phone.steps).toEqual(["close", "new project"]);
+});
+
+test("by project, the row of a project with one thread opens the thread, and its menu has the project's page and a new thread in it before the thread's own", async () => {
+  pinProject("recipes");
+  const view = await byProject({ threads: [HOME, thread("bean", { label: "A pot of beans", project: "recipes", waiting: true, last_active: hoursAgo(3) }), thread("soak", { project: "recipes", quiet: true })], projects: [project("recipes", "Recipes")], running: [work("soak", "wake")] });
+  const item = () => view.named("Recipes")?.querySelector(".sidebar-item");
+  expect([item()?.getAttribute("title")?.split("\n").slice(0, 2), item()?.querySelectorAll(".sidebar-icon").length, present(item()?.querySelector(".waiting-ring")), view.spinning()], "it is marked for what is in the project").toEqual([["A pot of beans", "In Recipes"], 2, true, ["Activity", "Recipes"]]);
+  app.answer((request) => request["name"] === "switch_thread" ? { character: "ada", thread: "bean", changed: true } : undefined);
+  const since = app.socket().sent.length;
+  await click(item());
+  expect(sent(since, "switch_thread")).toEqual([{ name: "bean", resync: true }]);
+  const items = await view.menu("Options for Recipes");
+  expect(items.map((each) => each.textContent)).toEqual(["Open project", "New thread in project", "Done", "Pin", "Rename", "Move to project…", "Archive"]);
+  await click(items[0]);
+  expect([location.hash, current(item())]).toEqual(["#project/recipes", [false, null]]);
+  await click((await view.menu("Options for Recipes"))[1]);
+  expect(location.hash).toBe("#new/recipes");
+});
+
+test("a project's arrow folds its threads away even while one of them is open, with their marks and count on its row, and the fold is kept for that character", async () => {
+  const { collapsedProjects, kept } = app.state();
+  app.restores.push(() => { for (const id of ["stories", ""]) collapsedProjects.set("ada", id, false); });
+  const over = { thread: "lighthouse", threads: [HOME, thread("side"), thread("lighthouse", { project: "stories" }), thread("keeper", { project: "stories", unread: 2 })], projects: [project("stories", "Stories")] };
+  const view = await byProject(over);
+  const arrow = (name = "Stories") => view.projectRow(name)?.closest(".menu-row")?.querySelector(".project-toggle");
+  const marks = (name: string) => [view.projectRow(name)?.querySelector(".row-time")?.textContent ?? null, present(view.projectRow(name)?.querySelector(".unread-dot")), view.projectRow(name)?.querySelector(".sr-only")?.textContent ?? null];
+  expect([arrow()?.getAttribute("aria-expanded"), arrow()?.getAttribute("aria-label"), present(view.named("lighthouse")), marks("Stories")]).toEqual(["true", "Collapse Stories threads", true, [null, false, null]]);
+  await click(arrow());
+  expect([arrow()?.getAttribute("aria-expanded"), arrow()?.getAttribute("aria-label"), present(view.named("lighthouse")), current(view.projectRow("Stories")), marks("Stories")]).toEqual(["false", "Expand Stories threads", false, [true, "page"], ["2 threads", true, "(2 unread messages)"]]);
+  expect(JSON.parse(kept.getItem("shore.projects.collapsed") ?? "null")).toEqual({ ada: ["stories"] });
+  await click(view.projectRow("No project"));
+  expect([present(view.named("story")), marks("No project")], "those in no project have no page, so their row folds them").toEqual([false, ["2 threads", true, "(5 unread messages)"]]);
+  expect([present(view.host.querySelector("[aria-label='Options for No project']")), location.hash]).toEqual([false, ""]);
+  await view.unmount();
+  const again = await byProject(over);
+  expect(again.names(), "both are still folded when the page is opened again").toEqual([]);
+  for (const each of again.host.querySelectorAll(".project-toggle")) await click(each);
+  expect([again.names().length, JSON.parse(kept.getItem("shore.projects.collapsed") ?? "null")]).toEqual([4, {}]);
+});
+
+test("by project, Waiting for you shows only the threads that wait, out of folded projects too, until it is pressed again or nothing waits", async () => {
+  const { collapsedProjects } = app.state();
+  collapsedProjects.set("ada", "stories", true);
+  app.restores.push(() => { collapsedProjects.set("ada", "stories", false); });
+  const threads = [HOME, thread("side"), thread("told", { project: "stories", waiting: true }), thread("keeper", { project: "stories" }), thread("bean", { project: "recipes" })];
+  const view = await byProject({ threads, projects: [project("stories", "Stories"), project("recipes", "Recipes")] });
+  const filter = () => view.host.querySelector<HTMLButtonElement>(".sidebar-nav [aria-pressed]");
+  const all = ["# Projects", "▸ Stories", "▸ No project", "  story", "  side", "Recipes", "All projects"];
+  const says = () => [filter()?.querySelector(".sidebar-name")?.textContent, filter()?.getAttribute("aria-pressed"), filter()?.querySelector(".sidebar-count")?.textContent ?? null, filter()?.getAttribute("title"), filter()?.disabled];
+  expect([view.layout(), says()]).toEqual([all, ["Waiting for you", "false", "1", "Show only the threads waiting for you", false]]);
+  await click(filter());
+  expect([view.layout(), says(), view.host.querySelectorAll(".project-toggle").length], "there is nothing to fold away while it is pressed").toEqual([["# Projects", "▸ Stories", "  told"], ["Waiting for you (show all)", "true", "1", "Show every thread", false], 0]);
+  await click(filter());
+  expect(view.layout()).toEqual(all);
+  await click(filter());
+  await view.rerender({ threads: [HOME, thread("side")] });
+  expect([view.layout(), says()]).toEqual([["# Projects", "▸ No project", "  story", "  side", "2 more, nothing to open"], ["Waiting for you", "false", null, "Nothing is waiting for you", true]]);
+  await view.rerender({ threads });
+  expect(view.layout(), "and it isn't pressed again by itself").toEqual(all);
+});
+
+test("by project, a project's row opens its page, and is the place shown there and on the new-thread page for it", async () => {
+  const { navigate } = await import("../../src/browser/app/route.ts");
+  const view = await byProject({ threads: [HOME, thread("lighthouse", { project: "stories" }), thread("keeper", { project: "stories" }), thread("a", { project: "tales" }), thread("b", { project: "tales" })], projects: [project("stories", "Stories"), project("tales", "Tales")] });
+  const places = () => [view.projectRow("Stories"), view.projectRow("Tales"), view.projectRow("No project")].map(current);
+  const nowhere = [false, null];
+  expect(places()).toEqual([nowhere, nowhere, nowhere]);
+  await click(view.projectRow("Stories"));
+  expect([location.hash, places(), current(view.named("story")?.querySelector(".sidebar-item"))], "no thread is marked as shown on a project's page").toEqual(["#project/stories", [[true, "page"], nowhere, nowhere], nowhere]);
+  await acting(() => { navigate({ view: "new", project: "tales" }); });
+  expect(places()).toEqual([nowhere, [true, "page"], nowhere]);
+  await acting(() => { navigate({ view: "new" }); });
+  expect(places()).toEqual([nowhere, nowhere, nowhere]);
+  await acting(() => { navigate({ view: "chat" }); });
+  await view.rerender({ thread: "lighthouse" });
+  expect([places(), current(view.named("lighthouse")?.querySelector(".sidebar-item"))], "the open thread marks itself").toEqual([[nowhere, nowhere, nowhere], [true, "page"]]);
+  await view.rerender({ status: "connecting" });
+  expect(view.projectRow("Stories")?.disabled).toBe(true);
+  expect((await view.menu("Options for Stories")).map((item) => [item.textContent, item.disabled])).toEqual([["New thread", true], ["Pin to sidebar", false], ["Move to folder…", true], ["Archive", true]]);
+  await view.unmount();
+  const phone = await byProject({ threads: [HOME, thread("a", { project: "tales" }), thread("b", { project: "tales" })], projects: [project("tales", "Tales")] }, true);
+  await click(phone.projectRow("Tales"));
+  expect([location.hash, phone.steps]).toEqual(["#project/tales", ["close"]]);
+});
+
+test("a reply being written anywhere spins on its thread, or on the nearest row that can be seen: its project when that is folded or the thread has no row, and Activity for any wake", async () => {
+  const { collapsedProjects } = app.state();
+  app.restores.push(() => { collapsedProjects.set("ada", "cyrodiil", false); });
+  const threads = [HOME, thread("road", { project: "cyrodiil" }), thread("inn", { project: "cyrodiil" }), thread("lamp", { project: "cyrodiil", quiet: true }), thread("loose")];
+  const over = { threads, projects: [project("cyrodiil", "Cyrodiil")] };
+  const flat = await sidebar({ ...over, running: [work("story"), work("loose"), work("road"), work("inn", "message", "bo"), work("lamp", "wake")] });
+  expect(flat.spinning(), "the open thread too, but not another character's thread of the same name").toEqual(["Activity", "story", "road", "loose"]);
+  expect(flat.named("loose")?.querySelector(".sidebar-replying .sr-only")?.textContent).toBe("(replying)");
+  await flat.unmount();
+  const view = await byProject(over);
+  expect(view.spinning()).toEqual([]);
+  await view.rerender({ running: [work("story"), work("road")] });
+  expect(view.spinning()).toEqual(["story", "road"]);
   await acting(() => { collapsedProjects.set("ada", "cyrodiil", true); });
-  expect(spinning()).toEqual(["Cyrodiil", "story", "loose"]);
+  expect(view.spinning()).toEqual(["story", "Cyrodiil"]);
   await acting(() => { collapsedProjects.set("ada", "cyrodiil", false); });
   await view.rerender({ running: [work("lamp", "wake")] });
-  expect(spinning(), "a wake that has written nothing has no row of its own").toEqual(["Activity", "Cyrodiil"]);
+  expect(view.spinning(), "a wake that has written nothing has no row of its own").toEqual(["Activity", "Cyrodiil"]);
   await view.rerender({ threads: [thread("main")], thread: "main", running: [work(null)] });
-  expect(spinning(), "a reply in no named thread is in main").toEqual(["main"]);
+  expect(view.spinning(), "a reply in no named thread is in main").toEqual(["main"]);
   await view.rerender({ running: [work("main", "wake", "bo")] });
-  expect(spinning(), "another character's thread of the same name is not this one").toEqual([]);
+  expect(view.spinning()).toEqual([]);
 });
 
 test("a thread being compacted spins as one being replied in does, and says which, with a reply named first where both are under one row", async () => {
   const { collapsedProjects } = app.state();
   app.restores.push(() => { collapsedProjects.set("ada", "cyrodiil", false); });
-  const work = (id: string, kind: "message" | "compaction") => ({ kind, character: "ada", thread: id, started_at: daysAgo(0), running_secs: 0 });
-  const view = await sidebar({ threads: [HOME, thread("road", { project: "cyrodiil" }), thread("lamp", { project: "cyrodiil" })], projects: [project("cyrodiil", "Cyrodiil")], running: [work("road", "compaction")] });
+  const view = await byProject({ threads: [HOME, thread("road", { project: "cyrodiil" }), thread("lamp", { project: "cyrodiil" })], projects: [project("cyrodiil", "Cyrodiil")], running: [work("road", "compaction")] });
   const says = () => [...view.host.querySelectorAll(".sidebar-item:has(.spinner)")].map((item) => [item.querySelector(".sidebar-name")?.textContent, item.querySelector(".sidebar-replying .sr-only")?.textContent, item.querySelector(".sidebar-replying")?.getAttribute("title")]);
   expect(says()).toEqual([["road", "(compacting)", "Compacting"]]);
   await view.rerender({ running: [work("road", "message"), work("road", "compaction")] });
@@ -178,245 +369,68 @@ test("a thread being compacted spins as one being replied in does, and says whic
 
 test("the character menu says which characters are replying or compacting, beside their unread count", async () => {
   const characters = ["ada", "bo", "cy"].map((name) => ({ name })) as ChromeSnapshot["characters"];
-  const work = (character: string, kind: "message" | "compaction", id = "main") => ({ kind, character, thread: id, started_at: daysAgo(0), running_secs: 0 });
-  const running = [work("ada", "compaction"), work("bo", "compaction", "side"), work("bo", "message")];
+  const running = [work("main", "compaction"), work("side", "compaction", "bo"), work("main", "message", "bo")];
   const view = await sidebar({ characters, running, allThreads: [{ character: "bo", threads: [thread("main", { unread: 2 })] }, { character: "cy", threads: [thread("main", { unread: 1 })] }] });
   await click(view.host.querySelector(".sidebar-character"));
   const details = [...view.host.querySelectorAll("[role=menu][aria-label='Characters'] [role=menuitem]")].map((item) => [item.querySelector(".menu-label")?.textContent, item.querySelector(".menu-detail")?.textContent ?? null]);
   expect(Object.fromEntries(details.slice(0, 3))).toEqual({ ada: "compacting", bo: "2 unread · replying", cy: "1 unread" });
 });
 
-test("with nothing but home the list says there are no projects, and with nothing at all no other threads", async () => {
+test("with no threads the list says so", async () => {
   const view = await sidebar({ threads: [] });
-  expect(view.layout()).toEqual(["# Projects", "(No projects yet.)", "(No other threads yet.)"]);
+  expect(view.layout()).toEqual(["(No threads yet.)"]);
+  await view.rerender({ threads: [thread("gone", { archived: "2026-11-02T00:00:00Z" })] });
+  expect(view.layout()).toEqual(["(No threads yet.)", "Archived"]);
   await view.rerender({ threads: [HOME] });
-  expect(view.layout()).toEqual(["# Projects", "(No projects yet.)", "# Today", "story"]);
-});
-
-test("what waits for the user leads the list from every project and folder, five at first, each with its project and age, and opens, has the thread's menu, or is done with a click", async () => {
-  const { openFolders } = app.state();
-  openFolders.set("ada", "rp", false);
-  const ago = (hours: number) => new Date(Date.now() - hours * 60 * 60_000).toISOString();
-  const threads = [HOME, thread("road", { label: "The road", project: "cyrodiil", waiting: true, last_active: ago(2) }), thread("asked", { unread: 2, last_active: ago(1) }), thread("read", { last_active: ago(0) }),
-    ...[3, 4, 5, 6].map((hours) => thread(`old${String(hours)}`, { waiting: true, last_active: ago(hours) }))];
-  const view = await sidebar({ threads, projects: [project("cyrodiil", "Cyrodiil", { folder: "rp" })] });
-  const rows = () => [...view.host.querySelectorAll(".waiting-row")];
-  const shown = () => rows().map((row) => [row.querySelector(".sidebar-name")?.textContent, row.querySelector(".waiting-detail")?.textContent, row.querySelector(".unread-dot") !== null]);
-  const more = () => view.host.querySelector<HTMLButtonElement>(".waiting-more");
-  const first = [["asked", "1h", true], ["The road", "Cyrodiil · 2h", false], ["old3", "3h", false], ["old4", "4h", false], ["old5", "5h", false]];
-  expect(shown()).toEqual(first);
-  expect([view.host.querySelector(".waiting-count")?.textContent, more()?.textContent, view.host.querySelector(".sidebar-list")?.firstElementChild?.classList.contains("waiting")]).toEqual(["6", "Show 1 more", true]);
-  await click(more());
-  expect([shown().length, more()?.textContent, more()?.getAttribute("aria-expanded")]).toEqual([6, "Show fewer", "true"]);
-  await click(more());
-  expect(shown()).toEqual(first);
-
-  app.answer((request) => request["name"] === "mark_thread_read" ? { character: "ada", thread: "road", unread: 0 } : request["name"] === "switch_thread" ? { character: "ada", thread: "asked", changed: true } : undefined);
-  const before = app.socket().sent.length;
-  await click(view.host.querySelector("[aria-label='Done with The road']"));
-  expect(sent(before, "mark_thread_read")).toEqual([{ name: "road", done: true }]);
-  await click(rows()[0]?.querySelector(".sidebar-item"));
-  expect(sent(before, "switch_thread")).toEqual([{ name: "asked", resync: true }]);
-  await acting(() => { rows()[1]?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
-  expect([...document.body.querySelectorAll("[role=menu][aria-label='Options for The road'] [role=menuitem]")].map((item) => item.textContent)).toEqual(["Pin", "Rename", "Move to project…", "Archive"]);
-
-  await view.rerender({ threads: threads.slice(0, 2), thread: "road" });
-  expect([rows().length, current(rows()[1]?.querySelector(".sidebar-item")), more()], "opening a thread the character started leaves it waiting").toEqual([2, [true, "page"], null]);
-  await view.rerender({ threads: [HOME], thread: "story" });
-  expect(view.host.querySelector(".waiting"), "nothing waits, so there is no section").toBeNull();
+  expect(view.layout()).toEqual(["# Recent", "story"]);
 });
 
 test("a quiet wake has a row only while it is open", async () => {
-  const woke = { reminder: 1, note: "Trim the lamp.", at: daysAgo(0) };
-  const view = await sidebar({ threads: [HOME, thread("lamp", { quiet: true, wake: woke, last_active: daysAgo(0) })] });
+  const woke = { reminder: 1, note: "Trim the lamp.", at: hoursAgo(1) };
+  const view = await sidebar({ threads: [HOME, thread("lamp", { quiet: true, wake: woke, last_active: hoursAgo(1) })] });
   expect(view.names()).toEqual(["story"]);
   await view.rerender({ thread: "lamp" });
-  expect(view.names()).toEqual(["story", "lamp"]);
+  expect(view.layout(), "home is unread once another thread is open").toEqual(["# Waiting for you", "story", "# Recent", "lamp"]);
 });
 
-test("the open thread shows its unread count while the window is in the background", async () => {
+test("the open thread shows its unread count, and waits, while the window is in the background", async () => {
   let focused = true;
   replace(app.restores, document, "hasFocus", () => focused);
-  const view = await sidebar({ threads: [HOME, thread("side", { unread: 1 })] });
-  expect([view.unread("story"), view.unread("side")]).toEqual([null, "1"]);
+  const view = await sidebar({ threads: [HOME, thread("side", { unread: 1, last_active: hoursAgo(1) })] });
+  expect([view.unread("story"), view.unread("side"), view.layout()]).toEqual([null, "1", ["# Waiting for you", "side", "# Recent", "story"]]);
   focused = false;
   await acting(() => { dispatchEvent(new Event("blur")); });
-  expect([view.unread("story"), view.unread("side")]).toEqual(["5", "1"]);
+  expect([view.unread("story"), view.unread("side"), view.layout()]).toEqual(["5", "1", ["# Waiting for you", "story", "side"]]);
   focused = true;
   await acting(() => { dispatchEvent(new Event("focus")); });
   expect([view.unread("story"), view.unread("side")]).toEqual([null, "1"]);
 });
 
-test("a project's row opens its page, and is the place shown there, on the new-thread page for it and while one of its threads is open, and the plus asks for a new project", async () => {
-  const { navigate } = await import("../../src/browser/app/route.ts");
-  const view = await sidebar({ threads: [HOME, thread("lighthouse", { project: "stories" })], projects: [project("stories", "Stories"), project("tales", "Tales")] });
-  expect([current(view.projectRow("Stories")), view.projectRow("Stories")?.querySelector("svg")?.getAttribute("width")]).toEqual([[false, null], "14"]);
-  await click(view.projectRow("Stories"));
-  expect([location.hash, current(view.projectRow("Stories")), current(view.projectRow("Tales")), current(view.named("story")?.querySelector(".sidebar-item"))], "no thread is marked as shown on a project's page").toEqual(["#project/stories", [true, "page"], [false, null], [false, null]]);
-  await acting(() => { navigate({ view: "new", project: "tales" }); });
-  expect([current(view.projectRow("Stories")), current(view.projectRow("Tales"))]).toEqual([[false, null], [true, "page"]]);
-  await acting(() => { navigate({ view: "new" }); });
-  expect(current(view.projectRow("Tales"))).toEqual([false, null]);
-  await acting(() => { navigate({ view: "chat" }); });
-  await view.rerender({ thread: "lighthouse" });
-  expect(current(view.projectRow("Stories")), "a thread in the project is part of it").toEqual([true, "page"]);
-  await acting(() => { navigate({ view: "settings", page: "usage" }); });
-  expect(current(view.projectRow("Stories"))).toEqual([false, null]);
-  await click(view.host.querySelector("[aria-label='New project']"));
-  expect(view.steps).toEqual(["new project"]);
-  await view.rerender({ status: "connecting" });
-  expect([view.projectRow("Stories")?.disabled, view.host.querySelector<HTMLButtonElement>("[aria-label='New project']")?.disabled]).toEqual([true, true]);
-  await view.unmount();
-
-  const phone = await sidebar({ projects: [project("stories", "Stories")] }, true);
-  await click(phone.projectRow("Stories"));
-  await click(phone.host.querySelector("[aria-label='New project']"));
-  expect([location.hash, phone.steps]).toEqual(["#project/stories", ["close", "close", "new project"]]);
-});
-
-test("projects in a folder sit under it, folders first by name and shut until opened, and a shut folder shows the unread and open project inside it", async () => {
-  const { navigate } = await import("../../src/browser/app/route.ts");
-  const { kept, openFolders } = app.state();
-  app.restores.push(() => { for (const name of ["rp", "games"]) openFolders.set("ada", name, false); });
-  const projects = [project("saltmarsh", "Saltmarsh", { folder: "rp" }), project("homepage", "Homepage"), project("magic", "Magic", { folder: "games" }), project("cyrodiil", "Cyrodiil", { folder: "rp" })];
-  const view = await sidebar({ threads: [HOME, thread("road", { project: "cyrodiil", unread: 2 })], projects });
-  const folder = (name: string) => [...view.host.querySelectorAll(".folder-item")].find((row) => row.querySelector(".sidebar-name")?.textContent === name);
-  expect(view.layout()).toEqual(["# Waiting for you", "# Projects", "> games", "> rp", "▸ Homepage", "# Today", "story"]);
-  expect([folder("rp")?.classList.contains("unread"), folder("rp")?.querySelector(".sidebar-count")?.textContent, folder("games")?.classList.contains("unread")], "a shut folder counts its projects and carries the dot of one inside").toEqual([true, "2", false]);
-  await acting(() => { navigate({ view: "project", id: "saltmarsh" }); });
-  expect([folder("rp")?.classList.contains("on"), folder("games")?.classList.contains("on")], "and is marked while one of its projects is open").toEqual([true, false]);
-  await click(folder("rp"));
-  expect(view.layout()).toEqual(["# Waiting for you", "# Projects", "> games", "v rp", "  ▸ Saltmarsh", "  ▸ Cyrodiil", "road", "▸ Homepage", "# Today", "story"]);
-  expect([folder("rp")?.classList.contains("on"), folder("rp")?.classList.contains("unread"), view.projectRow("Saltmarsh")?.classList.contains("on"), view.projectRow("Cyrodiil")?.classList.contains("unread")], "an open folder leaves both to its projects").toEqual([false, false, true, true]);
-  expect(JSON.parse(kept.getItem("shore.projects.open-folders") ?? "null"), "which folders are open is kept").toEqual({ ada: ["rp"] });
-  await click(folder("rp"));
-  expect(view.layout().slice(1, 4)).toEqual(["# Projects", "> games", "> rp"]);
-  await view.rerender({ projects: [project("saltmarsh", "Saltmarsh", { folder: "RP" })] });
-  await acting(() => { openFolders.set("ada", "rp", true); });
-  expect(view.layout().slice(1, 4), "open is kept by the folder's name in any case").toEqual(["# Projects", "v RP", "  ▸ Saltmarsh"]);
-});
-
-test("a folder's menu starts a project in it, renames it or takes its projects out, and a project's menu moves it to a folder, each saying what it did", async () => {
-  const { openFolders, workspace } = app.state();
-  const { toasts } = await import("../../src/browser/ui/toast.tsx");
-  const shown = spyOn(toasts, "show");
-  app.restores.push(() => { shown.mockRestore(); for (const name of ["rp", "roleplay", "games"]) openFolders.set("ada", name, false); });
-  const said = () => shown.mock.calls.map(([message, tone]) => tone === undefined ? message : [message, tone]);
-  const saltmarsh = project("saltmarsh", "Saltmarsh", { folder: "rp" });
-  const homepage = project("homepage", "Homepage");
-  const magic = project("magic", "Magic", { folder: "games" });
-  const view = await sidebar({ threads: [HOME], projects: [saltmarsh, homepage, magic] });
-  const answers: Record<string, ProjectView[]> = {
-    "rp>Roleplay": [{ ...saltmarsh, folder: "Roleplay" }, homepage, magic],
-    "rp>GAMES": [{ ...saltmarsh, folder: "games" }, homepage, magic],
-    "games>": [saltmarsh, homepage, project("magic", "Magic")],
-    "homepage>GAMES": [saltmarsh, { ...homepage, folder: "games" }, magic],
-    "saltmarsh>": [project("saltmarsh", "Saltmarsh"), homepage, magic],
-  };
-  app.answer((request) => {
-    const args = request["args"] as Record<string, string | null | undefined> | undefined;
-    const key = request["name"] === "rename_project_folder" ? `${args?.["from"] ?? ""}>${args?.["to"] ?? ""}` : request["name"] === "edit_project" ? `${args?.["id"] ?? ""}>${args?.["folder"] ?? ""}` : undefined;
-    return key === undefined ? undefined : { character: "ada", projects: answers[key] ?? [] };
-  });
-  const noted = () => workspace.getSnapshot().projects.map((each) => [each.id, each.folder ?? null]);
-  const choose = async (label: string, item: string) => { await click((await view.menu(label)).find((each) => each.textContent === item)); await settle(); };
-  const dialog = () => document.querySelector("dialog");
-  expect((await view.menu("Options for folder rp")).map((item) => item.textContent)).toEqual(["New project here…", "Rename folder…", "Remove folder"]);
-  await choose("Options for folder rp", "New project here…");
-  expect(view.steps).toEqual(["new project in rp"]);
-  await acting(() => { openFolders.set("ada", "rp", true); });
-  const since = app.socket().sent.length;
-  await choose("Options for folder rp", "Rename folder…");
-  expect([dialog()?.querySelector("h2")?.textContent, dialog()?.querySelector("input")?.value, button(dialog() ?? document, "Rename").disabled]).toEqual(["Rename rp", "rp", true]);
-  await type(dialog()?.querySelector("input"), "   ");
-  expect(button(dialog() ?? document, "Rename").disabled, "nor to no name").toBe(true);
-  await type(dialog()?.querySelector("input"), " Roleplay ");
-  await click(button(dialog() ?? document, "Rename"));
-  await settle();
-  expect([sent(since, "rename_project_folder"), openFolders.isOpen("ada", "roleplay"), openFolders.isOpen("ada", "rp")], "an open folder stays open under its new name").toEqual([[{ from: "rp", to: "Roleplay" }], true, false]);
-  expect([said(), noted()]).toEqual([["Renamed rp to Roleplay"], [["saltmarsh", "Roleplay"], ["homepage", null], ["magic", "games"]]]);
-  await choose("Options for folder rp", "Rename folder…");
-  await type(dialog()?.querySelector("input"), "GAMES");
-  await click(button(dialog() ?? document, "Rename"));
-  await settle();
-  expect(said().at(-1), "putting it with another folder says that folder's name as the daemon spells it").toBe("Renamed rp to games");
-  await acting(() => { openFolders.set("ada", "games", true); });
-  await choose("Options for folder games", "Remove folder");
-  expect([sent(since, "rename_project_folder").at(-1), openFolders.isOpen("ada", "games"), said().at(-1), noted()]).toEqual([{ from: "games", to: null }, false, "Removed folder games (1 project moved to top level)", [["saltmarsh", "rp"], ["homepage", null], ["magic", null]]]);
-  expect((await view.menu("Options for Homepage")).map((item) => item.textContent)).toEqual(["Move to folder…"]);
-  await choose("Options for Homepage", "Move to folder…");
-  const folderBox = () => dialog()?.querySelector("input");
-  expect([dialog()?.querySelector("h2")?.textContent, folderBox()?.getAttribute("data-autofocus"), [...(dialog()?.querySelectorAll("datalist option") ?? [])].map((option) => option.getAttribute("value"))]).toEqual(["Move Homepage", "true", ["games", "rp"]]);
-  expect(button(dialog() ?? document, "Move").disabled, "moving nowhere new can't be sent").toBe(true);
-  await type(folderBox(), "GAMES");
-  await click(button(dialog() ?? document, "Move"));
-  await settle();
-  expect([said().at(-1), noted()], "it says the folder as the daemon spells it").toEqual(["Moved Homepage to games", [["saltmarsh", "rp"], ["homepage", "games"], ["magic", "games"]]]);
-  await acting(() => { openFolders.set("ada", "rp", true); });
-  await choose("Options for Saltmarsh", "Move to another folder…");
-  await type(folderBox(), "   ");
-  await click(button(dialog() ?? document, "Move"));
-  await settle();
-  expect(sent(since, "edit_project")).toEqual([{ id: "homepage", folder: "GAMES" }, { id: "saltmarsh", folder: null }]);
-  expect([said().at(-1), noted()[0]]).toEqual(["Removed Saltmarsh from its folder", ["saltmarsh", null]]);
-  await view.rerender({ status: "connecting" });
-  const items = await view.menu("Options for folder rp");
-  expect(items.map((item) => [item.textContent, item.disabled || item.getAttribute("aria-disabled") === "true"]), "nothing in a folder's menu works until the page is connected").toEqual([["New project here…", true], ["Rename folder…", true], ["Remove folder", true]]);
-});
-
-test("a folder's row counts its projects in words and points its arrow by whether it is open, and a folder's and a project's options button marks its row while the menu is open", async () => {
-  const { openFolders } = app.state();
-  const { iconsIn } = await import("./icons.tsx");
-  app.restores.push(() => { for (const name of ["rp", "games"]) openFolders.set("ada", name, false); });
-  const view = await sidebar({ threads: [HOME, thread("road", { project: "saltmarsh", unread: 1 })], projects: [project("saltmarsh", "Saltmarsh", { folder: "rp" }), project("cyrodiil", "Cyrodiil", { folder: "rp" }), project("magic", "Magic", { folder: "games" })] });
-  const row = (name: string) => [...view.host.querySelectorAll(".folder-row")].find((each) => each.querySelector(".sidebar-name")?.textContent === name);
-  const item = (name: string) => row(name)?.querySelector(".folder-item") ?? undefined;
-  expect([item("rp")?.getAttribute("title"), item("rp")?.querySelector(".sr-only")?.textContent, item("games")?.getAttribute("title"), item("games")?.querySelector(".sr-only")?.textContent]).toEqual(["rp: 2 projects", "(2 projects)", "games: 1 project", "(1 project)"]);
-  expect([await iconsIn(item("rp") ?? document.createElement("div")), present(item("rp")?.querySelector(".unread-dot")), present(item("games")?.querySelector(".unread-dot"))]).toEqual([["chevronRight 14"], true, false]);
-  await click(item("rp"));
-  expect([await iconsIn(item("rp") ?? document.createElement("div")), present(item("rp")?.querySelector(".unread-dot"))], "an open folder leaves the dot to its project").toEqual([["chevronDown 14"], false]);
-  for (const [box, label] of [[() => row("rp"), "Options for folder rp"], [() => view.host.querySelector(".project-row"), "Options for Saltmarsh"]] as const) {
-    const more = box()?.querySelector<HTMLElement>(".thread-more");
-    expect([await iconsIn(more ?? document.createElement("div")), more?.getAttribute("aria-label"), more?.getAttribute("aria-expanded"), box()?.classList.contains("menu-open")]).toEqual([["more 16"], label, "false", false]);
-    await click(more);
-    expect([more?.getAttribute("aria-expanded"), box()?.classList.contains("menu-open"), document.body.querySelector("[role=menu]")?.getAttribute("aria-label")]).toEqual(["true", true, label]);
-    await acting(() => { document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
-    expect([more?.getAttribute("aria-expanded"), box()?.classList.contains("menu-open"), present(document.body.querySelector("[role=menu]"))], "and lets go of it once the menu shuts").toEqual(["false", false, false]);
-  }
-});
-
-test("Archived counts the archived threads and projects together, opens its page, and is left out when nothing is archived", async () => {
-  const view = await sidebar({ threads: [HOME, thread("gone", { archived: "2026-11-02T00:00:00Z" })] });
+test("Archived counts the archived projects and the threads archived on their own, opens its page, and is left out when nothing is archived", async () => {
+  const gone = thread("gone", { archived: "2026-11-02T00:00:00Z" });
+  const view = await sidebar({ threads: [HOME, gone] });
   expect([view.archived()?.querySelector(".sidebar-count")?.textContent, view.archived()?.querySelector(".sr-only")?.textContent, current(view.archived())]).toEqual(["1", "(1 archived)", [false, null]]);
   await click(view.archived());
   expect([location.hash, current(view.archived())]).toEqual(["#archived", [true, "page"]]);
-  await view.rerender({ projects: [project("old", "Old", { archived: "2026-11-03T00:00:00Z" }), project("older", "Older", { archived: "2026-11-01T00:00:00Z" })] });
-  expect([view.archived()?.querySelector(".sidebar-count")?.textContent, view.archived()?.querySelector(".sr-only")?.textContent]).toEqual(["3", "(3 archived)"]);
+  await view.rerender({ threads: [HOME, gone, thread("within", { project: "old", archived: "2026-11-03T00:00:00Z" })], projects: [project("old", "Old", { archived: "2026-11-03T00:00:00Z" }), project("older", "Older", { archived: "2026-11-01T00:00:00Z" })] });
+  expect([view.archived()?.querySelector(".sidebar-count")?.textContent, view.archived()?.querySelector(".sr-only")?.textContent], "a thread that went with its project counts with it").toEqual(["3", "(3 archived)"]);
   await view.rerender({ threads: [HOME], projects: [] });
   expect(view.archived()).toBeNull();
 });
 
-test("the sidebar's own icons: Activity, a new project's plus and Archived", async () => {
+test("the sidebar's own icons, in both layouts", async () => {
   const { iconsIn } = await import("./icons.tsx");
-  const view = await sidebar({ threads: [HOME, thread("gone", { archived: "2026-11-02T00:00:00Z" })], projects: [project("stories", "Stories")] });
-  expect([await iconsIn(view.activity() ?? document.createElement("i")), await iconsIn(view.host.querySelector("[aria-label='New project']") ?? document.createElement("i")), await iconsIn(view.archived() ?? document.createElement("i"))]).toEqual([["activity 16"], ["plus 14"], ["archive 14"]]);
-});
-
-test("the Activity entry sits above the threads, opens its page where it is the place shown, closes the drawer on a phone, and isn't there without a character", async () => {
-  const view = await sidebar({ threads: [HOME, thread("side")] });
-  const nav = view.host.querySelector(".sidebar-nav");
-  expect([nav?.getAttribute("aria-label"), nav?.nextElementSibling?.className, view.activity()?.textContent, view.activity()?.getAttribute("title"), current(view.activity())]).toEqual([
-    "Sections", "sidebar-list", "Activity", "Autonomous wakes and scheduled reminders", [false, null],
-  ]);
-  await click(view.activity());
-  expect([location.hash, current(view.activity()), view.steps, current(view.named("story")?.querySelector(".sidebar-item"))]).toEqual(["#activity", [true, "page"], [], [false, null]]);
-  await view.unmount();
-  const phone = await sidebar({}, true);
-  await click(phone.activity());
-  expect([location.hash, phone.steps]).toEqual(["#activity", ["close"]]);
-  await phone.unmount();
-  const nobody = await sidebar({ character: null, thread: null, threads: [] });
-  expect([nobody.activity(), nobody.host.querySelector(".sidebar-nav")]).toEqual([null, null]);
+  pinProject("stories");
+  const over = { threads: [HOME, thread("kept", { pinned: "2026-11-02T00:00:00Z" }), thread("told", { waiting: true }), thread("keeper", { project: "stories" }), thread("lamp", { project: "stories" }), thread("gone", { archived: "2026-11-02T00:00:00Z" })], projects: [project("stories", "Stories"), project("empty", "Empty")] };
+  const flat = await sidebar(over);
+  const of = async (view: typeof flat, selector: string) => await iconsIn(view.host.querySelector(selector) ?? document.createElement("i"));
+  expect([await of(flat, ".sidebar-nav"), await of(flat, ".sidebar-list")]).toEqual([["folder 16", "activity 16"], ["check 16", "folder 14", "more 16", "pin 14", "more 16", "more 16", "more 16", "more 16", "archive 14"]]);
+  await flat.unmount();
+  const view = await byProject({ ...over, threads: [HOME, thread("keeper", { project: "stories" }), thread("lamp", { project: "stories" }), thread("gone", { archived: "2026-11-02T00:00:00Z" })] });
+  expect([await of(view, ".sidebar-nav"), await of(view, ".sidebar-list")]).toEqual([["flag 16", "activity 16"], ["plus 14", "chevronDown 14", "folder 14", "pin 14", "more 16", "more 16", "more 16", "chevronDown 14", "chat 14", "more 16", "more 14", "archive 14"]]);
+  await click(view.host.querySelector("[aria-label='Collapse Stories threads']"));
+  app.restores.push(() => { app.state().collapsedProjects.set("ada", "stories", false); });
+  expect((await of(view, ".sidebar-list")).slice(1, 5)).toEqual(["chevronRight 14", "folder 14", "pin 14", "more 16"]);
 });
 
 test("a thread's menu pins it or unpins it, and asks for the rename, move and archive dialogs", async () => {

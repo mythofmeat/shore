@@ -127,7 +127,7 @@ test("the header names the shown character, or the one being opened with a spinn
   expect([nobody.header()?.querySelector(".character-more-icon svg")?.getAttribute("width"), (await nobody.shown()).map((item) => item[0]), document.body.querySelector("[role=menu] [role=separator]")], "no characters, no line").toEqual(["18", ["All characters…", "New character…"], null]);
   await nobody.unmount();
   expect(await empty({ characters: [], character: null, status: "reconnecting" })).toEqual([null, "Shore (choose a character)", []]);
-  expect((await empty({}))[0], "a character with no projects says so, not that there are no characters").toBe("No projects yet.");
+  expect((await empty({}))[0], "with a character open it says nothing of the kind").toBeNull();
 });
 
 test("a reply starting elsewhere shows on its thread without the sidebar being drawn again", async () => {

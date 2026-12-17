@@ -40,6 +40,10 @@ for (const theme of ["default", "fog"]) {
     await page.keyboard.press("Escape");
     await createCharacter(page, "wren");
     await send(page, "hello there");
+    const reply = page.locator("article.message.assistant:not(.streaming)").last();
+    await reply.hover();
+    await reply.getByRole("button", { name: "Reply later", exact: true }).click();
+    await expect(page.getByRole("group", { name: "Waiting for you" })).toBeVisible();
     await check("chat");
     await page.keyboard.press("ControlOrMeta+k");
     await expect(page.getByRole("dialog", { name: "Command palette" })).toBeVisible();
@@ -72,7 +76,17 @@ for (const theme of ["default", "fog"]) {
     await expect(page.getByRole("dialog", { name: "Edit Garden" })).toBeVisible();
     await check("project dialog");
     await page.keyboard.press("Escape");
-    for (const [hash, title] of [["#activity", "Activity"], ["#archived", "Archived"]] as const) {
+    await page.getByRole("button", { name: "New thread in Garden", exact: true }).click();
+    await page.getByRole("button", { name: "Project: Garden. Choose a project", exact: true }).click();
+    await expect(page.getByRole("menuitem", { name: "No project", exact: true })).toBeVisible();
+    await check("new thread page choosing a project");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Sidebar view", exact: true }).click();
+    await check("sidebar view menu");
+    await page.getByRole("menuitemcheckbox", { name: "Group by project", exact: true }).click();
+    await expect(page.locator(".sidebar-list .thread-group-name")).toHaveText(["Projects"]);
+    await check("sidebar by project");
+    for (const [hash, title] of [["#projects", "Projects"], ["#activity", "Activity"], ["#archived", "Archived"]] as const) {
       await page.goto(`${new URL(page.url()).pathname}${hash}`);
       await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
       await check(title);

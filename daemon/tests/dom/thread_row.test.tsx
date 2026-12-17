@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
+import type { ComponentProps } from "react";
 
 import type { ThreadView } from "../../src/protocol/operations.ts";
+import type { IconName } from "../../src/browser/ui/icons.tsx";
 import { useApp } from "./app.ts";
 import { acting, click, mount } from "./dom.ts";
 
@@ -10,20 +12,16 @@ const present = (found: Element | null | undefined): boolean => found !== null &
 const HOME: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", current: true };
 const SIDE: ThreadView = { id: "side", created_at: "2026-11-02T00:00:00Z", current: false };
 
-interface Shown { thread?: ThreadView; current?: boolean; unread?: number; drafted?: boolean; doing?: "replying" | "compacting"; opening?: boolean; ready?: boolean }
-
-async function row(shown: Shown = {}) {
+async function row(shown: Partial<ComponentProps<typeof import("../../src/browser/sidebar/ThreadRow.tsx")["ThreadRow"]>> = {}) {
   const { ThreadRow } = await import("../../src/browser/sidebar/ThreadRow.tsx");
   const selected: number[] = [];
-  const thread = shown.thread ?? SIDE;
-  const view = await mount(<ThreadRow thread={thread} label={thread.label ?? thread.id} current={shown.current ?? false} unread={shown.unread ?? 0} drafted={shown.drafted ?? false} doing={shown.doing} opening={shown.opening ?? false}
-    ready={shown.ready ?? true} select={() => selected.push(1)} />);
+  const view = await mount(<ThreadRow thread={SIDE} project={undefined} current={false} unread={0} waiting={false} drafted={false} doing={undefined} opening={false} ready select={() => selected.push(1)} {...shown} />);
   const box = () => view.host.querySelector(".thread-row");
   const item = () => view.host.querySelector<HTMLElement>(".sidebar-item");
   return { ...view, box, item, selected };
 }
 
-async function icon(name: "pin" | "edit" | "more", size: number): Promise<string> {
+async function icon(name: IconName, size: number): Promise<string> {
   const { Icon } = await import("../../src/browser/ui/icons.tsx");
   const drawn = await mount(<Icon name={name} size={size} />);
   const html = drawn.host.innerHTML;
@@ -38,7 +36,33 @@ test("a row names its thread, with its full label and when its last message was 
   const at = "2026-11-27T10:00:00Z";
   const when = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(Date.parse(at));
   const side = await row({ thread: { ...SIDE, label: "A side road with a long name", last_active: at, pinned: at } });
-  expect([side.item()?.querySelector(".sidebar-icon")?.innerHTML, side.item()?.classList.contains("on"), side.item()?.getAttribute("aria-current"), side.item()?.getAttribute("title")]).toEqual([await icon("pin", 14), false, null, `A side road with a long name\nLast message ${when}`]);
+  expect([side.item()?.querySelector(".sidebar-icon.row-end")?.innerHTML, side.item()?.classList.contains("on"), side.item()?.getAttribute("aria-current"), side.item()?.getAttribute("title")]).toEqual([await icon("pin", 14), false, null, `A side road with a long name\nLast message ${when}`]);
+});
+
+test("a row can say under its name where the thread is kept and how old it is, or give its age at its end, and can go by the name of its project", async () => {
+  const long = { ...SIDE, label: "The lamp", project: "stories" };
+  const lines = await row({ thread: long, project: "Stories", detail: "Stories · 2h" });
+  expect([lines.item()?.querySelector(".row-words")?.textContent, lines.item()?.querySelector(".row-detail")?.textContent, lines.item()?.querySelector(".row-time"), lines.item()?.getAttribute("title")]).toEqual(["The lampStories · 2h", "Stories · 2h", null, "The lamp\nIn Stories\nNo messages yet"]);
+  await lines.unmount();
+  const one = await row({ thread: { ...long, pinned: "2026-11-27T10:00:00Z" }, project: "Stories", time: "2h" });
+  expect([one.item()?.querySelector(".row-words"), one.item()?.querySelector(".row-time")?.textContent, one.item()?.querySelector(".sidebar-icon")?.classList.contains("row-end")], "the time takes the end, with the pin before it").toEqual([null, "2h", false]);
+  await one.unmount();
+  const named = await row({ thread: long, project: "Stories", name: "Stories", folder: true, time: "2h" });
+  expect([named.item()?.querySelector(".sidebar-name")?.textContent, named.item()?.querySelector(".sidebar-icon")?.innerHTML, named.item()?.getAttribute("title")?.split("\n")[0], named.host.querySelector(".thread-more")?.getAttribute("aria-label")]).toEqual(["Stories", await icon("folder", 14), "The lamp", "Options for Stories"]);
+});
+
+test("a thread that waits has a ring and says so, unless unread messages say it already, or its row has the tick that finishes with it in place of its options", async () => {
+  const marks = (view: Awaited<ReturnType<typeof row>>) => [present(view.item()?.querySelector(".waiting-ring")), present(view.item()?.querySelector(".unread-dot")), [...(view.item()?.querySelectorAll(":scope > .sr-only") ?? [])].map((each) => each.textContent)];
+  const waits = await row({ waiting: true });
+  expect([marks(waits), waits.item()?.querySelector(".waiting-ring")?.getAttribute("title")]).toEqual([[true, false, ["(waiting for you)"]], "Waiting for you"]);
+  await waits.unmount();
+  const unread = await row({ waiting: true, unread: 3 });
+  expect(marks(unread)).toEqual([false, true, ["(3 unread messages)"]]);
+  await unread.unmount();
+  const pinned = { ...SIDE, pinned: "2026-11-27T10:00:00Z" };
+  const finish = await row({ thread: pinned, waiting: true, finish: true, detail: "2h" });
+  const tick = () => finish.host.querySelector<HTMLButtonElement>(".waiting-done");
+  expect([marks(finish), finish.item()?.querySelector(".sidebar-icon"), tick()?.getAttribute("aria-label"), tick()?.innerHTML, present(finish.host.querySelector(".thread-more"))]).toEqual([[false, false, []], null, "Done with side", await icon("check", 16), false]);
 });
 
 test("a row shows unread messages, an unsent message, and a reply or an opening under way", async () => {
@@ -92,4 +116,5 @@ test("a row's options button opens its menu: pin, rename, move and archive, home
   expect(labels(SIDE, false)).toEqual([["Pin", true], ["Rename", true], ["Move to project…", true], ["Archive", true]]);
   expect(labels({ ...SIDE, archived: "2026-11-27T10:00:00Z" }, true)).toEqual([["Unarchive", false]]);
   expect(labels({ ...SIDE, archived: "2026-11-27T10:00:00Z" }, false)).toEqual([["Unarchive", true]]);
+  expect(threadMenuItems(SIDE, false, true).slice(0, 2).map((item) => item === "separator" ? item : [item.label, item.disabled]), "a thread that waits can be done with first").toEqual([["Done", true], ["Pin", true]]);
 });
