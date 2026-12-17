@@ -379,6 +379,7 @@ test("the Projects page keeps each project's name, what runs in it, its age and 
   expect([menu.x >= 0, menu.x + menu.width <= 280], "the menu opens inside the screen").toEqual([true, true]);
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect(page.locator(".shell")).toHaveAttribute("data-layout", "desktop");
   await laidOut("full width at the largest text", true);
   await finish();
 });
@@ -466,6 +467,7 @@ test("a thread being compacted shows it in another browser, in the sidebar, the 
 
   await page.getByRole("button", { name: /^Stop/ }).click();
   await expect(mark).toHaveText(["(compacting)"]);
+  await expect(page.getByRole("button", { name: "Send", exact: true }), "this browser has seen its reply end too").toBeVisible();
   await page.getByLabel("Message", { exact: true }).fill("finish the handover");
   await page.getByLabel("Message", { exact: true }).press("Enter");
   await expect(mark).toHaveCount(0);

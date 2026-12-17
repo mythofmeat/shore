@@ -56,6 +56,7 @@ test("a streaming reply's header is as tall as a finished one's, with its label 
     await page.setViewportSize(size);
     await expect(page.locator(".shell")).toHaveAttribute("data-layout", layout);
     await expect(label).toBeVisible();
+    await expect(streaming, "the reply itself has taken the place of the one shown while waiting for it").toContainText("Considering the question");
     expect(await headerHeight(streaming)).toBe(finished);
     await expect(label).toHaveCSS("border-top-width", "0px");
     await expect(label).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
