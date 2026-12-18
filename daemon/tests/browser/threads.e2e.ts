@@ -536,6 +536,9 @@ test("the context chip sits in the top bar without widening it, at the largest t
   await measureBar("narrowest desktop");
 
   await threadIn(page.locator(".sidebar-list"), "main").click();
+  const open = page.locator(".topbar-thread");
+  await expect(open).toHaveText("main");
+  await expect(open, "the thread has opened, which closes any dialog of the one before").toBeEnabled();
   await page.setViewportSize({ width: 280, height: 653 });
   await expect(page.locator(".shell")).toHaveAttribute("data-layout", "mobile");
   await expect(chip).toBeHidden();
