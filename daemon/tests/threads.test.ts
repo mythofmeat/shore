@@ -873,6 +873,21 @@ describe("a threads file from an older Shore", () => {
     expect(JSON.stringify(await readThreadsIndex(data, "ada"))).not.toContain("compaction");
   });
 
+  test("loads a thread's model without a [1m] that changes nothing, and leaves one that asks for more", async () => {
+    const data = join(mkdtempSync(testTmp("shore-old-model-")), "data");
+    const now = "2026-11-03T00:00:00.000Z";
+    await writeThreadsIndex(data, "ada", { version: 1, threads: [
+      { id: "main", created_at: now, chat_model: "claude_agent:claude-fable-5-2[1m]" },
+      { id: "side", created_at: now, chat_model: "claude_agent:claude-opus-4-6[1m]" },
+      { id: "plain", created_at: now },
+    ] });
+    expect((await readThreadsIndex(data, "ada"))?.threads).toStrictEqual([
+      { id: "main", created_at: now, chat_model: "claude_agent:claude-fable-5-2" },
+      { id: "side", created_at: now, chat_model: "claude_agent:claude-opus-4-6[1m]" },
+      { id: "plain", created_at: now },
+    ]);
+  });
+
   test("an own-time thread kept from an older Shore is a thread like any other, and can be archived", async () => {
     const data = join(mkdtempSync(testTmp("shore-old-own-thread-")), "data");
     const now = "2026-11-03T00:00:00.000Z";

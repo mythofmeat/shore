@@ -962,8 +962,11 @@ interface PromptPartFields {
 
 export type PromptPart = ({ file: string } | { workspace: string } | { shore: ShorePromptPart }) & { model?: string };
 
-export function promptPartsFor(parts: readonly PromptPart[], qualifiedName: string): PromptPart[] {
-  return parts.filter((part) => part.model === undefined || new RegExp(part.model).test(qualifiedName));
+export function promptPartsFor(parts: readonly PromptPart[], names: readonly string[]): PromptPart[] {
+  return parts.filter((part) => {
+    const model = part.model;
+    return model === undefined || names.some((name) => new RegExp(model).test(name));
+  });
 }
 
 const readModelPattern: Reader<string> = typed(

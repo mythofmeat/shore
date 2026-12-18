@@ -187,9 +187,17 @@ describe("the prompt list", () => {
     const opus = { file: "opus.md", model: "claude-opus-5" };
     const agy = { file: "agy.md", model: "^agy:" };
     const all = { file: "all.md" };
-    expect(promptPartsFor([opus, agy, all], "claude_agent:claude-opus-5-5[1m]")).toStrictEqual([opus, all]);
-    expect(promptPartsFor([opus, agy, all], "agy:gemini-4-neon")).toStrictEqual([agy, all]);
-    expect(promptPartsFor([opus, agy, all], "gemini:agy:x")).toStrictEqual([all]);
+    expect(promptPartsFor([opus, agy, all], ["claude_agent:claude-opus-5-5"])).toStrictEqual([opus, all]);
+    expect(promptPartsFor([opus, agy, all], ["agy:gemini-4-neon"])).toStrictEqual([agy, all]);
+    expect(promptPartsFor([opus, agy, all], ["gemini:agy:x"])).toStrictEqual([all]);
+  });
+
+  test("a part goes to a model when its pattern matches any of the model's names, the shorthand it was chosen by or the model that stands for", () => {
+    const sonnet = { file: "sonnet.md", model: "claude-.*-5" };
+    const shorthand = { file: "shorthand.md", model: ":sonnet$" };
+    expect(promptPartsFor([sonnet, shorthand], ["claude_agent:sonnet", "claude_agent:claude-sonnet-5-5"])).toStrictEqual([sonnet, shorthand]);
+    expect(promptPartsFor([sonnet, shorthand], ["claude_agent:claude-sonnet-5-5", "claude_agent:sonnet"])).toStrictEqual([sonnet, shorthand]);
+    expect(promptPartsFor([sonnet, shorthand], [])).toStrictEqual([]);
   });
 
   test("refuses a part with none or two of file, workspace and shore, a workspace path that leaves the workspace or is empty, a model pattern that is no regular expression, and a wrong type", () => {

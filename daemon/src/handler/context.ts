@@ -8,6 +8,7 @@ import type { LoadedConfig } from "../config/loader.ts";
 import { resolveDisplayName } from "../config/app.ts";
 import { anyToolEnabled, promptPartsFor } from "../config/app.ts";
 import {
+  modelNames,
   resolvedReasoningReplay,
   toRequestModel,
   type ResolvedModel,
@@ -79,7 +80,7 @@ async function promptSections(
   if (config.app.prompt.length === 0) {
     throw new Error("the config has no [[prompt]] list, so there is no system prompt: add [[prompt]] parts to config.toml");
   }
-  return await Promise.all(promptPartsFor(config.app.prompt, resolved.qualifiedName).map(async (part): Promise<PromptSection> => {
+  return await Promise.all(promptPartsFor(config.app.prompt, modelNames(resolved)).map(async (part): Promise<PromptSection> => {
     if ("file" in part) return { label: part.file, text: await configFile(config, part.file, `prompt file "${part.file}"`), template: true };
     if ("workspace" in part) return { label: part.workspace, text: await workspaceFile(part.workspace), template: false };
     return { shore: part.shore };

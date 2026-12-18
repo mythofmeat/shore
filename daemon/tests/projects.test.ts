@@ -329,6 +329,12 @@ describe("the projects file", () => {
     expect(readProjects(data, "ada")).toEqual(index(good));
   });
 
+  test("reads a project's model without a [1m] that changes nothing", async () => {
+    const data = await mkdtemp(testTmp("projects-"));
+    writeProjects(data, "ada", index(project("garden", "Garden", { chat_model: "claude_agent:claude-opus-5-5[1m]" }), project("shed", "Shed")));
+    expect(readProjects(data, "ada")).toStrictEqual(index(project("garden", "Garden", { chat_model: "claude_agent:claude-opus-5-5" }), project("shed", "Shed")));
+  });
+
   test("is written as indented JSON ending in a newline, and changes made at once are each kept", async () => {
     const data = await mkdtemp(testTmp("projects-"));
     writeProjects(data, "ada", index());

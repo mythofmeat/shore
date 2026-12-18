@@ -109,6 +109,7 @@ export interface ResolvedModel {
   providerKey: string;
   sdk: Sdk;
   modelId: string;
+  upstreamModelId?: string;
   apiKeyEnv?: string;
   baseUrl?: string;
   maxContextTokens?: number;
@@ -192,6 +193,9 @@ export function resolvedModelFromParts(
   discoveredSupportsImages?: boolean,
   discoveredMedia?: MediaInputs,
 ): ResolvedModel {
+  name = canonicalModelId(name);
+  qualifiedName = canonicalModelName(qualifiedName);
+  modelId = canonicalModelId(modelId);
   const merged: ModelConfigFields = { ...fields };
 
   const sdk: Sdk =
@@ -415,6 +419,26 @@ function baseProviderDefaults(): ModelConfigFields {
 
 const MILLION_TOKEN_CLAUDE =
   /^claude-(?:(?:fable|mythos|opus|sonnet)-5(?:-\d+)?|(?:opus|sonnet)-4-[6-9]|haiku-5-[5-9])(?:-\d{8})?$/;
+
+const MILLION_TOKEN_TAG = "[1m]";
+
+const MILLION_TOKEN_UNTAGGED =
+  /^claude-(?:(?:fable|mythos|opus|sonnet)-5(?:-\d+)?|opus-4-[7-9]|haiku-5-[5-9])(?:-\d{8})?$/;
+
+export function canonicalModelId(modelId: string): string {
+  if (!modelId.endsWith(MILLION_TOKEN_TAG)) return modelId;
+  const untagged = modelId.slice(0, -MILLION_TOKEN_TAG.length);
+  return MILLION_TOKEN_UNTAGGED.test(untagged) ? untagged : modelId;
+}
+
+export function canonicalModelName(name: string): string {
+  const colon = name.indexOf(":");
+  return colon < 0 ? canonicalModelId(name) : name.slice(0, colon + 1) + canonicalModelId(name.slice(colon + 1));
+}
+
+export function modelNames(model: Pick<ResolvedModel, "qualifiedName" | "providerKey" | "upstreamModelId">): string[] {
+  return model.upstreamModelId === undefined ? [model.qualifiedName] : [model.qualifiedName, `${model.providerKey}:${model.upstreamModelId}`];
+}
 
 export function knownContextWindow(sdk: Sdk | undefined, ...modelIds: string[]): number | undefined {
   if (sdk !== "claude_agent" && sdk !== "anthropic") return undefined;

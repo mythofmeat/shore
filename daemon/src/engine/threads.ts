@@ -23,6 +23,7 @@ import { archiveAndRetain } from "../memory/compaction/archive.ts";
 import { moveThreadStorage } from "./thread_rename.ts";
 import { Texts, type TextValues } from "../texts/texts.ts";
 import type { ThreadChoice } from "../config/preferences.ts";
+import { canonicalModelName } from "../config/models.ts";
 import { readProjects, type ProjectRecord } from "./projects.ts";
 import { shoreLog } from "../log.ts";
 
@@ -465,7 +466,8 @@ function wakeOf(stored: ThreadWake & { alarm?: number }): ThreadWake {
 
 function withoutRetiredFields(stored: ThreadRecord & { compaction?: unknown }): ThreadRecord {
   const { compaction: _retired, ...kept } = stored;
-  const record = kept.wake === undefined ? kept : { ...kept, wake: wakeOf(kept.wake) };
+  const modelled = kept.chat_model === undefined ? kept : { ...kept, chat_model: canonicalModelName(kept.chat_model) };
+  const record = modelled.wake === undefined ? modelled : { ...modelled, wake: wakeOf(modelled.wake) };
   if (record.forked_from === undefined) return record;
   const { fork_id, source, created_at, turns } = record.forked_from;
   return { ...record, forked_from: { fork_id, source, created_at, turns } };

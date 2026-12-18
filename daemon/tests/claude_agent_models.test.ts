@@ -70,6 +70,21 @@ test("the models Claude Code offers become Shore's, with the effort levels and a
     .toEqual({ cwd: tmpdir(), settingSources: [], strictMcpConfig: true, tools: [], skills: [], persistSession: false });
 });
 
+test("a shorthand Claude Code offers is listed as the model it stands for, each model once, the default last, and a [1m] the shorthand asks for kept only where it changes something", async () => {
+  const entry = (value: string, resolvedModel?: string): ModelInfo => ({ value, displayName: value, description: `${value} model`, ...(resolvedModel === undefined ? {} : { resolvedModel }) });
+  const offered = [
+    entry("default", "claude-opus-5-5"), entry("opus", "claude-opus-5-5"), entry("fable[1m]", "claude-fable-5-2"), entry("sonnet[1m]", "claude-sonnet-4-6"),
+    entry("haiku", ""), entry("claude-opus-4-8[1m]"), entry("best", "claude-opus-4-6[1m]"), entry("solo-default", "claude-solo"),
+  ];
+  const found = await discoverClaudeAgent("claude_agent", undefined, fakeSdk(() => Promise.resolve(offered)).runQuery);
+  expect("ok" in found ? found.ok.map(model => [model.model_id, model.display_name]) : found).toEqual([
+    ["claude-opus-5-5", "opus"], ["claude-fable-5-2", "fable[1m]"], ["claude-sonnet-4-6[1m]", "sonnet[1m]"], ["haiku", "haiku"],
+    ["claude-opus-4-8", "claude-opus-4-8[1m]"], ["claude-opus-4-6[1m]", "best"], ["claude-solo", "solo-default"],
+  ]);
+  const alone = await discoverClaudeAgent("claude_agent", undefined, fakeSdk(() => Promise.resolve([entry("default", "claude-sonnet-5-5")])).runQuery);
+  expect("ok" in alone ? alone.ok.map(model => [model.model_id, model.raw_provider_metadata]) : alone).toEqual([["claude-sonnet-5-5", entry("default", "claude-sonnet-5-5")]]);
+});
+
 test("models found through another address carry it", async () => {
   const sdk = fakeSdk(() => Promise.resolve([HAIKU]));
   const found = await discoverClaudeAgent("proxy", "https://proxy.example", sdk.runQuery);

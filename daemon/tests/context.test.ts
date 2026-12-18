@@ -115,7 +115,7 @@ test("a config with no prompt list stops the request rather than sending no syst
   expect(await outcomeOf(system())).toThrow("the config has no [[prompt]] list");
 });
 
-test("a part with a model pattern is sent only to models whose provider:model_id it matches somewhere, and its file is not read for the others", async () => {
+test("a part with a model pattern is sent only to models whose provider:model_id it matches somewhere, or that of the model a shorthand stands for, and its file is not read for the others", async () => {
   const parts: PromptPart[] = [
     { file: "prompts/opus.md", model: "claude-opus-5" },
     { file: "prompts/gemini.md", model: "gemini-4" },
@@ -124,9 +124,11 @@ test("a part with a model pattern is sent only to models whose provider:model_id
     { workspace: "SOUL.md", model: "carbon$" },
     { file: "prompts/all.md" },
   ];
-  const as = async (qualifiedName: string): Promise<string[]> => {
+  const as = async (qualifiedName: string, upstreamModelId?: string): Promise<string[]> => {
     const { configDir, workspace, system } = await world(parts, (_, model) => {
       model["qualifiedName"] = qualifiedName;
+      model["providerKey"] = qualifiedName.split(":")[0];
+      if (upstreamModelId !== undefined) model["upstreamModelId"] = upstreamModelId;
     });
     await mkdir(join(configDir, "prompts"), { recursive: true });
     await mkdir(workspace, { recursive: true });
@@ -139,6 +141,8 @@ test("a part with a model pattern is sent only to models whose provider:model_id
   expect(await as("agy:gemini-4-neon")).toEqual(["gemini for ada", "agy for ada", "all for ada"]);
   expect(await as("gemini:gemini-4-carbon")).toEqual(["gemini for ada", "soul", "all for ada"]);
   expect(await as("anthropic:claude-fable-5-2")).toEqual(["all for ada"]);
+  expect(await as("claude_agent:opus", "claude-opus-5-5")).toEqual(["opus for ada", "all for ada"]);
+  expect(await as("agy:opus", "claude-opus-5-5")).toEqual(["opus for ada", "agy for ada", "all for ada"]);
 });
 
 test("the times on the user's messages are given in the zone asked for", async () => {

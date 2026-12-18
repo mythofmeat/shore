@@ -1,6 +1,7 @@
 import { join } from "node:path";
 
 import { characterDataDir } from "../config/dirs.ts";
+import { canonicalModelName } from "../config/models.ts";
 import { readDocument, writeDocument } from "../storage/documents.ts";
 import { Texts, type TextValues } from "../texts/texts.ts";
 import { normalizeWorkspacePath, pathComponents, WORKSPACE_LINK } from "../tools/workspace_path.ts";
@@ -83,7 +84,11 @@ export function readProjects(data: string, character: string): ProjectsIndex {
     raw = JSON.parse(readDocument(projectsFile(data, character)) ?? "");
   } catch {}
   const projects = (raw as { projects?: unknown } | null)?.projects;
-  return { version: 1, projects: Array.isArray(projects) ? projects.filter(isProject) : [] };
+  return { version: 1, projects: Array.isArray(projects) ? projects.filter(isProject).map(withCanonicalModel) : [] };
+}
+
+function withCanonicalModel(project: ProjectRecord): ProjectRecord {
+  return project.chat_model === undefined ? project : { ...project, chat_model: canonicalModelName(project.chat_model) };
 }
 
 export function writeProjects(data: string, character: string, index: ProjectsIndex): void {
