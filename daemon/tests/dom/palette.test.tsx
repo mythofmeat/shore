@@ -176,7 +176,21 @@ test("a thread is found by its name or its label", async () => {
   expect(view.labels()).toEqual(["Harbour lights"]);
 });
 
-test("typing archive puts archiving the open thread first, over the archived threads and the page that lists them", async () => {
+test("an archived thread is never listed or found, be it another character's, the one visited before this one or the open one", async () => {
+  const { noteVisit } = await import("../../src/browser/app/recent.ts");
+  noteVisit("ada", "lamp-a");
+  noteVisit("ada", "story");
+  const archived = "2026-11-10T00:00:00Z";
+  const threads = [{ ...HOME, archived }, { ...lamp("a"), archived }, lamp("b")];
+  const view = await palette(await chrome({ threads, allThreads: [{ character: "ada", threads }, { character: "bo", threads: [{ ...lamp("c"), archived }, lamp("d")] }] }));
+  expect(view.labels().slice(0, 3)).toEqual(["lamp-b", "lamp-d", "New thread"]);
+  await view.search("lamp");
+  expect(view.labels()).toEqual(["lamp-b", "lamp-d"]);
+  await view.search("story");
+  expect(view.labels()).toEqual([]);
+});
+
+test("typing archive puts archiving the open thread first, over a thread named for it and the page of archived threads", async () => {
   const { THREAD_DIALOG_EVENT } = await import("../../src/browser/app/intents.ts");
   const heard: unknown[] = [];
   const hear = (event: Event) => { heard.push((event as CustomEvent).detail); };
@@ -188,8 +202,8 @@ test("typing archive puts archiving the open thread first, over the archived thr
     expect(view.picked(), query).toEqual(["Archive thread"]);
   }
   await view.search("archive");
-  expect(view.labels()).toEqual(["Archive thread", "The archive", "Archived", "lamp-a"]);
-  expect([view.row("Archive thread"), view.row("lamp-a")]).toEqual([[{ detail: "Thread", keys: null }], [{ detail: "ada · archived", keys: null }]]);
+  expect(view.labels()).toEqual(["Archive thread", "The archive", "Archived"]);
+  expect(view.row("Archive thread")).toEqual([{ detail: "Thread", keys: null }]);
   await view.press("Enter");
   expect(heard).toEqual([{ kind: "archive", thread: "story" }]);
 });

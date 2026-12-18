@@ -28,7 +28,7 @@ test("the visit before this one is the last other thread opened, on any characte
   ]);
 });
 
-test("the switcher lists every character's threads, the visit before first, then newest first with archived ones last, never the open one", async () => {
+test("the switcher lists every character's threads, the visit before first, then newest first, never the open one or an archived one", async () => {
   const { switcherThreads } = await fresh();
   const ada = [
     thread("shelved", { archived: "2026-11-10T00:00:00Z", last_active: "2026-11-19T00:00:00Z" }),
@@ -42,22 +42,12 @@ test("the switcher lists every character's threads, the visit before first, then
   const groups = [{ character: "ada", threads: ada }, { character: "bo", threads: bo }];
   const here = { character: "ada", thread: "open" };
   const ids = (from: ReturnType<typeof switcherThreads>) => from.map((each) => `${each.character}/${each.thread.id}`);
-  const newest = ["ada/new", "bo/open", "ada/old", "ada/never", "ada/shelved", "ada/dusty", "bo/rowing"];
+  const newest = ["ada/new", "bo/open", "ada/old", "ada/never"];
   expect(ids(switcherThreads(groups, here, undefined))).toEqual(newest);
   expect(ids(switcherThreads([...groups].reverse().map((group) => ({ ...group, threads: [...group.threads].reverse() })), here, undefined))).toEqual(newest);
-  expect(ids(switcherThreads(groups, here, { character: "ada", thread: "old" }))).toEqual(["ada/old", "ada/new", "bo/open", "ada/never", "ada/shelved", "ada/dusty", "bo/rowing"]);
-  expect(ids(switcherThreads(groups, here, { character: "bo", thread: "rowing" }))[0]).toBe("bo/rowing");
+  expect(ids(switcherThreads(groups, here, { character: "ada", thread: "old" }))).toEqual(["ada/old", "ada/new", "bo/open", "ada/never"]);
+  expect(ids(switcherThreads(groups, here, { character: "bo", thread: "rowing" })), "not even the visit before").toEqual(newest);
   expect(ids(switcherThreads(groups, here, { character: "bo", thread: "old" })), "a visit names its character as well as its thread").toEqual(newest);
   expect(ids(switcherThreads(groups, here, { character: "ada", thread: "gone" }))).toEqual(newest);
   expect(ids(switcherThreads(groups, { character: null, thread: null }, { character: "ada", thread: "open" })).slice(0, 2)).toEqual(["ada/open", "ada/new"]);
-});
-
-test("the recent threads are the switcher's first few, with no archived ones but the visit before", async () => {
-  const { recentThreads } = await fresh();
-  const each = (character: string, id: string, archived = false) => ({ character, thread: thread(id, archived ? { archived: "2026-11-10T00:00:00Z" } : {}) });
-  const switcher = [each("ada", "shelved", true), each("ada", "new"), each("bo", "shelved", true), each("bo", "old"), each("bo", "older")];
-  const ids = (previous: Parameters<typeof recentThreads>[1], most: number) => recentThreads(switcher, previous, most).map((item) => `${item.character}/${item.thread.id}`);
-  expect(ids(undefined, 9)).toEqual(["ada/new", "bo/old", "bo/older"]);
-  expect(ids({ character: "ada", thread: "shelved" }, 9)).toEqual(["ada/shelved", "ada/new", "bo/old", "bo/older"]);
-  expect(ids({ character: "ada", thread: "shelved" }, 2)).toEqual(["ada/shelved", "ada/new"]);
 });

@@ -27,12 +27,8 @@ export interface SwitcherThread { character: string; thread: ThreadView }
 const visited = (each: SwitcherThread, visit: Visit | undefined): boolean => at(visit, each.character, each.thread.id);
 
 export function switcherThreads(groups: readonly CharacterThreadsView[], here: { character: string | null; thread: string | null }, previous: Visit | undefined): SwitcherThread[] {
-  const others = groups.flatMap(({ character, threads }) => threads.filter((thread) => character !== here.character || thread.id !== here.thread).map((thread) => ({ character, thread })))
-    .sort((a, b) => Number(a.thread.archived !== undefined) - Number(b.thread.archived !== undefined) || recency(b.thread).localeCompare(recency(a.thread)));
+  const others = groups.flatMap(({ character, threads }) => threads.filter((thread) => thread.archived === undefined && (character !== here.character || thread.id !== here.thread)).map((thread) => ({ character, thread })))
+    .sort((a, b) => recency(b.thread).localeCompare(recency(a.thread)));
   const back = others.find((each) => visited(each, previous));
   return back === undefined ? others : [back, ...others.filter((each) => each !== back)];
-}
-
-export function recentThreads(switcher: readonly SwitcherThread[], previous: Visit | undefined, most: number): SwitcherThread[] {
-  return switcher.filter((each) => each.thread.archived === undefined || visited(each, previous)).slice(0, most);
 }

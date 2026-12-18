@@ -5,7 +5,7 @@ import { Icon, type IconName } from "../ui/icons.tsx";
 import { hideThread, pinThread, unarchiveThread } from "../chat/actions.ts";
 import { readOnlyThread, runningIn, threadLabel, threadsByCharacter, type Doing } from "../sidebar/order.ts";
 import { UnreadBadge, Working } from "../sidebar/ThreadRow.tsx";
-import { previousVisit, recentThreads, switcherThreads, type SwitcherThread } from "./recent.ts";
+import { previousVisit, switcherThreads, type SwitcherThread } from "./recent.ts";
 import { openConversationDialog, openEffortMenu, openThreadDialog, requestConfigSearch, type ThreadDialogKind } from "./intents.ts";
 import { paletteMatches } from "./palette_search.ts";
 import { navigate, openSettings, SETTINGS_PAGES, type SettingsPage } from "./route.ts";
@@ -80,14 +80,13 @@ export function Palette({ state, close, act, newProject, newCharacter, openChara
     const current = state.thread;
     const openThread = state.threads.find((thread) => thread.id === current);
     const readOnly = readOnlyThread(openThread);
-    const previous = previousVisit(state.character, current);
     const threadCommand = ({ character, thread }: SwitcherThread, note?: string): Command => ({
       id: `thread:${JSON.stringify([character, thread.id])}`, label: threadLabel(thread), detail: note === undefined ? character : `${character} · ${note}`, keywords: `${thread.id} open thread`, yields: true, unread: thread.unread ?? 0, doing: runningIn(state.running, character).get(thread.id),
-      icon: readOnlyThread(thread) ? "archive" : "chat", group: "Recent threads", run: run(() => { navigate({ view: "chat" }); perform(() => workspace.openThreadIn(character, thread.id)); }),
+      icon: "chat", group: "Recent threads", run: run(() => { navigate({ view: "chat" }); perform(() => workspace.openThreadIn(character, thread.id)); }),
     });
-    const listed = ({ character, thread }: SwitcherThread) => threadCommand({ character, thread }, readOnlyThread(thread) ? "archived" : thread.hidden === undefined ? undefined : "hidden");
-    const others = switcherThreads(threadsByCharacter(state), { character: state.character, thread: current }, previous);
-    const here = openThread === undefined || state.character === null ? [] : [threadCommand({ character: state.character, thread: openThread }, "current")];
+    const listed = ({ character, thread }: SwitcherThread) => threadCommand({ character, thread }, thread.hidden === undefined ? undefined : "hidden");
+    const others = switcherThreads(threadsByCharacter(state), { character: state.character, thread: current }, previousVisit(state.character, current));
+    const here = openThread === undefined || readOnly || state.character === null ? [] : [threadCommand({ character: state.character, thread: openThread }, "current")];
     const threadDialog = (kind: ThreadDialogKind, thread: string): Command => ({ ...THREAD_DIALOGS[kind], id: `thread-dialog:${kind}`, group: "Thread", run: run(() => { navigate({ view: "chat" }); openThreadDialog(kind, thread); }) });
     const dialog = (name: keyof typeof DIALOGS): Command => ({ ...DIALOGS[name], id: `dialog:${name}`, group: "Thread", run: run(() => { openConversationDialog(name, true); navigate({ view: "chat" }); }) });
     const filing: Command[] = openThread === undefined ? [] : readOnly
@@ -134,7 +133,7 @@ export function Palette({ state, close, act, newProject, newCharacter, openChara
       id: `shortcut:${row.description}`, label: row.description, detail: `Shortcut · ${row.keys.length === 0 ? "unassigned" : row.keys.map((chord) => chordText(chord)).join(", ")}`, yields: true, icon: "info", group: "Shortcuts", run: run(() => navigate({ view: "settings", page: "keyboard" })),
     }));
     const commands = [...conversation, ...pages, ...moves, ...characters, ...settings];
-    return { browsed: [...recentThreads(others, previous, RECENT).map(listed), ...commands], searched: [...commands, ...others.map(listed), ...here, ...shortcuts] };
+    return { browsed: [...others.slice(0, RECENT).map(listed), ...commands], searched: [...commands, ...others.map(listed), ...here, ...shortcuts] };
   }, [state.characters, state.threads, state.allThreads, state.character, state.thread, state.projects, state.running, close, act, newProject, newCharacter, openCharacters]);
   const visible = searching ? [...matching(searched, query), ...matching(settingsKeys, query)].slice(0, MOST) : browsed;
   const groups = searching ? [["Results", rowsOf(visible)] as const] : [...Map.groupBy(rowsOf(visible), ({ command }) => command.group)];
