@@ -77,7 +77,7 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
   const act = (action: GlobalAction) => {
     switch (action) {
       case "palette": setDialog("palette"); break;
-      case "focus": navigate({ view: "chat" }); requestAnimationFrame(() => document.getElementById("message-composer")?.focus()); break;
+      case "focus": if (route.view !== "new") navigate({ view: "chat" }); requestAnimationFrame(() => document.getElementById("message-composer")?.focus()); break;
       case "new-thread": if (state.character !== null) newThread(); break;
       case "sidebar": toggle(); break;
       case "settings": openSettings(state.character !== null); break;
@@ -124,7 +124,7 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
     {dialog === "character" ? <NewCharacterDialog close={() => setDialog(null)} /> : null}
     {dialog === "characters" ? <CharacterPicker state={state} close={() => setDialog(null)} /> : null}
     {dialog === "project" && state.character !== null ? <ProjectDialog state={state} folders={folderNames(state.projects)} close={() => setDialog(null)} /> : null}
-    {dialog === "palette" ? <Palette state={state} close={() => setDialog(null)} act={act} newProject={newProject} newCharacter={() => setDialog("character")} openCharacters={() => setDialog("characters")} /> : null}
+    {dialog === "palette" ? <Palette state={state} fresh={route.view === "new"} close={() => setDialog(null)} act={act} newProject={newProject} newCharacter={() => setDialog("character")} openCharacters={() => setDialog("characters")} /> : null}
     {threadDialog === null ? null : <ThreadDialogs state={state} request={threadDialog} close={() => setThreadDialog(null)} />}
     <PurgeDialogs />
     <Toasts />

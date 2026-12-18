@@ -61,7 +61,7 @@ function rowsOf(commands: readonly Command[]): { command: Command; index: number
   return commands.map((command, index) => ({ command, index }));
 }
 
-export function Palette({ state, close, act, newProject, newCharacter, openCharacters }: { state: ChromeSnapshot; close: () => void; act: (action: GlobalAction) => void; newProject: () => void; newCharacter: () => void; openCharacters: () => void }) {
+export function Palette({ state, fresh = false, close, act, newProject, newCharacter, openCharacters }: { state: ChromeSnapshot; fresh?: boolean; close: () => void; act: (action: GlobalAction) => void; newProject: () => void; newCharacter: () => void; openCharacters: () => void }) {
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const [keys, setKeys] = useState<readonly string[]>();
@@ -77,7 +77,7 @@ export function Palette({ state, close, act, newProject, newCharacter, openChara
     const run = (work: () => void) => () => { close(); work(); };
     const bindings = currentBindings();
     const keysFor = (id: ShortcutId) => bindings[id][0];
-    const current = state.thread;
+    const current = fresh ? null : state.thread;
     const openThread = state.threads.find((thread) => thread.id === current);
     const readOnly = readOnlyThread(openThread);
     const threadCommand = ({ character, thread }: SwitcherThread, note?: string): Command => ({
@@ -87,8 +87,9 @@ export function Palette({ state, close, act, newProject, newCharacter, openChara
     const listed = ({ character, thread }: SwitcherThread) => threadCommand({ character, thread }, thread.hidden === undefined ? undefined : "hidden");
     const others = switcherThreads(threadsByCharacter(state), { character: state.character, thread: current }, previousVisit(state.character, current));
     const here = openThread === undefined || readOnly || state.character === null ? [] : [threadCommand({ character: state.character, thread: openThread }, "current")];
+    const toChat = () => { if (!fresh) navigate({ view: "chat" }); };
     const threadDialog = (kind: ThreadDialogKind, thread: string): Command => ({ ...THREAD_DIALOGS[kind], id: `thread-dialog:${kind}`, group: "Thread", run: run(() => { navigate({ view: "chat" }); openThreadDialog(kind, thread); }) });
-    const dialog = (name: keyof typeof DIALOGS): Command => ({ ...DIALOGS[name], id: `dialog:${name}`, group: "Thread", run: run(() => { openConversationDialog(name, true); navigate({ view: "chat" }); }) });
+    const dialog = (name: keyof typeof DIALOGS): Command => ({ ...DIALOGS[name], id: `dialog:${name}`, group: "Thread", run: run(() => { openConversationDialog(name, true); toChat(); }) });
     const filing: Command[] = openThread === undefined ? [] : readOnly
       ? [{ id: "unarchive", label: "Unarchive thread", keywords: "restore", icon: "unarchive", group: "Thread", run: run(() => void unarchiveThread(openThread)) }]
       : [
@@ -99,17 +100,19 @@ export function Palette({ state, close, act, newProject, newCharacter, openChara
       ];
     const conversation: Command[] = state.character === null ? [] : [
       { id: "new-thread", label: "New thread", keywords: "start create chat", keys: keysFor("new-thread"), icon: "plus", group: "Thread", run: run(() => act("new-thread")) },
-      ...(readOnly ? [] : [
+      ...(readOnly || fresh ? [] : [
         { id: "regenerate", label: "Regenerate response", keywords: "retry redo reroll", icon: "regenerate" as const, group: "Thread", run: run(() => { navigate({ view: "chat" }); void chat.regenerate({}, streamReplies()).catch((failure: unknown) => toasts.show(errorText(failure), "error")); }) },
         dialog("take"),
+      ]),
+      ...(readOnly ? [] : [
         dialog("model"),
-        { id: "effort", label: "Change reasoning effort", keywords: "thinking", icon: "settings" as const, group: "Thread", run: run(() => { openEffortMenu(true); navigate({ view: "chat" }); }) },
+        { id: "effort", label: "Change reasoning effort", keywords: "thinking", icon: "settings" as const, group: "Thread", run: run(() => { openEffortMenu(true); toChat(); }) },
       ]),
       ...filing,
-      dialog("compact"),
+      ...(fresh ? [] : [dialog("compact")]),
       ...(current === null ? [] : [threadDialog("fork", current), threadDialog("edit", current)]),
-      dialog("gallery"),
-      ...(readOnly ? [] : [dialog("system")]),
+      ...(fresh ? [] : [dialog("gallery")]),
+      ...(readOnly || fresh ? [] : [dialog("system")]),
     ];
     const pages: Command[] = state.character === null ? [] : [
       { id: "projects", label: "Projects", detail: `${state.character} · every project`, keywords: "open folders list all", icon: "folder", group: "Pages and projects", run: run(() => navigate({ view: "projects" })) },
@@ -134,7 +137,7 @@ export function Palette({ state, close, act, newProject, newCharacter, openChara
     }));
     const commands = [...conversation, ...pages, ...moves, ...characters, ...settings];
     return { browsed: [...others.slice(0, RECENT).map(listed), ...commands], searched: [...commands, ...others.map(listed), ...here, ...shortcuts] };
-  }, [state.characters, state.threads, state.allThreads, state.character, state.thread, state.projects, state.running, close, act, newProject, newCharacter, openCharacters]);
+  }, [state.characters, state.threads, state.allThreads, state.character, state.thread, state.projects, state.running, fresh, close, act, newProject, newCharacter, openCharacters]);
   const visible = searching ? [...matching(searched, query), ...matching(settingsKeys, query)].slice(0, MOST) : browsed;
   const groups = searching ? [["Results", rowsOf(visible)] as const] : [...Map.groupBy(rowsOf(visible), ({ command }) => command.group)];
   const current = Math.min(active, Math.max(visible.length - 1, 0));

@@ -54,16 +54,21 @@ export function usePendingModel(state: Pick<ChromeSnapshot, "character" | "threa
 
 let lastListing: { character: string | null; listing: ModelListing } | undefined;
 
-export function ModelChip({ state }: { state: ChromeSnapshot }) {
-  const { listing, reload } = useModelListing(state);
+export function useModelPicking(): [boolean, (picking: boolean) => void] {
   const [picking, setPicking] = useState(false);
-  const pending = usePendingModel(state);
   useEffect(() => {
     if (takeConversationDialog(["model"]) === "model") setPicking(true);
     const open = (event: Event) => { if ((event as CustomEvent<string>).detail === "model") { event.preventDefault(); setPicking(true); } };
     addEventListener(CONVERSATION_DIALOG_EVENT, open);
     return () => removeEventListener(CONVERSATION_DIALOG_EVENT, open);
   }, []);
+  return [picking, setPicking];
+}
+
+export function ModelChip({ state }: { state: ChromeSnapshot }) {
+  const { listing, reload } = useModelListing(state);
+  const [picking, setPicking] = useModelPicking();
+  const pending = usePendingModel(state);
   if (listing !== undefined) lastListing = { character: state.character, listing };
   const known = listing ?? (lastListing?.character === state.character ? lastListing.listing : undefined);
   const shown = pending === undefined ? known?.active : pending.model ?? known?.active;

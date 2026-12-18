@@ -153,6 +153,12 @@ test("the shortcuts open the palette, a new thread, settings and the keyboard he
   await press("/", MOD, elsewhere ?? document.body);
   await frame();
   expect(document.activeElement?.id, "from the chat too").toBe("message-composer");
+  await acting(() => { navigate({ view: "new" }); });
+  await settle();
+  elsewhere?.focus();
+  await press("/", MOD, elsewhere ?? document.body);
+  await frame();
+  expect([location.hash, document.activeElement?.id], "the new thread's own").toEqual(["#new", "message-composer"]);
   await focus.unmount();
 
   const thread = await shell();
@@ -216,6 +222,10 @@ test("the palette's commands for getting around do what their shortcuts do, once
   expect(switched(since)).toEqual([{ name: "side", resync: true }]);
   await choose("new thread");
   expect(location.hash).toBe("#new");
+  await press("k", MOD);
+  await type(document.body.querySelector("dialog input[type=search]"), "choose a model");
+  await press("Enter", {}, document.body.querySelector("dialog input[type=search]") ?? document.body);
+  expect([location.hash, view.dialog()], "the model asked for there is the new thread's").toEqual(["#new", "Model for new thread"]);
 });
 
 test("a new thread needs a character, and opens from the sidebar's drawer, which it closes", async () => {

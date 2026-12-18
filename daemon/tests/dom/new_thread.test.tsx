@@ -217,6 +217,60 @@ test("the new thread page's chips: effort only where the model honours a choice 
   await view.unmount();
 });
 
+test("a model and an effort asked for from elsewhere are chosen for the new thread, waiting for its model to be known, and it is said when there is no effort to choose", async () => {
+  const { newThreadChoices } = await import("../../src/browser/chat/new_thread.ts");
+  const { openConversationDialog, openEffortMenu, takeConversationDialog, takeEffortMenu } = await import("../../src/browser/app/intents.ts");
+  app.restores.push(() => { newThreadChoices.set("ada", {}); });
+  let listing: unknown = HOLD;
+  let schema = (model: string) => settingsOf(model).setting_schema;
+  app.answer((request) => {
+    const args = request["args"] as Record<string, unknown>;
+    if (request["name"] === "list_models") { if (listing instanceof Error) throw listing; return listing; }
+    if (request["name"] === "model_settings") return { ...settingsOf(String(args["name"])), setting_schema: schema(String(args["name"])) };
+    return undefined;
+  });
+  const ask = async (open: () => void) => { await acting(open); await settle(); };
+  const levels = () => [...document.body.querySelectorAll("[role=menuitem]")].map((item) => item.textContent);
+
+  const waiting = await page();
+  await ask(() => { openEffortMenu(true); });
+  expect([takeEffortMenu(), levels(), waiting.toasts()]).toEqual([false, [], []]);
+  await acting(() => { newThreadChoices.set("ada", { model: "anthropic:opus" }); });
+  await until(() => levels().length > 0, "the effort menu opening");
+  expect(levels()).toEqual(["low", "highCurrent", "max"]);
+  await waiting.unmount();
+  newThreadChoices.set("ada", {});
+
+  listing = MODELS;
+  const view = await page();
+  await until(() => view.host.querySelector(".effort-chip") !== null, "the effort chip");
+  const since = app.socket().sent.length;
+  await ask(() => { openConversationDialog("model", true); });
+  expect([document.body.querySelector("dialog h2")?.textContent, takeConversationDialog(["model"])]).toEqual(["Model for new thread", undefined]);
+  await click([...document.body.querySelectorAll<HTMLButtonElement>("[role=option]")].find((option) => option.textContent.includes("anthropic:haiku")));
+  await until(() => view.host.querySelector(".effort-chip")?.textContent === "Effort low", "the chosen model's effort");
+  await ask(() => { openEffortMenu(true); });
+  await click([...document.body.querySelectorAll<HTMLElement>("[role=menuitem]")].find((item) => item.textContent.startsWith("medium")));
+  expect([newThreadChoices.of("ada"), location.hash, view.toasts()]).toEqual([{ model: "anthropic:haiku", effort: "medium" }, "#new", []]);
+  expect(["thread_model", "switch_model", "thread_effort"].flatMap((name) => asked(since, name)), "the thread opened before is left alone").toEqual([]);
+  schema = () => [];
+  await acting(() => { newThreadChoices.set("ada", { model: "anthropic:opus" }); });
+  await settle();
+  await ask(() => { openEffortMenu(true); });
+  expect(view.toasts()).toEqual(["This model does not support reasoning effort."]);
+  await view.unmount();
+  newThreadChoices.set("ada", {});
+
+  for (const [answer, said] of [[{ ...MODELS, character_default: undefined }, "Choose a model first."], [new Error("the models are out of reach"), "the models are out of reach"]] as const) {
+    listing = answer;
+    const none = await page();
+    await settle();
+    await ask(() => { openEffortMenu(true); });
+    expect(none.toasts().at(-1)).toEqual([said, "error"]);
+    await none.unmount();
+  }
+});
+
 const PROJECT = { files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user" as const, history: [] };
 const GARDEN = { ...PROJECT, id: "garden", name: "Garden" };
 const PROJECTS = [GARDEN, { ...PROJECT, id: "boat", name: "boat" }, { ...PROJECT, id: "attic", name: "Attic", archived: "2026-11-02T00:00:00Z" }];

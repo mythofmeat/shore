@@ -13,29 +13,34 @@ const EFFORT = "reasoning_effort";
 
 let lastDetail: { character: string | null; detail: Extract<OperationResult<"model_settings">, { setting_schema: unknown }> } | undefined;
 
-export function EffortChip({ state }: { state: ChromeSnapshot }) {
-  const settings = useOperation(state, "model_settings", {}, [state.thread, configAt(state.config, "active_model")], state.character !== null);
+export function useEffortRequest(available: boolean, settled: boolean, error: string): boolean {
   const [requested, setRequested] = useState(() => takeEffortMenu());
-  const [pending, setPending] = useState<{ value: string | null } | null>(null);
-  const latest = useRef(0);
   useEffect(() => {
     const request = (event: Event) => { event.preventDefault(); takeEffortMenu(); setRequested(true); };
     addEventListener(EFFORT_MENU_EVENT, request);
     return () => removeEventListener(EFFORT_MENU_EVENT, request);
   }, []);
+  useEffect(() => {
+    if (!requested || !(available || settled)) return;
+    setRequested(false);
+    if (available) return;
+    if (error === "") toasts.show("This model does not support reasoning effort.");
+    else toasts.show(error, "error");
+  }, [requested, available, settled, error]);
+  return requested;
+}
+
+export function EffortChip({ state }: { state: ChromeSnapshot }) {
+  const settings = useOperation(state, "model_settings", {}, [state.thread, configAt(state.config, "active_model")], state.character !== null);
+  const [pending, setPending] = useState<{ value: string | null } | null>(null);
+  const latest = useRef(0);
   const fresh = settings.data !== undefined && "setting_schema" in settings.data ? settings.data : undefined;
   if (fresh !== undefined) lastDetail = { character: state.character, detail: fresh };
   const detail = fresh ?? (settings.error === "" && lastDetail?.character === state.character ? lastDetail.detail : undefined);
   const entry = detail?.setting_schema.find((item) => item.key === EFFORT);
   const available = detail !== undefined && entry?.applicability === "honored" && entry.suggestions.length > 0;
   const settled = !settings.loading && (detail !== undefined || settings.error !== "");
-  useEffect(() => {
-    if (!requested || !(available || settled)) return;
-    setRequested(false);
-    if (available) return;
-    if (settings.error === "") toasts.show("This model does not support reasoning effort.");
-    else toasts.show(settings.error, "error");
-  }, [requested, available, settled, settings.error]);
+  const requested = useEffortRequest(available, settled, settings.error);
   if (!available) return null;
   const own = state.threads.find((item) => item.id === state.thread)?.reasoning_effort;
   const effective = detail.effective_sampler[EFFORT];

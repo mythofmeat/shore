@@ -20,9 +20,9 @@ async function chrome(over: Partial<ChromeSnapshot> = {}): Promise<ChromeSnapsho
   return { ...chromeOf(undefined, app.state().workspace.getSnapshot()), status: "ready", character: "ada", thread: "story", threads: [HOME, ...LAMPS], characters: [{ name: "ada" }, { name: "bo" }], ...over };
 }
 
-async function palette(state: ChromeSnapshot, closed: () => void = () => {}, act: (action: string) => void = () => {}) {
+async function palette(state: ChromeSnapshot, closed: () => void = () => {}, act: (action: string) => void = () => {}, fresh = false) {
   const { Palette } = await import("../../src/browser/app/Palette.tsx");
-  const element = (next: ChromeSnapshot) => <Palette state={next} close={closed} act={act} newProject={() => {}} newCharacter={() => {}} openCharacters={() => {}} />;
+  const element = (next: ChromeSnapshot) => <Palette state={next} fresh={fresh} close={closed} act={act} newProject={() => {}} newCharacter={() => {}} openCharacters={() => {}} />;
   const view = await mount(element(state));
   const options = () => [...view.host.querySelectorAll<HTMLButtonElement>("[role=option]")];
   const label = (item: Element) => item.querySelector(".palette-label")?.textContent ?? "";
@@ -166,6 +166,34 @@ test("Another take from the palette opens its dialog in the chat, and isn't offe
   await view.unmount();
   const kept = await palette(await chrome({ threads: [{ ...HOME, archived: "2026-11-27T10:00:00Z" }, ...LAMPS] }));
   expect(kept.labels().filter((label) => label.includes("take"))).toEqual([]);
+});
+
+test("on the new thread page the palette is about the new thread: only its model and effort are offered, without leaving the page, and the thread opened before it is one to go back to", async () => {
+  const { navigate } = await import("../../src/browser/app/route.ts");
+  const { noteVisit } = await import("../../src/browser/app/recent.ts");
+  const { takeConversationDialog, takeEffortMenu } = await import("../../src/browser/app/intents.ts");
+  app.restores.push(() => { navigate({ view: "chat" }); });
+  noteVisit("ada", "lamp-b");
+  noteVisit("ada", "story");
+  const about = ["New thread", "Choose a model", "Change reasoning effort"];
+  for (const archived of [{}, { archived: "2026-11-27T10:00:00Z" }]) {
+    navigate({ view: "new", project: "garden" });
+    const view = await palette(await chrome({ threads: [{ ...HOME, ...archived }, ...LAMPS] }), undefined, undefined, true);
+    const threads = "archived" in archived ? ["lamp-a", "lamp-b", "lamp-c"] : ["story", "lamp-a", "lamp-b", "lamp-c"];
+    expect(view.labels().slice(0, threads.length + about.length + 1)).toEqual([...threads, ...about, "Projects"]);
+    const since = app.socket().sent.length;
+    await view.choose("Choose a model");
+    expect([location.hash, takeConversationDialog(["model"])]).toEqual(["#new/garden", "model"]);
+    await view.choose("Change reasoning effort");
+    expect([location.hash, takeEffortMenu()]).toEqual(["#new/garden", true]);
+    expect(app.sent(since)).toEqual([]);
+    await view.unmount();
+  }
+  const view = await palette(await chrome(), undefined, undefined, true);
+  await view.search("story");
+  expect(view.row("story"), "it is not the open thread").toEqual([{ detail: "ada", keys: null }]);
+  await view.press("Enter");
+  expect(location.hash).toBe("");
 });
 
 test("a thread is found by its name or its label", async () => {

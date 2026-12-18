@@ -1,27 +1,31 @@
-import { useState } from "react";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { useOperation } from "../settings/shared.tsx";
 import { Menu, type MenuItem } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
+import { EFFORT_MENU_EVENT } from "../app/intents.ts";
 import { perform } from "../app/state.ts";
 import { liveProjects } from "../sidebar/order.ts";
-import { ModelPicker, shortModel, useModelListing } from "./models.tsx";
+import { useEffortRequest } from "./effort.tsx";
+import { ModelPicker, shortModel, useModelListing, useModelPicking } from "./models.tsx";
 import { chooseProject, newThreadChoices, useNewThreadChoice, type NewThreadChoice } from "./new_thread.ts";
 
 const EFFORT = "reasoning_effort";
 
-function NewThreadEffort({ state, character, model, choice }: { state: ChromeSnapshot; character: string; model: string; choice: NewThreadChoice }) {
-  const settings = useOperation(state, "model_settings", { name: model }, [], true);
+function NewThreadEffort({ state, character, model, unlisted, choice }: { state: ChromeSnapshot; character: string; model: string | undefined; unlisted: string | undefined; choice: NewThreadChoice }) {
+  const settings = useOperation(state, "model_settings", { name: model ?? "" }, [], model !== undefined);
   const detail = settings.data !== undefined && "setting_schema" in settings.data && settings.data.model === model ? settings.data : undefined;
   const entry = detail?.setting_schema.find((item) => item.key === EFFORT);
-  if (detail === undefined || entry?.applicability !== "honored" || entry.suggestions.length === 0) return null;
+  const available = detail !== undefined && entry?.applicability === "honored" && entry.suggestions.length > 0;
+  const settled = model === undefined ? unlisted !== undefined : !settings.loading && (detail !== undefined || settings.error !== "");
+  const requested = useEffortRequest(available, settled, model === undefined ? unlisted ?? "" : settings.error);
+  if (!available) return null;
   const effective = detail.effective_sampler[EFFORT];
   const current = choice.effort ?? (typeof effective === "string" ? effective : undefined);
   const items: MenuItem[] = [
     ...entry.suggestions.map((level) => ({ label: level, ...(level === current ? { detail: "Current" } : {}), onSelect: () => newThreadChoices.set(character, { ...choice, effort: level }) })),
     ...(choice.effort === undefined ? [] : ["separator" as const, { label: "Reset to default", onSelect: () => newThreadChoices.set(character, choice.model === undefined ? {} : { model: choice.model }) }]),
   ];
-  return <Menu label="Reasoning effort" items={items} align="start" placement="above" triggerClassName="effort-chip"
+  return <Menu label="Reasoning effort" items={items} align="start" placement="above" openEvent={EFFORT_MENU_EVENT} defaultOpen={requested} triggerClassName="effort-chip"
     triggerLabel={`Reasoning effort: ${current ?? "default"}. Change reasoning effort`}
     trigger={<><span className="effort-name">Effort</span>{" "}<span>{current ?? "default"}</span><Icon name="chevronUp" size={14} /></>} />;
 }
@@ -38,15 +42,16 @@ function ProjectChip({ state, character, project, sending }: { state: ChromeSnap
 
 export function NewThreadChips({ state, character, project, sending }: { state: ChromeSnapshot; character: string; project?: string | undefined; sending: boolean }) {
   const choice = useNewThreadChoice(character);
-  const { listing } = useModelListing(state);
-  const [picking, setPicking] = useState(false);
+  const { listing, error } = useModelListing(state);
+  const [picking, setPicking] = useModelPicking();
   const model = choice.model ?? listing?.character_default;
+  const unlisted = error !== "" ? error : listing === undefined ? undefined : "Choose a model first.";
   return <>
     <ProjectChip state={state} character={character} project={project} sending={sending} />
     <button type="button" className="model-chip" aria-label={`Chat model: ${model ?? "unknown"}. Choose a model`} title="Choose a model" disabled={state.status !== "ready"} onClick={() => setPicking(true)}>
       <span className="mono">{model === undefined ? "…" : shortModel(model)}</span><Icon name="chevronUp" size={14} />
     </button>
-    {model === undefined ? null : <NewThreadEffort key={model} state={state} character={character} model={model} choice={choice} />}
+    <NewThreadEffort state={state} character={character} model={model} unlisted={unlisted} choice={choice} />
     {picking ? <ModelPicker state={state} close={() => setPicking(false)} target={{ kind: "thread" }} scopes={false} title="Model for new thread" current={model ?? null}
       pick={(picked) => newThreadChoices.set(character, picked === null ? {} : { model: picked })} /> : null}
   </>;
