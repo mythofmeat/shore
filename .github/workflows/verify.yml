@@ -151,9 +151,35 @@ jobs:
           path: coverage-map.json
           key: mutation-coverage-map-${{ github.sha }}
 
+  version:
+    if: github.base_ref == 'main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: contrib/release.sh check
+
+  packages:
+    if: github.base_ref == 'main'
+    uses: ./.github/workflows/package.yml
+
+  image:
+    if: github.base_ref == 'main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: "false"
+        with:
+          context: .
+          file: daemon/Dockerfile
+
   daemon:
     if: always()
-    needs: [checks, unit, isolation, browser, plan, mutation]
+    needs: [checks, unit, isolation, browser, plan, mutation, desktop, desktop-macos, version, packages, image]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

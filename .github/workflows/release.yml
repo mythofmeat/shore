@@ -1,14 +1,8 @@
 name: release
 
 on:
-  workflow_dispatch:
-    inputs:
-      bump:
-        description: Part of the version to increase
-        required: true
-        default: patch
-        type: choice
-        options: [patch, minor, major]
+  push:
+    branches: [main]
 
 permissions:
   contents: read
@@ -17,73 +11,43 @@ concurrency:
   group: release
 
 jobs:
-  version:
+  tag:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 5
     permissions:
       contents: write
     outputs:
-      version: ${{ steps.bump.outputs.version }}
+      version: ${{ steps.tag.outputs.version }}
     steps:
       - uses: actions/checkout@v7
-      - id: bump
+      - id: tag
         env:
-          BUMP: ${{ inputs.bump }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "$GITHUB_REF" != refs/heads/main ]; then
-            echo "::error::Releases are cut from main, not $GITHUB_REF."
+          version=$(contrib/release.sh version)
+          tagged=$(git ls-remote origin "refs/tags/v$version" | cut -f1)
+          if [ -z "$tagged" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$version" -f sha="$GITHUB_SHA" >/dev/null
+          elif [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "::error::v$version was already released from $tagged, so $GITHUB_SHA needs a newer version to be released."
             exit 1
           fi
-          versions() {
-            sed -n 's/^  "version": "\(.*\)",$/\1/p' daemon/package.json desktop/package.json
-            sed -n 's/^pkgver=//p' contrib/arch/PKGBUILD
-            sed -n 's/^Version: *//p' contrib/fedora/shore.spec
-          }
-          current=$(versions | sort -u)
-          if [ "$(printf '%s\n' "$current" | wc -l)" -ne 1 ]; then
-            echo "::error::The version files disagree: $(versions | tr '\n' ' ')"
-            exit 1
-          fi
-          IFS=. read -r major minor patch <<<"$current"
-          case "$BUMP" in
-            major) version="$((major + 1)).0.0" ;;
-            minor) version="$major.$((minor + 1)).0" ;;
-            patch) version="$major.$minor.$((patch + 1))" ;;
-            *)
-              echo "::error::Bump must be patch, minor or major, not '$BUMP'."
-              exit 1
-              ;;
-          esac
-          if git ls-remote --exit-code --heads origin "release/v$version" >/dev/null; then
-            echo "::error::release/v$version is left over from an earlier release run; close its pull request if one is open, delete the branch and retry."
-            exit 1
-          fi
-          sed -i "s/^  \"version\": \".*\",$/  \"version\": \"$version\",/" daemon/package.json desktop/package.json
-          sed -i -e "s/^pkgver=.*/pkgver=$version/" -e "s/^pkgrel=.*/pkgrel=1/" contrib/arch/PKGBUILD
-          sed -i -e "s/^\(Version: *\).*/\1$version/" -e "s/^\(Release: *\)[0-9]*/\11/" contrib/fedora/shore.spec
-          if [ "$(versions | sort -u)" != "$version" ]; then
-            echo "::error::Not every version file moved to $version."
-            exit 1
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git switch -c "release/v$version"
-          git commit -am "chore(release): v$version"
-          git push origin "release/v$version"
           echo "version=$version" >>"$GITHUB_OUTPUT"
 
+  packages:
+    needs: tag
+    uses: ./.github/workflows/package.yml
+
   macos:
-    needs: version
+    needs: tag
     runs-on: macos-15
     timeout-minutes: 30
     outputs:
       sha256: ${{ steps.zip.outputs.sha256 }}
     env:
-      VERSION: ${{ needs.version.outputs.version }}
+      VERSION: ${{ needs.tag.outputs.version }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          ref: release/v${{ needs.version.outputs.version }}
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: daemon/.bun-version
@@ -100,116 +64,10 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: macos
-          path: out/desktop/Shore-${{ needs.version.outputs.version }}-arm64.zip
-
-  merge:
-    needs: [version, macos]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    permissions:
-      actions: write
-      contents: write
-      pull-requests: write
-    outputs:
-      tag: ${{ steps.merge.outputs.tag }}
-      revision: ${{ steps.merge.outputs.revision }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: release/v${{ needs.version.outputs.version }}
-      - env:
-          GH_TOKEN: ${{ secrets.DEPS_PR_TOKEN }}
-          VERSION: ${{ needs.version.outputs.version }}
-        run: |
-          if [ -n "$(gh pr list --head "release/v$VERSION" --base main --json number --jq '.[].number')" ]; then
-            exit 0
-          fi
-          gh pr create --base main --head "release/v$VERSION" --title "chore(release): v$VERSION" \
-            --body "Opened by the release workflow, which merges it once verify passes, then tags the merge and publishes v$VERSION."
-      - id: merge
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.version.outputs.version }}
-        run: |
-          sha=$(git rev-parse HEAD)
-          for _ in $(seq 30); do
-            run=$(gh run list --workflow verify.yml --commit "$sha" --event pull_request --json databaseId --jq '.[0].databaseId')
-            [ -n "$run" ] && break
-            sleep 10
-          done
-          if [ -z "$run" ]; then
-            echo "::error::verify never started on $sha."
-            exit 1
-          fi
-          failed='[.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | select(any(.steps[]; .name == "every job it waits on passed") | not)]'
-          until gh run watch "$run" --exit-status --interval 30 >/dev/null; do
-            if ! verify=$(gh run view "$run" --json status,conclusion,attempt,jobs) || [ "$(jq -r .status <<<"$verify")" != completed ]; then
-              sleep 30
-              continue
-            fi
-            if [ "$(jq -r .conclusion <<<"$verify")" = success ]; then
-              break
-            fi
-            attempt=$(jq .attempt <<<"$verify")
-            if [ "$(jq -r .conclusion <<<"$verify")" != failure ] || ! jq -e "$failed | length > 0 and all(.steps | length == 0)" <<<"$verify" >/dev/null; then
-              echo "::error::verify failed on the release pull request; close it and delete release/v$VERSION before retrying."
-              exit 1
-            fi
-            names=$(jq -r "$failed"' | map(.name) | join(", ")' <<<"$verify")
-            if [ "$attempt" -ge 4 ]; then
-              echo "::error::verify's $names stopped before running a step on attempt $attempt, and the release stops retrying at 4 attempts. If GitHub had no runner for them, re-run verify's failed jobs on the release pull request, then this run's failed jobs; if it did, find out why they can't start."
-              exit 1
-            fi
-            echo "::warning::verify's $names stopped before running a step on attempt $attempt, which usually means GitHub had no runner for them; running the failed jobs again."
-            gh run rerun "$run" --failed
-            until [ "$(gh run view "$run" --json attempt --jq .attempt)" -gt "$attempt" ]; do
-              sleep 5
-            done
-          done
-          gh pr merge "release/v$VERSION" --squash
-          merged=$(gh pr view "release/v$VERSION" --json mergeCommit --jq .mergeCommit.oid)
-          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$VERSION" -f sha="$merged" >/dev/null
-          echo "tag=v$VERSION" >>"$GITHUB_OUTPUT"
-          echo "revision=$merged" >>"$GITHUB_OUTPUT"
-          if ! gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/release/v$VERSION" >/dev/null; then
-            echo "::warning::v$VERSION is merged and tagged, but release/v$VERSION couldn't be deleted."
-          fi
-
-  dev:
-    needs: [version, merge]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: dev
-          fetch-depth: 0
-      - env:
-          VERSION: ${{ needs.version.outputs.version }}
-          TAG: ${{ needs.merge.outputs.tag }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git fetch origin "refs/tags/$TAG:refs/tags/$TAG"
-          if ! git merge --no-edit -m "chore(release): dev takes v$VERSION from main" "$TAG"; then
-            git merge --abort
-            echo "::warning::v$VERSION is released, but it couldn't be merged into dev on its own; merge main into dev by hand."
-            exit 0
-          fi
-          if ! git push origin HEAD:dev; then
-            echo "::warning::v$VERSION is released, but dev moved while it was being merged in; merge main into dev by hand."
-          fi
-
-  packages:
-    needs: merge
-    uses: ./.github/workflows/package.yml
-    with:
-      ref: ${{ needs.merge.outputs.tag }}
+          path: out/desktop/Shore-${{ needs.tag.outputs.version }}-arm64.zip
 
   image:
-    needs: [version, merge]
+    needs: tag
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -217,8 +75,6 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.merge.outputs.tag }}
       - id: name
         run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >>"$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v4
@@ -228,42 +84,54 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
       - uses: docker/build-push-action@v7
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: "false"
         with:
           context: .
           file: daemon/Dockerfile
           push: true
           tags: |
-            ${{ steps.name.outputs.image }}:${{ needs.version.outputs.version }}
+            ${{ steps.name.outputs.image }}:${{ needs.tag.outputs.version }}
             ${{ steps.name.outputs.image }}:latest
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.version=${{ needs.version.outputs.version }}
-            org.opencontainers.image.revision=${{ needs.merge.outputs.revision }}
+            org.opencontainers.image.version=${{ needs.tag.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
 
   release:
-    needs: [merge, packages, macos]
+    needs: [tag, packages, macos, image]
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: write
+      pull-requests: read
     steps:
       - uses: actions/download-artifact@v8
         with:
           path: assets
           merge-multiple: true
-      - run: gh release create "$TAG" assets/* --generate-notes --verify-tag
-        env:
+      - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ needs.merge.outputs.tag }}
+          TAG: v${{ needs.tag.outputs.version }}
+        run: |
+          gh api "repos/$GH_REPO/commits/$GITHUB_SHA/pulls" \
+            --jq "map(select(.merge_commit_sha == \"$GITHUB_SHA\"))[0].body // \"\"" >notes.md
+          if grep -q '[^[:space:]]' notes.md; then
+            notes=(--notes-file notes.md)
+          else
+            echo "::warning::The release pull request has no description, so GitHub writes $TAG's notes."
+            notes=(--generate-notes)
+          fi
+          gh release create "$TAG" assets/* --verify-tag --title "$TAG" "${notes[@]}"
 
   tap:
-    needs: [version, macos, merge, release]
+    needs: [tag, macos, release]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.merge.outputs.tag }}
           path: shore
       - uses: actions/checkout@v7
         with:
@@ -272,8 +140,8 @@ jobs:
           path: tap
       - working-directory: tap
         env:
-          VERSION: ${{ needs.version.outputs.version }}
-          REVISION: ${{ needs.merge.outputs.revision }}
+          VERSION: ${{ needs.tag.outputs.version }}
+          REVISION: ${{ github.sha }}
           SHA256: ${{ needs.macos.outputs.sha256 }}
         run: |
           if ! [[ $REVISION =~ ^[0-9a-f]{40}$ && $SHA256 =~ ^[0-9a-f]{64}$ ]]; then

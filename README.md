@@ -51,6 +51,8 @@ bun run typecheck
 bun run lint
 ```
 
+Work lands on `dev`. `contrib/release.sh minor` (or `patch`, `major`) puts the next version there and opens a pull request from `dev` to `main`; merging it releases that version, with the pull request's description as the release notes.
+
 ## License
 
 MIT or Apache-2.0, at your option.
