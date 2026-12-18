@@ -108,6 +108,58 @@ describe("a menu", () => {
     expect(other?.defaultPrevented).toBe(false);
   });
 
+  test("Home and End go to its ends, a letter to the next enabled item that starts with it, and Tab closes it", async () => {
+    const { Menu } = await controls();
+    const item = (label: string, disabled = false) => ({ label, disabled, onSelect: () => {} });
+    const view = await mount(<Menu label="Pick" items={[item("Edit"), item("Pause", true), item("Pin"), item("Archive"), item("Purge")]} />);
+    const trigger = labelled(view.host, "Pick");
+    trigger.focus();
+    await acting(() => { trigger.click(); });
+    const press = async (name: string, init: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...init });
+      await acting(() => { (document.activeElement ?? view.host).dispatchEvent(event); });
+      return [document.activeElement?.textContent, event.defaultPrevented];
+    };
+    for (const [name, expected] of [["End", "Purge"], ["Home", "Edit"], ["p", "Pin"], ["P", "Purge"], ["p", "Pin"], ["a", "Archive"], ["a", "Archive"]] as const) expect(await press(name), name).toEqual([expected, true]);
+    expect([await press("x"), await press("e", { ctrlKey: true })], "no such item, or a shortcut").toEqual([["Archive", false], ["Archive", false]]);
+    expect(await press("Tab")).toEqual(["", true]);
+    expect([view.host.querySelector("[role=menu]") === null, document.activeElement === trigger]).toEqual([true, true]);
+  });
+
+  test("puts the focus back where it was when it was opened from elsewhere, and leaves it where a choice moved it", async () => {
+    const { Menu } = await controls();
+    const view = await mount(<><input /><Menu label="Effort" openEvent="test:menu" items={[{ label: "high", onSelect: () => {} }, { label: "focus", onSelect: () => { view.host.querySelector("p")?.focus(); } }]} /><p tabIndex={-1}>elsewhere</p></>);
+    const box = view.host.querySelector("input");
+    box?.focus();
+    await acting(() => { dispatchEvent(new Event("test:menu")); });
+    expect(document.activeElement?.textContent).toBe("high");
+    await acting(() => { labelled(view.host, "high").click(); });
+    expect(document.activeElement === box).toBe(true);
+    await acting(() => { dispatchEvent(new Event("test:menu")); });
+    await acting(() => { labelled(view.host, "focus").click(); });
+    expect(document.activeElement?.textContent).toBe("elsewhere");
+  });
+
+  test("opens on the current item when there is one that can be chosen", async () => {
+    const { Menu, PointMenu } = await controls();
+    const items = (off: boolean) => ["low", "high", "max"].map((label) => ({ label, current: label === "high", disabled: off && label === "high", onSelect: () => {} }));
+    const view = await mount(<Menu label="Effort" defaultOpen items={items(false)} />);
+    expect(document.activeElement?.textContent).toBe("high");
+    await view.unmount();
+    const off = await mount(<Menu label="Effort" defaultOpen items={items(true)} />);
+    expect(document.activeElement?.textContent).toBe("low");
+    await off.unmount();
+    await mount(<PointMenu label="Effort" items={items(false)} at={{ x: 10, y: 10 }} close={() => {}} />);
+    expect(document.activeElement?.textContent).toBe("high");
+  });
+
+  test("an item and a button show the key that does the same, which is no part of what they are called", async () => {
+    const { IconButton, Menu } = await controls();
+    const view = await mount(<><Menu label="Thread" defaultOpen items={[{ label: "Pin", keys: "Alt+P", onSelect: () => {} }, { label: "Hide", onSelect: () => {} }]} /><IconButton icon="plus" label="New thread" keys="Mod+Shift+O" /><IconButton icon="plus" label="Other" keys={undefined} /></>);
+    expect([...view.host.querySelectorAll("[role=menuitem]")].map((item) => [item.textContent, item.querySelector(".menu-keys")?.getAttribute("data-keys") ?? null, item.querySelector(".menu-keys")?.getAttribute("aria-hidden") ?? null])).toEqual([["Pin", "Alt+P", "true"], ["Hide", null, null]]);
+    expect(["New thread", "Other"].map((label) => [labelled(view.host, label).getAttribute("aria-label"), labelled(view.host, label).title])).toEqual([["New thread", "New thread (Ctrl+Shift+O)"], ["Other", "Other"]]);
+  });
+
   test("an item that can be ticked says whether it is, with a tick when it is and room for one when it isn't", async () => {
     const { Menu } = await controls();
     const view = await mount(<Menu label="View" defaultOpen items={[{ label: "Group", checked: true, onSelect: () => {} }, { label: "Wide", checked: false, onSelect: () => {} }, { label: "Reset", onSelect: () => {} }]} />);
@@ -295,20 +347,37 @@ describe("a dialog", () => {
     expect(closes).toBe(1);
   });
 
-  test("focuses an enabled submit button, then a primary action, then itself", async () => {
+  test("focuses an enabled submit button, then a primary action, then what scrolls in it", async () => {
     const { Dialog } = await controls();
     const cases: [ReactElement, string][] = [
       [<><button type="submit" disabled>Off</button><button type="submit">Go</button></>, "Go"],
       [<div className="form-actions"><button className="button primary" disabled>Off</button><button className="button primary">Do</button></div>, "Do"],
-      [<p>nothing to press</p>, "DIALOG"],
+      [<p>nothing to press</p>, "dialog-body"],
     ];
     for (const [children, expected] of cases) {
       const view = await mount(<Dialog title="T" close={() => {}}>{children}</Dialog>);
-      expect(document.activeElement?.tagName === "DIALOG" ? "DIALOG" : document.activeElement?.textContent).toBe(expected);
-      expect(view.host.querySelector(".dialog-footer") === null).toBe(true);
+      expect(document.activeElement?.className === "dialog-body" ? "dialog-body" : document.activeElement?.textContent).toBe(expected);
+      expect([view.host.querySelector(".dialog-footer") === null, view.host.querySelector(".dialog-body")?.getAttribute("tabindex")]).toEqual([true, "-1"]);
       expect(view.host.querySelector("dialog")?.className).toBe("dialog ");
       await view.unmount();
     }
+  });
+
+  test("puts the focus back where it was before it says it has closed, and one opened by another puts it back where the first would have", async () => {
+    const { Dialog } = await controls();
+    const opener = document.createElement("button");
+    document.body.append(opener);
+    opener.focus();
+    const heard: boolean[] = [];
+    const hear = () => { heard.push(document.activeElement === opener); };
+    addEventListener("shore:dialog-closed", hear);
+    restores.push(() => { removeEventListener("shore:dialog-closed", hear); });
+    const view = await mount(<StrictMode><Dialog key="first" title="First" close={() => {}}><input data-autofocus /></Dialog></StrictMode>);
+    expect(document.activeElement?.tagName).toBe("INPUT");
+    await view.update(<StrictMode><Dialog key="second" title="Second" close={() => {}}><textarea data-autofocus /></Dialog></StrictMode>);
+    expect(document.activeElement?.tagName).toBe("TEXTAREA");
+    await view.unmount();
+    expect([document.activeElement === opener, heard.at(-1)]).toEqual([true, true]);
   });
 
   test("closes on cancel, on its backdrop and on Escape in a search box, but not on clicks or keys inside", async () => {

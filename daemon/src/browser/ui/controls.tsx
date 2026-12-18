@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { chordText, writesText } from "../app/shortcuts.ts";
+import { rememberFocus } from "./focus.ts";
 import { Icon, type IconName } from "./icons.tsx";
+import { withKeys } from "./keys.tsx";
 
-export function IconButton({ icon, label, size = 18, className = "", ...props }: { icon: IconName; label: string; size?: number } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children" | "aria-label">) {
-  return <button type="button" className={`icon-button ${className}`} aria-label={label} title={label} {...props}><Icon name={icon} size={size} /></button>;
+export function IconButton({ icon, label, size = 18, className = "", keys, ...props }: { icon: IconName; label: string; size?: number; keys?: string | undefined } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children" | "aria-label">) {
+  return <button type="button" className={`icon-button ${className}`} aria-label={label} title={withKeys(label, keys)} {...props}><Icon name={icon} size={size} /></button>;
 }
 
-export type MenuItem = { label: string; icon?: IconName; lead?: ReactNode; onSelect: () => void; danger?: boolean; disabled?: boolean; detail?: string; description?: string; current?: boolean; checked?: boolean } | "separator";
+export type MenuItem = { label: string; icon?: IconName; lead?: ReactNode; onSelect: () => void; danger?: boolean; disabled?: boolean; detail?: string; description?: string; current?: boolean; checked?: boolean; keys?: string | undefined } | "separator";
 
 function MenuButton({ item, choose }: { item: Exclude<MenuItem, "separator">; choose: () => void }) {
   const id = useId();
@@ -16,12 +19,35 @@ function MenuButton({ item, choose }: { item: Exclude<MenuItem, "separator">; ch
     {item.lead ?? (item.icon === undefined ? null : <Icon name={item.icon} size={16} />)}
     {item.description === undefined ? <span className="menu-label">{item.label}</span> : <span className="menu-text"><span className="menu-label" id={`${id}-label`}>{item.label}</span><span className="menu-description" id={`${id}-description`}>{item.description}</span></span>}
     {item.detail === undefined ? null : <span className="menu-detail">{item.detail}</span>}
+    {item.keys === undefined ? null : <span className="menu-keys" data-keys={chordText(item.keys)} aria-hidden="true" />}
   </button>;
 }
 
-export function Menu({ label, items, trigger, triggerLabel, triggerClassName = "icon-button", align = "end", placement = "below", openEvent, defaultOpen = false, icon = "more" }: {
-  label: string; items: readonly MenuItem[]; trigger?: ReactNode; triggerLabel?: string; triggerClassName?: string; align?: "start" | "end"; placement?: "below" | "above"; openEvent?: string; defaultOpen?: boolean; icon?: IconName;
+function focusFirst(list: HTMLElement | null): void {
+  (list?.querySelector<HTMLElement>("button[aria-current=true]:not(:disabled)") ?? list?.querySelector<HTMLElement>("button:not(:disabled)"))?.focus();
+}
+
+function menuKeys(event: KeyboardEvent<HTMLElement>, list: HTMLElement | null, close: () => void): void {
+  if (list === null) return;
+  if (event.key === "Escape" || event.key === "Tab") { event.preventDefault(); event.stopPropagation(); close(); }
+  const buttons = [...list.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+  const at = buttons.findIndex((button) => button === document.activeElement);
+  const letter = writesText(event) ? event.key.toLowerCase() : undefined;
+  const next = event.key === "ArrowDown" ? buttons[(at + 1) % buttons.length]
+    : event.key === "ArrowUp" ? buttons.at((at - 1) % buttons.length)
+    : event.key === "Home" ? buttons[0]
+    : event.key === "End" ? buttons.at(-1)
+    : letter === undefined ? undefined
+    : [...buttons.slice(at + 1), ...buttons].find((button) => button.querySelector(".menu-label")?.textContent.toLowerCase().startsWith(letter) === true);
+  if (next === undefined) return;
+  event.preventDefault();
+  next.focus();
+}
+
+export function Menu({ label, items, trigger, triggerLabel, triggerClassName = "icon-button", align = "end", placement = "below", openEvent, defaultOpen = false, icon = "more", keys }: {
+  label: string; items: readonly MenuItem[]; trigger?: ReactNode; triggerLabel?: string; triggerClassName?: string; align?: "start" | "end"; placement?: "below" | "above"; openEvent?: string; defaultOpen?: boolean; icon?: IconName; keys?: string | undefined;
 }) {
+  const name = triggerLabel ?? (trigger === undefined ? label : undefined);
   const [open, setOpen] = useState(defaultOpen);
   const root = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -34,23 +60,17 @@ export function Menu({ label, items, trigger, triggerLabel, triggerClassName = "
   }, [openEvent]);
   useEffect(() => {
     if (!open) return;
+    const back = rememberFocus(root.current?.querySelector("button"));
     const outside = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
     document.addEventListener("pointerdown", outside);
-    list.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
-    return () => document.removeEventListener("pointerdown", outside);
+    focusFirst(list.current);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      back();
+    };
   }, [open]);
-  const move = (step: number) => {
-    const buttons = [...(list.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
-    const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    buttons.at((index + step) % buttons.length)?.focus();
-  };
-  return <div className="menu" ref={root} onKeyDown={(event) => {
-    if (!open) return;
-    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setOpen(false); root.current?.querySelector<HTMLButtonElement>("button")?.focus(); }
-    if (event.key === "ArrowDown") { event.preventDefault(); move(1); }
-    if (event.key === "ArrowUp") { event.preventDefault(); move(-1); }
-  }}>
-    <button type="button" className={triggerClassName} aria-label={triggerLabel ?? (trigger === undefined ? label : undefined)} title={triggerLabel ?? (trigger === undefined ? label : undefined)} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>
+  return <div className="menu" ref={root} onKeyDown={(event) => { menuKeys(event, list.current, () => setOpen(false)); }}>
+    <button type="button" className={triggerClassName} aria-label={name} title={name === undefined ? undefined : withKeys(name, keys)} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>
       {trigger ?? <Icon name={icon} />}
     </button>
     {open ? <div className={`menu-list align-${align} ${placement}`} role="menu" id={id} aria-label={label} ref={list}>
@@ -72,30 +92,23 @@ export function PointMenu({ label, items, at, close }: { label: string; items: r
     setPlace({ x: Math.max(8, Math.min(at.x, innerWidth - box.width - 8)), y: Math.max(8, Math.min(at.y, innerHeight - box.height - 8)) });
   }, [at.x, at.y]);
   useEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const back = rememberFocus();
     const outside = (event: PointerEvent) => { if (!list.current?.contains(event.target as Node)) closing.current(); };
     const dismissed = () => { closing.current(); };
     document.addEventListener("pointerdown", outside);
     addEventListener("blur", dismissed);
     addEventListener("resize", dismissed);
-    list.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+    focusFirst(list.current);
     return () => {
       document.removeEventListener("pointerdown", outside);
       removeEventListener("blur", dismissed);
       removeEventListener("resize", dismissed);
-      if (opener?.isConnected === true) opener.focus();
+      back();
     };
   }, []);
-  const move = (step: number) => {
-    const buttons = [...(list.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
-    const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    buttons.at((index + step) % buttons.length)?.focus();
-  };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     event.stopPropagation();
-    if (event.key === "Escape" || event.key === "Tab") { event.preventDefault(); close(); }
-    if (event.key === "ArrowDown") { event.preventDefault(); move(1); }
-    if (event.key === "ArrowUp") { event.preventDefault(); move(-1); }
+    menuKeys(event, list.current, close);
   };
   return createPortal(<div className="menu-list point" role="menu" aria-label={label} ref={placed} style={{ left: place.x, top: place.y }} onKeyDown={onKeyDown} onContextMenu={(event) => event.preventDefault()}>
     {items.map((item, index) => item === "separator" ? <div key={index} className="menu-separator" role="separator" /> :
@@ -122,18 +135,23 @@ export function whenNoDialogOpen(work: () => void): () => void {
 
 export function Dialog({ title, close, children, footer, wide = false, describedBy }: { title: string; close: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean; describedBy?: string }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const back = useRef<() => void>(undefined);
   const titleId = useId();
   useEffect(() => {
     const dialog = ref.current;
     if (dialog === null || dialog.open) return;
+    back.current = rememberFocus();
     dialog.showModal();
-    (dialog.querySelector<HTMLElement>("[data-autofocus]") ?? dialog.querySelector<HTMLElement>("button[type=submit]:not(:disabled), .form-actions .button.primary:not(:disabled)") ?? dialog).focus();
+    (dialog.querySelector<HTMLElement>("[data-autofocus]") ?? dialog.querySelector<HTMLElement>("button[type=submit]:not(:disabled), .form-actions .button.primary:not(:disabled)") ?? dialog.querySelector<HTMLElement>(".dialog-body"))?.focus();
   }, []);
-  useEffect(() => () => { dispatchEvent(new Event(DIALOG_CLOSED_EVENT)); }, []);
+  useEffect(() => () => {
+    back.current?.();
+    dispatchEvent(new Event(DIALOG_CLOSED_EVENT));
+  }, []);
   return <dialog ref={ref} tabIndex={-1} className={`dialog ${wide ? "wide" : ""}`} aria-labelledby={titleId} aria-describedby={describedBy} onCancel={(event) => { event.preventDefault(); close(); }}
     onClick={(event) => { if (event.target === event.currentTarget) close(); }}
     onKeyDown={(event) => { if (event.key === "Escape" && isSearchBox(event.target)) { event.preventDefault(); close(); } }}>
-    <div className="dialog-body">
+    <div className="dialog-body" tabIndex={-1}>
       <header className="dialog-header"><h2 id={titleId}>{title}</h2><IconButton icon="close" label="Close" onClick={close} /></header>
       {children}
       {footer === undefined ? null : <footer className="dialog-footer">{footer}</footer>}

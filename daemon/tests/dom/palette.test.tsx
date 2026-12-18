@@ -231,7 +231,7 @@ test("typing archive puts archiving the open thread first, over a thread named f
   }
   await view.search("archive");
   expect(view.labels()).toEqual(["Archive thread", "The archive", "Archived"]);
-  expect(view.row("Archive thread")).toEqual([{ detail: "Thread", keys: null }]);
+  expect(view.row("Archive thread")).toEqual([{ detail: "Thread", keys: "Alt A" }]);
   await view.press("Enter");
   expect(heard).toEqual([{ kind: "archive", thread: "story" }]);
 });
@@ -248,13 +248,14 @@ test("a search finds the open thread too and says it is open, finds settings pag
 });
 
 test("with nothing typed the commands are under headings, after no more than six threads, and the ones with a shortcut show its first key", async () => {
-  localStorage.setItem("shore.key-bindings", JSON.stringify({ "new-thread": ["Alt+N", "Alt+M"], settings: [] }));
+  localStorage.setItem("shore.key-bindings", JSON.stringify({ "new-thread": ["Alt+N", "Alt+Y"], settings: [] }));
   app.restores.push(() => { localStorage.clear(); });
   const view = await palette(await chrome({ threads: [HOME, ...["a", "b", "c", "d", "e", "f", "g"].map(lamp)] }));
   expect(view.sections().map(([name, heading]) => [name, heading])).toEqual(["Recent threads", "Thread", "Pages and projects", "Navigation", "Characters", "Settings"].map((name) => [name, name]));
   expect(view.sections()[0]?.[2]).toBe(6);
-  expect([view.row("New thread"), view.row("Settings"), view.row("Keyboard shortcuts"), view.row("Edit thread"), view.row("Show or hide the sidebar")]).toEqual([
-    [{ detail: "", keys: "Alt N" }], [{ detail: "Last visited page", keys: null }], [{ detail: "Settings · Chat", keys: "?" }], [{ detail: "", keys: null }], [{ detail: "", keys: "Ctrl \\" }],
+  expect([view.row("New thread"), view.row("Settings"), view.row("Keyboard shortcuts"), view.row("Fork thread"), view.row("Show or hide the sidebar"), ...["Show keyboard shortcuts", "Go to the sidebar, or back", "Edit thread", "Another take", "Choose a model", "Compact thread", "Change reasoning effort", "Regenerate response", "Pin thread", "Mark thread as waiting", "Archive thread", "All characters"].map(view.row)]).toEqual([
+    [{ detail: "", keys: "Alt N" }], [{ detail: "Last visited page", keys: null }], [{ detail: "Settings · Chat", keys: null }], [{ detail: "", keys: null }], [{ detail: "", keys: "Ctrl \\" }],
+    ...["F1", "Alt T", "F2", "Alt Shift R", "Alt M", null, "Alt E", "Alt R", "Alt P", "Alt W", "Alt A"].map((keys) => [{ detail: "", keys }]), [{ detail: "Characters · pin and search", keys: "Ctrl Shift K" }],
   ]);
 });
 
@@ -297,19 +298,19 @@ test("the open thread can be pinned, unpinned and unarchived, and an archived on
   expect(offered(), "with no thread open there is none to file").toEqual(["Another take", "Choose a model", "Change reasoning effort", "Add system message"]);
 });
 
-test("what a shortcut does can be chosen from the palette, which leaves the doing to the shell, and with no character only the sidebar is left to move", async () => {
+test("what a shortcut does can be chosen from the palette, which leaves the doing to the shell, and with no character only the sidebar and the list of shortcuts are left", async () => {
   const steps: string[] = [];
   const view = await palette(await chrome(), () => { steps.push("closed"); }, (action) => { steps.push(action); });
-  for (const label of ["New thread", "Previous thread", "Next thread", "Next thread with unread messages", "Focus the message box", "Show or hide the sidebar"]) await view.choose(label);
-  expect(steps).toEqual(["new-thread", "previous-thread", "next-thread", "next-unread-thread", "focus", "sidebar"].flatMap((action) => ["closed", action]));
-  for (const [query, label] of [["unread", "Next thread with unread messages"], ["compose", "Focus the message box"], ["toggle", "Show or hide the sidebar"]] as const) {
+  for (const label of ["New thread", "Previous thread", "Next thread", "Next thread with unread messages", "Focus the message box", "Go to the sidebar, or back", "Show or hide the sidebar", "Show keyboard shortcuts"]) await view.choose(label);
+  expect(steps).toEqual(["new-thread", "previous-thread", "next-thread", "next-unread-thread", "focus", "threads", "sidebar", "help"].flatMap((action) => ["closed", action]));
+  for (const [query, label] of [["unread", "Next thread with unread messages"], ["compose", "Focus the message box"], ["toggle", "Show or hide the sidebar"], ["thread list", "Go to the sidebar, or back"], ["hotkeys cheat", "Show keyboard shortcuts"]] as const) {
     await view.search(query);
     expect(view.picked(), query).toEqual([label]);
   }
   await view.search("");
   await view.rerender(await chrome({ character: null, thread: null, threads: [] }));
-  expect(view.sections().find(([name]) => name === "Navigation")).toEqual(["Navigation", "Navigation", 1]);
-  expect(view.labels()).toContain("Show or hide the sidebar");
+  expect(view.sections().find(([name]) => name === "Navigation")).toEqual(["Navigation", "Navigation", 3]);
+  for (const label of ["Go to the sidebar, or back", "Show or hide the sidebar", "Show keyboard shortcuts"]) expect(view.labels()).toContain(label);
 });
 
 test("a new search scrolls back to its first result", async () => {
@@ -385,8 +386,10 @@ test("a shortcut that is no command is found by what it does, with the keys the 
   expect(view.labels().filter((label) => /Previous response|Next response|Scroll|Send/.test(label)), "none is listed until it is looked for").toEqual([]);
   await view.search("shortcut");
   await settle();
-  expect(view.labels()).toEqual(["Keyboard shortcuts", "Send (Shift+Enter for a newline)", "Edit last message (when input is empty)", "Previous response (when input is empty)", "Next response (when input is empty)", "Stop response, or focus thread", "Scroll the thread"]);
-  expect([view.row("Stop response, or focus thread"), view.row("Edit last message (when input is empty)"), view.row("Scroll the thread")]).toEqual([
+  expect(view.labels(), "commands come before keys that are only listed").toEqual(["Show keyboard shortcuts", "Keyboard shortcuts", "Send (Shift+Enter for a newline)", "Edit last message (when input is empty)", "Previous response (when input is empty)", "Next response (when input is empty)", "Stop response, or select a message",
+    "Select the message above", "Select the message below", "Copy message", "Quote message", "Edit message", "Delete message", "Like response", "Dislike response", "Show its previous response", "Show its next response", "Open or close its reasoning and tools", "Back to the message box", "Scroll the thread",
+    "Move between rows", "Fold or unfold a group or project", "Open a row’s menu", "Back to the thread"]);
+  expect([view.row("Stop response, or select a message"), view.row("Edit last message (when input is empty)"), view.row("Scroll the thread")]).toEqual([
     [{ detail: "Shortcut · Alt+S, Esc", keys: null }], [{ detail: "Shortcut · unassigned", keys: null }], [{ detail: "Shortcut · ↑, ↓, PgUp, PgDn, Home, End", keys: null }],
   ]);
   await view.search("command palette");
@@ -515,4 +518,40 @@ test("the palette opens thread and conversation dialogs, and characters, in the 
   await view.choose("Go to bo");
   await settle();
   expect([location.hash, asked(since, "switch_character")]).toEqual(["", [{ name: "bo" }]]);
+});
+
+test("the search box says which command is picked for a screen reader, and none when nothing is found, and only it is a stop for Tab", async () => {
+  const view = await palette(await chrome());
+  const said = () => {
+    const id = view.host.querySelector("input[type=search]")?.getAttribute("aria-activedescendant") ?? null;
+    return id === null ? null : document.getElementById(id)?.querySelector(".palette-label")?.textContent;
+  };
+  expect([said(), new Set([...view.host.querySelectorAll("[role=option]")].map((item) => item.getAttribute("tabindex")))]).toEqual(["lamp-a", new Set(["-1"])]);
+  await view.press("ArrowDown");
+  expect(said()).toBe("lamp-b");
+  await view.search("lamp-c");
+  expect([view.labels(), said()]).toEqual([["lamp-c"], "lamp-c"]);
+  await view.search("nothing is called this");
+  await settle();
+  expect([view.labels(), said()]).toEqual([[], null]);
+});
+
+test("the palette offers to mark the open thread as waiting, or done once it waits, and unread messages the user is looking at don't count as waiting", async () => {
+  const offered = async (thread: Partial<ThreadView>) => {
+    const view = await palette(await chrome({ threads: [{ ...HOME, ...thread }] }));
+    const labels = view.labels().filter((label) => ["Mark thread as waiting", "Done with thread"].includes(label));
+    await view.unmount();
+    return labels;
+  };
+  expect([await offered({}), await offered({ unread: 2 }), await offered({ waiting: true })]).toEqual([["Mark thread as waiting"], ["Mark thread as waiting"], ["Done with thread"]]);
+});
+
+test("regenerating from the palette on another page goes back to the thread to show it", async () => {
+  const { navigate } = await import("../../src/browser/app/route.ts");
+  app.restores.push(() => { navigate({ view: "chat" }); });
+  navigate({ view: "settings", page: "usage" });
+  const view = await palette(await chrome());
+  const since = app.socket().sent.length;
+  await view.choose("Regenerate response");
+  expect([location.hash, app.sent(since).filter((request) => request["type"] === "regen").length]).toEqual(["", 1]);
 });

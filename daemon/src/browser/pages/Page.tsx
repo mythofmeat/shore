@@ -8,6 +8,7 @@ import { rowTime } from "../sidebar/row_time.ts";
 import { Avatar } from "../ui/avatar.tsx";
 import { IconButton } from "../ui/controls.tsx";
 import { Icon, type IconName } from "../ui/icons.tsx";
+import { rowKeys, useKeptRow } from "../ui/rows.ts";
 
 export interface Frame { state: ChromeSnapshot; sidebarOpen: boolean; toggleSidebar: () => void; mobile: boolean }
 
@@ -57,6 +58,7 @@ export function Section({ title, count, action, children }: { title: string; cou
 export function Page({ frame, label, crumbs, actions, children }: { frame: Frame; label: string; crumbs: readonly Crumb[]; actions?: ReactNode; children: ReactNode }) {
   const { state, sidebarOpen, toggleSidebar, mobile } = frame;
   const character = state.characters.find((each) => each.name === state.character);
+  useKeptRow(".pg-scroll");
   return <div className="pg">
     <header className="topbar">
       {sidebarOpen ? null : <IconButton icon={mobile ? "menu" : "panel"} label={mobile ? "Open sidebar" : "Expand sidebar"} onClick={toggleSidebar} />}
@@ -76,7 +78,7 @@ export function Page({ frame, label, crumbs, actions, children }: { frame: Frame
     </header>
     <ConnectionBanner state={state} />
     <HaltBanner state={state} />
-    <main className="pg-scroll" aria-label={label}>
+    <main className="pg-scroll" aria-label={label} tabIndex={-1} data-rows onKeyDown={rowKeys}>
       <div className="pg-page">
         {state.character === null ? <p className="pg-none">Select a character in the sidebar first.</p> : children}
       </div>

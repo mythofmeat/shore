@@ -283,7 +283,7 @@ test("vim mode edits with vim keys, keeps the draft over a reload, attaches past
   await createCharacter(page, "vesper");
   await page.evaluate("location.hash = '#settings/keyboard'");
   await page.getByRole("switch", { name: "Vim mode", exact: true }).click();
-  await expect(page.getByText("Stop response, or focus thread (in insert mode; Esc enters normal mode)", { exact: true })).toBeVisible();
+  await expect(page.getByText("Stop response, or select a message (Esc does so from normal mode)", { exact: true })).toBeVisible();
   await page.evaluate("location.hash = ''");
   const box = page.getByRole("textbox", { name: "Message", exact: true }).and(page.locator("[contenteditable]"));
   await expect(box).toBeFocused();

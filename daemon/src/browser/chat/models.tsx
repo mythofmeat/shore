@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ModelListing, ModelSummary, ProjectView, ThreadView } from "../../protocol/operations.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { Dialog, IconButton, Spinner } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
+import { pickStep, radioKeys } from "../ui/rows.ts";
 import { toasts } from "../ui/toast.tsx";
 import { CONVERSATION_DIALOG_EVENT, takeConversationDialog } from "../app/intents.ts";
+import { currentBindings } from "../app/shortcuts.ts";
 import { errorText, workspace } from "../app/state.ts";
+import { withKeys } from "../ui/keys.tsx";
 
 export type ModelTarget = { kind: "thread"; id?: string } | { kind: "project"; id: string; name: string } | { kind: "character" };
 
@@ -74,7 +77,7 @@ export function ModelChip({ state }: { state: ChromeSnapshot }) {
   const shown = pending === undefined ? known?.active : pending.model ?? known?.active;
   const changed = async () => { workspace.noteActiveModel((await reload()).active ?? null); };
   return <>
-    <button type="button" className={`model-chip ${pending === undefined ? "" : "pending"}`} aria-label={`Chat model: ${shown ?? "unknown"}${pending === undefined ? "" : ", saving"}. Choose a model`} title="Choose a model" disabled={state.status !== "ready"} onClick={() => setPicking(true)}>
+    <button type="button" className={`model-chip ${pending === undefined ? "" : "pending"}`} aria-label={`Chat model: ${shown ?? "unknown"}${pending === undefined ? "" : ", saving"}. Choose a model`} title={withKeys("Choose a model", currentBindings().model[0])} disabled={state.status !== "ready"} onClick={() => setPicking(true)}>
       <span className="mono">{known === undefined && pending === undefined ? "…" : shortModel(shown)}</span>{pending === undefined ? <Icon name="chevronUp" size={14} /> : <span className="spinner chip-spinner" aria-hidden="true" />}
     </button>
     {picking ? <ModelPicker state={state} close={() => setPicking(false)} changed={changed} /> : null}
@@ -125,11 +128,15 @@ export function ModelPicker({ state, close, target: initial, changed, scopes = t
   const subject = target.kind === "thread" && target.id !== undefined ? state.threads.find((item) => item.id === target.id) : thread;
   const inherited = threadProject(state.projects, subject);
   const [busy, setBusy] = useState(false);
-  const [focused, setFocused] = useState(0);
+  const [moved, setMoved] = useState<number | null>(null);
   const needle = query.trim().toLowerCase();
   const models = useMemo(() => flattenModels(listing).filter((model) => model.qualified_name.toLowerCase().includes(needle) || model.name.toLowerCase().includes(needle)), [listing, needle]);
-  useEffect(() => { setFocused(0); }, [needle, favorites, hidden]);
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => { setMoved(null); }, [needle, favorites, hidden]);
   const active = current !== undefined ? current : listing?.active ?? null;
+  const first = needle === "" ? models.findIndex((model) => model.qualified_name === active) : 0;
+  const focused = Math.max(0, Math.min(moved ?? first, models.length - 1));
+  useEffect(() => { list.current?.querySelector(`[data-index="${String(focused)}"]`)?.scrollIntoView({ block: "nearest" }); }, [focused, listing]);
   const chosenToast = (model: string | null) => model === null ? `${targetLabel(target, state.character)} now uses the default model` : `${targetLabel(target, state.character)} now uses ${shortModel(model)}`;
   const chooseForChat = (model: string | null) => {
     const attempt = ++pendingAttempts;
@@ -172,7 +179,7 @@ export function ModelPicker({ state, close, target: initial, changed, scopes = t
   const resetLabel = target.kind === "character" ? "Use default model"
     : target.kind === "thread" && inherited?.chat_model !== undefined ? `Use ${inherited.name}’s model` : `Use ${state.character ?? "the character"}’s default`;
   return <Dialog title={title ?? (scopes ? "Choose a model" : target.kind === "project" ? `Model for project ${target.name}` : `Model for ${targetLabel(target, state.character).toLowerCase()}`)} close={close} wide>
-    {scopes ? <div className="segmented" role="radiogroup" aria-label="Apply to">
+    {scopes ? <div className="segmented" role="radiogroup" aria-label="Apply to" onKeyDown={radioKeys}>
       <button type="button" role="radio" aria-checked={target.kind === "thread"} onClick={() => setTarget({ kind: "thread" })}>This thread</button>
       {projectScope === undefined ? null : <button type="button" role="radio" aria-checked={target.kind === "project"} onClick={() => setTarget(projectScope)}>This project</button>}
       <button type="button" role="radio" aria-checked={target.kind === "character"} onClick={() => setTarget({ kind: "character" })}>{state.character ?? "Character"}’s default</button>
@@ -181,19 +188,19 @@ export function ModelPicker({ state, close, target: initial, changed, scopes = t
     <div className="picker-tools">
       <label className="sidebar-search picker-search"><Icon name="search" size={16} /><input type="search" data-autofocus aria-label="Search models" placeholder="Search models" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => {
         if (models.length === 0) return;
-        if (event.key === "ArrowDown") { event.preventDefault(); setFocused((index) => (index + 1) % models.length); }
-        else if (event.key === "ArrowUp") { event.preventDefault(); setFocused((index) => (index - 1 + models.length) % models.length); }
+        const next = pickStep(event.key, focused, models.length);
+        if (next !== undefined) { event.preventDefault(); setMoved(next); }
         else if (event.key === "Enter" && !busy) { event.preventDefault(); const picked = models[focused]; if (picked !== undefined) void choose(picked.qualified_name); }
       }} /></label>
       <label className="check"><input type="checkbox" checked={favorites} onChange={(event) => setFavorites(event.target.checked)} />Favorites</label>
       <label className="check"><input type="checkbox" checked={hidden} onChange={(event) => setHidden(event.target.checked)} />Show hidden</label>
     </div>
     {error === "" ? null : <p className="form-error" role="alert">{error}</p>}
-    <div className="picker-list" role="listbox" aria-label="Models">
+    <div className="picker-list" role="listbox" aria-label="Models" ref={list}>
       {resettable ? <button type="button" className="picker-item" disabled={busy} onClick={() => void choose(null)}><span className="picker-name">{resetLabel}</span></button> : null}
       {listing === undefined ? <div className="picker-empty"><Spinner label="Loading models" /></div> : models.length === 0 ? <p className="picker-empty">{favorites ? "No favorite models yet. Star a model to add it." : "No models match."}</p> : models.map((model, index) =>
-        <div key={model.qualified_name} className={`picker-row ${model.qualified_name === active ? "on" : ""}${index === focused && needle !== "" ? " focused" : ""}`}>
-          <button type="button" role="option" aria-selected={model.qualified_name === active} className="picker-item" disabled={busy} onMouseEnter={() => setFocused(index)} onClick={() => void choose(model.qualified_name)}>
+        <div key={model.qualified_name} className={`picker-row ${model.qualified_name === active ? "on" : ""}${index === focused ? " focused" : ""}`} data-index={index}>
+          <button type="button" role="option" aria-selected={model.qualified_name === active} className="picker-item" disabled={busy} onMouseEnter={() => setMoved(index)} onClick={() => void choose(model.qualified_name)}>
             <span className="picker-name mono">{model.qualified_name}</span>
             {model.name !== model.model_id ? <span className="picker-detail">{model.name}</span> : null}
             {model.hidden ? <span className="tag muted-tag">hidden</span> : null}

@@ -6,6 +6,7 @@ import { unsentConversations, watchUnsent } from "../drafts.ts";
 import { IconButton, PointMenu, type MenuItem } from "../ui/controls.tsx";
 import { useStoredFlag, useWindowFocused } from "../ui/hooks.ts";
 import { Icon, type IconName } from "../ui/icons.tsx";
+import { useKeptRow } from "../ui/rows.ts";
 import { counted } from "../ui/words.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { archivedAlone, foremost, groupName, hiddenOf, NO_PROJECT, oneList, projectGroups, runningIn, shownUnread, unreadIn, waitingInSidebar, waitingOf, type Doing, type Looking, type ProjectGroup } from "./order.ts";
@@ -42,7 +43,7 @@ interface Place {
 function NavItem({ icon, name, title, current = false, page = true, pressed, count = 0, working, disabled = false, open }: {
   icon: IconName; name: string; title?: string; current?: boolean; page?: boolean; pressed?: boolean; count?: number; working?: string | undefined; disabled?: boolean; open: () => void;
 }) {
-  return <button type="button" className={`sidebar-item sidebar-nav-item ${current || pressed === true ? "on" : ""}`} aria-current={current ? page ? "page" : "true" : undefined} aria-pressed={pressed} title={title} disabled={disabled} onClick={open}>
+  return <button type="button" data-row className={`sidebar-item sidebar-nav-item ${current || pressed === true ? "on" : ""}`} aria-current={current ? page ? "page" : "true" : undefined} aria-pressed={pressed} title={title} disabled={disabled} onClick={open}>
     <Icon name={icon} size={16} /><span className="sidebar-name">{name}</span><Working says={working} />{count === 0 ? null : <span className="sidebar-count">{String(count)}</span>}
   </button>;
 }
@@ -56,7 +57,7 @@ function Group({ name, fold, end, children }: { name: string; fold?: { collapsed
   const id = useId();
   return <div className="thread-group" role="group" aria-labelledby={id}>
     <div className="side-label">
-      <h3 className="thread-group-name" id={id}>{fold === undefined ? name : <button type="button" className="thread-group-toggle" aria-expanded={!fold.collapsed} onClick={fold.toggle}>{name}<Icon name={fold.collapsed ? "chevronRight" : "chevronDown"} size={14} /></button>}</h3>
+      <h3 className="thread-group-name" id={id}>{fold === undefined ? name : <button type="button" data-row className="thread-group-toggle" aria-expanded={!fold.collapsed} onClick={fold.toggle}>{name}<Icon name={fold.collapsed ? "chevronRight" : "chevronDown"} size={14} /></button>}</h3>
       {end}
     </div>
     {fold?.collapsed === true ? null : children}
@@ -77,7 +78,7 @@ function inArchived({ state, route }: Place): boolean {
 }
 
 function PutAway({ icon, name, count, current, page, marks, open }: { icon: IconName; name: string; count: number; current: boolean; page: boolean; marks?: ReactNode; open: () => void }) {
-  return <button type="button" className={`sidebar-item thread system ${current ? "on" : ""}`} aria-current={current ? page ? "page" : "true" : undefined} onClick={open}>
+  return <button type="button" data-row className={`sidebar-item thread system ${current ? "on" : ""}`} aria-current={current ? page ? "page" : "true" : undefined} onClick={open}>
     <span className="sidebar-icon" aria-hidden="true"><Icon name={icon} size={14} /></span><span className="sidebar-name">{name}</span>
     {marks}<span className="sidebar-count" aria-hidden="true">{String(count)}</span><span className="sr-only">{`(${String(count)} ${name.toLowerCase()})`}</span>
   </button>;
@@ -106,7 +107,7 @@ function ProjectRow({ name, folder, icon, current, ready, items, open, toggle, e
   return <div className="project-branch">
     <div className={`menu-row project-row ${menu.at === null ? "" : "menu-open"}`} {...(items.length === 0 ? {} : menu.handlers)}>
       {toggle === undefined ? null : <button type="button" className="project-toggle" aria-expanded={expanded} aria-label={`${expanded ? "Collapse" : "Expand"} ${name} threads`} onClick={toggle}><Icon name={expanded ? "chevronDown" : "chevronRight"} size={14} /></button>}
-      <button type="button" className={`sidebar-item thread project-item ${current ? "on" : ""}`} aria-current={current ? "page" : undefined} disabled={!ready || open === undefined} onClick={() => { if (!menu.swallowClick()) open?.(); }}>
+      <button type="button" data-row className={`sidebar-item thread project-item ${current ? "on" : ""}`} aria-current={current ? "page" : undefined} disabled={!ready || open === undefined} onClick={() => { if (!menu.swallowClick()) open?.(); }}>
         {detail === undefined ? <>{picture("")}<ProjectPath project={{ name, folder }} /></> : <span className="row-words"><span className="sidebar-name">{name}</span><span className="row-detail">{detail}</span></span>}
         {marks}
         {detail === undefined ? null : picture("row-end")}
@@ -201,7 +202,7 @@ function ByProject({ place, newProject }: { place: Place; newProject: () => void
     <nav className="sidebar-list" aria-label={`${character} threads`}>
       <Group name="Projects" end={<IconButton icon="plus" size={14} className="side-label-action" label="New project" disabled={!ready} onClick={newProject} />}>
         {shown.map((group) => <ProjectBranch key={group.id} group={group} only={only} place={place} />)}
-        {only || live.length === 0 ? null : <button type="button" className={`sidebar-item thread system ${onAll ? "on" : ""}`} aria-current={onAll ? "page" : undefined} onClick={() => openPage({ view: "projects" })}>
+        {only || live.length === 0 ? null : <button type="button" data-row className={`sidebar-item thread system ${onAll ? "on" : ""}`} aria-current={onAll ? "page" : undefined} onClick={() => openPage({ view: "projects" })}>
           <span className="sidebar-icon" aria-hidden="true"><Icon name="more" size={14} /></span><span className="sidebar-name">{idle === 0 ? "All projects" : `${String(idle)} more, nothing to open`}</span>
         </button>}
         {groups.length === 0 && live.length === 0 && hiddenOf(state.threads).length === 0 ? <p className="sidebar-empty">No threads yet.</p> : null}
@@ -216,6 +217,7 @@ export function ThreadList({ state, grouped, shownThread, ready, select, openPag
 }) {
   const character = state.character ?? "";
   const unsent = useUnsentDrafts();
+  useKeptRow(".sidebar");
   const focused = useWindowFocused();
   const now = useNow();
   const route = useRoute();

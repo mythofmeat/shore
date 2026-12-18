@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { rememberFocus } from "./focus.ts";
 import { readStored, subscribeStored, writeStored } from "../stored.ts";
 
 export function useMediaQuery(query: string): boolean {
@@ -35,6 +36,10 @@ export function useStoredText(key: string, fallback: () => string): [string, (va
   useEffect(() => subscribeStored(() => { const stored = readStored(key); if (stored !== null) setValue(stored); }), [key]);
   const update = useCallback((next: string) => { setValue(next); writeStored(key, next); }, [key]);
   return [value, update];
+}
+
+export function useReturnedFocus(): void {
+  useEffect(() => rememberFocus(), []);
 }
 
 export function useEscape(active: boolean, action: () => void): void {

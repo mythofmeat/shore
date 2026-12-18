@@ -1,5 +1,6 @@
 import type { ThreadView } from "../../protocol/operations.ts";
 import { openThreadDialog } from "../app/intents.ts";
+import { currentBindings } from "../app/shortcuts.ts";
 import { hideThread, markDone, markWaiting, pinThread, unarchiveThread } from "../chat/actions.ts";
 import { IconButton, PointMenu, type MenuItem } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
@@ -7,24 +8,25 @@ import { threadLabel, type Doing } from "./order.ts";
 import { useRowMenu } from "./row_menu.ts";
 import { sentenceCase } from "../ui/words.ts";
 
-function waitingItem(thread: ThreadView, ready: boolean, waiting: boolean): MenuItem {
-  return waiting ? { label: "Done", icon: "check", onSelect: () => void markDone(thread), disabled: !ready }
-    : { label: "Mark as waiting", icon: "flag", onSelect: () => void markWaiting(thread), disabled: !ready };
+function waitingItem(thread: ThreadView, ready: boolean, waiting: boolean, keys: string | undefined): MenuItem {
+  return waiting ? { label: "Done", icon: "check", onSelect: () => void markDone(thread), disabled: !ready, keys }
+    : { label: "Mark as waiting", icon: "flag", onSelect: () => void markWaiting(thread), disabled: !ready, keys };
 }
 
 export function threadMenuItems(thread: ThreadView, ready: boolean, waiting = false): MenuItem[] {
-  const edit: MenuItem = { label: "Edit thread…", icon: "edit", onSelect: () => openThreadDialog("edit", thread.id), disabled: !ready };
-  if (thread.archived !== undefined) return [edit, { label: "Unarchive", icon: "unarchive", onSelect: () => void unarchiveThread(thread), disabled: !ready }];
+  const { "edit-thread": [editing], waiting: [marking], pin: [pinning], archive: [archiving] } = currentBindings();
+  const edit: MenuItem = { label: "Edit thread…", icon: "edit", onSelect: () => openThreadDialog("edit", thread.id), disabled: !ready, keys: editing };
+  if (thread.archived !== undefined) return [edit, { label: "Unarchive", icon: "unarchive", onSelect: () => void unarchiveThread(thread), disabled: !ready, keys: archiving }];
   const pinned = thread.pinned !== undefined;
   const hidden = thread.hidden !== undefined;
   return [
-    waitingItem(thread, ready, waiting),
+    waitingItem(thread, ready, waiting, marking),
     edit,
-    { label: pinned ? "Unpin" : "Pin", icon: "pin", onSelect: () => void pinThread(thread, !pinned), disabled: !ready },
+    { label: pinned ? "Unpin" : "Pin", icon: "pin", onSelect: () => void pinThread(thread, !pinned), disabled: !ready, keys: pinning },
     { label: "Move to project…", icon: "move", onSelect: () => openThreadDialog("move", thread.id), disabled: !ready },
     { label: hidden ? "Show in sidebar" : "Hide from sidebar", icon: hidden ? "show" : "hide", onSelect: () => void hideThread(thread, !hidden), disabled: !ready },
     "separator",
-    { label: "Archive…", icon: "archive", onSelect: () => openThreadDialog("archive", thread.id), disabled: !ready, danger: true },
+    { label: "Archive…", icon: "archive", onSelect: () => openThreadDialog("archive", thread.id), disabled: !ready, danger: true, keys: archiving },
   ];
 }
 
@@ -85,8 +87,8 @@ export function ThreadRow({ thread, project, current, unread, waiting, drafted, 
   const menu = useRowMenu();
   const open = () => { if (ready && !menu.swallowClick()) select(); };
   const words = folder && project !== undefined ? <ProjectPath project={project} /> : <span className="sidebar-name">{name}</span>;
-  return <div className={`menu-row thread-row ${menu.at === null ? "" : "menu-open"}`} {...menu.handlers}>
-    <div role="button" tabIndex={ready ? 0 : -1} className={`sidebar-item thread ${current ? "on" : ""} ${unread > 0 ? "unread" : ""}`} aria-current={current ? "page" : undefined} aria-busy={opening} aria-disabled={!ready} onClick={open}
+  return <div className={`menu-row thread-row ${menu.at === null ? "" : "menu-open"}`} data-thread={thread.id} {...menu.handlers}>
+    <div role="button" data-row tabIndex={ready ? 0 : -1} className={`sidebar-item thread ${current ? "on" : ""} ${unread > 0 ? "unread" : ""}`} aria-current={current ? "page" : undefined} aria-busy={opening} aria-disabled={!ready} onClick={open}
       title={rowTitle(thread, project)}
       onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } }}>
       {folder ? <span className="sidebar-icon" aria-hidden="true"><Icon name="folder" size={14} /></span> : null}

@@ -25,10 +25,6 @@ function markPhrase(reply: Shown, kind: MarkKind, phrase: string): void {
   }).catch((error: unknown) => toasts.show(errorText(error), "error"));
 }
 
-function requestQuote(text: string): void {
-  dispatchEvent(new CustomEvent<string>(QUOTE_EVENT, { detail: text }));
-}
-
 function messageBody(node: Node | null): Element | null {
   const element = node instanceof Element ? node : node?.parentElement ?? null;
   return element?.closest(".message-body") ?? null;
@@ -74,6 +70,10 @@ function spotFor(range: Range): Spot {
 
 function onButton(event: Event): boolean {
   return event.target instanceof Element && event.target.closest(".quote-selection") !== null;
+}
+
+export function requestQuote(text: string): void {
+  dispatchEvent(new CustomEvent<string>(QUOTE_EVENT, { detail: text }));
 }
 
 export function QuoteButton() {

@@ -1,17 +1,13 @@
 import { useState, type KeyboardEvent } from "react";
 import type { ChromeSnapshot } from "../workspace.ts";
-import { ACTIONS, assign, chordOf, chordParts, chordText, DEFAULT_BINDINGS, keyLabel, refusal, shortcutRows, storedBindings, type Bindings, type ShortcutAction, type ShortcutRow } from "../app/shortcuts.ts";
+import { ACTIONS, assign, chordOf, chordText, DEFAULT_BINDINGS, keyLabel, PLACE_NOTES, refusal, SHORTCUT_PLACES, shortcutRows, storedBindings, type Bindings, type ShortcutAction, type ShortcutRow } from "../app/shortcuts.ts";
 import { useKeyBindings } from "../app/key_bindings.ts";
 import { ENTER_SENDS_KEY, VIM_MODE_KEY } from "../app/state.ts";
 import { Switch } from "../ui/controls.tsx";
 import { useStoredFlag } from "../ui/hooks.ts";
+import { Keys } from "../ui/keys.tsx";
 import { toasts } from "../ui/toast.tsx";
 import { SettingRow, SettingsSection } from "./layout.tsx";
-
-function Keys({ keys }: { keys: readonly string[] }) {
-  if (keys.length === 0) return <span className="setting-description">Unassigned</span>;
-  return <>{keys.map((chord) => <span key={chord} className="chord" aria-label={chordText(chord)}>{chordParts(chord).map((part, index) => <kbd key={index}>{part}</kbd>)}</span>)}</>;
-}
 
 function FixedLine({ row }: { row: ShortcutRow }) {
   return <div className="setting-row shortcut-row">
@@ -60,7 +56,6 @@ function ShortcutLine({ row, action, bindings, change }: { row: ShortcutRow; act
 }
 
 export function KeyboardPage(_: { state: ChromeSnapshot }) {
-  const groups = ["Anywhere", "Message box", "Thread"] as const;
   const [enterSends, setEnterSends] = useStoredFlag(ENTER_SENDS_KEY, true);
   const [vim, setVim] = useStoredFlag(VIM_MODE_KEY, false);
   const [bindings, change] = useKeyBindings();
@@ -77,7 +72,7 @@ export function KeyboardPage(_: { state: ChromeSnapshot }) {
         </SettingRow>
       </div>
     </SettingsSection>
-    {groups.map((group) => <SettingsSection key={group} title={group} actions={group === "Anywhere" && storedBindings(bindings) !== "" ? <button type="button" className="button" onClick={() => { change(DEFAULT_BINDINGS); toasts.show("All shortcuts reset to defaults"); }}>Reset all</button> : undefined}>
+    {SHORTCUT_PLACES.map((group) => <SettingsSection key={group} title={group} description={PLACE_NOTES[group]} actions={group === "Anywhere" && storedBindings(bindings) !== "" ? <button type="button" className="button" onClick={() => { change(DEFAULT_BINDINGS); toasts.show("All shortcuts reset to defaults"); }}>Reset all</button> : undefined}>
       <div className="rows">
         {rows.filter((row) => row.where === group).map((row) => {
           const action = ACTIONS.find((item) => item.id === row.id);

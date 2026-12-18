@@ -404,6 +404,17 @@ test("the editor takes the focus without scrolling, keeps its keys to itself, an
   expect(editor(view.host) === null).toBe(true);
 });
 
+test("closing the editor gives the focus back to the button that opened it", async () => {
+  daemon();
+  const view = await row(reply());
+  await acting(() => { button(view.host, "Like").focus(); });
+  await click(button(view.host, "Like"));
+  await settle();
+  expect(document.activeElement?.className).toContain("mark-reason");
+  await acting(() => { key(document.activeElement, "Escape"); });
+  expect([editor(view.host) === null, document.activeElement === button(view.host, "Remove like")]).toEqual([true, true]);
+});
+
 test("words are lit only in the reply's own text, across paragraphs, from where they start, and nothing breaks without the highlight API or a body", async () => {
   daemon({ 1: [
     { kind: "like", phrase: null, reason: null, tags: [], at: AT },

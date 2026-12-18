@@ -2,6 +2,7 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import { initialValue, acceptsKind, type Control, type ControlKind } from "../forms.ts";
 import { IconButton, Switch } from "./controls.tsx";
 import { fieldLabel } from "./labels.ts";
+import { radioKeys } from "./rows.ts";
 
 export { fieldLabel } from "./labels.ts";
 
@@ -143,7 +144,7 @@ function UnionField({ control, value, change, label, id }: FieldProps<"union">) 
   const option = control.options[selected];
   if (option === undefined) return null;
   return <div className="field-stack">
-    {control.options.length > 1 ? <div className="segmented" role="radiogroup" aria-label={`${label} type`}>
+    {control.options.length > 1 ? <div className="segmented" role="radiogroup" aria-label={`${label} type`} onKeyDown={radioKeys}>
       {control.options.map((item, index) => <button key={index} type="button" role="radio" aria-checked={index === selected} onClick={() => { setSelected(index); change(item.kind === "null" ? null : undefined); }}>{unionLabel(item)}</button>)}
     </div> : null}
     <Field control={option} value={acceptsKind(option, value) ? value : undefined} change={change} label={label} id={id} />

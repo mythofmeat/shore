@@ -157,6 +157,18 @@
   font-size: var(--text-sm);
 }
 
+.menu-keys::after {
+  content: attr(data-keys);
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.shell[data-layout="mobile"] .menu-keys,
+.shell[data-layout="mobile"] ~ .menu-list .menu-keys {
+  display: none;
+}
+
 .menu-separator {
   height: 1px;
   margin: 4px 6px;
@@ -180,7 +192,8 @@
   flex-direction: column;
 }
 
-.dialog:focus {
+.dialog:focus,
+.dialog-body:focus {
   outline: none;
 }
 

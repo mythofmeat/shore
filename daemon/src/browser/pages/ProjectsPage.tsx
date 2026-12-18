@@ -54,7 +54,7 @@ function Row({ line: { project, heard, quiet, reminders, last }, now, waiting, d
   const when = last === undefined ? { text: "Never", title: "No messages yet" } : rowTime(last, now);
   return <div role="row" className={`pj-row ${menu.at === null ? "" : "menu-open"}`} {...menu.handlers}>
     <div role="cell" className="pj-project">
-      <button type="button" className="pj-open" title={when.title} onClick={() => { if (!menu.swallowClick()) navigate({ view: "project", id: project.id }); }}>
+      <button type="button" data-row className="pj-open" title={when.title} onClick={() => { if (!menu.swallowClick()) navigate({ view: "project", id: project.id }); }}>
         <Icon name="folder" size={16} />
         <span className="pj-words">
           <span className="pj-name">{project.name}</span>

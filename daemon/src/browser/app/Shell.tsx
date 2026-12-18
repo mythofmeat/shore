@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { Sidebar } from "../sidebar/Sidebar.tsx";
-import { everyThread, folderNames, threadLabel, threadsOnScreen, unreadEverywhere } from "../sidebar/order.ts";
+import { everyThread, folderNames, readOnlyThread, threadLabel, threadsOnScreen, unreadEverywhere, waitingOf } from "../sidebar/order.ts";
+import { markDone, markWaiting, pinThread, unarchiveThread } from "../chat/actions.ts";
 import { Chat } from "../chat/Chat.tsx";
+import { WRITE_EVENT } from "../chat/quote.ts";
 import { PurgeDialogs } from "../chat/purge.tsx";
 import { Settings } from "../settings/Settings.tsx";
 import { ActivityPage } from "../pages/ActivityPage.tsx";
@@ -12,16 +15,20 @@ import { ProjectDialog, ProjectPage } from "../pages/ProjectPage.tsx";
 import { ProjectsPage } from "../pages/ProjectsPage.tsx";
 import { CharacterPicker } from "../sidebar/CharacterPicker.tsx";
 import { NewCharacterDialog } from "../sidebar/dialogs.tsx";
+import { whenNoDialogOpen } from "../ui/controls.tsx";
+import { focusHome, selectedMessage, stepMessage } from "../ui/focus.ts";
+import { focusedThread } from "../ui/rows.ts";
 import { Toasts, toasts } from "../ui/toast.tsx";
 import { useEscape, useMediaQuery, useStoredFlag, useStoredText, useWindowFocused } from "../ui/hooks.ts";
 import { chosenWidth, SIDEBAR_WIDTH_KEY, SidebarResizer, widthStyle } from "../sidebar/width.tsx";
 import { ThreadDialogs } from "../chat/thread_dialogs.tsx";
-import { THREAD_DIALOG_EVENT, type ThreadDialogRequest } from "./intents.ts";
+import { openConversationDialog, openEffortMenu, openThreadDialog, THREAD_DIALOG_EVENT, type ThreadDialogRequest } from "./intents.ts";
 import { Palette } from "./Palette.tsx";
 import { navigate, openSettings, useRoute, type Route } from "./route.ts";
-import { adjacent, currentBindings, globalAction, nextUnread, type GlobalAction } from "./shortcuts.ts";
-import { useThreadUrl } from "./thread_url.ts";
-import { groupsByProject, perform, pinnedProjects, workspace } from "./state.ts";
+import { ShortcutSheet } from "./ShortcutSheet.tsx";
+import { adjacent, currentBindings, globalAction, messageStep, nextUnread, writesText, type GlobalAction, type ThreadAction } from "./shortcuts.ts";
+import { threadPath, useThreadUrl } from "./thread_url.ts";
+import { conversation, errorText, groupsByProject, perform, pinnedProjects, streamReplies, workspace } from "./state.ts";
 
 export function pageTitle(route: Route, state: Pick<ChromeSnapshot, "projects">, place: string): string {
   switch (route.view) {
@@ -35,6 +42,26 @@ export function pageTitle(route: Route, state: Pick<ChromeSnapshot, "projects">,
   }
 }
 
+type ShellDialog = "character" | "characters" | "project" | "palette" | "help";
+
+const ROW_ACTIONS: ReadonlySet<ThreadAction> = new Set<ThreadAction>(["edit-thread", "waiting", "pin", "archive"]);
+const TYPED_INTO = "input, textarea, select, [contenteditable='true']";
+const PAGE = ".settings-nav .on, .pg-scroll";
+const SCROLLER = ".transcript, .pg-scroll, .settings-content";
+const SCROLLS: ReadonlySet<string> = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
+
+function inSidebar(at: Element | null): boolean {
+  return at?.closest(".sidebar") instanceof Element;
+}
+
+function focusOn(selector: string): void {
+  document.querySelector<HTMLElement>(selector)?.focus();
+}
+
+function focusSidebar(): void {
+  focusOn(document.querySelector(".sidebar-list [data-row][aria-current]") === null ? ".sidebar-list [data-row], .sidebar [data-row]" : ".sidebar-list [data-row][aria-current]");
+}
+
 export function Shell({ state }: { state: ChromeSnapshot }) {
   const route = useRoute();
   const mobile = useMediaQuery("(max-width: 860px)");
@@ -42,7 +69,7 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
   const [storedWidth, setStoredWidth] = useStoredText(SIDEBAR_WIDTH_KEY, () => "");
   const width = chosenWidth(storedWidth);
   const [drawer, setDrawer] = useState(false);
-  const [dialog, setDialog] = useState<"character" | "characters" | "project" | "palette" | null>(null);
+  const [dialog, setDialog] = useState<ShellDialog | null>(null);
   const [threadDialog, setThreadDialog] = useState<ThreadDialogRequest | null>(null);
   const newProject = () => setDialog("project");
   const focused = useWindowFocused();
@@ -74,36 +101,100 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
   const newThread = () => { setDrawer(false); navigate({ view: "new" }); };
   const headedFor = state.opening?.thread ?? state.thread;
   const onScreen = () => threadsOnScreen(state.threads, state.projects, pinnedProjects.of(state.character ?? ""), { open: state.thread, shown: headedFor, focused }, groupsByProject());
+  const inChat = route.view === "chat" || route.view === "new";
+  const viewing = route.view === "project" ? route.id : route.view;
+  useEffect(() => inChat || mobile ? undefined : whenNoDialogOpen(() => { focusOn(PAGE); }), [viewing, inChat, mobile]);
+  const go = (thread: string) => {
+    if (state.status !== "ready") return;
+    if (!inChat || route.view === "new") navigate({ view: "chat" }, threadPath(state.character ?? "", thread));
+    if (thread !== headedFor) perform(() => workspace.openThread(thread));
+  };
+  const actOnThread = (action: ThreadAction) => {
+    const here = route.view === "chat" ? state.thread : null;
+    const id = ROW_ACTIONS.has(action) ? focusedThread() ?? here : here;
+    const thread = state.threads.find((each) => each.id === id);
+    if (state.status !== "ready") return;
+    if ((action === "model" || action === "effort") && route.view === "new") {
+      if (action === "model") openConversationDialog("model"); else openEffortMenu();
+      return;
+    }
+    if (thread === undefined) { toasts.show("Open a thread first"); return; }
+    if (action === "edit-thread") { openThreadDialog("edit", thread.id); return; }
+    if (action === "archive") { if (readOnlyThread(thread)) void unarchiveThread(thread); else openThreadDialog("archive", thread.id); return; }
+    if (readOnlyThread(thread)) { toasts.show("This thread is archived"); return; }
+    const say = (words: string) => (done: boolean) => { if (done) toasts.show(`${words} “${threadLabel(thread)}”`); };
+    switch (action) {
+      case "waiting": if (waitingOf([thread], state.thread, focused).length > 0) void markDone(thread).then(say("Done with")); else void markWaiting(thread); break;
+      case "pin": void pinThread(thread, thread.pinned === undefined).then(say(thread.pinned === undefined ? "Pinned" : "Unpinned")); break;
+      case "model": openConversationDialog("model"); break;
+      case "effort": openEffortMenu(); break;
+      case "regenerate": case "take":
+        if (conversation.activeIn({ character: state.character, thread: state.thread })) toasts.show("Wait for the current response to finish");
+        else if (action === "take") openConversationDialog("take");
+        else void conversation.regenerate({}, streamReplies()).catch((error: unknown) => { toasts.show(errorText(error), "error"); });
+        break;
+    }
+  };
   const act = (action: GlobalAction) => {
     switch (action) {
+      case "characters": setDialog("characters"); break;
+      case "threads":
+        if (inSidebar(document.activeElement)) { focusHome(); break; }
+        if (!open) flushSync(toggle);
+        whenNoDialogOpen(focusSidebar);
+        break;
+      case "edit-thread": case "waiting": case "pin": case "archive": case "model": case "effort": case "regenerate": case "take": actOnThread(action); break;
       case "palette": setDialog("palette"); break;
-      case "focus": if (route.view !== "new") navigate({ view: "chat" }); requestAnimationFrame(() => document.getElementById("message-composer")?.focus()); break;
+      case "focus": if (!inChat) flushSync(() => { navigate({ view: "chat" }); }); whenNoDialogOpen(() => { focusOn("#message-composer"); }); break;
       case "new-thread": if (state.character !== null) newThread(); break;
       case "sidebar": toggle(); break;
       case "settings": openSettings(state.character !== null); break;
-      case "help": navigate({ view: "settings", page: "keyboard" }); break;
+      case "help": setDialog("help"); break;
       case "previous-thread": case "next-thread": {
         const next = adjacent(onScreen().map((thread) => thread.id), headedFor ?? undefined, action === "next-thread" ? 1 : -1);
-        if (next !== undefined && next !== headedFor && state.status === "ready") perform(() => workspace.openThread(next));
+        if (next !== undefined) go(next);
         break;
       }
       case "next-unread-thread": {
         const next = nextUnread(everyThread(state.threads, onScreen()), headedFor);
         if (next === undefined) toasts.show("No unread messages in other threads");
-        else if (state.status === "ready") perform(() => workspace.openThread(next));
+        else go(next);
         break;
       }
     }
   };
+  const leave = (event: KeyboardEvent, at: HTMLElement, typing: boolean) => {
+    if (mobile && drawer) return;
+    if (typing) {
+      if (!inChat && at instanceof HTMLInputElement && (at.type !== "search" || at.value === "")) focusOn(PAGE);
+      return;
+    }
+    event.preventDefault();
+    if (inChat || inSidebar(at)) focusHome();
+    else if (at.closest(".settings-content") !== null) focusOn(PAGE);
+    else navigate({ view: "chat" });
+  };
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || document.querySelector("dialog[open]") !== null) return;
+      if (event.defaultPrevented || event.isComposing) return;
       const target = event.composedPath()[0];
-      const typing = target instanceof Element && target.closest("input, textarea, select, [contenteditable='true']") !== null;
+      const at = target instanceof HTMLElement ? target : document.body;
+      const typing = at.closest(TYPED_INTO) !== null;
       const action = globalAction(event, typing, currentBindings());
-      if (action === undefined) return;
-      event.preventDefault();
-      act(action);
+      if (document.querySelector("dialog[open]") !== null) {
+        if (action === undefined || action !== dialog) return;
+        event.preventDefault();
+        setDialog(null);
+        return;
+      }
+      const step = route.view === "chat" ? messageStep(event, selectedMessage() !== undefined, currentBindings()) : undefined;
+      if (action !== undefined) { event.preventDefault(); act(action); }
+      else if (step !== undefined) { event.preventDefault(); stepMessage(step); }
+      else if (event.key === "Escape") leave(event, at, typing);
+      else if (!typing && at.closest("[role=menu]") === null) {
+        if (inChat && writesText(event) && event.key !== " ") { if (selectedMessage() === undefined) dispatchEvent(new Event(WRITE_EVENT)); }
+        else if (at === document.body && SCROLLS.has(event.key)) focusOn(SCROLLER);
+      }
     };
     addEventListener("keydown", handler);
     return () => removeEventListener("keydown", handler);
@@ -125,6 +216,7 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
     {dialog === "characters" ? <CharacterPicker state={state} close={() => setDialog(null)} /> : null}
     {dialog === "project" && state.character !== null ? <ProjectDialog state={state} folders={folderNames(state.projects)} close={() => setDialog(null)} /> : null}
     {dialog === "palette" ? <Palette state={state} fresh={route.view === "new"} close={() => setDialog(null)} act={act} newProject={newProject} newCharacter={() => setDialog("character")} openCharacters={() => setDialog("characters")} /> : null}
+    {dialog === "help" ? <ShortcutSheet close={() => setDialog(null)} /> : null}
     {threadDialog === null ? null : <ThreadDialogs state={state} request={threadDialog} close={() => setThreadDialog(null)} />}
     <PurgeDialogs />
     <Toasts />

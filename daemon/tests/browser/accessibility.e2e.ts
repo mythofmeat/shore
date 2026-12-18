@@ -50,6 +50,18 @@ for (const theme of ["default", "fog"]) {
     await page.getByLabel("Search commands").fill("thread");
     await check("command palette results");
     await page.keyboard.press("Escape");
+    await page.keyboard.press("F1");
+    await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible();
+    await check("keyboard shortcuts");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Alt+k");
+    await expect(page.locator(".message-hints")).toBeVisible();
+    await check("a selected message");
+    await page.keyboard.press("Alt+t");
+    await page.keyboard.press("Shift+F10");
+    await expect(page.locator(".menu-list.point")).toBeVisible();
+    await check("a thread's menu in the sidebar");
+    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Thread options" }).click();
     await page.getByRole("menuitem", { name: "Compact…" }).click();
     const compacting = page.getByRole("dialog", { name: "Compact thread" });

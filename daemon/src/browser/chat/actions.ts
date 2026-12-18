@@ -21,12 +21,14 @@ export function showWorkspaceNote(rewind: WorkspaceRewind | undefined): void {
   if (note !== undefined) toasts.show(note);
 }
 
-export async function pinThread(thread: Pick<ThreadView, "id">, pinned: boolean): Promise<void> {
+export async function pinThread(thread: Pick<ThreadView, "id">, pinned: boolean): Promise<boolean> {
   try {
     workspace.applyThreadListing(await workspace.actions.run("thread_pin", { name: thread.id, pinned }));
+    return true;
   } catch (error) {
     await workspace.refreshThreads();
     toasts.show(errorText(error), "error");
+    return false;
   }
 }
 
@@ -68,12 +70,14 @@ export async function markWaiting(thread: Pick<ThreadView, "id">): Promise<void>
   }
 }
 
-export async function markDone(thread: Pick<ThreadView, "id">): Promise<void> {
+export async function markDone(thread: Pick<ThreadView, "id">): Promise<boolean> {
   try {
     workspace.noteThreadDone(thread.id);
     await workspace.actions.run("mark_thread_read", { name: thread.id, done: true });
+    return true;
   } catch (error) {
     await workspace.refreshThreads();
     toasts.show(errorText(error), "error");
+    return false;
   }
 }

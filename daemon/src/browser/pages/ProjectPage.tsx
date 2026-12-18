@@ -77,10 +77,10 @@ function QuietWakes({ threads, character, now }: { threads: readonly ThreadView[
     <details className="pg-card pg-quiet">
       <summary><Icon name="quiet" size={16} /><span>{`${character} worked here ${times} without writing to you${when}`}</span><Icon name="chevronDown" size={14} /></summary>
       <ul className="pg-rows" aria-label="Quiet wakes">
-        {(all ? threads : threads.slice(0, FIRST_WAKES)).map((thread) => <li key={thread.id}><button type="button" className="pg-row" onClick={() => openThreadNamed(thread.id)}>
+        {(all ? threads : threads.slice(0, FIRST_WAKES)).map((thread) => <li key={thread.id} data-thread={thread.id}><button type="button" data-row className="pg-row" onClick={() => openThreadNamed(thread.id)}>
           <span className="pg-row-name">{threadLabel(thread)}</span><span className="pg-row-meta">{rowTime(thread.last_active, now).text}</span>
         </button></li>)}
-        {all || threads.length <= FIRST_WAKES ? null : <li><button type="button" className="pg-row pg-more" onClick={() => setAll(true)}>{`Show all ${String(threads.length)}`}</button></li>}
+        {all || threads.length <= FIRST_WAKES ? null : <li><button type="button" data-row className="pg-row pg-more" onClick={() => setAll(true)}>{`Show all ${String(threads.length)}`}</button></li>}
       </ul>
     </details>
   </Section>;
@@ -116,7 +116,7 @@ export function ProjectPage({ frame, id }: { frame: Frame; id: string }) {
       <div>
         <Section title="Threads" count={String(heard.length)}>
           {heard.length === 0 ? <p className="pg-card pg-empty">{quiet.length === 0 ? "No threads yet." : "Nothing to open yet."}</p> : <ul className="pg-card pg-rows" aria-label="Threads">
-            {heard.map((thread) => <li key={thread.id}><button type="button" className="pg-row" onClick={() => openThreadNamed(thread.id)}>
+            {heard.map((thread) => <li key={thread.id} data-thread={thread.id}><button type="button" data-row className="pg-row" onClick={() => openThreadNamed(thread.id)}>
               <Icon name={thread.archived === undefined ? "chat" : "archive"} size={16} /><span className="pg-row-name">{threadLabel(thread)}</span>
               <span className="pg-row-meta">{thread.last_active === undefined ? "No messages yet" : rowTime(thread.last_active, now).text}{thread.turns === undefined || thread.turns === 0 ? "" : ` · ${counted(thread.turns, "turn")}`}{thread.hidden === undefined ? "" : " · Hidden"}</span>
               <Working says={running.get(thread.id)} />

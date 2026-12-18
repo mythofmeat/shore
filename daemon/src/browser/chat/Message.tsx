@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { AlternativeListing, MessageCopy, ThreadWakeView } from "../../protocol/operations.ts";
 import type { CharacterAvatar, Message, MessageNote, NotePlace, StreamMetadata } from "../../protocol/types.ts";
 import type { ViewValues } from "../preferences.ts";
@@ -13,9 +13,11 @@ import { Icon } from "../ui/icons.tsx";
 import { toasts } from "../ui/toast.tsx";
 import { conversation, errorText, perform, replyMarks, streamReplies, useWorkspaceValue, workspace } from "../app/state.ts";
 import { openConversationDialog } from "../app/intents.ts";
-import { keyLabel } from "../app/shortcuts.ts";
+import { currentBindings, keyLabel, messageKey, type MessageAction } from "../app/shortcuts.ts";
+import { useReturnedFocus } from "../ui/hooks.ts";
 import { openMessage } from "./focus.ts";
-import { markScope, MarkChips, MarkEditor, MarkToggles, RowMarkEditor, usePhraseHighlights, useReplyMarks } from "./marks.tsx";
+import { markScope, MarkChips, MarkEditor, MarkToggles, RowMarkEditor, toggleMark, usePhraseHighlights, useReplyMarks } from "./marks.tsx";
+import { requestQuote } from "./QuoteButton.tsx";
 import { shownAttempt } from "./reply_marks.ts";
 import { INTERRUPTED_REPLY_NOTE } from "../../engine/interrupted_note.ts";
 import { activityHeadline, blockViews, bodyItems, chatLogMessageId, formatToolInput, isChatLogTool, messageCopyLabel, swipeState, timeLabel, toolSummary, type BlockView, type StepView } from "./transcript.ts";
@@ -167,6 +169,7 @@ function EditBox({ message, done }: { message: Message; done: () => void }) {
   const [busy, setBusy] = useState(false);
   const typed = useRef(false);
   const area = useRef<HTMLTextAreaElement>(null);
+  useReturnedFocus();
   useEffect(() => { const node = area.current; if (node !== null) { node.focus(); node.setSelectionRange(node.value.length, node.value.length); } }, []);
   useEffect(() => {
     let alive = true;
@@ -201,13 +204,14 @@ function EditBox({ message, done }: { message: Message; done: () => void }) {
 function DeleteConfirm({ message, done }: { message: Message; done: () => void }) {
   const [busy, setBusy] = useState(false);
   const confirm = useRef<HTMLButtonElement>(null);
+  useReturnedFocus();
   useEffect(() => { confirm.current?.focus(); }, []);
   const remove = async () => {
     setBusy(true);
     try { showWorkspaceNote((await workspace.actions.run("delete", { refs: message.msg_id })).workspace); }
     catch (error) { toasts.show(errorText(error), "error"); done(); }
   };
-  return <div className="confirm-bar" role="group" aria-label="Confirm deletion">
+  return <div className="confirm-bar" role="group" aria-label="Confirm deletion" onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); done(); } }}>
     <span>Delete this message?</span>
     <button type="button" className="button" onClick={done}>Cancel</button>
     <button type="button" className="button" title="Permanently delete this message and all associated data" disabled={busy} onClick={() => { done(); askPurge({ kind: message.role === "assistant" ? "reply" : "message", ref: message.msg_id }); }}>Purge…</button>
@@ -335,6 +339,24 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
   const notes = display.notes === "on" ? message.notes ?? [] : [];
   const copy = () => { void copyText(message.content).then(() => toasts.show("Copied")).catch((error: unknown) => toasts.show(errorText(error), "error")); };
   const reply = () => { void conversation.regenerate({}, streamReplies()).catch((error: unknown) => toasts.show(errorText(error), "error")); };
+  const say = (work: Promise<unknown>) => { void work.catch((error: unknown) => toasts.show(errorText(error), "error")); };
+  const act = (action: MessageAction) => {
+    switch (action) {
+      case "copy-message": copy(); break;
+      case "quote-message": if (!readOnly) requestQuote(message.content); break;
+      case "edit-message": if (!readOnly) setMode("edit"); break;
+      case "delete-message": if (!readOnly) setMode("delete"); break;
+      case "like-message": case "dislike-message": if (assistant) say(toggleMark(scope, message, shown, position, action === "like-message" ? "like" : "dislike")); break;
+      case "message-previous-response": case "message-next-response": if (assistant && !readOnly && !busy) say(swipeTo(message, action === "message-next-response" ? "next" : "prev", false)); break;
+      case "message-steps": body.current?.querySelector<HTMLElement>("button[aria-expanded]")?.click(); break;
+    }
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    const action = event.target === event.currentTarget && mode === "view" ? messageKey(event, currentBindings()) : undefined;
+    if (action === undefined || action === "previous-message" || action === "next-message") return;
+    event.preventDefault();
+    act(action);
+  };
   const answer = last && !assistant;
   const take = last && assistant;
   if (message.origin === "autonomous" && message.role === "user" && woken !== undefined) return <WakeCard wake={woken} character={character} text={message.content} />;
@@ -366,14 +388,14 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
   const time = display.timestamps === "off" ? "" : timeLabel(message.timestamp);
   const meta = display.metadata === "on" ? [metadata === undefined ? message.model ?? "" : metadataLabel(metadata)].filter(Boolean).join(" · ") : "";
   return <article className={`message ${message.role} ${mode !== "view" ? "active" : ""} ${last ? "last" : ""}`} aria-label={`${assistant ? character : "You"}, ${timeLabel(message.timestamp)}`} data-role={message.role}
-    data-msg-id={message.msg_id} data-alt-index={message.alt_index ?? 0} data-alt-count={message.alt_count ?? 1}>
+    data-msg-id={message.msg_id} data-alt-index={message.alt_index ?? 0} data-alt-count={message.alt_count ?? 1} onKeyDown={onKeyDown}>
     {mode === "view" && !mobile ? <div className="message-actions" role="toolbar" aria-label="Message actions">
       <IconButton icon="copy" label="Copy" onClick={copy} />
       {readOnly ? null : <>
         <IconButton icon="edit" label="Edit" onClick={() => setMode("edit")} />
         {answer ? <IconButton icon="send" label="Generate reply" disabled={busy} onClick={reply} /> : null}
-        {take ? <IconButton icon="regenerate" label="Regenerate" disabled={busy} onClick={reply} /> : null}
-        {take ? <IconButton icon="shuffle" label="Another take…" disabled={busy} onClick={() => openConversationDialog("take")} /> : null}
+        {take ? <IconButton icon="regenerate" label="Regenerate" keys={currentBindings().regenerate[0]} disabled={busy} onClick={reply} /> : null}
+        {take ? <IconButton icon="shuffle" label="Another take…" keys={currentBindings().take[0]} disabled={busy} onClick={() => openConversationDialog("take")} /> : null}
         <IconButton icon="trash" label="Delete" onClick={() => setMode("delete")} />
       </>}
     </div> : null}

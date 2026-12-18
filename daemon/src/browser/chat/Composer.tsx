@@ -13,10 +13,12 @@ import { toasts } from "../ui/toast.tsx";
 import { conversation, enterSends, errorText, streamReplies, useConversationActive, useWorkspaceValue, VIM_MODE_KEY, workspace } from "../app/state.ts";
 import { useStoredFlag } from "../ui/hooks.ts";
 import { boxAction, chordOf, currentBindings, type KeyInput } from "../app/shortcuts.ts";
+import { enterThread } from "../ui/focus.ts";
 import { swipe } from "./actions.ts";
 import { EffortChip } from "./effort.tsx";
+import { MessageHints } from "./hints.tsx";
 import { ModelChip } from "./models.tsx";
-import { QUOTE_EVENT, QUOTE_READY_EVENT, withQuote } from "./quote.ts";
+import { QUOTE_EVENT, QUOTE_READY_EVENT, withQuote, WRITE_EVENT } from "./quote.ts";
 import { droppedNotice } from "./sending.ts";
 import { newThreadDraft, startThread, takeFirstMessage } from "./new_thread.ts";
 import { NewThreadChips } from "./new_thread_chips.tsx";
@@ -101,6 +103,11 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
     vimEditorModule.load().then((module) => { vimEditorModule.loaded = module.default; if (alive) setVimEditor(() => module.default); }, (error: unknown) => { if (alive) { setVimFailed(true); toasts.show(`Failed to load Vim mode: ${errorText(error)}`, "error"); } });
     return () => { alive = false; };
   }, [vim, VimEditor, vimFailed]);
+  useEffect(() => {
+    const write = () => { if (vimInput.current === null) area.current?.focus(); else vimInput.current.write(); };
+    addEventListener(WRITE_EVENT, write);
+    return () => removeEventListener(WRITE_EVENT, write);
+  }, []);
   const quoted = useRef(false);
   useEffect(() => {
     if (!loaded) return;
@@ -213,7 +220,7 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
     if (fresh) return false;
     if (action === "stop") {
       if (streaming) { setStopping(true); conversation.cancel(); }
-      else document.querySelector<HTMLElement>(".transcript")?.focus();
+      else enterThread();
       return true;
     }
     if (action === undefined || current.current.text !== "" || current.current.images.length > 0) return false;
@@ -243,7 +250,7 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
         </div>)}
       </div>}
       {vim && VimEditor !== undefined ? <VimEditor ref={vimInput} text={draft.text} placeholder={`Message ${character}`} editable={loaded && state.opening === null} autoFocus={loaded}
-        change={(text) => void change({ ...current.current, text })} paste={(list) => void attach(list)} pressed={(event) => chordOf(event) !== "Escape" && boxKey(event)}
+        change={(text) => void change({ ...current.current, text })} paste={(list) => void attach(list)} pressed={(event) => chordOf(event) !== "Escape" && boxKey(event)} escaped={boxKey}
         submit={(mod) => { if (!submits(mod)) return false; void send(); return true; }} />
       : <textarea ref={area} id="message-composer" aria-label="Message" placeholder={`Message ${character}`} rows={1} value={draft.text} readOnly={state.opening !== null} disabled={!loaded || (vim && !vimFailed)}
         onChange={(event) => void change({ ...current.current, text: event.target.value })} onPaste={onPaste}
@@ -257,6 +264,7 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
         <IconButton icon="attach" label="Attach files" disabled={!loaded} onClick={() => files.current?.click()} />
         <input ref={files} type="file" multiple hidden onChange={(event) => { const list = [...(event.target.files ?? [])]; event.target.value = ""; void attach(list); }} />
         {fresh ? <NewThreadChips state={state} character={character} project={project} sending={sending} /> : <><ModelChip state={state} /><EffortChip state={state} /></>}
+        <MessageHints />
         <span className="composer-status">{unsaved ? "Draft not saved locally" : ""}</span>
         {streaming ? <button type="button" className="stop" disabled={stopping} onClick={() => { setStopping(true); conversation.cancel(); }}>{stopping ? <><span className="spinner chip-spinner" aria-hidden="true" />Stopping…</> : <><Icon name="stop" size={14} />Stop</>}</button>
           : <button type="button" className="send" aria-label={sending ? "Sending" : "Send"} title={halted ? "Shore is stopped" : "Send"} disabled={empty || !ready || sending} onClick={() => void send()}>{sending ? <span className="spinner chip-spinner" aria-hidden="true" /> : <Icon name="send" />}</button>}

@@ -713,3 +713,14 @@ describe("every page", () => {
     expect(view.host.querySelector("main")?.getAttribute("aria-label")).toBe("Deep");
   });
 });
+
+test("a row on a page that goes gives the focus to the one in its place, and the page itself can be focused without being a stop for Tab", async () => {
+  const gone = (id: string) => thread(id, { archived: AT });
+  const view = await render("archived", { threads: [gone("a"), gone("b"), gone("c")] });
+  const names = () => [...view.host.querySelectorAll<HTMLElement>("[data-row]")];
+  const before = names().map((row) => row.textContent);
+  expect([before.length, view.host.querySelector(".pg-scroll")?.getAttribute("tabindex")]).toEqual([3, "-1"]);
+  await acting(() => { names()[1]?.focus(); });
+  await view.rerender({ threads: [gone("a"), gone("b"), gone("c")].filter((each) => each.id !== before[1]) });
+  expect([names().length, document.activeElement?.textContent]).toEqual([2, before[2]]);
+});

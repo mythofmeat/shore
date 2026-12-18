@@ -256,7 +256,7 @@ test("the picker marks the model in use, names each model's details, and finds m
   expect([view.host.querySelector(".picker-search svg")?.getAttribute("width"), view.host.querySelector("p.form-text")?.textContent, alert(view.host)]).toEqual(["16", "Active model: anthropic:opus.", null]);
   expect(rows(view.host)).toEqual([
     ["picker-row ", "false", "anthropic:haiku", null, null, null, "Remove anthropic:haiku from favorites", "icon-button favorite"],
-    ["picker-row on", "true", "anthropic:opus", "Claude Opus", null, "16", "Add anthropic:opus to favorites", "icon-button "],
+    ["picker-row on focused", "true", "anthropic:opus", "Claude Opus", null, "16", "Add anthropic:opus to favorites", "icon-button "],
     ["picker-row ", "false", "openai:gpt", null, null, null, "Add openai:gpt to favorites", "icon-button "],
     ["picker-row ", "false", "openai:old", null, "hidden", null, "Add openai:old to favorites", "icon-button "],
   ]);
@@ -267,6 +267,63 @@ test("the picker marks the model in use, names each model's details, and finds m
   expect(rows(view.host).map((row) => row[2])).toEqual(["anthropic:haiku", "anthropic:opus"]);
   await type(search, "nothing like it");
   expect([rows(view.host), empty(view.host)]).toEqual([[], "No models match."]);
+});
+
+test("the arrow keys go through the models from the one in use, a search starts again at its first, and Enter takes the one shown", async () => {
+  serve({ list_models: () => listing("openai:gpt") });
+  const scrolled: unknown[] = [];
+  replace(app.restores, HTMLElement.prototype, "scrollIntoView", function scroll(this: HTMLElement, how?: boolean | ScrollIntoViewOptions) { scrolled.push([this.querySelector(".picker-name")?.textContent, how]); });
+  const { ModelPicker } = await import("../../src/browser/chat/models.tsx");
+  const picked: (string | null)[] = [];
+  const view = await mount(<ModelPicker state={await chrome()} target={{ kind: "thread" }} scopes={false} current="anthropic:opus" pick={(name) => { picked.push(name); }} close={() => {}} />);
+  await settle();
+  const search = view.host.querySelector<HTMLInputElement>("input[type=search]");
+  const lit = () => [...view.host.querySelectorAll(".picker-row.focused .picker-name")].map((name) => name.textContent);
+  const press = async (key: string) => {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+    await acting(() => { search?.dispatchEvent(event); });
+    return [event.defaultPrevented, ...lit()];
+  };
+  expect([lit(), scrolled.at(-1)]).toEqual([["anthropic:opus"], ["anthropic:opus", { block: "nearest" }]]);
+  expect([await press("ArrowDown"), scrolled.at(-1)]).toEqual([[true, "openai:gpt"], ["openai:gpt", { block: "nearest" }]]);
+  expect([await press("ArrowDown"), await press("ArrowUp"), await press("PageUp"), await press("ArrowUp"), await press("x")]).toEqual([[true, "openai:gpt"], [true, "anthropic:opus"], [true, "anthropic:haiku"], [true, "anthropic:haiku"], [false, "anthropic:haiku"]]);
+  await press("PageDown");
+  await type(search, "anthropic");
+  expect(lit(), "the first that fits").toEqual(["anthropic:haiku"]);
+  await press("ArrowDown");
+  await type(search, "");
+  expect(lit(), "back at the one in use").toEqual(["anthropic:opus"]);
+  for (const label of ["Favorites", "Show hidden"]) {
+    await press("PageDown");
+    expect(lit()).toEqual(["openai:gpt"]);
+    await click(checkbox(view.host, label));
+    await settle();
+    expect(lit(), label).toEqual(["anthropic:opus"]);
+  }
+  await type(search, "nothing like it");
+  expect(await press("ArrowDown")).toEqual([false]);
+  await type(search, "gpt");
+  expect([await press("Enter"), picked]).toEqual([[true, "openai:gpt"], ["openai:gpt"]]);
+  await view.unmount();
+
+  const unlisted = await mount(<ModelPicker state={await chrome()} target={{ kind: "thread" }} scopes={false} current="gone:away" pick={() => {}} close={() => {}} />);
+  await settle();
+  expect([...unlisted.host.querySelectorAll(".picker-row.focused .picker-name")].map((name) => name.textContent), "with the one in use not listed, the first").toEqual(["anthropic:haiku"]);
+});
+
+test("when the list gets shorter under the highlight, the highlight goes to its last model", async () => {
+  let offered = [HAIKU, OPUS, GPT];
+  serve({ list_models: () => listing("anthropic:haiku", offered), favorite_model: () => ({ qualified_name: "openai:gpt", provider: "openai", model_id: "gpt", favorite: true, changed: true, favorites: ["openai:gpt"] }) });
+  const { ModelPicker } = await import("../../src/browser/chat/models.tsx");
+  const view = await mount(<ModelPicker state={await chrome()} target={{ kind: "thread" }} scopes={false} close={() => {}} />);
+  await settle();
+  const lit = () => [...view.host.querySelectorAll(".picker-row.focused .picker-name")].map((name) => name.textContent);
+  await acting(() => { view.host.querySelector("input[type=search]")?.dispatchEvent(new KeyboardEvent("keydown", { key: "PageDown", bubbles: true, cancelable: true })); });
+  expect(lit()).toEqual(["openai:gpt"]);
+  offered = [HAIKU, OPUS];
+  await click(button(view.host, "Add openai:gpt to favorites"));
+  await settle();
+  expect([rows(view.host).length, lit()]).toEqual([2, ["anthropic:opus"]]);
 });
 
 test("the picker asks for favorites alone or hidden models too, says when there are no favorites, and says why the models couldn't be listed until a listing works", async () => {

@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import { chordParts } from "../app/shortcuts.ts";
+import { focusHome } from "../ui/focus.ts";
+import { rowKeys } from "../ui/rows.ts";
 import { useKeyBindings } from "../app/key_bindings.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { Avatar } from "../ui/avatar.tsx";
@@ -16,6 +18,7 @@ import { ThreadList } from "./ThreadList.tsx";
 function CharacterHeader({ state, mobile, ready, close, collapse, newThread, newCharacter, openCharacters, selectCharacter }: {
   state: ChromeSnapshot; mobile: boolean; ready: boolean; close: () => void; collapse: () => void; newThread: () => void; newCharacter: () => void; openCharacters: () => void; selectCharacter: (name: string) => void;
 }) {
+  const [bindings] = useKeyBindings();
   const opening = state.opening;
   const shown = opening?.character ?? state.character;
   const threadsOf = new Map(threadsByCharacter(state).map((each) => [each.character, each.threads]));
@@ -45,8 +48,8 @@ function CharacterHeader({ state, mobile, ready, close, collapse, newThread, new
       {openingOther ? <span className="sidebar-replying"><span className="spinner" aria-hidden="true" /><span className="sr-only">(opening)</span></span> : null}
       <span className="sidebar-character-chevron"><Icon name="chevronDown" size={14} />{elsewhere ? <><span className="unread-dot" aria-hidden="true" /><span className="sr-only">(unread messages from other characters)</span></> : null}</span>
     </>} />
-    {state.character === null ? null : <IconButton icon="plus" label="New thread" disabled={!ready} onClick={newThread} />}
-    {mobile ? <IconButton icon="close" label="Close sidebar" onClick={close} /> : <IconButton icon="panel" label="Collapse sidebar" onClick={collapse} />}
+    {state.character === null ? null : <IconButton icon="plus" label="New thread" keys={bindings["new-thread"][0]} disabled={!ready} onClick={newThread} />}
+    {mobile ? <IconButton icon="close" label="Close sidebar" onClick={close} /> : <IconButton icon="panel" label="Collapse sidebar" keys={bindings.sidebar[0]} onClick={collapse} />}
   </div>;
 }
 
@@ -75,24 +78,24 @@ export function Sidebar({ state, mobile, close, collapse, newCharacter, newThrea
   const selectThread = (name: string) => {
     navigate({ view: "chat" }, state.character === null ? location.pathname : threadPath(state.character, name));
     if (mobile) close();
-    if (name !== shownThread) perform(() => workspace.openThread(name));
+    if (name === shownThread) focusHome(); else perform(() => workspace.openThread(name));
   };
   const openPage = (route: Route) => { navigate(route); if (mobile) close(); };
-  return <aside className="sidebar" aria-label="Characters and threads">
+  return <aside className="sidebar" aria-label="Characters and threads" data-rows onKeyDown={rowKeys}>
     <CharacterHeader state={state} mobile={mobile} ready={ready} close={close} collapse={collapse} newThread={newThread} newCharacter={newCharacter} openCharacters={pickCharacters} selectCharacter={selectCharacter} />
     <div className="sidebar-tools">
-      <button type="button" className="sidebar-search" onClick={() => { if (mobile) close(); openSwitcher(); }}>
+      <button type="button" className="sidebar-search" data-row onClick={() => { if (mobile) close(); openSwitcher(); }}>
         <Icon name="search" size={16} /><span className="sidebar-search-text">Search threads or commands</span>{mobile || palette === undefined ? null : <kbd>{chordParts(palette).join(" ")}</kbd>}
       </button>
       {state.character === null ? null : <Menu label="Sidebar view" icon="filter" items={[{ label: "Group by project", checked: grouped, onSelect: () => setGrouped(!grouped) }]} />}
     </div>
     {state.character === null ? <div className="sidebar-list">{state.characters.length === 0 && ready ? <>
       <p className="sidebar-empty">No characters yet.</p>
-      <button type="button" className="sidebar-item" onClick={newCharacter}><Icon name="plus" /><span className="sidebar-name">New character</span></button>
+      <button type="button" className="sidebar-item" data-row onClick={newCharacter}><Icon name="plus" /><span className="sidebar-name">New character</span></button>
     </> : null}</div>
       : <ThreadList state={state} grouped={grouped} shownThread={shownThread} ready={ready} select={selectThread} openPage={openPage} newProject={() => { if (mobile) close(); newProject(); }} />}
     <div className="sidebar-footer">
-      <button type="button" className="sidebar-item" onClick={() => { openSettings(state.character !== null); if (mobile) close(); }}><Icon name="settings" /><span className="sidebar-name">Settings</span></button>
+      <button type="button" className="sidebar-item" data-row onClick={() => { openSettings(state.character !== null); if (mobile) close(); }}><Icon name="settings" /><span className="sidebar-name">Settings</span></button>
       <ConnectionStatus status={state.status} />
     </div>
     {resizer}

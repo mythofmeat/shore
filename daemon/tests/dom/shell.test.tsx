@@ -175,9 +175,9 @@ test("the shortcuts open the palette, a new thread, settings and the keyboard he
   await settings.unmount();
 
   const since = app.socket().sent.length;
-  await shell();
+  const help = await shell();
   await press("?");
-  expect([location.hash, switched(since)]).toEqual(["#settings/keyboard", []]);
+  expect([help.dialog(), location.hash, switched(since)], "the keys show over whatever page is open").toEqual(["Keyboard shortcuts", "#settings/models", []]);
 });
 
 test("the shortcuts follow the keys the user chose, so a moved key works and the one it left does nothing", async () => {
@@ -253,16 +253,24 @@ test("New project beside the sidebar's projects opens its dialog, which goes whe
 });
 
 test("the help key is a key typed into a box while typing, and other keys are left to the page", async () => {
-  await shell();
+  const view = await shell();
   const box = document.body.querySelector("#message-composer");
   if (box === null) throw new Error("no message box");
   expect((await press("?", {}, box)).defaultPrevented).toBe(false);
-  expect(location.hash).toBe("");
+  expect(view.dialog()).toBeUndefined();
   await press("?", {}, window);
-  expect(location.hash, "a key with no element behind it").toBe("#settings/keyboard");
-  await acting(() => { history.pushState(null, "", START); dispatchEvent(new HashChangeEvent("hashchange")); });
+  expect(view.dialog(), "a key with no element behind it").toBe("Keyboard shortcuts");
+  await press("?");
+  expect(view.dialog(), "the same key puts them away").toBeUndefined();
   await press("?", {}, document.body.querySelector("[aria-label='Collapse sidebar']") ?? document.body);
-  expect(location.hash).toBe("#settings/keyboard");
+  expect(view.dialog()).toBe("Keyboard shortcuts");
+  await press("F1", {}, document.body.querySelector("dialog") ?? document.body);
+  expect(view.dialog()).toBeUndefined();
+  await press("F1", {}, box);
+  expect(view.dialog(), "a function key types nothing, so it works while typing").toBe("Keyboard shortcuts");
+  await press("k", MOD);
+  expect(view.dialog(), "another dialog's key leaves this one open").toBe("Keyboard shortcuts");
+  await press("F1");
   expect((await press("x")).defaultPrevented).toBe(false);
 });
 

@@ -569,6 +569,55 @@
   gap: 3px;
 }
 
+.shortcut-sheet {
+  columns: 2;
+  column-gap: 32px;
+}
+
+.shortcut-sheet section {
+  margin-bottom: 18px;
+}
+
+.shortcut-sheet h3 {
+  margin: 0 0 6px;
+  color: var(--text-2);
+  font-size: var(--text-md);
+}
+
+.shortcut-sheet .form-hint {
+  margin: 0 0 8px;
+}
+
+.shortcut-sheet dl {
+  margin: 0;
+}
+
+.shortcut-sheet dl > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  break-inside: avoid;
+}
+
+.shortcut-sheet dt {
+  flex: 1 1 45%;
+}
+
+.shortcut-sheet dd {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin: 0;
+}
+
+@media (max-width: 720px) {
+  .shortcut-sheet {
+    columns: 1;
+  }
+}
+
 .key-recorder {
   width: 170px;
 }

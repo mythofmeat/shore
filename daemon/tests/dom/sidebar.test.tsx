@@ -72,6 +72,24 @@ async function sideBar(over: Record<string, unknown>, mobile = false, close: () 
   return { ...view, header, character, thread, shown, called };
 }
 
+test("with no settings page looked at yet, Settings opens the models, or the providers while there is no character", async () => {
+  const { Sidebar } = await import("../../src/browser/sidebar/Sidebar.tsx");
+  const { chromeOf } = await import("../../src/browser/chrome.ts");
+  const { navigate } = await import("../../src/browser/app/route.ts");
+  app.restores.push(() => { navigate({ view: "chat" }); localStorage.clear(); });
+  const state = chromeOf(undefined, app.state().workspace.getSnapshot());
+  const opened: string[] = [];
+  for (const character of ["ada", null]) {
+    await acting(() => { navigate({ view: "chat" }); });
+    localStorage.clear();
+    const view = await mount(<Sidebar newProject={() => {}} state={{ ...state, character }} mobile={false} close={() => {}} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => {}} openCharacters={() => {}} />);
+    await acting(() => { [...view.host.querySelectorAll("button")].find((each) => each.textContent === "Settings")?.click(); });
+    opened.push(location.hash);
+    await view.unmount();
+  }
+  expect(opened).toEqual(["#settings/models", "#settings/providers"]);
+});
+
 test("choosing a character or thread shows the chat, closes the phone drawer, and opens it only when it isn't the one shown", async () => {
   const { navigate } = await import("../../src/browser/app/route.ts");
   app.restores.push(() => { navigate({ view: "chat" }); });

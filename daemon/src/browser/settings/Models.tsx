@@ -10,6 +10,7 @@ import { flattenModels, ModelPicker, shortModel, targetLabel, threadProject, use
 import { SettingRow, SettingsSection } from "./layout.tsx";
 import { NeedsCharacter, useAction, useOperation } from "./shared.tsx";
 import { sourceLabel } from "./format.ts";
+import { radioKeys } from "../ui/rows.ts";
 
 type Inspect = { kind: "character" } | { kind: "model"; name: string };
 
@@ -91,7 +92,7 @@ function ModelSettings({ state }: { state: ChromeSnapshot }) {
   const { data, error } = useOperation(state, "model_settings", {}, [version]);
   const detail = data !== undefined && "setting_schema" in data ? data : undefined;
   return <SettingsSection title={detail === undefined ? "Model settings" : `Settings for ${shortModel(detail.model)}`} description="Settings supported by this model’s provider. Empty fields inherit the configured default."
-    actions={<div className="segmented" role="radiogroup" aria-label="Save settings for">
+    actions={<div className="segmented" role="radiogroup" aria-label="Save settings for" onKeyDown={radioKeys}>
       <button type="button" role="radio" aria-checked={scope === "character"} onClick={() => setScope("character")}>{state.character}</button>
       <button type="button" role="radio" aria-checked={scope === "global"} onClick={() => setScope("global")}>All characters</button>
     </div>}>

@@ -5,6 +5,7 @@ import { perform, pinnedCharacters, usePinnedCharacters, workspace } from "../ap
 import { Avatar } from "../ui/avatar.tsx";
 import { Dialog, IconButton } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
+import { pickStep } from "../ui/rows.ts";
 import { characterPicks, pinnedAmong, type CharacterPick } from "./characters.ts";
 import { threadsByCharacter } from "./order.ts";
 import { rowTime, useNow } from "./row_time.ts";
@@ -46,8 +47,8 @@ export function CharacterPicker({ state, close }: { state: ChromeSnapshot; close
     <label className="sidebar-search picker-search"><Icon name="search" size={16} /><input type="search" data-autofocus aria-label="Search characters" placeholder="Search characters" value={query}
       onChange={(event) => { setQuery(event.target.value); setActive(0); }}
       onKeyDown={(event) => {
-        if (event.key === "ArrowDown") { event.preventDefault(); setActive(Math.min(current + 1, flat.length - 1)); }
-        if (event.key === "ArrowUp") { event.preventDefault(); setActive(Math.max(current - 1, 0)); }
+        const next = pickStep(event.key, current, flat.length);
+        if (next !== undefined) { event.preventDefault(); setActive(next); }
         if (event.key === "Enter") { event.preventDefault(); const pick = flat[current]; if (pick !== undefined) open(pick.character.name); }
       }} /></label>
     {pinned === null ? <p className="character-picker-note">Pin characters to keep them at the top of the sidebar menu.</p> : null}

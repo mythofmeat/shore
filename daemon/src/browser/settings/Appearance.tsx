@@ -9,6 +9,7 @@ import { browserPush, display, fontSizes, notifier, perform, STREAM_KEY, themes,
 import { isDesktopApp } from "../platform.ts";
 import { useStoredFlag } from "../ui/hooks.ts";
 import { SettingRow, SettingsSection } from "./layout.tsx";
+import { radioKeys } from "../ui/rows.ts";
 
 const TOGGLES: readonly { key: ViewKey; description: string }[] = [
   { key: "timestamps", description: "Show the time next to each message." },
@@ -44,7 +45,7 @@ export function AppearancePage(_: { state: ChromeSnapshot }) {
   return <>
     <p className="settings-description">Theme, text size, and thread display settings sync across your devices. Notification settings apply to {desktop ? "this app" : "this browser"}.</p>
     <SettingsSection title="Theme">
-      <div className="theme-grid" role="radiogroup" aria-label="Theme">
+      <div className="theme-grid" role="radiogroup" aria-label="Theme" onKeyDown={radioKeys}>
         {THEMES.map((item) => <button key={item.id} type="button" role="radio" aria-checked={theme === item.id} className={`theme-card ${theme === item.id ? "on" : ""}`} onClick={() => store.select(item.id)}>
           <span className="theme-swatch" data-theme={item.id}><span className="theme-swatch-bar" /><span className="theme-swatch-line" /><span className="theme-swatch-line short" /><span className="theme-swatch-dot" /></span>
           <span className="theme-name">{item.label}</span>
@@ -54,7 +55,7 @@ export function AppearancePage(_: { state: ChromeSnapshot }) {
       {store.error === "" ? null : <p className="form-error" role="alert">{store.error}</p>}
     </SettingsSection>
     <SettingsSection title="Text size">
-      <div className="segmented" role="radiogroup" aria-label="Text size">
+      <div className="segmented" role="radiogroup" aria-label="Text size" onKeyDown={radioKeys}>
         {FONT_SIZES.map((item) => <button key={item.id} type="button" role="radio" aria-checked={fontSize === item.id} onClick={() => fontSizes.select(item.id)}>{item.label}</button>)}
       </div>
       {fontSizes.error === "" ? null : <p className="form-error" role="alert">{fontSizes.error}</p>}

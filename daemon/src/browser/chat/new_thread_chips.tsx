@@ -3,7 +3,9 @@ import { useOperation } from "../settings/shared.tsx";
 import { Menu, type MenuItem } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { EFFORT_MENU_EVENT } from "../app/intents.ts";
+import { currentBindings } from "../app/shortcuts.ts";
 import { perform } from "../app/state.ts";
+import { withKeys } from "../ui/keys.tsx";
 import { liveProjects } from "../sidebar/order.ts";
 import { useEffortRequest } from "./effort.tsx";
 import { ModelPicker, shortModel, useModelListing, useModelPicking } from "./models.tsx";
@@ -22,10 +24,10 @@ function NewThreadEffort({ state, character, model, unlisted, choice }: { state:
   const effective = detail.effective_sampler[EFFORT];
   const current = choice.effort ?? (typeof effective === "string" ? effective : undefined);
   const items: MenuItem[] = [
-    ...entry.suggestions.map((level) => ({ label: level, ...(level === current ? { detail: "Current" } : {}), onSelect: () => newThreadChoices.set(character, { ...choice, effort: level }) })),
+    ...entry.suggestions.map((level) => ({ label: level, ...(level === current ? { detail: "Current", current: true } : {}), onSelect: () => newThreadChoices.set(character, { ...choice, effort: level }) })),
     ...(choice.effort === undefined ? [] : ["separator" as const, { label: "Reset to default", onSelect: () => newThreadChoices.set(character, choice.model === undefined ? {} : { model: choice.model }) }]),
   ];
-  return <Menu label="Reasoning effort" items={items} align="start" placement="above" openEvent={EFFORT_MENU_EVENT} defaultOpen={requested} triggerClassName="effort-chip"
+  return <Menu label="Reasoning effort" items={items} align="start" placement="above" openEvent={EFFORT_MENU_EVENT} keys={currentBindings().effort[0]} defaultOpen={requested} triggerClassName="effort-chip"
     triggerLabel={`Reasoning effort: ${current ?? "default"}. Change reasoning effort`}
     trigger={<><span className="effort-name">Effort</span>{" "}<span>{current ?? "default"}</span><Icon name="chevronUp" size={14} /></>} />;
 }
@@ -48,7 +50,7 @@ export function NewThreadChips({ state, character, project, sending }: { state: 
   const unlisted = error !== "" ? error : listing === undefined ? undefined : "Choose a model first.";
   return <>
     <ProjectChip state={state} character={character} project={project} sending={sending} />
-    <button type="button" className="model-chip" aria-label={`Chat model: ${model ?? "unknown"}. Choose a model`} title="Choose a model" disabled={state.status !== "ready"} onClick={() => setPicking(true)}>
+    <button type="button" className="model-chip" aria-label={`Chat model: ${model ?? "unknown"}. Choose a model`} title={withKeys("Choose a model", currentBindings().model[0])} disabled={state.status !== "ready"} onClick={() => setPicking(true)}>
       <span className="mono">{model === undefined ? "…" : shortModel(model)}</span><Icon name="chevronUp" size={14} />
     </button>
     <NewThreadEffort state={state} character={character} model={model} unlisted={unlisted} choice={choice} />

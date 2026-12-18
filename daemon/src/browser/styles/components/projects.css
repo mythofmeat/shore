@@ -32,6 +32,7 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  outline: none;
 }
 
 .pg-page {

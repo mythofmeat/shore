@@ -9,7 +9,7 @@ useDom();
 
 
 
-type Handlers = Pick<VimEditorProps, "change" | "submit" | "pressed" | "paste">;
+type Handlers = Pick<VimEditorProps, "change" | "submit" | "pressed" | "escaped" | "paste">;
 
 async function editor({ text = "hi", editable = true, autoFocus = false, handlers = {} }: { text?: string; editable?: boolean; autoFocus?: boolean; handlers?: Partial<Handlers> } = {}) {
   const { default: VimEditor } = await import("../../src/browser/chat/VimEditor.tsx");
@@ -18,6 +18,7 @@ async function editor({ text = "hi", editable = true, autoFocus = false, handler
     change: (next) => { calls.push(["change", next]); },
     submit: (mod) => { calls.push(["submit", mod]); return true; },
     pressed: (event) => { calls.push(["pressed", event.key]); return false; },
+    escaped: (event) => { calls.push(["escaped", event.key]); return true; },
     paste: (files) => { calls.push(["paste", files.map((file) => file.name)]); },
   };
   const handle: { current: VimInput | null } = { current: null };
@@ -95,6 +96,40 @@ test("in insert mode every other key is offered to the message box first, and on
   await view.press("ArrowUp", { keyCode: 38 });
   await view.press("s", { keyCode: 83, altKey: true });
   expect(view.calls.slice(before).filter(([name]) => name === "pressed"), "normal mode keeps its keys, even ones it has no use for").toEqual([]);
+});
+
+test("Esc is the message box's once Vim has no use for it: in normal mode with no keys waiting for more", async () => {
+  const view = await editor({ text: "one two" });
+  const escaped = () => view.calls.filter(([name]) => name === "escaped").length;
+  const escape = async () => { const taken = await view.press("Escape", { keyCode: 27 }); return [taken, escaped(), view.mode()]; };
+  expect(await escape(), "leaving insert mode").toEqual([true, 0, "--NORMAL--"]);
+  expect(await escape()).toEqual([true, 1, "--NORMAL--"]);
+  await view.press("2", { keyCode: 50 });
+  expect((await escape())[1], "a count is called off first").toBe(1);
+  await view.press("d", { keyCode: 68 });
+  expect((await escape())[1], "and so is a command half given").toBe(1);
+  await view.press("v", { keyCode: 86 });
+  expect(view.mode()).toBe("--VISUAL--");
+  expect(await escape(), "leaving visual mode").toEqual([true, 1, "--NORMAL--"]);
+  await view.press("x", { keyCode: 88 });
+  expect([view.doc().length, (await escape())[1]], "a finished command leaves nothing waiting").toEqual([6, 2]);
+});
+
+test("asked to write, the editor takes the focus in insert mode, after the letter the caret was on", async () => {
+  const view = await editor({ text: "abc" });
+  await acting(() => { view.handle.current?.write(); });
+  expect([document.activeElement === view.host, view.mode(), view.head()], "already in insert mode, the caret stays").toEqual([true, "--INSERT--", 3]);
+  await view.press("Escape", { keyCode: 27 });
+  expect([view.mode(), view.head()]).toEqual(["--NORMAL--", 2]);
+  await acting(() => { view.handle.current?.write(); });
+  expect([view.mode(), view.head()]).toEqual(["--INSERT--", 3]);
+});
+
+test("the focus given to the box as a whole goes to its text, not to what scrolls it", async () => {
+  const view = await editor({ text: "abc" });
+  const scroller = view.root.querySelector<HTMLElement>(".cm-scroller");
+  await acting(() => { scroller?.focus(); });
+  expect(view.root.activeElement === view.content()).toBe(true);
 });
 
 test("what is typed is reported, a new draft from outside replaces the text without being reported back, and the same draft leaves the selection alone", async () => {
@@ -176,6 +211,6 @@ test("a closed editor is taken down and asking it to focus or move does nothing"
   const kept = view.handle.current;
   await view.unmount();
   expect(view.root.querySelector(".cm-editor") === null).toBe(true);
-  expect(() => { kept?.focus(); kept?.toEnd(); }).not.toThrow();
+  expect(() => { kept?.focus(); kept?.write(); kept?.toEnd(); }).not.toThrow();
   expect(view.head()).toBe(1);
 });

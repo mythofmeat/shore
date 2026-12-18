@@ -4,7 +4,7 @@ import { Annotation, Compartment, EditorSelection, EditorState, Prec } from "@co
 import { drawSelection, EditorView, keymap, placeholder as placeholderText } from "@codemirror/view";
 import { getCM, vim, Vim } from "@replit/codemirror-vim";
 
-export interface VimInput { focus(): void; toEnd(): void }
+export interface VimInput { focus(): void; write(): void; toEnd(): void }
 
 export interface VimEditorProps {
   ref: Ref<VimInput>;
@@ -15,6 +15,7 @@ export interface VimEditorProps {
   change: (text: string) => void;
   submit: (mod: boolean) => boolean;
   pressed: (event: KeyboardEvent) => boolean;
+  escaped: (event: KeyboardEvent) => boolean;
   paste: (files: File[]) => void;
 }
 
@@ -48,6 +49,11 @@ export default function VimEditor({ ref, text, placeholder, editable, autoFocus,
     if (node === null) return;
     const root = node.shadowRoot ?? node.attachShadow({ mode: "open", delegatesFocus: true });
     const inserting = (target: EditorView) => getCM(target)?.state.vim?.insertMode === true && !target.composing;
+    let resting: boolean;
+    root.addEventListener("keydown", () => {
+      const state = getCM(editor)?.state.vim;
+      resting = state?.insertMode === false && !state.visualMode && state.status === "" && !editor.composing;
+    }, true);
     const editor = new EditorView({
       root,
       parent: root,
@@ -61,7 +67,7 @@ export default function VimEditor({ ref, text, placeholder, editable, autoFocus,
             { key: "Enter", run: (target) => inserting(target) && (latest.current.submit(false) || insertNewline(target)) },
             { key: "Shift-Enter", run: (target) => inserting(target) && insertNewline(target) },
             { key: "Alt-Enter", run: (target) => inserting(target) && insertNewline(target) },
-            { any: (target, event) => inserting(target) && latest.current.pressed(event) },
+            { any: (target, event) => inserting(target) ? latest.current.pressed(event) : event.key === "Escape" && resting && latest.current.escaped(event) },
           ])),
           history(),
           drawSelection(),
@@ -86,6 +92,7 @@ export default function VimEditor({ ref, text, placeholder, editable, autoFocus,
         ],
       }),
     });
+    editor.scrollDOM.addEventListener("focus", () => { editor.focus(); });
     const cm = getCM(editor);
     if (cm !== null) Vim.handleKey(cm, "i", "mapping");
     view.current = editor;
@@ -102,6 +109,12 @@ export default function VimEditor({ ref, text, placeholder, editable, autoFocus,
   useEffect(() => { if (autoFocus) view.current?.focus(); }, [autoFocus]);
   useImperativeHandle(ref, () => ({
     focus: () => view.current?.focus(),
+    write: () => {
+      const editor = view.current;
+      const cm = editor === null ? null : getCM(editor);
+      editor?.focus();
+      if (cm !== null && cm.state.vim?.insertMode !== true) Vim.handleKey(cm, "a", "mapping");
+    },
     toEnd: () => {
       const editor = view.current;
       if (editor === null) return;

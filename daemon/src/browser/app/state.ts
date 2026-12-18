@@ -136,6 +136,10 @@ export function enterSends(): boolean {
   return readStored(ENTER_SENDS_KEY) !== "false";
 }
 
+export function vimMode(): boolean {
+  return readStored(VIM_MODE_KEY) === "true";
+}
+
 export function groupsByProject(): boolean {
   return readStored(GROUP_BY_PROJECT_KEY) === "true";
 }

@@ -480,6 +480,18 @@ test("words or a picture in the box leave the arrows to move the caret", async (
   expect([edits, app.sent(since).filter((request) => request["name"] === "alt" || request["type"] === "regen")]).toEqual([[], []]);
 });
 
+test("typing from elsewhere goes to the message box, until it is gone", async () => {
+  const view = await composer();
+  (document.activeElement as HTMLElement).blur();
+  await acting(() => { dispatchEvent(new Event("shore:write")); });
+  const box = view.box();
+  expect(document.activeElement === box).toBe(true);
+  const focus = box === null || box === undefined ? null : spyOn(box, "focus");
+  await view.unmount();
+  dispatchEvent(new Event("shore:write"));
+  expect(focus?.mock.calls.length).toBe(0);
+});
+
 test("Esc stops a reply on its way, and otherwise moves to the thread", async () => {
   const thread = document.createElement("div");
   thread.className = "transcript";

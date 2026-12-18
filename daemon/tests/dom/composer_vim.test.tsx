@@ -153,6 +153,30 @@ test("in Vim's insert mode the message box's keys work as chosen, and Esc stays 
   expect([cancelled.mock.calls.length, view.host.querySelector("#message-composer")?.shadowRoot?.querySelector(".cm-vim-panel")?.textContent?.includes("INSERT")]).toEqual([1, false]);
 });
 
+test("in Vim's normal mode Esc stops a reply on its way, and otherwise goes to the thread, and typing from elsewhere goes back to writing", async () => {
+  const thread = document.createElement("div");
+  thread.className = "transcript";
+  thread.tabIndex = -1;
+  document.body.append(thread);
+  app.restores.push(() => { thread.remove(); });
+  const view = await composer();
+  await view.ready();
+  const mode = () => view.host.querySelector("#message-composer")?.shadowRoot?.querySelector(".cm-vim-panel")?.textContent;
+  const cancelled = spyOn(app.state().conversation, "cancel");
+  app.restores.push(() => { cancelled.mockRestore(); });
+  await view.press("Escape", { keyCode: 27 });
+  expect([mode(), document.activeElement === thread], "the first leaves insert mode").toEqual(["--NORMAL--", false]);
+  expect([await view.press("Escape", { keyCode: 27 }), cancelled.mock.calls.length, document.activeElement === thread]).toEqual([true, 0, true]);
+  const before = focused.mock.calls.length;
+  await acting(() => { dispatchEvent(new Event("shore:write")); });
+  expect([focused.mock.calls.length - before, mode()]).toEqual([1, "--INSERT--"]);
+  thread.blur();
+  await view.press("Escape", { keyCode: 27 });
+  await acting(async () => { app.socket().receive({ type: "stream_start", rid: "r_live", regen: false }); await Bun.sleep(5); });
+  await view.press("Escape", { keyCode: 27 });
+  expect([cancelled.mock.calls.length, document.activeElement === thread]).toEqual([1, false]);
+});
+
 test("a quote in Vim mode goes after the draft with the caret moved to its end", async () => {
   const view = await composer({ draft: { text: "Mine", images: [] } });
   await view.ready();

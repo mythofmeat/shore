@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { StrictMode } from "react";
 
 import type { Message, StreamMetadata } from "../../src/protocol/types.ts";
@@ -640,4 +640,87 @@ describe("in a thread a reminder opened", () => {
     await acting(async () => { app.state().workspace.applyThreadListing(listing({ reminder: 1, note: "Water the beans", at: AT }, "garden")); });
     expect((await row(opener)).querySelector(".wake-card") === null).toBe(true);
   });
+});
+
+test("a selected message's keys copy, quote, edit, delete, like, step through its responses and open its steps", async () => {
+  const written: string[] = [];
+  const { replace } = await import("./daemon.ts");
+  replace(app.restores, navigator, "clipboard", { writeText: async (text: string) => { written.push(text); return await Promise.resolve(); } });
+  const quoted: unknown[] = [];
+  const hear = (event: Event) => { quoted.push((event as CustomEvent).detail); };
+  addEventListener("shore:quote", hear);
+  app.restores.push(() => { removeEventListener("shore:quote", hear); localStorage.clear(); });
+  const { selectMessage } = await import("../../src/browser/ui/focus.ts");
+  const { replyMarks } = app.state();
+  const spoken = message({ role: "assistant", content: "Hello there.", content_blocks: [{ type: "thinking", thinking: "Hm." }, { type: "text", text: "Hello there." }], alt_count: 3, alt_index: 1 });
+  const marks: unknown[] = [];
+  const mark = spyOn(replyMarks, "mark").mockImplementation(async (_scope, shown, position, what) => { marks.push([shown.msg_id, position, what.kind]); return await Promise.resolve({ ref: shown.msg_id, position, attempt: "a1", phrase: null, changed: true, marks: [] }); });
+  app.restores.push(() => { mark.mockRestore(); });
+  const ready = async (shown: Message, options: RowOptions = {}) => {
+    const view = await mount(await rowElement(shown, false, options));
+    const article = view.host.querySelector("article");
+    if (article === null) throw new Error("no message");
+    const pressed = async (key: string, init: KeyboardEventInit = {}, target: Element = article) => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+      await acting(async () => { target.dispatchEvent(event); await Bun.sleep(5); });
+      return event.defaultPrevented;
+    };
+    await acting(() => { selectMessage(article); });
+    return { ...view, article, press: pressed, selected: () => document.activeElement === article };
+  };
+  const view = await ready(spoken);
+  expect([await view.press("c"), written]).toEqual([true, ["Hello there."]]);
+  expect([await view.press("q"), quoted]).toEqual([true, ["Hello there."]]);
+  expect([await view.press("e"), document.activeElement?.getAttribute("aria-label")]).toEqual([true, "Edit message"]);
+  expect(await view.press("c"), "a message being edited has no keys of its own").toBe(false);
+  await view.press("Escape", {}, document.activeElement ?? view.article);
+  expect([view.host.querySelector("textarea") === null, view.selected()]).toEqual([true, true]);
+  for (const key of ["Delete", "Backspace"]) {
+    expect([await view.press(key), document.activeElement?.textContent], key).toEqual([true, "Delete"]);
+    expect(await view.press("x", {}, document.activeElement ?? view.article)).toBe(false);
+    expect([await view.press("Escape", {}, document.activeElement ?? view.article), view.host.querySelector(".confirm-bar") === null, view.selected()]).toEqual([true, true, true]);
+  }
+  const steps = () => view.host.querySelector(".message-body button[aria-expanded]")?.getAttribute("aria-expanded");
+  const before = steps();
+  expect([await view.press("o"), steps() === before]).toEqual([true, false]);
+  let since = app.socket().sent.length;
+  const swipes = () => app.sent(since).filter((request) => request["name"] === "alt").map((request) => request["args"]);
+  expect([await view.press("l"), await view.press("d"), marks, swipes()]).toEqual([true, true, [["m1", 2, "like"], ["m1", 2, "dislike"]], []]);
+  const unfolded = steps();
+  await view.press("ArrowLeft");
+  expect([swipes(), steps() === unfolded], "its steps stay as they were").toEqual([[{ ref: "m1", direction: "prev" }], true]);
+  await view.unmount();
+  since = app.socket().sent.length;
+  const onward = await ready(spoken);
+  await onward.press("ArrowRight");
+  expect(swipes()).toEqual([{ ref: "m1", direction: "next" }]);
+  expect([await onward.press("j"), await onward.press("k"), await onward.press("z"), await onward.press("c", { ctrlKey: true })], "moving between messages is the thread's, and the rest is the page's").toEqual([false, false, false, false]);
+  expect([await onward.press("c", {}, onward.host.querySelector("button") ?? onward.article), written.length], "a button in it keeps its keys").toEqual([false, 1]);
+  await onward.unmount();
+  since = app.socket().sent.length;
+  const newest = await ready({ ...spoken, alt_index: 2 });
+  await newest.press("ArrowRight");
+  expect(app.sent(since).filter((request) => request["type"] === "regen" || request["name"] === "alt"), "past the last there is no other, and none is asked for").toEqual([]);
+  await newest.unmount();
+
+  since = app.socket().sent.length;
+  const busy = await ready(spoken, { busy: true });
+  await busy.press("ArrowLeft");
+  expect(swipes()).toEqual([]);
+  await busy.unmount();
+  const locked = await ready(spoken, { readOnly: true });
+  for (const key of ["q", "e", "Delete", "ArrowLeft", "c"]) await locked.press(key);
+  expect([quoted.length, locked.host.querySelector("[aria-label='Edit message'], .confirm-bar") === null, swipes(), written.length], "one that is only to be read can still be copied").toEqual([1, true, [], 2]);
+  await locked.unmount();
+  const question = await ready(message({ content: "And?", content_blocks: [{ type: "text", text: "And?" }], alt_count: 2 }));
+  for (const key of ["l", "d", "ArrowLeft", "o"]) await question.press(key);
+  expect([marks.length, swipes()], "only a response is liked or has others").toEqual([2, []]);
+  await question.unmount();
+  mark.mockImplementation(async () => await Promise.reject(new Error("the mark was lost")));
+  const { toasts } = await import("../../src/browser/ui/toast.tsx");
+  const lost = await ready(spoken);
+  await lost.press("l");
+  expect(toasts.getSnapshot().at(-1)?.text).toBe("the mark was lost");
+  localStorage.setItem("shore.key-bindings", JSON.stringify({ "copy-message": ["Y"] }));
+  expect([await lost.press("c"), await lost.press("y"), written.length]).toEqual([false, true, 3]);
 });

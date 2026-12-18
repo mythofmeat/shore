@@ -7,6 +7,7 @@ import { useOperation } from "../settings/shared.tsx";
 import { Menu, type MenuItem } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { toasts } from "../ui/toast.tsx";
+import { currentBindings } from "../app/shortcuts.ts";
 import { errorText, workspace } from "../app/state.ts";
 
 const EFFORT = "reasoning_effort";
@@ -58,10 +59,10 @@ export function EffortChip({ state }: { state: ChromeSnapshot }) {
     })();
   };
   const items: MenuItem[] = [
-    ...entry.suggestions.map((level) => ({ label: level, ...(level === current ? { detail: "Current" } : {}), onSelect: () => choose(level) })),
+    ...entry.suggestions.map((level) => ({ label: level, ...(level === current ? { detail: "Current", current: true } : {}), onSelect: () => choose(level) })),
     ...(own === undefined ? [] : ["separator" as const, { label: "Reset to default", onSelect: () => choose(null) }]),
   ];
-  return <Menu label="Reasoning effort" items={items} align="start" placement="above" openEvent={EFFORT_MENU_EVENT} defaultOpen={requested} triggerClassName={`effort-chip ${pending === null ? "" : "pending"}`}
+  return <Menu label="Reasoning effort" items={items} align="start" placement="above" openEvent={EFFORT_MENU_EVENT} keys={currentBindings().effort[0]} defaultOpen={requested} triggerClassName={`effort-chip ${pending === null ? "" : "pending"}`}
     triggerLabel={`Reasoning effort: ${current ?? "default"}${pending === null ? "" : ", saving"}. Change reasoning effort`}
     trigger={<><span className="effort-name">Effort</span>{" "}<span>{current ?? "default"}</span>{pending === null ? <Icon name="chevronUp" size={14} /> : <span className="spinner chip-spinner" aria-hidden="true" />}</>} />;
 }

@@ -208,6 +208,49 @@
   outline: 1px solid var(--accent-line);
 }
 
+.message:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.message-hints {
+  display: none;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-width: 0;
+  height: 24px;
+  padding-left: 8px;
+  color: var(--text-3);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.main:has(.message:focus) .message-hints {
+  display: flex;
+}
+
+.main:has(.message:focus) .composer-status:empty {
+  flex: none;
+}
+
+.shell[data-layout="mobile"] .message-hints {
+  display: none;
+}
+
+.message-hints > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.message-hints kbd {
+  min-width: 20px;
+  padding: 1px 5px;
+}
+
 .message-main {
   flex: 1;
   min-width: 0;
