@@ -154,13 +154,14 @@ test("pictures the workspace can't be searched for, or one found but not read, a
   }
 });
 
-test("only the first ten pictures in a message are sent, the rest saying so, and a link that names no file is left alone", async () => {
+test("every picture in a message is sent, however many there are, and a link that names no file is left alone", async () => {
   const { dir, sender } = await world();
-  for (let n = 1; n <= 11; n += 1) await writeFile(join(dir, `p${String(n)}.png`), transparentPng(2, 2));
-  const text = Array.from({ length: 11 }, (_, n) => `![[p${String(n + 1)}]]`).join(" ");
-  expect(await pictureProblems([text], sender.workspace)).toEqual(["![[p11]]: at most 10 images are sent per message"]);
+  const names = Array.from({ length: 40 }, (_, n) => `p${String(n + 1)}`);
+  for (const name of names) await writeFile(join(dir, `${name}.png`), transparentPng(2, 2));
+  const text = names.map((name) => `![[${name}]]`).join(" ");
+  expect(await pictureProblems([text], sender.workspace)).toEqual([]);
   const images = await sendPictures([text], sender);
-  expect(images.map(({ problem }) => problem)).toEqual([...Array.from({ length: 10 }, () => undefined), "at most 10 images are sent per message"]);
+  expect(images.map(({ name, problem }) => ({ name, problem }))).toEqual(names.map((name) => ({ name: `${name}.png`, problem: undefined })));
   expect(await sendPictures(["see ![[#top]]"], sender)).toEqual([]);
   expect(await pictureProblems(["see ![[#top]]"], sender.workspace)).toEqual([]);
 });

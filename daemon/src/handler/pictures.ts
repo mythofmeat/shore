@@ -9,15 +9,9 @@ import type { NotificationPicture } from "../notifications.ts";
 import { imageMime } from "../tools/read_image.ts";
 import { videoMime } from "../tools/video.ts";
 
-export const MAX_SENT_PICTURES = 10;
-
 export interface PictureSender {
   workspace: CharacterWorkspace;
   dir: string;
-}
-
-function tooMany(workspace: CharacterWorkspace): { problem: string } {
-  return { problem: workspace.texts.always("picture_send_too_many", { count: String(MAX_SENT_PICTURES) }) };
 }
 
 function message(error: unknown): string {
@@ -38,9 +32,8 @@ function messageEmbeds(texts: readonly string[]): Embed[] {
 }
 
 async function lookUp(embeds: readonly Embed[], workspace: CharacterWorkspace, signal?: AbortSignal): Promise<PictureLookup[]> {
-  const wanted = embeds.slice(0, MAX_SENT_PICTURES);
-  if (wanted.length === 0) return [];
-  return await workspace.call("pictures", { workspaceDir: workspace.dir, targets: wanted.map(({ target, wikilink }) => ({ target, wikilink })), texts: workspace.texts.overrides() }, signal);
+  if (embeds.length === 0) return [];
+  return await workspace.call("pictures", { workspaceDir: workspace.dir, targets: embeds.map(({ target, wikilink }) => ({ target, wikilink })), texts: workspace.texts.overrides() }, signal);
 }
 
 function unsent(embed: Embed, problem: string): ImageRef {
@@ -88,7 +81,7 @@ export async function sendPictures(texts: readonly string[], sender: PictureSend
   }
   const images: ImageRef[] = [];
   for (const [index, embed] of embeds.entries()) {
-    const found = index < MAX_SENT_PICTURES ? lookups[index] : tooMany(sender.workspace);
+    const found = lookups[index];
     if (found === null || found === undefined) continue;
     if ("problem" in found) {
       images.push(unsent(embed, found.problem));
@@ -108,7 +101,7 @@ export async function pictureProblems(texts: readonly string[], workspace: Chara
   const embeds = messageEmbeds(texts);
   const lookups = await lookUp(embeds, workspace, signal);
   return embeds.flatMap((embed, index) => {
-    const found = index < MAX_SENT_PICTURES ? lookups[index] : tooMany(workspace);
+    const found = lookups[index];
     return found !== null && found !== undefined && "problem" in found ? [workspace.texts.always("picture_send_problem", { picture: embed.source, problem: found.problem })] : [];
   });
 }

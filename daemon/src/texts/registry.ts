@@ -183,7 +183,6 @@ import t__tools__workspace__names__tried_as from "../../prompts/tools/workspace/
 import t__tools__workspace__names__link_failed from "../../prompts/tools/workspace/names/link_failed.md" with { type: "text" };
 import t__messages__sending__unsearched from "../../prompts/messages/sending/unsearched.md" with { type: "text" };
 import t__messages__sending__failed from "../../prompts/messages/sending/failed.md" with { type: "text" };
-import t__messages__sending__too_many from "../../prompts/messages/sending/too_many.md" with { type: "text" };
 import t__messages__sending__problem from "../../prompts/messages/sending/problem.md" with { type: "text" };
 import t__tools__threads__threads__answers__exists from "../../prompts/tools/threads/threads/answers/exists.md" with { type: "text" };
 import t__tools__threads__threads__answers__not_found from "../../prompts/tools/threads/threads/answers/not_found.md" with { type: "text" };
@@ -520,7 +519,6 @@ export const PICTURE_SEND_TEXTS: readonly TextSpec[] = [
   must("picture_send_unreadable", t__messages__sending__unreadable, "Failure reason when an embedded image in a character reply cannot be read."),
   must("picture_send_too_big", t__messages__sending__too_big, "Failure reason when an embedded image or video exceeds the size limit.", { bytes: "actual size in bytes", limit: "maximum allowed bytes", video: "set for videos" }),
   must("picture_send_type", t__messages__sending__type, "Failure reason when an embedded file is not a supported image or video format."),
-  must("picture_send_too_many", t__messages__sending__too_many, "Failure reason for embeds past the per-message limit.", { count: "maximum embeds per message" }),
   must("picture_send_unsearched", t__messages__sending__unsearched, "Failure reason when workspace search fails while resolving embedded media.", { error: "error message" }),
   must("picture_send_failed", t__messages__sending__failed, "Failure reason when a resolved embed cannot be stored or sent.", { error: "error message" }),
   must("picture_send_problem", t__messages__sending__problem, "Line format for each failed embed in pictures_not_sent and start_refused.", { picture: "embed reference from the message", problem: "failure reason" }),
