@@ -1,6 +1,5 @@
-import * as ts from "typescript/unstable/ast";
-import { API } from "typescript/unstable/async";
-import { createVirtualFileSystem } from "typescript/unstable/fs";
+import * as ts from "typescript/ast";
+import { API } from "typescript/async";
 import { closeSync, cpSync, mkdtempSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { availableParallelism, freemem, setPriority, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -214,27 +213,15 @@ export function mutatedFiles(): string[] {
   return [...new Bun.Glob("src/**/*.{ts,tsx}").scanSync(ROOT)].filter((file) => !UNMUTATED.some((re) => re.test(file))).sort();
 }
 
-async function parseSources(texts: readonly string[], extension: "ts" | "tsx" = "ts"): Promise<ts.SourceFile[]> {
-  const base = "/__shore_mutate__";
-  const paths = texts.map((_text, index) => `${base}/${String(index)}.${extension}`);
-  const files = Object.fromEntries(paths.map((path, index) => [path, texts[index] ?? ""]));
-  files[`${base}/tsconfig.json`] = JSON.stringify({ files: paths, compilerOptions: { noLib: true, noResolve: true } });
-  const api = new API({ cwd: base, fs: createVirtualFileSystem(files) });
+async function parseSources(texts: readonly string[], extension: "ts" | "tsx"): Promise<ts.SourceFile[]> {
+  const api = new API();
   try {
-    const snapshot = await api.updateSnapshot({ openProjects: [`${base}/tsconfig.json`] });
-    try {
-      const project = snapshot.getProject(`${base}/tsconfig.json`);
-      if (project === undefined) throw new Error("TypeScript did not load the mutated sources");
-      const sources: ts.SourceFile[] = [];
-      for (const path of paths) {
-        const source = await project.program.getSourceFile(path);
-        if (source === undefined) throw new Error(`TypeScript did not parse ${path}`);
-        sources.push(source);
-      }
-      return sources;
-    } finally {
-      await snapshot.dispose();
+    const sources: ts.SourceFile[] = [];
+    for (const [index, text] of texts.entries()) {
+      const { sourceFile } = await api.createSourceFile(`/__shore_mutate__/${String(index)}.${extension}`, text);
+      sources.push(sourceFile);
     }
+    return sources;
   } finally {
     await api.close();
   }

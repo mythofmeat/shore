@@ -38,7 +38,7 @@ async function editor({ text = "hi", editable = true, autoFocus = false, handler
     head: () => cm.state.selection.main.head,
     mode: () => root.querySelector(".cm-vim-panel")?.textContent ?? "",
     content,
-    press: async (key: string, init: KeyboardEventInit & { keyCode?: number } = {}) => {
+    press: async (key: string, init: Omit<KeyboardEventInit, "keyCode"> & { keyCode?: number } = {}) => {
       const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
       await acting(() => { content()?.dispatchEvent(event); });
       return event.defaultPrevented;

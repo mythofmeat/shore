@@ -54,7 +54,7 @@ async function composer({ over = {}, mobile = false, draft = { text: "", images:
     ...view, store, editor, ready,
     cm: () => { const found = editor(); if (found === null) throw new Error("no Vim editor"); return found; },
     rerender: async (next: Partial<ChromeSnapshot>) => { await view.update(element(await chrome(next))); await settle(); },
-    press: async (key: string, init: KeyboardEventInit & { keyCode?: number } = {}) => {
+    press: async (key: string, init: Omit<KeyboardEventInit, "keyCode"> & { keyCode?: number } = {}) => {
       const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
       await acting(() => { editor()?.contentDOM.dispatchEvent(event); });
       await settle(10);
