@@ -13,7 +13,7 @@ import { callLog } from "./call_log.ts";
 import { keepalivePingNowCommand } from "./keepalive.ts";
 import { sessionActivateCommand } from "./activate.ts";
 import type { OperationPrerequisite } from "../protocol/operations.ts";
-import { effectiveChatModel, listModels, favoriteModel, modelInfo, modelSettings, qualifiedModelName, resetModel, sessionThread, setModelSetting, switchModel, threadEffortValue } from "./models.ts";
+import { effectiveChatModel, listModels, favoriteModel, modelInfo, modelSettings, qualifiedModelName, resetModel, sessionThread, setModelSetting, switchModel, effortFits, effortValue } from "./models.ts";
 import type { ConversationEngine } from "../engine/conversation.ts";
 import type { OperationInput, OperationName, OperationResult } from "../operations/contracts.ts";
 import { defineOperation, discoverOperations, type OperationPresentation, type OperationRegistry } from "../operations/registry.ts";
@@ -24,7 +24,7 @@ import { discoverCharacters } from "../config/dirs.ts";
 import { required } from "../util/required.ts";
 import { allThreads, archiveThread, forkThread, listThreads, markLater, markRead, newThread, switchThread, unarchiveThread, threadLabel, threadModel, threadEffort, threadHide, threadPin, threadProject } from "./threads.ts";
 import { threadModelOf } from "../engine/threads.ts";
-import { readProjects } from "../engine/projects.ts";
+import { findProject, readProjects, type ProjectRecord } from "../engine/projects.ts";
 import { addReminder, cancelReminder, createProject, editReminder, editProject, listReminders, listProjects, renameProjectFolder, type ProjectsContext } from "./projects.ts";
 import { archiveWithSignal, threadContext, threadListingContext } from "./thread_context.ts";
 import { contextUse, refreshThreadPrompt, threadPrompt, type ThreadPromptContext } from "./thread_prompt.ts";
@@ -201,8 +201,16 @@ const threadName = { label: "Thread", choices: "threads" } as const;
 const projectField = { label: "Project", hint: "Project ID from list_projects" } as const;
 const projectModelField = (hint: string) => ({ label: "Chat model", choices: "models", hint: `Default chat model for threads in this project; ${hint}` } as const);
 
-function withProjectModel<T extends { model?: string | null }>(session: CommandSession, args: T): T {
-  return typeof args.model === "string" && args.model.trim() !== "" ? { ...args, model: qualifiedModelName(session, args.model.trim()) } : args;
+const projectEffortField = (hint: string) => ({ label: "Reasoning effort", hint: `Default reasoning effort for threads in this project; ${hint}` } as const);
+
+function withProjectChoices<T extends { model?: string | null; effort?: string | null }>(session: CommandSession, args: T, saved?: ProjectRecord): T {
+  const name = args.model?.trim() ?? "";
+  const asked = args.effort?.trim() ?? "";
+  const named = name === "" ? args : { ...args, model: qualifiedModelName(session, name) };
+  const model = args.model === undefined ? saved?.chat_model : named.model?.trim() || undefined;
+  if (asked !== "") return { ...named, effort: effortValue(session, model, asked, "project") };
+  const kept = args.model === undefined || args.effort !== undefined ? undefined : saved?.reasoning_effort;
+  return kept === undefined || effortFits(session, model, kept) ? named : { ...named, effort: null };
 }
 const conversationPresentation = {
   category: "Conversation", scope: "character", prerequisites: [], effects: ["read"], confirmation: "none",
@@ -611,8 +619,9 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
       instructions: { label: "Instructions", multiline: true, hint: "Included in the system prompt of all threads in this project" },
       files: { label: "Files", hint: "Workspace paths or !commands included in the system prompt of all threads in this project" },
       model: projectModelField("omit to inherit character default"),
+      effort: projectEffortField("omit to inherit character setting"),
     },
-  }, async (context, args) => await createProject(projectsContext(context), withProjectModel(context.session, args))),
+  }, async (context, args) => await createProject(projectsContext(context), withProjectChoices(context.session, args))),
   edit_project: register("edit_project", {
     ...threadPresentation, label: "Update project", effects: ["history_write", "model_selection"],
     fields: {
@@ -621,9 +630,13 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
       instructions: { label: "Instructions", multiline: true, hint: "Omit to keep current; empty clears instructions" },
       files: { label: "Files", hint: "Replacement file list (omit to keep current)" },
       model: projectModelField("omit to keep current; empty inherits character default"),
+      effort: projectEffortField("omit to keep current, unless a new model doesn't support it; empty inherits character setting"),
       archived: { label: "Archived", hint: "Archive the project and every thread in it, or bring back the project and the threads archived with it" },
     },
-  }, async (context, args) => await editProject(projectsContext(context), withProjectModel(context.session, args))),
+  }, async (context, args) => {
+    const projects = projectsContext(context);
+    return await editProject(projects, withProjectChoices(context.session, args, findProject(readProjects(projects.data, projects.character), args.id)));
+  }),
   rename_project_folder: register("rename_project_folder", {
     ...threadPresentation, label: "Rename project folder", effects: ["history_write"],
     fields: {
@@ -640,12 +653,12 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   }),
   thread_effort: register("thread_effort", {
     ...threadPresentation, label: "Set thread reasoning effort", effects: ["model_selection"],
-    fields: { name: threadName, effort: { label: "Reasoning effort", hint: "Reasoning effort supported by the thread's model; leave empty to inherit character setting" } },
+    fields: { name: threadName, effort: { label: "Reasoning effort", hint: "Reasoning effort supported by the thread's model; leave empty to inherit project or character setting" } },
   }, async (context, args) => {
     const listing = await threadListingContext(context.deps, engineOf(context), context.session);
     const own = threadModelOf(listing.registry.listThreads(listing.character), args.name, readProjects(context.session.dataDir, listing.character).projects);
     const asked = args.effort?.trim() ?? "";
-    const effort = asked === "" ? undefined : threadEffortValue(context.session, own, asked);
+    const effort = asked === "" ? undefined : effortValue(context.session, own, asked, "thread");
     return threadEffort(listing, { name: args.name, ...(effort === undefined ? {} : { effort }) });
   }),
   mark_thread_read: register("mark_thread_read", {

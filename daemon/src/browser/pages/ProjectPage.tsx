@@ -3,7 +3,8 @@ import type { ProjectChangeView, ProjectView, ThreadView } from "../../protocol/
 import { navigate } from "../app/route.ts";
 import { pinnedProjects, usePinnedProjects, workspace } from "../app/state.ts";
 import { Form, useSubmit } from "../chat/dialogs.tsx";
-import { ModelPicker, shortModel } from "../chat/models.tsx";
+import { useModelEffort } from "../chat/effort.tsx";
+import { ModelPicker, shortModel, useModelListing } from "../chat/models.tsx";
 import { PinsField, threadPinList } from "../chat/thread_prompt.tsx";
 import { useAction } from "../settings/shared.tsx";
 import { folderNames, runningIn, shownUnread, threadLabel, threadsInProject, waitingOf } from "../sidebar/order.ts";
@@ -26,6 +27,7 @@ export function changeWords(change: ProjectChangeView, character: string): strin
   if (change.archived !== undefined) return `${who} ${change.archived ? "archived" : "unarchived"} it`;
   if (change.folder !== undefined) return change.folder === "" ? `${who} removed it from its folder` : `${who} moved it to ${change.folder}`;
   if (change.model !== undefined) return change.model === "" ? `${who} cleared the model` : `${who} set the model to ${shortModel(change.model)}`;
+  if (change.effort !== undefined) return change.effort === "" ? `${who} cleared the reasoning effort` : `${who} set the reasoning effort to ${change.effort}`;
   const added = change.added ?? [];
   const removed = change.removed ?? [];
   const parts = [added.length === 0 ? [] : [`added ${listed(added)}`], removed.length === 0 ? [] : [`removed ${listed(removed)}`]].flat();
@@ -36,6 +38,10 @@ export function ProjectDialog({ state, project, folder: startIn, folders = [], c
   const { busy, error, run } = useSubmit(close);
   const [model, setModel] = useState<string | null>(project?.chat_model ?? null);
   const [picking, setPicking] = useState(false);
+  const { listing: models } = useModelListing(state);
+  const offered = useModelEffort(state, model ?? models?.character_default);
+  const [wanted, setWanted] = useState<string | null>(project?.reasoning_effort ?? null);
+  const effort = wanted !== null && offered.known && !offered.fits(wanted) ? null : wanted;
   const character = state.character ?? "the character";
   const [name, setName] = useState(project?.name ?? "");
   const [folder, setFolder] = useState(project?.folder ?? startIn ?? "");
@@ -44,8 +50,8 @@ export function ProjectDialog({ state, project, folder: startIn, folders = [], c
   const [files, setFiles] = useState((project?.files ?? []).join("\n"));
   return <Form title={project === undefined ? "New project" : `Edit ${project.name}`} close={close} busy={busy} error={error} action={project === undefined ? "Create" : "Save"} disabled={name.trim() === ""} submit={() => run(async () => {
     const listing = project === undefined
-      ? await workspace.actions.run("create_project", { name: name.trim(), ...(filed === null ? {} : { folder: filed }), instructions: instructions.trim(), files: threadPinList(files), ...(model === null ? {} : { model }) })
-      : await workspace.actions.run("edit_project", { id: project.id, name: name.trim(), folder: filed, instructions: instructions.trim() === "" ? null : instructions.trim(), files: threadPinList(files), ...(model === (project.chat_model ?? null) ? {} : { model }) });
+      ? await workspace.actions.run("create_project", { name: name.trim(), ...(filed === null ? {} : { folder: filed }), instructions: instructions.trim(), files: threadPinList(files), ...(model === null ? {} : { model }), ...(effort === null ? {} : { effort }) })
+      : await workspace.actions.run("edit_project", { id: project.id, name: name.trim(), folder: filed, instructions: instructions.trim() === "" ? null : instructions.trim(), files: threadPinList(files), ...(model === (project.chat_model ?? null) ? {} : { model }), ...(effort === (project.reasoning_effort ?? null) ? {} : { effort }) });
     workspace.noteProjects(listing.projects);
     if (project === undefined) {
       const made = listing.projects.find((each) => each.name === name.trim());
@@ -61,7 +67,11 @@ export function ProjectDialog({ state, project, folder: startIn, folders = [], c
       <span>Model</span>
       <button type="button" className="button thread-model" aria-label={`Model: ${model ?? `${character}’s default`}. Change model`} onClick={() => setPicking(true)}><span className="mono">{model === null ? `${character}’s default` : shortModel(model)}</span></button>
     </div>
-    <p className="form-hint">Default model for all threads and wakes in this project, unless a thread overrides it.</p>
+    <label className="field"><span>Reasoning effort</span><select className="select" value={effort ?? ""} disabled={offered.levels.length === 0} onChange={(event) => setWanted(event.target.value === "" ? null : event.target.value)}>
+      <option value="">{`${character}’s default${offered.usual === undefined ? "" : ` (${offered.usual})`}`}</option>
+      {[...offered.levels, ...(effort === null || offered.levels.includes(effort) ? [] : [effort])].map((level) => <option key={level} value={level}>{level}</option>)}
+    </select></label>
+    <p className="form-hint">{offered.known && offered.levels.length === 0 ? "This model does not support reasoning effort. " : ""}Default model and reasoning effort for all threads and wakes in this project, unless a thread overrides them.</p>
     {picking ? <ModelPicker state={state} close={() => setPicking(false)} target={{ kind: "project", id: project?.id ?? "", name: name.trim() }} scopes={false} current={model} pick={setModel} title="Project model" /> : null}
   </Form>;
 }
@@ -110,7 +120,7 @@ export function ProjectPage({ frame, id }: { frame: Frame; id: string }) {
       <button type="button" className="button small" disabled={!ready} onClick={() => setDialog("edit")}><Icon name="edit" size={14} />Edit project</button>
     </div> : undefined}>
       {folder === undefined ? null : <>In {live ? <button type="button" className="link-button" onClick={() => navigate({ view: "projects", folder })}>{folder}</button> : folder}. </>}
-      Created {shortDay(project.created_at, now)}{project.created_by === "character" ? ` by ${character}` : ""}.{project.chat_model === undefined ? "" : ` Default model: ${shortModel(project.chat_model)}.`}{archived === undefined ? "" : ` Archived ${shortDay(archived, now)}.`}
+      Created {shortDay(project.created_at, now)}{project.created_by === "character" ? ` by ${character}` : ""}.{project.chat_model === undefined ? "" : ` Default model: ${shortModel(project.chat_model)}.`}{project.reasoning_effort === undefined ? "" : ` Default reasoning effort: ${project.reasoning_effort}.`}{archived === undefined ? "" : ` Archived ${shortDay(archived, now)}.`}
     </PageTitle>
     <div className="pg-grid">
       <div>

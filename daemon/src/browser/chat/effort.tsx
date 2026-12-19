@@ -9,6 +9,7 @@ import { Icon } from "../ui/icons.tsx";
 import { toasts } from "../ui/toast.tsx";
 import { currentBindings } from "../app/shortcuts.ts";
 import { errorText, workspace } from "../app/state.ts";
+import { threadProject } from "./models.tsx";
 
 const EFFORT = "reasoning_effort";
 
@@ -31,8 +32,24 @@ export function useEffortRequest(available: boolean, settled: boolean, error: st
   return requested;
 }
 
+export interface ModelEffort { known: boolean; levels: readonly string[]; usual: string | undefined; fits: (level: string) => boolean; settled: boolean; error: string }
+
+export function useModelEffort(state: ChromeSnapshot, model: string | undefined): ModelEffort {
+  const settings = useOperation(state, "model_settings", { name: model ?? "" }, [], model !== undefined);
+  const detail = settings.data !== undefined && "setting_schema" in settings.data && settings.data.model === model ? settings.data : undefined;
+  const entry = detail?.setting_schema.find((item) => item.key === EFFORT);
+  const levels = entry?.applicability === "honored" ? entry.suggestions : [];
+  const effective = detail?.effective_sampler[EFFORT];
+  return {
+    known: detail !== undefined, levels, usual: typeof effective === "string" ? effective : undefined,
+    fits: (level) => levels.includes(level) || (levels.length > 0 && entry?.allow_custom === true),
+    settled: model !== undefined && !settings.loading && (detail !== undefined || settings.error !== ""), error: settings.error,
+  };
+}
+
 export function EffortChip({ state }: { state: ChromeSnapshot }) {
-  const settings = useOperation(state, "model_settings", {}, [state.thread, configAt(state.config, "active_model")], state.character !== null);
+  const thread = state.threads.find((item) => item.id === state.thread);
+  const settings = useOperation(state, "model_settings", {}, [state.thread, configAt(state.config, "active_model"), threadProject(state.projects, thread)?.reasoning_effort], state.character !== null);
   const [pending, setPending] = useState<{ value: string | null } | null>(null);
   const latest = useRef(0);
   const fresh = settings.data !== undefined && "setting_schema" in settings.data ? settings.data : undefined;
@@ -43,7 +60,7 @@ export function EffortChip({ state }: { state: ChromeSnapshot }) {
   const settled = !settings.loading && (detail !== undefined || settings.error !== "");
   const requested = useEffortRequest(available, settled, settings.error);
   if (!available) return null;
-  const own = state.threads.find((item) => item.id === state.thread)?.reasoning_effort;
+  const own = thread?.reasoning_effort;
   const effective = detail.effective_sampler[EFFORT];
   const saved = typeof effective === "string" ? effective : undefined;
   const current = pending === null ? saved : pending.value ?? undefined;

@@ -40,6 +40,7 @@ export function projectFacts(project: ProjectView): string {
     project.folder === undefined ? [] : [`in ${project.folder}`],
     count === 0 ? [] : [`${String(count)} file${count === 1 ? "" : "s"}`],
     project.chat_model === undefined ? [] : [project.chat_model],
+    project.reasoning_effort === undefined ? [] : [`${project.reasoning_effort} effort`],
     project.archived === undefined ? [] : ["archived"],
   ].flat().join(DOT);
 }
@@ -81,6 +82,7 @@ function edited(invocation: Invocation): OperationInput<"edit_project"> {
   const instructions = cleared(invocation, "instructions");
   const folder = cleared(invocation, "folder");
   const model = cleared(invocation, "model");
+  const effort = cleared(invocation, "effort");
   const archive = flag(invocation, "archive") ? true : flag(invocation, "no-archive") ? false : undefined;
   const changed = files(invocation);
   return {
@@ -90,6 +92,7 @@ function edited(invocation: Invocation): OperationInput<"edit_project"> {
     ...(instructions === undefined ? {} : { instructions }),
     ...(changed === undefined ? {} : { files: changed }),
     ...(model === undefined ? {} : { model }),
+    ...(effort === undefined ? {} : { effort }),
     ...(archive === undefined ? {} : { archived: archive }),
   };
 }
@@ -99,6 +102,7 @@ const PROJECT = { name: "ID", help: "Project ID from `shore project`", completes
 const FOLDER = { long: "folder", value: "FOLDER", help: "Folder name for grouping projects", completes: "project-folders" } as const;
 const INSTRUCTIONS = { long: "instructions", value: "TEXT", help: "Instructions appended to the system prompt for all threads in this project" };
 const MODEL = { long: "model", value: "MODEL", help: "Default chat model for threads in this project without a thread override", completes: "models" } as const;
+const EFFORT = { long: "effort", value: "LEVEL", help: "Default reasoning effort for threads in this project without a thread override, e.g. low or high" } as const;
 const FILE = { long: "file", value: "FILE", repeats: true, help: "File added to every thread in this project (workspace path, [[link]], or !command; repeatable)", completes: "workspace-files" } as const;
 
 const REMINDER_ID = { name: "ID", help: "Reminder ID from `shore reminder`", check: wholeNumber(U32_MAX) } as const;
@@ -191,19 +195,20 @@ export const PROJECT_COMMAND: CommandSpec = {
       about: "Create a project",
       examples: ["shore project new 'Album club' --instructions 'One album a week.' --file album-club/so-far.md"],
       args: [{ name: "NAME", help: "Project name" }],
-      options: [FOLDER, INSTRUCTIONS, FILE, MODEL],
+      options: [FOLDER, INSTRUCTIONS, FILE, MODEL, EFFORT],
       run: shown("create_project", (invocation) => ({
         name: text(invocation, "name") ?? "",
         ...(text(invocation, "folder") === undefined ? {} : { folder: text(invocation, "folder") ?? null }),
         ...(text(invocation, "instructions") === undefined ? {} : { instructions: text(invocation, "instructions") ?? null }),
         ...(list(invocation, "file").length === 0 ? {} : { files: [...list(invocation, "file")] }),
         ...(text(invocation, "model") === undefined ? {} : { model: text(invocation, "model") ?? null }),
+        ...(text(invocation, "effort") === undefined ? {} : { effort: text(invocation, "effort") ?? null }),
       }), projectList),
     },
     {
       name: "set",
-      about: "Update a project's name, folder, instructions, files, model, or archive status",
-      more: "Archiving a project archives its threads, and unarchiving it brings those threads back. Thread-level model overrides take precedence over the project model.",
+      about: "Update a project's name, folder, instructions, files, model, reasoning effort, or archive status",
+      more: "Archiving a project archives its threads, and unarchiving it brings those threads back. A thread's own model and reasoning effort take precedence over the project's. A new model that doesn't support the project's reasoning effort resets it.",
       examples: ["shore project set album-club --file album-club/so-far.md --file album-club/rules.md", "shore project set album-club --model anthropic:claude-fable-5-2", "shore project set album-club --archive"],
       args: [PROJECT],
       options: [
@@ -212,6 +217,7 @@ export const PROJECT_COMMAND: CommandSpec = {
         ...clearable(INSTRUCTIONS, "Clear project instructions"),
         ...clearable({ ...FILE, help: "Replace project files (repeatable)" }, "Clear project files", "no-files"),
         ...clearable(MODEL, "Reset to character default model"),
+        ...clearable(EFFORT, "Reset to character default reasoning effort"),
         ...toggle("archive", "Archive project and its threads", "Unarchive project and the threads archived with it"),
       ],
       run: setProject,

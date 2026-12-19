@@ -37,6 +37,7 @@ function projectView(project: ProjectRecord): ProjectView {
     ...(project.instructions === undefined ? {} : { instructions: project.instructions }),
     files: project.files ?? [],
     ...(project.chat_model === undefined ? {} : { chat_model: project.chat_model }),
+    ...(project.reasoning_effort === undefined ? {} : { reasoning_effort: project.reasoning_effort }),
     created_at: project.created_at,
     created_by: project.created_by,
     ...(project.archived === undefined ? {} : { archived: project.archived }),
@@ -48,8 +49,8 @@ export function listProjects(ctx: ProjectsContext): OperationResult<"list_projec
   return { character: ctx.character, projects: readProjects(ctx.data, ctx.character).projects.map(projectView) };
 }
 
-function chosenModel(model: string | null | undefined): string | null | undefined {
-  return model?.trim() === "" ? null : model?.trim();
+function chosen(value: string | null | undefined): string | null | undefined {
+  return value === undefined ? undefined : value?.trim() || null;
 }
 
 function stamp(ctx: ProjectsContext): string {
@@ -60,7 +61,7 @@ export async function createProject(ctx: ProjectsContext, args: OperationInput<"
   try {
     const files = await ctx.resolveFiles(args.files ?? []);
     await changeProjects(ctx.data, ctx.character, (index) => {
-      const made = withNewProject(index, { name: args.name, folder: args.folder ?? undefined, instructions: args.instructions ?? undefined, files, chat_model: chosenModel(args.model) ?? undefined, by: "user" }, stamp(ctx));
+      const made = withNewProject(index, { name: args.name, folder: args.folder ?? undefined, instructions: args.instructions ?? undefined, files, chat_model: chosen(args.model) ?? undefined, reasoning_effort: chosen(args.effort) ?? undefined, by: "user" }, stamp(ctx));
       return { index: made.index, value: undefined };
     });
   } catch (error) {
@@ -90,7 +91,8 @@ export async function editProject(ctx: ProjectsContext, args: OperationInput<"ed
         folder: args.folder,
         instructions: args.instructions,
         files,
-        chat_model: chosenModel(args.model),
+        chat_model: chosen(args.model),
+        reasoning_effort: chosen(args.effort),
         archived: args.archived ?? undefined,
       }, "user", stamp(ctx));
       if (made.project.archived !== undefined) requireThreadsElsewhere(ctx, made.project);

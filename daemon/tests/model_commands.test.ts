@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 
 import { CommandError } from "../src/commands/errors.ts";
 import {
-  favoriteModel, listModels, modelInfo, modelSettings, qualifiedModelName, setModelSetting, switchModel, threadEffortValue, type ModelsContext,
+  favoriteModel, listModels, modelInfo, modelSettings, qualifiedModelName, setModelSetting, switchModel, effortFits, effortValue, type ModelsContext,
 } from "../src/commands/models.ts";
 import { loadConfig } from "../src/config/loader.ts";
 import { addFavorite, characterPreferencesPath, emptyPreferences, globalPreferencesPath, loadPreferences, saveGlobalPreferences } from "../src/config/preferences.ts";
@@ -59,10 +59,11 @@ const overview = (ctx: ModelsContext): ModelSettingsOverview => modelSettings(ct
 describe("a thread's reasoning effort", () => {
   test("is checked against the model the thread runs and kept as the setting would be, and refused with no character or no chat model to check it against", async () => {
     const ada = await world({ character: "ada" });
-    expect([threadEffortValue(ada, undefined, " high "), threadEffortValue(ada, "anthropic:claude-y", "disabled")]).toEqual(["high", "off"]);
-    expect(refusal(() => threadEffortValue({ ...ada, characterName: undefined }, undefined, "high"))).toEqual({ code: "invalid_request", message: "this command requires an attached character" });
+    expect([effortValue(ada, undefined, " high ", "thread"), effortValue(ada, "anthropic:claude-y", "disabled", "project")]).toEqual(["high", "off"]);
+    expect(refusal(() => effortValue({ ...ada, characterName: undefined }, undefined, "high", "thread"))).toEqual({ code: "invalid_request", message: "this command requires an attached character" });
     const empty = await world({ character: "ada", providers: ["[providers.anthropic]", 'api_key_env = "K"'] });
-    expect(refusal(() => threadEffortValue(empty, undefined, "high"))).toEqual({ code: "invalid_request", message: "No chat model configured for this thread; cannot set reasoning_effort" });
+    expect((["thread", "project"] as const).map((where) => refusal(() => effortValue(empty, undefined, "high", where)))).toEqual(["thread", "project"].map((where) => ({ code: "invalid_request", message: `No chat model configured for this ${where}; cannot set reasoning_effort` })));
+    expect(effortFits(empty, undefined, "high"), "with no model to check it against, an effort is kept").toBe(true);
   });
 
   test("is what the session's thread runs with, said to come from the thread, and not what a model named outright runs with", async () => {

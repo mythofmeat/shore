@@ -130,6 +130,45 @@ test("a thread's reasoning effort is its own: the thread runs with it over the c
   });
 });
 
+test("a project's reasoning effort is what its threads run with unless they have their own, is checked against the project's model, and is reset by a new model that doesn't offer it", async () => {
+  await withAda(async (_runtime, run) => {
+    const saved = async (name: string, args: Record<string, unknown>) => {
+      const answered = await run(name, args, "main");
+      if (answered.type === "error") return [answered.code, answered.message];
+      const project = answered.type === "command_output" ? (answered.data as { projects: { chat_model?: string; reasoning_effort?: string }[] }).projects[0] : undefined;
+      return [project?.chat_model, project?.reasoning_effort];
+    };
+    const effort = async (thread: string) => {
+      const answered = await run("model_settings", {}, thread);
+      const detail = answered.type === "command_output" ? answered.data as { model: string; effective_sampler: Record<string, unknown> } : undefined;
+      return [detail?.model, detail?.effective_sampler["reasoning_effort"]];
+    };
+    const refused = ["invalid_request", '`reasoning_effort` value "max" is out of domain; allowed: low, high, off'];
+
+    expect(await saved("create_project", { name: "Garden", model: "measured", effort: "max" })).toEqual(refused);
+    expect(await saved("create_project", { name: "Garden", model: "measured", effort: " high " })).toEqual(["chat.measured", "high"]);
+    await run("create_thread", { name: "beds", project: "garden" }, "main");
+    expect([await effort("beds"), await effort("main")]).toEqual([["chat.measured", "high"], ["chat.fixture", null]]);
+    await run("thread_effort", { name: "beds", effort: "low" }, "main");
+    expect(await effort("beds")).toEqual(["chat.measured", "low"]);
+    await run("thread_effort", { name: "beds", effort: null }, "main");
+    expect(await effort("beds")).toEqual(["chat.measured", "high"]);
+
+    expect(await saved("edit_project", { id: "garden", effort: "max" }), "checked against the model the project has").toEqual(refused);
+    expect(await saved("edit_project", { id: "garden", model: "fixture" }), "a model that offers the effort keeps it").toEqual(["chat.fixture", "high"]);
+    expect(await saved("edit_project", { id: "garden", model: null, effort: "max" }), "with no model of its own, checked against the character's").toEqual([undefined, "max"]);
+    await run("switch_model", { name: "measured" }, "main");
+    expect(await saved("edit_project", { id: "garden", name: "Beds" }), "an edit of something else leaves an effort the character's new model doesn't offer").toEqual([undefined, "max"]);
+    await run("reset_model", {}, "main");
+    expect(await saved("edit_project", { id: "garden", model: "measured" }), "a model that doesn't offer the effort resets it").toEqual(["chat.measured", undefined]);
+    expect(await effort("beds")).toEqual(["chat.measured", null]);
+    expect(await saved("edit_project", { id: "garden", model: "fixture", effort: "max" })).toEqual(["chat.fixture", "max"]);
+    expect(await saved("edit_project", { id: "garden", model: "measured", effort: "max" }), "an effort asked for with the model is refused, not reset").toEqual(refused);
+    expect(await saved("edit_project", { id: "garden", model: "measured", effort: "" })).toEqual(["chat.measured", undefined]);
+    expect((await saved("edit_project", { id: "nowhere", effort: "high" }))[0]).toBe("not_found");
+  });
+});
+
 test("checking the configuration for a character reads keys from the daemon's own environment", async () => {
   await withAda(async (_runtime, run) => {
     unsetTestEnv(KEY_ENV);

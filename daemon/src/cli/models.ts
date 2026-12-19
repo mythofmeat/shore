@@ -202,7 +202,7 @@ async function threadEffort(invocation: Invocation, name: string, effort: string
   const listed = await connection.operation("thread_effort", { name, ...optional("effort", effort) }, terminal);
   if (flag(invocation, "json")) return printJson(terminal, listed);
   const own = threadFor(listed, name)?.reasoning_effort ?? undefined;
-  terminal.out(own === undefined ? `Reset thread ${name} to character default reasoning effort\n` : `Set thread ${name} reasoning effort to ${own}\n`);
+  terminal.out(own === undefined ? `Reset thread ${name} to default reasoning effort\n` : `Set thread ${name} reasoning effort to ${own}\n`);
 }
 
 async function changeSetting(invocation: Invocation): Promise<void> {

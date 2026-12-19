@@ -116,14 +116,19 @@ function modelChoice(model: string | undefined): ThreadChoice {
   return model === undefined ? {} : { model };
 }
 
-export function threadEffortValue(ctx: ModelsContext, threadModel: string | undefined, effort: string): string {
-  const model = effectiveChatModel(ctx.config, requireCharacter(ctx), modelChoice(threadModel), ctx.preferences);
-  if (model === undefined) throw invalidRequest("No chat model configured for this thread; cannot set reasoning_effort");
+export function effortValue(ctx: ModelsContext, chosenModel: string | undefined, effort: string, where: "thread" | "project"): string {
+  const model = effectiveChatModel(ctx.config, requireCharacter(ctx), modelChoice(chosenModel), ctx.preferences);
+  if (model === undefined) throw invalidRequest(`No chat model configured for this ${where}; cannot set reasoning_effort`);
   const failure = capabilityCheck(model.sdk, EFFORT_KEY, effort, model.support, model.modelId);
   if (failure !== undefined) throw failure;
   const sampler: SamplerSettings = {};
   applySamplerValue(sampler, EFFORT_KEY, effort);
   return required(sampler.reasoningEffort);
+}
+
+export function effortFits(ctx: ModelsContext, chosenModel: string | undefined, effort: string): boolean {
+  const model = effectiveChatModel(ctx.config, requireCharacter(ctx), modelChoice(chosenModel), ctx.preferences);
+  return model === undefined || capabilityCheck(model.sdk, EFFORT_KEY, effort, model.support, model.modelId) === undefined;
 }
 
 const EFFORT_KEY = "reasoning_effort";

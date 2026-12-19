@@ -392,7 +392,7 @@ describe("a model or reasoning effort for one thread", () => {
     const kept = answering(() => threads({ reasoning_effort: "high" }));
     expect((await kept.run(["--thread", "lighthouse", "model", "setting", "reasoning_effort", "high"])).stdout).toBe("Set thread lighthouse reasoning effort to high\n");
     const cleared = answering(() => threads({ reasoning_effort: null }));
-    expect((await cleared.run(["--thread", "lighthouse", "model", "setting", "reasoning_effort", "--reset"])).stdout).toBe("Reset thread lighthouse to character default reasoning effort\n");
+    expect((await cleared.run(["--thread", "lighthouse", "model", "setting", "reasoning_effort", "--reset"])).stdout).toBe("Reset thread lighthouse to default reasoning effort\n");
     expect(JSON.parse((await cleared.run(["--thread", "lighthouse", "model", "setting", "reasoning_effort", "low", "--json"])).stdout)).toEqual(threads({ reasoning_effort: null }));
   });
 });

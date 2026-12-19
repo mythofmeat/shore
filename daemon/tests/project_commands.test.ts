@@ -56,6 +56,19 @@ test("an edit sets and clears instructions, archives, and says the projects chan
   expect(failing.told).toEqual([]);
 });
 
+test("a project's model and effort are trimmed and listed, kept when left out, and cleared by null or an empty value", async () => {
+  const { ctx } = await context();
+  const shown = (listing: { projects: { chat_model?: string; reasoning_effort?: string }[] }) => [listing.projects[0]?.chat_model, listing.projects[0]?.reasoning_effort];
+  expect(shown(await createProject(ctx, { name: "Garden", model: " anthropic:fable ", effort: " high " }))).toEqual(["anthropic:fable", "high"]);
+  expect(shown(await editProject(ctx, { id: "garden", name: "Allotment" }))).toEqual(["anthropic:fable", "high"]);
+  expect(shown(await editProject(ctx, { id: "garden", model: null }))).toEqual([undefined, "high"]);
+  expect(shown(await editProject(ctx, { id: "garden", effort: null }))).toEqual([undefined, undefined]);
+  await editProject(ctx, { id: "garden", model: "anthropic:opus", effort: "low" });
+  expect(shown(await editProject(ctx, { id: "garden", model: " ", effort: "" }))).toEqual([undefined, undefined]);
+  const bare = await createProject(ctx, { name: "Club", model: null, effort: " " });
+  expect([bare.projects[1]?.chat_model, bare.projects[1]?.reasoning_effort]).toEqual([undefined, undefined]);
+});
+
 test("archiving a project says which threads went with it and bringing it back says which came back, and the projects are said to have changed even when its threads can't follow", async () => {
   const { ctx, told } = await context();
   await createProject(ctx, { name: "Garden" });

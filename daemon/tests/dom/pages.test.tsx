@@ -83,6 +83,7 @@ describe("the words for a project's history", () => {
       by({ added: [], removed: [] }), by({}),
       by({ folder: "rp" }), by({ folder: "" }, "character"),
       by({ model: "anthropic:fable" }), by({ model: "" }, "character"),
+      by({ effort: "high" }), by({ effort: "" }, "character"),
     ]).toEqual([
       "You created the project", "ada created the project", "You renamed it “Lawn”",
       "You added the instructions", "ada changed the instructions", "You cleared the instructions",
@@ -91,6 +92,7 @@ describe("the words for a project's history", () => {
       "You reordered the files", "You reordered the files",
       "You moved it to rp", "ada removed it from its folder",
       "You set the model to fable", "ada cleared the model",
+      "You set the reasoning effort to high", "ada cleared the reasoning effort",
     ]);
   });
 });
@@ -288,6 +290,69 @@ describe("a project's page", () => {
     expect(await save()).toEqual([{ id: "garden", name: "Garden", folder: null, instructions: null, files: [], model: null }]);
   });
 
+  test("says which effort its threads use, and its dialog offers the levels of the project's model, drops one the model doesn't have, and sends an effort only when it changes", async () => {
+    const EFFORT_MODELS = { ...MODELS, character_default: "anthropic:opus", models: { anthropic: ["fable", "opus", "plain"].map((id) => ({ name: id, qualified_name: `anthropic:${id}`, sdk: "anthropic", model_id: id, source: "static", hidden: false, favorite: false })) } };
+    const LEVELS: Record<string, string[]> = { "anthropic:fable": ["low", "high"], "anthropic:opus": ["low", "max"], "anthropic:plain": [] };
+    const settings = (model: string, custom = false) => ({
+      model, provider: "anthropic", model_id: model.slice(10), effective_sampler: model === "anthropic:opus" ? { reasoning_effort: "max" } : {}, saved_global: null, saved_character: null, scopes: {},
+      setting_schema: [{ key: "reasoning_effort", kind: "string", applicability: "honored", suggestions: LEVELS[model] ?? [], allow_custom: custom }],
+    });
+    let custom = false;
+    const garden = project("garden", "Garden", { chat_model: "anthropic:fable", reasoning_effort: "high" });
+    answer((request) => request["name"] === "list_models" ? EFFORT_MODELS : request["name"] === "model_settings" ? settings((request["args"] as { name: string }).name, custom) : request["name"] === "edit_project" ? { character: "ada", projects: [garden] } : undefined);
+    const view = await render("project", { projects: [garden] });
+    expect(view.text(".pg-sub")).toEqual([`Created ${day(AT)}. Default model: fable. Default reasoning effort: high.`]);
+    const dialog = () => document.querySelector("dialog");
+    const select = () => dialog()?.querySelector("select") ?? null;
+    const offered = () => [select()?.disabled, select()?.value, [...(select()?.options ?? [])].map((option) => option.textContent)];
+    const open = async () => { await click(button(view.host, "Edit project")); await until(() => select()?.disabled === false, "the levels being known"); };
+    const choose = async (level: string) => { await acting(() => { const field = select(); if (field !== null) { field.value = level; field.dispatchEvent(new Event("change", { bubbles: true })); } }); };
+    const pick = async (from: string, option: string, until_: () => boolean) => {
+      await click(button(dialog() ?? document, `Model: ${from}. Change model`));
+      await until(() => document.querySelector("[role='option']") !== null, "the models being listed");
+      await click([...document.querySelectorAll<HTMLButtonElement>(".picker-item")].find((item) => item.textContent.includes(option)));
+      await until(until_, `the levels of ${option}`);
+    };
+    const save = async () => {
+      const since = app.socket().sent.length;
+      await click(button(dialog() ?? document, "Save"));
+      await until(() => dialog() === null, "the dialog closing");
+      return asked(since, "edit_project");
+    };
+    const sent = { id: "garden", name: "Garden", folder: null, instructions: null, files: [] };
+
+    await open();
+    expect([select()?.closest("label")?.querySelector("span")?.textContent, offered()]).toEqual(["Reasoning effort", [false, "high", ["ada’s default", "low", "high"]]]);
+    expect(await save(), "an effort that stays is not sent").toEqual([sent]);
+    await open();
+    await choose("low");
+    expect(await save()).toEqual([{ ...sent, effort: "low" }]);
+    await open();
+    await choose("");
+    expect(await save()).toEqual([{ ...sent, effort: null }]);
+
+    await open();
+    await pick("anthropic:fable", "Use ada’s default", () => offered()[1] === "");
+    expect(offered(), "the character's model has no high, and says what its default is").toEqual([false, "", ["ada’s default (max)", "low", "max"]]);
+    expect(await save()).toEqual([{ ...sent, model: null, effort: null }]);
+
+    await open();
+    const hint = () => dialog()?.querySelector(".form-hint:last-of-type")?.textContent;
+    const says = "Default model and reasoning effort for all threads and wakes in this project, unless a thread overrides them.";
+    expect(hint()).toBe(says);
+    await pick("anthropic:fable", "anthropic:plain", () => select()?.value === "");
+    expect([offered(), hint()]).toEqual([[true, "", ["ada’s default"]], `This model does not support reasoning effort. ${says}`]);
+    await pick("anthropic:plain", "anthropic:fable", () => select()?.disabled === false);
+    expect(offered(), "the effort is back with the model that has it").toEqual([false, "high", ["ada’s default", "low", "high"]]);
+    expect(await save()).toEqual([sent]);
+
+    custom = true;
+    await open();
+    await pick("anthropic:fable", "anthropic:opus", () => select()?.options.length === 4);
+    expect(offered(), "a model that takes any level keeps the one there is").toEqual([false, "high", ["ada’s default (max)", "low", "max", "high"]]);
+    expect(await save()).toEqual([{ ...sent, model: "anthropic:opus" }]);
+  });
+
   test("that isn't there says so, or that the projects are still loading", async () => {
     const view = await render("project", {}, "nothing");
     expect([view.crumbs(), view.text(".pg-none")]).toEqual([["ada", "/", "Projects", "/", "Project"], ["Loading…"]]);
@@ -339,6 +404,22 @@ describe("a new project", () => {
     await click(button(document, "Create"));
     await until(() => closed.length === 1, "the dialog closing");
     expect(asked(since, "create_project")).toEqual([{ name: "Lawn", instructions: "", files: [], model: "anthropic:fable" }]);
+  });
+
+  test("is given an effort, which is sent with it", async () => {
+    const { ProjectDialog } = await import("../../src/browser/pages/ProjectPage.tsx");
+    answer((request) => request["name"] === "list_models" ? { ...MODELS, character_default: "anthropic:fable" } : request["name"] === "create_project" ? { character: "ada", projects: [project("lawn", "Lawn")] }
+      : request["name"] === "model_settings" ? { model: "anthropic:fable", provider: "anthropic", model_id: "fable", effective_sampler: {}, saved_global: null, saved_character: null, scopes: {}, setting_schema: [{ key: "reasoning_effort", kind: "string", applicability: "honored", suggestions: ["low", "high"], allow_custom: false }] } : undefined);
+    const closed: string[] = [];
+    await mount(<ProjectDialog state={await chrome()} close={() => { closed.push("closed"); }} />);
+    await type(document.querySelector("dialog input"), "Lawn");
+    const select = () => document.querySelector<HTMLSelectElement>("dialog select");
+    await until(() => select()?.disabled === false, "the levels being known");
+    await acting(() => { const field = select(); if (field !== null) { field.value = "low"; field.dispatchEvent(new Event("change", { bubbles: true })); } });
+    const since = app.socket().sent.length;
+    await click(button(document, "Create"));
+    await until(() => closed.length === 1, "the dialog closing");
+    expect(asked(since, "create_project")).toEqual([{ name: "Lawn", instructions: "", files: [], effort: "low" }]);
   });
 
   test("that is refused says why and stays open", async () => {

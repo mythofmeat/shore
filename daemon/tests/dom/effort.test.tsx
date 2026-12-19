@@ -2,7 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 
 import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
 import { HOLD, useApp } from "./app.ts";
-import { acting, button, click, mount } from "./dom.ts";
+import { acting, button, click, mount, renderHook } from "./dom.ts";
 
 const app = useApp();
 const settle = async () => { await acting(() => Bun.sleep(5)); };
@@ -93,6 +93,33 @@ test("the effort chip shows the effort a model honours, as saved or the model's 
   expect(await looks(detail({ setting_schema: [setting("temperature", "honored", LEVELS)] }))).toBeNull();
   const before = app.socket().sent.length;
   expect([await looks(detail(), await chrome({ character: null })), asked(before, "model_settings")]).toEqual([null, []]);
+});
+
+test("the effort chip asks again when the effort of the thread's project changes, and not for another project's", async () => {
+  const club = (id: string, effort?: string) => ({ id, name: id, files: [], created_at: "2026-12-01T00:00:00Z", created_by: "user" as const, history: [], ...(effort === undefined ? {} : { reasoning_effort: effort }) });
+  const threads = [{ ...thread("story"), project: "club" }];
+  let current = detail();
+  serve({ model_settings: () => current });
+  const view = await chip(await chrome({ threads, projects: [club("club"), club("other")] }));
+  current = detail({ effective_sampler: { reasoning_effort: "low" } });
+  const since = app.socket().sent.length;
+  await view.rerender(await chrome({ threads, projects: [club("club"), club("other", "low")] }));
+  expect([view.shown()?.[2], asked(since, "model_settings")]).toEqual(["Effort high", []]);
+  await view.rerender(await chrome({ threads, projects: [club("club", "low"), club("other", "low")] }));
+  expect([view.shown()?.[2], asked(since, "model_settings")]).toEqual(["Effort low", [{}]]);
+  await view.unmount();
+});
+
+test("a level fits a model that offers it, and any level fits one that takes its own, if only it offers some", async () => {
+  const { useModelEffort } = await import("../../src/browser/chat/effort.tsx");
+  const fits = async (levels: string[], custom: boolean) => {
+    serve({ model_settings: () => detail({ setting_schema: [{ ...setting("reasoning_effort", "honored", levels), allow_custom: custom }] }) });
+    const hook = await renderHook((state: ChromeSnapshot) => useModelEffort(state, "anthropic:opus"), await chrome());
+    await settle();
+    expect(hook.current().known).toBe(true);
+    return ["low", "odd"].map((level) => hook.current().fits(level));
+  };
+  expect([await fits(["low"], false), await fits(["low"], true), await fits([], true), await fits([], false)]).toEqual([[true, false], [true, true], [false, false], [false, false]]);
 });
 
 test("the effort chip shows the last effort it knew for the same character while it loads again, but not for another character or after a failure", async () => {

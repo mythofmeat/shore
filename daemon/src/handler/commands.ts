@@ -20,7 +20,7 @@ import { runRegisteredOperation, isRegisteredOperation, commandOperations, comma
 import { operationPolicy } from "../operations/policy.ts";
 import { HALTED_MESSAGE, type Halt } from "../halt.ts";
 import { parseOperationInput, parseOperationResult } from "../operations/contracts.ts";
-import { projectModelOf, type ThreadRecord } from "../engine/threads.ts";
+import { projectModelOf, threadChoice, type ThreadRecord } from "../engine/threads.ts";
 import { readProjects } from "../engine/projects.ts";
 import { afterConfigurationCommand, afterCommand, type DispatchRuntime } from "./command_dispatch.ts";
 import type { HandshakeProvider } from "../swp/handshake.ts";
@@ -240,8 +240,9 @@ function characterSession(
 
   const record = deps.registry.listThreads(character).find((each) => each.id === thread);
   const threadModel = record?.chat_model;
-  const projectModel = projectModelOf(record, readProjects(deps.dataDir, character).projects);
-  const threadEffort = record?.reasoning_effort;
+  const { projects } = readProjects(deps.dataDir, character);
+  const projectModel = projectModelOf(record, projects);
+  const threadEffort = threadChoice(record, projects).effort;
 
   return {
     config,

@@ -217,6 +217,46 @@ test("the new thread page's chips: effort only where the model honours a choice 
   await view.unmount();
 });
 
+test("a new thread in a project starts from the project's model and effort, an effort the model doesn't offer gives way to the model's own, and the picker goes back to the project's model", async () => {
+  const { newThreadChoices } = await import("../../src/browser/chat/new_thread.ts");
+  app.restores.push(() => { newThreadChoices.set("ada", {}); });
+  app.answer((request) => {
+    if (request["name"] === "list_models") return MODELS;
+    if (request["name"] === "model_settings") return settingsOf(String((request["args"] as Record<string, unknown>)["name"]));
+    return undefined;
+  });
+  const made = { files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user" as const, history: [] };
+  const garden = { ...made, id: "garden", name: "Garden", chat_model: "anthropic:haiku", reasoning_effort: "medium" };
+  const other = { ...made, id: "other", name: "Other", chat_model: "anthropic:haiku" };
+  const threads = [{ ...HOME, project: "other" }];
+  const chips = (host: HTMLElement) => [host.querySelector(".model-chip")?.textContent, host.querySelector(".effort-chip")?.textContent];
+  const back = async (host: HTMLElement) => {
+    await click(host.querySelector(".model-chip"));
+    await until(() => document.body.querySelector("[role=option]") !== null, "the models being listed");
+    const first = document.body.querySelector(".picker-list .picker-item")?.textContent;
+    const opus = [...document.body.querySelectorAll<HTMLButtonElement>("[role=option]")].find((option) => option.textContent.includes("anthropic:opus"));
+    await click(opus);
+    return first;
+  };
+
+  const view = await page("garden", { projects: [garden, other], threads });
+  await until(() => chips(view.host)[1] !== undefined, "the effort chip");
+  expect(chips(view.host)).toEqual(["haiku", "Effort medium"]);
+  expect(await back(view.host)).toBe("Use Garden’s model");
+  await until(() => chips(view.host)[1] === "Effort high", "the chosen model's own effort");
+  expect(chips(view.host)).toEqual(["opus", "Effort high"]);
+  await acting(() => { newThreadChoices.set("ada", { effort: "low" }); });
+  await until(() => chips(view.host)[1] === "Effort low", "the effort chosen for the thread");
+  expect(chips(view.host)).toEqual(["haiku", "Effort low"]);
+  await view.unmount();
+  newThreadChoices.set("ada", {});
+
+  const loose = await page(undefined, { projects: [garden, other], threads });
+  await until(() => chips(loose.host)[1] !== undefined, "the effort chip");
+  expect([chips(loose.host), await back(loose.host)], "nothing comes from the project of the thread that was open before").toEqual([["opus", "Effort high"], "Use ada’s default"]);
+  await loose.unmount();
+});
+
 test("a model and an effort asked for from elsewhere are chosen for the new thread, waiting for its model to be known, and it is said when there is no effort to choose", async () => {
   const { newThreadChoices } = await import("../../src/browser/chat/new_thread.ts");
   const { openConversationDialog, openEffortMenu, takeConversationDialog, takeEffortMenu } = await import("../../src/browser/app/intents.ts");

@@ -53,6 +53,9 @@ describe("each reminder and project command line sends the daemon exactly this c
     [["project", "new", "Album club", "--model", "anthropic:claude-fable-5-2"], "create_project", { name: "Album club", model: "anthropic:claude-fable-5-2" }],
     [["project", "set", "club", "--model", "fable"], "edit_project", { id: "club", model: "fable" }],
     [["project", "set", "club", "--no-model"], "edit_project", { id: "club", model: null }],
+    [["project", "new", "Album club", "--effort", "high"], "create_project", { name: "Album club", effort: "high" }],
+    [["project", "set", "club", "--effort", "low"], "edit_project", { id: "club", effort: "low" }],
+    [["project", "set", "club", "--no-effort"], "edit_project", { id: "club", effort: null }],
     [["project", "folder", "rename", "Clubs", "Societies"], "rename_project_folder", { from: "Clubs", to: "Societies" }],
     [["project", "folder", "remove", "Clubs"], "rename_project_folder", { from: "Clubs", to: null }],
   ];
@@ -79,7 +82,7 @@ describe("each reminder and project command line sends the daemon exactly this c
 
   test("a change and its opposite are refused before anything is sent", async () => {
     const daemon = answering(() => PROJECTS);
-    for (const [on, off, value] of [["instructions", "no-instructions", " <TEXT>"], ["file", "no-files", " <FILE>"], ["model", "no-model", " <MODEL>"], ["archive", "no-archive", ""]] as const) {
+    for (const [on, off, value] of [["instructions", "no-instructions", " <TEXT>"], ["file", "no-files", " <FILE>"], ["model", "no-model", " <MODEL>"], ["effort", "no-effort", " <LEVEL>"], ["archive", "no-archive", ""]] as const) {
       const both = await daemon.run(["project", "set", "club", `--${on}`, ...(value === "" ? [] : ["x"]), `--${off}`]);
       expect([on, both.code, both.stderr.split("\n")[0]]).toEqual([on, 2, `error: the argument '--${on}${value}' cannot be used with '--${off}'`]);
     }
@@ -137,9 +140,9 @@ describe("reminder listings", () => {
 });
 
 describe("project listings", () => {
-  test("say each project's name, how many files it has, its model and whether it is archived, beside the first line of its instructions", () => {
-    expect([projectFacts(project("garden")), projectFacts(project("garden", { files: ["a.md"] })), projectFacts(project("garden", { files: ["a.md", "!date"], chat_model: "anthropic:fable", archived: AT }))]).toEqual([
-      "Garden", "Garden · 1 file", "Garden · 2 files · anthropic:fable · archived",
+  test("say each project's name, how many files it has, its model, its effort and whether it is archived, beside the first line of its instructions", () => {
+    expect([projectFacts(project("garden")), projectFacts(project("garden", { files: ["a.md"] })), projectFacts(project("garden", { files: ["a.md", "!date"], chat_model: "anthropic:fable", reasoning_effort: "high", archived: AT }))]).toEqual([
+      "Garden", "Garden · 1 file", "Garden · 2 files · anthropic:fable · high effort · archived",
     ]);
     expect(projectList(PLAIN, { character: "ada", projects: [project("garden", { instructions: "Keep it short.\nAlways." }), project("lawn")] })).toBe([
       `── projects · ada ${"─".repeat(42)}`,

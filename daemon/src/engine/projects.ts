@@ -27,7 +27,8 @@ export type ProjectChange =
   | { at: string; by: ProjectAuthor; added: string[]; removed: string[] }
   | { at: string; by: ProjectAuthor; archived: boolean }
   | { at: string; by: ProjectAuthor; folder: string }
-  | { at: string; by: ProjectAuthor; model: string };
+  | { at: string; by: ProjectAuthor; model: string }
+  | { at: string; by: ProjectAuthor; effort: string };
 
 export interface ProjectRecord {
   id: string;
@@ -36,6 +37,7 @@ export interface ProjectRecord {
   instructions?: string;
   files?: string[];
   chat_model?: string;
+  reasoning_effort?: string;
   created_at: string;
   created_by: ProjectAuthor;
   archived?: string;
@@ -251,6 +253,7 @@ export interface NewProject {
   instructions?: string | undefined;
   files?: readonly string[] | undefined;
   chat_model?: string | undefined;
+  reasoning_effort?: string | undefined;
   by: ProjectAuthor;
   archived?: string | undefined;
 }
@@ -268,6 +271,7 @@ export function withNewProject(index: ProjectsIndex, project: NewProject, now: s
     ...(instructions === "" ? {} : { instructions }),
     ...(files.length === 0 ? {} : { files }),
     ...(project.chat_model === undefined ? {} : { chat_model: project.chat_model }),
+    ...(project.reasoning_effort === undefined ? {} : { reasoning_effort: project.reasoning_effort }),
     created_at: now,
     created_by: project.by,
     ...(project.archived === undefined ? {} : { archived: project.archived }),
@@ -282,6 +286,7 @@ export interface ProjectEdit {
   instructions?: string | null | undefined;
   files?: readonly string[] | undefined;
   chat_model?: string | null | undefined;
+  reasoning_effort?: string | null | undefined;
   archived?: boolean | undefined;
 }
 
@@ -341,6 +346,11 @@ export function withProjectEdit(index: ProjectsIndex, ref: string, edit: Project
     const { chat_model: _was, ...rest } = next;
     next = edit.chat_model === null ? rest : { ...rest, chat_model: edit.chat_model };
     changes.push({ at: now, by, model: edit.chat_model ?? "" });
+  }
+  if (edit.reasoning_effort !== undefined && (edit.reasoning_effort ?? undefined) !== record.reasoning_effort) {
+    const { reasoning_effort: _was, ...rest } = next;
+    next = edit.reasoning_effort === null ? rest : { ...rest, reasoning_effort: edit.reasoning_effort };
+    changes.push({ at: now, by, effort: edit.reasoning_effort ?? "" });
   }
   if (edit.archived !== undefined && edit.archived !== (record.archived !== undefined)) {
     const { archived: _was, ...rest } = next;

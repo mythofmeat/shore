@@ -18,6 +18,7 @@ export const ProjectChangeView = Type.Object({
   archived: Omittable(Type.Boolean()),
   folder: Omittable(Type.String()),
   model: Omittable(Type.String()),
+  effort: Omittable(Type.String()),
 });
 export type ProjectChangeView = Static<typeof ProjectChangeView>;
 
@@ -28,6 +29,7 @@ export const ProjectView = Type.Object({
   instructions: Omittable(Type.String()),
   files: Type.Array(Type.String()),
   chat_model: Omittable(Type.String()),
+  reasoning_effort: Omittable(Type.String()),
   created_at: Type.String(),
   created_by: Ref(ProjectAuthor),
   archived: Omittable(Type.String()),
@@ -51,6 +53,7 @@ export const CreateProjectArgs = Type.Object({
   instructions: Type.Optional(Nullable(Type.String())),
   files: Type.Optional(Nullable(Type.Array(Type.String()))),
   model: Type.Optional(Nullable(Type.String())),
+  effort: Type.Optional(Nullable(Type.String())),
 }, { additionalProperties: false });
 export type CreateProjectArgs = Static<typeof CreateProjectArgs>;
 
@@ -61,6 +64,7 @@ export const EditProjectArgs = Type.Object({
   instructions: Type.Optional(Nullable(Type.String())),
   files: Type.Optional(Nullable(Type.Array(Type.String()))),
   model: Type.Optional(Nullable(Type.String())),
+  effort: Type.Optional(Nullable(Type.String())),
   archived: Type.Optional(Nullable(Type.Boolean())),
 }, { additionalProperties: false });
 export type EditProjectArgs = Static<typeof EditProjectArgs>;

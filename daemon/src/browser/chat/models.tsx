@@ -114,8 +114,8 @@ async function applyModel(state: ChromeSnapshot, target: ModelTarget, model: str
   }
 }
 
-export function ModelPicker({ state, close, target: initial, changed, scopes = true, current, pick, title }: {
-  state: ChromeSnapshot; close: () => void; target?: ModelTarget; changed?: () => void | Promise<void>; scopes?: boolean; current?: string | null; pick?: (model: string | null) => void; title?: string;
+export function ModelPicker({ state, close, target: initial, changed, scopes = true, current, pick, title, within }: {
+  state: ChromeSnapshot; close: () => void; target?: ModelTarget; changed?: () => void | Promise<void>; scopes?: boolean; current?: string | null; pick?: (model: string | null) => void; title?: string; within?: ProjectView | null;
 }) {
   const [hidden, setHidden] = useState(false);
   const [favorites, setFavorites] = useState(false);
@@ -126,7 +126,7 @@ export function ModelPicker({ state, close, target: initial, changed, scopes = t
   const projectScope: Extract<ModelTarget, { kind: "project" }> | undefined = project === undefined || project.archived !== undefined ? undefined : { kind: "project", id: project.id, name: project.name };
   const [target, setTarget] = useState<ModelTarget>(initial ?? { kind: "thread" });
   const subject = target.kind === "thread" && target.id !== undefined ? state.threads.find((item) => item.id === target.id) : thread;
-  const inherited = threadProject(state.projects, subject);
+  const inherited = within === undefined ? threadProject(state.projects, subject) : within;
   const [busy, setBusy] = useState(false);
   const [moved, setMoved] = useState<number | null>(null);
   const needle = query.trim().toLowerCase();

@@ -130,10 +130,14 @@ export function requireNameFree(index: ThreadsIndex, character: string, id: stri
   if (taken !== undefined && taken.archived === undefined) throw threadRefusal("exists", "threads_exists", { thread: JSON.stringify(id), character });
 }
 
-export type ProjectModels = readonly Pick<ProjectRecord, "id" | "name" | "chat_model">[];
+export type ProjectModels = readonly Pick<ProjectRecord, "id" | "name" | "chat_model" | "reasoning_effort">[];
+
+function projectOf(record: Pick<ThreadRecord, "project"> | undefined, projects: ProjectModels): ProjectModels[number] | undefined {
+  return record?.project === undefined ? undefined : projects.find((each) => each.id === record.project);
+}
 
 export function projectModelOf(record: Pick<ThreadRecord, "project"> | undefined, projects: ProjectModels): { project: string; model: string } | undefined {
-  const project = record?.project === undefined ? undefined : projects.find((each) => each.id === record.project);
+  const project = projectOf(record, projects);
   return project?.chat_model === undefined ? undefined : { project: project.name, model: project.chat_model };
 }
 
@@ -154,10 +158,12 @@ export function threadChoiceOf(
 }
 
 export function threadChoice(record: ThreadRecord | undefined, projects: ProjectModels): ThreadChoice {
-  const model = record?.chat_model ?? projectModelOf(record, projects)?.model;
+  const project = projectOf(record, projects);
+  const model = record?.chat_model ?? project?.chat_model;
+  const effort = record?.reasoning_effort ?? project?.reasoning_effort;
   return {
     ...(model === undefined ? {} : { model }),
-    ...(record?.reasoning_effort === undefined ? {} : { effort: record.reasoning_effort }),
+    ...(effort === undefined ? {} : { effort }),
   };
 }
 

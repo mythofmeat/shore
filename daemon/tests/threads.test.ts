@@ -845,6 +845,20 @@ describe("reading a character's thread index", () => {
     ]);
     expect(projectModelOf(undefined, projects)).toBeUndefined();
   });
+
+  test("gives a thread without an effort of its own its project's, whichever model the thread runs, and a thread with one keeps it", () => {
+    const projects = [{ id: "club", name: "Album club", reasoning_effort: "low" }, { id: "plain", name: "Plain" }];
+    const records: ThreadRecord[] = [
+      { id: "in-club", created_at: NOW, project: "club" },
+      { id: "own-model", created_at: NOW, project: "club", chat_model: "anthropic:one" },
+      { id: "own", created_at: NOW, project: "club", reasoning_effort: "high" },
+      { id: "in-plain", created_at: NOW, project: "plain" },
+      { id: "loose", created_at: NOW },
+    ];
+    expect(["in-club", "own-model", "own", "in-plain", "loose"].map((id) => threadChoiceOf(records, id, projects))).toStrictEqual([
+      { effort: "low" }, { model: "anthropic:one", effort: "low" }, { effort: "high" }, {}, {},
+    ]);
+  });
 });
 
 describe("thread reasoning effort", () => {
