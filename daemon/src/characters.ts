@@ -348,6 +348,7 @@ export class CharacterRegistry {
       return await this.#withThreadIndex(
         name,
         async () => {
+          await ensureThreads(this.#dataDir, name, new Date().toISOString());
           const result = await forkThread(this.#dataDir, name, source, child, {
             ...options,
             source: options.source ?? live,

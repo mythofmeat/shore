@@ -1,4 +1,4 @@
-import { toast } from "@/components/ui/toast"
+import { offerUndo } from "@/components/undo"
 import type { ChosenModel } from "@/data/models"
 import { toggleNamed } from "@/data/preferences"
 import { perform, run, workspace } from "@/data/shore"
@@ -55,18 +55,11 @@ export async function renameFolder(from: string, to: string | null) {
 export function removeFolder(folder: string, projects: ProjectView[]) {
   perform(async () => {
     await renameFolder(folder, null)
-    const notice = toast.add({
-      title: `The folder “${folder}” is gone. Its projects are still here.`,
-      actionProps: {
-        children: "Undo",
-        onClick: () => {
-          toast.close(notice)
-          perform(async () => {
-            for (const project of projects) await fileProject(project, folder)
-          })
-        },
-      },
-    })
+    offerUndo(`The folder “${folder}” is gone. Its projects are still here.`, () =>
+      perform(async () => {
+        for (const project of projects) await fileProject(project, folder)
+      }),
+    )
   })
 }
 

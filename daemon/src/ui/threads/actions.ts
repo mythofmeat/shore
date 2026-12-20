@@ -1,4 +1,5 @@
 import { toast } from "@/components/ui/toast"
+import { offerUndo } from "@/components/undo"
 import { history, threadAddress } from "@/data/addresses"
 import { perform, run, workspace } from "@/data/shore"
 import { namedThread, threadLabel } from "@/data/threads"
@@ -24,17 +25,7 @@ export function moveThread({ id }: ThreadView, project: string | null) {
 export function hideThread(thread: ThreadView, hidden: boolean) {
   change(async () => {
     workspace.applyThreadListing(await run("thread_hide", { name: thread.id, hidden }))
-    if (!hidden) return
-    const notice = toast.add({
-      title: `“${threadLabel(thread)}” is now under Hidden`,
-      actionProps: {
-        children: "Undo",
-        onClick: () => {
-          toast.close(notice)
-          hideThread(thread, false)
-        },
-      },
-    })
+    if (hidden) offerUndo(`“${threadLabel(thread)}” is now under Hidden`, () => hideThread(thread, false))
   })
 }
 

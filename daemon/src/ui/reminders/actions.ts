@@ -1,3 +1,4 @@
+import { offerUndo } from "@/components/undo"
 import { perform, run, workspace } from "@/data/shore"
 import type { ReminderView } from "@/data/types"
 
@@ -44,9 +45,10 @@ export async function changeReminder(reminder: ReminderView, fields: ReminderFie
   await workspace.refreshReminders()
 }
 
-export function cancelReminder({ id }: ReminderView) {
+export function cancelReminder({ id, note, at: when, every, project, check = "", cwd: folder = "" }: ReminderView) {
   perform(async () => {
     await run("cancel_reminder", { id })
     await workspace.refreshReminders()
+    offerUndo("Reminder cancelled", () => perform(() => addReminder({ note, when, every, project, check, folder })))
   })
 }
