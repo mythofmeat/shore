@@ -12,6 +12,7 @@ import {
   notice,
   replies,
   send,
+  settled,
   signIn,
   threadIn,
   threads,
@@ -92,6 +93,9 @@ test("a message is selected, quoted, edited and deleted from the keyboard", asyn
   await expect(selected(page)).toHaveAccessibleName("heron")
   for (let step = 0; step < 4; step += 1) await page.keyboard.press("k")
   await expect(selected(page)).toContainText("One")
+  await page.setViewportSize({ width: 1440, height: 980 })
+  await settled(page)
+  await expect(selected(page), "the view stays with it when something changes size").toBeInViewport({ ratio: 1 })
   await page.keyboard.press("j")
   await expect(selected(page)).toHaveAccessibleName("You")
   await expect(selected(page)).toContainText("Two")

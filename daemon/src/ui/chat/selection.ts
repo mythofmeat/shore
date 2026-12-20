@@ -1,9 +1,23 @@
+import { useEffect } from "react"
+import { useMessageScroller } from "@/components/ui/message-scroller"
 import { focusBox } from "@/data/message-box"
 
 const MESSAGES = "[data-message]"
 const SELECTED = `${MESSAGES}:focus-visible`
 
+let bringIntoView: ReturnType<typeof useMessageScroller>["scrollToMessage"] | undefined
+
 const transcript = () => document.querySelector("[data-slot=message-scroller-viewport]")
+
+export function useSelection() {
+  const { scrollToMessage } = useMessageScroller()
+  useEffect(() => {
+    bringIntoView = scrollToMessage
+    return () => {
+      if (bringIntoView === scrollToMessage) bringIntoView = undefined
+    }
+  }, [scrollToMessage])
+}
 
 export function selectedMessage() {
   const { activeElement } = document
@@ -11,9 +25,12 @@ export function selectedMessage() {
 }
 
 function select(message: HTMLElement) {
-  const tall = message.offsetHeight > (transcript()?.clientHeight ?? Infinity)
   message.focus({ preventScroll: true })
-  message.scrollIntoView({ block: tall ? "start" : "nearest" })
+  const view = transcript()?.getBoundingClientRect()
+  const at = message.getBoundingClientRect()
+  if (view === undefined || (at.top >= view.top && at.bottom <= view.bottom)) return
+  const align = at.height > view.height ? "start" : "nearest"
+  bringIntoView?.(message.dataset["message"] ?? "", { align, behavior: "auto" })
 }
 
 function messages() {

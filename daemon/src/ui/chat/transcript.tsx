@@ -21,6 +21,7 @@ import { useFind, usePointedOut } from "./find"
 import { pressedOnRow } from "./keys"
 import { MessageRow } from "./message-row"
 import { ReplyInProgress } from "./reply-in-progress"
+import { useSelection } from "./selection"
 
 const FIRST = 30
 const MORE = 40
@@ -66,6 +67,7 @@ export function Transcript({ readOnly }: { readOnly: boolean }) {
   const latest = shown[lastTurnIndex(shown)]
   const found = usePointedOut((state) => state.message)
   useFind(messages, shown.length)
+  useSelection()
   useWantedMarks(messages)
 
   return (
