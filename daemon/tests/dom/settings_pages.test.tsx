@@ -86,6 +86,21 @@ describe("the appearance page", () => {
     localStorage.clear();
   });
 
+  test("says whether v4 is turned on for this app or this browser", async () => {
+    const { AppearancePage } = await import("../../src/browser/settings/Appearance.tsx");
+    const description = async () => {
+      const view = await mount(<AppearancePage state={app.state().workspace.getSnapshot()} />);
+      const text = view.host.querySelector(".setting-row:has([aria-label='Use v4']) .setting-description")?.textContent;
+      await view.unmount();
+      return text;
+    };
+    const rest = "to the new interface. Both show the same threads. To come back, turn it off in the same place.";
+    expect(await description()).toBe(`Switch this browser ${rest}`);
+    app.restores.push(() => { Reflect.deleteProperty(globalThis, "__shoreDesktop"); });
+    Object.assign(globalThis, { __shoreDesktop: true });
+    expect(await description()).toBe(`Switch this app ${rest}`);
+  });
+
   test("turns notifications on and off, explaining what the browser allows", async () => {
     const { AppearancePage } = await import("../../src/browser/settings/Appearance.tsx");
     const state = app.state();
