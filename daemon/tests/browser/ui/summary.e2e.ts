@@ -106,3 +106,71 @@ test("a summary follows what was asked of it, can be edited, and is what the cha
   await expect(title(page)).toHaveText("main")
   await check()
 })
+
+test("an earlier part keeps its pictures, its replies can be liked, and the keys go back to now", async ({ page }) => {
+  const check = await watchPage(page)
+  await signIn(page)
+  await createCharacter(page, "wren")
+  await page.getByLabel("Files to add").setInputFiles({
+    name: "map.png",
+    mimeType: "image/png",
+    buffer: await page.screenshot(),
+  })
+  await send(page, "Here's the map")
+  await page.getByRole("button", { name: "Thread options" }).click()
+  await page.getByRole("menuitem", { name: "Sum up…" }).click()
+  const asked = dialog(page, "Sum up this thread")
+  await asked.getByLabel(/^Turns to keep/).fill("0")
+  await asked.getByRole("button", { name: "Sum it up", exact: true }).click()
+  await expect(summaryLine(page)).toBeVisible()
+  const before = page.getByRole("button", { name: /^Read what came before/ })
+  const earlier = page.getByRole("status").filter({ hasText: "Earlier in this thread" })
+  await before.click()
+  await expect(earlier).toBeVisible()
+  await expect(mine(page).getByRole("img", { name: "map.png" })).toBeVisible()
+  await replies(page, "wren").hover()
+  await replies(page, "wren").getByRole("button", { name: "Dislike", exact: true }).click()
+  await expect(page.getByRole("group", { name: "Reasons" }).getByRole("button")).not.toHaveCount(0)
+  await expect(page.locator("[data-slot=toast]")).toHaveCount(0)
+  await page.keyboard.press("Escape")
+  await page.getByRole("button", { name: "Back to now" }).first().click()
+
+  await send(page, "What now?")
+  await before.click()
+  await expect(earlier).toBeVisible()
+  await box(page).press("ArrowUp")
+  await expect(earlier).toHaveCount(0)
+  await expect(page.getByRole("textbox", { name: "Edit message" })).toHaveValue("What now?")
+  await check()
+})
+
+test("a link to a message finds it in any earlier part, also while another part is open", async ({ page }) => {
+  const check = await watchPage(page)
+  await signIn(page)
+  await createCharacter(page, "wren")
+  const asked = dialog(page, "Sum up this thread")
+  const links: string[] = []
+  for (const text of ["The lighthouse keeper", "The long road north"]) {
+    await send(page, text)
+    const message = (await mine(page).last().getAttribute("data-message")) ?? ""
+    links.push(`${new URL(page.url()).pathname}?message=${message}`)
+    await page.getByRole("button", { name: "Thread options" }).click()
+    await page.getByRole("menuitem", { name: "Sum up…" }).click()
+    await asked.getByLabel(/^Turns to keep/).fill("0")
+    await asked.getByRole("button", { name: "Sum it up", exact: true }).click()
+    await expect(mine(page)).toHaveCount(0)
+  }
+  await send(page, "What now?")
+  const found = page.locator("[data-found=true]")
+  const follow = async (link: string | undefined, text: string) => {
+    await page.evaluate((to) => history.pushState({}, "", to), link)
+    await expect(found).toContainText(text)
+    await expect(found).toBeInViewport()
+  }
+  const [keeper, road] = links
+  await follow(road, "The long road north")
+  await follow(keeper, "The lighthouse keeper")
+  await follow(road, "The long road north")
+  await expect(page.locator("[data-slot=toast]")).toHaveCount(0)
+  await check()
+})

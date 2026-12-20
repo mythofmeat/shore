@@ -28,6 +28,16 @@ async function partWith({ message, wake, asked }: Place, thread: string) {
     ?.index
 }
 
+let begun: Place | undefined
+
+export function beginNow(place: Place) {
+  if (place === begun) return false
+  begun = place
+  const past = workspace.getSnapshot().segmentView !== null
+  workspace.closeSegment()
+  return past
+}
+
 export async function lookEarlier(place: Place): Promise<boolean> {
   const { thread, segmentView: part } = workspace.getSnapshot()
   if (part !== null) {
@@ -35,6 +45,7 @@ export async function lookEarlier(place: Place): Promise<boolean> {
     return part.hasEarlier
   }
   const index = thread === null ? undefined : await partWith(place, thread)
+  if (workspace.getSnapshot().thread !== thread) return true
   if (index === undefined) return false
   await workspace.openSegment(index)
   return true

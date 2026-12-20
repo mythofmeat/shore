@@ -41,6 +41,12 @@ export const unsentMessages = new UnsentMessages(connection, listRequests, ({ co
 
 export const run: typeof workspace.actions.run = (name, input, options) => workspace.actions.run(name, input, options)
 
+export async function readAgain(character: string | null, thread: string | null) {
+  const { opening, ...open } = workspace.getSnapshot()
+  if (thread === null || opening !== null || open.character !== character || open.thread !== thread) return
+  await run("switch_thread", { name: thread, resync: true })
+}
+
 export function report(error: unknown) {
   workspace.report(error)
 }

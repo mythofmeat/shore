@@ -9,9 +9,20 @@ import { Steps } from "./steps"
 
 const noImages: ImageRef[] = []
 
-function Words({ text, images, live }: { text: string; images: ImageRef[]; live: boolean }) {
+function Words({
+  text,
+  images,
+  live,
+  showPictures,
+}: {
+  text: string
+  images: ImageRef[]
+  live: boolean
+  showPictures: boolean
+}) {
   const placed = useMemo(() => placePictures(text, images, live), [text, images, live])
-  return <Markdown text={placed.text} pictures={placed.pictures} streaming={live} />
+  const pictures = showPictures ? placed.pictures : placed.pictures.map(({ name }) => ({ name, missing: "hidden" }))
+  return <Markdown text={placed.text} pictures={pictures} streaming={live} />
 }
 
 export function Body({
@@ -43,7 +54,9 @@ export function Body({
       {items.map((item, index) => {
         const latest = live && index === items.length - 1
         if (item.kind === "activity") return <Steps key={item.key} steps={item.steps} live={latest} />
-        if (item.kind === "text") return <Words key={item.key} text={item.text} images={images} live={latest} />
+        if (item.kind === "text") {
+          return <Words key={item.key} text={item.text} images={images} live={latest} showPictures={showPictures} />
+        }
         return (
           <PictureView
             key={item.key}

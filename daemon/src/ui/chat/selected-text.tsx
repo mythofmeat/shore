@@ -12,7 +12,6 @@ const WORDS = "[data-words]"
 const BAR = "[data-selected-text]"
 
 interface Selected {
-  text: string
   range: Range
   message: string | undefined
 }
@@ -30,9 +29,20 @@ function selectedText(): Selected | undefined {
   if (words === null || (first !== null && last !== null && first !== last)) return undefined
   if (first === null) range.setStart(words, 0)
   if (last === null) range.setEnd(words, words.childNodes.length)
+  if (range.toString().trim() === "") return undefined
+  return { range, message: words.closest<HTMLElement>("[data-message]")?.dataset["message"] }
+}
+
+function takeText(range: Range | undefined) {
+  const selection = getSelection()
+  if (selection === null) return ""
+  if (range !== undefined) {
+    selection.removeAllRanges()
+    selection.addRange(range)
+  }
   const text = selection.toString().trim()
-  if (text === "" || range.toString().trim() === "") return undefined
-  return { text, range, message: words.closest<HTMLElement>("[data-message]")?.dataset["message"] }
+  selection.removeAllRanges()
+  return text
 }
 
 function useSelected() {
@@ -75,20 +85,21 @@ export function SelectedText({ readOnly }: { readOnly: boolean }) {
 
   useEffect(() => {
     if (readOnly) return
-    const quoteIt = () => quote(getSelection()?.toString() ?? "")
+    const quoteIt = () => quote(takeText(selectedText()?.range))
     addEventListener(QUOTE_SELECTION_EVENT, quoteIt)
     return () => removeEventListener(QUOTE_SELECTION_EVENT, quoteIt)
   }, [readOnly])
 
   if (selected === undefined || (readOnly && reply === undefined)) return null
 
-  const { text, range } = selected
-  const leave = () => {
-    getSelection()?.removeAllRanges()
+  const { range } = selected
+  const take = () => {
+    const text = takeText(range)
     clear()
+    return text
   }
   const mark = (kind: MarkKind) => {
-    leave()
+    const text = take()
     if (reply) perform(() => ratePhrase(reply, kind, text))
   }
 
@@ -108,14 +119,7 @@ export function SelectedText({ readOnly }: { readOnly: boolean }) {
         data-selected-text
       >
         {readOnly ? null : (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              leave()
-              quote(text)
-            }}
-          >
+          <Button variant="ghost" size="sm" onClick={() => quote(take())}>
             <QuoteIcon />
             Quote
           </Button>

@@ -2,7 +2,7 @@ import { workspaceNote } from "../../browser/chat/workspace_note.ts"
 import { metadataLabel } from "../../browser/metadata.ts"
 import { pushUndo } from "../../commands/purge_undo.ts"
 import { useLive } from "./live"
-import { report, run, workspace } from "./shore"
+import { readAgain, report, run, workspace } from "./shore"
 import { swipeState } from "./transcript"
 import type { Message, Purged } from "./types"
 
@@ -47,9 +47,14 @@ export async function deleteMessage({ msg_id }: Message): Promise<Changed> {
 }
 
 export async function purge(what: Purging): Promise<{ purged: Purged; notes: string[] }> {
+  const { character, thread } = workspace.getSnapshot()
   const purged = await run("purge", what)
   await workspace.refreshThreads()
-  return { purged, notes: purged.threads.flatMap((thread) => workspaceNote(thread.workspace) ?? []) }
+  if (!("refs" in what)) {
+    workspace.closeSegment()
+    await readAgain(character, thread)
+  }
+  return { purged, notes: purged.threads.flatMap(({ workspace: files }) => workspaceNote(files) ?? []) }
 }
 
 export async function addSystemMessage(text: string) {

@@ -11,7 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Message, MessageContent, MessageFooter } from "@/components/ui/message"
-import { editMessage, useEditing } from "@/data/editing"
+import { startEditing, stopEditing, useIsEditing } from "@/data/editing"
 import { shownPosition, useMarks, wholeMark } from "@/data/marks"
 import { useWrittenWith } from "@/data/messages"
 import { usePreferences } from "@/data/preferences"
@@ -43,7 +43,7 @@ function MoreMenu({ message, latest, busy }: { message: MessageData; latest: boo
               <Shortcut id="take" />
             </DropdownMenuItem>
           ) : null}
-          <DropdownMenuItem onClick={() => editMessage(message.msg_id)}>
+          <DropdownMenuItem onClick={() => startEditing(message.msg_id)}>
             <PencilIcon />
             Edit
           </DropdownMenuItem>
@@ -80,7 +80,7 @@ export function CharacterMessage({
   busy: boolean
   readOnly: boolean
 }) {
-  const editing = useEditing((state) => state.message === message.msg_id)
+  const editing = useIsEditing(message.msg_id)
   const showModel = usePreferences((preferences) => preferences.showModel)
   const words = useRef<HTMLDivElement>(null)
   const attempt = useMarks(message)
@@ -92,7 +92,7 @@ export function CharacterMessage({
       <MessageContent className="gap-3">
         <MessageNotes notes={message.notes} places={["before", "start", "instead"]} />
         {editing ? (
-          <EditMessage message={message} close={() => editMessage(undefined)} />
+          <EditMessage message={message} close={() => stopEditing(message.msg_id)} />
         ) : (
           <div ref={words} className="contents" data-words>
             <Body text={message.content} blocks={message.content_blocks} images={message.images} />

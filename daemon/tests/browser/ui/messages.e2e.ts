@@ -5,9 +5,12 @@ import {
   box,
   createCharacter,
   dialog,
+  leaveSettings,
   mine,
   notice,
+  openSettings,
   replies,
+  saved,
   send,
   sendButton,
   signIn,
@@ -96,6 +99,8 @@ test("what a purge leaves behind is listed, with a way to each place", async ({ 
   await expect(left).toContainText("chat_logs looked up a purged message")
   await left.getByRole("button", { name: "Done" }).click()
   await expect(left).toBeHidden()
+  await expect(page.getByRole("status").filter({ hasText: "Earlier in this thread" })).toHaveCount(0)
+  await expect(replies(page, "recovery").last(), "it goes back to now").toContainText("Found it with")
   await expect(page.getByRole("button", { name: /^Read what came before/ })).toHaveCount(0)
   await check()
 })
@@ -240,7 +245,7 @@ test("a reply stays one message when the end of its stream comes late", async ({
   let holding = false
   let late: (string | Buffer)[] | undefined
   let browser: WebSocketRoute | undefined
-  let saved = 0
+  let kept = 0
   await page.routeWebSocket(/\/api\/swp$/, (socket) => {
     browser = socket
     const server = socket.connectToServer()
@@ -252,7 +257,7 @@ test("a reply stays one message when the end of its stream comes late", async ({
         return
       }
       socket.send(frame)
-      if (message.type === "new_message" && message.role === "assistant") saved += 1
+      if (message.type === "new_message" && message.role === "assistant") kept += 1
     })
   })
   await signIn(page)
@@ -260,9 +265,9 @@ test("a reply stays one message when the end of its stream comes late", async ({
   const answered = replies(page, "stray")
   const answer = async (start: () => Promise<void>, text: string, count: number) => {
     holding = true
-    const before = saved
+    const before = kept
     await start()
-    await expect.poll(() => saved).toBe(before + 1)
+    await expect.poll(() => kept).toBe(before + 1)
     await expect.poll(() => late?.length ?? 0).toBeGreaterThan(0)
     const settled = async () => {
       await expect(answered).toHaveCount(count)
@@ -310,5 +315,47 @@ test("a long line of code wraps, and selecting the code leaves the line numbers 
     return getSelection()?.toString()
   })
   expect(selected).toBe(code)
+  await check()
+})
+
+test("with pictures turned off, a reply's pictures are only named", async ({ page }) => {
+  const check = await watchPage(page)
+  await signIn(page)
+  await createCharacter(page, "wren")
+  await send(page, "send picture fixture")
+  const reply = replies(page, "wren")
+  await expect(reply.getByRole("img", { name: "lighthouse.png" })).toBeVisible()
+  await saved(page, async () => {
+    await openSettings(page, "Appearance")
+    await page.getByRole("switch", { name: "Pictures", exact: true }).click()
+    await leaveSettings(page)
+  })
+  await expect(reply).toContainText("lighthouse.png: hidden")
+  await expect(reply.getByRole("img", { name: "lighthouse.png" })).toHaveCount(0)
+  await check()
+})
+
+test("two messages can be edited at once, and neither loses what's typed", async ({ page }) => {
+  const check = await watchPage(page)
+  await signIn(page)
+  await createCharacter(page, "wren")
+  for (const text of ["One", "Two"]) await send(page, text)
+  const [first, second] = [mine(page).first(), mine(page).last()]
+  const edit = page.getByRole("textbox", { name: "Edit message" })
+  await first.hover()
+  await first.getByRole("button", { name: "Edit" }).click()
+  await edit.fill("One and a half")
+  await box(page).focus()
+  await box(page).press("ArrowUp")
+  await expect(edit).toHaveCount(2)
+  await edit.last().fill("Two and a half")
+  await expect(edit.first()).toHaveValue("One and a half")
+  await edit.last().press("ControlOrMeta+Enter")
+  await expect(edit).toHaveCount(1)
+  await expect(second).toContainText("Two and a half")
+  await expect(edit).toHaveValue("One and a half")
+  await edit.press("Escape")
+  await expect(first).toContainText("One")
+  await expect(edit).toHaveCount(0)
   await check()
 })

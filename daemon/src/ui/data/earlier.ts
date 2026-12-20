@@ -1,4 +1,5 @@
 import { useLive } from "./live"
+import { useOperation } from "./operations"
 import { run, workspace } from "./shore"
 import type { SegmentSummary } from "./types"
 
@@ -12,7 +13,21 @@ export const backToNow = () => workspace.closeSegment()
 
 export const loadEarlier = () => workspace.loadEarlierInSegment()
 
+const isEmptied = (part: SegmentSummary | null | undefined) => part?.first_message_at === null
+
 export function usePart() {
+  const shown = useShownPart()
+  const { before, after } = shown
+  const { data } = useOperation("segments", {}, { enabled: isEmptied(before) || isEmptied(after) })
+  const parts = data !== undefined && "segments" in data ? data.segments.filter((each) => !isEmptied(each)) : []
+  return {
+    ...shown,
+    before: isEmptied(before) ? parts.findLast(({ index }) => index < (before?.index ?? 0)) : before,
+    after: isEmptied(after) ? parts.find(({ index }) => index > (after?.index ?? 0)) : after,
+  }
+}
+
+function useShownPart() {
   return useLive((live) => {
     const view = live.segmentView
     return {

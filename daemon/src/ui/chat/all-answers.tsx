@@ -2,14 +2,13 @@ import { Markdown } from "@/components/markdown"
 import { Button } from "@/components/ui/button"
 import { DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Spinner } from "@/components/ui/spinner"
-import { toast } from "@/components/ui/toast"
 import { useMarks } from "@/data/marks"
-import { showAnswer } from "@/data/messages"
 import { useAction, useOperation } from "@/data/operations"
 import { useReplying } from "@/data/transcript"
 import type { AlternativeView, Message } from "@/data/types"
 import { time } from "@/lib/dates"
 import { PhraseMarks, Thumbs } from "./rating"
+import { showAndTell } from "./show-answer"
 
 function Answer({ message, answer, close }: { message: Message; answer: AlternativeView; close: () => void }) {
   const { position, active, content, timestamp, failed } = answer
@@ -17,8 +16,7 @@ function Answer({ message, answer, close }: { message: Message; answer: Alternat
   const rated = { message, position, place: "dialog" as const }
   const busy = useReplying()
   const show = useAction(async () => {
-    const { note } = await showAnswer(message, position)
-    if (note !== undefined) toast.add({ title: note })
+    await showAndTell(message, position)
     close()
   })
   return (

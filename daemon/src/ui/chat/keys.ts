@@ -1,28 +1,34 @@
 import type { KeyboardEvent } from "react"
 import { toast } from "@/components/ui/toast"
-import { editMessage } from "@/data/editing"
+import { startEditing } from "@/data/editing"
 import { rate, shownPosition } from "@/data/marks"
 import { quote } from "@/data/message-box"
-import { answersOf, isOwn, showAnswer } from "@/data/messages"
+import { answersOf, isOwn } from "@/data/messages"
 import { stop } from "@/data/sending"
 import { copyText, perform, replyMarks, workspace } from "@/data/shore"
 import { pressedInBox as boxAction, pressedOnMessage, type KeyInput, type MessageAction } from "@/data/shortcuts"
 import type { MarkKind, Message } from "@/data/types"
 import { asks } from "./asks"
 import { selectLatest } from "./selection"
+import { showAndTell } from "./show-answer"
 
-const inThread = () => workspace.getSnapshot().messages
+const STEPS = "[data-slot=trace-collapsible-trigger]"
+
+function latest(which: (message: Message) => boolean) {
+  workspace.closeSegment()
+  return workspace.getSnapshot().messages.findLast(which)
+}
 
 function editLast() {
-  const own = inThread().findLast(isOwn)
-  if (own !== undefined) editMessage(own.msg_id)
+  const own = latest(isOwn)
+  if (own !== undefined) startEditing(own.msg_id)
 }
 
 function stepAnswer(message: Message | undefined, step: 1 | -1) {
   if (message === undefined) return
   const { position, count } = answersOf(message)
   const next = position + step
-  if (next >= 1 && next <= count) perform(() => showAnswer(message, next))
+  if (next >= 1 && next <= count) perform(() => showAndTell(message, next))
 }
 
 export function pressedInBox(event: KeyInput, empty: boolean, replying: boolean) {
@@ -35,8 +41,8 @@ export function pressedInBox(event: KeyInput, empty: boolean, replying: boolean)
   if (action === undefined || !empty) return false
   if (action === "edit-last") editLast()
   else if (!replying) {
-    const latest = inThread().findLast(({ role }) => role === "assistant")
-    stepAnswer(latest, action === "next-response" ? 1 : -1)
+    const reply = latest(({ role }) => role === "assistant")
+    stepAnswer(reply, action === "next-response" ? 1 : -1)
   }
   return true
 }
@@ -58,7 +64,7 @@ function act(action: MessageAction, message: Message, { readOnly, busy }: { read
     case "quote-message":
       return readOnly ? undefined : quote(message.content)
     case "edit-message":
-      return changeable ? editMessage(message.msg_id) : undefined
+      return changeable ? startEditing(message.msg_id) : undefined
     case "delete-message":
       return changeable ? asks.remove.openWithPayload(message) : undefined
     case "like-message":
@@ -83,6 +89,6 @@ export function pressedOnRow(
   const action = pressedOnMessage(event)
   if (action === undefined || action === "previous-message" || action === "next-message") return
   event.preventDefault()
-  if (action === "message-steps") event.currentTarget.querySelector<HTMLElement>("button[aria-expanded]")?.click()
+  if (action === "message-steps") event.currentTarget.querySelector<HTMLElement>(STEPS)?.click()
   else act(action, message, state)
 }

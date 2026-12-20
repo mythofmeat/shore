@@ -6,7 +6,7 @@ import { Attachment, AttachmentContent, AttachmentMedia, AttachmentTitle } from 
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
 import { Message, MessageContent, MessageFooter } from "@/components/ui/message"
 import { attachedFiles, attachedPictures } from "@/data/pictures"
-import { editMessage, useEditing } from "@/data/editing"
+import { startEditing, stopEditing, useIsEditing } from "@/data/editing"
 import { usePreferences } from "@/data/preferences"
 import { answerAgain } from "@/data/sending"
 import type { Message as MessageData } from "@/data/types"
@@ -28,9 +28,9 @@ export function OwnMessage({
   busy: boolean
   readOnly: boolean
 }) {
-  const editing = useEditing((state) => state.message === message.msg_id)
+  const editing = useIsEditing(message.msg_id)
   const { showPictures, showTimes } = usePreferences()
-  if (editing) return <EditMessage message={message} close={() => editMessage(undefined)} />
+  if (editing) return <EditMessage message={message} close={() => stopEditing(message.msg_id)} />
 
   return (
     <Message align="end">
@@ -66,7 +66,7 @@ export function OwnMessage({
                   <ReplyIcon />
                 </IconButton>
               ) : null}
-              <IconButton label="Edit" onClick={() => editMessage(message.msg_id)}>
+              <IconButton label="Edit" onClick={() => startEditing(message.msg_id)}>
                 <PencilIcon />
               </IconButton>
               <IconButton label="Delete…" onClick={() => asks.remove.openWithPayload(message)}>

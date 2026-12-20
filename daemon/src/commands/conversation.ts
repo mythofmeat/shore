@@ -146,7 +146,7 @@ function historyPagePayload(
     .filter((msg) => matchesRole(msg, role))
     .map((msg) => structuredClone(msg));
 
-  if (history.segment === undefined) embedMessagesImageData(page);
+  embedMessagesImageData(page);
   shoreLog.debug(
     `shore: history page for ${character} (durable; ` +
       `segments=${String(history.metrics.segments_read)}, rows=${String(history.metrics.rows_read)}, ` +

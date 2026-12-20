@@ -14,7 +14,7 @@ import { useCharacter, useLive } from "@/data/live"
 import { workspace } from "@/data/shore"
 import { useWantedMarks } from "@/data/marks"
 import { speakerOf } from "@/data/messages"
-import { useReplying, useTranscript } from "@/data/transcript"
+import { lastTurnIndex, useReplying, useTranscript } from "@/data/transcript"
 import { useDates } from "@/hooks/use-dates"
 import { PartEnd, PartStart } from "./earlier"
 import { useFind, usePointedOut } from "./find"
@@ -63,6 +63,7 @@ export function Transcript({ readOnly }: { readOnly: boolean }) {
   const busy = useReplying()
   const shown = useLatest(messages)
   const first = messages.length - shown.length
+  const latest = shown[lastTurnIndex(shown)]
   const found = usePointedOut((state) => state.message)
   useFind(messages, shown.length)
   useWantedMarks(messages)
@@ -97,7 +98,7 @@ export function Transcript({ readOnly }: { readOnly: boolean }) {
                 >
                   <MessageRow
                     message={message}
-                    latest={!past && replies.length === 0 && index === shown.length - 1}
+                    latest={!past && replies.length === 0 && (message === latest || index === shown.length - 1)}
                     busy={busy}
                     readOnly={readOnly || past}
                   />

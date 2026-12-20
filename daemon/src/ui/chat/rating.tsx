@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useState, type ComponentProps } from "react"
 import { ThumbsDownIcon, ThumbsUpIcon } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { Button } from "@/components/ui/button"
@@ -57,10 +57,39 @@ function Tags({
   )
 }
 
-function Reasons({ rated, mark }: { rated: Rated; mark: MarkView }) {
-  const [tags, setTags] = useState(mark.tags)
-  const [reason, setReason] = useState(mark.reason ?? "")
-  const save = useAction(() => giveReasons(rated, mark.phrase, { kind: mark.kind, tags, reason }))
+interface Typed {
+  tags: string[]
+  reason: string
+}
+
+function useTyped() {
+  const [typed, type] = useState<Typed>()
+  const leave: ComponentProps<typeof Popover>["onOpenChange"] = (_, change) => {
+    if (typed !== undefined && change.reason !== "escape-key") {
+      change.cancel()
+      return
+    }
+    type(undefined)
+    stopExplaining()
+  }
+  return { typed, type, leave }
+}
+
+function Reasons({
+  rated,
+  mark,
+  typed = { tags: mark.tags, reason: mark.reason ?? "" },
+  type,
+}: {
+  rated: Rated
+  mark: MarkView
+  typed: Typed | undefined
+  type: (typed: Typed | undefined) => void
+}) {
+  const save = useAction(async () => {
+    await giveReasons(rated, mark.phrase, { kind: mark.kind, ...typed })
+    type(undefined)
+  })
   const remove = useAction(() => unrate(rated, mark.phrase))
   const busy = save.isPending || remove.isPending
   const title = mark.kind === "like" ? "What was good about it?" : "What was wrong with it?"
@@ -76,14 +105,14 @@ function Reasons({ rated, mark }: { rated: Rated; mark: MarkView }) {
       >
         <Field className="gap-2">
           <FieldLabel htmlFor="rating-reason">{title}</FieldLabel>
-          <Tags kind={mark.kind} held={mark.tags} chosen={tags} choose={setTags} />
+          <Tags kind={mark.kind} held={mark.tags} chosen={typed.tags} choose={(tags) => type({ ...typed, tags })} />
           <Textarea
             id="rating-reason"
             autoFocus
             className="min-h-16"
             placeholder="In your own words (optional)"
-            value={reason}
-            onChange={(event) => setReason(event.target.value)}
+            value={typed.reason}
+            onChange={(event) => type({ ...typed, reason: event.target.value })}
             onKeyDown={(event) => {
               if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey)) return
               event.preventDefault()
@@ -107,18 +136,19 @@ function Reasons({ rated, mark }: { rated: Rated; mark: MarkView }) {
 function Thumb({ kind, rated, attempt }: { kind: MarkKind; rated: Rated; attempt: AttemptMarks | undefined }) {
   const explaining = useExplaining(rated)
   const press = useAction(() => rate(rated, kind))
+  const { typed, type, leave } = useTyped()
   const mark = wholeMark(attempt)
   const on = mark?.kind === kind
   const Icon = thumbs[kind]
   return (
     <Popover
       open={on && explaining?.phrase === null}
-      onOpenChange={(open) => (open ? press.mutate() : stopExplaining())}
+      onOpenChange={(open, change) => (open ? press.mutate() : leave(open, change))}
     >
       <PopoverTrigger render={<IconButton label={names[kind]} aria-pressed={on} disabled={press.isPending} />}>
         <Icon className={on ? "fill-current" : undefined} />
       </PopoverTrigger>
-      {on ? <Reasons rated={rated} mark={mark} /> : null}
+      {on ? <Reasons rated={rated} mark={mark} typed={typed} type={type} /> : null}
     </Popover>
   )
 }
@@ -136,10 +166,11 @@ function PhraseMark({ rated, mark }: { rated: Rated; mark: MarkView }) {
   const explaining = useExplaining(rated)
   const Icon = thumbs[mark.kind]
   const why = reasonsOf(mark)
+  const { typed, type, leave } = useTyped()
   return (
     <Popover
       open={explaining?.phrase === mark.phrase}
-      onOpenChange={(open) => (open ? explain(rated, mark.phrase) : stopExplaining())}
+      onOpenChange={(open, change) => (open ? explain(rated, mark.phrase) : leave(open, change))}
     >
       <PopoverTrigger
         render={<Button variant="ghost" size="sm" className="-ml-2.5 max-w-full font-normal text-muted-foreground" />}
@@ -149,7 +180,7 @@ function PhraseMark({ rated, mark }: { rated: Rated; mark: MarkView }) {
           “{mark.phrase}”{why === "" ? "" : `: ${why}`}
         </span>
       </PopoverTrigger>
-      <Reasons rated={rated} mark={mark} />
+      <Reasons rated={rated} mark={mark} typed={typed} type={type} />
     </Popover>
   )
 }

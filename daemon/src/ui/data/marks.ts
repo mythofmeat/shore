@@ -1,12 +1,11 @@
 import { useEffect, useSyncExternalStore } from "react"
 import { shownAttempt, wholeMark, type Editing } from "../../browser/chat/reply_marks.ts"
+import { plainOf } from "../../util/phrase.ts"
 import { useLive } from "./live"
-import { useOperation } from "./operations"
 import { replyMarks, workspace } from "./shore"
 import type { AttemptMarks, MarkKind, Message } from "./types"
 
-export { plainOf } from "../../util/phrase.ts"
-export { wholeMark }
+export { plainOf, wholeMark }
 
 export interface Rated {
   message: Message
@@ -67,8 +66,12 @@ export async function rate(rated: Rated, kind: MarkKind) {
 }
 
 export async function ratePhrase(message: Message, kind: MarkKind, phrase: string) {
-  const position = shownPosition(message, attemptOf(message, undefined))
-  const marked = await replyMarks.mark(scope(), message, position, { kind, phrase })
+  const attempt = attemptOf(message, undefined)
+  const position = shownPosition(message, attempt)
+  const same = (held: string | null) => held !== null && plainOf(held).text === plainOf(phrase).text
+  const marked =
+    attempt?.marks.find((mark) => mark.kind === kind && same(mark.phrase)) ??
+    (await replyMarks.mark(scope(), message, position, { kind, phrase }))
   explain({ message, position, place: "row" }, marked.phrase)
 }
 
@@ -82,6 +85,6 @@ export async function unrate({ message, position }: Rated, phrase: string | null
 }
 
 export function useReasons(kind: MarkKind) {
-  const { data } = useOperation("marks", {})
-  return (kind === "like" ? data?.like_tags : data?.dislike_tags) ?? []
+  useSyncExternalStore(replyMarks.subscribe, replyMarks.getSnapshot)
+  return replyMarks.tags(kind)
 }

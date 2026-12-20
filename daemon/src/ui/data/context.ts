@@ -1,7 +1,7 @@
 import { useCompacting, whileCompacting } from "../../browser/chat/compacting.ts"
 import { useLive, useThread } from "./live"
 import { useOperation } from "./operations"
-import { run, workspace } from "./shore"
+import { readAgain, run, workspace } from "./shore"
 import { useReplying } from "./transcript"
 import type { ThreadContextUse } from "./types"
 import { many } from "./words"
@@ -32,11 +32,8 @@ export async function sumUp(focus: string, keep: number | undefined) {
       ...(keep === undefined ? {} : { keep_turns: keep }),
       ...(focus === "" ? {} : { focus }),
     })
-    const now = workspace.getSnapshot()
     await workspace.refreshThreads()
-    if (thread !== null && now.character === character && now.thread === thread) {
-      await run("switch_thread", { name: thread, resync: true })
-    }
+    await readAgain(character, thread)
     return `Summed up ${many(summed, "turn")}${kept === 0 ? "" : ` and kept the last ${kept} as ${kept === 1 ? "it was" : "they were"}`}.`
   })
 }

@@ -59,6 +59,9 @@ test("a system message is added without asking for a reply, and another take is 
   await asked.getByRole("button", { name: "Add", exact: true }).click()
   await expect(page.getByRole("article").last()).toContainText("The tide is coming in.")
   await expect(replies(page, "wren")).toHaveCount(1)
+  await replies(page, "wren").hover()
+  await replies(page, "wren").getByRole("button", { name: "Answer again" }).click()
+  await expect(replies(page, "wren"), "the reply before it can still be answered again").toContainText("2 of 2")
 
   await createThread(page, "Two")
   const reply = replies(page, "wren")
@@ -88,6 +91,14 @@ test("a message has an address that opens it, even from another thread", async (
   await expect(wanted).toHaveAttribute("data-found", "true")
   await expect(wanted).toBeInViewport()
   await expect(page, "its address is the thread's again").toHaveURL(new RegExp(`${address}$`))
+
+  await threadIn(page, "elsewhere").click()
+  await expect(title(page)).toHaveText("elsewhere")
+  await page.evaluate((to) => history.pushState({}, "", to), `${address}?message=${ref}`)
+  await expect(title(page), "a link from another thread opens it too").toHaveText("main")
+  await expect(wanted).toHaveAttribute("data-found", "true")
+  await expect(page).toHaveURL(new RegExp(`${address}$`))
+  await expect(page.locator("[data-slot=toast]")).toHaveCount(0)
   await check()
 })
 
