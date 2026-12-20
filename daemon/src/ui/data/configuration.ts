@@ -60,17 +60,17 @@ const pathOf = (key: string) =>
     part.startsWith('"') ? (JSON.parse(part) as string) : part,
   )
 
-const sizes = { GiB: 1024 ** 3, MiB: 1024 ** 2, KiB: 1024, GB: 1e9, MB: 1e6, KB: 1e3 }
+const sizes = { GiB: 1024 ** 3, GB: 1e9, MiB: 1024 ** 2, MB: 1e6, KiB: 1024, KB: 1e3 }
 
 export function sizeText(bytes: number) {
-  const unit = Object.entries(sizes).find(([, size]) => bytes > 0 && bytes % size === 0)
+  const unit = Object.entries(sizes).find(([, size]) => bytes !== 0 && bytes % size === 0)
   return unit === undefined ? String(bytes) : `${bytes / unit[1]} ${unit[0]}`
 }
 
 export function bytesIn(text: string) {
   const [, amount, unit = ""] = /^([\d.]+)\s*([kmg]i?b)$/i.exec(text.trim()) ?? []
   const size = Object.entries(sizes).find(([name]) => name.toLowerCase() === unit.toLowerCase())?.[1]
-  return amount === undefined || size === undefined ? text : String(Math.round(Number(amount) * size))
+  return size === undefined ? text : String(Math.round(Number(amount) * size))
 }
 
 function asText(value: unknown, entry: ConfigSchemaEntry) {
@@ -127,7 +127,7 @@ function groupOf(path: string[]): Omit<ConfigGroup, "settings"> & { depth: numbe
     return { id: `${first}.${second}`, kind: "provider", name: providerName(second), about: "", depth: 2 }
   }
   if (first === "chat" && path.length > 2) {
-    const about = providerName(second.split(":", 1)[0] ?? "")
+    const about = providerName(second.split(":")[0] ?? "")
     return { id: `${first}.${second}`, kind: "model", name: shortModel(second), about, depth: 2 }
   }
   const words = shoreGroups[first] ?? { name: sentence(first.replaceAll("_", " ")), about: "" }
