@@ -277,8 +277,12 @@ describe("the configuration page", () => {
     page.answer(() => {
       throw new Error("No answer.")
     })
-    const { result } = await page.hook(() => [useConfigKeys(true), useOwnConfiguration(), useConfigPreview().error])
-    expect(result.current).toEqual([undefined, undefined, expect.objectContaining({ message: "No answer." })])
+    const { result } = await page.hook(() => [
+      useConfigKeys(true),
+      useOwnConfiguration(),
+      useConfigPreview().error?.message,
+    ])
+    expect(result.current).toEqual([undefined, undefined, "No answer."])
     expect(page.error()).toBe("")
   })
 

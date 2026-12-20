@@ -1,59 +1,8 @@
 import { describe, expect, test } from "bun:test"
+import { budget, claudeLimits, googleLimits, limit, pace } from "./made-up-usage.ts"
 import { useShore } from "./shore.ts"
 
 const page = useShore()
-
-const DAY = "2026-12-10T00:00:00Z"
-
-const level = {
-  status: "ok",
-  action: "warn",
-  effective_action: "warn",
-  warning_thresholds: [],
-  crossed_warn_at: [],
-  over_limit: false,
-}
-
-const pace = (percent_used: number, more = {}) => ({
-  ...level,
-  period: "day",
-  window_start: DAY,
-  window_end: DAY,
-  allowance: 1,
-  base_allowance: 1,
-  rollover: 0,
-  debt_adjustment: 0,
-  current_cost: 1,
-  remaining: 1,
-  percent_used,
-  periods_remaining: 1,
-  ...more,
-})
-
-const budget = (name: string, percent_used: number, more = {}) => ({
-  ...level,
-  name,
-  period: "day",
-  period_start: DAY,
-  period_end: DAY,
-  reset_at: DAY,
-  timezone: "UTC",
-  current_cost: 1,
-  cost_limit: 2,
-  percent_used,
-  compaction_allowed_over_budget: true,
-  filters: { character: null, provider: null, api_key: null, model: null, call_type: null, usage_kind: [] },
-  ...more,
-})
-
-const limit = (window: string, percent_used: number, more = {}) => ({
-  ...level,
-  window,
-  percent_used,
-  resets_at: DAY,
-  limit_at: 0.9,
-  ...more,
-})
 
 const report = (budgets: object[], more = {}) => ({
   mode: "budget",
@@ -61,10 +10,6 @@ const report = (budgets: object[], more = {}) => ({
   budgets,
   call_attempts: { pending: 0, unresolved: 0, estimated_cost_at_risk: 0 },
   ...more,
-})
-
-const claude = (...windows: object[]) => ({
-  claude_plan_limits: { updated_at: DAY, subscription_type: "max", windows, accounts: [] },
 })
 
 const shown = async (showUsage: "off" | "always" | "warn", wanted = "auto") => {
@@ -125,15 +70,16 @@ describe("limits", () => {
 
   test("a plan's own limits take the place of budgets", async () => {
     const near = limit("seven_day", 0.85, { crossed_warn_at: [0.8] })
-    page.answer({ usage: report([budget("Daily", 0.5)], claude(limit("five_hour", 0.42), near)) })
+    page.answer({
+      usage: report([budget("Daily", 0.5)], { claude_plan_limits: claudeLimits(limit("five_hour", 0.42), near) }),
+    })
     expect((await shown("always")).current).toEqual([
       { name: "Claude 5-hour limit", short: "5h", percent: 42, near: false },
       { name: "Claude weekly limit", short: "7d", percent: 85, near: true },
     ])
     expect((await shown("warn")).current).toMatchObject([{ short: "7d" }])
 
-    const groups = [{ name: "Gemini", windows: [limit("five_hour", 0.1)] }]
-    page.answer({ usage: report([], { agy_plan_limits: { updated_at: DAY, groups } }) })
+    page.answer({ usage: report([], { agy_plan_limits: googleLimits("Gemini", limit("five_hour", 0.1)) }) })
     page.client.clear()
     expect((await shown("always")).current).toEqual([
       { name: "agy Gemini 5-hour limit", short: "5h", percent: 10, near: false },
