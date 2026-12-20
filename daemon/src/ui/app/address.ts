@@ -2,10 +2,13 @@ import { useEffect } from "react"
 import { useMatchRoute, useNavigate, useParams } from "@tanstack/react-router"
 import { useLive, useReady } from "@/data/live"
 import { perform, workspace } from "@/data/shore"
-import { latestCharacter } from "@/data/threads"
+import { latestCharacter, noteVisit } from "@/data/threads"
 
 async function open(character: string, thread?: string) {
-  if (thread !== undefined) return workspace.openThreadIn(character, thread)
+  if (thread !== undefined) {
+    noteVisit(character, thread)
+    return workspace.openThreadIn(character, thread)
+  }
   const { opening, character: current } = workspace.getSnapshot()
   if (character !== (opening?.character ?? current)) await workspace.openCharacter(character)
 }

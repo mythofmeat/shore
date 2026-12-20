@@ -2,7 +2,7 @@ import { useEffect } from "react"
 import { Outlet, useMatchRoute } from "@tanstack/react-router"
 import { Loading } from "@/components/loading"
 import { rowList } from "@/components/rows"
-import { Sidebar, SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
+import { Sidebar, SidebarInset, SidebarProvider, useSidebar } from "@/components/ui/sidebar"
 import { toast, Toaster } from "@/components/ui/toast"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { ChatDialogs } from "@/chat/dialogs"
@@ -19,7 +19,9 @@ import { ThreadSidebar } from "@/sidebar/sidebar"
 import { ThreadDialogs } from "@/threads/dialogs"
 import { useAddress } from "./address"
 import { Banners } from "./banners"
+import { useCommands } from "./commands"
 import { useShortcuts } from "./keys"
+import { SidebarEdge, useSidebarStyle } from "./sidebar-edge"
 import { SignIn } from "./sign-in"
 import { useTheme } from "./theme"
 
@@ -34,21 +36,23 @@ function useErrors() {
 
 function Frame() {
   const inSettings = useMatchRoute()({ to: "/settings", fuzzy: true }) !== false
+  const { open, isMobile } = useSidebar()
   useAddress()
-  useShortcuts()
+  const commands = useCommands(useShortcuts())
 
   return (
     <>
       <Sidebar className="border-none">
-        <div className="flex min-h-0 flex-1 flex-col" {...rowList}>
+        <div className="flex min-h-0 flex-1 flex-col" inert={!open && !isMobile} {...rowList}>
           {inSettings ? <SettingsSidebar /> : <ThreadSidebar />}
         </div>
+        {open ? <SidebarEdge /> : null}
       </Sidebar>
       <SidebarInset className="min-w-0 overflow-hidden">
         <Banners />
         <Outlet />
       </SidebarInset>
-      <Search />
+      <Search {...commands} />
       <ThreadDialogs />
       <ProjectDialogs />
       <ReminderDialogs />
@@ -65,6 +69,7 @@ function App() {
     started: status === "ready" || characters.length > 0,
   }))
   const sidebarOpen = usePreferences((preferences) => preferences.sidebarOpen)
+  const sidebarStyle = useSidebarStyle()
   if (signedOut) return <SignIn />
   if (!started) {
     return (
@@ -77,6 +82,7 @@ function App() {
   return (
     <SidebarProvider
       className="h-dvh min-h-0"
+      style={sidebarStyle}
       open={sidebarOpen}
       onOpenChange={(open) => setPreference("sidebarOpen", open)}
     >

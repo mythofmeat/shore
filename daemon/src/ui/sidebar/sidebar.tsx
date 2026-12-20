@@ -99,7 +99,14 @@ function TopButtons() {
   const { setOpenMobile } = useSidebar()
   return (
     <div className="flex items-center text-muted-foreground">
-      <IconButton label="Search" shortcut="palette" onClick={() => openMenu("search")}>
+      <IconButton
+        label="Search"
+        shortcut="palette"
+        onClick={() => {
+          setOpenMobile(false)
+          openMenu("search")
+        }}
+      >
         <SearchIcon />
       </IconButton>
       <Hint label="New thread" shortcut="new-thread">

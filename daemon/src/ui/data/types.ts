@@ -16,6 +16,7 @@ export type {
   MarkView,
   MessageCopy,
   ModelListing,
+  ProviderModelListing,
   ModelSettingSchemaEntry,
   ModelSettingsDetail,
   ModelSummary,

@@ -133,6 +133,9 @@ function groupOf(path: string[]): Omit<ConfigGroup, "settings"> & { depth: numbe
   return { id: first, kind: "shore", ...words, depth: 1 }
 }
 
+const shownAt = ({ key, settable }: ConfigSchemaEntry) =>
+  settable && !key.includes("<") && pathOf(key)[0] !== IN_THE_FILE_ONLY
+
 export function configGroups(
   entries: ConfigSchemaEntry[],
   sources: ConfigSources,
@@ -140,9 +143,8 @@ export function configGroups(
   usual: unknown,
 ): ConfigGroup[] {
   const groups = new Map<string, ConfigGroup>()
-  for (const entry of entries) {
+  for (const entry of entries.filter(shownAt)) {
     const path = pathOf(entry.key)
-    if (!entry.settable || entry.key.includes("<") || path[0] === IN_THE_FILE_ONLY) continue
     const { depth, ...group } = groupOf(path)
     const known = groups.get(group.id) ?? { ...group, settings: [] }
     known.settings.push(settingOf(entry, path, depth, now, usual, sources))
@@ -180,6 +182,11 @@ export function useConfiguration() {
     groups: configGroups(schema.data.schema, schema.data.sources, view.data.config, view.data.defaults),
     error,
   }
+}
+
+export function useConfigKeys(enabled: boolean) {
+  const { data } = useOperation("config_schema", {}, { enabled, saysItself: true })
+  return data?.schema.filter(shownAt).map(({ key }) => key)
 }
 
 export const useConfigCheck = () => useOperation("config_check", {}).data

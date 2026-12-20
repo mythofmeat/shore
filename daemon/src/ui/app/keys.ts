@@ -145,4 +145,6 @@ export function useShortcuts() {
   useEffect(() => {
     if (!inChat && !isMobile) focusOn("[data-page]")
   }, [inChat, isMobile, pathname])
+
+  return act
 }

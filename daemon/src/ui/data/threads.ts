@@ -13,6 +13,7 @@ export {
   projectGroups,
   readOnlyThread,
   recency,
+  runningIn,
   threadLabel,
   threadsByCharacter,
   threadsInProject,
@@ -25,6 +26,7 @@ export {
   type ProjectGroup,
 } from "../../browser/sidebar/order.ts"
 export { characterPicks, pinnedAmong, sidebarCharacters } from "../../browser/sidebar/characters.ts"
+export { noteVisit, previousVisit, recentThreads, switcherThreads } from "../../browser/app/recent.ts"
 export { rowTime } from "../../browser/sidebar/row_time.ts"
 export { namedThread, threadIdFromText } from "../../util/thread_names.ts"
 

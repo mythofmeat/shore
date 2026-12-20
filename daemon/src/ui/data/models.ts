@@ -3,8 +3,8 @@ import { useModelSettings } from "./model-settings"
 import { useAction, useOperation } from "./operations"
 import { useNewThreadChoices } from "./sending"
 import { run, workspace } from "./shore"
-import type { ModelListing, ModelSummary } from "./types"
-import { sentence } from "./words"
+import type { ModelListing, ModelSummary, ProviderModelListing } from "./types"
+import { listed as wordsFor, sentence } from "./words"
 
 const EFFORT = "reasoning_effort"
 
@@ -28,6 +28,24 @@ export function modelGroups({ models: listed }: ModelListing, only?: string) {
   return [{ name: "Favourites", models: every.filter(({ favorite }) => favorite) }, ...providers].filter(
     (group) => group.models.length > 0,
   )
+}
+
+export function modelAbilities({ static: configured, discovered, hidden }: ProviderModelListing, id: string) {
+  const found = [...discovered, ...hidden].find((model) => model.model_id === id)
+  const own = configured.find((model) => model.model_id === id)
+  const abilities = [
+    { does: "use tools", able: found?.supports_tools },
+    { does: "see pictures", able: found?.supports_images },
+    { does: "think before answering", able: found?.supports_reasoning },
+    { does: "reuse a prompt cache", able: found?.supports_prompt_cache },
+  ]
+  const those = (wanted: boolean) =>
+    sentence(wordsFor(abilities.filter(({ able }) => able === wanted).map(({ does }) => does)))
+  return {
+    longest: own?.max_output_tokens ?? found?.max_output_tokens ?? null,
+    can: those(true),
+    cannot: those(false),
+  }
 }
 
 export const useModels = (hidden = false) => useOperation("list_models", { include_hidden: hidden }).data

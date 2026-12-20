@@ -1,6 +1,18 @@
-import type { ReactNode } from "react"
+import { useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
-import { Mark } from "@/components/mark"
+import {
+  ActivityIcon,
+  ArchiveIcon,
+  EyeOffIcon,
+  FolderIcon,
+  MessageSquareIcon,
+  SettingsIcon,
+  SlidersHorizontalIcon,
+  SquarePenIcon,
+  UserIcon,
+} from "lucide-react"
+import type { Command as Doable } from "@/components/commands"
+import { Mark, type Marked } from "@/components/mark"
 import {
   Command,
   CommandDialog,
@@ -11,164 +23,225 @@ import {
   CommandList,
   CommandShortcut,
 } from "@/components/ui/command"
+import { Kbd } from "@/components/ui/kbd"
+import { useConfigKeys } from "@/data/configuration"
 import { useLive } from "@/data/live"
 import { useMenu } from "@/data/open"
-import { setPreference } from "@/data/preferences"
+import { found } from "@/data/search"
 import { settingsPageIds, settingsPages } from "@/data/settings-pages"
-import { liveProjects, recency, threadLabel, threadsByCharacter } from "@/data/threads"
+import { useKeys } from "@/data/shortcuts"
+import {
+  previousVisit,
+  readOnlyThread,
+  recency,
+  recentThreads,
+  runningIn,
+  switcherThreads,
+  threadLabel,
+  threadsByCharacter,
+} from "@/data/threads"
+import type { ThreadView } from "@/data/types"
 import { useDates } from "@/hooks/use-dates"
 
-const SHOWN = 60
+const RECENT = 6
+const MOST = 60
 
-const pages = [
-  { to: "/c/$character/projects", name: "Projects" },
-  { to: "/c/$character/activity", name: "Activity", keywords: ["reminders", "wakes", "quiet"] },
-  { to: "/c/$character/archived", name: "Archived" },
-  { to: "/c/$character/hidden", name: "Hidden" },
-] as const
-
-const themes = [
-  { theme: "default", name: "Dark theme" },
-  { theme: "light", name: "Light theme" },
-  { theme: "fog", name: "Fog theme" },
-] as const
-
-function Item({
-  id,
-  keywords = [],
-  aside,
-  choose,
-  children,
-}: {
-  id: string
-  keywords?: readonly string[]
-  aside?: ReactNode
-  choose: () => void
-  children: ReactNode
-}) {
-  return (
-    <CommandItem value={id} keywords={[...keywords]} onSelect={choose}>
-      {children}
-      {aside ? <CommandShortcut className="shrink-0 tracking-normal">{aside}</CommandShortcut> : null}
-    </CommandItem>
-  )
+export interface Doings {
+  thread: string | undefined
+  about: Doable[]
+  moves: Doable[]
+  searched: Doable[]
 }
 
-function Found({ close }: { close: () => void }) {
+interface Entry extends Doable {
+  aside?: string
+  mark?: Marked | undefined
+  yields?: boolean
+}
+
+const possible = ({ disabled }: Doable) => disabled !== true
+
+function noteOf(thread: ThreadView, open: boolean) {
+  if (open) return "open now"
+  if (readOnlyThread(thread)) return "archived"
+  if (thread.quiet === true) return "quiet wake"
+  return thread.hidden === undefined ? undefined : "hidden"
+}
+
+function useThreadEntries(open: string | undefined) {
   const navigate = useNavigate()
   const { shortDay } = useDates()
-  const live = useLive(({ characters, character, threads, allThreads, projects }) => ({
+  const live = useLive(({ characters, character, threads, allThreads, running }) => ({
     characters,
     character,
     threads,
     allThreads,
-    projects,
+    running,
   }))
-  const character = live.character ?? ""
-  const threads = threadsByCharacter(live)
-    .flatMap((each) => each.threads.map((thread) => ({ character: each.character, thread })))
-    .filter(({ thread }) => thread.archived === undefined)
-    .toSorted((a, b) => recency(b.thread).localeCompare(recency(a.thread)))
-    .slice(0, SHOWN)
+  const everyone = threadsByCharacter(live)
+  const here = { character: live.character, thread: open ?? null }
+  const previous = previousVisit(here.character, here.thread)
+  const others = switcherThreads(everyone, here, previous)
+  const recent = recentThreads(others, previous, RECENT)
+  const listed = new Set(others.map(({ thread }) => thread))
 
-  const go = (move: () => unknown) => () => {
-    close()
-    move()
+  const entryOf = ({ character, thread }: (typeof others)[number]): Entry => {
+    const note = noteOf(thread, character === here.character && thread.id === open)
+    return {
+      id: `thread ${character}/${thread.id}`,
+      name: threadLabel(thread),
+      words: `${character} ${thread.id} thread`,
+      yields: true,
+      icon: MessageSquareIcon,
+      aside: `${character}, ${note ?? shortDay(recency(thread))}`,
+      mark: runningIn(live.running, character).has(thread.id)
+        ? "working"
+        : (thread.unread ?? 0) > 0
+          ? "unread"
+          : undefined,
+      run: () => navigate({ to: "/c/$character/t/$thread", params: { character, thread: thread.id } }),
+    }
   }
 
+  const rest = everyone.flatMap(({ character, threads }) =>
+    threads.filter((thread) => !listed.has(thread)).map((thread) => ({ character, thread })),
+  )
+  return { recent: recent.map(entryOf), every: [...others, ...rest].map(entryOf) }
+}
+
+function usePlaces() {
+  const navigate = useNavigate()
+  const { character, characters, projects } = useLive((live) => ({
+    character: live.character ?? "",
+    characters: live.characters,
+    projects: live.projects,
+  }))
+  const to = (place: "new" | "projects" | "activity" | "archived" | "hidden") => () =>
+    navigate({ to: `/c/$character/${place}`, params: { character } })
+
+  const pages: Entry[] = [
+    {
+      id: "new-thread",
+      name: "New thread",
+      words: "start chat",
+      icon: SquarePenIcon,
+      keys: "new-thread",
+      run: to("new"),
+    },
+    { id: "projects", name: "Projects", words: "folders", icon: FolderIcon, run: to("projects") },
+    { id: "activity", name: "Activity", words: "reminders wakes quiet", icon: ActivityIcon, run: to("activity") },
+    { id: "archived", name: "Archived", words: "threads projects", icon: ArchiveIcon, run: to("archived") },
+    { id: "hidden", name: "Hidden", words: "threads", icon: EyeOffIcon, run: to("hidden") },
+  ]
+  const people: Entry[] = characters.map(({ name }) => ({
+    id: `character ${name}`,
+    name,
+    words: "character",
+    icon: UserIcon,
+    aside: "Character",
+    run: () => navigate({ to: "/c/$character", params: { character: name } }),
+  }))
+  const shownProjects: Entry[] = projects.map(({ id, name, folder, archived }) => ({
+    id: `project ${id}`,
+    name,
+    words: `project ${folder ?? ""}`,
+    icon: FolderIcon,
+    aside: archived === undefined ? "Project" : "Archived project",
+    run: () => navigate({ to: "/c/$character/projects/$project", params: { character, project: id } }),
+  }))
+  const settings: Entry[] = settingsPageIds.map((page) => ({
+    id: `settings ${page}`,
+    name: settingsPages[page].name,
+    words: ["settings", ...settingsPages[page].keywords].join(" "),
+    icon: SettingsIcon,
+    aside: "Settings",
+    run: () => navigate({ to: "/settings/$page", params: { page } }),
+  }))
+  return { pages: character === "" ? [] : pages, people, projects: shownProjects, settings }
+}
+
+function useConfigEntries(searching: boolean): Entry[] | undefined {
+  const navigate = useNavigate()
+  return useConfigKeys(searching)?.map((key) => ({
+    id: `config ${key}`,
+    name: key,
+    icon: SlidersHorizontalIcon,
+    aside: "Configuration",
+    run: () => navigate({ to: "/settings/$page", params: { page: "configuration" }, search: { find: key } }),
+  }))
+}
+
+function Item({ entry, close }: { entry: Entry; close: () => void }) {
+  const { id, name, icon: Icon, keys, aside, mark, run } = entry
+  const chord = useKeys(keys)
+  const choose = () => {
+    close()
+    void run()
+  }
   return (
-    <Command loop>
-      <CommandInput placeholder="Search threads, projects and settings" />
-      <CommandList className="max-h-96">
-        <CommandEmpty>Nothing matches that.</CommandEmpty>
-        <CommandGroup heading="Threads">
-          {threads.map(({ character: name, thread }) => (
-            <Item
-              key={`${name}/${thread.id}`}
-              id={`thread ${name}/${thread.id}`}
-              keywords={[threadLabel(thread), name]}
-              aside={`${name}, ${shortDay(recency(thread))}`}
-              choose={go(() =>
-                navigate({ to: "/c/$character/t/$thread", params: { character: name, thread: thread.id } }),
-              )}
-            >
-              <span className="truncate">{threadLabel(thread)}</span>
-              <Mark is={(thread.unread ?? 0) > 0 ? "unread" : undefined} />
-            </Item>
-          ))}
-        </CommandGroup>
-        <CommandGroup heading="Projects">
-          {liveProjects(live.projects).map(({ id, name }) => (
-            <Item
-              key={id}
-              id={`project ${id}`}
-              keywords={[name]}
-              choose={go(() => navigate({ to: "/c/$character/projects/$project", params: { character, project: id } }))}
-            >
-              {name}
-            </Item>
-          ))}
-        </CommandGroup>
-        <CommandGroup heading="Go to">
-          <Item id="new thread" choose={go(() => navigate({ to: "/c/$character/new", params: { character } }))}>
-            New thread
-          </Item>
-          {pages.map(({ to, name, ...page }) => (
-            <Item
-              key={to}
-              id={name}
-              {...("keywords" in page ? { keywords: page.keywords } : {})}
-              choose={go(() => navigate({ to, params: { character } }))}
-            >
-              {name}
-            </Item>
-          ))}
-          {live.characters.map(({ name }) => (
-            <Item
-              key={name}
-              id={`character ${name}`}
-              keywords={[name]}
-              aside="Character"
-              choose={go(() => navigate({ to: "/c/$character", params: { character: name } }))}
-            >
-              {name}
-            </Item>
-          ))}
-          {settingsPageIds.map((page) => (
-            <Item
-              key={page}
-              id={`settings ${page}`}
-              keywords={[settingsPages[page].name, ...settingsPages[page].keywords]}
-              aside="Settings"
-              choose={go(() => navigate({ to: "/settings/$page", params: { page } }))}
-            >
-              {settingsPages[page].name}
-            </Item>
-          ))}
-        </CommandGroup>
-        <CommandGroup heading="Look">
-          {themes.map(({ theme, name }) => (
-            <Item key={theme} id={name} choose={go(() => setPreference("theme", theme))}>
-              {name}
-            </Item>
-          ))}
-        </CommandGroup>
+    <CommandItem value={id} onSelect={choose}>
+      <Icon className="text-muted-foreground" />
+      <span className="truncate">{name}</span>
+      <Mark is={mark} />
+      <CommandShortcut className="flex shrink-0 items-center gap-3 tracking-normal">
+        {aside}
+        {chord ? <Kbd className="pointer-coarse:hidden">{chord}</Kbd> : null}
+      </CommandShortcut>
+    </CommandItem>
+  )
+}
+
+function Found({ thread, about, moves, searched, close }: Doings & { close: () => void }) {
+  const [query, setQuery] = useState("")
+  const searching = query.trim() !== ""
+  const threads = useThreadEntries(thread)
+  const { pages, people, projects, settings } = usePlaces()
+  const config = useConfigEntries(searching)
+  const aboutThread = [...about, ...moves].map((each) => ({ ...each, aside: "This thread" }))
+  const everything = [...aboutThread, ...pages, ...people, ...projects, ...settings, ...searched, ...threads.every]
+
+  const results = [...found(everything.filter(possible), query), ...found(config ?? [], query)].slice(0, MOST)
+  const groups = [
+    { heading: "Threads", entries: threads.recent },
+    { heading: "Go to", entries: [...pages, ...people] },
+    { heading: "This thread", entries: about.filter(possible) },
+  ]
+  const items = (entries: Entry[]) => entries.map((entry) => <Item key={entry.id} entry={entry} close={close} />)
+
+  return (
+    <Command loop shouldFilter={false}>
+      <CommandInput placeholder="Search threads, settings, actions" value={query} onValueChange={setQuery} />
+      <CommandList className="max-h-96 max-sm:max-h-64">
+        {searching ? (
+          <>
+            <CommandEmpty>{config === undefined ? "Looking…" : "Nothing matches that."}</CommandEmpty>
+            <CommandGroup aria-label="Found">{items(results)}</CommandGroup>
+          </>
+        ) : (
+          groups
+            .filter(({ entries }) => entries.length > 0)
+            .map(({ heading, entries }) => (
+              <CommandGroup key={heading} heading={heading}>
+                {items(entries)}
+              </CommandGroup>
+            ))
+        )}
       </CommandList>
     </Command>
   )
 }
 
-export function Search() {
+export function Search(doings: Doings) {
   const { open, setOpen } = useMenu("search")
   return (
     <CommandDialog
       open={open}
       onOpenChange={setOpen}
       title="Search"
-      description="Find a thread, a project or a setting"
-      className="sm:max-w-xl"
+      description="Find a thread, a project or a setting, or do something"
+      className="top-24 max-sm:top-4 sm:max-w-xl"
     >
-      <Found close={() => setOpen(false)} />
+      <Found {...doings} close={() => setOpen(false)} />
     </CommandDialog>
   )
 }

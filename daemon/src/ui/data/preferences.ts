@@ -75,6 +75,7 @@ const everywhere = {
 
 const perBrowser = {
   sidebarOpen: flag("shore.sidebar", true),
+  sidebarWidth: text("shore.sidebar-width", ""),
   deviceAddress: text("shore.device-address", ""),
 }
 

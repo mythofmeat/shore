@@ -1,12 +1,12 @@
 import type { ReactNode } from "react"
 import { rowList } from "@/components/rows"
-import { SidebarTrigger } from "@/components/ui/sidebar"
+import { SidebarToggle } from "@/components/sidebar-toggle"
 import { useTitle } from "@/data/title"
 
 export function PageHeader({ children, actions }: { children?: ReactNode; actions?: ReactNode }) {
   return (
     <header className="flex h-12 shrink-0 items-center gap-2 px-3">
-      <SidebarTrigger className="text-muted-foreground" />
+      <SidebarToggle />
       <div className="flex min-w-0 items-center gap-1.5 text-sm">{children}</div>
       <div className="ml-auto flex shrink-0 items-center gap-1">{actions}</div>
     </header>
