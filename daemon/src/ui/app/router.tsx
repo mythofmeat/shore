@@ -10,6 +10,8 @@ import { pageNamed } from "@/data/settings-pages"
 import { ProjectPage } from "@/projects/project-page"
 import { ProjectsPage } from "@/projects/projects-page"
 import { CharacterPage } from "@/settings/characters/character-page"
+import { ModelPage } from "@/settings/models/model-page"
+import { ProviderPage } from "@/settings/providers/provider-page"
 import { SettingsPage } from "@/settings/settings-page"
 import { ArchivedPage } from "@/projects/archived-page"
 import { HiddenPage } from "@/threads/hidden-page"
@@ -21,6 +23,11 @@ const text = (value: unknown) => (typeof value === "string" ? value : undefined)
 const withProject = (search: Record<string, unknown>): { project?: string } => {
   const project = text(search["project"])
   return project === undefined ? {} : { project }
+}
+
+const withProvider = (search: Record<string, unknown>): { provider?: string } => {
+  const provider = text(search["provider"])
+  return provider === undefined ? {} : { provider }
 }
 
 const withQuiet = (search: Record<string, unknown>): { project?: string; quiet?: boolean } => ({
@@ -90,6 +97,7 @@ const settingsPage = createRoute({
   getParentRoute: () => root,
   path: "/settings/$page",
   params: { parse: ({ page }) => ({ page: pageNamed(page) }), stringify: ({ page }) => ({ page }) },
+  validateSearch: withProvider,
   component: SettingsPage,
 })
 
@@ -97,6 +105,18 @@ const characterSettings = createRoute({
   getParentRoute: () => root,
   path: "/settings/characters/$character",
   component: CharacterPage,
+})
+
+const modelSettings = createRoute({
+  getParentRoute: () => root,
+  path: "/settings/models/$model",
+  component: ModelPage,
+})
+
+const providerSettings = createRoute({
+  getParentRoute: () => root,
+  path: "/settings/providers/$provider",
+  component: ProviderPage,
 })
 
 export const router = createRouter({
@@ -108,6 +128,8 @@ export const router = createRouter({
     settings,
     settingsPage,
     characterSettings,
+    modelSettings,
+    providerSettings,
   ]),
 })
 

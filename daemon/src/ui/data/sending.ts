@@ -11,6 +11,7 @@ import { usePreferences } from "./preferences"
 import { connection, perform, report, requests, run, workspace } from "./shore"
 import { threadIdFromText } from "./threads"
 import type { ImageUpload } from "./types"
+import { messageOf } from "./words"
 
 const MOVED = "Another thread opened before your message was sent."
 
@@ -101,7 +102,7 @@ export async function sendMessage(character: string, thread: string, content: Dr
   } catch (error) {
     if (accepted) return
     if (error instanceof InterruptedRequestError) handOverSending(rid)
-    else await giveBack(error instanceof Error ? error.message : String(error))
+    else await giveBack(messageOf(error))
   }
 }
 

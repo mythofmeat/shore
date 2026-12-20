@@ -25,7 +25,7 @@ interface Call { name: string; args: unknown; rid: string; reply: (data: unknown
 
 async function settle(): Promise<void> { await Bun.sleep(1); }
 
-function rig(handlers: Record<string, Handler> = {}, schedule?: (callback: () => void) => void) {
+function rig(handlers: Record<string, Handler> = {}, schedule?: (callback: () => void) => void, callersReport?: boolean) {
   const listeners = new Set<(update: ConnectionUpdate) => void>();
   const calls: Call[] = [];
   let status: ConnectionStatus = "ready";
@@ -67,7 +67,7 @@ function rig(handlers: Record<string, Handler> = {}, schedule?: (callback: () =>
     },
   };
   const listRequests = async (): Promise<WebRequestList> => { lists += 1; return { requests: await daemonList(), max_records: 32, max_result_bytes: 65_536 }; };
-  const workspace = new Workspace(connection as unknown as BrowserConnection, listRequests, schedule);
+  const workspace = new Workspace(connection as unknown as BrowserConnection, listRequests, schedule, callersReport);
   let notified = 0;
   workspace.subscribe(() => { notified += 1; });
   return {
@@ -1050,6 +1050,23 @@ describe("other frames", () => {
     link.frame({ type: "request_finished", rid: compacting, outcome: "completed" });
     expect(link.state().spendingRequestsFinished).toBe(counted + 1);
     expect(link.state().activity.filter((item) => item.type === "request_finished")).toHaveLength(8);
+  });
+
+  test("an error about a request is left to whoever waits for it only when callers report their own", async () => {
+    for (const callersReport of [undefined, true]) {
+      const link = rig({}, undefined, callersReport);
+      const waiting = link.workspace.actions.run("status", {});
+      const asked = required(link.named("status")[0]);
+      link.frame({ type: "error", rid: asked.rid, message: "no status" });
+      expect(link.state().error).toBe(callersReport === true ? "" : "no status");
+      expect(link.state().activity.at(-1)?.type).toBe("error");
+      asked.fail("no status");
+      expect(await waiting.then(() => "", (error: unknown) => (error as Error).message)).toBe("no status");
+      link.frame({ type: "error", rid: asked.rid, message: "too late" });
+      expect(link.state().error).toBe("too late");
+      link.frame({ type: "error", message: "nobody asked" });
+      expect(link.state().error).toBe("nobody asked");
+    }
   });
 
   test("everything else the daemon says is kept as recent activity, the newest hundred, large ones previewed", async () => {

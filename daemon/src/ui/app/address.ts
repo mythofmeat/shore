@@ -4,7 +4,7 @@ import { useLive, useReady } from "@/data/live"
 import { perform, workspace } from "@/data/shore"
 import { latestCharacter } from "@/data/threads"
 
-async function open(character: string, thread: string | undefined) {
+async function open(character: string, thread?: string) {
   if (thread !== undefined) return workspace.openThreadIn(character, thread)
   const { opening, character: current } = workspace.getSnapshot()
   if (character !== (opening?.character ?? current)) await workspace.openCharacter(character)
@@ -27,9 +27,9 @@ export function useAddress() {
     if (!ready || at.opening !== null) return
     if (at.character === null) {
       const latest = latestCharacter(at)
-      if (undecided && latest !== undefined) {
-        void navigate({ to: "/c/$character", params: { character: latest }, replace: true })
-      }
+      if (latest === undefined || character !== undefined) return
+      if (undecided) void navigate({ to: "/c/$character", params: { character: latest }, replace: true })
+      else perform(() => open(latest))
       return
     }
     const here = character === undefined || (character === at.character && (thread ?? at.thread) === at.thread)

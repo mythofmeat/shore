@@ -13,7 +13,7 @@ const SHOWN = 100
 
 function Files({ added, add }: { added: string[]; add: (file: string) => void }) {
   const [query, setQuery] = useState("")
-  const { data, error } = useOperation("workspace_files", {})
+  const { data, error } = useOperation("workspace_files", {}, { saysItself: true })
   const wanted = query.trim().toLowerCase()
   const found = (data?.files ?? []).filter((file) => file.toLowerCase().includes(wanted) && !added.includes(file))
   return (

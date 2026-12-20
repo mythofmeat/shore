@@ -6,11 +6,15 @@ import { settingsInV3, settingsPages, type SettingsPageId } from "@/data/setting
 import { AppearancePage } from "./appearance"
 import { CharactersPage } from "./characters/characters-page"
 import { KeyboardPage } from "./keyboard"
+import { ModelsPage } from "./models/models-page"
+import { ProvidersPage } from "./providers/providers-page"
 
 const pages: Partial<Record<SettingsPageId, ComponentType>> = {
   characters: CharactersPage,
+  models: ModelsPage,
   appearance: AppearancePage,
   keyboard: KeyboardPage,
+  providers: ProvidersPage,
 }
 
 export function SettingsPage() {

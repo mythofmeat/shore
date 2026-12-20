@@ -86,4 +86,7 @@
   html {
     @apply font-sans;
   }
+  [type="search"]::-webkit-search-cancel-button {
+    appearance: none;
+  }
 }

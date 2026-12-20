@@ -20,7 +20,7 @@ export const connection = new BrowserConnection({
   ...placeIn(location.pathname),
 })
 
-export const workspace = new Workspace(connection, listRequests, (draw) => void requestAnimationFrame(draw))
+export const workspace = new Workspace(connection, listRequests, (draw) => void requestAnimationFrame(draw), true)
 
 export const requests = new ConversationRequests(connection)
 

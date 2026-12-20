@@ -1,12 +1,11 @@
 import { useState } from "react"
-import { SearchIcon } from "lucide-react"
+import { Filter } from "@/components/filter"
 import { LinkRow } from "@/components/link-row"
 import { Nothing, Page, Section } from "@/components/page"
 import { RowButton } from "@/components/row-button"
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { useCharacter, useLive } from "@/data/live"
 import { archivedAlone, archivedOf, threadLabel, threadsInProject } from "@/data/threads"
-import { many } from "@/data/words"
+import { many, matching } from "@/data/words"
 import { useDates } from "@/hooks/use-dates"
 import { unarchiveThread } from "@/threads/actions"
 import { ThreadMenu } from "@/threads/menu"
@@ -21,8 +20,7 @@ export function ArchivedPage() {
   const [query, setQuery] = useState("")
   const { projects, threads } = useLive((live) => ({ projects: live.projects, threads: live.threads }))
   const projectName = (id: string | undefined) => projects.find((project) => project.id === id)?.name
-  const wanted = query.trim().toLowerCase()
-  const matches = (...names: (string | undefined)[]) => names.some((name) => name?.toLowerCase().includes(wanted))
+  const matches = matching(query)
 
   const every = archivedOf(threads)
   const away = projects
@@ -30,28 +28,17 @@ export function ArchivedPage() {
     .toSorted((a, b) => (b.archived ?? "").localeCompare(a.archived ?? ""))
   const foundProjects = away.filter(({ name }) => matches(name))
   const foundThreads =
-    wanted === ""
+    query.trim() === ""
       ? archivedAlone(threads, projects)
       : every.filter((thread) => matches(threadLabel(thread), projectName(thread.project)))
 
   return (
     <Page title="Archived" note="Nothing here is lost. Search still finds it, and you can bring it back.">
       {every.length + away.length > ENOUGH_TO_FILTER ? (
-        <InputGroup>
-          <InputGroupAddon>
-            <SearchIcon />
-          </InputGroupAddon>
-          <InputGroupInput
-            type="search"
-            aria-label="Filter what’s archived"
-            placeholder="Filter"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </InputGroup>
+        <Filter label="Filter what’s archived" value={query} change={setQuery} />
       ) : null}
       {foundProjects.length + foundThreads.length === 0 ? (
-        <Nothing>{wanted === "" ? "Nothing is archived." : "Nothing matches that."}</Nothing>
+        <Nothing>{query.trim() === "" ? "Nothing is archived." : "Nothing matches that."}</Nothing>
       ) : null}
       {foundProjects.length === 0 ? null : (
         <Section title="Projects">

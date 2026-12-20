@@ -5,6 +5,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Spinner } from "@/components/ui/spinner"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { effortName, modelGroups, shortModel, useModels, type ModelChoice } from "@/data/models"
+import { providerName } from "@/data/providers"
 
 function Models({ choice: { model, usual, chooseModel }, close }: { choice: ModelChoice; close: () => void }) {
   const listing = useModels()
@@ -25,7 +26,7 @@ function Models({ choice: { model, usual, chooseModel }, close }: { choice: Mode
           </CommandGroup>
         ) : null}
         {(listing ? modelGroups(listing) : []).map(({ name, models }) => (
-          <CommandGroup key={name} heading={name}>
+          <CommandGroup key={name} heading={providerName(name)}>
             {models.map(({ qualified_name: id, name: title }) => (
               <CommandItem
                 key={id}

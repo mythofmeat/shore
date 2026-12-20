@@ -17,7 +17,7 @@ import { CharacterMenu } from "./menu"
 function Prompt({ name }: { name: string }) {
   const id = useId()
   const ready = useReady()
-  const { data, error } = useOperation("character_prompt", { name })
+  const { data, error } = useOperation("character_prompt", { name }, { saysItself: true })
   const unsaved = useUnsavedPrompts((prompts) => prompts[name])
   const save = useAction((content: string) => savePrompt(name, content))
   const saved = data?.character === name ? data : undefined

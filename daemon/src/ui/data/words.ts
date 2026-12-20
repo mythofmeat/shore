@@ -27,3 +27,10 @@ export const lines = (text: string) =>
     .split("\n")
     .map((line) => line.trim())
     .filter((line) => line !== "")
+
+export function matching(query: string) {
+  const wanted = query.trim().toLowerCase()
+  return (...texts: (string | undefined)[]) => texts.some((text) => text?.toLowerCase().includes(wanted))
+}
+
+export const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))

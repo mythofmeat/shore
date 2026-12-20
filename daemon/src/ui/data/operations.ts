@@ -2,6 +2,7 @@ import {
   keepPreviousData,
   MutationCache,
   onlineManager,
+  QueryCache,
   QueryClient,
   useMutation,
   useQuery,
@@ -21,6 +22,11 @@ export const client: QueryClient = new QueryClient({
     queries: { retry: false, refetchOnWindowFocus: false, placeholderData: keepPreviousData },
     mutations: { networkMode: "always" },
   },
+  queryCache: new QueryCache({
+    onError: (error, query) => {
+      if (query.meta?.["saysItself"] !== true && connection.status === "ready") report(error)
+    },
+  }),
   mutationCache: new MutationCache({
     onError: (error, _input, _context, mutation) => {
       if (mutation.meta?.["saysItself"] !== true) report(error)
@@ -29,13 +35,24 @@ export const client: QueryClient = new QueryClient({
   }),
 })
 
+export interface Asking {
+  enabled?: boolean
+  after?: unknown[]
+  saysItself?: boolean
+}
+
 export function useOperation<Name extends OperationName>(
   name: Name,
   input: OperationInput<Name>,
-  { enabled = true, after = [] }: { enabled?: boolean; after?: unknown[] } = {},
+  { enabled = true, after = [], saysItself = false }: Asking = {},
 ) {
   const place = useLive((live) => [live.character, live.thread])
-  return useQuery({ queryKey: [name, input, ...place, ...after], queryFn: () => run(name, input), enabled })
+  return useQuery({
+    queryKey: [name, input, ...place, ...after],
+    queryFn: () => run(name, input),
+    enabled,
+    meta: { saysItself },
+  })
 }
 
 export function useAction<Input = void, Result = unknown>(

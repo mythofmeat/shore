@@ -1,26 +1,37 @@
 import { useId, type ReactNode } from "react"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Choice, Toggles, type Option } from "@/components/choice"
 import { Switch } from "@/components/ui/switch"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { cn } from "@/lib/utils"
 
 export function Setting({
   id,
   name,
   note,
+  wide = false,
+  code = false,
   children,
 }: {
   id?: string
   name: string
-  note?: string | undefined
+  note?: ReactNode
+  wide?: boolean
+  code?: boolean
   children: ReactNode
 }) {
   return (
-    <div className="flex min-h-14 items-center justify-between gap-6 py-2.5">
-      <div className="min-w-0">
-        {id === undefined ? <span>{name}</span> : <label htmlFor={id}>{name}</label>}
-        {note ? <p className="text-sm text-muted-foreground">{note}</p> : null}
+    <div
+      className={cn(
+        "flex min-h-14 gap-x-6 gap-y-2 py-2.5",
+        wide ? "flex-col sm:flex-row sm:justify-between" : "items-center justify-between",
+      )}
+    >
+      <div className="min-w-0 self-center max-sm:self-start">
+        <span className={cn(code && "font-mono text-sm wrap-anywhere")}>
+          {id === undefined ? name : <label htmlFor={id}>{name}</label>}
+        </span>
+        {note ? <p className="text-sm text-pretty text-muted-foreground">{note}</p> : null}
       </div>
-      <div className="shrink-0">{children}</div>
+      <div className={cn("flex shrink-0 items-center", wide && "sm:self-center")}>{children}</div>
     </div>
   )
 }
@@ -44,82 +55,28 @@ export function SwitchSetting({
   )
 }
 
-type Option<Value extends string> = { value: Value; label: string }
-
-export function SelectSetting<Value extends string>({
-  name,
-  note,
-  value,
-  options,
-  change,
-}: {
+type ChoiceSettingProps<Value extends string> = {
   name: string
   note?: string
   value: Value
   options: Option<Value>[]
   change: (value: Value) => void
-}) {
+}
+
+export function SelectSetting<Value extends string>({ name, note, ...choice }: ChoiceSettingProps<Value>) {
   const id = useId()
   return (
     <Setting id={id} name={name} note={note}>
-      <Select
-        items={options}
-        value={value}
-        onValueChange={(next) => {
-          if (next !== null) change(next)
-        }}
-      >
-        <SelectTrigger id={id} className="w-44">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {options.map((option) => (
-            <SelectItem key={option.value} value={option.value}>
-              {option.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      <Choice id={id} {...choice} />
     </Setting>
   )
 }
 
-export function ChoiceSetting<Value extends string>({
-  name,
-  note,
-  value,
-  options,
-  change,
-}: {
-  name: string
-  note?: string
-  value: Value
-  options: Option<Value>[]
-  change: (value: Value) => void
-}) {
+export function ChoiceSetting<Value extends string>({ name, note, ...choice }: ChoiceSettingProps<Value>) {
   const id = useId()
   return (
-    <Setting id={id} name={name} note={note}>
-      <ToggleGroup
-        id={id}
-        aria-label={name}
-        variant="outline"
-        spacing={0}
-        value={[value]}
-        onValueChange={([next]) => {
-          if (next !== undefined) change(next as Value)
-        }}
-      >
-        {options.map((option) => (
-          <ToggleGroupItem
-            key={option.value}
-            value={option.value}
-            className="px-3 font-normal text-muted-foreground aria-pressed:text-foreground"
-          >
-            {option.label}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
+    <Setting id={id} name={name} note={note} wide>
+      <Toggles id={id} label={name} {...choice} />
     </Setting>
   )
 }
