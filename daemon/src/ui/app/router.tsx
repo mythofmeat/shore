@@ -6,6 +6,7 @@ import { Loading } from "@/components/loading"
 import { base, history } from "@/data/addresses"
 import type { Place } from "@/data/find"
 import { useCharacter } from "@/data/live"
+import { openNotifiedWith } from "@/data/notifications"
 import { pageNamed } from "@/data/settings-pages"
 import { ProjectPage } from "@/projects/project-page"
 import { ProjectsPage } from "@/projects/projects-page"
@@ -48,7 +49,13 @@ function CharacterPages() {
   return useCharacter() === character ? <Outlet /> : <Loading />
 }
 
-const root = createRootRoute({ component: Shell })
+const root = createRootRoute({
+  component: Shell,
+  beforeLoad: ({ location }) => {
+    const page = /^settings\/(\w+)/u.exec(location.hash)?.[1]
+    if (page !== undefined) throw redirect({ to: "/settings/$page", params: { page: pageNamed(page) }, replace: true })
+  },
+})
 
 const home = createRoute({ getParentRoute: () => root, path: "/", component: Welcome })
 
@@ -131,6 +138,10 @@ export const router = createRouter({
     modelSettings,
     providerSettings,
   ]),
+})
+
+openNotifiedWith((inCharacter, inThread) => {
+  void router.navigate({ to: "/c/$character/t/$thread", params: { character: inCharacter, thread: inThread } })
 })
 
 declare module "@tanstack/react-router" {

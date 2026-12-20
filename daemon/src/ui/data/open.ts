@@ -1,6 +1,6 @@
 import { create } from "zustand"
 
-export type Menu = "search" | "characters" | "model"
+export type Menu = "search" | "characters" | "model" | "effort"
 
 export const useOpenMenu = create<{ menu: Menu | undefined }>()(() => ({ menu: undefined }))
 

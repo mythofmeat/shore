@@ -15,7 +15,7 @@ import { usePause } from "@/data/pause"
 import { settingsPages, type SettingsPageId } from "@/data/settings-pages"
 
 const groups: SettingsPageId[][] = [
-  ["characters", "models", "appearance", "keyboard"],
+  ["characters", "models", "appearance", "notifications", "keyboard"],
   ["providers", "usage", "devices"],
   ["configuration", "export", "diagnostics"],
 ]

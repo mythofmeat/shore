@@ -1,6 +1,8 @@
 import { create } from "zustand"
 import { daemonSettings, KeptSettings } from "../../browser/kept_settings.ts"
+import { NOTIFY_KEY } from "../../browser/notifications.ts"
 import { connection } from "./shore"
+import { browserStorage } from "./storage"
 
 type Preference<Value> = { key: string; read: (kept: string | null) => Value; write: (value: Value) => string }
 
@@ -28,9 +30,22 @@ const text = (key: string, initial: string): Preference<string> => ({
   write: (value) => value,
 })
 
-const json = <Value>(key: string, initial: Value): Preference<Value> => ({
+function parsed(kept: string | null): unknown {
+  try {
+    return JSON.parse(kept ?? "")
+  } catch {
+    return undefined
+  }
+}
+
+const strings = (value: unknown) => (Array.isArray(value) ? value.filter((each) => typeof each === "string") : [])
+
+const byCharacter = (value: unknown) =>
+  Object.fromEntries(Object.entries(new Object(value)).map(([name, ids]) => [name, strings(ids)]))
+
+const json = <Value>(key: string, from: (value: unknown) => Value): Preference<Value> => ({
   key,
-  read: (kept) => (kept === null || kept === "" ? initial : (JSON.parse(kept) as Value)),
+  read: (kept) => from(parsed(kept)),
   write: (value) => JSON.stringify(value),
 })
 
@@ -45,9 +60,9 @@ const everywhere = {
   byProject: flag("shore.sidebar.by-project", false),
   waitingFolded: flag("shore.sidebar.waiting-collapsed", false),
   recentFolded: flag("shore.sidebar.recent-collapsed", false),
-  pinnedCharacters: json<string[]>("shore.characters.pinned", []),
-  pinnedProjects: json<Record<string, string[]>>("shore.projects.pinned", {}),
-  foldedProjects: json<Record<string, string[]>>("shore.projects.collapsed", {}),
+  pinnedCharacters: json("shore.characters.pinned", strings),
+  pinnedProjects: json("shore.projects.pinned", byCharacter),
+  foldedProjects: json("shore.projects.collapsed", byCharacter),
   showTimes: shown("shore.view.v1.timestamps", true),
   showThinking: shown("shore.view.v1.thinking", true),
   showTools: shown("shore.view.v1.tools", true),
@@ -71,9 +86,9 @@ const toggled = (names: string[], name: string) =>
 
 const keys = (group: Record<string, { key: string }>) => Object.values(group).map(({ key }) => key)
 
-const kept = new KeptSettings(
-  localStorage,
-  { everywhere: keys(everywhere), perBrowser: keys(perBrowser) },
+export const kept = new KeptSettings(
+  browserStorage(),
+  { everywhere: keys(everywhere), perBrowser: [...keys(perBrowser), NOTIFY_KEY] },
   daemonSettings,
   () => connection.status === "ready",
   () => usePreferences.setState(readAll()),

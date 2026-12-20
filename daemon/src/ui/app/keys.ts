@@ -16,7 +16,7 @@ import { markDone, markWaiting, pinThread, unarchiveThread } from "@/threads/act
 import { asks } from "@/threads/asks"
 
 const TYPED_INTO = "input, textarea, select, [contenteditable=true]"
-const OVERLAY = "[role=dialog], [role=alertdialog], [role=menu], [role=listbox]"
+const OVERLAY = "[role=dialog]:not([data-slot=toast]), [role=alertdialog], [role=menu], [role=listbox]"
 const SIDEBAR = "[data-slot=sidebar]"
 const ROWS = "[data-sidebar=menu-button]"
 const SCROLLER = "[data-slot=message-scroller-viewport], [data-page]"
@@ -82,7 +82,7 @@ export function useShortcuts() {
         return openMenu("characters")
       case "model":
       case "effort":
-        return inChat ? openMenu("model") : toast.add({ title: "Open a thread first." })
+        return inChat ? openMenu(action) : toast.add({ title: "Open a thread first." })
       case "focus":
         return backToThread()
       case "threads":

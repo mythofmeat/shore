@@ -2,7 +2,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { cn } from "@/lib/utils"
 
-export type Option<Value extends string> = { value: Value; label: string }
+export type Option<Value extends string> = { value: Value; label: string; disabled?: boolean }
 
 type ChoiceProps<Value extends string> = {
   id?: string
@@ -37,7 +37,7 @@ export function Choice<Value extends string>({
       </SelectTrigger>
       <SelectContent>
         {options.map((option) => (
-          <SelectItem key={option.value} value={option.value}>
+          <SelectItem key={option.value} value={option.value} disabled={option.disabled ?? false}>
             {option.label}
           </SelectItem>
         ))}
@@ -52,8 +52,9 @@ export function Toggles<Value extends string>({
   value,
   options,
   change,
+  disabled = false,
   size = "default",
-}: Omit<ChoiceProps<Value>, "disabled" | "className"> & { label: string; size?: "default" | "sm" }) {
+}: Omit<ChoiceProps<Value>, "className"> & { label: string; size?: "default" | "sm" }) {
   return (
     <ToggleGroup
       id={id}
@@ -61,6 +62,7 @@ export function Toggles<Value extends string>({
       variant="outline"
       size={size}
       spacing={0}
+      disabled={disabled}
       value={[value]}
       onValueChange={([next]) => {
         if (next !== undefined) change(next as Value)
@@ -70,6 +72,7 @@ export function Toggles<Value extends string>({
         <ToggleGroupItem
           key={option.value}
           value={option.value}
+          disabled={option.disabled ?? false}
           className="px-3 font-normal text-muted-foreground aria-pressed:text-foreground"
         >
           {option.label}

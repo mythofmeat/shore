@@ -7,12 +7,14 @@ import { AppearancePage } from "./appearance"
 import { CharactersPage } from "./characters/characters-page"
 import { KeyboardPage } from "./keyboard"
 import { ModelsPage } from "./models/models-page"
+import { NotificationsPage } from "./notifications"
 import { ProvidersPage } from "./providers/providers-page"
 
 const pages: Partial<Record<SettingsPageId, ComponentType>> = {
   characters: CharactersPage,
   models: ModelsPage,
   appearance: AppearancePage,
+  notifications: NotificationsPage,
   keyboard: KeyboardPage,
   providers: ProvidersPage,
 }

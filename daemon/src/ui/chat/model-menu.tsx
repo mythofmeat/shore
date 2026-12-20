@@ -5,10 +5,12 @@ import { useMenu } from "@/data/open"
 
 export function ModelMenu({ choice }: { choice: ModelChoice }) {
   const { open, setOpen } = useMenu("model")
+  const effort = useMenu("effort")
   return (
     <ModelPicker
       choice={choice}
-      open={open}
+      open={open || effort.open}
+      atEffort={effort.open}
       setOpen={setOpen}
       variant="ghost"
       size="sm"

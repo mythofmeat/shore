@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from "react"
+import { useRef, type ComponentProps, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -80,6 +80,7 @@ export function ModelPicker({
   choice,
   open,
   setOpen,
+  atEffort = false,
   placeholder = "Choose a model",
   children,
   ...props
@@ -87,10 +88,12 @@ export function ModelPicker({
   choice: ModelChoice
   open: boolean
   setOpen: (open: boolean) => void
+  atEffort?: boolean
   placeholder?: string
   children?: ReactNode
 } & ComponentProps<typeof Button>) {
   const { model, effort, levels, saving } = choice
+  const below = useRef<HTMLDivElement>(null)
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger render={<Button aria-busy={saving} {...props} />}>
@@ -98,10 +101,18 @@ export function ModelPicker({
         <span className="truncate">{model === undefined ? placeholder : shortModel(model)}</span>
         {levels.length > 0 && effort !== undefined ? <span>· {effortName(effort)}</span> : null}
       </PopoverTrigger>
-      <PopoverContent side="top" align="end" className="w-80 gap-0 divide-y overflow-hidden p-0" aria-label="Model">
+      <PopoverContent
+        side="top"
+        align="end"
+        className="w-80 gap-0 divide-y overflow-hidden p-0"
+        aria-label="Model"
+        initialFocus={() =>
+          (atEffort && below.current?.querySelector<HTMLElement>("button[aria-pressed=true]")) || true
+        }
+      >
         <Models choice={choice} close={() => setOpen(false)} />
         {levels.length > 0 || children ? (
-          <div className="flex flex-col gap-2 p-3">
+          <div ref={below} className="flex flex-col gap-2 p-3">
             {levels.length > 0 ? <Effort choice={choice} /> : null}
             {children}
           </div>

@@ -57,10 +57,11 @@ export function SwitchSetting({
 
 type ChoiceSettingProps<Value extends string> = {
   name: string
-  note?: string
+  note?: string | undefined
   value: Value
   options: Option<Value>[]
   change: (value: Value) => void
+  disabled?: boolean
 }
 
 export function SelectSetting<Value extends string>({ name, note, ...choice }: ChoiceSettingProps<Value>) {

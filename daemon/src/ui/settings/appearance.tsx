@@ -53,6 +53,12 @@ export function AppearancePage() {
       </Section>
       <Section title="In messages">
         <Rows>
+          <SwitchSetting
+            name="Replies while they’re written"
+            note="When this is off, a reply appears once it’s finished."
+            on={preferences.streams}
+            change={(on) => setPreference("streams", on)}
+          />
           <SwitchSetting name="Times" on={preferences.showTimes} change={(on) => setPreference("showTimes", on)} />
           <SwitchSetting
             name="Thoughts"

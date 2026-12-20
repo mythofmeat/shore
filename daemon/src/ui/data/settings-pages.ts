@@ -1,12 +1,23 @@
-import { SETTINGS_PAGES, type SettingsPage } from "../../browser/app/routing.ts"
 import { STAY } from "../../browser/interface_version.ts"
 
-export type SettingsPageId = SettingsPage
+export type SettingsPageId =
+  | "characters"
+  | "models"
+  | "appearance"
+  | "notifications"
+  | "keyboard"
+  | "providers"
+  | "usage"
+  | "devices"
+  | "configuration"
+  | "export"
+  | "diagnostics"
 
 export const settingsPages: Record<SettingsPageId, { name: string; keywords: string[] }> = {
   characters: { name: "Characters", keywords: ["prompt", "avatar", "new character"] },
   models: { name: "Models", keywords: ["favourites", "effort", "temperature"] },
-  appearance: { name: "Appearance", keywords: ["theme", "dark", "light", "font", "text size", "notifications", "v3"] },
+  appearance: { name: "Appearance", keywords: ["theme", "dark", "light", "font", "text size", "v3"] },
+  notifications: { name: "Notifications", keywords: ["push", "alerts", "ntfy"] },
   keyboard: { name: "Keyboard", keywords: ["shortcuts", "keys", "vim", "enter"] },
   providers: { name: "Providers", keywords: ["api key", "sign in"] },
   usage: { name: "Usage", keywords: ["cost", "spending", "limits", "budget"] },
@@ -16,7 +27,7 @@ export const settingsPages: Record<SettingsPageId, { name: string; keywords: str
   diagnostics: { name: "Diagnostics", keywords: ["errors", "requests", "health"] },
 }
 
-export const settingsPageIds = SETTINGS_PAGES.map(({ id }) => id)
+export const settingsPageIds = Object.keys(settingsPages) as SettingsPageId[]
 
 export const pageNamed = (name: string) => settingsPageIds.find((id) => id === name) ?? "characters"
 
