@@ -49,6 +49,7 @@ function PlaceLink({
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
+        data-row
         isActive={matches({ to, fuzzy: true }) !== false}
         render={<Link to={to} params={{ character }} onClick={() => setOpenMobile(false)} />}
       >
@@ -136,7 +137,7 @@ export function ThreadSidebar() {
         <SidebarMenu>
           {chosen ? <Places /> : null}
           <SidebarMenuItem>
-            <SidebarMenuButton render={<Link to="/settings/$page" params={{ page: "characters" }} />}>
+            <SidebarMenuButton data-row render={<Link to="/settings/$page" params={{ page: "characters" }} />}>
               <SettingsIcon className="text-muted-foreground" />
               Settings
             </SidebarMenuButton>

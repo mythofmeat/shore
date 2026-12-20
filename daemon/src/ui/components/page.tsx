@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import { rowList } from "@/components/rows"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import { useTitle } from "@/data/title"
 
@@ -12,9 +13,9 @@ export function PageHeader({ children, actions }: { children?: ReactNode; action
   )
 }
 
-type PageProps = { title: string; parent?: ReactNode; actions?: ReactNode; children: ReactNode }
+type PageProps = { title: string; note?: ReactNode; parent?: ReactNode; actions?: ReactNode; children: ReactNode }
 
-export function Page({ title, parent, actions, children }: PageProps) {
+export function Page({ title, note, parent, actions, children }: PageProps) {
   useTitle(title)
   return (
     <>
@@ -23,9 +24,13 @@ export function Page({ title, parent, actions, children }: PageProps) {
         className="min-h-0 flex-1 scrollbar-thin scrollbar-gutter-stable overflow-y-auto outline-none"
         data-page
         tabIndex={-1}
+        {...rowList}
       >
         <div className="mx-auto flex w-full max-w-chat flex-col gap-8 px-4 pt-6 pb-16">
-          <h1 className="text-2xl font-medium">{title}</h1>
+          <div className="flex flex-col gap-1">
+            <h1 className="text-2xl font-medium text-balance">{title}</h1>
+            {note ? <p className="text-pretty text-muted-foreground">{note}</p> : null}
+          </div>
           {children}
         </div>
       </div>
@@ -33,10 +38,13 @@ export function Page({ title, parent, actions, children }: PageProps) {
   )
 }
 
-export function Section({ title, children }: { title: string; children: ReactNode }) {
+export function Section({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) {
   return (
-    <section className="flex flex-col gap-1">
-      <h2 className="text-sm text-muted-foreground">{title}</h2>
+    <section className="flex flex-col gap-1" aria-label={title}>
+      <div className="flex min-h-7 items-center justify-between gap-2">
+        <h2 className="text-sm text-muted-foreground">{title}</h2>
+        {actions ? <div className="flex items-center gap-1">{actions}</div> : null}
+      </div>
       {children}
     </section>
   )
@@ -45,3 +53,5 @@ export function Section({ title, children }: { title: string; children: ReactNod
 export function Rows({ children }: { children: ReactNode }) {
   return <div className="flex flex-col divide-y">{children}</div>
 }
+
+export const Nothing = ({ children }: { children: ReactNode }) => <p className="text-muted-foreground">{children}</p>

@@ -2,8 +2,8 @@ import type { ReactNode } from "react"
 import { format } from "date-fns"
 import { Button } from "@/components/ui/button"
 import { useLive } from "@/data/live"
-import { useAction } from "@/data/operations"
-import { connection, workspace } from "@/data/shore"
+import { usePause } from "@/data/pause"
+import { connection } from "@/data/shore"
 import { cn } from "@/lib/utils"
 
 function Banner({
@@ -52,13 +52,12 @@ function ConnectionBanner() {
 }
 
 function PausedBanner() {
-  const { halt, ready } = useLive((live) => ({ halt: live.halt, ready: live.status === "ready" }))
-  const resume = useAction(() => workspace.setHalted(false))
-  if (halt?.halted !== true) return null
-  const since = halt.since === undefined ? "" : ` since ${format(new Date(halt.since), "d MMMM, HH:mm")}`
+  const { paused, since, disabled, resume } = usePause()
+  if (!paused) return null
   return (
-    <Banner name="Resume" disabled={!ready || resume.isPending} onClick={() => resume.mutate()}>
-      Shore has been paused{since}. Nobody replies and no reminder goes off until you resume.
+    <Banner name="Resume" disabled={disabled} onClick={resume}>
+      Shore has been paused{since === undefined ? "" : ` since ${format(new Date(since), "d MMMM, HH:mm")}`}. Nobody
+      replies and no reminder goes off until you resume.
     </Banner>
   )
 }

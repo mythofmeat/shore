@@ -14,12 +14,13 @@ import { backToNow, loadEarlier, openPart, usePart } from "@/data/earlier"
 import { useAction } from "@/data/operations"
 import type { SegmentSummary } from "@/data/types"
 import { many } from "@/data/words"
-import { dayName } from "@/lib/dates"
+import { useDates } from "@/hooks/use-dates"
 import { asks } from "./asks"
 
-function dates({ first_message_at: first, last_message_at: last }: SegmentSummary) {
+function Days({ part: { first_message_at: first, last_message_at: last } }: { part: SegmentSummary }) {
+  const { dayName } = useDates()
   const days = [first, last].flatMap((at) => (at === null ? [] : [dayName(at)]))
-  return [...new Set(days)].join(" to ")
+  return <span className="text-muted-foreground"> · {[...new Set(days)].join(" to ")}</span>
 }
 
 function Handover({ title, text, editable }: { title: string; text: string; editable: boolean }) {
@@ -123,7 +124,7 @@ export function PartBar({ thread }: { thread: string }) {
     >
       <span className="truncate">
         Earlier in this thread{part.label === null ? "" : `: ${part.label}`}
-        <span className="text-muted-foreground"> · {dates(part)}</span>
+        <Days part={part} />
       </span>
       <Mark is={news ? "unread" : undefined} />
       <Button variant="outline" size="sm" onClick={backToNow}>

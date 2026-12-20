@@ -13,7 +13,7 @@ import { useCharacter, useLive } from "@/data/live"
 import { workspace } from "@/data/shore"
 import { useWantedMarks } from "@/data/marks"
 import { useReplying, useTranscript } from "@/data/transcript"
-import { dayName } from "@/lib/dates"
+import { useDates } from "@/hooks/use-dates"
 import { PartEnd, PartStart } from "./earlier"
 import { useFind, usePointedOut } from "./find"
 import { pressedOnRow } from "./keys"
@@ -59,6 +59,7 @@ function Interrupted() {
 }
 
 export function Transcript({ readOnly }: { readOnly: boolean }) {
+  const { dayName } = useDates()
   const name = useCharacter()
   const { past, opening } = useLive((live) => ({ past: live.segmentView !== null, opening: live.opening !== null }))
   const { messages, replies } = useTranscript()

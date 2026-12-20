@@ -16,7 +16,7 @@ import { useMenu } from "@/data/open"
 import { setPreference } from "@/data/preferences"
 import { settingsPageIds, settingsPages } from "@/data/settings-pages"
 import { liveProjects, recency, threadLabel, threadsByCharacter } from "@/data/threads"
-import { shortDay } from "@/lib/dates"
+import { useDates } from "@/hooks/use-dates"
 
 const SHOWN = 60
 
@@ -56,6 +56,7 @@ function Item({
 
 function Found({ close }: { close: () => void }) {
   const navigate = useNavigate()
+  const { shortDay } = useDates()
   const live = useLive(({ characters, character, threads, allThreads, projects }) => ({
     characters,
     character,

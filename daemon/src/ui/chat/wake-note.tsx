@@ -11,7 +11,8 @@ import { useCharacter, useLive, useThread } from "@/data/live"
 import { threadLabel } from "@/data/threads"
 import type { Message } from "@/data/types"
 import { everyWords } from "@/data/words"
-import { dayName, time } from "@/lib/dates"
+import { useDates } from "@/hooks/use-dates"
+import { time } from "@/lib/dates"
 import { MessageNotes } from "./message-notes"
 
 const opener = /^\[(?:wake|heartbeat)(?: in "([^"\n]+)")?\]\s*/
@@ -19,9 +20,10 @@ const opener = /^\[(?:wake|heartbeat)(?: in "([^"\n]+)")?\]\s*/
 function SetIn({ at, thread: id }: { at: string; thread: string | undefined }) {
   const character = useCharacter()
   const from = useThread(id)
+  const { onDay } = useDates()
   return (
     <p className="text-sm">
-      Set {dayName(at)}
+      Set {onDay(at)}
       {from ? (
         <>
           {" in "}

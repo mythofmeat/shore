@@ -15,3 +15,15 @@ export function fileSize(bytes: number) {
   const kilobytes = bytes / 1024
   return kilobytes < 1024 ? `${Number(kilobytes.toFixed(1))} KB` : `${Number((kilobytes / 1024).toFixed(1))} MB`
 }
+
+export const listed = (items: string[]) => new Intl.ListFormat("en").format(items)
+
+export const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+
+export const firstLine = (text: string) => text.trim().split("\n", 1)[0] ?? ""
+
+export const lines = (text: string) =>
+  text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "")

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import { rowInstead } from "@/components/rows"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -27,7 +28,7 @@ export function PayloadDialog<Payload>({
   return (
     <Dialog handle={handle}>
       {({ payload }) => (
-        <DialogContent className={className}>
+        <DialogContent className={className} finalFocus={() => rowInstead() ?? true}>
           {payload === undefined ? null : children(payload, () => handle.close())}
         </DialogContent>
       )}

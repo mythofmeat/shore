@@ -1,8 +1,9 @@
 import { Link, useMatchRoute } from "@tanstack/react-router"
-import { ArrowLeftIcon } from "lucide-react"
+import { ArrowLeftIcon, PauseIcon, PlayIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   SidebarContent,
+  SidebarFooter,
   SidebarGroup,
   SidebarHeader,
   SidebarMenu,
@@ -10,6 +11,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@/components/ui/sidebar"
+import { usePause } from "@/data/pause"
 import { settingsPages, type SettingsPageId } from "@/data/settings-pages"
 
 const groups: SettingsPageId[][] = [
@@ -17,6 +19,24 @@ const groups: SettingsPageId[][] = [
   ["providers", "usage", "devices"],
   ["configuration", "export", "diagnostics"],
 ]
+
+function Pause() {
+  const { paused, disabled, pause, resume } = usePause()
+  const Icon = paused ? PlayIcon : PauseIcon
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton
+        data-row
+        disabled={disabled}
+        title={paused ? undefined : "Nobody replies and no reminder goes off until you resume"}
+        onClick={paused ? resume : pause}
+      >
+        <Icon className="text-muted-foreground" />
+        {paused ? "Resume Shore" : "Pause Shore"}
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  )
+}
 
 export function SettingsSidebar() {
   const matches = useMatchRoute()
@@ -37,6 +57,7 @@ export function SettingsSidebar() {
               {pages.map((page) => (
                 <SidebarMenuItem key={page}>
                   <SidebarMenuButton
+                    data-row
                     isActive={matches({ to: "/settings/$page", params: { page } }) !== false}
                     render={<Link to="/settings/$page" params={{ page }} onClick={() => setOpenMobile(false)} />}
                   >
@@ -48,6 +69,11 @@ export function SettingsSidebar() {
           </SidebarGroup>
         ))}
       </SidebarContent>
+      <SidebarFooter>
+        <SidebarMenu>
+          <Pause />
+        </SidebarMenu>
+      </SidebarFooter>
     </>
   )
 }

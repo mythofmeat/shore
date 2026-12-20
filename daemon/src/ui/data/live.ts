@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react"
 import { create } from "zustand"
 import { useShallow } from "zustand/react/shallow"
-import { runningIn, type Doing } from "../../browser/sidebar/order.ts"
+import { runningIn, type Doing, type Looking } from "../../browser/sidebar/order.ts"
 import type { WorkspaceSnapshot } from "../../browser/workspace.ts"
 import { requests, workspace } from "./shore"
 import type { ThreadView } from "./types"
@@ -36,3 +36,8 @@ const watchFocus = (notify: () => void) => {
 }
 
 export const useWindowFocused = () => useSyncExternalStore(watchFocus, () => document.hasFocus())
+
+export function useLooking(shown?: string): Looking {
+  const open = useLive((live) => live.thread)
+  return { open, shown: shown ?? open, focused: useWindowFocused() }
+}

@@ -10,7 +10,8 @@ import { pageNamed } from "@/data/settings-pages"
 import { ProjectPage } from "@/projects/project-page"
 import { ProjectsPage } from "@/projects/projects-page"
 import { SettingsPage } from "@/settings/settings-page"
-import { ArchivedPage, HiddenPage } from "@/threads/put-away"
+import { ArchivedPage } from "@/projects/archived-page"
+import { HiddenPage } from "@/threads/hidden-page"
 import { Shell } from "./shell"
 import { Welcome } from "./welcome"
 
@@ -20,6 +21,11 @@ const withProject = (search: Record<string, unknown>): { project?: string } => {
   const project = text(search["project"])
   return project === undefined ? {} : { project }
 }
+
+const withQuiet = (search: Record<string, unknown>): { project?: string; quiet?: boolean } => ({
+  ...withProject(search),
+  ...(search["quiet"] === true ? { quiet: true } : {}),
+})
 
 const withPlace = (search: Record<string, unknown>): Place =>
   Object.fromEntries(
@@ -63,7 +69,7 @@ const project = createRoute({ getParentRoute: () => character, path: "/projects/
 const activity = createRoute({
   getParentRoute: () => character,
   path: "/activity",
-  validateSearch: withProject,
+  validateSearch: withQuiet,
   component: ActivityPage,
 })
 

@@ -11,7 +11,7 @@ import { deleteMessage, purge, pushUndo, type Purging } from "@/data/messages"
 import { threadLabel } from "@/data/threads"
 import type { Message, Purged, PurgeCommit, PurgeReader } from "@/data/types"
 import { many } from "@/data/words"
-import { dayName, time } from "@/lib/dates"
+import { useDates } from "@/hooks/use-dates"
 import { asks } from "./asks"
 
 const leftovers = ({ pushed, moved, readers, handovers }: Purged) =>
@@ -125,6 +125,7 @@ function ThreadLink({ id }: { id: string }) {
 
 export function Leftovers({ purged }: { purged: Purged }) {
   const { pushed, moved, readers, handovers, removed } = purged
+  const { dayAndTime } = useDates()
   return (
     <>
       <DialogHeader>
@@ -138,7 +139,7 @@ export function Leftovers({ purged }: { purged: Purged }) {
             <h3 className="font-medium">Later turns that read it, and may still mention it</h3>
             {readers.map(({ thread, msg_id: id, at, tool, matched }) => (
               <p key={`${thread} ${id} ${tool}`} className="text-muted-foreground">
-                <ThreadLink id={thread} />, {dayName(at)} {time(at)}: {tool} {how[matched]}
+                <ThreadLink id={thread} />, {dayAndTime(at)}: {tool} {how[matched]}
               </p>
             ))}
           </section>

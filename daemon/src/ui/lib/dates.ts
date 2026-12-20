@@ -1,23 +1,35 @@
-import { differenceInCalendarDays, differenceInSeconds, format, formatDistanceToNowStrict, isThisYear } from "date-fns"
+import { differenceInCalendarDays, format, isSameYear } from "date-fns"
 
-export function dayName(at: string) {
-  const days = differenceInCalendarDays(new Date(at), new Date())
-  if (days === 0) return "Today"
-  if (days === -1) return "Yesterday"
-  if (days === 1) return "Tomorrow"
-  return format(new Date(at), isThisYear(new Date(at)) || Math.abs(days) < 60 ? "EEEE d MMMM" : "d MMMM yyyy")
-}
+const FAR = 60
 
 export const time = (at: string) => format(new Date(at), "HH:mm")
 
-export const since = (at: string) =>
-  Math.abs(differenceInSeconds(new Date(), new Date(at))) < 60
-    ? "just now"
-    : formatDistanceToNowStrict(new Date(at), { addSuffix: true })
+export function datesSeenOn(today: Date) {
+  const daysAway = (at: string) => differenceInCalendarDays(new Date(at), today)
+  const thisYear = (at: string) => isSameYear(new Date(at), today)
 
-export function shortDay(at: string) {
-  const days = differenceInCalendarDays(new Date(at), new Date())
-  if (days === 0) return time(at)
-  if (days === -1) return "Yesterday"
-  return format(new Date(at), days > -7 && days < 0 ? "EEEE" : isThisYear(new Date(at)) ? "d MMM" : "d MMM yyyy")
+  function dayName(at: string) {
+    const days = daysAway(at)
+    if (days === 0) return "Today"
+    if (days === -1) return "Yesterday"
+    if (days === 1) return "Tomorrow"
+    return format(new Date(at), thisYear(at) || Math.abs(days) < FAR ? "EEEE d MMMM" : "d MMMM yyyy")
+  }
+
+  function onDay(at: string) {
+    const days = daysAway(at)
+    if (Math.abs(days) <= 1) return dayName(at).toLowerCase()
+    return `on ${format(new Date(at), thisYear(at) ? "d MMMM" : "d MMMM yyyy")}`
+  }
+
+  function shortDay(at: string) {
+    const days = daysAway(at)
+    if (days === 0) return time(at)
+    if (days === -1) return "Yesterday"
+    return format(new Date(at), days > -7 && days < 0 ? "EEEE" : thisYear(at) ? "d MMM" : "d MMM yyyy")
+  }
+
+  return { dayName, onDay, shortDay, dayAndTime: (at: string) => `${dayName(at)}, ${time(at)}` }
 }
+
+export type Dates = ReturnType<typeof datesSeenOn>

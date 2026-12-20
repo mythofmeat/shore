@@ -1,6 +1,7 @@
 import { useEffect } from "react"
 import { Outlet, useMatchRoute } from "@tanstack/react-router"
 import { Loading } from "@/components/loading"
+import { rowList } from "@/components/rows"
 import { Sidebar, SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import { toast, Toaster } from "@/components/ui/toast"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -8,6 +9,8 @@ import { ChatDialogs } from "@/chat/dialogs"
 import { useLive } from "@/data/live"
 import { setPreference, usePreferences } from "@/data/preferences"
 import { workspace } from "@/data/shore"
+import { ProjectDialogs } from "@/projects/dialogs"
+import { ReminderDialogs } from "@/reminders/dialogs"
 import { Search } from "@/search/search"
 import { SettingsSidebar } from "@/settings/sidebar"
 import { ThreadSidebar } from "@/sidebar/sidebar"
@@ -34,13 +37,19 @@ function Frame() {
 
   return (
     <>
-      <Sidebar className="border-none">{inSettings ? <SettingsSidebar /> : <ThreadSidebar />}</Sidebar>
+      <Sidebar className="border-none">
+        <div className="flex min-h-0 flex-1 flex-col" {...rowList}>
+          {inSettings ? <SettingsSidebar /> : <ThreadSidebar />}
+        </div>
+      </Sidebar>
       <SidebarInset className="min-w-0 overflow-hidden">
         <Banners />
         <Outlet />
       </SidebarInset>
       <Search />
       <ThreadDialogs />
+      <ProjectDialogs />
+      <ReminderDialogs />
       <ChatDialogs />
     </>
   )

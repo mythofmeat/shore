@@ -24,8 +24,16 @@
       },
       {
         "type": "feature",
-        "pattern": "src/ui/(activity|chat|projects|search|settings|sidebar)",
+        "pattern": "src/ui/(activity|chat|search|settings|sidebar)",
         "capture": ["name"]
+      },
+      {
+        "type": "projects",
+        "pattern": "src/ui/projects"
+      },
+      {
+        "type": "reminders",
+        "pattern": "src/ui/reminders"
       },
       {
         "type": "threads",
@@ -76,7 +84,7 @@
             "allow": {
               "to": {
                 "element": {
-                  "types": ["app", "feature", "threads", "shared", "data"]
+                  "types": ["app", "feature", "projects", "reminders", "threads", "shared", "data"]
                 }
               }
             }
@@ -90,7 +98,7 @@
             "allow": {
               "to": {
                 "element": {
-                  "types": ["threads", "shared", "data"]
+                  "types": ["projects", "reminders", "threads", "shared", "data"]
                 }
               }
             }
@@ -108,6 +116,34 @@
                   "captured": {
                     "name": "{{ from.element.captured.name }}"
                   }
+                }
+              }
+            }
+          },
+          {
+            "from": {
+              "element": {
+                "type": "projects"
+              }
+            },
+            "allow": {
+              "to": {
+                "element": {
+                  "types": ["projects", "reminders", "threads", "shared", "data"]
+                }
+              }
+            }
+          },
+          {
+            "from": {
+              "element": {
+                "type": "reminders"
+              }
+            },
+            "allow": {
+              "to": {
+                "element": {
+                  "types": ["reminders", "threads", "shared", "data"]
                 }
               }
             }
@@ -149,7 +185,7 @@
             "allow": {
               "to": {
                 "element": {
-                  "type": "data"
+                  "types": ["data"]
                 }
               }
             }

@@ -11,6 +11,7 @@ import { usePreferences } from "@/data/preferences"
 import { answerAgain } from "@/data/sending"
 import { adjacent, nextUnread, pressedAnywhere, steppedMessage, writesText, type GlobalAction } from "@/data/shortcuts"
 import { everyThread, readOnlyThread, threadsOnScreen, waitingOf } from "@/data/threads"
+import { selectedIn, stopSelecting } from "@/projects/selection"
 import { markDone, markWaiting, pinThread, unarchiveThread } from "@/threads/actions"
 import { asks } from "@/threads/asks"
 
@@ -28,8 +29,8 @@ const focusedRow = () => document.activeElement?.closest<HTMLElement>("[data-thr
 export function useShortcuts() {
   const navigate = useNavigate()
   const matches = useMatchRoute()
-  const { href } = useLocation()
-  const { thread: addressed } = useParams({ strict: false })
+  const { pathname } = useLocation()
+  const { thread: addressed, project } = useParams({ strict: false })
   const { toggleSidebar, isMobile, open: sidebarOpen } = useSidebar()
   const doing = useDoing()
   const live = useLive(({ character, thread, threads, projects, status, opening }) => ({
@@ -53,7 +54,11 @@ export function useShortcuts() {
     return threadsOnScreen(live.threads, live.projects, pinnedProjects[live.character] ?? [], looking, byProject)
   }
 
+  const backToThread = () => (inChat ? focusBox() : goTo(live.shown ?? undefined))
+
   function actOnThread(action: GlobalAction) {
+    const selected = selectedIn(project, live.threads) ?? []
+    if (action === "archive" && selected.length > 0) return asks.archive.openWithPayload(selected)
     const id = focusedRow() ?? addressed
     const thread = live.threads.find((each) => each.id === id)
     if (thread === undefined) return toast.add({ title: "Open a thread first." })
@@ -79,9 +84,9 @@ export function useShortcuts() {
       case "effort":
         return inChat ? openMenu("model") : toast.add({ title: "Open a thread first." })
       case "focus":
-        return focusBox()
+        return backToThread()
       case "threads":
-        if (document.activeElement?.closest(SIDEBAR)) return focusBox()
+        if (document.activeElement?.closest(SIDEBAR)) return backToThread()
         if (!sidebarOpen || isMobile) toggleSidebar()
         return requestAnimationFrame(() => focusOn(`${SIDEBAR} ${ROWS}[aria-current]`) ?? focusOn(`${SIDEBAR} ${ROWS}`))
       case "new-thread":
@@ -120,7 +125,8 @@ export function useShortcuts() {
     const step = inChat ? steppedMessage(event, selectedMessage() !== undefined) : undefined
     if (action !== undefined) act(action)
     else if (step !== undefined) stepMessage(step)
-    else if (event.key === "Escape" && !typing) focusBox()
+    else if (event.key === "Escape" && selectedIn(project, live.threads) !== undefined) stopSelecting()
+    else if (event.key === "Escape" && !typing) backToThread()
     else if (!typing && inChat && writesText(event) && event.key !== " " && selectedMessage() === undefined) {
       writeInBox()
       return
@@ -138,5 +144,5 @@ export function useShortcuts() {
 
   useEffect(() => {
     if (!inChat && !isMobile) focusOn("[data-page]")
-  }, [inChat, isMobile, href])
+  }, [inChat, isMobile, pathname])
 }

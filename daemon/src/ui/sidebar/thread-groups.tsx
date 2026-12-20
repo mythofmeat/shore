@@ -1,69 +1,51 @@
 import { Link, useParams } from "@tanstack/react-router"
 import { FolderIcon } from "lucide-react"
-import { Mark, type Marked } from "@/components/mark"
+import { Mark } from "@/components/mark"
+import { WithMenu } from "@/components/options"
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar"
-import { threadDraft, useUnsentDrafts } from "@/data/drafts"
-import { useDoing, useLive, useWindowFocused } from "@/data/live"
+import { useCharacter, useLive, useLooking } from "@/data/live"
 import { setPreference, toggleNamed, usePreferences } from "@/data/preferences"
-import { groupName, oneList, projectGroups, unreadIn, waitingOf, type Looking } from "@/data/threads"
+import { groupName, oneList, projectGroups, waitingOf } from "@/data/threads"
 import type { ProjectView, ThreadView } from "@/data/types"
+import { ProjectMenu } from "@/projects/menu"
+import { useThreadMarks } from "@/threads/marks"
 import { Group } from "./group"
 import { ThreadRow } from "./thread-row"
 
 const none: string[] = []
 
-function useMarks(looking: Looking) {
-  const character = useLive((live) => live.character ?? "")
-  const opening = useLive((live) => live.opening?.thread)
-  const doing = useDoing()
-  const drafts = useUnsentDrafts()
-  const markOf = (thread: ThreadView): Marked | undefined => {
-    if (opening === thread.id || doing(thread)) return "working"
-    if (unreadIn([thread], looking.open, looking.focused) > 0) return "unread"
-    return drafts.has(threadDraft(character, thread.id)) && thread.id !== looking.shown ? "draft" : undefined
-  }
-  const foremost = (threads: ThreadView[]) => {
-    const marks = threads.map(markOf)
-    return (["working", "unread"] as const).find((each) => marks.includes(each))
-  }
-  return { markOf, foremost }
-}
-
-function PinnedProject({ project: { id, name } }: { project: ProjectView }) {
-  const character = useLive((live) => live.character ?? "")
-  const open = useParams({ strict: false }).project === id
+function PinnedProject({ project }: { project: ProjectView }) {
+  const character = useCharacter()
+  const open = useParams({ strict: false }).project === project.id
   const { setOpenMobile } = useSidebar()
   return (
-    <SidebarMenuItem>
+    <WithMenu menu={<ProjectMenu project={project} />} render={<SidebarMenuItem />}>
       <SidebarMenuButton
         isActive={open}
+        data-row
         render={
           <Link
             to="/c/$character/projects/$project"
-            params={{ character, project: id }}
+            params={{ character, project: project.id }}
             onClick={() => setOpenMobile(false)}
           />
         }
       >
         <FolderIcon className="text-muted-foreground" />
-        <span>{name}</span>
+        <span>{project.name}</span>
       </SidebarMenuButton>
-    </SidebarMenuItem>
+    </WithMenu>
   )
 }
 
 export function ThreadGroups() {
-  const { character, threads, projects, open } = useLive((live) => ({
-    character: live.character ?? "",
-    threads: live.threads,
-    projects: live.projects,
-    open: live.thread,
-  }))
+  const character = useCharacter()
+  const { threads, projects } = useLive((live) => ({ threads: live.threads, projects: live.projects }))
   const { thread: addressed } = useParams({ strict: false })
   const { byProject, waitingFolded, recentFolded, pinnedProjects, foldedProjects } = usePreferences()
-  const looking = { open, shown: addressed ?? open, focused: useWindowFocused() }
-  const { markOf, foremost } = useMarks(looking)
-  const isWaiting = (thread: ThreadView) => waitingOf([thread], open, looking.focused).length > 0
+  const looking = useLooking(addressed)
+  const { markOf, foremost } = useThreadMarks(looking)
+  const isWaiting = (thread: ThreadView) => waitingOf([thread], looking.open, looking.focused).length > 0
 
   const rows = (list: ThreadView[], inProject = false) =>
     list.map((thread) => (
@@ -86,6 +68,7 @@ export function ThreadGroups() {
         folded={folded.includes(group.id)}
         fold={() => toggleNamed("foldedProjects", character, group.id)}
         mark={<Mark is={foremost(group.threads)} />}
+        menu={group.project ? <ProjectMenu project={group.project} on="heading" /> : undefined}
       >
         {rows(group.threads, true)}
       </Group>
