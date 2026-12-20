@@ -307,6 +307,7 @@ test("a new thread's first message is kept when another thread is opened before 
   await expect(title(page)).toHaveText("side")
   await expect(box(page)).toHaveValue("")
   const left = threadRows(page).filter({ has: page.getByRole("img", { name: "Unsent draft" }) })
+  await title(page).hover()
   await expect(left).toHaveCount(1)
   await left.getByRole("link").click()
   await expect(box(page)).toHaveValue("Don't lose me")
