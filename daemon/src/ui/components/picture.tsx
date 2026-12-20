@@ -25,7 +25,7 @@ export function PictureView({ picture }: { picture: PlacedPicture }) {
   if (video) {
     return (
       <video
-        className="max-h-96 max-w-full rounded-lg"
+        className="max-h-picture player max-w-full rounded-lg"
         src={source}
         aria-label={name}
         controls
@@ -44,7 +44,13 @@ export function PictureView({ picture }: { picture: PlacedPicture }) {
       aria-label={`Open ${name}`}
       onClick={() => opened.openWithPayload({ pictures: [picture], at: 0 })}
     >
-      <img className="max-h-96 max-w-full" src={source} alt={name} loading="lazy" onError={() => setBroken(true)} />
+      <img
+        className="max-h-picture max-w-full"
+        src={source}
+        alt={name}
+        loading="lazy"
+        onError={() => setBroken(true)}
+      />
     </button>
   )
 }

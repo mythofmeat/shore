@@ -43,9 +43,14 @@ function Frame() {
   return (
     <>
       <Sidebar className="border-none">
-        <div className="flex min-h-0 flex-1 flex-col" inert={!open && !isMobile} {...rowList}>
+        <nav
+          aria-label={inSettings ? "Settings" : "Threads"}
+          className="flex min-h-0 flex-1 flex-col"
+          inert={!open && !isMobile}
+          {...rowList}
+        >
           {inSettings ? <SettingsSidebar /> : <ThreadSidebar />}
-        </div>
+        </nav>
         {open ? <SidebarEdge /> : null}
       </Sidebar>
       <SidebarInset className="min-w-0 overflow-hidden">

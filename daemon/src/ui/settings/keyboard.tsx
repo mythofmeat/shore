@@ -106,14 +106,8 @@ function Changeable({
           <RotateCcwIcon />
         </IconButton>
       ) : null}
-      <Button
-        variant="ghost"
-        size="sm"
-        className="-mr-2 px-2"
-        aria-label={`Change the keys for ${name}`}
-        onClick={record}
-        autoFocus={recorded}
-      >
+      <Button variant="ghost" size="sm" className="-mr-2 px-2" onClick={record} autoFocus={recorded}>
+        <span className="sr-only">Change the keys for {name}:</span>
         <Keys chords={keys} />
       </Button>
     </div>

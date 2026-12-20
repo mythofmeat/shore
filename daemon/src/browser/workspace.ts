@@ -106,7 +106,7 @@ export class Workspace {
   #loadingEarlier = false;
   #unread = new Map<string, ThreadUnread>();
   #state: WorkspaceSnapshot = { characters: [], threads: [], operations: [], requests: [], messages: [], metadata: {}, streams: [], media: [], mediaLimited: false, activity: [], config: {}, error: "", status: "idle", detail: "", character: null, thread: null, previousSegment: null, handover: null, segmentView: null, uncertain: [], opening: null, spendingRequestsFinished: 0, allThreads: [], halt: null, projects: [], reminders: [], running: [] };
-  constructor(readonly connection: BrowserConnection, readonly listRequests: () => Promise<WebRequestList>, frame: FrameScheduler = (callback) => { callback(); }, readonly callersReport = false) {
+  constructor(readonly connection: BrowserConnection, readonly listRequests: () => Promise<WebRequestList>, frame: FrameScheduler = (callback) => { callback(); }, readonly waitedFor: (rid: string) => boolean = () => false) {
     this.#frame = frame;
     this.actions = new OperationClient(connection);
     connection.subscribe((update) => this.#receive(update));
@@ -418,7 +418,7 @@ export class Workspace {
         if (message.type !== "stream_chunk") this.#activity(message.type, message);
         return;
       case "error":
-        if (!this.callersReport || this.actions.pendingOperation(message.rid) === undefined) this.report(message.message);
+        if (typeof message.rid !== "string" || !this.waitedFor(message.rid)) this.report(message.message);
         this.#activity(message.type, message); return;
       case "request_finished":
         if (message.outcome !== "completed" || this.actions.pendingOperation(message.rid) === "run_tool") this.#patch({ streams: this.#state.streams.filter((stream) => stream.rid !== message.rid) });

@@ -1,18 +1,23 @@
 import type { ReactNode } from "react"
-import { WithMenu } from "@/components/options"
+import { Options, WithMenu } from "@/components/options"
 import { cn } from "@/lib/utils"
 
 export const rowTarget =
   "flex min-h-11 min-w-0 flex-1 gap-3 rounded-md px-2 py-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
 
+interface RowMenu {
+  name: string
+  items: ReactNode
+}
+
 export function Row({
   menu,
-  action,
+  action = menu ? <Options name={menu.name} menu={menu.items} /> : undefined,
   children,
   below,
   ...data
 }: {
-  menu?: ReactNode
+  menu?: RowMenu | undefined
   action?: ReactNode
   children: ReactNode
   below?: ReactNode
@@ -23,7 +28,7 @@ export function Row({
       <div className="flex items-start">
         {children}
         {action ? (
-          <div className="flex h-11 items-center pr-1 has-aria-expanded:opacity-100 pointer-fine:absolute pointer-fine:right-0 pointer-fine:opacity-0 pointer-fine:group-focus-within/row:opacity-100 pointer-fine:group-hover/row:opacity-100">
+          <div className="flex h-11 items-center pr-1 has-aria-expanded:opacity-100 pointer-fine:absolute pointer-fine:right-0 pointer-fine:opacity-0 pointer-fine:group-hover/row:opacity-100 pointer-fine:group-has-focus-visible/row:opacity-100">
             {action}
           </div>
         ) : null}
@@ -33,7 +38,7 @@ export function Row({
   )
   const place = { "data-slot": "row", className: "group/row relative -mx-2 rounded-md hover:bg-muted", ...data }
   return menu ? (
-    <WithMenu menu={menu} render={<div {...place} />}>
+    <WithMenu name={menu.name} menu={menu.items} render={<div {...place} />}>
       {row}
     </WithMenu>
   ) : (
@@ -68,7 +73,7 @@ export function RowAside({ covered, children }: { covered: boolean; children: Re
       className={cn(
         "flex h-6 shrink-0 items-center gap-2 text-sm text-muted-foreground tabular-nums",
         covered &&
-          "pointer-fine:group-focus-within/row:invisible pointer-fine:group-hover/row:invisible pointer-fine:group-has-aria-expanded/row:invisible",
+          "pointer-fine:group-hover/row:invisible pointer-fine:group-has-focus-visible/row:invisible pointer-fine:group-has-aria-expanded/row:invisible",
       )}
     >
       {children}

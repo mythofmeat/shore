@@ -9,6 +9,7 @@ export default function VimBox({ ref, label, text, editable, autoFocus, change, 
       <VimEditor
         ref={ref}
         text={text}
+        label={label}
         placeholder={label}
         editable={editable}
         autoFocus={autoFocus && editable}

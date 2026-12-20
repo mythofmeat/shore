@@ -1,7 +1,7 @@
 import { useId, useState } from "react"
 import { DialogForm, PayloadDialog } from "@/components/form-dialog"
 import { Button } from "@/components/ui/button"
-import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/field"
+import { Field, FieldContent, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { useCharacter } from "@/data/live"
@@ -15,7 +15,7 @@ import { Leftovers, Purge, RollBack } from "./purge"
 function RenameForm({ thread, close }: { thread: ThreadView; close: () => void }) {
   const id = useId()
   const [title, setTitle] = useState(thread.label ?? "")
-  const suggestion = useAction(() => suggestTitle(thread))
+  const suggestion = useAction(() => suggestTitle(thread), { saysItself: true })
   return (
     <DialogForm title="Rename thread" action="Save" submit={() => renameThread(thread, title.trim())} close={close}>
       <Field>
@@ -35,8 +35,9 @@ function RenameForm({ thread, close }: { thread: ThreadView; close: () => void }
         disabled={suggestion.isPending}
         onClick={() => suggestion.mutate(undefined, { onSuccess: close })}
       >
-        Write a title from the messages
+        Write one for me
       </Button>
+      <FieldError>{suggestion.error?.message}</FieldError>
     </DialogForm>
   )
 }

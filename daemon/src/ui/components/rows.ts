@@ -1,7 +1,9 @@
 import type { FocusEvent, KeyboardEvent } from "react"
 
-const ROW = "[data-row]"
+const MESSAGE = "[data-message]"
+const ROW = `[data-row], ${MESSAGE}`
 const ITEM = "[data-slot=row], [data-sidebar=menu-item]"
+const HEADING = "[data-row][aria-expanded]"
 const LIST = "[data-rows]"
 const TYPED_INTO = "textarea, select, input:not([type=checkbox], [type=radio])"
 
@@ -45,13 +47,13 @@ function beside(rows: HTMLElement[], at: Element, key: string) {
 }
 
 function fold(at: Element, open: boolean) {
-  const heading = at.closest<HTMLElement>(`${ROW}[aria-expanded]`)
+  const heading = at.closest<HTMLElement>(HEADING)
   if (heading) {
     if (heading.ariaExpanded === String(open)) return false
     heading.click()
     return true
   }
-  const group = open ? null : at.closest("[data-sidebar=group]")?.querySelector<HTMLElement>(`${ROW}[aria-expanded]`)
+  const group = open ? null : at.closest("[data-sidebar=group]")?.querySelector<HTMLElement>(HEADING)
   group?.focus()
   return group !== null && group !== undefined
 }
@@ -78,5 +80,14 @@ export const rowList = {
   onFocus: ({ target }: FocusEvent<HTMLElement>) => {
     const row = rowAround(target)
     if (row) remember(row)
+  },
+}
+
+export const messageList = {
+  "data-rows": true,
+  ref: keepRow,
+  onFocus: ({ target }: FocusEvent<HTMLElement>) => {
+    if (target instanceof HTMLElement && target.matches(`${MESSAGE}:focus-visible`)) remember(target)
+    else last = undefined
   },
 }

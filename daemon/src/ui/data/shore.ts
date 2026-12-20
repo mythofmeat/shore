@@ -20,9 +20,14 @@ export const connection = new BrowserConnection({
   ...placeIn(location.pathname),
 })
 
-export const workspace = new Workspace(connection, listRequests, (draw) => void requestAnimationFrame(draw), true)
-
 export const requests = new ConversationRequests(connection)
+
+export const workspace: Workspace = new Workspace(
+  connection,
+  listRequests,
+  (draw) => void requestAnimationFrame(draw),
+  (rid) => requests.getSnapshot().has(rid) || workspace.actions.pendingOperation(rid) !== undefined,
+)
 
 export const readMarks = new ReadMarks(workspace, () => document.hasFocus())
 

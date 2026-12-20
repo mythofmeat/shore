@@ -1,3 +1,4 @@
+import { isOwn } from "./messages"
 import { run, workspace } from "./shore"
 import type { Message } from "./types"
 
@@ -6,8 +7,6 @@ export interface Place {
   wake?: string
   asked?: string
 }
-
-const isOwn = ({ role, origin }: Message) => role === "user" && origin !== "autonomous"
 
 export function messageAt({ message, wake, asked }: Place, messages: Message[]) {
   if (message !== undefined) return messages.find(({ msg_id: id }) => id === message)

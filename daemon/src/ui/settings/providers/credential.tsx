@@ -13,7 +13,6 @@ import {
   Trash2Icon,
 } from "lucide-react"
 import { Gauge } from "@/components/gauge"
-import { Options } from "@/components/options"
 import { Row, RowAside } from "@/components/row"
 import { RowButton } from "@/components/row-button"
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu"
@@ -143,19 +142,16 @@ export function Credential({ provider, credential }: Held) {
     usage === null ? "" : `${dollars(usage.cost_usd)} in 30 days, over ${many(usage.calls, "call")}`,
     checked === null ? "" : `Checked ${when(checked)}`,
   ].filter(Boolean)
-  const menu = <CredentialMenu provider={provider} credential={credential} />
   const signedOut = standing === "signed_out" && enabled
   return (
     <Row
-      menu={menu}
+      menu={{ name, items: <CredentialMenu provider={provider} credential={credential} /> }}
       action={
         signedOut ? (
           <RowButton label={`Sign ${name} in`} onClick={() => asks.signIn.openWithPayload({ provider, credential })}>
             Sign in
           </RowButton>
-        ) : (
-          <Options name={name} menu={menu} />
-        )
+        ) : undefined
       }
       below={
         windows.length === 0 && limit === null ? null : (
@@ -192,7 +188,7 @@ export function Credential({ provider, credential }: Held) {
             <span className="truncate">{name}</span>
             {pinned ? <PinIcon className="size-3.5 text-muted-foreground" aria-label="The only one used" /> : null}
           </p>
-          <p className="text-sm text-pretty text-muted-foreground">{facts.join(" · ")}</p>
+          <p className="text-sm text-pretty wrap-anywhere text-muted-foreground">{facts.join(" · ")}</p>
           {trouble === undefined ? null : <p className="text-sm text-destructive">{trouble}</p>}
         </div>
         <RowAside covered>

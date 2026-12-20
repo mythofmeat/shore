@@ -22,7 +22,12 @@ const ROWS = "[data-sidebar=menu-button]"
 const SCROLLER = "[data-slot=message-scroller-viewport], [data-page]"
 const SCROLLS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "])
 
-const focusOn = (selector: string) => document.querySelector<HTMLElement>(selector)?.focus()
+function focusOn(...selectors: string[]) {
+  const found = selectors.map((selector) => document.querySelector<HTMLElement>(selector)).find(Boolean)
+  found?.focus()
+}
+
+const covered = () => [...document.querySelectorAll(OVERLAY)].some((overlay) => !overlay.closest("[data-closed]"))
 
 const focusedRow = () => document.activeElement?.closest<HTMLElement>("[data-thread]")?.dataset["thread"]
 
@@ -88,7 +93,7 @@ export function useShortcuts() {
       case "threads":
         if (document.activeElement?.closest(SIDEBAR)) return backToThread()
         if (!sidebarOpen || isMobile) toggleSidebar()
-        return requestAnimationFrame(() => focusOn(`${SIDEBAR} ${ROWS}[aria-current]`) ?? focusOn(`${SIDEBAR} ${ROWS}`))
+        return requestAnimationFrame(() => focusOn(`${SIDEBAR} ${ROWS}[aria-current]`, `${SIDEBAR} ${ROWS}`))
       case "new-thread":
         return live.character !== "" && void navigate({ to: "/c/$character/new", params })
       case "sidebar":
@@ -121,8 +126,10 @@ export function useShortcuts() {
     const at = target instanceof HTMLElement ? target : document.body
     const typing = at.closest(TYPED_INTO) !== null
     const action = pressedAnywhere(event, typing)
-    if (document.querySelector(OVERLAY) !== null && action !== "palette") return
+    if (covered() && action !== "palette") return
     const step = inChat ? steppedMessage(event, selectedMessage() !== undefined) : undefined
+    const adrift = at === document.body || at.closest("[data-closed]") !== null
+    if (adrift && inChat && action !== undefined) focusBox()
     if (action !== undefined) act(action)
     else if (step !== undefined) stepMessage(step)
     else if (event.key === "Escape" && selectedIn(project, live.threads) !== undefined) stopSelecting()

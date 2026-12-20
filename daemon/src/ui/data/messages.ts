@@ -14,6 +14,14 @@ export interface Changed {
 
 export type Purging = { refs: string[] } | { segment: number; thread: string } | { since: string }
 
+export const isOwn = ({ role, origin }: Message) => role === "user" && origin !== "autonomous"
+
+export function speakerOf(message: Message, character: string) {
+  if (message.role === "assistant") return character
+  if (message.role === "system") return "Note"
+  return isOwn(message) ? "You" : "Reminder"
+}
+
 export async function showAnswer({ msg_id }: Message, position: number): Promise<Changed> {
   const { workspace: files } = await run("alt", { ref: msg_id, position })
   return { note: workspaceNote(files) }

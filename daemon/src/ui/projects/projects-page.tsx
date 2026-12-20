@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { useCharacter, useLive, useLooking, useReady } from "@/data/live"
 import { projectLines, type ProjectLine } from "@/data/projects"
-import { folderNames, waitingOf } from "@/data/threads"
+import { folderNames } from "@/data/threads"
 import type { ProjectView } from "@/data/types"
 import { everyWords, listed, many } from "@/data/words"
 import { useDates } from "@/hooks/use-dates"
@@ -30,14 +30,13 @@ function wakes({ reminders }: ProjectLine, onDay: Dates["onDay"]) {
 
 function Lines({ lines }: { lines: ProjectLine[] }) {
   const character = useCharacter()
-  const looking = useLooking()
-  const { foremost } = useThreadMarks(looking)
+  const { foremost, isWaiting } = useThreadMarks(useLooking())
   const { onDay, shortDay } = useDates()
   return (
     <div>
       {lines.map((line) => {
         const { project, threads, last } = line
-        const waiting = waitingOf(threads, looking.open, looking.focused).length
+        const waiting = threads.filter(isWaiting).length
         const facts = [
           threads.length === 0 ? "No threads yet" : many(threads.length, "thread"),
           ...(waiting === 0 ? [] : [`${waiting} waiting for you`]),

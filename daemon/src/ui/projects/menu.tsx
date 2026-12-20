@@ -48,11 +48,9 @@ function FolderMenu({ project }: { project: ProjectView }) {
           value={project.folder ?? NO_FOLDER}
           onValueChange={(folder: string) => perform(() => fileProject(project, folder === NO_FOLDER ? null : folder))}
         >
-          <DropdownMenuRadioItem value={NO_FOLDER} closeOnClick>
-            No folder
-          </DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value={NO_FOLDER}>No folder</DropdownMenuRadioItem>
           {folders.map((folder) => (
-            <DropdownMenuRadioItem key={folder} value={folder} closeOnClick>
+            <DropdownMenuRadioItem key={folder} value={folder}>
               {folder}
             </DropdownMenuRadioItem>
           ))}

@@ -3,7 +3,7 @@ import { toast } from "@/components/ui/toast"
 import { editMessage } from "@/data/editing"
 import { rate, shownPosition } from "@/data/marks"
 import { quote } from "@/data/message-box"
-import { answersOf, showAnswer } from "@/data/messages"
+import { answersOf, isOwn, showAnswer } from "@/data/messages"
 import { stop } from "@/data/sending"
 import { copyText, perform, replyMarks, workspace } from "@/data/shore"
 import { pressedInBox as boxAction, pressedOnMessage, type KeyInput, type MessageAction } from "@/data/shortcuts"
@@ -12,8 +12,6 @@ import { asks } from "./asks"
 import { selectLatest } from "./selection"
 
 const inThread = () => workspace.getSnapshot().messages
-
-const isOwn = ({ role, origin }: Message) => role === "user" && origin !== "autonomous"
 
 function editLast() {
   const own = inThread().findLast(isOwn)

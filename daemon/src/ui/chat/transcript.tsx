@@ -1,6 +1,7 @@
 import { Fragment, startTransition, useEffect, useState } from "react"
 import { LinkButton } from "@/components/link-button"
 import { Button } from "@/components/ui/button"
+import { messageList } from "@/components/rows"
 import { Marker, MarkerContent } from "@/components/ui/marker"
 import {
   MessageScroller,
@@ -12,6 +13,7 @@ import {
 import { useCharacter, useLive } from "@/data/live"
 import { workspace } from "@/data/shore"
 import { useWantedMarks } from "@/data/marks"
+import { speakerOf } from "@/data/messages"
 import { useReplying, useTranscript } from "@/data/transcript"
 import { useDates } from "@/hooks/use-dates"
 import { PartEnd, PartStart } from "./earlier"
@@ -67,7 +69,7 @@ export function Transcript({ readOnly }: { readOnly: boolean }) {
 
   return (
     <MessageScroller className="flex-1 transition-opacity aria-busy:opacity-50 aria-busy:delay-300" aria-busy={opening}>
-      <MessageScrollerViewport role="log" aria-label={`Messages with ${name}`} aria-live="off">
+      <MessageScrollerViewport role="log" aria-label={`Messages with ${name}`} aria-live="off" {...messageList}>
         <MessageScrollerContent className="mx-auto w-full max-w-chat gap-3 px-4 pt-6 pb-10">
           {first === 0 ? <PartStart readOnly={readOnly} /> : null}
           {shown.map((message, index) => {
@@ -84,6 +86,8 @@ export function Transcript({ readOnly }: { readOnly: boolean }) {
                 )}
                 <MessageScrollerItem
                   messageId={message.msg_id}
+                  role="article"
+                  aria-label={speakerOf(message, name)}
                   scrollAnchor={message.role === "user"}
                   data-message={message.msg_id}
                   data-found={found === message.msg_id || undefined}
@@ -102,7 +106,7 @@ export function Transcript({ readOnly }: { readOnly: boolean }) {
             )
           })}
           {replies.map((reply) => (
-            <MessageScrollerItem key={reply.id} messageId={reply.id}>
+            <MessageScrollerItem key={reply.id} messageId={reply.id} role="article" aria-label={name} aria-busy>
               <ReplyInProgress reply={reply} />
             </MessageScrollerItem>
           ))}

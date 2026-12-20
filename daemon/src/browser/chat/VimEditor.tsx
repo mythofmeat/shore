@@ -9,6 +9,7 @@ export interface VimInput { focus(): void; write(): void; toEnd(): void }
 export interface VimEditorProps {
   ref: Ref<VimInput>;
   text: string;
+  label?: string;
   placeholder: string;
   editable: boolean;
   autoFocus: boolean;
@@ -37,7 +38,7 @@ const theme = EditorView.theme({
   ".cm-vim-panel input": { color: "var(--text)", fontFamily: "inherit" },
 }, { dark: true });
 
-export default function VimEditor({ ref, text, placeholder, editable, autoFocus, ...handlers }: VimEditorProps) {
+export default function VimEditor({ ref, text, label = "Message", placeholder, editable, autoFocus, ...handlers }: VimEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const latest = useRef(handlers);
@@ -74,7 +75,7 @@ export default function VimEditor({ ref, text, placeholder, editable, autoFocus,
           keymap.of([...standardKeymap, ...historyKeymap]),
           EditorView.lineWrapping,
           placeholderText(placeholder),
-          EditorView.contentAttributes.of({ "aria-label": "Message" }),
+          EditorView.contentAttributes.of({ "aria-label": label }),
           editing.of(EditorView.editable.of(editable)),
           EditorView.domEventHandlers({
             paste: (event) => {

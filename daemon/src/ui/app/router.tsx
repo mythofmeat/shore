@@ -17,6 +17,7 @@ import { ProviderPage } from "@/settings/providers/provider-page"
 import { SettingsPage } from "@/settings/settings-page"
 import { ArchivedPage } from "@/projects/archived-page"
 import { HiddenPage } from "@/threads/hidden-page"
+import { Broken, BrokenPage, Lost } from "./broken"
 import { Shell } from "./shell"
 import { Welcome } from "./welcome"
 
@@ -53,6 +54,7 @@ function CharacterPages() {
 
 const root = createRootRoute({
   component: Shell,
+  errorComponent: Broken,
   beforeLoad: ({ location }) => {
     const page = /^settings\/(\w+)/u.exec(location.hash)?.[1]
     if (page !== undefined) throw redirect({ to: "/settings/$page", params: { page: pageNamed(page) }, replace: true })
@@ -137,6 +139,8 @@ const configSettings = createRoute({
 export const router = createRouter({
   basepath: base,
   history,
+  defaultErrorComponent: BrokenPage,
+  defaultNotFoundComponent: Lost,
   routeTree: root.addChildren([
     home,
     character.addChildren([start, thread, newThread, projects, project, activity, archived, hidden]),

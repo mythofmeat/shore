@@ -6,7 +6,7 @@ import { Nothing, Section } from "@/components/page"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { useCharacter, useLooking, useReady } from "@/data/live"
-import { recency, threadLabel, waitingOf } from "@/data/threads"
+import { recency, threadLabel } from "@/data/threads"
 import type { ProjectView, ThreadView } from "@/data/types"
 import { many } from "@/data/words"
 import { useDates } from "@/hooks/use-dates"
@@ -93,9 +93,7 @@ function Ticking({ project, threads, ticked }: { project: string; threads: Threa
 function ThreadRows({ threads }: { threads: ThreadView[] }) {
   const character = useCharacter()
   const { shortDay } = useDates()
-  const looking = useLooking()
-  const { markOf } = useThreadMarks(looking)
-  const waiting = waitingOf(threads, looking.open, looking.focused)
+  const { markOf, isWaiting } = useThreadMarks(useLooking())
   return (
     <div>
       {threads.map((thread) => (
@@ -108,7 +106,7 @@ function ThreadRows({ threads }: { threads: ThreadView[] }) {
           title={many(thread.turns ?? 0, "turn")}
           when={thread.last_active === undefined ? "Empty" : shortDay(recency(thread))}
           mark={<Mark is={markOf(thread)} />}
-          menu={<ThreadMenu thread={thread} waiting={waiting.includes(thread)} />}
+          menu={<ThreadMenu thread={thread} waiting={isWaiting(thread)} />}
           thread={thread.id}
         />
       ))}

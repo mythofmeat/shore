@@ -10,7 +10,8 @@ import { ThreadMenu } from "./menu"
 export function HiddenPage() {
   const character = useCharacter()
   const { shortDay } = useDates()
-  const { projects, threads } = useLive((live) => ({ projects: live.projects, threads: hiddenOf(live.threads) }))
+  const projects = useLive((live) => live.projects)
+  const threads = useLive((live) => hiddenOf(live.threads))
   return (
     <Page title="Hidden" note="These threads are left out of the sidebar. They’re still found by search.">
       {threads.length === 0 ? <Nothing>No thread is hidden.</Nothing> : null}

@@ -59,6 +59,15 @@
   max-height: 75dvh;
 }
 
+@utility max-h-picture {
+  max-height: min(24rem, 70dvh);
+}
+
+@utility player {
+  min-width: min(15rem, 100%);
+  min-height: 8.5rem;
+}
+
 @utility vim-box {
   --text: var(--foreground);
   --text-3: var(--muted-foreground);

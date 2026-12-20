@@ -7,7 +7,7 @@ export function PageHeader({ children, actions }: { children?: ReactNode; action
   return (
     <header className="flex h-12 shrink-0 items-center gap-2 px-3">
       <SidebarToggle />
-      <div className="flex min-w-0 items-center gap-1.5 text-sm">{children}</div>
+      <div className="flex min-w-0 items-center gap-1.5 text-sm *:truncate">{children}</div>
       <div className="ml-auto flex shrink-0 items-center gap-1">{actions}</div>
     </header>
   )

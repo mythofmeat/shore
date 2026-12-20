@@ -39,9 +39,9 @@ export function Group({
   return (
     <Collapsible open={!folded} onOpenChange={(open) => fold(!open)} render={<SidebarGroup className="py-1" />}>
       {menu ? (
-        <WithMenu menu={menu} render={<div className="group/heading flex items-center" />}>
+        <WithMenu name={title} menu={menu} render={<div className="group/heading flex items-center" />}>
           {heading}
-          <div className="opacity-0 group-focus-within/heading:opacity-100 group-hover/heading:opacity-100 has-aria-expanded:opacity-100 max-md:hidden">
+          <div className="opacity-0 group-hover/heading:opacity-100 group-has-focus-visible/heading:opacity-100 has-aria-expanded:opacity-100 max-md:hidden">
             <Options name={title} menu={menu} size="icon-xs" side="right" align="start" />
           </div>
         </WithMenu>

@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { cn } from "@/lib/utils"
 
 export type Option<Value extends string> = { value: Value; label: string; disabled?: boolean }
@@ -97,13 +98,15 @@ export function Toggles<Value extends string>({
   disabled = false,
   size = "default",
 }: Omit<ChoiceProps<Value>, "className"> & { label: string; size?: "default" | "sm" }) {
+  const isMobile = useIsMobile()
   return (
     <ToggleGroup
       id={id}
       aria-label={label}
       variant="outline"
       size={size}
-      spacing={0}
+      spacing={isMobile ? 1 : 0}
+      className="flex-wrap"
       disabled={disabled}
       value={[value]}
       onValueChange={([next]) => {

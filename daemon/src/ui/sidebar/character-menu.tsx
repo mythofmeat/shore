@@ -55,7 +55,7 @@ export function CharacterMenu() {
   if (current === undefined) return <span />
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
-      <DropdownMenuTrigger render={<Button variant="ghost" className="min-w-0 gap-2 px-1.5 text-base" />}>
+      <DropdownMenuTrigger render={<Button variant="ghost" className="min-w-0 shrink gap-2 px-1.5 text-base" />}>
         <Portrait character={current} />
         <span className="truncate">{current.name}</span>
         <ChevronDownIcon className="text-muted-foreground" />

@@ -14,7 +14,7 @@ function Models({ choice: { model, usual, chooseModel }, close }: { choice: Mode
     close()
   }
   return (
-    <Command className="h-auto bg-transparent" defaultValue={model ?? ""}>
+    <Command className="h-auto rounded-none bg-transparent" defaultValue={model ?? ""}>
       <CommandInput placeholder="Search models" />
       <CommandList className="max-h-72">
         <CommandEmpty>No model matches.</CommandEmpty>
@@ -50,7 +50,9 @@ function Effort({ choice: { effort, levels, usualEffort, chooseEffort } }: { cho
     <div className="flex flex-col gap-1.5">
       <div className="flex h-6 items-center justify-between text-sm text-muted-foreground">
         <span id="effort">Effort</span>
-        {usualEffort ? null : (
+        {usualEffort ? (
+          effort === undefined && "Up to the model"
+        ) : (
           <Button variant="ghost" size="xs" onClick={() => chooseEffort(null)}>
             Back to the usual
           </Button>
@@ -107,7 +109,10 @@ export function ModelPicker({
         className="w-80 gap-0 divide-y overflow-hidden p-0"
         aria-label="Model"
         initialFocus={() =>
-          (atEffort && below.current?.querySelector<HTMLElement>("button[aria-pressed=true]")) || true
+          (atEffort &&
+            (below.current?.querySelector<HTMLElement>("button[aria-pressed=true]") ??
+              below.current?.querySelector<HTMLElement>("button[aria-pressed]"))) ||
+          true
         }
       >
         <Models choice={choice} close={() => setOpen(false)} />

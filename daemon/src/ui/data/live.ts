@@ -1,16 +1,18 @@
 import { useSyncExternalStore } from "react"
-import { create } from "zustand"
-import { useShallow } from "zustand/react/shallow"
+import { shallow } from "zustand/shallow"
+import { useStoreWithEqualityFn } from "zustand/traditional"
+import { createStore } from "zustand/vanilla"
 import { runningIn, type Doing, type Looking } from "../../browser/sidebar/order.ts"
 import type { WorkspaceSnapshot } from "../../browser/workspace.ts"
 import { requests, workspace } from "./shore"
 import type { ThreadView } from "./types"
 
-const useSnapshot = create<WorkspaceSnapshot>()(() => workspace.getSnapshot())
+const snapshot = createStore<WorkspaceSnapshot>()(() => workspace.getSnapshot())
 
-workspace.subscribe(() => useSnapshot.setState(workspace.getSnapshot(), true))
+workspace.subscribe(() => snapshot.setState(workspace.getSnapshot(), true))
 
-export const useLive = <Part>(select: (live: WorkspaceSnapshot) => Part) => useSnapshot(useShallow(select))
+export const useLive = <Part>(select: (live: WorkspaceSnapshot) => Part) =>
+  useStoreWithEqualityFn(snapshot, select, shallow)
 
 export const useReady = () => useLive((live) => live.status === "ready")
 

@@ -35,7 +35,7 @@ const purposes: Record<string, { one: string; all: string }> = {
   wake: { one: "Wake", all: "Wakes" },
   wake_tool_loop: { one: "Wake, after a tool", all: "Wakes, after a tool" },
   compaction: { one: "Summing up", all: "Summing up" },
-  label: { one: "Naming an earlier part", all: "Naming earlier parts" },
+  label: { one: "Naming", all: "Naming threads and earlier parts" },
   subagent: { one: "Subagent", all: "Subagents" },
   keepalive: { one: "Keeping the cache warm", all: "Keeping the cache warm" },
   memory_query: { one: "Searching memory", all: "Searching memory" },

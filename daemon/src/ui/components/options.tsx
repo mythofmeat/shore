@@ -4,6 +4,8 @@ import { IconButton } from "@/components/icon-button"
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 
+const labelled = (name: string) => `Options for ${name}`
+
 export function Options({
   name,
   menu,
@@ -15,9 +17,7 @@ export function Options({
 >) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        render={<IconButton label={`Options for ${name}`} size={size} className="text-muted-foreground" />}
-      >
+      <DropdownMenuTrigger render={<IconButton label={labelled(name)} size={size} className="text-muted-foreground" />}>
         <EllipsisIcon />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-60" {...place}>
@@ -27,11 +27,23 @@ export function Options({
   )
 }
 
-export function WithMenu({ menu, render, children }: { menu: ReactNode; render: ReactElement; children: ReactNode }) {
+export function WithMenu({
+  name,
+  menu,
+  render,
+  children,
+}: {
+  name: string
+  menu: ReactNode
+  render: ReactElement
+  children: ReactNode
+}) {
   return (
     <ContextMenu>
       <ContextMenuTrigger render={render}>{children}</ContextMenuTrigger>
-      <ContextMenuContent className="w-60">{menu}</ContextMenuContent>
+      <ContextMenuContent className="w-60" aria-label={labelled(name)}>
+        {menu}
+      </ContextMenuContent>
     </ContextMenu>
   )
 }

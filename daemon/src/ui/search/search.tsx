@@ -215,7 +215,7 @@ function Found({ thread, about, moves, searched, close }: Doings & { close: () =
         {searching ? (
           <>
             <CommandEmpty>{config === undefined ? "Looking…" : "Nothing matches that."}</CommandEmpty>
-            <CommandGroup aria-label="Found">{items(results)}</CommandGroup>
+            <CommandGroup>{items(results)}</CommandGroup>
           </>
         ) : (
           groups

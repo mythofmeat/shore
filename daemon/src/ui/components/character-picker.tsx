@@ -26,7 +26,7 @@ export function CharacterPicker() {
       <DropdownMenuContent align="end" className="w-44">
         <DropdownMenuRadioGroup value={character} onValueChange={(name: string) => perform(() => openCharacter(name))}>
           {names.toSorted().map((name) => (
-            <DropdownMenuRadioItem key={name} value={name} closeOnClick>
+            <DropdownMenuRadioItem key={name} value={name}>
               {name}
             </DropdownMenuRadioItem>
           ))}

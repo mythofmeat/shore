@@ -1,6 +1,5 @@
 import type { ReactNode } from "react"
 import { Link, type LinkProps } from "@tanstack/react-router"
-import { Options } from "@/components/options"
 import { Row, RowAside, rowTarget, RowWords } from "@/components/row"
 
 type LinkRowProps = {
@@ -24,17 +23,17 @@ export function LinkRow({
   mark,
   quiet = false,
   menu,
-  action = menu ? <Options name={name} menu={menu} /> : undefined,
+  action,
   title,
   thread,
   ...link
 }: LinkRowProps) {
   return (
-    <Row menu={menu} action={action} data-thread={thread}>
+    <Row menu={menu ? { name, items: menu } : undefined} action={action} data-thread={thread}>
       <Link {...link} title={title} data-row className={rowTarget}>
         {icon}
         <RowWords name={name} facts={facts} quiet={quiet} />
-        <RowAside covered={action !== undefined}>
+        <RowAside covered={Boolean(menu ?? action)}>
           {mark}
           {when}
         </RowAside>

@@ -23,6 +23,7 @@ function ProjectMenu({ character, project }: { character: string; project: strin
   const navigate = useNavigate()
   const all = useLive((live) => live.projects)
   const projects = liveProjects(all)
+  const chosen = all.find(({ id }) => id === project)?.name ?? "No project"
   if (projects.length === 0) return null
 
   function choose(id: string) {
@@ -42,18 +43,23 @@ function ProjectMenu({ character, project }: { character: string; project: strin
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={<Button variant="ghost" size="sm" className="min-w-0 shrink font-normal text-muted-foreground" />}
+        render={
+          <Button
+            variant="ghost"
+            size="sm"
+            className="min-w-0 shrink font-normal text-muted-foreground"
+            aria-label={`Project: ${chosen}`}
+          />
+        }
       >
         <FolderIcon />
-        <span className="truncate">{all.find(({ id }) => id === project)?.name ?? "No project"}</span>
+        <span className="truncate">{chosen}</span>
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" className="w-52">
         <DropdownMenuRadioGroup value={project ?? NO_PROJECT} onValueChange={choose}>
-          <DropdownMenuRadioItem value={NO_PROJECT} closeOnClick>
-            No project
-          </DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value={NO_PROJECT}>No project</DropdownMenuRadioItem>
           {projects.map(({ id, name }) => (
-            <DropdownMenuRadioItem key={id} value={id} closeOnClick>
+            <DropdownMenuRadioItem key={id} value={id}>
               {name}
             </DropdownMenuRadioItem>
           ))}

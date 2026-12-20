@@ -9,7 +9,7 @@ import { Body } from "./body"
 export function ReplyInProgress({ reply }: { reply: Reply }) {
   const showPictures = usePreferences((preferences) => preferences.showPictures)
   return (
-    <Message aria-busy>
+    <Message>
       <MessageContent className="gap-3">
         {reply.blocks.length === 0 ? (
           <TraceLine status="running" role="status">

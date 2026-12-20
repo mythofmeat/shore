@@ -1,4 +1,5 @@
-import type { ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useLocation } from "@tanstack/react-router"
 import { rowInstead } from "@/components/rows"
 import { Button } from "@/components/ui/button"
 import {
@@ -12,7 +13,9 @@ import {
   type DialogHandle,
 } from "@/components/ui/dialog"
 import { FieldError, FieldGroup } from "@/components/ui/field"
+import { focusBox } from "@/data/message-box"
 import { useAction } from "@/data/operations"
+import { useIsMobile } from "@/hooks/use-mobile"
 
 type Children<Payload> = (payload: Payload, close: () => void) => ReactNode
 
@@ -25,10 +28,33 @@ export function PayloadDialog<Payload>({
   className?: string
   children: Children<Payload>
 }) {
+  const { pathname } = useLocation()
+  const [opened, setOpened] = useState(pathname)
+  const content = useRef<HTMLDivElement>(null)
+  const isMobile = useIsMobile()
+  const left = pathname !== opened
+
+  useEffect(() => {
+    if (left) handle.close()
+  }, [left, handle])
+
+  const focusFirst = () => {
+    if (content.current?.contains(document.activeElement)) return false
+    return content.current?.querySelector<HTMLElement>("button[type=submit]:enabled") ?? true
+  }
+
+  const focusAfter = () => {
+    const row = rowInstead()
+    if (row === undefined && (isMobile || !left)) return true
+    if (row) row.focus()
+    else focusBox()
+    return false
+  }
+
   return (
-    <Dialog handle={handle}>
+    <Dialog handle={handle} onOpenChange={(open) => (open ? setOpened(pathname) : undefined)}>
       {({ payload }) => (
-        <DialogContent className={className} finalFocus={() => rowInstead() ?? true}>
+        <DialogContent ref={content} className={className} initialFocus={focusFirst} finalFocus={focusAfter}>
           {payload === undefined ? null : children(payload, () => handle.close())}
         </DialogContent>
       )}

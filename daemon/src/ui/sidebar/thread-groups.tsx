@@ -5,7 +5,7 @@ import { WithMenu } from "@/components/options"
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar"
 import { useCharacter, useLive, useLooking } from "@/data/live"
 import { setPreference, toggleNamed, usePreferences } from "@/data/preferences"
-import { groupName, oneList, projectGroups, waitingOf } from "@/data/threads"
+import { groupName, oneList, projectGroups } from "@/data/threads"
 import type { ProjectView, ThreadView } from "@/data/types"
 import { ProjectMenu } from "@/projects/menu"
 import { useThreadMarks } from "@/threads/marks"
@@ -19,7 +19,7 @@ function PinnedProject({ project }: { project: ProjectView }) {
   const open = useParams({ strict: false }).project === project.id
   const { setOpenMobile } = useSidebar()
   return (
-    <WithMenu menu={<ProjectMenu project={project} />} render={<SidebarMenuItem />}>
+    <WithMenu name={project.name} menu={<ProjectMenu project={project} />} render={<SidebarMenuItem />}>
       <SidebarMenuButton
         isActive={open}
         data-row
@@ -44,17 +44,16 @@ export function ThreadGroups() {
   const { thread: addressed } = useParams({ strict: false })
   const { byProject, waitingFolded, recentFolded, pinnedProjects, foldedProjects } = usePreferences()
   const looking = useLooking(addressed)
-  const { markOf, foremost } = useThreadMarks(looking)
-  const isWaiting = (thread: ThreadView) => waitingOf([thread], looking.open, looking.focused).length > 0
+  const { markOf, isWaiting, foremost } = useThreadMarks(looking)
 
-  const rows = (list: ThreadView[], inProject = false) =>
+  const rows = (list: ThreadView[], { inProject = false, amongWaiting = false } = {}) =>
     list.map((thread) => (
       <ThreadRow
         key={thread.id}
         thread={thread}
         open={thread.id === addressed}
         waiting={isWaiting(thread)}
-        mark={markOf(thread)}
+        mark={markOf(thread, amongWaiting)}
         inProject={inProject}
       />
     ))
@@ -70,7 +69,7 @@ export function ThreadGroups() {
         mark={<Mark is={foremost(group.threads)} />}
         menu={group.project ? <ProjectMenu project={group.project} on="heading" /> : undefined}
       >
-        {rows(group.threads, true)}
+        {rows(group.threads, { inProject: true })}
       </Group>
     ))
   }
@@ -94,9 +93,9 @@ export function ThreadGroups() {
           title="Waiting for you"
           folded={waitingFolded}
           fold={(folded) => setPreference("waitingFolded", folded)}
-          mark={<Mark is={foremost(list.waiting)} />}
+          mark={<Mark is={foremost(list.waiting, true)} />}
         >
-          {rows(list.waiting)}
+          {rows(list.waiting, { amongWaiting: true })}
         </Group>
       ) : null}
       {list.recent.length > 0 ? (

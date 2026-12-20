@@ -1,5 +1,4 @@
 import { PencilIcon, XIcon } from "lucide-react"
-import { Options } from "@/components/options"
 import { Row, RowAside, rowTarget, RowWords } from "@/components/row"
 import { TextLink } from "@/components/text-link"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
@@ -58,11 +57,7 @@ export function ReminderRow({ reminder, inProject = false }: { reminder: Reminde
   )
   return (
     <li data-reminder={reminder.id}>
-      <Row
-        menu={menu}
-        action={<Options name={firstLine(reminder.note)} menu={menu} />}
-        below={<Troubles reminder={reminder} />}
-      >
+      <Row menu={{ name: firstLine(reminder.note), items: menu }} below={<Troubles reminder={reminder} />}>
         <button type="button" data-row className={rowTarget} onClick={edit}>
           <RowWords name={reminder.note} facts={said} tall />
           <RowAside covered>{dayAndTime(reminder.at)}</RowAside>

@@ -35,7 +35,11 @@ export function ThreadRow({
   const menu = <ThreadMenu thread={thread} waiting={waiting} />
 
   return (
-    <WithMenu menu={menu} render={<SidebarMenuItem className="flex items-center" data-thread={thread.id} />}>
+    <WithMenu
+      name={name}
+      menu={menu}
+      render={<SidebarMenuItem className="flex items-center" data-thread={thread.id} />}
+    >
       <SidebarMenuButton
         data-row
         isActive={open}
@@ -61,11 +65,11 @@ export function ThreadRow({
             </span>
           ) : null}
         </span>
-        <span className="flex shrink-0 items-center group-has-aria-expanded/menu-item:invisible md:group-focus-within/menu-item:invisible md:group-hover/menu-item:invisible">
+        <span className="flex shrink-0 items-center group-has-aria-expanded/menu-item:invisible md:group-hover/menu-item:invisible md:group-has-focus-visible/menu-item:invisible">
           <Mark is={mark} />
         </span>
       </SidebarMenuButton>
-      <div className="absolute right-1 flex text-muted-foreground opacity-0 group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100 has-aria-expanded:opacity-100 max-md:hidden">
+      <div className="absolute right-1 flex text-muted-foreground opacity-0 group-hover/menu-item:opacity-100 group-has-focus-visible/menu-item:opacity-100 has-aria-expanded:opacity-100 max-md:hidden">
         {waiting ? (
           <IconButton label="Done" shortcut="waiting" size="icon-xs" onClick={() => markDone(thread)}>
             <CheckIcon />
