@@ -17,7 +17,7 @@ import { withResultCeiling } from "../../tools/dispatch.ts";
 import type { NativeOutcome, NativeShell, NativeStart, ToolPhase } from "../../tools/execute.ts";
 import { required } from "../../util/required.ts";
 import type { ContentBlock } from "../../engine/types.ts";
-import { sharedAgyConnection, type AgyConnection, type AgySession, type AgySessionSpec } from "./agy_connection.ts";
+import { sharedAgyConnection, type AgyConnection, type AgyLogins, type AgySession, type AgySessionSpec } from "./agy_connection.ts";
 import { AGY_COMPACT_PERCENT, agyBrain } from "./agy_profile.ts";
 import { AGY_IMAGE_CEILING_BYTES, AGY_RESULT_CEILING_BYTES, agyAnswerOf, agyPromptWith } from "./agy_mcp.ts";
 import { AGY_STALL_MS, AgyStalled, AgyStallWatch } from "./agy_stall.ts";
@@ -26,7 +26,6 @@ import { agyAgentHash, agyChain, agyMessageHash, agyTurnFootprint, continuesThre
 import { AGY_COMMAND_TOOL, AGY_READ_TOOL, AGY_TOOLS, AGY_TURN_MEDIA_BYTES, AgyCall, agyAsk, agyMediaRefusal, agyOutcome, agyOutcomeOf, agyResult, agyToolNote, type AgyAsk } from "./agy_tools.ts";
 import type { AgyAccount } from "./agy_usage.ts";
 import { AgyWarningHold } from "./agy_warning.ts";
-import type { SignInFlow } from "../claude_sign_in.ts";
 import { BlockAssembler, conversationKey } from "./claude_agent.ts";
 import { addUsage } from "./generic_loop.ts";
 
@@ -167,21 +166,12 @@ export class AgyProvider implements SidecarProvider {
     return new AgyStalled(this.#stallMs, this.#connection.paths.stalledLog);
   }
 
-  agyAccount(): Promise<AgyAccount> {
-    return this.#connection.account();
+  agyAccount(id?: string): Promise<AgyAccount> {
+    return this.#connection.account(id);
   }
 
-  async signIn(): Promise<SignInFlow> {
-    const login = await this.#connection.login();
-    return {
-      url: login.url,
-      state: "",
-      close: login.close,
-      submit: async (code) => {
-        await login.submit(code);
-        return {};
-      },
-    };
+  get agyLogins(): AgyLogins {
+    return this.#connection;
   }
 
   async *stream(req: SidecarRequest, signal?: AbortSignal): AsyncIterable<StreamEvent> {
@@ -195,6 +185,7 @@ export class AgyProvider implements SidecarProvider {
     const key = conversationKey(req);
     const turn: Turn = { key, ours: !isAside(req) && !this.#busy.has(key), agent: agyAgentHash(spec), hashes: req.messages.map(agyMessageHash), continued: false, sent: false };
     if (turn.ours) this.#busy.add(key);
+    this.#connection.begin();
     try {
       const { opened, prompt } = await this.#openFor(req, turn, spec);
       noteAgyTurn(req, turn);
@@ -260,6 +251,7 @@ export class AgyProvider implements SidecarProvider {
       };
     } finally {
       this.#settle(turn);
+      this.#connection.over();
       this.#sized(req, size);
     }
   }
@@ -291,6 +283,7 @@ export class AgyProvider implements SidecarProvider {
     const key = conversationKey(req);
     const turn: Turn = { key, ours: !isAside(req) && !this.#busy.has(key), agent: agyAgentHash(spec), hashes: [], continued: false, sent: false };
     if (turn.ours) this.#busy.add(key);
+    this.#connection.begin();
     const cap = req.max_tool_rounds ?? Number.POSITIVE_INFINITY;
     const stopAtCap = options.capBehavior === "stop_after_dispatch";
     let usage: Usage = NO_USAGE;
@@ -561,6 +554,7 @@ export class AgyProvider implements SidecarProvider {
     } finally {
       shell?.close();
       this.#settle(turn);
+      this.#connection.over();
       this.#sized(req, size);
     }
   }

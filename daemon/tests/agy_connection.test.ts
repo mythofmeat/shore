@@ -413,7 +413,7 @@ test("an agy that has not answered its first request after thirty seconds is sto
   jest.useFakeTimers();
   try {
     const refused = rejectionOf(connection.session({ systemPrompt: "x" }));
-    for (let turn = 0; turn < 20 && fake.started.length === 0; turn += 1) await Promise.resolve();
+    for (let turn = 0; turn < 40 && fake.received.length === 0; turn += 1) await Promise.resolve();
     expect(fake.started).toHaveLength(1);
     jest.advanceTimersByTime(29_999);
     expect(fake.kills).toBe(0);

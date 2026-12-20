@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import * as configCommands from "../src/commands/config.ts";
 import { config, type ConfigContext } from "../src/commands/config.ts";
 import {
-  addCredential, addProvider, cancelSignIn, finishSignIn, listProviderStatuses, orderCredentials, providerDetail, providerPresets, providerUsers, refreshedProviderDetail, removeCredential, removeProvider,
+  addCredential, addProvider, listProviderStatuses, orderCredentials, providerDetail, providerPresets, providerUsers, refreshedProviderDetail, removeCredential, removeProvider,
   selectCredential, setCredentialLimit, startSignIn, testCredential, updateCredential, updateProvider, type ProviderAdminContext,
 } from "../src/commands/provider_admin.ts";
 import { loadConfig } from "../src/config/loader.ts";
@@ -16,8 +16,6 @@ import { toCredentialsEntry } from "../src/config/providers.ts";
 import { agyAccount, configureAgyAccount, refreshAgyAccount } from "../src/llm/agy_account.ts";
 import { readCandidateEnv, resolveKeyCandidates } from "../src/llm/credentials.ts";
 import { AGY_SIGNED_OUT, type AgyAccount } from "../src/llm/providers/agy_usage.ts";
-import type { SignInFlow } from "../src/llm/claude_sign_in.ts";
-import { closeSignIns } from "../src/llm/sign_in.ts";
 import { SDK_VARIANTS } from "../src/llm/types.ts";
 import { CACHE_VERSION, cachePath, writeCache } from "../src/llm/discovery.ts";
 import { configureSecretStore, secretStoreFor } from "../src/llm/secret_store.ts";
@@ -227,7 +225,7 @@ describe("keys", () => {
     const entry = w.session.config.providers.get("deepseek");
     expect(resolveKeyCandidates("deepseek", entry === undefined ? undefined : toCredentialsEntry(entry)).map((c) => c.name)).toEqual(["default"]);
 
-    const removed = removeCredential(w.ctx, { provider: "deepseek", credential: "default" });
+    const removed = await removeCredential(w.ctx, { provider: "deepseek", credential: "default" });
     expect(removed.provider.pinned).toBeNull();
     expect(usedKey(w, "deepseek")).toBe(SECRET);
     expect(await readFile(w.configPath, "utf8")).not.toContain("pin");
@@ -255,7 +253,7 @@ describe("keys", () => {
   test("removing a key forgets its saved value and what was known of it, so a key added again under its name starts unchecked", async () => {
     const w = await world("[providers.openrouter]\ndiscover = true\n");
     await addCredential(w.ctx, { provider: "openrouter", name: "work", secret: SECRET });
-    removeCredential(w.ctx, { provider: "openrouter", credential: "work" });
+    await removeCredential(w.ctx, { provider: "openrouter", credential: "work" });
     expect(secretStoreFor(w.session.config.dirs.data).get("openrouter", "work")).toBeUndefined();
     const again = await addCredential(w.ctx, { provider: "openrouter", name: "work", secret: `${SECRET}2`, no_check: true });
     expect(again.provider.credentials.map((c) => [c.name, c.standing])).toEqual([["work", "not_checked"]]);
@@ -461,8 +459,8 @@ describe("keys read from the daemon's environment", () => {
 
   test("removing a provider's last key says which variable it reads from then on", async () => {
     const w = await world('[providers.openrouter]\n[[providers.openrouter.keys]]\nname = "a"\napi_key_env = "SHORE_TEST_KEY_A"\n[[providers.openrouter.keys]]\nname = "b"\napi_key_env = "SHORE_TEST_KEY_B"\n');
-    expect(removeCredential(w.ctx, { provider: "openrouter", credential: "a" }).message).toBe('Removed key "a" from openrouter');
-    expect(removeCredential(w.ctx, { provider: "openrouter", credential: "b" }).message)
+    expect((await removeCredential(w.ctx, { provider: "openrouter", credential: "a" })).message).toBe('Removed key "a" from openrouter');
+    expect((await removeCredential(w.ctx, { provider: "openrouter", credential: "b" })).message)
       .toBe('Removed key "b" from openrouter; openrouter now falls back to OPENROUTER_API_KEY');
   });
 
@@ -696,83 +694,6 @@ describe("adding and changing providers", () => {
     expect(reads).toBe(4);
   });
 
-  test("a provider on agy signs in through agy itself: Shore hands out agy's link, gives agy the pasted code as one line, and reads the account again", async () => {
-    const w = await world('[providers.google]\nsdk = "agy"\n');
-    const at = Date.parse("2026-12-07T09:00:00Z");
-    const ctx = { ...w.ctx, now: () => at };
-    const signedOut: AgyAccount = { signedIn: false, detail: AGY_SIGNED_OUT, limits: [] };
-    let account = signedOut;
-    let after: AgyAccount = { signedIn: true, detail: "", limits: [] };
-    let refusal: Error | undefined;
-    const flows: { submitted: unknown[]; closed: number }[] = [];
-    const starter = (): Promise<SignInFlow> => {
-      const flow = { submitted: [] as unknown[], closed: 0 };
-      flows.push(flow);
-      return Promise.resolve({
-        url: `https://accounts.google.test/${String(flows.length)}`,
-        state: "",
-        submit: (code, state) => {
-          flow.submitted.push([code, state]);
-          if (refusal !== undefined) return Promise.reject(refusal);
-          account = after;
-          return Promise.resolve({});
-        },
-        close: () => {
-          flow.closed += 1;
-        },
-      });
-    };
-    const finish = (code: string) => finishSignIn(ctx, { provider: "google", credential: "google", code });
-    configureAgyAccount(() => Promise.resolve(account), starter);
-    try {
-      expect(await startSignIn(ctx, { provider: "google", credential: "anything", add: true })).toStrictEqual({
-        provider: "google", credential: "google", url: "https://accounts.google.test/1", expires_at: "2026-12-07T09:15:00+00:00",
-        message: "Open this URL, sign in to the Google account for agy, and paste the authorization code or callback URL.",
-      });
-      expect([(await startSignIn(ctx, { provider: "google" })).url, flows.length]).toStrictEqual(["https://accounts.google.test/1", 1]);
-
-      for (const bad of ["  ", "two words", "4/abc\nmore"]) {
-        expect(await outcomeOf(finish(bad))).toThrow("Invalid input: paste the authorization code or full callback URL on a single line.");
-      }
-      expect(flows[0]?.submitted).toStrictEqual([]);
-
-      refusal = new Error("login failed: invalid_grant");
-      expect(await outcomeOf(finish(" 4/wrong \n"))).toThrow("agy rejected the authorization code (login failed: invalid_grant); no changes made. Codes are single-use and expire quickly; start sign-in again.");
-      expect([flows[0]?.submitted, agyAccount()]).toStrictEqual([[["4/wrong", ""]], undefined]);
-      expect(await outcomeOf(finish("4/again"))).toThrow("No pending sign-in for google; it may have timed out. Run `shore provider auth login google` to start again.");
-
-      refusal = undefined;
-      await startSignIn(ctx, { provider: "google" });
-      const done = await finish("https://antigravity.google/oauth-callback?code=4/right");
-      expect([done.message, done.file, done.provider.name, done.provider.credentials[0]?.standing, flows[1]?.submitted, flows.map((flow) => flow.closed)]).toStrictEqual([
-        "Signed google in to Google", w.configPath, "google", "works", [["https://antigravity.google/oauth-callback?code=4/right", ""]], [0, 0],
-      ]);
-
-      const finished = async (next: AgyAccount) => {
-        after = next;
-        await startSignIn(ctx, { provider: "google" });
-        return (await finish("4/code")).message;
-      };
-      expect(await finished({ signedIn: true, detail: "", limits: [{ group: "Gemini Models", label: "Weekly Limit Remaining", percentLeft: 0, resetsAt: undefined }] })).toBe("Signed google in to Google");
-      expect(await finished(signedOut)).toBe("agy accepted the code, but Shore could not verify the sign-in: agy is not signed in to a Google account");
-      expect(await finished({ signedIn: undefined, detail: "`agy usage` failed: exit code 2", limits: [] })).toBe("agy accepted the code, but Shore could not verify the sign-in: `agy usage` failed: exit code 2");
-
-      expect(cancelSignIn(ctx, { provider: "google", credential: "google" })).toStrictEqual({ provider: "google", credential: "google", message: "No pending sign-in for google" });
-      await startSignIn(ctx, { provider: "google" });
-      expect(cancelSignIn(ctx, { provider: "google", credential: "anything" })).toStrictEqual({ provider: "google", credential: "google", message: "Cancelled sign-in for google; no changes made" });
-      expect(flows.map((flow) => flow.closed)).toStrictEqual([0, 0, 0, 0, 0, 1]);
-
-      configureAgyAccount(undefined, starter);
-      await startSignIn(ctx, { provider: "google" });
-      expect((await finish("4/code")).message).toBe("agy accepted the code, but Shore could not verify the sign-in: failed to read agy account");
-      configureAgyAccount(() => Promise.resolve(account));
-      expect(await outcomeOf(startSignIn(ctx, { provider: "google" }))).toThrow("Failed to start sign-in: this daemon has no agy to sign in");
-    } finally {
-      closeSignIns();
-      configureAgyAccount();
-    }
-  });
-
   test("a provider on agy takes no key and has no no_auth to turn on or off", async () => {
     const w = await world('[providers.agy]\n[providers.google]\nsdk = "agy"\n');
     expect(await outcomeOf(addCredential(w.ctx, { provider: "agy", secret: SECRET }))).toThrow("agy uses agy's own sign-in and does not take API keys; sign in with `shore provider auth login agy`");
@@ -791,16 +712,16 @@ describe("adding and changing providers", () => {
     expect(addProvider(w.ctx, { name: "local", sdk: "openai", base_url: "http://localhost:1/v1", no_auth: true }).provider.no_auth).toBe(true);
   });
 
-  test("a provider on agy has no keys to change, remove, order, pick or limit: each is refused with where to sign in, and the config is left as it was", async () => {
+  test("a provider on agy has no keys to order or limit, and nobody signed in to change, remove or pick: each is refused with where to sign in, and the config is left as it was", async () => {
     const toml = '[providers.agy]\n[providers.google]\nsdk = "agy"\n';
     const w = await world(toml);
     const refusal = (name: string): string => `${name} uses agy's own sign-in and has no API keys; sign in with \`shore provider auth login ${name}\``;
+    const nobody = (name: string): string => `Nobody is signed in to ${name} yet; sign in with \`shore provider auth login ${name}\``;
     for (const name of ["agy", "google"]) {
-      expect(await outcomeOf(updateCredential(w.ctx, { provider: name, credential: "google", enabled: false })), name).toThrow(refusal(name));
-      expect(() => removeCredential(w.ctx, { provider: name, credential: "google" }), name).toThrow(refusal(name));
+      expect(await outcomeOf(updateCredential(w.ctx, { provider: name, credential: "google", rename: "work" })), name).toThrow(nobody(name));
+      expect(await outcomeOf(removeCredential(w.ctx, { provider: name, credential: "google" })), name).toThrow(nobody(name));
+      expect(() => selectCredential(w.ctx, { provider: name, credential: "google" }), name).toThrow(nobody(name));
       expect(() => orderCredentials(w.ctx, { provider: name, order: ["google"] }), name).toThrow(refusal(name));
-      expect(() => selectCredential(w.ctx, { provider: name, credential: "google" }), name).toThrow(refusal(name));
-      expect(() => selectCredential(w.ctx, { provider: name, credential: null }), name).toThrow(refusal(name));
       expect(() => setCredentialLimit(w.ctx, { provider: name, credential: "google", cost_usd: 5 }), name).toThrow(refusal(name));
       expect(() => setCredentialLimit(w.ctx, { provider: name, credential: "google", windows: { session: 50 } } as never), name).toThrow(refusal(name));
     }
@@ -939,7 +860,7 @@ describe("choosing and limiting keys", () => {
       "[[providers.openrouter.keys]]", 'name = "home"', 'api_key_env = "SHORE_TEST_OR_HOME"', "",
     ].join("\n"));
     expect(selectCredential(w.ctx, { provider: "openrouter", credential: "HOME" }).provider.pinned).toBe("home");
-    expect(removeCredential(w.ctx, { provider: "openrouter", credential: "work" }).provider.credentials.map((c) => c.name)).toEqual(["WORK", "home"]);
+    expect((await removeCredential(w.ctx, { provider: "openrouter", credential: "work" })).provider.credentials.map((c) => c.name)).toEqual(["WORK", "home"]);
   });
 
   test("keys added without a name are called default, then key2, key3 and so on", async () => {

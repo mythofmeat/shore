@@ -2,9 +2,11 @@ import { afterEach, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { AGY_ACCOUNT_REFRESH_MS, agyAccount, configureAgyAccount, refreshAgyAccount, startAgySignIn } from "../src/llm/agy_account.ts";
-import type { SignInFlow } from "../src/llm/claude_sign_in.ts";
-import { AgyConnection } from "../src/llm/providers/agy_connection.ts";
+import {
+  AGY_ACCOUNT_REFRESH_MS, AGY_OTHER_ACCOUNTS_REFRESH_MS, agyAccount, agyAccountReading, agyLoginAmongSeveral, agyLogins, configureAgyAccount, forgetAgyAccount, refreshAgyAccount, refreshAgyAccounts,
+} from "../src/llm/agy_account.ts";
+import type { AgyLoginState } from "../src/llm/providers/agy_accounts.ts";
+import { AgyConnection, type AgyLogins } from "../src/llm/providers/agy_connection.ts";
 import { AgyProvider } from "../src/llm/providers/agy.ts";
 import { agyPaths, agyUsageCommand, readAgy } from "../src/llm/providers/agy_profile.ts";
 import { AGY_SIGNED_OUT, agyAccountOf, parseAgyUsage, type AgyAccount } from "../src/llm/providers/agy_usage.ts";
@@ -140,13 +142,73 @@ test("a reading still under way when Shore is set up again is dropped, and the n
   expect(agyAccount()).toBeUndefined();
 });
 
-test("a sign-in is started by the agy Shore was set up with, and a daemon without one says it has none", async () => {
-  const flow: SignInFlow = { url: "https://accounts.google.test/1", state: "", submit: () => Promise.resolve({}), close: () => {} };
-  expect(((await rejectionOf(startAgySignIn())) as Error).message).toBe("this daemon has no agy to sign in");
-  configureAgyAccount(undefined, () => Promise.resolve(flow));
-  expect(await startAgySignIn()).toBe(flow);
-  configureAgyAccount(() => Promise.resolve(SIGNED_IN));
-  expect(((await rejectionOf(startAgySignIn())) as Error).message).toBe("this daemon has no agy to sign in");
+function withLogins(...names: string[]): { logins: AgyLogins; use: (name: string) => void } {
+  let used = names[0];
+  const logins = {
+    get logins(): AgyLoginState[] {
+      return names.map((name) => ({ id: `id of ${name}`, name, inUse: name === used, next: false, signedIn: true }));
+    },
+  } as unknown as AgyLogins;
+  return {
+    logins,
+    use: (name) => {
+      used = name;
+    },
+  };
+}
+
+test("Shore keeps a reading for each of agy's logins, and means the one in use when none is named", async () => {
+  const asked: unknown[] = [];
+  const { logins, use } = withLogins("ada", "bea");
+  expect(agyLogins()).toBeUndefined();
+  configureAgyAccount((login) => {
+    asked.push(login);
+    return Promise.resolve({ ...SIGNED_IN, detail: `read for ${String(login)}` });
+  }, logins);
+  expect([agyLogins() === logins, agyLoginAmongSeveral()]).toStrictEqual([true, "ada"]);
+  await refreshAgyAccount(60_000, 1000);
+  await refreshAgyAccount(60_000, 2000, "id of bea");
+  await refreshAgyAccount(60_000, 3000, "id of ada");
+  expect(asked).toStrictEqual(["id of ada", "id of bea"]);
+  expect([agyAccount()?.account.detail, agyAccount("id of ada")?.checkedAt, agyAccount("id of bea")?.checkedAt]).toStrictEqual(["read for id of ada", 1000, 2000]);
+  use("bea");
+  expect([agyAccount()?.account.detail, agyLoginAmongSeveral()]).toStrictEqual(["read for id of bea", "bea"]);
+  forgetAgyAccount();
+  expect([agyAccount(), agyAccount("id of ada")?.checkedAt]).toStrictEqual([undefined, 1000]);
+  forgetAgyAccount("id of ada");
+  expect(agyAccount("id of ada")).toBeUndefined();
+
+  configureAgyAccount(() => Promise.resolve(SIGNED_IN), withLogins("ada").logins);
+  expect(agyLoginAmongSeveral()).toBeUndefined();
+});
+
+test("all of agy's logins are read together, the ones not in use less often, and each can be seen to be under way", async () => {
+  const asked: unknown[] = [];
+  const gate = Promise.withResolvers<AgyAccount>();
+  configureAgyAccount((login) => {
+    asked.push(login);
+    return gate.promise;
+  }, withLogins("ada", "bea", "cy").logins);
+  const reading = refreshAgyAccounts(60_000, 300_000, 1000);
+  expect([agyAccountReading(), agyAccountReading("id of bea"), agyAccountReading("id of nobody")]).toStrictEqual([true, true, false]);
+  gate.resolve(SIGNED_IN);
+  await reading;
+  expect([agyAccountReading(), agyAccountReading("id of bea"), asked]).toStrictEqual([false, false, ["id of ada", "id of bea", "id of cy"]]);
+  await refreshAgyAccounts(60_000, 300_000, 61_000);
+  expect(asked.slice(3)).toStrictEqual(["id of ada"]);
+  await refreshAgyAccounts(60_000, 300_000, 301_000);
+  expect(asked.slice(4)).toStrictEqual(["id of ada", "id of bea", "id of cy"]);
+  expect([AGY_ACCOUNT_REFRESH_MS, AGY_OTHER_ACCOUNTS_REFRESH_MS]).toStrictEqual([60_000, 300_000]);
+});
+
+test("with no logins to name, agy is asked about whoever is signed in", async () => {
+  const asked: unknown[] = [];
+  configureAgyAccount((...given) => {
+    asked.push(given);
+    return Promise.resolve(SIGNED_IN);
+  }, withLogins().logins);
+  await refreshAgyAccounts(0, 0, 5);
+  expect([asked, agyAccount()?.checkedAt, agyLoginAmongSeveral()]).toStrictEqual([[[undefined]], 5, undefined]);
 });
 
 test("a daemon with no agy to ask reads nothing and has no reading, and setting it up again forgets the last one", async () => {

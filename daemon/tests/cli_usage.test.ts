@@ -220,6 +220,7 @@ describe("the usage summary", () => {
       `Gemini Models weekly ${bar(10)} 50%`,
       `Claude and GPT models weekly ${bar(0)} 0%`,
     ]);
+    expect(shown(summaryView(PLAIN, { summary: [], agy_plan_limits: { updated_at: "noon", account: "ada@example.com", groups: [] } })).slice(2)).toEqual(["", "agy plan using ada@example.com · checked noon"]);
   });
 });
 

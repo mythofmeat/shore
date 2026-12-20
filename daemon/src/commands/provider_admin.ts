@@ -24,7 +24,7 @@ import {
   unsetTomlValue,
 } from "../config/toml_edit.ts";
 import { classifyCredentialFailure, defaultApiKeyEnv, isKeylessSdk, OWN_SIGN_IN_PROVIDER, usesOwnSignIn } from "../llm/credentials.ts";
-import { AGY_ACCOUNT_REFRESH_MS, refreshAgyAccount } from "../llm/agy_account.ts";
+import { AGY_ACCOUNT_REFRESH_MS, AGY_OTHER_ACCOUNTS_REFRESH_MS, refreshAgyAccounts } from "../llm/agy_account.ts";
 import { credentialStanding, forgetCredentialStanding, noteCredentialStanding } from "../llm/credential_standing.ts";
 import { cachePath, discoverAnthropic, discoverGemini, discoverOpenAiCompatible, describeDiscoveryError, readCacheSync, type DiscoveryResult } from "../llm/discovery.ts";
 import { fetchNanoGptSubscription } from "../llm/nanogpt_subscription.ts";
@@ -34,7 +34,7 @@ import { secretStoreFor } from "../llm/secret_store.ts";
 import { SDK_VARIANTS, sdkFromWire } from "../llm/types.ts";
 import { required } from "../util/required.ts";
 import { commitConfigEdits, configFiles, readConfigFile, schemaOf, type ConfigContext } from "./config.ts";
-import { agyCredential, agySignInCommand, cancelAgyLogin, finishAgyLogin, startAgyLogin, testAgySignIn } from "./agy_sign_in.ts";
+import { agyCredentials, agySignInCommand, cancelAgyLogin, finishAgyLogin, removeAgyLogin, renameAgyLogin, startAgyLogin, testAgySignIn, useAgyLogin } from "./agy_sign_in.ts";
 import { invalidRequest, notFound } from "./errors.ts";
 import {
   cancelLoginSignIn, finishLoginSignIn, limitLogin, loginStanding, pinLogin, refuseOtherLoginProvider, removeLogin, startLoginSignIn, testLogin, updateLogin,
@@ -194,7 +194,7 @@ function credentialsOf(ctx: ProviderAdminContext, name: string, entry: ProviderE
       ...(login.login_command === undefined ? {} : { login_command: login.login_command }),
     }));
   }
-  if (usesOwnSignIn(sdk)) return [agyCredential(name)];
+  if (usesOwnSignIn(sdk)) return agyCredentials(name);
   if (entry.noAuth) {
     const recorded = credentialStanding(name, "none");
     return [{
@@ -264,7 +264,7 @@ export function runsOnAgy(config: LoadedConfig): boolean {
 export function listProviderStatuses(ctx: ProviderAdminContext): OperationResult<"list_providers"> {
   const providers = ctx.config.config.providers.entries();
   if (providers.some(([name, entry]) => signsIn(name, entry))) void refreshClaudePlanLimits(CLAUDE_PLAN_REPORT_REFRESH_MS, now(ctx));
-  if (runsOnAgy(ctx.config.config)) void refreshAgyAccount(AGY_ACCOUNT_REFRESH_MS, now(ctx));
+  if (runsOnAgy(ctx.config.config)) void refreshAgyAccounts(AGY_ACCOUNT_REFRESH_MS, AGY_OTHER_ACCOUNTS_REFRESH_MS, now(ctx));
   return { providers: providers.map(([name, entry]) => providerStatus(ctx, name, entry)) };
 }
 
@@ -276,7 +276,7 @@ export function providerDetail(ctx: ProviderAdminContext, args: OperationInput<"
 export async function refreshedProviderDetail(ctx: ProviderAdminContext, args: OperationInput<"provider_detail">): Promise<OperationResult<"provider_detail">> {
   const { name, entry } = resolveProvider(ctx.config.config, args.provider);
   if (signsIn(name, entry)) await refreshClaudePlanLimits(CLAUDE_PLAN_REPORT_REFRESH_MS, now(ctx));
-  if (usesOwnSignIn(sdkOf(name, entry))) await refreshAgyAccount(AGY_ACCOUNT_REFRESH_MS, now(ctx));
+  if (usesOwnSignIn(sdkOf(name, entry))) await refreshAgyAccounts(AGY_ACCOUNT_REFRESH_MS, AGY_ACCOUNT_REFRESH_MS, now(ctx));
   return providerDetail(ctx, args);
 }
 
@@ -496,22 +496,26 @@ function ownSignIn(ctx: ProviderAdminContext, raw: string): string | undefined {
   return usesOwnSignIn(sdkOf(name, entry)) ? name : undefined;
 }
 
+function ownLoginChanged(ctx: ProviderAdminContext, name: string, message: string): OperationResult<"add_provider"> {
+  return changed(ctx, name, providerFile(ctx.config, name), message);
+}
+
 export function startSignIn(ctx: ProviderAdminContext, args: OperationInput<"start_sign_in">): Promise<OperationResult<"start_sign_in">> {
   const own = ownSignIn(ctx, args.provider);
-  if (own !== undefined) return startAgyLogin(own, now(ctx));
+  if (own !== undefined) return startAgyLogin(own, args, now(ctx));
   return startLoginSignIn(ctx, requireLoginTarget(ctx, args.provider), args);
 }
 
 export async function finishSignIn(ctx: ProviderAdminContext, args: OperationInput<"finish_sign_in">): Promise<OperationResult<"finish_sign_in">> {
   const own = ownSignIn(ctx, args.provider);
-  if (own !== undefined) return changed(ctx, own, providerFile(ctx.config, own), await finishAgyLogin(own, args.code, now(ctx)));
+  if (own !== undefined) return ownLoginChanged(ctx, own, await finishAgyLogin(own, args, now(ctx)));
   const target = requireLoginTarget(ctx, args.provider);
   return loginChanged(ctx, target, await finishLoginSignIn(ctx, target, args));
 }
 
 export function cancelSignIn(ctx: ProviderAdminContext, args: OperationInput<"cancel_sign_in">): OperationResult<"cancel_sign_in"> {
   const own = ownSignIn(ctx, args.provider);
-  if (own !== undefined) return cancelAgyLogin(own);
+  if (own !== undefined) return cancelAgyLogin(own, args.credential);
   return cancelLoginSignIn(requireLoginTarget(ctx, args.provider), args.credential);
 }
 
@@ -659,7 +663,7 @@ export async function addCredential(ctx: ProviderAdminContext, args: OperationIn
 
 export async function updateCredential(ctx: ProviderAdminContext, args: OperationInput<"update_credential">): Promise<OperationResult<"update_credential">> {
   const { name, entry } = resolveProvider(ctx.config.config, args.provider);
-  refuseKeyChange(name, entry);
+  if (usesOwnSignIn(sdkOf(name, entry))) return ownLoginChanged(ctx, name, renameAgyLogin(name, args));
   const login = loginTarget(ctx, name, entry);
   if (login !== undefined) return loginChanged(ctx, login, updateLogin(ctx, login, args));
   const index = keyIndex(name, entry, args.credential);
@@ -724,9 +728,9 @@ export async function updateCredential(ctx: ProviderAdminContext, args: Operatio
   return changed(ctx, name, file, `${name} key "${key.name}": ${said.join(", ")}`);
 }
 
-export function removeCredential(ctx: ProviderAdminContext, args: OperationInput<"remove_credential">): OperationResult<"remove_credential"> {
+export async function removeCredential(ctx: ProviderAdminContext, args: OperationInput<"remove_credential">): Promise<OperationResult<"remove_credential">> {
   const { name, entry } = resolveProvider(ctx.config.config, args.provider);
-  refuseKeyChange(name, entry);
+  if (usesOwnSignIn(sdkOf(name, entry))) return ownLoginChanged(ctx, name, await removeAgyLogin(name, args.credential));
   const login = loginTarget(ctx, name, entry);
   if (login !== undefined) return loginChanged(ctx, login, removeLogin(ctx, login, args.credential));
   const index = keyIndex(name, entry, args.credential);
@@ -751,7 +755,7 @@ export async function testCredential(ctx: ProviderAdminContext, args: OperationI
   const { name, entry } = resolveProvider(ctx.config.config, args.provider);
   const login = loginTarget(ctx, name, entry);
   if (login !== undefined) return testLogin(ctx, login, args.credential);
-  if (usesOwnSignIn(sdkOf(name, entry))) return testAgySignIn(name, now(ctx));
+  if (usesOwnSignIn(sdkOf(name, entry))) return testAgySignIn(name, args.credential, now(ctx));
   const implicit = entry.keys.length === 0 ? keysOf(name, entry)[0]?.key : undefined;
   const key = implicit !== undefined && implicit.name === args.credential ? implicit : entry.keys[keyIndex(name, entry, args.credential)] as ProviderKeyEntry;
   const secret = secretOf(ctx, name, key);
@@ -778,7 +782,7 @@ export function orderCredentials(ctx: ProviderAdminContext, args: OperationInput
 
 export function selectCredential(ctx: ProviderAdminContext, args: OperationInput<"select_credential">): OperationResult<"select_credential"> {
   const { name, entry } = resolveProvider(ctx.config.config, args.provider);
-  refuseKeyChange(name, entry);
+  if (usesOwnSignIn(sdkOf(name, entry))) return ownLoginChanged(ctx, name, useAgyLogin(name, args.credential, now(ctx)));
   const login = loginTarget(ctx, name, entry);
   if (login !== undefined) return loginChanged(ctx, login, pinLogin(ctx, login, args.credential));
   const file = providerFile(ctx.config, name);

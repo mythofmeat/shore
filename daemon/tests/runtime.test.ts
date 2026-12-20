@@ -15,7 +15,7 @@ import { HistoryStore } from "../src/engine/history_store.ts";
 import { sha256Hex } from "../src/engine/picture_files.ts";
 import type { ImageRef, Message } from "../src/engine/types.ts";
 import type { PlanLimitsConfig } from "../src/config/app.ts";
-import { agyAccount, configureAgyAccount, refreshAgyAccount, startAgySignIn } from "../src/llm/agy_account.ts";
+import { agyAccount, agyLogins, configureAgyAccount, refreshAgyAccount } from "../src/llm/agy_account.ts";
 import { CACHE_VERSION, cachePath, writeCache } from "../src/llm/discovery.ts";
 import { claudeLoginSettings, claudePlanBlockFor, configureClaudePlanLimits, refreshClaudePlanLimits } from "../src/ledger/plan_limits.ts";
 import { prepareCallAccounting } from "../src/ledger/record.ts";
@@ -34,6 +34,7 @@ import { OutdatedDatabaseError } from "../src/storage/database.ts";
 import { characterTexts, Texts } from "../src/texts/texts.ts";
 import * as characterWorkspaceModule from "../src/tools/character_workspace.ts";
 import * as agyConnectionModule from "../src/llm/providers/agy_connection.ts";
+import type { AgyLogins } from "../src/llm/providers/agy_connection.ts";
 import type { AgyAccount } from "../src/llm/providers/agy_usage.ts";
 import { attachmentCacheDir } from "../src/storage/image_cache.ts";
 import { providerCacheDir } from "../src/storage/provider_cache.ts";
@@ -607,30 +608,25 @@ describe("a runtime's Claude plan", () => {
 });
 
 describe("a runtime's agy account", () => {
-  test("is read, and signed in, through the agy provider, and not at all without one", async () => {
+  test("is read, and its logins are kept, by the agy provider, and not at all without one", async () => {
     const account: AgyAccount = { signedIn: true, detail: "", limits: [{ group: "Gemini Models", label: "Weekly Limit Remaining", percentLeft: 77, resetsAt: undefined }] };
     const asked: unknown[] = [];
-    const flow: SignInFlow = { url: "https://accounts.google.test/1", state: "", submit: () => Promise.resolve({}), close: () => {} };
+    const logins = { logins: [{ id: "login-1", name: "ada@example.com", inUse: true, next: false, signedIn: true }] } as unknown as AgyLogins;
     const signedIn: SidecarProvider = {
       ...recording([]),
-      agyAccount(this: SidecarProvider) {
-        asked.push(this === signedIn);
+      agyAccount(this: SidecarProvider, login) {
+        asked.push([this === signedIn, login]);
         return Promise.resolve(account);
       },
-      signIn(this: SidecarProvider, configDir) {
-        asked.push([this === signedIn, configDir]);
-        return Promise.resolve(flow);
-      },
+      agyLogins: logins,
     };
     try {
       await stopped(await start(await install(), { providers: { agy: signedIn } }));
       await refreshAgyAccount(0, 5);
-      expect([asked, agyAccount()]).toStrictEqual([[true], { account, checkedAt: 5 }]);
-      expect([await startAgySignIn(), asked]).toStrictEqual([flow, [true, [true, undefined]]]);
+      expect([asked, agyAccount(), agyLogins()]).toStrictEqual([[[true, "login-1"]], { account, checkedAt: 5 }, logins]);
       await stopped(await start(await install(), { providers: { claude_agent: signedIn } }));
       await refreshAgyAccount(0, 6);
-      expect([asked.length, agyAccount()]).toStrictEqual([2, undefined]);
-      expect(await outcomeOf(startAgySignIn())).toThrow("this daemon has no agy to sign in");
+      expect([asked.length, agyAccount(), agyLogins()]).toStrictEqual([1, undefined, undefined]);
     } finally {
       configureAgyAccount();
     }

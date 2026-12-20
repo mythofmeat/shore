@@ -326,6 +326,11 @@ describe("signing in", () => {
     expect(sent(daemon).slice(2).map(([name, args]) => [name, name === "finish_sign_in" ? null : args])).toEqual([
       ["provider_detail", { provider: "agy" }], ["start_sign_in", { provider: "agy", add: true }], ["finish_sign_in", null],
     ]);
+    await daemon.run(["provider", "auth", "login", "agy", "ada@example.com"], { input: "4/code" });
+    await daemon.run(["provider", "auth", "use", "agy", "ada@example.com"]);
+    expect(sent(daemon).slice(5).filter(([name]) => name !== "finish_sign_in")).toEqual([
+      ["start_sign_in", { provider: "agy", credential: "ada@example.com" }], ["select_credential", { provider: "agy", credential: "ada@example.com" }],
+    ]);
     const keyed = answering((call) => answer(call, provider("local", { sdk: "openai", no_auth: true, credential_kind: "none" })));
     await keyed.run(["provider", "auth", "add", "local", "--stdin"], { input: "sk" });
     await keyed.run(["provider", "auth", "add", "local"], { inTerminal: true, secrets: ["sk-typed"] });
@@ -488,6 +493,26 @@ describe("provider output", () => {
     ]);
     expect(shown(providerDetail(PLAIN, provider("local", { no_auth: true, credentials: [credential("none", "none", "works")] }))).slice(-2)).toEqual(["── keys", "none no key · ok"]);
     expect(listed(provider("claude", { sdk: "claude_agent", credentials: [credential("max", "login", "works")] }))).toBe("logins 1");
+    expect(shown(providerDetail(PLAIN, agy("works"))).some((line) => line.startsWith("selection"))).toBe(false);
+  });
+
+  test("with several of agy's logins the list names the one in use and how it stands, and the detail says which comes next", () => {
+    const login = (name: string, standing: CredentialStatus["standing"], extra: Partial<CredentialStatus> = {}) => credential(name, "login", standing, { hint: `${name}@example.com`, ...extra });
+    const agy = (...credentials: CredentialStatus[]): ProviderStatus => provider("agy", { sdk: "agy", no_auth: true, credentials });
+    const using = (standing: CredentialStatus["standing"]) => login("ada", standing, { in_use: true });
+    const bea = login("bea", "signed_out");
+    const listed = (status: ProviderStatus): string => shown(providerList(PLAIN, { providers: [status] }))[2] ?? "";
+    expect([agy(using("works")), agy(bea, using("works")), agy(using("over_quota"), bea), agy(using("signed_out"), bea), agy(bea, login("cy", "not_checked"))].map(listed)).toEqual([
+      "logins 1 · using ada · ok", "logins 2 · using ada · ok", "logins 2 · using ada · at limit", "logins 2 · using ada · signed out", "logins 2 · signed out",
+    ]);
+    const warned = (status: ProviderStatus): boolean => providerList(COLOURED, { providers: [status] }).includes(`${ESC}[38;5;11m${String(status.credentials.length)}`);
+    expect([agy(using("works"), bea), agy(using("over_quota"), bea), agy(using("signed_out"), bea)].map(warned)).toEqual([false, true, true]);
+    const detail = (status: ProviderStatus) => shown(providerDetail(PLAIN, status)).filter((line) => /^(selection|── logins|[*!]? ?(ada|bea)) ?/.test(line));
+    expect(detail(agy(using("works"), login("bea", "works")))).toEqual(["selection manual (stays on the chosen login)", "── logins", "* ada login ada@example.com · ok", "bea login bea@example.com · ok"]);
+    expect(detail(agy(using("works"), login("bea", "works", { next: true })))).toEqual([
+      "selection switches to bea when replies in progress have finished", "── logins", "* ada login ada@example.com · ok", "bea login bea@example.com · ok · next",
+    ]);
+    expect(detail(agy(using("works")))).toEqual(["── logins", "* ada login ada@example.com · ok"]);
   });
 
   test("provider detail shows how it picks a credential and each one with its windows and sign-in", () => {

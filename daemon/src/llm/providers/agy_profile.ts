@@ -107,8 +107,8 @@ export function agyUsageCommand(agy: string): string[] {
   return [agy, "usage"];
 }
 
-export function agyLoginCommand(agy: string, paths: AgyPaths): string[] {
-  return [agy, "acp", "--login", "--gemini-dir", paths.profile];
+export function agyLoginCommand(agy: string, profile: string): string[] {
+  return [agy, "acp", "--login", "--gemini-dir", profile];
 }
 
 export interface AgyOutput {

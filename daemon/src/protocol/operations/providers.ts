@@ -63,6 +63,8 @@ export const CredentialStatus = Type.Object({
   checked_at: Nullable(Type.String()),
   pinned: Type.Boolean(),
   in_use: Type.Boolean(),
+  next: Omittable(Type.Boolean()),
+  checking: Omittable(Type.Boolean()),
   warn_on_fallback: Type.Boolean(),
   limit: Nullable(Ref(CredentialLimit)),
   usage: Nullable(Ref(CredentialUsage)),

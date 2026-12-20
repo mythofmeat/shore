@@ -112,7 +112,7 @@ export function discoverClaudeAccounts(
   return accounts.sort(byName);
 }
 
-function shellWord(word: string): string {
+export function shellWord(word: string): string {
   return /^[A-Za-z0-9_.@+%=:,/-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`;
 }
 

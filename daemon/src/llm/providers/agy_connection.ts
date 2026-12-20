@@ -11,6 +11,7 @@ import type { AcpConfigOption, AcpStart, AcpWire, InitializeResult, SessionResul
 import { describeError } from "../errors.ts";
 import { shoreLog } from "../../log.ts";
 import { hasAmbientCapabilities } from "../../tools/character_user.ts";
+import { agyProfileIn, AgyAccounts, isSignedIn, type AgyLoginState } from "./agy_accounts.ts";
 import { AGY_PATH_ENV, agyExecutable, agyVersionReader, downloadedAgyPath, installedAgy, updatedAgy, withoutCapabilities, type AgyLocation } from "./agy_executable.ts";
 import { agyRetryNotice } from "./agy_log.ts";
 import { AGY_LOGIN_FINISH_WITHIN_MS, agyLogin, type AgyLogin } from "./agy_login.ts";
@@ -26,6 +27,8 @@ const INITIALIZE = {
   clientInfo: { name: "shore", version: "1" },
 };
 const AUTHENTICATION_REQUIRED = -32000;
+const SERVER = "server";
+const COMMAND = "command";
 
 export const AGY_ANSWER_WITHIN_MS = 30_000;
 export const AGY_IDLE_STOP_MS = 600_000;
@@ -76,6 +79,22 @@ export interface AgySession {
   session: SessionResult;
 }
 
+export interface AgySigningIn extends AgyLogin {
+  staging: string;
+}
+
+export interface AgyLogins {
+  readonly logins: readonly AgyLoginState[];
+  readonly running: number;
+  signIn: () => Promise<AgySigningIn>;
+  add: (staging: string, name?: string) => Promise<string>;
+  renew: (id: string, staging: string) => Promise<void>;
+  use: (id: string) => number;
+  rename: (id: string, name: string) => void;
+  remove: (id: string, instead?: string) => Promise<void>;
+  restart: () => void;
+}
+
 async function writtenSince(path: string, from: number): Promise<string> {
   try {
     return await Bun.file(path).slice(from).text();
@@ -84,7 +103,7 @@ async function writtenSince(path: string, from: number): Promise<string> {
   }
 }
 
-export class AgyConnection {
+export class AgyConnection implements AgyLogins {
   readonly #start: AcpStart;
   readonly #root: () => string;
   readonly #data: () => string;
@@ -105,9 +124,12 @@ export class AgyConnection {
   readonly hooks = new AgyHookDesk();
   #served: AgyToolServer | undefined;
   readonly #creating = new KeyedMutex();
+  readonly #profile = new KeyedMutex();
   readonly #held = new Map<string, AgySession>();
   #live: Promise<AcpClient> | undefined;
-  #ended: Promise<unknown> = Promise.resolve();
+  #accounts: AgyAccounts | undefined;
+  #idle: ReturnType<typeof setTimeout> | undefined;
+  #turns = 0;
   #cleaning: Promise<void> = Promise.resolve();
   readonly #watchers = new Set<(notice: string) => void>();
   #reading: ReturnType<typeof setInterval> | undefined;
@@ -154,35 +176,95 @@ export class AgyConnection {
     }
   }
 
-  #spawn(command: string[], paths: AgyPaths, runsCommands = false): AcpWire {
-    const started = runsCommands ? command : this.#bare(command);
+  #spawn(command: string[], env = this.#env(), started = command): AcpWire {
     try {
-      return this.#start({ command: started, cwd: paths.cwd, env: this.#env() });
+      return this.#start({ command: started, cwd: this.paths.cwd, env });
     } catch (error) {
       this.#agy = undefined;
       throw new AgyUnavailable(`agy could not be started from ${String(command[0])} (${describeError(error)}). Set ${AGY_PATH_ENV} to run an agy you installed yourself`, { cause: error });
     }
   }
 
-  async login(): Promise<AgyLogin> {
-    const paths = this.paths;
-    mkdirSync(paths.profile, { recursive: true });
-    mkdirSync(paths.cwd, { recursive: true });
-    const login = await agyLogin(this.#spawn(agyLoginCommand(await this.#located(), paths), paths), this.#answerWithinMs, this.#signInWithinMs);
-    return {
-      url: login.url,
-      close: login.close,
-      submit: async (code) => {
-        await login.submit(code);
-        this.close();
-      },
-    };
+  get accounts(): AgyAccounts {
+    const { home } = this.paths;
+    this.#accounts ??= new AgyAccounts(home, this.#data());
+    return this.#accounts;
   }
 
-  async account(): Promise<AgyAccount> {
-    const home = this.paths.home;
-    mkdirSync(home, { recursive: true });
-    return agyAccountOf(await this.#read(this.#bare(agyUsageCommand(await this.#located())), { ...this.#env(), HOME: home }));
+  get logins(): readonly AgyLoginState[] {
+    const { logins } = this.accounts;
+    if (this.#turns > 0 || !logins.some((login) => login.next)) return logins;
+    return logins.map((login) => ({ ...login, inUse: login.next, next: false }));
+  }
+
+  async signIn(): Promise<AgySigningIn> {
+    const staging = this.accounts.staging();
+    const profile = agyProfileIn(staging);
+    mkdirSync(profile);
+    mkdirSync(this.paths.cwd, { recursive: true });
+    try {
+      const command = agyLoginCommand(await this.#located(), profile);
+      const wire = this.#spawn(command, { ...this.#env(), HOME: staging }, this.#bare(command));
+      return { ...(await agyLogin(wire, this.#answerWithinMs, this.#signInWithinMs)), staging };
+    } catch (error) {
+      rmSync(staging, { recursive: true });
+      throw error;
+    }
+  }
+
+  async add(staging: string, name?: string): Promise<string> {
+    const id = await this.#profile.withKey(COMMAND, () => Promise.resolve(this.accounts.add(staging, name)));
+    this.#restartIfWaiting();
+    return id;
+  }
+
+  async renew(id: string, staging: string): Promise<void> {
+    await this.#profile.withKey(COMMAND, () => Promise.resolve(this.accounts.renew(id, staging)));
+    this.#restartIfWaiting();
+  }
+
+  get running(): number {
+    return this.#turns;
+  }
+
+  use(id: string): number {
+    this.accounts.choose(id);
+    this.#restartIfWaiting();
+    return this.accounts.waiting ? this.#turns : 0;
+  }
+
+  rename(id: string, name: string): void {
+    this.accounts.rename(id, name);
+  }
+
+  async remove(id: string, instead?: string): Promise<void> {
+    const removed = (): Promise<void> => this.#profile.withKey(COMMAND, () => Promise.resolve(this.accounts.remove(id, instead)));
+    if (id !== this.accounts.using) return await removed();
+    this.restart();
+    await this.#profile.withKey(SERVER, removed);
+  }
+
+  begin(): void {
+    this.#turns += 1;
+  }
+
+  over(): void {
+    this.#turns -= 1;
+    this.#restartIfWaiting();
+  }
+
+  #restartIfWaiting(): void {
+    if (this.#turns === 0 && this.accounts.waiting) this.restart();
+  }
+
+  async account(id?: string): Promise<AgyAccount> {
+    const command = this.#bare(agyUsageCommand(await this.#located()));
+    return await this.#profile.withKey(COMMAND, async () => {
+      const home = id === undefined ? this.paths.home : this.accounts.homeOf(id);
+      if (id !== undefined && !isSignedIn(home)) return { signedIn: false, detail: AGY_SIGNED_OUT, limits: [] };
+      mkdirSync(home, { recursive: true });
+      return agyAccountOf(await this.#read(command, { ...this.#env(), HOME: home }));
+    });
   }
 
   client(): Promise<AcpClient> {
@@ -273,12 +355,19 @@ export class AgyConnection {
     client.close();
   }
 
+  restart(): void {
+    clearTimeout(this.#idle);
+    const live = this.#live;
+    this.#live = undefined;
+    void live?.then((client) => {
+      client.close();
+    }, () => undefined);
+  }
+
   close(): void {
     this.#served?.close();
     this.#served = undefined;
-    void this.#live?.then((client) => {
-      client.close();
-    }, () => undefined);
+    this.restart();
   }
 
   async load(sessionId: string, spec: AgySessionSpec): Promise<AgySession> {
@@ -341,7 +430,7 @@ export class AgyConnection {
     this.#cleaning = Promise.all([after, this.#cleaning]).then(async () => {
       const agy = await (this.#agy ?? this.#locator.installed());
       const command = agy === undefined ? undefined : cleaning(agy);
-      if (command !== undefined) await this.#run(this.#bare(command), env);
+      if (command !== undefined) await this.#profile.withKey(COMMAND, () => this.#run(this.#bare(command), env));
       leftovers();
     }).catch((error: unknown) => {
       shoreLog.warn(`agy: could not have agy remove conversations it has stored (${describeError(error)}); they stay in ${this.paths.profile}`);
@@ -386,42 +475,58 @@ export class AgyConnection {
   }
 
   #started(wire: AcpWire): AcpClient {
-    let idle: ReturnType<typeof setTimeout> | undefined;
     const client: AcpClient = new AcpClient(wire, (quiet) => {
-      clearTimeout(idle);
+      clearTimeout(this.#idle);
       if (!quiet) return;
-      idle = setTimeout(() => {
+      this.#idle = setTimeout(() => {
         shoreLog.info("agy: stopped it after a while with nothing to do; Shore starts it again when it is next needed");
         this.#live = undefined;
-        this.#ended = client.finished;
         client.close();
       }, this.#idleStopMs);
-      idle.unref();
+      this.#idle.unref();
     });
     void client.finished.then(() => {
-      clearTimeout(idle);
+      clearTimeout(this.#idle);
       this.#held.clear();
     });
     return client;
   }
 
-  async #open(): Promise<AcpClient> {
-    await this.#ended;
+  #open(): Promise<AcpClient> {
+    const opened = Promise.withResolvers<AcpClient>();
+    void this.#profile.withKey(SERVER, async () => {
+      const client = await this.#startServer();
+      this.#greet(client).then(() => {
+        opened.resolve(client);
+      }, opened.reject);
+      await client.finished;
+    }).catch(opened.reject);
+    return opened.promise;
+  }
+
+  async #startServer(): Promise<AcpClient> {
     const paths = this.paths;
+    const agy = await this.#located();
     mkdirSync(dirname(paths.agentFile), { recursive: true });
     mkdirSync(paths.cwd, { recursive: true });
     rmSync(paths.log, { force: true });
     this.#served ??= agyToolServer(this.tools, this.#serve, this.hooks);
     writeFileSync(paths.mcpConfig, agyMcpConfig(this.#served.url));
     writeFileSync(paths.hooksFile, agyHooksFile(agyHookCommand(this.#shore(), `${this.#served.url}/${AGY_HOOK_PATH}`), [...AGY_TOOLS.values()]));
-    const client = this.#started(this.#spawn(agyCommand(await this.#located(), paths), paths, true));
+    const started = (): AcpClient => this.#started(this.#spawn(agyCommand(agy, paths)));
+    if (!this.accounts.waiting) return started();
+    return await this.#profile.withKey(COMMAND, () => {
+      this.accounts.switch();
+      return Promise.resolve(started());
+    });
+  }
+
+  async #greet(client: AcpClient): Promise<void> {
     const hello = await this.request<InitializeResult>(client, "initialize", INITIALIZE);
     const version = hello.agentInfo?.version ?? "0";
-    if (!versionAtLeast(version, AGY_MIN_VERSION)) {
-      client.close();
-      throw new AgyUnavailable(`agy ${version} is older than ${AGY_MIN_VERSION}, the oldest version Shore works with. Update agy`);
-    }
-    return client;
+    if (versionAtLeast(version, AGY_MIN_VERSION)) return;
+    client.close();
+    throw new AgyUnavailable(`agy ${version} is older than ${AGY_MIN_VERSION}, the oldest version Shore works with. Update agy`);
   }
 }
 

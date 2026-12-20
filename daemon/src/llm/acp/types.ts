@@ -7,7 +7,7 @@ export interface AcpWire {
   write(line: string): void;
   readonly lines: AsyncIterable<string>;
   readonly exited: Promise<AcpExit>;
-  kill(): void;
+  kill(signal?: "SIGKILL"): void;
 }
 
 export interface AcpCommand {

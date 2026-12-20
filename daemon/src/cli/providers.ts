@@ -42,16 +42,23 @@ function providerHead(screen: Screen, provider: ProviderStatus): string {
 const OWN_SIGN_IN = "agy";
 
 function credentialLabel(provider: ProviderStatus): string {
-  if (provider.sdk === OWN_SIGN_IN) return "sign-in";
-  return provider.credentials.some((credential) => credential.kind === "login") ? "logins" : "keys";
+  if (provider.credentials.some((credential) => credential.kind === "login")) return "logins";
+  return provider.sdk === OWN_SIGN_IN ? "sign-in" : "keys";
 }
 
-function ownSignInSummary(standing: CredentialStanding): readonly [string, Tint] {
-  return [STANDING_WORDS[standing], standing === "signed_out" || standing === "over_quota" ? "warn" : "plain"];
+function standingWords(credential: CredentialStatus): string {
+  return credential.kind === "login" && credential.standing === "over_quota" ? "at limit" : STANDING_WORDS[credential.standing];
+}
+
+function ownSignInSummary(credentials: readonly CredentialStatus[]): readonly [string, Tint] {
+  const used = credentials.find((credential) => credential.in_use) ?? credentials[0];
+  if (used === undefined) return [STANDING_WORDS.not_checked, "plain"];
+  const words = used.kind === "login" ? `${String(credentials.length)}${used.in_use ? `${DOT}using ${used.name}` : ""}${DOT}${standingWords(used)}` : standingWords(used);
+  return [words, used.standing === "signed_out" || used.standing === "over_quota" ? "warn" : "plain"];
 }
 
 function credentialSummary(provider: ProviderStatus): readonly [string, Tint] {
-  if (provider.sdk === OWN_SIGN_IN) return ownSignInSummary(provider.credentials[0]?.standing ?? "not_checked");
+  if (provider.sdk === OWN_SIGN_IN) return ownSignInSummary(provider.credentials);
   if (provider.no_auth) return ["no auth required", "plain"];
   const { credentials } = provider;
   const missing = credentials.filter((credential) => credential.enabled && credential.standing === "missing").map((credential) => credential.name);
@@ -76,9 +83,10 @@ function credentialValue(credential: CredentialStatus, sdk: string): string {
     const who = [hint, credential.plan ?? ""].filter((part) => part !== "" && part !== credential.name).join(DOT);
     parts.push(who === "" ? "login" : `login ${who}`);
   } else parts.push(sdk === OWN_SIGN_IN ? `${sdk} sign-in` : "no key");
-  parts.push(credential.kind === "login" && credential.standing === "over_quota" ? "at limit" : STANDING_WORDS[credential.standing]);
+  parts.push(standingWords(credential));
   if (!credential.enabled) parts.push("disabled");
   if (credential.pinned) parts.push("pinned");
+  if (credential.next === true) parts.push("next");
   return parts.join(DOT);
 }
 
@@ -109,7 +117,13 @@ export function providerList(screen: Screen, data: ProviderListing): string {
   }).join("\n");
 }
 
+function ownSelection(provider: ProviderStatus): string {
+  const next = provider.credentials.find((credential) => credential.next === true);
+  return next === undefined ? "manual (stays on the chosen login)" : `switches to ${next.name} when replies in progress have finished`;
+}
+
 function selection(provider: ProviderStatus): string {
+  if (provider.sdk === OWN_SIGN_IN) return ownSelection(provider);
   if (provider.pinned !== null && provider.pinned !== "") return `pinned to ${provider.pinned}`;
   return provider.selection === "room" ? "auto (login with capacity, earliest weekly reset first)" : "failover (in configured order)";
 }
@@ -140,7 +154,7 @@ export function providerDetail(screen: Screen, provider: ProviderStatus): string
   rows.add("base url", provider.base_url === null || provider.base_url === "" ? "(SDK default)" : provider.base_url);
   if (provider.ignore_models.length > 0) rows.add("ignores", provider.ignore_models.join(", "));
   if (provider.subscription) rows.add("billing", "subscription");
-  rows.add("selection", selection(provider));
+  if (provider.sdk !== OWN_SIGN_IN || provider.credentials.length > 1) rows.add("selection", selection(provider));
   const why = provider.selection_detail ?? "";
   if (why !== "") rows.add("status", why);
   rows.add("catalog", catalog(provider));
@@ -585,7 +599,7 @@ const AUTH: CommandSpec = {
       name: "add",
       about: "Add an API key or sign in a new login",
       more: "API keys are prompted with hidden input and named default, key2, etc. unless NAME is provided. Logins authenticate via a browser link and default to the account email.",
-      examples: ["shore provider auth add openrouter", "shore provider auth add openrouter work --stdin", "shore provider auth add claude_agent"],
+      examples: ["shore provider auth add openrouter", "shore provider auth add openrouter work --stdin", "shore provider auth add claude_agent", "shore provider auth add agy"],
       args: [PROVIDER_ARG, { name: "NAME", help: "Credential name", optional: true }],
       options: KEY_SOURCE,
       run: op((invocation) => ({ kind: "key", request: keyRequest(invocation, providerOf(invocation), text(invocation, "name"), undefined) })),
@@ -593,7 +607,7 @@ const AUTH: CommandSpec = {
     {
       name: "login",
       about: "Re-authenticate a login via browser link",
-      more: "Providers using agy have a single sign-in and take no LOGIN argument.",
+      more: "For providers using agy, LOGIN defaults to the login in use.",
       examples: ["shore provider auth login claude_agent work", "shore provider auth login agy"],
       args: [PROVIDER_ARG, { ...CREDENTIAL, name: "LOGIN", help: "Login name or email", optional: true }],
       run: op((invocation) => ({ kind: "sign-in", request: { provider: providerOf(invocation), credential: credentialOf(invocation, "login"), add: false } })),
@@ -647,7 +661,9 @@ const AUTH: CommandSpec = {
     },
     {
       name: "use",
-      about: "Pin a specific credential or restore automatic selection",
+      about: "Choose which credential to use, or restore automatic selection",
+      more: "Providers using agy stay on the chosen login; replies in progress finish before a switch takes effect.",
+      examples: ["shore provider auth use openrouter work", "shore provider auth use openrouter --auto", "shore provider auth use agy me@example.com"],
       args: [PROVIDER_ARG, { ...CREDENTIAL, optional: true }],
       options: [{ long: "auto", conflicts: ["credential"], help: "Restore automatic credential selection" }],
       run: op(usePlan),

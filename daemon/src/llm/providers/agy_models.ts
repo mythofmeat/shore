@@ -14,6 +14,7 @@ export async function discoverAgy(
   providerKey: string,
   connection: AgyConnection = sharedAgyConnection(),
 ): Promise<DiscoveryResult<DiscoveredModel[]>> {
+  connection.begin();
   try {
     const { client, session } = await connection.session({ systemPrompt: LISTING_PROMPT });
     const { sessionId } = session;
@@ -44,5 +45,7 @@ export async function discoverAgy(
     }
   } catch (error) {
     return { err: { kind: "unavailable", provider: providerKey, message: describeError(error) } };
+  } finally {
+    connection.over();
   }
 }

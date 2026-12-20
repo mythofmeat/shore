@@ -7,6 +7,7 @@ import { haltCommand } from "../src/commands/halt.ts";
 import { Halt, HALT_STATE, HALTED_MESSAGE, haltableProvider, haltableProviders, HaltedError } from "../src/halt.ts";
 import { classifyCredentialFailure, shouldRotate } from "../src/llm/credentials.ts";
 import { toLlmError } from "../src/llm/errors.ts";
+import type { AgyLogins } from "../src/llm/providers/agy_connection.ts";
 import { shoreLog } from "../src/log.ts";
 import { shouldRetryError } from "../src/llm/retry.ts";
 import type { GenerateResponse, SidecarProvider, SidecarRequest, StreamEvent } from "../src/llm/types.ts";
@@ -179,21 +180,24 @@ test("a provider's account readings and sign-in are reached through the guard as
   const { provider } = recording();
   const account = { signedIn: true, detail: "", limits: [] };
   const flow = { url: "https://accounts.example/sign-in", state: "", close: () => {}, submit: () => Promise.resolve({}) };
+  const logins = { logins: [] } as unknown as AgyLogins;
   const owners: unknown[] = [];
   const whole: SidecarProvider = {
     ...provider,
     planLimits(this: SidecarProvider) { owners.push(this); return Promise.resolve({ status: "unavailable" }); },
     signIn(this: SidecarProvider, configDir) { owners.push(this, configDir); return Promise.resolve(flow); },
-    agyAccount(this: SidecarProvider) { owners.push(this); return Promise.resolve(account); },
+    agyAccount(this: SidecarProvider, login) { owners.push(this, login); return Promise.resolve(account); },
+    agyLogins: logins,
   };
   const guarded = haltableProvider(whole, halt);
   expect(await guarded.planLimits?.({ name: "work", configDir: "/logins/work" })).toEqual({ status: "unavailable" });
   expect(await guarded.signIn?.("/logins/work")).toBe(flow);
-  expect(await guarded.agyAccount?.()).toBe(account);
-  expect(owners).toEqual([whole, whole, "/logins/work", whole]);
+  expect(await guarded.agyAccount?.("login-2")).toBe(account);
+  expect(owners).toEqual([whole, whole, "/logins/work", whole, "login-2"]);
+  expect(guarded.agyLogins).toBe(logins);
   const bare = haltableProvider(provider, halt);
   expect(Object.keys(bare).toSorted()).toEqual(["generate", "stream", "streamWithTools"]);
-  expect(Object.keys(guarded).toSorted()).toEqual(["agyAccount", "generate", "planLimits", "signIn", "stream", "streamWithTools"]);
+  expect(Object.keys(guarded).toSorted()).toEqual(["agyAccount", "agyLogins", "generate", "planLimits", "signIn", "stream", "streamWithTools"]);
 });
 
 test("stopping cuts off a call already under way through the signal its provider was handed, and calls after a resume get a signal of their own", async () => {

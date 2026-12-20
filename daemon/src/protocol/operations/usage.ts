@@ -212,7 +212,7 @@ export type ClaudePlanLimitsReport = Static<typeof ClaudePlanLimitsReport>;
 export const AgyPlanGroup = Type.Object({ name: Type.String(), windows: Type.Array(Ref(PlanLimit)) });
 export type AgyPlanGroup = Static<typeof AgyPlanGroup>;
 
-export const AgyPlanLimitsReport = Type.Object({ updated_at: Type.String(), groups: Type.Array(Ref(AgyPlanGroup)) });
+export const AgyPlanLimitsReport = Type.Object({ updated_at: Type.String(), account: Type.Optional(Type.String()), groups: Type.Array(Ref(AgyPlanGroup)) });
 export type AgyPlanLimitsReport = Static<typeof AgyPlanLimitsReport>;
 
 export const UsageSummaryReport = Type.Object({

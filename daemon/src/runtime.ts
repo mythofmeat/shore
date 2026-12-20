@@ -162,7 +162,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
   configureSecretStore(config.dirs.data);
   configureCredentialStanding(config.dirs.cache);
   const agy = options.providers.agy;
-  configureAgyAccount(agy?.agyAccount?.bind(agy), agy?.signIn?.bind(agy, undefined));
+  configureAgyAccount(agy?.agyAccount?.bind(agy), agy?.agyLogins);
 
   useCharacterTexts((character) => Texts.of(registry.effectiveConfig(character)));
   noteFirstTexts(config.dirs.data);

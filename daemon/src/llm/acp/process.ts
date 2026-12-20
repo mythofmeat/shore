@@ -31,8 +31,8 @@ export function spawnAcp(spec: AcpCommand): AcpWire {
     },
     lines: linesOf(child.stdout),
     exited: child.exited.then(async (code) => ({ code, stderr: await stderr })),
-    kill: () => {
-      child.kill();
+    kill: (signal) => {
+      child.kill(signal);
     },
   };
 }

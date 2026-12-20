@@ -593,7 +593,7 @@ describe("removing a login", () => {
     signedIn(w, "a", "a@example.com");
     signedIn(w, "b", "b@example.com");
     selectCredential(w.ctx, { provider: "claude_agent", credential: "a@example.com" });
-    const removed = removeCredential(w.ctx, { provider: "claude_agent", credential: "a@example.com" });
+    const removed = await removeCredential(w.ctx, { provider: "claude_agent", credential: "a@example.com" });
     const [aside] = readdirSync(join(w.root, ".removed"));
     expect(removed.message).toBe(
       `Removed claude_agent login "a@example.com" (credentials deleted, remaining files archived to ${join(w.root, ".removed", String(aside))}, unpinned); active login switched to "b@example.com"`,
@@ -614,10 +614,10 @@ describe("removing a login", () => {
     signedIn(w, "a", "a@example.com");
     signedIn(w, "b", "b@example.com");
     mkdirSync(join(w.root, "fresh"));
-    const removed = removeCredential(w.ctx, { provider: "claude_agent", credential: "b@example.com" });
+    const removed = await removeCredential(w.ctx, { provider: "claude_agent", credential: "b@example.com" });
     const [aside] = readdirSync(join(w.root, ".removed"));
     expect(removed.message).toBe(`Removed claude_agent login "b@example.com" (credentials deleted, remaining files archived to ${join(w.root, ".removed", String(aside))})`);
-    removeCredential(w.ctx, { provider: "claude_agent", credential: "fresh" });
+    await removeCredential(w.ctx, { provider: "claude_agent", credential: "fresh" });
     expect(readdirSync(join(w.root, ".removed")).map((folder) => folder.slice(0, folder.indexOf("-"))).sort()).toEqual(["b", "fresh"]);
     expect(logins(w).map((login) => [login.name, login.in_use])).toEqual([["a@example.com", true]]);
   });
@@ -626,8 +626,8 @@ describe("removing a login", () => {
     const w = await world(`${CONFIG}\n[[providers.claude_agent.keys]]\nname = "work"\n\n[[providers.claude_agent.keys]]\nname = "flat"\n`);
     signedIn(w, "other", "other@example.com");
     writeFileSync(join(w.root, "flat"), "not a folder");
-    expect(removeCredential(w.ctx, { provider: "claude_agent", credential: "work" }).message).toBe('Removed claude_agent login "work" (credentials deleted)');
-    expect(removeCredential(w.ctx, { provider: "claude_agent", credential: "flat" }).message).toBe('Removed claude_agent login "flat" (credentials deleted); active login switched to "other@example.com"');
+    expect((await removeCredential(w.ctx, { provider: "claude_agent", credential: "work" })).message).toBe('Removed claude_agent login "work" (credentials deleted)');
+    expect((await removeCredential(w.ctx, { provider: "claude_agent", credential: "flat" })).message).toBe('Removed claude_agent login "flat" (credentials deleted); active login switched to "other@example.com"');
     expect(readFileSync(join(w.root, "flat"), "utf8")).toBe("not a folder");
     expect(existsSync(join(w.root, ".removed"))).toBe(false);
     expect(logins(w).map((login) => login.name)).toEqual(["other@example.com"]);
@@ -639,7 +639,7 @@ describe("removing a login", () => {
     signedIn(w, "b", "b@example.com");
     const failing = spyOn(configCommands, "commitConfigEdits").mockImplementation(() => { throw new Error("the config is read-only"); });
     try {
-      expect(() => removeCredential(w.ctx, { provider: "claude_agent", credential: "a@example.com" })).toThrow("the config is read-only");
+      expect(await outcomeOf(removeCredential(w.ctx, { provider: "claude_agent", credential: "a@example.com" }))).toThrow("the config is read-only");
     } finally { failing.mockRestore(); }
     expect(existsSync(join(w.root, "a", ".credentials.json"))).toBe(true);
     expect(readdirSync(join(w.root, ".removed"))).toEqual([]);
@@ -651,7 +651,7 @@ describe("removing a login", () => {
     signedIn(w, "a", "a@example.com");
     signedIn(w, "b", "b@example.com");
     await startSignIn(w.ctx, { provider: "claude_agent", credential: "a@example.com" });
-    removeCredential(w.ctx, { provider: "claude_agent", credential: "a@example.com" });
+    await removeCredential(w.ctx, { provider: "claude_agent", credential: "a@example.com" });
     expect(w.closed).toEqual(["state-1"]);
     expect(await outcomeOf(finishSignIn(w.ctx, { provider: "claude_agent", credential: "a@example.com", code: "the-code#state-1" }))).toThrow("No pending sign-in");
   });
@@ -661,20 +661,20 @@ describe("removing a login", () => {
     signedIn(w, "a", "a@example.com");
     signedIn(w, "b", "b@example.com");
     const release = holdClaudeAccount({ configDir: join(w.root, "a") });
-    expect(() => removeCredential(w.ctx, { provider: "claude_agent", credential: "a@example.com" })).toThrow("currently in use");
+    expect(await outcomeOf(removeCredential(w.ctx, { provider: "claude_agent", credential: "a@example.com" }))).toThrow("currently in use");
     expect(existsSync(join(w.root, "a", ".credentials.json"))).toBe(true);
     release();
-    removeCredential(w.ctx, { provider: "claude_agent", credential: "a@example.com" });
+    await removeCredential(w.ctx, { provider: "claude_agent", credential: "a@example.com" });
     expect(existsSync(join(w.root, "a"))).toBe(false);
   });
 
   test("the last login hands over to the daemon's own, which itself isn't shore's to remove", async () => {
     const w = await world();
     signedIn(w, "a", "a@example.com");
-    const removed = removeCredential(w.ctx, { provider: "claude_agent", credential: "a@example.com" });
+    const removed = await removeCredential(w.ctx, { provider: "claude_agent", credential: "a@example.com" });
     expect(removed.message).toContain("daemon's default Claude login");
     expect(removed.provider.credentials.map((login) => login.name)).toEqual(["subscription"]);
-    expect(() => removeCredential(w.ctx, { provider: "claude_agent", credential: "subscription" })).toThrow("cannot be removed by Shore");
+    expect(await outcomeOf(removeCredential(w.ctx, { provider: "claude_agent", credential: "subscription" }))).toThrow("cannot be removed by Shore");
   });
 });
 

@@ -39,6 +39,8 @@ export interface PromptOptions {
 const METHOD_NOT_FOUND = -32601;
 const CANCELLED: PermissionOutcome = { outcome: "cancelled" };
 
+export const ACP_END_WITHIN_MS = 5000;
+
 export class AcpError extends Error {
   readonly code: number;
   readonly data: unknown;
@@ -70,6 +72,7 @@ export class AcpClient {
   readonly #quiet: (quiet: boolean) => void;
   #nextId = 1;
   #closed: AcpClosed | undefined;
+  #forcing: ReturnType<typeof setTimeout> | undefined;
 
   constructor(wire: AcpWire, quiet: (quiet: boolean) => void = () => {}) {
     this.#wire = wire;
@@ -130,6 +133,11 @@ export class AcpClient {
 
   close(): void {
     this.#wire.kill();
+    if (this.#closed !== undefined) return;
+    this.#forcing ??= setTimeout(() => {
+      this.#wire.kill("SIGKILL");
+    }, ACP_END_WITHIN_MS);
+    this.#forcing.unref();
   }
 
   #send(message: Incoming): void {
@@ -144,6 +152,7 @@ export class AcpClient {
       this.close();
     }
     const closed = new AcpClosed(await this.#wire.exited);
+    clearTimeout(this.#forcing);
     this.#closed = closed;
     for (const waiter of this.#waiters.values()) waiter.reject(closed);
     this.#waiters.clear();

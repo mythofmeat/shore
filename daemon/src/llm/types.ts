@@ -244,7 +244,8 @@ export interface SidecarProvider {
   generate(req: SidecarRequest, signal?: AbortSignal): Promise<GenerateResponse>;
   planLimits?(account: import("./claude_accounts.ts").ClaudeAccount): Promise<import("../ledger/plan_limits.ts").ClaudePlanCheck>;
   signIn?(configDir: string | undefined): Promise<import("./claude_sign_in.ts").SignInFlow>;
-  agyAccount?(): Promise<import("./providers/agy_usage.ts").AgyAccount>;
+  agyAccount?(login?: string): Promise<import("./providers/agy_usage.ts").AgyAccount>;
+  readonly agyLogins?: import("./providers/agy_connection.ts").AgyLogins;
 }
 
 export interface TurnMessage {

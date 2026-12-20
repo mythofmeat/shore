@@ -70,6 +70,16 @@ test("a spawned agent runs in the folder and with exactly the environment it was
   expect((await client.finished).exit.code).toBe(143);
 });
 
+test("an agent that won't end when asked to is ended by force", async () => {
+  const wire = spawnAcp({ command: ["/bin/sh", "-c", "trap 'echo asked' TERM; echo ready; while :; do sleep 0.05; done"], cwd: "/", env: { PATH: process.env["PATH"] } });
+  const said: string[] = [];
+  for await (const line of wire.lines) {
+    said.push(line);
+    wire.kill(line === "ready" ? undefined : "SIGKILL");
+  }
+  expect([said, (await wire.exited).code]).toEqual([["ready", "asked"], 137]);
+});
+
 test("an agent that exits reports its exit code and the end of what it wrote to stderr, and writing to it afterwards is harmless", async () => {
   const noise = `${"x".repeat(STDERR_TAIL_CHARS)}the end é`;
   const wire = start(folder("exit"), { turns: [{ steps: [{ exit: 7, stderr: noise }] }] });

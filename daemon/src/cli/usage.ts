@@ -156,7 +156,8 @@ function claudePlan(screen: Screen, plan: unknown): string {
 
 function agyPlan(screen: Screen, plan: unknown): string {
   const rows = listed(plan, "groups").flatMap((group) => windowRows(listed(group, "windows"), `${text(group, "name")} `));
-  return single(screen, "agy plan", `checked ${shortWhen(text(plan, "updated_at"))}`) + planWindowMeters(screen, rows) + planLimitNotes(screen, rows, "agy");
+  const account = text(plan, "account");
+  return single(screen, "agy plan", `${account === "" ? "" : `using ${account}${DOT}`}checked ${shortWhen(text(plan, "updated_at"))}`) + planWindowMeters(screen, rows) + planLimitNotes(screen, rows, "agy");
 }
 
 function plans(screen: Screen, data: unknown): string[] {
