@@ -106,7 +106,9 @@ test("the day changes at midnight, and what was today is yesterday", async ({ pa
   await check()
 })
 
-test("a thread's pictures are gathered in one place", async ({ page }) => {
+test("a thread's pictures are gathered in one place, and can be turned through and seen at full size", async ({
+  page,
+}) => {
   const check = await watchPage(page)
   await signIn(page)
   await createCharacter(page, "wren")
@@ -115,9 +117,25 @@ test("a thread's pictures are gathered in one place", async ({ page }) => {
   await expect(shown).toContainText("There are none.")
   await page.keyboard.press("Escape")
   await send(page, "send picture fixture")
+  await page.getByLabel("Files to add").setInputFiles({
+    name: "map.png",
+    mimeType: "image/png",
+    buffer: await page.screenshot(),
+  })
+  await send(page, "Here's the map")
   await act(page, "Pictures…")
-  await shown.getByRole("button", { name: "Open lighthouse.png" }).click()
-  await expect(page.getByRole("dialog").getByRole("img", { name: "lighthouse.png" })).toBeVisible()
+  await shown.getByRole("button", { name: "Open map.png" }).click()
+  const map = dialog(page, "map.png")
+  const size = async () => (await map.getByRole("img", { name: "map.png" }).boundingBox())?.width ?? 0
+  await map.getByRole("button", { name: "Show map.png at full size" }).click()
+  await expect.poll(size).toBe(1440)
+  await map.getByRole("button", { name: "Fit map.png to the window" }).click()
+  await expect.poll(size).toBeLessThan(1100)
+  await page.keyboard.press("ArrowLeft")
+  await expect(dialog(page, "lighthouse.png")).toContainText("1 of 2")
+  await page.keyboard.press("ArrowLeft")
+  await page.keyboard.press("ArrowRight")
+  await expect(map).toContainText("2 of 2")
   await check()
 })
 

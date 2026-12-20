@@ -1,10 +1,11 @@
-import { useState } from "react"
+import { useEffect, useEffectEvent, useState } from "react"
 import { ChevronLeftIcon, ChevronRightIcon, DownloadIcon, ImageOffIcon } from "lucide-react"
 import { PayloadDialog } from "@/components/form-dialog"
 import { IconButton } from "@/components/icon-button"
 import { AnchorButton } from "@/components/link-button"
 import { createDialogHandle, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { fileName, type Picture, type PlacedPicture } from "@/data/pictures"
+import { cn } from "@/lib/utils"
 
 const opened = createDialogHandle<{ pictures: Picture[]; at: number }>()
 
@@ -78,21 +79,65 @@ export function PictureGrid({ pictures }: { pictures: Picture[] }) {
   )
 }
 
+function Zoomable({ name, source }: { name: string; source: string }) {
+  const [larger, setLarger] = useState(false)
+  const [fits, setFits] = useState(true)
+  return (
+    <div className="max-h-dialog scrollbar-thin overflow-auto rounded-md">
+      <button
+        type="button"
+        disabled={!larger}
+        className={cn("mx-auto block", larger && (fits ? "cursor-zoom-in" : "cursor-zoom-out"))}
+        aria-label={larger ? (fits ? `Show ${name} at full size` : `Fit ${name} to the window`) : name}
+        onClick={() => setFits(!fits)}
+      >
+        <img
+          className={fits ? "max-h-dialog max-w-full object-contain" : "max-w-none"}
+          src={source}
+          alt={name}
+          onLoad={({ currentTarget: image }) => {
+            if (fits) setLarger(image.naturalWidth > image.clientWidth + 1)
+          }}
+        />
+      </button>
+    </div>
+  )
+}
+
 function Opened({ pictures, at }: { pictures: Picture[]; at: number }) {
   const [shown, setShown] = useState(at)
+  const turn = useEffectEvent(({ key, target }: KeyboardEvent) => {
+    if (target instanceof HTMLVideoElement) return
+    const next = shown + (key === "ArrowRight" ? 1 : key === "ArrowLeft" ? -1 : 0)
+    if (pictures[next] !== undefined) setShown(next)
+  })
+  useEffect(() => {
+    addEventListener("keydown", turn)
+    return () => removeEventListener("keydown", turn)
+  }, [])
+
   const picture = pictures[shown]
   if (picture === undefined) return null
   const { name, full, video } = picture
-  const large = "mx-auto max-h-dialog max-w-full rounded-md object-contain"
   return (
     <>
       <DialogHeader className="pr-10">
         <DialogTitle className="truncate leading-normal">{name}</DialogTitle>
       </DialogHeader>
       {video ? (
-        <video key={full} className={large} src={full} aria-label={name} controls autoPlay loop muted playsInline />
+        <video
+          key={full}
+          className="mx-auto max-h-dialog max-w-full rounded-md object-contain"
+          src={full}
+          aria-label={name}
+          controls
+          autoPlay
+          loop
+          muted
+          playsInline
+        />
       ) : (
-        <img key={full} className={large} src={full} alt={name} />
+        <Zoomable key={full} name={name} source={full} />
       )}
       <div className="flex items-center gap-1 text-muted-foreground">
         {pictures.length > 1 ? (
