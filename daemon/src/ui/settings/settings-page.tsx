@@ -5,10 +5,13 @@ import { Page } from "@/components/page"
 import { settingsInV3, settingsPages, type SettingsPageId } from "@/data/settings-pages"
 import { AppearancePage } from "./appearance"
 import { CharactersPage } from "./characters/characters-page"
+import { ConfigurationPage } from "./configuration/configuration-page"
+import { DevicesPage } from "./devices/devices-page"
 import { KeyboardPage } from "./keyboard"
 import { ModelsPage } from "./models/models-page"
 import { NotificationsPage } from "./notifications"
 import { ProvidersPage } from "./providers/providers-page"
+import { UsagePage } from "./usage/usage-page"
 
 const pages: Partial<Record<SettingsPageId, ComponentType>> = {
   characters: CharactersPage,
@@ -17,6 +20,9 @@ const pages: Partial<Record<SettingsPageId, ComponentType>> = {
   notifications: NotificationsPage,
   keyboard: KeyboardPage,
   providers: ProvidersPage,
+  usage: UsagePage,
+  devices: DevicesPage,
+  configuration: ConfigurationPage,
 }
 
 export function SettingsPage() {

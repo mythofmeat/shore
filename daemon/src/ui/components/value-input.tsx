@@ -18,6 +18,8 @@ import { useAction } from "@/data/operations"
 import { cn } from "@/lib/utils"
 
 const FEW = 10
+const FEWEST_LINES = 2
+const MOST_LINES = 10
 
 export function ValueInput({
   id,
@@ -28,6 +30,7 @@ export function ValueInput({
   multiline = false,
   secret = false,
   disabled = false,
+  unit,
   className,
   save,
 }: {
@@ -39,6 +42,7 @@ export function ValueInput({
   multiline?: boolean
   secret?: boolean
   disabled?: boolean
+  unit?: string
   className?: string
   save: (text: string) => Promise<unknown>
 }) {
@@ -62,7 +66,8 @@ export function ValueInput({
   const field = {
     id,
     placeholder,
-    disabled: disabled || saving.isPending,
+    disabled,
+    readOnly: saving.isPending,
     onKeyDown,
     autoComplete: "off",
     spellCheck: false,
@@ -73,6 +78,8 @@ export function ValueInput({
         Save
       </InputGroupButton>
     </InputGroupAddon>
+  ) : unit ? (
+    <InputGroupAddon align="inline-end">{unit}</InputGroupAddon>
   ) : null
 
   if (multiline) {
@@ -81,7 +88,8 @@ export function ValueInput({
         <InputGroup>
           <InputGroupTextarea
             {...field}
-            className="max-h-60 min-h-20 scrollbar-thin font-mono"
+            className="min-h-0 scrollbar-thin font-mono"
+            rows={Math.min(MOST_LINES, Math.max(FEWEST_LINES, text.split("\n").length))}
             value={text}
             onChange={(event) => setTyped(event.target.value)}
           />

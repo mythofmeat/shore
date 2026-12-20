@@ -1,5 +1,8 @@
 export type { ImageUpload } from "../../protocol/client.ts"
+export type { WebDevice, WebNewDevice } from "../../protocol/web.ts"
 export type {
+  ConfigSchemaEntry,
+  ConfigSources,
   AlternativeView,
   AttemptMarks,
   CharacterThreads,
@@ -22,6 +25,12 @@ export type {
   ReminderView,
   SegmentSummary,
   SignInStarted,
+  UsageArgs,
+  UsageBudgetAction,
+  UsageDimension,
+  UsageResult,
+  UsageTotals,
+  GroupedUsageRow,
   ThreadContextUse,
   ThreadPinStatus,
   ThreadPromptView,

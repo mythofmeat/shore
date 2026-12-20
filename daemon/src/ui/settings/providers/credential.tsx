@@ -135,13 +135,13 @@ function CredentialMenu({ provider, credential }: Held) {
 const windowNames: Record<string, string> = { session: "5-hour session", weekly: "Week" }
 
 export function Credential({ provider, credential }: Held) {
-  const { shortDay, soon } = useDates()
+  const { when } = useDates()
   const { name, enabled, pinned, usage, limit, windows, checked_at: checked, standing } = credential
   const trouble = troubleOf(credential)
   const facts = [
     credentialSource(provider, credential),
     usage === null ? "" : `${dollars(usage.cost_usd)} in 30 days, over ${many(usage.calls, "call")}`,
-    checked === null ? "" : `Checked ${shortDay(checked)}`,
+    checked === null ? "" : `Checked ${when(checked)}`,
   ].filter(Boolean)
   const menu = <CredentialMenu provider={provider} credential={credential} />
   const signedOut = standing === "signed_out" && enabled
@@ -168,7 +168,7 @@ export function Credential({ provider, credential }: Held) {
                 near={window.at_limit}
                 note={[
                   window.limit_set ? `stops at ${Math.round(window.limit * 100)}%` : "",
-                  window.resets_at === null ? "" : `starts over ${soon(window.resets_at)}`,
+                  window.resets_at === null ? "" : `starts over ${when(window.resets_at)}`,
                 ]
                   .filter(Boolean)
                   .join(", ")}
@@ -179,7 +179,7 @@ export function Credential({ provider, credential }: Held) {
                 name={`${dollars(limit.spent_usd)} of ${dollars(limit.cost_usd)} this ${limit.period}`}
                 used={limit.spent_usd / limit.cost_usd}
                 near={limit.at_limit}
-                note={`starts over ${soon(limit.resets_at)}`}
+                note={`starts over ${when(limit.resets_at)}`}
               />
             )}
           </div>

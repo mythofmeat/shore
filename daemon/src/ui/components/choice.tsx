@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { cn } from "@/lib/utils"
@@ -32,13 +33,54 @@ export function Choice<Value extends string>({
         if (next !== null) change(next)
       }}
     >
-      <SelectTrigger id={id} aria-label={label} className={cn("w-44", className)}>
+      <SelectTrigger id={id} aria-label={label} className={cn("w-44 data-placeholder:text-foreground", className)}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
         {options.map((option) => (
           <SelectItem key={option.value} value={option.value} disabled={option.disabled ?? false}>
             {option.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
+
+export function Choices({
+  id,
+  value,
+  options,
+  change,
+  disabled = false,
+  className,
+}: Pick<ChoiceProps<string>, "id" | "disabled" | "className"> & {
+  value: string[]
+  options: string[]
+  change: (value: string[]) => void
+}) {
+  const [picked, setPicked] = useState<string[]>()
+  return (
+    <Select
+      multiple
+      value={picked ?? value}
+      disabled={disabled}
+      onValueChange={setPicked}
+      onOpenChange={(open) => {
+        if (open) return
+        if (picked !== undefined) change(options.filter((option) => picked.includes(option)))
+        setPicked(undefined)
+      }}
+    >
+      <SelectTrigger id={id} className={cn("w-44", className)}>
+        <SelectValue>
+          {(chosen: string[]) => <span className="truncate">{chosen.length === 0 ? "None" : chosen.join(", ")}</span>}
+        </SelectValue>
+      </SelectTrigger>
+      <SelectContent>
+        {options.map((option) => (
+          <SelectItem key={option} value={option}>
+            {option}
           </SelectItem>
         ))}
       </SelectContent>

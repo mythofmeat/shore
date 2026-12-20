@@ -1,4 +1,5 @@
 import type { Option } from "@/components/choice"
+import { LinkRow } from "@/components/link-row"
 import { Page, Rows, Section } from "@/components/page"
 import { Button } from "@/components/ui/button"
 import { useNotifications, type Notified } from "@/data/notifications"
@@ -39,6 +40,16 @@ export function NotificationsPage() {
             </Setting>
           ) : null}
         </Rows>
+      </Section>
+      <Section title="From Shore itself">
+        <div>
+          <LinkRow
+            to="/settings/configuration/$group"
+            params={{ group: "notifications" }}
+            name="Through ntfy or a command"
+            facts="For when no browser is open"
+          />
+        </div>
       </Section>
     </Page>
   )

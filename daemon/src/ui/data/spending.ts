@@ -7,3 +7,6 @@ export function dollars(amount: number) {
     maximumFractionDigits: digits,
   }).format(amount)
 }
+
+export const compact = (amount: number) =>
+  new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(amount)

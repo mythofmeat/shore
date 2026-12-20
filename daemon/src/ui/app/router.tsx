@@ -11,6 +11,7 @@ import { pageNamed } from "@/data/settings-pages"
 import { ProjectPage } from "@/projects/project-page"
 import { ProjectsPage } from "@/projects/projects-page"
 import { CharacterPage } from "@/settings/characters/character-page"
+import { ConfigGroupPage } from "@/settings/configuration/group-page"
 import { ModelPage } from "@/settings/models/model-page"
 import { ProviderPage } from "@/settings/providers/provider-page"
 import { SettingsPage } from "@/settings/settings-page"
@@ -26,9 +27,10 @@ const withProject = (search: Record<string, unknown>): { project?: string } => {
   return project === undefined ? {} : { project }
 }
 
-const withProvider = (search: Record<string, unknown>): { provider?: string } => {
+const forSettings = (search: Record<string, unknown>): { provider?: string; find?: string } => {
   const provider = text(search["provider"])
-  return provider === undefined ? {} : { provider }
+  const find = text(search["find"])
+  return { ...(provider === undefined ? {} : { provider }), ...(find === undefined ? {} : { find }) }
 }
 
 const withQuiet = (search: Record<string, unknown>): { project?: string; quiet?: boolean } => ({
@@ -104,7 +106,7 @@ const settingsPage = createRoute({
   getParentRoute: () => root,
   path: "/settings/$page",
   params: { parse: ({ page }) => ({ page: pageNamed(page) }), stringify: ({ page }) => ({ page }) },
-  validateSearch: withProvider,
+  validateSearch: forSettings,
   component: SettingsPage,
 })
 
@@ -126,6 +128,12 @@ const providerSettings = createRoute({
   component: ProviderPage,
 })
 
+const configSettings = createRoute({
+  getParentRoute: () => root,
+  path: "/settings/configuration/$group",
+  component: ConfigGroupPage,
+})
+
 export const router = createRouter({
   basepath: base,
   history,
@@ -137,6 +145,7 @@ export const router = createRouter({
     characterSettings,
     modelSettings,
     providerSettings,
+    configSettings,
   ]),
 })
 

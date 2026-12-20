@@ -59,7 +59,7 @@ function Models({ provider }: { provider: ProviderStatus }) {
   const ready = useReady()
   const count = useProviderModels(provider.name)
   const fetch = useFetchModels()
-  const { shortDay } = useDates()
+  const { when } = useDates()
   const { cache, discovery_enabled: finds } = provider
   return (
     <Section
@@ -86,7 +86,7 @@ function Models({ provider }: { provider: ProviderStatus }) {
           search={{ provider: provider.name }}
           name={count === undefined ? "None yet" : many(count, "model")}
           facts={cache.hidden === 0 ? undefined : `${cache.hidden} more left out`}
-          when={cache.fetched_at === null ? undefined : `Fetched ${shortDay(cache.fetched_at)}`}
+          when={cache.fetched_at === null ? undefined : `Fetched ${when(cache.fetched_at)}`}
         />
       </div>
     </Section>
@@ -148,6 +148,14 @@ function ProviderSettings({ provider }: { provider: ProviderStatus }) {
           />
         </Setting>
       </Rows>
+      <div className="border-t">
+        <LinkRow
+          to="/settings/configuration/$group"
+          params={{ group: `providers.${provider.name}` }}
+          name="More in the configuration"
+          facts="What its models start out with, and where its key comes from"
+        />
+      </div>
     </Section>
   )
 }

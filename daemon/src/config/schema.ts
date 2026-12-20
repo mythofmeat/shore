@@ -222,6 +222,8 @@ const SETTING_DESCRIPTIONS: Record<string, string> = {
   "compaction.label_segments": "Generate a short label for each archived segment (produced alongside the handover, or separately when archiving a thread). Defaults to true.",
   "compaction.git_push": "Push the character's workspace repository to its git remote after compaction commits. Defaults to false.",
   "daemon.cache_forensics": "Log prompt-cache breakpoint placement and cache hit metrics for every model call to `cache_forensics.jsonl` in the cache directory. Defaults to false.",
+  "daemon.web.enabled": "Run the HTTP/WebSocket server used by the browser UI and CLI. Defaults to true.",
+  "tools.enabled": "Tools characters can use: built-in names such as `read`, or MCP tools as `mcp__<server>__<tool>`. `*` matches any part of a name.",
   "daemon.web.bind_addr": "Host and port for the HTTP/WebSocket server used by the browser UI and CLI (`host:port`). Defaults to `127.0.0.1:7340`.",
   "daemon.web.public_origin": "External origin (e.g. `https://shore.example.com`, no path) accepted when running behind a reverse proxy that does not preserve the Host header.",
   "daemon.web.tls_cert": "TLS certificate path for HTTPS (must be paired with `tls_key`).",
@@ -260,6 +262,7 @@ const INSTANCE_DESCRIPTIONS: Record<string, Record<string, string>> = {
     ...Object.fromEntries(Object.entries(MODEL_DESCRIPTIONS).map(([field, text]) => [field, `${text} Applies as the default for models under this provider.`])),
     sdk: "Provider SDK: `anthropic`, `openai`, `openrouter`, `gemini`, `zai`, `deepseek`, `moonshot`, `claude_agent`, `nanogpt`, or `agy`.",
     base_url: "Custom API base URL overriding the SDK default (e.g. a local server).",
+    enabled: "Whether models from this provider can be used. Defaults to true.",
     api_key_env: "Environment variable containing the API key. For multiple keys, use `[[providers.<name>.keys]]` instead.",
     subscription: "Mark calls to this provider as subscription-covered (excluded from API spend tracking and budgets). Defaults to true for subscription providers and `claude_agent`/`agy`.",
     ignore_models: "Glob patterns on model IDs to exclude from model discovery (prefix with `!` to re-include; later patterns take precedence).",
@@ -302,7 +305,7 @@ function describeOption(path: readonly string[]): string {
   if (image !== undefined) return image;
   const descriptions: Record<string, string> = {
     model: "Fallback chat model (`provider:model_id`), overridden by character, project, or thread selections.",
-    enabled: "Enable this feature or list enabled names.",
+    enabled: "Enable this feature.",
     mcp: "Enabled MCP server names from `[mcp.<name>]` (grants all tools from each listed server).",
     bearer_token_env: "Environment variable containing the bearer token for the Authorization header (HTTP servers only).",
     via: "Notification delivery backend (`off` disables notifications).",

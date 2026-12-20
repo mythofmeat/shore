@@ -7,9 +7,10 @@ import {
   showPlanLimit,
   showUsage,
 } from "../../browser/budget_display.ts"
+import { budgetFocus, type BudgetScope } from "../../browser/preferences.ts"
 import { useLive } from "./live"
 import { useOperation } from "./operations"
-import { usePreferences } from "./preferences"
+import { setPreference, usePreferences } from "./preferences"
 
 export interface Limit {
   name: string
@@ -19,6 +20,31 @@ export interface Limit {
 }
 
 const percentOf = (used: number) => Math.round(used * 100)
+
+const AUTO = "auto"
+
+interface Shown {
+  name: string | null
+  scope: BudgetScope
+}
+
+function shownBudget(wanted: string): Shown {
+  try {
+    return budgetFocus(wanted)
+  } catch {
+    return { name: null, scope: AUTO }
+  }
+}
+
+const asWanted = ({ name, scope }: Shown) => (name === null ? scope : scope === AUTO ? name : `${name}:${scope}`)
+
+export function useShownBudget() {
+  const shown = shownBudget(usePreferences((preferences) => preferences.budget))
+  return {
+    ...shown,
+    change: (next: Partial<Shown>) => setPreference("budget", asWanted({ ...shown, ...next })),
+  }
+}
 
 export function useLimits(): Limit[] {
   const { showUsage: mode, budget: wanted } = usePreferences()
@@ -39,7 +65,7 @@ export function useLimits(): Limit[] {
       }))
   }
 
-  const focused = focusedBudget(data.budgets, wanted)
+  const focused = focusedBudget(data.budgets, asWanted(shownBudget(wanted)))
   if (focused === undefined || !showUsage(mode, focused.budget)) return []
   const { name } = focused.budget
   const pace = focused.scope === "pace" ? ", for this point in the period" : ""

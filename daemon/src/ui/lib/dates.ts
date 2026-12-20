@@ -29,14 +29,14 @@ export function datesSeenOn(today: Date) {
     return format(new Date(at), days > -7 && days < 0 ? "EEEE" : thisYear(at) ? "d MMM" : "d MMM yyyy")
   }
 
-  function soon(at: string) {
+  function when(at: string) {
     const days = daysAway(at)
     if (days === 0) return `at ${time(at)}`
     if (days === 1) return `tomorrow at ${time(at)}`
     return days > 1 && days < 7 ? `${format(new Date(at), "EEEE")} at ${time(at)}` : onDay(at)
   }
 
-  return { dayName, onDay, shortDay, soon, dayAndTime: (at: string) => `${dayName(at)}, ${time(at)}` }
+  return { dayName, onDay, shortDay, when, dayAndTime: (at: string) => `${dayName(at)}, ${time(at)}` }
 }
 
 export type Dates = ReturnType<typeof datesSeenOn>

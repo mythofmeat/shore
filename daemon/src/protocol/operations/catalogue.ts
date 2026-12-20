@@ -98,5 +98,6 @@ export const ConfigSchemaEntry = Type.Object({
   source: Omittable(Ref(ConfigSource)),
   key_source: Omittable(Ref(ConfigSource)),
   description: Omittable(Type.String()),
+  units: Omittable(Type.String()),
 });
 export type ConfigSchemaEntry = Static<typeof ConfigSchemaEntry>;
