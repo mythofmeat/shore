@@ -8,10 +8,10 @@ const PAGES: Readonly<Record<string, string>> = { projects: "projects", activity
 export interface Address { pathname: string; search: string; hash: string }
 
 export function addressInV4({ pathname, hash }: Pick<Address, "pathname" | "hash">): string {
-  const [, character, thread] = /^\/workspace\/([^/]+)\/([^/]+)$/.exec(pathname) ?? [];
+  const [, character = "", thread = ""] = /^\/workspace\/([^/]+)\/([^/]+)$/.exec(pathname) ?? [];
   const [, view = "", id] = /^#([a-z]+)(?:\/([^/]+))?/.exec(hash) ?? [];
   if (view === "settings") return `${UI_PATH}/settings/${id ?? "characters"}`;
-  if (character === undefined || thread === undefined) return `${UI_PATH}/${hash}`;
+  if (character === "") return `${UI_PATH}/${hash}`;
   const place = `${UI_PATH}/c/${character}`;
   if (view === "project" && id !== undefined) return `${place}/projects/${id}`;
   const page = PAGES[view];

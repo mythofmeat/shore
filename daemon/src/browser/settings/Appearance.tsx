@@ -90,7 +90,7 @@ export function AppearancePage(_: { state: ChromeSnapshot }) {
     </SettingsSection>
     <SettingsSection title="Version">
       <div className="rows">
-        <SettingRow label="Try v4" description="The new interface, still being built. Both versions show the same threads, and v4's Appearance page brings you back here.">
+        <SettingRow label="Try v4" description="The new interface. Both versions show the same threads, and v4's Appearance page brings you back here.">
           <button type="button" className="button" onClick={openV4}>Open v4</button>
         </SettingRow>
       </div>

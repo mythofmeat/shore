@@ -159,6 +159,7 @@ test("a link to a message finds it in any earlier part, also while another part 
     await asked.getByLabel(/^Turns to keep/).fill("0")
     await asked.getByRole("button", { name: "Sum it up", exact: true }).click()
     await expect(mine(page)).toHaveCount(0)
+    await expect(asked).toBeHidden()
   }
   await send(page, "What now?")
   const found = page.locator("[data-found=true]")

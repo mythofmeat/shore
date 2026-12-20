@@ -155,6 +155,7 @@ export async function createCharacter(page: Page, name: string) {
 }
 
 export async function send(page: Page, text: string) {
+  await expect(page.locator("[aria-busy=false]").filter({ has: page.getByRole("log") })).toBeVisible()
   const before = await articles(page).count()
   await box(page).fill(text)
   await box(page).press("Enter")
