@@ -2,6 +2,7 @@ import type { Locator, WebSocketRoute } from "@playwright/test"
 import { INTERRUPTED_REPLY_NOTE } from "../../../src/engine/interrupted_note.ts"
 import { expect, test } from "../fixtures.ts"
 import {
+  answerInstead,
   box,
   createCharacter,
   dialog,
@@ -13,6 +14,7 @@ import {
   saved,
   send,
   sendButton,
+  settled,
   signIn,
   stopButton,
   watchPage,
@@ -134,7 +136,7 @@ test.describe("with a budget", () => {
         if (String(payload).includes('"name":"usage"')) asked += 1
       }),
     )
-    const settled = async () => {
+    const asksOver = async () => {
       let seen = -1
       await expect
         .poll(
@@ -151,12 +153,12 @@ test.describe("with a budget", () => {
     await page.addInitScript("localStorage.setItem('shore.view.v1.usage', 'always')")
     await signIn(page)
     await createCharacter(page, "quiet")
-    const before = await settled()
+    const before = await asksOver()
     expect(before).toBeGreaterThan(0)
     await expect(page.getByRole("link", { name: /^Used: / })).toBeVisible()
     await send(page, "A reply that spends something")
     await expect.poll(() => asked).toBeGreaterThan(before)
-    await settled()
+    await asksOver()
     await check()
   })
 })
@@ -269,18 +271,18 @@ test("a reply stays one message when the end of its stream comes late", async ({
     await start()
     await expect.poll(() => kept).toBe(before + 1)
     await expect.poll(() => late?.length ?? 0).toBeGreaterThan(0)
-    const settled = async () => {
+    const shownOnce = async () => {
       await expect(answered).toHaveCount(count)
       await expect(answered.last()).toContainText(text)
       await expect(writing(page)).toHaveCount(0)
       await expect(page.getByText(text, { exact: true })).toHaveCount(1)
     }
-    await settled()
+    await shownOnce()
     holding = false
     for (const frame of late?.splice(0) ?? []) browser?.send(frame)
     late = undefined
     await expect(sendButton(page)).toBeVisible()
-    await settled()
+    await shownOnce()
   }
   const ask = (text: string) => async () => {
     await box(page).fill(text)
@@ -332,6 +334,28 @@ test("with pictures turned off, a reply's pictures are only named", async ({ pag
   })
   await expect(reply).toContainText("lighthouse.png: hidden")
   await expect(reply.getByRole("img", { name: "lighthouse.png" })).toHaveCount(0)
+  await check()
+})
+
+test("typing goes on in the message box while an edit is being saved", async ({ page }) => {
+  const check = await watchPage(page)
+  const { promise: answered, resolve: answer } = Promise.withResolvers<undefined>()
+  await answerInstead(page, { edit: () => answered })
+  await signIn(page)
+  await createCharacter(page, "wren")
+  await send(page, "One")
+  await box(page).press("ArrowUp")
+  const edit = page.getByRole("textbox", { name: "Edit message" })
+  await edit.fill("One and a half")
+  await edit.press("ControlOrMeta+Enter")
+  await box(page).focus()
+  await page.keyboard.type("Sec")
+  answer(undefined)
+  await expect(edit).toHaveCount(0)
+  await settled(page)
+  await page.keyboard.type("ond")
+  await expect(box(page)).toHaveValue("Second")
+  await expect(mine(page)).toContainText("One and a half")
   await check()
 })
 

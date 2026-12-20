@@ -44,6 +44,7 @@ export function PayloadDialog<Payload>({
   }
 
   const focusAfter = () => {
+    if (document.getElementById("root")?.contains(document.activeElement)) return false
     const row = rowInstead()
     if (row === undefined && (isMobile || !left)) return true
     if (row) row.focus()

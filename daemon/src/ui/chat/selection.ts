@@ -46,6 +46,8 @@ export function stepMessage(step: 1 | -1) {
 }
 
 export const selectMessage = (id: string) =>
-  requestAnimationFrame(() =>
-    document.querySelector<HTMLElement>(`[data-message="${id}"]`)?.focus({ preventScroll: true }),
-  )
+  requestAnimationFrame(() => {
+    const message = document.querySelector<HTMLElement>(`[data-message="${id}"]`)
+    const { activeElement, body } = document
+    if (activeElement === body || message?.contains(activeElement)) message?.focus({ preventScroll: true })
+  })

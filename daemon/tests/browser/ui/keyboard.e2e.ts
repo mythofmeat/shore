@@ -39,6 +39,13 @@ test("closing a menu, a dialog or an edit leaves the keys where they were, so ty
     await expect(popup).toBeHidden()
     await expect(box(page), keys).toBeFocused()
   }
+  await page.getByRole("button", { name: "Thread options" }).click()
+  await page.getByRole("menuitem", { name: "Rename…" }).click()
+  await expect(dialog(page, "Rename thread")).toBeVisible()
+  await page.getByRole("textbox", { name: /^Message /, includeHidden: true }).focus()
+  await dialog(page, "Rename thread").getByRole("button", { name: "Cancel" }).dispatchEvent("click")
+  await expect(dialog(page, "Rename thread")).toBeHidden()
+  await expect(box(page), "already typing again while the dialog closes").toBeFocused()
   await page.keyboard.press("ControlOrMeta+k")
   await expect(dialog(page, "Search")).toBeVisible()
   await page.keyboard.press("Escape")
