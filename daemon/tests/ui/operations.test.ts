@@ -49,17 +49,40 @@ describe("asking Shore something", () => {
 
   test("nothing is asked until it's wanted, and then as often as wanted", async () => {
     const { useOperation } = await operations()
-    const { rerender } = await page.hook((asking: Asking) => useOperation("list_reminders", {}, asking), {
-      enabled: false,
-    })
+    const { rerender } = await page.hook(
+      (asking: Asking<"list_reminders">) => useOperation("list_reminders", {}, asking),
+      {
+        enabled: false,
+      },
+    )
     expect(questions()).toBe(0)
     await page.acting(() => rerender({}))
     expect(questions()).toBe(1)
+    expect(page.asking(["list_reminders", {}, "ada", "story"])).toMatchObject({ refetchInterval: false })
     await page.acting(() => Bun.sleep(30))
     expect(questions()).toBe(1)
     await page.acting(() => rerender({ every: 10 }))
     await page.acting(() => Bun.sleep(45))
     expect(questions()).toBeGreaterThan(2)
+  })
+
+  test("how often can depend on what came back", async () => {
+    const { useOperation } = await operations()
+    const { result } = await page.hook(
+      () =>
+        useOperation(
+          "list_projects",
+          {},
+          { every: (data) => (data !== undefined && data.projects.length < 2 ? 10 : false) },
+        ).data?.projects.length,
+    )
+    expect(result.current).toBe(0)
+    page.answer({ list_projects: projects("Garden", "Attic") })
+    await page.acting(() => Bun.sleep(45))
+    expect(result.current).toBe(2)
+    const asked = page.asked("list_projects").length
+    await page.acting(() => Bun.sleep(45))
+    expect(page.asked("list_projects")).toHaveLength(asked)
   })
 
   test("trouble is shown once, and only where the page doesn't show it itself", async () => {

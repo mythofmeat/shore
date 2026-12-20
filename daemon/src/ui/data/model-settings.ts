@@ -111,7 +111,7 @@ export async function saveModelSetting(model: string, setting: ModelSetting, sco
   if (warning !== undefined) workspace.report(warning)
 }
 
-export function useModelSettings(model: string | undefined, asking?: Asking) {
+export function useModelSettings(model: string | undefined, asking?: Asking<"model_settings">) {
   const { data, error } = useOperation("model_settings", model === undefined ? {} : { name: model }, asking)
   return { detail: data !== undefined && "setting_schema" in data ? data : undefined, error }
 }

@@ -111,6 +111,14 @@ describe("the usage page", () => {
       ["agy Gemini Models weekly limit", "100% used", `resets ${resets} · exceeded 90% threshold (blocks agy calls)`],
       ["agy Claude and GPT models weekly limit", "0% used", "no reset reported"],
     ]);
+    expect(view.section("Limits")?.textContent).not.toContain("login in use");
+    await view.unmount();
+  });
+
+  test("with several agy logins the page says whose limits these are", async () => {
+    serve({ summary: () => summary({ agy_plan_limits: { updated_at: DAY, account: "ada@example.com", groups: [{ name: "Gemini Models", windows: [limit("seven_day")] }] } }) });
+    const view = await page();
+    expect([...view.section("Limits")?.querySelectorAll(".budgets > *") ?? []].map((item) => item.querySelector(".setting-label")?.textContent ?? item.textContent)).toEqual(["agy Gemini Models weekly limit", "agy login in use: ada@example.com"]);
   });
 
   test("with no limits set the page says how to set one, and a plan limit or a budget alone shows on its own", async () => {

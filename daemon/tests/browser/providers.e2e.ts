@@ -1,7 +1,7 @@
 import type { Locator } from "@playwright/test";
 
 import { expect, test } from "./fixtures.ts";
-import { signIn, watchPage } from "./helpers.ts";
+import { createCharacter, signIn, watchPage } from "./helpers.ts";
 
 interface Styled { scrollWidth: number; clientWidth: number; ownerDocument: { defaultView: { getComputedStyle: (part: Styled) => { fontSize: string; color: string } } | null } }
 
@@ -76,4 +76,57 @@ test("a key typed into the Providers page is checked first, never shown again, a
   const [line, info, buttons] = [await placed(narrow), await placed(narrow.locator(".credential-main")), await placed(narrow.locator(".actions-row"))];
   expect([info.width, buttons.top >= info.bottom]).toEqual([line.width, true]);
   await check();
+});
+
+test.describe("with agy signed in", () => {
+  test.use({ agyLogin: true });
+
+  test("another Google account is added and switched to, also while a reply is being written", async ({ page }) => {
+    const check = await watchPage(page);
+    await page.context().route("https://accounts.google.test/**", (route) => route.fulfill({ body: "Signed in" }));
+    await signIn(page);
+    await createCharacter(page, "nova");
+    const open = () => page.evaluate("location.hash = '#settings/providers'");
+    await open();
+    const card = page.locator(".provider", { has: page.locator(".setting-label", { hasText: /^agy$/ }) });
+    const row = (name: string) => card.locator("li.credential", { has: page.locator(".mono", { hasText: new RegExp(`^${name}$`) }) });
+    const [ada, bea] = [row("ada@example.com"), row("bea@example.com")];
+    await expect(ada).toContainText("In use");
+    await card.getByRole("button", { name: "Add login", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Add Google login" });
+    const opened = page.context().waitForEvent("page");
+    await dialog.getByRole("button", { name: "Open sign-in page" }).click();
+    await (await opened).close();
+    await dialog.getByLabel("Code", { exact: true }).fill("4/bea@example.com");
+    await dialog.getByRole("button", { name: "Finish", exact: true }).click();
+    await expect(page.getByText('Signed in "bea@example.com"; agy still uses "ada@example.com"')).toBeVisible();
+    await expect(bea).toContainText("Valid");
+
+    await bea.getByRole("button", { name: "Use bea@example.com" }).click();
+    await expect(bea).toContainText("In use");
+    await expect(ada).not.toContainText("In use");
+
+    await page.goBack();
+    await page.getByLabel("Message", { exact: true }).fill("Which account is this?");
+    await page.getByLabel("Message", { exact: true }).press("Enter");
+    await expect(page.locator("article.message.assistant")).toContainText("Still thinking");
+    await open();
+    await ada.getByRole("button", { name: "Use ada@example.com" }).click();
+    await expect(ada).toContainText("Next");
+    await expect(card).toContainText("Switches to ada@example.com when replies in progress have finished");
+    await bea.getByRole("button", { name: "Keep using bea@example.com" }).click();
+    await expect(ada).not.toContainText("Next");
+    await ada.getByRole("button", { name: "Use ada@example.com" }).click();
+    await expect(ada).toContainText("Next");
+    await page.goBack();
+    await page.getByRole("button", { name: "Stop", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+    await open();
+    await expect(ada).toContainText("In use");
+    await bea.getByRole("button", { name: "Actions for bea@example.com" }).click();
+    await page.getByRole("menuitem", { name: "Remove…" }).click();
+    await page.getByRole("dialog", { name: "Remove bea@example.com?" }).getByRole("button", { name: "Remove login", exact: true }).click();
+    await expect(bea).toHaveCount(0);
+    await check();
+  });
 });

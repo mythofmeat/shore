@@ -48,6 +48,8 @@ const claude = (credentials: CredentialStatus[], more: Partial<ProviderStatus> =
 
 const google = (credentials: CredentialStatus[]) => provider(credentials, { name: "agy", sdk: "agy", no_auth: true })
 
+const nobody = key("google", { kind: "none", standing: "signed_out", in_use: true })
+
 const told = async (operation: string, work: () => Promise<unknown>) => {
   page.answer(() => HOLD)
   const before = page.asked(operation).length
@@ -89,6 +91,30 @@ describe("providers", () => {
     expect((await page.hook(useProviderModels, "openai")).result.current).toBeUndefined()
   })
 
+  test("are looked at again soon while a login is being checked or switched to", async () => {
+    const { useProviders } = await providers()
+    const again = async (credentials?: CredentialStatus[]) => {
+      page.answer({
+        list_providers:
+          credentials === undefined ? HOLD : { providers: [provider([key("a")]), google(credentials), claude([])] },
+      })
+      const { unmount } = await page.hook(useProviders)
+      const queryKey = ["list_providers", {}, "ada", "story"]
+      const query = page.client.getQueryCache().find({ queryKey })
+      const every = page.asking(queryKey)?.refetchInterval
+      const next = typeof every === "function" && query !== undefined ? every(query as never) : every
+      unmount()
+      page.client.clear()
+      return next
+    }
+    expect([
+      await again(),
+      await again([login("a", { in_use: true }), login("b")]),
+      await again([login("a", { in_use: true }), login("b", { checking: true })]),
+      await again([login("a", { in_use: true }), login("b", { next: true })]),
+    ]).toEqual([false, false, 2000, 2000])
+  })
+
   test("say whether they can be used, and if not, why", async () => {
     const { providerStanding } = await providers()
     const standing = (given: ProviderStatus) => {
@@ -100,6 +126,11 @@ describe("providers", () => {
         provider([key("a")], { enabled: false }),
         provider([], { no_auth: true }),
         google([]),
+        google([nobody]),
+        google([login("a", { in_use: true }), login("b", { standing: "signed_out" })]),
+        google([login("a", { in_use: true, standing: "over_quota" }), login("b")]),
+        google([login("a", { in_use: true, standing: "signed_out" }), login("b")]),
+        google([login("a", { standing: "signed_out" }), login("b", { standing: "signed_out" })]),
         provider([key("a", { standing: "invalid" }), key("b")]),
         provider([key("a", { standing: "over_quota" }), key("b", { standing: "not_checked" })]),
         provider([key("a", { standing: "over_quota" }), key("b", { standing: "invalid" })]),
@@ -116,6 +147,11 @@ describe("providers", () => {
       "Turned off",
       "No key needed",
       "! Not signed in",
+      "! Signed out",
+      "Works",
+      "! At its limit",
+      "! Signed out",
+      "! Signed out",
       "Works",
       "Not checked yet",
       "! Out of credit",
@@ -147,6 +183,10 @@ describe("keys and logins", () => {
         key("a", { standing: "not_checked", in_use: true }),
         key("a", { standing: "over_quota" }),
         login("a", { standing: "over_quota" }),
+        login("a", { standing: "over_quota", in_use: true }),
+        login("a", { next: true }),
+        login("a", { standing: "not_checked", checking: true }),
+        login("a", { standing: "not_checked", checking: true, in_use: true }),
         key("a", { standing: "invalid" }),
         login("a", { standing: "signed_out" }),
         key("a", { standing: "missing" }),
@@ -159,6 +199,10 @@ describe("keys and logins", () => {
       "In use",
       "! Out of credit",
       "! At its limit",
+      "! In use, at its limit",
+      "Next",
+      "Checking…",
+      "In use",
       "! Rejected",
       "! Signed out",
       "! Not set",
@@ -168,7 +212,10 @@ describe("keys and logins", () => {
   test("say where they come from", async () => {
     const { credentialSource, isKey } = await providers()
     const from = [
+      credentialSource(google([]), nobody),
       credentialSource(google([]), login("a")),
+      credentialSource(google([]), login("ada@example.com", { hint: "ada@example.com" })),
+      credentialSource(google([]), login("home", { hint: "ada@example.com" })),
       credentialSource(provider([]), key("a", { kind: "env", env: "MY_KEY", hint: "…1234" })),
       credentialSource(provider([]), key("a", { kind: "env", env: "MY_KEY" })),
       credentialSource(claude([]), login("a", { hint: "ada@example.com", plan: "Max" })),
@@ -177,7 +224,10 @@ describe("keys and logins", () => {
       credentialSource(provider([]), key("a")),
     ]
     expect(from).toEqual([
-      "Signed in with Google",
+      "Google account",
+      "Google account",
+      "Google account",
+      "ada@example.com",
       "From $MY_KEY …1234",
       "From $MY_KEY",
       "ada@example.com · Max",
@@ -211,12 +261,31 @@ describe("keys and logins", () => {
       choiceWords(provider(two, { pinned: "b" })),
       choiceWords(provider(two)),
       choiceWords(claude(two, { selection: "room" })),
+      choiceWords(google([login("a", { in_use: true }), login("b")])),
+      choiceWords(google([login("a", { in_use: true }), login("b", { next: true })])),
     ]).toEqual([
       undefined,
       "Shore only uses b.",
       "Shore uses the first key that works, from the top.",
       "Shore uses the login that has room left and whose week starts over soonest.",
+      "Shore uses the login you picked until you pick another. Threads carry on where they were.",
+      "Shore moves to b when the replies in progress have finished.",
     ])
+  })
+
+  test("can be picked from several of Google's, and the one in use kept while another is next", async () => {
+    const { canUse } = await providers()
+    const offered = (given: ProviderStatus) =>
+      given.credentials.filter((each) => canUse(given, each)).map(({ name }) => name)
+    const used = login("a", { in_use: true })
+    const out = login("c", { standing: "signed_out" })
+    expect([
+      offered(google([used, login("b"), out])),
+      offered(google([used, login("b", { next: true }), out, login("d", { standing: "over_quota" })])),
+      offered(google([nobody])),
+      offered(claude([used, login("b")])),
+      offered(provider([key("a", { in_use: true }), key("b")])),
+    ]).toEqual([["b"], ["a", "d"], [], [], []])
   })
 
   test("are checked, chosen, turned off, renamed and removed", async () => {
@@ -320,11 +389,15 @@ describe("signing in", () => {
       await start(claude([]), undefined, ""),
       await start(claude([]), undefined, "Work"),
       await start(claude([]), login("a"), "Work"),
+      await start(google([]), undefined, "Work"),
       await start(google([]), login("a"), "Work"),
+      await start(google([]), nobody, "Work"),
     ]).toEqual([
       { provider: "claude_agent", add: true },
       { provider: "claude_agent", add: true, credential: "Work" },
       { provider: "claude_agent", credential: "a" },
+      { provider: "agy", add: true, credential: "Work" },
+      { provider: "agy", credential: "a" },
       { provider: "agy" },
     ])
   })

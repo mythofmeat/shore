@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { CredentialStatus, ProviderPreset, ProviderStatus, SignInStarted } from "../../protocol/operations.ts";
 import type { OperationInput } from "../../operations/types.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
@@ -216,7 +216,9 @@ const OWN_SIGN_IN_WORDS = {
   after: "Paste the code or redirect URL shown after signing in below.",
 };
 
-function SignInDialog({ provider, credential, own, close, done }: { provider: string; credential?: CredentialStatus; own?: boolean; close: () => void; done: () => void }) {
+function SignInDialog({ provider: { name: provider, sdk }, credential, close, done }: { provider: ProviderStatus; credential?: CredentialStatus; close: () => void; done: () => void }) {
+  const own = sdk === OWN_SIGN_IN;
+  const unnamed = credential?.kind === "none";
   const [name, setName] = useState("");
   const [started, setStarted] = useState<SignInStarted>();
   const [code, setCode] = useState("");
@@ -225,7 +227,7 @@ function SignInDialog({ provider, credential, own, close, done }: { provider: st
   const start = async () => {
     setBusy(true); setError("");
     try {
-      const flow = await workspace.actions.run("start_sign_in", own === true ? { provider } : credential === undefined
+      const flow = await workspace.actions.run("start_sign_in", unnamed ? { provider } : credential === undefined
         ? { provider, add: true, ...(name.trim() === "" ? {} : { credential: name.trim() }) }
         : { provider, credential: credential.name });
       setStarted(flow);
@@ -259,12 +261,12 @@ function SignInDialog({ provider, credential, own, close, done }: { provider: st
     setCode("");
     await start();
   };
-  const words = own === true ? OWN_SIGN_IN_WORDS : CLAUDE_SIGN_IN;
-  const title = own === true ? `Sign ${provider} in to Google` : credential === undefined ? "Add Claude login" : `Sign ${credential.name} in again`;
+  const words = own ? OWN_SIGN_IN_WORDS : CLAUDE_SIGN_IN;
+  const title = unnamed ? `Sign ${provider} in to Google` : credential === undefined ? `Add ${own ? "Google" : "Claude"} login` : `Sign ${credential.name} in again`;
   if (started === undefined) {
     return <Dialog title={title} close={stop}>
       <form className="form" autoComplete="off" onSubmit={(event) => { event.preventDefault(); void start(); }}>
-        {credential === undefined && own !== true ? <label className="field"><span>Name <span className="muted">(optional; defaults to account email)</span></span><input className="input mono" spellCheck={false} placeholder="work" data-autofocus value={name} onChange={(event) => setName(event.target.value)} /></label> : null}
+        {credential === undefined ? <label className="field"><span>Name <span className="muted">(optional; defaults to account email)</span></span><input className="input mono" spellCheck={false} placeholder="work" data-autofocus value={name} onChange={(event) => setName(event.target.value)} /></label> : null}
         <p className="form-text">{words.intro}</p>
         {error === "" ? null : <p className="form-error" role="alert">{error}</p>}
         <div className="form-actions"><button type="button" className="button" onClick={close}>Cancel</button><button type="submit" className="button primary" disabled={busy}>{busy ? "Working…" : "Open sign-in page"}</button></div>
@@ -308,7 +310,7 @@ function LoginLimitDialog({ provider, credential, close, done }: { provider: str
   </FormDialog>;
 }
 
-function RenameDialog({ provider, credential, close, done }: { provider: string; credential: CredentialStatus; close: () => void; done: () => void }) {
+function RenameDialog({ provider: { name: provider, sdk }, credential, close, done }: { provider: ProviderStatus; credential: CredentialStatus; close: () => void; done: () => void }) {
   const [name, setName] = useState(credential.name);
   return <FormDialog title={`Rename ${credential.name}`} close={close} action="Rename" disabled={name.trim() === "" || name.trim() === credential.name} submit={async () => {
     const result = await workspace.actions.run("update_credential", { provider, credential: credential.name, rename: name.trim() });
@@ -316,7 +318,7 @@ function RenameDialog({ provider, credential, close, done }: { provider: string;
     return result.message;
   }}>
     <label className="field"><span>New name</span><input className="input mono" spellCheck={false} data-autofocus value={name} onChange={(event) => setName(event.target.value)} /></label>
-    <p className="form-text">Previously recorded usage remains under the old name.</p>
+    {sdk === OWN_SIGN_IN ? null : <p className="form-text">Previously recorded usage remains under the old name.</p>}
   </FormDialog>;
 }
 
@@ -335,8 +337,17 @@ const STANDING: Record<CredentialStatus["standing"], { label: string; tone: stri
 
 const OWN_SIGN_IN = "agy";
 
+const ownLogins = (provider: ProviderStatus) => provider.sdk === OWN_SIGN_IN && provider.credentials.every((credential) => credential.kind === "login");
+const isNext = (credential: CredentialStatus) => credential.next === true;
+const isSettling = (credential: CredentialStatus) => credential.checking === true || isNext(credential);
+
+function canUse(provider: ProviderStatus, credential: CredentialStatus): boolean {
+  if (!ownLogins(provider) || credential.standing === "signed_out") return false;
+  return credential.in_use ? provider.credentials.some(isNext) : !isNext(credential);
+}
+
 function credentialSource(credential: CredentialStatus, sdk: string): string {
-  if (sdk === OWN_SIGN_IN) return `${sdk} Google sign-in`;
+  if (sdk === OWN_SIGN_IN) return [`${sdk} Google sign-in`, credential.hint === credential.name ? null : credential.hint].filter((part) => part !== null).join(" · ");
   if (credential.kind === "env") return `$${credential.env ?? ""}${credential.hint === null ? "" : ` ${credential.hint}`}`;
   if (credential.kind === "login") return ["Claude login", credential.hint === credential.name ? null : credential.hint, credential.plan].filter((part) => part !== null && part !== undefined).join(" · ");
   return `Stored on daemon ${credential.hint ?? ""}`.trim();
@@ -351,17 +362,18 @@ function windowLine(window: CredentialStatus["windows"][number]): string {
   ].filter(Boolean).join(", ");
 }
 
-type CredentialDialog = { kind: "add" | "sign-in" | "own-sign-in" } | { kind: "replace" | "limit" | "login-limit" | "rename" | "remove" | "sign-in-again"; credential: CredentialStatus } | { kind: "remove-provider" };
+type CredentialDialog = { kind: "add" | "sign-in" } | { kind: "replace" | "limit" | "login-limit" | "rename" | "remove" | "sign-in-again"; credential: CredentialStatus } | { kind: "remove-provider" };
 
 function CredentialRow({ provider, credential, index, count, open, refreshed }: {
   provider: ProviderStatus; credential: CredentialStatus; index: number; count: number; open: (dialog: CredentialDialog) => void; refreshed: () => void;
 }) {
   const { busy, run } = useAction();
-  const login = credential.kind === "login";
   const own = provider.sdk === OWN_SIGN_IN;
+  const login = credential.kind === "login" && !own;
   const limited = login || own;
   const check = () => act(() => workspace.actions.run("test_credential", { provider: provider.name, credential: credential.name }).then((result) => ({ message: `${credential.name}: ${result.detail}` })));
-  const standing = limited && credential.standing === "over_quota" ? { label: "At limit", tone: "warn" } : STANDING[credential.standing];
+  const standing = limited && credential.standing === "over_quota" ? { label: "At limit", tone: "warn" }
+    : credential.standing === "not_checked" && credential.checking === true ? { label: "Checking…", tone: "off" } : STANDING[credential.standing];
   const keys = provider.credentials.filter((item) => item.kind === "api_key" || item.kind === "env").map((item) => item.name);
   const act = (work: () => Promise<{ message: string }>) => void run(async () => { const result = await work(); refreshed(); return result.message; });
   const move = (step: number) => {
@@ -375,6 +387,7 @@ function CredentialRow({ provider, credential, index, count, open, refreshed }: 
       <div className="credential-title">
         <span className="mono">{credential.name}</span>
         {credential.in_use ? <span className="tag">In use</span> : null}
+        {isNext(credential) ? <span className="tag">Next</span> : null}
         {credential.pinned ? <span className="tag">Pinned</span> : null}
         {credential.enabled ? null : <span className="tag muted-tag">Disabled</span>}
       </div>
@@ -412,7 +425,15 @@ function CredentialRow({ provider, credential, index, count, open, refreshed }: 
       </> : null}
       {own ? <>
         <button type="button" className="button ghost" disabled={busy} onClick={check}>{busy ? "Working…" : "Check"}</button>
-        <button type="button" className="button" onClick={() => open({ kind: "own-sign-in" })}>{credential.standing === "signed_out" ? "Sign in" : "Sign in again"}</button>
+        {canUse(provider, credential) ? <button type="button" className="button" disabled={busy} aria-label={`${credential.in_use ? "Keep using" : "Use"} ${credential.name}`}
+          onClick={() => act(() => workspace.actions.run("select_credential", { provider: provider.name, credential: credential.name }))}>{credential.in_use ? "Keep" : "Use"}</button> : null}
+        {credential.kind === "none" || credential.standing === "signed_out" ? <button type="button" className="button" onClick={() => open({ kind: "sign-in-again", credential })}>{credential.standing === "signed_out" ? "Sign in" : "Sign in again"}</button> : null}
+        {credential.kind === "none" ? null : <Menu label={`Actions for ${credential.name}`} items={[
+          ...(credential.standing === "signed_out" ? [] : [{ label: "Sign in again…", onSelect: () => open({ kind: "sign-in-again", credential }) }]),
+          { label: "Rename…", onSelect: () => open({ kind: "rename", credential }) },
+          "separator",
+          { label: "Remove…", danger: true, onSelect: () => open({ kind: "remove", credential }) },
+        ]} />}
       </> : null}
       {login ? <>
         {credential.standing === "signed_out"
@@ -467,7 +488,8 @@ function providerStanding(provider: ProviderStatus): { label: string; tone: stri
   const own = provider.sdk === OWN_SIGN_IN;
   if (provider.no_auth && !own) return { label: "Ready", tone: "ok", ready: true };
   const logins = provider.credential_kind === "login" || own;
-  const standings = provider.credentials.filter((credential) => credential.enabled).map((credential) => credential.standing);
+  const used = own ? provider.credentials.filter((credential) => credential.in_use) : [];
+  const standings = (used.length === 0 ? provider.credentials : used).filter((credential) => credential.enabled).map((credential) => credential.standing);
   if (standings.includes("works")) return { label: "Ready", tone: "ok", ready: true };
   if (standings.includes("not_checked")) return { label: "Unchecked", tone: "off", ready: true };
   if (standings.includes("over_quota")) return { label: logins ? "At limit" : "Over quota", tone: "warn", ready: false };
@@ -482,6 +504,21 @@ function modelsLine(provider: ProviderStatus): string {
   return `${String(provider.cache.visible)} discovered${provider.cache.hidden === 0 ? "" : `, ${String(provider.cache.hidden)} ignored`}, fetched ${formatTime(provider.cache.fetched_at)}`;
 }
 
+function selectionLine(provider: ProviderStatus): string {
+  if (provider.sdk === OWN_SIGN_IN) {
+    const next = provider.credentials.find(isNext);
+    return next === undefined ? "Manual (stays on the chosen login)" : `Switches to ${next.name} when replies in progress have finished`;
+  }
+  if (provider.pinned !== null) return `Pinned to ${provider.pinned}`;
+  return provider.selection === "room" ? "Automatic (login with capacity, soonest weekly reset)" : "Automatic (first working key in order)";
+}
+
+function removalText(provider: ProviderStatus, credential: CredentialStatus): string {
+  if (provider.sdk === OWN_SIGN_IN) return `Removes this login from ${provider.name} and deletes its saved sign-in. The Google account is not affected, and threads keep their conversations.`;
+  if (credential.kind === "login") return `Removes this login from ${provider.name}. The saved session is deleted and its directory is moved aside.`;
+  return credential.kind === "api_key" ? `Removes this API key from ${provider.name} and deletes the stored secret.` : `Stops ${provider.name} from reading $${credential.env ?? ""}; the environment variable itself is not modified.`;
+}
+
 function ProviderCard({ state, provider, sdks, refreshed }: { state: ChromeSnapshot; provider: ProviderStatus; sdks: readonly string[]; refreshed: () => void }) {
   const [models, setModels] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -489,8 +526,8 @@ function ProviderCard({ state, provider, sdks, refreshed }: { state: ChromeSnaps
   const { busy, run } = useAction();
   const off = !provider.enabled;
   const standing = providerStanding(provider);
-  const logins = provider.credential_kind === "login";
   const own = provider.sdk === OWN_SIGN_IN;
+  const logins = provider.credential_kind === "login" || ownLogins(provider);
   const close = () => setDialog(undefined);
   const keyCount = provider.credentials.filter((credential) => credential.kind === "api_key" || credential.kind === "env").length;
   const turn = (enabled: boolean) => void run(async () => { const result = await workspace.actions.run("update_provider", { provider: provider.name, enabled }); refreshed(); return result.message; });
@@ -512,12 +549,12 @@ function ProviderCard({ state, provider, sdks, refreshed }: { state: ChromeSnaps
     </div>
     {off ? null : <>
       <dl className="kv">
-        {own ? null : provider.no_auth ? <div className="kv-row"><dt>Auth</dt><dd>None</dd></div> : provider.credentials.length < 2 ? null : <div className="kv-row"><dt>Selection</dt><dd>{provider.pinned !== null ? `Pinned to ${provider.pinned}` : provider.selection === "room" ? "Automatic (login with capacity, soonest weekly reset)" : "Automatic (first working key in order)"}</dd></div>}
+        {provider.no_auth && !own ? <div className="kv-row"><dt>Auth</dt><dd>None</dd></div> : provider.credentials.length < 2 ? null : <div className="kv-row"><dt>Selection</dt><dd>{selectionLine(provider)}</dd></div>}
         {provider.selection_detail === undefined ? null : <div className="kv-row"><dt>Active</dt><dd>{provider.selection_detail}</dd></div>}
         <div className="kv-row"><dt>Models</dt><dd>{modelsLine(provider)}</dd></div>
         {provider.ignore_models.length === 0 ? null : <div className="kv-row"><dt>Ignored models</dt><dd className="mono">{provider.ignore_models.join(", ")}</dd></div>}
       </dl>
-      {provider.no_auth && !own ? null : <ul className="credential-list" aria-label={`${provider.name} ${own ? "sign-in" : logins ? "logins" : "keys"}`}>
+      {provider.no_auth && !own ? null : <ul className="credential-list" aria-label={`${provider.name} ${logins ? "logins" : own ? "sign-in" : "keys"}`}>
         {provider.credentials.map((credential, index) => <CredentialRow key={credential.name} provider={provider} credential={credential} index={index} count={keyCount} open={setDialog} refreshed={refreshed} />)}
       </ul>}
       <div className="actions-row">
@@ -535,12 +572,11 @@ function ProviderCard({ state, provider, sdks, refreshed }: { state: ChromeSnaps
     {dialog?.kind === "replace" ? <KeyDialog provider={provider} replace={dialog.credential} close={close} done={refreshed} /> : null}
     {dialog?.kind === "limit" ? <LimitDialog provider={provider.name} credential={dialog.credential} close={close} done={refreshed} /> : null}
     {dialog?.kind === "login-limit" ? <LoginLimitDialog provider={provider.name} credential={dialog.credential} close={close} done={refreshed} /> : null}
-    {dialog?.kind === "sign-in" ? <SignInDialog provider={provider.name} close={close} done={refreshed} /> : null}
-    {dialog?.kind === "own-sign-in" ? <SignInDialog provider={provider.name} own close={close} done={refreshed} /> : null}
-    {dialog?.kind === "sign-in-again" ? <SignInDialog provider={provider.name} credential={dialog.credential} close={close} done={refreshed} /> : null}
-    {dialog?.kind === "rename" ? <RenameDialog provider={provider.name} credential={dialog.credential} close={close} done={refreshed} /> : null}
+    {dialog?.kind === "sign-in" ? <SignInDialog provider={provider} close={close} done={refreshed} /> : null}
+    {dialog?.kind === "sign-in-again" ? <SignInDialog provider={provider} credential={dialog.credential} close={close} done={refreshed} /> : null}
+    {dialog?.kind === "rename" ? <RenameDialog provider={provider} credential={dialog.credential} close={close} done={refreshed} /> : null}
     {dialog?.kind === "remove" ? <ConfirmDialog title={`Remove ${dialog.credential.name}?`} action={dialog.credential.kind === "login" ? "Remove login" : "Remove key"} close={close}
-      text={dialog.credential.kind === "login" ? `Removes this login from ${provider.name}. The saved session is deleted and its directory is moved aside.` : dialog.credential.kind === "api_key" ? `Removes this API key from ${provider.name} and deletes the stored secret.` : `Stops ${provider.name} from reading $${dialog.credential.env ?? ""}; the environment variable itself is not modified.`}
+      text={removalText(provider, dialog.credential)}
       run={async () => { const result = await workspace.actions.run("remove_credential", { provider: provider.name, credential: dialog.credential.name }); refreshed(); return result.message; }} /> : null}
     {dialog?.kind === "remove-provider" ? <ConfirmDialog title={`Remove ${provider.name}?`} action="Remove provider" close={close}
       text={`Removes ${provider.name}, its credentials, and its limits from the configuration. Rejected if any character, thread, or wake still references one of its models.`}
@@ -548,11 +584,18 @@ function ProviderCard({ state, provider, sdks, refreshed }: { state: ChromeSnaps
   </div>;
 }
 
+const SOON_MS = 2000;
+
 export function ProvidersPage({ state }: { state: ChromeSnapshot }) {
   const providers = useOperation(state, "list_providers", {}, []);
   const presets = useOperation(state, "provider_presets", {}, [providers.data]);
   const [adding, setAdding] = useState(false);
   const { busy, run } = useAction();
+  useEffect(() => {
+    if (providers.data?.providers.some((provider) => provider.credentials.some(isSettling)) !== true) return undefined;
+    const soon = setTimeout(providers.refresh, SOON_MS);
+    return () => clearTimeout(soon);
+  }, [providers.data, providers.refresh]);
   const sdks = presets.data?.sdks ?? [];
   const all = providers.data?.providers ?? [];
   const groups: [string, string | undefined, ProviderStatus[]][] = [

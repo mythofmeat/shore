@@ -11,6 +11,7 @@ import {
   removeCredential,
   renameCredential,
   replaceKey,
+  signsInItself,
   type NewKey,
   type Period,
 } from "@/data/providers"
@@ -85,7 +86,7 @@ export function RenameKey({ provider, credential, close }: Held & Closes) {
   return (
     <DialogForm
       title={`Rename ${credential.name}`}
-      description="What it has spent so far stays under the old name."
+      description={signsInItself(provider) ? undefined : "What it has spent so far stays under the old name."}
       action="Rename"
       disabled={unchanged}
       close={close}

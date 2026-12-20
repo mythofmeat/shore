@@ -5,7 +5,7 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { toast } from "@/components/ui/toast"
 import { useAction } from "@/data/operations"
-import { cancelSignIn, finishSignIn, signsInItself, startSignIn } from "@/data/providers"
+import { cancelSignIn, finishSignIn, isLogin, signsInItself, startSignIn } from "@/data/providers"
 import type { CredentialStatus, ProviderStatus, SignInStarted } from "@/data/types"
 import { time } from "@/lib/dates"
 
@@ -64,7 +64,7 @@ export function SignIn({
     }
   }
 
-  const title = credential === undefined || google ? "Sign in" : `Sign ${credential.name} in again`
+  const title = credential !== undefined && isLogin(credential) ? `Sign ${credential.name} in again` : "Sign in"
   const who = google ? "Google" : "Claude"
 
   if (started === undefined) {
@@ -77,7 +77,7 @@ export function SignIn({
         close={() => undefined}
         submit={begin}
       >
-        {credential === undefined && !google ? (
+        {credential === undefined ? (
           <Field>
             <FieldLabel htmlFor={`${id}-name`}>Name (optional)</FieldLabel>
             <Input

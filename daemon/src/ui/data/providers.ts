@@ -27,7 +27,19 @@ const names: Record<string, string> = {
 
 export const providerName = (name: string) => names[name] ?? name
 
-export const useProviders = () => useOperation("list_providers", {}, { saysItself: true })
+const SOON = 2000
+
+const settling = ({ checking, next }: CredentialStatus) => checking === true || next === true
+
+export const useProviders = () =>
+  useOperation(
+    "list_providers",
+    {},
+    {
+      saysItself: true,
+      every: (data) => (data?.providers.some(({ credentials }) => credentials.some(settling)) === true ? SOON : false),
+    },
+  )
 
 export const usePresets = () => useOperation("provider_presets", {}).data
 
@@ -42,6 +54,13 @@ export const usesLogins = (provider: ProviderStatus) => provider.credential_kind
 
 export const isKey = ({ kind }: CredentialStatus) => kind === "api_key" || kind === "env"
 
+export const isLogin = ({ kind }: CredentialStatus) => kind === "login"
+
+export function canUse(provider: ProviderStatus, credential: CredentialStatus) {
+  if (!signsInItself(provider) || !isLogin(credential) || credential.standing === "signed_out") return false
+  return credential.in_use ? provider.credentials.some(({ next }) => next === true) : credential.next !== true
+}
+
 export interface Standing {
   words: string
   ready: boolean
@@ -52,7 +71,10 @@ export function providerStanding(provider: ProviderStatus): Standing {
   const logins = usesLogins(provider)
   if (!provider.enabled) return { words: "Turned off", ready: true }
   if (open && !signsInItself(provider)) return { words: "No key needed", ready: true }
-  const standings = credentials.filter(({ enabled }) => enabled).map(({ standing }) => standing)
+  const used = signsInItself(provider) ? credentials.filter((each) => each.in_use) : []
+  const standings = (used.length === 0 ? credentials : used)
+    .filter(({ enabled }) => enabled)
+    .map(({ standing }) => standing)
   if (standings.includes("works")) return { words: "Works", ready: true }
   if (standings.includes("not_checked")) return { words: "Not checked yet", ready: true }
   if (standings.includes("over_quota")) return { words: logins ? "At its limit" : "Out of credit", ready: false }
@@ -63,14 +85,17 @@ export function providerStanding(provider: ProviderStatus): Standing {
 }
 
 export function credentialStanding(credential: CredentialStatus): Standing {
-  if (!credential.enabled) return { words: "Off", ready: true }
+  const { checking, enabled, in_use: used, next } = credential
+  if (!enabled) return { words: "Off", ready: true }
+  if (next === true) return { words: "Next", ready: true }
   switch (credential.standing) {
     case "works":
-      return { words: credential.in_use ? "In use" : "Works", ready: true }
+      return { words: used ? "In use" : "Works", ready: true }
     case "not_checked":
-      return { words: credential.in_use ? "In use" : "Not checked yet", ready: true }
+      return { words: used ? "In use" : checking === true ? "Checking…" : "Not checked yet", ready: true }
     case "over_quota":
-      return { words: isKey(credential) ? "Out of credit" : "At its limit", ready: false }
+      if (isKey(credential)) return { words: "Out of credit", ready: false }
+      return { words: used ? "In use, at its limit" : "At its limit", ready: false }
     case "invalid":
       return { words: "Rejected", ready: false }
     case "signed_out":
@@ -81,7 +106,7 @@ export function credentialStanding(credential: CredentialStatus): Standing {
 }
 
 export function credentialSource(provider: ProviderStatus, { kind, env, hint, name, plan }: CredentialStatus) {
-  if (signsInItself(provider)) return "Signed in with Google"
+  if (signsInItself(provider)) return hint === null || hint === name ? "Google account" : hint
   if (kind === "env") return [`From $${env ?? ""}`, hint].filter(Boolean).join(" ")
   if (kind === "login") return [hint === name ? null : hint, plan].filter(Boolean).join(" · ")
   return ["Stored on Shore’s machine", hint].filter(Boolean).join(" ")
@@ -98,6 +123,12 @@ export function troubleOf(credential: CredentialStatus) {
 export function choiceWords(provider: ProviderStatus) {
   const { pinned, selection, credentials } = provider
   if (credentials.length < 2) return undefined
+  if (signsInItself(provider)) {
+    const next = credentials.find((each) => each.next === true)
+    return next === undefined
+      ? "Shore uses the login you picked until you pick another. Threads carry on where they were."
+      : `Shore moves to ${next.name} when the replies in progress have finished.`
+  }
   if (pinned !== null) return `Shore only uses ${pinned}.`
   return selection === "room"
     ? "Shore uses the login that has room left and whose week starts over soonest."
@@ -181,11 +212,11 @@ export const replaceKey = (provider: ProviderStatus, credential: CredentialStatu
 export const startSignIn = (provider: ProviderStatus, credential: CredentialStatus | undefined, name: string) =>
   run("start_sign_in", {
     provider: provider.name,
-    ...(signsInItself(provider)
-      ? {}
-      : credential === undefined
-        ? { add: true, ...(name === "" ? {} : { credential: name }) }
-        : { credential: credential.name }),
+    ...(credential === undefined
+      ? { add: true, ...(name === "" ? {} : { credential: name }) }
+      : isLogin(credential)
+        ? { credential: credential.name }
+        : {}),
   })
 
 type SignIn = Pick<SignInStarted, "provider" | "credential">

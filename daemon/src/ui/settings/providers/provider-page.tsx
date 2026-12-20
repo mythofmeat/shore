@@ -15,6 +15,7 @@ import { useReady } from "@/data/live"
 import { useAction } from "@/data/operations"
 import {
   choiceWords,
+  isLogin,
   providerName,
   signsInItself,
   updateProvider,
@@ -164,7 +165,7 @@ function MainButton({ provider }: { provider: ProviderStatus }) {
       </Button>
     )
   }
-  if (signsInItself(provider) ? provider.credentials.length > 0 : provider.no_auth) return null
+  if (signsInItself(provider) ? !provider.credentials.every(isLogin) : provider.no_auth) return null
   const logins = usesLogins(provider)
   return (
     <Button

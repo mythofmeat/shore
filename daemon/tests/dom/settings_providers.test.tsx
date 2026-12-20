@@ -1023,3 +1023,138 @@ describe("the providers page", () => {
     await view.unmount();
   });
 });
+
+describe("several agy logins", () => {
+  const logins = (credentials: unknown[], name = "agy") => provider(name, { sdk: "agy", no_auth: true, credential_kind: "none", credentials });
+  const ada = (extra: Record<string, unknown> = {}) => login("ada@example.com", { plan: null, in_use: true, ...extra });
+  const bea = (extra: Record<string, unknown> = {}) => login("home", { plan: null, hint: "bea@example.com", ...extra });
+
+  test("are listed with the one in use, which says how agy is, and the others offer to be used instead", async () => {
+    const { formatTime } = await formats();
+    providers = [
+      logins([ada({ checked_at: CHECKED, windows: [window("Gemini Models weekly limit", 0.5)] }), bea(), login("cy", { plan: null, hint: null, standing: "signed_out" })]),
+      logins([ada({ standing: "over_quota" }), bea({ standing: "not_checked", checking: true })], "spent"),
+      logins([ada(), bea({ next: true }), login("cy", { plan: null })], "moving"),
+      logins([login("cy", { plan: null, standing: "signed_out" }), login("di", { plan: null, standing: "signed_out" })], "out"),
+      logins([ada({ standing: "not_checked" })], "single"),
+    ];
+    serve();
+    const view = await page();
+    const [agent, spent, moving, out, single] = ["agy", "spent", "moving", "out", "single"].map((name) => card(view.host, name)) as [Element, Element, Element, Element, Element];
+    const cards = [agent, spent, moving, out, single];
+    expect(sections(view.host).map(([title, , names]) => [title, names])).toEqual([["Needs attention", ["spent", "out"]], ["Ready", ["agy", "moving", "single"]]]);
+    expect(cards.map((part) => head(part)[1])).toEqual(["Ready", "At limit", "Ready", "Not signed in", "Unchecked"]);
+    expect(cards.map(listName)).toEqual(["agy logins", "spent logins", "moving logins", "out logins", "single logins"]);
+    expect(cards.map((part) => facts(part).filter(([label]) => label !== "Models"))).toEqual([
+      [["Selection", "Manual (stays on the chosen login)"]], [["Selection", "Manual (stays on the chosen login)"]],
+      [["Selection", "Switches to home when replies in progress have finished"]], [["Selection", "Manual (stays on the chosen login)"]], [],
+    ]);
+    expect(cards.map((part) => footer(part)[0])).toEqual(["Add login", "Add login", "Add login", "Add login", "Add login"]);
+    expect([row(agent, "ada@example.com"), row(agent, "home"), row(agent, "cy")].map(shown)).toEqual([
+      [["In use"], ["agy Google sign-in", "Gemini Models weekly limit 50%", `Checked ${formatTime(CHECKED)}`], "Valid", "ok", ["Check", "Actions for ada@example.com"], false],
+      [[], ["agy Google sign-in · bea@example.com", ""], "Valid", "ok", ["Check", "Use home", "Actions for home"], false],
+      [[], ["agy Google sign-in", ""], "Signed out", "warn", ["Check", "Sign in", "Actions for cy"], false],
+    ]);
+    expect(pill(row(spent, "home"))).toEqual(["Checking…", "off"]);
+    expect([row(moving, "ada@example.com"), row(moving, "home"), row(moving, "cy")].map((part) => [shown(part)[0], shown(part)[4]])).toEqual([
+      [["In use"], ["Check", "Keep using ada@example.com", "Actions for ada@example.com"]], [["Next"], ["Check", "Actions for home"]], [[], ["Check", "Use cy", "Actions for cy"]],
+    ]);
+    const rest: MenuEntry[] = [["Rename…", null, false, false], "—", ["Remove…", null, false, true]];
+    expect([await menu(row(agent, "home"), "home"), await menu(row(agent, "cy"), "cy")]).toEqual([[["Sign in again…", null, false, false], ...rest], rest]);
+    await view.unmount();
+  });
+
+  test("are switched, kept, renamed and removed", async () => {
+    providers = [logins([ada(), bea()]), logins([ada(), bea({ next: true })], "moving")];
+    const toasts = await toastSpy();
+    serve({ select_credential: (args) => changed(args, `now ${String(args["credential"])}`), update_credential: (args) => changed(args, "renamed"), remove_credential: (args) => changed(args, "removed") });
+    const view = await page();
+    const agent = card(view.host, "agy");
+    const since = app.socket().sent.length;
+    const use = button(row(agent, "home"), "Use home");
+    const keep = button(row(card(view.host, "moving"), "ada@example.com"), "Keep using ada@example.com");
+    expect([use.textContent, keep.textContent]).toEqual(["Use", "Keep"]);
+    await click(use);
+    await settle();
+    await click(keep);
+    await settle();
+    expect([named(since, "select_credential"), toasts(), lists() > 1]).toEqual([
+      [{ provider: "agy", credential: "home" }, { provider: "moving", credential: "ada@example.com" }], [["now home", "info"], ["now ada@example.com", "info"]], true,
+    ]);
+
+    await choose(row(agent, "home"), "home", "Rename…");
+    expect([dialogTitle(view.host), texts(view.host)]).toEqual(["Rename home", []]);
+    await type(field(view.host, "New name"), " attic ");
+    await submit(view.host);
+    expect(named(since, "update_credential")).toEqual([{ provider: "agy", credential: "home", rename: "attic" }]);
+
+    await choose(row(agent, "home"), "home", "Remove…");
+    expect([dialogTitle(view.host), texts(view.host), submitButton(view.host)[0]]).toEqual([
+      "Remove home?", ["Removes this login from agy and deletes its saved sign-in. The Google account is not affected, and threads keep their conversations."], "Remove login",
+    ]);
+    await submit(view.host);
+    expect(named(since, "remove_credential")).toEqual([{ provider: "agy", credential: "home" }]);
+    await view.unmount();
+  });
+
+  test("are added under a name or their address, and signed in again", async () => {
+    providers = [logins([ada(), bea({ standing: "signed_out" })])];
+    serve({ start_sign_in: () => HOLD });
+    const view = await page();
+    const agent = card(view.host, "agy");
+    const since = app.socket().sent.length;
+    const intro = "Opens Google’s sign-in page in a new tab. Sign in to the account agy should use, then paste the returned code or redirect URL below.";
+    await click(button(agent, "Add login"));
+    expect([dialogTitle(view.host), form(view.host), texts(view.host)]).toEqual(["Add Google login", [["Name (optional; defaults to account email)", ""]], [intro]]);
+    await type(field(view.host, "Name"), " attic ");
+    await submit(view.host);
+    await refuse("start_sign_in", "agy did not start");
+    await click(button(dialog(view.host) ?? view.host, "Cancel"));
+    await click(button(row(agent, "home"), "Sign in"));
+    expect([dialogTitle(view.host), form(view.host), texts(view.host)]).toEqual(["Sign home in again", [], [intro]]);
+    await click(button(dialog(view.host) ?? view.host, "Cancel"));
+    await choose(row(agent, "ada@example.com"), "ada@example.com", "Sign in again…");
+    expect(dialogTitle(view.host)).toBe("Sign ada@example.com in again");
+    await submit(view.host);
+    expect(named(since, "start_sign_in")).toEqual([{ provider: "agy", add: true, credential: "attic" }, { provider: "agy", credential: "ada@example.com" }]);
+    await refuse("start_sign_in", "agy did not start");
+    await view.unmount();
+  });
+
+  test("are asked about again two seconds later while one is being checked or switched to, and not once the page is left", async () => {
+    const soon = new Map<number, () => void>();
+    const [start, stop] = [globalThis.setTimeout, globalThis.clearTimeout];
+    replace(app.restores, globalThis, "setTimeout", (work: () => void, ms?: number) => {
+      if (ms !== 2000) return start(work, ms);
+      const timer = -1 - soon.size;
+      soon.set(timer, work);
+      return timer;
+    });
+    replace(app.restores, globalThis, "clearTimeout", (timer: number) => { if (!soon.delete(timer)) stop(timer); });
+    serve();
+    const asks = async (credentials: unknown[]) => {
+      providers = [provider("fixture", { credentials: [key("main")] }), logins(credentials)];
+      const view = await page();
+      const asked = [soon.size];
+      for (const settled of [credentials, [ada(), bea()]]) {
+        providers = [logins(settled)];
+        const before = lists();
+        const due = [...soon.values()];
+        soon.clear();
+        await acting(() => { for (const work of due) work(); });
+        await settle();
+        asked.push(lists() - before, soon.size);
+      }
+      await view.unmount();
+      return asked;
+    };
+    expect([await asks([ada(), bea()]), await asks([ada(), bea({ checking: true })]), await asks([ada(), bea({ next: true })])]).toEqual([
+      [0, 0, 0, 0, 0], [1, 1, 1, 1, 0], [1, 1, 1, 1, 0],
+    ]);
+    providers = [logins([ada(), bea({ checking: true })])];
+    const left = await page();
+    expect(soon.size).toBe(1);
+    await left.unmount();
+    expect(soon.size).toBe(0);
+  });
+});

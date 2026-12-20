@@ -8,7 +8,7 @@ import {
   useMutation,
   useQuery,
 } from "@tanstack/react-query"
-import type { OperationInput, OperationName } from "../../operations/types.ts"
+import type { OperationInput, OperationName, OperationResult } from "../../operations/types.ts"
 import { useLive } from "./live"
 import { connection, report, run } from "./shore"
 
@@ -34,24 +34,24 @@ export const client: QueryClient = new QueryClient({
   }),
 })
 
-export interface Asking {
+export interface Asking<Name extends OperationName> {
   enabled?: boolean
   after?: unknown[]
-  every?: number
+  every?: number | false | ((data: OperationResult<Name> | undefined) => number | false)
   saysItself?: boolean
 }
 
 export function useOperation<Name extends OperationName>(
   name: Name,
   input: OperationInput<Name>,
-  { enabled = true, after = [], every, saysItself = false }: Asking = {},
+  { enabled = true, after = [], every = false, saysItself = false }: Asking<Name> = {},
 ) {
   const place = useLive((live) => [live.character, live.thread])
   return useQuery({
     queryKey: [name, input, ...place, ...after],
     queryFn: () => run(name, input),
     enabled,
-    ...(every === undefined ? {} : { refetchInterval: every }),
+    refetchInterval: typeof every === "function" ? ({ state }) => every(state.data) : every,
     meta: { saysItself },
   })
 }

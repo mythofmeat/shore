@@ -13,7 +13,7 @@ interface ChipPlan {
 
 function chipPlan(result: Extract<UsageResult, { mode: "budget" }>): ChipPlan | undefined {
   if (result.claude_plan_limits !== undefined) return { account: result.claude_plan_limits.account, limits: claudePlanLimits(result.claude_plan_limits) };
-  return result.agy_plan_limits === undefined ? undefined : { account: undefined, limits: agyPlanLimits(result.agy_plan_limits) };
+  return result.agy_plan_limits === undefined ? undefined : { account: result.agy_plan_limits.account, limits: agyPlanLimits(result.agy_plan_limits) };
 }
 
 function PlanChip({ plan, mode }: { plan: ChipPlan; mode: string }) {

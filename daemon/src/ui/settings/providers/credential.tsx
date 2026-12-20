@@ -13,15 +13,18 @@ import {
   Trash2Icon,
 } from "lucide-react"
 import { Gauge } from "@/components/gauge"
+import { Options } from "@/components/options"
 import { Row, RowAside } from "@/components/row"
 import { RowButton } from "@/components/row-button"
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu"
 import { useReady } from "@/data/live"
 import { useAction } from "@/data/operations"
 import {
+  canUse,
   credentialSource,
   credentialStanding,
   isKey,
+  isLogin,
   moveCredential,
   pinCredential,
   signsInItself,
@@ -38,6 +41,8 @@ import { Standing } from "./standing"
 
 const ONLY_LOGIN = "subscription"
 
+const signsIn = ({ credential }: Held) => credential.standing === "signed_out" && credential.enabled
+
 function CredentialMenu({ provider, credential }: Held) {
   const ready = useReady()
   const check = useCheck(provider)
@@ -48,7 +53,7 @@ function CredentialMenu({ provider, credential }: Held) {
   const own = signsInItself(provider)
   const keys = provider.credentials.filter(isKey)
   const at = keys.findIndex(({ name }) => name === credential.name)
-  const removable = key || (!own && credential.name !== ONLY_LOGIN)
+  const removable = key || (isLogin(credential) && (own || credential.name !== ONLY_LOGIN))
 
   return (
     <>
@@ -56,15 +61,15 @@ function CredentialMenu({ provider, credential }: Held) {
         <CircleCheckIcon />
         Check that it works
       </DropdownMenuItem>
-      {key ? null : (
+      {key || signsIn(held) ? null : (
         <DropdownMenuItem disabled={!ready} onClick={() => asks.signIn.openWithPayload(held)}>
           <LogInIcon />
           {standing === "signed_out" ? "Sign in…" : "Sign in again…"}
         </DropdownMenuItem>
       )}
+      {own && !removable ? null : <DropdownMenuSeparator />}
       {own ? null : (
         <>
-          <DropdownMenuSeparator />
           <DropdownMenuItem
             disabled={!ready || (!pinned && (!enabled || standing === "signed_out"))}
             onClick={() => act.mutate(() => pinCredential(provider, pinned ? null : credential))}
@@ -133,25 +138,45 @@ function CredentialMenu({ provider, credential }: Held) {
 
 const windowNames: Record<string, string> = { session: "5-hour session", weekly: "Week" }
 
+function NextStep(held: Held) {
+  const { provider, credential } = held
+  const { name, in_use: used } = credential
+  const use = useAction(() => pinCredential(provider, credential))
+  if (signsIn(held)) {
+    return (
+      <RowButton label={`Sign ${name} in`} onClick={() => asks.signIn.openWithPayload(held)}>
+        Sign in
+      </RowButton>
+    )
+  }
+  if (!canUse(provider, credential)) return null
+  return (
+    <RowButton label={used ? `Keep using ${name}` : `Use ${name}`} onClick={() => use.mutate()}>
+      {used ? "Keep" : "Use"}
+    </RowButton>
+  )
+}
+
 export function Credential({ provider, credential }: Held) {
   const { when } = useDates()
-  const { name, enabled, pinned, usage, limit, windows, checked_at: checked, standing } = credential
+  const { name, enabled, pinned, usage, limit, windows, checked_at: checked } = credential
   const trouble = troubleOf(credential)
   const facts = [
     credentialSource(provider, credential),
     usage === null ? "" : `${dollars(usage.cost_usd)} in 30 days, over ${many(usage.calls, "call")}`,
     checked === null ? "" : `Checked ${when(checked)}`,
   ].filter(Boolean)
-  const signedOut = standing === "signed_out" && enabled
+  const steady = provider.credentials.some((each) => signsIn({ provider, credential: each }) || canUse(provider, each))
+  const items = <CredentialMenu provider={provider} credential={credential} />
   return (
     <Row
-      menu={{ name, items: <CredentialMenu provider={provider} credential={credential} /> }}
+      menu={{ name, items }}
+      steady={steady}
       action={
-        signedOut ? (
-          <RowButton label={`Sign ${name} in`} onClick={() => asks.signIn.openWithPayload({ provider, credential })}>
-            Sign in
-          </RowButton>
-        ) : undefined
+        <>
+          <NextStep provider={provider} credential={credential} />
+          <Options name={name} menu={items} />
+        </>
       }
       below={
         windows.length === 0 && limit === null ? null : (
@@ -191,7 +216,7 @@ export function Credential({ provider, credential }: Held) {
           <p className="text-sm text-pretty wrap-anywhere text-muted-foreground">{facts.join(" · ")}</p>
           {trouble === undefined ? null : <p className="text-sm text-destructive">{trouble}</p>}
         </div>
-        <RowAside covered>
+        <RowAside covered={!steady}>
           <Standing {...credentialStanding(credential)} />
         </RowAside>
       </div>

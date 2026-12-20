@@ -79,7 +79,10 @@ function Limits({ result }: { result: Extract<UsageResult, { mode: "summary" }> 
   return <SettingsSection title="Limits" description="Current usage against configured limits. Each limit uses its own rolling window regardless of the period selected below.">
     {result.budgets.length === 0 && plan === null && agy === null ? <p className="settings-empty">No spending limits configured. Add a <code>[[budgets]]</code> section in configuration to cap spending.</p> : null}
     {plan === null ? null : <PlanLimits report={plan} />}
-    {agy === null ? null : <div className="budgets">{agyPlanLimits(agy).map((limit) => <PlanLimitBar key={limit.name} {...limit} plan="agy" />)}</div>}
+    {agy === null ? null : <div className="budgets">
+      {agyPlanLimits(agy).map((limit) => <PlanLimitBar key={limit.name} {...limit} plan="agy" />)}
+      {agy.account === undefined ? null : <p className="setting-description">agy login in use: {agy.account}</p>}
+    </div>}
     {result.budgets.length === 0 ? null : <div className="budgets">{result.budgets.map((budget) => <BudgetBar key={budget.name} budget={budget} />)}</div>}
   </SettingsSection>;
 }

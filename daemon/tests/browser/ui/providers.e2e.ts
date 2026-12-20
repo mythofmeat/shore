@@ -1,15 +1,20 @@
 import { expect, test } from "../fixtures.ts"
 import {
   answerInstead,
+  box,
   choose,
+  createCharacter,
   dialog,
+  leaveSettings,
   menuFor,
   notice,
   openSettings,
   row,
   signIn,
+  stopButton,
   title,
   watchPage,
+  writing,
 } from "./helpers.ts"
 
 test("a key is checked before it's kept and never shown again, and can be tried, made the only one, and removed", async ({
@@ -294,4 +299,74 @@ test("the arrow keys move through what's written in a box, not out of it", async
   await expect(patterns).toBeFocused()
   await expect(patterns).toHaveValue("one-*\ntwo-*")
   await check()
+})
+
+test.describe("with agy signed in", () => {
+  test.use({ agyLogin: true })
+
+  test("another Google account is added and switched to, also while a reply is being written", async ({ page }) => {
+    const check = await watchPage(page)
+    await page.context().route("https://accounts.google.test/**", (route) => route.fulfill({ body: "Signed in" }))
+    await signIn(page)
+    await createCharacter(page, "nova")
+    await openSettings(page, "Providers")
+    await row(page, "Antigravity").getByRole("link").click()
+    const ada = row(page, "ada@example.com")
+    const bea = row(page, "bea@example.com")
+    await expect(ada).toContainText("In use")
+    await expect(ada.getByRole("button", { name: /^(Use|Keep)/ })).toHaveCount(0)
+
+    await page.getByRole("button", { name: "Add a login" }).click()
+    const signing = dialog(page, "Sign in")
+    const opened = page.context().waitForEvent("page")
+    await signing.getByRole("button", { name: "Open the sign-in page" }).click()
+    await (await opened).close()
+    await signing.getByLabel("Code, or the address you ended up at").fill("4/bea@example.com")
+    await signing.getByRole("button", { name: "Sign in", exact: true }).click()
+    await expect(notice(page, 'Signed in "bea@example.com"; agy still uses "ada@example.com"')).toBeVisible()
+    await expect(bea).toContainText("Works")
+
+    await bea.getByRole("button", { name: "Use bea@example.com" }).click()
+    await expect(bea).toContainText("In use")
+    await expect(ada.getByRole("button", { name: "Use ada@example.com" })).toBeVisible()
+
+    await leaveSettings(page)
+    await box(page).fill("Which account is this?")
+    await box(page).press("Enter")
+    await expect(writing(page)).toContainText("Still thinking")
+    await openSettings(page, "Providers")
+    await row(page, "Antigravity").getByRole("link").click()
+    await ada.getByRole("button", { name: "Use ada@example.com" }).click()
+    await expect(ada).toContainText("Next")
+    await expect(
+      page.getByText("Shore moves to ada@example.com when the replies in progress have finished."),
+    ).toBeVisible()
+    await bea.getByRole("button", { name: "Keep using bea@example.com" }).click()
+    await expect(ada).not.toContainText("Next")
+    await ada.getByRole("button", { name: "Use ada@example.com" }).click()
+    await expect(ada).toContainText("Next")
+    await leaveSettings(page)
+    await stopButton(page).click()
+    await expect(writing(page)).toHaveCount(0)
+    await openSettings(page, "Providers")
+    await row(page, "Antigravity").getByRole("link").click()
+    await expect(ada).toContainText("In use")
+
+    const act = async (name: string, item: string) => {
+      await row(page, name)
+        .getByRole("button", { name: `Options for ${name}` })
+        .click()
+      await choose(page, menuFor(page, name), item)
+    }
+    await act("bea@example.com", "Rename…")
+    const renaming = dialog(page, "Rename bea@example.com")
+    await renaming.getByLabel("Name").fill("weekend")
+    await renaming.getByRole("button", { name: "Rename", exact: true }).click()
+    await expect(row(page, "weekend")).toContainText("bea@example.com")
+    await act("weekend", "Remove…")
+    await dialog(page, "Remove weekend?").getByRole("button", { name: "Remove", exact: true }).click()
+    await expect(row(page, "weekend")).toHaveCount(0)
+    await expect(ada).toContainText("In use")
+    await check()
+  })
 })

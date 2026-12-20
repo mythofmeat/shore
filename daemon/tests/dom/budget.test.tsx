@@ -132,6 +132,14 @@ test("with agy's limits for the chat model the chip shows each of their windows,
   await view.unmount();
 });
 
+test("with several agy logins the chip names the one whose limits it shows", async () => {
+  app.answer((request) => request["name"] === "usage" ? report([], undefined, { updated_at: DAY, account: "ada@example.com", groups: [{ name: "Gemini Models", windows: [limit("seven_day")] }] }) : undefined);
+  await shown("always");
+  const view = await chip(await chrome());
+  expect(view.plan()?.[0]).toBe("ada@example.com: agy Gemini Models weekly limit: 42% used");
+  await view.unmount();
+});
+
 test("the chip opens the usage settings", async () => {
   const { navigate } = await import("../../src/browser/app/route.ts");
   app.restores.push(() => { navigate({ view: "chat" }); });

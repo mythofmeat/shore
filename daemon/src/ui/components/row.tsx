@@ -10,15 +10,20 @@ interface RowMenu {
   items: ReactNode
 }
 
+const onHover =
+  "has-aria-expanded:opacity-100 pointer-fine:absolute pointer-fine:right-0 pointer-fine:opacity-0 pointer-fine:group-hover/row:opacity-100 pointer-fine:group-has-focus-visible/row:opacity-100"
+
 export function Row({
   menu,
   action = menu ? <Options name={menu.name} menu={menu.items} /> : undefined,
+  steady = false,
   children,
   below,
   ...data
 }: {
   menu?: RowMenu | undefined
   action?: ReactNode
+  steady?: boolean
   children: ReactNode
   below?: ReactNode
   "data-thread"?: string | undefined
@@ -27,11 +32,7 @@ export function Row({
     <>
       <div className="flex items-start">
         {children}
-        {action ? (
-          <div className="flex h-11 items-center pr-1 has-aria-expanded:opacity-100 pointer-fine:absolute pointer-fine:right-0 pointer-fine:opacity-0 pointer-fine:group-hover/row:opacity-100 pointer-fine:group-has-focus-visible/row:opacity-100">
-            {action}
-          </div>
-        ) : null}
+        {action ? <div className={cn("flex h-11 items-center pr-1", !steady && onHover)}>{action}</div> : null}
       </div>
       {below}
     </>

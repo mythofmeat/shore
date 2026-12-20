@@ -4,6 +4,17 @@ import { TextLink } from "@/components/text-link"
 import { limitsOf, type UsageSummary } from "@/data/usage"
 import { useDates } from "@/hooks/use-dates"
 
+function WhoseLimits({ plan, login, provider }: { plan: string; login: string | undefined; provider: string }) {
+  return (
+    <p className="pt-1 text-sm text-muted-foreground">
+      {plan}’s limits are for {login === undefined ? "the login in use" : `the login “${login}”`}.{" "}
+      <TextLink to="/settings/providers/$provider" params={{ provider }}>
+        See every login’s
+      </TextLink>
+    </p>
+  )
+}
+
 export function Limits({ summary }: { summary: UsageSummary }) {
   const { when } = useDates()
   const limits = limitsOf(summary)
@@ -36,13 +47,9 @@ export function Limits({ summary }: { summary: UsageSummary }) {
         ))}
       </div>
       {claude !== null && claude.accounts.length > 1 ? (
-        <p className="pt-1 text-sm text-muted-foreground">
-          Claude’s limits are for {claude.account === undefined ? "the login in use" : `the login “${claude.account}”`}.{" "}
-          <TextLink to="/settings/providers/$provider" params={{ provider: "claude_agent" }}>
-            See every login’s
-          </TextLink>
-        </p>
+        <WhoseLimits plan="Claude" login={claude.account} provider="claude_agent" />
       ) : null}
+      {agy?.account === undefined ? null : <WhoseLimits plan="agy" login={agy.account} provider="agy" />}
     </Section>
   )
 }

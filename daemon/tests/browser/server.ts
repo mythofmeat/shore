@@ -4,7 +4,9 @@ import { join } from "node:path";
 import { startDaemon } from "../../src/daemon/run.ts";
 import { threadDocument } from "../../src/config/dirs.ts";
 import { writeDocument } from "../../src/storage/documents.ts";
+import { AgyProvider } from "../../src/llm/providers/agy.ts";
 import type { SidecarProvider } from "../../src/llm/types.ts";
+import { signAgyIn, standInAgy } from "../support/agy_logins.ts";
 import { seedDiagnosticFixture } from "../support/diagnostic_fixture.ts";
 import { restoreTestEnv, setTestEnv } from "../support/env.ts";
 import { cacheFixture, seedArchivedSegment, seedOldChatLogSearch } from "../support/memory_fixture.ts";
@@ -18,6 +20,8 @@ import { PasswordStore } from "../../src/web/password.ts";
 
 answerPricingCatalogsWithNoModels();
 const root = await mkdtemp(join(tmpdir(), "shore-gui-test-"));
+const agy = process.env["SHORE_BROWSER_AGY"] === "true" ? standInAgy(join(root, "agy"), { turns: [{ steps: [{ text: "Still thinking" }, { hold: true }] }] }) : undefined;
+if (agy !== undefined) signAgyIn(agy.home, "ada@example.com");
 await mkdir(join(root, "config"));
 const configPath = join(root, "config", "shore.toml");
 setTestEnv("SHORE_BROWSER_DISCOVERY_KEY", "private-discovery-fixture-key");
@@ -30,7 +34,7 @@ const discovery = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
   return new Response("Fixture discovery unavailable", { status: 503 });
 } });
 await writeFile(configPath, `[chat]
-model = "anthropic:claude-opus-4-8"
+model = ${agy === undefined ? '"anthropic:claude-opus-4-8"' : '"agy:gemini-4-hydrogen"'}
 [tools]
 enabled = ${JSON.stringify(process.env["SHORE_BROWSER_MEDIA_FIXTURE"] === "true" ? ["bash", "read", "mcp__tool_fixture__three_images"] : ["bash", "chat_logs"])}
 [tools.bash]
@@ -64,6 +68,7 @@ discover = true
 enabled = true
 [providers.off]
 enabled = false
+${agy === undefined ? "" : "[providers.agy]\ndiscover = false"}
 [daemon.web]
 enabled = true
 bind_addr = ${JSON.stringify(process.env["SHORE_BROWSER_WEB_BIND"] ?? "127.0.0.1:0")}
@@ -201,7 +206,7 @@ try {
   const daemon = await startDaemon({ argv: ["--config", configPath], env: {
     XDG_CONFIG_HOME: join(root, "config-home"), XDG_DATA_HOME: join(root, "data"), XDG_CACHE_HOME: join(root, "cache"), XDG_RUNTIME_DIR: join(root, "runtime"),
     SHORE_BROWSER_KEY: "test-key",
-  }, providers: { anthropic: provider }, instancesPath: join(root, "instances.json"), watchConfig: false, autoDiscovery: false });
+  }, providers: { anthropic: provider, ...(agy === undefined ? {} : { agy: new AgyProvider({ connection: agy.connection, contextSize: () => {} }) }) }, instancesPath: join(root, "instances.json"), watchConfig: false, autoDiscovery: false });
   await new PasswordStore(daemon.runtime.registry.globalConfig().dirs.data).choose("browser test password");
   seedDiagnosticFixture(daemon.runtime, "nova");
   if (process.env["SHORE_BROWSER_USAGE_SEED"] === "true") await seedUsageFixture(daemon.runtime);
