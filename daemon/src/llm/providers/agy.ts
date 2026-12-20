@@ -18,7 +18,7 @@ import type { NativeOutcome, NativeShell, NativeStart, ToolPhase } from "../../t
 import { required } from "../../util/required.ts";
 import type { ContentBlock } from "../../engine/types.ts";
 import { sharedAgyConnection, type AgyConnection, type AgySession, type AgySessionSpec } from "./agy_connection.ts";
-import { agyBrain } from "./agy_profile.ts";
+import { AGY_COMPACT_PERCENT, agyBrain } from "./agy_profile.ts";
 import { AGY_IMAGE_CEILING_BYTES, AGY_RESULT_CEILING_BYTES, agyAnswerOf, agyPromptWith } from "./agy_mcp.ts";
 import { AGY_STALL_MS, AgyStalled, AgyStallWatch } from "./agy_stall.ts";
 import { agyOpening, agyPrompt } from "./agy_prompt.ts";
@@ -31,7 +31,6 @@ import { BlockAssembler, conversationKey } from "./claude_agent.ts";
 import { addUsage } from "./generic_loop.ts";
 
 export const AGY_CANCEL_GRACE_MS = 10_000;
-export const AGY_WORKING_TOKENS = 512_000;
 
 export type AgyContextSize = (providerKey: string, model: string, size: number | undefined) => void;
 
@@ -154,7 +153,7 @@ export class AgyProvider implements SidecarProvider {
   }
 
   #sized(req: SidecarRequest, reported: number | undefined): void {
-    this.#contextSize(req.provider_key ?? req.sdk, req.model, reported === undefined ? undefined : Math.min(reported, AGY_WORKING_TOKENS));
+    this.#contextSize(req.provider_key ?? req.sdk, req.model, reported === undefined ? undefined : Math.floor(reported * AGY_COMPACT_PERCENT / 100));
   }
 
   #watch(mailbox: Mailbox, stall: AgyStallWatch): () => void {

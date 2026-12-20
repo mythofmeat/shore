@@ -354,7 +354,7 @@ test("left to itself, a connection runs the agy SHORE_AGY_PATH names, and withou
     serve: noAgyServe, start: pathed.start, root: () => root, env: () => ({ PATH: tools, TZ: "UTC" }), ambient: () => true,
     read: (command, env) => {
       seen.push([command, env, existsSync(home)]);
-      return Promise.resolve({ code: 0, out: "1.5.23\n", err: "" });
+      return Promise.resolve({ code: 0, out: "1.5.32\n", err: "" });
     },
   });
   expect(existsSync(root)).toBe(false);
@@ -372,17 +372,17 @@ test("left to itself, a connection runs the agy SHORE_AGY_PATH names, and withou
   const kept = fakeAcp();
   const third = new AgyConnection({
     run: noAgyRuns, serve: noAgyServe, start: kept.start, root: () => cached, env: () => ({}), ambient: () => false,
-    read: (command) => Promise.resolve({ code: command[0] === join(cached, "bin", "agy") ? 0 : 1, out: "1.5.23\n", err: "" }),
+    read: (command) => Promise.resolve({ code: command[0] === join(cached, "bin", "agy") ? 0 : 1, out: "1.5.32\n", err: "" }),
   });
   await third.client();
   expect(kept.started[0]?.command[0]).toBe(join(cached, "bin", "agy"));
 });
 
 test("an agy older than the oldest version Shore works with is stopped and refused by version", async () => {
-  const { fake, connection } = open({ version: "1.5.22" });
+  const { fake, connection } = open({ version: "1.5.31" });
   const error = await rejectionOf(connection.session({ systemPrompt: "x" }));
   expect(error).toBeInstanceOf(AgyUnavailable);
-  expect((error as Error).message).toBe("agy 1.5.22 is older than 1.5.23, the oldest version Shore works with. Update agy");
+  expect((error as Error).message).toBe("agy 1.5.31 is older than 1.5.32, the oldest version Shore works with. Update agy");
   expect(fake.kills).toBe(1);
   expect(fake.sessions).toEqual([]);
 });
@@ -1115,7 +1115,7 @@ test("tidying also removes the notes of conversations that are gone, and leaves 
 test("Shore looks for a newer agy only when it has downloaded one, says which version it fetched, and a failed look is a warning that leaves the one it has", async () => {
   const root = fresh();
   const stops: (AbortSignal | undefined)[] = [];
-  const answers: (string | undefined | Error)[] = [undefined, "1.5.25", new Error("the release server answered 503")];
+  const answers: (string | undefined | Error)[] = [undefined, "1.5.34", new Error("the release server answered 503")];
   const connection = new AgyConnection({
     agy: {
       ...agyOnPath,
@@ -1138,7 +1138,7 @@ test("Shore looks for a newer agy only when it has downloaded one, says which ve
     expect(stops).toStrictEqual([stop.signal]);
     expect(info).not.toHaveBeenCalled();
     await connection.update();
-    expect(info.mock.calls.map((args: unknown[]) => String(args[0]))).toEqual(["agy: downloaded agy 1.5.25; Shore runs it the next time it starts agy"]);
+    expect(info.mock.calls.map((args: unknown[]) => String(args[0]))).toEqual(["agy: downloaded agy 1.5.34; Shore runs it the next time it starts agy"]);
     expect(warned).not.toHaveBeenCalled();
     await connection.update();
     expect(warned.mock.calls.map((args: unknown[]) => String(args[0]))).toEqual(["agy: could not look for a newer agy, so Shore keeps the one it has: the release server answered 503"]);
@@ -1161,7 +1161,7 @@ test("left to itself, a connection that runs the agy on the daemon's PATH looks 
     run: noAgyRuns, serve: noAgyServe, root: () => root, env: () => ({}), ambient: () => false,
     read: (command) => {
       probed.push(String(command[0]));
-      return Promise.resolve({ code: 0, out: "1.5.23\n", err: "" });
+      return Promise.resolve({ code: 0, out: "1.5.32\n", err: "" });
     },
   });
   const fetched = spyOn(globalThis, "fetch");

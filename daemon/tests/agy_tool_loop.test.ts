@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { ContentBlock } from "../src/engine/types.ts";
 import type { AcpContent, PermissionOutcome } from "../src/llm/acp/types.ts";
 import { sessionKey } from "../src/llm/providers/agent_sessions.ts";
-import { AGY_WORKING_TOKENS, AgyProvider, type AgyContextSize } from "../src/llm/providers/agy.ts";
+import { AgyProvider, type AgyContextSize } from "../src/llm/providers/agy.ts";
 import { AgyConnection } from "../src/llm/providers/agy_connection.ts";
 import { AGY_NO_TURN, agyPromptWith, agyToolGuide } from "../src/llm/providers/agy_mcp.ts";
 import { AGY_NO_TURN_FOR_CALL } from "../src/llm/providers/agy_hooks.ts";
@@ -893,7 +893,7 @@ test("a turn with tools says when agy waits to try a model call again, in each s
   expect(all.at(-1)).toMatchObject({ type: "done", content: "One done. Here is what I have.", context_usage: { input_tokens: 2400 }, timing: { time_to_first_token_ms: 10 } });
   expect(runs(log)).toEqual([["run", "call_1", "mcp__files__list", { command: "ls" }]]);
   expect([watching.mock.calls.length, unwatch.mock.calls.length]).toEqual([2, 2]);
-  expect(sizes).toStrictEqual([["google", "gemini-4-hydrogen", 300_000]]);
+  expect(sizes).toStrictEqual([["google", "gemini-4-hydrogen", 240_000]]);
 });
 
 test("a turn with tools that agy fails stops watching agy's log, and hands on the context size agy had reported by then under agy's own name", async () => {
@@ -905,7 +905,7 @@ test("a turn with tools that agy fails stops watching agy's log, and hands on th
   const watching = spyOn(w.connection, "watch").mockImplementation(() => unwatch);
   expect((await events(w.provider, request([user("go")]), watched().phase)).at(-1)).toMatchObject({ type: "error", message: "session/prompt: Internal error" });
   expect([watching.mock.calls.length, unwatch.mock.calls.length]).toEqual([1, 1]);
-  expect(sizes).toStrictEqual([["agy", "gemini-4-hydrogen", AGY_WORKING_TOKENS]]);
+  expect(sizes).toStrictEqual([["agy", "gemini-4-hydrogen", 838_860]]);
 });
 
 function toolUse(id: string, name: string, input: unknown): ContentBlock {

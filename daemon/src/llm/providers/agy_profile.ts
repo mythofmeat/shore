@@ -5,7 +5,8 @@ import { resolveShoreDirs } from "../../config/dirs.ts";
 import { hostZone } from "../../ledger/zoned.ts";
 
 export const AGY_AGENT = "shore";
-export const AGY_MIN_VERSION = "1.5.23";
+export const AGY_MIN_VERSION = "1.5.32";
+export const AGY_COMPACT_PERCENT = 80;
 export const AGY_DATA_FOLDER = ".agy";
 export const AGY_HOOKS_FILE = "hooks.json";
 
@@ -125,7 +126,7 @@ export async function readAgy(command: string[], env: Record<string, string | un
 }
 
 export function agyEnvironment(daemonEnv: NodeJS.ProcessEnv = process.env): Record<string, string> {
-  return { PATH: daemonEnv.PATH ?? "", HOME: daemonEnv.HOME ?? "", TZ: hostZone() };
+  return { PATH: daemonEnv.PATH ?? "", HOME: daemonEnv.HOME ?? "", TZ: hostZone(), AGY_CLI_AUTO_COMPACT_OVERRIDE: `${String(AGY_COMPACT_PERCENT)}%` };
 }
 
 export function agentFile(systemPrompt: string, tools: readonly string[] = [], mcp = false): string {

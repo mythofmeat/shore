@@ -156,13 +156,14 @@ test("the agy Shore runs is started as an ACP server on Shore's profile, with Sh
   ]);
 });
 
-test("agy is given where to find programs, the home folder its sign-in lives under and the host's time zone, and nothing else the daemon holds", () => {
+test("agy is given where to find programs, the home folder its sign-in lives under, the host's time zone and how full a conversation may get before agy compacts it, and nothing else the daemon holds", () => {
   expect(agyEnvironment({ PATH: "/usr/bin:/opt/bin", HOME: "/home/ada", TZ: "Antarctica/Troll", OPENROUTER_API_KEY: "sk-secret", SSH_CONNECTION: "10.0.0.2 51234 10.0.0.1 22" })).toEqual({
     PATH: "/usr/bin:/opt/bin",
     HOME: "/home/ada",
     TZ: hostZone(),
+    AGY_CLI_AUTO_COMPACT_OVERRIDE: "80%",
   });
-  expect(agyEnvironment({})).toEqual({ PATH: "", HOME: "", TZ: hostZone() });
+  expect(agyEnvironment({})).toEqual({ PATH: "", HOME: "", TZ: hostZone(), AGY_CLI_AUTO_COMPACT_OVERRIDE: "80%" });
 });
 
 test("the agent file replaces agy's own prompt with the system prompt, whole, offers just the tools of agy's it is given, with Shore's hooks on them, and lets agy's MCP servers in only when told to", () => {
@@ -199,10 +200,10 @@ test("the agent file replaces agy's own prompt with the system prompt, whole, of
 });
 
 test("a version is new enough when it is the oldest one supported or any later one, part by part", () => {
-  expect(AGY_MIN_VERSION).toBe("1.5.23");
+  expect(AGY_MIN_VERSION).toBe("1.5.32");
   const atLeast = (version: string): boolean => versionAtLeast(version, AGY_MIN_VERSION);
-  expect(["1.5.23", "1.5.24", "1.5.100", "1.6.0", "1.6", "2.0.0", "2", "1.5.23.1"].map(atLeast)).toEqual([true, true, true, true, true, true, true, true]);
-  expect(["1.5.22", "1.5.3", "1.4.99", "1.5", "1", "0.9.99", "0", ""].map(atLeast)).toEqual([false, false, false, false, false, false, false, false]);
+  expect(["1.5.32", "1.5.33", "1.5.100", "1.6.0", "1.6", "2.0.0", "2", "1.5.32.1"].map(atLeast)).toEqual([true, true, true, true, true, true, true, true]);
+  expect(["1.5.31", "1.5.3", "1.4.99", "1.5", "1", "0.9.99", "0", ""].map(atLeast)).toEqual([false, false, false, false, false, false, false, false]);
   expect([versionAtLeast("1", "1.0.1"), versionAtLeast("1.1", "1.1.1"), versionAtLeast("1.1", "1.1.0")]).toEqual([false, false, true]);
 });
 
