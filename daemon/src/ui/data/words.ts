@@ -20,7 +20,9 @@ export const listed = (items: string[]) => new Intl.ListFormat("en").format(item
 
 export const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
-export const firstLine = (text: string) => text.trim().split("\n", 1)[0] ?? ""
+export const ended = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`)
+
+export const firstLine = (text: string) => text.trim().split("\n")[0] ?? ""
 
 export const lines = (text: string) =>
   text

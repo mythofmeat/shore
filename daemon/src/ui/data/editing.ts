@@ -7,7 +7,4 @@ export const useIsEditing = (id: string) => useEditing(({ messages }) => message
 export const stopEditing = (id: string) =>
   useEditing.setState(({ messages }) => ({ messages: messages.filter((each) => each !== id) }))
 
-export function startEditing(id: string) {
-  stopEditing(id)
-  useEditing.setState(({ messages }) => ({ messages: [...messages, id] }))
-}
+export const startEditing = (id: string) => useEditing.setState(({ messages }) => ({ messages: [...messages, id] }))

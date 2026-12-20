@@ -9,7 +9,7 @@ import type { ThreadView } from "./types"
 
 const snapshot = createStore<WorkspaceSnapshot>()(() => workspace.getSnapshot())
 
-workspace.subscribe(() => snapshot.setState(workspace.getSnapshot(), true))
+workspace.subscribe(() => snapshot.setState(workspace.getSnapshot()))
 
 export const useLive = <Part>(select: (live: WorkspaceSnapshot) => Part) =>
   useStoreWithEqualityFn(snapshot, select, shallow)

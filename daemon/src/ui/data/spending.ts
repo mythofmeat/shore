@@ -1,5 +1,5 @@
 export function dollars(amount: number) {
-  const digits = amount !== 0 && Math.abs(amount) < 0.01 ? 4 : 2
+  const digits = Math.abs(amount) < 0.01 ? 4 : 2
   return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: "USD",

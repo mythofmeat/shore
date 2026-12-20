@@ -17,13 +17,14 @@ const isEmptied = (part: SegmentSummary | null | undefined) => part?.first_messa
 
 export function usePart() {
   const shown = useShownPart()
-  const { before, after } = shown
+  const { part, before, after } = shown
+  const here = part?.index ?? Infinity
   const { data } = useOperation("segments", {}, { enabled: isEmptied(before) || isEmptied(after) })
   const parts = data !== undefined && "segments" in data ? data.segments.filter((each) => !isEmptied(each)) : []
   return {
     ...shown,
-    before: isEmptied(before) ? parts.findLast(({ index }) => index < (before?.index ?? 0)) : before,
-    after: isEmptied(after) ? parts.find(({ index }) => index > (after?.index ?? 0)) : after,
+    before: isEmptied(before) ? parts.findLast(({ index }) => index < here) : before,
+    after: isEmptied(after) ? parts.find(({ index }) => index > here) : after,
   }
 }
 

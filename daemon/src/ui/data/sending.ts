@@ -11,7 +11,7 @@ import { usePreferences } from "./preferences"
 import { connection, perform, report, requests, run, workspace } from "./shore"
 import { threadIdFromText } from "./threads"
 import type { ImageUpload } from "./types"
-import { messageOf } from "./words"
+import { ended, messageOf } from "./words"
 
 const MOVED = "Another thread opened before your message was sent."
 const TOO_MANY = `A message can carry up to ${MAX_ATTACHMENTS} files.`
@@ -77,7 +77,7 @@ export async function sendMessage(character: string, thread: string, content: Dr
 
   const giveBack = async (reason: string | undefined) => {
     const { dropped } = await draft.restore(rid, stored ? undefined : content)
-    if (reason !== undefined) report(`${reason} It’s back in the message box.${droppedNotice(dropped)}`)
+    if (reason !== undefined) report(`${ended(reason)} It’s back in the message box.${droppedNotice(dropped)}`)
   }
 
   await draft.send(rid, content).catch((error: unknown) => {

@@ -18,8 +18,7 @@ export function useDraft(conversation: string) {
   const [unsaved, setUnsaved] = useState(false)
 
   useEffect(() => {
-    let shown = true
-    const loaded = (content: DraftContent) => shown && setDraft(store.current ?? content)
+    const loaded = (content: DraftContent) => setDraft(store.current ?? content)
     const unsubscribe = store.subscribe((content) => {
       setDraft(content)
       setUnsaved(store.unsaved && !store.saving)
@@ -28,10 +27,7 @@ export function useDraft(conversation: string) {
       loaded(empty)
       setUnsaved(true)
     })
-    return () => {
-      shown = false
-      unsubscribe()
-    }
+    return unsubscribe
   }, [store])
 
   return {

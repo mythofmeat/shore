@@ -12,11 +12,9 @@ import type { OperationInput, OperationName } from "../../operations/types.ts"
 import { useLive } from "./live"
 import { connection, report, run } from "./shore"
 
-onlineManager.setEventListener((setConnected) => {
-  const tell = () => setConnected(connection.status === "ready")
-  tell()
-  return connection.subscribe(tell)
-})
+onlineManager.setEventListener((setConnected) =>
+  connection.subscribe(() => setConnected(connection.status === "ready")),
+)
 
 export const client: QueryClient = new QueryClient({
   defaultOptions: {
@@ -53,7 +51,7 @@ export function useOperation<Name extends OperationName>(
     queryKey: [name, input, ...place, ...after],
     queryFn: () => run(name, input),
     enabled,
-    refetchInterval: every ?? false,
+    ...(every === undefined ? {} : { refetchInterval: every }),
     meta: { saysItself },
   })
 }
@@ -62,7 +60,7 @@ export function useAction<Input = void, Result = unknown>(
   work: (input: Input) => Promise<Result>,
   { saysItself = false }: { saysItself?: boolean } = {},
 ) {
-  const shown = useRef(false)
+  const shown = useRef<boolean>(undefined)
   useEffect(() => {
     shown.current = true
     return () => {

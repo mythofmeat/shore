@@ -1,0 +1,11 @@
+{
+  "extends": "../../src/ui/tsconfig.json",
+  "compilerOptions": {
+    "types": ["@types/bun", "react", "react-dom", "vite/client"],
+    "paths": {
+      "@/*": ["../../src/ui/*"]
+    }
+  },
+  "include": ["**/*.ts", "**/*.tsx", "../dom/bun_test.d.ts"],
+  "exclude": []
+}
