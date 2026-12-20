@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { Link } from "@tanstack/react-router"
-import { EllipsisIcon, ImagesIcon, ScissorsIcon } from "lucide-react"
+import { EllipsisIcon, FileTextIcon, GitForkIcon, ImagesIcon, MessageSquarePlusIcon, ScissorsIcon } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { PageHeader } from "@/components/page"
 import { Button } from "@/components/ui/button"
@@ -17,8 +17,10 @@ import { useCharacter, useProject, useReady } from "@/data/live"
 import { readOnlyThread, threadLabel, waitingOf } from "@/data/threads"
 import { useReplying } from "@/data/transcript"
 import type { ThreadView } from "@/data/types"
+import { asks as threadAsks } from "@/threads/asks"
 import { ThreadMenu } from "@/threads/menu"
 import { asks } from "./asks"
+import { Limits } from "./limits"
 
 const NEARLY_FULL = 75
 
@@ -38,7 +40,7 @@ function Fullness() {
   )
 }
 
-export function ThreadHeader({ thread, openPictures }: { thread: ThreadView; openPictures: () => void }) {
+export function ThreadHeader({ thread }: { thread: ThreadView }) {
   const character = useCharacter()
   const project = useProject(thread.project)
   const ready = useReady()
@@ -50,6 +52,7 @@ export function ThreadHeader({ thread, openPictures }: { thread: ThreadView; ope
     <PageHeader
       actions={
         <>
+          <Limits />
           {readOnly ? null : <Fullness />}
           <DropdownMenu open={menu} onOpenChange={setMenu}>
             <DropdownMenuTrigger render={<IconButton label="Thread options" className="text-muted-foreground" />}>
@@ -59,15 +62,32 @@ export function ThreadHeader({ thread, openPictures }: { thread: ThreadView; ope
               <ThreadMenu thread={thread} waiting={waitingOf([thread], thread.id, true).length > 0} />
               <DropdownMenuSeparator />
               <DropdownMenuGroup>
-                <DropdownMenuItem onClick={openPictures}>
+                <DropdownMenuItem onClick={() => asks.pictures.openWithPayload({})}>
                   <ImagesIcon />
                   Pictures…
                 </DropdownMenuItem>
+                <DropdownMenuItem disabled={!ready} onClick={() => asks.prompt.openWithPayload(thread)}>
+                  <FileTextIcon />
+                  System prompt…
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuGroup>
+                <DropdownMenuItem disabled={!ready} onClick={() => threadAsks.fork.openWithPayload(thread)}>
+                  <GitForkIcon />
+                  Fork…
+                </DropdownMenuItem>
                 {readOnly ? null : (
-                  <DropdownMenuItem disabled={!ready || busy} onClick={() => asks.sumUp.openWithPayload({})}>
-                    <ScissorsIcon />
-                    Sum up…
-                  </DropdownMenuItem>
+                  <>
+                    <DropdownMenuItem disabled={!ready || busy} onClick={() => asks.sumUp.openWithPayload({})}>
+                      <ScissorsIcon />
+                      Sum up…
+                    </DropdownMenuItem>
+                    <DropdownMenuItem disabled={!ready || busy} onClick={() => asks.system.openWithPayload({})}>
+                      <MessageSquarePlusIcon />
+                      Add a system message…
+                    </DropdownMenuItem>
+                  </>
                 )}
               </DropdownMenuGroup>
             </DropdownMenuContent>

@@ -5,7 +5,7 @@ import { selectedMessage, stepMessage } from "@/chat/selection"
 import { useSidebar } from "@/components/ui/sidebar"
 import { toast } from "@/components/ui/toast"
 import { useDoing, useLive } from "@/data/live"
-import { focusBox } from "@/data/message-box"
+import { focusBox, writeInBox } from "@/data/message-box"
 import { openMenu, toggleMenu } from "@/data/open"
 import { usePreferences } from "@/data/preferences"
 import { answerAgain } from "@/data/sending"
@@ -122,7 +122,7 @@ export function useShortcuts() {
     else if (step !== undefined) stepMessage(step)
     else if (event.key === "Escape" && !typing) focusBox()
     else if (!typing && inChat && writesText(event) && event.key !== " " && selectedMessage() === undefined) {
-      focusBox()
+      writeInBox()
       return
     } else {
       if (at === document.body && SCROLLS.has(event.key)) focusOn(SCROLLER)

@@ -9,33 +9,20 @@ import { toast } from "@/components/ui/toast"
 import { percentFull, sumUp, useContextUse } from "@/data/context"
 import { saveHandover } from "@/data/earlier"
 import { useCharacter } from "@/data/live"
-import { deleteMessage } from "@/data/messages"
-import { useOperation } from "@/data/operations"
+import { addSystemMessage } from "@/data/messages"
+import { useReasons } from "@/data/marks"
 import { anotherTake } from "@/data/sending"
 import { perform } from "@/data/shore"
-import type { Message } from "@/data/types"
+import { AllAnswers } from "./all-answers"
 import { asks } from "./asks"
-
-function Remove({ message, close }: { message: Message; close: () => void }) {
-  return (
-    <DialogForm
-      title="Delete this message?"
-      description="It leaves the thread and the character no longer sees it. It can still turn up in the files Shore keeps."
-      action="Delete"
-      destructive
-      close={close}
-      submit={async () => {
-        const { note } = await deleteMessage(message)
-        if (note !== undefined) toast.add({ title: note })
-      }}
-    />
-  )
-}
+import { Pictures } from "./pictures"
+import { Leftovers, Purge, Remove } from "./remove"
+import { SystemPrompt } from "./system-prompt"
 
 function Take({ close }: { close: () => void }) {
   const [reason, setReason] = useState("")
   const [tags, setTags] = useState<string[]>([])
-  const offered = useOperation("marks", {}).data?.dislike_tags ?? []
+  const offered = useReasons("dislike")
   return (
     <DialogForm
       title="Another take"
@@ -75,12 +62,13 @@ function Take({ close }: { close: () => void }) {
 function SumUp({ close }: { close: () => void }) {
   const name = useCharacter()
   const use = useContextUse()
+  const full = use === undefined ? 0 : percentFull(use)
   const [focus, setFocus] = useState("")
   const [keep, setKeep] = useState("")
   return (
     <DialogForm
       title="Sum up this thread"
-      description={`${name} writes a summary and carries on from it. Everything before stays readable at the top of the thread.${use ? ` The thread is ${percentFull(use)}% full.` : ""}`}
+      description={`${name} writes a summary and carries on from it. Everything before stays readable at the top of the thread.${full > 0 ? ` The thread is ${full}% full.` : ""}`}
       action="Sum it up"
       close={close}
       submit={async () =>
@@ -135,17 +123,49 @@ function Handover({ text, close }: { text: string; close: () => void }) {
   )
 }
 
+function SystemMessage({ close }: { close: () => void }) {
+  const [text, setText] = useState("")
+  return (
+    <DialogForm
+      title="Add a system message"
+      description="It’s added to the thread without asking for a reply."
+      action="Add"
+      disabled={text.trim() === ""}
+      close={close}
+      submit={() => addSystemMessage(text.trim())}
+    >
+      <Textarea aria-label="System message" autoFocus value={text} onChange={(event) => setText(event.target.value)} />
+    </DialogForm>
+  )
+}
+
 export function ChatDialogs() {
   return (
     <>
       <PayloadDialog handle={asks.remove}>
         {(message, close) => <Remove message={message} close={close} />}
       </PayloadDialog>
+      <PayloadDialog handle={asks.purge}>
+        {({ name, what }, close) => <Purge name={name} what={what} close={close} />}
+      </PayloadDialog>
+      <PayloadDialog handle={asks.purged} className="sm:max-w-2xl">
+        {(purged) => <Leftovers purged={purged} />}
+      </PayloadDialog>
+      <PayloadDialog handle={asks.answers} className="sm:max-w-3xl">
+        {(message, close) => <AllAnswers message={message} close={close} />}
+      </PayloadDialog>
       <PayloadDialog handle={asks.take}>{(_, close) => <Take close={close} />}</PayloadDialog>
       <PayloadDialog handle={asks.sumUp}>{(_, close) => <SumUp close={close} />}</PayloadDialog>
       <PayloadDialog handle={asks.handover} className="sm:max-w-2xl">
         {({ text }, close) => <Handover text={text} close={close} />}
       </PayloadDialog>
+      <PayloadDialog handle={asks.pictures} className="sm:max-w-3xl">
+        {() => <Pictures />}
+      </PayloadDialog>
+      <PayloadDialog handle={asks.prompt} className="sm:max-w-3xl">
+        {(thread) => <SystemPrompt thread={thread} />}
+      </PayloadDialog>
+      <PayloadDialog handle={asks.system}>{(_, close) => <SystemMessage close={close} />}</PayloadDialog>
       <PictureDialog />
     </>
   )

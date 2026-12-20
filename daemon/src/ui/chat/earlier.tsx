@@ -1,4 +1,4 @@
-import { PencilIcon } from "lucide-react"
+import { PencilIcon, Trash2Icon } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { Markdown } from "@/components/markdown"
 import { Mark } from "@/components/mark"
@@ -112,9 +112,10 @@ export function PartEnd() {
   )
 }
 
-export function PartBar() {
+export function PartBar({ thread }: { thread: string }) {
   const { part, news } = usePart()
   if (!part) return null
+  const { index: segment } = part
   return (
     <div
       role="status"
@@ -128,6 +129,13 @@ export function PartBar() {
       <Button variant="outline" size="sm" onClick={backToNow}>
         Back to now
       </Button>
+      <IconButton
+        label="Purge this part…"
+        className="-ml-2 text-muted-foreground"
+        onClick={() => asks.purge.openWithPayload({ name: "this part of the thread", what: { segment, thread } })}
+      >
+        <Trash2Icon />
+      </IconButton>
     </div>
   )
 }

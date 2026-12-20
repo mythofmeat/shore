@@ -19,7 +19,11 @@ export function Page({ title, parent, actions, children }: PageProps) {
   return (
     <>
       <PageHeader actions={actions}>{parent}</PageHeader>
-      <div className="min-h-0 flex-1 scrollbar-thin scrollbar-gutter-stable overflow-y-auto">
+      <div
+        className="min-h-0 flex-1 scrollbar-thin scrollbar-gutter-stable overflow-y-auto outline-none"
+        data-page
+        tabIndex={-1}
+      >
         <div className="mx-auto flex w-full max-w-chat flex-col gap-8 px-4 pt-6 pb-16">
           <h1 className="text-2xl font-medium">{title}</h1>
           {children}

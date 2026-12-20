@@ -4,6 +4,7 @@ import { NewThreadPage } from "@/chat/new-thread-page"
 import { ThreadPage } from "@/chat/thread-page"
 import { Loading } from "@/components/loading"
 import { base, history } from "@/data/addresses"
+import type { Place } from "@/data/find"
 import { useCharacter } from "@/data/live"
 import { pageNamed } from "@/data/settings-pages"
 import { ProjectPage } from "@/projects/project-page"
@@ -20,6 +21,14 @@ const withProject = (search: Record<string, unknown>): { project?: string } => {
   return project === undefined ? {} : { project }
 }
 
+const withPlace = (search: Record<string, unknown>): Place =>
+  Object.fromEntries(
+    ["message", "wake", "asked"].flatMap((name) => {
+      const value = text(search[name])
+      return value === undefined ? [] : [[name, value]]
+    }),
+  )
+
 function CharacterPages() {
   const { character } = useParams({ from: "/c/$character" })
   return useCharacter() === character ? <Outlet /> : <Loading />
@@ -33,7 +42,12 @@ const character = createRoute({ getParentRoute: () => root, path: "/c/$character
 
 const start = createRoute({ getParentRoute: () => character, path: "/", component: Loading })
 
-const thread = createRoute({ getParentRoute: () => character, path: "/t/$thread", component: ThreadPage })
+const thread = createRoute({
+  getParentRoute: () => character,
+  path: "/t/$thread",
+  validateSearch: withPlace,
+  component: ThreadPage,
+})
 
 const newThread = createRoute({
   getParentRoute: () => character,

@@ -1,18 +1,20 @@
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react"
+import { useRef, useState, type ReactNode } from "react"
 import { ArrowUpIcon, PlusIcon, SquareIcon } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
-import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/ui/input-group"
+import { InputGroup, InputGroupAddon } from "@/components/ui/input-group"
 import { Spinner } from "@/components/ui/spinner"
 import { useDraft, type DraftContent } from "@/data/drafts"
 import { useLive } from "@/data/live"
-import { BOX } from "@/data/message-box"
+import { useMessageBox, type MessageBox } from "@/data/message-box"
 import type { ModelChoice } from "@/data/models"
 import { usePreferences } from "@/data/preferences"
 import { attach } from "@/data/sending"
 import { perform, report } from "@/data/shore"
+import type { KeyInput } from "@/data/shortcuts"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { cn } from "@/lib/utils"
 import { Attachments } from "./attachments"
+import { Box } from "./box"
 import { ModelMenu } from "./model-menu"
 
 const isEmpty = ({ text, images }: DraftContent) => text.trim() === "" && images.length === 0
@@ -31,16 +33,16 @@ export function Composer({
   choice: ModelChoice
   send: (content: DraftContent) => Promise<void>
   stop?: (() => void) | undefined
-  pressed?: (event: KeyboardEvent, empty: boolean) => boolean
+  pressed?: (event: KeyInput, empty: boolean) => boolean
   children?: ReactNode
 }) {
   const { draft, loaded, unsaved, edit } = useDraft(conversation)
   const [sending, setSending] = useState(false)
   const [dropping, setDropping] = useState(false)
-  const form = useRef<HTMLFormElement>(null)
+  const box = useRef<MessageBox>(null)
   const picker = useRef<HTMLInputElement>(null)
   const isMobile = useIsMobile()
-  const enterSends = usePreferences((preferences) => preferences.enterSends)
+  const { enterSends, vim } = usePreferences()
   const { able, opening } = useLive((live) => ({
     able:
       live.status === "ready" &&
@@ -49,6 +51,7 @@ export function Composer({
     opening: live.opening !== null,
   }))
   const empty = isEmpty(draft)
+  useMessageBox(conversation, box)
 
   function submit() {
     if (empty || sending || !able || !loaded) return
@@ -64,22 +67,20 @@ export function Composer({
     if (files.length > 0) perform(async () => edit({ images: await attach(files, draft.images) }))
   }
 
-  function onKeyDown(event: KeyboardEvent) {
-    if (event.nativeEvent.isComposing) return
-    if (pressed?.(event, empty) === true) {
-      event.preventDefault()
-      return
-    }
-    if (event.key !== "Enter") return
-    const plain = enterSends && !isMobile && !event.shiftKey && !event.altKey
-    if (!plain && !event.ctrlKey && !event.metaKey) return
-    event.preventDefault()
+  function entered({
+    ctrlKey,
+    metaKey,
+    shiftKey,
+    altKey,
+  }: Pick<KeyInput, "ctrlKey" | "metaKey" | "shiftKey" | "altKey">) {
+    const plain = enterSends && !isMobile && !shiftKey && !altKey
+    if (!plain && !ctrlKey && !metaKey) return false
     submit()
+    return true
   }
 
   return (
     <form
-      ref={form}
       className="shrink-0 scrollbar-thin scrollbar-gutter-stable overflow-hidden"
       onSubmit={(event) => {
         event.preventDefault()
@@ -105,22 +106,17 @@ export function Composer({
             files={draft.images}
             remove={(gone) => edit({ images: draft.images.filter((_, index) => index !== gone) })}
           />
-          <InputGroupTextarea
-            id={BOX}
-            aria-label={`Message ${name}`}
-            placeholder={`Message ${name}`}
-            className="max-h-72 min-h-12 px-4 pt-3.5 text-base md:text-base"
-            value={draft.text}
-            readOnly={!loaded || opening}
-            onChange={(event) => edit({ text: event.target.value })}
-            onKeyDown={onKeyDown}
-            onPaste={(event) => {
-              const files = [...event.clipboardData.files]
-              if (files.length === 0) return
-              event.preventDefault()
-              add(files)
-            }}
+          <Box
+            ref={box}
+            label={`Message ${name}`}
+            text={draft.text}
+            editable={loaded && !opening}
             autoFocus={!isMobile}
+            vim={vim && !isMobile}
+            change={(text) => edit({ text })}
+            pressed={(event) => pressed?.(event, empty) === true}
+            submit={entered}
+            paste={add}
           />
           <InputGroupAddon align="block-end" className="gap-1">
             <IconButton label="Add files" disabled={!loaded} onClick={() => picker.current?.click()}>

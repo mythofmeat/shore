@@ -7,28 +7,28 @@ import {
   TraceLine,
   TraceTitle,
 } from "@/components/ui/trace"
-import { useLive, useThread } from "@/data/live"
+import { useCharacter, useLive, useThread } from "@/data/live"
 import { threadLabel } from "@/data/threads"
-import type { Message, ThreadWakeView } from "@/data/types"
+import type { Message } from "@/data/types"
 import { everyWords } from "@/data/words"
 import { dayName, time } from "@/lib/dates"
 import { MessageNotes } from "./message-notes"
 
 const opener = /^\[(?:wake|heartbeat)(?: in "([^"\n]+)")?\]\s*/
 
-function SetIn({ wake }: { wake: ThreadWakeView }) {
-  const character = useLive((live) => live.character ?? "")
-  const from = useThread(wake.from)
-  if (wake.set === undefined) return null
+function SetIn({ at, thread: id }: { at: string; thread: string | undefined }) {
+  const character = useCharacter()
+  const from = useThread(id)
   return (
     <p className="text-sm">
-      Set {dayName(wake.set)}
+      Set {dayName(at)}
       {from ? (
         <>
           {" in "}
           <Link
             to="/c/$character/t/$thread"
             params={{ character, thread: from.id }}
+            search={{ asked: at }}
             className="underline underline-offset-3 hover:text-foreground"
           >
             {threadLabel(from)}
@@ -42,27 +42,34 @@ function SetIn({ wake }: { wake: ThreadWakeView }) {
 export function WakeNote({ message }: { message: Message }) {
   const thread = useLive((live) => live.thread ?? undefined)
   const wake = useThread(thread)?.wake
+  const asked = message.wake?.asked
+  const set = wake?.set === undefined ? asked : { at: wake.set, thread: wake.from }
   const text = message.content.replace(opener, "")
   const about = wake?.note ?? text.split("\n", 1)[0] ?? ""
   const when = wake
     ? [time(wake.at), ...(wake.every ? [everyWords(wake.every)] : [])].join(", ")
     : time(message.timestamp)
+  const line = (
+    <TraceLine>
+      <TraceTitle>
+        Reminder, {when}: {about}
+      </TraceTitle>
+    </TraceLine>
+  )
 
   return (
     <div className="flex flex-col gap-2">
-      <TraceCollapsible>
-        <TraceCollapsibleTrigger>
-          <TraceLine>
-            <TraceTitle>
-              Reminder, {when}: {about}
-            </TraceTitle>
-          </TraceLine>
-        </TraceCollapsibleTrigger>
-        <TraceCollapsibleContent className="flex flex-col gap-3">
-          <Markdown text={text} className="typeset-aside" />
-          {wake ? <SetIn wake={wake} /> : null}
-        </TraceCollapsibleContent>
-      </TraceCollapsible>
+      {set === undefined && text.trim() === about ? (
+        line
+      ) : (
+        <TraceCollapsible>
+          <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
+          <TraceCollapsibleContent className="flex flex-col gap-3">
+            <Markdown text={text} className="typeset-aside" />
+            {set === undefined ? null : <SetIn at={set.at} thread={set.thread} />}
+          </TraceCollapsibleContent>
+        </TraceCollapsible>
+      )}
       <MessageNotes notes={message.notes} />
     </div>
   )

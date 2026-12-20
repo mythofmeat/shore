@@ -1,11 +1,12 @@
 import { useState } from "react"
-import { DownloadIcon, ImageOffIcon } from "lucide-react"
+import { ChevronLeftIcon, ChevronRightIcon, DownloadIcon, ImageOffIcon } from "lucide-react"
 import { PayloadDialog } from "@/components/form-dialog"
+import { IconButton } from "@/components/icon-button"
 import { LinkButton } from "@/components/link-button"
 import { createDialogHandle, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import type { Picture, PlacedPicture } from "@/data/pictures"
+import { fileName, type Picture, type PlacedPicture } from "@/data/pictures"
 
-const opened = createDialogHandle<Picture>()
+const opened = createDialogHandle<{ pictures: Picture[]; at: number }>()
 
 function Missing({ name, why }: { name: string; why: string }) {
   return (
@@ -41,28 +42,83 @@ export function PictureView({ picture }: { picture: PlacedPicture }) {
       type="button"
       className="block max-w-full overflow-hidden rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
       aria-label={`Open ${name}`}
-      onClick={() => opened.openWithPayload(picture)}
+      onClick={() => opened.openWithPayload({ pictures: [picture], at: 0 })}
     >
       <img className="max-h-96 max-w-full" src={source} alt={name} loading="lazy" onError={() => setBroken(true)} />
     </button>
   )
 }
 
+export function PictureGrid({ pictures }: { pictures: Picture[] }) {
+  return (
+    <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      {pictures.map(({ name, source, video }, at) => (
+        <li key={at}>
+          <button
+            type="button"
+            className="block aspect-square w-full overflow-hidden rounded-md bg-muted outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+            aria-label={`Open ${name}`}
+            onClick={() => opened.openWithPayload({ pictures, at })}
+          >
+            {video ? (
+              <video className="size-full object-cover" src={source} muted playsInline preload="metadata" />
+            ) : (
+              <img className="size-full object-cover" src={source} alt="" loading="lazy" />
+            )}
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function Opened({ pictures, at }: { pictures: Picture[]; at: number }) {
+  const [shown, setShown] = useState(at)
+  const picture = pictures[shown]
+  if (picture === undefined) return null
+  const { name, full, video } = picture
+  const large = "mx-auto max-h-dialog max-w-full rounded-md object-contain"
+  return (
+    <>
+      <DialogHeader className="pr-10">
+        <DialogTitle className="truncate leading-normal">{name}</DialogTitle>
+      </DialogHeader>
+      {video ? (
+        <video key={full} className={large} src={full} aria-label={name} controls autoPlay loop muted playsInline />
+      ) : (
+        <img key={full} className={large} src={full} alt={name} />
+      )}
+      <div className="flex items-center gap-1 text-muted-foreground">
+        {pictures.length > 1 ? (
+          <>
+            <IconButton label="Previous picture" disabled={shown === 0} onClick={() => setShown(shown - 1)}>
+              <ChevronLeftIcon />
+            </IconButton>
+            <span className="tabular-nums">
+              {shown + 1} of {pictures.length}
+            </span>
+            <IconButton
+              label="Next picture"
+              disabled={shown === pictures.length - 1}
+              onClick={() => setShown(shown + 1)}
+            >
+              <ChevronRightIcon />
+            </IconButton>
+          </>
+        ) : null}
+        <LinkButton variant="outline" className="ml-auto" href={full} download={fileName(picture)}>
+          <DownloadIcon />
+          Download
+        </LinkButton>
+      </div>
+    </>
+  )
+}
+
 export function PictureDialog() {
   return (
     <PayloadDialog handle={opened} className="sm:max-w-5xl">
-      {({ name, full }) => (
-        <>
-          <DialogHeader className="pr-10">
-            <DialogTitle className="truncate leading-normal">{name}</DialogTitle>
-          </DialogHeader>
-          <img className="mx-auto max-h-dialog max-w-full rounded-md object-contain" src={full} alt={name} />
-          <LinkButton variant="outline" className="justify-self-end" href={full} download={name}>
-            <DownloadIcon />
-            Download
-          </LinkButton>
-        </>
-      )}
+      {({ pictures, at }) => <Opened pictures={pictures} at={at} />}
     </PayloadDialog>
   )
 }

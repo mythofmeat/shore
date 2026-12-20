@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type KeyboardEvent } from "react"
+import { useEffect, useMemo } from "react"
 import { Loading } from "@/components/loading"
 import { Button } from "@/components/ui/button"
 import { MessageScrollerProvider } from "@/components/ui/message-scroller"
@@ -19,6 +19,7 @@ import { Composer } from "./composer"
 import { PartBar } from "./earlier"
 import { ThreadHeader } from "./header"
 import { pressedInBox } from "./keys"
+import { SelectedText } from "./selected-text"
 import { Transcript } from "./transcript"
 
 function useReadMarks() {
@@ -82,7 +83,7 @@ function ThreadComposer({ character, thread }: { character: string; thread: stri
       choice={choice}
       send={(content) => sendMessage(character, thread, content)}
       stop={replying ? stop : undefined}
-      pressed={(event: KeyboardEvent, empty: boolean) => pressedInBox(event, empty, replying)}
+      pressed={(event, empty) => pressedInBox(event, empty, replying)}
     />
   )
 }
@@ -107,11 +108,12 @@ export function ThreadPage() {
 
   return (
     <>
-      <ThreadHeader thread={thread} openPictures={() => undefined} />
-      <PartBar />
+      <ThreadHeader thread={thread} />
+      <PartBar thread={thread.id} />
       <MessageScrollerProvider key={`${key}/${part ?? ""}`} autoScroll defaultScrollPosition="last-anchor">
         <Transcript readOnly={readOnly} />
       </MessageScrollerProvider>
+      <SelectedText readOnly={readOnly} />
       {readOnly ? (
         <ArchivedBar thread={thread} />
       ) : (

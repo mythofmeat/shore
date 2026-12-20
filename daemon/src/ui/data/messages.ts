@@ -1,15 +1,22 @@
 import { workspaceNote } from "../../browser/chat/workspace_note.ts"
-import { report, run } from "./shore"
+import { metadataLabel } from "../../browser/metadata.ts"
+import { pushUndo } from "../../commands/purge_undo.ts"
+import { useLive } from "./live"
+import { report, run, workspace } from "./shore"
 import { swipeState } from "./transcript"
-import type { Message } from "./types"
+import type { Message, Purged } from "./types"
+
+export { pushUndo }
 
 export interface Changed {
   note: string | undefined
 }
 
+export type Purging = { refs: string[] } | { segment: number; thread: string } | { since: string }
+
 export async function showAnswer({ msg_id }: Message, position: number): Promise<Changed> {
-  const { workspace } = await run("alt", { ref: msg_id, position })
-  return { note: workspaceNote(workspace) }
+  const { workspace: files } = await run("alt", { ref: msg_id, position })
+  return { note: workspaceNote(files) }
 }
 
 export const answersOf = (message: Message) => swipeState(message)
@@ -27,6 +34,21 @@ export async function changeText({ msg_id }: Message, content: string) {
 }
 
 export async function deleteMessage({ msg_id }: Message): Promise<Changed> {
-  const { workspace } = await run("delete", { refs: msg_id })
-  return { note: workspaceNote(workspace) }
+  const { workspace: files } = await run("delete", { refs: msg_id })
+  return { note: workspaceNote(files) }
+}
+
+export async function purge(what: Purging): Promise<{ purged: Purged; notes: string[] }> {
+  const purged = await run("purge", what)
+  await workspace.refreshThreads()
+  return { purged, notes: purged.threads.flatMap((thread) => workspaceNote(thread.workspace) ?? []) }
+}
+
+export async function addSystemMessage(text: string) {
+  await run("inject_system", { text })
+}
+
+export function useWrittenWith({ msg_id: id, model }: Message) {
+  const metadata = useLive((live) => live.metadata[id])
+  return metadata === undefined ? model : metadataLabel(metadata)
 }

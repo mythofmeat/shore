@@ -50,7 +50,9 @@ export function OwnMessage({
         ))}
         {message.content === "" ? null : (
           <Bubble align="end" variant="muted">
-            <BubbleContent className="rounded-2xl px-4 text-base whitespace-pre-wrap">{message.content}</BubbleContent>
+            <BubbleContent className="rounded-2xl px-4 text-base whitespace-pre-wrap" data-words>
+              {message.content}
+            </BubbleContent>
           </Bubble>
         )}
         <MessageNotes notes={message.notes} />

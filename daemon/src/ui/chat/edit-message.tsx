@@ -5,8 +5,9 @@ import { Textarea } from "@/components/ui/textarea"
 import { changeText, storedText } from "@/data/messages"
 import { useAction } from "@/data/operations"
 import type { Message } from "@/data/types"
+import { selectMessage } from "./selection"
 
-export function EditMessage({ message, close }: { message: Message; close: () => void }) {
+export function EditMessage({ message, close: end }: { message: Message; close: () => void }) {
   const stored = useQuery({
     queryKey: ["stored text", message.msg_id, message.content],
     queryFn: () => storedText(message),
@@ -18,6 +19,10 @@ export function EditMessage({ message, close }: { message: Message; close: () =>
   const save = useAction(async () => {
     if (text !== original) await changeText(message, text)
   })
+  const close = () => {
+    end()
+    selectMessage(message.msg_id)
+  }
   const submit = () => save.mutate(undefined, { onSuccess: close })
 
   return (

@@ -59,6 +59,19 @@
   max-height: 75dvh;
 }
 
+@utility vim-box {
+  --text: var(--foreground);
+  --text-3: var(--muted-foreground);
+  --line-2: var(--border);
+  --accent: var(--foreground);
+  --accent-ink: var(--background);
+  --accent-soft: color-mix(in oklab, var(--foreground) 18%, transparent);
+  --font-body: var(--font-sans);
+  --body-size: 1rem;
+  --font-scale: 1;
+  --placeholder-style: normal;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

@@ -1,9 +1,11 @@
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
+import { Button } from "@/components/ui/button"
 import { toast } from "@/components/ui/toast"
 import { answersOf, showAnswer } from "@/data/messages"
 import { useAction } from "@/data/operations"
 import type { Message } from "@/data/types"
+import { asks } from "./asks"
 
 export function Answers({ message, busy }: { message: Message; busy: boolean }) {
   const { position, count } = answersOf(message)
@@ -14,7 +16,7 @@ export function Answers({ message, busy }: { message: Message; busy: boolean }) 
   if (count === 1) return null
   const disabled = busy || show.isPending
   return (
-    <div role="group" aria-label="Other answers" className="flex items-center tabular-nums">
+    <div role="group" aria-label="Answers" className="flex items-center">
       <IconButton
         label="Previous answer"
         disabled={disabled || position === 1}
@@ -22,7 +24,14 @@ export function Answers({ message, busy }: { message: Message; busy: boolean }) 
       >
         <ChevronLeftIcon />
       </IconButton>
-      {position} of {count}
+      <Button
+        variant="ghost"
+        size="xs"
+        className="px-1 font-normal tabular-nums"
+        onClick={() => asks.answers.openWithPayload(message)}
+      >
+        {position} of {count}
+      </Button>
       <IconButton
         label="Next answer"
         disabled={disabled || position === count}

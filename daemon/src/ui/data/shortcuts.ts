@@ -21,7 +21,14 @@ import {
 import { setPreference, usePreferences } from "./preferences"
 
 export { adjacent, nextUnread, writesText } from "../../browser/app/shortcuts.ts"
-export type { BoxAction, GlobalAction, MessageAction, ShortcutId, ShortcutRow } from "../../browser/app/shortcuts.ts"
+export type {
+  BoxAction,
+  GlobalAction,
+  KeyInput,
+  MessageAction,
+  ShortcutId,
+  ShortcutRow,
+} from "../../browser/app/shortcuts.ts"
 export { ACTIONS, assign, chordOf, chordParts, DEFAULT_BINDINGS, PLACE_NOTES, refusal, SHORTCUT_PLACES, shortcutRows }
 
 const bindings = () => bindingsFrom(usePreferences.getState().shortcuts)

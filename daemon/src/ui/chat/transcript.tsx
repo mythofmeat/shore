@@ -11,9 +11,12 @@ import {
 } from "@/components/ui/message-scroller"
 import { useCharacter, useLive } from "@/data/live"
 import { workspace } from "@/data/shore"
+import { useWantedMarks } from "@/data/marks"
 import { useReplying, useTranscript } from "@/data/transcript"
 import { dayName } from "@/lib/dates"
 import { PartEnd, PartStart } from "./earlier"
+import { useFind, usePointedOut } from "./find"
+import { pressedOnRow } from "./keys"
 import { MessageRow } from "./message-row"
 import { ReplyInProgress } from "./reply-in-progress"
 
@@ -62,6 +65,9 @@ export function Transcript({ readOnly }: { readOnly: boolean }) {
   const busy = useReplying()
   const shown = useLatest(messages)
   const first = messages.length - shown.length
+  const found = usePointedOut((state) => state.message)
+  useFind(messages, shown.length)
+  useWantedMarks(messages)
 
   return (
     <MessageScroller className="flex-1 transition-opacity aria-busy:opacity-50 aria-busy:delay-300" aria-busy={opening}>
@@ -84,6 +90,10 @@ export function Transcript({ readOnly }: { readOnly: boolean }) {
                   messageId={message.msg_id}
                   scrollAnchor={message.role === "user"}
                   data-message={message.msg_id}
+                  data-found={found === message.msg_id || undefined}
+                  className="rounded-sm outline-offset-8 outline-ring/60 transition-colors focus-visible:outline-2 data-found:outline-2"
+                  tabIndex={-1}
+                  onKeyDown={(event) => pressedOnRow(event, message, { readOnly: readOnly || past, busy })}
                 >
                   <MessageRow
                     message={message}

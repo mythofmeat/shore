@@ -116,6 +116,14 @@
       radial-gradient(ellipse 60% 35% at 85% 95%, rgb(170 184 178 / 0.07), transparent 70%);
   }
 
+  ::highlight(shore-like) {
+    background-color: color-mix(in oklab, var(--foreground) 14%, transparent);
+  }
+
+  ::highlight(shore-dislike) {
+    text-decoration: underline wavy var(--destructive);
+  }
+
   .typeset-message {
     --typeset-font-body: var(--reading-font);
     --typeset-font-heading: var(--reading-font);

@@ -1,12 +1,13 @@
 import { focusBox } from "@/data/message-box"
 
 const MESSAGES = "[data-message]"
+const SELECTED = `${MESSAGES}:focus-visible`
 
 const transcript = () => document.querySelector("[data-slot=message-scroller-viewport]")
 
 export function selectedMessage() {
   const { activeElement } = document
-  return activeElement instanceof HTMLElement && activeElement.matches(MESSAGES) ? activeElement : undefined
+  return activeElement instanceof HTMLElement && activeElement.matches(SELECTED) ? activeElement : undefined
 }
 
 function select(message: HTMLElement) {
@@ -43,3 +44,8 @@ export function stepMessage(step: 1 | -1) {
   if (next) select(next)
   else if (step === 1) focusBox()
 }
+
+export const selectMessage = (id: string) =>
+  requestAnimationFrame(() =>
+    document.querySelector<HTMLElement>(`[data-message="${id}"]`)?.focus({ preventScroll: true }),
+  )

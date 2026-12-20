@@ -9,3 +9,9 @@ export function everyWords(every: string) {
 }
 
 export const many = (count: number, one: string, more = `${one}s`) => `${count} ${count === 1 ? one : more}`
+
+export function fileSize(bytes: number) {
+  if (bytes < 1024) return many(bytes, "byte")
+  const kilobytes = bytes / 1024
+  return kilobytes < 1024 ? `${Number(kilobytes.toFixed(1))} KB` : `${Number((kilobytes / 1024).toFixed(1))} MB`
+}

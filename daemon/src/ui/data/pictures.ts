@@ -1,6 +1,9 @@
-import { mediaSource, pictureUrl, type LiveImage } from "../../browser/media.ts"
+import { conversationImages, imageFilename, mediaSource, pictureUrl, type LiveImage } from "../../browser/media.ts"
 import { embedName, embedsIn, isVideoFile, sentFor } from "../../engine/embeds.ts"
+import { useLive } from "./live"
 import type { ImageRef } from "./types"
+
+export const fileName = ({ name, full }: Picture) => imageFilename(name, full)
 
 export interface Picture {
   name: string
@@ -56,3 +59,17 @@ export function placePictures(text: string, images: ImageRef[], live: boolean) {
 
 export const unplacedPictures = (images: ImageRef[], placed: Set<string>) =>
   images.filter((image) => isSent(image) && !placed.has(image.embed ?? "")).map(sentPicture)
+
+export function useThreadPictures(): Picture[] {
+  const { messages, streams, media, past } = useLive((live) => ({
+    messages: live.messages,
+    streams: live.streams,
+    media: live.media,
+    past: live.segmentView?.messages,
+  }))
+  const images = past === undefined ? conversationImages(messages, streams, media) : conversationImages(past, [], [])
+  return images.flatMap(({ caption: name, data, mime, full, video = false }) => {
+    const source = mediaSource(data, mime) ?? (video ? full : undefined)
+    return source === undefined ? [] : [{ name, video, source, full: full ?? source }]
+  })
+}
