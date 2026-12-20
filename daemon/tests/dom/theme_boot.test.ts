@@ -51,3 +51,16 @@ test("the page moves on to v4 before it draws, once v4 was chosen", async () => 
   await boot("to-v4");
   expect(replace.mock.calls).toEqual([["/v4/"]]);
 });
+
+test("an address that asks for v3 turns v4 off", async () => {
+  const replace = spyOn(location, "replace").mockImplementation(() => {});
+  const place = location.href;
+  restores.push(() => { replace.mockRestore(); }, () => { history.replaceState(null, "", place); });
+  localStorage.setItem("shore.interface", "v4");
+  history.replaceState(null, "", "/?other");
+  await boot("another-question");
+  expect([replace.mock.calls.length, localStorage.getItem("shore.interface")]).toEqual([1, "v4"]);
+  history.replaceState(null, "", "/?v3");
+  await boot("asks-for-v3");
+  expect([replace.mock.calls.length, localStorage.getItem("shore.interface")]).toEqual([1, "v3"]);
+});

@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test"
 import { expect, test } from "../fixtures.ts"
 import { dialog, openSettings, PASSWORD, signIn, threads, title, watchPage } from "./helpers.ts"
 
@@ -98,28 +99,67 @@ test("settings are the same at another address, and a change arrives when the pa
   await check()
 })
 
-test("both versions are there at once: each opens the other, and the one chosen is the one that opens", async ({
+const inV3 = (page: Page) => page.getByText("Connected", { exact: true })
+
+test("both versions are there at once: v4 is a switch in each, and the one left on is the one that opens", async ({
   page,
 }) => {
   const check = await watchPage(page)
-  const inV3 = page.getByText("Connected", { exact: true })
+  const useV4 = page.getByRole("switch", { name: "Use v4" })
   await page.goto("/workspace")
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD)
   await page.getByRole("button", { name: "Sign in", exact: true }).click()
-  await expect(inV3).toBeVisible()
+  await expect(inV3(page)).toBeVisible()
   await page.goto(`${new URL(page.url()).pathname}#settings/appearance`)
-  await page.getByRole("button", { name: "Open v4" }).click()
+  await expect(useV4).not.toBeChecked()
+  await useV4.click()
   await expect(page, "the same page of the other one").toHaveURL(/\/v4\/settings\/appearance$/)
   await expect(title(page)).toHaveText("Appearance")
+  await expect(useV4).toBeChecked()
   await page.goto("/")
   await expect(threads(page), "v4 is what opens from now on").toBeVisible()
   await expect(page).toHaveURL(/\/v4/)
   await openSettings(page, "Appearance")
-  await page.getByRole("button", { name: "Go back to v3" }).click()
-  await expect(inV3).toBeVisible()
+  await useV4.click()
+  await expect(inV3(page)).toBeVisible()
   await expect(page).not.toHaveURL(/\/v4/)
   await page.goto("/workspace")
-  await expect(inV3).toBeVisible()
+  await expect(inV3(page)).toBeVisible()
   await expect(page).not.toHaveURL(/\/v4/)
   await check()
+})
+
+const leavesV4 = async (page: Page, leave: () => Promise<void>) => {
+  await page.evaluate(() => localStorage.setItem("shore.interface", "v4"))
+  await leave()
+  for (const _ of ["now", "and from now on"]) {
+    await expect(page.getByLabel("Password", { exact: true }).or(inV3(page))).toBeVisible()
+    await expect(page).not.toHaveURL(/\/v4/)
+    await page.goto("/")
+  }
+}
+
+test("when v4 doesn't start, its page says so after a while and leads back to v3", async ({ page }) => {
+  await page.route(/\/assets\/ui-index-[^/]+\.js$/, (route) => route.abort())
+  await page.goto("/v4")
+  const late = page.getByRole("heading", { name: "Shore hasn’t started yet" })
+  await expect(late, "not while it may still start").toBeHidden()
+  await page.evaluate(() => {
+    for (const animation of document.getAnimations()) animation.finish()
+  })
+  await expect(late).toBeVisible()
+  await leavesV4(page, () => page.getByRole("link", { name: "Go back to v3" }).click())
+})
+
+test("when v4 breaks, it says why and leads back to v3", async ({ page }) => {
+  await signIn(page)
+  await page.evaluate(() => {
+    Array.prototype.toSorted = () => {
+      throw new Error("Broken on purpose.")
+    }
+    history.pushState({}, "", "/v4/settings/characters")
+  })
+  await expect(page.getByRole("heading", { name: "This page broke" })).toBeVisible()
+  await expect(page.getByRole("alert")).toContainText("Broken on purpose.")
+  await leavesV4(page, () => page.getByRole("button", { name: "Go back to v3" }).click())
 })

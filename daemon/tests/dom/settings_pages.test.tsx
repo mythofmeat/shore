@@ -56,7 +56,7 @@ describe("the appearance page", () => {
     app.restores.push(() => { Object.defineProperty(state.display, "storage", { configurable: true, value: original }); state.display.reset(); state.kept.setItem(state.STREAM_KEY, "true"); });
     const view = await mount(<AppearancePage state={state.workspace.getSnapshot()} />);
     const labels = [...view.host.querySelectorAll("[role=switch]")].map((item) => item.getAttribute("aria-label"));
-    expect(labels).toEqual(["Stream replies", "Timestamps", "Reasoning", "Tool calls and results", "Inline images", "Message metadata", "Model notes", "Notify when unfocused", "Push to this browser"]);
+    expect(labels).toEqual(["Stream replies", "Timestamps", "Reasoning", "Tool calls and results", "Inline images", "Message metadata", "Model notes", "Notify when unfocused", "Push to this browser", "Use v4"]);
     expect([checked(view.host, "Stream replies"), checked(view.host, "Message metadata"), checked(view.host, "Timestamps")]).toEqual(["true", "false", "true"]);
     const push = view.host.querySelector<HTMLButtonElement>("[aria-label='Push to this browser']");
     expect([push?.disabled, checked(view.host, "Push to this browser")], "a page with no push support can't turn it on").toEqual([true, "false"]);
@@ -74,12 +74,13 @@ describe("the appearance page", () => {
     localStorage.clear();
   });
 
-  test("opens v4 at its own appearance page and remembers the choice in this browser", async () => {
+  test("turns v4 on at its own appearance page and remembers the choice in this browser", async () => {
     const { AppearancePage } = await import("../../src/browser/settings/Appearance.tsx");
     const assign = spyOn(location, "assign").mockImplementation(() => {});
     app.restores.push(() => { assign.mockRestore(); });
     const view = await mount(<AppearancePage state={app.state().workspace.getSnapshot()} />);
-    await click(button(view.host, "Open v4"));
+    expect(checked(view.host, "Use v4")).toBe("false");
+    await click(view.host.querySelector("[aria-label='Use v4']"));
     expect([assign.mock.calls, localStorage.getItem("shore.interface")]).toEqual([[["/v4/settings/appearance"]], "v4"]);
     await view.unmount();
     localStorage.clear();

@@ -103,6 +103,16 @@
   --placeholder-style: normal;
 }
 
+@utility shown-late {
+  animation: shown-late 8s step-end both;
+}
+
+@keyframes shown-late {
+  from {
+    visibility: hidden;
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

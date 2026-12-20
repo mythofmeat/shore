@@ -14,7 +14,7 @@ export type SettingsPageId =
 export const settingsPages: Record<SettingsPageId, { name: string; keywords: string[] }> = {
   characters: { name: "Characters", keywords: ["prompt", "avatar", "new character"] },
   models: { name: "Models", keywords: ["favourites", "effort", "temperature"] },
-  appearance: { name: "Appearance", keywords: ["theme", "dark", "light", "font", "text size", "v3"] },
+  appearance: { name: "Appearance", keywords: ["theme", "dark", "light", "font", "text size", "version", "v3", "v4"] },
   notifications: { name: "Notifications", keywords: ["push", "alerts", "ntfy"] },
   keyboard: { name: "Keyboard", keywords: ["shortcuts", "keys", "vim", "enter"] },
   providers: { name: "Providers", keywords: ["api key", "sign in"] },

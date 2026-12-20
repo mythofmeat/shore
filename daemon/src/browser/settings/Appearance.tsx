@@ -90,8 +90,8 @@ export function AppearancePage(_: { state: ChromeSnapshot }) {
     </SettingsSection>
     <SettingsSection title="Version">
       <div className="rows">
-        <SettingRow label="Try v4" description="The new interface. Both versions show the same threads, and v4's Appearance page brings you back here.">
-          <button type="button" className="button" onClick={openV4}>Open v4</button>
+        <SettingRow label="Use v4" description={`Switch this ${desktop ? "app" : "browser"} to the new interface. Both show the same threads. To come back, turn it off in the same place.`}>
+          <Switch label="Use v4" checked={false} change={openV4} />
         </SettingRow>
       </div>
     </SettingsSection>

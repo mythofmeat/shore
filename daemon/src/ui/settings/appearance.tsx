@@ -1,8 +1,7 @@
 import { Page, Rows, Section } from "@/components/page"
-import { Button } from "@/components/ui/button"
 import { setPreference, usePreferences } from "@/data/preferences"
 import { switchToV3 } from "@/data/version"
-import { ChoiceSetting, Setting, SwitchSetting } from "./setting"
+import { ChoiceSetting, SwitchSetting } from "./setting"
 
 export function AppearancePage() {
   const preferences = usePreferences()
@@ -85,11 +84,14 @@ export function AppearancePage() {
         </Rows>
       </Section>
       <Section title="Version">
-        <Setting name="You’re using v4" note="v3 is still here, and both show the same threads.">
-          <Button variant="outline" onClick={switchToV3}>
-            Go back to v3
-          </Button>
-        </Setting>
+        <Rows>
+          <SwitchSetting
+            name="Use v4"
+            note="Turn this off to go back to v3. Both show the same threads."
+            on
+            change={switchToV3}
+          />
+        </Rows>
       </Section>
     </Page>
   )

@@ -3,9 +3,10 @@ import { LinkButton } from "@/components/link-button"
 import { PageHeader } from "@/components/page"
 import { Button } from "@/components/ui/button"
 import { useTitle } from "@/data/title"
+import { switchToV3 } from "@/data/version"
 import { messageOf } from "@/data/words"
 
-export function Broken({ error }: ErrorComponentProps) {
+function Broken({ error }: ErrorComponentProps) {
   return (
     <div
       role="alert"
@@ -18,7 +19,20 @@ export function Broken({ error }: ErrorComponentProps) {
       <p className="max-h-60 max-w-full overflow-y-auto rounded-md bg-muted px-3 py-2 text-left font-mono text-sm wrap-anywhere">
         {messageOf(error)}
       </p>
-      <Button onClick={() => location.reload()}>Reload</Button>
+      <div className="flex flex-wrap justify-center gap-2">
+        <Button variant="outline" onClick={switchToV3}>
+          Go back to v3
+        </Button>
+        <Button onClick={() => location.reload()}>Reload</Button>
+      </div>
+    </div>
+  )
+}
+
+export function BrokenApp(props: ErrorComponentProps) {
+  return (
+    <div className="flex min-h-dvh flex-col">
+      <Broken {...props} />
     </div>
   )
 }

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { addressInV4, redirection, STAY } from "../src/browser/interface_version.ts";
+import { addressInV4, redirection } from "../src/browser/interface_version.ts";
 
 const inV4 = (address: string): string => {
   const { pathname, hash } = new URL(address, "http://shore.test");
@@ -24,9 +24,9 @@ test("each place in v3 opens the same place in v4", () => {
   ]);
 });
 
-test("v3's pages lead to v4 once v4 was chosen, unless the address asks for v3", () => {
+test("v3's pages lead to v4 once v4 was chosen", () => {
   const from = (kept: string | null, address: string) => redirection(kept, new URL(address, "http://shore.test"));
   expect([from("v4", "/"), from("v4", "/workspace"), from("v4", "/workspace/"), from("v4", "/workspace/ada/story")]).toEqual(["/v4/", "/v4/", "/v4/", "/v4/c/ada/t/story"]);
-  expect([from(null, "/"), from("v3", "/workspace/ada/story"), from("v4", `/${STAY}`), from("v4", `/workspace/ada/story${STAY}`)]).toEqual([undefined, undefined, undefined, undefined]);
+  expect([from(null, "/"), from("v3", "/workspace/ada/story")]).toEqual([undefined, undefined]);
   expect([from("v4", "/v4"), from("v4", "/v4/c/ada"), from("v4", "/workspaces")], "v4's own pages stay where they are").toEqual([undefined, undefined, undefined]);
 });
