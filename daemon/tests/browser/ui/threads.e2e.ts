@@ -15,6 +15,7 @@ import {
   menuFor,
   mine,
   moveToProject,
+  openSearch,
   replies,
   row,
   rowNames,
@@ -366,7 +367,7 @@ test("another character's new messages light the character's name and count in t
   await page.keyboard.press("Escape")
 
   const first = page.getByRole("option").first()
-  await page.keyboard.press("ControlOrMeta+k")
+  await openSearch(page)
   await expect(first).toHaveText(/^quiet.*kestrel/)
   await page.keyboard.press("Enter")
   await expect(title(page)).toHaveText("quiet")
@@ -374,7 +375,7 @@ test("another character's new messages light the character's name and count in t
   await expect(page).toHaveTitle("(1) quiet · kestrel")
   await expect(news(switcher), "the new message is the open character's own now").toHaveCount(0)
   await expect(news(threadIn(page, "main"))).toBeVisible()
-  await page.keyboard.press("ControlOrMeta+k")
+  await openSearch(page)
   await expect(first).toHaveText(/^main.*wren/)
   await page.keyboard.press("Enter")
   await expect(page).toHaveURL(/\/v4\/c\/wren\/t\/main$/)

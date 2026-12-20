@@ -138,9 +138,16 @@ export async function signIn(page: Page, path = "/v4") {
   await expect(page.getByRole("button", { name: /^(Show|Hide) the sidebar$/ })).toBeVisible()
 }
 
-export async function search(page: Page, text: string) {
+export async function openSearch(page: Page) {
   await page.keyboard.press("ControlOrMeta+k")
-  await page.getByPlaceholder("Search threads, settings, actions").fill(text)
+  const asked = page.getByPlaceholder("Search threads, settings, actions")
+  await expect(asked).toBeFocused()
+  return asked
+}
+
+export async function search(page: Page, text: string) {
+  const asked = await openSearch(page)
+  await asked.fill(text)
   await expect(page.getByRole("option").first()).toBeVisible()
 }
 
