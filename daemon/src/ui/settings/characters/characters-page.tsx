@@ -42,8 +42,8 @@ export function CharactersPage() {
           return (
             <LinkRow
               key={character.name}
-              to="/settings/characters/$character"
-              params={{ character: character.name }}
+              to="/settings/characters/$name"
+              params={{ name: character.name }}
               icon={<Portrait character={character} className="size-11" />}
               name={character.name}
               facts={many(own.length, "thread")}

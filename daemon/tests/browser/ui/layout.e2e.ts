@@ -2,9 +2,11 @@ import type { Page } from "@playwright/test"
 import { expect, test } from "../fixtures.ts"
 import {
   box,
+  choose,
   createCharacter,
   createProject,
   dialog,
+  menuFor,
   openSettings,
   replies,
   send,
@@ -167,5 +169,27 @@ test("a chat's message box stays in reach on a small screen, with a keyboard's w
   expect((field?.y ?? 0) + (field?.height ?? 0)).toBeLessThan(380)
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeInViewport()
   await expect(replies(page, "wren")).toHaveCount(1)
+  await check()
+})
+
+test("on a phone the sidebar makes way for the page its menus open", async ({ page }) => {
+  const check = await watchPage(page)
+  await signIn(page)
+  await createCharacter(page, "wren")
+  await createProject(page, "Saltmarsh")
+  await page.getByRole("main").getByRole("button", { name: "Options for Saltmarsh" }).click()
+  await choose(page, menuFor(page, "Saltmarsh"), "Pin to sidebar")
+  await page.setViewportSize({ width: 390, height: 844 })
+  const open = () => page.getByRole("button", { name: "Show the sidebar" }).click()
+  await open()
+  await threads(page).getByRole("link", { name: "Saltmarsh" }).click({ button: "right" })
+  await choose(page, menuFor(page, "Saltmarsh"), "New thread")
+  await expect(title(page)).toHaveText("New thread")
+  await expect(threads(page)).toHaveCount(0)
+  await open()
+  await threads(page).locator("[data-slot=dropdown-menu-trigger]").first().click()
+  await page.getByRole("menuitem", { name: "Manage characters" }).click()
+  await expect(title(page)).toHaveText("Characters")
+  await expect(page.getByRole("navigation", { name: "Settings" })).toHaveCount(0)
   await check()
 })

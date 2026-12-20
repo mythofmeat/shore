@@ -25,7 +25,10 @@ export function moveThread({ id }: ThreadView, project: string | null) {
 export function hideThread(thread: ThreadView, hidden: boolean) {
   change(async () => {
     workspace.applyThreadListing(await run("thread_hide", { name: thread.id, hidden }))
-    if (hidden) offerUndo(`“${threadLabel(thread)}” is now under Hidden`, () => hideThread(thread, false))
+    if (!hidden) return
+    offerUndo(`“${threadLabel(thread)}” is now under Hidden`, () =>
+      thread.pinned === undefined ? hideThread(thread, false) : pinThread(thread, true),
+    )
   })
 }
 

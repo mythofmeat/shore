@@ -9,7 +9,6 @@ import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { useCharacter, useLive, useLooking, useReady } from "@/data/live"
 import { projectLines, type ProjectLine } from "@/data/projects"
 import { folderNames } from "@/data/threads"
-import type { ProjectView } from "@/data/types"
 import { everyWords, listed, many } from "@/data/words"
 import { useDates } from "@/hooks/use-dates"
 import type { Dates } from "@/lib/dates"
@@ -59,7 +58,7 @@ function Lines({ lines }: { lines: ProjectLine[] }) {
   )
 }
 
-function FolderMenu({ folder, projects }: { folder: string; projects: ProjectView[] }) {
+function FolderMenu({ folder }: { folder: string }) {
   const ready = useReady()
   return (
     <>
@@ -71,7 +70,7 @@ function FolderMenu({ folder, projects }: { folder: string; projects: ProjectVie
         <PencilIcon />
         Rename folder…
       </DropdownMenuItem>
-      <DropdownMenuItem disabled={!ready} onClick={() => removeFolder(folder, projects)}>
+      <DropdownMenuItem disabled={!ready} onClick={() => removeFolder(folder)}>
         <FolderMinusIcon />
         Remove folder
       </DropdownMenuItem>
@@ -107,13 +106,7 @@ export function ProjectsPage() {
           <Section
             key={folder}
             title={folder}
-            actions={
-              <Options
-                name={folder}
-                size="icon-xs"
-                menu={<FolderMenu folder={folder} projects={inside.map(({ project }) => project)} />}
-              />
-            }
+            actions={<Options name={folder} size="icon-xs" menu={<FolderMenu folder={folder} />} />}
           >
             <Lines lines={inside} />
           </Section>

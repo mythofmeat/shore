@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react"
 import {
   keepPreviousData,
   MutationCache,
@@ -61,5 +62,17 @@ export function useAction<Input = void, Result = unknown>(
   work: (input: Input) => Promise<Result>,
   { saysItself = false }: { saysItself?: boolean } = {},
 ) {
-  return useMutation({ mutationFn: work, meta: { saysItself } })
+  const shown = useRef(false)
+  useEffect(() => {
+    shown.current = true
+    return () => {
+      shown.current = false
+    }
+  }, [])
+  const mutationFn = (input: Input) =>
+    work(input).catch((error: unknown) => {
+      if (saysItself && !shown.current) report(error)
+      throw error
+    })
+  return useMutation({ mutationFn, meta: { saysItself } })
 }

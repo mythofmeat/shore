@@ -13,7 +13,7 @@ import { useDates } from "@/hooks/use-dates"
 import { asks } from "@/threads/asks"
 import { useThreadMarks } from "@/threads/marks"
 import { ThreadMenu } from "@/threads/menu"
-import { leaveSelection, select, stopSelecting, useSelected } from "./selection"
+import { leaveSelection, select, stopSelecting, stopSelectingIn, useSelected } from "./selection"
 
 function TickRow({
   thread,
@@ -118,7 +118,11 @@ export function ProjectThreads({ project, threads }: { project: ProjectView; thr
   const ready = useReady()
   const ticked = useSelected(project.id, threads)
   const selectable = project.archived === undefined && threads.length > 0
+  const over = ticked === undefined || !selectable
   useEffect(() => leaveSelection, [project.id])
+  useEffect(() => {
+    if (over) stopSelectingIn(project.id)
+  }, [over, project.id])
 
   const button = ticked ? (
     <Button variant="ghost" size="xs" className="-mr-2" onClick={stopSelecting}>

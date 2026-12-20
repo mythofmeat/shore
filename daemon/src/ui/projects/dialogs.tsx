@@ -112,8 +112,8 @@ function ArchiveForm({ project, close }: { project: ProjectView; close: () => vo
     >
       {left === 0 ? null : (
         <p>
-          Its {many(left, "reminder")} will still go off, outside the project. Cancel {left === 1 ? "it" : "them"} first
-          if you don’t want that.
+          Its {left === 1 ? "reminder" : many(left, "reminder")} will still go off, outside the project. Cancel{" "}
+          {left === 1 ? "it" : "them"} first if you don’t want that.
         </p>
       )}
     </DialogForm>

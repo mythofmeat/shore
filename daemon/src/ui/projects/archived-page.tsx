@@ -34,7 +34,7 @@ export function ArchivedPage() {
 
   return (
     <Page title="Archived" note="Nothing here is lost. Search still finds it, and you can bring it back.">
-      {every.length + away.length > ENOUGH_TO_FILTER ? (
+      {query !== "" || every.length + away.length > ENOUGH_TO_FILTER ? (
         <Filter label="Filter what’s archived" value={query} change={setQuery} />
       ) : null}
       {foundProjects.length + foundThreads.length === 0 ? (

@@ -18,7 +18,7 @@ export function useAddress() {
   const matches = useMatchRoute()
   const { character, thread } = useParams({ strict: false })
   const ready = useReady()
-  const current = useLive((live) => [live.character, live.thread, live.opening])
+  const current = useLive((live) => [live.character, live.thread, live.opening, live.allThreads])
   const undecided = matches({ to: "/" }) !== false || matches({ to: "/c/$character" }) !== false
 
   useEffect(() => {
@@ -30,9 +30,11 @@ export function useAddress() {
     if (!ready || at.opening !== null) return
     if (at.character === null) {
       const latest = latestCharacter(at)
-      if (latest === undefined || character !== undefined) return
-      if (undecided) void navigate({ to: "/c/$character", params: { character: latest }, replace: true })
-      else perform(() => open(latest))
+      const beingOpened = at.characters.some(({ name }) => name === character)
+      if (latest === undefined || at.allThreads.length === 0 || beingOpened) return
+      if (undecided || character !== undefined) {
+        void navigate({ to: "/c/$character", params: { character: latest }, replace: true })
+      } else perform(() => open(latest))
       return
     }
     const here = character === undefined || (character === at.character && (thread ?? at.thread) === at.thread)

@@ -13,6 +13,7 @@ import { bySoonest, wakesOf, type Wake } from "@/data/wakes"
 import { firstLine, many } from "@/data/words"
 import { useDates } from "@/hooks/use-dates"
 import { time } from "@/lib/dates"
+import { liveProject } from "@/reminders/actions"
 import { asks } from "@/reminders/asks"
 import { ReminderRow } from "@/reminders/reminder-row"
 
@@ -146,7 +147,7 @@ export function ActivityPage() {
           <Button
             size="sm"
             disabled={!ready}
-            onClick={() => asks.create.openWithPayload({ project: project === NO_PROJECT ? undefined : project })}
+            onClick={() => asks.create.openWithPayload({ project: liveProject(project) })}
           >
             <PlusIcon />
             New reminder
@@ -168,7 +169,11 @@ export function ActivityPage() {
         </Section>
       ))}
       {days.size > recent.length ? (
-        <Button variant="outline" className="self-start" onClick={() => setShown(shown + SHOWN)}>
+        <Button
+          variant="outline"
+          className="self-start"
+          onClick={() => setShown(recent.flatMap(([, some]) => some).length + SHOWN)}
+        >
           Show older
         </Button>
       ) : null}

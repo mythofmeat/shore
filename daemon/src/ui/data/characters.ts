@@ -1,5 +1,6 @@
 import { create } from "zustand"
-import { run, workspace } from "./shore"
+import { client } from "./operations"
+import { connection, run, workspace } from "./shore"
 import { latestCharacter } from "./threads"
 
 export async function openCharacter(name: string) {
@@ -29,7 +30,8 @@ export async function deleteCharacter(name: string, archive: string) {
       confirm: name,
       ...(archive === "" ? {} : { archive }),
     })
-    await workspace.refreshNavigation()
+    if (workspace.getSnapshot().character === name) connection.reconnect()
+    else await workspace.refreshNavigation()
     return deleted.archive
   } catch (error) {
     if (open !== null) await openCharacter(open)
@@ -42,6 +44,6 @@ export const useUnsavedPrompts = create<Record<string, string>>()(() => ({}))
 export const forgetPrompt = (name: string) => useUnsavedPrompts.setState(({ [name]: _, ...others }) => others, true)
 
 export async function savePrompt(name: string, content: string) {
-  await run("character_prompt", { name, content })
+  client.setQueriesData({ queryKey: ["character_prompt", { name }] }, await run("character_prompt", { name, content }))
   if (useUnsavedPrompts.getState()[name] === content) forgetPrompt(name)
 }

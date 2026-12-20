@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test"
 import { expect, test } from "../fixtures.ts"
 import {
   anotherTab,
+  answerInstead,
   box,
   createCharacter,
   createProject,
@@ -477,4 +478,55 @@ test.describe("on a touch screen", () => {
     await expect(groupNames(page)).toHaveText(["Pinned"])
     await check()
   })
+})
+
+test("a pinned thread hidden by mistake is pinned again, and a hidden one still shows there's something new", async ({
+  page,
+}) => {
+  const check = await watchPage(page)
+  await signIn(page)
+  await createCharacter(page, "dunlin")
+  await createThread(page, "tap")
+  await choose(page, await threadMenu(page, "tap"), "Pin")
+  await expect(groupNames(page)).toHaveText(["Pinned", "Recent"])
+  await choose(page, await threadMenu(page, "tap"), "Hide from sidebar")
+  await expect(threadNames(page)).toHaveText(["main"])
+  const hidden = page.locator("[data-slot=toast]").filter({ hasText: "“tap” is now under Hidden" })
+  await hidden.getByRole("button", { name: "Undo" }).click()
+  await expect(groupNames(page)).toHaveText(["Pinned", "Recent"])
+  await expect(threadNames(page)).toHaveText(["tap", "main"])
+
+  await choose(page, await threadMenu(page, "tap"), "Hide from sidebar")
+  await threadIn(page, "main").click()
+  await expect(title(page)).toHaveText("main")
+  const place = threads(page).getByRole("listitem").filter({ hasText: "Hidden" })
+  await expect(news(place)).toHaveCount(0)
+  await anotherTab(page, "/v4/c/dunlin/t/tap", "still dripping")
+  await expect(news(place)).toBeVisible()
+  await expect(page).toHaveTitle("(1) main · dunlin")
+  await goTo(page, "Hidden")
+  await expect(news(row(page, "tap"))).toBeVisible()
+  await check()
+})
+
+test("an answer that fails after its dialog was closed is still told about", async ({ page }) => {
+  const check = await watchPage(page)
+  const { promise: closed, resolve: close } = Promise.withResolvers<void>()
+  await answerInstead(page, {
+    thread_label: async ({ auto }) => {
+      if (auto !== true) return
+      await closed
+      throw new Error("No model could write one.")
+    },
+  })
+  await signIn(page)
+  await createCharacter(page, "dunlin")
+  await choose(page, await threadMenu(page, "main"), "Rename…")
+  const asked = dialog(page, "Rename thread")
+  await asked.getByRole("button", { name: "Write one for me" }).click()
+  await page.keyboard.press("Escape")
+  await expect(asked).toHaveCount(0)
+  close()
+  await expect(page.locator("[data-slot=toast]")).toContainText("No model could write one.")
+  await check()
 })

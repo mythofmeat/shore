@@ -24,9 +24,10 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@/components/ui/sidebar"
-import { useCharacter, useLive } from "@/data/live"
+import { useCharacter, useLive, useLooking } from "@/data/live"
 import { openMenu } from "@/data/open"
-import { archivedOf, hiddenOf } from "@/data/threads"
+import { archivedAlone, hiddenOf } from "@/data/threads"
+import { useThreadMarks } from "@/threads/marks"
 import { CharacterMenu } from "./character-menu"
 import { ThreadGroups } from "./thread-groups"
 
@@ -63,14 +64,28 @@ function PlaceLink({
 }
 
 function PutAway() {
-  const threads = useLive((live) => live.threads)
-  const hidden = hiddenOf(threads).length
-  const archived = archivedOf(threads).length
-  if (hidden + archived === 0) return null
+  const { threads, projects } = useLive((live) => ({ threads: live.threads, projects: live.projects }))
+  const { foremost } = useThreadMarks(useLooking())
+  const hidden = hiddenOf(threads)
+  const archived =
+    archivedAlone(threads, projects).length + projects.filter((project) => project.archived !== undefined).length
+  if (hidden.length + archived === 0) return null
   return (
     <SidebarGroup className="py-1">
       <SidebarMenu>
-        {hidden > 0 ? <PlaceLink place="hidden" name="Hidden" icon={EyeOffIcon} badge={hidden} /> : null}
+        {hidden.length > 0 ? (
+          <PlaceLink
+            place="hidden"
+            name="Hidden"
+            icon={EyeOffIcon}
+            badge={
+              <>
+                <Mark is={foremost(hidden)} />
+                {hidden.length}
+              </>
+            }
+          />
+        ) : null}
         {archived > 0 ? <PlaceLink place="archived" name="Archived" icon={ArchiveIcon} badge={archived} /> : null}
       </SidebarMenu>
     </SidebarGroup>

@@ -12,6 +12,10 @@ export const select = (project: string, ticked: string[]) => useSelection.setSta
 
 export const stopSelecting = () => useSelection.setState({ project: undefined, ticked: [] })
 
+export function stopSelectingIn(project: string) {
+  if (useSelection.getState().project === project) stopSelecting()
+}
+
 export function leaveSelection() {
   if (useSelection.getState().ticked.length === 0) stopSelecting()
 }

@@ -1,5 +1,6 @@
 import { offerUndo } from "@/components/undo"
 import { perform, run, workspace } from "@/data/shore"
+import { liveProjects } from "@/data/threads"
 import type { ReminderView } from "@/data/types"
 
 export interface ReminderFields {
@@ -45,10 +46,15 @@ export async function changeReminder(reminder: ReminderView, fields: ReminderFie
   await workspace.refreshReminders()
 }
 
+export const liveProject = (id: string | undefined) =>
+  liveProjects(workspace.getSnapshot().projects).find((project) => project.id === id)?.id
+
 export function cancelReminder({ id, note, at: when, every, project, check = "", cwd: folder = "" }: ReminderView) {
   perform(async () => {
     await run("cancel_reminder", { id })
     await workspace.refreshReminders()
-    offerUndo("Reminder cancelled", () => perform(() => addReminder({ note, when, every, project, check, folder })))
+    offerUndo("Reminder cancelled", () =>
+      perform(() => addReminder({ note, when, every, project: liveProject(project), check, folder })),
+    )
   })
 }

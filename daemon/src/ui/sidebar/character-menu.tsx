@@ -11,6 +11,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { useSidebar } from "@/components/ui/sidebar"
 import { useLive } from "@/data/live"
 import { useMenu } from "@/data/open"
 import { usePreferences } from "@/data/preferences"
@@ -20,6 +21,7 @@ import type { CharacterInfo } from "@/data/types"
 export function CharacterMenu() {
   const navigate = useNavigate()
   const { open, setOpen } = useMenu("characters")
+  const { setOpenMobile } = useSidebar()
   const live = useLive(({ characters, character, threads, allThreads, running, opening }) => ({
     characters,
     character,
@@ -70,7 +72,10 @@ export function CharacterMenu() {
         ) : null}
         <DropdownMenuGroup>{items(others)}</DropdownMenuGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem render={<Link to="/settings/$page" params={{ page: "characters" }} />}>
+        <DropdownMenuItem
+          onClick={() => setOpenMobile(false)}
+          render={<Link to="/settings/$page" params={{ page: "characters" }} />}
+        >
           <UsersIcon />
           Manage characters
         </DropdownMenuItem>

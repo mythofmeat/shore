@@ -114,7 +114,7 @@ const settingsPage = createRoute({
 
 const characterSettings = createRoute({
   getParentRoute: () => root,
-  path: "/settings/characters/$character",
+  path: "/settings/characters/$name",
   component: CharacterPage,
 })
 

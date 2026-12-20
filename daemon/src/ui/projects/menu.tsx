@@ -20,6 +20,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu"
+import { useSidebar } from "@/components/ui/sidebar"
 import { useCharacter, useLive, useReady } from "@/data/live"
 import { usePreferences } from "@/data/preferences"
 import { perform } from "@/data/shore"
@@ -69,6 +70,8 @@ export function ProjectMenu({ project, on = "row" }: { project: ProjectView; on?
   const character = useCharacter()
   const ready = useReady()
   const pinned = useProjectPinned(project.id)
+  const { setOpenMobile } = useSidebar()
+  const leave = () => setOpenMobile(false)
 
   if (project.archived !== undefined) {
     return (
@@ -86,6 +89,7 @@ export function ProjectMenu({ project, on = "row" }: { project: ProjectView; on?
           <DropdownMenuGroup>
             {on === "heading" ? (
               <DropdownMenuItem
+                onClick={leave}
                 render={<Link to="/c/$character/projects/$project" params={{ character, project: project.id }} />}
               >
                 <FolderIcon />
@@ -93,6 +97,7 @@ export function ProjectMenu({ project, on = "row" }: { project: ProjectView; on?
               </DropdownMenuItem>
             ) : null}
             <DropdownMenuItem
+              onClick={leave}
               render={<Link to="/c/$character/new" params={{ character }} search={{ project: project.id }} />}
             >
               <SquarePenIcon />

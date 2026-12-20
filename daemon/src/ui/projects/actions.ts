@@ -3,6 +3,7 @@ import type { ChosenModel } from "@/data/models"
 import { toggleNamed } from "@/data/preferences"
 import { perform, run, workspace } from "@/data/shore"
 import type { ProjectView } from "@/data/types"
+import { stopSelectingIn } from "./selection"
 
 export interface ProjectFields {
   name: string
@@ -30,18 +31,17 @@ export async function createProject({ name, instructions, files, model }: Projec
   return projects.find(({ id }) => !known.has(id))
 }
 
-export async function editProject({ id }: ProjectView, { name, instructions, files, model }: ProjectFields) {
+export async function editProject(project: ProjectView, { name, instructions, files, model }: ProjectFields) {
+  const wanted = name.trim()
   const said = instructions.trim()
-  keep(
-    await run("edit_project", {
-      id,
-      name: name.trim(),
-      instructions: said === "" ? null : said,
-      files,
-      model: model.model ?? null,
-      effort: model.effort ?? null,
-    }),
-  )
+  const changes = {
+    ...(wanted === project.name ? {} : { name: wanted }),
+    ...(said === (project.instructions ?? "") ? {} : { instructions: said === "" ? null : said }),
+    ...(files.join("\n") === project.files.join("\n") ? {} : { files }),
+    ...(model.model === project.chat_model ? {} : { model: model.model ?? null }),
+    ...(model.effort === project.reasoning_effort ? {} : { effort: model.effort ?? null }),
+  }
+  if (Object.keys(changes).length > 0) keep(await run("edit_project", { id: project.id, ...changes }))
 }
 
 export async function fileProject({ id }: ProjectView, folder: string | null) {
@@ -52,8 +52,10 @@ export async function renameFolder(from: string, to: string | null) {
   keep(await run("rename_project_folder", { from, to }))
 }
 
-export function removeFolder(folder: string, projects: ProjectView[]) {
+export function removeFolder(folder: string) {
   perform(async () => {
+    const inside = ({ folder: each }: ProjectView) => each?.toLowerCase() === folder.toLowerCase()
+    const projects = workspace.getSnapshot().projects.filter(inside)
     await renameFolder(folder, null)
     offerUndo(`The folder “${folder}” is gone. Its projects are still here.`, () =>
       perform(async () => {
@@ -65,6 +67,7 @@ export function removeFolder(folder: string, projects: ProjectView[]) {
 
 async function putAway({ id }: ProjectView, archived: boolean) {
   keep(await run("edit_project", { id, archived }))
+  stopSelectingIn(id)
   await workspace.refreshThreads()
 }
 

@@ -191,7 +191,7 @@ export async function answerInstead(page: Page, answers: Record<string, Answer>)
   await page.routeWebSocket(/\/api\/swp$/, (socket) => {
     const server = socket.connectToServer()
     const finish = (rid: unknown, how: object) => socket.send(JSON.stringify({ type: "request_finished", rid, ...how }))
-    socket.onMessage((frame) => {
+    const take = async (frame: string | Buffer) => {
       const { type, rid, name, args } = JSON.parse(frame.toString()) as Record<string, unknown>
       const answer = type === "command" ? answers[String(name)] : undefined
       if (answer === undefined) {
@@ -201,7 +201,7 @@ export async function answerInstead(page: Page, answers: Record<string, Answer>)
       const given = args as Record<string, unknown>
       asked.push([String(name), given])
       try {
-        const data = answer(given)
+        const data = await answer(given)
         if (data === undefined) {
           server.send(frame)
           return
@@ -211,8 +211,15 @@ export async function answerInstead(page: Page, answers: Record<string, Answer>)
       } catch (error) {
         finish(rid, { outcome: "failed", error: { code: "provider_error", message: (error as Error).message } })
       }
-    })
+    }
+    socket.onMessage((frame) => void take(frame))
     server.onMessage((frame) => socket.send(frame))
   })
   return asked
+}
+
+export async function switchTo(page: Page, name: string) {
+  await threads(page).locator("[data-slot=dropdown-menu-trigger]").first().click()
+  await page.getByRole("menuitem", { name }).click()
+  await expect(box(page)).toHaveAccessibleName(`Message ${name}`)
 }

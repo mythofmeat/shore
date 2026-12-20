@@ -10,6 +10,7 @@ import {
   groupNames,
   menuFor,
   notice,
+  replies,
   send,
   signIn,
   threadIn,
@@ -211,5 +212,63 @@ test("a shortcut can be changed, and the old keys stop working", async ({ page }
   await page.getByRole("button", { name: "Back to the usual keys for Search", exact: true }).click()
   await expect(notice(page, /K was taken from Settings\.$/)).toBeVisible()
   await expect(page.getByRole("button", { name: "Change the keys for Settings:" })).toHaveAccessibleName(/None$/)
+  await check()
+})
+
+test("a shortcut that opens a menu shows it, or says why it can't", async ({ page }) => {
+  const check = await watchPage(page)
+  await signIn(page)
+  await createCharacter(page, "heron")
+  await createThread(page, "tide")
+  const characters = page.getByRole("menuitem", { name: "Manage characters" })
+  const models = page.getByRole("dialog", { name: "Model" })
+  await page.getByRole("button", { name: "Hide the sidebar" }).click()
+  await expect(threads(page)).not.toBeInViewport()
+  await page.keyboard.press("ControlOrMeta+Shift+k")
+  await expect(characters).toBeInViewport({ ratio: 1 })
+  await expect(page.getByRole("button", { name: "Hide the sidebar" })).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(characters).toHaveCount(0)
+
+  await page.keyboard.press("F1")
+  await expect(title(page)).toHaveText("Keyboard")
+  await page.keyboard.press("ControlOrMeta+Shift+k")
+  await expect(notice(page, "Leave settings to switch character.")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(title(page)).toHaveText("tide")
+  await expect(characters).toHaveCount(0)
+
+  await page.keyboard.press("Alt+a")
+  await dialog(page, "Archive “tide”?").getByRole("button", { name: "Archive", exact: true }).click()
+  await goTo(page, "Archived")
+  await page.getByRole("link", { name: /^tide/ }).click()
+  await expect(title(page)).toHaveText("tide")
+  await page.keyboard.press("Alt+m")
+  await expect(notice(page, "This thread is archived.")).toBeVisible()
+  await threadIn(page, "main").click()
+  await expect(box(page)).toBeVisible()
+  await expect(models).toHaveCount(0)
+  await page.keyboard.press("Alt+m")
+  await expect(models).toBeVisible()
+  await check()
+})
+
+test("answering again is about the thread that's open, not the one focused in the sidebar", async ({ page }) => {
+  const check = await watchPage(page)
+  await signIn(page)
+  await createCharacter(page, "heron")
+  await send(page, "One")
+  await createThread(page, "tide")
+  await goTo(page, "Projects")
+  await threadIn(page, "main").focus()
+  await page.keyboard.press("Alt+r")
+  await expect(notice(page, "Open a thread first.")).toBeVisible()
+  await threadIn(page, "main").click()
+  await expect(replies(page, "heron")).toHaveCount(1)
+  await expect(replies(page, "heron")).not.toContainText("2 of 2")
+  await threadIn(page, "tide").focus()
+  await page.keyboard.press("Alt+r")
+  await expect(replies(page, "heron")).toContainText("2 of 2")
+  await expect(title(page)).toHaveText("main")
   await check()
 })

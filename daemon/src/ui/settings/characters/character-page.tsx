@@ -83,7 +83,7 @@ const parent = (
 )
 
 export function CharacterPage() {
-  const { character: name } = useParams({ from: "/settings/characters/$character" })
+  const { name } = useParams({ from: "/settings/characters/$name" })
   const { character, loaded } = useLive((live) => ({
     character: live.characters.find((each) => each.name === name),
     loaded: live.characters.length > 0,
