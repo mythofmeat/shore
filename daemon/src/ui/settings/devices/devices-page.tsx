@@ -1,7 +1,7 @@
 import { AppWindowIcon, KeyRoundIcon, PlusIcon, SquareTerminalIcon } from "lucide-react"
 import { DialogForm, PayloadDialog } from "@/components/form-dialog"
 import { Loading } from "@/components/loading"
-import { Nothing, Page, Rows, Section } from "@/components/page"
+import { Nothing, Page, Rows, Section, SectionButton } from "@/components/page"
 import { Row, RowWords } from "@/components/row"
 import { RowButton } from "@/components/row-button"
 import { Button } from "@/components/ui/button"
@@ -109,15 +109,10 @@ export function DevicesPage() {
           <Section
             title="Keys for scripts"
             actions={
-              <Button
-                variant="ghost"
-                size="sm"
-                className="font-normal text-muted-foreground"
-                onClick={() => asks.newKey.openWithPayload({})}
-              >
+              <SectionButton onClick={() => asks.newKey.openWithPayload({})}>
                 <PlusIcon />
                 New key
-              </Button>
+              </SectionButton>
             }
           >
             {keys.length === 0 ? (

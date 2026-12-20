@@ -76,7 +76,7 @@ function Reminders({ project }: { project: ProjectView }) {
           <IconButton
             label="New reminder"
             size="icon-xs"
-            className="-mr-1 text-muted-foreground"
+            className="text-muted-foreground"
             disabled={!ready}
             onClick={() => reminderAsks.create.openWithPayload({ project: project.id })}
           >

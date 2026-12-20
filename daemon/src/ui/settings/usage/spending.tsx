@@ -2,7 +2,7 @@ import { useState } from "react"
 import { DownloadIcon, XIcon } from "lucide-react"
 import { Choice } from "@/components/choice"
 import { Loading } from "@/components/loading"
-import { Nothing, Section } from "@/components/page"
+import { Nothing, Section, SectionButton } from "@/components/page"
 import { Row, rowTarget } from "@/components/row"
 import { ShareBar } from "@/components/share-bar"
 import { Button } from "@/components/ui/button"
@@ -83,10 +83,7 @@ function Download({ args }: { args: UsageArgs }) {
   )
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        disabled={!ready || save.isPending}
-        render={<Button variant="ghost" size="sm" className="font-normal text-muted-foreground" />}
-      >
+      <DropdownMenuTrigger disabled={!ready || save.isPending} render={<SectionButton />}>
         <DownloadIcon />
         Download
       </DropdownMenuTrigger>

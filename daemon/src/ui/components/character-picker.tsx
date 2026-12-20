@@ -1,5 +1,5 @@
 import { ChevronDownIcon } from "lucide-react"
-import { Button } from "@/components/ui/button"
+import { SectionButton } from "@/components/page"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -17,9 +17,7 @@ export function CharacterPicker() {
   if (names.length < 2) return null
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        render={<Button variant="ghost" size="sm" className="text-muted-foreground" aria-label="Choose a character" />}
-      >
+      <DropdownMenuTrigger render={<SectionButton aria-label="Choose a character" />}>
         {character}
         <ChevronDownIcon />
       </DropdownMenuTrigger>

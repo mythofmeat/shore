@@ -2,7 +2,7 @@ import { useEffect, useId } from "react"
 import { LinkButton } from "@/components/link-button"
 import { LinkRow } from "@/components/link-row"
 import { Mark, type Marked } from "@/components/mark"
-import { Nothing, Section } from "@/components/page"
+import { Nothing, Section, SectionButton } from "@/components/page"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { useCharacter, useLooking, useReady } from "@/data/live"
@@ -125,20 +125,13 @@ export function ProjectThreads({ project, threads }: { project: ProjectView; thr
   }, [over, project.id])
 
   const button = ticked ? (
-    <Button variant="ghost" size="xs" className="-mr-2" onClick={stopSelecting}>
+    <SectionButton className="text-foreground" onClick={stopSelecting}>
       Done
-    </Button>
+    </SectionButton>
   ) : (
-    <Button
-      variant="ghost"
-      size="xs"
-      className="-mr-2 text-muted-foreground"
-      disabled={!ready}
-      aria-label="Select threads"
-      onClick={() => select(project.id, [])}
-    >
+    <SectionButton disabled={!ready} aria-label="Select threads" onClick={() => select(project.id, [])}>
       Select
-    </Button>
+    </SectionButton>
   )
 
   return (

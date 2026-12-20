@@ -1,7 +1,9 @@
-import type { ReactNode } from "react"
+import type { ComponentProps, ReactNode } from "react"
 import { rowList } from "@/components/rows"
 import { SidebarToggle } from "@/components/sidebar-toggle"
+import { Button } from "@/components/ui/button"
 import { useTitle } from "@/data/title"
+import { cn } from "@/lib/utils"
 
 export function PageHeader({ children, actions }: { children?: ReactNode; actions?: ReactNode }) {
   return (
@@ -53,12 +55,16 @@ export function Section({ title, actions, children }: { title: string; actions?:
     <section className="flex flex-col gap-1" aria-label={title}>
       <div className="flex min-h-7 items-center justify-between gap-2">
         <h2 className="text-sm text-muted-foreground">{title}</h2>
-        {actions ? <div className="flex items-center gap-1">{actions}</div> : null}
+        {actions ? <div className="heading-actions">{actions}</div> : null}
       </div>
       {children}
     </section>
   )
 }
+
+export const SectionButton = ({ className, ...props }: ComponentProps<typeof Button>) => (
+  <Button variant="ghost" size="xs" className={cn("font-normal text-muted-foreground", className)} {...props} />
+)
 
 export function Rows({ children }: { children: ReactNode }) {
   return <div className="flex flex-col divide-y">{children}</div>

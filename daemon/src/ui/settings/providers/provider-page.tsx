@@ -6,7 +6,7 @@ import { Code } from "@/components/facts"
 import { LinkRow } from "@/components/link-row"
 import { Loading } from "@/components/loading"
 import { Options } from "@/components/options"
-import { Nothing, Page, Rows, Section } from "@/components/page"
+import { Nothing, Page, Rows, Section, SectionButton } from "@/components/page"
 import { TextLink } from "@/components/text-link"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
@@ -66,16 +66,10 @@ function Models({ provider }: { provider: ProviderStatus }) {
       title="Models"
       actions={
         finds ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="font-normal text-muted-foreground"
-            disabled={!ready || fetch.isPending}
-            onClick={() => fetch.mutate(provider)}
-          >
+          <SectionButton disabled={!ready || fetch.isPending} onClick={() => fetch.mutate(provider)}>
             {fetch.isPending ? <Spinner /> : <RefreshCwIcon />}
             Fetch again
-          </Button>
+          </SectionButton>
         ) : null
       }
     >

@@ -55,6 +55,28 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+@utility heading-actions {
+  display: flex;
+  align-items: center;
+  gap: --spacing(1);
+
+  &:has(> button) {
+    margin-right: --spacing(-2);
+  }
+
+  & > button {
+    position: relative;
+  }
+
+  @media (pointer: coarse) {
+    & > button::after {
+      position: absolute;
+      inset: --spacing(-2);
+      content: "";
+    }
+  }
+}
+
 @utility max-h-dialog {
   max-height: 75dvh;
 }
