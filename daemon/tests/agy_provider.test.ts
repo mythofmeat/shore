@@ -7,7 +7,7 @@ import { readLearnedContextSizes } from "../src/llm/context_sizes.ts";
 
 import { AcpError } from "../src/llm/acp/client.ts";
 import { AbortError } from "../src/llm/abort.ts";
-import { AGY_CANCEL_GRACE_MS, AgyProvider, type AgyContextSize } from "../src/llm/providers/agy.ts";
+import { AGY_CANCEL_GRACE_MS, AGY_WORKING_TOKENS, AgyProvider, type AgyContextSize } from "../src/llm/providers/agy.ts";
 import { AgyConnection, AgyUnavailable } from "../src/llm/providers/agy_connection.ts";
 import { agentFile, agyPaths } from "../src/llm/providers/agy_profile.ts";
 import { AgyStalled } from "../src/llm/providers/agy_stall.ts";
@@ -359,7 +359,7 @@ test("a line agy writes in its log about trying a model call again reaches the r
   expect(seen).toEqual([START, { type: "provider_warning", message: NOTICE }]);
 });
 
-test("a turn hands on the context size agy reports for its model, under the name its provider has in Shore, the last one agy reported, and none when agy reported none", async () => {
+test("a turn hands on the context size agy reports for its model, under the name its provider has in Shore, the last one agy reported but no more than agy works within, and none when agy reported none", async () => {
   const sizes: unknown[][] = [];
   const contextSize: AgyContextSize = (...reported) => {
     sizes.push(reported);
@@ -367,22 +367,22 @@ test("a turn hands on the context size agy reports for its model, under the name
   const { provider } = open({
     turns: [
       { steps: [{ text: "one" }] },
-      { steps: [{ update: { sessionUpdate: "usage_update", used: 12, size: 2_000_000 } }, { text: "two" }, { update: { sessionUpdate: "session_info_update", title: "Sizes" } }] },
+      { steps: [{ update: { sessionUpdate: "usage_update", used: 12, size: 300_000 } }, { text: "two" }, { update: { sessionUpdate: "session_info_update", title: "Sizes" } }] },
     ],
   }, undefined, { contextSize });
   await events(provider.stream(request()));
   await events(provider.stream(request({ provider_key: "google", model: "gemini-4-neon" })));
-  expect(sizes).toStrictEqual([["agy", "gemini-4-hydrogen", 1_048_576], ["google", "gemini-4-neon", 2_000_000]]);
+  expect(sizes).toStrictEqual([["agy", "gemini-4-hydrogen", AGY_WORKING_TOKENS], ["google", "gemini-4-neon", 300_000]]);
   const signedOut = open({ signedOut: true }, undefined, { contextSize });
   await rejectionOf(events(signedOut.provider.stream(request())));
   expect(sizes.slice(2)).toStrictEqual([["agy", "gemini-4-hydrogen", undefined]]);
 });
 
-test("left to itself, a provider keeps the context size agy reports where Shore reads it for the turns after", async () => {
+test("left to itself, a provider keeps the context size agy works within, not the larger one agy reports, where Shore reads it for the turns after", async () => {
   const { provider } = open({ turns: [{ steps: [{ text: "hi" }] }] });
   const key = `agy-sizes-${randomUUID()}`;
   await events(provider.stream(request({ provider_key: key })));
-  expect(readLearnedContextSizes(resolveShoreDirs().cache, key)).toStrictEqual({ "gemini-4-hydrogen": 1_048_576 });
+  expect(readLearnedContextSizes(resolveShoreDirs().cache, key)).toStrictEqual({ "gemini-4-hydrogen": 512_000 });
 });
 
 function cancels(fake: FakeAcp): unknown[] {

@@ -31,6 +31,7 @@ import { BlockAssembler, conversationKey } from "./claude_agent.ts";
 import { addUsage } from "./generic_loop.ts";
 
 export const AGY_CANCEL_GRACE_MS = 10_000;
+export const AGY_WORKING_TOKENS = 512_000;
 
 export type AgyContextSize = (providerKey: string, model: string, size: number | undefined) => void;
 
@@ -152,6 +153,10 @@ export class AgyProvider implements SidecarProvider {
     });
   }
 
+  #sized(req: SidecarRequest, reported: number | undefined): void {
+    this.#contextSize(req.provider_key ?? req.sdk, req.model, reported === undefined ? undefined : Math.min(reported, AGY_WORKING_TOKENS));
+  }
+
   #watch(mailbox: Mailbox, stall: AgyStallWatch): () => void {
     return this.#connection.watch((notice) => {
       stall.heard();
@@ -256,7 +261,7 @@ export class AgyProvider implements SidecarProvider {
       };
     } finally {
       this.#settle(turn);
-      this.#contextSize(req.provider_key ?? req.sdk, req.model, size);
+      this.#sized(req, size);
     }
   }
 
@@ -557,7 +562,7 @@ export class AgyProvider implements SidecarProvider {
     } finally {
       shell?.close();
       this.#settle(turn);
-      this.#contextSize(req.provider_key ?? req.sdk, req.model, size);
+      this.#sized(req, size);
     }
   }
 
