@@ -8,7 +8,7 @@ import { useLive } from "@/data/live"
 import { useMessageBox, type MessageBox } from "@/data/message-box"
 import type { ModelChoice } from "@/data/models"
 import { usePreferences } from "@/data/preferences"
-import { attach } from "@/data/sending"
+import { attach, readFiles } from "@/data/sending"
 import { perform, report } from "@/data/shore"
 import type { KeyInput } from "@/data/shortcuts"
 import { useIsMobile } from "@/hooks/use-mobile"
@@ -38,6 +38,7 @@ export function Composer({
 }) {
   const { draft, loaded, unsaved, edit } = useDraft(conversation)
   const [sending, setSending] = useState(false)
+  const [reading, setReading] = useState(0)
   const [dropping, setDropping] = useState(false)
   const box = useRef<MessageBox>(null)
   const picker = useRef<HTMLInputElement>(null)
@@ -51,20 +52,27 @@ export function Composer({
     opening: live.opening !== null,
   }))
   const empty = isEmpty(draft)
+  const busy = sending || reading > 0
   useMessageBox(conversation, box)
 
   function submit() {
-    if (empty || sending || !able || !loaded) return
+    if (empty || !able || !loaded) return
     if (stop) {
       report("Wait for the reply to finish, or stop it first.")
       return
     }
+    if (busy) return
     setSending(true)
     perform(() => send(draft).finally(() => setSending(false)))
   }
 
   function add(files: File[]) {
-    if (files.length > 0) perform(async () => edit({ images: await attach(files, draft.images) }))
+    if (files.length === 0) return
+    setReading((batches) => batches + 1)
+    perform(async () => {
+      const read = await readFiles(files).finally(() => setReading((batches) => batches - 1))
+      edit((now) => attach(read, now))
+    })
   }
 
   function entered({
@@ -104,7 +112,7 @@ export function Composer({
         >
           <Attachments
             files={draft.images}
-            remove={(gone) => edit({ images: draft.images.filter((_, index) => index !== gone) })}
+            remove={(gone) => edit(({ images }) => ({ images: images.toSpliced(gone, 1) }))}
           />
           <Box
             ref={box}
@@ -113,7 +121,7 @@ export function Composer({
             editable={loaded && !opening}
             autoFocus={!isMobile}
             vim={vim && !isMobile}
-            change={(text) => edit({ text })}
+            change={(text) => edit(() => ({ text }))}
             pressed={(event) => pressed?.(event, empty) === true}
             submit={entered}
             paste={add}
@@ -147,10 +155,10 @@ export function Composer({
                 variant="default"
                 size="icon"
                 className="rounded-full"
-                disabled={empty || sending || !able}
+                disabled={empty || busy || !able}
                 focusableWhenDisabled
               >
-                {sending ? <Spinner /> : <ArrowUpIcon />}
+                {busy ? <Spinner /> : <ArrowUpIcon />}
               </IconButton>
             )}
           </InputGroupAddon>

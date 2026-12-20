@@ -38,8 +38,11 @@ export function useDraft(conversation: string) {
     draft: draft ?? empty,
     loaded: draft !== undefined,
     unsaved,
-    edit: (change: Partial<DraftContent>) =>
-      perform(() => store.save({ ...(store.current ?? draft ?? empty), ...change })),
+    edit: (change: (draft: DraftContent) => Partial<DraftContent>) =>
+      perform(async () => {
+        const now = store.current ?? draft ?? empty
+        await store.save({ ...now, ...change(now) })
+      }),
   }
 }
 

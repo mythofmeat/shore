@@ -13,6 +13,8 @@ import {
   signIn,
   stopButton,
   threadIn,
+  threadRows,
+  threads,
   title,
   watchPage,
   writing,
@@ -57,6 +59,9 @@ test("sending empties the box at once, and answering again replaces the reply in
   await expect(box(page)).toBeEditable()
   await expect(writing(page)).toHaveCount(1)
   await box(page).fill("A follow-up typed while waiting")
+  await box(page).press("Enter")
+  await expect(notice(page, "Wait for the reply to finish, or stop it first.")).toBeVisible()
+  await expect(box(page)).toHaveValue("A follow-up typed while waiting")
   await stopButton(page).click()
   await expect(sendButton(page)).toBeVisible()
   await expect(box(page)).toHaveValue("A follow-up typed while waiting")
@@ -237,5 +242,76 @@ test("a saved message isn't brought back when the thread changes mid-send and th
   await expect(mine(page)).toHaveCount(2)
   await expect(mine(page).last()).toContainText("Please fail this reply once it is saved")
   await expect(box(page)).toHaveValue("")
+  await check()
+})
+
+test("a message waits for the files that are still being read, and none of them is lost", async ({ page }) => {
+  const check = await watchPage(page)
+  await page.addInitScript(`
+    const { readAsDataURL } = FileReader.prototype
+    FileReader.prototype.readAsDataURL = function (file) { setTimeout(() => readAsDataURL.call(this, file), 800) }
+  `)
+  await signIn(page)
+  await createCharacter(page, "wren")
+  await box(page).fill("Look at these")
+  const adding = page.getByLabel("Files to add")
+  await adding.setInputFiles({ name: "first.png", mimeType: "image/png", buffer: PIXEL })
+  await adding.setInputFiles({ name: "second.txt", mimeType: "text/plain", buffer: Buffer.from("two") })
+  await box(page).press("Enter")
+  await expect(sendButton(page)).toBeDisabled()
+  await expect(mine(page)).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "Remove first.png" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Remove second.txt" })).toBeVisible()
+  await expect(sendButton(page)).toBeEnabled()
+  await box(page).press("Enter")
+  await expect(mine(page)).toContainText("Look at these")
+  await expect(mine(page)).toContainText("second.txt")
+  await expect(mine(page).getByRole("button", { name: "Open first.png" })).toBeVisible()
+  await check()
+})
+
+test("a new thread's first message is kept when another thread is opened before it's sent", async ({ page }) => {
+  const check = await watchPage(page)
+  let pausing = false
+  let paused = false
+  let switches = 0
+  const late: (() => void)[] = []
+  await page.routeWebSocket(/\/api\/swp$/, (socket) => {
+    const server = socket.connectToServer()
+    socket.onMessage((frame) => {
+      if (pausing && (JSON.parse(frame.toString()) as { name?: unknown }).name === "switch_thread") {
+        paused = true
+        switches += 1
+      }
+      server.send(frame)
+    })
+    server.onMessage((frame) => {
+      if (paused) late.push(() => socket.send(frame))
+      else socket.send(frame)
+    })
+  })
+  await signIn(page)
+  await createCharacter(page, "wren")
+  await createThread(page, "side")
+  await threads(page).getByRole("link", { name: "New thread" }).click()
+  await box(page).fill("Don't lose me")
+  pausing = true
+  await box(page).press("Enter")
+  await expect.poll(() => switches).toBe(1)
+  await threadIn(page, "side").click()
+  await expect.poll(() => switches).toBe(2)
+  paused = false
+  pausing = false
+  for (const arrive of late) arrive()
+  await expect(notice(page, "Another thread opened before your message was sent.")).toBeVisible()
+  await expect(title(page)).toHaveText("side")
+  await expect(box(page)).toHaveValue("")
+  const left = threadRows(page).filter({ has: page.getByRole("img", { name: "Unsent draft" }) })
+  await expect(left).toHaveCount(1)
+  await left.getByRole("link").click()
+  await expect(box(page)).toHaveValue("Don't lose me")
+  await expect(mine(page)).toHaveCount(0)
+  await box(page).press("Enter")
+  await expect(mine(page)).toContainText("Don't lose me")
   await check()
 })

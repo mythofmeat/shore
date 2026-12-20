@@ -37,6 +37,7 @@ export function EditMessage({ message, close: end }: { message: Message; close: 
         aria-label="Edit message"
         className="max-h-96 text-base"
         value={text}
+        readOnly={stored.isPending}
         onChange={(event) => setTyped(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Escape") close()

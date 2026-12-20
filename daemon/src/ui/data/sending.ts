@@ -14,6 +14,7 @@ import type { ImageUpload } from "./types"
 import { messageOf } from "./words"
 
 const MOVED = "Another thread opened before your message was sent."
+const TOO_MANY = `A message can carry up to ${MAX_ATTACHMENTS} files.`
 
 const pictures = ["image/png", "image/jpeg", "image/webp", "image/gif"]
 
@@ -52,18 +53,21 @@ async function readFile(file: File) {
   return imageUpload(file, url.slice(url.indexOf(",") + 1))
 }
 
-export async function attach(files: File[], attached: ImageUpload[]) {
-  if (files.length + attached.length > MAX_ATTACHMENTS) {
-    throw new Error(`A message can carry up to ${MAX_ATTACHMENTS} files.`)
-  }
-  const images = [...attached, ...(await Promise.all(files.map(readFile)))]
+export async function readFiles(files: File[]) {
+  if (files.length > MAX_ATTACHMENTS) throw new Error(TOO_MANY)
+  return Promise.all(files.map(readFile))
+}
+
+export function attach(files: ImageUpload[], draft: DraftContent) {
+  const images = [...draft.images, ...files]
+  if (images.length > MAX_ATTACHMENTS) throw new Error(TOO_MANY)
   checkAttachments(images)
-  return images
+  return { images }
 }
 
 export async function sendMessage(character: string, thread: string, content: DraftContent) {
   checkAttachments(content.images)
-  if (!isOpen(character, thread)) throw new Error(MOVED)
+  if (!isOpen(character, thread)) throw new Error(`${MOVED} It’s still in its message box.`)
   workspace.closeSegment()
 
   const draft = browserDraft(threadDraft(character, thread))
@@ -97,7 +101,7 @@ export async function sendMessage(character: string, thread: string, content: Dr
     if (outcome !== "completed" && !accepted) {
       return await giveBack(outcome === "cancelled" ? undefined : (error?.message ?? "The message wasn’t sent."))
     }
-    await forgetSending(rid)
+    await forgetSending(rid).catch(() => undefined)
     if (outcome === "failed") report(error?.message ?? "The reply failed.")
   } catch (error) {
     if (accepted) return
@@ -122,9 +126,10 @@ export async function startThread(character: string, project: string | undefined
     ...(model === undefined ? {} : { model }),
   })
   if (effort !== undefined) await run("thread_effort", { name, effort })
+  await browserDraft(threadDraft(character, name)).save(content)
   await workspace.openThread(name)
   useNewThreadChoices.setState({ [character]: {} })
-  history.replace(threadAddress(character, name))
+  if (isOpen(character, name)) history.replace(threadAddress(character, name))
   await browserDraft(newThreadDraft(character, project)).save({ text: "", images: [] })
   await sendMessage(character, name, content)
 }
