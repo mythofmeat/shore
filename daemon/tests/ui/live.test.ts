@@ -1,7 +1,7 @@
 import { describe, expect, mock, spyOn, test } from "bun:test"
 import type { RunningWork, ThreadView } from "../../src/ui/data/types.ts"
 import { project, thread } from "./made-up.ts"
-import { useShore } from "./shore.ts"
+import { HOLD, refusal, settled, useShore } from "./shore.ts"
 
 const page = useShore()
 
@@ -34,6 +34,22 @@ describe("addresses", () => {
 })
 
 describe("what's open", () => {
+  test("the open thread is read again only while it's still open", async () => {
+    const { readAgain, workspace } = page.shore
+    page.answer(() => HOLD)
+    const asked = async (character: string, thread: string | null) => {
+      void refusal(readAgain(character, thread))
+      await settled()
+      return page.asked("switch_thread")
+    }
+    expect([await asked("bo", "story"), await asked("ada", "other"), await asked("ada", null)]).toEqual([[], [], []])
+    expect(await asked("ada", "story")).toEqual([{ name: "story", resync: true }])
+    void refusal(workspace.openThread("other"))
+    await settled()
+    const before = page.asked("switch_thread").length
+    expect((await asked("ada", "story")).length).toBe(before)
+  })
+
   test("the open character, thread and project are known, and change when Shore says so", async () => {
     const { useCharacter, useProject, useReady, useThread } = await live()
     page.answer({
