@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 
 import { blockStorage, useDom } from "./dom.ts";
 
@@ -14,6 +14,7 @@ afterEach(() => {
   localStorage.clear();
   document.documentElement.removeAttribute("data-theme");
   document.documentElement.removeAttribute("data-font-size");
+  document.documentElement.removeAttribute("data-message-font");
 });
 
 test("the page starts in the stored theme and text size", async () => {
@@ -31,4 +32,22 @@ test("the page starts in the defaults when storage is blocked", async () => {
   restores.push(blockStorage());
   await boot("blocked");
   expect([document.documentElement.dataset["theme"], document.documentElement.dataset["fontSize"]]).toEqual([DEFAULT_THEME, DEFAULT_FONT_SIZE]);
+});
+
+test("the page starts in the stored message font", async () => {
+  await boot("serif");
+  expect(document.documentElement.dataset["messageFont"]).toBeUndefined();
+  localStorage.setItem("shore.message-font", "sans");
+  await boot("sans");
+  expect(document.documentElement.dataset["messageFont"]).toBe("sans");
+});
+
+test("the page moves on to v4 before it draws, once v4 was chosen", async () => {
+  const replace = spyOn(location, "replace").mockImplementation(() => {});
+  restores.push(() => { replace.mockRestore(); });
+  await boot("in-v3");
+  expect(replace.mock.calls).toEqual([]);
+  localStorage.setItem("shore.interface", "v4");
+  await boot("to-v4");
+  expect(replace.mock.calls).toEqual([["/v4/"]]);
 });

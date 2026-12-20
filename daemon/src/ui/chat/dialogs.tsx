@@ -1,0 +1,152 @@
+import { useState } from "react"
+import { DialogForm, PayloadDialog } from "@/components/form-dialog"
+import { PictureDialog } from "@/components/picture"
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { toast } from "@/components/ui/toast"
+import { percentFull, sumUp, useContextUse } from "@/data/context"
+import { saveHandover } from "@/data/earlier"
+import { useCharacter } from "@/data/live"
+import { deleteMessage } from "@/data/messages"
+import { useOperation } from "@/data/operations"
+import { anotherTake } from "@/data/sending"
+import { perform } from "@/data/shore"
+import type { Message } from "@/data/types"
+import { asks } from "./asks"
+
+function Remove({ message, close }: { message: Message; close: () => void }) {
+  return (
+    <DialogForm
+      title="Delete this message?"
+      description="It leaves the thread and the character no longer sees it. It can still turn up in the files Shore keeps."
+      action="Delete"
+      destructive
+      close={close}
+      submit={async () => {
+        const { note } = await deleteMessage(message)
+        if (note !== undefined) toast.add({ title: note })
+      }}
+    />
+  )
+}
+
+function Take({ close }: { close: () => void }) {
+  const [reason, setReason] = useState("")
+  const [tags, setTags] = useState<string[]>([])
+  const offered = useOperation("marks", {}).data?.dislike_tags ?? []
+  return (
+    <DialogForm
+      title="Another take"
+      description="The character sees the answers so far and tries something else. What you say here is kept as a dislike of the current answer."
+      action="Ask"
+      close={close}
+      submit={async () => perform(() => anotherTake(reason.trim(), tags))}
+    >
+      {offered.length > 0 ? (
+        <Field>
+          <FieldLabel id="take-tags">What was wrong?</FieldLabel>
+          <ToggleGroup
+            aria-labelledby="take-tags"
+            multiple
+            size="sm"
+            variant="outline"
+            className="flex-wrap"
+            value={tags}
+            onValueChange={setTags}
+          >
+            {offered.map((tag) => (
+              <ToggleGroupItem key={tag} value={tag}>
+                {tag}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </Field>
+      ) : null}
+      <Field>
+        <FieldLabel htmlFor="take-reason">Anything else? (optional)</FieldLabel>
+        <Textarea id="take-reason" autoFocus value={reason} onChange={(event) => setReason(event.target.value)} />
+      </Field>
+    </DialogForm>
+  )
+}
+
+function SumUp({ close }: { close: () => void }) {
+  const name = useCharacter()
+  const use = useContextUse()
+  const [focus, setFocus] = useState("")
+  const [keep, setKeep] = useState("")
+  return (
+    <DialogForm
+      title="Sum up this thread"
+      description={`${name} writes a summary and carries on from it. Everything before stays readable at the top of the thread.${use ? ` The thread is ${percentFull(use)}% full.` : ""}`}
+      action="Sum it up"
+      close={close}
+      submit={async () =>
+        perform(async () => {
+          toast.add({ title: await sumUp(focus.trim(), keep === "" ? undefined : Number(keep)) })
+        })
+      }
+    >
+      <Field>
+        <FieldLabel htmlFor="sum-up-focus">What matters most? (optional)</FieldLabel>
+        <Textarea id="sum-up-focus" autoFocus value={focus} onChange={(event) => setFocus(event.target.value)} />
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="sum-up-keep">Turns to keep word for word (optional)</FieldLabel>
+        <Input
+          id="sum-up-keep"
+          inputMode="numeric"
+          className="w-24"
+          value={keep}
+          onChange={(event) => setKeep(event.target.value.replace(/\D/g, ""))}
+        />
+      </Field>
+    </DialogForm>
+  )
+}
+
+function Handover({ text, close }: { text: string; close: () => void }) {
+  const name = useCharacter()
+  const [draft, setDraft] = useState(text)
+  return (
+    <DialogForm
+      title={text === "" ? "Write a summary" : "Edit the summary"}
+      action="Save"
+      disabled={draft.trim() === text.trim()}
+      close={close}
+      submit={() => saveHandover(draft.trim())}
+    >
+      <Field>
+        <FieldLabel htmlFor="handover">What came before</FieldLabel>
+        <Textarea
+          id="handover"
+          autoFocus
+          className="max-h-96 min-h-60"
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+        />
+        <FieldDescription>
+          {name} reads this in place of the earlier messages, from the next message on. Leave it empty to remove it.
+        </FieldDescription>
+      </Field>
+    </DialogForm>
+  )
+}
+
+export function ChatDialogs() {
+  return (
+    <>
+      <PayloadDialog handle={asks.remove}>
+        {(message, close) => <Remove message={message} close={close} />}
+      </PayloadDialog>
+      <PayloadDialog handle={asks.take}>{(_, close) => <Take close={close} />}</PayloadDialog>
+      <PayloadDialog handle={asks.sumUp}>{(_, close) => <SumUp close={close} />}</PayloadDialog>
+      <PayloadDialog handle={asks.handover} className="sm:max-w-2xl">
+        {({ text }, close) => <Handover text={text} close={close} />}
+      </PayloadDialog>
+      <PictureDialog />
+    </>
+  )
+}

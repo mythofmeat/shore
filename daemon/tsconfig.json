@@ -23,5 +23,5 @@
     "noUnusedLocals": true
   },
   "include": ["src/**/*.ts", "tests/**/*.ts"],
-  "exclude": ["src/browser/**", "tests/dom/**"]
+  "exclude": ["src/browser/**", "src/ui/**", "tests/dom/**", "tests/ui/**"]
 }

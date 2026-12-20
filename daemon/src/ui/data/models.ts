@@ -1,0 +1,104 @@
+import { useLive, useProject, useThread } from "./live"
+import { useAction, useOperation } from "./operations"
+import { useNewThreadChoices } from "./sending"
+import { run, workspace } from "./shore"
+import type { ModelListing, ModelSummary } from "./types"
+
+const EFFORT = "reasoning_effort"
+
+export const shortModel = (name: string) => name.slice(name.indexOf(":") + 1)
+
+const byName = (a: ModelSummary, b: ModelSummary) => a.qualified_name.localeCompare(b.qualified_name)
+
+export function modelGroups({ models }: ModelListing) {
+  const every = Object.values(models).flat().toSorted(byName)
+  const providers = Object.entries(models).map(([name, own]) => ({
+    name,
+    models: own.filter(({ favorite }) => !favorite).toSorted(byName),
+  }))
+  return [{ name: "Favourites", models: every.filter(({ favorite }) => favorite) }, ...providers].filter(
+    (group) => group.models.length > 0,
+  )
+}
+
+export const useModels = (hidden = false) => useOperation("list_models", { include_hidden: hidden }).data
+
+function useEfforts(model: string | undefined) {
+  const { data } = useOperation("model_settings", model === undefined ? {} : { name: model })
+  const settings = data !== undefined && "setting_schema" in data ? data : undefined
+  const effort = settings?.setting_schema.find(({ key }) => key === EFFORT)
+  const usual = settings?.effective_sampler[EFFORT]
+  return {
+    levels: effort?.applicability === "honored" ? effort.suggestions : [],
+    usual: typeof usual === "string" ? usual : undefined,
+  }
+}
+
+export interface ModelChoice {
+  model: string | undefined
+  effort: string | undefined
+  levels: string[]
+  usual: string | undefined
+  usualEffort: boolean
+  saving: boolean
+  chooseModel: (model: string | null) => void
+  chooseEffort: (effort: string | null) => void
+}
+
+const usualOf = (character: string, project: { name: string; chat_model?: string } | undefined) =>
+  project?.chat_model === undefined ? `${character}’s usual model` : `${project.name}’s model`
+
+export function useThreadModel(): ModelChoice {
+  const { id, character } = useLive((live) => ({ id: live.thread ?? "", character: live.character ?? "" }))
+  const thread = useThread(id)
+  const project = useProject(thread?.project)
+  const listing = useModels()
+  const { levels, usual } = useEfforts(undefined)
+
+  const model = useAction(async (name: string | null) => {
+    await run("thread_model", { name: id, model: name })
+    const { active } = await run("list_models", { include_hidden: false })
+    workspace.noteActiveModel(active)
+    await workspace.refreshThreads()
+  })
+  const effort = useAction(async (level: string | null) => {
+    await run("thread_effort", { name: id, effort: level })
+    await workspace.refreshThreads()
+  })
+
+  return {
+    model: (model.isPending ? model.variables : undefined) ?? listing?.active ?? undefined,
+    effort: (effort.isPending ? effort.variables : undefined) ?? usual,
+    levels,
+    usual: thread?.chat_model === undefined ? undefined : usualOf(character, project),
+    usualEffort: thread?.reasoning_effort === undefined,
+    saving: model.isPending || effort.isPending,
+    chooseModel: model.mutate,
+    chooseEffort: effort.mutate,
+  }
+}
+
+export function useNewThreadModel(character: string, projectId: string | undefined): ModelChoice {
+  const choice = useNewThreadChoices((choices) => choices[character]) ?? {}
+  const project = useProject(projectId)
+  const listing = useModels()
+  const model = choice.model ?? project?.chat_model ?? listing?.character_default ?? listing?.active ?? undefined
+  const { levels, usual } = useEfforts(model)
+  const projectEffort = levels.find((level) => level === project?.reasoning_effort)
+  return {
+    model,
+    effort: choice.effort ?? projectEffort ?? usual,
+    levels,
+    usual: choice.model === undefined ? undefined : usualOf(character, project),
+    usualEffort: choice.effort === undefined,
+    saving: false,
+    chooseModel: (name) => useNewThreadChoices.setState({ [character]: name === null ? {} : { model: name } }),
+    chooseEffort: (effort) =>
+      useNewThreadChoices.setState({
+        [character]: {
+          ...(choice.model === undefined ? {} : { model: choice.model }),
+          ...(effort === null ? {} : { effort }),
+        },
+      }),
+  }
+}

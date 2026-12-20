@@ -1,0 +1,148 @@
+import type { ReactNode } from "react"
+import { Link, useMatchRoute } from "@tanstack/react-router"
+import {
+  ActivityIcon,
+  ArchiveIcon,
+  EyeOffIcon,
+  FolderIcon,
+  SearchIcon,
+  SettingsIcon,
+  SquarePenIcon,
+  type LucideIcon,
+} from "lucide-react"
+import { IconButton } from "@/components/icon-button"
+import { Mark } from "@/components/mark"
+import {
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuBadge,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  useSidebar,
+} from "@/components/ui/sidebar"
+import { useCharacter, useLive } from "@/data/live"
+import { openMenu } from "@/data/open"
+import { archivedOf, hiddenOf } from "@/data/threads"
+import { CharacterMenu } from "./character-menu"
+import { ThreadGroups } from "./thread-groups"
+
+type Place = "projects" | "activity" | "archived" | "hidden"
+
+function PlaceLink({
+  place,
+  name,
+  icon: Icon,
+  badge,
+}: {
+  place: Place
+  name: string
+  icon: LucideIcon
+  badge?: ReactNode
+}) {
+  const character = useCharacter()
+  const matches = useMatchRoute()
+  const { setOpenMobile } = useSidebar()
+  const to = `/c/$character/${place}` as const
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton
+        isActive={matches({ to, fuzzy: true }) !== false}
+        render={<Link to={to} params={{ character }} onClick={() => setOpenMobile(false)} />}
+      >
+        <Icon className="text-muted-foreground" />
+        {name}
+      </SidebarMenuButton>
+      {badge ? <SidebarMenuBadge className="font-normal text-muted-foreground">{badge}</SidebarMenuBadge> : null}
+    </SidebarMenuItem>
+  )
+}
+
+function PutAway() {
+  const threads = useLive((live) => live.threads)
+  const hidden = hiddenOf(threads).length
+  const archived = archivedOf(threads).length
+  if (hidden + archived === 0) return null
+  return (
+    <SidebarGroup className="py-1">
+      <SidebarMenu>
+        {hidden > 0 ? <PlaceLink place="hidden" name="Hidden" icon={EyeOffIcon} badge={hidden} /> : null}
+        {archived > 0 ? <PlaceLink place="archived" name="Archived" icon={ArchiveIcon} badge={archived} /> : null}
+      </SidebarMenu>
+    </SidebarGroup>
+  )
+}
+
+function Places() {
+  const waking = useLive((live) =>
+    live.running.some((work) => work.kind === "wake" && work.character === live.character),
+  )
+  return (
+    <>
+      <PlaceLink place="projects" name="Projects" icon={FolderIcon} />
+      <PlaceLink
+        place="activity"
+        name="Activity"
+        icon={ActivityIcon}
+        badge={waking ? <Mark is="working" /> : undefined}
+      />
+    </>
+  )
+}
+
+function TopButtons() {
+  const character = useCharacter()
+  const { setOpenMobile } = useSidebar()
+  return (
+    <div className="flex items-center text-muted-foreground">
+      <IconButton label="Search" shortcut="palette" onClick={() => openMenu("search")}>
+        <SearchIcon />
+      </IconButton>
+      <IconButton
+        label="New thread"
+        shortcut="new-thread"
+        nativeButton={false}
+        render={<Link to="/c/$character/new" params={{ character }} onClick={() => setOpenMobile(false)} />}
+      >
+        <SquarePenIcon />
+      </IconButton>
+    </div>
+  )
+}
+
+export function ThreadSidebar() {
+  const chosen = useCharacter() !== ""
+  return (
+    <>
+      <SidebarHeader className="h-12 flex-row items-center justify-between gap-1 px-2">
+        {chosen ? (
+          <>
+            <CharacterMenu />
+            <TopButtons />
+          </>
+        ) : null}
+      </SidebarHeader>
+      <SidebarContent className="gap-0">
+        {chosen ? (
+          <>
+            <ThreadGroups />
+            <PutAway />
+          </>
+        ) : null}
+      </SidebarContent>
+      <SidebarFooter>
+        <SidebarMenu>
+          {chosen ? <Places /> : null}
+          <SidebarMenuItem>
+            <SidebarMenuButton render={<Link to="/settings/$page" params={{ page: "characters" }} />}>
+              <SettingsIcon className="text-muted-foreground" />
+              Settings
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarFooter>
+    </>
+  )
+}

@@ -1,0 +1,202 @@
+{
+  "$schema": "../../node_modules/oxlint/configuration_schema.json",
+  "extends": ["../../.oxlintrc.json"],
+  "plugins": ["typescript", "unicorn", "oxc", "import", "promise", "react", "jsx-a11y"],
+  "jsPlugins": ["eslint-plugin-better-tailwindcss", "eslint-plugin-boundaries"],
+  "env": {
+    "browser": true,
+    "es2024": true
+  },
+  "settings": {
+    "better-tailwindcss": {
+      "entryPoint": "src/ui/index.css"
+    },
+    "import/resolver": {
+      "typescript": {
+        "project": "src/ui/tsconfig.json"
+      }
+    },
+    "boundaries/include": ["src/ui/**/*"],
+    "boundaries/elements": [
+      {
+        "type": "app",
+        "pattern": "src/ui/app"
+      },
+      {
+        "type": "feature",
+        "pattern": "src/ui/(activity|chat|projects|search|settings|sidebar)",
+        "capture": ["name"]
+      },
+      {
+        "type": "threads",
+        "pattern": "src/ui/threads"
+      },
+      {
+        "type": "shared",
+        "pattern": "src/ui/(components|hooks|lib)"
+      },
+      {
+        "type": "data",
+        "pattern": "src/ui/data"
+      }
+    ]
+  },
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+    "better-tailwindcss/no-unknown-classes": [
+      "error",
+      {
+        "ignore": ["typeset", "typeset-message", "typeset-aside", "typeset-scroll"]
+      }
+    ],
+    "better-tailwindcss/no-conflicting-classes": "error",
+    "better-tailwindcss/no-restricted-classes": [
+      "error",
+      {
+        "restrict": [
+          {
+            "pattern": "^(?!.*content-\\[).*\\[.*\\].*$",
+            "message": "One-off value. Use a size or colour from the scale."
+          }
+        ]
+      }
+    ],
+    "boundaries/dependencies": [
+      "error",
+      {
+        "default": "disallow",
+        "policies": [
+          {
+            "from": {
+              "element": {
+                "type": "app"
+              }
+            },
+            "allow": {
+              "to": {
+                "element": {
+                  "types": ["app", "feature", "threads", "shared", "data"]
+                }
+              }
+            }
+          },
+          {
+            "from": {
+              "element": {
+                "type": "feature"
+              }
+            },
+            "allow": {
+              "to": {
+                "element": {
+                  "types": ["threads", "shared", "data"]
+                }
+              }
+            }
+          },
+          {
+            "from": {
+              "element": {
+                "type": "feature"
+              }
+            },
+            "allow": {
+              "to": {
+                "element": {
+                  "type": "feature",
+                  "captured": {
+                    "name": "{{ from.element.captured.name }}"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "from": {
+              "element": {
+                "type": "threads"
+              }
+            },
+            "allow": {
+              "to": {
+                "element": {
+                  "types": ["threads", "shared", "data"]
+                }
+              }
+            }
+          },
+          {
+            "from": {
+              "element": {
+                "type": "shared"
+              }
+            },
+            "allow": {
+              "to": {
+                "element": {
+                  "types": ["shared", "data"]
+                }
+              }
+            }
+          },
+          {
+            "from": {
+              "element": {
+                "type": "data"
+              }
+            },
+            "allow": {
+              "to": {
+                "element": {
+                  "type": "data"
+                }
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "jsx-a11y/no-autofocus": "off",
+    "jsx-a11y/prefer-tag-over-role": "off",
+    "jsx-a11y/no-noninteractive-tabindex": [
+      "error",
+      {
+        "tags": [],
+        "roles": ["tabpanel", "region"]
+      }
+    ],
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "regex": "^(\\.\\./)+(browser|engine|operations|protocol|swp|util|web)/",
+            "message": "Only src/ui/data may use the rest of Shore. Re-export what you need from there."
+          }
+        ]
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["**/components/ui/**", "**/hooks/use-highlighted-code.ts", "**/lib/highlighter.tsx"],
+      "rules": {
+        "better-tailwindcss/no-restricted-classes": "off",
+        "better-tailwindcss/no-unknown-classes": "off",
+        "jsx-a11y/no-noninteractive-element-interactions": "off",
+        "jsx-a11y/click-events-have-key-events": "off",
+        "jsx-a11y/no-noninteractive-tabindex": "off",
+        "jsx-a11y/label-has-associated-control": "off",
+        "eslint/no-shadow": "off",
+        "eslint/eqeqeq": "off"
+      }
+    },
+    {
+      "files": ["**/data/**"],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
+    }
+  ]
+}

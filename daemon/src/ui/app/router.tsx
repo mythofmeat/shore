@@ -1,0 +1,90 @@
+import { createRootRoute, createRoute, createRouter, Outlet, redirect, useParams } from "@tanstack/react-router"
+import { ActivityPage } from "@/activity/activity-page"
+import { NewThreadPage } from "@/chat/new-thread-page"
+import { ThreadPage } from "@/chat/thread-page"
+import { Loading } from "@/components/loading"
+import { base, history } from "@/data/addresses"
+import { useCharacter } from "@/data/live"
+import { pageNamed } from "@/data/settings-pages"
+import { ProjectPage } from "@/projects/project-page"
+import { ProjectsPage } from "@/projects/projects-page"
+import { SettingsPage } from "@/settings/settings-page"
+import { ArchivedPage, HiddenPage } from "@/threads/put-away"
+import { Shell } from "./shell"
+import { Welcome } from "./welcome"
+
+const text = (value: unknown) => (typeof value === "string" ? value : undefined)
+
+const withProject = (search: Record<string, unknown>): { project?: string } => {
+  const project = text(search["project"])
+  return project === undefined ? {} : { project }
+}
+
+function CharacterPages() {
+  const { character } = useParams({ from: "/c/$character" })
+  return useCharacter() === character ? <Outlet /> : <Loading />
+}
+
+const root = createRootRoute({ component: Shell })
+
+const home = createRoute({ getParentRoute: () => root, path: "/", component: Welcome })
+
+const character = createRoute({ getParentRoute: () => root, path: "/c/$character", component: CharacterPages })
+
+const start = createRoute({ getParentRoute: () => character, path: "/", component: Loading })
+
+const thread = createRoute({ getParentRoute: () => character, path: "/t/$thread", component: ThreadPage })
+
+const newThread = createRoute({
+  getParentRoute: () => character,
+  path: "/new",
+  validateSearch: withProject,
+  component: NewThreadPage,
+})
+
+const projects = createRoute({ getParentRoute: () => character, path: "/projects", component: ProjectsPage })
+
+const project = createRoute({ getParentRoute: () => character, path: "/projects/$project", component: ProjectPage })
+
+const activity = createRoute({
+  getParentRoute: () => character,
+  path: "/activity",
+  validateSearch: withProject,
+  component: ActivityPage,
+})
+
+const archived = createRoute({ getParentRoute: () => character, path: "/archived", component: ArchivedPage })
+
+const hidden = createRoute({ getParentRoute: () => character, path: "/hidden", component: HiddenPage })
+
+const settings = createRoute({
+  getParentRoute: () => root,
+  path: "/settings",
+  beforeLoad: () => {
+    throw redirect({ to: "/settings/$page", params: { page: "characters" } })
+  },
+})
+
+const settingsPage = createRoute({
+  getParentRoute: () => root,
+  path: "/settings/$page",
+  params: { parse: ({ page }) => ({ page: pageNamed(page) }), stringify: ({ page }) => ({ page }) },
+  component: SettingsPage,
+})
+
+export const router = createRouter({
+  basepath: base,
+  history,
+  routeTree: root.addChildren([
+    home,
+    character.addChildren([start, thread, newThread, projects, project, activity, archived, hidden]),
+    settings,
+    settingsPage,
+  ]),
+})
+
+declare module "@tanstack/react-router" {
+  interface Register {
+    router: typeof router
+  }
+}

@@ -22,6 +22,7 @@ describe("the appearance page", () => {
       ["Text size", undefined],
       ["Thread display", undefined],
       ["Notifications", undefined],
+      ["Version", undefined],
     ]);
     const themes = [...view.host.querySelectorAll("[aria-label=Theme] [role=radio]")];
     expect(themes.map((item) => [item.textContent?.startsWith(item.querySelector(".theme-name")?.textContent ?? "x"), item.getAttribute("aria-checked"), item.className, item.querySelector(".theme-swatch")?.getAttribute("data-theme")])).toEqual([
@@ -69,6 +70,17 @@ describe("the appearance page", () => {
     Object.defineProperty(state.display, "storage", { configurable: true, value: { getItem: () => null, setItem: () => { throw new Error("quota"); } } });
     await click(view.host.querySelector("[aria-label='Inline images']"));
     expect(view.host.querySelector("[role=alert]")?.textContent).toBe("Display preferences are not saved. Keep this tab open and retry saving.");
+    await view.unmount();
+    localStorage.clear();
+  });
+
+  test("opens v4 at its own appearance page and remembers the choice in this browser", async () => {
+    const { AppearancePage } = await import("../../src/browser/settings/Appearance.tsx");
+    const assign = spyOn(location, "assign").mockImplementation(() => {});
+    app.restores.push(() => { assign.mockRestore(); });
+    const view = await mount(<AppearancePage state={app.state().workspace.getSnapshot()} />);
+    await click(button(view.host, "Open v4"));
+    expect([assign.mock.calls, localStorage.getItem("shore.interface")]).toEqual([[["/v4/settings/appearance"]], "v4"]);
     await view.unmount();
     localStorage.clear();
   });

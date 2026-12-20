@@ -4,6 +4,8 @@ import type { NotifyPermission } from "../notifications.ts";
 import type { PushStatus } from "../web_push.ts";
 import { FONT_SIZES } from "../font_size.ts";
 import { THEMES } from "../theme.ts";
+import { addressInV4, INTERFACE_KEY } from "../interface_version.ts";
+import { writeStored } from "../stored.ts";
 import { Switch } from "../ui/controls.tsx";
 import { browserPush, display, fontSizes, notifier, perform, STREAM_KEY, themes, useDisplay, useFontSize, useNotifications, usePush, useTheme } from "../app/state.ts";
 import { isDesktopApp } from "../platform.ts";
@@ -31,6 +33,11 @@ const PUSH_NOTES: Partial<Record<PushStatus, string>> = {
   blocked: "Notifications are blocked in browser settings.",
 };
 const NOTIFY_UNDECIDED = "Notification permission has not been granted yet. Toggle off and on again to prompt for permission.";
+
+function openV4(): void {
+  writeStored(INTERFACE_KEY, "v4");
+  location.assign(addressInV4({ pathname: location.pathname, hash: "#settings/appearance" }));
+}
 
 export function AppearancePage(_: { state: ChromeSnapshot }) {
   const theme = useTheme();
@@ -79,6 +86,13 @@ export function AppearancePage(_: { state: ChromeSnapshot }) {
         {desktop ? null : <SettingRow label="Push to this browser" description={push.status in PUSH_NOTES ? `${PUSH_DESCRIPTION} ${PUSH_NOTES[push.status] ?? ""}` : PUSH_DESCRIPTION}>
           <Switch label="Push to this browser" checked={push.status === "on"} disabled={push.busy || push.status === "unavailable"} change={(checked) => { perform(async () => { if (checked) await browserPush.enable(); else await browserPush.disable(); }); }} />
         </SettingRow>}
+      </div>
+    </SettingsSection>
+    <SettingsSection title="Version">
+      <div className="rows">
+        <SettingRow label="Try v4" description="The new interface, still being built. Both versions show the same threads, and v4's Appearance page brings you back here.">
+          <button type="button" className="button" onClick={openV4}>Open v4</button>
+        </SettingRow>
       </div>
     </SettingsSection>
   </>;

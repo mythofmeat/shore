@@ -1,0 +1,142 @@
+[data-font-size="small"] {
+  font-size: 90%;
+}
+
+[data-font-size="large"] {
+  font-size: 110%;
+}
+
+[data-font-size="larger"] {
+  font-size: 125%;
+}
+
+:root {
+  --radius: 0.5rem;
+  --reading-font: "Newsreader Variable", Georgia, serif;
+  --reading-size: 1.125rem;
+  --reading-leading: 1.6;
+}
+
+[data-message-font="sans"] {
+  --reading-font: var(--font-sans);
+  --reading-size: 1rem;
+  --reading-leading: 1.65;
+}
+
+[data-theme="default"] {
+  color-scheme: dark;
+  --background: oklch(0.225 0.006 220);
+  --foreground: oklch(0.91 0.005 100);
+  --sidebar: oklch(0.196 0.006 220);
+  --sidebar-foreground: oklch(0.8 0.006 200);
+  --sidebar-accent: oklch(0.262 0.008 220);
+  --sidebar-accent-foreground: oklch(0.95 0.004 100);
+  --muted: oklch(0.278 0.008 220);
+  --muted-foreground: oklch(0.69 0.011 215);
+  --popover: oklch(0.262 0.008 220);
+  --popover-foreground: var(--foreground);
+  --border: oklch(1 0 0 / 9%);
+  --input: oklch(1 0 0 / 14%);
+  --ring: oklch(0.7 0.02 220);
+  --primary: oklch(0.91 0.005 100);
+  --primary-foreground: oklch(0.22 0.006 220);
+  --destructive: oklch(0.72 0.14 28);
+  --signal: #f08a3c;
+  --tone-ground: 0.4;
+  --tone-ink: 0.92;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --background: oklch(0.99 0.002 220);
+  --foreground: oklch(0.27 0.012 230);
+  --sidebar: oklch(0.965 0.004 220);
+  --sidebar-foreground: oklch(0.37 0.012 230);
+  --sidebar-accent: oklch(0.925 0.006 220);
+  --sidebar-accent-foreground: oklch(0.23 0.012 230);
+  --muted: oklch(0.95 0.005 220);
+  --muted-foreground: oklch(0.5 0.014 230);
+  --popover: oklch(1 0 0);
+  --popover-foreground: var(--foreground);
+  --border: oklch(0.27 0.012 230 / 11%);
+  --input: oklch(0.27 0.012 230 / 18%);
+  --ring: oklch(0.6 0.02 230);
+  --primary: oklch(0.27 0.012 230);
+  --primary-foreground: oklch(0.99 0.002 220);
+  --destructive: oklch(0.54 0.18 28);
+  --signal: oklch(0.67 0.18 50);
+  --tone-ground: 0.87;
+  --tone-ink: 0.34;
+}
+
+[data-theme="fog"] {
+  color-scheme: dark;
+  --background: #141716;
+  --foreground: #dde1dd;
+  --sidebar: #101312;
+  --sidebar-foreground: #b9c0bb;
+  --sidebar-accent: #1f2422;
+  --sidebar-accent-foreground: #e6e9e6;
+  --muted: #202524;
+  --muted-foreground: #939b96;
+  --popover: #1c201f;
+  --popover-foreground: var(--foreground);
+  --border: rgb(200 212 206 / 10%);
+  --input: rgb(200 212 206 / 15%);
+  --ring: #7f8b85;
+  --primary: #d6dad6;
+  --primary-foreground: #141716;
+  --destructive: #e38c7c;
+  --signal: #e58a3c;
+  --tone-ground: 0.36;
+  --tone-ink: 0.9;
+}
+
+[data-theme] {
+  --card: var(--background);
+  --card-foreground: var(--foreground);
+  --secondary: var(--muted);
+  --secondary-foreground: var(--foreground);
+  --accent: color-mix(in oklab, var(--popover), var(--foreground) 9%);
+  --accent-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+}
+
+@layer components {
+  .base-ui-disable-scrollbar {
+    scrollbar-width: none;
+  }
+
+  [data-theme="fog"] [data-slot="sidebar-inset"] {
+    background-image:
+      radial-gradient(ellipse 70% 40% at 30% 100%, rgb(170 184 178 / 0.1), transparent 70%),
+      radial-gradient(ellipse 60% 35% at 85% 95%, rgb(170 184 178 / 0.07), transparent 70%);
+  }
+
+  .typeset-message {
+    --typeset-font-body: var(--reading-font);
+    --typeset-font-heading: var(--reading-font);
+    --typeset-size: var(--reading-size);
+    --typeset-leading: var(--reading-leading);
+    --typeset-flow: 0.8em;
+    font-size: var(--typeset-size);
+  }
+  .typeset-aside {
+    --typeset-font-body: var(--font-sans);
+    --typeset-font-heading: var(--font-sans);
+    --typeset-size: 0.875rem;
+    --typeset-leading: 1.6;
+  }
+
+  .typeset-message > * + * [data-slot="code-block"],
+  .typeset-message > * + * .typeset-scroll {
+    margin-block-start: calc(var(--typeset-flow) * 1.25);
+  }
+
+  .typeset-message [data-slot="code-block"] + * {
+    margin-block-start: calc(var(--typeset-flow) * 1.25);
+  }
+}
