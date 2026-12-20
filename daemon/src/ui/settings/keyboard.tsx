@@ -35,15 +35,22 @@ function Keys({ chords }: { chords: readonly string[] }) {
   )
 }
 
-const sayTaken = (keys: string, from: ShortcutId[]) => {
-  if (from.length > 0) toast.add({ title: `${keys} was taken from ${listed(from.map(shortcutName))}.` })
+function sayTaken(keys: readonly string[], from: ShortcutId[]) {
+  if (from.length === 0) return
+  const which = listed(keys.map(chordWords))
+  toast.add({ title: `${which} ${keys.length === 1 ? "was" : "were"} taken from ${listed(from.map(shortcutName))}.` })
+}
+
+function backToUsual(id: ShortcutId) {
+  const { keys, from } = resetKeys(id)
+  sayTaken(keys, from)
 }
 
 function Recorder({ id, stop }: { id: ShortcutId; stop: () => void }) {
   const [problem, setProblem] = useState<string>()
   const set = (chord?: string) => {
-    const from = bindKeys(id, chord === undefined ? [] : [chord])
-    if (chord !== undefined) sayTaken(chordWords(chord), from)
+    const keys = chord === undefined ? [] : [chord]
+    sayTaken(keys, bindKeys(id, keys))
     stop()
   }
   const record = (event: KeyboardEvent) => {
@@ -101,7 +108,7 @@ function Changeable({
         <IconButton
           label="Back to the usual keys"
           aria-label={`Back to the usual keys for ${name}`}
-          onClick={() => resetKeys(id)}
+          onClick={() => backToUsual(id)}
         >
           <RotateCcwIcon />
         </IconButton>

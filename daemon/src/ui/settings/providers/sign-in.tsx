@@ -1,16 +1,13 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { DialogForm } from "@/components/form-dialog"
+import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { toast } from "@/components/ui/toast"
-import { signsInItself, startSignIn } from "@/data/providers"
-import { run } from "@/data/shore"
+import { useAction } from "@/data/operations"
+import { cancelSignIn, finishSignIn, signsInItself, startSignIn } from "@/data/providers"
 import type { CredentialStatus, ProviderStatus, SignInStarted } from "@/data/types"
 import { time } from "@/lib/dates"
-
-type Place = Pick<SignInStarted, "provider" | "credential">
-
-const drop = ({ provider, credential }: Place) => run("cancel_sign_in", { provider, credential }).catch(() => undefined)
 
 export function SignIn({
   provider,
@@ -26,26 +23,45 @@ export function SignIn({
   const [name, setName] = useState("")
   const [code, setCode] = useState("")
   const [started, setStarted] = useState<SignInStarted>()
-  const waiting = useRef<Place>(undefined)
+  const [refused, setRefused] = useState(false)
+  const waiting = useRef<SignInStarted>(undefined)
+  const gone = useRef(false)
 
-  useEffect(
-    () => () => {
-      if (waiting.current !== undefined) void drop(waiting.current)
-    },
-    [],
-  )
+  useEffect(() => {
+    gone.current = false
+    return () => {
+      gone.current = true
+      if (waiting.current !== undefined) void cancelSignIn(waiting.current)
+    }
+  }, [])
 
   async function begin() {
     const next = await startSignIn(provider, credential, name.trim())
+    if (gone.current) {
+      await cancelSignIn(next)
+      return
+    }
     waiting.current = next
     setStarted(next)
+    setRefused(false)
+    setCode("")
     window.open(next.url, "_blank", "noopener,noreferrer")
   }
 
-  async function finish({ provider: at, credential: login }: SignInStarted) {
-    const { message } = await run("finish_sign_in", { provider: at, credential: login, code: code.trim() })
-    waiting.current = undefined
-    toast.add({ title: message })
+  const again = useAction(async (last: SignInStarted) => {
+    await cancelSignIn(last)
+    await begin()
+  })
+
+  async function finish(now: SignInStarted) {
+    try {
+      const { message } = await finishSignIn(now, code.trim())
+      waiting.current = undefined
+      toast.add({ title: message })
+    } catch (error) {
+      setRefused(true)
+      throw error
+    }
   }
 
   const title = credential === undefined || google ? "Sign in" : `Sign ${credential.name} in again`
@@ -78,7 +94,7 @@ export function SignIn({
   }
   return (
     <DialogForm
-      key="finish"
+      key={started.url}
       title={title}
       description={
         <>
@@ -107,6 +123,16 @@ export function SignIn({
         />
         <FieldDescription>It works until {time(started.expires_at)}.</FieldDescription>
       </Field>
+      {refused ? (
+        <Button
+          variant="outline"
+          className="self-start"
+          disabled={again.isPending}
+          onClick={() => again.mutate(started)}
+        >
+          Start over with a new code
+        </Button>
+      ) : null}
     </DialogForm>
   )
 }

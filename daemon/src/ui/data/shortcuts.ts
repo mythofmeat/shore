@@ -132,7 +132,7 @@ export function bindKeys(id: ShortcutId, keys: readonly string[]) {
   return from
 }
 
-export const resetKeys = (id: ShortcutId) => bindKeys(id, usual(id))
+export const resetKeys = (id: ShortcutId) => ({ keys: usual(id), from: bindKeys(id, usual(id)) })
 
 export const resetShortcuts = () => setPreference("shortcuts", "")
 

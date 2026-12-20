@@ -53,6 +53,15 @@ async function finished(archive: WebArchiveInfo): Promise<WebArchiveInfo> {
 
 const drop = ({ id }: WebArchiveInfo) => post(`/${id}/remove`, { signal: soon() }).catch(() => undefined)
 
+async function listedIfItFails<Result>({ id }: Pick<WebArchiveInfo, "id">, work: () => Promise<Result>) {
+  try {
+    return await work()
+  } catch (error) {
+    handled.delete(id)
+    throw error
+  }
+}
+
 async function outcome(started: WebArchiveInfo) {
   const archive = await finished(started)
   if (archive.phase === "failed") {
@@ -62,28 +71,30 @@ async function outcome(started: WebArchiveInfo) {
   return archive
 }
 
-export async function saveArchive(archive: WebArchiveInfo) {
-  const file = await (await post(`/${archive.id}/download`)).blob()
-  if (file.size !== archive.bytes) throw new Error("Only part of the file arrived. Try again.")
-  downloadFile(archive.filename, file)
-  await drop(archive)
-}
+export const saveArchive = (archive: WebArchiveInfo) =>
+  listedIfItFails(archive, async () => {
+    const file = await (await post(`/${archive.id}/download`)).blob()
+    if (file.size !== archive.bytes) throw new Error("Only part of the file arrived. Try again.")
+    downloadFile(archive.filename, file)
+    await drop(archive)
+  })
 
 export async function exportCharacter(character: string) {
-  const started = await post("/export", {
+  const response = await post("/export", {
     body: JSON.stringify({ character }),
     headers: { "content-type": "application/json" },
     signal: soon(),
   })
-  await saveArchive(await outcome(await archiveIn(started)))
+  const started = await archiveIn(response)
+  await saveArchive(await listedIfItFails(started, () => outcome(started)))
 }
 
 export async function importArchive({ id }: Pick<WebArchiveInfo, "id">) {
-  const archive = await outcome(await archiveIn(await post(`/${id}/import`, { signal: soon() })))
-  if (archive.phase === "uncertain") {
-    handled.delete(id)
+  const archive = await listedIfItFails({ id }, async () => {
+    const ended = await outcome(await archiveIn(await post(`/${id}/import`, { signal: soon() })))
+    if (ended.phase !== "uncertain") return ended
     throw new Error("It isn’t known whether that worked. Look for the character before you try again.")
-  }
+  })
   await workspace.refreshNavigation()
   await drop(archive)
   return archive.result?.name === "import_character" ? archive.result.data.character : archive.filename

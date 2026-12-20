@@ -53,6 +53,43 @@ test("who a character is can be changed, and what was typed is kept until it's s
   await check()
 })
 
+test("what's typed while a prompt is being saved isn't lost", async ({ page }) => {
+  const check = await watchPage(page)
+  const { promise: arrived, resolve: arrive } = Promise.withResolvers<void>()
+  const waiting: (() => void)[] = []
+  await page.routeWebSocket(/\/api\/swp$/, (socket) => {
+    const server = socket.connectToServer()
+    socket.onMessage((frame) => {
+      const { name, args } = JSON.parse(frame.toString()) as { name?: string; args?: { content?: string } }
+      if (name !== "character_prompt" || args?.content === undefined) {
+        server.send(frame)
+        return
+      }
+      waiting.push(() => server.send(frame))
+      arrive()
+    })
+  })
+  await signIn(page)
+  await createCharacter(page, "wren")
+  await characterPage(page, "wren")
+  const who = page.getByRole("textbox", { name: "Who wren is" })
+  const save = page.getByRole("button", { name: "Save", exact: true })
+  await who.fill("A patient gardener.")
+  await save.click()
+  await arrived
+  await who.pressSequentially(" She keeps bees.")
+  for (const go of waiting.splice(0)) go()
+  await expect(save).toBeEnabled()
+  await expect(who).toHaveValue("A patient gardener. She keeps bees.")
+  await save.click()
+  await expect.poll(() => waiting.length).toBe(1)
+  for (const go of waiting.splice(0)) go()
+  await expect(save).toHaveCount(0)
+  await page.reload()
+  await expect(who).toHaveValue("A patient gardener. She keeps bees.")
+  await check()
+})
+
 test("a character can be exported, deleted, and brought back from the file", async ({ page }) => {
   const check = await watchPage(page)
   await signIn(page)
@@ -148,9 +185,18 @@ test("an upload can be cancelled, and a file that isn't a character is turned do
   await expect(page.getByRole("button", { name: "Import", exact: true })).toBeVisible()
   await expect(page.locator("[data-slot=toast]")).toHaveCount(0)
   await page.unroute("**/api/archives")
+  const message = "Another export or import is running; try again after it finishes."
+  await page.route("**/api/archives/*/import", (route) => route.fulfill({ status: 409, json: { message } }))
+  await choosing.setInputFiles(file)
+  await expect(notice(page, message)).toBeVisible()
+  const left = page.getByRole("region", { name: "Not finished" }).getByRole("listitem")
+  await expect(left).toContainText("notes.tar")
+  await page.unroute("**/api/archives/*/import")
+  await page.reload()
+  await expect(left).toContainText("notes.tar")
   await choosing.setInputFiles(file)
   await expect(page.locator("[data-slot=toast]")).toBeVisible()
-  await expect(page.getByRole("button", { name: "Import", exact: true })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Import", exact: true, expanded: false })).toBeVisible()
   await check()
 })
 

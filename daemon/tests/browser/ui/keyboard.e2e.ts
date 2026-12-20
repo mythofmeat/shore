@@ -9,6 +9,7 @@ import {
   goTo,
   groupNames,
   menuFor,
+  notice,
   send,
   signIn,
   threadIn,
@@ -202,5 +203,13 @@ test("a shortcut can be changed, and the old keys stop working", async ({ page }
   await expect(keys, "they're kept").toHaveAccessibleName(/Alt.*Y$/)
   await page.keyboard.press("Alt+y")
   await expect(title(page)).toHaveText("New thread")
+
+  await page.keyboard.press("F1")
+  await page.getByRole("button", { name: "Change the keys for Settings:" }).click()
+  await page.keyboard.press("Control+k")
+  await expect(notice(page, /K was taken from Search\.$/)).toBeVisible()
+  await page.getByRole("button", { name: "Back to the usual keys for Search", exact: true }).click()
+  await expect(notice(page, /K was taken from Settings\.$/)).toBeVisible()
+  await expect(page.getByRole("button", { name: "Change the keys for Settings:" })).toHaveAccessibleName(/None$/)
   await check()
 })

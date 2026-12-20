@@ -42,6 +42,16 @@ test("a model is set up for one character or for everyone, and each says what th
   await rounds.fill("")
   await rounds.press("Enter")
   await expect(rounds).toHaveAttribute("placeholder", "Default (6)")
+
+  const longest = settings.getByLabel("Longest reply")
+  await longest.fill("4096")
+  await longest.press("Enter")
+  await expect(save).toHaveCount(0)
+  await page.reload()
+  await longest.focus()
+  await longest.press("Escape")
+  await expect(longest, "Esc with nothing typed changes nothing").toHaveValue("4096")
+  await expect(save).toHaveCount(0)
   await check()
 })
 

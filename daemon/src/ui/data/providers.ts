@@ -1,7 +1,7 @@
 import { useModels } from "./models"
 import { useOperation } from "./operations"
 import { run } from "./shore"
-import type { CredentialStatus, CredentialTested, ProviderStatus } from "./types"
+import type { CredentialStatus, CredentialTested, ProviderStatus, SignInStarted } from "./types"
 import { listed, many, messageOf } from "./words"
 
 export const CUSTOM = "custom"
@@ -161,7 +161,7 @@ async function withoutCommandHint<Result>(saving: Promise<Result>) {
   try {
     return await saving
   } catch (error) {
-    throw new Error(messageOf(error).replace(/ Pass --no-check .*$/u, ""), { cause: error })
+    throw new Error(messageOf(error).replace(/ (Pass --no-check|Run `shore) .*$/u, ""), { cause: error })
   }
 }
 
@@ -187,6 +187,14 @@ export const startSignIn = (provider: ProviderStatus, credential: CredentialStat
         ? { add: true, ...(name === "" ? {} : { credential: name }) }
         : { credential: credential.name }),
   })
+
+type SignIn = Pick<SignInStarted, "provider" | "credential">
+
+export const finishSignIn = ({ provider, credential }: SignIn, code: string) =>
+  withoutCommandHint(run("finish_sign_in", { provider, credential, code }))
+
+export const cancelSignIn = ({ provider, credential }: SignIn) =>
+  run("cancel_sign_in", { provider, credential }).catch(() => undefined)
 
 export const updateProvider = (provider: ProviderStatus, changes: Omit<Parameters<typeof change>[0], "provider">) =>
   change({ provider: provider.name, ...changes })

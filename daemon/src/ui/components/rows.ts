@@ -6,6 +6,7 @@ const ITEM = "[data-slot=row], [data-sidebar=menu-item]"
 const HEADING = "[data-row][aria-expanded]"
 const LIST = "[data-rows]"
 const TYPED_INTO = "textarea, select, input:not([type=checkbox], [type=radio])"
+const FILTER = "input[type=search]"
 
 const rowsIn = (list: Element) => [...list.querySelectorAll<HTMLElement>(ROW)].filter((row) => row.checkVisibility())
 
@@ -62,7 +63,7 @@ function moveByRow(event: KeyboardEvent<HTMLElement>) {
   const { target, currentTarget, key } = event
   if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
   if (!(target instanceof HTMLElement) || !currentTarget.contains(target)) return
-  if (target.matches(TYPED_INTO) && key !== "ArrowDown") return
+  if (target.matches(TYPED_INTO) && !(key === "ArrowDown" && target.matches(FILTER))) return
   if ((key === "ArrowLeft" || key === "ArrowRight") && fold(target, key === "ArrowRight")) {
     event.preventDefault()
     return

@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { useSearch } from "@tanstack/react-router"
+import { useNavigate, useSearch } from "@tanstack/react-router"
 import { RefreshCwIcon } from "lucide-react"
 import { Fact, Facts } from "@/components/facts"
 import { Few } from "@/components/few"
@@ -17,6 +17,7 @@ import {
   useConfigCheck,
   useConfigPreview,
   useConfiguration,
+  useOwnConfiguration,
   type ConfigGroup,
 } from "@/data/configuration"
 import { useReady } from "@/data/live"
@@ -109,10 +110,22 @@ export function ConfigurationPage() {
   const ready = useReady()
   const { groups, error } = useConfiguration()
   const check = useConfigCheck()
+  const note = useOwnConfiguration()
+  const navigate = useNavigate()
   const [query, setQuery] = useState(find)
+  const [picked, setPicked] = useState(find)
+  if (picked !== find) {
+    setPicked(find)
+    if (find !== "") setQuery(find)
+  }
+  const filter = (text: string) => {
+    setQuery(text)
+    if (find !== "") void navigate({ to: ".", search: {}, replace: true })
+  }
   return (
     <Page
       title="Configuration"
+      note={note}
       actions={
         <Button variant="outline" size="sm" disabled={!ready} onClick={() => reloading.openWithPayload({})}>
           <RefreshCwIcon />
@@ -124,7 +137,7 @@ export function ConfigurationPage() {
       {groups === undefined && !error ? <Loading /> : null}
       {groups === undefined ? null : (
         <>
-          <Filter label="Filter settings" value={query} change={setQuery} />
+          <Filter label="Filter settings" value={query} change={filter} />
           {query.trim() === "" ? (
             <>
               <Warnings warnings={check?.warnings ?? []} />

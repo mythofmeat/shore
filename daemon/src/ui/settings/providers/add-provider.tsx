@@ -16,8 +16,8 @@ export function AddProvider({ close }: { close: () => void }) {
   const id = useId()
   const navigate = useNavigate()
   const listing = usePresets()
-  const presets = (listing?.presets ?? []).filter(({ configured }) => !configured)
   const [chosen, setChosen] = useState<string>()
+  const presets = (listing?.presets ?? []).filter(({ name: each, configured }) => !configured || each === chosen)
   const [name, setName] = useState("")
   const [sdk, setSdk] = useState(SPEAKS_OPENAI)
   const [address, setAddress] = useState("")
@@ -33,6 +33,7 @@ export function AddProvider({ close }: { close: () => void }) {
   const missingAddress = preset === undefined && sdk === SPEAKS_OPENAI && address.trim() === ""
 
   async function submit() {
+    setChosen(choice)
     if (added === undefined) {
       await run("add_provider", {
         name: provider,

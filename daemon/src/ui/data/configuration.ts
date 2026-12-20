@@ -1,4 +1,5 @@
 import { configAt } from "../../browser/settings_forms.ts"
+import { useCharacter } from "./live"
 import { shortModel } from "./models"
 import { useOperation } from "./operations"
 import { providerName } from "./providers"
@@ -182,6 +183,14 @@ export function useConfiguration() {
     groups: configGroups(schema.data.schema, schema.data.sources, view.data.config, view.data.defaults),
     error,
   }
+}
+
+export function useOwnConfiguration() {
+  const name = useCharacter()
+  const { data } = useOperation("character_info", { name }, { enabled: name !== "", saysItself: true })
+  return data?.name === name && data.has_config_override
+    ? `${name} has their own configuration file. What it says is shown here, and changing that here changes it there.`
+    : undefined
 }
 
 export function useConfigKeys(enabled: boolean) {

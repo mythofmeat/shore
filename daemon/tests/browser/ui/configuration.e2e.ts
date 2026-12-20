@@ -1,12 +1,23 @@
 import { expect, test } from "../fixtures.ts"
-import { box, createCharacter, notice, openSettings, signIn, stopButton, title, watchPage } from "./helpers.ts"
+import {
+  answerInstead,
+  box,
+  createCharacter,
+  notice,
+  openSettings,
+  search,
+  signIn,
+  stopButton,
+  title,
+  watchPage,
+} from "./helpers.ts"
 
 test("a setting is found, changed, kept, and Esc takes back what was typed", async ({ page }) => {
   const check = await watchPage(page)
   await signIn(page)
   await openSettings(page, "Configuration")
-  const search = page.getByRole("searchbox", { name: "Filter settings" })
-  await search.fill("chat.max_retries")
+  const filter = page.getByRole("searchbox", { name: "Filter settings" })
+  await filter.fill("chat.max_retries")
   const retries = page.getByRole("main").getByRole("textbox").last()
   const before = await retries.inputValue()
   await retries.fill("7")
@@ -19,8 +30,44 @@ test("a setting is found, changed, kept, and Esc takes back what was typed", asy
   await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0)
   await page.reload()
   await expect(title(page)).toHaveText("Configuration")
-  await search.fill("chat.max_retries")
+  await filter.fill("chat.max_retries")
   await expect(retries).toHaveValue("7")
+  await check()
+})
+
+test("a setting picked in search is shown, also when the page is open already", async ({ page }) => {
+  const check = await watchPage(page)
+  await answerInstead(page, {
+    character_info: ({ name }) => ({
+      name,
+      active: true,
+      config_dir: "/config/wren",
+      workspace_dir: "/workspace/wren",
+      prompt_files: [],
+      has_config_override: true,
+      pending_deferred_edits: [],
+      data_dir: "/data/wren",
+      has_data: true,
+    }),
+  })
+  await signIn(page)
+  await createCharacter(page, "wren")
+  const pick = async (key: string) => {
+    await search(page, key)
+    await page.getByRole("option", { name: key }).first().click()
+  }
+  const filter = page.getByRole("searchbox", { name: "Filter settings" })
+  await pick("chat.max_retries")
+  await expect(filter).toHaveValue("chat.max_retries")
+  await expect(page.getByText("wren has their own configuration file.", { exact: false })).toBeVisible()
+  await pick("images.read.quality")
+  await expect(filter).toHaveValue("images.read.quality")
+  await filter.press("End")
+  await filter.pressSequentially("x")
+  await expect(filter).toHaveValue("images.read.qualityx")
+  await expect(page).not.toHaveURL(/find/)
+  await pick("images.read.quality")
+  await expect(filter).toHaveValue("images.read.quality")
   await check()
 })
 

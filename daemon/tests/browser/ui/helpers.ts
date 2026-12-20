@@ -183,3 +183,36 @@ export const settled = (page: Page) =>
     setTimeout(resolve, 1000)
     await Promise.race([Promise.allSettled(running.map((animation) => animation.finished)), enough])
   })
+
+type Answer = (args: Record<string, unknown>) => unknown
+
+export async function answerInstead(page: Page, answers: Record<string, Answer>) {
+  const asked: [operation: string, args: Record<string, unknown>][] = []
+  await page.routeWebSocket(/\/api\/swp$/, (socket) => {
+    const server = socket.connectToServer()
+    const finish = (rid: unknown, how: object) => socket.send(JSON.stringify({ type: "request_finished", rid, ...how }))
+    socket.onMessage((frame) => {
+      const { type, rid, name, args } = JSON.parse(frame.toString()) as Record<string, unknown>
+      const answer = type === "command" ? answers[String(name)] : undefined
+      if (answer === undefined) {
+        server.send(frame)
+        return
+      }
+      const given = args as Record<string, unknown>
+      asked.push([String(name), given])
+      try {
+        const data = answer(given)
+        if (data === undefined) {
+          server.send(frame)
+          return
+        }
+        socket.send(JSON.stringify({ type: "command_output", rid, name, data }))
+        finish(rid, { outcome: "completed" })
+      } catch (error) {
+        finish(rid, { outcome: "failed", error: { code: "provider_error", message: (error as Error).message } })
+      }
+    })
+    server.onMessage((frame) => socket.send(frame))
+  })
+  return asked
+}

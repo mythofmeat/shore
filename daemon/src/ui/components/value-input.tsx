@@ -122,7 +122,7 @@ export function ValueInput({
         openOnInputClick
         value={text}
         onValueChange={(next, { reason }) => {
-          setTyped(next)
+          setTyped(reason === "escape-key" ? undefined : next)
           if (reason === "item-press" && next !== value) saving.mutate(next)
         }}
       >

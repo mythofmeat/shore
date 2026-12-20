@@ -1,5 +1,16 @@
 import { expect, test } from "../fixtures.ts"
-import { choose, dialog, menuFor, notice, openSettings, row, signIn, title, watchPage } from "./helpers.ts"
+import {
+  answerInstead,
+  choose,
+  dialog,
+  menuFor,
+  notice,
+  openSettings,
+  row,
+  signIn,
+  title,
+  watchPage,
+} from "./helpers.ts"
 
 test("a key is checked before it's kept and never shown again, and can be tried, made the only one, and removed", async ({
   page,
@@ -146,5 +157,141 @@ test("a provider can be added, turned off and removed", async ({ page }) => {
   await dialog(page, "Remove attic?").getByRole("button", { name: "Remove", exact: true }).click()
   await expect(title(page)).toHaveText("Providers")
   await expect(row(page, "attic")).toHaveCount(0)
+  await check()
+})
+
+const provider = (name: string, more: object) => ({
+  name,
+  enabled: true,
+  sdk: "anthropic",
+  base_url: null,
+  discovery_enabled: true,
+  keys: [],
+  ignore_models: [],
+  subscription: false,
+  no_auth: false,
+  selection: "order",
+  pinned: null,
+  credentials: [],
+  cache: { present: false, models: 0, visible: 0, hidden: 0, fetched_at: null },
+  ...more,
+})
+
+test("a provider whose first key is refused can be given another without starting over", async ({ page }) => {
+  const check = await watchPage(page)
+  let added = false
+  const preset = (name: string, configured: boolean) => ({
+    name,
+    sdk: name,
+    base_url: null,
+    credential_kind: "api_key",
+    api_key_env: null,
+    discover: true,
+    configured,
+  })
+  const asked = await answerInstead(page, {
+    provider_presets: () => ({
+      presets: [preset("deepseek", added), preset("xai", false)],
+      sdks: ["openai"],
+    }),
+    add_provider: () => {
+      added = true
+      return { provider: provider("deepseek", {}), message: "added", file: "config.toml" }
+    },
+    add_credential: ({ secret }) => {
+      if (secret === "wrong") throw new Error("The key was refused. Pass --no-check to save it anyway.")
+      return { provider: provider("deepseek", {}), message: "added", file: "config.toml" }
+    },
+  })
+  await signIn(page)
+  await openSettings(page, "Providers")
+  await page.getByRole("button", { name: "Add a provider" }).click()
+  const adding = dialog(page, "Add a provider")
+  await expect(adding.getByLabel("Provider")).toContainText("DeepSeek")
+  const key = adding.getByRole("textbox", { name: /^Key/ })
+  await key.fill("wrong")
+  await adding.getByRole("button", { name: "Add", exact: true }).click()
+  await expect(adding.getByRole("alert")).toHaveText("DeepSeek is added, but not its key. The key was refused.")
+  await expect(adding.getByLabel("Provider")).toContainText("DeepSeek")
+  await key.fill("right")
+  await adding.getByRole("button", { name: "Save the key" }).click()
+  await expect(adding).toHaveCount(0)
+  expect(asked.filter(([name]) => name !== "provider_presets")).toEqual([
+    ["add_provider", { name: "deepseek" }],
+    ["add_credential", { provider: "deepseek", secret: "wrong" }],
+    ["add_credential", { provider: "deepseek", secret: "right" }],
+  ])
+  await check()
+})
+
+test("a sign-in whose code is refused can be started over, and one that's left is dropped", async ({ page }) => {
+  const check = await watchPage(page)
+  let turn = 0
+  const asked = await answerInstead(page, {
+    list_providers: () => ({ providers: [provider("plan", { credential_kind: "login", selection: "room" })] }),
+    start_sign_in: () => ({
+      provider: "plan",
+      credential: `login-${(turn += 1)}`,
+      url: `${new URL(page.url()).origin}/v4/nowhere?turn=${turn}`,
+      expires_at: "2026-12-01T10:00:00Z",
+      message: "",
+    }),
+    finish_sign_in: ({ code }) => {
+      if (code !== "right") {
+        throw new Error("No pending sign-in; it may have timed out. Run `shore provider auth login` to start again.")
+      }
+      return { provider: provider("plan", {}), message: "Signed in", file: "config.toml" }
+    },
+    cancel_sign_in: ({ credential }) => ({ provider: "plan", credential, message: "" }),
+  })
+  await signIn(page)
+  await openSettings(page, "Providers")
+  await row(page, "plan").getByRole("link").click()
+  await page.getByRole("button", { name: "Add a login" }).click()
+  const signing = dialog(page, "Sign in")
+  const opens = async (press: () => Promise<void>) => {
+    const opened = page.context().waitForEvent("page")
+    await press()
+    const other = await opened
+    await other.close()
+    return other.url()
+  }
+  const first = await opens(() => signing.getByRole("button", { name: "Open the sign-in page" }).click())
+  const code = signing.getByLabel("Code")
+  await code.fill("wrong")
+  await signing.getByRole("button", { name: "Sign in", exact: true }).click()
+  await expect(signing.getByRole("alert")).toHaveText("No pending sign-in; it may have timed out.")
+  const second = await opens(() => signing.getByRole("button", { name: "Start over with a new code" }).click())
+  expect([first, second].map((address) => new URL(address).searchParams.get("turn"))).toEqual(["1", "2"])
+  await expect(code).toHaveValue("")
+  await expect(signing.getByRole("alert")).toHaveCount(0)
+  await code.fill("right")
+  await signing.getByRole("button", { name: "Sign in", exact: true }).click()
+  await expect(notice(page, "Signed in")).toBeVisible()
+  expect(
+    asked.filter(([name]) => name.endsWith("sign_in")).map(([name, { credential }]) => [name, credential]),
+  ).toEqual([
+    ["start_sign_in", undefined],
+    ["finish_sign_in", "login-1"],
+    ["cancel_sign_in", "login-1"],
+    ["start_sign_in", undefined],
+    ["finish_sign_in", "login-2"],
+  ])
+  await check()
+})
+
+test("the arrow keys move through what's written in a box, not out of it", async ({ page }) => {
+  const check = await watchPage(page)
+  await signIn(page)
+  await openSettings(page, "Providers")
+  await row(page, "fixture").getByRole("link").click()
+  const patterns = page.getByRole("textbox", { name: "Leave out" })
+  await patterns.fill("one-*\ntwo-*")
+  await patterns.press("Control+Home")
+  await patterns.press("ArrowDown")
+  await expect(patterns).toBeFocused()
+  await patterns.press("ArrowDown")
+  await expect(patterns).toBeFocused()
+  await expect(patterns).toHaveValue("one-*\ntwo-*")
   await check()
 })

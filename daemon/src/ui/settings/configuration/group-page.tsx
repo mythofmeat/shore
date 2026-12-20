@@ -3,7 +3,7 @@ import { Fact, Facts } from "@/components/facts"
 import { Loading } from "@/components/loading"
 import { Nothing, Page, Rows, Section } from "@/components/page"
 import { TextLink } from "@/components/text-link"
-import { partsOf, useConfiguration, useTools, type ConfigGroup } from "@/data/configuration"
+import { partsOf, useConfiguration, useOwnConfiguration, useTools, type ConfigGroup } from "@/data/configuration"
 import { useCharacter } from "@/data/live"
 import { listed } from "@/data/words"
 import { ConfigSetting } from "./config-setting"
@@ -62,6 +62,7 @@ const parent = (
 export function ConfigGroupPage() {
   const { group: wanted } = useParams({ from: "/settings/configuration/$group" })
   const { groups, error } = useConfiguration()
+  const own = useOwnConfiguration()
   if (groups === undefined) {
     return error ? (
       <Page title="Configuration" parent={parent}>
@@ -79,12 +80,9 @@ export function ConfigGroupPage() {
       </Page>
     )
   }
+  const restart = group.settings.every((setting) => setting.restart) ? "These apply once Shore restarts." : ""
   return (
-    <Page
-      title={group.name}
-      parent={parent}
-      note={group.settings.every(({ restart }) => restart) ? "These apply once Shore restarts." : undefined}
-    >
+    <Page title={group.name} parent={parent} note={[restart, own].filter(Boolean).join(" ")}>
       <Settings key={group.id} settings={group.settings} />
       {group.id === TOOLS ? <ToolsInUse /> : null}
     </Page>

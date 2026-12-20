@@ -43,5 +43,5 @@ export const forgetPrompt = (name: string) => useUnsavedPrompts.setState(({ [nam
 
 export async function savePrompt(name: string, content: string) {
   await run("character_prompt", { name, content })
-  forgetPrompt(name)
+  if (useUnsavedPrompts.getState()[name] === content) forgetPrompt(name)
 }

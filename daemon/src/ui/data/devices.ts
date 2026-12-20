@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { deviceOrigin, loopbackOrigin } from "../../browser/login_link.ts"
 import { base } from "./addresses"
@@ -30,26 +31,39 @@ export const savePassword = (password: string, current?: string) =>
 
 export function useAddressForOthers() {
   const kept = usePreferences((preferences) => preferences.deviceAddress)
-  const address = kept === "" && !loopbackOrigin(location.origin) ? location.origin : kept
+  const [typed, setTyped] = useState<string>()
+  const address = typed ?? (kept === "" && !loopbackOrigin(location.origin) ? location.origin : kept)
   const origin = deviceOrigin(address)
   return {
     address,
     origin,
     onlyHere: origin !== undefined && loopbackOrigin(origin),
-    change: (next: string) => setPreference("deviceAddress", next),
+    change: (next: string) => {
+      setTyped(next)
+      setPreference("deviceAddress", next)
+    },
   }
 }
 
 export function useSignInLink(origin: string | undefined) {
-  const { data, error, refetch, isFetching } = useQuery({
+  const {
+    data: code,
+    error,
+    refetch,
+    isFetching,
+  } = useQuery({
     queryKey: ["sign-in code"],
     queryFn: () => connection.loginCode(),
+    select: ({ code: fresh, expires_at: until }) => (until > Date.now() ? fresh : undefined),
     enabled: origin !== undefined,
     gcTime: 0,
+    staleTime: BEFORE_IT_EXPIRES,
     refetchInterval: BEFORE_IT_EXPIRES,
+    refetchIntervalInBackground: true,
+    refetchOnWindowFocus: true,
     meta: { saysItself: true },
   })
-  const link = origin === undefined || data === undefined ? undefined : `${origin}${base}/#login=${data.code}`
+  const link = origin === undefined || code === undefined ? undefined : `${origin}${base}/#login=${code}`
   return { link, error, again: () => void refetch(), busy: isFetching }
 }
 
