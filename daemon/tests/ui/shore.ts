@@ -11,6 +11,7 @@ import {
   HELLO,
   HISTORY,
   LISTING,
+  replace,
   type Answer,
 } from "../dom/daemon.ts"
 import { useDom } from "../dom/dom.ts"
@@ -68,6 +69,13 @@ export const refusal = (work: Promise<unknown>) =>
     (error: unknown) => messageOf(error),
   )
 
+let copies = 0
+
+export async function freshCopy<Module>(path: string): Promise<Module> {
+  copies += 1
+  return (await import(`${path}?copy=${copies}`)) as Module
+}
+
 export const answers =
   (given: Record<string, unknown>): Answer =>
   ({ name, args }) => {
@@ -77,6 +85,7 @@ export const answers =
 
 export function useShore(url = "http://shore.test:7340/v4/c/ada/t/story") {
   const lasting: (() => void)[] = []
+  const swapped: (() => void)[] = []
   let shore: Shore | undefined
   let library: Library | undefined
   let client: QueryClient | undefined
@@ -133,9 +142,11 @@ export function useShore(url = "http://shore.test:7340/v4/c/ada/t/story") {
 
   afterEach(async () => {
     ready(library).cleanup()
+    for (const restore of swapped.splice(0).toReversed()) restore()
     answer = catalogue
     ready(client).clear()
     ready(socket).cancelUnfinished()
+    show({ selected_thread: "between tests" })
     show()
     await settled(2)
     ready(shore).workspace.dismissError()
@@ -169,7 +180,9 @@ export function useShore(url = "http://shore.test:7340/v4/c/ada/t/story") {
       answer = typeof next === "function" ? next : answers(next)
     },
     error: () => ready(shore).workspace.getSnapshot().error,
+    asking: (queryKey: unknown[]) => ready(client).getQueryCache().find({ queryKey })?.observers[0]?.options,
     show,
+    swap: (target: object, key: string, value: unknown) => replace(swapped, target, key, value),
     open: (frame?: Frame) => acting(() => show(frame)),
     receive: (frame: Frame) => acting(() => ready(socket).receive(frame)),
     lose: () => acting(() => ready(socket).fire("close", { code: 1006 })),

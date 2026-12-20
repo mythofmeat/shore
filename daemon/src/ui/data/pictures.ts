@@ -46,7 +46,6 @@ export function placePictures(text: string, images: ImageRef[], live: boolean) {
   let marked = ""
   let end = 0
   for (const embed of embedsIn(text)) {
-    if (embed.at < end) continue
     const image = sentFor(images, embed)
     const missing = image?.problem ?? (live ? "Sending" : "Not sent")
     marked += `${text.slice(end, embed.at)}![](/picture/${pictures.length})`

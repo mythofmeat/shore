@@ -29,7 +29,7 @@ usePreferences.subscribe(() => notifier.reload())
 addEventListener("focus", () => notifier.pageFocused())
 
 async function notify(when: Notified) {
-  if (when !== "always" && push.pushing()) await push.disable()
+  if (when !== "always") await push.disable()
   if (when === "never") return notifier.disable()
   await notifier.enable()
   if (when === "always") await push.enable()

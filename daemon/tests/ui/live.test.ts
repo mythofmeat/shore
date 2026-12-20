@@ -1,17 +1,11 @@
 import { describe, expect, mock, spyOn, test } from "bun:test"
 import type { RunningWork, ThreadView } from "../../src/ui/data/types.ts"
+import { project, thread } from "./made-up.ts"
 import { useShore } from "./shore.ts"
 
 const page = useShore()
 
 const live = () => import("../../src/ui/data/live.ts")
-
-const thread = (id: string, more: Partial<ThreadView> = {}): ThreadView => ({
-  id,
-  created_at: "2026-11-01T00:00:00Z",
-  current: id === "story",
-  ...more,
-})
 
 const showThreads = async (...threads: ThreadView[]) => {
   page.answer({ list_threads: { character: "ada", threads, current: "story" } })
@@ -45,7 +39,7 @@ describe("what's open", () => {
     page.answer({
       list_projects: {
         character: "ada",
-        projects: [{ id: "garden", name: "Garden", files: [], created_at: "", created_by: "user", history: [] }],
+        projects: [project("garden", { name: "Garden" })],
       },
     })
     await page.acting(() => page.shore.workspace.refreshProjects())

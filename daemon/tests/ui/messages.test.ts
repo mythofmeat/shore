@@ -1,20 +1,11 @@
 import { describe, expect, spyOn, test } from "bun:test"
 import type { Message } from "../../src/ui/data/types.ts"
+import { message } from "./made-up.ts"
 import { HOLD, part, partPage, refusal, useShore } from "./shore.ts"
 
 const page = useShore()
 
 const messages = () => import("../../src/ui/data/messages.ts")
-
-const message = (msg_id: string, more: Partial<Message> = {}): Message => ({
-  msg_id,
-  role: "user",
-  content: "Hello",
-  images: [],
-  content_blocks: [],
-  timestamp: "2026-12-01T10:00:00Z",
-  ...more,
-})
 
 const listing = { character: "ada", threads: [], current: "story" }
 const rewind = { restored: ["notes.md"], skipped: [] }
