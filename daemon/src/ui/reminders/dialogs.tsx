@@ -1,7 +1,7 @@
 import { useId, useState } from "react"
-import { Link } from "@tanstack/react-router"
 import { addMinutes, format, startOfHour } from "date-fns"
 import { DialogForm, PayloadDialog } from "@/components/form-dialog"
+import { TextLink } from "@/components/text-link"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -59,9 +59,9 @@ function Origin({ reminder, close }: { reminder: ReminderView; close: () => void
       {thread ? (
         <>
           {" in "}
-          <Link to="/c/$character/t/$thread" params={{ character, thread: thread.id }} onClick={close}>
+          <TextLink to="/c/$character/t/$thread" params={{ character, thread: thread.id }} onClick={close}>
             {threadLabel(thread)}
-          </Link>
+          </TextLink>
         </>
       ) : null}
       {reminder.changed_at === undefined

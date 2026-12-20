@@ -1,7 +1,7 @@
-import { Link } from "@tanstack/react-router"
 import { PencilIcon, XIcon } from "lucide-react"
 import { Options } from "@/components/options"
 import { Row, RowAside, rowTarget, RowWords } from "@/components/row"
+import { TextLink } from "@/components/text-link"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { useCharacter, useProject, useReady, useThread } from "@/data/live"
 import { threadLabel } from "@/data/threads"
@@ -26,13 +26,9 @@ function Troubles({ reminder: { failed, wake_failed: wake } }: { reminder: Remin
         <p className="px-2 pb-1.5 text-sm text-destructive">
           {character} couldn’t wake {onDay(wake.at)}, and will try again: {firstLine(wake.text)}{" "}
           {thread ? (
-            <Link
-              to="/c/$character/t/$thread"
-              params={{ character, thread: thread.id }}
-              className="underline underline-offset-4"
-            >
+            <TextLink to="/c/$character/t/$thread" params={{ character, thread: thread.id }}>
               {threadLabel(thread)}
-            </Link>
+            </TextLink>
           ) : null}
         </p>
       ) : null}

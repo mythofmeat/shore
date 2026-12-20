@@ -10,7 +10,8 @@ import {
   SquarePenIcon,
   type LucideIcon,
 } from "lucide-react"
-import { IconButton } from "@/components/icon-button"
+import { Hint, IconButton } from "@/components/icon-button"
+import { LinkButton } from "@/components/link-button"
 import { Mark } from "@/components/mark"
 import {
   SidebarContent,
@@ -101,14 +102,18 @@ function TopButtons() {
       <IconButton label="Search" shortcut="palette" onClick={() => openMenu("search")}>
         <SearchIcon />
       </IconButton>
-      <IconButton
-        label="New thread"
-        shortcut="new-thread"
-        nativeButton={false}
-        render={<Link to="/c/$character/new" params={{ character }} onClick={() => setOpenMobile(false)} />}
-      >
-        <SquarePenIcon />
-      </IconButton>
+      <Hint label="New thread" shortcut="new-thread">
+        <LinkButton
+          variant="ghost"
+          size="icon-sm"
+          aria-label="New thread"
+          to="/c/$character/new"
+          params={{ character }}
+          onClick={() => setOpenMobile(false)}
+        >
+          <SquarePenIcon />
+        </LinkButton>
+      </Hint>
     </div>
   )
 }

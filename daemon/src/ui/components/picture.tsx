@@ -2,7 +2,7 @@ import { useState } from "react"
 import { ChevronLeftIcon, ChevronRightIcon, DownloadIcon, ImageOffIcon } from "lucide-react"
 import { PayloadDialog } from "@/components/form-dialog"
 import { IconButton } from "@/components/icon-button"
-import { LinkButton } from "@/components/link-button"
+import { AnchorButton } from "@/components/link-button"
 import { createDialogHandle, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { fileName, type Picture, type PlacedPicture } from "@/data/pictures"
 
@@ -106,10 +106,10 @@ function Opened({ pictures, at }: { pictures: Picture[]; at: number }) {
             </IconButton>
           </>
         ) : null}
-        <LinkButton variant="outline" className="ml-auto" href={full} download={fileName(picture)}>
+        <AnchorButton variant="outline" className="ml-auto" href={full} download={fileName(picture)}>
           <DownloadIcon />
           Download
-        </LinkButton>
+        </AnchorButton>
       </div>
     </>
   )

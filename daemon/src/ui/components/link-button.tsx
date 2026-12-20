@@ -1,21 +1,21 @@
 import type { ComponentProps } from "react"
-import { Button } from "@/components/ui/button"
+import { createLink } from "@tanstack/react-router"
+import type { VariantProps } from "class-variance-authority"
+import { buttonVariants } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
 
-export function LinkButton({
-  href,
-  download,
+export function AnchorButton({
+  variant,
+  size,
+  className,
   children,
   ...props
-}: { href: string; download?: string } & ComponentProps<typeof Button>) {
+}: ComponentProps<"a"> & VariantProps<typeof buttonVariants>) {
   return (
-    <Button
-      nativeButton={false}
-      render={
-        <a href={href} download={download}>
-          {children}
-        </a>
-      }
-      {...props}
-    />
+    <a data-slot="button" className={cn(buttonVariants({ variant, size }), className)} {...props}>
+      {children}
+    </a>
   )
 }
+
+export const LinkButton = createLink(AnchorButton)

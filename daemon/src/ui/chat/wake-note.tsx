@@ -1,5 +1,5 @@
-import { Link } from "@tanstack/react-router"
 import { Markdown } from "@/components/markdown"
+import { TextLink } from "@/components/text-link"
 import {
   TraceCollapsible,
   TraceCollapsibleContent,
@@ -27,14 +27,9 @@ function SetIn({ at, thread: id }: { at: string; thread: string | undefined }) {
       {from ? (
         <>
           {" in "}
-          <Link
-            to="/c/$character/t/$thread"
-            params={{ character, thread: from.id }}
-            search={{ asked: at }}
-            className="underline underline-offset-3 hover:text-foreground"
-          >
+          <TextLink to="/c/$character/t/$thread" params={{ character, thread: from.id }} search={{ asked: at }}>
             {threadLabel(from)}
-          </Link>
+          </TextLink>
         </>
       ) : null}
     </p>

@@ -5,6 +5,7 @@ import { Row, RowAside, rowTarget, RowWords } from "@/components/row"
 
 type LinkRowProps = {
   name: string
+  icon?: ReactNode
   facts?: ReactNode
   when?: ReactNode
   mark?: ReactNode
@@ -17,6 +18,7 @@ type LinkRowProps = {
 
 export function LinkRow({
   name,
+  icon,
   facts,
   when,
   mark,
@@ -30,6 +32,7 @@ export function LinkRow({
   return (
     <Row menu={menu} action={action} data-thread={thread}>
       <Link {...link} title={title} data-row className={rowTarget}>
+        {icon}
         <RowWords name={name} facts={facts} quiet={quiet} />
         <RowAside covered={action !== undefined}>
           {mark}

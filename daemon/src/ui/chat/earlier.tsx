@@ -15,6 +15,7 @@ import { useAction } from "@/data/operations"
 import type { SegmentSummary } from "@/data/types"
 import { many } from "@/data/words"
 import { useDates } from "@/hooks/use-dates"
+import { asks as threadAsks } from "@/threads/asks"
 import { asks } from "./asks"
 
 function Days({ part: { first_message_at: first, last_message_at: last } }: { part: SegmentSummary }) {
@@ -133,7 +134,7 @@ export function PartBar({ thread }: { thread: string }) {
       <IconButton
         label="Purge this part…"
         className="-ml-2 text-muted-foreground"
-        onClick={() => asks.purge.openWithPayload({ name: "this part of the thread", what: { segment, thread } })}
+        onClick={() => threadAsks.purge.openWithPayload({ name: "this part of the thread", what: { segment, thread } })}
       >
         <Trash2Icon />
       </IconButton>

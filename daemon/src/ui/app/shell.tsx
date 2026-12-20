@@ -12,6 +12,7 @@ import { workspace } from "@/data/shore"
 import { ProjectDialogs } from "@/projects/dialogs"
 import { ReminderDialogs } from "@/reminders/dialogs"
 import { Search } from "@/search/search"
+import { CharacterDialogs } from "@/settings/characters/dialogs"
 import { SettingsSidebar } from "@/settings/sidebar"
 import { ThreadSidebar } from "@/sidebar/sidebar"
 import { ThreadDialogs } from "@/threads/dialogs"
@@ -51,6 +52,7 @@ function Frame() {
       <ProjectDialogs />
       <ReminderDialogs />
       <ChatDialogs />
+      <CharacterDialogs />
     </>
   )
 }

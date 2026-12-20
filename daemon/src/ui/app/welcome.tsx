@@ -1,9 +1,10 @@
-import { Link } from "@tanstack/react-router"
+import { LinkButton } from "@/components/link-button"
 import { Loading } from "@/components/loading"
 import { PageHeader } from "@/components/page"
 import { Button } from "@/components/ui/button"
 import { useLive } from "@/data/live"
 import { useTitle } from "@/data/title"
+import { asks } from "@/settings/characters/asks"
 
 export function Welcome() {
   const empty = useLive((live) => live.status === "ready" && live.characters.length === 0)
@@ -18,14 +19,10 @@ export function Welcome() {
           Connect a model provider, then make your first character to talk to.
         </p>
         <div className="flex gap-2">
-          <Button nativeButton={false} render={<Link to="/settings/$page" params={{ page: "providers" }} />}>
+          <LinkButton to="/settings/$page" params={{ page: "providers" }}>
             Connect a provider
-          </Button>
-          <Button
-            variant="outline"
-            nativeButton={false}
-            render={<Link to="/settings/$page" params={{ page: "characters" }} />}
-          >
+          </LinkButton>
+          <Button variant="outline" onClick={() => asks.create.openWithPayload({})}>
             New character
           </Button>
         </div>

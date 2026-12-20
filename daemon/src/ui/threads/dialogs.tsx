@@ -10,6 +10,7 @@ import { threadLabel } from "@/data/threads"
 import type { ThreadView } from "@/data/types"
 import { archiveThreads, forkThread, renameThread, suggestTitle } from "./actions"
 import { asks } from "./asks"
+import { Leftovers, Purge, RollBack } from "./purge"
 
 function RenameForm({ thread, close }: { thread: ThreadView; close: () => void }) {
   const id = useId()
@@ -107,6 +108,15 @@ export function ThreadDialogs() {
       </PayloadDialog>
       <PayloadDialog handle={asks.fork}>
         {(thread, close) => <ForkForm key={thread.id} thread={thread} close={close} />}
+      </PayloadDialog>
+      <PayloadDialog handle={asks.purge}>
+        {({ name, what }, close) => <Purge name={name} what={what} close={close} />}
+      </PayloadDialog>
+      <PayloadDialog handle={asks.rollBack}>
+        {(character, close) => <RollBack character={character} close={close} />}
+      </PayloadDialog>
+      <PayloadDialog handle={asks.purged} className="sm:max-w-2xl">
+        {(purged, close) => <Leftovers purged={purged} close={close} />}
       </PayloadDialog>
     </>
   )

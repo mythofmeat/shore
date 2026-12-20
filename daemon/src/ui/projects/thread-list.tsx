@@ -1,5 +1,5 @@
 import { useEffect, useId } from "react"
-import { Link } from "@tanstack/react-router"
+import { LinkButton } from "@/components/link-button"
 import { LinkRow } from "@/components/link-row"
 import { Mark, type Marked } from "@/components/mark"
 import { Nothing, Section } from "@/components/page"
@@ -36,16 +36,16 @@ function TickRow({
         <span className="truncate">{name}</span>
       </label>
       <Mark is={mark} />
-      <Button
+      <LinkButton
         variant="ghost"
         size="sm"
         className="font-normal text-muted-foreground"
-        nativeButton={false}
         aria-label={`Open ${name}`}
-        render={<Link to="/c/$character/t/$thread" params={{ character, thread: thread.id }} />}
+        to="/c/$character/t/$thread"
+        params={{ character, thread: thread.id }}
       >
         Open
-      </Button>
+      </LinkButton>
     </div>
   )
 }

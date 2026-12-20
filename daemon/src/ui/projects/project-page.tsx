@@ -1,10 +1,12 @@
-import { Link, useParams } from "@tanstack/react-router"
+import { useParams } from "@tanstack/react-router"
 import { FileIcon, LinkIcon, PlusIcon, TerminalIcon } from "lucide-react"
 import { Clamped } from "@/components/clamped"
 import { IconButton } from "@/components/icon-button"
+import { LinkButton } from "@/components/link-button"
 import { Loading } from "@/components/loading"
 import { Options } from "@/components/options"
 import { Nothing, Page, Section } from "@/components/page"
+import { TextLink } from "@/components/text-link"
 import { Button } from "@/components/ui/button"
 import { useCharacter, useLive, useProject, useReady } from "@/data/live"
 import { effortName, shortModel } from "@/data/models"
@@ -28,13 +30,9 @@ function Parent({ project }: { project: ProjectView | undefined }) {
   const character = useCharacter()
   const archived = project?.archived !== undefined
   return (
-    <Link
-      to={archived ? "/c/$character/archived" : "/c/$character/projects"}
-      params={{ character }}
-      className="text-muted-foreground hover:text-foreground"
-    >
+    <TextLink quiet to={archived ? "/c/$character/archived" : "/c/$character/projects"} params={{ character }}>
       {archived ? "Archived" : "Projects"}
-    </Link>
+    </TextLink>
   )
 }
 
@@ -50,14 +48,10 @@ function Actions({ project }: { project: ProjectView }) {
   }
   return (
     <>
-      <Button
-        size="sm"
-        nativeButton={false}
-        render={<Link to="/c/$character/new" params={{ character }} search={{ project: project.id }} />}
-      >
+      <LinkButton size="sm" to="/c/$character/new" params={{ character }} search={{ project: project.id }}>
         <PlusIcon />
         New thread
-      </Button>
+      </LinkButton>
       <Options name={project.name} menu={<ProjectMenu project={project} on="page" />} />
     </>
   )
@@ -98,14 +92,15 @@ function Reminders({ project }: { project: ProjectView }) {
         ))}
       </ul>
       {quiet === 0 ? null : (
-        <Link
+        <TextLink
+          quiet
           to="/c/$character/activity"
           params={{ character }}
           search={{ project: project.id, quiet: true }}
-          className="self-start pt-1 text-sm text-muted-foreground hover:text-foreground"
+          className="self-start pt-1 text-sm"
         >
           {many(quiet, "quiet wake")}
-        </Link>
+        </TextLink>
       )}
     </Section>
   )

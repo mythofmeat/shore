@@ -9,6 +9,7 @@ import { useCharacter } from "@/data/live"
 import { pageNamed } from "@/data/settings-pages"
 import { ProjectPage } from "@/projects/project-page"
 import { ProjectsPage } from "@/projects/projects-page"
+import { CharacterPage } from "@/settings/characters/character-page"
 import { SettingsPage } from "@/settings/settings-page"
 import { ArchivedPage } from "@/projects/archived-page"
 import { HiddenPage } from "@/threads/hidden-page"
@@ -92,6 +93,12 @@ const settingsPage = createRoute({
   component: SettingsPage,
 })
 
+const characterSettings = createRoute({
+  getParentRoute: () => root,
+  path: "/settings/characters/$character",
+  component: CharacterPage,
+})
+
 export const router = createRouter({
   basepath: base,
   history,
@@ -100,6 +107,7 @@ export const router = createRouter({
     character.addChildren([start, thread, newThread, projects, project, activity, archived, hidden]),
     settings,
     settingsPage,
+    characterSettings,
   ]),
 })
 

@@ -1,5 +1,5 @@
 import { Fragment, startTransition, useEffect, useState } from "react"
-import { Link } from "@tanstack/react-router"
+import { LinkButton } from "@/components/link-button"
 import { Button } from "@/components/ui/button"
 import { Marker, MarkerContent } from "@/components/ui/marker"
 import {
@@ -43,14 +43,9 @@ function Interrupted() {
             ? "The connection dropped, and Shore can’t tell whether your last request went through."
             : "The connection dropped. Shore is still working on your last request."}
         </span>
-        <Button
-          variant="outline"
-          size="sm"
-          nativeButton={false}
-          render={<Link to="/settings/$page" params={{ page: "diagnostics" }} />}
-        >
+        <LinkButton variant="outline" size="sm" to="/settings/$page" params={{ page: "diagnostics" }}>
           Details
-        </Button>
+        </LinkButton>
         <Button variant="ghost" size="sm" onClick={() => workspace.acknowledge(rid)}>
           Dismiss
         </Button>

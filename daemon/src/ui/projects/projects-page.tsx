@@ -1,9 +1,9 @@
-import { Link } from "@tanstack/react-router"
 import { FolderMinusIcon, PencilIcon, PlusIcon } from "lucide-react"
 import { LinkRow } from "@/components/link-row"
 import { Mark } from "@/components/mark"
 import { Options } from "@/components/options"
 import { Nothing, Page, Section } from "@/components/page"
+import { TextLink } from "@/components/text-link"
 import { Button } from "@/components/ui/button"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { useCharacter, useLive, useLooking, useReady } from "@/data/live"
@@ -121,13 +121,9 @@ export function ProjectsPage() {
         )
       })}
       {archived > 0 ? (
-        <Link
-          to="/c/$character/archived"
-          params={{ character }}
-          className="self-start text-sm text-muted-foreground hover:text-foreground"
-        >
+        <TextLink quiet to="/c/$character/archived" params={{ character }} className="self-start text-sm">
           {many(archived, "archived project")}
-        </Link>
+        </TextLink>
       ) : null}
     </Page>
   )

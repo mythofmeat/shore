@@ -16,7 +16,7 @@ import { perform } from "@/data/shore"
 import { AllAnswers } from "./all-answers"
 import { asks } from "./asks"
 import { Pictures } from "./pictures"
-import { Leftovers, Purge, Remove } from "./remove"
+import { Remove } from "./remove"
 import { SystemPrompt } from "./system-prompt"
 
 function Take({ close }: { close: () => void }) {
@@ -144,12 +144,6 @@ export function ChatDialogs() {
     <>
       <PayloadDialog handle={asks.remove}>
         {(message, close) => <Remove message={message} close={close} />}
-      </PayloadDialog>
-      <PayloadDialog handle={asks.purge}>
-        {({ name, what }, close) => <Purge name={name} what={what} close={close} />}
-      </PayloadDialog>
-      <PayloadDialog handle={asks.purged} className="sm:max-w-2xl">
-        {(purged) => <Leftovers purged={purged} />}
       </PayloadDialog>
       <PayloadDialog handle={asks.answers} className="sm:max-w-3xl">
         {(message, close) => <AllAnswers message={message} close={close} />}

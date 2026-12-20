@@ -13,9 +13,16 @@ export function PageHeader({ children, actions }: { children?: ReactNode; action
   )
 }
 
-type PageProps = { title: string; note?: ReactNode; parent?: ReactNode; actions?: ReactNode; children: ReactNode }
+type PageProps = {
+  title: string
+  icon?: ReactNode
+  note?: ReactNode
+  parent?: ReactNode
+  actions?: ReactNode
+  children: ReactNode
+}
 
-export function Page({ title, note, parent, actions, children }: PageProps) {
+export function Page({ title, icon, note, parent, actions, children }: PageProps) {
   useTitle(title)
   return (
     <>
@@ -28,7 +35,10 @@ export function Page({ title, note, parent, actions, children }: PageProps) {
       >
         <div className="mx-auto flex w-full max-w-chat flex-col gap-8 px-4 pt-6 pb-16">
           <div className="flex flex-col gap-1">
-            <h1 className="text-2xl font-medium text-balance">{title}</h1>
+            <h1 className="flex items-center gap-3 text-2xl font-medium text-balance wrap-anywhere">
+              {icon}
+              {title}
+            </h1>
             {note ? <p className="text-pretty text-muted-foreground">{note}</p> : null}
           </div>
           {children}
