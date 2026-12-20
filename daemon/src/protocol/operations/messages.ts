@@ -72,6 +72,18 @@ export const ConversationPage = Type.Object({
 });
 export type ConversationPage = Static<typeof ConversationPage>;
 
+export const RecentMessagesArgs = Type.Object({
+  turns: Type.Optional(Nullable(U64())),
+  role: Type.Optional(Ref(Role)),
+}, { additionalProperties: false });
+export type RecentMessagesArgs = Static<typeof RecentMessagesArgs>;
+
+export const ThreadMessage = Type.Object({ thread: Type.String(), ...Message.properties });
+export type ThreadMessage = Static<typeof ThreadMessage>;
+
+export const RecentMessages = Type.Object({ turns: Usize(), messages: Type.Array(Ref(ThreadMessage)) });
+export type RecentMessages = Static<typeof RecentMessages>;
+
 export const MessageEdited = Type.Object({ ref: Type.String(), edited: Type.Boolean() });
 export type MessageEdited = Static<typeof MessageEdited>;
 

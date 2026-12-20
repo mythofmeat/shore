@@ -28,7 +28,7 @@ import { findProject, readProjects, type ProjectRecord } from "../engine/project
 import { addReminder, cancelReminder, createProject, editReminder, editProject, listReminders, listProjects, renameProjectFolder, type ProjectsContext } from "./projects.ts";
 import { archiveWithSignal, threadContext, threadListingContext } from "./thread_context.ts";
 import { contextUse, refreshThreadPrompt, threadPrompt, type ThreadPromptContext } from "./thread_prompt.ts";
-import { alt, deleteMessages, edit, get, historyPage, injectSystem, listAlternatives, log } from "./conversation.ts";
+import { alt, deleteMessages, edit, get, historyPage, injectSystem, listAlternatives, log, recentMessages } from "./conversation.ts";
 import { purge, type PurgeContext } from "./purge.ts";
 import { refreshHistoryIndex, scrubHistoryIndex, withHistoryIndexLock } from "../memory/history_index.ts";
 import { claudeConfigDirs } from "../ledger/plan_limits.ts";
@@ -456,6 +456,13 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     (context, args) => log(engineOf(context), args)),
   history_page: register("history_page", { ...conversationPresentation, label: "Read earlier history", fields: { ...historyFields, before: { label: "Before cursor", hint: "A cursor from an earlier page; omit for the end of the segment" } } },
     (context, args) => historyPage(engineOf(context), args)),
+  recent_messages: register("recent_messages", { ...conversationPresentation, prerequisites: ["threads"], label: "Read the latest turns of every thread", fields: {
+    turns: { label: "Recent turns", hint: "Across every thread together; defaults to 64" },
+    role: historyFields.role,
+  } }, async (context, args) => {
+    const { registry, character } = threadContext(context.deps, engineOf(context));
+    return await recentMessages(context.session.dataDir, character, registry.listThreads(character), args);
+  }),
   get: register("get", { ...conversationPresentation, label: "Inspect message", fields: { ref: messageRef, role: historyFields.role } },
     (context, args) => get(engineOf(context), args)),
   edit: register("edit", { ...conversationPresentation, label: "Edit message", effects: ["history_write"], fields: { ref: messageRef, content: { label: "Message text", multiline: true } } },

@@ -1,4 +1,4 @@
-import type { ConversationPage, SegmentSummary } from "../protocol/operations.ts";
+import type { ConversationPage, RecentMessages, SegmentSummary } from "../protocol/operations.ts";
 import type { NewMessage } from "../protocol/server.ts";
 import type { ContentBlock, ImageRef, Message } from "../protocol/types.ts";
 import { channelRule, GUTTER, painted, primaryToolArg, processBody, ruled, RULE, sigilHeader, SIGIL, speakerTone, textLines, thinkingLine, type Screen } from "./drawing.ts";
@@ -14,7 +14,7 @@ export interface LogFilter {
 
 type LogParts = Pick<LogFilter, "reasoning" | "tools">;
 
-type Shown = Pick<Message, "role" | "content" | "content_blocks" | "images" | "timestamp" | "failed">;
+type Shown = Pick<Message, "role" | "content" | "content_blocks" | "images" | "timestamp" | "failed"> & { readonly thread?: string };
 type Rendered = Extract<ContentBlock, { type: "text" | "thinking" | "tool_use" | "tool_result" }>;
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
@@ -91,9 +91,24 @@ export interface SegmentFrame {
   readonly closing: string | undefined;
 }
 
+function since(message: Shown | undefined): string[] {
+  const first = parseTimestamp(message?.timestamp ?? "");
+  return first === undefined ? [] : [`since ${monthDay(first, String(first.getDate()))} ${clock(first)}`];
+}
+
 function currentTitle(page: ConversationPage): string[] {
-  const since = page.has_more_before ? undefined : parseTimestamp(page.messages[0]?.timestamp ?? "");
-  return ["current context", turns(page.total_turns), ...(since === undefined ? [] : [`since ${monthDay(since, String(since.getDate()))} ${clock(since)}`])];
+  return ["current context", turns(page.total_turns), ...(page.has_more_before ? [] : since(page.messages[0]))];
+}
+
+export function everyThreadFrame(recent: RecentMessages): SegmentFrame {
+  return {
+    title: ["all threads", `last ${turns(recent.turns)}`, ...since(recent.messages[0])].join(` ${DOT} `),
+    older: undefined,
+    newer: undefined,
+    empty: "(no messages in any thread)",
+    opening: undefined,
+    closing: undefined,
+  };
 }
 
 export function segmentFrame(page: ConversationPage, now: Date): SegmentFrame {
@@ -224,7 +239,7 @@ export function drawnLog(screen: Screen, messages: readonly Shown[], frame: Segm
     const at = parseTimestamp(message.timestamp);
     const time = at === undefined ? "" : formatTime(at, previousDay);
     if (at !== undefined) previousDay = dayOf(at);
-    if (!isToolResults(message)) text += speakerHeading(screen, message.role, name, time);
+    if (!isToolResults(message)) text += speakerHeading(screen, message.role, name, message.thread === undefined ? time : `${message.thread} ${DOT} ${time}`);
     text += drawnContent(screen, message, filter);
     text += message.images.map((image) => `${GUTTER}${painted(screen, "warn", `\u{1F4CE} ${attachmentLabel(image)}`)}\n`).join("");
     if (message.failed !== undefined) text += `${GUTTER}${painted(screen, "bad", `Reply failed partway through: ${message.failed}`)}\n`;
@@ -256,7 +271,8 @@ export function plainLog(messages: readonly Shown[], frame: SegmentFrame | undef
   }
   for (const message of messages.filter((candidate) => renders(candidate, filter))) {
     const at = parseTimestamp(message.timestamp);
-    text += `${plainSpeaker(message.role, name)} [${at === undefined ? "" : clock(at)}]:\n${plainContent(message, filter)}${message.failed === undefined ? "" : `[failed] ${message.failed}\n`}\n`;
+    const speaker = plainSpeaker(message.role, name);
+    text += `${message.thread === undefined ? speaker : `${speaker} in ${message.thread}`} [${at === undefined ? "" : clock(at)}]:\n${plainContent(message, filter)}${message.failed === undefined ? "" : `[failed] ${message.failed}\n`}\n`;
   }
   if (frame?.closing !== undefined) text += plainHandover(CLOSED_WITH, frame.closing);
   if (frame?.newer !== undefined) text += `--- ${frame.newer} ---\n`;

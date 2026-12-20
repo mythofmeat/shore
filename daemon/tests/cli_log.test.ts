@@ -239,6 +239,55 @@ describe("the log", () => {
     expect((await asked(page(conversation().slice(0, 1), true), ["log"])).stdout).toStartWith("--- current context · 30 turns · last 1 turn shown ---\n");
   });
 
+  test("of every thread, names the thread each message is in", async () => {
+    const recent = { turns: 2, messages: conversation().slice(0, 4).map((each, index) => ({ ...each, thread: index < 3 ? "garden" : "main" })) };
+    const plain = await asked(recent, ["log", "--all", "--tools"]);
+    expect(plain.stdout).toBe([
+      "--- all threads · last 2 turns · since Nov 23 09:58 ---",
+      "",
+      "you in garden [09:58]:",
+      "Is the lamp lit?",
+      "",
+      "ada in garden [09:59]:",
+      "[tool: read]",
+      "  path: lamp.log",
+      "",
+      "you in garden [09:59]:",
+      "[result]",
+      "  lit at dusk",
+      "",
+      "ada in main [10:00]:",
+      "It is lit.",
+      "[tool: note]",
+      "",
+      "",
+    ].join("\n"));
+    expect(plain.sent).toEqual([["recent_messages", { turns: 64 }]]);
+    const drawn = await asked(recent, ["log", "-a", "-n", "2", "--role", "character"], DRAWN);
+    expect(drawn.stdout).toBe([
+      rule("── all threads · last 2 turns · since Nov 23 09:58 "),
+      "",
+      rule("── You · garden · 09:58 "),
+      "Is the lamp lit?",
+      "",
+      rule("── ada · main · Nov 24 · 10:00 "),
+      "It is lit.",
+      "",
+      "",
+    ].join("\n"));
+    expect(drawn.sent).toEqual([["recent_messages", { turns: 2, role: "assistant" }]]);
+    expect((await asked(recent, ["log", "--all", "--content"])).stdout).toBe("Is the lamp lit?\n\n\nIt is lit.\n");
+    expect(JSON.parse((await asked(recent, ["log", "--all", "--json"])).stdout)).toEqual(recent);
+    expect((await asked({ turns: 0, messages: [] }, ["log", "--all"])).stdout).toBe("--- all threads · last 0 turns ---\n\n(no messages in any thread)\n\n");
+  });
+
+  test("of every thread can't be asked for along with one message, one segment or what comes next", async () => {
+    for (const [args, other] of [[["-1"], "[MSG_REF]"], [["--segment", "3"], "--segment <INDEX>"], [["--follow"], "--follow"]] as const) {
+      const ran = await answering(() => null).run(["log", "--all", ...args]);
+      expect([ran.code, ran.stderr.split("\n")[0]]).toEqual([2, `error: the argument '--all' cannot be used with '${other}'`]);
+    }
+  });
+
   test("shows one message drawn, plain, or as its words alone", async () => {
     const reply = message("m_4", "assistant", "2026-11-24T10:00:00Z", "It is lit.\n\nThen dark.", [
       { type: "thinking", thinking: "Lamp first." },
