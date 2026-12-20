@@ -527,12 +527,12 @@
 }
 
 .prose pre {
-  overflow-x: auto;
   padding: 10px 12px;
   border: 1px solid var(--line-2);
   border-radius: var(--radius);
   background: var(--surface-input);
   font-style: normal;
+  white-space: pre-wrap;
 }
 
 .prose pre code {
@@ -540,6 +540,27 @@
   background: transparent;
   font-size: var(--text-sm);
   line-height: 1.55;
+  counter-reset: code-line;
+}
+
+.prose .code-line {
+  --code-gutter: calc(max(2, var(--code-digits)) * 1ch);
+
+  position: relative;
+  display: block;
+  min-height: 1lh;
+  padding-left: calc(var(--code-gutter) + 14px);
+  counter-increment: code-line;
+}
+
+.prose .code-line::before {
+  content: counter(code-line);
+  content: counter(code-line) / "";
+  position: absolute;
+  left: 0;
+  width: var(--code-gutter);
+  color: var(--text-3);
+  text-align: right;
 }
 
 .prose .table-wrap {

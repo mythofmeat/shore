@@ -47,9 +47,15 @@ test("each kind of block renders as its own element, headings start at h3 and st
   const code = html("```js\nx\n```");
   expect(code).toContain('class="code-block"');
   expect(code).toContain('<span class="code-lang">js</span>');
-  expect(code).toContain('<code data-language="js">x</code>');
+  expect(code).toContain('<code data-language="js" style="--code-digits:1"><span class="code-line">x</span></code>');
   const table = html("| A | B |\n| --- | ---: |\n| 1 | 2 |");
   expect(table).toContain("<table><thead><tr><th>A</th><th style=\"text-align:right\">B</th></tr></thead><tbody><tr><td>1</td><td style=\"text-align:right\">2</td></tr></tbody></table>");
+});
+
+test("each line of a code block is its own element, blank ones included, and the room for line numbers fits the last one", () => {
+  expect(html("```\na\n\nb\n```")).toContain('<pre><code style="--code-digits:1"><span class="code-line">a\n</span><span class="code-line">\n</span><span class="code-line">b</span></code></pre>');
+  const long = html(`\`\`\`\n${"x\n".repeat(1000)}\`\`\``);
+  expect([long.includes("--code-digits:4"), long.split('class="code-line"').length - 1]).toEqual([true, 1000]);
 });
 
 test("a remote picture without words is a link named by its address, a reference link shows its words, and an escaped embed stays plain text", () => {

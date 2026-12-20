@@ -1,5 +1,5 @@
 import type { ListItem, Nodes, Paragraph, Parents, RootContent } from "mdast";
-import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { imageEmbed, parseMessage, splitText } from "../engine/embeds.ts";
 import { EmbeddedPicture } from "./pictures.tsx";
 import { Icon } from "./ui/icons.tsx";
@@ -133,6 +133,7 @@ function CodeBlock({ code, lang }: { code: string; lang: string | null | undefin
       timer.current = setTimeout(() => setCopied(false), 1500);
     }, () => {});
   };
+  const lines = code.split("\n");
   return <div className="code-block">
     <div className="code-block-head">
       <span className="code-lang">{lang ?? ""}</span>
@@ -141,7 +142,7 @@ function CodeBlock({ code, lang }: { code: string; lang: string | null | undefin
         <span>{copied ? "Copied" : "Copy"}</span>
       </button>
     </div>
-    <pre><code data-language={lang ?? undefined}>{code}</code></pre>
+    <pre><code data-language={lang ?? undefined} style={{ "--code-digits": String(lines.length).length } as CSSProperties}>{lines.map((line, index) => <span key={index} className="code-line">{index < lines.length - 1 ? `${line}\n` : line}</span>)}</code></pre>
   </div>;
 }
 

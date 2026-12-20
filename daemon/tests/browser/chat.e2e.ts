@@ -841,3 +841,24 @@ test("a reply stays one row from its first frame to its saved message when the e
   await answer(async () => { await box.fill("Run the tool loop fixture"); await box.press("Enter"); }, "Found both notes.", 3);
   await finish();
 });
+
+test("a long line in a code block wraps beside its number, and selecting the code leaves the numbers out", async ({ page }) => {
+  const check = await watchPage(page);
+  await signIn(page);
+  await createCharacter(page, "lumen");
+  const code = `first\n\n  ${"word ".repeat(80)}end\n${"x".repeat(400)}\nlast`;
+  await send(page, `Some code:\n\n\`\`\`js\n${code}\n\`\`\``);
+  const block = page.locator("article.message.assistant:not(.streaming) .code-block pre");
+  const lines = block.locator(".code-line");
+  await expect(lines).toHaveCount(5);
+  for (const size of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(size);
+    const [one = 0, blank, words, unbroken, last] = await Promise.all((await lines.all()).map(async (line) => (await line.boundingBox())?.height));
+    expect([blank, last]).toEqual([one, one]);
+    expect(Math.min(words ?? 0, unbroken ?? 0)).toBeGreaterThan(one * 1.5);
+    expect(await block.evaluate((pre: Sized) => pre.scrollWidth - pre.clientWidth)).toBe(0);
+  }
+  expect(await page.evaluate("getComputedStyle(document.querySelector('.assistant .code-line'), '::before').content")).toContain("counter(code-line)");
+  expect(await page.evaluate("getSelection().selectAllChildren(document.querySelector('.assistant .code-block pre')); getSelection().toString()")).toBe(code);
+  await check();
+});
