@@ -37,8 +37,8 @@ describe("what's open", () => {
   test("the open thread is read again only while it's still open", async () => {
     const { readAgain, workspace } = page.shore
     page.answer(() => HOLD)
-    const asked = async (character: string, thread: string | null) => {
-      void refusal(readAgain(character, thread))
+    const asked = async (character: string, name: string | null) => {
+      void refusal(readAgain(character, name))
       await settled()
       return page.asked("switch_thread")
     }
@@ -195,7 +195,6 @@ describe("pausing", () => {
 
   test("there's nothing to press while it's being asked", async () => {
     const { usePause } = await import("../../src/ui/data/pause.ts")
-    const { HOLD } = await import("./shore.ts")
     const { result } = await page.hook(() => usePause())
     page.answer({ halt: HOLD })
     await page.acting(() => result.current.pause())

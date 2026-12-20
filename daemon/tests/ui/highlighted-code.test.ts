@@ -40,7 +40,7 @@ describe("code", () => {
   })
 
   test("from a terminal keeps its colours, line by line", async () => {
-    const { lines } = (await highlighter("ansi"))?.highlight("\u001b[31mred\u001b[0m\nplain") ?? { lines: [] }
+    const { lines } = (await highlighter("ansi"))?.highlight("\u001B[31mred\u001B[0m\nplain") ?? { lines: [] }
     expect(await Promise.all(lines.map(words))).toEqual(["red", "plain"])
     expect(await colours(lines[0])).not.toEqual(await colours(lines[1]))
   })
