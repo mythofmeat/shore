@@ -1,5 +1,3 @@
-import { STAY } from "../../browser/interface_version.ts"
-
 export type SettingsPageId =
   | "characters"
   | "models"
@@ -30,5 +28,3 @@ export const settingsPages: Record<SettingsPageId, { name: string; keywords: str
 export const settingsPageIds = Object.keys(settingsPages) as SettingsPageId[]
 
 export const pageNamed = (name: string) => settingsPageIds.find((id) => id === name) ?? "characters"
-
-export const settingsInV3 = (page: SettingsPageId) => `/${STAY}#settings/${page}`

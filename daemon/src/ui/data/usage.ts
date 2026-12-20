@@ -27,20 +27,20 @@ export const dimensions: { value: UsageDimension; label: string }[] = [
   { value: "cost_source", label: "By where the price is from" },
 ]
 
-const purposes: Record<string, string> = {
-  message: "Replies",
-  message_no_tools: "Replies without tools",
-  message_with_tools: "Replies with tools",
-  tool_loop: "Replies, after a tool",
-  wake: "Wakes",
-  wake_tool_loop: "Wakes, after a tool",
-  compaction: "Summing up",
-  label: "Naming threads",
-  subagent: "Subagents",
-  keepalive: "Keeping the cache warm",
-  memory_query: "Searching memory",
-  dreaming: "Dreaming",
-  dreaming_tool_loop: "Dreaming, after a tool",
+const purposes: Record<string, { one: string; all: string }> = {
+  message: { one: "Reply", all: "Replies" },
+  message_no_tools: { one: "Reply without tools", all: "Replies without tools" },
+  message_with_tools: { one: "Reply with tools", all: "Replies with tools" },
+  tool_loop: { one: "Reply, after a tool", all: "Replies, after a tool" },
+  wake: { one: "Wake", all: "Wakes" },
+  wake_tool_loop: { one: "Wake, after a tool", all: "Wakes, after a tool" },
+  compaction: { one: "Summing up", all: "Summing up" },
+  label: { one: "Naming an earlier part", all: "Naming earlier parts" },
+  subagent: { one: "Subagent", all: "Subagents" },
+  keepalive: { one: "Keeping the cache warm", all: "Keeping the cache warm" },
+  memory_query: { one: "Searching memory", all: "Searching memory" },
+  dreaming: { one: "Dreaming", all: "Dreaming" },
+  dreaming_tool_loop: { one: "Dreaming, after a tool", all: "Dreaming, after a tool" },
 }
 
 const priceSources: Record<string, string> = {
@@ -50,7 +50,9 @@ const priceSources: Record<string, string> = {
   unknown: "No known price",
 }
 
-export const purposeName = (purpose: string) => purposes[purpose] ?? purpose
+export const purposeName = (purpose: string) => purposes[purpose]?.all ?? purpose
+
+export const callName = (purpose: string | null) => (purpose === null ? "Call" : (purposes[purpose]?.one ?? purpose))
 
 export type Only = Pick<UsageArgs, "provider" | "model" | "api_key" | "call_type">
 

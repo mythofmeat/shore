@@ -69,7 +69,7 @@ function Remove({ name, close }: { name: string; close: () => void }) {
           id={`${id}-archive`}
           className="font-mono"
           spellCheck={false}
-          placeholder={`~/backups/${name.toLowerCase()}.shore`}
+          placeholder={`/path/to/${name}.shore.tar`}
           value={archive}
           onChange={(event) => setArchive(event.target.value)}
         />

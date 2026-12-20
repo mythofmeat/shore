@@ -1,8 +1,12 @@
 export type { ImageUpload } from "../../protocol/client.ts"
-export type { WebDevice, WebNewDevice } from "../../protocol/web.ts"
+export type { WebArchiveInfo, WebDevice, WebNewDevice, WebRequestInfo } from "../../protocol/web.ts"
 export type {
   ConfigSchemaEntry,
   ConfigSources,
+  CallSummary,
+  ErrorLogResult,
+  RunningWork,
+  StatusReport,
   AlternativeView,
   AttemptMarks,
   CharacterThreads,

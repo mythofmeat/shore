@@ -5,7 +5,7 @@ import { Section } from "@/components/page"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { compact } from "@/data/spending"
-import { anomalyWords, purposeName, unusualOf, useUnusualCalls, type UsageSummary } from "@/data/usage"
+import { anomalyWords, callName, unusualOf, useUnusualCalls, type UsageSummary } from "@/data/usage"
 import { useDates } from "@/hooks/use-dates"
 
 function UnusualCalls({ open }: { open: boolean }) {
@@ -23,7 +23,7 @@ function UnusualCalls({ open }: { open: boolean }) {
             </p>
             <p className="text-sm text-muted-foreground">
               {[
-                purposeName(call.call_type),
+                callName(call.call_type),
                 call.model,
                 `${compact(call.cache_read_tokens)} tokens from the cache, ${compact(call.cache_write_tokens)} into it`,
               ].join(" · ")}

@@ -90,7 +90,7 @@ function Download({ args }: { args: UsageArgs }) {
         <DownloadIcon />
         Download
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent align="end" className="w-auto">
         <DropdownMenuItem onClick={() => save.mutate("csv")}>Every call, as CSV</DropdownMenuItem>
         <DropdownMenuItem onClick={() => save.mutate("tsv")}>Every call, as TSV</DropdownMenuItem>
       </DropdownMenuContent>

@@ -38,19 +38,21 @@ export const client: QueryClient = new QueryClient({
 export interface Asking {
   enabled?: boolean
   after?: unknown[]
+  every?: number
   saysItself?: boolean
 }
 
 export function useOperation<Name extends OperationName>(
   name: Name,
   input: OperationInput<Name>,
-  { enabled = true, after = [], saysItself = false }: Asking = {},
+  { enabled = true, after = [], every, saysItself = false }: Asking = {},
 ) {
   const place = useLive((live) => [live.character, live.thread])
   return useQuery({
     queryKey: [name, input, ...place, ...after],
     queryFn: () => run(name, input),
     enabled,
+    refetchInterval: every ?? false,
     meta: { saysItself },
   })
 }

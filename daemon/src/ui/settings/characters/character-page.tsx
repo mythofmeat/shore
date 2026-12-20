@@ -68,7 +68,7 @@ function Files({ name }: { name: string }) {
         <Fact name="Read with every message" code>
           {data.prompt_files.join(", ")}
         </Fact>
-        <Fact name="Changes waiting for the reply to end" code>
+        <Fact name="Changed, but not read again yet" code>
           {data.pending_deferred_edits.join(", ")}
         </Fact>
       </Facts>
