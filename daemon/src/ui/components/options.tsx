@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactElement, ReactNode } from "react"
+import { useRef, type ComponentProps, type ReactElement, type ReactNode, type TouchEvent } from "react"
 import { EllipsisIcon } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu"
@@ -38,9 +38,20 @@ export function WithMenu({
   render: ReactElement
   children: ReactNode
 }) {
+  const shown = useRef(false)
+  const lift = (event: TouchEvent) => {
+    if (shown.current) event.preventDefault()
+  }
+
   return (
-    <ContextMenu>
-      <ContextMenuTrigger render={render}>{children}</ContextMenuTrigger>
+    <ContextMenu
+      onOpenChange={(open) => {
+        shown.current = open
+      }}
+    >
+      <ContextMenuTrigger render={render} onTouchEnd={lift}>
+        {children}
+      </ContextMenuTrigger>
       <ContextMenuContent className="w-60" aria-label={labelled(name)}>
         {menu}
       </ContextMenuContent>

@@ -476,6 +476,7 @@ test.describe("on a touch screen", () => {
     await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
     await menuFor(page, "main").getByRole("menuitem", { name: "Pin" }).tap()
     await expect(groupNames(page)).toHaveText(["Pinned"])
+    await expect(dialog(page, "Sidebar"), "letting go isn't a tap on the thread").toHaveAttribute("data-open")
     await check()
   })
 })
