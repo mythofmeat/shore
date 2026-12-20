@@ -18,23 +18,16 @@ const megabytes = (count: number) => count * 1024 * 1024
 
 const draftOf = async (conversation: string) => (await drafts()).browserDraft(conversation)
 
-async function waiting() {
-  const database = Promise.withResolvers<IDBDatabase>()
-  const request = indexedDB.open("shore-drafts")
-  request.addEventListener("success", () => database.resolve(request.result))
-  const db = await database.promise
-  const rows = Promise.withResolvers<number>()
-  const count = db.transaction("sending").objectStore("sending").count()
-  count.addEventListener("success", () => rows.resolve(count.result))
-  const left = await rows.promise
-  db.close()
-  return left
-}
-
 const ridOf = (type: string) => {
   const [frame] = page.sent(type)
   if (frame === undefined) throw new Error(`no ${type} was sent`)
   return frame["rid"]
+}
+
+async function isKept() {
+  const { handOverSending, unclaimedSending } = await drafts()
+  handOverSending(String(ridOf("message")))
+  return (await unclaimedSending()).some(({ rid }) => rid === ridOf("message"))
 }
 
 const accept = (type = "message") => page.socket.receive({ type: "request_accepted", rid: ridOf(type) })
@@ -128,10 +121,10 @@ describe("sending a message", () => {
     const { draft, done } = await start("Hello", [upload("note.txt")])
     expect(page.sent("message")).toMatchObject([{ text: "Hello", stream: true, image_data: [upload("note.txt")] }])
     expect(draft.current).toEqual(content(""))
-    expect(await waiting()).toBe(1)
+    expect(await isKept()).toBe(true)
     accept()
     await settled()
-    expect(await waiting()).toBe(0)
+    expect(await isKept()).toBe(false)
     finish("completed")
     await done
     expect(page.error()).toBe("")
@@ -142,7 +135,7 @@ describe("sending a message", () => {
     const { draft, done } = await start("Hello")
     finish("completed")
     await done
-    expect(await waiting()).toBe(0)
+    expect(await isKept()).toBe(false)
     expect(draft.current).toEqual(content(""))
     expect(page.error()).toBe("")
   })
@@ -153,7 +146,7 @@ describe("sending a message", () => {
     await done
     expect(draft.current).toEqual(content("Hello"))
     expect(page.error()).toBe("The thread is full. It’s back in the message box.")
-    expect(await waiting()).toBe(0)
+    expect(await isKept()).toBe(false)
   })
 
   test("one that's turned down without a reason says that much", async () => {
