@@ -40,12 +40,12 @@ export interface ThreadRegistry {
     options?: NewThread,
     signal?: AbortSignal,
   ): Promise<ThreadsIndex>;
-  archiveThread(
+  archiveThreads(
     character: string,
-    id: string,
+    ids: readonly string[],
     options?: ArchiveThreadOptions,
     signal?: AbortSignal,
-  ): Promise<ThreadsIndex>;
+  ): Promise<void>;
   setThreadLabel(
     character: string,
     id: string,
@@ -160,10 +160,16 @@ function liveProject(ctx: ThreadContext, project: string | undefined): string | 
   return project;
 }
 
+const MISSING_NAME = "Missing required argument: name";
+
 function requiredId(args: Args): string {
   const id = asStr(args["name"]);
-  if (id === undefined) throw invalidRequest("Missing required argument: name");
+  if (id === undefined) throw invalidRequest(MISSING_NAME);
   return id;
+}
+
+export function threadsNamed({ name }: { readonly name?: unknown }): string[] {
+  return [...new Set([name].flat().filter((id) => typeof id === "string"))];
 }
 
 export type ThreadSwitch = ThreadSelection;
@@ -196,11 +202,12 @@ export async function newThread(ctx: ThreadContext, args: Args): Promise<ThreadL
 }
 
 export async function archiveThread(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
-  const id = requiredId(args);
+  const ids = threadsNamed(args);
+  if (ids.length === 0) throw invalidRequest(MISSING_NAME);
   const exclude = args["exclude"] === true;
   try {
-    const index = await ctx.registry.archiveThread(ctx.character, id, exclude ? { exclude: true } : undefined, ctx.signal);
-    return listing(ctx.current === id ? { ...ctx, current: ctx.registry.latestThread(ctx.character) } : ctx, index);
+    await ctx.registry.archiveThreads(ctx.character, ids, exclude ? { exclude: true } : undefined, ctx.signal);
+    return listing(ids.includes(ctx.current) ? { ...ctx, current: ctx.registry.latestThread(ctx.character) } : ctx);
   } catch (e) {
     throw threadCommandError(e);
   }

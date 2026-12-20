@@ -557,7 +557,7 @@ test("Alt and the arrows follow the sidebar as it is shown, pinned threads first
   await expect(stories).toContainText("(1 unread message)");
   await stories.click();
   await expect(page.getByRole("heading", { name: "Stories", level: 1 })).toBeVisible();
-  await expect(page.getByRole("list", { name: "Threads" }).getByRole("button", { name: /second/ })).toContainText("(1 unread message)");
+  await expect(page.getByRole("list", { name: "Threads" }).getByRole("button", { name: /^second/ })).toContainText("(1 unread message)");
   await finish();
 });
 

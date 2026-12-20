@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { Sidebar } from "../sidebar/Sidebar.tsx";
-import { everyThread, folderNames, readOnlyThread, threadLabel, threadsOnScreen, unreadEverywhere, waitingOf } from "../sidebar/order.ts";
+import { everyThread, folderNames, readOnlyThread, threadLabel, threadsInProject, threadsOnScreen, unreadEverywhere, waitingOf } from "../sidebar/order.ts";
 import { markDone, markWaiting, pinThread, unarchiveThread } from "../chat/actions.ts";
 import { Chat } from "../chat/Chat.tsx";
 import { WRITE_EVENT } from "../chat/quote.ts";
@@ -25,6 +25,7 @@ import { ThreadDialogs } from "../chat/thread_dialogs.tsx";
 import { openConversationDialog, openEffortMenu, openThreadDialog, THREAD_DIALOG_EVENT, type ThreadDialogRequest } from "./intents.ts";
 import { Palette } from "./Palette.tsx";
 import { navigate, openSettings, useRoute, type Route } from "./route.ts";
+import { selectedIn, stopSelecting } from "./selection.ts";
 import { ShortcutSheet } from "./ShortcutSheet.tsx";
 import { adjacent, currentBindings, globalAction, messageStep, nextUnread, writesText, type GlobalAction, type ThreadAction } from "./shortcuts.ts";
 import { threadPath, useThreadUrl } from "./thread_url.ts";
@@ -109,6 +110,14 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
     if (!inChat || route.view === "new") navigate({ view: "chat" }, threadPath(state.character ?? "", thread));
     if (thread !== headedFor) perform(() => workspace.openThread(thread));
   };
+  const selected = () => route.view === "project" ? selectedIn(state.character, route.id) : undefined;
+  const actOnSelected = (): boolean => {
+    if (route.view !== "project" || inSidebar(document.activeElement)) return false;
+    const threads = threadsInProject(state.threads, { id: route.id }).heard.flatMap(({ id }) => selected()?.includes(id) === true ? [id] : []);
+    if (threads.length === 0) return false;
+    openThreadDialog("archive", ...threads);
+    return true;
+  };
   const actOnThread = (action: ThreadAction) => {
     const here = route.view === "chat" ? state.thread : null;
     const id = ROW_ACTIONS.has(action) ? focusedThread() ?? here : here;
@@ -118,6 +127,7 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
       if (action === "model") openConversationDialog("model"); else openEffortMenu();
       return;
     }
+    if (action === "archive" && actOnSelected()) return;
     if (thread === undefined) { toasts.show("Open a thread first"); return; }
     if (action === "edit-thread") { openThreadDialog("edit", thread.id); return; }
     if (action === "archive") { if (readOnlyThread(thread)) void unarchiveThread(thread); else openThreadDialog("archive", thread.id); return; }
@@ -172,6 +182,7 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
     event.preventDefault();
     if (inChat || inSidebar(at)) focusHome();
     else if (at.closest(".settings-content") !== null) focusOn(PAGE);
+    else if (selected() !== undefined) stopSelecting();
     else navigate({ view: "chat" });
   };
   useEffect(() => {
@@ -205,7 +216,7 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
       resizer={mobile ? null : <SidebarResizer chosen={width} choose={(next) => { setStoredWidth(next === undefined ? "" : String(next)); }} />} /> : null}
     <div className="main">
       {route.view === "settings" ? <Settings state={state} page={route.page} sidebarOpen={open} toggleSidebar={toggle} />
-        : route.view === "activity" ? <ActivityPage frame={frame} />
+        : route.view === "activity" ? <ActivityPage frame={frame} list={route.list} project={route.project} />
         : route.view === "archived" ? <ArchivedPage frame={frame} />
         : route.view === "hidden" ? <HiddenPage frame={frame} />
         : route.view === "projects" ? <ProjectsPage frame={frame} folder={route.folder} />

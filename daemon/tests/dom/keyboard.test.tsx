@@ -169,6 +169,57 @@ test("an archived thread can be edited and unarchived by key, and nothing else",
   expect(fresh.toasts(), "neither is refused").not.toContain("This thread is archived");
 });
 
+test("on a project's page the key that archives a thread does it to those ticked there, or to the one in focus, and Esc stops the ticking before it leaves the page", async () => {
+  const { selectedIn, selectIn, stopSelecting } = await import("../../src/browser/app/selection.ts");
+  app.restores.push(stopSelecting);
+  const garden = { id: "garden", name: "Garden", files: [], created_at: AT, created_by: "user" as const, history: [] };
+  const inside = (id: string, more: Partial<ThreadView> = {}): ThreadView => ({ id, created_at: AT, current: false, project: "garden", ...more });
+  const threads = [HOME, SIDE, inside("beans"), inside("peas"), inside("slugs"), inside("gone", { archived: AT })];
+  const view = await shell({ over: { threads, projects: [garden] }, route: { view: "project", id: "garden" } });
+  const shut = async () => { await acting(() => { document.querySelector("dialog")?.dispatchEvent(new Event("cancel", { cancelable: true })); }); await settle(); };
+  const focusRow = async (thread: string) => { await acting(() => { document.querySelector<HTMLElement>(`.pg-scroll [data-thread=${thread}] [data-row]`)?.focus(); }); };
+  await press("a", ALT);
+  expect([view.dialog(), view.toasts()]).toEqual([undefined, ["Open a thread first"]]);
+  await focusRow("peas");
+  await press("a", ALT);
+  expect(view.dialog()).toBe("Archive “peas”?");
+  await shut();
+  await acting(() => { selectIn("ada", "garden", ["slugs", "gone", "beans", "side"]); });
+  await focusRow("peas");
+  await press("a", ALT);
+  expect([view.dialog(), document.querySelector("dialog .form-text")?.textContent.split(".")[0]], "what is ticked goes before what is in focus, and only what is listed").toEqual(["Archive 2 threads?", "“beans” and “slugs” will move to Archived"]);
+  await shut();
+  for (const [ticked, asks] of [[["beans"], "Archive “beans”?"], [[], "Archive “peas”?"]] as const) {
+    await acting(() => { selectIn("ada", "garden", ticked); });
+    await focusRow("peas");
+    await press("a", ALT);
+    expect(view.dialog(), `with ${String(ticked.length)} ticked`).toBe(asks);
+    await shut();
+  }
+  await acting(() => { selectIn("ada", "garden", ["slugs", "beans"]); });
+  await row("side");
+  await press("a", ALT);
+  expect(view.dialog(), "in the sidebar it is still the thread in focus there").toBe("Archive “side”?");
+  await shut();
+  await press("F2");
+  expect(view.dialog(), "and the other keys never act on what is ticked").toBe("Edit thread");
+  await shut();
+
+  const focused = () => [document.activeElement?.closest("[data-thread]")?.getAttribute("data-thread"), document.activeElement?.className];
+  for (const [from, to] of [[".pg-selection [role=checkbox]", "beans"], ["[data-thread=slugs] > [aria-label='Open slugs']", "slugs"], ["[data-thread=peas] > .pg-open", "peas"]] as const) {
+    await acting(() => { selectIn("ada", "garden", ["beans"]); });
+    await acting(() => { document.querySelector<HTMLElement>(`.pg-scroll ${from}`)?.focus(); });
+    expect([await press("Escape"), selectedIn("ada", "garden"), location.hash, focused()], "the focus stays on the thread it was at, or goes to the first from the box that ticks them all").toEqual([true, undefined, "#project/garden", [to, "pg-open"]]);
+  }
+  expect([await press("Escape"), location.hash]).toEqual([true, ""]);
+  await acting(() => { selectIn("ada", "garden", ["beans"]); });
+  await press("a", ALT);
+  expect([view.dialog(), selectedIn("ada", "garden")], "nor from another page").toEqual(["Archive “story”?", ["beans"]]);
+  await shut();
+  await view.navigate({ view: "projects" });
+  expect([await press("Escape"), location.hash, selectedIn("ada", "garden")], "where Esc leaves it alone too").toEqual([true, "", ["beans"]]);
+});
+
 test("a new thread has its model and effort to choose and nothing to file, other pages have no thread, and nothing is done while disconnected", async () => {
   const view = await shell({ route: { view: "new" } });
   await press("m", ALT);

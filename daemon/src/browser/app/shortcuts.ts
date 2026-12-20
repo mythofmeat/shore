@@ -17,7 +17,7 @@ export const SHORTCUT_PLACES: readonly ShortcutPlace[] = ["Anywhere", "Message b
 
 export const PLACE_NOTES: Readonly<Partial<Record<ShortcutPlace, string>>> = {
   Thread: "Press Esc in the message box to select a message, then use these keys. The two that select a message also work while you type if they include Alt or Ctrl.",
-  "Sidebar, lists and menus": "With a thread’s row focused, the keys that edit, pin, archive or mark a thread act on that thread.",
+  "Sidebar, lists and menus": "With a thread’s row focused, the keys that edit, pin, archive or mark a thread act on that thread. With threads selected on a project’s page, the archive key archives those and Esc stops selecting.",
 };
 
 export const ACTIONS: readonly ShortcutAction[] = [

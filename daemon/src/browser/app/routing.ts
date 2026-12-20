@@ -11,7 +11,9 @@ export const SETTINGS_PAGES = [
   { id: "diagnostics", label: "Diagnostics", group: "Advanced" },
 ] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]["id"];
-export type Route = { view: "chat" } | { view: "new"; project?: string } | { view: "activity" } | { view: "archived" } | { view: "hidden" } | { view: "projects"; folder?: string } | { view: "project"; id: string } | { view: "settings"; page: SettingsPage };
+export const ACTIVITY_LISTS = ["scheduled", "wakes", "quiet", "wrote"] as const;
+export type ActivityList = (typeof ACTIVITY_LISTS)[number];
+export type Route = { view: "chat" } | { view: "new"; project?: string } | { view: "activity"; list?: ActivityList | undefined; project?: string | undefined } | { view: "archived" } | { view: "hidden" } | { view: "projects"; folder?: string } | { view: "project"; id: string } | { view: "settings"; page: SettingsPage };
 
 function decoded(raw: string): string {
   try {
@@ -25,7 +27,10 @@ export function routeHash(route: Route): string {
   switch (route.view) {
     case "chat": return "";
     case "new": return route.project === undefined ? "#new" : `#new/${encodeURIComponent(route.project)}`;
-    case "activity": return "#activity";
+    case "activity": {
+      const { list = "scheduled", project } = route;
+      return project !== undefined ? `#activity/${list}/${encodeURIComponent(project)}` : list === "scheduled" ? "#activity" : `#activity/${list}`;
+    }
     case "archived": return "#archived";
     case "hidden": return "#hidden";
     case "projects": return route.folder === undefined ? "#projects" : `#projects/${encodeURIComponent(route.folder)}`;
@@ -36,7 +41,8 @@ export function routeHash(route: Route): string {
 
 export function parseRoute(hash: string): Route {
   if (hash === "#new") return { view: "new" };
-  if (hash === "#activity") return { view: "activity" };
+  const [activity, list, project] = /^#activity(?:\/([a-z]+)(?:\/(.*))?)?$/.exec(hash) ?? [];
+  if (activity !== undefined) return { view: "activity", list: ACTIVITY_LISTS.find((each) => each === list), project: project === undefined ? undefined : decoded(project) };
   if (hash === "#archived") return { view: "archived" };
   if (hash === "#hidden") return { view: "hidden" };
   if (hash === "#projects") return { view: "projects" };

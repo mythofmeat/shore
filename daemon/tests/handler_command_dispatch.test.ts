@@ -258,9 +258,18 @@ describe("after archiving a thread", () => {
     }
   });
 
-  test("with no thread named nothing happens", async () => {
+  test("sessions on any of several archived together are moved once, to a thread that is left, and one change is reported", async () => {
+    const { ctx, router, frames, refreshed, done } = world({ warm: "pond" });
+    router.setSelectedThread(1, "side");
+    router.setSelectedThread(2, "pond");
+    expect(await afterCommand("archive_thread", { name: ["side", "pond"] }, {}, ctx)).toEqual({});
+    expect([router.threadFor(1), router.threadFor(2), frames.get(1)?.length, frames.get(2)?.length]).toEqual(["main", "main", 1, 1]);
+    expect([refreshed, done]).toEqual([[["ada", "thread_change", "main"]], [["threads changed", "ada", "side"]]]);
+  });
+
+  test.each([[{}], [{ name: [] }], [null]])("with no thread named nothing happens: %j", async (args) => {
     const { ctx, asked, done, refreshed } = world();
-    expect(await afterCommand("archive_thread", {}, {}, ctx)).toEqual({});
+    expect(await afterCommand("archive_thread", args, {}, ctx)).toEqual({});
     expect([asked, refreshed, done]).toEqual([[], [], []]);
   });
 });
@@ -282,10 +291,10 @@ describe("after archiving a project, or bringing one back", () => {
     expect([router.threadFor(1), frames.get(1), refreshed]).toEqual(["side", [], []]);
   });
 
-  test("threads that came back are reported and nobody is moved", async () => {
+  test.each([{ threads: ["beans", "pond"] }, { threads: ["beans"] }])("threads that came back are reported and nobody is moved: %j", async (data) => {
     const { ctx, router, asked, done, refreshed } = world({ warm: "beans" });
     router.setSelectedThread(1, "beans");
-    await afterCommand("edit_project", { id: "garden", archived: false }, { threads: ["beans", "pond"] }, ctx);
+    await afterCommand("edit_project", { id: "garden", archived: false }, data, ctx);
     expect([router.threadFor(1), asked, refreshed, done]).toEqual(["beans", [], [], [["threads changed", "ada", "beans"]]]);
   });
 

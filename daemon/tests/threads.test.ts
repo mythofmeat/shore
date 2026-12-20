@@ -983,6 +983,17 @@ describe("archiving a thread", () => {
     expect(back.threads.map((thread) => [thread.id, thread.project, thread.pinned, thread.archived])).toEqual([["main", undefined, undefined, undefined], ["side", "stories", undefined, undefined]]);
   });
 
+  test("a wake that wrote nothing is still marked so while it is archived, and comes back on its own as a thread like any other", async () => {
+    const data = join(mkdtempSync(testTmp("shore-thread-archive-quiet-")), "data");
+    const quiet = async (index: Promise<ThreadsIndex>) => (await index).threads.map((thread) => [thread.id, thread.quiet, thread.archived !== undefined]);
+    await createThread(data, "ada", "sky", now, { wake: { reminder: 1, note: "Look at the sky", at: now } });
+    expect(await quiet(archiveThread(data, "ada", "sky"))).toEqual([["main", undefined, false], ["sky", true, true]]);
+    expect(await quiet(unarchiveThread(data, "ada", "sky", now))).toEqual([["main", undefined, false], ["sky", undefined, false]]);
+    await createThread(data, "ada", "tide", now, { wake: { reminder: 1, note: "Look at the tide", at: now } });
+    await archiveThread(data, "ada", "tide", { withProject: true });
+    expect((await quiet(unarchiveThread(data, "ada", "tide", now, true))).at(-1), "with its project it comes back as it was").toEqual(["tide", true, false]);
+  });
+
   test("archiving with exclude marks newly archived and prior segments excluded, leaves other threads alone, and keeps them excluded on unarchive", async () => {
     const data = join(mkdtempSync(testTmp("shore-thread-archive-exclude-")), "data");
     const dbPath = join(data, HISTORY_DB_FILE);

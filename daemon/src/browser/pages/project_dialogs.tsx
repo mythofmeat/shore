@@ -1,9 +1,10 @@
 import { useId, useState } from "react";
 import type { ProjectView } from "../../protocol/operations.ts";
+import { selectedIn, stopSelecting } from "../app/selection.ts";
 import { workspace } from "../app/state.ts";
 import { Form, useSubmit } from "../chat/dialogs.tsx";
 import { threadsInProject } from "../sidebar/order.ts";
-import { counted, threadsAndWakes } from "../ui/words.ts";
+import { counted } from "../ui/words.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 
 function cleaned(folder: string): string | null {
@@ -58,18 +59,18 @@ export async function removeFolder(folder: string, count: number): Promise<strin
 export function ArchiveProjectDialog({ state, project, close }: { state: ChromeSnapshot; project: ProjectView; close: () => void }) {
   const { busy, error, run } = useSubmit(close);
   const { heard, quiet } = threadsInProject(state.threads, project);
-  const inside = [...heard, ...quiet];
-  const its = threadsAndWakes(heard.length, quiet.length).replace(/^1 /, "");
+  const its = heard.length === 0 ? "" : heard.length === 1 ? "thread" : counted(heard.length, "thread");
   const reminders = state.reminders.filter((reminder) => reminder.project === project.id).length;
   const character = state.character ?? "The character";
   return <Form title={`Archive ${project.name}?`} close={close} busy={busy} error={error} action="Archive" danger submit={() => run(async () => {
     workspace.noteProjects((await workspace.actions.run("edit_project", { id: project.id, archived: true })).projects);
+    if (selectedIn(state.character, project.id) !== undefined) stopSelecting();
     await workspace.refreshThreads();
     return its === "" ? `Archived ${project.name}` : `Archived ${project.name} and its ${its}`;
   })}>
     <p className="form-text">
       {its === "" ? "This project will move to Archived." : `This project and its ${its} will move to Archived. Unarchiving the project brings them back.`}
-      {inside.some((thread) => thread.id === state.thread) ? " Shore will switch to your most recently active thread." : ""}
+      {[...heard, ...quiet].some((thread) => thread.id === state.thread) ? " Shore will switch to your most recently active thread." : ""}
     </p>
     <p className="form-text">{character} will no longer see {its === "" ? "it" : "them"} in its overview, though all messages remain searchable.</p>
     {reminders === 0 ? null : <p className="form-text">{reminders === 1 ? "Its reminder still goes off, in a thread outside the project." : `Its ${String(reminders)} reminders still go off, in threads outside the project.`} Cancel {reminders === 1 ? "it" : "them"} on the project’s page first if you don’t want that.</p>}
@@ -80,7 +81,6 @@ export async function unarchiveProject(project: Pick<ProjectView, "id" | "name">
   const { projects, threads = [] } = await workspace.actions.run("edit_project", { id: project.id, archived: false });
   workspace.noteProjects(projects);
   await workspace.refreshThreads();
-  const back = workspace.getSnapshot().threads.filter((thread) => threads.includes(thread.id));
-  const quiet = back.filter((thread) => thread.quiet === true).length;
-  return back.length === 0 ? `Unarchived ${project.name}` : `Unarchived ${project.name} with ${threadsAndWakes(back.length - quiet, quiet)}`;
+  const back = workspace.getSnapshot().threads.filter((thread) => threads.includes(thread.id) && thread.quiet !== true).length;
+  return back === 0 ? `Unarchived ${project.name}` : `Unarchived ${project.name} with ${counted(back, "thread")}`;
 }

@@ -100,7 +100,7 @@ test("archiving a project archives its threads with it and leaves the open one f
   await expect(gone.locator(".pg-row-meta")).toContainText("2 threads");
   await expect(page.getByText("No archived threads outside archived projects.")).toBeVisible();
   await gone.getByRole("button", { name: "Saltmarsh", exact: true }).click();
-  await expect(page.getByRole("list", { name: "Threads" }).locator(".pg-row-name")).toHaveText(["the road north", "the tide is out"]);
+  await expect(page.getByRole("list", { name: "Threads" }).locator(".pg-name")).toHaveText(["the road north", "the tide is out"]);
   await page.getByRole("button", { name: "Unarchive project", exact: true }).click();
   await expect(page.getByText("Unarchived Saltmarsh with 2 threads")).toBeVisible();
   await expect(threads, "where they were").toHaveText(["the road north", "the tide is out", "main"]);
@@ -109,6 +109,89 @@ test("archiving a project archives its threads with it and leaves the open one f
   await expect(page.locator("article.message.user")).toContainText("the road north");
   await send(page, "and so it goes on");
   await finish();
+});
+
+test.describe("a project with many wakes", () => {
+  test.use({ wakeSeed: true });
+
+  test("has its threads ticked and archived together, and leads to its quiet wakes on Activity, the older ones once asked for", async ({ page }) => {
+    const finish = await watchPage(page);
+    await signIn(page);
+    await createCharacter(page, "willow");
+    await openProject(page, "Garden");
+    const threads = page.getByRole("list", { name: "Threads" });
+    await expect(threads.locator(".pg-name")).toHaveText(["Broad beans", "Bed three is dry", "The compost heap", "Slugs", "Seed order"]);
+    await page.getByRole("button", { name: "Select threads", exact: true }).click();
+    await threads.getByRole("checkbox", { name: /^Slugs/ }).click();
+    await threads.getByRole("listitem").filter({ hasText: "The compost heap" }).click({ position: { x: 4, y: 4 } });
+    await expect(threads.getByRole("checkbox", { checked: true }), "anywhere on a row ticks it").toHaveCount(2);
+
+    await page.setViewportSize({ width: 1440, height: 420 });
+    await page.evaluate("document.querySelector('.pg-thread:nth-child(3)').scrollIntoView({ block: 'start' })");
+    const bar = page.locator(".pg-selection");
+    const top = async (of: Locator) => { const box = await of.boundingBox(); return box === null ? undefined : Math.round(box.y); };
+    await expect.poll(async () => await top(bar), "what archives them stays in sight as the list goes by").toBe(await top(page.locator(".pg-scroll")));
+    await page.getByRole("button", { name: "Archive 2 threads", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Archive 2 threads?" });
+    await expect(dialog).toContainText("“The compost heap” and “Slugs” will move to Archived. willow will no longer see them in its overview, though their messages remain searchable.");
+    await dialog.getByRole("button", { name: "Archive", exact: true }).click();
+    await expect(page.getByText("Archived 2 threads", { exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await expect(threads.locator(".pg-name")).toHaveText(["Broad beans", "Bed three is dry", "Seed order"]);
+    await expect(page.getByRole("checkbox"), "with those gone there is nothing left to choose").toHaveCount(0);
+    await expect(threads.getByRole("button", { name: /^Broad beans/ }), "the focus goes to the first thread left").toBeFocused();
+    await expect(page.locator(".sidebar button.system", { hasText: "Archived" }).locator(".sidebar-count")).toHaveText("3");
+
+    await page.getByRole("button", { name: "33 quiet wakes", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Activity", level: 1 })).toBeVisible();
+    const lists = page.getByRole("group", { name: "Show" }).getByRole("button");
+    const wakes = page.getByRole("list", { name: "Wakes" }).locator("[data-thread]");
+    await expect(lists).toHaveText(["Scheduled 1", "All wakes 35", "Quiet wakes 33", "Wrote to you 2"]);
+    await expect(lists.nth(2)).toHaveAttribute("aria-pressed", "true");
+    await expect(wakes).toHaveCount(30);
+    await page.getByRole("button", { name: "Show older", exact: true }).click();
+    await expect(wakes).toHaveCount(33);
+    await expect(wakes.nth(30).getByRole("button"), "the focus goes on from where it was").toBeFocused();
+    await page.getByRole("combobox", { name: "Project" }).selectOption("All projects");
+    await lists.nth(3).click();
+    await expect(wakes.locator(".act-thread")).toHaveText(["Bed three is dry", "Frost tonight"]);
+    await page.reload();
+    await expect(lists.nth(3), "the address keeps the list").toHaveAttribute("aria-pressed", "true");
+    await wakes.first().getByRole("button", { name: "Open Bed three is dry", exact: true }).click();
+    await expect(page.locator(".topbar-thread")).toHaveText("Bed three is dry");
+    await finish();
+  });
+
+  test("keeps its threads, what archives them and its wakes inside the narrowest phone, at the largest text too", async ({ page }) => {
+    const finish = await watchPage(page);
+    await signIn(page);
+    await createCharacter(page, "willow");
+    await page.setViewportSize({ width: 280, height: 653 });
+    await expect(page.locator(".shell")).toHaveAttribute("data-layout", "mobile");
+    const fits = async (where: string, ...parts: Locator[]) => {
+      expect(await page.locator(".pg-scroll").evaluate((box: Measured) => box.scrollWidth - box.clientWidth), `${where}: nothing reaches past the page`).toBe(0);
+      for (const [at, part] of parts.entries()) {
+        const box = await part.boundingBox();
+        if (box === null) throw new Error(`${where}: part ${String(at)} is not on the page`);
+        expect([box.x >= 0, box.x + box.width <= 280], `${where}: part ${String(at)} is all in sight`).toEqual([true, true]);
+      }
+    };
+    for (const text of ["normal text", "the largest text"]) {
+      await page.evaluate("location.hash = '#project/garden'");
+      await page.getByRole("button", { name: "Select threads", exact: true }).click();
+      await page.getByRole("checkbox", { name: "Select all", exact: true }).click();
+      await fits(text, page.locator(".pg-selection > [role=checkbox]"), page.getByRole("button", { name: "Archive 5 threads", exact: true }), page.getByRole("button", { name: "Open The compost heap", exact: true }));
+      await page.getByRole("button", { name: "Cancel selecting", exact: true }).click();
+      await fits(text, page.getByRole("list", { name: "Threads" }).getByRole("button", { name: "Options for The compost heap", exact: true }));
+      await page.evaluate("location.hash = '#activity/wakes'");
+      await expect(page.getByRole("list", { name: "Wakes" })).toBeVisible();
+      await fits(text, page.getByRole("combobox", { name: "Project" }), page.getByRole("button", { name: "Open Bed three is dry", exact: true }));
+      await page.evaluate("localStorage.setItem('shore.font-size', 'larger')");
+      await page.reload();
+      await expect(page.getByRole("list", { name: "Wakes" })).toBeVisible();
+    }
+    await finish();
+  });
 });
 
 test("the sidebar is one list by last message until Group by project is ticked, which puts each thread under its project, keeps that after a reload, and unticked brings the list back", async ({ page }) => {

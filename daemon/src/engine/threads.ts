@@ -755,6 +755,14 @@ export interface ArchiveThreadOptions {
 
 const WITH_PROJECT = "project-archive-";
 
+export function requireArchivable(index: ThreadsIndex, character: string, ids: readonly string[]): void {
+  for (const id of ids) requireNotArchived(requireThread(index, character, id), character, "be archived again");
+  if (threadsTheCharacterSees(index.threads).some((record) => !ids.includes(record.id))) return;
+  throw new ThreadError("last_thread", ids.length === 1
+    ? `thread ${JSON.stringify(ids[0])} is the only thread ${character} has left, so it can't be archived; start another first`
+    : `those are all the threads ${character} has left, so they can't be archived together; start another first`);
+}
+
 export async function archiveThread(
   data: string,
   character: string,
@@ -765,10 +773,7 @@ export async function archiveThread(
     const now = options.now ?? (() => new Date().toISOString());
     const index = await ensureThreads(data, character, now());
     const record = requireThread(index, character, id);
-    requireNotArchived(record, character, "be archived again");
-    if (threadsTheCharacterSees(index.threads).length === 1) {
-      throw new ThreadError("last_thread", `thread ${JSON.stringify(id)} is the only thread ${character} has left, so it can't be archived; start another first`);
-    }
+    requireArchivable(index, character, [id]);
 
     const dir = threadDataDir(data, character, id);
     const active = readConversation(conversationOf(data, character, id)) ?? "";
@@ -806,7 +811,7 @@ export async function archiveThread(
     forgetThreadSessions(data, character, id);
     const next: ThreadsIndex = {
       ...index,
-      threads: index.threads.map((t) => t.id === id ? { ...(options.withProject === true ? t : withSetting(withSetting(withSetting(t, "quiet", undefined), "pinned", undefined), "hidden", undefined)), archived: now() } : t),
+      threads: index.threads.map((t) => t.id === id ? { ...(options.withProject === true ? t : withSetting(withSetting(t, "pinned", undefined), "hidden", undefined)), archived: now() } : t),
     };
     await writeThreadsIndex(data, character, next);
     return next;
@@ -860,13 +865,14 @@ async function reopenAsItWas(data: string, character: string, id: string, now: s
   });
 }
 
-export async function unarchiveThread(data: string, character: string, id: string, now: string): Promise<ThreadsIndex> {
+export async function unarchiveThread(data: string, character: string, id: string, now: string, withProject = false): Promise<ThreadsIndex> {
   const listed = await ensureThreads(data, character, now);
   const wanted = requireThread(listed, character, id);
   if (wanted.archived === undefined) throw new ThreadError("not_archived", `thread ${JSON.stringify(id)} for ${character} isn't archived`);
   requireOpenProject(data, character, id, wanted.project);
   const index = wanted.archived_name === undefined ? listed : await moveArchivedAside(data, character, listed, wanted.archived_name);
-  const { archived: _archived, archived_name: name, ...record } = requireThread(index, character, id);
+  const { archived: _archived, archived_name: name, ...kept } = requireThread(index, character, id);
+  const record = withProject ? kept : withSetting(kept, "quiet", undefined);
   const back = name !== undefined && threadRecord(index, name) === undefined ? name : id;
   let next = replaceThread(index, record);
   if (back !== id) {

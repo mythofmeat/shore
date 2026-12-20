@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import { parseRoute, routeHash, SETTINGS_PAGES, type Route } from "./routing.ts";
 import { readStored, writeStored } from "../stored.ts";
 
-export { SETTINGS_PAGES, type Route, type SettingsPage } from "./routing.ts";
+export { ACTIVITY_LISTS, SETTINGS_PAGES, type ActivityList, type Route, type SettingsPage } from "./routing.ts";
 
 let current = parseRoute(location.hash);
 const listeners = new Set<() => void>();

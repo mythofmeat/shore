@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ProjectChangeView, ProjectView, ThreadView } from "../../protocol/operations.ts";
+import type { ProjectChangeView, ProjectView } from "../../protocol/operations.ts";
 import { navigate } from "../app/route.ts";
 import { pinnedProjects, usePinnedProjects, workspace } from "../app/state.ts";
 import { Form, useSubmit } from "../chat/dialogs.tsx";
@@ -7,16 +7,16 @@ import { useModelEffort } from "../chat/effort.tsx";
 import { ModelPicker, shortModel, useModelListing } from "../chat/models.tsx";
 import { PinsField, threadPinList } from "../chat/thread_prompt.tsx";
 import { useAction } from "../settings/shared.tsx";
-import { folderNames, runningIn, shownUnread, threadLabel, threadsInProject, waitingOf } from "../sidebar/order.ts";
-import { Mark, Working } from "../sidebar/ThreadRow.tsx";
-import { rowTime, useNow } from "../sidebar/row_time.ts";
+import { folderNames, threadsInProject } from "../sidebar/order.ts";
+import { useNow } from "../sidebar/row_time.ts";
 import { IconButton } from "../ui/controls.tsx";
-import { useWindowFocused } from "../ui/hooks.ts";
 import { Icon } from "../ui/icons.tsx";
 import { counted, listed } from "../ui/words.ts";
 import { ReminderRow } from "./ActivityPage.tsx";
-import { ago, openThreadNamed, Page, PageTitle, Section, shortDay, type Frame } from "./Page.tsx";
+import { Page, PageTitle, Section, shortDay, type Frame } from "./Page.tsx";
+import { ProjectThreads } from "./ProjectThreads.tsx";
 import { ArchiveProjectDialog, FolderField, unarchiveProject } from "./project_dialogs.tsx";
+import { quietIn, wakesOf } from "./wakes.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 
 export function changeWords(change: ProjectChangeView, character: string): string {
@@ -76,30 +76,9 @@ export function ProjectDialog({ state, project, folder: startIn, folders = [], c
   </Form>;
 }
 
-const FIRST_WAKES = 10;
-
-function QuietWakes({ threads, character, now }: { threads: readonly ThreadView[]; character: string; now: number }) {
-  const [all, setAll] = useState(false);
-  const last = threads.find((thread) => thread.last_active !== undefined)?.last_active;
-  const times = threads.length === 1 ? "once" : `${String(threads.length)} times`;
-  const when = last === undefined ? "" : `, ${threads.length === 1 ? "" : "the last "}${ago(last, now)}`;
-  return <Section title="Quiet wakes" count={String(threads.length)}>
-    <details className="pg-card pg-quiet">
-      <summary><Icon name="quiet" size={16} /><span>{`${character} worked here ${times} without writing to you${when}`}</span><Icon name="chevronDown" size={14} /></summary>
-      <ul className="pg-rows" aria-label="Quiet wakes">
-        {(all ? threads : threads.slice(0, FIRST_WAKES)).map((thread) => <li key={thread.id} data-thread={thread.id}><button type="button" data-row className="pg-row" onClick={() => openThreadNamed(thread.id)}>
-          <span className="pg-row-name">{threadLabel(thread)}</span><span className="pg-row-meta">{rowTime(thread.last_active, now).text}</span>
-        </button></li>)}
-        {all || threads.length <= FIRST_WAKES ? null : <li><button type="button" data-row className="pg-row pg-more" onClick={() => setAll(true)}>{`Show all ${String(threads.length)}`}</button></li>}
-      </ul>
-    </details>
-  </Section>;
-}
-
 export function ProjectPage({ frame, id }: { frame: Frame; id: string }) {
   const { state } = frame;
   const now = useNow();
-  const focused = useWindowFocused();
   const pinned = usePinnedProjects(state.character ?? "").includes(id);
   const [dialog, setDialog] = useState<"edit" | "archive" | null>(null);
   const { busy, run } = useAction();
@@ -108,9 +87,8 @@ export function ProjectPage({ frame, id }: { frame: Frame; id: string }) {
   const character = state.character ?? "The character";
   if (project === undefined) return <Page frame={frame} label="Project" crumbs={[{ label: "Projects", route: { view: "projects" } }, { label: "Project" }]}><p className="pg-none">{state.projects.length === 0 ? "Loading…" : "Project not found."}</p></Page>;
   const { archived, folder } = project;
-  const { heard, quiet } = threadsInProject(state.threads, project);
-  const waiting = waitingOf(heard, state.thread, focused);
-  const running = runningIn(state.running, state.character);
+  const { heard } = threadsInProject(state.threads, project);
+  const quiet = quietIn(wakesOf(state), project.id);
   const reminders = state.reminders.filter((reminder) => reminder.project === project.id);
   const live = archived === undefined;
   return <Page frame={frame} label={project.name} crumbs={[live ? { label: "Projects", route: { view: "projects" } } : { label: "Archived", route: { view: "archived" } }, { label: project.name }]} actions={live
@@ -124,20 +102,11 @@ export function ProjectPage({ frame, id }: { frame: Frame; id: string }) {
     </PageTitle>
     <div className="pg-grid">
       <div>
-        <Section title="Threads" count={String(heard.length)}>
-          {heard.length === 0 ? <p className="pg-card pg-empty">{quiet.length === 0 ? "No threads yet." : "Nothing to open yet."}</p> : <ul className="pg-card pg-rows" aria-label="Threads">
-            {heard.map((thread) => <li key={thread.id} data-thread={thread.id}><button type="button" data-row className="pg-row" onClick={() => openThreadNamed(thread.id)}>
-              <Icon name={thread.archived === undefined ? "chat" : "archive"} size={16} /><span className="pg-row-name">{threadLabel(thread)}</span>
-              <span className="pg-row-meta">{thread.last_active === undefined ? "No messages yet" : rowTime(thread.last_active, now).text}{thread.turns === undefined || thread.turns === 0 ? "" : ` · ${counted(thread.turns, "turn")}`}{thread.hidden === undefined ? "" : " · Hidden"}</span>
-              <Working says={running.get(thread.id)} />
-              <Mark unread={shownUnread(thread, state.thread, focused)} waiting={waiting.includes(thread)} />
-            </button></li>)}
-          </ul>}
-        </Section>
-        {quiet.length === 0 ? null : <QuietWakes key={id} threads={quiet} character={character} now={now} />}
+        <ProjectThreads state={state} project={project} threads={heard} now={now} />
         <Section title="Reminders">
           {reminders.length === 0 ? <p className="pg-card pg-empty">No reminders scheduled for this project.</p>
             : <ul className="pg-card pg-rows" aria-label="Reminders">{reminders.map((reminder) => <ReminderRow key={reminder.id} reminder={reminder} state={state} ready={ready} now={now} inProject />)}</ul>}
+          {quiet === 0 ? null : <p className="pg-aside"><button type="button" className="link-button" onClick={() => navigate({ view: "activity", list: "quiet", project: project.id })}>{counted(quiet, "quiet wake")}</button></p>}
         </Section>
       </div>
       <div>

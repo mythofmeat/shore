@@ -10,6 +10,7 @@ import { restoreTestEnv, setTestEnv } from "../support/env.ts";
 import { cacheFixture, seedArchivedSegment, seedOldChatLogSearch } from "../support/memory_fixture.ts";
 import { answerPricingCatalogsWithNoModels } from "../support/pricing_catalogs.ts";
 import { seedUsageFixture, USAGE_FIXTURE_CONFIG } from "../support/usage_fixture.ts";
+import { seedWakes } from "../support/wake_fixture.ts";
 import { sizedImage } from "../support/sized_image.ts";
 import { SQUARE_WEBM_16X16_ONE_SECOND, STRIP_WEBM_64X16_ONE_SECOND } from "../support/tiny_videos.ts";
 import { PROMPT_LIST_TOML } from "../support/prompt_list.ts";
@@ -206,6 +207,7 @@ try {
   if (process.env["SHORE_BROWSER_USAGE_SEED"] === "true") await seedUsageFixture(daemon.runtime);
   seedArchivedSegment(daemon.runtime, "recovery");
   await seedOldChatLogSearch(daemon.runtime, "recovery");
+  if (process.env["SHORE_BROWSER_WAKE_SEED"] === "true") await seedWakes(daemon.runtime, "willow");
   writeDocument(threadDocument(daemon.runtime.registry.globalConfig().dirs.data, "stray", "main", "reply_running.json"), JSON.stringify({ instance: "an earlier daemon" }));
   process.once("SIGTERM", () => { daemon.stop(); });
   process.once("SIGINT", () => { daemon.stop(); });

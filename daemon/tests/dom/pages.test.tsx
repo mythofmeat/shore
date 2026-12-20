@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import type { ReminderView, ProjectView, ThreadView } from "../../src/protocol/operations.ts";
+import type { Frame } from "../../src/browser/pages/Page.tsx";
 import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
 import { useApp } from "./app.ts";
 import { acting, button, click, mount, type } from "./dom.ts";
@@ -41,13 +42,17 @@ async function render(page: "project" | "activity" | "archived" | "hidden", over
   const { ArchivedPage } = await import("../../src/browser/pages/ArchivedPage.tsx");
   const { HiddenPage } = await import("../../src/browser/pages/HiddenPage.tsx");
   const { toasts } = await import("../../src/browser/ui/toast.tsx");
-  const { navigate } = await import("../../src/browser/app/route.ts");
+  const { navigate, useRoute } = await import("../../src/browser/app/route.ts");
   const shown = spyOn(toasts, "show");
   app.restores.push(() => { shown.mockRestore(); navigate({ view: "chat" }); });
   const toggles: string[] = [];
+  function Activity({ frame }: { frame: Frame }) {
+    const route = useRoute();
+    return route.view === "activity" ? <ActivityPage frame={frame} list={route.list} project={route.project} /> : <ActivityPage frame={frame} />;
+  }
   const element = (state: ChromeSnapshot, sidebarOpen = true, mobile = false) => {
     const frame = { state, sidebarOpen, mobile, toggleSidebar: () => { toggles.push("toggle"); } };
-    return page === "project" ? <ProjectPage frame={frame} id={id} /> : page === "activity" ? <ActivityPage frame={frame} /> : page === "hidden" ? <HiddenPage frame={frame} /> : <ArchivedPage frame={frame} />;
+    return page === "project" ? <ProjectPage frame={frame} id={id} /> : page === "activity" ? <Activity frame={frame} /> : page === "hidden" ? <HiddenPage frame={frame} /> : <ArchivedPage frame={frame} />;
   };
   const view = await mount(element(await chrome(over)));
   const text = (selector: string) => [...view.host.querySelectorAll(selector)].map((each) => each.textContent ?? "");
@@ -69,6 +74,12 @@ async function until(holds: () => boolean, what: string): Promise<void> {
     if (performance.now() > deadline) throw new Error(`${what} never happened`);
     await settle(2);
   }
+}
+
+async function visit(hash: string): Promise<void> {
+  const { replaceRoute } = await import("../../src/browser/app/route.ts");
+  const { parseRoute } = await import("../../src/browser/app/routing.ts");
+  await acting(() => { replaceRoute(parseRoute(hash)); });
 }
 
 describe("the words for a project's history", () => {
@@ -121,7 +132,7 @@ describe("a project's page", () => {
     expect(view.text(".pg-sub")).toEqual([`Created ${day(AT)} by ada.`]);
     expect(view.text(".pg-actions")).toEqual(["New thread in Garden"]);
     expect([view.text(".pg-title-row .button"), view.text(".pg-h2")], "the project is edited from beside its name, not from beside what it adds").toEqual([["Edit project"], ["Threads4", "Reminders", "Project context"]]);
-    expect(view.rows("Threads").map((row) => [row.querySelector(".pg-row-name")?.textContent, row.querySelector(".pg-row-meta")?.textContent, row.querySelector(".unread-dot") !== null])).toEqual([
+    expect(view.rows("Threads").map((row) => [row.querySelector(".pg-name")?.textContent, row.querySelector(".pg-facts")?.textContent, row.querySelector(".unread-dot") !== null])).toEqual([
       ["New thread", "2h · 12 turns", true],
       ["fresh", "No messages yet", false],
       ["Old one", "3d · 1 turn", false],
@@ -135,6 +146,7 @@ describe("a project's page", () => {
       `You renamed it “Garden” · ${day(AT)}`, ...["e", "d", "c", "b", "a"].map((name) => `ada added ${name}.md · ${day(AT)}`),
     ]);
     expect(view.text(".pg-aside")).toEqual(["Archive project…"]);
+    expect(view.rows("Threads").map((row) => row.querySelector(".pg-open")?.getAttribute("title")?.startsWith("Last message ")), "pointing at one says when it last spoke").toEqual([true, false, true, true]);
   });
 
   test("opens a thread, starts one in the project, and leads back to all projects or to those in its folder", async () => {
@@ -149,7 +161,7 @@ describe("a project's page", () => {
     await click(button(view.host, "Projects"));
     expect(route()).toEqual({ view: "projects" });
     const since = app.socket().sent.length;
-    await click(view.host.querySelector(".pg-row"));
+    await click(view.rows("Threads")[0]?.querySelector(".pg-open"));
     expect(route()).toEqual({ view: "chat" });
     await until(() => asked(since, "switch_thread").length === 1, "the thread opening");
     expect(asked(since, "switch_thread")).toEqual([{ name: "one", resync: true }]);
@@ -175,7 +187,8 @@ describe("a project's page", () => {
       ["ada", "/", "Archived", "/", "Garden"], [`In Beds. Created ${day(AT)}. Archived ${day(AT)}.`], [], [], ["Threads1", "Reminders", "Project context"],
       ["No reminders scheduled for this project.", "No instructions."],
     ]);
-    expect([view.rows("Threads").map((row) => [row.querySelector(".pg-row-name")?.textContent, row.querySelector(".pg-row-meta")?.textContent]), await iconsIn(view.rows("Threads")[0] ?? document)]).toEqual([[["gone", "2d"]], ["archive 16"]]);
+    expect([view.rows("Threads").map((row) => [row.querySelector(".pg-name")?.textContent, row.querySelector(".pg-facts")?.textContent]), await iconsIn(view.rows("Threads")[0] ?? document)]).toEqual([[["gone", "2d"]], ["archive 16", "more 16"]]);
+    expect(view.host.querySelector("[aria-label='Select threads']") === null, "they are archived already").toBe(true);
     const since = app.socket().sent.length;
     await click(button(view.host, "Unarchive project"));
     await until(() => view.toasts().length === 1, "the unarchive");
@@ -209,40 +222,28 @@ describe("a project's page", () => {
     expect(marks()[1]).toEqual([false, true, null]);
   });
 
-  test("keeps the wakes that wrote nothing apart, folded away, newest ten first and the rest once asked for", async () => {
-    const quiet = (id: string, hours: number) => thread(id, { label: `Wake ${id}`, project: "garden", quiet: true, last_active: ago(hours * HOUR + 30_000) });
-    const view = await render("project", { threads: Array.from({ length: 12 }, (_, at) => quiet(String(at + 1), at + 1)), projects: [project("garden", "Garden")] });
-    const wakes = () => view.rows("Quiet wakes").map((row) => row.textContent);
-    expect([view.text(".pg-h2"), view.text(".pg-empty")[0], view.text(".pg-quiet summary"), view.host.querySelector<HTMLDetailsElement>(".pg-quiet")?.open]).toEqual([["Threads0", "Quiet wakes12", "Reminders", "Project context"], "Nothing to open yet.", ["ada worked here 12 times without writing to you, the last 1h ago"], false]);
-    expect([wakes().length, wakes()[0], wakes()[9], wakes()[10]]).toEqual([11, "Wake 11h", "Wake 1010h", "Show all 12"]);
-    await click(button(view.host, "Show all 12"));
-    expect([wakes().length, wakes().at(-1)]).toEqual([12, "Wake 1212h"]);
-    const since = app.socket().sent.length;
-    await click(view.rows("Quiet wakes")[11]?.querySelector("button"));
-    await until(() => asked(since, "switch_thread").length === 1, "the wake opening");
-    expect(asked(since, "switch_thread")).toEqual([{ name: "12", resync: true }]);
-    const says = async (threads: ThreadView[]) => { await view.rerender({ threads }); return [view.text(".pg-quiet summary")[0], wakes().length]; };
-    expect(await says([quiet("only", 48)])).toEqual(["ada worked here once without writing to you, 2d ago", 1]);
-    expect(await says([quiet("now", 0)])).toEqual(["ada worked here once without writing to you, just now", 1]);
-    const { shortDay } = await import("../../src/browser/pages/Page.tsx");
-    const [long, longer] = [quiet("long", 24 * 60), quiet("longer", 24 * 61)];
-    expect(await says([longer, long]), "long ago is a day").toEqual([`ada worked here 2 times without writing to you, the last on ${shortDay(long.last_active ?? "", Date.now())}`, 2]);
-    expect(await says([thread("never", { project: "garden", quiet: true })]), "nor is one that never spoke given a time").toEqual(["ada worked here once without writing to you", 1]);
-    expect(await says(Array.from({ length: 10 }, (_, at) => quiet(String(at), at + 1))), "ten are all shown").toEqual(["ada worked here 10 times without writing to you, the last 1h ago", 10]);
-  });
-
-  test("has nothing more to ask for with exactly ten quiet wakes, and says there are no threads when there are no wakes either", async () => {
-    const view = await render("project", { threads: Array.from({ length: 10 }, (_, at) => thread(String(at), { project: "garden", quiet: true })), projects: [project("garden", "Garden")] });
-    expect([view.rows("Quiet wakes").length, view.text(".pg-more"), view.text(".pg-empty")[0]]).toEqual([10, [], "Nothing to open yet."]);
-    await view.rerender({ threads: [thread("one", { project: "garden", quiet: true })] });
-    expect(view.text(".pg-empty")[0]).toBe("Nothing to open yet.");
+  test("has no row for a quiet wake, only a line with how many there are that leads to them on Activity", async () => {
+    const quiet = (id: string, more: Partial<ThreadView> = {}) => thread(id, { project: "garden", quiet: true, wake: { reminder: 1, note: "n", at: ago(HOUR) }, ...more });
+    const { parseRoute } = await import("../../src/browser/app/routing.ts");
+    const threads = [quiet("one"), quiet("two"), quiet("shelved", { archived: AT }), quiet("elsewhere", { project: "pond" }), quiet("running"), quiet("again"), thread("told", { project: "garden", wake: { reminder: 1, note: "n", at: AT } })];
+    const view = await render("project", {
+      threads, projects: [project("garden", "Garden")],
+      running: [{ kind: "wake", character: "ada", thread: "running", started_at: AT, running_secs: 1 }], reminders: [reminder(1, { wake_failed: { at: AT, text: "no", thread: "again" } })],
+    });
+    expect([view.rows("Threads").map((row) => row.getAttribute("data-thread")), view.text(".pg-h2"), view.text(".pg-aside")], "one still running, or being tried again, is not quiet yet").toEqual([["told"], ["Threads1", "Reminders", "Project context"], ["3 quiet wakes", "Archive project…"]]);
+    await click(button(view.host, "3 quiet wakes"));
+    expect(parseRoute(location.hash)).toEqual({ view: "activity", list: "quiet", project: "garden" });
+    await view.rerender({ threads: [quiet("one")] });
+    expect([view.text(".pg-empty"), view.text(".pg-aside")]).toEqual([["No threads.", "No reminders scheduled for this project.", "No instructions."], ["1 quiet wake", "Archive project…"]]);
     await view.rerender({ threads: [] });
-    expect([view.text(".pg-empty")[0], view.text(".pg-h2")]).toEqual(["No threads yet.", ["Threads0", "Reminders", "Project context"]]);
+    expect(view.text(".pg-aside")).toEqual(["Archive project…"]);
+    await view.rerender({ threads: [quiet("one", { archived: AT })], projects: [project("garden", "Garden", { archived: AT })] });
+    expect(view.text(".pg-aside"), "nor are they lost with the project").toEqual(["1 quiet wake", "Unarchive project"]);
   });
 
   test("marks a thread with even one unread message", async () => {
     const view = await render("project", { threads: [thread("one", { project: "garden", unread: 1 }), thread("none", { project: "garden", unread: 0 })], projects: [project("garden", "Garden")] });
-    expect(view.rows("Threads").map((row) => [row.querySelector(".pg-row-name")?.textContent, row.querySelector(".unread-dot") !== null])).toEqual([["one", true], ["none", false]]);
+    expect(view.rows("Threads").map((row) => [row.querySelector(".pg-name")?.textContent, row.querySelector(".unread-dot") !== null])).toEqual([["one", true], ["none", false]]);
   });
 
   test("is edited in a dialog that sends the name, instructions and files, and clears instructions left empty", async () => {
@@ -361,6 +362,151 @@ describe("a project's page", () => {
   });
 });
 
+describe("choosing a project's threads to archive", () => {
+  const GARDEN = {
+    projects: [project("garden", "Garden"), project("pond", "Pond")],
+    threads: [...["beans", "peas", "slugs"].map((id, at) => thread(id, { project: "garden", label: id.toUpperCase(), last_active: ago((at + 1) * HOUR + 1000) })), thread("frogs", { project: "pond" })],
+  };
+  const garden = async (over: Partial<ChromeSnapshot> = {}) => {
+    const { stopSelecting } = await import("../../src/browser/app/selection.ts");
+    const { THREAD_DIALOG_EVENT } = await import("../../src/browser/app/intents.ts");
+    const dialogs: unknown[] = [];
+    const hear = (event: Event) => { dialogs.push((event as CustomEvent).detail); };
+    addEventListener(THREAD_DIALOG_EVENT, hear);
+    app.restores.push(() => { removeEventListener(THREAD_DIALOG_EVENT, hear); stopSelecting(); });
+    const view = await render("project", { ...GARDEN, ...over });
+    const boxes = () => [...view.host.querySelectorAll<HTMLButtonElement>("[role=checkbox]")];
+    return {
+      ...view, dialogs, boxes,
+      ticks: () => boxes().map((box) => box.getAttribute("aria-checked")),
+      every: () => [boxes()[0]?.textContent, boxes()[0]?.getAttribute("aria-label")],
+      tick: async (label: string) => { await click(boxes().find((box) => box.querySelector(".pg-name")?.textContent === label)); },
+      archive: () => { const found = view.host.querySelector<HTMLButtonElement>(".pg-selection .primary"); return [found?.textContent, found?.disabled]; },
+    };
+  };
+
+  test("starts with Select, which puts a tick box in place of each thread's icon, and stops with the Cancel that takes its place", async () => {
+    const view = await garden();
+    const icons = async () => await iconsIn(view.rows("Threads")[0] ?? document);
+    expect([view.boxes().length, await icons()]).toEqual([0, ["chat 16", "more 16"]]);
+    const select = button(view.host, "Select threads");
+    await acting(() => { select.focus(); });
+    await click(select);
+    expect([select.getAttribute("aria-label"), select.textContent, document.activeElement === select], "the same button, so the focus stays").toEqual(["Cancel selecting", "Cancel", true]);
+    expect([view.ticks(), view.every(), view.archive(), await icons(), await iconsIn(view.boxes()[0] ?? document)]).toEqual([["false", "false", "false", "false"], ["Select all", null], ["Archive", true], [], []]);
+    expect(view.rows("Threads").map((row) => [row.textContent, row.querySelector(".pg-open + button")?.getAttribute("aria-label")]), "each can still be opened to see what is in it").toEqual([["BEANS1hOpen", "Open BEANS"], ["PEAS2hOpen", "Open PEAS"], ["SLUGS3hOpen", "Open SLUGS"]]);
+    await click(select);
+    expect([select.getAttribute("aria-label"), select.textContent, view.boxes().length]).toEqual(["Select threads", "Select", 0]);
+  });
+
+  test("ticks and unticks threads one by one or all at once, says how many are ticked, and asks to archive those, in the order they are listed", async () => {
+    const view = await garden();
+    await click(button(view.host, "Select threads"));
+    await view.tick("SLUGS");
+    expect([view.ticks(), view.every(), view.archive(), await iconsIn(view.host.querySelector(".pg-selection") ?? document)]).toEqual([["mixed", "false", "false", "true"], ["1 selected", "1 selected. Select every thread"], ["Archive 1 thread", false], ["some 12", "archive 14"]]);
+    expect(await iconsIn(view.rows("Threads")[2] ?? document)).toEqual(["check 12"]);
+    await view.tick("BEANS");
+    await click(view.host.querySelector(".pg-selection .primary"));
+    expect([view.archive(), view.dialogs]).toEqual([["Archive 2 threads", false], [{ kind: "archive", threads: ["beans", "slugs"] }]]);
+    await view.tick("SLUGS");
+    expect([view.ticks(), view.archive()]).toEqual([["mixed", "true", "false", "false"], ["Archive 1 thread", false]]);
+    await click(view.boxes()[0]);
+    expect([view.ticks(), view.every(), view.archive(), await iconsIn(view.boxes()[0] ?? document)]).toEqual([["true", "true", "true", "true"], ["3 selected", "3 selected. Select every thread"], ["Archive 3 threads", false], ["check 12"]]);
+    await click(view.boxes()[0]);
+    expect([view.ticks(), view.every()]).toEqual([["false", "false", "false", "false"], ["Select all", null]]);
+  });
+
+  test("keeps what is ticked while a thread is opened to look at, and in no other project, and forgets that it was choosing when nothing is", async () => {
+    const { selectedIn } = await import("../../src/browser/app/selection.ts");
+    const chosen = () => [selectedIn("ada", "garden"), selectedIn("ada", "pond"), selectedIn("bo", "garden")];
+    const view = await garden();
+    await click(button(view.host, "Select threads"));
+    await view.tick("PEAS");
+    const since = app.socket().sent.length;
+    await click(button(view.host, "Open BEANS"));
+    await until(() => asked(since, "switch_thread").length === 1, "the thread opening");
+    expect(asked(since, "switch_thread")).toEqual([{ name: "beans", resync: true }]);
+    await view.unmount();
+    expect(chosen()).toEqual([["peas"], undefined, undefined]);
+    const pond = await render("project", GARDEN, "pond");
+    expect([pond.host.querySelectorAll("[role=checkbox]").length, button(pond.host, "Select threads").textContent]).toEqual([0, "Select"]);
+    await pond.unmount();
+    const back = await garden();
+    expect([back.ticks(), back.archive()]).toEqual([["mixed", "false", "true", "false"], ["Archive 1 thread", false]]);
+    await back.tick("PEAS");
+    expect([chosen(), back.ticks()], "with nothing ticked it goes on until the page is left").toEqual([[[], undefined, undefined], ["false", "false", "false", "false"]]);
+    await back.unmount();
+    expect(chosen()).toEqual([undefined, undefined, undefined]);
+  });
+
+  test("counts only the threads that are still there, and is over once those ticked are archived", async () => {
+    const { unselect } = await import("../../src/browser/app/selection.ts");
+    const view = await garden();
+    await click(button(view.host, "Select threads"));
+    await click(view.boxes()[0]);
+    await view.rerender({ threads: GARDEN.threads.filter(({ id }) => id !== "peas") });
+    expect([view.ticks(), view.archive()]).toEqual([["true", "true", "true"], ["Archive 2 threads", false]]);
+    await acting(() => { unselect(["beans", "peas"]); });
+    expect(view.ticks()).toEqual(["mixed", "false", "true"]);
+    await acting(() => { unselect(["frogs"]); });
+    expect(view.ticks(), "another thread going changes nothing").toEqual(["mixed", "false", "true"]);
+    await acting(() => { unselect(["slugs"]); });
+    expect([view.boxes().length, button(view.host, "Select threads").textContent]).toEqual([0, "Select"]);
+    await acting(() => { unselect(["slugs"]); });
+    expect(view.boxes().length).toBe(0);
+    await click(button(view.host, "Select threads"));
+    await acting(() => { unselect(["slugs"]); });
+    expect(view.ticks(), "nor does one going end it before anything is ticked").toEqual(["false", "false", "false"]);
+  });
+
+  test("is told to whoever watches what is ticked, until they stop", async () => {
+    const { selectIn, stopSelecting, subscribeSelection } = await import("../../src/browser/app/selection.ts");
+    let told = 0;
+    const stop = subscribeSelection(() => { told += 1; });
+    selectIn("ada", "garden", ["beans"]);
+    stopSelecting();
+    stop();
+    selectIn("ada", "garden", ["peas"]);
+    stopSelecting();
+    expect(told).toBe(2);
+  });
+
+  test("is not offered where there is nothing to archive, and while Shore is away only Cancel can be pressed", async () => {
+    const view = await garden({ threads: [] });
+    expect(view.host.querySelector("[aria-label='Select threads']") === null).toBe(true);
+    await view.rerender({ threads: GARDEN.threads, status: "connecting" });
+    expect(button(view.host, "Select threads").disabled).toBe(true);
+    await view.rerender({ threads: GARDEN.threads });
+    await click(button(view.host, "Select threads"));
+    await view.tick("PEAS");
+    await view.rerender({ threads: GARDEN.threads, status: "connecting" });
+    expect([view.archive(), button(view.host, "Cancel selecting").disabled]).toEqual([["Archive 1 thread", true], false]);
+  });
+
+  test("leaves each row the menu its thread has in the sidebar, by its button or a right click, but not while choosing", async () => {
+    const { threadMenuItems } = await import("../../src/browser/sidebar/ThreadRow.tsx");
+    const view = await garden();
+    const same = GARDEN.threads.slice(0, 1).flatMap((beans) => threadMenuItems(beans, true)).flatMap((item) => typeof item === "object" ? [item.label] : []);
+    const opened = () => [...document.querySelectorAll<HTMLElement>("[role=menu][aria-label='Options for BEANS'] [role=menuitem]")];
+    const items = () => opened().map((item) => same.find((label) => item.textContent.startsWith(label)));
+    const row = () => view.rows("Threads")[0];
+    const rightClick = async () => { await acting(() => { row()?.querySelector(".pg-open")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5, clientY: 5 })); }); };
+    const more = button(view.host, "Options for BEANS");
+    expect([more.getAttribute("aria-expanded"), row()?.classList.contains("menu-open"), same.length]).toEqual(["false", false, 6]);
+    await click(more);
+    expect([items(), row()?.classList.contains("menu-open"), more.getAttribute("aria-expanded")]).toEqual([same, true, "true"]);
+    await click(opened().at(-1));
+    expect([view.dialogs, items(), row()?.classList.contains("menu-open")]).toEqual([[{ kind: "archive", threads: ["beans"] }], [], false]);
+    await rightClick();
+    expect(items()).toEqual(same);
+    await acting(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(items()).toEqual([]);
+    await click(button(view.host, "Select threads"));
+    await rightClick();
+    expect([items(), view.host.querySelector("[aria-label='Options for BEANS']") === null]).toEqual([[], true]);
+  });
+});
+
 describe("a new project", () => {
   test("is made from the dialog, needs a name, and opens once made", async () => {
     const { ProjectDialog } = await import("../../src/browser/pages/ProjectPage.tsx");
@@ -435,6 +581,11 @@ describe("a new project", () => {
 });
 
 describe("the activity page", () => {
+  const chips = (host: HTMLElement) => [...host.querySelectorAll(".act-lists .pj-chip")].map((chip) => [chip.textContent, chip.getAttribute("aria-pressed")]);
+  const choose = async (host: HTMLElement, name: string) => { await click([...host.querySelectorAll<HTMLElement>(".act-lists .pj-chip")].find((chip) => chip.textContent.startsWith(name))); };
+  const woken = (id: string, at: string, more: Partial<ThreadView> = {}): ThreadView => thread(id, { auto_label: true, wake: { reminder: 1, note: `Woke for ${id}`, at, set: AT }, ...more });
+  const which = (rows: Element[]) => rows.map((row) => row.getAttribute("data-thread"));
+
   test("lists the reminders coming up, with when, how often, where, where they were set, their check and how it last failed", async () => {
     const view = await render("activity", {
       threads: [thread("lamp", { label: "The lamp" })],
@@ -449,8 +600,8 @@ describe("the activity page", () => {
         reminder(7, { every: "fortnightly" }),
       ],
     });
-    expect([view.crumbs(), view.text(".pg-title"), view.text(".pg-sub")]).toEqual([["ada", "/", "Activity"], ["Activity"], ["Autonomous activity for ada, including quiet wakes."]]);
-    expect(view.text(".pg-h2")).toEqual(["Scheduled7 reminders", "Last 7 days0 wakes"]);
+    expect([view.crumbs(), view.text(".pg-title"), view.text(".pg-sub")]).toEqual([["ada", "/", "Activity"], ["Activity"], ["ada wakes when a reminder comes due. A wake where it didn’t write to you is quiet, and stays out of the sidebar."]]);
+    expect([chips(view.host), [...view.host.querySelectorAll(".act-lists option")].map((option) => option.textContent)]).toEqual([[["Scheduled 7", "true"], ["All wakes 0", "false"], ["Quiet wakes 0", "false"], ["Wrote to you 0", "false"]], ["All projects", "Garden", "ghost", "No project"]]);
     const rows = view.rows("Reminders");
     expect(rows.map((row) => row.querySelector(".act-when")?.textContent)).toEqual([
       "daily", "every 2 hours", "weekly", "hourly", "every minute", "every 3 weeks", "every fortnightly",
@@ -463,7 +614,7 @@ describe("the activity page", () => {
     ]);
     expect([...(rows[1]?.querySelectorAll(".act-out > span") ?? [])].map((span) => span.textContent)).toEqual([`Set ${day(AT)} in gone`]);
     expect([...(rows[2]?.querySelectorAll(".act-out > span") ?? [])].map((span) => span.textContent)).toEqual([`Set ${day(AT)}`]);
-    expect(view.text(".pg-empty")).toEqual(["No wakes this week."]);
+    expect(view.text(".pg-empty")).toEqual([]);
   });
 
   test("cancels a reminder and lists them again, or says why it couldn't", async () => {
@@ -564,7 +715,7 @@ describe("the activity page", () => {
       [`Set ${day(AT)}`, `Waking failed ${day(AT)}, trying again: no internet`, "In Watering"],
       [`Set ${day(AT)}`, `Waking failed ${day(AT)}, trying again: no`, "In gone"],
     ]);
-    expect(view.rows("Wakes").map((row) => row.querySelector(".act-thread")?.textContent)).toEqual(["Sky"]);
+    expect(chips(view.host).map(([text]) => text)).toEqual(["Scheduled 2", "All wakes 1", "Quiet wakes 1", "Wrote to you 0"]);
     const since = app.socket().sent.length;
     await click(view.rows("Reminders")[0]?.querySelector(".act-out .link-button") ?? null);
     await until(() => asked(since, "switch_thread").length > 0, "the thread opening");
@@ -579,45 +730,123 @@ describe("the activity page", () => {
     expect(asked(since, "switch_thread")).toEqual([{ name: "lamp", resync: true }]);
   });
 
-  test("lists the last week's wakes newest first, whether each messaged you or kept quiet, and opens one", async () => {
-    const wake = (at: string) => ({ reminder: 1, note: `Woke ${at}`, at, set: AT });
-    const recent = ago(DAY);
-    const newest = ago(60_000);
-    const edge = ago(7 * DAY - 60_000);
+  test("lists every wake there was newest first, with when, whether it wrote to you, its name if it has one, where, and what its reminder says, and opens one", async () => {
+    const { dayAndTime } = await import("../../src/browser/pages/Page.tsx");
+    const [newest, recent] = [ago(60_000), ago(DAY)];
+    const before = `${String(YEAR - 1)}-12-30T09:00:00.000Z`;
     const view = await render("activity", {
       projects: [project("garden", "Garden")],
-      threads: [
-        thread("one", { label: "One", wake: wake(recent), project: "garden" }),
-        thread("two", { auto_label: true, wake: wake(newest), quiet: true }),
-        thread("old", { wake: wake(ago(8 * DAY)) }),
-        thread("edge", { wake: wake(edge) }),
-        thread("plain"),
-      ],
+      threads: [woken("one", recent, { label: "One", project: "garden" }), woken("two", newest, { quiet: true }), woken("old", before, { project: "garden", quiet: true, archived: AT }), thread("plain")],
     });
-    expect(view.text(".pg-h2")).toEqual(["Scheduled0 reminders", "Last 7 days3 wakes"]);
-    const rows = view.rows("Wakes");
-    expect(rows.map((row) => [row.querySelector(".pill")?.textContent, row.querySelector(".act-thread")?.textContent, row.querySelector(".act-where")?.textContent, row.querySelector(".act-note")?.textContent])).toEqual([
-      ["Quiet", "New thread", "No project", `“Woke ${newest}”`],
-      ["Sent message", "One", "Garden", `“Woke ${recent}”`],
-      ["Sent message", "edge", "No project", `“Woke ${edge}”`],
+    expect([view.rows("Wakes").length, view.text(".pg-empty")], "the reminders come first").toEqual([0, ["No reminders scheduled."]]);
+    await choose(view.host, "All wakes");
+    expect([location.hash, chips(view.host)]).toEqual(["#activity/wakes", [["Scheduled 0", "false"], ["All wakes 3", "true"], ["Quiet wakes 2", "false"], ["Wrote to you 1", "false"]]]);
+    const rows = () => view.rows("Wakes");
+    expect(rows().map((row) => [".pill", ".act-thread", ".act-where", ".act-note"].map((part) => row.querySelector(part)?.textContent))).toEqual([
+      ["Quiet", undefined, "No project", "“Woke for two”"],
+      ["Wrote to you", "One", "Garden", "“Woke for one”"],
+      ["Quiet", undefined, "Garden · Archived", "“Woke for old”"],
     ]);
-    expect(rows[0]?.querySelector(".act-when")?.textContent).toBe(`${weekday(newest)}${clock(newest)}`);
-    const underway = await render("activity", { threads: [thread("two", { wake: wake(newest), quiet: true })], running: [{ kind: "wake", character: "ada", thread: "two", started_at: newest, running_secs: 1 }] });
-    expect(underway.rows("Wakes").map((row) => row.querySelector(".pill")?.textContent), "a wake still running isn't called quiet yet").toEqual(["Running"]);
-    await underway.unmount();
-    const later = await render("activity", { threads: [thread("two", { wake: wake(newest) })], running: [{ kind: "compaction", character: "ada", thread: "two", started_at: newest, running_secs: 1 }, { kind: "message", character: "ada", thread: "two", started_at: newest, running_secs: 1 }] });
-    expect(later.rows("Wakes").map((row) => row.querySelector(".pill")?.textContent), "a reply or a compaction in the thread later isn't the wake running").toEqual(["Sent message"]);
-    await later.unmount();
-    expect(view.text(".pg-empty")).toEqual(["No reminders scheduled."]);
+    expect(rows().map((row) => row.querySelector(".act-when")?.textContent)).toEqual([newest, recent, before].map((at) => { const when = dayAndTime(at, Date.now()); return `${when.day}${when.time}`; }));
+    expect(rows().map((row) => row.querySelector("button")?.getAttribute("aria-label"))).toEqual(["Open Woke for two", "Open One", "Open Woke for old"]);
     const since = app.socket().sent.length;
-    await click(button(rows[1] ?? document, "Open"));
+    await click(button(view.host, "Open One"));
     await until(() => asked(since, "switch_thread").length === 1, "the thread opening");
-    expect(asked(since, "switch_thread")).toEqual([{ name: "one", resync: true }]);
+    expect([asked(since, "switch_thread"), location.hash]).toEqual([[{ name: "one", resync: true }], ""]);
   });
 
-  test("counts one reminder and one wake as one", async () => {
-    const view = await render("activity", { reminders: [reminder(1)], threads: [thread("one", { wake: { reminder: 1, note: "n", at: ago(1000), set: AT } })] });
-    expect(view.text(".pg-h2")).toEqual(["Scheduled1 reminder", "Last 7 days1 wake"]);
+  test("lists the quiet wakes and those that wrote to you apart, where no row needs to say which it is", async () => {
+    await visit("#activity/quiet");
+    const view = await render("activity", { projects: [project("garden", "Garden")], threads: [woken("one", ago(HOUR), { label: "One", project: "garden" }), woken("two", ago(2 * HOUR), { quiet: true }), woken("three", ago(3 * HOUR), { quiet: true, label: "Three", project: "garden" })] });
+    expect([chips(view.host)[2], which(view.rows("Wakes")), view.text(".pill"), view.text(".act-head")]).toEqual([["Quiet wakes 2", "true"], ["two", "three"], [], ["No project", "ThreeGarden"]]);
+    await choose(view.host, "Wrote to you");
+    expect([location.hash, chips(view.host)[3], which(view.rows("Wakes")), view.text(".pill")]).toEqual(["#activity/wrote", ["Wrote to you 1", "true"], ["one"], []]);
+    await choose(view.host, "Scheduled");
+    expect([location.hash, view.rows("Wakes").length]).toEqual(["#activity", 0]);
+  });
+
+  test("says which wake is still running, which is neither quiet nor one that wrote yet", async () => {
+    await visit("#activity/wakes");
+    const work = (kind: "wake" | "message" | "compaction", character = "ada") => ({ kind, character, thread: "two", started_at: AT, running_secs: 1 });
+    const view = await render("activity", { threads: [woken("two", ago(1000), { quiet: true })], running: [work("wake")] });
+    const says = () => [view.text(".pill"), view.text(".pj-chip .sr-only"), view.text(".pj-count").join(" ")];
+    expect(says()).toEqual([["Running"], ["(a wake is running)"], "0 1 0 0"]);
+    await view.rerender({ running: [work("message"), work("compaction"), work("wake", "bo")] });
+    expect(says(), "a reply or a compaction in the thread later, or another character's wake, isn't the wake running").toEqual([["Quiet"], [], "0 1 1 0"]);
+  });
+
+  test("can be narrowed to one project, or to what is in none, which goes for every list, its counts and its address", async () => {
+    const view = await render("activity", {
+      projects: [project("pond", "Pond"), project("garden", "Garden", { archived: AT }), project("idle", "Idle")],
+      threads: [woken("one", ago(HOUR), { project: "garden", quiet: true }), woken("two", ago(2 * HOUR), { quiet: true }), woken("three", ago(3 * HOUR), { project: "garden", label: "Three" })],
+      reminders: [reminder(1, { project: "pond" }), reminder(2), reminder(3, { project: "pond" })],
+    });
+    const select = () => view.host.querySelector<HTMLSelectElement>("select[aria-label='Project']");
+    const narrow = async (name: string) => { await type(select(), [...(select()?.options ?? [])].find((option) => option.textContent === name)?.value ?? "?"); };
+    const counts = () => view.text(".pj-count").join(" ");
+    const chosen = () => [...(select()?.options ?? [])].find((option) => option.selected)?.textContent;
+    expect([[...(select()?.options ?? [])].map((option) => option.textContent), chosen(), counts()], "only projects with something to show").toEqual([["All projects", "Garden", "Pond", "No project"], "All projects", "3 3 2 1"]);
+    await narrow("Pond");
+    expect([location.hash, counts(), view.rows("Reminders").map((row) => [row.getAttribute("data-reminder"), row.querySelector(".act-where") === null])]).toEqual(["#activity/scheduled/pond", "2 0 0 0", [["1", true], ["3", true]]]);
+    await choose(view.host, "All wakes");
+    expect([location.hash, view.text(".pg-empty")]).toEqual(["#activity/wakes/pond", ["No wakes yet in Pond."]]);
+    await narrow("Garden");
+    expect([location.hash, counts(), view.rows("Wakes").map((row) => [row.getAttribute("data-thread"), row.querySelector(".act-where") === null])]).toEqual(["#activity/wakes/garden", "0 2 1 1", [["one", true], ["three", true]]]);
+    await choose(view.host, "Quiet wakes");
+    expect([which(view.rows("Wakes")), view.text(".act-head")], "with nothing to say over the note there is no line for it").toEqual([["one"], []]);
+    await narrow("No project");
+    expect([location.hash, chosen(), counts(), which(view.rows("Wakes"))]).toEqual(["#activity/quiet/", "No project", "1 1 1 0", ["two"]]);
+    await choose(view.host, "Wrote to you");
+    expect(view.text(".pg-empty")).toEqual(["No wakes with a message to you outside a project."]);
+    await narrow("All projects");
+    expect([location.hash, counts()]).toEqual(["#activity/wrote", "3 3 2 1"]);
+  });
+
+  test("has no projects to choose from when everything is in one place, but says which it was narrowed to from elsewhere", async () => {
+    const view = await render("activity", { threads: [woken("one", ago(HOUR), { project: "garden", quiet: true })], projects: [project("garden", "Garden")] });
+    const offered = () => [...view.host.querySelectorAll<HTMLOptionElement>("select option")].map((option) => [option.textContent, option.selected]);
+    expect(offered()).toEqual([]);
+    await visit("#activity/quiet/garden");
+    expect(offered()).toEqual([["All projects", false], ["Garden", true]]);
+    await visit("#activity/quiet/idle");
+    expect([offered(), view.text(".pg-empty")]).toEqual([[["All projects", false], ["Garden", false], ["idle", true]], ["No quiet wakes in idle."]]);
+    await view.rerender({ threads: [], projects: [] });
+    expect(offered()).toEqual([["All projects", false], ["idle", true]]);
+    await visit("#activity/quiet");
+    await view.rerender({ threads: [woken("one", ago(HOUR), { project: "garden", quiet: true }), woken("two", ago(2 * HOUR), { quiet: true })], projects: [project("garden", "Garden")] });
+    expect(offered(), "two places are enough to choose between").toEqual([["All projects", true], ["Garden", false], ["No project", false]]);
+  });
+
+  test("shows thirty wakes at first and thirty more each time Show older is pressed, which leaves the focus on the first of those, and starts over for another list", async () => {
+    await visit("#activity/wakes");
+    const threads = Array.from({ length: 61 }, (_, at) => woken(`w${String(at)}`, ago((at + 1) * HOUR), { quiet: true }));
+    const view = await render("activity", { threads });
+    const more = () => [...view.host.querySelectorAll("button")].find((each) => each.textContent === "Show older");
+    const shown = () => [view.host.querySelectorAll("li[data-thread]").length, more() !== undefined];
+    expect(shown()).toEqual([30, true]);
+    await acting(() => { more()?.focus(); });
+    await click(more());
+    expect([shown(), document.activeElement?.closest("li")?.getAttribute("data-thread")]).toEqual([[60, true], "w30"]);
+    await click(more());
+    expect(shown()).toEqual([61, false]);
+    await choose(view.host, "Quiet wakes");
+    expect(shown()).toEqual([30, true]);
+    await view.rerender({ threads: threads.slice(0, 30) });
+    expect(shown(), "thirty is all of them").toEqual([30, false]);
+  });
+
+  test("starts a new reminder in the project it is narrowed to, if that one is live", async () => {
+    const projects = [project("garden", "Garden"), project("shed", "Shed", { archived: AT })];
+    const chosen = () => [...document.querySelectorAll<HTMLOptionElement>("dialog option")].filter((option) => option.selected).map((option) => option.textContent);
+    for (const [hash, name] of [["#activity", "No project"], ["#activity/quiet/garden", "Garden"], ["#activity/quiet/shed", "No project"], ["#activity/quiet/", "No project"]] as const) {
+      await visit(hash);
+      const view = await render("activity", { projects });
+      await click(button(view.host, "New reminder"));
+      expect(chosen(), hash).toEqual([name]);
+      await acting(() => { document.querySelector("dialog")?.dispatchEvent(new Event("cancel", { cancelable: true })); });
+      expect(document.querySelector("dialog") === null, "it goes away when cancelled").toBe(true);
+      await view.unmount();
+    }
   });
 });
 
@@ -647,7 +876,7 @@ describe("the hidden page", () => {
 
   test("a project's page still lists its hidden threads, and says so", async () => {
     const view = await render("project", { projects: [project("garden", "Garden")], threads: [thread("roses", { ...HIDDEN, project: "garden" }), thread("weeds", { project: "garden" })] });
-    expect(view.rows("Threads").map((row) => row.querySelector(".pg-row-meta")?.textContent)).toEqual(["No messages yet · Hidden", "No messages yet"]);
+    expect(view.rows("Threads").map((row) => row.querySelector(".pg-facts")?.textContent)).toEqual(["No messages yet · Hidden", "No messages yet"]);
   });
 });
 
@@ -671,7 +900,7 @@ describe("the archived page", () => {
     expect([view.crumbs(), view.text(".pg-sub")]).toEqual([["ada", "/", "Archived"], ["Archived threads are out of the sidebar and excluded from ada’s context overview, but remain searchable in chat history. A project’s threads are archived with it, and come back with it."]]);
     expect(view.text(".pg-h2")).toEqual(["Projects3", "Threads3"]);
     const shown = (list: string) => view.rows(list).map((row) => [row.querySelector(".pg-row-name")?.textContent, row.querySelector(".pg-row-meta")?.textContent]);
-    expect(shown("Archived projects")).toEqual([["Garden", `1 thread and 2 quiet wakes · ${day(AT)}`], ["Pond", `1 thread · ${day(FEBRUARY)}`], ["Shed", day(JANUARY)]]);
+    expect(shown("Archived projects")).toEqual([["Garden", `1 thread · ${day(AT)}`], ["Pond", `1 thread · ${day(FEBRUARY)}`], ["Shed", day(JANUARY)]]);
     const apart = [["New thread", day(AT)], ["Carrots", day(FEBRUARY)], ["Apples", `Live · ${day(JANUARY)}`]];
     expect(shown("Archived threads"), "a thread that went with its project is listed with it").toEqual(apart);
     const search = view.host.querySelector<HTMLInputElement>("input[type='search']");
@@ -722,15 +951,6 @@ describe("while Shore is away", () => {
   });
 });
 
-describe("the last week's wakes", () => {
-  test("go back exactly seven days", async () => {
-    const { recentWakes } = await import("../../src/browser/pages/ActivityPage.tsx");
-    const now = Date.parse(AT);
-    const at = (ms: number) => thread(String(ms), { wake: { reminder: 1, note: "n", at: new Date(now - ms).toISOString() } });
-    expect(recentWakes([at(7 * DAY + 1), at(7 * DAY), at(0)], now).map((each) => each.id)).toEqual(["0", String(7 * DAY)]);
-  });
-});
-
 describe("every page's icons", () => {
   test("are the ones each line is about, at their sizes", async () => {
     const garden = await render("project", {
@@ -738,12 +958,14 @@ describe("every page's icons", () => {
       projects: [project("garden", "Garden", { instructions: "Water often.", files: ["notes/plan.md", "!date"] })],
       reminders: [reminder(1, { project: "garden" })],
     });
-    expect(await iconsIn(garden.host)).toEqual(["plus 15", "folder 22", "pin 16", "edit 14", "chat 16", "quiet 16", "chevronDown 14", "chat 13", "info 14", "edit 14", "terminal 14"]);
+    expect(await iconsIn(garden.host)).toEqual(["plus 15", "folder 22", "pin 16", "edit 14", "chat 16", "more 16", "chat 13", "info 14", "edit 14", "terminal 14"]);
     const activity = await render("activity", {
       threads: [thread("lamp", { label: "The lamp" }), thread("one", { wake: { reminder: 1, note: "n", at: ago(1000), set: AT } }), thread("two", { quiet: true, wake: { reminder: 1, note: "n", at: ago(2000), set: AT } })],
       reminders: [reminder(1, { created_in: "lamp", check: "test -f dry", failed: { at: AT, text: "exit 1" } })],
     });
-    expect(await iconsIn(activity.host)).toEqual(["activity 22", "reminder 15", "chat 13", "terminal 13", "alert 13", "chat 13", "quiet 13"]);
+    expect(await iconsIn(activity.host)).toEqual(["activity 22", "reminder 15", "chat 13", "terminal 13", "alert 13"]);
+    await visit("#activity/wakes");
+    expect(await iconsIn(activity.host)).toEqual(["activity 22", "chat 13", "quiet 13"]);
     const archived = await render("archived", { projects: [project("garden", "Garden", { archived: AT })], threads: [thread("b", { archived: AT })] });
     expect(await iconsIn(archived.host)).toEqual(["archive 22", "folder 16", "unarchive 14", "search 15", "chat 16", "unarchive 14"]);
     await archived.rerender({}, false, true);
@@ -774,9 +996,12 @@ describe("every page", () => {
   });
 
   test("puts the year on a day only when it isn't this year", async () => {
-    const { shortDay } = await import("../../src/browser/pages/Page.tsx");
+    const { dayAndTime, shortDay } = await import("../../src/browser/pages/Page.tsx");
     const now = Date.parse(AT);
-    expect([shortDay(AT, now).includes(String(YEAR)), shortDay(`${String(YEAR - 1)}-03-04T15:30:00.000Z`, now).includes(String(YEAR - 1))]).toEqual([false, true]);
+    const before = `${String(YEAR - 1)}-03-04T15:30:00.000Z`;
+    expect([shortDay(AT, now).includes(String(YEAR)), shortDay(before, now).includes(String(YEAR - 1))]).toEqual([false, true]);
+    const inYear = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+    expect([dayAndTime(AT, now), dayAndTime(before, now)]).toEqual([{ day: weekday(AT), time: clock(AT) }, { day: inYear.format(Date.parse(before)), time: clock(before) }]);
   });
 
   test("whose trail has a step before the last goes back to it", async () => {

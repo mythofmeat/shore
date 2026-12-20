@@ -11,6 +11,7 @@ import { Avatar, UserAvatar } from "../ui/avatar.tsx";
 import { Dialog, IconButton, Menu, Spinner, type MenuItem } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { toasts } from "../ui/toast.tsx";
+import { firstLine } from "../ui/words.ts";
 import { conversation, errorText, perform, replyMarks, streamReplies, useWorkspaceValue, workspace } from "../app/state.ts";
 import { openConversationDialog } from "../app/intents.ts";
 import { currentBindings, keyLabel, messageKey, type MessageAction } from "../app/shortcuts.ts";
@@ -31,11 +32,6 @@ const OPENER = /^\[(?:wake|heartbeat)(?: in "([^"\n]+)")?\]/;
 export function openingText(content: string): string {
   const opener = OPENER.exec(content);
   return opener === null ? content : content.slice(opener[0].length).trim();
-}
-
-function truncatedLine(text: string): string {
-  const line = Array.from(text.trim().split("\n")[0] ?? "");
-  return line.length <= 80 ? line.join("") : `${line.slice(0, 79).join("")}…`;
 }
 
 export type OpenImage = (source: string, caption: string) => void;
@@ -362,10 +358,10 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
   if (message.origin === "autonomous" && message.role === "user" && woken !== undefined) return <WakeCard wake={woken} character={character} text={message.content} />;
   if (message.origin === "autonomous" && !assistant) {
     const opener = message.role === "user" ? OPENER.exec(message.content) ?? undefined : undefined;
-    if (opener === undefined && truncatedLine(message.content) === message.content.trim()) return <div className="system-note"><Markdown text={message.content} /><Notes notes={notes} places={EVERY_PLACE} /></div>;
+    if (opener === undefined && firstLine(message.content, 80) === message.content.trim()) return <div className="system-note"><Markdown text={message.content} /><Notes notes={notes} places={EVERY_PLACE} /></div>;
     const when = timeLabel(message.timestamp);
     const wake = opener?.[1] === undefined ? "Wake" : `Wake in ${opener[1]}`;
-    const summary = opener === undefined ? truncatedLine(message.content) : when === "" ? wake : `${wake} · ${when}`;
+    const summary = opener === undefined ? firstLine(message.content, 80) : when === "" ? wake : `${wake} · ${when}`;
     const asked = message.wake?.asked;
     return <details className="system-note wake-note" data-msg-id={message.msg_id}>
       <summary>{summary}</summary>

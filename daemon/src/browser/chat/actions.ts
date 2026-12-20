@@ -32,7 +32,7 @@ export async function pinThread(thread: Pick<ThreadView, "id">, pinned: boolean)
   }
 }
 
-export async function hideThread(thread: Pick<ThreadView, "id" | "label" | "auto_label">, hidden: boolean): Promise<void> {
+export async function hideThread(thread: ThreadView, hidden: boolean): Promise<void> {
   try {
     workspace.applyThreadListing(await workspace.actions.run("thread_hide", { name: thread.id, hidden }));
     if (hidden) toasts.show(`Moved “${threadLabel(thread)}” to Hidden`);

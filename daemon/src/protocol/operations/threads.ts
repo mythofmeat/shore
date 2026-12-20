@@ -8,8 +8,11 @@ export type EmptyOperationArgs = Static<typeof EmptyOperationArgs>;
 export const NamedOperationArgs = Type.Object({ name: Type.String() }, { additionalProperties: false });
 export type NamedOperationArgs = Static<typeof NamedOperationArgs>;
 
+export const ThreadNames = Type.Union([Type.String(), Type.Array(Type.String())]);
+export type ThreadNames = Static<typeof ThreadNames>;
+
 export const ArchiveThreadArgs = Type.Object({
-  name: Type.String(),
+  name: Ref(ThreadNames),
   exclude: Type.Optional(Nullable(Type.Boolean())),
 }, { additionalProperties: false });
 export type ArchiveThreadArgs = Static<typeof ArchiveThreadArgs>;

@@ -5,7 +5,7 @@ const NAMES: readonly IconName[] = [
   "chevronDown", "chevronUp", "chevronLeft", "chevronRight",
   "check", "alert", "terminal", "chat", "settings", "back", "person", "people", "pin", "image", "video", "folder", "hide", "show", "archive", "star", "download", "upload",
   "refresh", "compact", "label", "pause", "play", "lock", "info", "expand", "calendar", "reply", "clock", "dot", "flag", "filter", "activity", "reminder", "quiet", "move",
-  "unarchive", "ban",
+  "unarchive", "ban", "some",
 ];
 
 let shapes: Map<string, IconName> | undefined;

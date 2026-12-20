@@ -535,6 +535,8 @@ test("the tab title names the thread and character, the new-thread page, Activit
   await view.rerender({ character: "ada", thread: "story" });
   await acting(() => { navigate({ view: "activity" }); });
   expect([document.title, location.hash, view.host.querySelector(".pg-title")?.textContent]).toEqual(["Activity · ada", "#activity", "Activity"]);
+  await acting(() => { navigate({ view: "activity", list: "quiet", project: "stories" }); });
+  expect([document.title, location.hash, view.host.querySelector(".pj-chip[aria-pressed=true]")?.textContent, view.host.querySelector(".pg-empty")?.textContent], "on the list and the project its address names").toEqual(["Activity · ada", "#activity/quiet/stories", "Quiet wakes 0", "No quiet wakes in stories."]);
   await acting(() => { navigate({ view: "archived" }); });
   expect([document.title, location.hash, view.host.querySelector(".pg-title")?.textContent]).toEqual(["Archived · ada", "#archived", "Archived"]);
   await acting(() => { navigate({ view: "hidden" }); });

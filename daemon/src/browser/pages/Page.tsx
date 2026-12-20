@@ -4,7 +4,6 @@ import { ConnectionBanner, HaltBanner } from "../app/banner.tsx";
 import { navigate, type Route } from "../app/route.ts";
 import { threadPath } from "../app/thread_url.ts";
 import { perform, workspace } from "../app/state.ts";
-import { rowTime } from "../sidebar/row_time.ts";
 import { Avatar } from "../ui/avatar.tsx";
 import { IconButton } from "../ui/controls.tsx";
 import { Icon, type IconName } from "../ui/icons.tsx";
@@ -17,21 +16,21 @@ export interface Crumb { label: string; route?: Route }
 const day = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
 const dayInYear = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
 const weekday = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" });
+const weekdayInYear = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+
+function sameYear(time: number, now: number): boolean {
+  return new Date(time).getFullYear() === new Date(now).getFullYear();
+}
 
 export function shortDay(at: string, now: number): string {
   const time = Date.parse(at);
-  return (new Date(time).getFullYear() === new Date(now).getFullYear() ? day : dayInYear).format(time);
+  return (sameYear(time, now) ? day : dayInYear).format(time);
 }
 
-export function dayAndTime(at: string): { day: string; time: string } {
+export function dayAndTime(at: string, now: number): { day: string; time: string } {
   const time = Date.parse(at);
-  return { day: weekday.format(time), time: clock.format(time) };
-}
-
-export function ago(at: string, now: number): string {
-  const { text } = rowTime(at, now);
-  return text === "now" ? "just now" : /^\d+[mhdw]$/.test(text) ? `${text} ago` : `on ${shortDay(at, now)}`;
+  return { day: (sameYear(time, now) ? weekday : weekdayInYear).format(time), time: clock.format(time) };
 }
 
 export function openThreadNamed(thread: string): void {
@@ -50,7 +49,7 @@ export function PageTitle({ icon, title, action, children }: { icon: IconName; t
 
 export function Section({ title, count, action, children }: { title: string; count?: string; action?: ReactNode; children: ReactNode }) {
   return <section className="pg-section" aria-label={title}>
-    <h2 className="pg-h2"><span>{title}</span>{count === undefined ? null : <span className="pg-count">{count}</span>}{action}</h2>
+    <div className="pg-head"><h2 className="pg-h2"><span>{title}</span>{count === undefined ? null : <span className="pg-count">{count}</span>}</h2>{action}</div>
     {children}
   </section>;
 }

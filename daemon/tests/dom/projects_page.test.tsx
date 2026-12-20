@@ -68,7 +68,7 @@ async function page(over: Partial<ChromeSnapshot> = {}) {
 }
 
 describe("the Projects page", () => {
-  test("lists every live project, last active first, with its folder, threads, reminders and quiet wakes, then those never active with the ones that have reminders before the idle", async () => {
+  test("lists every live project, last active first, with its folder, threads and reminders, then those never active with the ones that have reminders before the idle", async () => {
     const view = await page({
       projects: [project("idle"), project("attic", { archived: ARCHIVED }), project("boat", { folder: "making" }), project("asleep"), project("chores"), project("Garden")],
       threads: [
@@ -80,15 +80,14 @@ describe("the Projects page", () => {
       reminders: [reminder(1, { project: "chores", every: "10m" }), reminder(2, { project: "asleep", every: "1d" }), reminder(3)],
     });
     expect(view.cells()).toEqual([
-      ["chores", "None", "Every 10 minutes1 quiet wake", "2h"],
+      ["chores", "None", "Every 10 minutes", "2h"],
       ["boat", "3 threads 2 waiting", "Nothing set", "5h"],
-      ["Garden", "1 thread", "2 quiet wakes", "1d"],
+      ["Garden", "1 thread", "Nothing set", "1d"],
       ["asleep", "None", "Daily", "Never"],
       ["idle", "None", "Nothing set", "Never"],
     ]);
     expect([view.text(".topbar-title > *"), view.text(".pg-title"), view.text(".pg-sub"), view.text(".pj-folder"), view.text(".pg-aside")]).toEqual([["ada", "/", "Projects"], ["Projects"], ["2 projects have threads to open, 2 run only in the background and 1 is idle."], ["making"], ["1 archived project"]]);
-    expect(view.text(".pj-meta"), "what a phone shows in one line under the name").toEqual(["Every 10 minutes · 1 quiet wake", "2 waiting", "1 thread · 2 quiet wakes", "Daily", "Idle"]);
-    expect([view.text(".pj-first"), view.text(".pj-second")], "its reminders lead, and its wakes follow").toEqual([["Every 10 minutes", "2 quiet wakes", "Daily"], ["1 quiet wake"]]);
+    expect(view.text(".pj-meta"), "what a phone shows in one line under the name").toEqual(["Every 10 minutes", "2 waiting", "1 thread", "Daily", "Idle"]);
     expect([view.host.querySelector("[role=table]")?.getAttribute("aria-label"), view.text("[role=columnheader]"), view.rows()[1]?.querySelector(".pj-open")?.getAttribute("title")?.startsWith("Last message "), view.rows()[4]?.querySelector(".pj-open")?.getAttribute("title")]).toEqual(["Projects", ["Project", "Threads", "In the background", "Last active", "Options"], true, "No messages yet"]);
   });
 
@@ -313,11 +312,11 @@ describe("the words about projects", () => {
   });
 
   test("numbers, lists and sentences are written as people write them", async () => {
-    const { counted, listed, sentenceCase, threadsAndWakes } = await import("../../src/browser/ui/words.ts");
+    const { counted, firstLine, listed, sentenceCase } = await import("../../src/browser/ui/words.ts");
     expect([counted(0, "thread"), counted(1, "thread"), counted(2, "thread")]).toEqual(["0 threads", "1 thread", "2 threads"]);
     expect([listed([]), listed(["a"]), listed(["a", "b"]), listed(["a", "b", "c"])]).toEqual(["", "a", "a and b", "a, b and c"]);
     expect([sentenceCase("every day"), sentenceCase("")]).toEqual(["Every day", ""]);
-    expect([threadsAndWakes(0, 0), threadsAndWakes(1, 0), threadsAndWakes(0, 1), threadsAndWakes(2, 3)]).toEqual(["", "1 thread", "1 quiet wake", "2 threads and 3 quiet wakes"]);
+    expect([firstLine("", 5), firstLine("  one\ntwo ", 5), firstLine("seven", 5), firstLine("eleven", 5), firstLine("🌱🌱🌱🌱🌱", 5), firstLine("🌱🌱🌱🌱🌱🌱", 5)]).toEqual(["", "one", "seven", "elev…", "🌱🌱🌱🌱🌱", "🌱🌱🌱🌱…"]);
   });
 });
 
@@ -333,15 +332,16 @@ describe("archiving a project", () => {
   const hull = thread("hull", { project: "boat" });
   const swept = thread("swept", { project: "boat", quiet: true });
 
-  test("says what goes with it, that it comes back with it, and what the character loses sight of", async () => {
+  test("says which threads go with it, that they come back with it, and what the character loses sight of, with no word of its quiet wakes", async () => {
     const said = async (over: Partial<ChromeSnapshot>) => { const opened = await ask(over); await opened.unmount(); return opened.said; };
     expect(await said({ threads: [hull, thread("gone", { project: "boat", archived: ARCHIVED }), thread("elsewhere")] })).toEqual([
       "This project and its thread will move to Archived. Unarchiving the project brings them back.", "ada will no longer see them in its overview, though all messages remain searchable.",
     ]);
-    expect((await said({ threads: [swept] }))[0]).toBe("This project and its quiet wake will move to Archived. Unarchiving the project brings them back.");
-    expect((await said({ threads: [hull, { ...hull, id: "sail" }, swept] }))[0]).toBe("This project and its 2 threads and 1 quiet wake will move to Archived. Unarchiving the project brings them back.");
+    expect((await said({ threads: [swept] }))[0]).toBe("This project will move to Archived.");
+    expect((await said({ threads: [hull, { ...hull, id: "sail" }, swept] }))[0]).toBe("This project and its 2 threads will move to Archived. Unarchiving the project brings them back.");
     expect(await said({})).toEqual(["This project will move to Archived.", "ada will no longer see it in its overview, though all messages remain searchable."]);
     expect((await said({ thread: "hull", threads: [hull] }))[0], "the open thread goes too").toBe("This project and its thread will move to Archived. Unarchiving the project brings them back. Shore will switch to your most recently active thread.");
+    expect((await said({ thread: "swept", threads: [swept] }))[0], "even when it is a quiet wake").toBe("This project will move to Archived. Shore will switch to your most recently active thread.");
   });
 
   test("says that its reminders keep going off", async () => {
@@ -364,16 +364,34 @@ describe("archiving a project", () => {
       return [asked(since, "edit_project"), asked(since, "list_threads").length];
     };
     const sent = [[{ id: "boat", archived: true }], 1];
-    expect([await archive([hull, swept]), await archive([hull]), await archive([])]).toEqual([sent, sent, sent]);
-    expect([toasts(), app.state().workspace.getSnapshot().projects.map((each) => each.archived)]).toEqual([["Archived Boat and its thread and 1 quiet wake", "Archived Boat and its thread", "Archived Boat"], [ARCHIVED]]);
+    expect([await archive([hull, swept]), await archive([swept]), await archive([])]).toEqual([sent, sent, sent]);
+    expect([toasts(), app.state().workspace.getSnapshot().projects.map((each) => each.archived)]).toEqual([["Archived Boat and its thread", "Archived Boat", "Archived Boat"], [ARCHIVED]]);
   });
 
-  test("that is refused says why and stays open", async () => {
+  test("that is refused says why and stays open, and leaves ticked what was ticked to archive in it", async () => {
+    const { selectedIn, selectIn, stopSelecting } = await import("../../src/browser/app/selection.ts");
+    app.restores.push(stopSelecting);
+    selectIn("ada", "boat", ["hull"]);
     app.answer((request) => { if (request["name"] === "edit_project") throw new Error("Every thread ada has is in it"); return undefined; });
     const asking = await ask({ threads: [hull] });
     await click(button(dialog() ?? document, "Archive"));
     await until(() => words("[role=alert]").length > 0, "the refusal");
-    expect([words("[role=alert]"), asking.closed]).toEqual([["Every thread ada has is in it"], []]);
+    expect([words("[role=alert]"), asking.closed, selectedIn("ada", "boat")]).toEqual([["Every thread ada has is in it"], [], ["hull"]]);
+  });
+
+  test("ends the choosing of threads to archive in it, whether any was ticked, but not in another project", async () => {
+    const { selectedIn, selectIn, stopSelecting } = await import("../../src/browser/app/selection.ts");
+    app.restores.push(stopSelecting);
+    app.answer((request) => request["name"] === "edit_project" ? { character: "ada", projects: [{ ...boat, archived: ARCHIVED }], threads: ["hull"] } : undefined);
+    const left = async (inside: string, ticked: string[]) => {
+      selectIn("ada", inside, ticked);
+      const asking = await ask({ threads: [hull] });
+      await click(button(dialog() ?? document, "Archive"));
+      await until(() => asking.closed.length === 1, "the archive");
+      await asking.unmount();
+      return selectedIn("ada", inside);
+    };
+    expect([await left("boat", ["hull"]), await left("boat", []), await left("garden", ["beans"])]).toEqual([undefined, undefined, ["beans"]]);
   });
 
   test("is undone by unarchiving it, which says what came back with it", async () => {
@@ -390,8 +408,8 @@ describe("archiving a project", () => {
       expect([asked(since, "edit_project"), archived()]).toEqual([[{ id: "boat", archived: false }], [undefined]]);
       return said;
     };
-    expect([await unarchive(["hull", "swept"], [hull, swept, thread("sail", { project: "boat" })]), await unarchive(["hull"], [hull]), await unarchive(undefined, [hull]), await unarchive([], [])]).toEqual([
-      "Unarchived Boat with 1 thread and 1 quiet wake", "Unarchived Boat with 1 thread", "Unarchived Boat", "Unarchived Boat",
+    expect([await unarchive(["hull", "swept"], [hull, swept, thread("sail", { project: "boat" })]), await unarchive(["swept"], [swept]), await unarchive(undefined, [hull]), await unarchive([], [])]).toEqual([
+      "Unarchived Boat with 1 thread", "Unarchived Boat", "Unarchived Boat", "Unarchived Boat",
     ]);
   });
 });

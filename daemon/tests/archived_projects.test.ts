@@ -205,6 +205,25 @@ describe("archiving a project", () => {
   });
 });
 
+describe("archiving some of a project's threads together", () => {
+  test("puts them away at one time under one change, and they stay archived when their project is archived and brought back", async () => {
+    await withCharacter(async ({ runtime, data, say, command, events }) => {
+      await command("create_project", { name: "Garden" });
+      for (const id of ["beans", "pond", "shed"]) await runtime.registry.createThread("ada", id, { project: "garden" });
+      await say("the beans are up", "beans");
+      at(5);
+      events.length = 0;
+      const listing = dataOf<ThreadListing>(await command("archive_thread", { name: ["beans", "pond"] }));
+      expect(new Map(listing.threads.map((each) => [each.id, each.archived]))).toEqual(new Map([["main", undefined], ["beans", minute(5)], ["pond", minute(5)], ["shed", undefined]]));
+      expect([segments(data, "beans").map(([, said]) => said), events.map((event) => event.type).filter((type) => type.endsWith("s_changed"))]).toEqual([[["the beans are up", "reply to: the beans are up"]], ["threads_changed"]]);
+      at(9);
+      await command("edit_project", { id: "garden", archived: true });
+      expect(dataOf<ProjectEdited>(await command("edit_project", { id: "garden", archived: false })).threads).toEqual(["shed"]);
+      expect(shelved(runtime)).toEqual([["main", null], ["beans", minute(5)], ["pond", minute(5)], ["shed", null]]);
+    });
+  });
+});
+
 describe("a thread of an archived project", () => {
   test("brings its project back when it is unarchived, and the project's other threads stay archived", async () => {
     await withCharacter(async ({ runtime, command, thread, say, events }) => {
@@ -222,6 +241,19 @@ describe("a thread of an archived project", () => {
       expect(dataOf<{ projects: { archived?: string }[] }>(await command("list_projects", {})).projects[0]).not.toHaveProperty("archived");
       expect((await thread("beans")).map((message) => message.content)).toEqual(["the beans are up", "reply to: the beans are up"]);
       expect(events.map((event) => event.type).filter((type) => type.endsWith("s_changed"))).toEqual(["projects_changed", "threads_changed"]);
+    });
+  });
+
+  test("that is a wake which wrote nothing is listed with the threads to open once it is unarchived on its own", async () => {
+    await withCharacter(async ({ runtime, command }) => {
+      await command("create_project", { name: "Garden" });
+      await runtime.registry.createThread("ada", "watering", { project: "garden", wake: { reminder: 1, note: "Water the beds.", at: minute(0) } });
+      const quiet = () => runtime.registry.listThreads("ada").find((each) => each.id === "watering")?.quiet;
+      expect(quiet()).toBe(true);
+      await command("edit_project", { id: "garden", archived: true });
+      expect(quiet()).toBe(true);
+      await command("unarchive_thread", { name: "watering" });
+      expect([shelved(runtime), quiet()]).toEqual([[["main", null], ["watering", null]], undefined]);
     });
   });
 

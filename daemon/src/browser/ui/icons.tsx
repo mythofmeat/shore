@@ -25,6 +25,7 @@ const ICONS = {
   chevronLeft: stroke(<path d="M15 18l-6-6 6-6" />, 2),
   chevronRight: stroke(<path d="M9 6l6 6-6 6" />, 2),
   check: stroke(<path d="M5 12l5 5 9-10" />, 2),
+  some: stroke(<path d="M6 12h12" />, 2),
   alert: stroke(<><path d="M12 4l9 16H3z" /><path d="M12 10v4M12 17.5v.01" /></>),
   terminal: stroke(<><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 10l3 2-3 2M12 15h5" /></>),
   chat: stroke(<path d="M5 5h14v10H9l-4 4z" />),

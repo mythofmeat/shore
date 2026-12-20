@@ -17,6 +17,8 @@ async function problems(page: Page): Promise<string[]> {
   return violations.flatMap((violation) => violation.nodes.map((node) => `${violation.id} (${violation.help}): ${node.html}`));
 }
 
+test.use({ wakeSeed: true });
+
 for (const theme of ["default", "fog"]) {
   test(`every screen meets WCAG 2.2 AA as axe checks it, in the ${theme} theme`, async ({ page }) => {
     await page.addInitScript(([key, value]) => { localStorage.setItem(key, value); }, [THEME_STORAGE_KEY, theme] as const);
@@ -101,6 +103,19 @@ for (const theme of ["default", "fog"]) {
       await page.goto(`${new URL(page.url()).pathname}${hash}`);
       await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
       await check(title);
+    }
+    await createCharacter(page, "willow");
+    await page.goto(`${new URL(page.url()).pathname}#project/garden`);
+    await page.getByRole("button", { name: "Select threads", exact: true }).click();
+    await check("project page with threads to choose");
+    await page.getByRole("checkbox", { name: /^Slugs/ }).click();
+    await check("project page with a thread chosen");
+    await page.getByRole("button", { name: "Cancel selecting", exact: true }).click();
+    await check("project page with threads");
+    for (const list of ["wakes", "quiet", "wrote/garden"]) {
+      await page.goto(`${new URL(page.url()).pathname}#activity/${list}`);
+      await expect(page.getByRole("list", { name: "Wakes" })).toBeVisible();
+      await check(`Activity: ${list}`);
     }
     for (const { id, label } of SETTINGS_PAGES) {
       await page.goto(`${new URL(page.url()).pathname}#settings/${id}`);

@@ -45,9 +45,9 @@ async function dialog(element: (close: () => void) => ReactElement) {
   return { ...view, closed: () => closed, title: () => document.body.querySelector("dialog h2")?.textContent, text: () => document.body.querySelector("dialog p.form-text")?.textContent };
 }
 
-async function threadDialog(kind: "archive" | "edit" | "move", thread: string, state: ChromeSnapshot) {
+async function threadDialog(kind: "archive" | "edit" | "move", thread: string | string[], state: ChromeSnapshot) {
   const { ThreadDialogs } = await import("../../src/browser/chat/thread_dialogs.tsx");
-  return await dialog((close) => <ThreadDialogs state={state} request={{ kind, thread }} close={close} />);
+  return await dialog((close) => <ThreadDialogs state={state} request={{ kind, threads: [thread].flat() }} close={close} />);
 }
 
 test("archiving a thread says that Shore switches to the most recently active of the others when it is the open one, then archives it, fetches the threads again and says so", async () => {
@@ -61,7 +61,7 @@ test("archiving a thread says that Shore switches to the most recently active of
   const since = app.socket().sent.length;
   await click(submit());
   await settle();
-  expect([commands(since), toasts(), here.closed()]).toEqual([[["archive_thread", { name: "side" }], ["list_threads", {}]], ["Archived “By the lamp”"], 1]);
+  expect([commands(since), toasts(), here.closed()]).toEqual([[["archive_thread", { name: ["side"] }], ["list_threads", {}]], ["Archived “By the lamp”"], 1]);
 });
 
 test("archiving a thread can also exclude it from character search, changing the wording, button, command args and toast", async () => {
@@ -81,10 +81,67 @@ test("archiving a thread can also exclude it from character search, changing the
   await settle();
   expect([enter.defaultPrevented, commands(since), toasts(), view.closed()]).toEqual([
     true,
-    [["archive_thread", { name: "side", exclude: true }], ["list_threads", {}]],
+    [["archive_thread", { name: ["side"], exclude: true }], ["list_threads", {}]],
     ["Archived “By the lamp” and excluded from search"],
     1,
   ]);
+});
+
+test("archiving several threads names them, or the first few of many, sends them together, unticks them and says how many went", async () => {
+  const { selectedIn, selectIn, stopSelecting } = await import("../../src/browser/app/selection.ts");
+  app.restores.push(stopSelecting);
+  const toasts = await toastSpy();
+  app.answer((request) => request["name"] === "archive_thread" ? LISTING : undefined);
+  const two = await threadDialog("archive", ["side", "gone", "nowhere", "lamp"], await chrome());
+  expect([two.title(), two.text(), submit()?.textContent], "one already archived, or no longer there, is left out").toEqual(["Archive 2 threads?", "“By the lamp” and “lamp” will move to Archived. ada will no longer see them in its overview, though their messages remain searchable.", "Archive"]);
+  selectIn("ada", "old", ["side", "lamp", "story"]);
+  let since = app.socket().sent.length;
+  await click(submit());
+  await settle();
+  expect([commands(since), toasts(), two.closed(), selectedIn("ada", "old")]).toEqual([[["archive_thread", { name: ["side", "lamp"] }], ["list_threads", {}]], ["Archived 2 threads"], 1, ["story"]]);
+  await two.unmount();
+
+  const many = ["a", "b", "c", "d", "e", "f"].map((id): ThreadView => ({ ...SIDE, id, label: id.toUpperCase() }));
+  const five = await threadDialog("archive", ["a", "b", "c", "d", "e"], await chrome({ threads: many, thread: "c" }));
+  expect(five.text()).toBe("“A”, “B”, “C”, “D” and “E” will move to Archived and Shore will switch to your most recently active thread. ada will no longer see them in its overview, though their messages remain searchable.");
+  await five.unmount();
+  const six = await threadDialog("archive", many.map(({ id }) => id), await chrome({ threads: many }));
+  await click(ask());
+  expect([six.title(), six.text(), submit()?.textContent]).toEqual(["Archive 6 threads?", "“A”, “B”, “C”, “D” and 2 more will move to Archived. ada will no longer see them in its overview, and their segments will be excluded from search.", "Archive and exclude"]);
+  since = app.socket().sent.length;
+  await click(submit());
+  await settle();
+  expect([commands(since)[0], toasts().at(-1)]).toEqual([["archive_thread", { name: ["a", "b", "c", "d", "e", "f"], exclude: true }], "Archived 6 threads and excluded from search"]);
+});
+
+test("threads that could not all be archived stay ticked, and are fetched again in case some were, with why it failed", async () => {
+  const { selectedIn, selectIn, stopSelecting } = await import("../../src/browser/app/selection.ts");
+  app.restores.push(stopSelecting);
+  app.answer((request) => { if (request["name"] === "archive_thread") throw new Error("Those are all the threads ada has left."); return undefined; });
+  selectIn("ada", "old", ["side", "lamp"]);
+  const refused = await threadDialog("archive", ["side", "lamp"], await chrome());
+  const since = app.socket().sent.length;
+  await click(submit());
+  await settle();
+  expect([commands(since).map(([command]) => command), document.body.querySelector("dialog [role=alert]")?.textContent, refused.closed(), selectedIn("ada", "old")]).toEqual([["archive_thread", "list_threads"], "Those are all the threads ada has left.", 0, ["side", "lamp"]]);
+});
+
+test("a thread that is archived already, or gone, has nothing to archive", async () => {
+  for (const threads of [["gone"], ["nowhere"], []]) {
+    const view = await threadDialog("archive", threads, await chrome());
+    expect(view.title()).toBeUndefined();
+    await view.unmount();
+  }
+});
+
+test("a thread with no name goes by its id, and a wake by what its reminder says", async () => {
+  const hint = () => document.body.querySelector("dialog .form-hint")?.textContent;
+  const plain = await threadDialog("edit", "lamp", await chrome());
+  expect([name()?.placeholder, hint()]).toEqual(["lamp", "Leave empty to use the thread ID (“lamp”)."]);
+  await plain.unmount();
+  const woken: ThreadView = { ...SIDE, wake: { reminder: 1, note: "Trim the wick.\nFill the oil.", at: "2026-11-04T00:00:00Z" } };
+  await threadDialog("edit", "side", await chrome({ threads: [HOME, woken] }));
+  expect([name()?.value, name()?.placeholder, hint()]).toEqual(["By the lamp", "Trim the wick.", "Leave empty to use the reminder’s note (“Trim the wick.”)."]);
 });
 
 test("editing a thread starts on its name, focused, sends the new name or none when emptied, and can have the title generated instead, along with a model chosen before that", async () => {

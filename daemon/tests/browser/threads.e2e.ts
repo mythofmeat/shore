@@ -388,7 +388,7 @@ test("pinned threads lead and the rest follow by last message, or each sits unde
   await openProjects(page);
   await page.locator(".pj-open", { hasText: "Shelf" }).click();
   await expect(page.getByRole("heading", { name: "Shelf", level: 1 })).toBeVisible();
-  await expect(page.getByRole("list", { name: "Threads" }).locator(".pg-row-name")).toHaveText(["stacked", "shelved"]);
+  await expect(page.getByRole("list", { name: "Threads" }).locator(".pg-name")).toHaveText(["stacked", "shelved"]);
   await archived.click();
   await expect(page.getByRole("heading", { name: "Archived", level: 1 })).toBeVisible();
   await expect(page.getByRole("list", { name: "Archived threads" }).locator(".pg-row-name")).toHaveText(["gone"]);

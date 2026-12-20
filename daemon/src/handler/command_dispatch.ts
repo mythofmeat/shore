@@ -2,9 +2,9 @@ import { shoreLog } from "../log.ts";
 import type { LoadedConfig } from "../config/loader.ts";
 import type { InvalidationReason } from "../cache/last_request.ts";
 import { restartRequiredChanges } from "../config/restart.ts";
+import { threadsNamed } from "../commands/threads.ts";
 import { historyMessage, type HandshakeProvider, type HistorySnapshot } from "../swp/handshake.ts";
 import type { SessionRouter } from "../swp/session.ts";
-import { required } from "../util/required.ts";
 
 export interface ReloadSummary {
   readonly characterDiscoveryChanged: boolean;
@@ -91,7 +91,7 @@ async function annotations(
     case "thread_effort":
       return afterThreadModelChange(args, data, ctx, "model_setting_change");
     case "archive_thread":
-      return isRecord(args) && typeof args["name"] === "string" ? await afterArchivingThreads([args["name"]], ctx) : undefined;
+      return isRecord(args) ? await afterArchivingThreads(threadsNamed(args), ctx) : undefined;
     case "edit_project":
       return await afterProjectEdit(args, data, ctx);
     case "thread_prompt_refresh":
@@ -223,13 +223,13 @@ async function afterSwitchThread(
 
 async function afterProjectEdit(args: unknown, data: unknown, ctx: DispatchContext): Promise<undefined> {
   const threads = isRecord(data) && Array.isArray(data["threads"]) ? data["threads"].filter((thread) => typeof thread === "string") : [];
-  const [first] = threads;
-  if (first === undefined) return;
   if (isRecord(args) && args["archived"] === true) await afterArchivingThreads(threads, ctx);
-  else ctx.runtime.threadsChanged(ctx.character, first);
+  else if (threads[0] !== undefined) ctx.runtime.threadsChanged(ctx.character, threads[0]);
 }
 
 async function afterArchivingThreads(archived: readonly string[], ctx: DispatchContext): Promise<undefined> {
+  const [first] = archived;
+  if (first === undefined) return;
   const next = ctx.runtime.latestThread(ctx.character);
   const left = (thread: string | null | undefined): boolean => typeof thread === "string" && archived.includes(thread);
   const viewers = ctx.router.sessions().flatMap(([sessionId, character]) =>
@@ -240,7 +240,7 @@ async function afterArchivingThreads(archived: readonly string[], ctx: DispatchC
   if (left(ctx.runtime.warmThread(ctx.character))) {
     ctx.runtime.refreshCachedRequest(ctx.character, "thread_change", next);
   }
-  ctx.runtime.threadsChanged(ctx.character, required(archived[0]));
+  ctx.runtime.threadsChanged(ctx.character, first);
 }
 
 async function showToMovedViewers(viewers: readonly number[], thread: string, ctx: DispatchContext): Promise<void> {

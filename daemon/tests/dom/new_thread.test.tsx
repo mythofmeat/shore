@@ -567,6 +567,8 @@ test("a new thread's id is its first five words made safe, or thread when there 
 test("a thread waiting for its name is shown as New thread, and the new thread page marks no thread in the sidebar", async () => {
   const { threadLabel } = await import("../../src/browser/sidebar/order.ts");
   expect([threadLabel(FRESH), threadLabel({ ...FRESH, label: "Lighthouse photos" }), threadLabel(HOME)]).toEqual(["New thread", "Lighthouse photos", "story"]);
+  const woken = (note: string, label?: string) => threadLabel({ ...FRESH, ...(label === undefined ? {} : { label }), wake: { reminder: 1, note, at: "2026-11-09T00:00:00Z" } });
+  expect([woken(" Trim the wick.\nThen fill the oil."), woken("Trim the wick.", "The lamp"), woken("x".repeat(60)), woken("x".repeat(61)), woken(" ")], "a wake with no name goes by what its reminder says").toEqual(["Trim the wick.", "The lamp", "x".repeat(60), `${"x".repeat(59)}…`, "New thread"]);
   const { parseRoute, routeHash } = await import("../../src/browser/app/routing.ts");
   expect([parseRoute("#new"), routeHash({ view: "new" })]).toEqual([{ view: "new" }, "#new"]);
 });

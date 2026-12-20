@@ -104,6 +104,25 @@ test("with nothing typed the threads come first: the one visited before this one
   expect([...view.host.querySelectorAll("[role=option] .sidebar-unread [aria-hidden]")].map((badge) => badge.textContent)).toEqual(["1"]);
 });
 
+test("a quiet wake is found by searching and says what it is, but is not listed before that unless it was just visited", async () => {
+  const { noteVisit } = await import("../../src/browser/app/recent.ts");
+  noteVisit("ada", "lamp-a");
+  noteVisit("ada", "story");
+  const wake = (id: string, note: string): ThreadView => ({ ...lamp(id), auto_label: true, quiet: true, hidden: "2026-11-08T00:00:00Z", last_active: "2026-11-09T00:00:00Z", wake: { reminder: 1, note, at: "2026-11-09T00:00:00Z" } });
+  const threads = [HOME, lamp("a"), wake("b", "Trim the wick."), wake("c", "Fill the oil.")];
+  const view = await palette(await chrome({ threads }));
+  expect(view.labels().slice(0, 2)).toEqual(["lamp-a", "New thread"]);
+  await view.search("wick");
+  expect([view.labels(), view.row("Trim the wick.")]).toEqual([["Trim the wick."], [{ detail: "ada · quiet wake", keys: null }]]);
+  await view.search("quiet");
+  expect(view.labels(), "and the page that lists them all").toContain("Activity");
+  await view.search("");
+  noteVisit("ada", "lamp-c");
+  noteVisit("ada", "story");
+  await view.rerender(await chrome({ threads: [...threads] }));
+  expect(view.labels().slice(0, 3)).toEqual(["Fill the oil.", "lamp-a", "New thread"]);
+});
+
 test("a thread being replied in or compacted says so beside its name, listed or searched for, whichever character it is of", async () => {
   const work = (kind: "message" | "wake" | "compaction", character: string, thread: string) => ({ kind, character, thread, started_at: "2026-11-09T00:00:00Z", running_secs: 0 });
   const allThreads = [{ character: "ada", threads: [HOME, lamp("a"), lamp("b")] }, { character: "bo", threads: [{ ...lamp("x"), id: "shelf" }, { ...lamp("a"), last_active: "2026-11-20T00:00:00Z" }] }];
@@ -233,7 +252,7 @@ test("typing archive puts archiving the open thread first, over a thread named f
   expect(view.labels()).toEqual(["Archive thread", "The archive", "Archived"]);
   expect(view.row("Archive thread")).toEqual([{ detail: "Thread", keys: "Alt A" }]);
   await view.press("Enter");
-  expect(heard).toEqual([{ kind: "archive", thread: "story" }]);
+  expect(heard).toEqual([{ kind: "archive", threads: ["story"] }]);
 });
 
 test("a search finds the open thread too and says it is open, finds settings pages by what is on them, and shows its results as one list", async () => {
@@ -504,7 +523,7 @@ test("the palette opens thread and conversation dialogs, and characters, in the 
 
   navigate({ view: "settings", page: "models" });
   await view.choose("Fork thread");
-  expect([location.hash, heard]).toEqual(["", [[THREAD_DIALOG_EVENT, { kind: "fork", thread: "story" }]]]);
+  expect([location.hash, heard]).toEqual(["", [[THREAD_DIALOG_EVENT, { kind: "fork", threads: ["story"] }]]]);
 
   navigate({ view: "settings", page: "models" });
   await view.choose("Compact thread");

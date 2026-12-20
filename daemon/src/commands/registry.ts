@@ -564,8 +564,8 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   archive_thread: register("archive_thread", {
     ...threadPresentation, label: "Archive thread", effects: ["history_write"], confirmation: "archive",
     fields: {
-      name: threadName,
-      exclude: { label: "Exclude from search", hint: "Exclude all segments of this thread from character search" },
+      name: { ...threadName, hint: "One thread, or several to archive together" },
+      exclude: { label: "Exclude from search", hint: "Exclude all segments of the archived threads from character search" },
     },
   }, async (context, args) => await withIndexHeld(context, async () => await archiveThread(await threadListingContext(context.deps, engineOf(context), context.session), args))),
   all_threads: register("all_threads", {

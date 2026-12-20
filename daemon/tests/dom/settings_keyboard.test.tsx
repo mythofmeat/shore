@@ -44,7 +44,7 @@ test("the keyboard page lists every shortcut with its keys, which ones can't be 
   expect([...view.host.querySelectorAll("h2")].map((title) => title.textContent)).toEqual(["Composer", "Anywhere", "Message box", "Thread", "Sidebar, lists and menus"]);
   expect([...view.host.querySelectorAll(".settings-section-head .settings-description")].map((note) => note.textContent)).toEqual([
     "Press Esc in the message box to select a message, then use these keys. The two that select a message also work while you type if they include Alt or Ctrl.",
-    "With a thread’s row focused, the keys that edit, pin, archive or mark a thread act on that thread.",
+    "With a thread’s row focused, the keys that edit, pin, archive or mark a thread act on that thread. With threads selected on a project’s page, the archive key archives those and Esc stops selecting.",
   ]);
   expect(view.host.textContent).toContain("When disabled, Enter inserts a newline and Ctrl+Enter sends.");
   const change = ["Change"];

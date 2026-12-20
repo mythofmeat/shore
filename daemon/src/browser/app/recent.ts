@@ -32,3 +32,7 @@ export function switcherThreads(groups: readonly CharacterThreadsView[], here: {
   const back = others.find((each) => visited(each, previous));
   return back === undefined ? others : [back, ...others.filter((each) => each !== back)];
 }
+
+export function recentThreads(threads: readonly SwitcherThread[], previous: Visit | undefined, most: number): SwitcherThread[] {
+  return threads.filter((each) => each.thread.quiet !== true || visited(each, previous)).slice(0, most);
+}

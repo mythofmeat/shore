@@ -11,6 +11,7 @@ export function sentenceCase(text: string): string {
   return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 }
 
-export function threadsAndWakes(threads: number, quiet: number): string {
-  return listed([...(threads === 0 ? [] : [counted(threads, "thread")]), ...(quiet === 0 ? [] : [counted(quiet, "quiet wake")])]);
+export function firstLine(text: string, most: number): string {
+  const line = Array.from(text.trim().split("\n")[0] ?? "");
+  return line.length <= most ? line.join("") : `${line.slice(0, most - 1).join("")}…`;
 }

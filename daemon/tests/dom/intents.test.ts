@@ -11,12 +11,12 @@ test("dialogs and menus are asked for by events, and a configuration search is t
     openConversationDialog("rename");
     openEffortMenu();
     openThreadDialog("fork", "story");
-    openThreadDialog("move", "side");
+    openThreadDialog("archive", "side", "lamp");
     expect(heard).toEqual([
       [CONVERSATION_DIALOG_EVENT, "rename"],
       [EFFORT_MENU_EVENT, null],
-      [THREAD_DIALOG_EVENT, { kind: "fork", thread: "story" }],
-      [THREAD_DIALOG_EVENT, { kind: "move", thread: "side" }],
+      [THREAD_DIALOG_EVENT, { kind: "fork", threads: ["story"] }],
+      [THREAD_DIALOG_EVENT, { kind: "archive", threads: ["side", "lamp"] }],
     ]);
     requestConfigSearch("heartbeat");
     expect(takeConfigSearch()).toBe("heartbeat");

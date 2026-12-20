@@ -4,9 +4,11 @@ import type { ChromeSnapshot } from "../workspace.ts";
 import { conversation, workspace } from "../app/state.ts";
 import { useOperation } from "../settings/shared.tsx";
 import { ThreadPromptDialog } from "./thread_prompt.tsx";
-import { threadLabel } from "../sidebar/order.ts";
+import { readOnlyThread, threadLabel } from "../sidebar/order.ts";
+import { counted, listed } from "../ui/words.ts";
 import { namedThread } from "../../util/thread_names.ts";
 import type { ThreadDialogRequest } from "../app/intents.ts";
+import { unselect } from "../app/selection.ts";
 import { moveThread } from "./actions.ts";
 import { Form, useSubmit } from "./dialogs.tsx";
 import { ModelPicker, shortModel, threadProject } from "./models.tsx";
@@ -31,11 +33,12 @@ function EditDialog({ state, thread, close }: { state: ChromeSnapshot; thread: T
   const [viewing, setViewing] = useState(false);
   const prompt = useOperation(state, "thread_prompt", { name: thread.id }, [], true);
   const character = state.character ?? "The character";
+  const unnamed = threadLabel({ ...thread, label: "", auto_label: false });
   const project = threadProject(state.projects, thread);
   const inherited = project?.chat_model === undefined ? `${character}’s default` : `${project.name}’s model, ${shortModel(project.chat_model)}`;
   return <Form title="Edit thread" close={close} busy={busy} error={error} action="Save" submit={() => run(async () => await saveThread(thread, label, model))}>
-    <label className="field"><span>Name</span><input className="input" data-autofocus value={label} placeholder={thread.id} onChange={(event) => setLabel(event.target.value)} onFocus={(event) => event.currentTarget.select()} /></label>
-    <p className="form-hint">Leave empty to use the thread ID (“{thread.id}”).</p>
+    <label className="field"><span>Name</span><input className="input" data-autofocus value={label} placeholder={unnamed} onChange={(event) => setLabel(event.target.value)} onFocus={(event) => event.currentTarget.select()} /></label>
+    <p className="form-hint">Leave empty to use {unnamed === thread.id ? "the thread ID" : "the reminder’s note"} (“{unnamed}”).</p>
     <div className="pin-actions"><button type="button" className="button" disabled={busy} onClick={() => run(async () => await saveThread(thread, null, model))}>Auto-generate title</button></div>
     <div className="field">
       <span>Model</span>
@@ -83,21 +86,33 @@ function ForkDialog({ thread, taken, close }: { thread: ThreadView; taken: reado
   </Form>;
 }
 
-function ArchiveDialog({ state, thread, close }: { state: ChromeSnapshot; thread: ThreadView; close: () => void }) {
+const MOST_NAMED = 5;
+
+function archiving(threads: readonly ThreadView[]): { what: string; subject: string; it: string; its: string } {
+  const names = threads.map((thread) => `“${threadLabel(thread)}”`);
+  if (names.length === 1) return { what: names.join(""), subject: "This thread", it: "it", its: "its" };
+  const named = names.length <= MOST_NAMED ? names : [...names.slice(0, MOST_NAMED - 1), `${String(names.length - MOST_NAMED + 1)} more`];
+  return { what: counted(names.length, "thread"), subject: listed(named), it: "them", its: "their" };
+}
+
+function ArchiveDialog({ state, threads, close }: { state: ChromeSnapshot; threads: readonly ThreadView[]; close: () => void }) {
   const { busy, error, run } = useSubmit(close);
   const [exclude, setExclude] = useState(false);
-  const label = threadLabel(thread);
+  const { what, subject, it, its } = archiving(threads);
   const character = state.character ?? "The character";
-  return <Form title={`Archive “${label}”?`} close={close} busy={busy} error={error} action={exclude ? "Archive and exclude" : "Archive"} danger submit={() => run(async () => {
-    await workspace.actions.run("archive_thread", exclude ? { name: thread.id, exclude: true } : { name: thread.id });
-    await workspace.refreshThreads();
-    return exclude ? `Archived “${label}” and excluded from search` : `Archived “${label}”`;
+  return <Form title={`Archive ${what}?`} close={close} busy={busy} error={error} action={exclude ? "Archive and exclude" : "Archive"} danger submit={() => run(async () => {
+    const name = threads.map((thread) => thread.id);
+    try {
+      await workspace.actions.run("archive_thread", exclude ? { name, exclude: true } : { name });
+      unselect(name);
+    } finally {
+      await workspace.refreshThreads();
+    }
+    return `Archived ${what}${exclude ? " and excluded from search" : ""}`;
   })}>
     <p className="form-text">
-      {thread.id === state.thread ? "This thread will move to Archived and Shore will switch to your most recently active thread." : "This thread will move to Archived."}{" "}
-      {exclude
-        ? `${character} will no longer see it in its overview, and its segments will be excluded from search.`
-        : `${character} will no longer see it in its overview, though its messages remain searchable.`}
+      {`${subject} will move to Archived${threads.some((thread) => thread.id === state.thread) ? " and Shore will switch to your most recently active thread" : ""}. `}
+      {`${character} will no longer see ${it} in its overview, ${exclude ? `and ${its} segments will be excluded from search` : `though ${its} messages remain searchable`}.`}
     </p>
     <label className="check"><input type="checkbox" checked={exclude} onChange={(event) => setExclude(event.target.checked)}
       onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />Exclude from character search</label>
@@ -105,12 +120,14 @@ function ArchiveDialog({ state, thread, close }: { state: ChromeSnapshot; thread
 }
 
 export function ThreadDialogs({ state, request, close }: { state: ChromeSnapshot; request: ThreadDialogRequest; close: () => void }) {
-  const thread = state.threads.find((item) => item.id === request.thread);
+  const threads = request.threads.flatMap((id) => state.threads.find((item) => item.id === id) ?? []);
+  const live = threads.filter((each) => !readOnlyThread(each));
+  const [thread] = request.kind === "archive" ? live : threads;
   if (thread === undefined) return null;
   switch (request.kind) {
     case "edit": return <EditDialog state={state} thread={thread} close={close} />;
     case "fork": return <ForkDialog thread={thread} taken={state.threads.map((each) => each.id)} close={close} />;
-    case "archive": return <ArchiveDialog state={state} thread={thread} close={close} />;
+    case "archive": return <ArchiveDialog state={state} threads={live} close={close} />;
     case "move": return <MoveDialog state={state} thread={thread} close={close} />;
   }
 }

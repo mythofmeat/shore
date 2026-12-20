@@ -6,7 +6,7 @@ import { useAction } from "../settings/shared.tsx";
 import { archivedAlone, archivedOf, threadLabel, threadsInProject } from "../sidebar/order.ts";
 import { useNow } from "../sidebar/row_time.ts";
 import { Icon } from "../ui/icons.tsx";
-import { threadsAndWakes } from "../ui/words.ts";
+import { counted } from "../ui/words.ts";
 import { openThreadNamed, Page, PageTitle, Section, shortDay, type Frame } from "./Page.tsx";
 import { unarchiveProject } from "./project_dialogs.tsx";
 
@@ -28,7 +28,7 @@ export function ArchivedPage({ frame }: { frame: Frame }) {
   const projects = state.projects.filter((project) => project.archived !== undefined).sort((a, b) => (b.archived ?? "").localeCompare(a.archived ?? ""));
   const character = state.character ?? "The character";
   const projectName = (id: string | undefined) => state.projects.find((project) => project.id === id)?.name;
-  const within = (project: ProjectView) => { const { heard, quiet } = threadsInProject(state.threads, project); return threadsAndWakes(heard.length, quiet.length); };
+  const within = (project: ProjectView) => { const { heard } = threadsInProject(state.threads, project); return heard.length === 0 ? "" : counted(heard.length, "thread"); };
   const day = (at: string | undefined) => at === undefined ? "" : shortDay(at, now);
   const said = (...parts: (string | undefined)[]) => parts.filter((part) => part !== undefined && part !== "").join(" · ");
   return <Page frame={frame} label="Archived" crumbs={[{ label: "Archived" }]}>

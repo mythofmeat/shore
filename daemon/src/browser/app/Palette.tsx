@@ -6,7 +6,7 @@ import { pickStep } from "../ui/rows.ts";
 import { hideThread, markDone, markWaiting, pinThread, unarchiveThread } from "../chat/actions.ts";
 import { readOnlyThread, runningIn, threadLabel, threadsByCharacter, waitingOf, type Doing } from "../sidebar/order.ts";
 import { UnreadBadge, Working } from "../sidebar/ThreadRow.tsx";
-import { previousVisit, switcherThreads, type SwitcherThread } from "./recent.ts";
+import { previousVisit, recentThreads, switcherThreads, type SwitcherThread } from "./recent.ts";
 import { openConversationDialog, openEffortMenu, openThreadDialog, requestConfigSearch, type ThreadDialogKind } from "./intents.ts";
 import { paletteMatches } from "./palette_search.ts";
 import { navigate, openSettings, SETTINGS_PAGES, type SettingsPage } from "./route.ts";
@@ -89,8 +89,9 @@ export function Palette({ state, fresh = false, close, act, newProject, newChara
       id: `thread:${JSON.stringify([character, thread.id])}`, label: threadLabel(thread), detail: note === undefined ? character : `${character} · ${note}`, keywords: `${thread.id} open thread`, yields: true, unread: thread.unread ?? 0, doing: runningIn(state.running, character).get(thread.id),
       icon: "chat", group: "Recent threads", run: run(() => { navigate({ view: "chat" }); perform(() => workspace.openThreadIn(character, thread.id)); }),
     });
-    const listed = ({ character, thread }: SwitcherThread) => threadCommand({ character, thread }, thread.hidden === undefined ? undefined : "hidden");
-    const others = switcherThreads(threadsByCharacter(state), { character: state.character, thread: current }, previousVisit(state.character, current));
+    const listed = ({ character, thread }: SwitcherThread) => threadCommand({ character, thread }, thread.quiet === true ? "quiet wake" : thread.hidden === undefined ? undefined : "hidden");
+    const previous = previousVisit(state.character, current);
+    const others = switcherThreads(threadsByCharacter(state), { character: state.character, thread: current }, previous);
     const here = openThread === undefined || readOnly || state.character === null ? [] : [threadCommand({ character: state.character, thread: openThread }, "current")];
     const toChat = () => { if (!fresh) navigate({ view: "chat" }); };
     const shown = ({ shortcut, ...command }: Pick<Command, "label" | "icon" | "keywords"> & { shortcut?: ShortcutId }) => ({ ...command, keys: shortcut === undefined ? undefined : keysFor(shortcut) });
@@ -125,7 +126,7 @@ export function Palette({ state, fresh = false, close, act, newProject, newChara
     ];
     const pages: Command[] = state.character === null ? [] : [
       { id: "projects", label: "Projects", detail: `${state.character} · every project`, keywords: "open folders list all", icon: "folder", group: "Pages and projects", run: run(() => navigate({ view: "projects" })) },
-      { id: "activity", label: "Activity", detail: `${state.character} · reminders and wakes`, keywords: "open", icon: "activity", group: "Pages and projects", run: run(() => navigate({ view: "activity" })) },
+      { id: "activity", label: "Activity", detail: `${state.character} · reminders and wakes`, keywords: "open quiet", icon: "activity", group: "Pages and projects", run: run(() => navigate({ view: "activity" })) },
       { id: "archived", label: "Archived", detail: `${state.character} · archived threads and projects`, keywords: "open", icon: "archive", group: "Pages and projects", run: run(() => navigate({ view: "archived" })) },
       { id: "hidden", label: "Hidden", detail: `${state.character} · threads kept out of the sidebar`, keywords: "open", icon: "hide", group: "Pages and projects", run: run(() => navigate({ view: "hidden" })) },
       { id: "new-project", label: "New project…", keywords: "start create", icon: "plus", group: "Pages and projects", run: run(newProject) },
@@ -145,7 +146,7 @@ export function Palette({ state, fresh = false, close, act, newProject, newChara
       id: `shortcut:${row.description}`, label: row.description, detail: `Shortcut · ${row.keys.length === 0 ? "unassigned" : row.keys.map((chord) => chordText(chord)).join(", ")}`, icon: "info", group: "Shortcuts", run: run(() => navigate({ view: "settings", page: "keyboard" })),
     }));
     const commands = [...conversation, ...pages, ...moves, ...characters, ...settings];
-    return { browsed: [...others.slice(0, RECENT).map(listed), ...commands], searched: [...commands, ...others.map(listed), ...here], shortcuts: unlisted };
+    return { browsed: [...recentThreads(others, previous, RECENT).map(listed), ...commands], searched: [...commands, ...others.map(listed), ...here], shortcuts: unlisted };
   }, [state.characters, state.threads, state.allThreads, state.character, state.thread, state.projects, state.running, fresh, close, act, newProject, newCharacter, openCharacters]);
   const visible = searching ? [...matching(searched, query), ...matching(shortcuts, query), ...matching(settingsKeys, query)].slice(0, MOST) : browsed;
   const groups = searching ? [["Results", rowsOf(visible)] as const] : [...Map.groupBy(rowsOf(visible), ({ command }) => command.group)];

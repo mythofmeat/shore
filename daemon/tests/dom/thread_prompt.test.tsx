@@ -39,7 +39,7 @@ async function settings(thread: ThreadView, threads: ThreadView[] = [HOME, SIDE]
   const { ThreadDialogs } = await import("../../src/browser/chat/thread_dialogs.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
   const state = { ...chromeOf(undefined, app.state().workspace.getSnapshot()), status: "ready" as const, character: "ada", threads };
-  const view = await mount(<ThreadDialogs state={state} request={{ kind: "edit", thread: thread.id }} close={() => {}} />);
+  const view = await mount(<ThreadDialogs state={state} request={{ kind: "edit", threads: [thread.id] }} close={() => {}} />);
   await settle();
   return view;
 }

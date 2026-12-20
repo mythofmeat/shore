@@ -472,7 +472,7 @@ test("a quiet wake has a row only while it is open", async () => {
   const view = await sidebar({ threads: [HOME, thread("lamp", { quiet: true, wake: woke, last_active: hoursAgo(1) })] });
   expect(view.names()).toEqual(["story"]);
   await view.rerender({ thread: "lamp" });
-  expect(view.layout(), "home is unread once another thread is open").toEqual(["# Waiting for you", "story", "# Recent", "lamp"]);
+  expect(view.layout(), "home is unread once another thread is open").toEqual(["# Waiting for you", "story", "# Recent", "Trim the lamp."]);
 });
 
 test("the open thread shows its unread count, and waits, while the window is in the background", async () => {
@@ -576,7 +576,7 @@ test("a thread's menu marks it as waiting, pins it or unpins it, hides it or, on
   await choose("side", "Edit thread…");
   await choose("side", "Move to project…");
   await choose("side", "Archive…");
-  expect(asked).toEqual([{ kind: "edit", thread: "side" }, { kind: "move", thread: "side" }, { kind: "archive", thread: "side" }]);
+  expect(asked).toEqual(["edit", "move", "archive"].map((kind) => ({ kind, threads: ["side"] })));
 });
 
 test("the thread opening is marked busy, unless it is already the one shown", async () => {

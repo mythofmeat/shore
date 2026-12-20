@@ -1,4 +1,5 @@
 import type { ProjectView, RunningWork, ThreadView } from "../../protocol/operations.ts";
+import { firstLine } from "../ui/words.ts";
 
 export const NO_PROJECT = "";
 
@@ -6,8 +7,12 @@ export interface Looking { open: string | null; shown: string | null; focused: b
 export interface OneList { pinned: ThreadView[]; waiting: ThreadView[]; recent: ThreadView[] }
 export interface ProjectGroup { id: string; project: ProjectView | undefined; threads: ThreadView[] }
 
-export function threadLabel(thread: Pick<ThreadView, "id" | "label" | "auto_label">): string {
+const NOTE_LABEL = 60;
+
+export function threadLabel(thread: Pick<ThreadView, "id" | "label" | "auto_label" | "wake">): string {
   if (thread.label !== undefined && thread.label !== "") return thread.label;
+  const note = firstLine(thread.wake?.note ?? "", NOTE_LABEL);
+  if (note !== "") return note;
   return thread.auto_label === true ? "New thread" : thread.id;
 }
 

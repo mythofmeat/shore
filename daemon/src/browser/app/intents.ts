@@ -43,8 +43,8 @@ export const THREAD_DIALOG_EVENT = "shore:thread-dialog";
 
 export type ThreadDialogKind = "edit" | "fork" | "archive" | "move";
 
-export interface ThreadDialogRequest { kind: ThreadDialogKind; thread: string }
+export interface ThreadDialogRequest { kind: ThreadDialogKind; threads: readonly string[] }
 
-export function openThreadDialog(kind: ThreadDialogKind, thread: string): void {
-  dispatchEvent(new CustomEvent<ThreadDialogRequest>(THREAD_DIALOG_EVENT, { detail: { kind, thread } }));
+export function openThreadDialog(kind: ThreadDialogKind, ...threads: string[]): void {
+  dispatchEvent(new CustomEvent<ThreadDialogRequest>(THREAD_DIALOG_EVENT, { detail: { kind, threads } }));
 }

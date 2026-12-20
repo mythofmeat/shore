@@ -1,4 +1,4 @@
-import { describe, expect, setSystemTime, test } from "bun:test";
+import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -40,7 +40,7 @@ function message(minute: number, role: Message["role"], text: string): Message {
   return { msg_id: `m${String(minute)}`, role, content: text, images: [], content_blocks: [{ type: "text", text }], timestamp: at(minute) };
 }
 
-async function ada(): Promise<{ user: ThreadContext; dataDir: string }> {
+async function ada(): Promise<{ user: ThreadContext; dataDir: string; registry: CharacterRegistry }> {
   const root = testTmp(`thread-commands-${crypto.randomUUID()}`);
   const configDir = join(root, "config");
   const dataDir = join(root, "data");
@@ -59,7 +59,7 @@ async function ada(): Promise<{ user: ThreadContext; dataDir: string }> {
     rawTable: undefined,
   };
   const registry = await CharacterRegistry.create(configDir, dataDir, config);
-  return { user: { registry, character: "ada", current: "main" }, dataDir };
+  return { user: { registry, character: "ada", current: "main" }, dataDir, registry };
 }
 
 async function refusal(run: () => unknown): Promise<unknown> {
@@ -156,6 +156,49 @@ describe("changing a thread's settings", () => {
     const cancelled = new AbortController();
     cancelled.abort();
     expect(await rejectionOf(threadLabel({ ...user, signal: cancelled.signal }, { name: "main", label: "Lamp" }))).toBe(cancelled.signal.reason);
+  });
+});
+
+describe("archiving several threads at once", () => {
+  const shelved = (listing: { threads: readonly { id: string; archived?: string }[] }) => listing.threads.map((thread) => [thread.id, thread.archived ?? null] as const);
+
+  test("archives each of them once, at one time and as asked, leaves the others, and moves on from the open one to the most recently active left", async () => {
+    const { user, dataDir, registry } = await ada();
+    for (const name of ["a", "b", "c", "d"]) await newThread(user, { name });
+    const store = await MessageStore.load(conversationOf(dataDir, "ada", "d"));
+    await store.append({ ...message(5, "user", "still going"), timestamp: "2099-01-01T00:00:00.000Z" });
+    const archiveOne = registry.archiveThread.bind(registry);
+    let minutes = 30;
+    const archived = spyOn(registry, "archiveThread").mockImplementation(async (...args) => {
+      minutes += 1;
+      setSystemTime(new Date(at(minutes)));
+      return await archiveOne(...args);
+    });
+    try {
+      setSystemTime(new Date(at(minutes)));
+      const left = await archiveThread({ ...user, current: "b" }, { name: ["c", "b", "c"], exclude: true });
+      expect(archived.mock.calls.map(([, id, options]) => [id, options?.exclude])).toEqual([["c", true], ["b", true]]);
+      expect([left.current, new Map(shelved(left))]).toEqual(["d", new Map([["main", null], ["a", null], ["b", at(30)], ["c", at(30)], ["d", null]])]);
+      expect((await archiveThread(user, { name: ["a"] })).current, "an open thread that isn't one of them stays open").toBe("main");
+    } finally {
+      archived.mockRestore();
+      setSystemTime();
+    }
+  });
+
+  test("is refused whole when one of them isn't there, is archived already, or nothing would be left, or when it is cancelled first", async () => {
+    const { user } = await ada();
+    for (const name of ["a", "b"]) await newThread(user, { name });
+    await archiveThread(user, { name: "b" });
+    const before = shelved(listThreads(user));
+    expect(await refusal(() => archiveThread(user, { name: ["a", "nowhere"] }))).toEqual(["not_found", 'no thread "nowhere" for ada']);
+    expect(await refusal(() => archiveThread(user, { name: ["a", "b"] }))).toEqual(["invalid_request", `thread "b" for ada is archived, so it can't be archived again; unarchive it first`]);
+    expect(await refusal(() => archiveThread(user, { name: ["a", "main"] }))).toEqual(["invalid_request", "those are all the threads ada has left, so they can't be archived together; start another first"]);
+    for (const name of [undefined, [], [3]]) expect(await refusal(() => archiveThread(user, { name }))).toEqual(["invalid_request", "Missing required argument: name"]);
+    const cancelled = new AbortController();
+    cancelled.abort();
+    expect(await rejectionOf(archiveThread({ ...user, signal: cancelled.signal }, { name: ["a"] }))).toBe(cancelled.signal.reason);
+    expect(shelved(listThreads(user))).toEqual(before);
   });
 });
 

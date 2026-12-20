@@ -25,6 +25,7 @@ import {
   ensureThreads,
   latestThread,
   noticeThread,
+  requireArchivable,
   setAutoLabel,
   setModelLabel,
   setThreadLabel,
@@ -292,8 +293,18 @@ export class CharacterRegistry {
     }, signal);
   }
 
+  async archiveThreads(name: string, ids: readonly string[], options: ArchiveThreadOptions = {}, signal?: AbortSignal): Promise<void> {
+    await this.#withThreadIndex(name, async () => { requireArchivable(await ensureThreads(this.#dataDir, name, new Date().toISOString()), name, ids); }, signal);
+    const at = new Date().toISOString();
+    for (const id of ids) await this.archiveThread(name, id, { now: () => at, ...options });
+  }
+
   async unarchiveThread(name: string, id: string, signal?: AbortSignal): Promise<ThreadsIndex> {
-    return await this.#withThreadIndex(name, async () => this.#remember(name, await unarchiveThread(this.#dataDir, name, id, new Date().toISOString())), signal);
+    return await this.#unarchive(name, id, false, signal);
+  }
+
+  async #unarchive(name: string, id: string, withProject: boolean, signal?: AbortSignal): Promise<ThreadsIndex> {
+    return await this.#withThreadIndex(name, async () => this.#remember(name, await unarchiveThread(this.#dataDir, name, id, new Date().toISOString(), withProject)), signal);
   }
 
   async archiveProjectThreads(name: string, projects: readonly ProjectRecord[]): Promise<string[]> {
@@ -316,7 +327,7 @@ export class CharacterRegistry {
       const thread = this.listThreads(name).find((each) => each.project === project && each.archived === archived);
       if (thread === undefined) return back;
       const live = new Set(threadsTheCharacterSees(this.listThreads(name)).map((each) => each.id));
-      const { threads } = await this.unarchiveThread(name, thread.id);
+      const { threads } = await this.#unarchive(name, thread.id, true);
       back.push(...threadsTheCharacterSees(threads).flatMap((each) => each.project === project && !live.has(each.id) ? [each.id] : []));
     }
   }

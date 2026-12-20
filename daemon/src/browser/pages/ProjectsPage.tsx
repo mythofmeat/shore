@@ -44,13 +44,13 @@ export function backgroundWords(reminders: readonly ReminderView[], now: number)
   return sentenceCase(listed(words.length <= 2 ? words : [...words.slice(0, 2), `${String(words.length - 2)} more`]));
 }
 
-function Row({ line: { project, heard, quiet, reminders, last }, now, waiting, doing, pinned, items, pin }: {
+function Row({ line: { project, heard, reminders, last }, now, waiting, doing, pinned, items, pin }: {
   line: ProjectLine; now: number; waiting: number; doing: Doing | undefined; pinned: boolean; items: readonly MenuItem[]; pin: () => void;
 }) {
   const menu = useRowMenu();
   const threads = heard.length === 0 ? [] : [counted(heard.length, "thread")];
-  const behind = [backgroundWords(reminders, now) ?? [], quiet.length === 0 ? [] : counted(quiet.length, "quiet wake")].flat();
-  const meta = [...(waiting === 0 ? threads : []), ...behind];
+  const behind = backgroundWords(reminders, now);
+  const meta = [...(waiting === 0 ? threads : []), ...(behind === undefined ? [] : [behind])];
   const when = last === undefined ? { text: "Never", title: "No messages yet" } : rowTime(last, now);
   return <div role="row" className={`pj-row ${menu.at === null ? "" : "menu-open"}`} {...menu.handlers}>
     <div role="cell" className="pj-project">
@@ -65,7 +65,7 @@ function Row({ line: { project, heard, quiet, reminders, last }, now, waiting, d
       </button>
     </div>
     <div role="cell" className="pj-cell">{threads.length === 0 ? <span className="pj-none">None</span> : threads}{waiting === 0 ? null : <> <span className="pj-waiting">{`${String(waiting)} waiting`}</span></>}</div>
-    <div role="cell" className="pj-cell">{behind.length === 0 ? <span className="pj-none">Nothing set</span> : behind.map((words, index) => <span key={words} className={index === 0 ? "pj-first" : "pj-second"}>{words}</span>)}</div>
+    <div role="cell" className="pj-cell">{behind ?? <span className="pj-none">Nothing set</span>}</div>
     <div role="cell" className="pj-when">{when.text}</div>
     <div role="cell" className="pj-actions">
       <IconButton icon="pin" size={16} className="pj-pin" label={pinned ? `Unpin ${project.name}` : `Pin ${project.name} to the sidebar`} aria-pressed={pinned} onClick={pin} />
