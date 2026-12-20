@@ -1,7 +1,20 @@
 import type { Locator, WebSocketRoute } from "@playwright/test"
 import { INTERRUPTED_REPLY_NOTE } from "../../../src/engine/interrupted_note.ts"
 import { expect, test } from "../fixtures.ts"
-import { box, createCharacter, replies, send, sendButton, signIn, stopButton, watchPage, writing } from "./helpers.ts"
+import {
+  box,
+  createCharacter,
+  dialog,
+  mine,
+  notice,
+  replies,
+  send,
+  sendButton,
+  signIn,
+  stopButton,
+  watchPage,
+  writing,
+} from "./helpers.ts"
 
 const PHONE = { width: 390, height: 844 }
 const NARROWEST = { width: 280, height: 653 }
@@ -65,6 +78,43 @@ test("an old chat log search shows the part each message it found is in, and the
   await reply.getByRole("button", { name: "Leave out of search part 0 of main" }).click()
   await reply.getByRole("button", { name: "Let search find part 0 of main" }).click()
   await expect(reply.getByRole("button", { name: "Leave out of search part 0 of main" })).toBeVisible()
+  await check()
+})
+
+test("what a purge leaves behind is listed, with a way to each place", async ({ page }) => {
+  const check = await watchPage(page)
+  await signIn(page)
+  await createCharacter(page, "recovery")
+  await page.getByRole("button", { name: /^Read what came before/ }).click()
+  await expect(page.getByRole("status").filter({ hasText: "Earlier in this thread" })).toBeVisible()
+  await page.getByRole("button", { name: "Purge this part…" }).click()
+  const asked = dialog(page, "Purge this part of the thread?")
+  await asked.getByRole("button", { name: "Purge", exact: true }).click()
+  await expect(asked).toBeHidden()
+  const left = dialog(page, /^Purged 1 message, but some traces are left/)
+  await expect(left).toContainText("Later turns that read it, and may still mention it")
+  await expect(left).toContainText("chat_logs looked up a purged message")
+  await left.getByRole("button", { name: "Done" }).click()
+  await expect(left).toBeHidden()
+  await expect(page.getByRole("button", { name: /^Read what came before/ })).toHaveCount(0)
+  await check()
+})
+
+test("purging a message wipes its replies, and says so", async ({ page }) => {
+  const check = await watchPage(page)
+  await signIn(page)
+  await createCharacter(page, "wren")
+  await send(page, "Keep this")
+  await send(page, "Forget this")
+  const unwanted = mine(page).last()
+  await unwanted.hover()
+  await unwanted.getByRole("button", { name: "Delete…" }).click()
+  const asked = dialog(page, "Delete this message?")
+  await asked.getByRole("switch", { name: "Purge it everywhere" }).click()
+  await asked.getByRole("button", { name: "Purge", exact: true }).click()
+  await expect(notice(page, "Purged 2 messages and everything stored about them")).toBeVisible()
+  await expect(mine(page)).toHaveCount(1)
+  await expect(replies(page, "wren")).toHaveCount(1)
   await check()
 })
 

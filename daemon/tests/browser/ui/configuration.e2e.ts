@@ -1,5 +1,5 @@
 import { expect, test } from "../fixtures.ts"
-import { box, createCharacter, openSettings, signIn, stopButton, title, watchPage } from "./helpers.ts"
+import { box, createCharacter, notice, openSettings, signIn, stopButton, title, watchPage } from "./helpers.ts"
 
 test("a setting is found, changed, kept, and Esc takes back what was typed", async ({ page }) => {
   const check = await watchPage(page)
@@ -39,5 +39,22 @@ test("Diagnostics shows what is running right now, and links to it", async ({ pa
   await stopButton(page).click()
   await openSettings(page, "Diagnostics")
   await expect(now).toContainText("Nobody is replying, awake or summing up.")
+  await check()
+})
+
+test("a default model says when a character keeps the one chosen for them", async ({ page }) => {
+  const check = await watchPage(page)
+  await signIn(page)
+  await createCharacter(page, "wren")
+  await openSettings(page, "Models")
+  await page.getByRole("link", { name: /^fast-fixture/ }).click()
+  await page.getByRole("button", { name: "Use for wren" }).click()
+  await expect(page.getByText("wren’s usual model")).toBeVisible()
+  await page.getByRole("link", { name: "Configuration", exact: true }).click()
+  await page.getByRole("searchbox", { name: "Filter settings" }).fill("chat.model")
+  const model = page.getByRole("main").getByRole("combobox").or(page.getByRole("main").getByRole("textbox")).first()
+  await model.fill("openrouter:vendor-fixture")
+  await model.press("Enter")
+  await expect(notice(page, "fast-fixture stays in use here, because it was chosen directly.")).toBeVisible()
   await check()
 })

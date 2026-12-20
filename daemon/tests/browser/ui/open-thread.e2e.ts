@@ -153,3 +153,16 @@ test("search finds threads and settings, and opens them", async ({ page }) => {
   await expect(title(page)).toHaveText("Keyboard")
   await check()
 })
+
+test("an address that leads nowhere says so, and leads back", async ({ page }) => {
+  const check = await watchPage(page)
+  await signIn(page)
+  await createCharacter(page, "wren")
+  await page.goto("/v4/nowhere/in/particular")
+  await expect(title(page)).toHaveText("Nothing here")
+  await page.getByRole("link", { name: "Go to your threads" }).click()
+  await expect(box(page)).toHaveAccessibleName("Message wren")
+  await page.goto("/v4/c/wren/t/no-such-thread")
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+  await check()
+})
