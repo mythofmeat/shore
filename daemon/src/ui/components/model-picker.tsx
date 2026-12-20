@@ -14,7 +14,7 @@ function Models({ choice: { model, usual, chooseModel }, close }: { choice: Mode
     close()
   }
   return (
-    <Command className="h-auto rounded-none bg-transparent" defaultValue={model ?? ""}>
+    <Command className="h-auto bg-transparent" defaultValue={model ?? ""}>
       <CommandInput placeholder="Search models" />
       <CommandList className="max-h-72">
         <CommandEmpty>No model matches.</CommandEmpty>
@@ -106,7 +106,7 @@ export function ModelPicker({
       <PopoverContent
         side="top"
         align="end"
-        className="w-80 gap-0 divide-y overflow-hidden p-0"
+        className="w-80 gap-0 overflow-hidden p-0"
         aria-label="Model"
         initialFocus={() =>
           (atEffort &&
@@ -117,7 +117,7 @@ export function ModelPicker({
       >
         <Models choice={choice} close={() => setOpen(false)} />
         {levels.length > 0 || children ? (
-          <div ref={below} className="flex flex-col gap-2 p-3">
+          <div ref={below} className="flex flex-col gap-2 border-t p-3">
             {levels.length > 0 ? <Effort choice={choice} /> : null}
             {children}
           </div>

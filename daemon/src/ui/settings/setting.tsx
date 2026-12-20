@@ -25,7 +25,7 @@ export function Setting({
         wide ? "flex-col sm:flex-row sm:justify-between" : "items-center justify-between",
       )}
     >
-      <div className="min-w-0 self-center max-sm:self-start">
+      <div className={cn("min-w-0", wide && "sm:self-center")}>
         <span className={cn(code && "font-mono text-sm wrap-anywhere")}>
           {id === undefined ? name : <label htmlFor={id}>{name}</label>}
         </span>
