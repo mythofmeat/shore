@@ -35,6 +35,7 @@ import { BrowserSocket } from "./support/browser.ts";
 import { PROMPT_LIST_TOML } from "./support/prompt_list.ts";
 import { signedInCli } from "./support/signed_in.ts";
 import { HALTED_MESSAGE } from "../src/halt.ts";
+import { testUploads } from "./support/uploads.ts";
 
 const running: RunningDaemon[] = [];
 
@@ -713,7 +714,7 @@ describe("a daemon that stays up", () => {
   const session = { sessionId: 1, clientId: 1, clientType: "test", clientName: "test", capabilities: [], selectedCharacter: "ada", selectedThread: "main" };
   const handlerFor = (daemon: RunningDaemon, log?: MessageHandlerDeps["log"]): MessageHandlerDeps => buildMessageHandlerDeps({
     runtime: daemon.runtime, providers: daemon.runtime.providers, autonomy: new TurnAutonomyBridge(daemon.runtime.autonomy), diagnostics: new Diagnostics(),
-    router: new SessionRouter(), handshake: DEFAULT_HANDSHAKE, emitEvent: () => {}, ...(log === undefined ? {} : { log }),
+    router: new SessionRouter(), handshake: DEFAULT_HANDSHAKE, uploads: testUploads(), emitEvent: () => {}, ...(log === undefined ? {} : { log }),
   });
 
   test("a conversation compacted while the daemon runs is archived, and the chat log index takes in what was archived", async () => {

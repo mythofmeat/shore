@@ -4,10 +4,11 @@ import type { ThreadView } from "../../src/protocol/operations.ts";
 import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
 import { useApp } from "./app.ts";
 import { HISTORY, HOLD, LISTING } from "./daemon.ts";
-import { acting, click, mount, type } from "./dom.ts";
+import { acting, click, mount, type, useStorableFiles } from "./dom.ts";
 import { outcomeOf } from "../support/outcome.ts";
 
 const app = useApp();
+useStorableFiles();
 const settle = async (ms = 5) => { await acting(() => Bun.sleep(ms)); };
 const HOME: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", current: true };
 const ID = "lighthouse-photos-from-yesterday-please";
@@ -379,7 +380,7 @@ test("choosing a project keeps what was already half written there, under what i
   app.restores.push(() => { replaceRoute({ view: "chat" }); });
   const [none, garden] = [undefined, "garden"].map((project) => browserDraft(newThreadDraft("ada", project)));
   if (none === undefined || garden === undefined) throw new Error("no drafts");
-  const picture = (filename: string) => ({ filename, data: "aGk=", mime_type: "image/png" });
+  const picture = (filename: string) => ({ filename, mime_type: "image/png", file: new Blob(["hi"]) });
   await none.save({ text: "Brought along", images: [picture("new.png")] });
   await garden.save({ text: "Already there", images: [picture("old.png")] });
   await chooseProject("ada", undefined, "garden");
@@ -450,7 +451,7 @@ test("the first message starts one thread however often it is sent, and none whe
   const enter = async () => { await acting(() => { view.box()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); }); await settle(); };
   await enter();
   expect(asked(since, "create_thread"), "an empty box starts nothing").toEqual([]);
-  await acting(() => browserDraft(newThreadDraft("ada")).save({ text: "With a bad name", images: [{ filename: "x".repeat(300), data: "aGk=", mime_type: "image/png" }] }));
+  await acting(() => browserDraft(newThreadDraft("ada")).save({ text: "With a bad name", images: [{ filename: "x".repeat(300), mime_type: "image/png", file: new Blob(["hi"]) }] }));
   await acting(() => { navigate({ view: "chat" }); });
   await view.rerender({});
   await acting(() => { navigate({ view: "new" }); });

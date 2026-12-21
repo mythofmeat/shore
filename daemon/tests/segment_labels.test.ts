@@ -26,6 +26,7 @@ import { restoreTestEnv, unsetTestEnv } from "./support/env.ts";
 import { outcomeOf } from "./support/outcome.ts";
 import { eventsForResponse } from "./support/stream.ts";
 import { conversationOf, readConversation } from "../src/storage/conversations.ts";
+import { testUploads } from "./support/uploads.ts";
 
 const KEY_ENV = "SHORE_TEST_SEGMENT_LABELS_KEY";
 const PROMPT = "Above is a conversation between ada and Mara. Write a single sentence summarizing what happened so it is easy to identify later. Keep it under 20 words, in third-person, with no \"I\", \"we\", or \"you\". Reply with only the label.";
@@ -88,7 +89,7 @@ async function world(run: (world: World) => Promise<void>, tune?: (app: AppConfi
     ...(prepare === undefined ? {} : { prepare }),
     started: (runtime) => {
       const labels = labelNewSegments({
-        runtime, providers: runtime.providers, autonomy: new TurnAutonomyBridge(runtime.autonomy), diagnostics: new Diagnostics(), env, emitEvent: () => {},
+        runtime, providers: runtime.providers, autonomy: new TurnAutonomyBridge(runtime.autonomy), diagnostics: new Diagnostics(), env, uploads: testUploads(), emitEvent: () => {},
       });
       settled = labels.settled;
       stop = labels.stop;

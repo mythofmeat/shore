@@ -157,27 +157,28 @@ describe("taking in pictures a client sends", () => {
       const big = withTextChunk(await sizedImage(40, 30), MAX_IMAGE_BYTES);
       const upload = { filename: "photo.png", data: big.toString("base64") };
       const first = await ingestImages(new Texts(), dir, "ada", ["photo.png"], [upload]);
-      expect([first.images.map((image) => [image.name, image.sha256]), first.blocks]).toEqual([[["photo.png", sha256Hex(big)]], []]);
       const kept = first.images[0]?.path ?? "";
+      expect(first).toEqual({ images: [{ path: kept, name: "photo.png", sha256: sha256Hex(big) }], blocks: [] });
       const copyBytes = Bun.file(findModelCopy(kept)?.path ?? "").size;
       expect([Bun.file(kept).size, copyBytes > 0, copyBytes < 1000]).toEqual([big.byteLength, true, true]);
       expect(counted.mock.calls.map(([, bytes]) => bytes)).toEqual([big.byteLength + copyBytes]);
-      const again = await ingestImages(new Texts(), dir, "ada", ["photo.png"], [upload]);
-      expect([again.images.map((image) => image.path), again.blocks, counted.mock.calls.length]).toEqual([[kept], [], 1]);
+      expect(await ingestImages(new Texts(), dir, "ada", ["photo.png"], [upload]), "it is still a picture the second time").toEqual(first);
+      expect(counted.mock.calls).toHaveLength(1);
     } finally {
       counted.mockRestore();
     }
   });
 
-  test("a new picture too big for a model that can't be made smaller is kept and counted in the cache once, but not taken in, and is noted with its size", async () => {
+  test("a new picture too big for a model that can't be made smaller is taken in as a file instead, and counted in the cache once", async () => {
     const dir = await cache();
     const counted = spyOn(imageCache, "noteCachedImages");
     try {
       const big = Buffer.alloc(MAX_IMAGE_BYTES + 1);
       const data = big.toString("base64");
       const taken = await ingestImages(new Texts(), dir, "ada", ["big.png"], [{ filename: "big.png", data }]);
-      expect(taken).toEqual({ images: [], blocks: [{ type: "text", text: `[image omitted: big.png: ${String(big.byteLength)} bytes exceeds the ${String(MAX_IMAGE_BYTES)}-byte limit]` }] });
-      expect(existsSync(join(imageCache.attachmentCacheDir(dir, "ada"), `${sha256Hex(big)}.png`))).toBe(true);
+      const path = join(imageCache.attachmentCacheDir(dir, "ada"), `${sha256Hex(big)}.png`);
+      expect(taken).toEqual({ images: [{ path, name: "big.png", sha256: sha256Hex(big), file: true }], blocks: [] });
+      expect(existsSync(path)).toBe(true);
       expect(counted.mock.calls.map(([, bytes]) => bytes)).toEqual([big.byteLength]);
       await ingestImages(new Texts(), dir, "ada", [], [{ filename: "big.png", data }]);
       expect(counted.mock.calls).toHaveLength(1);

@@ -15,6 +15,7 @@ import { createRuntime } from "../../src/runtime.ts";
 import { setTestEnv } from "./env.ts";
 import { testTmp } from "./tmp.ts";
 import { promptedAppConfig } from "./prompt_list.ts";
+import { testUploads } from "./uploads.ts";
 
 export type ChatRuntime = Awaited<ReturnType<typeof createRuntime>>;
 
@@ -83,7 +84,7 @@ export async function afterFirstChat(options: ChatWorldOptions, run: (world: Cha
   try {
     const autonomy = new TurnAutonomyBridge(runtime.autonomy);
     const deps = buildGenerationDeps({
-      runtime, providers: runtime.providers, autonomy, diagnostics: new Diagnostics(), env, emitEvent: () => {},
+      runtime, providers: runtime.providers, autonomy, diagnostics: new Diagnostics(), env, uploads: testUploads(), emitEvent: () => {},
     });
     const generate = async (text: string, thread: string, regen: boolean): Promise<void> => {
       await runGeneration(deps, {

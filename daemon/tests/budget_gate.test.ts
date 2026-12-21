@@ -27,6 +27,7 @@ import {
   runGeneration,
   type GenerationDeps,
 } from "../src/handler/generation.ts";
+import { testUploads } from "./support/uploads.ts";
 
 const costBlock = (request: SidecarRequest): BudgetBlock | undefined =>
   budgetBlockFor(request) as BudgetBlock | undefined;
@@ -282,6 +283,7 @@ async function chatTurn(
       listThreads: () => [{ id: "main", created_at: "2026-09-03T00:00:00.000Z" }],
     },
     dataDir: config.dirs.data,
+    uploads: testUploads(),
     providers: { openai: counting.provider },
     autonomy: {
       ensureState: () => false,

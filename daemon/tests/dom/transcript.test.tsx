@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import type { SegmentSummary } from "../../src/protocol/operations.ts";
 import type { Message } from "../../src/protocol/types.ts";
 import { HOLD, useApp } from "./app.ts";
-import { daemonRequests, FakeSocket, HELLO, replace } from "./daemon.ts";
+import { daemonRequests, FakeSocket, FakeUpload, HELLO, replace } from "./daemon.ts";
 import { acting, button, click, mount } from "./dom.ts";
 
 const app = useApp();
@@ -93,6 +93,80 @@ test("an empty thread says so, and anything in it, a reply on its way included, 
   await acting(() => { void conversation.submit("message", { text: "hello" }).catch(() => undefined); });
   await settle();
   expect([present(empty.host.querySelector(".empty")), empty.host.querySelectorAll(".typing").length], "the reply being waited for").toEqual([false, 1]);
+});
+
+test("a message with files stands in the thread while they upload, as it will look once sent, saying how much has gone", async () => {
+  FakeUpload.held = true;
+  const shownFiles = new Map<string, Blob>();
+  replace(app.restores, URL, "createObjectURL", (blob: Blob) => { const url = `blob:${String(shownFiles.size + 1)}`; shownFiles.set(url, blob); return url; });
+  replace(app.restores, URL, "revokeObjectURL", (url: string) => { shownFiles.delete(url); });
+  const view = await transcript();
+  const files = ["a.png", "notes\\2.txt", "b.webp"].map((filename) => ({ filename, mime_type: filename === "notes\\2.txt" ? "text/plain" : `image/${filename.slice(2)}`, file: new Blob(["x".repeat(20)]) }));
+  const { conversation, workspace } = app.state();
+  const row = () => view.host.querySelector<HTMLElement>("article.message.user[aria-busy]");
+  const looks = () => [row()?.querySelector(".responding")?.textContent, [...row()?.querySelectorAll(".images .image-thumb img") ?? []].map((image) => [image.getAttribute("alt"), shownFiles.get(image.getAttribute("src") ?? "") === files.find(({ filename }) => filename === image.getAttribute("alt"))?.file]), [...row()?.querySelectorAll(".attached-files .attached-file") ?? []].map((file) => file.textContent)];
+  await acting(() => { void conversation.submit("message", { text: "Look at **this**", stream: true }, { files }).catch(() => undefined); });
+  await settle();
+  const rid = app.socket().sent.at(-1)?.["rid"];
+  expect([present(view.host.querySelector(".empty")), present(view.host.querySelector(".typing"))], "neither an empty thread nor waiting for a reply").toEqual([false, false]);
+  expect([row()?.getAttribute("aria-label"), row()?.getAttribute("data-role"), row()?.querySelector(".message-name")?.textContent, row()?.querySelector(".prose strong")?.textContent, row()?.querySelector<HTMLElement>(".avatar")?.style.width]).toEqual(["You, uploading", "user", "You", "this", "36px"]);
+  expect(looks()).toEqual(["uploading… 0%", [["a.png", true], ["b.webp", true]], ["notes\\2.txt"]]);
+  await acting(() => { FakeUpload.started[0]?.sent(15); });
+  expect(row()?.querySelector(".responding")?.textContent).toBe("uploading… 25%");
+
+  await history([message("m_1", "user"), message("m_2")]);
+  expect([view.last(), [...view.host.querySelectorAll("article.message")].indexOf(row() as HTMLElement)], "it is the newest, so the reply before it can't be taken again").toEqual([[], 2]);
+  await showing("images", "off");
+  expect(looks(), "pictures are hidden as in any message").toEqual(["uploading… 25%", [], ["notes\\2.txt"]]);
+  expect(shownFiles.size, "and let go of").toBe(0);
+  await acting(() => { workspace.closeSegment(); });
+
+  const { Transcript } = await import("../../src/browser/chat/Transcript.tsx");
+  const phone = await mount(<Transcript character="ada" mobile readOnly={false} />);
+  expect(phone.host.querySelector<HTMLElement>("article.message.user[aria-busy] .avatar")?.style.width).toBe("32px");
+  await phone.unmount();
+  await frame({ type: "request_accepted", rid });
+  expect([present(row()), view.host.querySelectorAll(".typing").length], "then the reply is what is waited for").toEqual([false, 1]);
+});
+
+test("a message with only words or only a file shows no empty row for the rest, and an older segment doesn't show one on its way", async () => {
+  FakeUpload.held = true;
+  pages({ first: { messages: [message("old_1", "user")], segment: segment(1, "Spring") } });
+  const view = await transcript();
+  const { conversation, workspace } = app.state();
+  await acting(() => { void conversation.submit("message", { text: "", stream: true }, { files: [{ filename: "a.txt", mime_type: "", file: new Blob(["a"]) }] }).catch(() => undefined); });
+  await settle();
+  const row = () => view.host.querySelector("article.message.user[aria-busy]");
+  expect([row()?.querySelectorAll(".images").length, row()?.querySelectorAll(".attached-files").length]).toEqual([0, 1]);
+  await acting(() => workspace.openSegment(1));
+  await settle();
+  expect([view.ids(), present(row())]).toEqual([["old_1"], false]);
+  await acting(() => { workspace.closeSegment(); });
+  expect(present(row())).toBe(true);
+  await frame({ type: "request_finished", rid: app.sent(0).findLast((request) => request["type"] === "message")?.["rid"], outcome: "failed", error: { code: "internal_error", message: "no" } });
+  await settle();
+  expect(present(row()), "gone with the message").toBe(false);
+  await acting(() => { void conversation.submit("message", { text: "", stream: true }, { files: [{ filename: "a.png", mime_type: "image/png", file: new Blob(["a"]) }] }).catch(() => undefined); });
+  await settle();
+  expect([row()?.querySelectorAll(".images").length, row()?.querySelectorAll(".attached-files").length]).toEqual([1, 0]);
+});
+
+test("the end stays in view when a message with files joins the thread and as its pictures load, unless the user has scrolled up", async () => {
+  FakeUpload.held = true;
+  const view = await transcript();
+  await history(talk(4));
+  const box = measure(view.log(), { height: 1000, client: 400, top: 600 });
+  await box.scroll(600);
+  box.size.height = 1200;
+  await acting(() => { void app.state().conversation.submit("message", { text: "Look", stream: true }, { files: [{ filename: "a.png", mime_type: "image/png", file: new Blob(["a"]) }] }).catch(() => undefined); });
+  await settle();
+  expect(box.size.top).toBe(1200);
+  const loaded = async (height: number) => { box.size.height = height; await acting(() => { view.host.querySelector(".image-thumb img")?.dispatchEvent(new Event("load")); }); };
+  await loaded(1400);
+  expect(box.size.top).toBe(1400);
+  await box.scroll(300);
+  await loaded(1500);
+  expect(box.size.top, "reading further up").toBe(300);
 });
 
 test("the newest reply is the last one, and the user's newest message is the one an edit-last opens", async () => {

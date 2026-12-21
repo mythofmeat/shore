@@ -67,6 +67,7 @@ import type {
   RunGeneration,
 } from "./router.ts";
 import type { ToolContextDeps } from "./tool_context.ts";
+import type { AttachmentUploads } from "./attachment_uploads.ts";
 import { characterWorkspace } from "../tools/character_workspace.ts";
 import { sharePictureFolders } from "../tools/picture_access.ts";
 
@@ -78,6 +79,7 @@ export interface GenerationAssembly {
   diagnostics: Diagnostics;
   env?: NodeJS.ProcessEnv | undefined;
   now?: (() => number) | undefined;
+  uploads: AttachmentUploads;
 }
 
 export function buildGenerationDeps(a: GenerationAssembly): GenerationDeps {
@@ -97,6 +99,7 @@ export function buildGenerationDeps(a: GenerationAssembly): GenerationDeps {
     notifier: runtime.notifier,
     diagnostics: a.diagnostics,
     emitEvent: a.emitEvent,
+    uploads: a.uploads,
     mcpRegistry: runtime.mcp,
     threadTitles: titles,
     newlyCrossedUsageBudgetWarnings: usageBudgetWarnings(ledgerPath, usage, a.now),

@@ -6,6 +6,7 @@ import { ReadMarks } from "../chat/read_marks.ts";
 import { ReplyMarkStore } from "../chat/reply_marks.ts";
 import { conversationCharacter, droppedNotice } from "../chat/sending.ts";
 import { UnsentMessages } from "../chat/unsent.ts";
+import { uploadAttachment } from "../upload.ts";
 import { daemonSettings, KeptSettings } from "../kept_settings.ts";
 import { Notifier, NOTIFY_KEY, type NotifySnapshot } from "../notifications.ts";
 import { BrowserPush, browserPushPlatform, type PushSnapshot } from "../web_push.ts";
@@ -37,7 +38,7 @@ function browserStorage(): Pick<Storage, "getItem" | "setItem"> {
 export const workspace = new Workspace(new BrowserConnection({
   origin: location.origin, contract: SHORE_WEB_CONTRACT, protocol: SHORE_WEB_PROTOCOL, character: route[0] || null, thread: route[1] || null,
 }), listRequests, (callback) => { requestAnimationFrame(callback); });
-export const conversation = new ConversationRequests(workspace.connection);
+export const conversation = new ConversationRequests(workspace.connection, uploadAttachment);
 export const readMarks = new ReadMarks(workspace, () => document.hasFocus());
 export const replyMarks = new ReplyMarkStore(async (name, input) => await workspace.actions.run(name, input));
 export const unsent = new UnsentMessages(workspace.connection, listRequests, (message, dropped) => {

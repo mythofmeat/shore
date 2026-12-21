@@ -27,6 +27,7 @@ import { testTmp } from "./support/tmp.ts";
 import { until } from "./support/until.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
 import { asConversation } from "./support/storage.ts";
+import { testUploads } from "./support/uploads.ts";
 
 const KEY_ENV = "SHORE_CACHE_REFRESH_KEY";
 
@@ -233,7 +234,7 @@ test("a rebuild that starts the moment a turn arms its keepalive finds the turn'
         await append(msg);
       });
       const session = { sessionId: 1, clientId: 1, clientType: "test", clientName: "test", capabilities: [], selectedCharacter: "ada", selectedThread: "main" };
-      const deps = buildGenerationDeps({ runtime, providers: runtime.providers, autonomy: new TurnAutonomyBridge(runtime.autonomy), diagnostics: new Diagnostics(), env, emitEvent: () => {} });
+      const deps = buildGenerationDeps({ runtime, providers: runtime.providers, autonomy: new TurnAutonomyBridge(runtime.autonomy), diagnostics: new Diagnostics(), env, uploads: testUploads(), emitEvent: () => {} });
       await runGeneration(deps, {
         meta: { session, rid: "chat", kind: "message" },
         body: { rid: "chat", text: "hello", stream: true, images: [], image_data: [] },
@@ -276,7 +277,7 @@ test("a message sent right after a model change uses the new model, with the reb
         return await reprime(...args);
       });
       expect((await dispatchCommand(commands, { name: "switch_model", args: { name: "other" } }, { session, rid: "change", kind: "command" })).type).toBe("command_output");
-      const deps = buildGenerationDeps({ runtime, providers: runtime.providers, autonomy, diagnostics: new Diagnostics(), env, emitEvent: () => {} });
+      const deps = buildGenerationDeps({ runtime, providers: runtime.providers, autonomy, diagnostics: new Diagnostics(), env, uploads: testUploads(), emitEvent: () => {} });
       await runGeneration(deps, {
         meta: { session, rid: "chat", kind: "message" },
         body: { rid: "chat", text: "hello", stream: true, images: [], image_data: [] },

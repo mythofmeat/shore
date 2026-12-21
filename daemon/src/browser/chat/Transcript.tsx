@@ -3,12 +3,15 @@ import type { SegmentSummary } from "../../protocol/operations.ts";
 import type { Message } from "../../protocol/types.ts";
 import { liveTurn, type LiveTurn, type SegmentView, type WorkspaceSnapshot } from "../workspace.ts";
 import { imageFilename, mediaSource } from "../media.ts";
-import { Avatar } from "../ui/avatar.tsx";
+import { Markdown } from "../markdown.tsx";
+import { Avatar, UserAvatar } from "../ui/avatar.tsx";
 import { Dialog, Spinner } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
-import { FullPicture } from "../pictures.tsx";
+import { AttachedFile, FullPicture } from "../pictures.tsx";
 import { conversation, perform, replyMarks, useActiveRequests, useDisplay, useWorkspace, workspace } from "../app/state.ts";
+import { isPicture, LocalPicture } from "./attachments.tsx";
 import { markScope } from "./marks.tsx";
+import type { Outgoing } from "./requests.ts";
 import { navigate } from "../app/route.ts";
 import { ImageThumb, MessageBody, MessageRow, type OpenImage } from "./Message.tsx";
 import { regenReplaces, replyBlocks, savedPart, segmentDetail, segmentName, transcriptItems, visibleStreams } from "./transcript.ts";
@@ -42,6 +45,24 @@ function StreamingMessage({ stream, saved, character, state, openImage, mobile }
         {blocks.length === 0 ? <div className="typing" aria-label="Waiting for the response"><span /><span /><span /></div> : <MessageBody message={{ content: "", images: [], content_blocks: blocks }} display={display} openImage={openImage} live={!stream.final} embeds />}
         {images.length === 0 || display.images === "off" ? null : <div className="images">{images.map((image, index) => <ImageThumb key={index} source={image.source} caption={image.caption} open={openImage} />)}</div>}
         {stream.previewLimited === true ? <p className="notice-inline">Showing only the most recent portion of a long response.</p> : null}
+      </div>
+    </div>
+  </article>;
+}
+
+function OutgoingMessage({ message, mobile }: { message: Outgoing; mobile: boolean }) {
+  const percent = useSyncExternalStore(conversation.subscribe, () => message.percent);
+  const display = useDisplay();
+  const pictures = display.images === "off" ? [] : message.files.filter(isPicture);
+  const files = message.files.filter((file) => !isPicture(file));
+  return <article className="message user" aria-label="You, uploading" aria-busy="true" data-role="user">
+    <UserAvatar size={mobile ? 32 : 36} />
+    <div className="message-main">
+      <div className="message-meta"><span className="message-name">You</span><span className="responding">{`uploading… ${String(percent)}%`}</span></div>
+      <div className="message-body">
+        <Markdown text={message.text} className="prose" />
+        {pictures.length === 0 ? null : <div className="images">{pictures.map((picture, index) => <span key={index} className="image-thumb"><LocalPicture picture={picture} /></span>)}</div>}
+        {files.length === 0 ? null : <div className="attached-files">{files.map(({ filename }, index) => <AttachedFile key={index} image={{ name: filename, path: filename }} />)}</div>}
       </div>
     </div>
   </article>;
@@ -139,6 +160,7 @@ export function Transcript({ character, mobile, readOnly }: { character: string;
   useEffect(() => { if (state.opening === null) replyMarks.want(markScope(state.character, state.thread), markable); });
   const lastUser = live ? state.messages.findLast((message) => message.role === "user")?.msg_id : undefined;
   const waiting = live && streams.length === 0 ? conversation.awaitingStream(scope) : undefined;
+  const outgoing = live ? conversation.outgoing(scope) : undefined;
   const info = state.characters.find((item) => item.name === character);
   const openImage = useCallback<OpenImage>((source, caption) => setImage({ source, caption }), []);
   const loadEarlier = (segment: SegmentView) => {
@@ -148,14 +170,15 @@ export function Transcript({ character, mobile, readOnly }: { character: string;
     setLoading(true);
     perform(async () => { try { await workspace.loadEarlierInSegment(); } finally { setLoading(false); setTimeout(() => { anchor.current = null; }); } });
   };
+  const keepAtEnd = () => { const node = scroller.current; if (node !== null && follow.current) node.scrollTop = node.scrollHeight; };
   useLayoutEffect(() => {
     const node = scroller.current;
     const saved = anchor.current;
     if (node !== null && saved !== null && (saved.messages !== visibleMessages || saved.count !== rows.length)) {
       node.scrollTop = saved.top + (node.scrollHeight - saved.height);
       anchor.current = null;
-    } else if (node !== null && follow.current) node.scrollTop = node.scrollHeight;
-  }, [visibleMessages, state.streams, state.media, rows.length]);
+    } else keepAtEnd();
+  }, [visibleMessages, state.streams, state.media, rows.length, outgoing]);
   useEffect(() => {
     const target = state.opening === null ? pendingFocus(state.thread) : undefined;
     if (target === undefined) return;
@@ -192,20 +215,21 @@ export function Transcript({ character, mobile, readOnly }: { character: string;
   return <div className="transcript-wrap" data-opening={state.opening !== null} aria-busy={state.opening !== null}>
     {view === null ? null : <SegmentBanner view={view} state={state} />}
     <div className="transcript" ref={scroller} onScroll={onScroll} onWheel={cancelJump} onTouchStart={cancelJump} tabIndex={-1} role="log" aria-label={view === null ? `Thread with ${character}` : `${segmentName(view.segment)} with ${character}`} aria-live="off">
-      <div className="transcript-column">
+      <div className="transcript-column" onLoadCapture={keepAtEnd}>
         {view === null ? <ContextStart previous={state.previousSegment} handover={state.handover} character={character} ready={ready} readOnly={readOnly} />
           : view.hasEarlier ? <div className="load-earlier">{loading ? <Spinner label="Loading earlier messages" /> : <button type="button" className="button ghost" onClick={() => loadEarlier(view)}>Load earlier messages</button>}</div>
             : view.previous === null ? <div className="divider" role="separator">Start of thread</div> : <SegmentLink lead="Previous:" segment={view.previous} ready={ready} />}
         {view === null || view.hasEarlier || view.handover === null ? null : <HandoverCard title="Handover" detail="Handover at the start of this segment" text={view.handover} />}
-        {view === null && state.messages.length === 0 && streams.length === 0 && waiting === undefined ? ready ? <EmptyConversation character={character} state={state} /> : <div className="empty"><Spinner label="Loading conversation" /></div> : null}
+        {view === null && state.messages.length === 0 && streams.length === 0 && waiting === undefined && outgoing === undefined ? ready ? <EmptyConversation character={character} state={state} /> : <div className="empty"><Spinner label="Loading conversation" /></div> : null}
         {rows.map((item) => {
           switch (item.kind) {
             case "day": return <div key={item.key} className="divider" role="separator">{item.label}</div>;
-            case "message": return <MessageRow key={item.key} message={item.message} character={character} avatar={info?.avatar} last={live && item.last && streams.length === 0 && waiting === undefined} lastUser={item.message.msg_id === lastUser}
+            case "message": return <MessageRow key={item.key} message={item.message} character={character} avatar={info?.avatar} last={live && item.last && streams.length === 0 && waiting === undefined && outgoing === undefined} lastUser={item.message.msg_id === lastUser}
               metadata={state.metadata[item.message.msg_id]} display={display} busy={busy} mobile={mobile} openImage={openImage} readOnly={!live || readOnly} />;
           }
         })}
         {streams.map((stream, index) => <StreamingMessage key={stream.key} stream={stream} saved={savedParts[index]} character={character} state={state} openImage={openImage} mobile={mobile} />)}
+        {outgoing === undefined ? null : <OutgoingMessage message={outgoing} mobile={mobile} />}
         {waiting === undefined ? null : <StreamingMessage stream={liveTurn(waiting, waiting)} saved={undefined} character={character} state={state} openImage={openImage} mobile={mobile} />}
         {view === null || view.segment.handover === null ? null : <HandoverCard title="Handover" detail="Handover generated when this segment was compacted" text={view.segment.handover} />}
         {view === null ? null : <SegmentLink lead="Next:" segment={view.next} ready={ready} />}

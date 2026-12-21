@@ -24,6 +24,7 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/llm/image_dimensions.ts:jpeg: const soi = read(0, 「2 → 3」);",
   "src/llm/image_dimensions.ts:jpeg: const marker = read(offset, 「2 → 3」);",
   "src/llm/image_dimensions.ts:jpeg: …= read(offset + 2, frame ? 7 : 「2 → 3」);",
+  "src/handler/images.ts:ingestUpload: …t Bun.file(file.path).slice(0, 「12 → 13」).bytes();",
   "src/engine/embeds.ts:embedsIn: if (!text.includes(\"![\")) 「return []; → {}」",
   "src/llm/providers/gemini.ts:translateParts: 「break; → {}」 #5",
   "src/daemon/data_directory_lease.ts:acquireDataDirectoryLease: … = takeLock(`${path}.acquire`, 「15_000 → 15001」);",

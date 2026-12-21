@@ -79,19 +79,66 @@ describe("changing messages", () => {
     expect([shown, sent]).toEqual([[], []]);
   });
 
-  test("an attached file is sent as its name and bytes, and one that can't be read is an error", async () => {
+  test("attached files are uploaded one after another, each by its own id, and the message names them by it", async () => {
     const folder = mkdtempSync(join(testRunRoot(), "attach-"));
-    const path = join(folder, "sea.png");
-    writeFileSync(path, "png-bytes");
+    const [sea, empty] = [join(folder, "sea.png"), join(folder, "empty.txt")];
+    writeFileSync(sea, "png-bytes");
+    writeFileSync(empty, "");
     const daemon = standIn(() => []);
     running.push(daemon);
-    const ran = await daemon.run(["msg", "send", "look", "-a", path]);
-    expect(ran.stderr).toContain("connection to daemon lost");
-    expect(daemon.calls.map(({ body }) => body)).toEqual([{ text: "look", stream: true, images: [path], image_data: [{ filename: "sea.png", data: "cG5nLWJ5dGVz" }] }]);
-    const missing = await daemon.run(["msg", "send", "--attach", join(folder, "gone.png")]);
-    expect(missing.code).toBe(1);
-    expect(missing.stderr).toStartWith(`error: failed to read attachment ${join(folder, "gone.png")}: `);
-    expect(daemon.calls).toHaveLength(1);
+    const ran = await daemon.run(["msg", "send", "look", "-a", sea, "-a", empty]);
+    expect(ran.stderr).toBe("error: connection to daemon lost\n");
+    const ids = daemon.attached.map(({ id }) => id);
+    expect([daemon.attached.map(({ text }) => text), new Set(ids).size, ids.every((id) => /^[a-f0-9-]{36}$/.test(id))]).toEqual([["png-bytes", ""], 2, true]);
+    expect(daemon.calls.map(({ body }) => body)).toEqual([{ text: "look", stream: true, images: [sea, empty], image_data: [{ filename: "sea.png", upload: ids[0] }, { filename: "empty.txt", upload: ids[1] }] }]);
+  });
+
+  test("on a terminal the files' progress counts through all of them, unless it is to be quiet", async () => {
+    const folder = mkdtempSync(join(testRunRoot(), "attach-"));
+    const paths = ["one.txt", "two.txt"].map((name) => join(folder, name));
+    writeFileSync(paths[0] ?? "", "x".repeat(300));
+    writeFileSync(paths[1] ?? "", "y".repeat(100));
+    const daemon = standIn(() => []);
+    running.push(daemon);
+    const said = async (more: readonly string[]) => (await daemon.run(["msg", "send", "look", ...paths.flatMap((path) => ["-a", path]), ...more], { errTerminal: true })).stderr;
+    expect(await said([])).toBe("\r\u001B[2KUploading 300 B of 400 B (75%)\r\u001B[2KUploading 400 B of 400 B (100%)\n\u001B[38;5;9merror\u001B[0m: connection to daemon lost\n");
+    expect(await said(["--quiet"])).toBe("\u001B[38;5;9merror\u001B[0m: connection to daemon lost\n");
+    expect(daemon.attached.map(({ text }) => text.length)).toEqual([300, 100, 300, 100]);
+  });
+
+  test("a file that can't be read, or one too many, is an error before anything is sent", async () => {
+    const folder = mkdtempSync(join(testRunRoot(), "attach-"));
+    const good = join(folder, "good.txt");
+    writeFileSync(good, "good");
+    const daemon = standIn(() => []);
+    running.push(daemon);
+    const gone = join(folder, "gone.png");
+    const missing = await daemon.run(["msg", "send", "-a", good, "--attach", gone]);
+    expect([missing.code, missing.stderr.startsWith(`error: failed to read attachment ${gone}: ENOENT`)]).toEqual([1, true]);
+    const locked = join(folder, "locked.txt");
+    writeFileSync(locked, "locked", { mode: 0o000 });
+    const denied = await daemon.run(["msg", "send", "-a", good, "-a", locked]);
+    expect([denied.code, denied.stderr.startsWith(`error: failed to read attachment ${locked}: EACCES`)]).toEqual([1, true]);
+    expect(await daemon.run(["msg", "send", "-a", folder])).toMatchObject({ code: 1, stderr: `error: failed to read attachment ${folder}: is a directory\n` });
+    expect(await daemon.run(["msg", "send", ...Array.from({ length: 17 }, () => ["-a", good]).flat()])).toMatchObject({ code: 1, stderr: "error: maximum 16 attachments allowed\n" });
+    expect([daemon.attached, daemon.calls]).toEqual([[], []]);
+    await daemon.run(["msg", "send", ...Array.from({ length: 16 }, () => ["-a", good]).flat()]);
+    expect([daemon.attached.length, daemon.calls.length]).toEqual([16, 1]);
+  });
+
+  test("a file the daemon refuses stops the message and says why, and so does a daemon too old to take any", async () => {
+    const path = join(mkdtempSync(join(testRunRoot(), "attach-")), "film.mkv");
+    writeFileSync(path, "film");
+    const refusals: [Response, string][] = [
+      [Response.json({ code: "invalid_request", message: "larger than the image cache can hold" }, { status: 400 }), "larger than the image cache can hold"],
+      [Response.json({ code: "not_found", message: "Unknown endpoint" }, { status: 404 }), "invalid response for `message`: incompatible with this CLI version"],
+    ];
+    for (const [response, reason] of refusals) {
+      const daemon = standIn(() => [], { attach: () => response });
+      running.push(daemon);
+      expect(await daemon.run(["msg", "send", "look", "-a", path])).toMatchObject({ code: 1, stdout: "", stderr: `error: failed to upload attachment ${path}: ${reason}\n` });
+      expect([daemon.attached.length, daemon.calls]).toEqual([1, []]);
+    }
   });
 
   test("regenerating sends the reason and tags it was given, or asks for another take", async () => {

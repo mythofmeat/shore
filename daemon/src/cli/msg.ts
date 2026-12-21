@@ -1,9 +1,13 @@
-import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { accessSync, constants, statSync } from "node:fs";
 import { basename } from "node:path";
 
 import type { AlternativeDirection, AlternativeListing, AlternativeSelected, AttemptMarks, MarkChanged, MarkListing, MarkView } from "../protocol/operations.ts";
 import type { ImageUpload } from "../protocol/client.ts";
 import type { Message } from "../protocol/types.ts";
+import { MAX_ATTACHMENTS } from "../swp/limits.ts";
+import { withProgress } from "./archives.ts";
+import type { Connection } from "./connection.ts";
 import { charCount, GUTTER, painted, screenOf, textLines, type Screen } from "./drawing.ts";
 import { chosenEditor, editedText, editText } from "./editor.ts";
 import { PURGE_OPTIONS, purgeRefs, purgeSince } from "./purge.ts";
@@ -85,14 +89,33 @@ export function alternativeListing(screen: Screen, listing: AlternativeListing, 
   return `${section(screen, "responses", shown)}${rows.join("")}`;
 }
 
-function upload(path: string): ImageUpload {
-  let bytes: Buffer;
+async function handling<T>(verb: string, path: string, work: () => T | Promise<T>): Promise<T> {
   try {
-    bytes = readFileSync(path);
+    return await work();
   } catch (error) {
-    throw new Error(`failed to read attachment ${path}: ${(error as Error).message}`, { cause: error });
+    throw new Error(`failed to ${verb} attachment ${path}: ${(error as Error).message}`, { cause: error });
   }
-  return { filename: basename(path), data: bytes.toString("base64") };
+}
+
+function readableSize(path: string): number {
+  accessSync(path, constants.R_OK);
+  const info = statSync(path);
+  if (info.isDirectory()) throw new Error("is a directory");
+  return info.size;
+}
+
+async function attach(invocation: Invocation, connection: Connection, paths: readonly string[]): Promise<ImageUpload[]> {
+  if (paths.length > MAX_ATTACHMENTS) throw new Error(`maximum ${String(MAX_ATTACHMENTS)} attachments allowed`);
+  const files = await Promise.all(paths.map(async (path) => ({ path, size: await handling("read", path, () => readableSize(path)), upload: randomUUID() })));
+  const total = files.reduce((sum, { size }) => sum + size, 0);
+  let before = 0;
+  for (const { path, size, upload } of files) {
+    const contents = Bun.file(path).stream();
+    const body = flag(invocation, "quiet") ? contents : withProgress(invocation.terminal, contents, total, "Uploading", before);
+    await handling("upload", path, () => connection.attach(upload, body));
+    before += size;
+  }
+  return files.map(({ path, upload }) => ({ filename: basename(path), upload }));
 }
 
 const STREAM_OPTIONS: readonly OptionSpec[] = [
@@ -146,8 +169,7 @@ async function send(invocation: Invocation): Promise<void> {
     else terminal.out("Added system instruction\n");
     return;
   }
-  const attached = images.map(upload);
-  await runStreamed(invocation, connection, "message", { text: typed, stream: true, images, image_data: attached });
+  await runStreamed(invocation, connection, "message", { text: typed, stream: true, images, image_data: await attach(invocation, connection, images) });
 }
 
 async function regen(invocation: Invocation): Promise<void> {

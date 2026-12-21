@@ -1,15 +1,17 @@
-import type { ImageUpload } from "../protocol/client.ts";
 import { randomUUID } from "./platform.ts";
-import { restoredDraft } from "./request_forms.ts";
+import { restoredDraft, type Attachment } from "./request_forms.ts";
 
-export interface DraftContent { text: string; images: ImageUpload[]; options?: Record<string, unknown> }
-interface StoredDraft {
-  id: string; conversation: string; revision: number; text: string; attachment: string | null;
-  imageCount: number; bytes: number; updated: number; options?: Record<string, unknown>;
+export interface DraftContent { text: string; images: Attachment[]; options?: Record<string, unknown> }
+interface InlineFile { filename: string; mime_type?: string | null; data: string }
+interface KeepsFiles { files?: string[]; attachment?: string | null }
+interface StoredDraft extends KeepsFiles {
+  id: string; conversation: string; revision: number; text: string; updated: number; options?: Record<string, unknown>;
 }
-export interface SendingMessage { rid: string; conversation: string; tab: string | null; text: string; images: ImageUpload[]; sent: number }
+export interface SentMessage { rid: string; conversation: string; tab: string | null; text: string; sent: number }
+interface SendingMessage extends SentMessage { images: Attachment[] }
+interface StoredMessage extends SentMessage, KeepsFiles { images?: InlineFile[] }
 const MAX_DRAFTS = 64;
-const MAX_BYTES = 128 * 1024 * 1024;
+const IDLE_FILES_MS = 30 * 24 * 60 * 60_000;
 const TAB_LOCK = "shore.draft.tab.";
 const OWNER = "shore.draft.owner.v2.";
 const unsentWatchers = new Set<() => void>();
@@ -19,6 +21,8 @@ let tab: string | null = null;
 const sendingHere = new Set<string>();
 const sessions = new Map<string, BrowserDraft>();
 const unsavedDrafts = new Set<BrowserDraft>();
+const fileKeys = new WeakMap<Attachment, string>();
+const unstorable = new WeakSet<Attachment>();
 let watchingUnload = false;
 
 export function browserDraft(conversation: string): BrowserDraft {
@@ -87,10 +91,31 @@ async function hasDrafts(conversation: string): Promise<boolean> {
   return rows.some((row) => row.conversation === conversation);
 }
 
+function filesOf(row: KeepsFiles): string[] {
+  return row.files ?? (typeof row.attachment === "string" ? [row.attachment] : []);
+}
+
+function fromInline({ filename, mime_type, data }: InlineFile): Attachment {
+  const type = mime_type ?? "";
+  return { filename, mime_type: type, file: new Blob([Uint8Array.from(atob(data), (char) => char.charCodeAt(0))], { type }) };
+}
+
+async function readFiles(tx: IDBTransaction, row: KeepsFiles): Promise<Attachment[] | undefined> {
+  const store = tx.objectStore("attachments");
+  const files: Attachment[] = [];
+  for (const key of filesOf(row)) {
+    const stored = await result(store.get(key)) as Attachment | InlineFile[] | undefined;
+    if (stored === undefined) return undefined;
+    if (Array.isArray(stored)) files.push(...stored.map(fromInline));
+    else { fileKeys.set(stored, key); files.push(stored); }
+  }
+  return files;
+}
+
 export async function unsentConversations(): Promise<Set<string>> {
   const db = await open();
   const rows = await result(db.transaction("drafts").objectStore("drafts").getAll()) as StoredDraft[];
-  return new Set(rows.filter((row) => (row.text !== "" || row.imageCount > 0) && sessionStorage.getItem(`${OWNER}${row.conversation}`) === row.id).map((row) => row.conversation));
+  return new Set(rows.filter((row) => (row.text !== "" || filesOf(row).length > 0) && sessionStorage.getItem(`${OWNER}${row.conversation}`) === row.id).map((row) => row.conversation));
 }
 
 export function watchUnsent(listener: () => void): () => void {
@@ -103,18 +128,19 @@ async function readDraft(id: string, conversation: string): Promise<{ record: St
   const tx = db.transaction(["drafts", "attachments"]);
   const record = await result(tx.objectStore("drafts").get(id)) as StoredDraft | undefined;
   if (record === undefined || record.conversation !== conversation) return undefined;
-  const images = record.attachment === null ? [] : await result(tx.objectStore("attachments").get(record.attachment)) as ImageUpload[] | undefined;
+  const images = await readFiles(tx, record);
   if (images === undefined) throw new Error("Saved attachments are missing. The draft was kept for recovery.");
   return { record, content: { text: record.text, images, ...(record.options === undefined ? {} : { options: record.options }) } };
 }
 
-function cleanAttachments(tx: IDBTransaction, records: StoredDraft[]): void {
-  const used = new Set(records.flatMap((row) => row.attachment === null ? [] : [row.attachment]));
-  const cursor = tx.objectStore("attachments").openKeyCursor();
-  cursor.onsuccess = () => {
-    if (cursor.result === null) return;
-    if (typeof cursor.result.key !== "string" || !used.has(cursor.result.key)) tx.objectStore("attachments").delete(cursor.result.key);
-    cursor.result.continue();
+function cleanAttachments(tx: IDBTransaction): void {
+  const store = tx.objectStore("attachments");
+  const drafts = tx.objectStore("drafts").getAll() as IDBRequest<KeepsFiles[]>;
+  const sending = tx.objectStore("sending").getAll() as IDBRequest<KeepsFiles[]>;
+  const keys = store.getAllKeys();
+  keys.onsuccess = () => {
+    const used = new Set<IDBValidKey>([...drafts.result, ...sending.result].flatMap(filesOf));
+    for (const key of keys.result) if (!used.has(key)) store.delete(key);
   };
 }
 
@@ -124,14 +150,17 @@ class SendingTaken extends Error {
 
 async function readSending(rid: string): Promise<SendingMessage | undefined> {
   const db = await open();
-  return await result(db.transaction("sending").objectStore("sending").get(rid)) as SendingMessage | undefined;
+  const tx = db.transaction(["sending", "attachments"]);
+  const row = await result(tx.objectStore("sending").get(rid)) as StoredMessage | undefined;
+  return row === undefined ? undefined : { ...row, images: row.images?.map(fromInline) ?? await readFiles(tx, row) ?? [] };
 }
 
 export async function forgetSending(rid: string): Promise<void> {
   const db = await open();
   await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction("sending", "readwrite", { durability: "strict" });
+    const tx = db.transaction(["drafts", "attachments", "sending"], "readwrite", { durability: "strict" });
     tx.objectStore("sending").delete(rid);
+    cleanAttachments(tx);
     tx.oncomplete = () => resolve();
     tx.onabort = () => reject(tx.error ?? new Error("Could not update sent message state"));
   });
@@ -139,10 +168,10 @@ export async function forgetSending(rid: string): Promise<void> {
 
 export function handOverSending(rid: string): void { sendingHere.delete(rid); }
 
-export async function unclaimedSending(): Promise<SendingMessage[]> {
+export async function unclaimedSending(): Promise<SentMessage[]> {
   await separateClonedTab();
   const db = await open();
-  const rows = (await result(db.transaction("sending").objectStore("sending").getAll()) as SendingMessage[]).filter((row) => !sendingHere.has(row.rid));
+  const rows = (await result(db.transaction("sending").objectStore("sending").getAll()) as StoredMessage[]).filter((row) => !sendingHere.has(row.rid));
   if (rows.length === 0 || navigator.locks === undefined) return rows;
   const held = new Set(((await navigator.locks.query()).held ?? []).map((lock) => lock.name));
   return rows.filter((row) => row.tab === null || row.tab === tab || !held.has(`${TAB_LOCK}${row.tab}`));
@@ -155,8 +184,6 @@ export async function withSendingLock<T>(work: () => Promise<T>): Promise<T> {
 export class BrowserDraft {
   #id: string = randomUUID();
   #revision = 0;
-  #attachment: string | null = null;
-  #images: ImageUpload[] = [];
   #queue: Promise<void> = Promise.resolve();
   #current: DraftContent | undefined;
   #saving = false;
@@ -174,10 +201,7 @@ export class BrowserDraft {
     if (latest !== this.#latest) return await this.load();
     if (saved !== undefined) {
       if (cloned) await this.save(saved.content);
-      else {
-        this.#id = saved.record.id; this.#revision = saved.record.revision;
-        this.#attachment = saved.record.attachment; this.#images = saved.content.images;
-      }
+      else { this.#id = saved.record.id; this.#revision = saved.record.revision; }
       return saved.content;
     }
     const legacy = localStorage.getItem(`shore.draft.v1.${this.conversation}`) ?? "";
@@ -198,10 +222,10 @@ export class BrowserDraft {
     return this.#save({ ...sent, text: "", images: [] }, { put: message });
   }
 
-  async restore(rid: string, fallback?: DraftContent): Promise<{ restored: boolean; dropped: number }> {
+  async restore(rid: string, held?: DraftContent, kept = true): Promise<{ restored: boolean; dropped: number }> {
     const loaded = await this.load();
-    const stored = fallback === undefined ? await readSending(rid) : await readSending(rid).catch(() => undefined);
-    const sent = stored ?? fallback;
+    const stored = kept ? await readSending(rid) : undefined;
+    const sent = kept && stored === undefined ? undefined : held ?? stored;
     if (sent === undefined) { sendingHere.delete(rid); return { restored: false, dropped: 0 }; }
     const before = this.#current ?? loaded;
     const { content, dropped } = restoredDraft(sent, before);
@@ -224,7 +248,7 @@ export class BrowserDraft {
     const saved = this.#queue.then(async () => {
       try {
         await this.#write(content, sending);
-        if (latest === this.#latest) unsavedDrafts.delete(this);
+        if (latest === this.#latest && !content.images.some((image) => unstorable.has(image))) unsavedDrafts.delete(this);
         for (const watcher of unsentWatchers) watcher();
       } finally {
         if (latest === this.#latest) {
@@ -250,15 +274,23 @@ export class BrowserDraft {
 
   async #write(content: DraftContent, sending?: { put?: SendingMessage; take?: string }): Promise<void> {
     const db = await open();
-    const bytes = JSON.stringify(content.options ?? {}).length * 2 + content.text.length * 2 + content.images.reduce((sum, image) => sum + (image.data.length + image.filename.length + (image.mime_type?.length ?? 0)) * 2, 0);
-    if (bytes > MAX_BYTES) throw new Error("This draft exceeds the 128 MiB browser storage limit");
     const saved = await new Promise<StoredDraft | undefined>((resolve, reject) => {
       const tx = db.transaction(["drafts", "attachments", "sending"], "readwrite", { durability: "strict" });
       let failure: Error | undefined;
       let next: StoredDraft | undefined;
+      const drafts = tx.objectStore("drafts");
+      const files = tx.objectStore("attachments");
       const unsent = tx.objectStore("sending");
+      const adding: Attachment[] = [];
+      const kept = files.getAllKeys();
+      const keep = (images: readonly Attachment[]): string[] => images.filter((image) => !unstorable.has(image)).map((image) => {
+        const key = fileKeys.get(image) ?? randomUUID();
+        fileKeys.set(image, key);
+        if (!kept.result.includes(key)) { adding.push(image); files.put(image, key); }
+        return key;
+      });
       const taken = sending?.take === undefined ? undefined : unsent.get(sending.take);
-      const all = tx.objectStore("drafts").getAll();
+      const all = drafts.getAll();
       all.onsuccess = () => {
         try {
           if (taken !== undefined && taken.result === undefined) throw new SendingTaken();
@@ -266,29 +298,31 @@ export class BrowserDraft {
           const previous = rows.find((row) => row.id === this.#id);
           const conflict = (previous?.revision ?? 0) !== this.#revision;
           const id = conflict ? randomUUID() : this.#id;
-          const remaining = rows.filter((row) => row.id !== id);
+          const others = rows.filter((row) => row.id !== id);
           if (content.text !== "" || content.images.length > 0 || Object.keys(content.options ?? {}).length > 0) {
-            if (remaining.length >= MAX_DRAFTS || remaining.reduce((sum, row) => sum + row.bytes, bytes) > MAX_BYTES) {
+            if (others.length >= MAX_DRAFTS) {
               throw new Error("Draft storage is full. Discard a saved draft to save this one; your current text and attachments remain open.");
             }
-            const attachment = content.images.length === 0 ? null : !conflict && content.images === this.#images && this.#attachment !== null
-              ? this.#attachment : randomUUID();
-            if (attachment !== null && attachment !== this.#attachment) tx.objectStore("attachments").put(content.images, attachment);
             next = { id, conversation: this.conversation, revision: conflict ? 1 : this.#revision + 1,
-              text: content.text, attachment, imageCount: content.images.length, bytes, updated: Date.now(), ...(content.options === undefined ? {} : { options: content.options }) };
-            tx.objectStore("drafts").put(next);
-            remaining.push(next);
-          } else if (!conflict) tx.objectStore("drafts").delete(id);
-          cleanAttachments(tx, remaining);
-          if (sending?.put !== undefined) unsent.put(sending.put);
+              text: content.text, files: keep(content.images), updated: Date.now(), ...(content.options === undefined ? {} : { options: content.options }) };
+            drafts.put(next);
+          } else if (!conflict) drafts.delete(id);
+          for (const row of others) if (row.updated < Date.now() - IDLE_FILES_MS && filesOf(row).length > 0) drafts.put({ ...row, files: [] });
+          if (sending?.put !== undefined) {
+            const { images, ...message } = sending.put;
+            unsent.put({ ...message, files: keep(images) });
+          }
           if (sending?.take !== undefined) unsent.delete(sending.take);
+          cleanAttachments(tx);
         } catch (error) { failure = error instanceof Error ? error : new Error(String(error)); tx.abort(); }
       };
       tx.oncomplete = () => resolve(next);
-      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Could not save the draft"));
+      tx.onabort = () => {
+        for (const image of adding) unstorable.add(image);
+        reject(failure ?? tx.error ?? new Error("Could not save the draft"));
+      };
     });
     this.#id = saved?.id ?? randomUUID(); this.#revision = saved?.revision ?? 0;
-    this.#attachment = saved?.attachment ?? null; this.#images = content.images;
     sessionStorage.setItem(this.#key, this.#id);
   }
 }

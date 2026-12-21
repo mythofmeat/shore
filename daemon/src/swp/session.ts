@@ -30,6 +30,10 @@ export interface SessionMeta {
   readonly selectedThread: string | null;
 }
 
+export function sessionOwner(session: SessionMeta): string {
+  return session.owner ?? `session-${String(session.sessionId)}`;
+}
+
 export interface RequestMeta {
   readonly session: SessionMeta;
   readonly rid: string | null;

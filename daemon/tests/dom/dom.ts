@@ -3,6 +3,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, createElement, type ReactElement } from "react";
 
 const mounted = new Set<() => Promise<void>>();
+const storable = { Blob: globalThis.Blob, File: globalThis.File };
 
 export interface InsideDom {
   start?: () => unknown;
@@ -21,6 +22,10 @@ export function useDom(url = "http://shore.test:7340/", inside: InsideDom = {}):
     Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
     await GlobalRegistrator.unregister();
   });
+}
+
+export function useStorableFiles(): void {
+  beforeAll(() => { Object.assign(globalThis, storable); });
 }
 
 export async function acting(work: () => unknown): Promise<void> {

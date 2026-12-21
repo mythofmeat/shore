@@ -3,6 +3,7 @@ import { required } from "../util/required.ts";
 import type { WebConfig } from "../config/app.ts";
 import type { WebDevice, WebDeviceList, WebHello, WebProblem, WebSessionInfo, WebTransfer } from "../protocol/web.ts";
 import type { ArchiveSpool } from "../commands/archive_spool.ts";
+import type { AttachmentUploads } from "../handler/attachment_uploads.ts";
 import type { Server } from "../swp/server.ts";
 import { browserName, LoginCodes, LoginFailures, WebSessions, type WebSession } from "./auth.ts";
 import { WEB_CONTRACT, WEB_PROTOCOL, WEB_SUBPROTOCOL } from "./contract.ts";
@@ -40,6 +41,7 @@ export interface WebServerOptions {
   readonly recovery?: WebRecoveryOptions;
   readonly picture?: (file: string) => string | undefined;
   readonly transfers?: ArchiveSpool;
+  readonly uploads?: AttachmentUploads;
 }
 
 export interface RunningWebServer {
@@ -124,14 +126,21 @@ export function startWebServer(options: WebServerOptions): RunningWebServer {
   const shared = async (request: Request, url: URL, http: Bun.Server<WebSocketState>, principal: Principal): Promise<Response | undefined> => {
     const owner = principalOwner(principal);
     const holdOpen = () => { http.timeout(request, 0); };
+    const allowed = principal.kind === "device" ? principal.device.operations : undefined;
     const operation = /^\/api\/op\/([A-Za-z0-9_]+)$/.exec(url.pathname)?.[1];
     if (operation !== undefined && request.method === "POST") {
       if (!operationExists(operation)) return problem(404, "not_found", `There is no operation named ${operation}`);
-      const allowed = principal.kind === "device" ? principal.device.operations : undefined;
       if (allowed !== undefined && !allowed.includes(operation)) return problem(403, "forbidden", `This key may run only ${allowed.join(", ")}`);
       return await operationResponse(request, { server: options.server, name: operation, clientName: principalName(principal), owner, queuedBytes: config.max_queued_bytes, holdOpen });
     }
-    if (principal.kind === "device" && principal.device.operations !== undefined) return problem(403, "forbidden", "An automation key can only run the operations it was given");
+    const attachment = /^\/api\/attachments\/([a-f0-9-]{36})$/.exec(url.pathname)?.[1];
+    if (attachment !== undefined && request.method === "PUT" && (allowed === undefined || allowed.includes("message"))) {
+      if (options.uploads === undefined) return problem(503, "unavailable", "This daemon takes no attachments");
+      holdOpen();
+      try { await options.uploads.receive(owner, attachment, request.body ?? new Blob([]).stream(), Number(request.headers.get("content-length"))); } catch (error) { return commandRefusal(error); }
+      return new Response(null, { status: 204, headers: securityHeaders() });
+    }
+    if (allowed !== undefined) return problem(403, "forbidden", "An automation key can only run the operations it was given");
     if (url.pathname === "/api/hello" && request.method === "GET") {
       const selection = await options.server.selection(selected(url, "character"), selected(url, "thread"));
       const hello: WebHello = {

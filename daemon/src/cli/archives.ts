@@ -73,14 +73,18 @@ export async function exportTo(connection: Connection, terminal: Terminal, chara
   return data;
 }
 
-export async function uploaded(connection: Connection, terminal: Terminal, source: ReadableStream<Uint8Array>, total: number, verb: string): Promise<string> {
-  if (total === 0) throw new Error("cannot upload empty payload");
-  let sent = 0;
-  return await connection.upload(source.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+export function withProgress(terminal: Terminal, source: ReadableStream<Uint8Array>, total: number, verb: string, before = 0): ReadableStream<Uint8Array> {
+  let sent = before;
+  return source.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
     transform: (chunk, controller) => {
       sent += chunk.byteLength;
       progress(terminal, verb, sent, total);
       controller.enqueue(chunk);
     },
-  })));
+  }));
+}
+
+export async function uploaded(connection: Connection, terminal: Terminal, source: ReadableStream<Uint8Array>, total: number, verb: string): Promise<string> {
+  if (total === 0) throw new Error("cannot upload empty payload");
+  return await connection.upload(withProgress(terminal, source, total, verb));
 }

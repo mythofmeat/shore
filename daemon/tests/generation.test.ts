@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ConversationEngine } from "../src/engine/conversation.ts";
-import { MAIN_THREAD } from "../src/config/dirs.ts";
+import { MAIN_THREAD, threadDataDir } from "../src/config/dirs.ts";
 import type { ContentBlock, Message } from "../src/engine/types.ts";
 import type { ServerMessage } from "../src/protocol/server.ts";
 
@@ -13,7 +13,7 @@ import { ProviderRegistry } from "../src/config/providers.ts";
 import type { LoadedConfig } from "../src/config/loader.ts";
 import type { SidecarProvider, SidecarRequest, StreamEvent } from "../src/llm/types.ts";
 import { applyIntermediateMessages, generationEngine, OrderedDelivery, runGeneration, type GenerationDeps } from "../src/handler/generation.ts";
-import type { ImageUpload } from "../src/handler/images.ts";
+import type { ImageUpload } from "../src/protocol/client.ts";
 import { imageSupportFor } from "../src/llm/image_support.ts";
 import { sentPicturesDir } from "../src/storage/sent_pictures.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
@@ -21,7 +21,10 @@ import { sizedImage } from "./support/sized_image.ts";
 import { testTmp } from "./support/tmp.ts";
 import { createThread } from "../src/engine/threads.ts";
 import { recordedTurns, WorkspaceRecorder, workspaceTurnsFor, type WorkspaceTurns } from "../src/tools/workspace_turns.ts";
-import { outcomeOf } from "./support/outcome.ts";
+import { outcomeOf, rejectionOf } from "./support/outcome.ts";
+import { withConversation } from "../src/engine/lifecycle.ts";
+import { sha256Hex } from "../src/engine/picture_files.ts";
+import type { AttachmentUploads } from "../src/handler/attachment_uploads.ts";
 import { until } from "./support/until.ts";
 import * as deferred from "../src/memory/deferred_edits.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
@@ -29,6 +32,7 @@ import { conversationOf, readConversation, writeConversation } from "../src/stor
 import { askedFor } from "../src/engine/marks.ts";
 import { required } from "../src/util/required.ts";
 import type { SelfActions } from "../src/tools/self_actions.ts";
+import { testUploads } from "./support/uploads.ts";
 
 afterAll(restoreTestEnv);
 
@@ -68,6 +72,7 @@ function deps(config: LoadedConfig, engine: ReturnType<typeof generationEngine>,
       listThreads: () => [{ id: "main", created_at: "2026-09-03T00:00:00.000Z" }],
     },
     dataDir: config.dirs.data,
+    uploads: testUploads(),
     providers: { anthropic: provider },
     autonomy: {
       ensureState: () => false,
@@ -825,6 +830,54 @@ describe("what a reply checks before it runs and leaves behind after", () => {
     expect(taken.error).toBeUndefined();
     expect(seen.map((request) => request.supports_images)).toEqual([true]);
     expect((await readBack(taken.dataDir)).map((message) => [message.role, message.images.length])).toEqual([["user", 1], ["assistant", 0]]);
+  });
+
+  test("a message waits for the files sent apart from it before its reply begins, so meanwhile its thread is free, and lets go of them afterwards", async () => {
+    const root = await mkdtemp(testTmp("shore-gen-"));
+    const thread = join(root, "data", "ada", "threads", "main");
+    const uploads = testUploads();
+    const [picture, notes] = [crypto.randomUUID(), crypto.randomUUID()];
+    const taken: string[] = [];
+    const run = runTurn({
+      root, history: [], regen: false, events: answered, takesPictures: true,
+      pictures: [{ filename: "lamp.png", upload: picture }, { filename: "notes.txt", upload: notes }],
+      adjust: (generation) => { generation.uploads = { take: async (...from) => { taken.push(from[2]); return await uploads.take(...from); }, discard: async (...from) => { await uploads.discard(...from); } }; },
+    });
+    const lampPng = await sizedImage(8, 8);
+    await uploads.receive("session-1", picture, new Blob([lampPng]).stream());
+    await until(() => taken.length === 2, "the message to wait for its second file");
+    expect(await withConversation(threadDataDir(join(root, "data"), "ada", "main"), "update", () => Promise.resolve("edited"))).toBe("edited");
+    expect(existsSync(join(thread, "reply_running.json"))).toBe(false);
+    await uploads.receive("session-1", notes, new Blob(["words"]).stream());
+    expect((await run).error).toBeUndefined();
+    const [sent] = await readBack(join(root, "data"));
+    expect(sent?.images.map(({ name, sha256, file }) => [name, sha256, file])).toEqual([["lamp.png", sha256Hex(lampPng), undefined], ["notes.txt", sha256Hex(Buffer.from("words")), true]]);
+    expect(readdirSync(uploads.directory)).toEqual([]);
+  });
+
+  test("a message whose file doesn't arrive, or that is stopped or whose thread is archived meanwhile, isn't kept, and lets go of what did arrive", async () => {
+    const [here, missing] = [crypto.randomUUID(), crypto.randomUUID()];
+    const pictures = [{ filename: "here.txt", upload: here }, { filename: "missing.txt", upload: missing }];
+    const attempt = async (meanwhile: (uploads: AttachmentUploads, turn: { archived: boolean; stop: AbortController }) => unknown) => {
+      const uploads = testUploads();
+      const turn = { archived: false, stop: new AbortController() };
+      const run = runTurn({
+        history: [], regen: false, events: answered, pictures, signal: turn.stop.signal,
+        adjust: (generation) => {
+          generation.uploads = uploads;
+          generation.registry.listThreads = () => [{ id: "main", created_at: "2026-09-03T00:00:00.000Z", ...(turn.archived ? { archived: "2026-09-04T00:00:00.000Z" } : {}) }];
+        },
+      });
+      await uploads.receive("session-1", here, new Blob(["words"]).stream());
+      await meanwhile(uploads, turn);
+      const { error, dataDir } = await run;
+      expect([await readBack(dataDir), readdirSync(uploads.directory)]).toEqual([[], []]);
+      return error;
+    };
+    const cut = new ReadableStream<Uint8Array>({ pull: (controller) => { controller.error(Object.assign(new Error("closed"), { name: "AbortError" })); } });
+    expect(await attempt(async (uploads) => { await rejectionOf(uploads.receive("session-1", missing, cut)); })).toBe("Upload of missing.txt failed: connection lost");
+    expect(await attempt((_uploads, { stop }) => { stop.abort(); })).toBe("The operation was aborted.");
+    expect(await attempt(async (uploads, turn) => { turn.archived = true; await uploads.receive("session-1", missing, new Blob(["late"]).stream()); })).toContain("archived");
   });
 
   test("a model that turns pictures down when sent one is remembered as taking none, whatever it was said to take, and the sender is told the picture wasn't sent", async () => {

@@ -1,4 +1,5 @@
 import { readdirSync, rmSync, statSync, utimesSync } from "node:fs";
+import { mkdir, rename } from "node:fs/promises";
 import { basename, dirname, join, parse } from "node:path";
 
 import { characterCacheDir } from "../config/dirs.ts";
@@ -28,6 +29,10 @@ export function setImageCacheLimit(bytes: number): void {
   limitBytes = bytes;
 }
 
+export function imageCacheLimit(): number {
+  return limitBytes;
+}
+
 export function markImagesUsed(paths: readonly string[], now: Date = new Date()): void {
   for (const path of paths) {
     try {
@@ -36,14 +41,30 @@ export function markImagesUsed(paths: readonly string[], now: Date = new Date())
   }
 }
 
-export async function keepCachedImage(dir: string, bytes: Uint8Array, extension: string | undefined): Promise<{ path: string; sha256: string; added: boolean }> {
-  const sha256 = sha256Hex(bytes);
+export interface KeptImage {
+  path: string;
+  sha256: string;
+  added: boolean;
+}
+
+export async function keepCachedImage(dir: string, bytes: Uint8Array, extension: string | undefined): Promise<KeptImage> {
+  return await keepUnderHash(dir, sha256Hex(bytes), extension, async (path) => { await atomicWrite(path, bytes); });
+}
+
+export async function moveIntoImageCache(dir: string, file: { path: string; sha256: string }, extension: string | undefined): Promise<KeptImage> {
+  return await keepUnderHash(dir, file.sha256, extension, async (path) => {
+    await mkdir(dir, { recursive: true });
+    await rename(file.path, path);
+  });
+}
+
+async function keepUnderHash(dir: string, sha256: string, extension: string | undefined, put: (path: string) => Promise<void>): Promise<KeptImage> {
   const path = join(dir, extension === undefined ? sha256 : `${sha256}.${extension}`);
   if (statSync(path, { throwIfNoEntry: false })?.isFile() === true) {
     markImagesUsed([path]);
     return { path, sha256, added: false };
   }
-  await atomicWrite(path, bytes);
+  await put(path);
   return { path, sha256, added: true };
 }
 

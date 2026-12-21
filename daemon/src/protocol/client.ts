@@ -12,7 +12,8 @@ export type ClientHello = Static<typeof ClientHello>;
 
 export const ImageUpload = Type.Object({
   filename: Type.String(),
-  data: Type.String(),
+  data: Type.Optional(Nullable(Type.String())),
+  upload: Type.Optional(Nullable(Type.String())),
   mime_type: Type.Optional(Nullable(Type.String())),
 });
 export type ImageUpload = Static<typeof ImageUpload>;

@@ -5,7 +5,7 @@ import type { WakeEnd } from "../engine/wake_standing.ts";
 import { HALTED_MESSAGE } from "../halt.ts";
 import { describeError, toLlmError } from "../llm/errors.ts";
 import { retryAfterHint } from "../llm/fallback.ts";
-import type { ClientMessage, Command } from "../protocol/client.ts";
+import type { ClientMessage, Command, ImageUpload } from "../protocol/client.ts";
 import type { Error as ProtocolError, RequestOutcome, ServerMessage } from "../protocol/server.ts";
 import type { ErrorCode } from "../protocol/types.ts";
 import { sanitiseRid } from "../swp/admission.ts";
@@ -110,7 +110,7 @@ export interface EngineBody {
   readonly text: string;
   readonly stream: boolean;
   readonly images: readonly string[];
-  readonly image_data: readonly unknown[];
+  readonly image_data: readonly ImageUpload[];
   readonly absence_seconds?: number | null;
   readonly autonomous?: boolean;
   readonly regen?: RegenChoice;

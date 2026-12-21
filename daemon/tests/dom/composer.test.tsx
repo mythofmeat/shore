@@ -3,10 +3,11 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
 import type { DraftContent } from "../../src/browser/drafts.ts";
 import { useApp } from "./app.ts";
-import { HISTORY, replace } from "./daemon.ts";
-import { acting, click, mount, type } from "./dom.ts";
+import { FakeUpload, HISTORY, replace } from "./daemon.ts";
+import { acting, click, mount, type, useStorableFiles } from "./dom.ts";
 
 const app = useApp();
+useStorableFiles();
 const settle = async (ms = 5) => { await acting(() => Bun.sleep(ms)); };
 const META = { model: "opus", tokens: { input: 1, output: 2, cache_read: 0, cache_write: 0 }, timing: { total_ms: 10, ttft_ms: 5 } };
 let revision = Date.now();
@@ -20,7 +21,9 @@ afterEach(async () => {
   revision += 1;
   await acting(async () => { app.socket().receive({ ...HISTORY, messages: [], revision }); await Bun.sleep(5); });
 });
-const PICTURE = { filename: "dot.png", data: "aGk=", mime_type: "image/png" };
+const PICTURE = { filename: "dot.png", mime_type: "image/png", file: new Blob(["hi"], { type: "image/png" }) };
+const attachedTo = (request: Record<string, unknown> | undefined) => (request?.["image_data"] ?? []) as { filename: string; upload: string }[];
+const SENT_PICTURE = { filename: "dot.png", mime_type: "image/png", upload: expect.stringMatching(/^[a-f0-9-]{36}$/) as string };
 const AT = "2026-11-30T10:00:00.000Z";
 const KEY = JSON.stringify(["ada", "story"]);
 
@@ -292,7 +295,7 @@ function picture(name: string, kind = "image/png", size = 3): File {
   return new File([new Uint8Array(size).fill(65)], name, { type: kind });
 }
 
-test("pictures and other files are attached from the button, a paste or a drop, shown with a way to remove each, and refused when there are too many or they are too big", async () => {
+test("pictures and other files are attached from the button, a paste or a drop, shown with a way to remove each, and refused when there are too many or their names are too long", async () => {
   const view = await composer();
   const input = view.host.querySelector<HTMLInputElement>("input[type=file]");
   expect([input?.hidden, input?.multiple, input?.accept]).toEqual([true, true, ""]);
@@ -302,6 +305,10 @@ test("pictures and other files are attached from the button, a paste or a drop, 
   expect(picked).toBe(1);
   let chosen = "";
   Object.defineProperty(input, "value", { configurable: true, get: () => chosen, set: (next: string) => { chosen = next; } });
+  const urls = new Map<string, Blob>();
+  let made = 0;
+  replace(app.restores, URL, "createObjectURL", (blob: Blob) => { made += 1; urls.set(`blob:${String(made)}`, blob); return `blob:${String(made)}`; });
+  replace(app.restores, URL, "revokeObjectURL", (url: string) => { urls.delete(url); });
   const shown = () => [...view.host.querySelectorAll(".attachment img")].map((image) => [image.getAttribute("alt"), image.getAttribute("src")]);
   const fileChips = () => [...view.host.querySelectorAll(".attachment-file")].map((file) => [file.getAttribute("title"), file.textContent, file.querySelector("svg")?.getAttribute("width")]);
   const taken = async (work: () => void) => {
@@ -316,27 +323,29 @@ test("pictures and other files are attached from the button, a paste or a drop, 
     else await taken(() => { input?.dispatchEvent(new Event("change", { bubbles: true })); });
   };
   await choose([picture("one.png"), picture("two.gif", "image/gif")]);
-  expect(shown()).toEqual([["one.png", "data:image/png;base64,QUFB"], ["two.gif", "data:image/gif;base64,QUFB"]]);
+  expect(shown()).toEqual([["one.png", "blob:1"], ["two.gif", "blob:2"]]);
+  expect(await Promise.all([...urls.values()].map(async (blob) => [blob.type, await blob.text()]))).toEqual([["image/png", "AAA"], ["image/gif", "AAA"]]);
   expect([input?.value, view.send()?.disabled], "the same picture can be chosen again").toEqual(["", false]);
   const remove = view.host.querySelector<HTMLButtonElement>("[aria-label='Remove one.png']");
   expect(remove?.querySelector("svg")?.getAttribute("width")).toBe("12");
   await click(remove);
   await settle();
   expect(shown().map(([alt]) => alt)).toEqual(["two.gif"]);
+  expect([...urls.keys()], "only what is shown is held on to").toEqual(shown().map(([, source]) => source ?? ""));
   const saved = spyOn(view.store, "save");
   app.restores.push(() => { saved.mockRestore(); });
   await choose([]);
   expect([shown().map(([alt]) => alt), saved.mock.calls.length], "choosing nothing leaves the draft alone").toEqual([["two.gif"], 0]);
   saved.mockRestore();
 
-  await choose([picture("huge.png", "image/png", 20 * 1024 * 1024 + 1)]);
-  await choose([picture("huge.wav", "audio/wav", 20 * 1024 * 1024 + 1)]);
-  await choose(Array.from({ length: 16 }, (_, index) => index === 15 ? picture("huge.png", "image/png", 20 * 1024 * 1024 + 1) : picture(`${String(index)}.png`)));
+  const unread = picture("unread.png");
+  const reading = spyOn(unread, "arrayBuffer");
+  await choose(Array.from({ length: 16 }, (_, index) => index === 0 ? unread : picture(`${String(index)}.png`)));
   await choose([picture(`${"x".repeat(300)}.png`)]);
-  expect(view.toasts(), "too many is said before any is read").toEqual([["Files must be at most 20 MiB", "error"], ["Files must be at most 20 MiB", "error"], ["Maximum 16 attachments allowed", "error"], ["Attachment filename or media type is too long", "error"]]);
+  expect([view.toasts(), reading.mock.calls.length], "too many is said before any is read").toEqual([[["Maximum 16 attachments allowed", "error"], ["Attachment filename or media type is too long", "error"]], 0]);
   expect(shown().map(([alt]) => alt)).toEqual(["two.gif"]);
-  await choose([picture("note.txt", "text/plain"), picture("talk.wav", "audio/wav", 5 * 1024 * 1024 + 1), picture("photo.jpg", "image/jpeg", 5 * 1024 * 1024 + 1)]);
-  expect([shown().map(([alt]) => alt), fileChips()], "a file that isn't a picture is shown by its name, and a picture may be as big as any file").toEqual([["two.gif", "photo.jpg"], [["note.txt", "note.txt", "16"], ["talk.wav", "talk.wav", "16"]]]);
+  await choose([picture("note.txt", "text/plain"), picture("talk.wav", "audio/wav", 21 * 1024 * 1024), picture("photo.jpg", "image/jpeg", 21 * 1024 * 1024)]);
+  expect([shown().map(([alt]) => alt), fileChips()], "a file that isn't a picture is shown by its name, and either may be big").toEqual([["two.gif", "photo.jpg"], [["note.txt", "note.txt", "16"], ["talk.wav", "talk.wav", "16"]]]);
   await choose(Array.from({ length: 12 }, (_, index) => picture(`${String(index)}.png`)));
   expect(view.host.querySelectorAll(".attachment").length, "sixteen is allowed").toBe(16);
 
@@ -371,18 +380,49 @@ test("pictures and other files are attached from the button, a paste or a drop, 
   expect(shown().map(([alt]) => alt)).toEqual(["pasted.webp", "dropped.jpg"]);
 });
 
-test("a picture whose bytes can't be read says so, and one too big is refused by its size before its bytes are read", async () => {
+test("a message sent while its files are still being read waits for them all", async () => {
   const view = await composer();
-  const reader = spyOn(FileReader.prototype, "readAsDataURL").mockImplementation(function (this: FileReader) { queueMicrotask(() => { this.onerror?.(new ProgressEvent("error") as ProgressEvent<FileReader>); }); });
-  app.restores.push(() => { reader.mockRestore(); });
   const input = view.host.querySelector<HTMLInputElement>("input[type=file]");
-  for (const [name, size] of [["broken.png", 3], ["huge.png", 20 * 1024 * 1024 + 1], ["largest.png", 20 * 1024 * 1024]] as const) {
-    const told = view.toasts().length;
-    Object.defineProperty(input, "files", { configurable: true, get: () => [picture(name, "image/png", size)] });
+  const reads: (() => void)[] = [];
+  const choose = async (name: string) => {
+    const file = picture(name);
+    replace(app.restores, file, "arrayBuffer", () => new Promise<ArrayBuffer>((resolve) => { reads.push(() => { resolve(new ArrayBuffer(3)); }); }));
+    Object.defineProperty(input, "files", { configurable: true, get: () => [file] });
     await acting(() => { input?.dispatchEvent(new Event("change", { bubbles: true })); });
-    await until(() => view.toasts().length > told, "the failure being said");
-  }
-  expect([view.toasts(), reader.mock.calls.length]).toEqual([[["Failed to read broken.png", "error"], ["Files must be at most 20 MiB", "error"], ["Failed to read largest.png", "error"]], 2]);
+  };
+  await type(view.box(), "With both");
+  await choose("slow.png");
+  await choose("quick.png");
+  const since = app.socket().sent.length;
+  await click(view.send());
+  await acting(() => { reads[1]?.(); });
+  await settle();
+  expect([app.sent(since), view.box()?.value]).toEqual([[], "With both"]);
+  await acting(() => { reads[0]?.(); });
+  const [sent] = await outgoing(since);
+  expect([sent?.["text"], attachedTo(sent).map(({ filename }) => filename)]).toEqual(["With both", ["quick.png", "slow.png"]]);
+});
+
+test("a file is copied as it is when it is attached, unless it is over 64 MiB, and one that can't be read says so", async () => {
+  const { readAttachment } = await import("../../src/browser/chat/attachments.tsx");
+  const chosen = (name: string, size: number) => {
+    const file = picture(name, "video/mp4");
+    Object.defineProperty(file, "size", { value: size });
+    return file;
+  };
+  const [small, big] = [chosen("small.mp4", 64 * 1024 * 1024), chosen("big.mp4", 64 * 1024 * 1024 + 1)];
+  const [copied, held] = [await readAttachment(small), await readAttachment(big)];
+  expect([copied.filename, copied.mime_type, copied.file === small, copied.file.type, await copied.file.text()]).toEqual(["small.mp4", "video/mp4", false, "video/mp4", "AAA"]);
+  expect([held.filename, held.mime_type, held.file === big]).toEqual(["big.mp4", "video/mp4", true]);
+
+  const view = await composer();
+  const broken = picture("broken.png");
+  replace(app.restores, broken, "arrayBuffer", () => Promise.reject(new DOMException("gone", "NotReadableError")));
+  const input = view.host.querySelector<HTMLInputElement>("input[type=file]");
+  Object.defineProperty(input, "files", { configurable: true, get: () => [broken] });
+  await acting(() => { input?.dispatchEvent(new Event("change", { bubbles: true })); });
+  await until(() => view.toasts().length > 0, "the failure being said");
+  expect([view.toasts(), view.host.querySelectorAll(".attachment").length]).toEqual([[["Failed to read broken.png", "error"]], 0]);
 });
 
 test("while a reply is on its way here the box offers Stop instead of Send, which stops it once, and a finished stream doesn't count", async () => {
@@ -555,7 +595,7 @@ test("a single picture goes on its own, with no words", async () => {
   const since = app.socket().sent.length;
   await view.press("Enter");
   const [sent] = await outgoing(since);
-  expect(sent).toMatchObject({ type: "message", text: "", image_data: [PICTURE] });
+  expect(sent).toMatchObject({ type: "message", text: "", image_data: [SENT_PICTURE] });
   await finish(sent?.["rid"], "completed");
 });
 
@@ -566,7 +606,9 @@ test("a message goes with its words and pictures, streamed unless streaming is o
   const since = app.socket().sent.length;
   await click(view.send());
   const [sent] = await outgoing(since);
-  expect(sent).toMatchObject({ type: "message", text: "Look at this", image_data: [PICTURE], stream: true });
+  const ids = attachedTo(sent).map(({ upload }) => upload);
+  expect(sent).toMatchObject({ type: "message", text: "Look at this", image_data: [SENT_PICTURE], stream: true });
+  expect(FakeUpload.started.map((started) => [started.asked, started.body === PICTURE.file])).toEqual(ids.map((id) => [`PUT /api/attachments/${id}`, true]));
   expect([view.box()?.value, view.host.querySelectorAll(".attachment").length, closed.mock.calls.length]).toEqual(["", 0, 1]);
   await finish(sent?.["rid"], "completed");
   expect([view.toasts(), await leftover(sent?.["rid"])], "nothing is kept to send again").toEqual([[], []]);
@@ -667,7 +709,7 @@ test("a message is sent once however fast the keys come, and the next one after 
   expect((await outgoing(since, 2)).map((request) => request["text"])).toEqual(["Once", "Twice"]);
 });
 
-test("a picture too big to send is refused before anything goes", async () => {
+test("a picture whose name is too long is refused before anything goes", async () => {
   const view = await composer({ draft: { text: "With a bad name", images: [{ ...PICTURE, filename: "x".repeat(300) }] } });
   const since = app.socket().sent.length;
   await view.press("Enter");

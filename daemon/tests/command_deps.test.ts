@@ -44,6 +44,7 @@ import { promptedAppConfig } from "./support/prompt_list.ts";
 import { eventsForResponse } from "./support/stream.ts";
 import { testTmp } from "./support/tmp.ts";
 import { until } from "./support/until.ts";
+import { testUploads } from "./support/uploads.ts";
 
 const KEY_ENV = "SHORE_COMMAND_DEPS_KEY";
 
@@ -359,7 +360,7 @@ const cachedRequest = { sdk: "anthropic", model: "claude-fixture", api_key: "", 
 test("a chat turn's tools work in that turn's thread, and stop with its signal", async () => {
   await withDaemon({}, async ({ runtime, env }) => {
     const turn = { thread: "side", send: () => {}, now: () => "", newMessageId: () => "m", signal: new AbortController().signal };
-    const tools = buildGenerationDeps({ runtime, providers: runtime.providers, autonomy: new TurnAutonomyBridge(runtime.autonomy), diagnostics: new Diagnostics(), env, emitEvent: () => {} }).tools?.("ada", turn);
+    const tools = buildGenerationDeps({ runtime, providers: runtime.providers, autonomy: new TurnAutonomyBridge(runtime.autonomy), diagnostics: new Diagnostics(), env, uploads: testUploads(), emitEvent: () => {} }).tools?.("ada", turn);
     expect([tools?.thread, tools?.signal === turn.signal]).toEqual(["side", true]);
   });
 });

@@ -26,7 +26,7 @@ import { afterConfigurationCommand, afterCommand, type DispatchRuntime } from ".
 import type { HandshakeProvider } from "../swp/handshake.ts";
 import type { SessionRouter } from "../swp/session.ts";
 import type { FrameSink } from "../llm/stream.ts";
-import type { RequestMeta } from "../swp/session.ts";
+import { sessionOwner, type RequestMeta } from "../swp/session.ts";
 
 export interface CommandRegistry {
   resolveCharacter(selected: string | undefined): string;
@@ -74,7 +74,7 @@ export async function dispatchCommand(
   const archive = originalDeps.commands.archive;
   const deps = archive === undefined ? originalDeps : {
     ...originalDeps, commands: { ...originalDeps.commands, archive: {
-      ...archive, owner: meta.session.owner ?? `session-${String(meta.session.sessionId)}`, ...(meta.session.archiveLimits === undefined ? {} : { limits: meta.session.archiveLimits }),
+      ...archive, owner: sessionOwner(meta.session), ...(meta.session.archiveLimits === undefined ? {} : { limits: meta.session.archiveLimits }),
     } },
   };
   const sessionId = meta.session.sessionId;

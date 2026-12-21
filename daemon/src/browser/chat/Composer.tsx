@@ -1,12 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
-import type { ImageUpload } from "../../protocol/client.ts";
 import type { RequestFinished } from "../../protocol/server.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { InterruptedRequestError } from "../connection.ts";
 import { browserDraft, forgetSending, handOverSending, type DraftContent } from "../drafts.ts";
 import { randomUUID } from "../platform.ts";
-import { checkAttachments, imageUpload } from "../request_forms.ts";
-import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS } from "../../swp/limits.ts";
+import { checkAttachments } from "../request_forms.ts";
+import { MAX_ATTACHMENTS } from "../../swp/limits.ts";
 import { IconButton, whenNoDialogOpen } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { toasts } from "../ui/toast.tsx";
@@ -15,6 +14,7 @@ import { useStoredFlag } from "../ui/hooks.ts";
 import { boxAction, chordOf, currentBindings, type KeyInput } from "../app/shortcuts.ts";
 import { enterThread } from "../ui/focus.ts";
 import { swipe } from "./actions.ts";
+import { isPicture, LocalPicture, readAttachment } from "./attachments.tsx";
 import { EffortChip } from "./effort.tsx";
 import { MessageHints } from "./hints.tsx";
 import { ModelChip } from "./models.tsx";
@@ -23,23 +23,6 @@ import { droppedNotice } from "./sending.ts";
 import { newThreadDraft, startThread, takeFirstMessage } from "./new_thread.ts";
 import { NewThreadChips } from "./new_thread_chips.tsx";
 import type { default as VimEditorView, VimInput } from "./VimEditor.tsx";
-
-const IMAGE_TYPES: readonly (string | null | undefined)[] = ["image/png", "image/jpeg", "image/webp", "image/gif"];
-
-function isPictureUpload(upload: Pick<ImageUpload, "mime_type">): boolean {
-  return IMAGE_TYPES.includes(upload.mime_type);
-}
-
-async function readAttachment(file: File): Promise<ImageUpload> {
-  if (file.size > MAX_ATTACHMENT_BYTES) throw new Error(`Files must be at most ${String(MAX_ATTACHMENT_BYTES / 1024 / 1024)} MiB`);
-  const data = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => typeof reader.result === "string" ? resolve(reader.result.split(",")[1] ?? "") : reject(new Error(`Failed to read ${file.name}`));
-    reader.onerror = () => reject(new Error(`Failed to read ${file.name}`));
-    reader.readAsDataURL(file);
-  });
-  return imageUpload(file, data);
-}
 
 export const vimEditorModule: { loaded: typeof VimEditorView | undefined; load: () => Promise<{ default: typeof VimEditorView }> } = { loaded: undefined, load: () => import("./VimEditor.tsx") };
 
@@ -132,17 +115,18 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
     quoted.current = false;
   }, [draft.text]);
 
-  const attach = async (list: readonly File[]) => {
-    if (list.length === 0) return;
+  const reading = useRef<Promise<unknown>>(Promise.resolve());
+  const add = async (list: readonly File[]) => {
     try {
       if (list.length + current.current.images.length > MAX_ATTACHMENTS) throw new Error(`Maximum ${String(MAX_ATTACHMENTS)} attachments allowed`);
       const added = await Promise.all(list.map(readAttachment));
       const value = store.current ?? current.current;
       const images = [...value.images, ...added];
       checkAttachments(images);
-      await change({ ...value, images });
+      void change({ ...value, images });
     } catch (error) { toasts.show(errorText(error), "error"); }
   };
+  const attach = (list: readonly File[]) => { if (list.length > 0) reading.current = Promise.all([reading.current, add(list)]); };
   const sendable = (submitted: DraftContent): boolean => loaded && ready && !submitting.current && (submitted.text.trim() !== "" || submitted.images.length > 0);
   const attachmentsFit = (submitted: DraftContent): boolean => {
     let fits = true;
@@ -174,7 +158,7 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
     let accepted = false;
     const restore = async (notice?: string) => {
       let dropped = 0;
-      try { ({ dropped } = await store.restore(rid, kept ? undefined : submitted)); } catch (error) { workspace.report(error); }
+      try { ({ dropped } = await store.restore(rid, submitted, kept)); } catch (error) { workspace.report(error); }
       if (notice !== undefined) toasts.show(`${notice}${droppedNotice(dropped)}`, "error");
     };
     let finished: Promise<RequestFinished>;
@@ -183,7 +167,7 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
     try {
       await store.send(rid, submitted).catch((error: unknown) => { kept = false; setUnsaved(true); workspace.report(error); });
       if (!unchanged()) { await restore("Thread changed before sending. Your draft was preserved."); return; }
-      finished = conversation.submit("message", { stream: streamReplies(), text: submitted.text, image_data: submitted.images }, { rid, accepted: () => {
+      finished = conversation.submit("message", { stream: streamReplies(), text: submitted.text }, { rid, files: submitted.images, accepted: () => {
         accepted = true;
         void forgetSending(rid).catch(() => {});
       } });
@@ -202,7 +186,7 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
       await restore(errorText(error));
     }
   };
-  const send = fresh ? start : sendHere;
+  const send = async () => { await reading.current; await (fresh ? start : sendHere)(); };
   useEffect(() => {
     if (fresh || !loaded || !ready || state.opening !== null) return;
     if (takeFirstMessage(key)) void send();
@@ -226,24 +210,24 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
   };
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
     const pasted = [...event.clipboardData.files];
-    if (pasted.length > 0) { event.preventDefault(); void attach(pasted); }
+    if (pasted.length > 0) { event.preventDefault(); attach(pasted); }
   };
   const onDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault(); setDragging(false);
-    void attach([...event.dataTransfer.files]);
+    attach([...event.dataTransfer.files]);
   };
   const empty = draft.text.trim() === "" && draft.images.length === 0;
   return <div className="composer-wrap">
     <div className={`composer ${dragging ? "dragging" : ""}`} onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) { event.preventDefault(); setDragging(true); } }} onDragLeave={() => setDragging(false)} onDrop={onDrop}>
       {draft.images.length === 0 ? null : <div className="attachments">
         {draft.images.map((image, index) => <div key={index} className="attachment">
-          {isPictureUpload(image) ? <img src={`data:${image.mime_type ?? "image/png"};base64,${image.data}`} alt={image.filename} />
+          {isPicture(image) ? <LocalPicture picture={image} />
             : <span className="attachment-file" title={image.filename}><Icon name="attach" size={16} /><span>{image.filename}</span></span>}
           <button type="button" className="attachment-remove" aria-label={`Remove ${image.filename}`} onClick={() => void change({ ...current.current, images: current.current.images.filter((_, item) => item !== index) })}><Icon name="close" size={12} /></button>
         </div>)}
       </div>}
       {vim && VimEditor !== undefined ? <VimEditor ref={vimInput} text={draft.text} placeholder={`Message ${character}`} editable={loaded && state.opening === null} autoFocus={loaded}
-        change={(text) => void change({ ...current.current, text })} paste={(list) => void attach(list)} pressed={(event) => chordOf(event) !== "Escape" && boxKey(event)} escaped={boxKey}
+        change={(text) => void change({ ...current.current, text })} paste={attach} pressed={(event) => chordOf(event) !== "Escape" && boxKey(event)} escaped={boxKey}
         submit={(mod) => { if (!submits(mod)) return false; void send(); return true; }} />
       : <textarea ref={area} id="message-composer" aria-label="Message" placeholder={`Message ${character}`} rows={1} value={draft.text} readOnly={state.opening !== null} disabled={!loaded || (vim && !vimFailed)}
         onChange={(event) => void change({ ...current.current, text: event.target.value })} onPaste={onPaste}
@@ -255,7 +239,7 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
         }} />}
       <div className="composer-bar">
         <IconButton icon="attach" label="Attach files" disabled={!loaded} onClick={() => files.current?.click()} />
-        <input ref={files} type="file" multiple hidden onChange={(event) => { const list = [...(event.target.files ?? [])]; event.target.value = ""; void attach(list); }} />
+        <input ref={files} type="file" multiple hidden onChange={(event) => { const list = [...(event.target.files ?? [])]; event.target.value = ""; attach(list); }} />
         {fresh ? <NewThreadChips state={state} character={character} project={project} sending={sending} /> : <><ModelChip state={state} /><EffortChip state={state} /></>}
         <MessageHints />
         <span className="composer-status">{unsaved ? "Draft not saved locally" : ""}</span>

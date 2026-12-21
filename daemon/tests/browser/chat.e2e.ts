@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import type { Locator, Page, WebSocketRoute } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { createCharacter, createProject, createThread, send, signIn, threadIn, watchPage } from "./helpers.ts";
@@ -210,6 +211,60 @@ test("a picture of 15 MiB is sent, and the model and the page are both given a s
   await page.reload();
   await expect(shown).toHaveJSProperty("naturalWidth", 60);
   expect(largestFrame).toBeLessThan(1024 * 1024);
+  await check();
+});
+
+test("a file of 48 MiB uploads apart from its message, which shows how far it has got, gives everything back when stopped or reloaded, and arrives whole", async ({ page }) => {
+  const check = await watchPage(page);
+  let largestFrame = 0;
+  page.on("websocket", (socket) => { socket.on("framesent", ({ payload }) => { largestFrame = Math.max(largestFrame, payload.length); }); });
+  await signIn(page);
+  await createCharacter(page, "wren");
+  await createThread(page, "wren", "side");
+  const network = await page.context().newCDPSession(page);
+  await network.send("Network.enable");
+  const uploadAt = async (bytesPerSecond: number) => { await network.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: bytesPerSecond }); };
+  const film = randomBytes(48 * 1024 * 1024);
+  const box = page.getByLabel("Message", { exact: true });
+  const attached = page.locator(".composer .attachment");
+  const uploading = page.locator("article.message.user", { hasText: "uploading…" });
+  const threads = page.getByRole("navigation", { name: "wren threads" });
+
+  await uploadAt(2 * 1024 * 1024);
+  await page.locator('input[type="file"]').setInputFiles([{ name: "film.mkv", mimeType: "video/x-matroska", buffer: film }, { name: "pixel.png", mimeType: "image/png", buffer: PIXEL }]);
+  await box.fill("Here is the film");
+  await box.press("Enter");
+  await expect(uploading).toContainText(/uploading… [1-9]\d?%/);
+  await expect(uploading).toContainText("Here is the film");
+  await expect(uploading.getByText("film.mkv")).toBeVisible();
+  await expect(uploading.getByRole("img", { name: "pixel.png" })).toHaveJSProperty("naturalWidth", 1);
+  await expect(uploading).toBeInViewport({ ratio: 1 });
+  await expect(attached).toHaveCount(0);
+  await threadIn(threads, "main").click();
+  await expect(page.locator(".topbar-thread")).toHaveText("main");
+  await expect(uploading).toHaveCount(0);
+  await threadIn(threads, "side").click();
+  await expect(uploading).toContainText("Here is the film");
+
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(uploading).toHaveCount(0);
+  await expect(box).toHaveValue("Here is the film");
+  await expect(attached).toHaveCount(2);
+
+  await box.press("Enter");
+  await expect(uploading).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Your previous message to wren was not saved and has been restored to the draft.")).toBeVisible();
+  await expect(box).toHaveValue("Here is the film");
+  await expect(attached).toHaveCount(2);
+
+  await uploadAt(-1);
+  await box.press("Enter");
+  await expect(page.locator("article.message.assistant").last()).toContainText(`${createHash("sha256").update(film).digest("hex")}.mkv`);
+  await expect(page.locator("article.message.user")).toHaveCount(2);
+  await expect(page.locator("article.message.user").last().locator(".attached-file")).toHaveText("film.mkv");
+  await expect(attached).toHaveCount(0);
+  expect(largestFrame, "nothing big goes over the socket").toBeLessThan(64 * 1024);
   await check();
 });
 

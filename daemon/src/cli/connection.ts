@@ -225,6 +225,16 @@ export class Connection {
     return transfer;
   }
 
+  async attach(id: string, body: ReadableStream<Uint8Array>): Promise<void> {
+    const response = await reach(this.#fetch, `${this.base}/api/attachments/${id}`, {
+      method: "PUT",
+      headers: this.#headers({ "content-type": "application/octet-stream" }),
+      body,
+    });
+    if (response.status === 404) throw new UnreadableResult("message", this.daemonVersion);
+    await checked(response, this.origin);
+  }
+
   async postWeb(path: string, body: unknown): Promise<unknown> {
     const response = await checked(await reach(this.#fetch, `${this.base}${path}`, {
       method: "POST",

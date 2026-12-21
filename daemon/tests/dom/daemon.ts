@@ -68,6 +68,28 @@ export class FakeSocket {
   }
 }
 
+export class FakeUpload {
+  static started: FakeUpload[] = [];
+  static held = false;
+  readonly upload: { onprogress: ((event: { loaded: number }) => void) | null } = { onprogress: null };
+  onloadend: (() => void) | null = null;
+  status = 0;
+  asked = "";
+  aborted = false;
+  body = new Blob();
+
+  open(method: string, url: string): void { this.asked = `${method} ${url}`; }
+  send(body: Blob): void {
+    this.body = body;
+    FakeUpload.started.push(this);
+    if (!FakeUpload.held) queueMicrotask(() => { this.arrive(); });
+  }
+  sent(bytes: number): void { this.upload.onprogress?.({ loaded: bytes }); }
+  arrive(): void { this.sent(this.body.size); this.end(204); }
+  end(status: number): void { this.status = status; this.onloadend?.(); }
+  abort(): void { this.aborted = true; this.end(0); }
+}
+
 export const keptSettings = { values: {} as Record<string, string>, lists: 0, saves: [] as Record<string, string>[] };
 
 export function forgetKeptSettings(): void { Object.assign(keptSettings, { values: {}, lists: 0, saves: [] }); }
@@ -95,6 +117,7 @@ export function replace(restores: (() => void)[], target: object, key: string, v
 export async function connect(connection: BrowserConnection, restores: (() => void)[], answer: Answer = catalogue): Promise<FakeSocket> {
   replace(restores, globalThis, "fetch", answerPage);
   replace(restores, globalThis, "WebSocket", FakeSocket);
+  replace(restores, globalThis, "XMLHttpRequest", FakeUpload);
   replace(restores, globalThis, "indexedDB", new IDBFactory());
   replace(restores, navigator, "locks", undefined);
   connection.connect();

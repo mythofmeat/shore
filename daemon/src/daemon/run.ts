@@ -8,6 +8,7 @@ import { Diagnostics } from "../diagnostics.ts";
 import { emitNewMessageEvent } from "../handler/persistence.ts";
 import { createDefaultConfig } from "../config/loader.ts";
 import { ArchiveSpool } from "../commands/archive_spool.ts";
+import { AttachmentUploads } from "../handler/attachment_uploads.ts";
 import { rustJoin } from "../config/dirs.ts";
 import { buildMessageHandlerDeps, configReloader, labelNewSegments } from "../handler/deps.ts";
 import { MessageHandler } from "../handler/router.ts";
@@ -145,6 +146,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
   });
   const server = new Server(log === undefined ? {} : { log });
   const transfers = new ArchiveSpool(rustJoin(loaded.dirs.cache, "archive-transfers"));
+  const uploads = new AttachmentUploads(rustJoin(loaded.dirs.cache, "attachment-uploads"));
 
   let web: RunningWebServer | undefined;
   try {
@@ -157,6 +159,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
         picture: (file) => findSentPicture(dataLease.dataDir, file),
         dataDir: dataLease.dataDir,
         transfers,
+        uploads,
       });
     }
   } catch (error) {
@@ -273,6 +276,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
       runningChanged,
       compacting: (character: string, thread: string) => compactions.begin(character, thread),
       transfers,
+      uploads,
       ...(log === undefined ? {} : { log }),
     };
     await registerKnownCharacters(runtime, assembly.autonomy, log);

@@ -26,6 +26,7 @@ import { setTestEnv } from "./env.ts";
 import { testTmp } from "./tmp.ts";
 import { promptedAppConfig } from "./prompt_list.ts";
 import { writes } from "./handover.ts";
+import { testUploads } from "./uploads.ts";
 
 export const MINUTE = 60_000;
 
@@ -224,7 +225,7 @@ export async function withCharacter(run: (h: Harness) => Promise<void>, configur
   try {
     const autonomy = new TurnAutonomyBridge(runtime.autonomy);
     const reply = buildRunGeneration({
-      runtime, providers: runtime.providers, autonomy, diagnostics: new Diagnostics(), env, emitEvent: (event) => { fromReplies.push(event); },
+      runtime, providers: runtime.providers, autonomy, diagnostics: new Diagnostics(), env, uploads: testUploads(), emitEvent: (event) => { fromReplies.push(event); },
     });
     runtime.wakeWith(async (character, thread, text) => {
       await reply({

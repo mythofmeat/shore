@@ -58,23 +58,14 @@ export function decodeClientMessage(value: unknown): ClientMessage {
         throw new WireError(`Frame attachment ${String(index + 1)} is not an object`);
       }
       const upload = element as Record<string, unknown>;
-      const filename = upload.filename;
-      const data = upload.data;
-      const mimeType = upload.mime_type;
-      if (typeof filename !== "string") {
-        throw new WireError(`Frame attachment ${String(index + 1)} filename is not a string`);
-      }
-      if (typeof data !== "string") {
-        throw new WireError(`Frame attachment ${String(index + 1)} data is not a string`);
-      }
-      if (mimeType !== undefined && mimeType !== null && typeof mimeType !== "string") {
-        throw new WireError(`Frame attachment ${String(index + 1)} mime_type is not a string`);
-      }
-      return {
-        filename,
-        data,
-        ...(typeof mimeType === "string" ? { mime_type: mimeType } : {}),
+      const text = (key: string): string => {
+        const found = upload[key];
+        if (typeof found === "string") return found;
+        throw new WireError(`Frame attachment ${String(index + 1)} ${key} is not a string`);
       };
+      const given = (key: "data" | "upload" | "mime_type"): Partial<ImageUpload> =>
+        upload[key] === undefined || upload[key] === null ? {} : { [key]: text(key) };
+      return { filename: text("filename"), ...given("data"), ...given("upload"), ...given("mime_type") };
     });
   const opt = <T,>(key: string, v: T | undefined): Record<string, T> =>
     v === undefined ? {} : ({ [key]: v });

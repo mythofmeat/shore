@@ -1,6 +1,6 @@
 import { afterEach } from "bun:test";
 
-import { catalogue, connect, type Answer, type FakeSocket } from "./daemon.ts";
+import { catalogue, connect, FakeUpload, type Answer, type FakeSocket } from "./daemon.ts";
 
 export { HOLD } from "./daemon.ts";
 import { useDom } from "./dom.ts";
@@ -29,6 +29,8 @@ export function useApp(url = "http://shore.test:7340/workspace/ada/story") {
     socket?.cancelUnfinished();
     for (const restore of restores.splice(0).reverse()) restore();
     answer = catalogue;
+    FakeUpload.started = [];
+    FakeUpload.held = false;
     document.body.replaceChildren();
   });
   return {

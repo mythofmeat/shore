@@ -61,6 +61,9 @@ import { readProjects } from "../engine/projects.ts";
 import { awaitsAutoLabel, noteContextTokens, threadActivities, threadChoiceOf, threadsTheCharacterSees, type ThreadRecord } from "../engine/threads.ts";
 import { liveThread } from "./commands.ts";
 import { refuseWhenFull } from "./thread_room.ts";
+import { receiveAttachments, uploadIds, type AttachmentUploads } from "./attachment_uploads.ts";
+import type { ImageUpload } from "./images.ts";
+import { sessionOwner } from "../swp/session.ts";
 import type { ThreadTitles } from "./thread_title.ts";
 import {
   appendUserTurn,
@@ -137,6 +140,7 @@ export interface GenerationDeps {
   notifier: PersistContext["notifier"];
   diagnostics: GenerationDiagnostics;
   emitEvent: (message: ServerMessage) => void;
+  uploads: Pick<AttachmentUploads, "take" | "discard">;
   mcpRegistry: Pick<McpTools, "toolDefsFiltered" | "call">;
   threadTitles?: Pick<ThreadTitles, "name">;
   warmedAt?: (character: string, thread: string) => number | undefined;
@@ -193,9 +197,18 @@ export async function runGeneration(
   deps: GenerationDeps,
   params: GenerationParams,
 ): Promise<void> {
+  try {
+    await runTurn(deps, params);
+  } finally {
+    await deps.uploads.discard(sessionOwner(params.meta.session), uploadIds(params.body.image_data));
+  }
+}
+
+async function runTurn(deps: GenerationDeps, params: GenerationParams): Promise<void> {
   const engine = await deps.registry.getOrCreate(
     params.charName, liveThread(deps.registry, params.charName, params.meta.session.selectedThread),
   );
+  const imageData = await receiveAttachments(deps.uploads, sessionOwner(params.meta.session), params.body.image_data, params.signal);
   const record = deps.registry.listThreads(params.charName).find((thread) => thread.id === engine.thread);
   if (record?.archived !== undefined) throw new ArchivedThreadError(params.charName, engine.thread);
   if (record?.quiet === true && params.body.autonomous !== true && !params.regen) {
@@ -207,7 +220,7 @@ export async function runGeneration(
   const delivery = new OrderedDelivery(params.send);
   const finished = markReplyRunning(deps.dataDir, params.charName, engine.thread);
   try {
-    await runGenerationCore(deps, engine, { ...params, send: delivery.send }, () => delivery.flush());
+    await runGenerationCore(deps, engine, { ...params, send: delivery.send }, imageData, () => delivery.flush());
   } catch (error) {
     try {
       await delivery.flush();
@@ -227,6 +240,7 @@ async function runGenerationCore(
   deps: GenerationDeps,
   engine: GenerationEngine,
   params: GenerationParams,
+  imageData: readonly ImageUpload[],
   flushFrames: () => Promise<void>,
 ): Promise<void> {
   const now = deps.now ?? defaultNow;
@@ -260,7 +274,7 @@ async function runGenerationCore(
   const body = {
     text: params.body.text,
     images: params.body.images,
-    image_data: params.body.image_data as never[],
+    image_data: imageData,
   };
 
   const { model: activeModel, overlay } = resolveActiveModelAndOverlay(

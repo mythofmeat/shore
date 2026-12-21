@@ -1,6 +1,6 @@
 import { until, untilAsync } from "./support/until.ts";
 import { afterEach, describe, expect, jest, setSystemTime, spyOn, test } from "bun:test";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { hostname, tmpdir } from "node:os";
 import type { ServerMessage } from "../src/protocol/server.ts";
@@ -34,6 +34,7 @@ import { handlesUnder } from "./support/handles.ts";
 import { Browser, BROWSER_HELLO } from "./support/web_socket.ts";
 import { socketState } from "../src/web/socket.ts";
 import { browserAssets } from "../src/web/assets.generated.ts";
+import { testUploads } from "./support/uploads.ts";
 
 const cleanups: (() => Promise<unknown> | void)[] = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
@@ -1360,6 +1361,21 @@ describe("a request that fails inside the daemon", () => {
       await fetch(`${f.web.address}/api/transfers`, { method: "POST", body: "x", headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/octet-stream" } }),
     ];
     for (const answer of transfers) expect([answer.status, await answer.json()]).toEqual([503, { code: "unavailable", message: "This daemon keeps no export or import transfers" }]);
+    const attachment = await fetch(`${f.web.address}/api/attachments/${crypto.randomUUID()}`, { method: "PUT", body: "x", headers: { authorization: `Bearer ${TOKEN}` } });
+    expect([attachment.status, await attachment.json()]).toEqual([503, { code: "unavailable", message: "This daemon takes no attachments" }]);
+  });
+
+  test("a browser sends a file under its own session, from its own page only", async () => {
+    const uploads = testUploads();
+    const f = await fixture({ uploads }); f.web.activate();
+    const { cookie } = await f.login();
+    const id = crypto.randomUUID();
+    const send = (headers: Record<string, string>) => fetch(`${f.web.origin}/api/attachments/${id}`, { method: "PUT", body: "words", headers });
+    expect((await send({ cookie })).status).toBe(403);
+    expect((await send({ cookie, origin: "https://elsewhere.example" })).status).toBe(403);
+    expect((await send({ origin: f.web.origin })).status).toBe(401);
+    expect((await send({ cookie, origin: f.web.origin })).status).toBe(204);
+    expect(readdirSync(uploads.directory)).toHaveLength(1);
   });
 });
 
@@ -1407,10 +1423,11 @@ describe("what the listener asks of Bun", () => {
     expect([silent.closes, behind.closes]).toEqual([["1008 Handshake timed out"], ["1013 Slow connection; reconnect to refresh history"]]);
   });
 
-  test("keeps the connection open, however long it is quiet, for every operation, follower, transfer and archive", async () => {
+  test("keeps the connection open, however long it is quiet, for every operation, follower, transfer, archive and attachment", async () => {
     const recorded = recordingServe();
     const spool = new ArchiveSpool(join(await mkdtemp(join(tmpdir(), "shore-held-")), "transfers"));
-    const f = await fixture({ transfers: spool }); f.web.activate();
+    const f = await fixture({ transfers: spool, uploads: testUploads() }); f.web.activate();
+    const attachment = `/api/attachments/${crypto.randomUUID()}`;
     const spooled = await spool.reserve("test-cli");
     await writeFile(spooled.file, "archive");
     spool.publish(spooled, "download", 7);
@@ -1421,10 +1438,11 @@ describe("what the listener asks of Bun", () => {
     await events.body?.cancel();
     await fetch(`${f.web.address}/api/transfers`, { method: "POST", body: "x", headers: { ...bearer, "content-type": "application/octet-stream" } });
     expect(await (await fetch(`${f.web.address}/api/transfers/${spooled.id}`, { headers: bearer })).text()).toBe("archive");
+    await fetch(`${f.web.address}${attachment}`, { method: "PUT", body: "x", headers: bearer });
     const { cookie } = await f.login();
     await f.api("/api/archives", cookie, "archive bytes", { "content-type": "application/octet-stream", "x-shore-filename": "a.tar.gz" });
     await f.api(`/api/archives/${crypto.randomUUID()}/download`, cookie);
-    expect(recorded.held).toEqual(["/api/op/status 0", "/api/events 0", "/api/transfers 0", `/api/transfers/${spooled.id} 0`, "/api/archives 0", expect.stringMatching(/^\/api\/archives\/[a-f0-9-]{36}\/download 0$/) as string]);
+    expect(recorded.held).toEqual(["/api/op/status 0", "/api/events 0", "/api/transfers 0", `/api/transfers/${spooled.id} 0`, `${attachment} 0`, "/api/archives 0", expect.stringMatching(/^\/api\/archives\/[a-f0-9-]{36}\/download 0$/) as string]);
   });
 });
 

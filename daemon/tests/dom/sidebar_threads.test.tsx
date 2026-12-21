@@ -4,10 +4,11 @@ import { IDBFactory } from "fake-indexeddb";
 import type { ProjectView, ThreadView } from "../../src/protocol/operations.ts";
 import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
 import { useApp } from "./app.ts";
-import { acting, click, mount } from "./dom.ts";
+import { acting, click, mount, useStorableFiles } from "./dom.ts";
 import { keptSettings, replace } from "./daemon.ts";
 
 const app = useApp();
+useStorableFiles();
 const present = (found: Element | null | undefined): boolean => found !== null && found !== undefined;
 
 const settle = async () => { await acting(() => Bun.sleep(5)); };
@@ -610,7 +611,7 @@ test("a thread with an unsent message in this tab shows it, unless it is the ope
   const view = await sidebar({ threads: [HOME, thread("side"), thread("quiet"), thread("settings")] });
   const marked = () => view.names().filter((name) => present(view.named(name ?? "")?.querySelector(".sidebar-draft")));
   expect(marked(), "the open thread's draft is in its message box").toEqual(["side"]);
-  await acting(() => browserDraft(JSON.stringify(["ada", "quiet"])).save({ text: "", images: [{ filename: "a.png", mime_type: "image/png", data: "AAAA" }] }));
+  await acting(() => browserDraft(JSON.stringify(["ada", "quiet"])).save({ text: "", images: [{ filename: "a.png", mime_type: "image/png", file: new Blob(["a"]) }] }));
   await settle();
   expect(marked()).toEqual(["side", "quiet"]);
   await acting(() => browserDraft(JSON.stringify(["ada", "side"])).save({ text: "", images: [] }));

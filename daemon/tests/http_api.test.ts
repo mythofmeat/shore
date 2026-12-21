@@ -274,6 +274,64 @@ describe("running an operation over HTTP", () => {
   });
 });
 
+describe("files sent apart from their message", () => {
+  const put = (place: Place, id: string, credential: string, body: Uint8Array | string) => fetch(`${place.origin}/api/attachments/${id}`, { method: "PUT", body, headers: { authorization: `Bearer ${credential}` } });
+  const message = (upload: string, filename = "film.mkv") => ({ text: "look", stream: false, image_data: [{ filename, upload }] });
+
+  test("a file too big for a message goes with it all the same, whichever of the two is sent first, and an empty one does too", async () => {
+    const place = await daemon(replying("nice"));
+    const film = new Uint8Array(33 * 1024 * 1024).map((_, at) => at % 251);
+    const [first, second, empty] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+    const uploaded = await put(place, first, TOKEN, film);
+    expect([uploaded.status, await uploaded.text()]).toEqual([204, ""]);
+    expect(await (await post(place, "/api/op/message?character=ada", TOKEN, message(first))).json()).toMatchObject({ outcome: "completed" });
+
+    const waiting = post(place, "/api/op/message?character=ada", TOKEN, message(second));
+    expect((await put(place, second, TOKEN, film)).status).toBe(204);
+    expect(await (await waiting).json()).toMatchObject({ outcome: "completed" });
+
+    expect((await put(place, empty, TOKEN, "")).status).toBe(204);
+    expect(await (await post(place, "/api/op/message?character=ada", TOKEN, message(empty, "empty.txt"))).json()).toMatchObject({ outcome: "completed" });
+
+    const log = await (await post(place, "/api/op/log?character=ada", TOKEN, { count: 10 })).json() as { messages: { role: string; images: { name: string; path: string }[] }[] };
+    const sent = log.messages.filter(({ role }) => role === "user").map(({ images }) => required(images[0]));
+    expect(sent.map(({ name, path }) => [name, statSync(path).size])).toEqual([["film.mkv", film.length], ["film.mkv", film.length], ["empty.txt", 0]]);
+  });
+
+  test("a message whose file never made it fails with the reason, and an id is good for one upload", async () => {
+    const place = await daemon(replying("unused"));
+    const id = crypto.randomUUID();
+    expect((await put(place, id, TOKEN, "words")).status).toBe(204);
+    const again = await put(place, id, TOKEN, "others");
+    expect([again.status, await again.json()]).toEqual([400, { code: "invalid_request", message: "already uploaded" }]);
+
+    const cut = crypto.randomUUID();
+    const waiting = post(place, "/api/op/message?character=ada", TOKEN, message(cut));
+    const leaving = new AbortController();
+    const upload = fetch(`${place.origin}/api/attachments/${cut}`, {
+      method: "PUT", headers: { authorization: `Bearer ${TOKEN}` }, signal: leaving.signal,
+      body: new ReadableStream<Uint8Array>({ start: (controller) => { controller.enqueue(new Uint8Array(100_000)); } }),
+    }).catch(() => undefined);
+    await Bun.sleep(100);
+    leaving.abort();
+    await upload;
+    const failed = await waiting;
+    expect([failed.status, await failed.json()]).toEqual([400, { code: "invalid_request", message: "Upload of film.mkv failed: connection lost" }]);
+  });
+
+  test("a key that may send messages may send their files, another may not, and only an id's own address takes one", async () => {
+    const place = await daemon();
+    const speaker = await automationKey(place, ["message"], "Speaker");
+    const reader = await automationKey(place, ["status"], "Reader");
+    const id = crypto.randomUUID();
+    expect((await put(place, id, reader.token, "words")).status).toBe(403);
+    expect((await put(place, id, speaker.token, "words")).status).toBe(204);
+    expect((await put(place, id, "not-a-credential", "words")).status).toBe(401);
+    for (const elsewhere of ["", "photo.png", `${id}/more`, id.slice(1)]) expect((await put(place, elsewhere, TOKEN, "words")).status).toBe(404);
+    expect((await fetch(`${place.origin}/api/attachments/${id}`, { headers: { authorization: `Bearer ${TOKEN}` } })).status).toBe(404);
+  });
+});
+
 describe("what else a signed-in device can do", () => {
   test("an archive comes down from an export and goes back up for an import, and only to the device that made it", async () => {
     const place = await daemon();

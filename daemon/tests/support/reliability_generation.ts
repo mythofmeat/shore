@@ -10,6 +10,7 @@ import { generationEngine, runGeneration, type GenerationDeps } from "../../src/
 import type { SidecarProvider } from "../../src/llm/types.ts";
 import type { ServerMessage } from "../../src/protocol/server.ts";
 import { promptedAppConfig } from "./prompt_list.ts";
+import { testUploads } from "./uploads.ts";
 
 export async function reliabilityGeneration(provider: SidecarProvider, thread = "main") {
   const root = await mkdtemp(testTmp("reliability-"));
@@ -34,7 +35,7 @@ export async function reliabilityGeneration(provider: SidecarProvider, thread = 
       getOrCreate: async () => generationEngine(engine), effectiveConfig: () => config,
       listThreads: () => [{ id: thread, created_at: new Date().toISOString() }],
     },
-    dataDir: config.dirs.data, providers: { anthropic: provider },
+    dataDir: config.dirs.data, uploads: testUploads(), providers: { anthropic: provider },
     autonomy: {
       ensureState: () => false, needsActivityBackfill: () => false, backfillActivity: () => {},
       onUserMessage: () => {}, notifyLastRequest: () => {},

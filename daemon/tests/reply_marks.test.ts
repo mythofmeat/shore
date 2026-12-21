@@ -37,6 +37,7 @@ import { outcomeOf, rejectionOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
 import { conversationOf, readConversation, writeConversation } from "../src/storage/conversations.ts";
+import { testUploads } from "./support/uploads.ts";
 
 afterAll(() => {
   closeLedgers();
@@ -134,6 +135,7 @@ async function world(rounds: Round[], options: { tools?: string[]; history?: Mes
       listThreads: () => [{ id: "main", created_at: "2026-09-03T00:00:00.000Z" }],
     },
     dataDir: dirs.data,
+    uploads: testUploads(),
     ledgerPath,
     providers: { anthropic: provider },
     autonomy: {

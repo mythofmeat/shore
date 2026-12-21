@@ -1,17 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
-import type { BrowserConnection, BrowserRequest, ConnectionUpdate } from "../src/browser/connection.ts";
+import { InterruptedRequestError, type BrowserConnection, type BrowserRequest, type ConnectionUpdate } from "../src/browser/connection.ts";
 import { ConversationRequests } from "../src/browser/chat/requests.ts";
-import { checkAttachments, conversationRequest, imageUpload, remainingMessageOptions, restoredDraft } from "../src/browser/request_forms.ts";
-import type { ImageUpload } from "../src/protocol/client.ts";
+import { checkAttachments, conversationRequest, remainingMessageOptions, restoredDraft, type Attachment } from "../src/browser/request_forms.ts";
 import type { RequestFinished } from "../src/protocol/server.ts";
 import { toasts } from "../src/browser/ui/toast.tsx";
-import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, MAX_FILENAME_BYTES, MAX_MIME_TYPE_BYTES, MAX_TOTAL_ATTACHMENT_BYTES } from "../src/swp/limits.ts";
+import { MAX_ATTACHMENTS, MAX_FILENAME_BYTES, MAX_MIME_TYPE_BYTES } from "../src/swp/limits.ts";
 
-function image(bytes: number, filename = "a.png"): ImageUpload {
-  const encoded = "A".repeat(Math.ceil(bytes / 3) * 4);
-  const padding = (3 - (bytes % 3)) % 3;
-  return { filename, mime_type: "image/png", data: padding === 0 ? encoded : `${encoded.slice(0, -padding)}${"=".repeat(padding)}` };
+function image(filename = "a.png", bytes = 1): Attachment {
+  return { filename, mime_type: "image/png", file: new Blob([new Uint8Array(bytes)]) };
 }
 
 describe("conversation requests", () => {
@@ -24,42 +21,32 @@ describe("conversation requests", () => {
 
   test("keep the options a user changed for the next message, and always the stream switch", () => {
     expect(remainingMessageOptions({ stream: true, absence_seconds: 30, model: "opus" }, { stream: true, absence_seconds: 30, model: "sonnet" })).toEqual({ stream: true, model: "opus" });
-    expect(imageUpload({ name: "cat.png", type: "image/png" }, "iVBOR")).toEqual({ filename: "cat.png", data: "iVBOR", mime_type: "image/png" });
   });
 });
 
 describe("attachments", () => {
-  test("are refused past the count, the name and type length, the size of one, or the size of all", () => {
-    expect(() => checkAttachments([image(10)])).not.toThrow();
-    expect(() => checkAttachments(Array.from({ length: MAX_ATTACHMENTS + 1 }, () => image(1)))).toThrow(`Maximum ${String(MAX_ATTACHMENTS)} attachments allowed`);
-    expect(() => checkAttachments(Array.from({ length: MAX_ATTACHMENTS }, () => image(1)))).not.toThrow();
-    expect(() => checkAttachments([image(1, "a".repeat(MAX_FILENAME_BYTES + 1))])).toThrow("Attachment filename or media type is too long");
-    expect(() => checkAttachments([image(1, "a".repeat(MAX_FILENAME_BYTES))]), "a name exactly at the limit").not.toThrow();
-    expect(() => checkAttachments([{ ...image(1), mime_type: "x".repeat(MAX_MIME_TYPE_BYTES) }]), "a type exactly at the limit").not.toThrow();
-    expect(() => checkAttachments([image(1, "é".repeat(MAX_FILENAME_BYTES / 2 + 1))])).toThrow("Attachment filename or media type is too long");
-    expect(() => checkAttachments([{ ...image(1), mime_type: "x".repeat(MAX_MIME_TYPE_BYTES + 1) }])).toThrow("Attachment filename or media type is too long");
-    expect(() => checkAttachments([{ filename: "a.png", data: "AAAA" }])).not.toThrow();
-    expect(() => checkAttachments([image(MAX_ATTACHMENT_BYTES)])).not.toThrow();
-    expect(() => checkAttachments([image(MAX_ATTACHMENT_BYTES + 1)])).toThrow("Files must be at most 20 MiB");
-    const quarter = MAX_TOTAL_ATTACHMENT_BYTES / 4;
-    expect(() => checkAttachments([image(quarter), image(quarter), image(quarter), image(quarter)])).not.toThrow();
-    expect(() => checkAttachments([image(quarter), image(quarter), image(quarter), image(quarter), image(1)])).toThrow("Attachments exceed 20 MiB");
+  test("are refused past the count, or the name and type length, however big they are", () => {
+    expect(() => checkAttachments([image()])).not.toThrow();
+    expect(() => checkAttachments(Array.from({ length: MAX_ATTACHMENTS + 1 }, () => image()))).toThrow(`Maximum ${String(MAX_ATTACHMENTS)} attachments allowed`);
+    expect(() => checkAttachments(Array.from({ length: MAX_ATTACHMENTS }, () => image("big.png", 2 * 1024 * 1024)))).not.toThrow();
+    expect(() => checkAttachments([image("a".repeat(MAX_FILENAME_BYTES + 1))])).toThrow("Attachment filename or media type is too long");
+    expect(() => checkAttachments([image("a".repeat(MAX_FILENAME_BYTES))]), "a name exactly at the limit").not.toThrow();
+    expect(() => checkAttachments([{ ...image(), mime_type: "x".repeat(MAX_MIME_TYPE_BYTES) }]), "a type exactly at the limit").not.toThrow();
+    expect(() => checkAttachments([image("é".repeat(MAX_FILENAME_BYTES / 2 + 1))])).toThrow("Attachment filename or media type is too long");
+    expect(() => checkAttachments([{ ...image(), mime_type: "x".repeat(MAX_MIME_TYPE_BYTES + 1) }])).toThrow("Attachment filename or media type is too long");
   });
 
   test("of a message put back join the draft's own, as many as fit, sent ones first", () => {
-    const quarter = MAX_TOTAL_ATTACHMENT_BYTES / 4;
-    const sent = { text: "sent words", images: [image(quarter, "s1"), image(quarter, "s2")] };
-    const current = { text: "draft words", images: [image(quarter, "d1"), image(quarter, "d2"), image(1, "d3")], extra: 7 };
+    const half = (kind: string, count: number) => Array.from({ length: count }, (_, index) => image(`${kind}${String(index)}`));
+    const sent = { text: "sent words", images: half("s", MAX_ATTACHMENTS - 2) };
+    const current = { text: "draft words", images: half("d", 3), extra: 7 };
     const restored = restoredDraft(sent, current);
     expect(restored.content.text).toBe("sent words\n\ndraft words");
-    expect(restored.content.images.map((item) => item.filename)).toEqual(["s1", "s2", "d1", "d2"]);
+    expect(restored.content.images.map((item) => item.filename)).toEqual([...sent.images.map((item) => item.filename), "d0", "d1"]);
     expect(restored.dropped).toBe(1);
     expect(restored.content.extra).toBe(7);
-    expect(restoredDraft({ text: "", images: [] }, { text: "draft", images: [] }).content.text).toBe("draft");
+    expect(restoredDraft({ text: "", images: [] }, { text: "draft", images: [] })).toEqual({ content: { text: "draft", images: [] }, dropped: 0 });
     expect(restoredDraft({ text: "sent", images: [] }, { text: "", images: [] }).content.text).toBe("sent");
-    const many = Array.from({ length: MAX_ATTACHMENTS + 2 }, (_, index) => image(1, `i${String(index)}`));
-    expect(restoredDraft({ text: "", images: many }, { text: "", images: [] }).dropped).toBe(2);
-    expect(MAX_TOTAL_ATTACHMENT_BYTES).toBe(MAX_ATTACHMENT_BYTES);
   });
 });
 
@@ -68,6 +55,8 @@ function connection() {
   const listeners = new Set<(update: ConnectionUpdate) => void>();
   const submitted: { request: BrowserRequest; rid: string }[] = [];
   const finishes = new Map<string, (result: RequestFinished) => void>();
+  const drops = new Map<string, (error: Error) => void>();
+  const uploads: { id: string; file: Blob; over: AbortSignal; progress: (bytes: number) => void; done: () => void; fail: () => void }[] = [];
   let cancels = 0;
   let refusing = false;
   let next = 0;
@@ -77,7 +66,7 @@ function connection() {
     submit: (request: BrowserRequest, chosen?: string) => {
       const rid = chosen ?? `r_${String(next += 1)}`;
       submitted.push({ request, rid });
-      const finished = new Promise<RequestFinished>((resolve) => { finishes.set(rid, resolve); });
+      const finished = new Promise<RequestFinished>((resolve, reject) => { finishes.set(rid, resolve); drops.set(rid, reject); });
       return { rid, finished };
     },
     cancel: () => {
@@ -91,13 +80,17 @@ function connection() {
     finishes.get(rid)?.({ rid, outcome, ...(error === undefined ? {} : { error: { code: "provider_error", message: error } }) });
     await Bun.sleep(0);
   };
-  return { fake: fake as unknown as BrowserConnection, submitted, frame, status, finish, selection, cancels: () => cancels, refuseCancels: () => { refusing = true; } };
+  const sendFile = (id: string, file: Blob, over: AbortSignal, progress: (bytes: number) => void) => new Promise<void>((resolve, reject) => {
+    uploads.push({ id, file, over, progress, done: resolve, fail: () => { reject(new Error("Upload failed")); } });
+  });
+  const drop = async (rid: string) => { drops.get(rid)?.(new InterruptedRequestError(rid)); await Bun.sleep(0); };
+  return { requests: new ConversationRequests(fake as unknown as BrowserConnection, sendFile), uploads, drop, submitted, frame, status, finish, selection, cancels: () => cancels, refuseCancels: () => { refusing = true; } };
 }
 
 describe("a conversation's requests in flight", () => {
   test("are active from sending until they finish, in the conversation they were sent from", async () => {
     const link = connection();
-    const requests = new ConversationRequests(link.fake);
+    const { requests } = link;
     let heard = 0;
     const stop = requests.subscribe(() => { heard += 1; });
     const sending = requests.submit("message", { text: "hi", stream: true, images: [] }, { rid: "chosen" });
@@ -117,7 +110,7 @@ describe("a conversation's requests in flight", () => {
 
   test("stop waiting for a stream once their own reply starts streaming", () => {
     const link = connection();
-    const requests = new ConversationRequests(link.fake);
+    const { requests } = link;
     void requests.submit("message", { text: "hi", stream: true, images: [] });
     let heard = 0;
     const stop = requests.subscribe(() => { heard += 1; });
@@ -132,7 +125,7 @@ describe("a conversation's requests in flight", () => {
     expect(heard, "started once").toBe(1);
     for (const type of ["stream_chunk", "stream_end"]) {
       const other = connection();
-      const tracked = new ConversationRequests(other.fake);
+      const tracked = other.requests;
       void tracked.submit("message", { text: "hi", stream: true, images: [] });
       other.frame({ type, rid: "r_1", text: "x", content: "x" });
       expect(tracked.awaitingStream(), type).toBeUndefined();
@@ -140,9 +133,90 @@ describe("a conversation's requests in flight", () => {
     stop();
   });
 
+  test("send their files by id, one after another, saying how much has gone, and show them until the daemon accepts the message", async () => {
+    const link = connection();
+    const { requests, uploads } = link;
+    const files = [image("a.png", 30), image("b.png", 70)];
+    void requests.submit("message", { text: "Look", stream: true, images: [] }, { files });
+    const named = (link.submitted[0]?.request as { image_data?: { upload: string }[] } | undefined)?.image_data ?? [];
+    expect(link.submitted[0]?.request).toEqual({ type: "message", text: "Look", stream: true, images: [], image_data: named.map(({ upload }, index) => ({ filename: files[index]?.filename ?? "", mime_type: "image/png", upload })) });
+    const ids = named.map(({ upload }) => upload);
+    expect([ids.length, new Set(ids).size, ids.every((id) => /^[a-f0-9-]{36}$/.test(id))]).toEqual([2, 2, true]);
+    const here = { character: "ada", thread: "main" };
+    const shown = requests.outgoing(here);
+    expect([shown?.text, shown?.files === files, shown?.percent]).toEqual(["Look", true, 0]);
+    expect([requests.outgoing({ character: "ada", thread: "story" }), requests.awaitingStream(here), requests.activeIn(here)], "shown only where it was sent, in place of the reply to come").toEqual([undefined, undefined, true]);
+
+    let heard = 0;
+    const stop = requests.subscribe(() => { heard += 1; });
+    const active = requests.getSnapshot();
+    const percents: [number | undefined, number][] = [];
+    for (const [index, bytes] of [[0, 0], [0, 15], [0, 15.5], [0, 30]] as const) { uploads[index]?.progress(bytes); percents.push([requests.outgoing(here)?.percent, heard]); }
+    expect(percents, "told only when the number changes").toEqual([[0, 0], [15, 1], [15, 1], [30, 2]]);
+    expect(uploads.map(({ id, file }) => [id, file === files[0]?.file]), "the second waits its turn").toEqual([[ids[0] ?? "", true]]);
+    uploads[0]?.done();
+    await Bun.sleep(0);
+    expect(uploads.map(({ id, file }) => [id, file.size])).toEqual([[ids[0] ?? "", 30], [ids[1] ?? "", 70]]);
+    uploads[1]?.progress(35);
+    expect([requests.outgoing(here)?.percent, requests.outgoing(here) === shown, requests.getSnapshot() === active], "nothing but the number changes").toEqual([65, true, true]);
+    uploads[1]?.progress(70);
+    expect(requests.outgoing(here)?.percent).toBe(100);
+    uploads[1]?.done();
+    await Bun.sleep(0);
+    expect(requests.outgoing(here), "sent is not yet accepted").toBe(shown);
+    const before = heard;
+    link.frame({ type: "request_accepted", rid: "r_1" });
+    expect([requests.outgoing(here), requests.awaitingStream(here), heard - before, requests.getSnapshot() === active]).toEqual([undefined, "r_1", 1, false]);
+    link.frame({ type: "request_accepted", rid: "r_1" });
+    expect(heard - before, "accepted once").toBe(1);
+    stop();
+  });
+
+  test("with no files name none, upload nothing, and wait for their reply at once", () => {
+    const link = connection();
+    void link.requests.submit("message", { text: "hi", stream: true, images: [] }, { files: [] });
+    expect([link.submitted[0]?.request, link.uploads.length, link.requests.outgoing({ character: "ada", thread: "main" }), link.requests.awaitingStream()]).toEqual([{ type: "message", text: "hi", stream: true, images: [] }, 0, undefined, "r_1"]);
+  });
+
+  test("count an empty file as nothing gone yet, and the last byte as everything", () => {
+    for (const [size, sent, percent] of [[0, 0, 0], [1, 1, 100]] as const) {
+      const link = connection();
+      void link.requests.submit("message", { text: "", stream: true }, { files: [image("a.txt", size)] });
+      link.uploads[0]?.progress(sent);
+      expect(link.requests.outgoing({ character: "ada", thread: "main" })?.percent).toBe(percent);
+    }
+  });
+
+  test("stop sending files once they finish, and after one fails, but go on when only the connection dropped", async () => {
+    const files = [image("a.png"), image("b.png")];
+    const ended = connection();
+    const stopped = ended.requests.submit("message", { text: "", stream: true }, { files });
+    expect(ended.uploads[0]?.over.aborted).toBe(false);
+    await ended.finish("r_1", "cancelled");
+    expect((await stopped).outcome).toBe("cancelled");
+    expect([ended.uploads[0]?.over.aborted, ended.requests.outgoing({ character: "ada", thread: "main" })]).toEqual([true, undefined]);
+    ended.uploads[0]?.done();
+    await Bun.sleep(0);
+    expect(ended.uploads.length, "the second never starts").toBe(1);
+
+    const failing = connection();
+    void failing.requests.submit("message", { text: "", stream: true }, { files });
+    failing.uploads[0]?.fail();
+    await Bun.sleep(0);
+    expect([failing.uploads.length, failing.requests.getSnapshot().size], "the message itself says what went wrong").toEqual([1, 1]);
+
+    const dropped = connection();
+    const interrupted = dropped.requests.submit("message", { text: "", stream: true }, { files }).then(() => "", (error: unknown) => error instanceof InterruptedRequestError);
+    await dropped.drop("r_1");
+    expect([await interrupted, dropped.uploads[0]?.over.aborted, dropped.requests.getSnapshot().size]).toEqual([true, false, 0]);
+    dropped.uploads[0]?.done();
+    await Bun.sleep(0);
+    expect(dropped.uploads.length, "Shore is still waiting for them").toBe(2);
+  });
+
   test("tell their sender when the daemon accepts them, once", () => {
     const link = connection();
-    const requests = new ConversationRequests(link.fake);
+    const { requests } = link;
     let accepted = 0;
     void requests.submit("message", { text: "hi", stream: true, images: [] }, { accepted: () => { accepted += 1; } });
     link.frame({ type: "request_accepted", rid: "elsewhere" });
@@ -154,7 +228,7 @@ describe("a conversation's requests in flight", () => {
 
   test("forget everything about a request once it finishes, so its id can be used again", async () => {
     const link = connection();
-    const requests = new ConversationRequests(link.fake);
+    const { requests } = link;
     let accepted = 0;
     const first = requests.submit("message", { text: "hi", stream: true, images: [] }, { rid: "again", accepted: () => { accepted += 1; } });
     link.frame({ type: "stream_start", rid: "again" });
@@ -169,7 +243,7 @@ describe("a conversation's requests in flight", () => {
 
   test("ignore the connection's own news, and stop telling a listener that left", async () => {
     const link = connection();
-    const requests = new ConversationRequests(link.fake);
+    const { requests } = link;
     let heard = 0;
     const stop = requests.subscribe(() => { heard += 1; });
     expect(() => { link.status(); }).not.toThrow();
@@ -182,7 +256,7 @@ describe("a conversation's requests in flight", () => {
 
   test("regenerations are listed until they finish, and pending until their stream starts", async () => {
     const link = connection();
-    const requests = new ConversationRequests(link.fake);
+    const { requests } = link;
     const regenerating = requests.regenerate({ reason: "  shorter please  ", tags: ["too long"] }, false);
     expect(link.submitted.at(-1)?.request).toEqual({ type: "regen", stream: false, reason: "shorter please", tags: ["too long"] });
     expect(requests.regens()).toEqual(["r_1"]);
@@ -208,7 +282,7 @@ describe("a conversation's requests in flight", () => {
     ];
     for (const [outcome, error, said] of outcomes) {
       const link = connection();
-      const requests = new ConversationRequests(link.fake);
+      const { requests } = link;
       const regenerating = requests.regenerate().then(() => "", (problem: unknown) => String(problem));
       await link.finish("r_1", outcome, error);
       expect(await regenerating).toBe(`Error: ${said}`);
@@ -218,7 +292,7 @@ describe("a conversation's requests in flight", () => {
   test("Stop cancels the reply, and while Shore is reconnecting says the reply wasn't stopped", () => {
     for (const shown of toasts.getSnapshot()) toasts.dismiss(shown.id);
     const link = connection();
-    const requests = new ConversationRequests(link.fake);
+    const { requests } = link;
     requests.cancel();
     expect([link.cancels(), toasts.getSnapshot()]).toEqual([1, []]);
     link.refuseCancels();
@@ -235,7 +309,7 @@ describe("a conversation's requests in flight", () => {
     ];
     for (const [outcome, error, said] of outcomes) {
       const link = connection();
-      const continuing = new ConversationRequests(link.fake).continueReply(false).then(() => "continued", (problem: unknown) => String(problem));
+      const continuing = link.requests.continueReply(false).then(() => "continued", (problem: unknown) => String(problem));
       expect(link.submitted.at(-1)?.request).toEqual({ type: "message", text: "", stream: false, images: [] });
       await link.finish("r_1", outcome, error);
       expect(await continuing).toBe(said);
