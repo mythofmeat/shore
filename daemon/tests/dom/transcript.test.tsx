@@ -324,6 +324,7 @@ test("a picture opens full size and closes again", async () => {
   const view = await transcript();
   await click(view.host.querySelector(".images button, .image-thumb, button.thumb"));
   expect(present(document.body.querySelector("dialog"))).toBe(true);
+  expect(document.body.querySelector("dialog a[download]")?.getAttribute("download"), "a download is named for the kind of picture it is").toBe("a lamp.png");
 });
 
 test("while a thread is opening the transcript says it is busy", async () => {

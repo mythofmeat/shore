@@ -152,14 +152,11 @@ export async function ingestImages(
       if (added !== 0) noteCachedImages(cacheDir, added);
       return;
     }
-    const resolution = resolveImage(saved.ref);
-    if ("omitted" in resolution) {
-      omit(label, resolution.omitted);
-      if (added !== 0) noteCachedImages(cacheDir, added);
-      return;
-    }
-    const copied = findModelCopy(saved.ref.path) === undefined ? await saveModelCopy(saved.ref.path, saved.bytes, settings) : 0;
-    images.push(saved.ref);
+    const hadCopy = findModelCopy(saved.ref.path) !== undefined;
+    const copied = hadCopy ? 0 : await saveModelCopy(saved.ref.path, saved.bytes, settings);
+    const resolution = hadCopy || copied !== 0 ? undefined : resolveImage(saved.ref);
+    if (resolution !== undefined && "omitted" in resolution) omit(label, resolution.omitted);
+    else images.push(saved.ref);
     if (added + copied !== 0) noteCachedImages(cacheDir, added + copied);
   };
 

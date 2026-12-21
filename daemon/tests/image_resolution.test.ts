@@ -12,6 +12,7 @@ import type { WireMessage } from "../src/llm/types.ts";
 import * as imageCache from "../src/storage/image_cache.ts";
 import { Texts } from "../src/texts/texts.ts";
 import { sizedImage } from "./support/sized_image.ts";
+import { withTextChunk } from "./support/test_images.ts";
 import { testTmp } from "./support/tmp.ts";
 
 const GIF = "R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==";
@@ -149,7 +150,26 @@ describe("taking in pictures a client sends", () => {
     }
   });
 
-  test("a new picture too big for a model is kept and counted in the cache once, but not taken in, and is noted with its size", async () => {
+  test("a new picture too big for a model is taken in all the same, kept whole beside its smaller copy, and both are counted once", async () => {
+    const dir = await cache();
+    const counted = spyOn(imageCache, "noteCachedImages");
+    try {
+      const big = withTextChunk(await sizedImage(40, 30), MAX_IMAGE_BYTES);
+      const upload = { filename: "photo.png", data: big.toString("base64") };
+      const first = await ingestImages(new Texts(), dir, "ada", ["photo.png"], [upload]);
+      expect([first.images.map((image) => [image.name, image.sha256]), first.blocks]).toEqual([[["photo.png", sha256Hex(big)]], []]);
+      const kept = first.images[0]?.path ?? "";
+      const copyBytes = Bun.file(findModelCopy(kept)?.path ?? "").size;
+      expect([Bun.file(kept).size, copyBytes > 0, copyBytes < 1000]).toEqual([big.byteLength, true, true]);
+      expect(counted.mock.calls.map(([, bytes]) => bytes)).toEqual([big.byteLength + copyBytes]);
+      const again = await ingestImages(new Texts(), dir, "ada", ["photo.png"], [upload]);
+      expect([again.images.map((image) => image.path), again.blocks, counted.mock.calls.length]).toEqual([[kept], [], 1]);
+    } finally {
+      counted.mockRestore();
+    }
+  });
+
+  test("a new picture too big for a model that can't be made smaller is kept and counted in the cache once, but not taken in, and is noted with its size", async () => {
     const dir = await cache();
     const counted = spyOn(imageCache, "noteCachedImages");
     try {

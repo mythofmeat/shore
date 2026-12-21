@@ -1,14 +1,20 @@
 import { shoreLog } from "../log.ts";
 
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 
 import type { ImageRef, Message } from "./types";
+import { findModelCopy, MAX_IMAGE_BYTES } from "../llm/images.ts";
 import { isSentPicture, isSentVideo, shownPicturePath } from "../storage/sent_pictures.ts";
 import { pictureFileMatches } from "./picture_files.ts";
 
+function shownPath(path: string): string {
+  if (isSentPicture(path)) return shownPicturePath(path);
+  return statSync(path).size > MAX_IMAGE_BYTES ? findModelCopy(path)?.path ?? path : path;
+}
+
 export function imageDataForPath(path: string): string | undefined {
   try {
-    const shown = isSentPicture(path) ? shownPicturePath(path) : path;
+    const shown = shownPath(path);
     return isSentVideo(shown) ? undefined : readFileSync(shown).toString("base64");
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") shoreLog.debug(`shore: no image file to embed at ${path}`);

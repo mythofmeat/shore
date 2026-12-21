@@ -2,7 +2,7 @@ import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useR
 import type { SegmentSummary } from "../../protocol/operations.ts";
 import type { Message } from "../../protocol/types.ts";
 import { liveTurn, type LiveTurn, type SegmentView, type WorkspaceSnapshot } from "../workspace.ts";
-import { mediaSource } from "../media.ts";
+import { imageFilename, mediaSource } from "../media.ts";
 import { Avatar } from "../ui/avatar.tsx";
 import { Dialog, Spinner } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
@@ -22,7 +22,7 @@ const MORE_ROWS = 32;
 export function Lightbox({ image, close }: { image: { source: string; caption: string }; close: () => void }) {
   return <Dialog title={image.caption} close={close} wide>
     <FullPicture source={image.source} caption={image.caption} />
-    <div className="dialog-footer"><a className="button" href={image.source} download={image.caption}>Download</a></div>
+    <div className="dialog-footer"><a className="button" href={image.source} download={imageFilename(image.caption, image.source)}>Download</a></div>
   </Dialog>;
 }
 

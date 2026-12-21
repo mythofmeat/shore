@@ -86,5 +86,7 @@ export function imageFilename(caption: string, source: string): string {
   const printable = Array.from(caption, (character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127 ? "_" : character).join("");
   const name = printable.replace(/[\\/<>:"|?*]/g, "_").trim().slice(0, 180) || "shore-image";
   const suffix = /\.(mp4|webm|jpg|gif|webp)$/.exec(source)?.[1] ?? (source.startsWith("data:image/jpeg;") ? "jpg" : source.startsWith("data:image/gif;") ? "gif" : source.startsWith("data:image/webp;") ? "webp" : "png");
-  return /\.(?:png|jpe?g|gif|webp|mp4|webm)$/i.test(name) ? name : `${name}.${suffix}`;
+  const named = /\.(png|jpe?g|gif|webp|mp4|webm)$/i.exec(name)?.[1];
+  if (named?.toLowerCase().replace("jpeg", "jpg") === suffix) return name;
+  return `${named === undefined ? name : name.slice(0, -named.length - 1)}.${suffix}`;
 }

@@ -329,15 +329,15 @@ test("pictures and other files are attached from the button, a paste or a drop, 
   expect([shown().map(([alt]) => alt), saved.mock.calls.length], "choosing nothing leaves the draft alone").toEqual([["two.gif"], 0]);
   saved.mockRestore();
 
-  await choose([picture("huge.png", "image/png", 5 * 1024 * 1024 + 1)]);
+  await choose([picture("huge.png", "image/png", 20 * 1024 * 1024 + 1)]);
   await choose([picture("huge.wav", "audio/wav", 20 * 1024 * 1024 + 1)]);
-  await choose(Array.from({ length: 16 }, (_, index) => index === 15 ? picture("huge.png", "image/png", 5 * 1024 * 1024 + 1) : picture(`${String(index)}.png`)));
+  await choose(Array.from({ length: 16 }, (_, index) => index === 15 ? picture("huge.png", "image/png", 20 * 1024 * 1024 + 1) : picture(`${String(index)}.png`)));
   await choose([picture(`${"x".repeat(300)}.png`)]);
-  expect(view.toasts(), "too many is said before any is read").toEqual([["Images must be at most 5 MiB", "error"], ["Files must be at most 20 MiB", "error"], ["Maximum 16 attachments allowed", "error"], ["Attachment filename or media type is too long", "error"]]);
+  expect(view.toasts(), "too many is said before any is read").toEqual([["Files must be at most 20 MiB", "error"], ["Files must be at most 20 MiB", "error"], ["Maximum 16 attachments allowed", "error"], ["Attachment filename or media type is too long", "error"]]);
   expect(shown().map(([alt]) => alt)).toEqual(["two.gif"]);
-  await choose([picture("note.txt", "text/plain"), picture("talk.wav", "audio/wav", 5 * 1024 * 1024 + 1)]);
-  expect([shown().map(([alt]) => alt), fileChips()], "a file that isn't a picture is shown by its name, and may be bigger than a picture").toEqual([["two.gif"], [["note.txt", "note.txt", "16"], ["talk.wav", "talk.wav", "16"]]]);
-  await choose(Array.from({ length: 13 }, (_, index) => picture(`${String(index)}.png`)));
+  await choose([picture("note.txt", "text/plain"), picture("talk.wav", "audio/wav", 5 * 1024 * 1024 + 1), picture("photo.jpg", "image/jpeg", 5 * 1024 * 1024 + 1)]);
+  expect([shown().map(([alt]) => alt), fileChips()], "a file that isn't a picture is shown by its name, and a picture may be as big as any file").toEqual([["two.gif", "photo.jpg"], [["note.txt", "note.txt", "16"], ["talk.wav", "talk.wav", "16"]]]);
+  await choose(Array.from({ length: 12 }, (_, index) => picture(`${String(index)}.png`)));
   expect(view.host.querySelectorAll(".attachment").length, "sixteen is allowed").toBe(16);
 
   const paste = async (files: File[]) => {
@@ -376,13 +376,13 @@ test("a picture whose bytes can't be read says so, and one too big is refused by
   const reader = spyOn(FileReader.prototype, "readAsDataURL").mockImplementation(function (this: FileReader) { queueMicrotask(() => { this.onerror?.(new ProgressEvent("error") as ProgressEvent<FileReader>); }); });
   app.restores.push(() => { reader.mockRestore(); });
   const input = view.host.querySelector<HTMLInputElement>("input[type=file]");
-  for (const [name, size] of [["broken.png", 3], ["huge.png", 5 * 1024 * 1024 + 1], ["largest.png", 5 * 1024 * 1024]] as const) {
+  for (const [name, size] of [["broken.png", 3], ["huge.png", 20 * 1024 * 1024 + 1], ["largest.png", 20 * 1024 * 1024]] as const) {
     const told = view.toasts().length;
     Object.defineProperty(input, "files", { configurable: true, get: () => [picture(name, "image/png", size)] });
     await acting(() => { input?.dispatchEvent(new Event("change", { bubbles: true })); });
     await until(() => view.toasts().length > told, "the failure being said");
   }
-  expect([view.toasts(), reader.mock.calls.length]).toEqual([[["Failed to read broken.png", "error"], ["Images must be at most 5 MiB", "error"], ["Failed to read largest.png", "error"]], 2]);
+  expect([view.toasts(), reader.mock.calls.length]).toEqual([[["Failed to read broken.png", "error"], ["Files must be at most 20 MiB", "error"], ["Failed to read largest.png", "error"]], 2]);
 });
 
 test("while a reply is on its way here the box offers Stop instead of Send, which stops it once, and a finished stream doesn't count", async () => {

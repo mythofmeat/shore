@@ -6,7 +6,7 @@ import { InterruptedRequestError } from "../connection.ts";
 import { browserDraft, forgetSending, handOverSending, type DraftContent } from "../drafts.ts";
 import { randomUUID } from "../platform.ts";
 import { checkAttachments, imageUpload } from "../request_forms.ts";
-import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, MAX_PICTURE_BYTES } from "../../swp/limits.ts";
+import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS } from "../../swp/limits.ts";
 import { IconButton, whenNoDialogOpen } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { toasts } from "../ui/toast.tsx";
@@ -30,15 +30,8 @@ function isPictureUpload(upload: Pick<ImageUpload, "mime_type">): boolean {
   return IMAGE_TYPES.includes(upload.mime_type);
 }
 
-function attachmentProblem(file: Pick<File, "type" | "size">): string | undefined {
-  const picture = IMAGE_TYPES.includes(file.type);
-  const limit = picture ? MAX_PICTURE_BYTES : MAX_ATTACHMENT_BYTES;
-  return file.size > limit ? `${picture ? "Images" : "Files"} must be at most ${String(limit / 1024 / 1024)} MiB` : undefined;
-}
-
 async function readAttachment(file: File): Promise<ImageUpload> {
-  const problem = attachmentProblem(file);
-  if (problem !== undefined) throw new Error(problem);
+  if (file.size > MAX_ATTACHMENT_BYTES) throw new Error(`Files must be at most ${String(MAX_ATTACHMENT_BYTES / 1024 / 1024)} MiB`);
   const data = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => typeof reader.result === "string" ? resolve(reader.result.split(",")[1] ?? "") : reject(new Error(`Failed to read ${file.name}`));

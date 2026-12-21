@@ -2,6 +2,7 @@ import type { Locator, Page, WebSocketRoute } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { createCharacter, createProject, createThread, send, signIn, threadIn, watchPage } from "./helpers.ts";
 import { INTERRUPTED_REPLY_NOTE } from "../../src/engine/interrupted_note.ts";
+import { transparentPng, withTextChunk } from "../support/test_images.ts";
 
 test("sending clears the message box at once and regenerating replaces the reply in place", async ({ page }) => {
   const check = await watchPage(page);
@@ -188,6 +189,27 @@ test("reloading between sending and the daemon saving the message never loses it
   await expect(page.locator("article.message.user").last()).toContainText("A message the daemon never received");
   await expect(page.locator("article.message.user")).toHaveCount(2);
   await expect(page.locator(".attachment")).toHaveCount(0);
+  await check();
+});
+
+test("a picture of 15 MiB is sent, and the model and the page are both given a smaller copy, after a reload too", async ({ page }) => {
+  const check = await watchPage(page);
+  let largestFrame = 0;
+  page.on("websocket", (socket) => { socket.on("framereceived", ({ payload }) => { largestFrame = Math.max(largestFrame, payload.length); }); });
+  await signIn(page);
+  await createCharacter(page, "wren");
+  await page.locator('input[type="file"]').setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: withTextChunk(transparentPng(60, 40), 15 * 1024 * 1024) });
+  await expect(page.getByRole("button", { name: "Remove photo.png" })).toBeVisible();
+  const box = page.getByLabel("Message", { exact: true });
+  await box.fill("Please name the pictures sent");
+  await box.press("Enter");
+  const shown = page.locator("article.message.user img");
+  await expect(page.locator("article.message.assistant").last()).toContainText("Asked to name the pictures sent: image/png under 1 KiB");
+  await expect(shown).toHaveJSProperty("naturalWidth", 60);
+  await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(shown).toHaveJSProperty("naturalWidth", 60);
+  expect(largestFrame).toBeLessThan(1024 * 1024);
   await check();
 });
 

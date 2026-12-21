@@ -1,9 +1,10 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import type { ImageRef, Message } from "../src/engine/types.ts";
 import { embedImageData, embedMessagesImageData, imageDataForPath } from "../src/engine/wire_images.ts";
+import { MAX_IMAGE_BYTES, modelCopyPath } from "../src/llm/images.ts";
 import { shoreLog } from "../src/log.ts";
 import { testTmp } from "./support/tmp.ts";
 
@@ -42,6 +43,21 @@ describe("the bytes sent with a picture", () => {
     expect(message.images.map((image) => image.data)).toEqual([bytes, "kept"]);
     expect(message.alternatives?.[0]?.images?.map((image: ImageRef) => image.data)).toEqual([bytes]);
     expect(() => embedImageData(undefined)).not.toThrow();
+  });
+
+  test("are its copy for the model's when it is too big to travel, its own at exactly the limit, and its own when it has no copy", () => {
+    const photo = picture();
+    const copy = modelCopyPath(photo, "image/webp") ?? "";
+    mkdirSync(dirname(copy), { recursive: true });
+    writeFileSync(copy, "the lamp, smaller");
+    const sentBytes = () => Buffer.from(imageDataForPath(photo) ?? "", "base64").length;
+    expect(sentBytes()).toBe("the lamp".length);
+    writeFileSync(photo, Buffer.alloc(MAX_IMAGE_BYTES));
+    expect(sentBytes()).toBe(MAX_IMAGE_BYTES);
+    writeFileSync(photo, Buffer.alloc(MAX_IMAGE_BYTES + 1));
+    expect(sentBytes()).toBe("the lamp, smaller".length);
+    rmSync(copy);
+    expect(sentBytes()).toBe(MAX_IMAGE_BYTES + 1);
   });
 
   test("are not read for a file the user attached that isn't a picture, so it never travels to a client", () => {

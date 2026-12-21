@@ -17,6 +17,7 @@ import { sizedImage } from "../support/sized_image.ts";
 import { SQUARE_WEBM_16X16_ONE_SECOND, STRIP_WEBM_64X16_ONE_SECOND } from "../support/tiny_videos.ts";
 import { PROMPT_LIST_TOML } from "../support/prompt_list.ts";
 import { PasswordStore } from "../../src/web/password.ts";
+import { base64Bytes } from "../../src/util/base64.ts";
 
 answerPricingCatalogsWithNoModels();
 const root = await mkdtemp(join(tmpdir(), "shore-gui-test-"));
@@ -170,6 +171,13 @@ const provider: SidecarProvider = {
       const text = "Two loops from the send video fixture\n\n![[square.webm]]\n\n![[strip.webm]]";
       yield { type: "text", text };
       yield { type: "done", content: text, finish_reason: "end_turn", usage, timing: { total_ms: 1, time_to_first_token_ms: 1 } };
+      return;
+    }
+    if (question.includes("name the pictures sent")) {
+      const pictures = request.messages.findLast((message) => message.role === "user")?.content.flatMap((block) => block.type === "image" ? [`${block.source.media_type} under ${String(Math.ceil(base64Bytes(block.source.data) / 1024))} KiB`] : []) ?? [];
+      const text = `Asked to name the pictures sent: ${pictures.join(", ")}`;
+      yield { type: "text", text };
+      yield { type: "done", content: text, finish_reason: "end_turn", usage: { input_tokens: 4, output_tokens: 2, cache_read_tokens: 0, cache_creation_tokens: 0 }, timing: { total_ms: 1, time_to_first_token_ms: 1 } };
       return;
     }
     if (question.includes("hold regenerations") && answered.has(question)) {
