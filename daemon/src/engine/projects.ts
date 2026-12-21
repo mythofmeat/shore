@@ -309,9 +309,7 @@ function editedInstructions(record: ProjectRecord, raw: string | null | undefine
 
 export function withProjectEdit(index: ProjectsIndex, ref: string, edit: ProjectEdit, by: ProjectAuthor, now: string): { index: ProjectsIndex; project: ProjectRecord; changes: ProjectChange[] } {
   const record = requireProject(index, ref);
-  const { folder: _folder, ...others } = edit;
-  const changesMore = Object.values(others).some((value) => value !== undefined);
-  if (record.archived !== undefined && changesMore && edit.archived !== false) throw refusal("archived", "projects_archived", { project: JSON.stringify(record.name) });
+  if (record.archived !== undefined && edit.archived !== false) throw refusal("archived", "projects_archived", { project: JSON.stringify(record.name) });
   const changes: ProjectChange[] = [];
   let next: ProjectRecord = record;
   const name = editedName(record, index, edit.name);

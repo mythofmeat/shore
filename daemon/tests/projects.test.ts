@@ -220,14 +220,12 @@ describe("editing a project", () => {
     expect(withProjectEdit(kept, "garden", { name: "GARDEN" }, "user", LATER).changes).toEqual([{ at: LATER, by: "user", renamed: "GARDEN" }]);
   });
 
-  test("archives and brings back, and an archived project can only be put in a folder or brought back", () => {
+  test("archives and brings back, and an archived project can only be brought back", () => {
     const archived = withProjectEdit(kept, "garden", { archived: true }, "user", LATER);
     expect([archived.project.archived, archived.changes]).toEqual([LATER, [{ at: LATER, by: "user", archived: true }]]);
     expect(withProjectEdit(kept, "garden", { archived: false }, "user", LATER).changes).toEqual([]);
     expect(refusal(() => withProjectEdit(archived.index, "garden", { name: "New" }, "user", LATER))?.kind).toBe("archived");
     expect(refusal(() => withProjectEdit(archived.index, "garden", { archived: true }, "user", LATER))?.kind).toBe("archived");
-    expect(refusal(() => withProjectEdit(archived.index, "garden", { folder: "Plots", name: "New" }, "user", LATER))?.kind).toBe("archived");
-    expect(withProjectEdit(archived.index, "garden", { folder: "Plots" }, "user", NOW)).toMatchObject({ project: { folder: "Plots", archived: LATER }, changes: [{ at: NOW, by: "user", folder: "Plots" }] });
     const back = withProjectEdit(archived.index, "garden", { archived: false, name: "Back" }, "user", NOW);
     expect([back.project.archived, back.project.name, back.changes]).toEqual([undefined, "Back", [{ at: NOW, by: "user", renamed: "Back" }, { at: NOW, by: "user", archived: false }]]);
     expect(refusal(() => withProjectEdit(kept, "nope", {}, "user", LATER))?.kind).toBe("not_found");

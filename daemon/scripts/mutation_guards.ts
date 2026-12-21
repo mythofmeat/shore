@@ -257,6 +257,4 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/handler/router.ts:MessageHandler.startWake: 「clearTimeout(timer); → {}」",
   "src/runtime.ts:wrote: …Blocks(message.content_blocks, 「false → true」))",
   "src/browser/sidebar/order.ts:rank: …inned.includes(group.id) ? 1 : 「2 → 3」;",
-  "src/ui/data/spending.ts:dollars: const digits = Math.abs(amount) 「< → <=」 0.01 ? 4 : 2",
-  "src/ui/lib/highlighter.tsx:getHighlighter: …ScriptRegexEngine({ forgiving: 「true → false」 }),",
 ];

@@ -25,7 +25,7 @@ interface Call { name: string; args: unknown; rid: string; reply: (data: unknown
 
 async function settle(): Promise<void> { await Bun.sleep(1); }
 
-function rig(handlers: Record<string, Handler> = {}, schedule?: (callback: () => void) => void, waitedFor?: (rid: string) => boolean) {
+function rig(handlers: Record<string, Handler> = {}, schedule?: (callback: () => void) => void) {
   const listeners = new Set<(update: ConnectionUpdate) => void>();
   const calls: Call[] = [];
   let status: ConnectionStatus = "ready";
@@ -67,7 +67,7 @@ function rig(handlers: Record<string, Handler> = {}, schedule?: (callback: () =>
     },
   };
   const listRequests = async (): Promise<WebRequestList> => { lists += 1; return { requests: await daemonList(), max_records: 32, max_result_bytes: 65_536 }; };
-  const workspace = new Workspace(connection as unknown as BrowserConnection, listRequests, schedule, waitedFor);
+  const workspace = new Workspace(connection as unknown as BrowserConnection, listRequests, schedule);
   let notified = 0;
   workspace.subscribe(() => { notified += 1; });
   return {
@@ -1050,20 +1050,6 @@ describe("other frames", () => {
     link.frame({ type: "request_finished", rid: compacting, outcome: "completed" });
     expect(link.state().spendingRequestsFinished).toBe(counted + 1);
     expect(link.state().activity.filter((item) => item.type === "request_finished")).toHaveLength(8);
-  });
-
-  test("an error about a request someone waits for is left to them, and any other is shown", () => {
-    const link = rig({}, undefined, (rid) => rid === "waited for");
-    link.frame({ type: "error", rid: "waited for", message: "theirs" });
-    expect(link.state().error).toBe("");
-    expect(link.state().activity.at(-1)?.type).toBe("error");
-    link.frame({ type: "error", rid: "let go of", message: "for everyone" });
-    expect(link.state().error).toBe("for everyone");
-    link.frame({ type: "error", message: "about nothing in particular" });
-    expect(link.state().error).toBe("about nothing in particular");
-    const plain = rig();
-    plain.frame({ type: "error", rid: "waited for", message: "shown without anyone to leave it to" });
-    expect(plain.state().error).toBe("shown without anyone to leave it to");
   });
 
   test("everything else the daemon says is kept as recent activity, the newest hundred, large ones previewed", async () => {

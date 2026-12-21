@@ -353,7 +353,7 @@ describe("reading the history", () => {
     expect(await refused(() => log(engine, { segment: 3 }))).toBe("not_found: segment 3 not found for ada thread t_side");
   });
 
-  test("the pictures of current messages and of archived ones come with their bytes", async () => {
+  test("the pictures of current messages come with their bytes, and archived ones without", async () => {
     const { engine, data } = await conversation([]);
     const picture = join(data, "lamp.png");
     await writeFile(picture, "lamp bytes");
@@ -366,7 +366,7 @@ describe("reading the history", () => {
     expect(log(engine, {}).messages[0]?.images[0]?.data).toBe(Buffer.from("lamp bytes").toString("base64"));
     const archived = log(engine, { segment: 0 }).messages[0]?.images[0];
     expect(archived?.path).toBe(picture);
-    expect(archived?.data).toBe(Buffer.from("lamp bytes").toString("base64"));
+    expect(archived?.data).toBeUndefined();
     expect(engine.messages()[0]?.images[0]?.data).toBeUndefined();
   });
 });

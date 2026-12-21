@@ -22,7 +22,6 @@ describe("the appearance page", () => {
       ["Text size", undefined],
       ["Thread display", undefined],
       ["Notifications", undefined],
-      ["Version", undefined],
     ]);
     const themes = [...view.host.querySelectorAll("[aria-label=Theme] [role=radio]")];
     expect(themes.map((item) => [item.textContent?.startsWith(item.querySelector(".theme-name")?.textContent ?? "x"), item.getAttribute("aria-checked"), item.className, item.querySelector(".theme-swatch")?.getAttribute("data-theme")])).toEqual([
@@ -56,7 +55,7 @@ describe("the appearance page", () => {
     app.restores.push(() => { Object.defineProperty(state.display, "storage", { configurable: true, value: original }); state.display.reset(); state.kept.setItem(state.STREAM_KEY, "true"); });
     const view = await mount(<AppearancePage state={state.workspace.getSnapshot()} />);
     const labels = [...view.host.querySelectorAll("[role=switch]")].map((item) => item.getAttribute("aria-label"));
-    expect(labels).toEqual(["Stream replies", "Timestamps", "Reasoning", "Tool calls and results", "Inline images", "Message metadata", "Model notes", "Notify when unfocused", "Push to this browser", "Use v4"]);
+    expect(labels).toEqual(["Stream replies", "Timestamps", "Reasoning", "Tool calls and results", "Inline images", "Message metadata", "Model notes", "Notify when unfocused", "Push to this browser"]);
     expect([checked(view.host, "Stream replies"), checked(view.host, "Message metadata"), checked(view.host, "Timestamps")]).toEqual(["true", "false", "true"]);
     const push = view.host.querySelector<HTMLButtonElement>("[aria-label='Push to this browser']");
     expect([push?.disabled, checked(view.host, "Push to this browser")], "a page with no push support can't turn it on").toEqual([true, "false"]);
@@ -72,33 +71,6 @@ describe("the appearance page", () => {
     expect(view.host.querySelector("[role=alert]")?.textContent).toBe("Display preferences are not saved. Keep this tab open and retry saving.");
     await view.unmount();
     localStorage.clear();
-  });
-
-  test("turns v4 on at its own appearance page and remembers the choice in this browser", async () => {
-    const { AppearancePage } = await import("../../src/browser/settings/Appearance.tsx");
-    const assign = spyOn(location, "assign").mockImplementation(() => {});
-    app.restores.push(() => { assign.mockRestore(); });
-    const view = await mount(<AppearancePage state={app.state().workspace.getSnapshot()} />);
-    expect(checked(view.host, "Use v4")).toBe("false");
-    await click(view.host.querySelector("[aria-label='Use v4']"));
-    expect([assign.mock.calls, localStorage.getItem("shore.interface")]).toEqual([[["/v4/settings/appearance"]], "v4"]);
-    await view.unmount();
-    localStorage.clear();
-  });
-
-  test("says whether v4 is turned on for this app or this browser", async () => {
-    const { AppearancePage } = await import("../../src/browser/settings/Appearance.tsx");
-    const description = async () => {
-      const view = await mount(<AppearancePage state={app.state().workspace.getSnapshot()} />);
-      const text = view.host.querySelector(".setting-row:has([aria-label='Use v4']) .setting-description")?.textContent;
-      await view.unmount();
-      return text;
-    };
-    const rest = "to the new interface. Both show the same threads. To come back, turn it off in the same place.";
-    expect(await description()).toBe(`Switch this browser ${rest}`);
-    app.restores.push(() => { Reflect.deleteProperty(globalThis, "__shoreDesktop"); });
-    Object.assign(globalThis, { __shoreDesktop: true });
-    expect(await description()).toBe(`Switch this app ${rest}`);
   });
 
   test("turns notifications on and off, explaining what the browser allows", async () => {

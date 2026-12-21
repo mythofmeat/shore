@@ -12,8 +12,6 @@ async function closedPort(): Promise<number> {
   return port;
 }
 
-const version = (page: Page): string => new URL(page.url()).pathname.startsWith("/v4") ? "v4" : "v3";
-
 async function createCharacter(page: Page, name: string): Promise<void> {
   await page.locator(".sidebar-character").click();
   await page.getByRole("menuitem", { name: "New character…" }).click();
@@ -21,13 +19,6 @@ async function createCharacter(page: Page, name: string): Promise<void> {
   await dialog.getByLabel("Name").fill(name);
   await dialog.getByRole("button", { name: "Create", exact: true }).click();
   await expect(dialog).toBeHidden();
-}
-
-async function turnOnV4(page: Page): Promise<void> {
-  await page.evaluate(() => { location.hash = "#settings/appearance"; });
-  await page.getByRole("switch", { name: "Use v4" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Appearance" })).toBeVisible();
-  expect(version(page)).toBe("v4");
 }
 
 test("first run asks for the daemon's address, then stays signed in", async ({ daemon, launch }) => {
@@ -106,62 +97,6 @@ test("right-clicking a thread opens the page's own menu, with no native menu on 
 
   await page.locator("article.message.assistant .message-body").last().click({ button: "right" });
   await expect.poll(nativeMenus).toBe(1);
-});
-
-test("v4 is turned on and off in the app, which opens the version it was left on", async ({ daemon, launch }) => {
-  const first = await launch({ address: daemon.origin });
-  await signIn(first.page);
-  await createCharacter(first.page, "Wren");
-  await turnOnV4(first.page);
-  await first.app.close();
-
-  const second = await launch({ address: daemon.origin });
-  await second.page.getByRole("link", { name: "Settings", exact: true }).click();
-  expect(version(second.page)).toBe("v4");
-  await second.page.getByRole("link", { name: "Appearance", exact: true }).click();
-  const on = second.page.getByRole("switch", { name: "Use v4" });
-  await expect(on).toBeChecked();
-  await on.click();
-  await expect(second.page.getByText("Connected", { exact: true })).toBeVisible();
-  expect(version(second.page)).toBe("v3");
-  await second.app.close();
-
-  const third = await launch({ address: daemon.origin });
-  await expect(third.page.getByText("Connected", { exact: true })).toBeVisible();
-  expect(version(third.page)).toBe("v3");
-});
-
-test("in v4 the app's title, Quote and a thread's own menu work as in v3", async ({ daemon, launch }) => {
-  const { app, page } = await launch({ address: daemon.origin });
-  await signIn(page);
-  await createCharacter(page, "Lark");
-  await turnOnV4(page);
-  await page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Back" }).click();
-  const box = page.getByRole("textbox", { name: "Message Lark" });
-  await box.fill("quote me please");
-  await box.press("Enter");
-  const reply = page.getByRole("article", { name: "Lark", exact: true }).locator("p").last();
-  await expect(reply).toContainText("quote me please");
-  await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.getTitle())).toBe("main · Lark");
-  await app.evaluate(({ Menu }) => {
-    const seen: (string | undefined)[][] = [];
-    Object.assign(globalThis, { seen });
-    Menu.prototype.popup = function (this: Electron.Menu) {
-      seen.push(this.items.map((item) => item.label || item.role));
-      this.items.find((item) => item.label === "Quote")?.click();
-    };
-  });
-  const nativeMenus = () => app.evaluate(() => (globalThis as { seen?: string[][] }).seen);
-  await page.getByRole("link", { name: "main", exact: true }).click({ button: "right" });
-  await expect(page.getByRole("menuitem", { name: "Rename…" })).toBeVisible();
-  expect(await nativeMenus()).toEqual([]);
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("menu")).toHaveCount(0);
-  await reply.click({ clickCount: 3 });
-  await reply.click({ button: "right" });
-  await expect.poll(nativeMenus).toEqual([["Copy", "Quote"]]);
-  await expect(box).toHaveValue(/^> Answer \d+: quote me please\n\n$/);
-  await expect(box).toBeFocused();
 });
 
 test("plain HTTP to another host still gets a secure context and notifications", async ({ daemon, launch }) => {

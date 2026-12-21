@@ -14,7 +14,6 @@ import { commandRefusal, CONNECTION_ONLY_OPERATIONS, eventResponse, operationExi
 import { checked, DAEMON_VERSION, pageOrigin, readSmallJson, securityHeaders, webBinding, WebBodyTooLarge, WEB_LIMITS } from "./policy.ts";
 import { socketState, WebSocketPeers, type WebSocketState } from "./socket.ts";
 import { browserAssets } from "./assets.generated.ts";
-import { pageAsset } from "./pages.ts";
 import { usablePushTarget, WebPusher } from "./push.ts";
 import { chosenCoding, CONTENT_CODINGS } from "./encoding.ts";
 
@@ -221,7 +220,7 @@ export function startWebServer(options: WebServerOptions): RunningWebServer {
       if (!active) return problem(503, "unavailable", "The daemon is not ready");
       if (url.pathname === "/api/health" && (request.method === "GET" || request.method === "HEAD")) return new Response(null, { status: 204, headers: securityHeaders() });
       if (request.method === "GET" || request.method === "HEAD") {
-        const asset = servedAssets.get(pageAsset(url.pathname));
+        const asset = servedAssets.get(url.pathname === "/workspace" || url.pathname.startsWith("/workspace/") ? "/" : url.pathname);
         if (asset !== undefined) {
           const headers = securityHeaders(); headers.set("content-type", asset.type);
           if (url.pathname.startsWith("/assets/")) headers.set("cache-control", "public, max-age=31536000, immutable");

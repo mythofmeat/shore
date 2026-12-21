@@ -1,4 +1,4 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 
 import { blockStorage, useDom } from "./dom.ts";
 
@@ -14,7 +14,6 @@ afterEach(() => {
   localStorage.clear();
   document.documentElement.removeAttribute("data-theme");
   document.documentElement.removeAttribute("data-font-size");
-  document.documentElement.removeAttribute("data-message-font");
 });
 
 test("the page starts in the stored theme and text size", async () => {
@@ -32,35 +31,4 @@ test("the page starts in the defaults when storage is blocked", async () => {
   restores.push(blockStorage());
   await boot("blocked");
   expect([document.documentElement.dataset["theme"], document.documentElement.dataset["fontSize"]]).toEqual([DEFAULT_THEME, DEFAULT_FONT_SIZE]);
-});
-
-test("the page starts in the stored message font", async () => {
-  await boot("serif");
-  expect(document.documentElement.dataset["messageFont"]).toBeUndefined();
-  localStorage.setItem("shore.message-font", "sans");
-  await boot("sans");
-  expect(document.documentElement.dataset["messageFont"]).toBe("sans");
-});
-
-test("the page moves on to v4 before it draws, once v4 was chosen", async () => {
-  const replace = spyOn(location, "replace").mockImplementation(() => {});
-  restores.push(() => { replace.mockRestore(); });
-  await boot("in-v3");
-  expect(replace.mock.calls).toEqual([]);
-  localStorage.setItem("shore.interface", "v4");
-  await boot("to-v4");
-  expect(replace.mock.calls).toEqual([["/v4/"]]);
-});
-
-test("an address that asks for v3 turns v4 off", async () => {
-  const replace = spyOn(location, "replace").mockImplementation(() => {});
-  const place = location.href;
-  restores.push(() => { replace.mockRestore(); }, () => { history.replaceState(null, "", place); });
-  localStorage.setItem("shore.interface", "v4");
-  history.replaceState(null, "", "/?other");
-  await boot("another-question");
-  expect([replace.mock.calls.length, localStorage.getItem("shore.interface")]).toEqual([1, "v4"]);
-  history.replaceState(null, "", "/?v3");
-  await boot("asks-for-v3");
-  expect([replace.mock.calls.length, localStorage.getItem("shore.interface")]).toEqual([1, "v3"]);
 });

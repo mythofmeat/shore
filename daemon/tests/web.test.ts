@@ -287,7 +287,6 @@ describe("browser authentication boundary", () => {
   test("query parameters do not block navigation or replace token authentication", async () => {
     const f = await fixture(); f.web.activate();
     expect((await fetch(`${f.web.origin}/workspace?view=chat`)).status).toBe(200);
-    expect((await fetch(`${f.web.origin}/workspaces`)).status).toBe(403);
     expect((await f.api(`/api/session?token=${TOKEN}`)).status).toBe(401);
     expect((await f.api(`/api/login?token=${TOKEN}`)).status).toBe(400);
     const { cookie } = await f.login();
@@ -757,19 +756,6 @@ describe("what the page itself is served", () => {
     expect([asset.status, asset.headers.get("content-type"), asset.headers.get("cache-control"), (await asset.text()).length > 0]).toEqual([200, "text/javascript; charset=utf-8", "public, max-age=31536000, immutable", true]);
     const headed = await fetch(`${f.web.origin}/`, { method: "HEAD" });
     expect([headed.status, headed.headers.get("content-type"), await headed.text()]).toEqual([200, "text/html; charset=utf-8", ""]);
-  });
-
-  test("v4 has its own page, served at every address under /v4", async () => {
-    const f = await fixture(); f.web.activate();
-    const page = async (path: string) => {
-      const response = await fetch(`${f.web.origin}${path}`);
-      return [response.status, response.headers.get("cache-control"), await response.text()];
-    };
-    const v4 = await page("/v4");
-    expect(v4.slice(0, 2)).toEqual([200, "no-store"]);
-    expect([await page("/v4/"), await page("/v4/c/ada/t/story")]).toEqual([v4, v4]);
-    expect((await page("/workspace"))[2]).not.toBe(v4[2]);
-    expect((await page("/v42"))[0]).toBe(403);
   });
 
   test("an asset goes compressed to a browser that accepts brotli or gzip and as it is to one that doesn't, a font always goes as it is, and caches are told the answer depends on Accept-Encoding", async () => {
