@@ -2,7 +2,7 @@ import { isValidThreadId, readThreadsIndex } from "../engine/threads.ts";
 import { conversationOf, readConversation } from "../storage/conversations.ts";
 import { join } from "node:path";
 
-import { MAIN_THREAD, archiveKey } from "../config/dirs.ts";
+import { MAIN_THREAD, archiveKey, threadOfArchiveKey } from "../config/dirs.ts";
 
 import { HISTORY_DB_FILE, HistoryStore, type ArchivedCopy } from "../engine/history_store.ts";
 import { presentSegment } from "../engine/segments.ts";
@@ -169,7 +169,7 @@ async function findMessages(dataDir: string, character: string, value: unknown):
   }
   const copies = new Map<string, MessageCopy[]>(ids.map((id) => [id, []]));
   for (const copy of archived) {
-    const thread = copy.archiveKey === character ? MAIN_THREAD : copy.archiveKey.slice(character.length + 1);
+    const thread = threadOfArchiveKey(character, copy.archiveKey);
     copies.get(copy.msg_id)?.push({ thread, segment: copy.segment, excluded: copy.excluded });
   }
   const index = await readThreadsIndex(dataDir, character);

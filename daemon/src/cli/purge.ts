@@ -15,6 +15,7 @@ const REMOVED: readonly (readonly [keyof Omit<PurgeRemoved, "messages">, string,
   ["captures", "captured call", "captured calls"],
   ["pictures", "sent picture", "sent pictures"],
   ["commits", "commit", "commits"],
+  ["outputs", "tool output", "tool outputs"],
 ];
 
 const MATCHED: Readonly<Record<PurgeReader["matched"], string>> = { id: "references a purged message ID", time: "queried purged time range", text: "quotes purged text" };

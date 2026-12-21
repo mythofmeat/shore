@@ -74,25 +74,43 @@ function matchOf(texts: readonly string[], spans: readonly PurgedSpan[], needles
   return undefined;
 }
 
-export function findReaders(threads: readonly ThreadMessages[], spans: readonly PurgedSpan[], zone: string): Reader[] {
+interface Read {
+  call: string;
+  message: Message;
+  tool: string;
+  matched: ReaderMatch;
+}
+
+function readsIn(messages: readonly Message[], spans: readonly PurgedSpan[], needles: readonly string[], zone: string): Read[] {
   const since = Math.min(...spans.map((span) => span.from));
   const gone = new Set(spans.flatMap((span) => span.messages.map((message) => message.msg_id)));
+  const uses = new Map<string, { message: Message; tool: string; texts: string[] }>();
+  for (const message of messages) {
+    if (gone.has(message.msg_id) || !(Date.parse(message.timestamp) >= since)) continue;
+    for (const block of message.content_blocks) {
+      if (block.type === "tool_use") uses.set(block.id, { message, tool: block.name, texts: [JSON.stringify(block.input)] });
+      if (block.type === "tool_result") uses.get(block.tool_use_id)?.texts.push(...blockText(block));
+    }
+  }
+  return [...uses].flatMap(([call, { message, tool, texts }]) => {
+    const matched = matchOf(texts, spans, needles, zone);
+    return matched === undefined ? [] : [{ call, message, tool, matched }];
+  });
+}
+
+export function findReaders(threads: readonly ThreadMessages[], spans: readonly PurgedSpan[], zone: string): Reader[] {
   const needles = textNeedles(spans.flatMap((span) => span.messages));
   const readers: Reader[] = [];
   for (const { thread, messages } of threads) {
-    const uses = new Map<string, { message: Message; tool: string; texts: string[] }>();
-    for (const message of messages) {
-      if (gone.has(message.msg_id) || !(Date.parse(message.timestamp) >= since)) continue;
-      for (const block of message.content_blocks) {
-        if (block.type === "tool_use") uses.set(block.id, { message, tool: block.name, texts: [JSON.stringify(block.input)] });
-        if (block.type === "tool_result") uses.get(block.tool_use_id)?.texts.push(...blockText(block));
-      }
-    }
-    for (const { message, tool, texts } of uses.values()) {
-      const matched = matchOf(texts, spans, needles, zone);
-      if (matched !== undefined) readers.push({ thread, msg_id: message.msg_id, at: message.timestamp, tool, matched });
+    for (const read of readsIn(messages, spans, needles, zone)) {
+      readers.push({ thread, msg_id: read.message.msg_id, at: read.message.timestamp, tool: read.tool, matched: read.matched });
       if (readers.length >= MAX_READERS) return readers;
     }
   }
   return readers;
+}
+
+export function readingCalls(spans: readonly PurgedSpan[], zone: string): (messages: readonly Message[]) => Set<string> {
+  const needles = textNeedles(spans.flatMap((span) => span.messages));
+  return (messages) => new Set(readsIn(messages, spans, needles, zone).map((read) => read.call));
 }

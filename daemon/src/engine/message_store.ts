@@ -476,6 +476,20 @@ export class MessageStore {
     return removed;
   }
 
+  async replace(replacements: readonly Message[]): Promise<void> {
+    const by = new Map(replacements.map((message) => [message.msg_id, message]));
+    this.#mutate((messages) => {
+      let replaced = false;
+      for (const [index, message] of messages.entries()) {
+        const next = by.get(message.msg_id);
+        if (next === undefined) continue;
+        messages[index] = { ...structuredClone(next), version: newMessageVersion() };
+        replaced = true;
+      }
+      return replaced ? changed(undefined) : unchanged(undefined);
+    });
+  }
+
   async deleteAll(msgIds: readonly string[]): Promise<void> {
     const doomed = new Set(msgIds);
     this.#mutate((messages) => {

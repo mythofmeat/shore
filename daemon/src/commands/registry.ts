@@ -30,7 +30,7 @@ import { archiveWithSignal, threadContext, threadListingContext } from "./thread
 import { contextUse, refreshThreadPrompt, threadPrompt, type ThreadPromptContext } from "./thread_prompt.ts";
 import { alt, deleteMessages, edit, get, historyPage, injectSystem, listAlternatives, log, recentMessages } from "./conversation.ts";
 import { purge, type PurgeContext } from "./purge.ts";
-import { refreshHistoryIndex, scrubHistoryIndex, withHistoryIndexLock } from "../memory/history_index.ts";
+import { forgetLiveRows, refreshHistoryIndex, scrubHistoryIndex, withHistoryIndexLock } from "../memory/history_index.ts";
 import { claudeConfigDirs } from "../ledger/plan_limits.ts";
 import { sharedAgyConnection } from "../llm/providers/agy_connection.ts";
 import { hostZone } from "../ledger/zoned.ts";
@@ -93,8 +93,9 @@ function purgeContext(context: CommandOperationContext): PurgeContext {
     captures: context.deps.callStore,
     claudeConfigDirs,
     agy: { get path() { return sharedAgyConnection().paths.sessions; }, end: (id) => { sharedAgyConnection().end(id); } },
-    ...(progress === undefined ? {} : { refreshIndex: async () => {
+    ...(progress === undefined ? {} : { refreshIndex: async (rewritten) => {
       await withHistoryIndexLock(progress.indexPath, async () => {
+        forgetLiveRows(progress.indexPath, rewritten);
         await refreshHistoryIndex({ character, dbPath: progress.dbPath, mainConversationDir: progress.conversationDir }, progress.indexPath);
         scrubHistoryIndex(progress.indexPath);
       });

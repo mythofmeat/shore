@@ -351,7 +351,7 @@ export const MSG: CommandSpec = {
     },
     {
       name: "purge", about: "Permanently purge messages and all associated artifacts", readsThread: true,
-      more: "Removes replies with their tool calls, user messages and wake notes with their replies, cross-posted messages, unpushed commits, associated model sessions, Claude Code session files, captured calls from that point onward, unreferenced images, and chat log index entries. Reclaims freed space and reports subsequent turns or handovers that may still reference purged content.",
+      more: "Removes replies with their tool calls, user messages and wake notes with their replies, their copies in other threads, cross-posted messages, unpushed commits, associated model sessions, Claude Code session files, captured calls from that point onward, unreferenced images, and chat log index entries, and empties later tool outputs that showed purged content. Reclaims freed space and reports subsequent turns or handovers that may still reference purged content.",
       examples: ["shore msg purge -1", "shore msg purge m_3f9a2c"],
       args: [refArg("MSG_REFS", `Target messages (${MESSAGE_REFS})`, { many: true })],
       options: [...PURGE_OPTIONS, JSON_OPTION],

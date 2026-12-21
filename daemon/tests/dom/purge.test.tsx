@@ -36,7 +36,7 @@ const title = () => dialog()?.querySelector("h2")?.textContent;
 const texts = () => [...dialog()?.querySelectorAll("p.form-text") ?? []].map((each) => each.textContent);
 const submit = () => document.body.querySelector<HTMLButtonElement>("dialog button[type=submit]");
 
-const NOTHING_ELSE: Purged["removed"] = { messages: 1, sessions: 0, transcript_entries: 0, claude_code_files: 0, captures: 0, pictures: 0, commits: 0 };
+const NOTHING_ELSE: Purged["removed"] = { messages: 1, sessions: 0, transcript_entries: 0, claude_code_files: 0, captures: 0, pictures: 0, commits: 0, outputs: 0 };
 
 test("each kind of purge asks first in its own words, can be called off, and says what to purge", async () => {
   const held = hold();
@@ -108,7 +108,7 @@ test("what was purged is listed with what was left and the later turns that read
       { thread: "old", deleted: ["o1"], segment: 0 },
       { thread: "side", deleted: [], segment: null },
     ],
-    removed: { messages: 4, sessions: 2, transcript_entries: 0, claude_code_files: 3, captures: 1, pictures: 2, commits: 1 },
+    removed: { messages: 4, sessions: 2, transcript_entries: 0, claude_code_files: 3, captures: 1, pictures: 2, commits: 1, outputs: 2 },
     pushed: [pushed],
     moved: [{ repo: "/home/ada/notes", ref: "refs/heads/dev", from: "c".repeat(40), to: "d".repeat(40) }],
     readers: [
@@ -123,7 +123,7 @@ test("what was purged is listed with what was left and the later turns that read
   const items = (root: Element | null | undefined) => [...root?.querySelectorAll("li") ?? []].map((each) => each.textContent);
   expect([title(), items(dialog()?.querySelector(".purge-result > ul")), texts()[0]]).toEqual([
     "Purged", ["2 messages from “story”", "1 message from segment 0 of “old”", "1 message posted in other threads"],
-    "Also removed 2 model sessions, 3 Claude Code files, 1 captured call, 2 sent pictures, 1 commit.",
+    "Also removed 2 model sessions, 3 Claude Code files, 1 captured call, 2 sent pictures, 1 commit, 2 tool outputs.",
   ]);
   expect([section("Pushed commits")?.querySelector("h3")?.textContent, items(section("Pushed commits")), section("Pushed commits")?.querySelector("code")?.textContent]).toEqual([
     "Pushed commits (left in place)", [`/home/ada/notes · origin/main · aaaaaaaaaaaa..bbbbbbbbbbbb${String(pushUndo(pushed))}`], pushUndo(pushed),

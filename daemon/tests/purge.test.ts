@@ -53,6 +53,9 @@ function fake(id: string, messages: Message[], dir: string): Fake {
       removed.push([...ids]);
       shown = shown.filter((message) => !ids.includes(message.msg_id));
     },
+    replaceMessages: async (replacements: readonly Message[]) => {
+      shown = shown.map((message) => replacements.find((each) => each.msg_id === message.msg_id) ?? message);
+    },
   } as unknown as ConversationEngine;
   return { engine, removed };
 }
@@ -151,7 +154,7 @@ test("a reply goes with its sessions, their stored transcripts and Claude Code's
   expect([closes, garden.removed]).toEqual([1, [["g2"]]]);
   expect(result).toStrictEqual({
     threads: [{ thread: "main", deleted: ["r2", "r2t", "r2b"], segment: null }],
-    removed: { messages: 4, sessions: 2, transcript_entries: 4, claude_code_files: 6, captures: 6, pictures: 0, commits: 0 },
+    removed: { messages: 4, sessions: 2, transcript_entries: 4, claude_code_files: 6, captures: 6, pictures: 0, commits: 0, outputs: 0 },
     pushed: [], moved: [], readers: [], handovers: [],
   });
   expect(main.engine.messages().map((message) => message.msg_id)).toEqual(["u1", "r1", "u2", "u3"]);
@@ -332,7 +335,7 @@ test("a commit already pushed or changed since is left and listed, newest first,
   const told = warned.mock.calls.map((call) => String(call[0]));
   warned.mockRestore();
   expect([result.pushed, result.moved, result.removed.commits]).toEqual([[commit("refs/remotes/origin/dev", 3), commit("refs/remotes/origin/main", 1)], [commit("refs/heads/main", 5)], 0]);
-  expect(told.filter((line) => line.includes('"broken"'))).toEqual(['shore: purge skipped thread "broken" (failed to open): Error: no thread broken', 'shore: purge skipped thread "broken" (failed to open): Error: no thread broken']);
+  expect(told.filter((line) => line.includes('"broken"'))).toEqual(['shore: purge skipped thread "broken" (failed to open): Error: no thread broken']);
 });
 
 test("a thread that fails to delete fails the purge, and shore.db failing to compact afterwards only warns", async () => {

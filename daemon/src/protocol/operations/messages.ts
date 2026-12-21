@@ -117,6 +117,7 @@ export const PurgeRemoved = Type.Object({
   captures: Usize(),
   pictures: Usize(),
   commits: Usize(),
+  outputs: Usize(),
 });
 export type PurgeRemoved = Static<typeof PurgeRemoved>;
 

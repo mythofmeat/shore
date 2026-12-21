@@ -566,6 +566,19 @@ export class HistoryStore {
     })();
   }
 
+  replaceSegmentMessages(character: string, idx: number, replacements: readonly Message[]): number {
+    return this.#db.transaction(() => {
+      const by = new Map(replacements.map((message) => [message.msg_id, message]));
+      const messages = this.readSegment(character, idx);
+      const replaced = messages.filter((message) => by.has(message.msg_id)).length;
+      if (replaced === 0) return 0;
+      const { idx: _idx, turn_count: _turns, first_message_at: _first, last_message_at: _last, ...entry } = required(this.entry(character, idx));
+      this.#replaceSegment(character, idx, entry, messages.map((message) => by.get(message.msg_id) ?? message), true);
+      this.#collectGarbage();
+      return replaced;
+    })();
+  }
+
   imagesNamed(character: string, name: string): boolean {
     return this.#db.query(`SELECT 1 FROM history_messages WHERE ${CHARACTER_ARCHIVES_SQL} AND instr(images, ?2) > 0
       UNION ALL SELECT 1 FROM history_alternatives a JOIN history_messages m ON m.id = a.message_id WHERE ${CHARACTER_ARCHIVES_SQL.replaceAll("character", "m.character")} AND instr(a.images, ?2) > 0

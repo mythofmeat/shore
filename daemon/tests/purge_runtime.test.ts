@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 
 import { changeReminders, withNewReminder } from "../src/engine/reminders.ts";
 import { isWakeOpener } from "../src/engine/threads.ts";
+import type { Message } from "../src/engine/types.ts";
 import { historyIndexPath } from "../src/memory/history_index.ts";
 import type { Purged } from "../src/protocol/operations.ts";
 import type { ServerMessage } from "../src/protocol/server.ts";
@@ -18,7 +19,7 @@ import { workspaceTurnsFor } from "../src/tools/workspace_turns.ts";
 import { unpack, withStorage } from "../src/storage/store.ts";
 import { required } from "../src/util/required.ts";
 import { restoreTestEnv } from "./support/env.ts";
-import { MINUTE, T0, at, withCharacter } from "./support/character_world.ts";
+import { MINUTE, T0, at, compactByHand, keepNothing, withCharacter } from "./support/character_world.ts";
 
 afterAll(restoreTestEnv);
 afterEach(() => setSystemTime());
@@ -143,4 +144,49 @@ test("purging a reply takes the commit it made, the files it wrote with their ke
     expect(rolled.threads.map((each) => [each.thread, each.deleted.length])).toEqual([["main", 2]]);
     expect((await thread("main")).map((message) => message.content)).toEqual(["hello", "reply to: hello", "write the cat down"]);
   });
+});
+
+function chatLogRows(data: string, text: string): string[] {
+  const db = new Database(historyIndexPath(join(dirname(data), "cache"), "ada"), { readonly: true });
+  try {
+    return (db.query("SELECT thread, kind, conversation FROM entries WHERE instr(coalesce(text, '') || coalesce(input, '') || coalesce(result, ''), ?1) > 0 ORDER BY id").all(text) as { thread: string; kind: string; conversation: number | null }[])
+      .map((row) => `${row.thread} ${row.kind}${row.conversation === null ? "" : ` in segment ${String(row.conversation)}`}`);
+  } finally {
+    db.close();
+  }
+}
+
+function toolResults(messages: readonly Message[]): unknown[] {
+  return messages.flatMap((message) => message.content_blocks.flatMap((block) => block.type === "tool_result" ? [block.content] : []));
+}
+
+test("purging a message takes its copies in other threads and their segments, and empties what later lookups showed of it, so nothing the character can read still has it", async () => {
+  await withCharacter(async ({ runtime, script, data, say, thread, command }) => {
+    const secret = "the lighthouse keeper hides the spare key under the third step";
+    const lookup = { name: "bash", input: { command: `python3 -c "import os, sqlite3; print(sqlite3.connect(os.environ['SHORE_CHAT_LOGS']).execute(\\"SELECT text FROM messages WHERE text LIKE '%lighthouse%'\\").fetchall())"` } };
+    await say(secret);
+    await command("fork_thread", { name: "copy", from: "main" });
+    await compactByHand(runtime, "copy");
+    for (const name of ["other", "later"]) {
+      await command("create_thread", { name });
+      script.replyTool = lookup;
+      await say("where is the key?", name);
+    }
+    script.replyTool = undefined;
+    await compactByHand(runtime, "other");
+    await runtime.historyIndex.reconcileAll();
+    expect(chatLogRows(data, "spare key")).toEqual([
+      "main message", "main message", "copy message in segment 0", "copy message in segment 0", "other tool_call in segment 0", "later tool_call",
+    ]);
+
+    const said = required((await thread("main")).find((message) => message.content === secret));
+    const result = purged(await command("purge", { refs: said.msg_id }));
+    expect(result.threads.map((each) => [each.thread, each.deleted.length, each.segment])).toEqual([["main", 2, null], ["copy", 2, 0]]);
+    expect(result.removed.outputs).toBe(2);
+    expect([...await thread("main"), ...await thread("copy")]).toEqual([]);
+    expect(toolResults(await thread("later"))).toEqual(["[output removed]"]);
+    expect(chatLogRows(data, "spare key")).toEqual([]);
+    const index = historyIndexPath(join(dirname(data), "cache"), "ada");
+    expect([index, `${index}-wal`].filter(existsSync).filter((file) => readFileSync(file).includes("spare key"))).toEqual([]);
+  }, keepNothing);
 });

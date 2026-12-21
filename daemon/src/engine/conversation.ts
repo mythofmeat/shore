@@ -316,6 +316,14 @@ export class ConversationEngine {
     });
   }
 
+  async replaceMessages(replacements: readonly Message[]): Promise<void> {
+    return await withConversation(this.#conversationDir, "rewrite", async () => {
+      await this.#messages.replace(replacements);
+      this.#advanceRevision();
+      this.broadcastHistory();
+    });
+  }
+
   async replaceAfterLastUserTurn(newMessages: Message[]): Promise<number> {
     return await withConversation(this.#conversationDir, "rewrite", async () => {
       const messages = this.#messages.messages();

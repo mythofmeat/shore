@@ -125,6 +125,7 @@ import t__tools__results__rejected from "../../prompts/tools/results/rejected.md
 import t__tools__results__background from "../../prompts/tools/results/background.md" with { type: "text" };
 import t__tools__results__unreadable from "../../prompts/tools/results/unreadable.md" with { type: "text" };
 import t__tools__results__not_offered from "../../prompts/tools/results/not_offered.md" with { type: "text" };
+import t__tools__results__purged from "../../prompts/tools/results/purged.md" with { type: "text" };
 import t__tools__results__media_unsaved from "../../prompts/tools/results/media_unsaved.md" with { type: "text" };
 import t__tools__results__media_attached from "../../prompts/tools/results/media_attached.md" with { type: "text" };
 import t__tools__results__media_failed from "../../prompts/tools/results/media_failed.md" with { type: "text" };
@@ -536,6 +537,7 @@ export const TOOL_RESULT_TEXTS: readonly TextSpec[] = [
   must("bash_background", t__tools__results__background, "Refusal message when run_in_background is requested on claude_agent's Bash tool.", {}),
   must("read_unreadable", t__tools__results__unreadable, "Refusal message when a harness file reader requests a file the character's tool user cannot read.", { path: "requested file path" }),
   must("tool_not_offered", t__tools__results__not_offered, "Rejection reason when the model calls a disabled tool."),
+  must("purged_output", t__tools__results__purged, "Replaces a tool result that showed a message which was later purged."),
   text("tool_media_unsaved", t__tools__results__media_unsaved, "Note when Shore could not cache a separate copy of a tool-result image.", { label: "media label (path or type and size)" }),
   text("tool_media_attached", t__tools__results__media_attached, "Note appended after an attached tool-result image.", { label: "media label (path or type and size)", file: "cached file path, if the image had no workspace path" }),
   text("tool_media_failed", t__tools__results__media_failed, "Note appended when a tool-result image fails preparation.", { label: "media label (path or type and size)", error: "error message" }),

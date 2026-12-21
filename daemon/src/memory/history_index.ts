@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { basename, dirname } from "node:path";
 
-import { archiveKey, CHAT_LOGS_FILE, chatLogsPath, MAIN_THREAD } from "../config/dirs.ts";
+import { archiveKey, CHAT_LOGS_FILE, chatLogsPath, MAIN_THREAD, threadOfArchiveKey } from "../config/dirs.ts";
 import { CharacterHistoryReader, type CharacterHistoryRef } from "../engine/character_history.ts";
 import { replyOf } from "../engine/marks.ts";
 import { mergeToolLoopMessages, toolLoopGroups } from "../engine/merge.ts";
@@ -214,10 +214,6 @@ const indexLocks = new KeyedMutex();
 
 export async function withHistoryIndexLock<T>(path: string, run: () => Promise<T>): Promise<T> {
   return await indexLocks.withKey(path, run);
-}
-
-function threadOf(character: string, key: string): string {
-  return key === character ? MAIN_THREAD : key.slice(character.length + 1);
 }
 
 function speakerOf(role: Message["role"]): Speaker {
@@ -569,6 +565,16 @@ function openIndex(path: string, version: string): Database {
   return db;
 }
 
+export function forgetLiveRows(path: string, threads: readonly string[]): void {
+  if (threads.length === 0 || !existsSync(path)) return;
+  const db = new Database(path, { readwrite: true });
+  try {
+    db.query("DELETE FROM entries WHERE conversation IS NULL AND thread IN (SELECT value FROM json_each(?1))").run(JSON.stringify(threads));
+  } finally {
+    db.close();
+  }
+}
+
 export function scrubHistoryIndex(path: string): void {
   if (!existsSync(path)) return;
   const db = new Database(path, { readwrite: true });
@@ -593,7 +599,7 @@ export async function refreshHistoryIndex(ref: CharacterHistoryRef, path: string
       const data = dirname(ref.dbPath);
       const index = await readThreadsIndex(data, ref.character);
       const had = new Map((db.query("SELECT thread, archive, parts, live FROM sources").all() as Source[]).map((source) => [source.thread, source]));
-      const archived = reader.archiveKeys().map((key) => threadOf(ref.character, key));
+      const archived = reader.archiveKeys().map((key) => threadOfArchiveKey(ref.character, key));
       const held = index?.threads.map((record) => record.id) ?? [MAIN_THREAD];
       const listed = new Set([...archived, ...held]);
       let changed = listThreads(db, index, readProjects(data, ref.character), zone);
