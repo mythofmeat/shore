@@ -14,8 +14,7 @@ const budget = (name: string, extra: Record<string, unknown> = {}) => ({
   compaction_allowed_over_budget: true, filters: { character: null, provider: null, api_key: null, model: null, call_type: null, usage_kind: [] }, ...extra,
 });
 const limit = (window: string, extra: Record<string, unknown> = {}) => ({ ...level, window, percent_used: 0.42, resets_at: DAY, limit_at: 0.9, ...extra });
-const account = (name: string, extra: Record<string, unknown> = {}) => ({ name, in_use: false, state: "ok", detail: "fine", email: null, subscription_type: null, windows: [], ...extra });
-const plans = (windows: unknown[], accounts: unknown[] = []) => ({ updated_at: DAY, subscription_type: "max", windows, accounts });
+const plans = (windows: unknown[], extra: Record<string, unknown> = {}) => ({ updated_at: DAY, subscription_type: "max", windows, ...extra });
 const attempts = (pending: number, unresolved: number) => ({ pending, unresolved, estimated_cost_at_risk: 0.25 });
 const summary = (extra: Record<string, unknown> = {}) => ({
   mode: "summary", period: "day", timezone: "UTC", summary: [], cache_health: [], anomaly_count_7d: 0, anomaly_counts_7d: [], cache_coverage: [], cost_sources: [], rate_limits: [],
@@ -67,15 +66,11 @@ const bars = (root: ParentNode | undefined) => [...(root?.querySelectorAll(".bud
 const usageArgs = (since: number) => app.sent(since).filter((request) => request["name"] === "usage").map((request) => request["args"]);
 
 describe("the usage page", () => {
-  test("the limits come first, each budget, plan limit and account with how much of it is used, whatever the period", async () => {
+  test("the limits come first, each budget and plan limit with how much of it is used, whatever the period, and the Claude login whose limits these are", async () => {
     const format = await formats();
     serve({ summary: () => summary({
       budgets: [budget("daily", { percent_used: 1.006, current_cost: 2.012, over_limit: true, effective_action: "block", status: "over_limit", pace: pace(0.5) }), budget("tiny", { percent_used: 0.004 })],
-      claude_plan_limits: plans([limit("five_hour", { percent_used: 1.2, over_limit: true, action: "pause_background", status: "over_limit" }), limit("seven_day", { percent_used: 0.004, resets_at: null })], [
-        account("work", { in_use: true, email: "a@b.c", subscription_type: "max", state: "limited", detail: "5-hour window full", login_command: "claude login",
-          windows: [{ window: "five_hour", percent_used: 1.5, resets_at: DAY }, { window: "seven_day", percent_used: 0.004, resets_at: null }] }),
-        account("home", { email: "home", state: "unknown", detail: "never checked", windows: [{ window: "seven_day", percent_used: 0.25, resets_at: null }] }),
-      ]),
+      claude_plan_limits: plans([limit("five_hour", { percent_used: 1.2, over_limit: true, action: "pause_background", status: "over_limit" }), limit("seven_day", { percent_used: 0.004, resets_at: null })], { account: "work" }),
     }) });
     const view = await page();
     expect(view.host.querySelector(":scope > .settings-description")?.textContent).toBe("Model spending and limit status recorded by the daemon.");
@@ -86,12 +81,11 @@ describe("the usage page", () => {
     expect(bars(view.section("Limits"))).toEqual([
       { head: ["Claude 5-hour limit", "120% used"], tracks: [track("Claude 5-hour limit", "100", "100%", "over_limit")], notes: [`resets ${resets} · exceeded 90% threshold (pauses background work)`] },
       { head: ["Claude weekly limit", "0% used"], tracks: [track("Claude weekly limit", "0", "0.4%")], notes: ["no reset reported"] },
-      { head: ["work (in use)", "a@b.c · max"], tracks: [track("work Claude 5-hour limit", "100", "100%", "over_limit", `Claude 5-hour limit: 100%, resets ${resets}`), track("work Claude weekly limit", "0", "0.4%", "over_limit", "Claude weekly limit: 0%")], notes: ["at limit: 5-hour window full", "Sign in with claude login"] },
-      { head: ["home", ""], tracks: [track("home Claude weekly limit", "25", "25%", "ok", "Claude weekly limit: 25%")], notes: ["unchecked: never checked"] },
       { head: ["daily", `${format.cost(2.012)} of ${format.cost(2)}`], tracks: [track("daily budget", "100", "100%", "over_limit")], notes: [`101% used · day · resets ${resets} · over limit (block) · pace 50%`] },
       { head: ["tiny", `${format.cost(0.5)} of ${format.cost(2)}`], tracks: [track("tiny budget", "0", "0.4%")], notes: [`0% used · day · resets ${resets}`] },
     ]);
     expect(view.section("Limits")?.querySelector(".settings-empty") === null).toBe(true);
+    expect([...view.section("Limits")?.querySelectorAll(".budgets > p") ?? []].map((item) => item.textContent)).toEqual(["Claude login in use: work"]);
   });
 
   test("agy's limits follow Claude's, each window named by the models it covers, and one past its limit says what it stops", async () => {

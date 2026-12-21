@@ -89,7 +89,7 @@ test("the first account signed in is a login called after its address and in use
   expect(done.provider.credentials).toStrictEqual([{
     name: "ada@example.com", kind: "login", enabled: true, standing: "works", detail: null, hint: "ada@example.com", env: null, checked_at: "2026-12-21T09:00:00+00:00",
     pinned: false, in_use: true, warn_on_fallback: false, limit: null, usage: null,
-    windows: [{ window: "Gemini Models weekly limit", label: "Gemini Models weekly limit", percent_used: 0.23, resets_at: "2026-12-28T04:39:11Z", limit: 1, limit_set: false, at_limit: false }],
+    windows: [{ window: "Gemini Models weekly limit", label: "Gemini Models weekly limit", percent_used: 0.23, resets_at: "2026-12-28T04:39:11Z" }],
   }]);
   expect(await readFile(w.configPath, "utf8")).toBe("[providers.agy]\n");
 });

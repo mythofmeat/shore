@@ -26,7 +26,7 @@ export type CredentialKind = Static<typeof CredentialKind>;
 export const CredentialStanding = Enum(["works", "invalid", "over_quota", "signed_out", "missing", "not_checked"]);
 export type CredentialStanding = Static<typeof CredentialStanding>;
 
-export const CredentialSelection = Enum(["order", "room"]);
+export const CredentialSelection = Enum(["order", "manual"]);
 export type CredentialSelection = Static<typeof CredentialSelection>;
 
 export const CredentialLimit = Type.Object({
@@ -46,9 +46,6 @@ export const CredentialWindow = Type.Object({
   label: Type.String(),
   percent_used: F64(),
   resets_at: Nullable(Type.String()),
-  limit: F64(),
-  limit_set: Type.Boolean(),
-  at_limit: Type.Boolean(),
 });
 export type CredentialWindow = Static<typeof CredentialWindow>;
 
@@ -96,7 +93,6 @@ export const ProviderStatus = Type.Object({
   selection: Ref(CredentialSelection),
   pinned: Nullable(Type.String()),
   credential_kind: Omittable(Ref(CredentialKind)),
-  selection_detail: Omittable(Type.String()),
   credentials: Type.Array(Ref(CredentialStatus)),
   cache: Ref(ProviderCacheStatus),
 });
@@ -180,15 +176,11 @@ export const SelectCredentialArgs = Type.Object({
 }, { additionalProperties: false });
 export type SelectCredentialArgs = Static<typeof SelectCredentialArgs>;
 
-export const CredentialWindowLimit = Type.Object({ window: Type.String(), limit: Defaulted(Nullable(F64())) }, { additionalProperties: false });
-export type CredentialWindowLimit = Static<typeof CredentialWindowLimit>;
-
 export const SetCredentialLimitArgs = Type.Object({
   provider: Type.String(),
   credential: Type.String(),
   cost_usd: Type.Optional(Nullable(F64())),
   period: Omittable(Ref(UsageBudgetPeriod)),
-  windows: Omittable(Type.Array(Ref(CredentialWindowLimit))),
 }, { additionalProperties: false });
 export type SetCredentialLimitArgs = Static<typeof SetCredentialLimitArgs>;
 

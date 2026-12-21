@@ -23,7 +23,7 @@ import { until } from "./support/until.ts";
 import { MissingApiKey } from "../src/llm/request.ts";
 import { isAbortError } from "../src/llm/abort.ts";
 import { configureSecretStore, SecretStore, secretStorePath } from "../src/llm/secret_store.ts";
-import { configureClaudePlanLimits } from "../src/ledger/plan_limits.ts";
+import { configureClaudePlanLimits, useClaudeAccount } from "../src/ledger/plan_limits.ts";
 import { claudeAccountsRoot } from "../src/llm/claude_accounts.ts";
 import { configureCredentialStanding, credentialStanding } from "../src/llm/credential_standing.ts";
 import { countImageBlocks } from "../src/llm/image_support.ts";
@@ -479,22 +479,27 @@ describe("keys that aren't environment variables", () => {
     expect(order).toEqual(["plan limits read", "model called"]);
   });
 
-  test("Claude logins take turns without a fallback warning, and never carry the request's key", async () => {
+  test("Claude calls go to the login in use alone, without the request's key, and one it refuses isn't passed to another login", async () => {
     const home = signedIn("first", "second");
     configureClaudePlanLimits({ home, cacheDir: home });
     const seen: Array<[string, string | undefined]> = [];
+    let refusing = false;
     const provider: SidecarProvider = {
       generate: () => Promise.resolve(ok()),
       stream: async function* (req) {
         seen.push([req.api_key, req.context?.api_key_name]);
-        if (req.context?.api_key_name === "first@example.com") throw unauthorized();
+        if (refusing) throw unauthorized();
         yield { type: "start", model: "claude-opus" };
         yield { ...ok("claude-opus"), type: "done" };
       },
     };
-    const { fallbacks } = await runGeneration(request({ sdk: "claude_agent", provider_key: "claude_agent", model: "claude-opus", api_key: "seed" }), { providerKey: "claude_agent" }, deps(provider, { providers: { claude_agent: provider } }));
-    expect(seen).toEqual([["", "first@example.com"], ["", "second@example.com"]]);
-    expect(fallbacks.map((f) => [f.from.name, f.to?.name, f.warning])).toEqual([["first@example.com", "second@example.com", undefined]]);
+    const call = () => runGeneration(request({ sdk: "claude_agent", provider_key: "claude_agent", model: "claude-opus", api_key: "seed" }), { providerKey: "claude_agent" }, deps(provider, { providers: { claude_agent: provider } }));
+    expect((await call()).fallbacks).toEqual([]);
+    useClaudeAccount("second@example.com", "chosen by hand");
+    expect((await call()).fallbacks).toEqual([]);
+    refusing = true;
+    expect(await rejectionOf(call())).toEqual(unauthorized());
+    expect(seen).toEqual([["", "first@example.com"], ["", "second@example.com"], ["", "second@example.com"]]);
   });
 });
 

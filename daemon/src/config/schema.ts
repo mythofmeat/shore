@@ -140,7 +140,6 @@ export function configSchema(live: LiveInstances): SchemaEntry[] {
     add([...prefix, "keys", "<index>", "spend_limit_usd"], { kind: "float", optional: true });
     add([...prefix, "keys", "<index>", "spend_period"], { kind: "enum", variants: ["hour", "day", "week", "month"], optional: true });
     add([...prefix, "keys", "<index>", "dir"], { kind: "string", optional: true });
-    for (const field of ["session_limit", "weekly_limit"]) add([...prefix, "keys", "<index>", field], { kind: "float", optional: true });
     for (const field of MODEL_FIELDS) add([...prefix, field], modelInfo(field));
   }
   for (const identity of new Set(["<provider:model_id>", ...live.instancesAt("chat").filter((name) => name.includes(":"))])) {
@@ -309,10 +308,8 @@ function describeOption(path: readonly string[]): string {
     events: "Notification event types to send (replaces inherited list).",
     discover: "Enable automatic model discovery for this provider. Defaults to false.",
     no_auth: "Skip API key authentication for this provider (e.g. local servers).",
-    pin: "Pin all requests on this provider to a specific key or login name instead of automatic failover/rotation.",
+    pin: "Pin all requests on this provider to a specific key instead of automatic failover.",
     dir: "Account directory name under `~/.claude-accounts` if different from the login name.",
-    session_limit: "5-hour usage window fraction at which requests rotate to another login (or fail if none has capacity). Defaults to 0.95 for rotation.",
-    weekly_limit: "Weekly usage window fraction at which requests rotate to another login (or fail if none has capacity). Defaults to 0.98 for rotation.",
     spend_limit_usd: "Maximum spend in USD per `spend_period` before rotating to the next key.",
     spend_period: "Budget window for `spend_limit_usd`: `hour`, `day`, `week`, or `month` (default).",
     reasoning_budget_tokens: "Maximum reasoning token budget where supported by the SDK.",

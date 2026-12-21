@@ -23,8 +23,6 @@ export function loginWindows(screen: Screen, windows: readonly CredentialWindow[
   return windows.map((window) => {
     const detail: string[] = [];
     if (window.resets_at !== null && window.resets_at !== "") detail.push(`resets ${shortWhen(window.resets_at)}`);
-    if (window.limit_set) detail.push(`limit ${String(Math.round(window.limit * 100))}%${window.at_limit ? ", reached" : ""}`);
-    else if (window.at_limit) detail.push("switches when another login has capacity");
     return new Meter(window.percent_used, 1).row(screen, window.label, width, detail.join(DOT));
   }).join("");
 }
@@ -50,7 +48,7 @@ function standingWords(credential: CredentialStatus): string {
   return credential.kind === "login" && credential.standing === "over_quota" ? "at limit" : STANDING_WORDS[credential.standing];
 }
 
-function ownSignInSummary(credentials: readonly CredentialStatus[]): readonly [string, Tint] {
+function loginSummary(credentials: readonly CredentialStatus[]): readonly [string, Tint] {
   const used = credentials.find((credential) => credential.in_use) ?? credentials[0];
   if (used === undefined) return [STANDING_WORDS.not_checked, "plain"];
   const words = used.kind === "login" ? `${String(credentials.length)}${used.in_use ? `${DOT}using ${used.name}` : ""}${DOT}${standingWords(used)}` : standingWords(used);
@@ -58,7 +56,7 @@ function ownSignInSummary(credentials: readonly CredentialStatus[]): readonly [s
 }
 
 function credentialSummary(provider: ProviderStatus): readonly [string, Tint] {
-  if (provider.sdk === OWN_SIGN_IN) return ownSignInSummary(provider.credentials);
+  if (provider.selection === "manual") return loginSummary(provider.credentials);
   if (provider.no_auth) return ["no auth required", "plain"];
   const { credentials } = provider;
   const missing = credentials.filter((credential) => credential.enabled && credential.standing === "missing").map((credential) => credential.name);
@@ -117,15 +115,15 @@ export function providerList(screen: Screen, data: ProviderListing): string {
   }).join("\n");
 }
 
-function ownSelection(provider: ProviderStatus): string {
+function manualSelection(provider: ProviderStatus): string {
   const next = provider.credentials.find((credential) => credential.next === true);
   return next === undefined ? "manual (stays on the chosen login)" : `switches to ${next.name} when replies in progress have finished`;
 }
 
 function selection(provider: ProviderStatus): string {
-  if (provider.sdk === OWN_SIGN_IN) return ownSelection(provider);
+  if (provider.selection === "manual") return manualSelection(provider);
   if (provider.pinned !== null && provider.pinned !== "") return `pinned to ${provider.pinned}`;
-  return provider.selection === "room" ? "auto (login with capacity, earliest weekly reset first)" : "failover (in configured order)";
+  return "failover (in configured order)";
 }
 
 function credentialMark(credential: CredentialStatus): "active" | "off" | "warn" | "none" {
@@ -154,9 +152,7 @@ export function providerDetail(screen: Screen, provider: ProviderStatus): string
   rows.add("base url", provider.base_url === null || provider.base_url === "" ? "(SDK default)" : provider.base_url);
   if (provider.ignore_models.length > 0) rows.add("ignores", provider.ignore_models.join(", "));
   if (provider.subscription) rows.add("billing", "subscription");
-  if (provider.sdk !== OWN_SIGN_IN || provider.credentials.length > 1) rows.add("selection", selection(provider));
-  const why = provider.selection_detail ?? "";
-  if (why !== "") rows.add("status", why);
+  if (provider.selection !== "manual" || provider.credentials.length > 1) rows.add("selection", selection(provider));
   rows.add("catalog", catalog(provider));
   return `${section(screen, "provider", provider.name)}${providerHead(screen, provider)}${rows.drawn(screen)}\n${section(screen, credentialLabel(provider))}${credentialRows(screen, provider)}`;
 }
@@ -324,22 +320,6 @@ export function spendLimit(raw: string): Pick<OperationInput<"set_credential_lim
   return { cost_usd: cost, period };
 }
 
-function windowLimit(name: string, raw: string): number | null {
-  const trimmed = raw.trim();
-  if (trimmed === "off" || trimmed === "none" || trimmed === "default") return null;
-  const percent = rustFloat(trimmed.replace(/%+$/, "").trim());
-  if (percent === undefined) throw new Error(`--${name} expects a percentage (e.g. 80%) or 'off'; got ${debugged(raw)}`);
-  if (!(percent > 0 && percent <= 100)) throw new Error(`--${name} must be between 0 and 100 (or 'off'); got ${debugged(raw)}`);
-  return percent / 100;
-}
-
-function windowLimits(session: string | undefined, weekly: string | undefined): Pick<OperationInput<"set_credential_limit">, "windows"> {
-  const windows: { window: string; limit: number | null }[] = [];
-  if (session !== undefined) windows.push({ window: "session", limit: windowLimit("session", session) });
-  if (weekly !== undefined) windows.push({ window: "weekly", limit: windowLimit("weekly", weekly) });
-  return { windows };
-}
-
 const FLAGGED: ReadonlyMap<string, string> = new Map([
   ["base_url", "--base-url"],
   ["sdk", "--sdk"],
@@ -405,11 +385,8 @@ export function credentialSetPlan(invocation: Invocation): Plan {
   const provider = providerOf(invocation);
   const credential = credentialOf(invocation);
   const spend = text(invocation, "spend");
-  const session = text(invocation, "session");
-  const weekly = text(invocation, "weekly");
   const calls: Call[] = [];
   if (spend !== undefined) calls.push(call("set_credential_limit", { ...spendLimit(spend), provider, credential }));
-  else if (session !== undefined || weekly !== undefined) calls.push(call("set_credential_limit", { ...windowLimits(session, weekly), provider, credential }));
   const enabled = switched(invocation, "enable", "disable");
   const rename = text(invocation, "name");
   if (enabled !== undefined || rename !== undefined) calls.push(call("update_credential", { provider, credential, ...optional("enabled", enabled), ...optional("rename", rename) }));
@@ -630,14 +607,12 @@ const AUTH: CommandSpec = {
       name: "set",
       about: "Rename, enable/disable, or set usage limits on a credential",
       more: "Multiple options can be combined.",
-      examples: ["shore provider auth set openrouter work --spend 20/month", "shore provider auth set claude_agent me@example.com --session 80% --weekly 50%", "shore provider auth set openrouter key2 --name personal --disable"],
+      examples: ["shore provider auth set openrouter work --spend 20/month", "shore provider auth set openrouter key2 --name personal --disable"],
       args: [PROVIDER_ARG, CREDENTIAL],
       options: [
         { long: "name", value: "NEW", help: "New credential name" },
         ...toggle("enable", "Enable credential", "Disable credential without removing it", "disable"),
-        { long: "spend", value: "USD[/PERIOD]", conflicts: ["session", "weekly"], suggests: ["off"], help: "Spend limit for API keys, e.g. 20/month, 5/day, or off" },
-        { long: "session", value: "PERCENT", suggests: ["off"], help: "5-hour window usage limit for logins, e.g. 80% or off" },
-        { long: "weekly", value: "PERCENT", suggests: ["off"], help: "Weekly window usage limit for logins, e.g. 50% or off" },
+        { long: "spend", value: "USD[/PERIOD]", suggests: ["off"], help: "Spend limit for API keys, e.g. 20/month, 5/day, or off" },
       ],
       run: op(credentialSetPlan),
     },
@@ -662,7 +637,7 @@ const AUTH: CommandSpec = {
     {
       name: "use",
       about: "Choose which credential to use, or restore automatic selection",
-      more: "Providers using agy stay on the chosen login; replies in progress finish before a switch takes effect.",
+      more: "Providers with logins stay on the chosen login; on agy, replies in progress finish before a switch takes effect.",
       examples: ["shore provider auth use openrouter work", "shore provider auth use openrouter --auto", "shore provider auth use agy me@example.com"],
       args: [PROVIDER_ARG, { ...CREDENTIAL, optional: true }],
       options: [{ long: "auto", conflicts: ["credential"], help: "Restore automatic credential selection" }],

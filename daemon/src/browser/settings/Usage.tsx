@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from "react";
-import type { ClaudeAccountReport, ClaudePlanLimitsReport, UsageArgs, UsageBudget, UsageDimension, UsageResult, UsageSummaryRow } from "../../protocol/operations.ts";
+import type { UsageArgs, UsageBudget, UsageDimension, UsageResult, UsageSummaryRow } from "../../protocol/operations.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { budgetFocus, VIEW_CONTROLS } from "../preferences.ts";
-import { agyPlanLimits, claudePlanLimits, planLimitName, type NamedPlanLimit } from "../budget_display.ts";
+import { agyPlanLimits, claudePlanLimits, type NamedPlanLimit } from "../budget_display.ts";
 import { toasts } from "../ui/toast.tsx";
 import { display, useDisplay, workspace } from "../app/state.ts";
 import { SettingRow, SettingsSection } from "./layout.tsx";
@@ -39,29 +39,6 @@ function PlanLimitBar({ name, limit, plan }: NamedPlanLimit & { plan: string }) 
   </div>;
 }
 
-const ACCOUNT_STATES = { ok: "available", limited: "at limit", out: "unavailable", unknown: "unchecked" } as const;
-
-function ClaudeAccount({ account }: { account: ClaudeAccountReport }) {
-  const who = [account.email, account.subscription_type].filter((part) => part !== null && part !== account.name).join(" · ");
-  return <div className="budget">
-    <div className="budget-head"><span className="setting-label">{account.name}{account.in_use ? " (in use)" : ""}</span><span className="mono">{who}</span></div>
-    {account.windows.map((window) => {
-      const percent = Math.min(100, Math.max(0, window.percent_used * 100));
-      const name = planLimitName("Claude", window.window);
-      return <div key={window.window} className={`budget-track ${account.state === "limited" ? "over_limit" : "ok"}`} role="progressbar" aria-label={`${account.name} ${name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent)} title={`${name}: ${String(Math.round(percent))}%${window.resets_at === null ? "" : `, resets ${formatTime(window.resets_at)}`}`}><span style={{ width: `${String(percent)}%` }} /></div>;
-    })}
-    <div className="setting-description">{ACCOUNT_STATES[account.state]}: {account.detail}</div>
-    {account.login_command === undefined ? null : <div className="setting-description">Sign in with <code>{account.login_command}</code></div>}
-  </div>;
-}
-
-function PlanLimits({ report }: { report: ClaudePlanLimitsReport }) {
-  return <div className="budgets">
-    {claudePlanLimits(report).map((limit) => <PlanLimitBar key={limit.name} {...limit} plan="Claude" />)}
-    {report.accounts.map((account) => <ClaudeAccount key={account.name} account={account} />)}
-  </div>;
-}
-
 function Table({ head, rows }: { head: (string | [string, "number"])[]; rows: ReactNode[][] }) {
   return <div className="table-wrap"><table className="data-table">
     <thead><tr>{head.map((cell, index) => typeof cell === "string" ? <th key={index}>{cell}</th> : <th key={index} className="number">{cell[0]}</th>)}</tr></thead>
@@ -78,7 +55,10 @@ function Limits({ result }: { result: Extract<UsageResult, { mode: "summary" }> 
   const agy = result.agy_plan_limits;
   return <SettingsSection title="Limits" description="Current usage against configured limits. Each limit uses its own rolling window regardless of the period selected below.">
     {result.budgets.length === 0 && plan === null && agy === null ? <p className="settings-empty">No spending limits configured. Add a <code>[[budgets]]</code> section in configuration to cap spending.</p> : null}
-    {plan === null ? null : <PlanLimits report={plan} />}
+    {plan === null ? null : <div className="budgets">
+      {claudePlanLimits(plan).map((limit) => <PlanLimitBar key={limit.name} {...limit} plan="Claude" />)}
+      {plan.account === undefined ? null : <p className="setting-description">Claude login in use: {plan.account}</p>}
+    </div>}
     {agy === null ? null : <div className="budgets">
       {agyPlanLimits(agy).map((limit) => <PlanLimitBar key={limit.name} {...limit} plan="agy" />)}
       {agy.account === undefined ? null : <p className="setting-description">agy login in use: {agy.account}</p>}

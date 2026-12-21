@@ -23,7 +23,8 @@ export type ProviderRegistryErrorKind =
   | "unknown_pin"
   | "keys_without_auth"
   | "keys_with_own_sign_in"
-  | "login_field_on_key";
+  | "login_field_on_key"
+  | "not_for_logins";
 
 export class ProviderRegistryError extends Error {
   constructor(
@@ -93,6 +94,13 @@ export class ProviderRegistryError extends Error {
       `[providers.${provider}] key ${JSON.stringify(key)} sets \`${field}\`, which only a login of a provider that signs in (claude_agent) has`,
     );
   }
+
+  static notForLogins(provider: string, field: string, login?: string): ProviderRegistryError {
+    return new ProviderRegistryError(
+      "not_for_logins",
+      `[providers.${provider}]${login === undefined ? "" : ` login ${JSON.stringify(login)}`} sets \`${field}\`, which Claude logins don't have; choose the login to use with \`shore provider auth use ${provider} <login>\``,
+    );
+  }
 }
 
 export function isVisible(ignoreModels: readonly string[], modelId: string): boolean {
@@ -130,13 +138,6 @@ export type SpendPeriod = "hour" | "day" | "week" | "month";
 
 export const SPEND_PERIODS: readonly SpendPeriod[] = ["hour", "day", "week", "month"];
 
-export interface WindowLimits {
-  session?: number;
-  weekly?: number;
-}
-
-export const WINDOW_LIMIT_FIELDS = { session: "session_limit", weekly: "weekly_limit" } as const;
-
 export interface ProviderKeyEntry {
   name: string;
   apiKeyEnv: string;
@@ -145,7 +146,6 @@ export interface ProviderKeyEntry {
   warnOnFallback: boolean;
   spendLimit?: { costUsd: number; period: SpendPeriod };
   dir?: string;
-  windowLimits?: WindowLimits;
 }
 
 export function isLoginFolderName(name: string): boolean {
@@ -220,13 +220,7 @@ export function claudeLoginSettingsOf(registry: ProviderRegistry): ClaudeLoginSe
   const entry = provider === undefined ? undefined : registry.get(provider);
   return {
     provider: provider ?? "claude_agent",
-    ...(entry?.pin === undefined ? {} : { pin: entry.pin }),
-    logins: (entry?.keys ?? []).map((key) => ({
-      name: key.name,
-      ...(key.dir === undefined ? {} : { dir: key.dir }),
-      enabled: key.enabled,
-      limits: key.windowLimits ?? {},
-    })),
+    logins: (entry?.keys ?? []).map((key) => ({ name: key.name, ...(key.dir === undefined ? {} : { dir: key.dir }) })),
   };
 }
 
@@ -330,13 +324,13 @@ function parseEntry(provider: string, value: unknown): ProviderEntry {
   }
   if (parsed.noAuth && parsed.keys.length > 0) throw ProviderRegistryError.keysWithoutAuth(provider);
   if (!isKeylessSdk(sdk)) {
-    for (const key of parsed.keys) {
-      const field = key.dir !== undefined ? "dir" : key.windowLimits?.session !== undefined ? WINDOW_LIMIT_FIELDS.session : key.windowLimits?.weekly !== undefined ? WINDOW_LIMIT_FIELDS.weekly : undefined;
-      if (field !== undefined) throw ProviderRegistryError.loginFieldOnKey(provider, key.name, field);
-    }
+    const login = parsed.keys.find((key) => key.dir !== undefined);
+    if (login !== undefined) throw ProviderRegistryError.loginFieldOnKey(provider, login.name, "dir");
   } else {
+    if (parsed.pin !== undefined) throw ProviderRegistryError.notForLogins(provider, "pin");
     const folders = new Map<string, string>();
     for (const key of parsed.keys) {
+      if (!key.enabled) throw ProviderRegistryError.notForLogins(provider, "enabled", key.name);
       const folder = key.dir ?? key.name;
       if (!staysInLoginsFolder(folder)) throw ProviderRegistryError.parseEntry(provider, `login ${JSON.stringify(key.name)} must name a folder directly inside ~/.claude-accounts, not ${JSON.stringify(folder)}`);
       const twin = folders.get(folder);
@@ -371,7 +365,7 @@ const ENTRY_KEYS = [
   "ignore_models",
   ...MODEL_FIELDS,
 ];
-const KEY_KEYS = ["name", "api_key_env", "enabled", "warn_on_fallback", "spend_limit_usd", "spend_period", "dir", WINDOW_LIMIT_FIELDS.session, WINDOW_LIMIT_FIELDS.weekly];
+const KEY_KEYS = ["name", "api_key_env", "enabled", "warn_on_fallback", "spend_limit_usd", "spend_period", "dir"];
 
 function unknownField(table: Record<string, unknown>, known: readonly string[]): string | undefined {
   for (const key of sortedKeys(table)) {
@@ -487,15 +481,6 @@ function readKey(value: unknown): ReadResult<ProviderKeyEntry> {
   if (dir !== undefined) {
     if (typeof dir !== "string") return wrong("dir", dir, "string");
     out.dir = dir;
-  }
-  for (const [window, field] of Object.entries(WINDOW_LIMIT_FIELDS) as [keyof WindowLimits, string][]) {
-    const raw = value[field];
-    if (raw === undefined) continue;
-    const fraction = typeof raw === "bigint" ? Number(raw) : raw;
-    if (typeof fraction !== "number" || !Number.isFinite(fraction) || fraction <= 0 || fraction > 1) {
-      return within(field, { err: "must be a fraction above 0 and at most 1 (0.5 is half the window)" });
-    }
-    out.windowLimits = { ...out.windowLimits, [window]: fraction };
   }
   return { ok: out };
 }

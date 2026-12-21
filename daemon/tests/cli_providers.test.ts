@@ -127,11 +127,6 @@ describe("each provider command line sends the daemon exactly this command", () 
     [["provider", "auth", "set", "openrouter", "work", "--spend", "inf/month"], "set_credential_limit", { provider: "openrouter", credential: "work", cost_usd: null, period: "month" }],
     [["provider", "auth", "set", "openrouter", "work", "--spend=-NaN"], "set_credential_limit", { provider: "openrouter", credential: "work", cost_usd: null }],
     [["provider", "auth", "set", "openrouter", "work", "--spend", "+3./mo"], "set_credential_limit", { provider: "openrouter", credential: "work", cost_usd: 3, period: "month" }],
-    [["provider", "auth", "set", "claude_agent", "main", "--session", "80%", "--weekly", " 50 "], "set_credential_limit", { provider: "claude_agent", credential: "main", windows: [{ window: "session", limit: 0.8 }, { window: "weekly", limit: 0.5 }] }],
-    [["provider", "auth", "set", "claude_agent", "main", "--session", "0.5%"], "set_credential_limit", { provider: "claude_agent", credential: "main", windows: [{ window: "session", limit: 0.005 }] }],
-    [["provider", "auth", "set", "claude_agent", "main", "--weekly", "100%%"], "set_credential_limit", { provider: "claude_agent", credential: "main", windows: [{ window: "weekly", limit: 1 }] }],
-    [["provider", "auth", "set", "claude_agent", "main", "--session", "off"], "set_credential_limit", { provider: "claude_agent", credential: "main", windows: [{ window: "session", limit: null }] }],
-    [["provider", "auth", "set", "claude_agent", "main", "--weekly", "none", "--session", " default "], "set_credential_limit", { provider: "claude_agent", credential: "main", windows: [{ window: "session", limit: null }, { window: "weekly", limit: null }] }],
   ];
   for (const [argv, name, body] of cases) {
     test(argv.join(" "), async () => {
@@ -178,22 +173,12 @@ describe("several changes in one command", () => {
       ["update_credential", { provider: "openrouter", credential: "work", enabled: false, rename: "office" }],
     ]);
     expect(ran.stdout).toStartWith("change 1\nchange 2\n\n");
-    const windows = numbered();
-    await windows.run(["provider", "auth", "set", "claude_agent", "main", "--weekly", "50", "--enable"]);
-    expect(sent(windows).map(([name]) => name)).toEqual(["set_credential_limit", "update_credential"]);
   });
 
 });
 
 describe("refused provider command lines", () => {
   const refusals: readonly (readonly [readonly string[], string])[] = [
-    [["provider", "auth", "set", "claude_agent", "main", "--session", "0%"], "--session must be between 0 and 100 (or 'off'); got \"0%\""],
-    [["provider", "auth", "set", "claude_agent", "main", "--session", "100.5"], "--session must be between 0 and 100 (or 'off'); got \"100.5\""],
-    [["provider", "auth", "set", "claude_agent", "main", "--session", "lots"], "--session expects a percentage (e.g. 80%) or 'off'; got \"lots\""],
-    [["provider", "auth", "set", "claude_agent", "main", "--weekly", "nan"], "--weekly must be between 0 and 100 (or 'off'); got \"nan\""],
-    [["provider", "auth", "set", "claude_agent", "main", "--weekly=-inf"], "--weekly must be between 0 and 100 (or 'off'); got \"-inf\""],
-    [["provider", "auth", "set", "claude_agent", "main", "--weekly", "Infinity"], "--weekly must be between 0 and 100 (or 'off'); got \"Infinity\""],
-    [["provider", "auth", "set", "claude_agent", "main", "--weekly=-1"], "--weekly must be between 0 and 100 (or 'off'); got \"-1\""],
     [["provider", "auth", "set", "openrouter", "work", "--spend", "lots"], "--spend expects an amount and optional period (e.g. 20/month) or 'off'; got \"lots\""],
     [["provider", "auth", "set", "openrouter", "work", "--spend", "/month"], "--spend expects an amount and optional period (e.g. 20/month) or 'off'; got \"/month\""],
     [["provider", "auth", "set", "openrouter", "work", "--spend", "0x10"], "--spend expects an amount and optional period (e.g. 20/month) or 'off'; got \"0x10\""],
@@ -226,7 +211,7 @@ describe("refused provider command lines", () => {
       [["provider", "auth", "set", "openrouter", "work", "--disable", "--enable"], "the argument '--enable' cannot be used with '--disable'"],
       [["provider", "auth", "add", "openrouter", "--stdin", "--env", "KEY"], "the argument '--stdin' cannot be used with '--env <VAR>'"],
       [["provider", "auth", "use", "openrouter", "work", "--auto"], "the argument '--auto' cannot be used with '[CREDENTIAL]'"],
-      [["provider", "auth", "set", "openrouter", "work", "--spend", "1", "--weekly", "5"], "the argument '--spend <USD[/PERIOD]>' cannot be used with '--weekly <PERCENT>'"],
+      [["provider", "auth", "set", "claude_agent", "main", "--weekly", "50%"], "unexpected argument '--weekly' found"],
       [["provider", "auth", "replace", "openrouter", "work", "--env", "KEY"], "unexpected argument '--env' found"],
       [["provider", "add", "x", "--no-auth", "--no-key"], "the argument '--no-auth' cannot be used with '--no-key'"],
       [["provider", "add", "x", "--no-key", "--stdin"], "the argument '--no-key' cannot be used with '--stdin'"],
@@ -470,14 +455,14 @@ describe("provider output", () => {
     expect(providerList(COLOURED, { providers: [provider("on")] })).toContain(`${ESC}[38;5;10m✓${ESC}[0m on  openai\n`);
   });
 
-  const windowed = (label: string, used: number): CredentialWindow[] => [{ window: label, label, percent_used: used, resets_at: null, limit: 0.8, limit_set: false, at_limit: true }];
+  const windowed = (label: string, used: number): CredentialWindow[] => [{ window: label, label, percent_used: used, resets_at: null }];
 
   test("a provider with its own sign-in shows how the sign-in stands in the list, and the sign-in with its limits in the detail", () => {
-    const week = { window: "Gemini Models weekly limit", label: "Gemini Models weekly limit", percent_used: 0.23, resets_at: null, limit: 1, limit_set: false, at_limit: false };
+    const week = { window: "Gemini Models weekly limit", label: "Gemini Models weekly limit", percent_used: 0.23, resets_at: null };
     const agy = (standing: CredentialStatus["standing"], extra: Partial<CredentialStatus> = {}): ProviderStatus =>
-      provider("google", { sdk: "agy", no_auth: true, credentials: [credential("google", "none", standing, { in_use: true, ...extra })] });
+      provider("google", { sdk: "agy", no_auth: true, selection: "manual", credentials: [credential("google", "none", standing, { in_use: true, ...extra })] });
     const listed = (status: ProviderStatus): string => shown(providerList(PLAIN, { providers: [status] }))[2] ?? "";
-    expect([listed(agy("works")), listed(agy("signed_out")), listed(agy("over_quota")), listed(agy("not_checked")), listed(provider("google", { sdk: "agy", no_auth: true }))]).toEqual([
+    expect([listed(agy("works")), listed(agy("signed_out")), listed(agy("over_quota")), listed(agy("not_checked")), listed(provider("google", { sdk: "agy", no_auth: true, selection: "manual" }))]).toEqual([
       "sign-in ok", "sign-in signed out", "sign-in over quota", "sign-in unchecked", "sign-in unchecked",
     ]);
     const warned = (status: ProviderStatus): boolean => providerList(COLOURED, { providers: [status] }).includes(`${ESC}[38;5;11m`);
@@ -492,13 +477,13 @@ describe("provider output", () => {
       "* google agy sign-in · signed out agy is not signed in to a Google account",
     ]);
     expect(shown(providerDetail(PLAIN, provider("local", { no_auth: true, credentials: [credential("none", "none", "works")] }))).slice(-2)).toEqual(["── keys", "none no key · ok"]);
-    expect(listed(provider("claude", { sdk: "claude_agent", credentials: [credential("max", "login", "works")] }))).toBe("logins 1");
+    expect(listed(provider("claude", { sdk: "claude_agent", selection: "manual", credentials: [credential("max", "login", "works", { in_use: true })] }))).toBe("logins 1 · using max · ok");
     expect(shown(providerDetail(PLAIN, agy("works"))).some((line) => line.startsWith("selection"))).toBe(false);
   });
 
   test("with several of agy's logins the list names the one in use and how it stands, and the detail says which comes next", () => {
     const login = (name: string, standing: CredentialStatus["standing"], extra: Partial<CredentialStatus> = {}) => credential(name, "login", standing, { hint: `${name}@example.com`, ...extra });
-    const agy = (...credentials: CredentialStatus[]): ProviderStatus => provider("agy", { sdk: "agy", no_auth: true, credentials });
+    const agy = (...credentials: CredentialStatus[]): ProviderStatus => provider("agy", { sdk: "agy", no_auth: true, selection: "manual", credentials });
     const using = (standing: CredentialStatus["standing"]) => login("ada", standing, { in_use: true });
     const bea = login("bea", "signed_out");
     const listed = (status: ProviderStatus): string => shown(providerList(PLAIN, { providers: [status] }))[2] ?? "";
@@ -517,12 +502,12 @@ describe("provider output", () => {
 
   test("provider detail shows how it picks a credential and each one with its windows and sign-in", () => {
     const status = provider("claude", {
-      sdk: "claude-agent", ignore_models: ["claude-2", "claude-instant"], subscription: true, selection: "room", selection_detail: "max has the most room",
+      sdk: "claude-agent", ignore_models: ["claude-2", "claude-instant"], subscription: true, selection: "manual",
       cache: { present: true, models: 4, visible: 3, hidden: 1, fetched_at: null },
       credentials: [
         credential("max", "login", "works", {
           in_use: true, hint: "ada@example.com", plan: "max", login_command: "shore provider claude auth max --login",
-          windows: [{ window: "five_hour", label: "5-hour", percent_used: 0.25, resets_at: null, limit: 0.8, limit_set: true, at_limit: false }],
+          windows: [{ window: "five_hour", label: "5-hour", percent_used: 0.25, resets_at: null }],
         }),
         credential("pro", "login", "over_quota", { detail: "weekly limit", login_command: "shore provider claude auth pro --login" }),
         credential("team", "login", "works", { windows: windowed("weekly", 0.5) }),
@@ -536,18 +521,17 @@ describe("provider output", () => {
       "base url (SDK default)",
       "ignores claude-2, claude-instant",
       "billing subscription",
-      "selection auto (login with capacity, earliest weekly reset first)",
-      "status max has the most room",
+      "selection manual (stays on the chosen login)",
       "catalog 3/4 models",
       "",
       "── logins",
       "* max login ada@example.com · ok",
-      `5-hour ${"█".repeat(5)}${"░".repeat(15)} limit 80% 25%`,
+      `5-hour ${"█".repeat(5)}${"░".repeat(15)} 25%`,
       "sign in with: shore provider claude auth max --login",
       "! pro login · at limit weekly limit",
       "sign in with: shore provider claude auth pro --login",
       "team login · ok",
-      `weekly ${"█".repeat(10)}${"░".repeat(10)} switches when another login has capacity 50%`,
+      `weekly ${"█".repeat(10)}${"░".repeat(10)} 50%`,
       "· old stored sk-…1234 · invalid · disabled",
       "ci $ANTHROPIC_API_KEY · unchecked",
     ]);
@@ -573,8 +557,7 @@ describe("provider output", () => {
       "── keys",
       "(none)",
     ]);
-    expect(shown(providerDetail(PLAIN, provider("openrouter", { pinned: "", selection_detail: "" })))).toContain("selection failover (in configured order)");
-    expect(shown(providerDetail(PLAIN, provider("openrouter")))).not.toContain("status");
+    expect(shown(providerDetail(PLAIN, provider("openrouter", { pinned: "" })))).toContain("selection failover (in configured order)");
   });
 
   test("each credential is marked and coloured by how it stands", () => {
@@ -614,16 +597,16 @@ describe("provider output", () => {
     expect(noted("works", { usage: { cost_usd: 0.005, calls: 0, since: "" } })).toBe("work stored h · ok $0.01 in 30d, — calls");
   });
 
-  test("a login's windows say when they reset and what limit was set on them", () => {
+  test("a login's windows say when they reset", () => {
     const windows: CredentialWindow[] = [
-      { window: "five_hour", label: "5-hour", percent_used: 0.85, resets_at: "soon", limit: 0.8, limit_set: true, at_limit: true },
-      { window: "seven_day", label: "weekly", percent_used: 0.2, resets_at: null, limit: 0, limit_set: false, at_limit: false },
-      { window: "x", label: "x", percent_used: 0, resets_at: "", limit: 0.505, limit_set: true, at_limit: false },
+      { window: "five_hour", label: "5-hour", percent_used: 0.85, resets_at: "soon" },
+      { window: "seven_day", label: "weekly", percent_used: 0.2, resets_at: null },
+      { window: "x", label: "x", percent_used: 0, resets_at: "" },
     ];
     expect(shown(loginWindows(PLAIN, windows))).toEqual([
-      `5-hour ${"█".repeat(17)}${"░".repeat(3)} resets soon · limit 80%, reached 85%`,
+      `5-hour ${"█".repeat(17)}${"░".repeat(3)} resets soon 85%`,
       `weekly ${"█".repeat(4)}${"░".repeat(16)} 20%`,
-      `x ${"░".repeat(20)} limit 51% 0%`,
+      `x ${"░".repeat(20)} 0%`,
     ]);
     expect(loginWindows(PLAIN, windows).split("\n")[1]).toStartWith("  weekly  ");
   });
@@ -632,7 +615,7 @@ describe("provider output", () => {
     const at = new Date(2026, 11, 7, 0, 5);
     const noon = new Date(2026, 11, 8, 12, 30);
     const evening = new Date(2026, 11, 9, 21, 0);
-    const reset = (date: Date): string => loginWindows(PLAIN, [{ window: "w", label: "w", percent_used: 0, resets_at: date.toISOString(), limit: 0, limit_set: false, at_limit: false }]);
+    const reset = (date: Date): string => loginWindows(PLAIN, [{ window: "w", label: "w", percent_used: 0, resets_at: date.toISOString() }]);
     expect([reset(at), reset(noon), reset(evening)].map((line) => /resets (.*?) {2}/.exec(line)?.[1])).toEqual(["Mon 12:05 AM", "Tue 12:30 PM", "Wed 9:00 PM"]);
   });
 
@@ -790,7 +773,6 @@ describe("completing provider command lines", () => {
       ["provider auth use openrouter ", ["work", "personal"]],
       ["provider auth order openrouter work ", ["work", "personal"]],
       ["provider auth set openrouter work --spend ", ["off"]],
-      ["provider auth set openrouter work --session ", ["off"]],
       ["provider set openrouter --reset ", ["base-url", "max-output-tokens"]],
       ["provider set openrouter --default ", ["max-output-tokens="]],
       ["provider set openrouter --sdk ", ["openai", "gemini"]],

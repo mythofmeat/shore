@@ -9,26 +9,21 @@ import { join } from "node:path";
 
 import { defaultPlanLimitPolicy, type PlanLimitPolicyConfig } from "../config/app.ts";
 import {
-  assessClaudeAccount,
   claudeAccountsRoot,
   claudeLoginCommand,
-  claudeUsageWindows,
-  decideClaudeAccount,
+  claudeLoginStanding,
   DEFAULT_CLAUDE_ACCOUNT,
   discoverClaudeAccounts,
-  rankClaudeAccounts,
-  type Assessment,
   type ClaudeAccount,
   type ClaudeAccountStanding,
   type ClaudeLogin,
   type ClaudeLoginEntry,
-  type ClaudeLoginSetting,
   type ClaudeLoginSettings,
+  type Standing,
 } from "../llm/claude_accounts.ts";
-import { usedFraction, type Standing } from "../llm/credential_room.ts";
 import type { SignInFlow } from "../llm/claude_sign_in.ts";
 import type { SidecarRequest } from "../llm/types.ts";
-import type { ClaudeAccountReport, PlanLimit, ClaudePlanLimitsReport, PlanWindow } from "../protocol/operations.ts";
+import type { PlanLimit, ClaudePlanLimitsReport, PlanWindow } from "../protocol/operations.ts";
 import type { PlanLimitWarning } from "../protocol/server.ts";
 import {
   actionBlocks,
@@ -93,6 +88,11 @@ const WINDOW_NAMES: Record<PlanWindow, string> = {
   seven_day: "Claude weekly limit",
 };
 
+const WINDOW_LABELS: Record<PlanWindow, string> = {
+  five_hour: "session",
+  seven_day: "weekly",
+};
+
 const ACTION_PHRASES: Record<Exclude<UsageBudgetAction, "block">, string> = {
   warn: "warning only",
   pause_background: "background work paused",
@@ -121,7 +121,7 @@ interface AccountPlan {
 let cacheDir: string | undefined;
 let fetcher: ClaudePlanFetcher | undefined;
 let plans: AccountPlan[] = [freshPlan({ name: DEFAULT_CLAUDE_ACCOUNT })];
-let switching = false;
+let managed = false;
 let inUse = DEFAULT_CLAUDE_ACCOUNT;
 let home: string | undefined;
 let scannedAt = Number.NEGATIVE_INFINITY;
@@ -163,7 +163,11 @@ export function configureClaudePlanLimits(options: ClaudePlanLimitsOptions = {})
   holds.clear();
   scanClaudeAccounts(Date.now());
   const remembered = cacheDir === undefined ? undefined : readAccountInUse(claudeAccountInUsePath(cacheDir));
-  inUse = plans.find((plan) => plan.account.name === remembered)?.account.name ?? required(plans[0]).account.name;
+  inUse = plans.find((plan) => plan.account.name === remembered)?.account.name ?? firstUsable().name;
+}
+
+function firstUsable(): ClaudeAccount {
+  return required(plans.find((plan) => plan.account.missing !== true)).account;
 }
 
 export function claudeLoginsRoot(): string {
@@ -188,7 +192,7 @@ function scanClaudeAccounts(now: number): void {
   scannedEntries = entriesKey(entries);
   const known = new Map(plans.flatMap((plan) => (plan.account.configDir === undefined ? [] : [[plan.account.configDir, plan.account.name] as const])));
   const accounts = discoverClaudeAccounts(home, known, entries);
-  switching = accounts.some((account) => account.configDir !== undefined);
+  managed = accounts.some((account) => account.configDir !== undefined);
   const dir = cacheDir;
   plans = accounts.map((account) => {
     const kept = plans.find((plan) => plan.account.name === account.name && plan.account.configDir === account.configDir);
@@ -196,7 +200,7 @@ function scanClaudeAccounts(now: number): void {
     kept.account = account;
     return kept;
   });
-  if (planOf(inUse) === undefined) inUse = required(plans[0]).account.name;
+  if (planOf(inUse) === undefined) inUse = firstUsable().name;
 }
 
 export function rescanClaudeAccounts(now: number = Date.now(), force = false): void {
@@ -256,8 +260,7 @@ export function claudeConfigDirs(): string[] {
 
 export function claudeAccountInUse(): ClaudeAccount {
   const plan = planOf(inUse);
-  if (plan !== undefined && plan.account.missing !== true) return plan.account;
-  return required(plans.find((other) => other.account.missing !== true)).account;
+  return plan === undefined || plan.account.missing === true ? firstUsable() : plan.account;
 }
 
 export function claudeAccountNamed(name: string | undefined): ClaudeAccount | undefined {
@@ -269,7 +272,7 @@ export function claudePlanLimitsState(account?: string): ClaudePlanLimitsState |
 }
 
 export function claudePlanLimitsKnown(): boolean {
-  return switching || planOf(inUse)?.state !== undefined;
+  return managed || planOf(inUse)?.state !== undefined;
 }
 
 function standingOf(plan: AccountPlan): ClaudeAccountStanding {
@@ -281,80 +284,28 @@ function standingOf(plan: AccountPlan): ClaudeAccountStanding {
   };
 }
 
-function settingOf(settings: ClaudeLoginSettings, name: string): ClaudeLoginSetting | undefined {
-  return settings.logins.find((login) => login.name === name);
+function signedOut(plan: AccountPlan): boolean {
+  return plan.login === "logged_out" || plan.account.missing === true;
 }
 
-function unusable(plan: AccountPlan, settings: ClaudeLoginSettings): string | undefined {
-  if (plan.account.missing === true) return "not signed in yet";
-  if (settingOf(settings, plan.account.name)?.enabled === false) return "disabled";
-  return undefined;
-}
-
-function assessAll(settings: ClaudeLoginSettings, now: number): Assessment[] {
-  return plans.map((plan) => {
-    const reason = unusable(plan, settings);
-    if (reason !== undefined) return { account: plan.account, name: plan.account.name, standing: { state: "out", reason } };
-    return assessClaudeAccount(standingOf(plan), now, settingOf(settings, plan.account.name)?.limits);
-  });
-}
-
-export function claudeAccountOrder(now: number = Date.now()): ClaudeAccount[] {
+export function claudeLoginForCalls(now: number = Date.now()): ClaudeAccount {
   rescanClaudeAccounts(now);
-  const settings = settingsOf();
-  if (settings.pin !== undefined) {
-    const pinned = plans.find((plan) => plan.account.name === settings.pin);
-    if (pinned === undefined || unusable(pinned, settings) !== undefined) return [];
-    useClaudeAccount(pinned.account.name, `set to use only "${pinned.account.name}"`);
-    return [pinned.account];
-  }
-  const assessments = assessAll(settings, now);
-  const decision = decideClaudeAccount(assessments, inUse, now);
-  if (decision.to !== undefined) useClaudeAccount(decision.to.name, decision.reason);
-  const current = plans.find((plan) => plan.account.name === inUse);
-  const rest = rankClaudeAccounts(assessments, inUse)
-    .filter((a) => a.name !== inUse && (a.standing.state === "ok" || a.standing.state === "unknown"))
-    .map((a) => a.account);
-  return current === undefined || unusable(current, settings) !== undefined ? rest : [current.account, ...rest];
-}
-
-export function nextClaudeAccount(refused: ReadonlySet<string>, now: number = Date.now()): ClaudeAccount | undefined {
-  return claudeAccountOrder(now).find((account) => !refused.has(account.name));
+  const { account } = required(planOf(inUse));
+  if (account.missing === true) throw new Error(`Claude login "${account.name}" is not signed in yet; sign it in with \`${claudeLoginCommand(account, settingsOf().provider)}\``);
+  return account;
 }
 
 export function claudeAccountRemoved(name: string, now: number = Date.now()): string | undefined {
-  if (inUse === name) {
-    const others = assessAll(settingsOf(), now).filter((a) => a.name !== name && a.account.missing !== true);
-    const best = rankClaudeAccounts(others, undefined).find((a) => a.standing.state !== "out") ?? others[0];
-    if (best !== undefined) useClaudeAccount(best.name, `"${name}" was removed`);
-  }
+  const others = inUse === name ? plans.filter((plan) => plan.account.name !== name && plan.account.missing !== true) : [];
+  const other = others.find((plan) => !signedOut(plan)) ?? others[0];
+  if (other !== undefined) useClaudeAccount(other.account.name, `"${name}" was removed`);
   rescanClaudeAccounts(now, true);
   return inUse === name ? undefined : inUse;
-}
-
-export function noClaudeLoginReason(): string {
-  const settings = settingsOf();
-  const provider = settings.provider;
-  if (settings.pin !== undefined) {
-    const pinned = plans.find((plan) => plan.account.name === settings.pin);
-    const why = pinned === undefined ? "there's no such login" : unusable(pinned, settings) ?? "it can't be used";
-    return `${provider} uses only the Claude login "${settings.pin}", but ${why}. Sign it in with \`shore provider auth login ${provider} ${settings.pin}\`, or go back to choosing with \`shore provider auth use ${provider} --auto\``;
-  }
-  const reasons = assessAll(settings, Date.now()).map((a) => `"${a.name}": ${a.standing.reason}`);
-  return `no Claude login can be used (${reasons.join("; ")}). Sign one in with \`shore provider auth add ${provider}\``;
 }
 
 export function claudeAccountSignedOut(name: string): void {
   const plan = planOf(name);
   if (plan !== undefined) plan.login = "logged_out";
-}
-
-export function claudeAccountsFreeAt(now: number = Date.now()): string | undefined {
-  const settings = settingsOf();
-  const assessments = assessAll(settings, now).filter((a) => settings.pin === undefined || a.name === settings.pin);
-  if (assessments.some((a) => a.standing.state === "ok" || a.standing.state === "unknown")) return undefined;
-  const free = assessments.flatMap((a) => (a.standing.state === "limited" && a.standing.availableAt !== null ? [a.standing.availableAt] : []));
-  return free.length === 0 ? undefined : toRfc3339(Math.min(...free));
 }
 
 export function useClaudeAccount(name: string, reason: string): void {
@@ -420,7 +371,7 @@ async function pollClaudePlanLimits(plan: AccountPlan, fetch: ClaudePlanFetcher,
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     plan.login = { error: message };
-    shoreLog.warn(`shore: could not read Claude plan limits${switching ? ` for ${plan.account.name}` : ""}: ${message}`);
+    shoreLog.warn(`shore: could not read Claude plan limits${managed ? ` for ${plan.account.name}` : ""}: ${message}`);
     return;
   } finally {
     release();
@@ -583,44 +534,10 @@ export function claudePlanLimitsReport(
 ): ClaudePlanLimitsReport | undefined {
   const plan = required(planOf(claudeAccountNamed(account)?.name));
   const state = plan.state;
-  const windows = state === undefined ? [] : CLAUDE_PLAN_WINDOWS.flatMap((window) => planLimitOf(window, state[window], config, now) ?? []);
-  if (!switching) {
-    if (state === undefined || windows.length === 0) return undefined;
-    return { updated_at: state.updated_at, subscription_type: state.subscription_type, windows, accounts: [] };
-  }
-  const updated = plans.flatMap((other) => (other.state === undefined ? [] : [other.state.updated_at])).sort().at(-1);
-  return {
-    updated_at: state?.updated_at ?? updated ?? toRfc3339(now),
-    subscription_type: state?.subscription_type ?? null,
-    windows,
-    account: plan.account.name,
-    accounts: plans.map((other) => accountReport(other, now)),
-  };
-}
-
-function signedOut(plan: AccountPlan): boolean {
-  return plan.login === "logged_out" || plan.account.missing === true;
-}
-
-function accountReport(plan: AccountPlan, now: number): ClaudeAccountReport {
-  const settings = settingsOf();
-  const reason = unusable(plan, settings);
-  const assessed = reason === undefined
-    ? assessClaudeAccount(standingOf(plan), now, settingOf(settings, plan.account.name)?.limits).standing
-    : { state: "out" as const, reason };
-  return {
-    name: plan.account.name,
-    in_use: plan.account.name === inUse,
-    state: assessed.state,
-    detail: assessed.reason,
-    email: plan.email ?? plan.account.email ?? null,
-    subscription_type: plan.state?.subscription_type ?? null,
-    windows: CLAUDE_PLAN_WINDOWS.flatMap((window) => {
-      const reading = liveReading(plan.state?.[window] ?? null, now);
-      return reading === undefined ? [] : [{ window, percent_used: reading.percent_used, resets_at: reading.resets_at }];
-    }),
-    ...(signedOut(plan) ? { login_command: claudeLoginCommand(plan.account, settings.provider) } : {}),
-  };
+  if (state === undefined) return undefined;
+  const windows = CLAUDE_PLAN_WINDOWS.flatMap((window) => planLimitOf(window, state[window], config, now) ?? []);
+  if (windows.length === 0) return undefined;
+  return { updated_at: state.updated_at, subscription_type: state.subscription_type, windows, ...(managed ? { account: plan.account.name } : {}) };
 }
 
 export interface ClaudeLoginWindow {
@@ -628,17 +545,12 @@ export interface ClaudeLoginWindow {
   label: string;
   percent_used: number;
   resets_at: string | null;
-  limit: number;
-  limit_set: boolean;
-  at_limit: boolean;
 }
 
 export interface ClaudeLoginReport {
   account: ClaudeAccount;
   email: string | null;
   plan: string | null;
-  enabled: boolean;
-  pinned: boolean;
   in_use: boolean;
   busy: boolean;
   signed_out: boolean;
@@ -649,50 +561,28 @@ export interface ClaudeLoginReport {
   windows: ClaudeLoginWindow[];
 }
 
-export interface ClaudeLoginOverview {
-  logins: ClaudeLoginReport[];
-  reason: string;
-}
-
-export function claudeLoginOverview(now: number = Date.now()): ClaudeLoginOverview {
+export function claudeLogins(now: number = Date.now()): ClaudeLoginReport[] {
   rescanClaudeAccounts(now, true);
-  const settings = settingsOf();
-  const assessments = assessAll(settings, now);
-  const pinned = settings.pin === undefined ? undefined : plans.find((plan) => plan.account.name === settings.pin);
-  const reason = settings.pin === undefined
-    ? decideClaudeAccount(assessments, inUse, now).reason
-    : pinned === undefined || unusable(pinned, settings) !== undefined ? noClaudeLoginReason() : `set to use only "${settings.pin}"`;
-  return {
-    reason: plans.length === 1 && settings.pin === undefined ? `"${inUse}" is the only Claude login` : reason,
-    logins: plans.map((plan) => {
-      const setting = settingOf(settings, plan.account.name);
-      const standing = assessClaudeAccount(standingOf(plan), now, setting?.limits).standing;
-      const windows = claudeUsageWindows({ five_hour: plan.state?.five_hour ?? null, seven_day: plan.state?.seven_day ?? null }, setting?.limits);
-      return {
-        account: plan.account,
-        email: plan.email ?? plan.account.email ?? null,
-        plan: plan.state?.subscription_type ?? null,
-        enabled: setting?.enabled !== false,
-        pinned: settings.pin === plan.account.name,
-        in_use: plan.account.name === inUse,
-        busy: claudeAccountBusy(plan.account),
-        signed_out: signedOut(plan),
-        state: standing.state,
-        detail: standing.reason,
-        checked_at: plan.state?.updated_at ?? null,
-        ...(signedOut(plan) ? { login_command: claudeLoginCommand(plan.account, settings.provider) } : {}),
-        windows: windows.flatMap((window): ClaudeLoginWindow[] => {
-          const name = required(CLAUDE_PLAN_WINDOWS.find((id) => id === window.window));
-          const reading = liveReading(plan.state?.[name] ?? null, now) ?? (window.own ? { percent_used: 0, resets_at: null } : undefined);
-          if (reading === undefined) return [];
-          return [{
-            window: name, label: window.label, percent_used: reading.percent_used, resets_at: reading.resets_at,
-            limit: window.cutoff, limit_set: window.own, at_limit: usedFraction(reading, now) >= window.cutoff,
-          }];
-        }),
-      };
-    }),
-  };
+  const { provider } = settingsOf();
+  return plans.map((plan) => {
+    const standing = claudeLoginStanding(standingOf(plan), now);
+    return {
+      account: plan.account,
+      email: plan.email ?? plan.account.email ?? null,
+      plan: plan.state?.subscription_type ?? null,
+      in_use: plan.account.name === inUse,
+      busy: claudeAccountBusy(plan.account),
+      signed_out: signedOut(plan),
+      state: standing.state,
+      detail: standing.reason,
+      checked_at: plan.state?.updated_at ?? null,
+      ...(signedOut(plan) ? { login_command: claudeLoginCommand(plan.account, provider) } : {}),
+      windows: CLAUDE_PLAN_WINDOWS.flatMap((window) => {
+        const reading = liveReading(plan.state?.[window] ?? null, now);
+        return reading === undefined ? [] : [{ window, label: WINDOW_LABELS[window], percent_used: reading.percent_used, resets_at: reading.resets_at }];
+      }),
+    };
+  });
 }
 
 export function runsOnClaudePlan(request: Pick<SidecarRequest, "sdk">): boolean {
@@ -711,36 +601,9 @@ export function planCallOf(request: Pick<SidecarRequest, "sdk" | "model">): Plan
 export function claudePlanBlockFor(request: SidecarRequest, now: number = Date.now()): CallBlock | undefined {
   const context = request.context;
   if (!runsOnClaudePlan(request) || context === undefined) return undefined;
-  const zone = zoneFor(context.usage?.timezone ?? "local");
-  const own = loginLimitBlock(context.api_key_name, now, zone);
-  if (own !== undefined) return own;
   const report = claudePlanLimitsReport(context.usage, now, context.api_key_name);
   const limit = report?.windows.find((item) => item.over_limit && actionBlocks(item.action, context));
-  return limit === undefined ? undefined : planLimitBlock(limitName(limit.window, report?.account), "Claude", limit, zone);
-}
-
-function loginLimitBlock(account: string | undefined, now: number, zone: string): CallBlock | undefined {
-  const plan = planOf(account);
-  if (plan === undefined) return undefined;
-  const limits = settingOf(settingsOf(), plan.account.name)?.limits;
-  const name = plan.account.name;
-  for (const window of claudeUsageWindows({ five_hour: plan.state?.five_hour ?? null, seven_day: plan.state?.seven_day ?? null }, limits)) {
-    if (!window.own || window.reading === null) continue;
-    const used = usedFraction(window.reading, now);
-    if (used < window.cutoff) continue;
-    const resets = window.reading.resets_at;
-    const standing = `has used ${percentOf(used)}% of its ${window.label} window, and its limit is ${percentOf(window.cutoff)}%`;
-    return {
-      budget_name: `${name} ${window.label} limit`,
-      scope: "plan",
-      login_limit: true,
-      api_key: name,
-      ...(resets === null ? {} : { reset_at: resets }),
-      message: `Claude login "${name}" ${standing}${resets === null ? "" : `; it resets at ${resets}`}`,
-      summary: `Claude login ${name} ${standing}${resets === null ? "" : `; resets ${formatLocalAmPm(resets, zone)}`}`,
-    };
-  }
-  return undefined;
+  return limit === undefined ? undefined : planLimitBlock(limitName(limit.window, report?.account), "Claude", limit, zoneFor(context.usage?.timezone ?? "local"));
 }
 
 function limitName(window: PlanWindow, account: string | undefined): string {

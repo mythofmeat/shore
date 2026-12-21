@@ -67,24 +67,6 @@ function nanoGpt(state: string): Record<string, unknown> {
   return { nanogpt_subscription: { state, weeklyInputTokens: { remaining: 60_000_000, limit: 60_000_000 } } };
 }
 
-function account(name: string, state: string, more: Record<string, unknown> = {}): Record<string, unknown> {
-  return { name, in_use: false, state, detail: "", email: null, subscription_type: null, windows: [], login_command: "", ...more };
-}
-
-const ACCOUNTS = {
-  summary: [],
-  claude_plan_limits: {
-    account: "max",
-    accounts: [
-      account("max", "ok", { in_use: true, email: "ada@example.com", subscription_type: "max", windows: [{ window: "five_hour", percent_used: 0.5, resets_at: "soon" }] }),
-      account("pro", "limited", { detail: "weekly window", subscription_type: "pro", login_command: "claude login --pro" }),
-      account("old", "out", { detail: "signed out" }),
-      account("new", "unknown", { detail: "not checked" }),
-    ],
-    windows: [{ window: "seven_day", over_limit: true, limit_at: 0.9, action: "block" }],
-  },
-};
-
 const CACHE = {
   period: "7d",
   cache_coverage: [{ state: "hit", reason: "warm_cache", calls: 4, cache_read_tokens: 12_000, cache_write_tokens: 0 }],
@@ -162,31 +144,28 @@ describe("the usage summary", () => {
     expect(state("lapsed")).toContain(toned("muted", "lapsed"));
   });
 
-  test("each Claude account says whether it has room, with its windows and how to sign in", () => {
-    expect(shown(summaryView(PLAIN, ACCOUNTS)).slice(2)).toEqual([
+  test("with Claude logins of its own the plan names the login in use, then its windows and the limits it is over", () => {
+    const data = {
+      summary: [],
+      claude_plan_limits: {
+        account: "work",
+        subscription_type: "max",
+        windows: [
+          { window: "five_hour", percent_used: 0.5, resets_at: "soon", over_limit: false },
+          { window: "seven_day", percent_used: 0.95, resets_at: null, over_limit: true, limit_at: 0.9, action: "block" },
+        ],
+      },
+    };
+    expect(shown(summaryView(PLAIN, data)).slice(2)).toEqual([
       "",
-      "Claude accounts using max",
-      "* max available ada@example.com",
+      "Claude plan using work · max",
       `5-hour ${bar(10)} resets soon 50%`,
-      "pro at limit: weekly window",
-      "sign in with: claude login --pro",
-      "old signed out",
-      "new not checked",
+      `weekly ${bar(19)} 95%`,
       "weekly exceeded 90% limit (blocks Claude calls)",
     ]);
   });
 
-  test("a single Claude account is still listed as an account", () => {
-    const single = { summary: [], claude_plan_limits: { account: "max", accounts: [account("max", "ok")], windows: [] } };
-    expect(shown(summaryView(PLAIN, single)).slice(2)).toEqual(["", "Claude accounts using max", "max available"]);
-  });
-
-  test("a Claude account is coloured by whether it has room", () => {
-    const printed = summaryView(COLOURED, ACCOUNTS);
-    for (const [tone, standing] of [["good", "available"], ["warn", "at limit: weekly window"], ["bad", "signed out"], ["muted", "not checked"]] as const) expect(printed).toContain(toned(tone, standing));
-  });
-
-  test("a Claude plan without accounts shows its windows", () => {
+  test("a Claude plan without logins of its own shows its windows", () => {
     const data = {
       summary: [],
       claude_plan_limits: {

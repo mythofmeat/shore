@@ -299,9 +299,9 @@ describe("a runtime coming up", () => {
   });
 
   test("takes the Claude logins' settings from its config", async () => {
-    const config = await install('[providers.claude_agent]\npin = "work"\n\n[[providers.claude_agent.keys]]\nname = "work"\nweekly_limit = 0.5\n');
+    const config = await install('[providers.claude_agent]\n\n[[providers.claude_agent.keys]]\nname = "work"\ndir = "w"\n');
     await start(config);
-    expect(claudeLoginSettings()).toEqual({ provider: "claude_agent", pin: "work", logins: [{ name: "work", enabled: true, limits: { weekly: 0.5 } }] });
+    expect(claudeLoginSettings()).toEqual({ provider: "claude_agent", logins: [{ name: "work", dir: "w" }] });
   });
 
   test("reads the provider keys saved in its data folder", async () => {

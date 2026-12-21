@@ -424,6 +424,6 @@ test("the schema lists each key once, in key order, with a table above each grou
     ["boolean", true, false, "none"], ["string", false, false, "none"], ["float", false, false, "USD"], ["string", true, true, "none"],
     ["integer", true, false, "characters"], ["integer", true, false, "tokens"],
   ]);
-  const optional = ["api_key_env", "spend_limit_usd", "spend_period", "dir", "session_limit", "weekly_limit", "name", "enabled"].map((field) => row(`providers."<name>".keys."<index>".${field}`)?.[2]);
-  expect(optional).toEqual([true, true, true, true, true, true, false, false]);
+  const optional = ["api_key_env", "spend_limit_usd", "spend_period", "dir", "name", "enabled"].map((field) => row(`providers."<name>".keys."<index>".${field}`)?.[2]);
+  expect(optional).toEqual([true, true, true, true, false, false]);
 });

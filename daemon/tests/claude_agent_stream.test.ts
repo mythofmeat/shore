@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ModelUsage } from "@anthropic-ai/claude-agent-sdk";
 
-import { claudeAccountBusy, claudeAccountInUse, claudeLoginOverview, configureClaudePlanLimits } from "../src/ledger/plan_limits.ts";
+import { claudeAccountBusy, claudeAccountInUse, claudeLogins, configureClaudePlanLimits } from "../src/ledger/plan_limits.ts";
 import type { ClaudePlanUsageQuery } from "../src/llm/claude_plan_limits.ts";
 import type { ClaudeSignInQuery } from "../src/llm/claude_sign_in.ts";
 import { providerEventIteration } from "../src/llm/provider_events.ts";
@@ -509,17 +509,9 @@ describe("an account that refuses the call", () => {
 
   test("an account whose sign-in failed is marked signed out, and one that is only limited is not", async () => {
     await collect({ rounds: [{ blocks: [], apiError: "rate_limit" }] });
-    expect(claudeLoginOverview().logins.map((login) => login.signed_out)).toEqual([false]);
+    expect(claudeLogins().map((login) => login.signed_out)).toEqual([false]);
     await collect({ rounds: [{ blocks: [], apiError: "authentication_failed" }] });
-    expect(claudeLoginOverview().logins.map((login) => login.signed_out)).toEqual([true]);
-  });
-
-  test("when every account is out, the refusal says when the first one is free again", async () => {
-    const resetsAt = Math.floor(Date.now() / 1000) + 3600;
-    const limited = { type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "five_hour", resetsAt }, uuid: "r-1", session_id: SESSION };
-    const { events } = await collect({ rounds: [{ blocks: [], frames: [limited] }, { blocks: [], apiError: "rate_limit" }] });
-    const resetAt = (failure(events).cause as { resetAt?: string } | undefined)?.resetAt;
-    expect(Date.parse(resetAt ?? "")).toBe(resetsAt * 1000);
+    expect(claudeLogins().map((login) => login.signed_out)).toEqual([true]);
   });
 
   test("an error that is not the account's doesn't fail the turn", async () => {

@@ -288,28 +288,6 @@ function SignInDialog({ provider: { name: provider, sdk }, credential, close, do
   </Dialog>;
 }
 
-function LoginLimitDialog({ provider, credential, close, done }: { provider: string; credential: CredentialStatus; close: () => void; done: () => void }) {
-  const own = (label: string): string => {
-    const window = credential.windows.find((item) => item.label === label);
-    return window?.limit_set === true ? String(Math.round(window.limit * 100)) : "";
-  };
-  const [session, setSession] = useState(own("session"));
-  const [weekly, setWeekly] = useState(own("weekly"));
-  const valid = (text: string): boolean => text === "" || (Number(text) > 0 && Number(text) <= 100);
-  const limit = (text: string): number | null => (text === "" ? null : Number(text) / 100);
-  return <FormDialog title={`Limits for ${credential.name}`} close={close} action="Save limits" disabled={!valid(session) || !valid(weekly)} submit={async () => {
-    const result = await workspace.actions.run("set_credential_limit", { provider, credential: credential.name, windows: [{ window: "session", limit: limit(session) }, { window: "weekly", limit: limit(weekly) }] });
-    done();
-    return result.message;
-  }}>
-    <p className="form-text">When a limit is reached, requests move to another login with available capacity, or fail if none is available (in-flight replies finish first). If left empty, Shore switches near the end of the window when another login has capacity, or continues until Claude rate-limits it.</p>
-    <div className="inline-form">
-      <label className="field"><span>5-hour session (%)</span><input className="input" inputMode="decimal" placeholder="95" data-autofocus value={session} onChange={(event) => setSession(event.target.value.replace(/[^\d.]/g, ""))} /></label>
-      <label className="field"><span>Week (%)</span><input className="input" inputMode="decimal" placeholder="98" value={weekly} onChange={(event) => setWeekly(event.target.value.replace(/[^\d.]/g, ""))} /></label>
-    </div>
-  </FormDialog>;
-}
-
 function RenameDialog({ provider: { name: provider, sdk }, credential, close, done }: { provider: ProviderStatus; credential: CredentialStatus; close: () => void; done: () => void }) {
   const [name, setName] = useState(credential.name);
   return <FormDialog title={`Rename ${credential.name}`} close={close} action="Rename" disabled={name.trim() === "" || name.trim() === credential.name} submit={async () => {
@@ -342,7 +320,7 @@ const isNext = (credential: CredentialStatus) => credential.next === true;
 const isSettling = (credential: CredentialStatus) => credential.checking === true || isNext(credential);
 
 function canUse(provider: ProviderStatus, credential: CredentialStatus): boolean {
-  if (!ownLogins(provider) || credential.standing === "signed_out") return false;
+  if (provider.selection !== "manual" || credential.standing === "signed_out") return false;
   return credential.in_use ? provider.credentials.some(isNext) : !isNext(credential);
 }
 
@@ -357,22 +335,21 @@ function windowLine(window: CredentialStatus["windows"][number]): string {
   const name = window.label === "session" ? "Session" : window.label === "weekly" ? "Week" : window.label;
   return [
     `${name} ${String(Math.round(window.percent_used * 100))}%`,
-    window.limit_set ? `limit ${String(Math.round(window.limit * 100))}%${window.at_limit ? ", reached" : ""}` : "",
     window.resets_at === null ? "" : `resets ${formatTime(window.resets_at)}`,
   ].filter(Boolean).join(", ");
 }
 
-type CredentialDialog = { kind: "add" | "sign-in" } | { kind: "replace" | "limit" | "login-limit" | "rename" | "remove" | "sign-in-again"; credential: CredentialStatus } | { kind: "remove-provider" };
+type CredentialDialog = { kind: "add" | "sign-in" } | { kind: "replace" | "limit" | "rename" | "remove" | "sign-in-again"; credential: CredentialStatus } | { kind: "remove-provider" };
 
 function CredentialRow({ provider, credential, index, count, open, refreshed }: {
   provider: ProviderStatus; credential: CredentialStatus; index: number; count: number; open: (dialog: CredentialDialog) => void; refreshed: () => void;
 }) {
   const { busy, run } = useAction();
   const own = provider.sdk === OWN_SIGN_IN;
-  const login = credential.kind === "login" && !own;
-  const limited = login || own;
+  const signsIn = own || credential.kind === "login";
+  const fixed = !own && credential.name === "subscription";
   const check = () => act(() => workspace.actions.run("test_credential", { provider: provider.name, credential: credential.name }).then((result) => ({ message: `${credential.name}: ${result.detail}` })));
-  const standing = limited && credential.standing === "over_quota" ? { label: "At limit", tone: "warn" }
+  const standing = signsIn && credential.standing === "over_quota" ? { label: "At limit", tone: "warn" }
     : credential.standing === "not_checked" && credential.checking === true ? { label: "Checking…", tone: "off" } : STANDING[credential.standing];
   const keys = provider.credentials.filter((item) => item.kind === "api_key" || item.kind === "env").map((item) => item.name);
   const act = (work: () => Promise<{ message: string }>) => void run(async () => { const result = await work(); refreshed(); return result.message; });
@@ -392,7 +369,7 @@ function CredentialRow({ provider, credential, index, count, open, refreshed }: 
         {credential.enabled ? null : <span className="tag muted-tag">Disabled</span>}
       </div>
       <span className="setting-description">{credential.standing === "missing" && credential.detail !== null ? credential.detail : credentialSource(credential, provider.sdk)}</span>
-      {credential.detail === null || credential.standing === "works" || credential.standing === "missing" || (limited && credential.standing === "over_quota") || credential.detail.toLowerCase() === standing.label.toLowerCase() ? null : <span className="setting-description">{credential.detail}</span>}
+      {credential.detail === null || credential.standing === "works" || credential.standing === "missing" || (signsIn && credential.standing === "over_quota") || credential.detail.toLowerCase() === standing.label.toLowerCase() ? null : <span className="setting-description">{credential.detail}</span>}
       {credential.windows.map((window) => <span key={window.window} className="setting-description">{windowLine(window)}</span>)}
       <span className="setting-description">
         {[
@@ -423,35 +400,19 @@ function CredentialRow({ provider, credential, index, count, open, refreshed }: 
           { label: "Remove…", danger: true, onSelect: () => open({ kind: "remove", credential }) },
         ]} />
       </> : null}
-      {own ? <>
+      {signsIn ? <>
         <button type="button" className="button ghost" disabled={busy} onClick={check}>{busy ? "Working…" : "Check"}</button>
         {canUse(provider, credential) ? <button type="button" className="button" disabled={busy} aria-label={`${credential.in_use ? "Keep using" : "Use"} ${credential.name}`}
           onClick={() => act(() => workspace.actions.run("select_credential", { provider: provider.name, credential: credential.name }))}>{credential.in_use ? "Keep" : "Use"}</button> : null}
         {credential.kind === "none" || credential.standing === "signed_out" ? <button type="button" className="button" onClick={() => open({ kind: "sign-in-again", credential })}>{credential.standing === "signed_out" ? "Sign in" : "Sign in again"}</button> : null}
         {credential.kind === "none" ? null : <Menu label={`Actions for ${credential.name}`} items={[
           ...(credential.standing === "signed_out" ? [] : [{ label: "Sign in again…", onSelect: () => open({ kind: "sign-in-again", credential }) }]),
-          { label: "Rename…", onSelect: () => open({ kind: "rename", credential }) },
-          "separator",
-          { label: "Remove…", danger: true, onSelect: () => open({ kind: "remove", credential }) },
+          ...(fixed ? [] : [
+            { label: "Rename…", onSelect: () => open({ kind: "rename", credential }) },
+            "separator" as const,
+            { label: "Remove…", danger: true, onSelect: () => open({ kind: "remove", credential }) },
+          ]),
         ]} />}
-      </> : null}
-      {login ? <>
-        {credential.standing === "signed_out"
-          ? <button type="button" className="button" onClick={() => open({ kind: "sign-in-again", credential })}>Sign in</button>
-          : <button type="button" className="button ghost" disabled={busy} onClick={check}>{busy ? "Working…" : "Check"}</button>}
-        <Menu label={`Actions for ${credential.name}`} items={[
-          credential.pinned
-            ? { label: "Automatic selection", description: "Login with capacity whose weekly window resets soonest", onSelect: () => act(() => workspace.actions.run("select_credential", { provider: provider.name, credential: null })) }
-            : { label: "Pin this login", disabled: !credential.enabled || credential.standing === "signed_out", onSelect: () => act(() => workspace.actions.run("select_credential", { provider: provider.name, credential: credential.name })) },
-          { label: "Set limits…", onSelect: () => open({ kind: "login-limit", credential }) },
-          { label: "Sign in again…", onSelect: () => open({ kind: "sign-in-again", credential }) },
-          ...(credential.name === "subscription" ? [] : [{ label: "Rename…", onSelect: () => open({ kind: "rename", credential }) }]),
-          "separator",
-          credential.enabled
-            ? { label: "Disable", onSelect: () => act(() => workspace.actions.run("update_credential", { provider: provider.name, credential: credential.name, enabled: false })) }
-            : { label: "Enable", onSelect: () => act(() => workspace.actions.run("update_credential", { provider: provider.name, credential: credential.name, enabled: true })) },
-          ...(credential.name === "subscription" ? [] : ["separator" as const, { label: "Remove…", danger: true, onSelect: () => open({ kind: "remove", credential }) }]),
-        ]} />
       </> : null}
     </div>
   </li>;
@@ -488,13 +449,13 @@ function providerStanding(provider: ProviderStatus): { label: string; tone: stri
   const own = provider.sdk === OWN_SIGN_IN;
   if (provider.no_auth && !own) return { label: "Ready", tone: "ok", ready: true };
   const logins = provider.credential_kind === "login" || own;
-  const used = own ? provider.credentials.filter((credential) => credential.in_use) : [];
+  const used = provider.selection === "manual" ? provider.credentials.filter((credential) => credential.in_use) : [];
   const standings = (used.length === 0 ? provider.credentials : used).filter((credential) => credential.enabled).map((credential) => credential.standing);
   if (standings.includes("works")) return { label: "Ready", tone: "ok", ready: true };
   if (standings.includes("not_checked")) return { label: "Unchecked", tone: "off", ready: true };
   if (standings.includes("over_quota")) return { label: logins ? "At limit" : "Over quota", tone: "warn", ready: false };
   if (provider.credentials.length === 0) return { label: logins ? "Not signed in" : "No API key", tone: "warn", ready: false };
-  if (standings.length === 0) return { label: logins ? "All logins disabled" : "All keys disabled", tone: "warn", ready: false };
+  if (standings.length === 0) return { label: "All keys disabled", tone: "warn", ready: false };
   return { label: logins ? "Not signed in" : "No valid key", tone: "warn", ready: false };
 }
 
@@ -505,12 +466,12 @@ function modelsLine(provider: ProviderStatus): string {
 }
 
 function selectionLine(provider: ProviderStatus): string {
-  if (provider.sdk === OWN_SIGN_IN) {
+  if (provider.selection === "manual") {
     const next = provider.credentials.find(isNext);
     return next === undefined ? "Manual (stays on the chosen login)" : `Switches to ${next.name} when replies in progress have finished`;
   }
   if (provider.pinned !== null) return `Pinned to ${provider.pinned}`;
-  return provider.selection === "room" ? "Automatic (login with capacity, soonest weekly reset)" : "Automatic (first working key in order)";
+  return "Automatic (first working key in order)";
 }
 
 function removalText(provider: ProviderStatus, credential: CredentialStatus): string {
@@ -550,7 +511,6 @@ function ProviderCard({ state, provider, sdks, refreshed }: { state: ChromeSnaps
     {off ? null : <>
       <dl className="kv">
         {provider.no_auth && !own ? <div className="kv-row"><dt>Auth</dt><dd>None</dd></div> : provider.credentials.length < 2 ? null : <div className="kv-row"><dt>Selection</dt><dd>{selectionLine(provider)}</dd></div>}
-        {provider.selection_detail === undefined ? null : <div className="kv-row"><dt>Active</dt><dd>{provider.selection_detail}</dd></div>}
         <div className="kv-row"><dt>Models</dt><dd>{modelsLine(provider)}</dd></div>
         {provider.ignore_models.length === 0 ? null : <div className="kv-row"><dt>Ignored models</dt><dd className="mono">{provider.ignore_models.join(", ")}</dd></div>}
       </dl>
@@ -571,7 +531,6 @@ function ProviderCard({ state, provider, sdks, refreshed }: { state: ChromeSnaps
     {dialog?.kind === "add" ? <KeyDialog provider={provider} close={close} done={refreshed} /> : null}
     {dialog?.kind === "replace" ? <KeyDialog provider={provider} replace={dialog.credential} close={close} done={refreshed} /> : null}
     {dialog?.kind === "limit" ? <LimitDialog provider={provider.name} credential={dialog.credential} close={close} done={refreshed} /> : null}
-    {dialog?.kind === "login-limit" ? <LoginLimitDialog provider={provider.name} credential={dialog.credential} close={close} done={refreshed} /> : null}
     {dialog?.kind === "sign-in" ? <SignInDialog provider={provider} close={close} done={refreshed} /> : null}
     {dialog?.kind === "sign-in-again" ? <SignInDialog provider={provider} credential={dialog.credential} close={close} done={refreshed} /> : null}
     {dialog?.kind === "rename" ? <RenameDialog provider={provider} credential={dialog.credential} close={close} done={refreshed} /> : null}

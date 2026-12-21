@@ -647,14 +647,14 @@ describe("adding and changing providers", () => {
     expect(providerDetail(w.ctx, { provider: "agy" }).credentials).toEqual([{ ...row, standing: "not_checked", detail: null, checked_at: null, windows: [] }]);
     expect(await shown(account)).toEqual([{
       ...row, standing: "works", detail: null, checked_at: "2026-12-07T09:00:00+00:00",
-      windows: [{ window: "Gemini Models weekly limit", label: "Gemini Models weekly limit", percent_used: 0.23, resets_at: "2026-12-14T04:39:11Z", limit: 1, limit_set: false, at_limit: false }],
+      windows: [{ window: "Gemini Models weekly limit", label: "Gemini Models weekly limit", percent_used: 0.23, resets_at: "2026-12-14T04:39:11Z" }],
     }]);
     expect(await shown({ signedIn: false, detail: AGY_SIGNED_OUT, limits: [] })).toStrictEqual([{ ...row, standing: "signed_out", detail: AGY_SIGNED_OUT, checked_at: "2026-12-07T09:00:00+00:00", windows: [], login_command: "shore provider auth login agy" }]);
     expect(await shown({ signedIn: undefined, detail: "`agy usage` failed: exit code 2", limits: [] })).toEqual([{ ...row, standing: "not_checked", detail: "`agy usage` failed: exit code 2", checked_at: "2026-12-07T09:00:00+00:00", windows: [] }]);
     const spent = await shown({ signedIn: true, detail: "", limits: [{ group: "Gemini Models", label: "5-Hour Limit", percentLeft: 1, resetsAt: undefined }, { group: "", label: "Weekly REMAINING", percentLeft: 0, resetsAt: undefined }] });
     expect(spent.map((credential) => [credential.standing, credential.windows])).toEqual([["over_quota", [
-      { window: "Gemini Models 5-hour limit", label: "Gemini Models 5-hour limit", percent_used: 0.99, resets_at: null, limit: 1, limit_set: false, at_limit: false },
-      { window: "weekly", label: "weekly", percent_used: 1, resets_at: null, limit: 1, limit_set: false, at_limit: false },
+      { window: "Gemini Models 5-hour limit", label: "Gemini Models 5-hour limit", percent_used: 0.99, resets_at: null },
+      { window: "weekly", label: "weekly", percent_used: 1, resets_at: null },
     ]]]);
     expect((await shown({ signedIn: true, detail: "", limits: [{ group: "Gemini Models", label: "Weekly Limit Remaining", percentLeft: 1, resetsAt: undefined }] }))[0]?.standing).toBe("works");
     expect(providerDetail(w.ctx, { provider: "local" }).credentials.map((credential) => [credential.name, credential.kind, credential.standing, credential.windows])).toEqual([["none", "none", "not_checked", []]]);
@@ -796,7 +796,7 @@ describe("what a provider's status shows", () => {
   test("a provider that needs no key has one credential, always in use, and no keys", async () => {
     const w = await world('[providers.local]\nsdk = "openai"\nbase_url = "http://127.0.0.1:9/v1"\nno_auth = true\n');
     const status = providerDetail(w.ctx, { provider: "local" });
-    expect([status.keys, status.credential_kind, status.selection, "selection_detail" in status]).toEqual([[], "none", "order", false]);
+    expect([status.keys, status.credential_kind, status.selection]).toEqual([[], "none", "order"]);
     expect(status.credentials).toEqual([{
       name: "none", kind: "none", enabled: true, standing: "not_checked", detail: null, hint: null, env: null, checked_at: null,
       pinned: false, in_use: true, warn_on_fallback: false, limit: null, usage: null, windows: [],
@@ -809,7 +809,7 @@ describe("what a provider's status shows", () => {
     await addCredential(clocked(w), { provider: "openrouter", name: "work", secret: SECRET });
     const status = selectCredential(w.ctx, { provider: "openrouter", credential: "work" }).provider;
     expect(status.keys).toEqual([{ name: "ci", enabled: true, warn_on_fallback: true, env_set: false }, { name: "work", enabled: true, warn_on_fallback: false, env_set: true }]);
-    expect([status.credential_kind, status.selection, status.pinned, "selection_detail" in status]).toEqual(["api_key", "order", "work", false]);
+    expect([status.credential_kind, status.selection, status.pinned]).toEqual(["api_key", "order", "work"]);
     expect(status.credentials.map((c) => [c.name, c.pinned, c.in_use, c.standing, c.checked_at])).toEqual([
       ["ci", false, false, "missing", null], ["work", true, true, "works", "2026-12-01T12:00:00.000Z"],
     ]);

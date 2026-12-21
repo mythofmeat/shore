@@ -15,7 +15,7 @@ const budget = (name: string, extra: Record<string, unknown> = {}) => ({
   compaction_allowed_over_budget: true, filters: { character: null, provider: null, api_key: null, model: null, call_type: null, usage_kind: [] }, ...extra,
 });
 const limit = (window: string, extra: Record<string, unknown> = {}) => ({ ...level, window, percent_used: 0.42, resets_at: DAY, limit_at: 0.9, ...extra });
-const plans = (windows: unknown[], extra: Record<string, unknown> = {}) => ({ updated_at: DAY, subscription_type: "max", windows, accounts: [], ...extra });
+const plans = (windows: unknown[], extra: Record<string, unknown> = {}) => ({ updated_at: DAY, subscription_type: "max", windows, ...extra });
 const report = (budgets: unknown[], claude_plan_limits?: unknown, agy_plan_limits?: unknown) => ({
   mode: "budget", timezone: "UTC", budgets, call_attempts: { pending: 0, unresolved: 0, estimated_cost_at_risk: 0 },
   ...(claude_plan_limits === undefined ? {} : { claude_plan_limits }), ...(agy_plan_limits === undefined ? {} : { agy_plan_limits }),

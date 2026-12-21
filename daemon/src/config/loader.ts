@@ -285,9 +285,7 @@ export function mainConfigOnlySettings(overlay: TomlTable, providers: ProviderRe
   const found = overlay["daemon"] === undefined ? [] : settingPaths("daemon", overlay["daemon"]);
   const login = loginProviderName(providers);
   const entry = login === undefined ? undefined : sectionTable(sectionTable(overlay["providers"])?.[login]);
-  for (const key of ["keys", "pin"]) {
-    if (entry?.[key] !== undefined) found.push(`providers.${login ?? ""}.${key}`);
-  }
+  if (entry?.["keys"] !== undefined) found.push(`providers.${login ?? ""}.keys`);
   return found;
 }
 

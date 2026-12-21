@@ -2,7 +2,6 @@ import { limitRequestImages } from "../prepare_images.ts";
 import { recordProviderEvent } from "../provider_events.ts";
 import { recordContextSize } from "../context_sizes.ts";
 import { retryToolStream } from "../tool_loop.ts";
-import { addUsage } from "./generic_loop.ts";
 import { ToolLoopStop } from "../tool_loop_control.ts";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -65,11 +64,8 @@ import {
   claudeAccountInUse,
   claudeAccountNamed,
   claudeAccountSignedOut,
-  claudeAccountsFreeAt,
   holdClaudeAccount,
-  nextClaudeAccount,
   observeClaudeRateLimit,
-  useClaudeAccount,
   type ClaudePlanCheck,
 } from "../../ledger/plan_limits.ts";
 import { startClaudeSignIn, type ClaudeSignInQuery, type SignInFlow } from "../claude_sign_in.ts";
@@ -479,10 +475,6 @@ function usageFrom(raw: unknown): Usage {
   };
 }
 
-function emptyUsage(): Usage {
-  return { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 };
-}
-
 function lastRoundUsage(acc: TurnAccumulator): Usage | undefined {
   const u = acc.usage;
   const context = u.input_tokens + u.cache_read_tokens + u.cache_creation_tokens;
@@ -502,7 +494,6 @@ const ACCOUNT_REFUSALS: Partial<Record<SDKAssistantMessageError, { status: numbe
 class ClaudeAccountRefusal extends Error {
   readonly status: number;
   readonly body: string;
-  resetAt?: string;
 
   constructor(status: number, type: string, message: string) {
     super(`claude_agent: ${message}`);
@@ -510,12 +501,6 @@ class ClaudeAccountRefusal extends Error {
     this.status = status;
     this.body = JSON.stringify({ type: "error", error: { type, message } });
   }
-}
-
-function noteWhenAccountsFree(e: unknown): void {
-  if (!(e instanceof ClaudeAccountRefusal)) return;
-  const free = claudeAccountsFreeAt();
-  if (free !== undefined) e.resetAt = free;
 }
 
 function accountRefusal(error: SDKAssistantMessageError, message: BetaMessage): ClaudeAccountRefusal | undefined {
@@ -1027,7 +1012,6 @@ export class ClaudeAgentProvider implements SidecarProvider {
       abort.abort();
       discardMissingAnchor(path, key, record, plan, e);
       const launch = claudeCodeLaunchFailure(e);
-      noteWhenAccountsFree(e);
       const cause = launch ?? (e instanceof ClaudeAccountRefusal ? e : undefined);
       yield {
         ...streamErrorEvent(launch ?? e, seen.usage ?? acc.usage, startedAt, firstTokenAt, Date.now),
@@ -1192,7 +1176,7 @@ class RoundLog {
   #resolveReady!: () => void;
   #failure: unknown;
   #serial: Promise<unknown> = Promise.resolve();
-  #nativeMessages: { message: WireMessage; assistantRound?: number }[] = [];
+  readonly #nativeMessages: { message: WireMessage; assistantRound?: number }[] = [];
   #assistantRounds = 0;
   #recordedAssistantRounds = 0;
   iterations = 0;
@@ -1346,18 +1330,6 @@ class RoundLog {
     return assistantUuids.slice(this.#recordedAssistantRounds);
   }
 
-  get betweenRounds(): boolean {
-    return this.#turn === undefined || this.#finished;
-  }
-
-  handOff(): WireMessage[] {
-    const finished = this.#nativeMessages.map(({ message }) => message);
-    this.#nativeMessages = [];
-    this.#assistantRounds = 0;
-    this.#recordedAssistantRounds = 0;
-    return finished;
-  }
-
   async abandon(): Promise<void> {
     const running = [...this.#running.values()];
     this.#running.clear();
@@ -1397,10 +1369,6 @@ class RoundLog {
   }
 }
 
-function onAccount(req: SidecarRequest, name: string): SidecarRequest {
-  return req.context === undefined ? req : { ...req, context: { ...req.context, api_key_name: name } };
-}
-
 export async function* claudeAgentToolLoopEvents(
   req: SidecarRequest,
   tools: ToolPhase,
@@ -1421,10 +1389,8 @@ export async function* claudeAgentToolLoopEvents(
   const path = (deps.bookPath ?? bookPath)();
   const onSession = sessionNoter(req, path);
   const onContextWindow = contextWindowNoter(req, deps.contextSize);
-  let seen: SdkTurnFacts = { account: accountFor(req).name, subtype: "success", assistantUuids: [], onSession, onContextWindow };
-  let spent = emptyUsage();
-  const usageSoFar = (): Usage => addUsage(spent, seen.usage ?? acc.usage);
-  let current = req;
+  const seen: SdkTurnFacts = { account: accountFor(req).name, subtype: "success", assistantUuids: [], onSession, onContextWindow };
+  const usageSoFar = (): Usage => seen.usage ?? acc.usage;
 
   const key = conversationKey(req);
   const record = readSession(path, key);
@@ -1459,8 +1425,7 @@ export async function* claudeAgentToolLoopEvents(
   const refusalNow = (toolName: string): string | undefined => {
     if (names.bareOf(toolName) === undefined) return `${toolName} is not one of shore's tools`;
     if (cap !== undefined && round.iterations >= cap) return (req.texts ?? new Texts()).always("tool_budget_spent");
-    const blocked = budgetBlockFor(current);
-    return blocked !== undefined && blocked.login_limit !== true ? blocked.message : undefined;
+    return budgetBlockFor(req)?.message;
   };
 
   const canUseTool: CanUseTool = (toolName) => {
@@ -1470,79 +1435,49 @@ export async function* claudeAgentToolLoopEvents(
 
   const hooks = nativeNames.length === 0 ? undefined : nativeHooks(round, required(native), names, refusalNow, failed, abort.signal);
 
-  let release = holdClaudeAccount(accountFor(req));
+  const release = holdClaudeAccount(accountFor(req));
   try {
     yield { type: "start", model: req.model };
     await tools.beforeTurn?.(req);
     const prepared = splitSystemNotes(await limitRequestImages(req));
     Object.assign(req, prepared.request);
     plan = planTurn(record, req.messages);
-    let history = await withNativeHistory(plan, req, path, key, record);
+    const history = await withNativeHistory(plan, req, path, key, record);
     plan = history;
     notes.push(...turnNotes(record, history, req.messages, prepared.notes));
-    const refused = new Set<string>();
-    for (;;) {
-      const leg = new AbortController();
-      const stopLeg = (): void => { leg.abort(); };
-      if (abort.signal.aborted) stopLeg();
-      abort.signal.addEventListener("abort", stopLeg);
-      let shell: NativeShell | undefined;
-      try {
-        if (hooks !== undefined) shell = await native?.shell();
-        const run = (deps.runQuery ?? query)({
-          prompt: agentPrompt(history),
-          options: await buildOptions(current, history, leg, {
-            instance,
-            native: nativeNames,
-            canUseTool,
-            maxTurns: cap === undefined ? undefined : options.capBehavior === "stop_after_dispatch" ? Math.max(1, cap) : cap + 2,
-            timeoutMs: MCP_TOOL_TIMEOUT_MS,
-            ...(hooks === undefined ? {} : { hooks }),
-            shell,
-          }, notes),
-        });
+    let shell: NativeShell | undefined;
+    try {
+      if (hooks !== undefined) shell = await native?.shell();
+      const run = (deps.runQuery ?? query)({
+        prompt: agentPrompt(history),
+        options: await buildOptions(req, history, abort, {
+          instance,
+          native: nativeNames,
+          canUseTool,
+          maxTurns: cap === undefined ? undefined : options.capBehavior === "stop_after_dispatch" ? Math.max(1, cap) : cap + 2,
+          timeoutMs: MCP_TOOL_TIMEOUT_MS,
+          ...(hooks === undefined ? {} : { hooks }),
+          shell,
+        }, notes),
+      });
 
-        const events = anthropicContentEvents(
-          rawEventsOf(run, seen, async () => {
-            if (round.stopped || (options.capBehavior === "stop_after_dispatch" && cap !== undefined && round.iterations >= cap)) {
-              throw new ToolLoopStop();
-            }
-            await round.close(acc);
-          }, () => round.modelFinished(acc)),
-          acc,
-        );
-        for await (const streamed of events) {
-          const event = withBareName(streamed, names);
-          if (firstTokenAt === 0 && marksFirstToken(event)) firstTokenAt = Date.now();
-          round.absorb(event);
-          yield event;
-        }
-        break;
-      } catch (e) {
-        if (!(e instanceof ClaudeAccountRefusal) || toolFailure !== undefined || !round.betweenRounds) throw e;
-        refused.add(seen.account);
-        let next = nextClaudeAccount(refused);
-        while (next !== undefined && budgetBlockFor(onAccount(current, next.name)) !== undefined) {
-          refused.add(next.name);
-          next = nextClaudeAccount(refused);
-        }
-        if (next === undefined) throw e;
-        stopLeg();
-        const why = e.message.replace(/^claude_agent: /, "");
-        release();
-        release = holdClaudeAccount(next);
-        useClaudeAccount(next.name, `"${seen.account}" refused a call partway through a turn: ${why}`);
-        yield { type: "provider_warning", message: `Claude account ${seen.account} refused to go on (${why}); carrying on with ${next.name}` };
-        spent = usageSoFar();
-        await round.close(acc);
-        acc.usage = emptyUsage();
-        current = { ...onAccount(current, next.name), messages: [...current.messages, ...round.handOff()] };
-        seen = { account: next.name, subtype: "success", assistantUuids: [], onSession, onContextWindow };
-        history = await withNativeHistory(planTurn(record, current.messages), current, path, key, record);
-        plan = history;
-      } finally {
-        shell?.close();
+      const events = anthropicContentEvents(
+        rawEventsOf(run, seen, async () => {
+          if (round.stopped || (options.capBehavior === "stop_after_dispatch" && cap !== undefined && round.iterations >= cap)) {
+            throw new ToolLoopStop();
+          }
+          await round.close(acc);
+        }, () => round.modelFinished(acc)),
+        acc,
+      );
+      for await (const streamed of events) {
+        const event = withBareName(streamed, names);
+        if (firstTokenAt === 0 && marksFirstToken(event)) firstTokenAt = Date.now();
+        round.absorb(event);
+        yield event;
       }
+    } finally {
+      shell?.close();
     }
 
     if (toolFailure !== undefined) throw toolFailure;
@@ -1597,7 +1532,6 @@ export async function* claudeAgentToolLoopEvents(
     }
     await round.finish();
     discardMissingAnchor(path, key, record, plan, e);
-    noteWhenAccountsFree(e);
     const failure = claudeCodeLaunchFailure(e) ?? e;
     yield { ...streamErrorEvent(failure, usageSoFar(), startedAt, firstTokenAt, Date.now), cause: toolFailure ?? failure };
   } finally {

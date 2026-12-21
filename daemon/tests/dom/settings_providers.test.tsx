@@ -18,15 +18,15 @@ const key = (name: string, extra: Record<string, unknown> = {}) => ({
   limit: null, usage: null, windows: [], ...extra,
 });
 const login = (name: string, extra: Record<string, unknown> = {}) => key(name, { kind: "login", hint: name, plan: "pro", ...extra });
-const window = (label: string, used: number, extra: Record<string, unknown> = {}) => ({ window: label, label, percent_used: used, resets_at: null, limit: 1, limit_set: false, at_limit: false, ...extra });
+const window = (label: string, used: number, extra: Record<string, unknown> = {}) => ({ window: label, label, percent_used: used, resets_at: null, ...extra });
 const provider = (name: string, extra: Record<string, unknown> = {}) => ({
   name, enabled: true, sdk: "openai", base_url: null, discovery_enabled: false, keys: [], ignore_models: [], subscription: false, no_auth: false,
   selection: "order", pinned: null, credentials: [], cache: NO_CACHE, ...extra,
 });
 const agy = (name: string, credential: Record<string, unknown> = {}) => provider(name, {
-  sdk: "agy", no_auth: true, credential_kind: "none", discovery_enabled: true, credentials: [key("google", { kind: "none", hint: null, in_use: true, ...credential })],
+  sdk: "agy", no_auth: true, credential_kind: "none", selection: "manual", discovery_enabled: true, credentials: [key("google", { kind: "none", hint: null, in_use: true, ...credential })],
 });
-const claude = (credentials: unknown[], extra: Record<string, unknown> = {}) => provider("claude_agent", { sdk: "claude_agent", selection: "room", credential_kind: "login", credentials, ...extra });
+const claude = (credentials: unknown[], extra: Record<string, unknown> = {}) => provider("claude_agent", { sdk: "claude_agent", selection: "manual", credential_kind: "login", credentials, ...extra });
 
 let providers: unknown[] = [];
 const changed = (args: Record<string, unknown>, message: string) => ({ provider: providers.find((item) => (item as { name: string }).name === args["provider"]), message, file: "/srv/shore/config.toml" });
@@ -177,51 +177,51 @@ describe("the providers page", () => {
         base_url: "http://models.test/v1", discovery_enabled: true, ignore_models: ["vendor/*"], cache: { present: true, models: 3, visible: 2, hidden: 1, fetched_at: FETCHED },
         credentials: [key("default", { kind: "env", env: "FIXTURE_KEY", standing: "not_checked", in_use: true }), key("spare")],
       }),
-      claude([login("work", { pinned: true, in_use: true }), login("home", { standing: "over_quota", enabled: false })], { pinned: "work", selection_detail: "pinned to work", discovery_enabled: true }),
+      claude([login("work", { in_use: true }), login("home", { standing: "over_quota" })], { discovery_enabled: true }),
       provider("local", { no_auth: true, sdk: "anthropic", credential_kind: "none", credentials: [key("none", { kind: "none", hint: null, standing: "not_checked" })] }),
       provider("off", { enabled: false, discovery_enabled: true, credentials: [key("main")] }),
       provider("missing", { credentials: [key("ci", { kind: "env", env: "CI_KEY", hint: null, standing: "missing", detail: "CI_KEY is not set on the daemon" })] }),
       provider("rejected", { credentials: [key("bad", { standing: "invalid" }), key("old", { standing: "invalid" })] }),
       provider("idle", { credentials: [key("parked", { enabled: false })] }),
       provider("credit", { credentials: [key("spent", { standing: "over_quota" })] }),
-      claude([login("gone", { standing: "signed_out" })], { name: "lapsed" }),
+      claude([login("gone", { standing: "signed_out", in_use: true })], { name: "lapsed" }),
       provider("unchecked", { discovery_enabled: true, cache: { present: true, models: 4, visible: 4, hidden: 0, fetched_at: FETCHED }, credentials: [key("new", { standing: "not_checked" })] }),
-      claude([login("full", { standing: "over_quota" }), login("also", { standing: "over_quota" })], { name: "capped" }),
+      claude([login("full", { standing: "over_quota", in_use: true }), login("also", { standing: "over_quota" })], { name: "capped" }),
       provider("empty"),
       claude([], { name: "fresh" }),
-      claude([login("away", { enabled: false })], { name: "resting" }),
+      claude([login("away", { standing: "over_quota", in_use: true }), login("spare")], { name: "stuck" }),
       provider("parked", { enabled: false }),
     ];
     serve();
     const view = await page();
     expect([dialogTitle(view.host), empty(view.host)], "nothing is open yet, and the list isn't empty").toEqual([null, null]);
     expect(sections(view.host)).toEqual([
-      ["Needs attention", "Providers unable to handle requests.", ["missing", "rejected", "idle", "credit", "lapsed", "capped", "empty", "fresh", "resting"]],
+      ["Needs attention", "Providers unable to handle requests.", ["missing", "rejected", "idle", "credit", "lapsed", "capped", "empty", "fresh", "stuck"]],
       ["Ready", null, ["fixture", "claude_agent", "local", "unchecked"]],
       ["Disabled", "Disabled providers are not used for model calls.", ["off", "parked"]],
     ]);
-    const names = ["fixture", "claude_agent", "local", "unchecked", "missing", "rejected", "idle", "credit", "lapsed", "capped", "empty", "fresh", "resting", "off"];
+    const names = ["fixture", "claude_agent", "local", "unchecked", "missing", "rejected", "idle", "credit", "lapsed", "capped", "empty", "fresh", "stuck", "off"];
     const cards = names.map((name) => card(view.host, name));
     expect(cards.map(head)).toEqual([
       ["openai · http://models.test/v1", "Ready", "ok", false], ["claude_agent", "Ready", "ok", false], ["anthropic", "Ready", "ok", false], ["openai", "Unchecked", "off", false],
       ["openai", "No valid key", "warn", false], ["openai", "No valid key", "warn", false], ["openai", "All keys disabled", "warn", false], ["openai", "Over quota", "warn", false],
       ["claude_agent", "Not signed in", "warn", false], ["claude_agent", "At limit", "warn", false], ["openai", "No API key", "warn", false], ["claude_agent", "Not signed in", "warn", false],
-      ["claude_agent", "All logins disabled", "warn", false], ["openai", undefined, null, true],
+      ["claude_agent", "At limit", "warn", false], ["openai", undefined, null, true],
     ]);
     const byName = new Map(names.map((name, index) => [name, cards[index] as Element]));
     const at = (name: string) => byName.get(name) as Element;
     expect(["fixture", "claude_agent", "local", "unchecked", "missing", "rejected", "capped", "off"].map((name) => facts(at(name)))).toEqual([
       [["Selection", "Automatic (first working key in order)"], ["Models", `2 discovered, 1 ignored, fetched ${formatTime(FETCHED)}`], ["Ignored models", "vendor/*"]],
-      [["Selection", "Pinned to work"], ["Active", "pinned to work"], ["Models", "Discovery enabled (not yet fetched)"]],
+      [["Selection", "Manual (stays on the chosen login)"], ["Models", "Discovery enabled (not yet fetched)"]],
       [["Auth", "None"], ["Models", "Static configuration only"]],
       [["Models", `4 discovered, fetched ${formatTime(FETCHED)}`]],
       [["Models", "Static configuration only"]],
       [["Selection", "Automatic (first working key in order)"], ["Models", "Static configuration only"]],
-      [["Selection", "Automatic (login with capacity, soonest weekly reset)"], ["Models", "Static configuration only"]],
+      [["Selection", "Manual (stays on the chosen login)"], ["Models", "Static configuration only"]],
       [],
     ]);
     expect(cards.map(listName)).toEqual([
-      "fixture keys", "claude_agent logins", null, "unchecked keys", "missing keys", "rejected keys", "idle keys", "credit keys", "lapsed logins", "capped logins", "empty keys", "fresh logins", "resting logins", null,
+      "fixture keys", "claude_agent logins", null, "unchecked keys", "missing keys", "rejected keys", "idle keys", "credit keys", "lapsed logins", "capped logins", "empty keys", "fresh logins", "stuck logins", null,
     ]);
     expect(["fixture", "claude_agent", "local", "unchecked", "lapsed", "off"].map((name) => footer(at(name)))).toEqual([
       ["Add key", "Show models", "Fetch model list"], ["Add login", "Show models", "Fetch model list"], ["Show models"], ["Add key", "Show models", "Fetch model list"], ["Add login", "Show models"], [],
@@ -241,9 +241,9 @@ describe("the providers page", () => {
         ],
       }),
       claude([
-        login("work", { pinned: true, in_use: true, windows: [window("session", 0.27, { resets_at: RESETS }), window("weekly", 0.84, { limit: 0.9, limit_set: true, at_limit: true })] }),
-        login("home", { standing: "over_quota", detail: "weekly limit reached", enabled: false, plan: undefined, hint: "home@example.com" }),
-      ], { pinned: "work" }),
+        login("work", { in_use: true, windows: [window("session", 0.27, { resets_at: RESETS }), window("weekly", 0.84)] }),
+        login("home", { standing: "over_quota", detail: "weekly limit reached", plan: undefined, hint: "home@example.com" }),
+      ]),
       provider("missing", { credentials: [
         key("ci", { kind: "env", env: "CI_KEY", hint: null, standing: "missing", detail: "CI_KEY is not set on the daemon" }),
         key("lost", { standing: "missing", detail: "no key saved on the daemon" }),
@@ -260,8 +260,8 @@ describe("the providers page", () => {
       [["In use"], ["$FIXTURE_KEY …-key", ""], "Unchecked", "off", ["Test", "Actions for default"], false],
       [[], ["Stored on daemon …-key", `${formatCost(1.5)} in last 30 days (${formatNumber(1234)} calls) · Limit ${formatCost(5)}/month: ${formatCost(1.5)} spent · Checked ${formatTime(CHECKED)}`], "Valid", "ok", ["Test", "Actions for spare"], false],
       [[], ["Stored on daemon …-key", `${formatCost(0.25)} in last 30 days (1 call)`], "Valid", "ok", ["Test", "Actions for once"], false],
-      [["In use", "Pinned"], ["Claude login · pro", `Session 27%, resets ${formatTime(RESETS)}`, "Week 84%, limit 90%, reached", ""], "Valid", "ok", ["Check", "Actions for work"], false],
-      [["Disabled"], ["Claude login · home@example.com", ""], "At limit", "warn", ["Check", "Actions for home"], true],
+      [["In use"], ["Claude login · pro", `Session 27%, resets ${formatTime(RESETS)}`, "Week 84%", ""], "Valid", "ok", ["Check", "Actions for work"], false],
+      [[], ["Claude login · home@example.com", ""], "At limit", "warn", ["Check", "Use home", "Actions for home"], false],
       [[], ["CI_KEY is not set on the daemon", ""], "Missing", "warn", ["Test", "Actions for ci"], false],
       [[], ["no key saved on the daemon", ""], "Missing", "warn", ["Test", "Actions for lost"], false],
       [[], ["Stored on daemon …-key", ""], "Missing", "warn", ["Test", "Actions for blank"], false],
@@ -269,7 +269,7 @@ describe("the providers page", () => {
       [[], ["Stored on daemon …-key", ""], "Rejected", "warn", ["Test", "Actions for old"], false],
       [["Disabled"], ["Stored on daemon …-key", ""], "Valid", "ok", ["Test", "Actions for parked"], true],
       [[], ["Stored on daemon …-key", "out of credit", `Limit ${formatCost(5)}/day: ${formatCost(5)} spent (reached)`], "Over quota", "warn", ["Test", "Actions for spent"], false],
-      [[], ["Claude login", "the saved sign-in expired", ""], "Signed out", "warn", ["Sign in", "Actions for gone"], false],
+      [[], ["Claude login", "the saved sign-in expired", ""], "Signed out", "warn", ["Check", "Sign in", "Actions for gone"], false],
     ]);
     await view.unmount();
   });
@@ -423,47 +423,37 @@ describe("the providers page", () => {
     await view.unmount();
   });
 
-  test("a login's menu makes it the only login and goes back to choosing, takes it out of use and back, and opens its limits, sign-in, rename and remove dialogs", async () => {
-    providers = [claude([
-      login("work", { pinned: true, in_use: true }), login("home"), login("spare", { enabled: false }), login("gone", { standing: "signed_out" }), login("subscription", { enabled: false }),
-    ], { pinned: "work" })];
+  test("a Claude login is used, checked, signed in again, renamed and removed, and the daemon's own login is only signed in again", async () => {
+    providers = [claude([login("work", { in_use: true }), login("home"), login("gone", { standing: "signed_out" })]), claude([login("subscription", { in_use: true })], { name: "own" })];
     const toasts = await toastSpy();
     serve({
-      select_credential: (args) => changed(args, args["credential"] === null ? "picks automatically" : `uses only ${(args["credential"] as string)}`),
-      update_credential: (args) => changed(args, `${(args["credential"] as string)} ${args["enabled"] === true ? "on" : "off"}`),
+      select_credential: (args) => changed(args, `now ${String(args["credential"])}`),
       test_credential: (args) => ({ provider: "claude_agent", credential: args["credential"], ok: true, standing: "works", detail: "signed in", model_count: null }),
       remove_credential: (args) => changed(args, `removed ${(args["credential"] as string)}`),
     });
     const view = await page();
     const agent = card(view.host, "claude_agent");
-    const [work, home, spare, gone, subscription] = ["work", "home", "spare", "gone", "subscription"].map((name) => row(agent, name)) as [Element, Element, Element, Element, Element];
-    const end = (enabled: boolean): MenuEntry[] => ["—", [enabled ? "Disable" : "Enable", null, false, false]];
-    const tail: MenuEntry[] = ["—", ["Remove…", null, false, true]];
-    expect([await menu(work, "work"), await menu(home, "home"), await menu(spare, "spare"), await menu(gone, "gone"), await menu(subscription, "subscription")]).toEqual([
-      [["Automatic selection", "Login with capacity whose weekly window resets soonest", false, false], ["Set limits…", null, false, false], ["Sign in again…", null, false, false], ["Rename…", null, false, false], ...end(true), ...tail],
-      [["Pin this login", null, false, false], ["Set limits…", null, false, false], ["Sign in again…", null, false, false], ["Rename…", null, false, false], ...end(true), ...tail],
-      [["Pin this login", null, true, false], ["Set limits…", null, false, false], ["Sign in again…", null, false, false], ["Rename…", null, false, false], ...end(false), ...tail],
-      [["Pin this login", null, true, false], ["Set limits…", null, false, false], ["Sign in again…", null, false, false], ["Rename…", null, false, false], ...end(true), ...tail],
-      [["Pin this login", null, true, false], ["Set limits…", null, false, false], ["Sign in again…", null, false, false], ...end(false)],
+    const [work, home, gone] = ["work", "home", "gone"].map((name) => row(agent, name)) as [Element, Element, Element];
+    const own = row(card(view.host, "own"), "subscription");
+    expect([work, home, gone, own].map((part) => shown(part)[4])).toEqual([
+      ["Check", "Actions for work"], ["Check", "Use home", "Actions for home"], ["Check", "Sign in", "Actions for gone"], ["Check", "Actions for subscription"],
     ]);
+    const rest: MenuEntry[] = [["Rename…", null, false, false], "—", ["Remove…", null, false, true]];
+    const again: MenuEntry = ["Sign in again…", null, false, false];
+    expect([await menu(work, "work"), await menu(home, "home"), await menu(gone, "gone"), await menu(own, "subscription")]).toEqual([[again, ...rest], [again, ...rest], rest, [again]]);
 
     const since = app.socket().sent.length;
     const listed = lists();
-    await choose(work, "work", "Automatic selection");
-    await choose(home, "home", "Pin this login");
-    await choose(home, "home", "Disable");
-    await choose(spare, "spare", "Enable");
+    await click(button(home, "Use home"));
+    await settle();
     await click(button(home, "Check"));
     await settle();
-    expect([named(since, "select_credential"), named(since, "update_credential"), named(since, "test_credential"), lists() - listed, toasts()]).toEqual([
-      [{ provider: "claude_agent", credential: null }, { provider: "claude_agent", credential: "home" }],
-      [{ provider: "claude_agent", credential: "home", enabled: false }, { provider: "claude_agent", credential: "spare", enabled: true }],
-      [{ provider: "claude_agent", credential: "home" }], 5,
-      [["picks automatically", "info"], ["uses only home", "info"], ["home off", "info"], ["spare on", "info"], ["home: signed in", "info"]],
+    expect([named(since, "select_credential"), named(since, "test_credential"), lists() - listed, toasts()]).toEqual([
+      [{ provider: "claude_agent", credential: "home" }], [{ provider: "claude_agent", credential: "home" }], 2, [["now home", "info"], ["home: signed in", "info"]],
     ]);
 
-    for (const [part, name, item, title] of [[work, "work", "Set limits…", "Limits for work"], [home, "home", "Sign in again…", "Sign home in again"], [home, "home", "Rename…", "Rename home"]] as const) {
-      await choose(part, name, item);
+    for (const [item, title] of [["Sign in again…", "Sign home in again"], ["Rename…", "Rename home"]] as const) {
+      await choose(home, "home", item);
       expect(dialogTitle(view.host)).toBe(title);
       await click(button(dialog(view.host) ?? view.host, "Cancel"));
       expect(dialogTitle(view.host)).toBeNull();
@@ -824,40 +814,20 @@ describe("the providers page", () => {
     await view.unmount();
   });
 
-  test("a login's limits start from the ones it has, take percentages above zero up to a hundred, and an empty one leaves that window to shore", async () => {
-    providers = [claude([login("work", { windows: [window("session", 0.4, { limit: 0.9, limit_set: true }), window("weekly", 0.84)] }), login("home")])];
+  test("a login's new name is trimmed, and a blank one can't be saved", async () => {
+    providers = [claude([login("work", { in_use: true }), login("home")])];
     const toasts = await toastSpy();
-    serve({
-      set_credential_limit: (args) => changed(args, "limits saved"),
-      update_credential: (args) => changed(args, `${(args["credential"] as string)} renamed`),
-    });
+    serve({ update_credential: (args) => changed(args, `${(args["credential"] as string)} renamed`) });
     const view = await page();
     const agent = card(view.host, "claude_agent");
     const since = app.socket().sent.length;
-    const fill = async (session: string, weekly: string) => {
-      await type(field(view.host, "5-hour session"), session);
-      await type(field(view.host, "Week"), weekly);
-      return submitButton(view.host)[1] === false;
-    };
-
-    await choose(row(agent, "work"), "work", "Set limits…");
-    expect([form(view.host), submitButton(view.host)]).toEqual([[["5-hour session (%)", "90"], ["Week (%)", ""]], ["Save limits", false, "button primary"]]);
-    const accepted = [];
-    for (const [session, weekly] of [["90", "0"], ["90", "150"], ["90", "100"], ["90", "100.5"], ["90", "0.5"], ["0", "0.5"], ["0", "0"], ["", "50"]] as const) accepted.push(await fill(session, weekly));
-    expect(accepted).toEqual([false, false, true, false, true, false, false, true]);
-    let listed = lists();
-    await submit(view.host);
-    expect([dialogTitle(view.host), named(since, "set_credential_limit"), lists() - listed, toasts()]).toEqual([
-      null, [{ provider: "claude_agent", credential: "work", windows: [{ window: "session", limit: null }, { window: "weekly", limit: 0.5 }] }], 1, [["limits saved", "info"]],
-    ]);
-
     await choose(row(agent, "home"), "home", "Rename…");
     expect([form(view.host), typed(view.host), submitButton(view.host)]).toEqual([[["New name", "home"]], [[null, "false"]], ["Rename", true, "button primary"]]);
     await type(field(view.host, "New name"), "  ");
     expect(submitButton(view.host)[1]).toBe(true);
     await type(field(view.host, "New name"), " house ");
     expect(submitButton(view.host)[1]).toBe(false);
-    listed = lists();
+    const listed = lists();
     await submit(view.host);
     expect([dialogTitle(view.host), named(since, "update_credential"), lists() - listed, toasts().at(-1)]).toEqual([null, [{ provider: "claude_agent", credential: "home", rename: "house" }], 1, ["home renamed", "info"]]);
     await view.unmount();
@@ -1025,7 +995,7 @@ describe("the providers page", () => {
 });
 
 describe("several agy logins", () => {
-  const logins = (credentials: unknown[], name = "agy") => provider(name, { sdk: "agy", no_auth: true, credential_kind: "none", credentials });
+  const logins = (credentials: unknown[], name = "agy") => provider(name, { sdk: "agy", no_auth: true, credential_kind: "none", selection: "manual", credentials });
   const ada = (extra: Record<string, unknown> = {}) => login("ada@example.com", { plan: null, in_use: true, ...extra });
   const bea = (extra: Record<string, unknown> = {}) => login("home", { plan: null, hint: "bea@example.com", ...extra });
 

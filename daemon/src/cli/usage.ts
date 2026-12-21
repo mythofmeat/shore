@@ -5,7 +5,7 @@ import { shortWhen } from "./providers.ts";
 import { connect } from "./session.ts";
 import { flag, optional, text as given, type CommandSpec, type Invocation, type OptionSpec } from "./spec.ts";
 import { printJson } from "./terminal.ts";
-import { count, empty, Meter, money, note, Rows, section, Table, type RowExtra, type Tint } from "./vocab.ts";
+import { count, empty, Meter, money, note, Rows, section, Table, type RowExtra } from "./vocab.ts";
 
 const DOT = " · ";
 const SPEND_COUNTS = ["call_count", "total_input", "total_output", "total_cache_read", "total_cache_write"] as const;
@@ -27,12 +27,6 @@ const PLAN_ACTIONS: ReadonlyMap<string, string> = new Map([
 const PLAN_WINDOWS: ReadonlyMap<string, string> = new Map([
   ["five_hour", "5-hour"],
   ["seven_day", "weekly"],
-]);
-
-const ACCOUNT_TONES: ReadonlyMap<string, Tint> = new Map([
-  ["ok", "good"],
-  ["limited", "warn"],
-  ["out", "bad"],
 ]);
 
 export type UsageView = "summary" | "by" | "budgets" | "cache" | "anomalies" | "limits";
@@ -119,25 +113,6 @@ function planWindowMeters(screen: Screen, rows: readonly PlanRow[]): string {
   }).join("");
 }
 
-function accountStanding(account: unknown): string {
-  const detail = text(account, "detail");
-  const state = text(account, "state");
-  if (state === "ok") return "available";
-  return state === "limited" ? `at limit: ${detail}` : detail;
-}
-
-function claudeAccounts(screen: Screen, accounts: readonly unknown[]): string {
-  return accounts.map((account) => {
-    const name = text(account, "name");
-    const who = [text(account, "email"), text(account, "subscription_type")].filter((part) => part !== "" && part !== name).join(DOT);
-    const login = text(account, "login_command");
-    const tone = ACCOUNT_TONES.get(text(account, "state")) ?? "muted";
-    return single(screen, name, accountStanding(account), { mark: field(account, "in_use") === true ? "active" : "none", note: who, tone })
-      + planWindowMeters(screen, windowRows(listed(account, "windows")))
-      + (login === "" ? "" : note(screen, `sign in with: ${login}`));
-  }).join("");
-}
-
 function planLimitNotes(screen: Screen, rows: readonly PlanRow[], plan: string): string {
   return rows.filter(([, window]) => field(window, "over_limit") === true).map(([label, window]) => {
     const action = text(window, "action");
@@ -147,11 +122,10 @@ function planLimitNotes(screen: Screen, rows: readonly PlanRow[], plan: string):
 }
 
 function claudePlan(screen: Screen, plan: unknown): string {
-  const accounts = listed(plan, "accounts");
   const rows = windowRows(listed(plan, "windows"));
-  if (accounts.length > 0) return single(screen, "Claude accounts", `using ${text(plan, "account")}`) + claudeAccounts(screen, accounts) + planLimitNotes(screen, rows, "Claude");
   const subscription = text(plan, "subscription_type");
-  return single(screen, "Claude plan", subscription === "" ? "subscription" : subscription) + planWindowMeters(screen, rows) + planLimitNotes(screen, rows, "Claude");
+  const account = text(plan, "account");
+  return single(screen, "Claude plan", `${account === "" ? "" : `using ${account}${DOT}`}${subscription === "" ? "subscription" : subscription}`) + planWindowMeters(screen, rows) + planLimitNotes(screen, rows, "Claude");
 }
 
 function agyPlan(screen: Screen, plan: unknown): string {

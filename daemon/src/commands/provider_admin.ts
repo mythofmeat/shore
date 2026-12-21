@@ -2,7 +2,7 @@ import { budgetStatuses, usageConfigView } from "../ledger/budget.ts";
 import { ledgerFor } from "../ledger/record.ts";
 import { usageSummaryBy } from "../ledger/query.ts";
 import { toRfc3339 } from "../ledger/zoned.ts";
-import { CLAUDE_PLAN_REPORT_REFRESH_MS, claudeLoginOverview, refreshClaudePlanLimits } from "../ledger/plan_limits.ts";
+import { CLAUDE_PLAN_REPORT_REFRESH_MS, claudeLogins, refreshClaudePlanLimits } from "../ledger/plan_limits.ts";
 import { discoverCharacters } from "../config/dirs.ts";
 import { loadCharacterConfig, type LoadedConfig } from "../config/loader.ts";
 import { defaultSdk, hardcodedProviderDefaults } from "../config/models.ts";
@@ -37,7 +37,7 @@ import { commitConfigEdits, configFiles, readConfigFile, schemaOf, type ConfigCo
 import { agyCredentials, agySignInCommand, cancelAgyLogin, finishAgyLogin, removeAgyLogin, renameAgyLogin, startAgyLogin, testAgySignIn, useAgyLogin } from "./agy_sign_in.ts";
 import { invalidRequest, notFound } from "./errors.ts";
 import {
-  cancelLoginSignIn, finishLoginSignIn, limitLogin, loginStanding, pinLogin, refuseOtherLoginProvider, removeLogin, startLoginSignIn, testLogin, updateLogin,
+  cancelLoginSignIn, finishLoginSignIn, loginStanding, refuseOtherLoginProvider, removeLogin, startLoginSignIn, testLogin, updateLogin, useLogin,
   type LoginChange, type LoginTarget,
 } from "./provider_logins.ts";
 import type { CredentialKind, CredentialStanding, CredentialStatus, ProviderStatus } from "../protocol/operations.ts";
@@ -175,16 +175,16 @@ function credentialsOf(ctx: ProviderAdminContext, name: string, entry: ProviderE
   const sdk = sdkOf(name, entry);
   if (isKeylessSdk(sdk)) {
     const usage = usageByKey(ctx, name);
-    return claudeLoginOverview(now(ctx)).logins.map((login) => ({
+    return claudeLogins(now(ctx)).map((login) => ({
       name: login.account.name,
       kind: "login",
-      enabled: login.enabled,
+      enabled: true,
       standing: loginStanding(login),
       detail: login.detail,
       hint: login.email,
       env: null,
       checked_at: login.checked_at,
-      pinned: login.pinned,
+      pinned: false,
       in_use: login.in_use,
       warn_on_fallback: false,
       limit: null,
@@ -246,10 +246,9 @@ export function providerStatus(ctx: ProviderAdminContext, name: string, entry: P
     ignore_models: [...entry.ignoreModels],
     subscription: entry.subscription,
     no_auth: entry.noAuth,
-    selection: isKeylessSdk(sdk) ? "room" : "order",
+    selection: isKeylessSdk(sdk) || usesOwnSignIn(sdk) ? "manual" : "order",
     pinned: entry.pin ?? null,
     credential_kind: isKeylessSdk(sdk) ? "login" : entry.noAuth ? "none" : "api_key",
-    ...(isKeylessSdk(sdk) ? { selection_detail: claudeLoginOverview(now(ctx)).reason } : {}),
     credentials,
     cache: cache === undefined
       ? { present: false, models: 0, visible: 0, hidden: 0, fetched_at: null }
@@ -770,7 +769,7 @@ export async function testCredential(ctx: ProviderAdminContext, args: OperationI
 export function orderCredentials(ctx: ProviderAdminContext, args: OperationInput<"order_credentials">): OperationResult<"order_credentials"> {
   const { name, entry } = resolveProvider(ctx.config.config, args.provider);
   refuseKeyChange(name, entry);
-  if (signsIn(name, entry)) throw invalidRequest(`${name} does not use a manual login order; it selects a login with available quota, preferring the earliest weekly reset. To pin a single login, run \`shore provider auth use ${name} <login>\`.`);
+  if (signsIn(name, entry)) throw invalidRequest(`${name} uses the login you choose; specify one with \`shore provider auth use ${name} <name>\``);
   const wanted = args.order.map((raw) => keyIndex(name, entry, raw.trim()));
   if (new Set(wanted).size !== wanted.length) throw invalidRequest("Duplicate key in order list");
   const order = [...wanted, ...entry.keys.map((_, i) => i).filter((i) => !wanted.includes(i))];
@@ -784,7 +783,7 @@ export function selectCredential(ctx: ProviderAdminContext, args: OperationInput
   const { name, entry } = resolveProvider(ctx.config.config, args.provider);
   if (usesOwnSignIn(sdkOf(name, entry))) return ownLoginChanged(ctx, name, useAgyLogin(name, args.credential, now(ctx)));
   const login = loginTarget(ctx, name, entry);
-  if (login !== undefined) return loginChanged(ctx, login, pinLogin(ctx, login, args.credential));
+  if (login !== undefined) return loginChanged(ctx, login, useLogin(ctx, login, args.credential));
   const file = providerFile(ctx.config, name);
   if (args.credential === null) {
     commitConfigEdits(ctx.config, [{ file, edit: (before) => unsetTomlValue(before, [...providerPath(name), "pin"]).text }], `unpinning ${name}`);
@@ -799,9 +798,7 @@ export function selectCredential(ctx: ProviderAdminContext, args: OperationInput
 export function setCredentialLimit(ctx: ProviderAdminContext, args: OperationInput<"set_credential_limit">): OperationResult<"set_credential_limit"> {
   const { name, entry } = resolveProvider(ctx.config.config, args.provider);
   refuseKeyChange(name, entry);
-  const login = loginTarget(ctx, name, entry);
-  if (login !== undefined) return loginChanged(ctx, login, limitLogin(ctx, login, args));
-  if (args.windows !== undefined) throw invalidRequest(`Window limits only apply to Claude logins; set a spend limit for API keys instead (e.g. \`shore provider auth set ${name} ${args.credential} --spend 20/month\`)`);
+  if (signsIn(name, entry)) throw invalidRequest(`${name} uses Claude logins, which have no limits to set`);
   if (args.cost_usd === undefined) throw invalidRequest("Specify a spend limit amount, or null to remove the limit");
   const index = keyIndex(name, entry, args.credential);
   const key = entry.keys[index] as ProviderKeyEntry;

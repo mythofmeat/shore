@@ -429,7 +429,6 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   set_credential_limit: register("set_credential_limit", { ...providerWrite, label: "Set credential limit", fields: {
     provider: providerField, credential: credentialField, cost_usd: { label: "Limit (USD)", hint: "Maximum spend for an API key; null removes the limit" },
     period: { label: "Period", hint: "hour, day, week, or month; defaults to month" },
-    windows: { label: "Window limits", hint: "Fraction (0-1) of session/weekly quota limits for a login; null resets to default" },
   } }, (context, args) => setCredentialLimit(adminContext(context), args)),
   start_sign_in: register("start_sign_in", { ...providerPresentation, effects: ["runtime_write"], label: "Start sign-in", fields: {
     provider: providerField, credential: { label: "Login", hint: "Existing login name, or name for a new login (defaults to account email)" },

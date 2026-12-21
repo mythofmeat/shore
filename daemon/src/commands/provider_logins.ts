@@ -1,18 +1,11 @@
 import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { isLoginFolderName, WINDOW_LIMIT_FIELDS, type ProviderEntry, type WindowLimits } from "../config/providers.ts";
-import {
-  appendTomlArrayTable,
-  removeTomlArrayTable,
-  setTomlArrayTableValue,
-  setTomlValue,
-  unsetTomlArrayTableValue,
-  unsetTomlValue,
-} from "../config/toml_edit.ts";
+import { isLoginFolderName, type ProviderEntry } from "../config/providers.ts";
+import { appendTomlArrayTable, removeTomlArrayTable, setTomlArrayTableValue, unsetTomlArrayTableValue } from "../config/toml_edit.ts";
 import {
   claudeAccountRemoved,
-  claudeLoginOverview,
+  claudeLogins,
   claudeLoginSettings,
   claudeLoginsRoot,
   refreshClaudeAccount,
@@ -57,7 +50,6 @@ const STAGING = ".signing-in";
 const REMOVED = ".removed";
 
 const toml = (value: string): string => JSON.stringify(value);
-const tomlFloat = (value: number): string => (Number.isInteger(value) ? `${String(value)}.0` : String(value));
 const providerPath = (name: string): string[] => ["providers", name];
 const keysPath = (name: string): string[] => ["providers", name, "keys"];
 
@@ -88,7 +80,7 @@ function findLogin(logins: readonly ClaudeLoginReport[], raw: string): ClaudeLog
 }
 
 function requireLogin(ctx: LoginContext, target: LoginTarget, raw: string): ClaudeLoginReport {
-  const { logins } = claudeLoginOverview(clock(ctx));
+  const logins = claudeLogins(clock(ctx));
   const login = findLogin(logins, raw);
   if (login === undefined) throw notFound(`${target.provider} has no login named ${JSON.stringify(raw)} (available: ${logins.map((l) => l.account.name).join(", ")})`);
   return login;
@@ -105,16 +97,6 @@ function indexOf(target: LoginTarget, name: string): number {
   return target.entry.keys.findIndex((key) => key.name === name);
 }
 
-function withEntry(target: LoginTarget, login: ClaudeLoginReport, edit: (text: string, index: number) => string): (text: string) => string {
-  const index = indexOf(target, login.account.name);
-  return (before) => {
-    if (index >= 0) return edit(before, index);
-    const folder = login.account.folder;
-    const fields: [string, string][] = [["name", toml(login.account.name)], ...(folder === undefined || folder === login.account.name ? [] : [["dir", toml(folder)] as [string, string]])];
-    return edit(appendTomlArrayTable(before, keysPath(target.provider), fields, providerPath(target.provider)), target.entry.keys.length);
-  };
-}
-
 function commit(ctx: LoginContext, target: LoginTarget, edit: (text: string) => string, rejection: string): void {
   commitConfigEdits(ctx.config, [{ file: target.file, edit }], rejection);
 }
@@ -123,52 +105,28 @@ export function updateLogin(ctx: LoginContext, target: LoginTarget, args: Operat
   const { provider } = target;
   const login = requireLogin(ctx, target, args.credential);
   const name = login.account.name;
-  if (args.secret !== undefined) throw invalidRequest(`${provider} uses Claude logins rather than API keys; re-authenticate "${name}" with \`${claudeLoginCommand(login.account, provider)}\``);
-  if (args.warn_on_fallback !== undefined) throw invalidRequest("warn_on_fallback is not supported for Claude logins; selection is based on available quota");
-  const edits: ((text: string) => string)[] = [];
-  const said: string[] = [];
-  if (args.enabled === true && indexOf(target, name) >= 0) {
-    edits.push((text) => unsetTomlArrayTableValue(text, keysPath(provider), indexOf(target, name), "enabled"));
-    said.push("enabled");
-  } else if (args.enabled === true) {
-    said.push("already enabled");
+  const to = args.rename?.trim();
+  if (to === undefined || args.secret !== undefined || args.enabled !== undefined || args.warn_on_fallback !== undefined) {
+    throw invalidRequest(`Logins of ${provider} can be renamed, and have nothing else to change; to sign "${name}" in again, use \`${claudeLoginCommand(login.account, provider)}\``);
   }
-  if (args.enabled === false) {
-    edits.push(withEntry(target, login, (text, index) => setTomlArrayTableValue(text, keysPath(provider), index, "enabled", "false")));
-    said.push("disabled");
-    if (login.pinned) {
-      edits.push((text) => unsetTomlValue(text, [...providerPath(provider), "pin"]).text);
-      said.push("unpinned");
+  if (to === name) throw invalidRequest("No changes specified");
+  if (login.account.configDir === undefined) throw invalidRequest(`"${name}" is the daemon's default Claude login and cannot be renamed`);
+  requireNewName(claudeLogins(clock(ctx)).filter((other) => other.account.name !== name), to, target);
+  const folder = login.account.folder;
+  commit(ctx, target, (before) => {
+    const index = indexOf(target, name);
+    if (index < 0) {
+      const fields: [string, string][] = [["name", toml(to)], ...(folder === undefined || folder === to ? [] : [["dir", toml(folder)] as [string, string]])];
+      return appendTomlArrayTable(before, keysPath(provider), fields, providerPath(provider));
     }
-  }
-  let renamed: string | undefined;
-  if (args.rename !== undefined) {
-    const to = args.rename.trim();
-    if (to !== name) {
-      if (login.account.configDir === undefined) throw invalidRequest(`"${name}" is the daemon's default Claude login and cannot be renamed`);
-      requireNewName(claudeLoginOverview(clock(ctx)).logins.filter((other) => other.account.name !== name), to, target);
-      renamed = to;
-      const folder = login.account.folder;
-      edits.push((before) => {
-        const index = indexOf(target, name);
-        if (index < 0) {
-          const fields: [string, string][] = [["name", toml(to)], ...(folder === undefined || folder === to ? [] : [["dir", toml(folder)] as [string, string]])];
-          return appendTomlArrayTable(before, keysPath(provider), fields, providerPath(provider));
-        }
-        const named = setTomlArrayTableValue(before, keysPath(provider), index, "name", toml(to));
-        return folder === undefined || folder === to
-          ? unsetTomlArrayTableValue(named, keysPath(provider), index, "dir")
-          : setTomlArrayTableValue(named, keysPath(provider), index, "dir", toml(folder));
-      });
-      if (login.pinned && args.enabled !== false) edits.push((text) => setTomlValue(text, [...providerPath(provider), "pin"], toml(to)).text);
-      said.push(`renamed to "${to}" (earlier usage stays under "${name}")`);
-    }
-  }
-  if (said.length === 0) throw invalidRequest("No changes specified");
-  commit(ctx, target, (before) => edits.reduce((text, edit) => edit(text), before), `changing login ${name} of ${provider}`);
-  if (renamed !== undefined) renameClaudeAccount(name, renamed);
+    const named = setTomlArrayTableValue(before, keysPath(provider), index, "name", toml(to));
+    return folder === undefined || folder === to
+      ? unsetTomlArrayTableValue(named, keysPath(provider), index, "dir")
+      : setTomlArrayTableValue(named, keysPath(provider), index, "dir", toml(folder));
+  }, `changing login ${name} of ${provider}`);
+  renameClaudeAccount(name, to);
   rescanClaudeAccounts(clock(ctx), true);
-  return { file: target.file, message: `${provider} login "${name}": ${said.join(", ")}` };
+  return { file: target.file, message: `${provider} login "${name}": renamed to "${to}" (earlier usage stays under "${name}")` };
 }
 
 export function removeLogin(ctx: LoginContext, target: LoginTarget, credential: string): LoginChange {
@@ -179,7 +137,7 @@ export function removeLogin(ctx: LoginContext, target: LoginTarget, credential: 
   if (configDir === undefined || folder === undefined) {
     throw invalidRequest(`"${name}" is the daemon's default Claude login (stored outside ${claudeLoginsRoot()}) and cannot be removed by Shore; run \`claude auth logout\` on the daemon host to sign out`);
   }
-  if (login.busy) throw busy(`"${name}" is currently in use; wait for active requests to finish, or disable it first`);
+  if (login.busy) throw busy(`"${name}" is currently in use; wait for active requests to finish`);
   cancelSignIn(provider, name);
   const now = clock(ctx);
   const aside = join(claudeLoginsRoot(), REMOVED, `${folder}-${new Date(now).toISOString().replace(/[:.]/g, "-")}`);
@@ -190,87 +148,30 @@ export function removeLogin(ctx: LoginContext, target: LoginTarget, credential: 
   }
   const index = indexOf(target, name);
   try {
-    commit(ctx, target, (before) => {
-      const unpinned = login.pinned ? unsetTomlValue(before, [...providerPath(provider), "pin"]).text : before;
-      return index < 0 ? unpinned : removeTomlArrayTable(unpinned, keysPath(provider), index);
-    }, `removing login ${name} from ${provider}`);
+    commit(ctx, target, (before) => (index < 0 ? before : removeTomlArrayTable(before, keysPath(provider), index)), `removing login ${name} from ${provider}`);
   } catch (e) {
     if (moved) renameSync(aside, configDir);
     throw e;
   }
   if (moved) rmSync(join(aside, ".credentials.json"), { force: true });
   const next = claudeAccountRemoved(name, now);
-  const { logins } = claudeLoginOverview(now);
-  const own = logins.find((other) => other.account.configDir === undefined);
+  const own = claudeLogins(now).find((other) => other.account.configDir === undefined);
   const after = own === undefined
     ? next === undefined || !login.in_use ? "" : `; active login switched to "${next}"`
     : `; no managed logins remain in ${claudeLoginsRoot()}, falling back to the daemon's default Claude login`;
   const kept = moved ? `, remaining files archived to ${aside}` : "";
-  return { file: target.file, message: `Removed ${provider} login "${name}" (credentials deleted${kept}${login.pinned ? ", unpinned" : ""})${after}` };
+  return { file: target.file, message: `Removed ${provider} login "${name}" (credentials deleted${kept})${after}` };
 }
 
-export function pinLogin(ctx: LoginContext, target: LoginTarget, credential: string | null): LoginChange {
+export function useLogin(ctx: LoginContext, target: LoginTarget, credential: string | null): LoginChange {
   const { provider } = target;
-  if (credential === null) {
-    commit(ctx, target, (before) => unsetTomlValue(before, [...providerPath(provider), "pin"]).text, `unpinning ${provider}`);
-    return { file: target.file, message: `${provider} unpinned; automatic login selection restored` };
-  }
+  if (credential === null) throw invalidRequest(`${provider} uses the login you choose; specify one with \`shore provider auth use ${provider} <name>\``);
   const login = requireLogin(ctx, target, credential);
   const name = login.account.name;
-  if (!login.enabled) throw invalidRequest(`"${name}" is disabled; enable it before pinning`);
   if (login.signed_out) throw invalidRequest(`"${name}" is signed out; sign in first with \`${claudeLoginCommand(login.account, provider)}\``);
-  commit(ctx, target, withEntry(target, login, (text) => setTomlValue(text, [...providerPath(provider), "pin"], toml(name)).text), `pinning ${provider} to ${name}`);
-  rescanClaudeAccounts(clock(ctx), true);
-  useClaudeAccount(name, `pinned to "${name}"`);
-  return { file: target.file, message: `${provider} pinned to "${name}"; fallback to other logins is disabled. In-flight requests continue on their current login.` };
-}
-
-function windowOf(raw: string): keyof WindowLimits | undefined {
-  switch (raw.trim().toLowerCase()) {
-    case "session":
-    case "five_hour":
-      return "session";
-    case "weekly":
-    case "seven_day":
-      return "weekly";
-    default:
-      return undefined;
-  }
-}
-
-export function limitLogin(ctx: LoginContext, target: LoginTarget, args: OperationInput<"set_credential_limit">): LoginChange {
-  const { provider } = target;
-  const login = requireLogin(ctx, target, args.credential);
-  const name = login.account.name;
-  if (args.cost_usd !== undefined && args.cost_usd !== null) throw invalidRequest("Claude logins do not support spend limits; set session or weekly window limits instead");
-  const windows = args.windows ?? [];
-  if (windows.length === 0) throw invalidRequest("Specify at least one window limit: session or weekly");
-  const edits: ((text: string, index: number) => string)[] = [];
-  const said: string[] = [];
-  for (const { window, limit } of windows) {
-    const which = windowOf(window);
-    if (which === undefined) throw notFound(`Invalid window ${JSON.stringify(window)}: expected "session" or "weekly"`);
-    const field = WINDOW_LIMIT_FIELDS[which];
-    if (limit === null) {
-      edits.push((text, index) => unsetTomlArrayTableValue(text, keysPath(provider), index, field));
-      said.push(`${which} limit cleared`);
-      continue;
-    }
-    if (!Number.isFinite(limit) || limit <= 0 || limit > 1) throw invalidRequest(`Invalid window limit ${String(limit)}: must be > 0 and <= 1`);
-    edits.push((text, index) => setTomlArrayTableValue(text, keysPath(provider), index, field, tomlFloat(limit)));
-    said.push(`${which} limit ${String(Math.round(limit * 100))}%`);
-  }
-  commit(ctx, target, withEntry(target, login, (before, index) => edits.reduce((text, edit) => edit(text, index), before)), `limiting login ${name} of ${provider}`);
-  const others = claudeLoginOverview(clock(ctx)).logins.some((other) => other.account.name !== name && other.enabled && !other.signed_out);
-  const past = settingLimit(ctx, target, name)
-    ? login.pinned || !others ? "; requests rejected when exceeded" : "; falls back to another login when exceeded, or rejects if none available"
-    : "; uses automatic rollover near window limits";
-  return { file: target.file, message: `${provider} login "${name}": ${said.join(", ")}${past}` };
-}
-
-function settingLimit(ctx: LoginContext, target: LoginTarget, name: string): boolean {
-  const limits = ctx.config.config.providers.get(target.provider)?.keys.find((key) => key.name === name)?.windowLimits;
-  return limits?.session !== undefined || limits?.weekly !== undefined;
+  useClaudeAccount(name, "chosen by hand");
+  void refreshClaudeAccount(name, clock(ctx));
+  return { file: target.file, message: `${provider} now uses "${name}"` };
 }
 
 export async function testLogin(ctx: LoginContext, target: LoginTarget, credential: string): Promise<OperationResult<"test_credential">> {
@@ -321,7 +222,7 @@ function startFailure(e: unknown): Error {
 export async function startLoginSignIn(ctx: LoginContext, target: LoginTarget, args: OperationInput<"start_sign_in">): Promise<OperationResult<"start_sign_in">> {
   const { provider } = target;
   const now = clock(ctx);
-  const { logins } = claudeLoginOverview(now);
+  const logins = claudeLogins(now);
   const requested = args.credential?.trim() ?? "";
   let credential: string;
   let start: () => Promise<{ flow: Awaited<ReturnType<typeof startClaudeLoginFlow>>; detail: SignInDetail }>;
@@ -385,7 +286,7 @@ export async function finishLoginSignIn(ctx: LoginContext, target: LoginTarget, 
   } else {
     const final = join(claudeLoginsRoot(), detail.folder);
     if (detail.kind === "add" && signedIn.email !== undefined) {
-      const twin = claudeLoginOverview(now).logins.find((login) => login.email?.toLowerCase() === signedIn.email?.toLowerCase() && login.account.configDir !== undefined);
+      const twin = claudeLogins(now).find((login) => login.email?.toLowerCase() === signedIn.email?.toLowerCase() && login.account.configDir !== undefined);
       if (twin !== undefined) {
         taken.cleanup();
         throw invalidRequest(`Account ${signedIn.email} is already configured as "${twin.account.name}"; no login added. Sign in with a different Claude account (use a private browser window if auto-signed in).`);
@@ -413,6 +314,9 @@ export async function finishLoginSignIn(ctx: LoginContext, target: LoginTarget, 
     }
   }
   await refreshClaudeAccount(name, now);
+  const used = claudeLogins(now).find((login) => login.in_use);
+  if (used?.signed_out === true) useClaudeAccount(name, `"${used.account.name}" is signed out`);
+  else if (used !== undefined && used.account.name !== name) notes.push(`${provider} still uses "${used.account.name}"`);
   return { file: target.file, message: `${describeSignedIn(name, signedIn)}${notes.length === 0 ? "" : `; ${notes.join("; ")}`}` };
 }
 

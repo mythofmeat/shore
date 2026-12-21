@@ -30,7 +30,7 @@ function standingOf(account: AgyAccount | undefined): CredentialStanding {
 
 function windowOf(limit: AgyLimit): CredentialWindow {
   const label = `${limit.group} ${limit.label.replace(/\s*remaining$/i, "").toLowerCase()}`.trim();
-  return { window: label, label, percent_used: (100 - limit.percentLeft) / 100, resets_at: limit.resetsAt ?? null, limit: 1, limit_set: false, at_limit: false };
+  return { window: label, label, percent_used: (100 - limit.percentLeft) / 100, resets_at: limit.resetsAt ?? null };
 }
 
 export function agySignInCommand(provider: string, login?: string): string {
