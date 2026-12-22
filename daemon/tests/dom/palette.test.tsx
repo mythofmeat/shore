@@ -270,9 +270,9 @@ test("with nothing typed the commands are under headings, after no more than six
   const view = await palette(await chrome({ threads: [HOME, ...["a", "b", "c", "d", "e", "f", "g"].map(lamp)] }));
   expect(view.sections().map(([name, heading]) => [name, heading])).toEqual(["Recent threads", "Thread", "Pages and projects", "Navigation", "Characters", "Settings"].map((name) => [name, name]));
   expect(view.sections()[0]?.[2]).toBe(6);
-  expect([view.row("New thread"), view.row("Settings"), view.row("Keyboard shortcuts"), view.row("Fork thread"), view.row("Show or hide the sidebar"), ...["Show keyboard shortcuts", "Go to the sidebar, or back", "Edit thread", "Another take", "Choose a model", "Compact thread", "Regenerate response", "Pin thread", "Mark thread as waiting", "Archive thread", "All characters"].map(view.row)]).toEqual([
+  expect([view.row("New thread"), view.row("Settings"), view.row("Keyboard shortcuts"), view.row("Fork thread"), view.row("Show or hide the sidebar"), ...["Show keyboard shortcuts", "Go to the sidebar, or back", "Edit thread", "Another take", "Choose a model", "Compact thread", "Regenerate response", "Pin thread", "Archive thread", "All characters"].map(view.row)]).toEqual([
     [{ detail: "", keys: "Alt N" }], [{ detail: "Last visited page", keys: null }], [{ detail: "Settings · Chat", keys: null }], [{ detail: "", keys: null }], [{ detail: "", keys: "Ctrl \\" }],
-    ...["F1", "Alt T", "F2", "Alt Shift R", "Alt M", null, "Alt R", "Alt P", "Alt W", "Alt A"].map((keys) => [{ detail: "", keys }]), [{ detail: "Characters · pin and search", keys: "Ctrl Shift K" }],
+    ...["F1", "Alt T", "F2", "Alt Shift R", "Alt M", null, "Alt R", "Alt P", "Alt A"].map((keys) => [{ detail: "", keys }]), [{ detail: "Characters · pin and search", keys: "Ctrl Shift K" }],
   ]);
 });
 
@@ -551,16 +551,6 @@ test("the search box says which command is picked for a screen reader, and none 
   await view.search("nothing is called this");
   await settle();
   expect([view.labels(), said()]).toEqual([[], null]);
-});
-
-test("the palette offers to mark the open thread as waiting, or done once it waits, and unread messages the user is looking at don't count as waiting", async () => {
-  const offered = async (thread: Partial<ThreadView>) => {
-    const view = await palette(await chrome({ threads: [{ ...HOME, ...thread }] }));
-    const labels = view.labels().filter((label) => ["Mark thread as waiting", "Done with thread"].includes(label));
-    await view.unmount();
-    return labels;
-  };
-  expect([await offered({}), await offered({ unread: 2 }), await offered({ waiting: true })]).toEqual([["Mark thread as waiting"], ["Mark thread as waiting"], ["Done with thread"]]);
 });
 
 test("regenerating from the palette on another page goes back to the thread to show it", async () => {

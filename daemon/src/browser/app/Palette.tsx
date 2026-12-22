@@ -3,8 +3,8 @@ import type { ChromeSnapshot } from "../workspace.ts";
 import { Dialog } from "../ui/controls.tsx";
 import { Icon, type IconName } from "../ui/icons.tsx";
 import { pickStep } from "../ui/rows.ts";
-import { hideThread, markDone, markWaiting, pinThread, unarchiveThread } from "../chat/actions.ts";
-import { readOnlyThread, runningIn, threadLabel, threadsByCharacter, waitingOf, type Doing } from "../sidebar/order.ts";
+import { hideThread, pinThread, unarchiveThread } from "../chat/actions.ts";
+import { readOnlyThread, runningIn, threadLabel, threadsByCharacter, type Doing } from "../sidebar/order.ts";
 import { UnreadBadge, Working } from "../sidebar/ThreadRow.tsx";
 import { previousVisit, recentThreads, switcherThreads, type SwitcherThread } from "./recent.ts";
 import { openConversationDialog, openThreadDialog, requestConfigSearch, type ThreadDialogKind } from "./intents.ts";
@@ -100,9 +100,6 @@ export function Palette({ state, fresh = false, close, act, newProject, newChara
     const filing: Command[] = openThread === undefined ? [] : readOnly
       ? [{ id: "unarchive", label: "Unarchive thread", keywords: "restore", keys: keysFor("archive"), icon: "unarchive", group: "Thread", run: run(() => void unarchiveThread(openThread)) }]
       : [
-        waitingOf([openThread], openThread.id, true).length > 0
-          ? { id: "waiting", label: "Done with thread", keywords: "waiting finish clear read", keys: keysFor("waiting"), icon: "check", group: "Thread", run: run(() => void markDone(openThread)) }
-          : { id: "waiting", label: "Mark thread as waiting", keywords: "later remind flag todo", keys: keysFor("waiting"), icon: "flag", group: "Thread", run: run(() => void markWaiting(openThread)) },
         threadDialog("move", openThread.id),
         { id: "pin", label: openThread.pinned === undefined ? "Pin thread" : "Unpin thread", keywords: "favorite", keys: keysFor("pin"), icon: "pin", group: "Thread", run: run(() => void pinThread(openThread, openThread.pinned === undefined)) },
         { id: "hide", label: openThread.hidden === undefined ? "Hide thread" : "Unhide thread", keywords: "hidden show", icon: openThread.hidden === undefined ? "hide" : "show", group: "Thread", run: run(() => void hideThread(openThread, openThread.hidden === undefined)) },

@@ -1,6 +1,6 @@
 import { shoreLog } from "../log.ts";
 import { MAIN_THREAD } from "../config/dirs.ts";
-import { isUnreadReply, markThreadDone, markThreadLater, markThreadRead, readThreadsIndex, startReadMarkBefore, threadActivityNow, threadRecord } from "../engine/threads.ts";
+import { isUnreadReply, markThreadRead, readThreadsIndex, startReadMarkBefore, threadActivityNow, threadRecord } from "../engine/threads.ts";
 import type { ThreadReads } from "../commands/threads.ts";
 import type { ThreadUnread } from "../protocol/operations.ts";
 import type { ServerMessage } from "../protocol/server.ts";
@@ -33,21 +33,16 @@ export class ThreadUnreadTracker implements ThreadReads {
     setTimeout(() => { void this.#follow(character, thread, at, reply); });
   }
 
-  markRead(character: string, thread: string, through: number, done = false): ThreadUnread {
+  markRead(character: string, thread: string, through: number): ThreadUnread {
     const now = this.#now();
     this.#readAt.set(`${character}\0${thread}`, now);
-    (done ? markThreadDone : markThreadRead)(this.#data, character, thread, Math.min(through, now));
+    markThreadRead(this.#data, character, thread, Math.min(through, now));
     return this.#announce(character, thread);
   }
 
   recentlyRead(character: string, thread: string, withinMs: number): boolean {
     const seen = this.#readAt.get(`${character}\0${thread}`);
     return seen !== undefined && this.#now() - seen <= withinMs;
-  }
-
-  markLater(character: string, thread: string): ThreadUnread {
-    markThreadLater(this.#data, character, thread, this.#now());
-    return this.#announce(character, thread);
   }
 
   async #follow(character: string, thread: string, at: number, reply: string | undefined): Promise<void> {
@@ -68,7 +63,6 @@ export class ThreadUnreadTracker implements ThreadReads {
       character,
       thread,
       unread: activity.unread,
-      ...(activity.waiting === undefined ? {} : { waiting: activity.waiting }),
       ...(activity.last_active === undefined ? {} : { last_active: activity.last_active }),
       ...(reply === undefined ? {} : { reply }),
     };

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { ConfigSchemaEntry, ProjectView, ThreadView } from "../src/protocol/operations.ts";
-import { archivedAlone, archivedOf, everyThread, folderNames, groupName, hiddenOf, liveProjects, NO_PROJECT, oneList, pinnedOf, projectGroups, readOnlyThread, recency, shownUnread, threadsByCharacter, threadsInProject, threadsOnScreen, totalUnread, unreadEverywhere, unreadIn, waitingInSidebar, waitingOf, type Looking } from "../src/browser/sidebar/order.ts";
+import { archivedAlone, archivedOf, everyThread, folderNames, groupName, hiddenOf, liveProjects, NO_PROJECT, oneList, pinnedOf, projectGroups, readOnlyThread, recency, shownUnread, threadsByCharacter, threadsInProject, threadsOnScreen, totalUnread, unreadEverywhere, unreadIn, type Looking } from "../src/browser/sidebar/order.ts";
 import { assertSettingsCoverage, configAt, settingControl, settingText } from "../src/browser/settings_forms.ts";
 
 function thread(id: string, overrides: Partial<ThreadView> = {}): ThreadView {
@@ -23,11 +23,11 @@ describe("the sidebar's thread order", () => {
     thread("main", { last_active: local(20, 14) }),
     thread("week", { created_at: local(13, 0) }),
     thread("fresh", { last_active: local(20, 9) }),
-    thread("told", { project: "tales", waiting: true, last_active: local(17) }),
+    thread("told", { project: "tales", last_active: local(17) }),
     thread("unread", { unread: 2, last_active: local(19) }),
     thread("pin2", { pinned: "2026-11-05T00:00:00Z", last_active: local(20, 10) }),
     thread("pin1", { pinned: "2026-11-02T00:00:00Z" }),
-    thread("pin3", { pinned: "2026-11-01T00:00:00Z", waiting: true, last_active: local(16) }),
+    thread("pin3", { pinned: "2026-11-01T00:00:00Z", last_active: local(16) }),
     thread("lighthouse", { project: "stories", last_active: local(18) }),
     thread("keeper", { project: "stories", last_active: local(20, 8) }),
     thread("draft", { project: "gone-project", last_active: local(20, 7) }),
@@ -37,60 +37,38 @@ describe("the sidebar's thread order", () => {
     thread("long-gone", { archived: "2026-11-01T00:00:00Z", pinned: "2026-10-01T00:00:00Z", project: "stories", unread: 1 }),
   ];
   const projects = [project("stories", { name: "Stories" }), project("tales"), project("empty"), project("gone-project", { name: "Gone", archived: "2026-11-03T00:00:00Z" })];
-  const drawn = (look: Looking) => { const { pinned, waiting, recent } = oneList(threads, look); return [ids(pinned), ids(waiting), ids(recent)]; };
+  const drawn = (look: Looking) => { const { pinned, recent } = oneList(threads, look); return [ids(pinned), ids(recent)]; };
   const groups = (look: Looking, pinned: string[] = []) => projectGroups(threads, projects, pinned, look).map((group) => [groupName(group), ids(group.threads)]);
 
-  test("in one list, the pinned threads lead in the order they were pinned, the ones that wait for the user too, then what else waits, then the rest by last message, with each live thread in it once wherever it is kept", () => {
-    expect(drawn(looking())).toEqual([
-      ["pin3", "pin1", "pin2"],
-      ["unread", "told"],
-      ["main", "fresh", "keeper", "draft", "lighthouse", "week"],
-    ]);
-    expect(drawn(looking({ open: "unread" })), "reading a thread moves it to its place by last message").toEqual([
-      ["pin3", "pin1", "pin2"],
-      ["told"],
-      ["main", "fresh", "keeper", "draft", "unread", "lighthouse", "week"],
-    ]);
+  test("in one list, the pinned threads lead in the order they were pinned, then the rest by last message, unread or not, with each live thread in it once wherever it is kept", () => {
+    expect(drawn(looking())).toEqual([["pin3", "pin1", "pin2"], ["main", "fresh", "keeper", "draft", "unread", "lighthouse", "told", "week"]]);
+    expect(drawn(looking({ open: "unread" })), "reading a thread doesn't move it").toEqual(drawn(looking()));
   });
 
-  test("by project, the ones with something waiting lead, then the pinned projects, then the rest by last message, each with its threads newest first and those in no project together", () => {
+  test("by project, the pinned projects lead, then the rest by last message, each with its threads newest first and those in no project together", () => {
     expect(groups(looking()), "a project with nothing to open is left out, and one that isn't listed goes by its id").toEqual([
       ["No project", ["main", "pin2", "fresh", "unread", "pin3", "week", "pin1"]],
-      ["tales", ["told"]],
       ["Stories", ["keeper", "lighthouse"]],
       ["Gone", ["draft"]],
+      ["tales", ["told"]],
     ]);
-    expect(groups(looking(), ["gone-project", "empty", "stories"]).map(([name]) => name), "a pinned project is there with nothing in it, unless it is archived").toEqual(["No project", "tales", "Stories", "Gone", "empty"]);
+    expect(groups(looking(), ["gone-project", "empty", "stories"]).map(([name]) => name), "a pinned project is there with nothing in it, unless it is archived").toEqual(["Stories", "Gone", "empty", "No project", "tales"]);
     expect(projectGroups([thread("lost", { project: "nowhere" })], projects, [], looking()).map((group) => [group.id, groupName(group), group.project])).toEqual([["nowhere", "nowhere", undefined]]);
     expect(projectGroups([thread("loose")], [], [], looking()).map((group) => group.id)).toEqual([NO_PROJECT]);
   });
 
   test("a wake that wrote nothing is in neither layout until it is open or pinned", () => {
-    expect(drawn(looking({ open: "quiet" }))[2]).toEqual(["main", "fresh", "keeper", "draft", "quiet", "lighthouse", "week"]);
-    expect(drawn(looking({ open: "main", shown: "lamp" }))[2], "nor until it is the one being opened").toContain("lamp");
-    expect(groups(looking({ open: "lamp" }))[2]).toEqual(["Stories", ["keeper", "lamp", "lighthouse"]]);
+    expect(drawn(looking({ open: "quiet" }))[1]).toEqual(["main", "fresh", "keeper", "draft", "quiet", "unread", "lighthouse", "told", "week"]);
+    expect(drawn(looking({ open: "main", shown: "lamp" }))[1], "nor until it is the one being opened").toContain("lamp");
+    expect(groups(looking({ open: "lamp" }))[1]).toEqual(["Stories", ["keeper", "lamp", "lighthouse"]]);
     const kept = [thread("kept", { quiet: true, pinned: local(1) })];
     expect([ids(oneList(kept, looking()).pinned), projectGroups(kept, [], [], looking()).map((group) => ids(group.threads))]).toEqual([["kept"], [["kept"]]]);
   });
 
-  test("the threads waiting for the user are the unread ones and those the character wrote in unasked, newest first wherever they are kept, without archived or quiet ones", () => {
-    const waiting = [
-      thread("answered", { last_active: local(20, 14), unread: 0 }),
-      thread("told", { project: "stories", waiting: true, last_active: local(18) }),
-      thread("pinned", { pinned: local(1), unread: 2, last_active: local(19) }),
-      thread("open", { unread: 1, last_active: local(20) }),
-      thread("gone", { waiting: true, archived: local(20) }),
-      thread("working", { waiting: true, unread: 1, quiet: true }),
-    ];
-    expect(ids(waitingOf(waiting, "open", true)), "what is being read isn't waiting").toEqual(["pinned", "told"]);
-    expect(ids(waitingOf(waiting, "open", false))).toEqual(["open", "pinned", "told"]);
-    expect(ids(waitingOf(waiting, "told", true)), "opening a thread the character started doesn't answer it").toEqual(["open", "pinned", "told"]);
-  });
-
-  test("a hidden thread is in neither layout, pinned or waiting though it is, but still waits, and is still looked through for the next unread one after those on screen", () => {
+  test("a hidden thread is in neither layout, pinned or unread though it is, and is still looked through for the next unread one after those on screen", () => {
     const kept = [thread("main", { last_active: local(20) }), thread("old", { hidden: local(1), last_active: local(2) }), thread("new", { hidden: local(1), pinned: local(1), unread: 1, project: "stories", last_active: local(3) }), thread("gone", { hidden: local(1), archived: local(4) })];
     expect([ids(hiddenOf(kept)), ids(threadsOnScreen(kept, projects, [], looking(), false)), ids(threadsOnScreen(kept, projects, [], looking({ open: "old" }), true))]).toEqual([["new", "old"], ["main"], ["main"]]);
-    expect([ids(waitingOf(kept, null, true)), ids(waitingInSidebar(kept, looking())), ids(everyThread(kept, kept.slice(0, 1)))]).toEqual([["new"], [], ["main", "new", "old", "gone"]]);
+    expect(ids(everyThread(kept, kept.slice(0, 1)))).toEqual(["main", "new", "old", "gone"]);
   });
 
   test("a project's page has the threads to open apart from its quiet wakes, and an archived project's has the threads archived in it", () => {
@@ -116,13 +94,13 @@ describe("the sidebar's thread order", () => {
 
   test("Alt and the arrows go through the threads in the order the sidebar draws them, in either layout", () => {
     const order = (grouped: boolean, look = looking()) => ids(threadsOnScreen(threads, projects, ["stories"], look, grouped));
-    expect(order(false)).toEqual(["pin3", "pin1", "pin2", "unread", "told", "main", "fresh", "keeper", "draft", "lighthouse", "week"]);
-    expect(order(true)).toEqual(["main", "pin2", "fresh", "unread", "pin3", "week", "pin1", "told", "keeper", "lighthouse", "draft"]);
-    expect(order(true, looking({ open: "lamp" })).slice(8, 11)).toEqual(["keeper", "lamp", "lighthouse"]);
+    expect(order(false)).toEqual(["pin3", "pin1", "pin2", "main", "fresh", "keeper", "draft", "unread", "lighthouse", "told", "week"]);
+    expect(order(true)).toEqual(["keeper", "lighthouse", "main", "pin2", "fresh", "unread", "pin3", "week", "pin1", "draft", "told"]);
+    expect(order(true, looking({ open: "lamp" })).slice(0, 3)).toEqual(["keeper", "lamp", "lighthouse"]);
   });
 
   test("the next unread thread is looked for in every thread: the ones on screen, then the rest newest first, the archived last", () => {
-    expect(ids(everyThread(threads, threadsOnScreen(threads, projects, [], looking(), false)))).toEqual(["pin3", "pin1", "pin2", "unread", "told", "main", "fresh", "keeper", "draft", "lighthouse", "week", "quiet", "lamp", "gone", "long-gone"]);
+    expect(ids(everyThread(threads, threadsOnScreen(threads, projects, [], looking(), false)))).toEqual(["pin3", "pin1", "pin2", "main", "fresh", "keeper", "draft", "unread", "lighthouse", "told", "week", "quiet", "lamp", "gone", "long-gone"]);
     expect([readOnlyThread(undefined), readOnlyThread(thread("x")), readOnlyThread(thread("x", { wake: woke })), readOnlyThread(thread("x", { archived: "2026-11-02T00:00:00Z" }))]).toEqual([false, false, false, true]);
   });
 

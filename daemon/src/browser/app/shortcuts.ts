@@ -1,7 +1,7 @@
 import { readStored } from "../stored.ts";
 
 export type GlobalAction = "palette" | "characters" | "focus" | "threads" | "new-thread" | "previous-thread" | "next-thread" | "next-unread-thread" | "sidebar" | "settings" | "help" | ThreadAction;
-export type ThreadAction = "edit-thread" | "waiting" | "pin" | "archive" | "model" | "regenerate" | "take";
+export type ThreadAction = "edit-thread" | "pin" | "archive" | "model" | "regenerate" | "take";
 export type BoxAction = "edit-last" | "previous-response" | "next-response" | "stop";
 export type MessageStep = "previous-message" | "next-message";
 export type MessageAction = "copy-message" | "quote-message" | "edit-message" | "delete-message" | "like-message" | "dislike-message" | "message-previous-response" | "message-next-response" | "message-steps";
@@ -17,7 +17,7 @@ export const SHORTCUT_PLACES: readonly ShortcutPlace[] = ["Anywhere", "Message b
 
 export const PLACE_NOTES: Readonly<Partial<Record<ShortcutPlace, string>>> = {
   Thread: "Press Esc in the message box to select a message, then use these keys. The two that select a message also work while you type if they include Alt or Ctrl.",
-  "Sidebar, lists and menus": "With a thread’s row focused, the keys that edit, pin, archive or mark a thread act on that thread. With threads selected on a project’s page, the archive key archives those and Esc stops selecting.",
+  "Sidebar, lists and menus": "With a thread’s row focused, the keys that edit, pin or archive a thread act on that thread. With threads selected on a project’s page, the archive key archives those and Esc stops selecting.",
 };
 
 export const ACTIONS: readonly ShortcutAction[] = [
@@ -30,7 +30,6 @@ export const ACTIONS: readonly ShortcutAction[] = [
   { id: "next-thread", description: "Next thread", where: "Anywhere", keys: ["Alt+ArrowDown"] },
   { id: "next-unread-thread", description: "Next thread with unread messages", where: "Anywhere", keys: ["Alt+Shift+ArrowDown"] },
   { id: "edit-thread", description: "Edit thread", where: "Anywhere", keys: ["F2"] },
-  { id: "waiting", description: "Mark thread as waiting, or done", where: "Anywhere", keys: ["Alt+W"] },
   { id: "pin", description: "Pin or unpin thread", where: "Anywhere", keys: ["Alt+P"] },
   { id: "archive", description: "Archive or unarchive thread", where: "Anywhere", keys: ["Alt+A"] },
   { id: "model", description: "Choose a model", where: "Anywhere", keys: ["Alt+M"] },

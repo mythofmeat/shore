@@ -4,7 +4,7 @@ import type { ChromeSnapshot } from "../workspace.ts";
 import { Avatar } from "../ui/avatar.tsx";
 import { IconButton, Menu, type MenuItem } from "../ui/controls.tsx";
 import { ConnectionBanner, HaltBanner } from "../app/banner.tsx";
-import { readOnlyThread, threadLabel, threadsByCharacter, totalUnread, waitingOf } from "../sidebar/order.ts";
+import { readOnlyThread, threadLabel, threadsByCharacter, totalUnread } from "../sidebar/order.ts";
 import { threadMenuItems } from "../sidebar/ThreadRow.tsx";
 import { readMarks, useConversationActive, workspace } from "../app/state.ts";
 import { unarchiveThread } from "./actions.ts";
@@ -71,7 +71,7 @@ function ChatTopbar({ state, use, sidebarOpen, toggleSidebar, mobile, fresh, pro
     { label: "Compact…", icon: "compact", onSelect: () => setDialog("compact"), disabled: !ready || busy },
     { label: "Fork…", icon: "branch", onSelect: () => openThreadDialog("fork", threadId), disabled: !ready },
     { label: "Roll back…", icon: "clock", onSelect: () => askPurge({ kind: "rollback" }), disabled: !ready || busy, danger: true },
-    ...(thread === undefined ? [] : ["separator" as const, ...threadMenuItems(thread, ready, waitingOf([thread], thread.id, true).length > 0)]),
+    ...(thread === undefined ? [] : ["separator" as const, ...threadMenuItems(thread, ready)]),
   ];
   return <header className="topbar">
     <SidebarToggle open={sidebarOpen} mobile={mobile} toggle={toggleSidebar} unread={unreadElsewhere(state)} />

@@ -60,24 +60,3 @@ export async function unarchiveThread(thread: ThreadView): Promise<void> {
     toasts.show(errorText(error), "error");
   }
 }
-
-export async function markWaiting(thread: Pick<ThreadView, "id">): Promise<void> {
-  try {
-    await workspace.actions.run("mark_thread_later", { name: thread.id });
-    toasts.show("Marked as waiting for you");
-  } catch (error) {
-    toasts.show(errorText(error), "error");
-  }
-}
-
-export async function markDone(thread: Pick<ThreadView, "id">): Promise<boolean> {
-  try {
-    workspace.noteThreadDone(thread.id);
-    await workspace.actions.run("mark_thread_read", { name: thread.id, done: true });
-    return true;
-  } catch (error) {
-    await workspace.refreshThreads();
-    toasts.show(errorText(error), "error");
-    return false;
-  }
-}

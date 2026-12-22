@@ -89,7 +89,7 @@ test("the thread menu leaves redoing a reply to the reply itself, with a reply t
   const said = (id: string, role: string, revision: number) => ({ type: "history", messages: [{ msg_id: id, role, content: "hi", content_blocks: [], timestamp: "2026-11-27T10:00:00.000Z", images: [] }], config: {}, revision, selected_character: "ada", selected_thread: "side" });
   const labels = async (view: Awaited<ReturnType<typeof chat>>) => (await view.menu()).map(([label]) => label);
   const view = await chat(await chrome({ thread: "side" }));
-  const offered = ["Images…", "Compact…", "Fork…", "Roll back…", "Mark as waiting", "Edit thread…", "Pin", "Move to project…", "Hide from sidebar", "Archive…"];
+  const offered = ["Images…", "Compact…", "Fork…", "Roll back…", "Edit thread…", "Pin", "Move to project…", "Hide from sidebar", "Archive…"];
   expect(await labels(view)).toEqual(offered);
   await acting(() => { app.socket().receive(said("m_reply", "assistant", 51)); });
   expect(await labels(view)).toEqual(offered);
@@ -138,33 +138,6 @@ test("the thread menu pins the open thread or unpins it, edits it, moves it to a
   expect(listed(await view.menu())).toEqual([["Edit thread…", false], ["Pin", false], ["Move to project…", false], ["Show in sidebar", false], ["Archive…", false]]);
   await view.rerender(await chrome({ thread: "gone" }));
   expect(listed(await view.menu())).toEqual([]);
-});
-
-test("the thread menu marks the open thread as waiting, or is done with it once it waits, and offers neither for an archived one", async () => {
-  app.answer((request) => request["name"] === "mark_thread_later" ? { character: "ada", thread: "side", unread: 0, waiting: true } : request["name"] === "mark_thread_read" ? { character: "ada", thread: "side", unread: 0 } : undefined);
-  const offered = async () => (await view.menu()).filter(([label]) => /waiting|Done/.test(String(label))).map(([label, disabled]) => [label, disabled]);
-  const pick = async (label: string) => {
-    await click(button(view.host, "Thread options"));
-    await click([...view.host.querySelectorAll<HTMLButtonElement>(".topbar [role=menuitem]")].find((item) => item.textContent === label));
-    await settle();
-  };
-  const since = app.socket().sent.length;
-  const marks = () => app.sent(since).filter((request) => String(request["name"]).startsWith("mark_thread")).map((request) => [request["name"], request["args"]]);
-  const view = await chat(await chrome({ thread: "side" }));
-  expect(await offered()).toEqual([["Mark as waiting", false]]);
-  await view.rerender(await chrome({ thread: "side", threads: [HOME, { ...SIDE, unread: 2 }] }));
-  expect(await offered(), "what is unread in the thread being read doesn't make it wait").toEqual([["Mark as waiting", false]]);
-  await pick("Mark as waiting");
-  expect(marks()).toEqual([["mark_thread_later", { name: "side" }]]);
-  const waits = { ...SIDE, waiting: true };
-  await view.rerender(await chrome({ thread: "side", threads: [HOME, waits] }));
-  expect(await offered()).toEqual([["Done", false]]);
-  await pick("Done");
-  expect(marks().slice(1)).toEqual([["mark_thread_read", { name: "side", done: true }]]);
-  await view.rerender(await chrome({ thread: "side", threads: [HOME, waits], status: "reconnecting" }));
-  expect(await offered()).toEqual([["Done", true]]);
-  await view.rerender(await chrome({ thread: "side", threads: [HOME, { ...SIDE, archived: "2026-11-27T10:00:00Z" }] }));
-  expect(await offered()).toEqual([]);
 });
 
 test("Pin in the thread menu pins the open thread, and Unpin unpins it", async () => {

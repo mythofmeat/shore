@@ -22,7 +22,7 @@ import { internalError, invalidRequest } from "./errors.ts";
 import { characterInfo, characterPrompt, createCharacter, listCharacters, switchCharacter } from "./navigation.ts";
 import { discoverCharacters } from "../config/dirs.ts";
 import { required } from "../util/required.ts";
-import { allThreads, archiveThread, forkThread, listThreads, markLater, markRead, newThread, switchThread, unarchiveThread, threadLabel, threadModel, threadEffort, threadHide, threadPin, threadProject } from "./threads.ts";
+import { allThreads, archiveThread, forkThread, listThreads, markRead, newThread, switchThread, unarchiveThread, threadLabel, threadModel, threadEffort, threadHide, threadPin, threadProject } from "./threads.ts";
 import { projectModelOf, threadModelOf } from "../engine/threads.ts";
 import { findProject, readProjects, type ProjectRecord } from "../engine/projects.ts";
 import { addReminder, cancelReminder, createProject, editReminder, editProject, listReminders, listProjects, renameProjectFolder, type ProjectsContext } from "./projects.ts";
@@ -675,12 +675,8 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   }),
   mark_thread_read: register("mark_thread_read", {
     ...threadPresentation, label: "Mark thread read", effects: ["runtime_write"],
-    fields: { name: threadName, through: { label: "Read through", hint: "Timestamp of the last read message; omit to mark all messages read" }, done: { label: "Done", hint: "Also stop listing the thread as waiting for a reply, until the character writes unprompted or the thread is marked as waiting" } },
+    fields: { name: threadName, through: { label: "Read through", hint: "Timestamp of the last read message; omit to mark all messages read" } },
   }, (context, args) => markRead(threadContext(context.deps, engineOf(context), context.session.signal), context.deps.reads, args)),
-  mark_thread_later: register("mark_thread_later", {
-    ...threadPresentation, label: "Mark thread as waiting", effects: ["runtime_write"],
-    fields: { name: threadName },
-  }, (context, args) => markLater(threadContext(context.deps, engineOf(context), context.session.signal), context.deps.reads, args)),
 };
 
 export function isRegisteredOperation(name: string): name is OperationName {
@@ -715,7 +711,7 @@ export function runRegisteredOperation<N extends OperationName>(
 
 const THREAD_CHANGES: ReadonlySet<string> = new Set([
   "create_thread", "unarchive_thread", "fork_thread", "thread_label", "thread_prompt", "thread_prompt_refresh", "thread_model", "thread_effort",
-  "thread_pin", "thread_hide", "thread_project", "mark_thread_later",
+  "thread_pin", "thread_hide", "thread_project",
 ]);
 
 async function announced<T>(context: CommandOperationContext, thread: string, result: T | Promise<T>): Promise<T> {

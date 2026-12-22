@@ -309,22 +309,6 @@
   margin-right: -6px;
 }
 
-.waiting-ring {
-  flex-shrink: 0;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1.5px var(--accent);
-}
-
-.waiting-done {
-  flex-shrink: 0;
-  width: 26px;
-  height: 26px;
-  margin: 0 4px;
-  color: var(--text-3);
-}
-
 .sidebar-search {
   display: flex;
   align-items: center;
@@ -845,10 +829,6 @@ button.sidebar-search:hover {
 
 .sidebar-nav-item.on > svg {
   color: var(--accent);
-}
-
-.sidebar-nav-item:disabled {
-  color: var(--text-3);
 }
 
 .shell[data-layout="mobile"] .topbar-title {

@@ -113,7 +113,6 @@ export const ThreadView = Type.Object({
   current: Type.Boolean(),
   turns: Omittable(U64()),
   unread: Omittable(U64()),
-  waiting: Omittable(Type.Boolean()),
   warm: Omittable(Type.Boolean()),
   forked_from: Omittable(Ref(ThreadForkOrigin)),
 });
@@ -166,7 +165,6 @@ export type ThreadEffortArgs = Static<typeof ThreadEffortArgs>;
 export const MarkThreadReadArgs = Type.Object({
   name: Type.String(),
   through: Type.Optional(Nullable(Type.String())),
-  done: Type.Optional(Nullable(Type.Boolean())),
 }, { additionalProperties: false });
 export type MarkThreadReadArgs = Static<typeof MarkThreadReadArgs>;
 
@@ -220,7 +218,6 @@ export const ThreadUnread = Type.Object({
   character: Type.String(),
   thread: Type.String(),
   unread: U64(),
-  waiting: Omittable(Type.Boolean()),
   last_active: Omittable(Type.String()),
   reply: Omittable(Type.String()),
 });

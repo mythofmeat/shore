@@ -8,7 +8,6 @@ import {
   archiveThread,
   forkThread,
   listThreads,
-  markLater,
   markRead,
   newThread,
   switchThread,
@@ -248,14 +247,6 @@ describe("marking a thread read", () => {
     expect(await refusal(() => markRead(user, reads, { name: "main", through: "yesterday" }))).toEqual(["invalid_request", "Invalid through value: must be a valid timestamp"]);
   });
 
-  test("as done also ends its wait for the user, and only then", async () => {
-    const { user } = await ada();
-    const asked: unknown[][] = [];
-    const reads = { markRead: (...args: unknown[]) => { asked.push(args); return { character: "ada", thread: "main", unread: 0 }; }, markLater: () => { throw new Error("not asked for"); } };
-    for (const done of [undefined, null, false, true]) markRead(user, reads, { name: "main", through: at(3), ...(done === undefined ? {} : { done }) });
-    expect(asked).toEqual([false, false, false, true].map((done) => ["ada", "main", Date.parse(at(3)), done]));
-  });
-
   test("is refused for a thread that isn't there, and by a daemon that keeps no read state", async () => {
     const { user, dataDir } = await ada();
     const reads = new ThreadUnreadTracker({ dataDir, broadcast: () => {} });
@@ -293,32 +284,6 @@ describe("hiding a thread", () => {
     expect((await refusal(() => threadHide(user, { name: gone?.id, hidden: true })) as unknown[])[0]).toBe("invalid_request");
     expect((await refusal(() => threadHide(user, { name: "nowhere", hidden: true })) as unknown[])[0]).toBe("not_found");
     expect(await refusal(() => threadHide(user, { name: "main" }))).toEqual(["invalid_request", "hidden must be true or false"]);
-  });
-});
-
-describe("marking a thread as waiting", () => {
-  test("has it wait though it has been read", async () => {
-    const { user, dataDir } = await ada();
-    const reads = new ThreadUnreadTracker({ dataDir, broadcast: () => {}, now: () => Date.parse(at(59)) });
-    markRead(user, reads, { name: "main" });
-    expect(await markLater(user, reads, { name: "main" })).toEqual({ character: "ada", thread: "main", unread: 0, waiting: true, last_active: at(4) });
-  });
-
-  test("lists a wake's quiet thread with the ones to open, or it would wait unseen", async () => {
-    const { user, dataDir } = await ada();
-    const reads = new ThreadUnreadTracker({ dataDir, broadcast: () => {} });
-    await user.registry.createThread("ada", "lamp", { created_by: "character", wake: { reminder: 1, note: "Trim the lamp", at: at(5), set: at(5) } });
-    const quiet = () => user.registry.listThreads("ada").map((thread) => [thread.id, thread.quiet === true]);
-    expect(quiet()).toEqual([["main", false], ["lamp", true]]);
-    expect(await markLater(user, reads, { name: "lamp" })).toMatchObject({ thread: "lamp", waiting: true });
-    expect(quiet()).toEqual([["main", false], ["lamp", false]]);
-  });
-
-  test("is refused for a thread that isn't there, and by a daemon that keeps no read state", async () => {
-    const { user, dataDir } = await ada();
-    const reads = new ThreadUnreadTracker({ dataDir, broadcast: () => {} });
-    expect(await refusal(() => markLater(user, reads, { name: "nowhere" }))).toEqual(["not_found", "Thread not found: nowhere"]);
-    expect(await refusal(() => markLater(user, undefined, { name: "main" }))).toEqual(["internal_error", "Thread read state is unavailable on this daemon"]);
   });
 });
 

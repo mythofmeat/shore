@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import type { ThreadView } from "../../protocol/operations.ts";
 import { useRoute, type Route } from "../app/route.ts";
-import { collapsedProjects, conversation, RECENT_COLLAPSED_KEY, useCollapsedProjects, usePinnedProjects, WAITING_COLLAPSED_KEY } from "../app/state.ts";
+import { collapsedProjects, conversation, RECENT_COLLAPSED_KEY, useCollapsedProjects, usePinnedProjects } from "../app/state.ts";
 import { unsentConversations, watchUnsent } from "../drafts.ts";
 import { IconButton, PointMenu, type MenuItem } from "../ui/controls.tsx";
 import { useStoredFlag, useWindowFocused } from "../ui/hooks.ts";
@@ -9,7 +9,7 @@ import { Icon, type IconName } from "../ui/icons.tsx";
 import { useKeptRow } from "../ui/rows.ts";
 import { counted } from "../ui/words.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
-import { archivedAlone, foremost, groupName, hiddenOf, NO_PROJECT, oneList, projectGroups, runningIn, shownUnread, unreadIn, waitingInSidebar, waitingOf, type Doing, type Looking, type ProjectGroup } from "./order.ts";
+import { archivedAlone, foremost, groupName, hiddenOf, NO_PROJECT, oneList, projectGroups, runningIn, shownUnread, unreadIn, type Doing, type Looking, type ProjectGroup } from "./order.ts";
 import { useProjectMenu, type ProjectMenu } from "./project_menu.tsx";
 import { useRowMenu } from "./row_menu.ts";
 import { rowTime, useNow } from "./row_time.ts";
@@ -31,7 +31,6 @@ interface Place {
   ready: boolean;
   route: Route;
   looking: Looking;
-  waiting: readonly ThreadView[];
   pinned: readonly string[];
   menu: ProjectMenu;
   time: (thread: ThreadView) => string;
@@ -40,11 +39,11 @@ interface Place {
   openPage: (route: Route) => void;
 }
 
-function NavItem({ icon, name, title, current = false, page = true, pressed, count = 0, working, disabled = false, open }: {
-  icon: IconName; name: string; title?: string; current?: boolean; page?: boolean; pressed?: boolean; count?: number; working?: string | undefined; disabled?: boolean; open: () => void;
+function NavItem({ icon, name, title, current = false, page = true, working, open }: {
+  icon: IconName; name: string; title?: string; current?: boolean; page?: boolean; working?: string | undefined; open: () => void;
 }) {
-  return <button type="button" data-row className={`sidebar-item sidebar-nav-item ${current || pressed === true ? "on" : ""}`} aria-current={current ? page ? "page" : "true" : undefined} aria-pressed={pressed} title={title} disabled={disabled} onClick={open}>
-    <Icon name={icon} size={16} /><span className="sidebar-name">{name}</span><Working says={working} />{count === 0 ? null : <span className="sidebar-count">{String(count)}</span>}
+  return <button type="button" data-row className={`sidebar-item sidebar-nav-item ${current ? "on" : ""}`} aria-current={current ? page ? "page" : "true" : undefined} title={title} onClick={open}>
+    <Icon name={icon} size={16} /><span className="sidebar-name">{name}</span><Working says={working} />
   </button>;
 }
 
@@ -64,13 +63,13 @@ function Group({ name, fold, end, children }: { name: string; fold?: { collapsed
   </div>;
 }
 
-function FoldingGroup({ name, keptAs, counts = false, threads, place: { looking, doingIn }, children }: { name: string; keptAs: string; counts?: boolean; threads: readonly ThreadView[]; place: Place; children: ReactNode }) {
-  const [collapsed, setCollapsed] = useStoredFlag(keptAs, false);
+function Recent({ threads, place: { looking, doingIn }, children }: { threads: readonly ThreadView[]; place: Place; children: ReactNode }) {
+  const [collapsed, setCollapsed] = useStoredFlag(RECENT_COLLAPSED_KEY, false);
   if (threads.length === 0) return null;
-  return <Group name={name} fold={{ collapsed, toggle: () => setCollapsed(!collapsed) }} end={<>
-    {collapsed ? <><Working says={doingIn(threads)} /><Mark unread={unreadIn(threads, looking.open, looking.focused)} waiting={false} /></> : null}
-    {collapsed || counts ? <span className="sidebar-count group-count">{String(threads.length)}</span> : null}
-  </>}>{children}</Group>;
+  return <Group name="Recent" fold={{ collapsed, toggle: () => setCollapsed(!collapsed) }} end={collapsed ? <>
+    <Working says={doingIn(threads)} /><Mark unread={unreadIn(threads, looking.open, looking.focused)} />
+    <span className="sidebar-count group-count">{String(threads.length)}</span>
+  </> : undefined}>{children}</Group>;
 }
 
 function inArchived({ state, route }: Place): boolean {
@@ -96,7 +95,7 @@ function Hidden({ place: { state, route, looking, doingIn, openPage } }: { place
   if (threads.length === 0) return null;
   const page = route.view === "hidden";
   return <PutAway icon="hide" name="Hidden" count={threads.length} current={page || (route.view === "chat" && threads.some((thread) => thread.id === looking.shown))} page={page} open={() => openPage({ view: "hidden" })}
-    marks={<><Working says={doingIn(threads)} /><Mark unread={unreadIn(threads, looking.open, looking.focused)} waiting={waitingOf(threads, looking.open, looking.focused).length > 0} /></>} />;
+    marks={<><Working says={doingIn(threads)} /><Mark unread={unreadIn(threads, looking.open, looking.focused)} /></>} />;
 }
 
 function ProjectRow({ name, folder, icon, current, ready, items, open, toggle, expanded, detail, end, marks, children }: {
@@ -122,11 +121,11 @@ function ProjectRow({ name, folder, icon, current, ready, items, open, toggle, e
 
 function OneList({ place }: { place: Place }) {
   const { state, character, ready, route, looking, pinned: pins, menu, time, look, doingIn, openPage } = place;
-  const { pinned, waiting, recent } = oneList(state.threads, looking);
+  const { pinned, recent } = oneList(state.threads, looking);
   const projects = pins.flatMap((id) => state.projects.filter((project) => project.id === id && project.archived === undefined));
-  const row = (thread: ThreadView, finish = false) => {
+  const row = (thread: ThreadView) => {
     const { key, ...rest } = look(thread);
-    return <ThreadRow key={key} {...rest} filed time={time(thread)} finish={finish} />;
+    return <ThreadRow key={key} {...rest} filed time={time(thread)} />;
   };
   const onProject = route.view === "project" && !inArchived(place) && !projects.some((project) => project.id === route.id);
   return <>
@@ -141,28 +140,25 @@ function OneList({ place }: { place: Place }) {
           return <ProjectRow key={project.id} name={project.name} icon="folder" current={route.view === "project" && route.id === project.id} ready={ready} items={menu.items(project)} open={() => openPage({ view: "project", id: project.id })}
             detail={`${project.folder === undefined ? "Project" : `Project in ${project.folder}`} · ${counted(inside.filter((thread) => thread.quiet !== true).length, "thread")}`} marks={<Working says={doingIn(inside)} />} />;
         })}
-        {pinned.map((thread) => row(thread))}
+        {pinned.map(row)}
       </Group>}
-      <FoldingGroup name="Waiting for you" keptAs={WAITING_COLLAPSED_KEY} counts threads={waiting} place={place}>{waiting.map((thread) => row(thread, true))}</FoldingGroup>
-      <FoldingGroup name="Recent" keptAs={RECENT_COLLAPSED_KEY} threads={recent} place={place}>{recent.map((thread) => row(thread))}</FoldingGroup>
-      {[pinned, projects, waiting, recent].every((each) => each.length === 0) && hiddenOf(state.threads).length === 0 ? <p className="sidebar-empty">No threads yet.</p> : null}
+      <Recent threads={recent} place={place}>{recent.map(row)}</Recent>
+      {[pinned, projects, recent].every((each) => each.length === 0) && hiddenOf(state.threads).length === 0 ? <p className="sidebar-empty">No threads yet.</p> : null}
       <Hidden place={place} />
       <Archived place={place} />
     </nav>
   </>;
 }
 
-function ProjectBranch({ group, only, place }: { group: ProjectGroup; only: boolean; place: Place }) {
-  const { state, character, ready, route, looking, waiting, pinned: pins, menu, time, look, doingIn, openPage } = place;
-  const folded = useCollapsedProjects(character).includes(group.id);
-  const collapsed = folded && !only;
+function ProjectBranch({ group, place }: { group: ProjectGroup; place: Place }) {
+  const { state, character, ready, route, looking, pinned: pins, menu, time, look, doingIn, openPage } = place;
+  const collapsed = useCollapsedProjects(character).includes(group.id);
   const name = groupName(group);
-  const { project } = group;
+  const { project, threads } = group;
   const pinned = pins.includes(group.id);
-  const threads = only ? group.threads.filter((thread) => waiting.includes(thread)) : group.threads;
   const inside = state.threads.filter((thread) => (thread.project ?? NO_PROJECT) === group.id && thread.archived === undefined);
   const [first] = threads;
-  if (project !== undefined && group.threads.length === 1 && first !== undefined) {
+  if (project !== undefined && threads.length === 1 && first !== undefined) {
     const { key, ...rest } = look(first);
     const more: MenuItem[] = [
       { label: "Open project", icon: "folder", onSelect: () => openPage({ view: "project", id: project.id }) },
@@ -174,9 +170,9 @@ function ProjectBranch({ group, only, place }: { group: ProjectGroup; only: bool
   }
   const onIt = route.view === "project" ? route.id === group.id : route.view === "new" ? route.project === group.id : collapsed && route.view === "chat" && threads.some((thread) => thread.id === looking.shown);
   const unread = unreadIn(threads, looking.open, looking.focused);
-  const toggle = only || threads.length === 0 ? undefined : () => collapsedProjects.set(character, group.id, !folded);
+  const toggle = threads.length === 0 ? undefined : () => collapsedProjects.set(character, group.id, !collapsed);
   const end = collapsed || threads.length === 0 ? counted(threads.length, "thread") : undefined;
-  const marks = <><Working says={doingIn(collapsed ? inside : inside.filter((thread) => !threads.includes(thread)))} />{collapsed ? <Mark unread={unread} waiting={threads.some((thread) => waiting.includes(thread))} /> : null}{pinned ? <Pinned end={end === undefined} /> : null}</>;
+  const marks = <><Working says={doingIn(collapsed ? inside : inside.filter((thread) => !threads.includes(thread)))} />{collapsed ? <Mark unread={unread} /> : null}{pinned ? <Pinned end={end === undefined} /> : null}</>;
   return <ProjectRow name={name} folder={project?.folder} icon={group.id === NO_PROJECT ? "chat" : "folder"} current={onIt} ready={ready} items={project === undefined ? [] : menu.items(project)} marks={marks}
     open={project === undefined ? toggle : () => openPage({ view: "project", id: project.id })} toggle={toggle} expanded={!collapsed} end={end}>
     {end === undefined ? <div className="project-threads" role="group" aria-label={`${name} threads`}>
@@ -186,28 +182,25 @@ function ProjectBranch({ group, only, place }: { group: ProjectGroup; only: bool
 }
 
 function ByProject({ place, newProject }: { place: Place; newProject: () => void }) {
-  const { state, character, ready, route, looking, waiting, pinned, openPage } = place;
-  const [only, setOnly] = useState(false);
-  if (only && waiting.length === 0) setOnly(false);
+  const { state, character, ready, route, looking, pinned, openPage } = place;
   const groups = projectGroups(state.threads, state.projects, pinned, looking);
-  const shown = only ? groups.filter((group) => group.threads.some((thread) => waiting.includes(thread))) : groups;
   const live = state.projects.filter((project) => project.archived === undefined);
   const idle = live.filter((project) => !groups.some((group) => group.id === project.id)).length;
   const onAll = route.view === "projects";
   return <>
     <nav className="sidebar-nav" aria-label="Sections">
-      <NavItem icon="flag" name={only ? "Waiting for you (show all)" : "Waiting for you"} title={waiting.length === 0 ? "Nothing is waiting for you" : only ? "Show every thread" : "Show only the threads waiting for you"} pressed={only} count={waiting.length} disabled={waiting.length === 0} open={() => setOnly(!only)} />
       <Activity place={place} />
     </nav>
     <nav className="sidebar-list" aria-label={`${character} threads`}>
       <Group name="Projects" end={<IconButton icon="plus" size={14} className="side-label-action" label="New project" disabled={!ready} onClick={newProject} />}>
-        {shown.map((group) => <ProjectBranch key={group.id} group={group} only={only} place={place} />)}
-        {only || live.length === 0 ? null : <button type="button" data-row className={`sidebar-item thread system ${onAll ? "on" : ""}`} aria-current={onAll ? "page" : undefined} onClick={() => openPage({ view: "projects" })}>
+        {groups.map((group) => <ProjectBranch key={group.id} group={group} place={place} />)}
+        {live.length === 0 ? null : <button type="button" data-row className={`sidebar-item thread system ${onAll ? "on" : ""}`} aria-current={onAll ? "page" : undefined} onClick={() => openPage({ view: "projects" })}>
           <span className="sidebar-icon" aria-hidden="true"><Icon name="more" size={14} /></span><span className="sidebar-name">{idle === 0 ? "All projects" : `${String(idle)} more, nothing to open`}</span>
         </button>}
         {groups.length === 0 && live.length === 0 && hiddenOf(state.threads).length === 0 ? <p className="sidebar-empty">No threads yet.</p> : null}
       </Group>
-      {only ? null : <><Hidden place={place} /><Archived place={place} /></>}
+      <Hidden place={place} />
+      <Archived place={place} />
     </nav>
   </>;
 }
@@ -224,11 +217,10 @@ export function ThreadList({ state, grouped, shownThread, ready, select, openPag
   const pinned = usePinnedProjects(character);
   const menu = useProjectMenu(state, openPage);
   const looking = { open: state.thread, shown: shownThread, focused };
-  const waiting = waitingInSidebar(state.threads, looking);
   const running = runningIn(state.running, state.character);
   const doing = (thread: ThreadView): Doing | undefined => conversation.activeIn({ character: state.character, thread: thread.id }) ? "replying" : running.get(thread.id);
   const place: Place = {
-    state, character, ready, route, looking, waiting, pinned, menu, openPage,
+    state, character, ready, route, looking, pinned, menu, openPage,
     time: (thread) => rowTime(thread.last_active, now).text,
     doingIn: (threads) => foremost(threads.map(doing)),
     look: (thread) => ({
@@ -236,7 +228,6 @@ export function ThreadList({ state, grouped, shownThread, ready, select, openPag
       project: state.projects.find((project) => project.id === thread.project),
       current: route.view === "chat" && thread.id === shownThread,
       unread: shownUnread(thread, state.thread, focused),
-      waiting: waiting.includes(thread),
       drafted: thread.id !== shownThread && unsent.has(JSON.stringify([state.character, thread.id])),
       doing: doing(thread),
       opening: state.opening?.thread === thread.id && thread.id !== state.thread,

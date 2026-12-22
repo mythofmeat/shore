@@ -131,7 +131,6 @@ export const operationContracts = {
   thread_model: { input: ThreadModelArgs, output: ThreadListing },
   thread_effort: { input: ThreadEffortArgs, output: ThreadListing },
   mark_thread_read: { input: MarkThreadReadArgs, output: ThreadUnread },
-  mark_thread_later: { input: NamedOperationArgs, output: ThreadUnread },
 };
 
 export const OperationResponse = Responses(operationContracts);

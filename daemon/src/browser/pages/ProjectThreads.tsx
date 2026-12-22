@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import type { ProjectView, ThreadView } from "../../protocol/operations.ts";
 import { openThreadDialog } from "../app/intents.ts";
 import { leaveSelection, selectIn, stopSelecting, useSelectedIn } from "../app/selection.ts";
-import { runningIn, shownUnread, threadLabel, waitingOf, type Doing } from "../sidebar/order.ts";
+import { runningIn, shownUnread, threadLabel, type Doing } from "../sidebar/order.ts";
 import { useRowMenu } from "../sidebar/row_menu.ts";
 import { rowTime } from "../sidebar/row_time.ts";
 import { Mark, threadMenuItems, Working } from "../sidebar/ThreadRow.tsx";
@@ -18,8 +18,8 @@ function Tick({ on }: { on: boolean | "mixed" }) {
   return <span className="tick" aria-hidden="true">{on === false ? null : <Icon name={on === "mixed" ? "some" : "check"} size={12} />}</span>;
 }
 
-function Line({ thread, now, ready, doing, unread, waiting, selected, toggle }: {
-  thread: ThreadView; now: number; ready: boolean; doing: Doing | undefined; unread: number; waiting: boolean; selected: boolean | undefined; toggle: () => void;
+function Line({ thread, now, ready, doing, unread, selected, toggle }: {
+  thread: ThreadView; now: number; ready: boolean; doing: Doing | undefined; unread: number; selected: boolean | undefined; toggle: () => void;
 }) {
   const menu = useRowMenu();
   const label = threadLabel(thread);
@@ -35,12 +35,12 @@ function Line({ thread, now, ready, doing, unread, waiting, selected, toggle }: 
       {selected === undefined ? <Icon name={thread.archived === undefined ? "chat" : "archive"} size={16} /> : <Tick on={selected} />}
       <span className="pg-words"><span className="pg-name">{label}</span><span className="pg-facts">{facts.join(" · ")}</span></span>
       <Working says={doing} />
-      <Mark unread={unread} waiting={waiting} />
+      <Mark unread={unread} />
     </button>
     {selected === undefined
       ? <IconButton icon="more" size={16} label={`Options for ${label}`} aria-haspopup="menu" aria-expanded={menu.at !== null} onClick={menu.openFrom} />
       : <button type="button" className="button small ghost" aria-label={`Open ${label}`} onClick={() => openThreadNamed(thread.id)}>Open</button>}
-    {menu.at === null ? null : <PointMenu label={`Options for ${label}`} items={threadMenuItems(thread, ready, waiting)} at={menu.at} close={menu.close} />}
+    {menu.at === null ? null : <PointMenu label={`Options for ${label}`} items={threadMenuItems(thread, ready)} at={menu.at} close={menu.close} />}
   </li>;
 }
 
@@ -53,7 +53,6 @@ export function ProjectThreads({ state, project, threads, now }: { state: Chrome
   const selected = threads.flatMap(({ id }) => kept?.includes(id) === true ? [id] : []);
   const every = selected.length === threads.length;
   const ticked = every ? true : selected.length === 0 ? false : "mixed";
-  const waiting = waitingOf(threads, state.thread, focused);
   const running = runningIn(state.running, character);
   const choose = (next: readonly string[]) => selectIn(character, project.id, next);
   useEffect(() => leaveSelection, [project.id]);
@@ -68,7 +67,7 @@ export function ProjectThreads({ state, project, threads, now }: { state: Chrome
         <button type="button" className="button small primary" disabled={!ready || selected.length === 0} onClick={() => openThreadDialog("archive", ...selected)}><Icon name="archive" size={14} />{selected.length === 0 ? "Archive" : `Archive ${counted(selected.length, "thread")}`}</button>
       </div> : null}
       <ul className="pg-rows" aria-label="Threads">
-        {threads.map((thread) => <Line key={thread.id} thread={thread} now={now} ready={ready} doing={running.get(thread.id)} unread={shownUnread(thread, state.thread, focused)} waiting={waiting.includes(thread)}
+        {threads.map((thread) => <Line key={thread.id} thread={thread} now={now} ready={ready} doing={running.get(thread.id)} unread={shownUnread(thread, state.thread, focused)}
           selected={selecting ? selected.includes(thread.id) : undefined} toggle={() => choose(selected.includes(thread.id) ? selected.filter((id) => id !== thread.id) : [...selected, thread.id])} />)}
       </ul>
     </div>}

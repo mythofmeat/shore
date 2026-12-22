@@ -510,7 +510,7 @@ test("a thread's menu in the sidebar edits, pins and archives it without opening
 
   await threadIn(threads, "main").click({ button: "right" });
   const menu = page.getByRole("menu", { name: "Options for main" });
-  await expect(menu.getByRole("menuitem")).toHaveText(["Mark as waiting", "Edit thread…", "Pin", "Move to project…", "Hide from sidebar", "Archive…"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Edit thread…", "Pin", "Move to project…", "Hide from sidebar", "Archive…"]);
   await expect(menu.getByRole("menuitem", { name: "Archive…" })).toBeEnabled();
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();

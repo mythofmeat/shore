@@ -358,11 +358,10 @@ describe("the workspace", () => {
     expect(link.state().threads).toEqual([thread("direct")]);
   });
 
-  test("threads can be noted as done, or replaced", () => {
+  test("the threads can be replaced", () => {
     const link = rig();
-    link.workspace.noteThreads([thread("main", { unread: 2 }), thread("side", { unread: 3, waiting: true })]);
-    link.workspace.noteThreadDone("side");
-    expect(link.state().threads).toEqual([thread("main", { unread: 2 }), thread("side", { unread: 0, waiting: false })]);
+    link.workspace.noteThreads([thread("main", { unread: 2 }), thread("side")]);
+    expect(link.state().threads).toEqual([thread("main", { unread: 2 }), thread("side")]);
   });
 
   test("opening a thread or character says where it is going until the conversation arrives", async () => {

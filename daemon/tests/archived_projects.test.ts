@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { archiveKey } from "../src/config/dirs.ts";
 import { HISTORY_DB_FILE, HistoryStore } from "../src/engine/history_store.ts";
 import { changeProjects, readProjects, withNewProject, withProjectEdit } from "../src/engine/projects.ts";
-import { threadActivityNow, type ThreadRecord } from "../src/engine/threads.ts";
+import { markThreadRead, threadActivityNow, type ThreadRecord } from "../src/engine/threads.ts";
 import { historyIndexPath, withHistoryIndexLock } from "../src/memory/history_index.ts";
 import type { ProjectEdited, ThreadListing } from "../src/protocol/operations.ts";
 import type { ServerMessage } from "../src/protocol/server.ts";
@@ -75,14 +75,15 @@ describe("archiving a project", () => {
     });
   });
 
-  test("and unarchiving it brings back the threads that went with it, with what was said in them, not waiting for the user; one archived on its own stays archived", async () => {
+  test("and unarchiving it brings back the threads that went with it, with what was said in them, with nothing unread; one archived on its own stays archived", async () => {
     await withCharacter(async ({ runtime, data, say, thread, command }) => {
       await command("create_project", { name: "Garden" });
       for (const id of ["beans", "pond", "shed"]) await runtime.registry.createThread("ada", id, { project: "garden" });
       await runtime.registry.createThread("ada", "watering", { project: "garden", wake: { reminder: 1, note: "Water the beds.", at: minute(0) } });
       await say("the beans are up", "beans");
       wrote(data, "pond", "The frogs are back.");
-      expect(threadActivityNow(data, "ada", "pond")).toMatchObject({ waiting: true });
+      markThreadRead(data, "ada", "pond", Date.parse(minute(0)) - 1);
+      expect(threadActivityNow(data, "ada", "pond")).toMatchObject({ unread: 1 });
       at(5);
       await command("archive_thread", { name: "shed" });
       await command("thread_pin", { name: "beans", pinned: true });

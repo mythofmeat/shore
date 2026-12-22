@@ -4,7 +4,7 @@ const NAMES: readonly IconName[] = [
   "plus", "search", "panel", "menu", "close", "more", "copy", "quote", "edit", "regenerate", "shuffle", "like", "dislike", "branch", "trash", "attach", "send", "stop",
   "chevronDown", "chevronUp", "chevronLeft", "chevronRight",
   "check", "alert", "terminal", "chat", "settings", "back", "person", "people", "pin", "image", "video", "folder", "hide", "show", "archive", "star", "download", "upload",
-  "refresh", "compact", "label", "pause", "play", "lock", "info", "expand", "calendar", "reply", "clock", "dot", "flag", "filter", "activity", "reminder", "quiet", "move",
+  "refresh", "compact", "label", "pause", "play", "lock", "info", "expand", "calendar", "reply", "clock", "dot", "filter", "activity", "reminder", "quiet", "move",
   "unarchive", "ban", "some",
 ];
 

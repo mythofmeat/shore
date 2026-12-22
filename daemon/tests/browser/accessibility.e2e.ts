@@ -42,9 +42,6 @@ for (const theme of ["default", "fog"]) {
     await page.keyboard.press("Escape");
     await createCharacter(page, "wren");
     await send(page, "hello there");
-    await page.getByRole("button", { name: "Thread options" }).click();
-    await page.getByRole("menuitem", { name: "Mark as waiting", exact: true }).click();
-    await expect(page.getByRole("group", { name: "Waiting for you" })).toBeVisible();
     await check("chat");
     await page.keyboard.press("ControlOrMeta+k");
     await expect(page.getByRole("dialog", { name: "Command palette" })).toBeVisible();

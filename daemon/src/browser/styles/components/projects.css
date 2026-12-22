@@ -528,15 +528,6 @@ button.pg-row:hover,
   font-size: var(--text-sm);
 }
 
-.pj-waiting {
-  color: var(--accent);
-  white-space: nowrap;
-}
-
-.pj-cell > .pj-waiting {
-  margin-left: 6px;
-}
-
 .pj-none,
 .pj-when {
   color: var(--text-3);

@@ -55,7 +55,6 @@ const ICONS = {
   reply: stroke(<path d="M10 7.5L5 12.5l5 5M5.5 12.5H14a5 5 0 0 1 5 5V19" />),
   clock: stroke(<><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>),
   dot: { children: <circle cx="12" cy="12" r="4.5" />, width: 0, fill: true },
-  flag: stroke(<path d="M6 21V4M6 4.5h11l-2.5 4 2.5 4H6" />),
   filter: stroke(<path d="M4 5.5h16l-6.2 7.3V18l-3.6 1.8v-7z" />),
   activity: stroke(<path d="M3 12h4l3-8 4 16 3-8h4" />),
   reminder: stroke(<><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 8 2.5 8h-17S6 15 6 9" /><path d="M10.3 20.5a2 2 0 0 0 3.4 0" /></>),

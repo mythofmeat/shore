@@ -68,7 +68,6 @@ export interface ThreadRegistry {
   setThreadPinned(character: string, id: string, pinned: boolean, signal?: AbortSignal): Promise<ThreadsIndex>;
   setThreadHidden(character: string, id: string, hidden: boolean, signal?: AbortSignal): Promise<ThreadsIndex>;
   setThreadProject(character: string, id: string, project: string | undefined, signal?: AbortSignal): Promise<ThreadsIndex>;
-  noticeThread(character: string, id: string): Promise<void>;
   unarchiveThread(character: string, id: string, signal?: AbortSignal): Promise<ThreadsIndex>;
   archiveProjectThreads(character: string, projects: readonly ProjectRecord[]): Promise<string[]>;
   unarchiveProjectThreads(character: string, project: string, archived: string): Promise<string[]>;
@@ -113,7 +112,6 @@ function view(ctx: ThreadContext, record: ThreadRecord, current: string): Thread
     ...record,
     current: record.id === current,
     ...(ctx.activity === undefined ? {} : { turns: activity?.turns ?? 0, unread: activity?.unread ?? 0 }),
-    ...(activity?.waiting === undefined ? {} : { waiting: activity.waiting }),
     ...(activity?.last_active === undefined ? {} : { last_active: activity.last_active }),
     ...(ctx.warm === record.id ? { warm: true } : {}),
   };
@@ -288,8 +286,7 @@ export async function threadModel(ctx: ThreadContext, args: Args): Promise<Threa
 }
 
 export interface ThreadReads {
-  markRead(character: string, thread: string, through: number, done?: boolean): ThreadUnread;
-  markLater(character: string, thread: string): ThreadUnread;
+  markRead(character: string, thread: string, through: number): ThreadUnread;
 }
 
 export function markRead(ctx: ThreadContext, reads: ThreadReads | undefined, args: Args): ThreadUnread {
@@ -301,17 +298,7 @@ export function markRead(ctx: ThreadContext, reads: ThreadReads | undefined, arg
   const at = through === undefined ? Number.POSITIVE_INFINITY : Date.parse(through);
   if (Number.isNaN(at)) throw invalidRequest("Invalid through value: must be a valid timestamp");
   if (reads === undefined) throw internalError("Thread read state is unavailable on this daemon");
-  return reads.markRead(ctx.character, id, at, args["done"] === true);
-}
-
-export async function markLater(ctx: ThreadContext, reads: ThreadReads | undefined, args: Args): Promise<ThreadUnread> {
-  const id = requiredId(args);
-  if (!ctx.registry.listThreads(ctx.character).some((t) => t.id === id)) {
-    throw notFound(`Thread not found: ${id}`);
-  }
-  if (reads === undefined) throw internalError("Thread read state is unavailable on this daemon");
-  await ctx.registry.noticeThread(ctx.character, id);
-  return reads.markLater(ctx.character, id);
+  return reads.markRead(ctx.character, id, at);
 }
 
 function requestedTurns(value: unknown): number | undefined {

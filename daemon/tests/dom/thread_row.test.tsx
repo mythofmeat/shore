@@ -15,7 +15,7 @@ const SIDE: ThreadView = { id: "side", created_at: "2026-11-02T00:00:00Z", curre
 async function row(shown: Partial<ComponentProps<typeof import("../../src/browser/sidebar/ThreadRow.tsx")["ThreadRow"]>> = {}) {
   const { ThreadRow } = await import("../../src/browser/sidebar/ThreadRow.tsx");
   const selected: number[] = [];
-  const view = await mount(<ThreadRow thread={SIDE} project={undefined} current={false} unread={0} waiting={false} drafted={false} doing={undefined} opening={false} ready select={() => selected.push(1)} {...shown} />);
+  const view = await mount(<ThreadRow thread={SIDE} project={undefined} current={false} unread={0} drafted={false} doing={undefined} opening={false} ready select={() => selected.push(1)} {...shown} />);
   const box = () => view.host.querySelector(".thread-row");
   const item = () => view.host.querySelector<HTMLElement>(".sidebar-item");
   return { ...view, box, item, selected };
@@ -58,21 +58,6 @@ test("a row can say under its name which project its thread is in, has nothing t
   expect([named.item()?.querySelector(".project-path")?.textContent, named.item()?.querySelector(".sidebar-icon")?.innerHTML, named.item()?.getAttribute("title")?.split("\n")[0], named.host.querySelector(".thread-more")?.getAttribute("aria-label")]).toEqual(["rp / Stories", await icon("folder", 14), "The lamp", "Options for Stories"]);
 });
 
-test("a thread that waits has a ring and says so, unless unread messages say it already, or its row has the tick that finishes with it in place of its options", async () => {
-  const marks = (view: Awaited<ReturnType<typeof row>>) => [present(view.item()?.querySelector(".waiting-ring")), present(view.item()?.querySelector(".unread-dot")), [...(view.item()?.querySelectorAll(":scope > .sr-only") ?? [])].map((each) => each.textContent)];
-  const waits = await row({ waiting: true });
-  expect([marks(waits), waits.item()?.querySelector(".waiting-ring")?.getAttribute("title")]).toEqual([[true, false, ["(waiting for you)"]], "Waiting for you"]);
-  await waits.unmount();
-  const unread = await row({ waiting: true, unread: 3 });
-  expect(marks(unread)).toEqual([false, true, ["(3 unread messages)"]]);
-  await unread.unmount();
-  const pinned = { ...SIDE, pinned: "2026-11-27T10:00:00Z" };
-  const finish = await row({ thread: pinned, waiting: true, finish: true, time: "2h" });
-  const tick = () => finish.host.querySelector<HTMLButtonElement>(".waiting-done");
-  expect([marks(finish), finish.item()?.querySelector(".sidebar-icon") === null, tick()?.getAttribute("aria-label"), tick()?.innerHTML, present(finish.host.querySelector(".thread-more"))]).toEqual([[false, false, []], true, "Done with side", await icon("check", 16), false]);
-  expect(finish.item()?.querySelector(".row-time")?.classList.contains("row-end"), "the tick is beside the row, so the time doesn't make way for it").toBe(false);
-});
-
 test("a row shows unread messages, an unsent message, and a reply or an opening under way", async () => {
   const quiet = await row();
   expect([quiet.item()?.classList.contains("unread"), present(quiet.item()?.querySelector(".unread-dot")), present(quiet.item()?.querySelector(":scope > .sr-only")), present(quiet.item()?.querySelector(".sidebar-draft")), present(quiet.item()?.querySelector(".sidebar-replying")), quiet.item()?.getAttribute("aria-busy")]).toEqual([false, false, false, false, false, "false"]);
@@ -109,21 +94,20 @@ test("a row opens its thread on a click, Enter or Space, once the daemon is read
   expect(waiting.selected).toEqual([]);
 });
 
-test("a row's options button opens its menu: mark as waiting, edit, pin, move, hide and archive, home too, and an archived thread only edited or unarchived", async () => {
+test("a row's options button opens its menu: edit, pin, move, hide and archive, home too, and an archived thread only edited or unarchived", async () => {
   const view = await row();
   const more = view.host.querySelector<HTMLElement>(".thread-more");
   expect([more?.querySelector("svg")?.outerHTML, more?.getAttribute("aria-expanded"), view.box()?.classList.contains("menu-open"), present(document.body.querySelector("[role=menu]"))]).toEqual([await icon("more", 16), "false", false, false]);
   await click(more);
   expect([more?.getAttribute("aria-expanded"), view.box()?.classList.contains("menu-open"), document.body.querySelector("[role=menu]")?.getAttribute("aria-label")]).toEqual(["true", true, "Options for side"]);
   const items = () => [...document.body.querySelectorAll("[role=menu] [role=menuitem]")].map((item) => [item.textContent, item.getAttribute("aria-disabled") === "true" || (item as HTMLButtonElement).disabled]);
-  expect(items()).toEqual([["Mark as waiting", false], ["Edit thread…", false], ["Pin", false], ["Move to project…", false], ["Hide from sidebar", false], ["Archive…", false]]);
+  expect(items()).toEqual([["Edit thread…", false], ["Pin", false], ["Move to project…", false], ["Hide from sidebar", false], ["Archive…", false]]);
   await view.unmount();
   const { threadMenuItems } = await import("../../src/browser/sidebar/ThreadRow.tsx");
   const labels = (thread: ThreadView, ready: boolean) => threadMenuItems(thread, ready).flatMap((item) => item === "separator" ? [] : [[item.label, item.disabled === true]]);
-  expect(labels({ ...HOME, pinned: "2026-11-27T10:00:00Z" }, true)).toEqual([["Mark as waiting", false], ["Edit thread…", false], ["Unpin", false], ["Move to project…", false], ["Hide from sidebar", false], ["Archive…", false]]);
-  expect(labels(SIDE, false)).toEqual([["Mark as waiting", true], ["Edit thread…", true], ["Pin", true], ["Move to project…", true], ["Hide from sidebar", true], ["Archive…", true]]);
+  expect(labels({ ...HOME, pinned: "2026-11-27T10:00:00Z" }, true)).toEqual([["Edit thread…", false], ["Unpin", false], ["Move to project…", false], ["Hide from sidebar", false], ["Archive…", false]]);
+  expect(labels(SIDE, false)).toEqual([["Edit thread…", true], ["Pin", true], ["Move to project…", true], ["Hide from sidebar", true], ["Archive…", true]]);
   expect(labels({ ...SIDE, archived: "2026-11-27T10:00:00Z" }, true)).toEqual([["Edit thread…", false], ["Unarchive", false]]);
   expect(labels({ ...SIDE, archived: "2026-11-27T10:00:00Z" }, false)).toEqual([["Edit thread…", true], ["Unarchive", true]]);
-  expect(threadMenuItems(SIDE, false, true).slice(0, 2).map((item) => item === "separator" ? item : [item.label, item.disabled]), "a thread that waits can be done with instead").toEqual([["Done", true], ["Edit thread…", true]]);
   expect(labels({ ...SIDE, hidden: "2026-11-27T10:00:00Z" }, true).at(-2)).toEqual(["Show in sidebar", false]);
 });

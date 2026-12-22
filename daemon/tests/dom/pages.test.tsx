@@ -209,17 +209,17 @@ describe("a project's page", () => {
     expect([button(view.host, "New thread in Garden").disabled, button(view.host, "Edit project").disabled, button(view.host, "Archive project…").disabled]).toEqual([true, true, true]);
   });
 
-  test("marks a thread that waits for the user, that was read while the window was away, or that a reply is being written in", async () => {
+  test("marks a thread with unread messages, unless it is the one being read, and one that a reply is being written in", async () => {
     const work = { kind: "message" as const, character: "ada", thread: "busy", started_at: AT, running_secs: 1 };
     const view = await render("project", {
       thread: "open", running: [work],
-      threads: [thread("told", { project: "garden", waiting: true, last_active: ago(HOUR) }), thread("open", { project: "garden", unread: 2, last_active: ago(2 * HOUR) }), thread("busy", { project: "garden", last_active: ago(3 * HOUR) })],
+      threads: [thread("told", { project: "garden", last_active: ago(HOUR) }), thread("open", { project: "garden", unread: 2, last_active: ago(2 * HOUR) }), thread("busy", { project: "garden", last_active: ago(3 * HOUR) })],
       projects: [project("garden", "Garden")],
     });
-    const marks = () => view.rows("Threads").map((row) => [row.querySelector(".waiting-ring") !== null, row.querySelector(".unread-dot") !== null, row.querySelector(".sidebar-replying .sr-only")?.textContent ?? null]);
-    expect(marks(), "the open thread is being read").toEqual([[true, false, null], [false, false, null], [false, false, "(replying)"]]);
+    const marks = () => view.rows("Threads").map((row) => [row.querySelector(".unread-dot") !== null, row.querySelector(".sidebar-replying .sr-only")?.textContent ?? null]);
+    expect(marks(), "the open thread is being read").toEqual([[false, null], [false, null], [false, "(replying)"]]);
     await view.rerender({ thread: "told" });
-    expect(marks()[1]).toEqual([false, true, null]);
+    expect(marks()[1]).toEqual([true, null]);
   });
 
   test("has no row for a quiet wake, only a line with how many there are that leads to them on Activity", async () => {
@@ -467,7 +467,7 @@ describe("choosing a project's threads to archive", () => {
     const row = () => view.rows("Threads")[0];
     const rightClick = async () => { await acting(() => { row()?.querySelector(".pg-open")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5, clientY: 5 })); }); };
     const more = button(view.host, "Options for BEANS");
-    expect([more.getAttribute("aria-expanded"), row()?.classList.contains("menu-open"), same.length]).toEqual(["false", false, 6]);
+    expect([more.getAttribute("aria-expanded"), row()?.classList.contains("menu-open"), same.length]).toEqual(["false", false, 5]);
     await click(more);
     expect([items(), row()?.classList.contains("menu-open"), more.getAttribute("aria-expanded")]).toEqual([same, true, "true"]);
     await click(opened().at(-1));
@@ -838,11 +838,11 @@ describe("the hidden page", () => {
     answer((request) => request["name"] === "thread_hide" ? { character: "ada", threads: [thread("main")], current: "main" } : undefined);
     const view = await render("hidden", {
       projects: [project("garden", "Garden")], running: [{ kind: "message", character: "ada", thread: "roses", started_at: AT, running_secs: 0 }],
-      threads: [thread("main"), thread("tap", { ...HIDDEN, label: "The tap", last_active: ago(3 * DAY + HOUR), waiting: true }), thread("roses", { ...HIDDEN, project: "garden", unread: 2, last_active: ago(2 * HOUR + 1000) }), thread("gone", { ...HIDDEN, archived: AT })],
+      threads: [thread("main"), thread("tap", { ...HIDDEN, label: "The tap", last_active: ago(3 * DAY + HOUR) }), thread("roses", { ...HIDDEN, project: "garden", unread: 2, last_active: ago(2 * HOUR + 1000) }), thread("gone", { ...HIDDEN, archived: AT })],
     });
     expect([view.crumbs(), view.text(".pg-title")]).toEqual([["ada", "/", "Hidden"], ["Hidden"]]);
     expect(view.rows("Hidden threads").map((row) => [row.querySelector(".pg-row-name")?.textContent, row.querySelector(".pg-row-meta")?.textContent, [...row.querySelectorAll(".sr-only")].map((each) => each.textContent)])).toEqual([
-      ["roses", "Garden · 2h", ["(replying)", "(2 unread messages)"]], ["The tap", "3d", ["(waiting for you)"]],
+      ["roses", "Garden · 2h", ["(replying)", "(2 unread messages)"]], ["The tap", "3d", []],
     ]);
     const since = app.socket().sent.length;
     await click(button(view.host, "Show The tap in the sidebar"));

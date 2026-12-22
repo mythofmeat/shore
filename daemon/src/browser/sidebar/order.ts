@@ -4,7 +4,7 @@ import { firstLine } from "../ui/words.ts";
 export const NO_PROJECT = "";
 
 export interface Looking { open: string | null; shown: string | null; focused: boolean }
-export interface OneList { pinned: ThreadView[]; waiting: ThreadView[]; recent: ThreadView[] }
+export interface OneList { pinned: ThreadView[]; recent: ThreadView[] }
 export interface ProjectGroup { id: string; project: ProjectView | undefined; threads: ThreadView[] }
 
 const NOTE_LABEL = 60;
@@ -86,10 +86,6 @@ export function runningIn(work: readonly RunningWork[], character: string | null
   return running;
 }
 
-export function waitingOf(threads: readonly ThreadView[], open: string | null, focused: boolean): ThreadView[] {
-  return threads.filter((thread) => live(thread) && thread.quiet !== true && (thread.waiting === true || shownUnread(thread, open, focused) > 0)).sort(newestFirst);
-}
-
 export function pinnedOf(threads: readonly ThreadView[]): ThreadView[] {
   return unhidden(threads).filter((thread) => live(thread) && thread.pinned !== undefined).sort((a, b) => (a.pinned ?? "").localeCompare(b.pinned ?? ""));
 }
@@ -98,18 +94,11 @@ function inSidebar(threads: readonly ThreadView[], shown: string | null): Thread
   return unhidden(threads).filter((thread) => live(thread) && heard(thread, shown)).sort(newestFirst);
 }
 
-export function waitingInSidebar(threads: readonly ThreadView[], looking: Looking): ThreadView[] {
-  return waitingOf(unhidden(threads), looking.open, looking.focused);
-}
-
 export function oneList(threads: readonly ThreadView[], looking: Looking): OneList {
-  const loose = threads.filter((thread) => thread.pinned === undefined);
-  const waiting = waitingInSidebar(loose, looking);
-  return { pinned: pinnedOf(threads), waiting, recent: inSidebar(loose, looking.shown).filter((thread) => !waiting.includes(thread)) };
+  return { pinned: pinnedOf(threads), recent: inSidebar(threads, looking.shown).filter((thread) => thread.pinned === undefined) };
 }
 
 export function projectGroups(threads: readonly ThreadView[], projects: readonly ProjectView[], pinned: readonly string[], looking: Looking): ProjectGroup[] {
-  const waiting = waitingOf(threads, looking.open, looking.focused);
   const groups = new Map<string, ProjectGroup>();
   const groupOf = (id: string): ProjectGroup => {
     const group = groups.get(id) ?? { id, project: projects.find((project) => project.id === id), threads: [] };
@@ -118,7 +107,7 @@ export function projectGroups(threads: readonly ThreadView[], projects: readonly
   };
   for (const thread of inSidebar(threads, looking.shown)) groupOf(thread.project ?? NO_PROJECT).threads.push(thread);
   for (const project of projects) if (project.archived === undefined && pinned.includes(project.id)) groupOf(project.id);
-  const rank = (group: ProjectGroup) => group.threads.some((thread) => waiting.includes(thread)) ? 0 : pinned.includes(group.id) ? 1 : 2;
+  const rank = (group: ProjectGroup) => pinned.includes(group.id) ? 0 : 1;
   const latest = ({ threads: [first] }: ProjectGroup) => first === undefined ? "" : recency(first);
   return [...groups.values()].sort((a, b) => rank(a) - rank(b) || latest(b).localeCompare(latest(a)));
 }
@@ -157,7 +146,7 @@ export function archivedAlone(threads: readonly ThreadView[], projects: readonly
 export function threadsOnScreen(threads: readonly ThreadView[], projects: readonly ProjectView[], pinned: readonly string[], looking: Looking, grouped: boolean): ThreadView[] {
   if (grouped) return projectGroups(threads, projects, pinned, looking).flatMap((group) => group.threads);
   const list = oneList(threads, looking);
-  return [...list.pinned, ...list.waiting, ...list.recent];
+  return [...list.pinned, ...list.recent];
 }
 
 export function everyThread(threads: readonly ThreadView[], first: readonly ThreadView[]): ThreadView[] {

@@ -87,7 +87,7 @@ describe("the bindings kept for the user", () => {
   test("start as each shortcut's first keys, and nothing kept, or nothing readable, leaves them so", () => {
     expect(ACTIONS.map((action) => [action.id, DEFAULT_BINDINGS[action.id]])).toEqual([
       ["palette", ["Mod+K"]], ["characters", ["Mod+Shift+K"]], ["focus", ["Mod+/"]], ["threads", ["Alt+T"]], ["new-thread", ["Mod+Shift+O"]], ["previous-thread", ["Alt+ArrowUp"]], ["next-thread", ["Alt+ArrowDown"]],
-      ["next-unread-thread", ["Alt+Shift+ArrowDown"]], ["edit-thread", ["F2"]], ["waiting", ["Alt+W"]], ["pin", ["Alt+P"]], ["archive", ["Alt+A"]], ["model", ["Alt+M"]], ["regenerate", ["Alt+R"]], ["take", ["Alt+Shift+R"]],
+      ["next-unread-thread", ["Alt+Shift+ArrowDown"]], ["edit-thread", ["F2"]], ["pin", ["Alt+P"]], ["archive", ["Alt+A"]], ["model", ["Alt+M"]], ["regenerate", ["Alt+R"]], ["take", ["Alt+Shift+R"]],
       ["sidebar", ["Mod+\\"]], ["settings", ["Mod+,"]], ["help", ["F1", "?"]],
       ["edit-last", ["ArrowUp"]], ["previous-response", ["Alt+ArrowLeft"]], ["next-response", ["Alt+ArrowRight"]], ["stop", ["Escape"]],
       ["previous-message", ["K", "Alt+K"]], ["next-message", ["J", "Alt+J"]], ["copy-message", ["C"]], ["quote-message", ["Q"]], ["edit-message", ["E"]], ["delete-message", ["Delete", "Backspace"]],

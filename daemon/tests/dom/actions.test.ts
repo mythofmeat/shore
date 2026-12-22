@@ -88,37 +88,8 @@ describe("swiping between a reply's versions", () => {
 
 describe("thread actions", () => {
   const story = { id: "story", label: "The story", created_at: "2026-11-01T00:00:00Z", current: true, unread: 2 };
-  const side = { id: "side", created_at: "2026-11-01T00:00:00Z", current: false, unread: 3, waiting: true };
+  const side = { id: "side", created_at: "2026-11-01T00:00:00Z", current: false, unread: 3 };
   const threads = [story, side];
-
-  test("marking a thread done clears its count and takes it off the waiting ones at once, and relists with the reason when it fails", async () => {
-    const { actions, state, toasts } = await load();
-    state.workspace.noteThreads(threads);
-    answer = (request) => request["name"] === "mark_thread_read" ? { character: "ada", thread: "side", unread: 0 } : catalogue(request);
-    const before = socket.sent.length;
-    const marking = actions.markDone({ id: "side" });
-    expect(state.workspace.getSnapshot().threads.map((thread) => [thread.unread, thread.waiting === true])).toEqual([[2, false], [0, false]]);
-    expect(await marking).toBe(true);
-    expect(sentSince(before)).toMatchObject([{ name: "mark_thread_read", args: { name: "side", done: true } }]);
-    expect(toasts()).toEqual([]);
-    answer = (request) => { if (request["name"] === "mark_thread_read") throw new Error("read failed"); return catalogue(request); };
-    const failed = socket.sent.length;
-    expect(await actions.markDone({ id: "side" })).toBe(false);
-    expect(sentSince(failed).map((request) => request["name"])).toEqual(["mark_thread_read", "list_threads"]);
-    expect(toasts()).toEqual([["read failed", "error"]]);
-  });
-
-  test("marking a thread as waiting says so, or says why it couldn't", async () => {
-    const { actions, toasts } = await load();
-    answer = (request) => request["name"] === "mark_thread_later" ? { character: "ada", thread: "side", unread: 0, waiting: true } : catalogue(request);
-    const before = socket.sent.length;
-    await actions.markWaiting({ id: "side" });
-    expect(sentSince(before)).toMatchObject([{ name: "mark_thread_later", args: { name: "side" } }]);
-    expect(toasts()).toEqual([["Marked as waiting for you", "info"]]);
-    answer = (request) => { if (request["name"] === "mark_thread_later") throw new Error("later failed"); return catalogue(request); };
-    await actions.markWaiting({ id: "side" });
-    expect(toasts().slice(1)).toEqual([["later failed", "error"]]);
-  });
 
   test("hiding a thread shows the daemon's listing and says where the thread went, showing it again says nothing, and a failure relists with the reason", async () => {
     const { actions, state, toasts } = await load();

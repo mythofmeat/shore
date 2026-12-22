@@ -72,7 +72,7 @@ describe("the Projects page", () => {
     const view = await page({
       projects: [project("idle"), project("attic", { archived: ARCHIVED }), project("boat", { folder: "making" }), project("asleep"), project("chores"), project("Garden")],
       threads: [
-        thread("hull", { project: "boat", last_active: ago(5) }), thread("sail", { project: "boat", waiting: true, last_active: ago(7) }), thread("oars", { project: "boat", unread: 1, last_active: ago(6) }),
+        thread("hull", { project: "boat", last_active: ago(5) }), thread("sail", { project: "boat", last_active: ago(7) }), thread("oars", { project: "boat", unread: 1, last_active: ago(6) }),
         thread("gone", { project: "boat", archived: ARCHIVED, last_active: ago(1) }),
         thread("swept", { project: "chores", quiet: true, last_active: ago(2) }),
         thread("roses", { project: "Garden", last_active: ago(48) }), thread("weeds", { project: "Garden", quiet: true, last_active: ago(26) }), thread("moss", { project: "Garden", quiet: true }),
@@ -81,13 +81,13 @@ describe("the Projects page", () => {
     });
     expect(view.cells()).toEqual([
       ["chores", "None", "Every 10 minutes", "2h"],
-      ["boat", "3 threads 2 waiting", "Nothing set", "5h"],
+      ["boat", "3 threads", "Nothing set", "5h"],
       ["Garden", "1 thread", "Nothing set", "1d"],
       ["asleep", "None", "Daily", "Never"],
       ["idle", "None", "Nothing set", "Never"],
     ]);
     expect([view.text(".topbar-title > *"), view.text(".pg-title"), view.text(".pg-sub"), view.text(".pj-folder"), view.text(".pg-aside")]).toEqual([["ada", "/", "Projects"], ["Projects"], ["2 projects have threads to open, 2 run only in the background and 1 is idle."], ["making"], ["1 archived project"]]);
-    expect(view.text(".pj-meta"), "what a phone shows in one line under the name").toEqual(["Every 10 minutes", "2 waiting", "1 thread", "Daily", "Idle"]);
+    expect(view.text(".pj-meta"), "what a phone shows in one line under the name").toEqual(["Every 10 minutes", "3 threads", "1 thread", "Daily", "Idle"]);
     expect([view.host.querySelector("[role=table]")?.getAttribute("aria-label"), view.text("[role=columnheader]"), view.rows()[1]?.querySelector(".pj-open")?.getAttribute("title")?.startsWith("Last message "), view.rows()[4]?.querySelector(".pj-open")?.getAttribute("title")]).toEqual(["Projects", ["Project", "Threads", "In the background", "Last active", "Options"], true, "No messages yet"]);
   });
 
@@ -100,13 +100,10 @@ describe("the Projects page", () => {
     expect(parseRoute(location.hash)).toEqual({ view: "archived" });
   });
 
-  test("says when something is being written in a project, and counts as waiting what isn't being read", async () => {
+  test("says when something is being written in a project, in a quiet wake too", async () => {
     const work = { kind: "compaction" as const, character: "ada", thread: "weeds", started_at: ago(0), running_secs: 1 };
-    const view = await page({ thread: "hull", running: [work], projects: [project("boat"), project("garden")], threads: [thread("hull", { project: "boat", unread: 3, last_active: ago(1) }), thread("weeds", { project: "garden", quiet: true })] });
-    const says = () => view.rows().map((row) => [view.text(".pj-cell .pj-waiting", row), view.text(".sidebar-replying .sr-only", row)]);
-    expect(says()).toEqual([[[], []], [[], ["(compacting)"]]]);
-    await view.rerender({ thread: "weeds" });
-    expect(says()[0]).toEqual([["1 waiting"], []]);
+    const view = await page({ running: [work], projects: [project("boat"), project("garden")], threads: [thread("hull", { project: "boat", last_active: ago(1) }), thread("weeds", { project: "garden", quiet: true })] });
+    expect(view.rows().map((row) => view.text(".sidebar-replying .sr-only", row))).toEqual([[], ["(compacting)"]]);
   });
 
   test("a folder's chip shows only its projects and keeps that in the address, and any name there that isn't a folder shows them all", async () => {

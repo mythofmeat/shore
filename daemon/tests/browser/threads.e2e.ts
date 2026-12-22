@@ -58,11 +58,11 @@ async function edgesOf(part: Locator): Promise<Edges> {
 interface Scrolled { scrollWidth: number; clientWidth: number }
 const spill = (box: Scrolled) => box.scrollWidth - box.clientWidth;
 
-async function expectRowLaidOut(row: Locator, where: string, selectors: readonly string[], end: string | undefined, button: string): Promise<void> {
+async function expectRowLaidOut(row: Locator, where: string, selectors: readonly string[], end: string, button: string): Promise<void> {
   const item = row.locator(".sidebar-item");
   expect(await item.evaluate(spill), `${where}: nothing spills out of the row`).toBe(0);
   const [whole, around] = await Promise.all([edgesOf(row), edgesOf(item)]);
-  const shown = [...selectors, ...(end === undefined ? [] : [end])];
+  const shown = [...selectors, end];
   const parts = await Promise.all(shown.map((selector) => edgesOf(item.locator(selector))));
   for (const selector of shown.slice(1)) expect(await item.locator(selector).evaluate(spill), `${where}: ${selector} is not squeezed`).toBe(0);
   for (const [index, part] of parts.entries()) {
@@ -74,7 +74,7 @@ async function expectRowLaidOut(row: Locator, where: string, selectors: readonly
   }
   await row.hover();
   await expect(row.locator(button), `${where}: the row's button shows under the pointer`).toHaveCSS("opacity", "1");
-  if (end !== undefined) await expect(item.locator(end), `${where}: the button takes the place of ${end}`).toBeHidden();
+  await expect(item.locator(end), `${where}: the button takes the place of ${end}`).toBeHidden();
   const [mark, pressed] = await Promise.all([edgesOf(item.locator(selectors.at(-1) ?? "")), edgesOf(row.locator(button))]);
   expect(mark.right, `${where}: the button leaves the row's marks showing`).toBeLessThanOrEqual(pressed.left);
   expect(pressed.right, `${where}: the button stays inside the row`).toBeLessThanOrEqual(whole.right);
@@ -85,88 +85,32 @@ async function rowAction(page: Page, label: string, item: string): Promise<void>
   await page.getByRole("menuitem", { name: item, exact: true }).click();
 }
 
-test("a thread a reminder started waits for the user at the top of the sidebar, still does once opened, and is done with a click or an answer", async ({ page }) => {
-  test.setTimeout(90_000);
+test("a thread a reminder started comes up in the sidebar unread, with its project, and is read once it is opened", async ({ page }) => {
   const finish = await watchPage(page);
   await signIn(page);
   await createCharacter(page, "sedge");
   await createProject(page, "Beans");
-  const waiting = page.getByRole("group", { name: "Waiting for you" });
-  const remind = async (note: string) => {
-    await page.getByRole("button", { name: "Activity", exact: true }).click();
-    await page.getByRole("button", { name: "New reminder", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "New reminder" });
-    await dialog.getByLabel("Note").fill(note);
-    await dialog.getByLabel("Project").selectOption({ label: "Beans" });
-    const soon = new Date(Date.now() + 3000);
-    await dialog.getByLabel("When").fill(new Date(soon.getTime() - soon.getTimezoneOffset() * 60_000).toISOString().slice(0, 19));
-    await dialog.getByRole("button", { name: "Schedule", exact: true }).click();
-    await expect(dialog).toBeHidden();
-    await expect(waiting.locator(".thread-row")).toHaveCount(1, { timeout: 25_000 });
-    await expect(waiting.locator(".row-detail")).toHaveText("In Beans");
-    await expect(waiting.locator(".row-time")).toHaveText(/^(now|1m)$/);
-    await expect(waiting.locator(".unread-dot")).toBeVisible();
-  };
-  await remind("water the beans");
-  await waiting.locator(".sidebar-item").click();
+  await page.getByRole("button", { name: "Activity", exact: true }).click();
+  await page.getByRole("button", { name: "New reminder", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "New reminder" });
+  await dialog.getByLabel("Note").fill("water the beans");
+  await dialog.getByLabel("Project").selectOption({ label: "Beans" });
+  const soon = new Date(Date.now() + 3000);
+  await dialog.getByLabel("When").fill(new Date(soon.getTime() - soon.getTimezoneOffset() * 60_000).toISOString().slice(0, 19));
+  await dialog.getByRole("button", { name: "Schedule", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  const row = page.getByRole("group", { name: "Recent" }).locator(".thread-row").first();
+  await expect(row.locator(".row-detail")).toHaveText("In Beans", { timeout: 25_000 });
+  await expect(row.locator(".row-time")).toHaveText(/^(now|1m)$/);
+  await expect(row.locator(".unread-dot")).toBeVisible();
+  await row.locator(".sidebar-item").click();
   await expect(page.locator("article.message.assistant").last()).toContainText("water the beans");
-  await expect(waiting.locator(".unread-dot"), "it has been read").toHaveCount(0);
-  await expect(waiting.locator(".sidebar-item"), "and still waits").toHaveAttribute("aria-current", "page");
-  const laidOut = async (where: string) => {
-    const row = waiting.locator(".thread-row");
-    await expect(row, `${where}: the list has loaded`).toBeVisible();
-    const [around, item, done, list] = await Promise.all([edgesOf(row), edgesOf(row.locator(".sidebar-item")), edgesOf(row.locator(".waiting-done")), edgesOf(page.locator(".sidebar-list"))]);
-    expect(item.right, `${where}: Done sits beside the thread`).toBeLessThanOrEqual(done.left);
-    expect(done.right, `${where}: Done stays inside its row`).toBeLessThanOrEqual(around.right);
-    expect(around.right, `${where}: the row stays inside the list`).toBeLessThanOrEqual(list.right);
-    const [name, detail] = await Promise.all([edgesOf(row.locator(".sidebar-name")), edgesOf(row.locator(".row-detail"))]);
-    expect(name.bottom, `${where}: the project sits under the name`).toBeLessThanOrEqual(detail.top + 1);
-  };
-  await laidOut("default text");
-  await page.evaluate("localStorage.setItem('shore.font-size', 'larger')");
-  await page.reload();
-  await laidOut("largest text");
-  await waiting.getByRole("button", { name: /^Done with / }).click();
-  await expect(waiting).toHaveCount(0);
-  await page.reload();
-  await expect(page.getByText("Connected", { exact: true })).toBeVisible();
-  await expect(waiting, "done is kept by the daemon").toHaveCount(0);
-
-  await remind("pick the beans");
-  await waiting.locator(".sidebar-item").click();
-  await send(page, "already picked");
-  await expect(waiting, "an answer ends the wait").toHaveCount(0);
+  await expect(row.locator(".sidebar-item")).toHaveAttribute("aria-current", "page");
+  await expect(row.locator(".unread-dot"), "it has been read").toHaveCount(0);
   await finish();
 });
 
-test("a thread marked as waiting from its own menu or the sidebar's waits at the top of the sidebar, read and left or not, until the user answers in it or is done with it", async ({ page }) => {
-  const finish = await watchPage(page);
-  await signIn(page);
-  await createCharacter(page, "teal");
-  await createThread(page, "teal", "later");
-  const waiting = page.getByRole("group", { name: "Waiting for you" });
-  await expect(waiting).toHaveCount(0);
-  await page.getByRole("button", { name: "Thread options" }).click();
-  await page.getByRole("menuitem", { name: "Mark as waiting", exact: true }).click();
-  await expect(page.getByText("Marked as waiting for you")).toBeVisible();
-  await expect(waiting.locator(".sidebar-name")).toHaveText("later");
-  await expect(waiting.locator(".unread-dot"), "it stays read").toHaveCount(0);
-  await createThread(page, "teal", "elsewhere");
-  await page.reload();
-  await expect(waiting.locator(".sidebar-name"), "the daemon keeps it").toHaveText("later");
-  await waiting.locator(".sidebar-item").click();
-  await expect(page.locator(".topbar-thread")).toHaveText("later");
-  await expect(waiting.locator(".sidebar-item"), "opening it isn't answering it").toHaveAttribute("aria-current", "page");
-  await send(page, "here is my answer");
-  await expect(waiting, "an answer ends the wait").toHaveCount(0);
-  await rowAction(page, "later", "Mark as waiting");
-  await expect(waiting.locator(".sidebar-name")).toHaveText("later");
-  await waiting.getByRole("button", { name: "Done with later", exact: true }).click();
-  await expect(waiting, "and so does Done").toHaveCount(0);
-  await finish();
-});
-
-test("the sidebar's sections fold away and stay folded, a thread in a project says which project and folder, and a hidden thread leaves both layouts, is found under Hidden and comes back from there", async ({ page }) => {
+test("the sidebar's threads fold away and stay folded, a thread in a project says which project and folder, and a hidden thread leaves both layouts, is found under Hidden and comes back from there", async ({ page }) => {
   const finish = await watchPage(page);
   await signIn(page);
   await createCharacter(page, "dunlin");
@@ -184,26 +128,22 @@ test("the sidebar's sections fold away and stay folded, a thread in a project sa
   await move.getByLabel("Project").selectOption({ label: "Saltmarsh" });
   await move.getByRole("button", { name: "Move", exact: true }).click();
   await expect(move).toBeHidden();
-  await rowAction(page, "road", "Mark as waiting");
   const list = page.getByRole("navigation", { name: "dunlin threads" });
   const headings = list.locator(".thread-group-name");
   const rows = list.locator(".thread-row .sidebar-name");
-  await expect(headings).toHaveText(["Waiting for you", "Recent"]);
-  await expect(rows).toHaveText(["road", "tap", "tide", "main"]);
+  await expect(headings).toHaveText(["Recent"]);
+  await expect(rows).toHaveText(["tap", "road", "tide", "main"]);
   await expect(list.locator(".row-detail"), "only the one in a project has a second line").toHaveText(["In stories / Saltmarsh"]);
 
   const fold = (name: string) => list.getByRole("button", { name, exact: true });
   await fold("Recent").click();
-  await expect(rows).toHaveText(["road"]);
-  await fold("Waiting for you").click();
   await expect(rows).toHaveCount(0);
   await page.reload();
   await expect(page.getByText("Connected", { exact: true })).toBeVisible();
-  await expect(fold("Recent"), "they stay folded").toHaveAttribute("aria-expanded", "false");
+  await expect(fold("Recent"), "it stays folded").toHaveAttribute("aria-expanded", "false");
   await expect(rows).toHaveCount(0);
-  await fold("Waiting for you").click();
   await fold("Recent").click();
-  await expect(rows).toHaveText(["road", "tap", "tide", "main"]);
+  await expect(rows).toHaveText(["tap", "road", "tide", "main"]);
 
   await page.getByRole("button", { name: "Thread options" }).click();
   await page.getByRole("menuitem", { name: "Hide from sidebar", exact: true }).click();
@@ -247,7 +187,7 @@ test("a row's name, unsent mark, unread dot and pin sit on one line inside it in
   await expect(row.locator(".sidebar-draft")).toBeVisible();
   const pinned = async (where: string) => { await expectRowLaidOut(row, `pinned, ${where}`, [".sidebar-name", ".sidebar-draft", ".sidebar-icon"], ".row-time", ".thread-more"); };
   const pinnedUnread = async (where: string) => { await expectRowLaidOut(row, `pinned and unread, ${where}`, [".sidebar-name", ".sidebar-draft", ".unread-dot", ".sidebar-icon"], ".row-time", ".thread-more"); };
-  const waiting = async (where: string) => { await expectRowLaidOut(row, `waiting, ${where}`, [".sidebar-name", ".sidebar-draft", ".unread-dot", ".row-time"], undefined, ".waiting-done"); };
+  const unpinnedUnread = async (where: string) => { await expectRowLaidOut(row, `unread, ${where}`, [".sidebar-name", ".sidebar-draft", ".unread-dot"], ".row-time", ".thread-more"); };
   const grouped = async (where: string) => { await expectRowLaidOut(row, `by project, ${where}`, [".sidebar-name", ".sidebar-draft", ".unread-dot", ".sidebar-icon"], ".row-time", ".thread-more"); };
   const unread = async () => { await expect(row.locator(".sidebar-item > .sr-only")).toHaveText("(1 unread message)"); };
   const narrowest = async () => {
@@ -268,12 +208,12 @@ test("a row's name, unsent mark, unread dot and pin sit on one line inside it in
   await expect(quietRow.locator(".unread-dot"), "a read thread has none").toHaveCount(0);
   await pinnedUnread("default text");
   await rowAction(page, long, "Unpin");
-  await expect(row.locator(".waiting-done")).toBeVisible();
-  await waiting("default text");
+  await expect(row.locator(".sidebar-icon")).toHaveCount(0);
+  await unpinnedUnread("default text");
   await page.evaluate("localStorage.setItem('shore.font-size', 'larger')");
   await page.reload();
   await unread();
-  await waiting("largest text");
+  await unpinnedUnread("largest text");
   await row.click({ button: "right" });
   await page.getByRole("menuitem", { name: "Pin", exact: true }).click();
   await expect(row.locator(".sidebar-icon")).toBeVisible();

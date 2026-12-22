@@ -44,7 +44,6 @@ async function shell({ over = {}, messages = [], route = { view: "chat" }, narro
       case "model_settings": return SETTINGS;
       case "switch_thread": return { character: "ada", thread: (request["args"] as { name: string }).name, changed: false };
       case "thread_pin": return { character: "ada", threads: [HOME, SIDE], current: "story" };
-      case "mark_thread_later": case "mark_thread_read": return { character: "ada", thread: (request["args"] as { name: string }).name, unread: 0, waiting: request["name"] === "mark_thread_later" };
       default: return undefined;
     }
   });
@@ -115,23 +114,19 @@ test("a response that can't be regenerated says why", async () => {
   expect(view.toasts()).toEqual(["nothing to regenerate"]);
 });
 
-test("pinning and marking a thread say what was done, and undo it when it is already so", async () => {
+test("pinning a thread says what was done, and undoes it when it is already so", async () => {
   const view = await shell();
   const since = app.socket().sent.length;
   await press("p", ALT);
-  await press("w", ALT);
-  await view.rerender({ threads: [{ ...HOME, pinned: AT, waiting: true, label: "The story" }, SIDE] });
+  await view.rerender({ threads: [{ ...HOME, pinned: AT, label: "The story" }, SIDE] });
   await press("p", ALT);
-  await press("w", ALT);
-  expect(commands(since, "thread_pin", "mark_thread_later", "mark_thread_read")).toEqual([["thread_pin", "story"], ["mark_thread_later", "story"], ["thread_pin", "story"], ["mark_thread_read", "story"]]);
-  expect(app.sent(since).filter((request) => request["name"] === "thread_pin").map((request) => (request["args"] as { pinned: boolean }).pinned)).toEqual([true, false]);
-  expect(view.toasts().slice(-3)).toEqual(["Marked as waiting for you", "Unpinned “The story”", "Done with “The story”"]);
-  app.answer((request) => { if (request["name"] === "thread_pin" || request["name"] === "mark_thread_read") throw new Error(`no ${request["name"]}`); return undefined; });
+  expect(app.sent(since).filter((request) => request["name"] === "thread_pin").map((request) => request["args"])).toEqual([{ name: "story", pinned: true }, { name: "story", pinned: false }]);
+  expect(view.toasts().slice(-1)).toEqual(["Unpinned “The story”"]);
+  app.answer((request) => { if (request["name"] === "thread_pin") throw new Error("no thread_pin"); return undefined; });
   const { toasts } = await import("../../src/browser/ui/toast.tsx");
   await acting(() => { for (const shown of toasts.getSnapshot()) toasts.dismiss(shown.id); });
   await press("p", ALT);
-  await press("w", ALT);
-  expect(view.toasts(), "a failure is not reported as done").toEqual(["no thread_pin", "no mark_thread_read"]);
+  expect(view.toasts(), "a failure is not reported as done").toEqual(["no thread_pin"]);
 });
 
 test("with a thread's row focused in the sidebar, the keys that file a thread act on that one, and the rest on the open one", async () => {
@@ -139,8 +134,7 @@ test("with a thread's row focused in the sidebar, the keys that file a thread ac
   await row("side");
   const since = app.socket().sent.length;
   await press("p", ALT);
-  await press("w", ALT);
-  expect([commands(since, "thread_pin", "mark_thread_later"), at()]).toEqual([[["thread_pin", "side"], ["mark_thread_later", "side"]], "side"]);
+  expect([commands(since, "thread_pin"), at()]).toEqual([[["thread_pin", "side"]], "side"]);
   await press("a", ALT);
   expect([view.dialog(), document.querySelector("dialog")?.textContent.includes("side")]).toEqual(["Archive “side”?", true]);
   await acting(() => { document.querySelector("dialog")?.dispatchEvent(new Event("cancel", { cancelable: true })); });
@@ -152,8 +146,8 @@ test("with a thread's row focused in the sidebar, the keys that file a thread ac
 test("an archived thread can be edited and unarchived by key, and nothing else", async () => {
   const view = await shell({ over: { threads: [{ ...HOME, archived: AT }, SIDE] } });
   const since = app.socket().sent.length;
-  for (const key of ["p", "w", "m", "e", "r"]) await press(key, ALT);
-  expect([view.dialog(), view.menu(), new Set(view.toasts()), commands(since, "thread_pin", "mark_thread_later"), app.sent(since).filter((request) => request["type"] === "regen")]).toEqual([undefined, null, new Set(["This thread is archived"]), [], []]);
+  for (const key of ["p", "m", "r"]) await press(key, ALT);
+  expect([view.dialog(), view.menu(), new Set(view.toasts()), commands(since, "thread_pin"), app.sent(since).filter((request) => request["type"] === "regen")]).toEqual([undefined, null, new Set(["This thread is archived"]), [], []]);
   await press("a", ALT);
   expect([view.dialog(), commands(since, "unarchive_thread")]).toEqual([undefined, [["unarchive_thread", "story"]]]);
   await press("F2");
@@ -264,8 +258,8 @@ test("a thread's row keeps the focus when the thread moves to another part of th
   const third: ThreadView = { id: "third", created_at: "2026-11-03T00:00:00Z", last_active: "2026-11-07T00:00:00Z", current: false };
   const view = await shell({ over: { threads: [HOME, SIDE, third] } });
   await row("side");
-  await view.rerender({ threads: [HOME, { ...SIDE, waiting: true }, third] });
-  expect([document.activeElement?.closest("[role=group]")?.querySelector("h3")?.textContent, at()]).toEqual(["Waiting for you", "side"]);
+  await view.rerender({ threads: [HOME, { ...SIDE, pinned: AT }, third] });
+  expect([document.activeElement?.closest("[role=group]")?.querySelector("h3")?.textContent, at()]).toEqual(["Pinned", "side"]);
   await view.rerender({ threads: [HOME, SIDE, third] });
   expect(at()).toBe("side");
   await view.rerender({ threads: [HOME, third] });
@@ -473,7 +467,7 @@ test("buttons that have a key name it when pointed at, as it is now, and go by t
   expect(named(".model-chip")).toEqual([model]);
   await row("side");
   await acting(() => { document.activeElement?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
-  expect([...document.querySelectorAll("[role=menuitem]")].map((item) => [item.querySelector(".menu-label")?.textContent, item.querySelector(".menu-keys")?.getAttribute("data-keys") ?? null])).toEqual([["Mark as waiting", "Alt+W"], ["Edit thread…", "F2"], ["Pin", "Alt+P"], ["Move to project…", null], ["Hide from sidebar", null], ["Archive…", "Alt+A"]]);
+  expect([...document.querySelectorAll("[role=menuitem]")].map((item) => [item.querySelector(".menu-label")?.textContent, item.querySelector(".menu-keys")?.getAttribute("data-keys") ?? null])).toEqual([["Edit thread…", "F2"], ["Pin", "Alt+P"], ["Move to project…", null], ["Hide from sidebar", null], ["Archive…", "Alt+A"]]);
 });
 
 test("the message box shows the keys for a selected message, as they are now", async () => {

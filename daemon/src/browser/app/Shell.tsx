@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { Sidebar } from "../sidebar/Sidebar.tsx";
-import { everyThread, folderNames, readOnlyThread, threadLabel, threadsInProject, threadsOnScreen, unreadEverywhere, waitingOf } from "../sidebar/order.ts";
-import { markDone, markWaiting, pinThread, unarchiveThread } from "../chat/actions.ts";
+import { everyThread, folderNames, readOnlyThread, threadLabel, threadsInProject, threadsOnScreen, unreadEverywhere } from "../sidebar/order.ts";
+import { pinThread, unarchiveThread } from "../chat/actions.ts";
 import { Chat } from "../chat/Chat.tsx";
 import { WRITE_EVENT } from "../chat/quote.ts";
 import { PurgeDialogs } from "../chat/purge.tsx";
@@ -45,7 +45,7 @@ export function pageTitle(route: Route, state: Pick<ChromeSnapshot, "projects">,
 
 type ShellDialog = "character" | "characters" | "project" | "palette" | "help";
 
-const ROW_ACTIONS: ReadonlySet<ThreadAction> = new Set<ThreadAction>(["edit-thread", "waiting", "pin", "archive"]);
+const ROW_ACTIONS: ReadonlySet<ThreadAction> = new Set<ThreadAction>(["edit-thread", "pin", "archive"]);
 const TYPED_INTO = "input, textarea, select, [contenteditable='true']";
 const PAGE = ".settings-nav .on, .pg-scroll";
 const SCROLLER = ".transcript, .pg-scroll, .settings-content";
@@ -131,7 +131,6 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
     if (readOnlyThread(thread)) { toasts.show("This thread is archived"); return; }
     const say = (words: string) => (done: boolean) => { if (done) toasts.show(`${words} “${threadLabel(thread)}”`); };
     switch (action) {
-      case "waiting": if (waitingOf([thread], state.thread, focused).length > 0) void markDone(thread).then(say("Done with")); else void markWaiting(thread); break;
       case "pin": void pinThread(thread, thread.pinned === undefined).then(say(thread.pinned === undefined ? "Pinned" : "Unpinned")); break;
       case "model": openConversationDialog("model"); break;
       case "regenerate": case "take":
@@ -149,7 +148,7 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
         if (!open) flushSync(toggle);
         whenNoDialogOpen(focusSidebar);
         break;
-      case "edit-thread": case "waiting": case "pin": case "archive": case "model": case "regenerate": case "take": actOnThread(action); break;
+      case "edit-thread": case "pin": case "archive": case "model": case "regenerate": case "take": actOnThread(action); break;
       case "palette": setDialog("palette"); break;
       case "focus": if (!inChat) flushSync(() => { navigate({ view: "chat" }); }); whenNoDialogOpen(() => { focusOn("#message-composer"); }); break;
       case "new-thread": if (state.character !== null) newThread(); break;

@@ -357,30 +357,6 @@ test("a project's threads fold away while one of them is open, the project is th
   await finish();
 });
 
-test("by project, Waiting for you leaves only the threads that wait, out of a folded project too, until it is pressed again", async ({ page }) => {
-  const finish = await watchPage(page);
-  await signIn(page);
-  await createCharacter(page, "wren");
-  await createProject(page, "Saltmarsh");
-  await startThreadIn(page, "Saltmarsh", "the tide is out");
-  await startThreadIn(page, "Saltmarsh", "the road north");
-  await groupByProject(page, true);
-  const rows = page.locator(".sidebar-list .thread-row .sidebar-name");
-  const filter = page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: /^Waiting for you/ });
-  await expect(filter, "nothing waits yet").toBeDisabled();
-  await page.getByRole("button", { name: "Thread options" }).click();
-  await page.getByRole("menuitem", { name: "Mark as waiting", exact: true }).click();
-  await page.getByRole("button", { name: "Collapse Saltmarsh threads" }).click();
-  await expect(rows).toHaveText(["main"]);
-  await expect(page.locator(".project-item", { hasText: "Saltmarsh" }).locator(".waiting-ring"), "the folded project says one of its threads waits").toBeVisible();
-  await filter.click();
-  await expect(filter).toHaveAttribute("aria-pressed", "true");
-  await expect(rows).toHaveText(["the road north"]);
-  await filter.click();
-  await expect(rows).toHaveText(["main"]);
-  await finish();
-});
-
 test("a reminder's long note and command stay inside its card on the project's page, at full width and on a phone", async ({ page }) => {
   const finish = await watchPage(page);
   await signIn(page);
@@ -422,8 +398,6 @@ test("the Projects page keeps each project's name, what runs in it, its age and 
   await openProjects(page);
   await moveToFolder(page, long, "a folder whose name runs on past its row");
   await startThreadIn(page, long, "the road north");
-  await page.getByRole("button", { name: "Thread options" }).click();
-  await page.getByRole("menuitem", { name: "Mark as waiting", exact: true }).click();
   await page.evaluate("location.hash = '#projects'");
   await expect(page.getByRole("heading", { name: "Projects", level: 1 })).toBeVisible();
   const row = rowOf(page, long);
@@ -443,7 +417,7 @@ test("the Projects page keeps each project's name, what runs in it, its age and 
     expect((name?.right ?? 0) - (name?.left ?? 0), `${where}: the name has room`).toBeGreaterThan(60);
     await expect(row.locator(".pj-meta")).toBeVisible({ visible: !columns });
     if (!columns) expect((await edges(row.locator(".pj-meta"))).top, `${where}: the second line is under the name`).toBeGreaterThanOrEqual((name?.bottom ?? 0) - 1);
-    await expect(row).toContainText("1 waiting");
+    await expect(row).toContainText("1 thread");
   };
   await laidOut("full width", true);
   await page.setViewportSize({ width: 870, height: 800 });

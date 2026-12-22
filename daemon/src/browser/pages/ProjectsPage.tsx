@@ -3,13 +3,12 @@ import type { ProjectView, ReminderView, ThreadView } from "../../protocol/opera
 import { navigate, replaceRoute } from "../app/route.ts";
 import { pinnedProjects, usePinnedProjects } from "../app/state.ts";
 import { useAction } from "../settings/shared.tsx";
-import { folderNames, foremost, liveProjects, runningIn, threadsInProject, waitingOf, type Doing } from "../sidebar/order.ts";
+import { folderNames, foremost, liveProjects, runningIn, threadsInProject, type Doing } from "../sidebar/order.ts";
 import { useProjectMenu } from "../sidebar/project_menu.tsx";
 import { useRowMenu } from "../sidebar/row_menu.ts";
 import { rowTime, useNow } from "../sidebar/row_time.ts";
 import { Working } from "../sidebar/ThreadRow.tsx";
 import { IconButton, Menu, PointMenu, type MenuItem } from "../ui/controls.tsx";
-import { useWindowFocused } from "../ui/hooks.ts";
 import { Icon } from "../ui/icons.tsx";
 import { counted, listed, sentenceCase } from "../ui/words.ts";
 import { everyWords } from "./ActivityPage.tsx";
@@ -44,13 +43,13 @@ export function backgroundWords(reminders: readonly ReminderView[], now: number)
   return sentenceCase(listed(words.length <= 2 ? words : [...words.slice(0, 2), `${String(words.length - 2)} more`]));
 }
 
-function Row({ line: { project, heard, reminders, last }, now, waiting, doing, pinned, items, pin }: {
-  line: ProjectLine; now: number; waiting: number; doing: Doing | undefined; pinned: boolean; items: readonly MenuItem[]; pin: () => void;
+function Row({ line: { project, heard, reminders, last }, now, doing, pinned, items, pin }: {
+  line: ProjectLine; now: number; doing: Doing | undefined; pinned: boolean; items: readonly MenuItem[]; pin: () => void;
 }) {
   const menu = useRowMenu();
   const threads = heard.length === 0 ? [] : [counted(heard.length, "thread")];
   const behind = backgroundWords(reminders, now);
-  const meta = [...(waiting === 0 ? threads : []), ...(behind === undefined ? [] : [behind])];
+  const meta = [...threads, ...(behind === undefined ? [] : [behind])];
   const when = last === undefined ? { text: "Never", title: "No messages yet" } : rowTime(last, now);
   return <div role="row" className={`pj-row ${menu.at === null ? "" : "menu-open"}`} {...menu.handlers}>
     <div role="cell" className="pj-project">
@@ -59,12 +58,12 @@ function Row({ line: { project, heard, reminders, last }, now, waiting, doing, p
         <span className="pj-words">
           <span className="pj-name">{project.name}</span>
           {project.folder === undefined ? null : <span className="pj-folder">{project.folder}</span>}
-          <span className="pj-meta">{waiting === 0 ? null : <span className="pj-waiting">{`${String(waiting)} waiting`}</span>}{[...(waiting === 0 ? [] : [""]), ...meta].join(" · ") || (waiting === 0 ? "Idle" : "")}</span>
+          <span className="pj-meta">{meta.join(" · ") || "Idle"}</span>
         </span>
         <Working says={doing} />
       </button>
     </div>
-    <div role="cell" className="pj-cell">{threads.length === 0 ? <span className="pj-none">None</span> : threads}{waiting === 0 ? null : <> <span className="pj-waiting">{`${String(waiting)} waiting`}</span></>}</div>
+    <div role="cell" className="pj-cell">{threads.length === 0 ? <span className="pj-none">None</span> : threads}</div>
     <div role="cell" className="pj-cell">{behind ?? <span className="pj-none">Nothing set</span>}</div>
     <div role="cell" className="pj-when">{when.text}</div>
     <div role="cell" className="pj-actions">
@@ -78,7 +77,6 @@ function Row({ line: { project, heard, reminders, last }, now, waiting, doing, p
 export function ProjectsPage({ frame, folder: asked }: { frame: Frame; folder?: string | undefined }) {
   const { state } = frame;
   const now = useNow();
-  const focused = useWindowFocused();
   const character = state.character ?? "";
   const pinned = usePinnedProjects(character);
   const menu = useProjectMenu(state, navigate);
@@ -90,7 +88,6 @@ export function ProjectsPage({ frame, folder: asked }: { frame: Frame; folder?: 
   const folders = folderNames(lines.map(({ project }) => project));
   const folder = folders.find((name) => name.toLowerCase() === asked?.toLowerCase());
   const shown = folder === undefined ? lines : inFolder(folder);
-  const waiting = waitingOf(state.threads, state.thread, focused);
   const running = runningIn(state.running, state.character);
   const archived = state.projects.filter((project) => project.archived !== undefined).length;
   const choose = (name?: string) => replaceRoute(name === undefined ? { view: "projects" } : { view: "projects", folder: name });
@@ -117,7 +114,7 @@ export function ProjectsPage({ frame, folder: asked }: { frame: Frame; folder?: 
         {shown.map((line) => {
           const { id } = line.project;
           const on = pinned.includes(id);
-          return <Row key={id} line={line} now={now} waiting={line.heard.filter((thread) => waiting.includes(thread)).length} doing={foremost([...line.heard, ...line.quiet].map((thread) => running.get(thread.id)))}
+          return <Row key={id} line={line} now={now} doing={foremost([...line.heard, ...line.quiet].map((thread) => running.get(thread.id)))}
             pinned={on} items={menu.items(line.project)} pin={() => pinnedProjects.set(character, id, !on)} />;
         })}
       </div>
