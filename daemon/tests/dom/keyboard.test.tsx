@@ -105,13 +105,13 @@ test("what is done to the open thread has a key, which works while typing", asyn
   expect(new Set(view.toasts())).toEqual(new Set(["Wait for the current response to finish"]));
 });
 
-test("a response that can't be regenerated says why", async () => {
+test("a response that can't be regenerated says why in the thread", async () => {
   const view = await shell({ messages: TALK });
   const since = app.socket().sent.length;
   await press("r", ALT);
   const rid = app.sent(since).find((request) => request["type"] === "regen")?.["rid"];
   await acting(async () => { app.socket().receive({ type: "request_finished", rid, outcome: "failed", error: { code: "internal_error", message: "nothing to regenerate" } }); await Bun.sleep(5); });
-  expect(view.toasts()).toEqual(["nothing to regenerate"]);
+  expect([view.toasts(), document.querySelector(".notice-card > span")?.textContent]).toEqual([[], "nothing to regenerate"]);
 });
 
 test("pinning a thread says what was done, and undoes it when it is already so", async () => {
@@ -467,7 +467,7 @@ test("buttons that have a key name it when pointed at, as it is now, and go by t
   expect(named(".model-chip")).toEqual([model]);
   await row("side");
   await acting(() => { document.activeElement?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
-  expect([...document.querySelectorAll("[role=menuitem]")].map((item) => [item.querySelector(".menu-label")?.textContent, item.querySelector(".menu-keys")?.getAttribute("data-keys") ?? null])).toEqual([["Edit thread…", "F2"], ["Pin", "Alt+P"], ["Move to project…", null], ["Hide from sidebar", null], ["Archive…", "Alt+A"]]);
+  expect([...document.querySelectorAll("[role=menuitem]")].map((item) => [item.querySelector(".menu-label")?.textContent, item.querySelector(".menu-keys")?.getAttribute("data-keys") ?? null])).toEqual([["Edit thread…", "F2"], ["Fork…", null], ["Pin", "Alt+P"], ["Move to project…", null], ["Hide from sidebar", null], ["Archive…", "Alt+A"]]);
 });
 
 test("the message box shows the keys for a selected message, as they are now", async () => {

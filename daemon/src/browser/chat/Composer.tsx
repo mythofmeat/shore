@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent } from "react";
 import type { RequestFinished } from "../../protocol/server.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { InterruptedRequestError } from "../connection.ts";
@@ -10,7 +10,7 @@ import { IconButton, whenNoDialogOpen } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { toasts } from "../ui/toast.tsx";
 import { conversation, enterSends, errorText, streamReplies, useConversationActive, useWorkspaceValue, VIM_MODE_KEY, workspace } from "../app/state.ts";
-import { useStoredFlag } from "../ui/hooks.ts";
+import { useFileDrop, useStoredFlag } from "../ui/hooks.ts";
 import { boxAction, chordOf, currentBindings, type KeyInput } from "../app/shortcuts.ts";
 import { enterThread } from "../ui/focus.ts";
 import { swipe } from "./actions.ts";
@@ -175,7 +175,6 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
       const result = await finished;
       if (result.outcome === "completed" || accepted) {
         await forgetSending(rid).catch(() => {});
-        if (accepted && result.outcome === "failed") toasts.show(result.error?.message ?? "Response failed.", "error");
         return;
       }
       await restore(result.outcome === "cancelled" ? undefined : result.error?.message ?? `Message not sent (${result.outcome}). Draft restored.`);
@@ -213,13 +212,10 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
     const pasted = [...event.clipboardData.files];
     if (pasted.length > 0) { event.preventDefault(); attach(pasted); }
   };
-  const onDrop = (event: DragEvent<HTMLDivElement>) => {
-    event.preventDefault(); setDragging(false);
-    attach([...event.dataTransfer.files]);
-  };
+  useFileDrop(attach, setDragging);
   const empty = draft.text.trim() === "" && draft.images.length === 0;
   return <div className="composer-wrap">
-    <div className={`composer ${dragging ? "dragging" : ""}`} onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) { event.preventDefault(); setDragging(true); } }} onDragLeave={() => setDragging(false)} onDrop={onDrop}>
+    <div className={`composer ${dragging ? "dragging" : ""}`}>
       {draft.images.length === 0 ? null : <div className="attachments">
         {draft.images.map((image, index) => <div key={index} className="attachment">
           {isPicture(image) ? <LocalPicture picture={image} />

@@ -61,3 +61,41 @@ export function useEscape(active: boolean, action: () => void): void {
     return () => removeEventListener("keydown", handler);
   }, [active, action]);
 }
+
+function carriesFiles(event: DragEvent): boolean {
+  return !event.defaultPrevented && event.dataTransfer?.types.includes("Files") === true && !(event.target instanceof HTMLInputElement && event.target.type === "file");
+}
+
+export function useFileDrop(take: ((files: readonly File[]) => void) | undefined, dragging: (over: boolean) => void = () => {}): void {
+  const latest = useRef({ take, dragging });
+  latest.current = { take, dragging };
+  const first = take !== undefined;
+  useEffect(() => {
+    const taking = () => document.querySelector("dialog[open]") === null ? latest.current.take : undefined;
+    const over = (event: DragEvent) => {
+      if (!carriesFiles(event)) return;
+      const wanted = taking() !== undefined;
+      if (!wanted && latest.current.take !== undefined) return;
+      event.preventDefault();
+      if (event.dataTransfer !== null) event.dataTransfer.dropEffect = wanted ? "copy" : "none";
+      latest.current.dragging(wanted);
+    };
+    const left = (event: DragEvent) => { if (event.relatedTarget === null) latest.current.dragging(false); };
+    const drop = (event: DragEvent) => {
+      latest.current.dragging(false);
+      if (!carriesFiles(event)) return;
+      const files = taking();
+      if (files === undefined && latest.current.take !== undefined) return;
+      event.preventDefault();
+      files?.([...event.dataTransfer?.files ?? []]);
+    };
+    addEventListener("dragover", over, first);
+    addEventListener("dragleave", left);
+    addEventListener("drop", drop, first);
+    return () => {
+      removeEventListener("dragover", over, first);
+      removeEventListener("dragleave", left);
+      removeEventListener("drop", drop, first);
+    };
+  }, [first]);
+}

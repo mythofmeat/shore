@@ -295,7 +295,7 @@ function picture(name: string, kind = "image/png", size = 3): File {
   return new File([new Uint8Array(size).fill(65)], name, { type: kind });
 }
 
-test("pictures and other files are attached from the button, a paste or a drop, shown with a way to remove each, and refused when there are too many or their names are too long", async () => {
+test("pictures and other files are attached from the button, a paste or a drop anywhere on the page, shown with a way to remove each, and refused when there are too many or their names are too long", async () => {
   const view = await composer();
   const input = view.host.querySelector<HTMLInputElement>("input[type=file]");
   expect([input?.hidden, input?.multiple, input?.accept]).toEqual([true, true, ""]);
@@ -364,15 +364,19 @@ test("pictures and other files are attached from the button, a paste or a drop, 
   expect([shown().map(([alt]) => alt), fileChips().map(([name]) => name)]).toEqual([["pasted.webp"], ["note.txt", "todo.txt"]]);
 
   const zone = view.host.querySelector(".composer");
+  const elsewhere = document.body.appendChild(document.createElement("section"));
   const drag = async (name: string, files: string[]) => {
     const event = new Event(name, { bubbles: true, cancelable: true });
     Object.defineProperty(event, "dataTransfer", { value: { types: files, files: files.length === 0 ? [] : [picture("dropped.jpg", "image/jpeg")] } });
-    if (name === "drop") await taken(() => { zone?.dispatchEvent(event); });
-    else await acting(() => { zone?.dispatchEvent(event); });
+    if (name === "dragleave") Object.defineProperty(event, "relatedTarget", { value: files.length === 0 ? null : zone });
+    if (name === "drop") await taken(() => { elsewhere.dispatchEvent(event); });
+    else await acting(() => { elsewhere.dispatchEvent(event); });
     return event.defaultPrevented;
   };
   expect([await drag("dragover", ["text/plain"]), zone?.className]).toEqual([false, "composer "]);
   expect([await drag("dragover", ["Files"]), zone?.className]).toEqual([true, "composer dragging"]);
+  await drag("dragleave", ["Files"]);
+  expect(zone?.className, "still over the page").toBe("composer dragging");
   await drag("dragleave", []);
   expect(zone?.className).toBe("composer ");
   await drag("dragover", ["Files"]);
@@ -716,19 +720,21 @@ test("a picture whose name is too long is refused before anything goes", async (
   expect([messages(since), view.toasts(), view.box()?.value]).toEqual([[], [["Attachment filename or media type is too long", "error"]], "With a bad name"]);
 });
 
-test("once the daemon took a message, a failed reply says so and the draft stays empty", async () => {
+test("once the daemon took a message, a failed reply is kept for its thread and the draft stays empty", async () => {
   const view = await composer();
+  const { conversation } = app.state();
+  const here = { character: "ada", thread: "story" };
   for (const [error, said] of [[{ code: "internal_error", message: "The model refused" }, "The model refused"], [undefined, "Response failed."]] as const) {
     await view.type("Taken");
     const since = app.socket().sent.length;
     await view.press("Enter");
     const rid = (await outgoing(since))[0]?.["rid"];
-    const before = view.toasts().length;
+    expect(conversation.failure(here), "sending again lets go of the last failure").toBeUndefined();
     await frame({ type: "request_accepted", rid });
     await until(async () => (await leftover(rid)).length === 0, "the taken message being let go");
     await finish(rid, "failed", error === undefined ? {} : { error });
-    await until(() => view.toasts().length > before, "the failure being said");
-    expect([view.toasts().at(-1), view.box()?.value]).toEqual([[said, "error"], ""]);
+    await until(() => conversation.failure(here) !== undefined, "the failure being kept");
+    expect([conversation.failure(here), view.toasts(), view.box()?.value]).toEqual([said, [], ""]);
   }
   await view.type("Finished");
   const since = app.socket().sent.length;
@@ -737,7 +743,7 @@ test("once the daemon took a message, a failed reply says so and the draft stays
   await frame({ type: "request_accepted", rid });
   await finish(rid, "completed");
   await until(() => view.stop() === null, "the reply being done");
-  expect(view.toasts().length).toBe(2);
+  expect([conversation.failure(here), view.toasts()]).toEqual([undefined, []]);
 });
 
 test("a message the daemon never took comes back to the box, saying why unless it was stopped", async () => {

@@ -1027,6 +1027,14 @@ button.chip:hover {
   display: none;
 }
 
+.shell[data-layout="mobile"] .edit-box .edit-actions {
+  gap: 6px;
+}
+
+.shell[data-layout="mobile"] .edit-box .button {
+  padding-inline: 10px;
+}
+
 .confirm-bar {
   padding: 8px 8px 8px 12px;
   border: 1px solid var(--danger-line);
@@ -1118,6 +1126,7 @@ button.chip:hover {
 
 .notice-card {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   margin: 6px 0;
@@ -1129,8 +1138,26 @@ button.chip:hover {
   font-size: var(--text-md);
 }
 
-.notice-card span {
-  flex: 1;
+.notice-card > span {
+  flex: 1 1 220px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.message:has(+ .notice-card) .reply-failed {
+  display: none;
+}
+
+.notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.no-reply {
+  display: flex;
+  justify-content: center;
+  padding: 10px 0;
 }
 
 .empty {
@@ -1153,6 +1180,23 @@ button.chip:hover {
 .empty-text {
   margin: 0;
   color: var(--text-3);
+}
+
+.character-choices {
+  display: grid;
+  gap: 6px;
+  width: min(320px, 100%);
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.character-choices .button {
+  justify-content: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 12px;
+  text-align: left;
 }
 
 .project-choice {
@@ -2141,6 +2185,10 @@ button.swipe-count:hover:not(:disabled) {
   font: inherit;
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+
+.field + .link-button {
+  align-self: start;
 }
 
 .tag-link {

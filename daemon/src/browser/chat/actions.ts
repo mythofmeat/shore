@@ -35,7 +35,7 @@ export async function pinThread(thread: Pick<ThreadView, "id">, pinned: boolean)
 export async function hideThread(thread: ThreadView, hidden: boolean): Promise<void> {
   try {
     workspace.applyThreadListing(await workspace.actions.run("thread_hide", { name: thread.id, hidden }));
-    if (hidden) toasts.show(`Moved “${threadLabel(thread)}” to Hidden`);
+    toasts.show(`Moved “${threadLabel(thread)}” to ${hidden ? "Hidden" : "the sidebar"}`);
   } catch (error) {
     await workspace.refreshThreads();
     toasts.show(errorText(error), "error");
@@ -51,7 +51,7 @@ export async function unarchiveThread(thread: ThreadView): Promise<void> {
   try {
     const listing = await workspace.actions.run("unarchive_thread", { name: thread.id });
     workspace.applyThreadListing(listing);
-    if (project?.archived !== undefined) toasts.show(`Unarchived “${threadLabel(thread)}” and its project, ${project.name}`);
+    toasts.show(`Unarchived “${threadLabel(thread)}”${project?.archived === undefined ? "" : ` and its project, ${project.name}`}`);
     const name = thread.archived_name;
     const open = workspace.getSnapshot().thread === thread.id;
     if (name !== undefined && open && !listing.threads.some((each) => each.id === thread.id)) await workspace.openThread(name);

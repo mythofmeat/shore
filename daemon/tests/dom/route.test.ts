@@ -49,6 +49,20 @@ describe("the page's route", () => {
     await hook.unmount();
   });
 
+  test("leaving Settings goes back to the page it was opened from, or to the chat once another character is open", async () => {
+    const { navigate, leaveSettings } = await routes();
+    navigate({ view: "project", id: "garden" }, "/workspace/ada");
+    navigate({ view: "settings", page: "models" });
+    navigate({ view: "settings", page: "usage" });
+    leaveSettings();
+    expect(location.hash).toBe("#project/garden");
+    navigate({ view: "settings", page: "models" });
+    history.replaceState(null, "", "/workspace/bo#settings/models");
+    leaveSettings();
+    expect(location.hash).toBe("");
+    history.replaceState(null, "", "/workspace/ada?x=1");
+  });
+
   test("knows the new route as soon as it navigates, before the page says the address changed", async () => {
     const { navigate, useRoute } = await routes();
     const { act } = await import("react");

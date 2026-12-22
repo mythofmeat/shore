@@ -109,15 +109,17 @@ describe("small settings pieces", () => {
   test("ask for a character, show loading, errors or the content, and lay out sections and rows", async () => {
     const { Loading, NeedsCharacter } = await shared();
     const { SettingRow, SettingsSection } = await import("../../src/browser/settings/layout.tsx");
+    const { chromeOf } = await import("../../src/browser/chrome.ts");
+    const nobody = { ...chromeOf(undefined, app.state().workspace.getSnapshot()), characters: [] };
     const view = await mount(<>
-      <NeedsCharacter />
+      <NeedsCharacter state={nobody} />
       <Loading error="" ready={false}><p>content</p></Loading>
       <Loading error="broken" ready><p>content</p></Loading>
       <Loading error="" ready><p id="content">content</p></Loading>
       <SettingsSection title="Title" description="About it" actions={<button type="button">Act</button>}><p>inside</p></SettingsSection>
       <SettingsSection title="Bare"><SettingRow label="Plain" /><SettingRow label="Linked" htmlFor="field" description="Help"><input id="field" /></SettingRow></SettingsSection>
     </>);
-    expect(view.host.querySelector(".settings-description")?.textContent).toBe("Select a character in the sidebar to view these settings.");
+    expect(view.host.querySelector(".settings-description")?.textContent).toBe("No characters yet.");
     expect(view.host.querySelector(".settings-empty [role=status]") !== null).toBe(true);
     expect(view.host.querySelector("[role=alert]")?.textContent).toBe("broken");
     expect(view.host.querySelector("#content")?.textContent).toBe("content");

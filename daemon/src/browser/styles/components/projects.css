@@ -82,7 +82,8 @@
   color: var(--text-3);
 }
 
-.pg-sub .link-button {
+.pg-sub .link-button,
+.act-where .link-button {
   color: inherit;
 }
 

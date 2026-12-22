@@ -4,9 +4,20 @@ import { readStored, writeStored } from "../stored.ts";
 
 export { ACTIVITY_LISTS, SETTINGS_PAGES, type ActivityList, type Route, type SettingsPage } from "./routing.ts";
 
+const CHAT: Route = { view: "chat" };
+
 let current = parseRoute(location.hash);
+let beforeSettings: { route: Route; character: string | undefined } = { route: CHAT, character: undefined };
 const listeners = new Set<() => void>();
-const syncRoute = () => { current = parseRoute(location.hash); for (const listener of listeners) listener(); };
+const characterHere = () => location.pathname.split("/")[2];
+
+function show(route: Route): void {
+  if (route.view === "settings" && current.view !== "settings") beforeSettings = { route: current, character: characterHere() };
+  current = route;
+  for (const listener of listeners) listener();
+}
+
+const syncRoute = () => { show(parseRoute(location.hash)); };
 addEventListener("hashchange", syncRoute);
 addEventListener("popstate", syncRoute);
 
@@ -24,14 +35,20 @@ export function navigate(route: Route, path = location.pathname): void {
   if (route.view === "settings") writeStored(LAST_PAGE_KEY, route.page);
   if (location.pathname === path && (location.hash === hash || (hash === "" && location.hash === ""))) return;
   history.pushState(null, "", path + location.search + hash);
-  current = parseRoute(hash);
-  for (const listener of listeners) listener();
+  show(parseRoute(hash));
 }
 
 export function replaceRoute(route: Route, path = location.pathname): void {
   history.replaceState(history.state, "", path + location.search + routeHash(route));
-  current = parseRoute(routeHash(route));
-  for (const listener of listeners) listener();
+  show(parseRoute(routeHash(route)));
+}
+
+export function onChat(): boolean {
+  return current.view === "chat";
+}
+
+export function leaveSettings(): void {
+  navigate(beforeSettings.character === characterHere() ? beforeSettings.route : CHAT);
 }
 
 export const LAST_PAGE_KEY = "shore.settings-page";

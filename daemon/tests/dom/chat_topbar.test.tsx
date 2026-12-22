@@ -89,7 +89,7 @@ test("the thread menu leaves redoing a reply to the reply itself, with a reply t
   const said = (id: string, role: string, revision: number) => ({ type: "history", messages: [{ msg_id: id, role, content: "hi", content_blocks: [], timestamp: "2026-11-27T10:00:00.000Z", images: [] }], config: {}, revision, selected_character: "ada", selected_thread: "side" });
   const labels = async (view: Awaited<ReturnType<typeof chat>>) => (await view.menu()).map(([label]) => label);
   const view = await chat(await chrome({ thread: "side" }));
-  const offered = ["Images…", "Compact…", "Fork…", "Roll back…", "Edit thread…", "Pin", "Move to project…", "Hide from sidebar", "Archive…"];
+  const offered = ["Images…", "Compact…", "Roll back…", "Edit thread…", "Fork…", "Pin", "Move to project…", "Hide from sidebar", "Archive…"];
   expect(await labels(view)).toEqual(offered);
   await acting(() => { app.socket().receive(said("m_reply", "assistant", 51)); });
   expect(await labels(view)).toEqual(offered);
@@ -175,11 +175,11 @@ test("the new thread page shows the character's own picture, large", async () =>
 test("the thread menu waits for the connection, and whichever thread is open can be archived", async () => {
   const pick = (shown: unknown[][]) => shown.filter(([label]) => ["Edit thread…", "Compact…", "Fork…", "Roll back…", "Archive…"].includes(String(label)));
   const view = await chat(await chrome({ thread: "side" }));
-  expect(pick(await view.menu())).toEqual([["Compact…", false, false], ["Fork…", false, false], ["Roll back…", false, true], ["Edit thread…", false, false], ["Archive…", false, true]]);
+  expect(pick(await view.menu())).toEqual([["Compact…", false, false], ["Roll back…", false, true], ["Edit thread…", false, false], ["Fork…", false, false], ["Archive…", false, true]]);
   await view.rerender(await chrome());
   expect(pick(await view.menu()).at(-1)).toEqual(["Archive…", false, true]);
   await view.rerender(await chrome({ thread: "side", status: "reconnecting" }));
-  expect(pick(await view.menu())).toEqual([["Compact…", true, false], ["Fork…", true, false], ["Roll back…", true, true], ["Edit thread…", true, false], ["Archive…", true, true]]);
+  expect(pick(await view.menu())).toEqual([["Compact…", true, false], ["Roll back…", true, true], ["Edit thread…", true, false], ["Fork…", true, false], ["Archive…", true, true]]);
 });
 
 test("Roll back… in the thread menu asks for the time to roll back to", async () => {
@@ -242,7 +242,8 @@ test("the context chip sits in the topbar, not over the message box, and opens t
 });
 
 test("with the sidebar closed the topbar offers to open it, as a menu on a phone, and marks unread messages in another thread only", async () => {
-  const { Chat, unreadElsewhere } = await import("../../src/browser/chat/Chat.tsx");
+  const { Chat } = await import("../../src/browser/chat/Chat.tsx");
+  const { unreadElsewhere } = await import("../../src/browser/sidebar/SidebarToggle.tsx");
   const { Icon } = await import("../../src/browser/ui/icons.tsx");
   const drawn = async (name: "menu" | "panel") => {
     const icon = await mount(<Icon name={name} />);
@@ -273,10 +274,10 @@ test("with no character open the chat asks for one to be chosen, or to be made w
   const { Chat } = await import("../../src/browser/chat/Chat.tsx");
   const empty = async (characters: ChromeSnapshot["characters"]) => {
     const view = await mount(<Chat state={await chrome({ character: null, thread: null, characters })} sidebarOpen toggleSidebar={() => {}} mobile={false} />);
-    const shown = [view.host.querySelector(".topbar-name")?.textContent, view.host.querySelector(".empty-title")?.textContent, view.host.querySelector(".empty-text")?.textContent];
+    const shown = [view.host.querySelector(".topbar-name")?.textContent, view.host.querySelector(".empty-title")?.textContent, view.host.querySelector(".empty-text")?.textContent, [...view.host.querySelectorAll(".character-choices button")].map((each) => each.textContent)];
     await view.unmount();
     return shown;
   };
-  expect(await empty([])).toEqual(["Shore", "Welcome to Shore", "Connect a model provider and create your first character to start chatting."]);
-  expect(await empty([{ name: "ada" }])).toEqual(["Shore", "Choose a character", "Select a character from the sidebar to view their threads."]);
+  expect(await empty([])).toEqual(["Shore", "Welcome to Shore", "Connect a model provider and create your first character to start chatting.", []]);
+  expect(await empty([{ name: "ada" }])).toEqual(["Shore", "Choose a character", undefined, ["Aada"]]);
 });

@@ -1,10 +1,12 @@
 import { useState } from "react";
 import type { ThreadView } from "../../protocol/operations.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
+import { navigate } from "../app/route.ts";
 import { conversation, workspace } from "../app/state.ts";
+import { ProjectDialog } from "../pages/ProjectPage.tsx";
 import { useOperation } from "../settings/shared.tsx";
 import { ThreadPromptDialog } from "./thread_prompt.tsx";
-import { readOnlyThread, threadLabel } from "../sidebar/order.ts";
+import { folderNames, readOnlyThread, threadLabel } from "../sidebar/order.ts";
 import { counted, listed } from "../ui/words.ts";
 import { namedThread } from "../../util/thread_names.ts";
 import type { ThreadDialogRequest } from "../app/intents.ts";
@@ -57,8 +59,9 @@ function EditDialog({ state, thread, close }: { state: ChromeSnapshot; thread: T
 function MoveDialog({ state, thread, close }: { state: ChromeSnapshot; thread: ThreadView; close: () => void }) {
   const { busy, error, run } = useSubmit(close);
   const [project, setProject] = useState(thread.project ?? "");
+  const [making, setMaking] = useState(false);
   const live = state.projects.filter((each) => each.archived === undefined || each.id === thread.project);
-  return <Form title={`Move “${threadLabel(thread)}”`} close={close} busy={busy} error={error} action="Move" disabled={project === (thread.project ?? "")} submit={() => run(async () => {
+  return <><Form title={`Move “${threadLabel(thread)}”`} close={close} busy={busy} error={error} action="Move" disabled={project === (thread.project ?? "")} submit={() => run(async () => {
     await moveThread(thread, project === "" ? null : project);
     const name = state.projects.find((each) => each.id === project)?.name;
     return name === undefined ? "Removed from project" : `Moved to ${name}`;
@@ -67,22 +70,26 @@ function MoveDialog({ state, thread, close }: { state: ChromeSnapshot; thread: T
       <option value="">No project</option>
       {live.map((each) => <option key={each.id} value={each.id}>{each.name}</option>)}
     </select></label>
+    <button type="button" className="link-button" onClick={() => setMaking(true)}>New project…</button>
     <p className="form-hint">Project instructions and pinned files apply to all threads in this project starting on the next message.</p>
-  </Form>;
+  </Form>
+  {making ? <ProjectDialog state={state} folders={folderNames(state.projects)} made={setProject} close={() => setMaking(false)} /> : null}</>;
 }
 
 function ForkDialog({ thread, taken, close }: { thread: ThreadView; taken: readonly string[]; close: () => void }) {
   const { busy, error, run } = useSubmit(close);
   const [name, setName] = useState("");
   const [turns, setTurns] = useState("");
-  return <Form title={`Fork “${threadLabel(thread)}”`} close={close} busy={busy} error={error} action="Fork" disabled={name.trim() === "" || (turns !== "" && !(Number(turns) >= 1))} submit={() => run(async () => {
-    const named = namedThread(name, taken);
+  const usual = `${threadLabel(thread)} (fork)`;
+  return <Form title={`Fork “${threadLabel(thread)}”`} close={close} busy={busy} error={error} action="Fork" disabled={turns !== "" && !(Number(turns) >= 1)} submit={() => run(async () => {
+    const named = namedThread(name.trim() === "" ? usual : name, taken);
     const result = await workspace.actions.run("fork_thread", { name: named.id, from: thread.id, ...(turns === "" ? {} : { turns: Number(turns) }) });
     if (named.label !== undefined) await workspace.actions.run("thread_label", { name: result.fork.thread, label: named.label });
+    navigate({ view: "chat" });
     await workspace.openThread(result.fork.thread);
     return `Forked ${String(result.fork.turns)} turns into “${named.label ?? result.fork.thread}”`;
   })}>
-    <label className="field"><span>Name</span><input className="input" data-autofocus value={name} onChange={(event) => setName(event.target.value)} /></label>
+    <label className="field"><span>Name <span className="muted">(optional)</span></span><input className="input" data-autofocus placeholder={usual} value={name} onChange={(event) => setName(event.target.value)} /></label>
     <label className="field"><span>Keep only the last N turns <span className="muted">(optional)</span></span><input className="input" inputMode="numeric" placeholder="All turns" value={turns} onChange={(event) => setTurns(event.target.value.replace(/\D/g, ""))} /></label>
   </Form>;
 }

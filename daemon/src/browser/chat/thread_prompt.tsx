@@ -105,7 +105,7 @@ export function ThreadPromptDialog({ label, view, replying, refresh, close }: {
     {error === "" ? null : <p className="form-error" role="alert">{error}</p>}
     <button type="button" className="button" disabled={busy || replying} onClick={refreshNow}>{busy ? "Refreshing…" : "Refresh now"}</button>
   </div>}>
-    <p className="form-text">The system prompt sent with the next message in this thread. Per-message notes and tool schemas are excluded; enable call logging and view Settings › Traces for full requests.</p>
+    <p className="form-text">The system prompt sent with the next message in this thread. Per-message notes and tool schemas are excluded.</p>
     {view.pins.length === 0 ? null : <SavedPins pins={view.pins} />}
     {view.parts.length === 0 ? <p className="form-text">This thread has no system prompt.</p> : view.parts.map((part) =>
       <details key={part.label} className="disclosure payload prompt-part" open={OPEN_PARTS.has(part.label)}>

@@ -322,6 +322,38 @@ test("an unchanged message just closes, a changed one is saved with Ctrl or Comm
   expect(asks(held).at(-1)).toEqual(["edit", { ref: "m1", content: "Third." }]);
 });
 
+test("the last message sent can be saved and answered afresh in one step once it has been answered, whether or not its words changed", async () => {
+  const held = hold(["edit"]);
+  const regens = (since: number) => app.sent(since).filter((request) => request["type"] === "regen").length;
+  const offered = async (last: boolean, options: RowOptions) => {
+    const shown = await row(asked(), last, options);
+    await click(button(shown, "Edit"));
+    return [...shown.querySelectorAll<HTMLButtonElement>(".edit-actions button")].map((each) => [each.textContent, each.disabled]);
+  };
+  expect(await offered(false, {}), "an earlier message").toEqual([["Cancel", false], ["Save", false]]);
+  expect(await offered(true, { lastUser: true }), "one without a reply").toEqual([["Cancel", false], ["Save", false]]);
+  expect(await offered(false, { lastUser: true, busy: true })).toEqual([["Cancel", false], ["Save and regenerate", true], ["Save", false]]);
+  const shown = await row(asked(), false, { lastUser: true });
+  await click(button(shown, "Edit"));
+  let since = app.socket().sent.length;
+  await click(button(shown, "Save and regenerate"));
+  await acting(() => Bun.sleep(5));
+  expect([held.length, regens(since), box(shown) === null]).toEqual([0, 1, true]);
+  await click(button(shown, "Edit"));
+  await type(box(shown), "Changed.");
+  since = app.socket().sent.length;
+  await click(button(shown, "Save and regenerate"));
+  expect([asks(held), regens(since)], "the words are saved first").toEqual([[["edit", { ref: "m1", content: "Changed." }]], 0]);
+  await held[0]?.finish({ ref: "m1", edited: true });
+  expect([regens(since), box(shown) === null]).toEqual([1, true]);
+  await click(button(shown, "Edit"));
+  await type(box(shown), "Again.");
+  since = app.socket().sent.length;
+  await click(button(shown, "Save and regenerate"));
+  await held[1]?.fail("the message is gone");
+  expect([regens(since), box(shown)?.value]).toEqual([0, "Again."]);
+});
+
 test("an edit the daemon refuses says why and leaves the box open to try again", async () => {
   await quiet();
   const held = hold(["edit"]);

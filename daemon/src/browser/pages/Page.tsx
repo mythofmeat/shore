@@ -5,7 +5,8 @@ import { navigate, type Route } from "../app/route.ts";
 import { threadPath } from "../app/thread_url.ts";
 import { perform, workspace } from "../app/state.ts";
 import { Avatar } from "../ui/avatar.tsx";
-import { IconButton } from "../ui/controls.tsx";
+import { ChooseCharacter } from "../sidebar/CharacterChoices.tsx";
+import { SidebarToggle } from "../sidebar/SidebarToggle.tsx";
 import { Icon, type IconName } from "../ui/icons.tsx";
 import { rowKeys, useKeptRow } from "../ui/rows.ts";
 
@@ -60,7 +61,7 @@ export function Page({ frame, label, crumbs, actions, children }: { frame: Frame
   useKeptRow(".pg-scroll");
   return <div className="pg">
     <header className="topbar">
-      {sidebarOpen ? null : <IconButton icon={mobile ? "menu" : "panel"} label={mobile ? "Open sidebar" : "Expand sidebar"} onClick={toggleSidebar} />}
+      <SidebarToggle state={state} open={sidebarOpen} mobile={mobile} toggle={toggleSidebar} />
       {state.character === null ? <div className="topbar-title"><span className="topbar-name">Shore</span></div> : <>
         <Avatar name={state.character} avatar={character?.avatar} size={30} />
         <div className="topbar-title">
@@ -79,7 +80,7 @@ export function Page({ frame, label, crumbs, actions, children }: { frame: Frame
     <HaltBanner state={state} />
     <main className="pg-scroll" aria-label={label} tabIndex={-1} data-rows onKeyDown={rowKeys}>
       <div className="pg-page">
-        {state.character === null ? <p className="pg-none">Select a character in the sidebar first.</p> : children}
+        {state.character === null ? <ChooseCharacter state={state} className="pg-none" /> : children}
       </div>
     </main>
   </div>;

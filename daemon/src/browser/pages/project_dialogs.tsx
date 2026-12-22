@@ -73,7 +73,7 @@ export function ArchiveProjectDialog({ state, project, close }: { state: ChromeS
       {[...heard, ...quiet].some((thread) => thread.id === state.thread) ? " Shore will switch to your most recently active thread." : ""}
     </p>
     <p className="form-text">{character} will no longer see {its === "" ? "it" : "them"} in its overview, though all messages remain searchable.</p>
-    {reminders === 0 ? null : <p className="form-text">{reminders === 1 ? "Its reminder still goes off, in a thread outside the project." : `Its ${String(reminders)} reminders still go off, in threads outside the project.`} Cancel {reminders === 1 ? "it" : "them"} on the project’s page first if you don’t want that.</p>}
+    {reminders === 0 ? null : <p className="form-text">{reminders === 1 ? "Its reminder still goes off, in a thread outside the project." : `Its ${String(reminders)} reminders still go off, in threads outside the project.`} Delete {reminders === 1 ? "it" : "them"} on the project’s page first if you don’t want that.</p>}
   </Form>;
 }
 

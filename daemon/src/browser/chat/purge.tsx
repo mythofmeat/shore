@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import type { Purged, PurgeCommit, PurgeReader } from "../../protocol/operations.ts";
 import { pushUndo } from "../../commands/purge_undo.ts";
 import { Dialog } from "../ui/controls.tsx";
-import { errorText, perform, workspace } from "../app/state.ts";
+import { errorText, workspace } from "../app/state.ts";
+import { openThreadNamed } from "../pages/Page.tsx";
 import { Form } from "./dialogs.tsx";
 import { showWorkspaceNote } from "./actions.ts";
 import { timeLabel } from "./transcript.ts";
@@ -85,7 +86,7 @@ function PurgedDialog({ result, close }: { result: Purged; close: () => void }) 
   const elsewhere = result.removed.messages - result.threads.reduce((sum, each) => sum + each.deleted.length, 0);
   if (elsewhere > 0) lines.push(`${many(elsewhere, "message", "messages")} posted in other threads`);
   const also = REMOVED.filter(([key]) => result.removed[key] > 0).map(([key, one, more]) => many(result.removed[key], one, more));
-  const open = (thread: string) => { close(); perform(() => workspace.openThread(thread)); };
+  const open = (thread: string) => { close(); openThreadNamed(thread); };
   return <Dialog title="Purged" close={close} wide footer={<button type="button" className="button primary" data-autofocus onClick={close}>Done</button>}>
     <div className="purge-result">
       <ul className="purge-list">{lines.map((line) => <li key={line}>{line}</li>)}</ul>

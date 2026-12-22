@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useState } from "react";
-import { CONVERSATION_DIALOG_EVENT, openThreadDialog, takeConversationDialog } from "../app/intents.ts";
+import { CONVERSATION_DIALOG_EVENT, openThreadDialog } from "../app/intents.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { Avatar } from "../ui/avatar.tsx";
-import { IconButton, Menu, type MenuItem } from "../ui/controls.tsx";
+import { Menu, type MenuItem } from "../ui/controls.tsx";
 import { ConnectionBanner, HaltBanner } from "../app/banner.tsx";
-import { readOnlyThread, threadLabel, threadsByCharacter, totalUnread } from "../sidebar/order.ts";
+import { CharacterChoices } from "../sidebar/CharacterChoices.tsx";
+import { readOnlyThread, threadLabel } from "../sidebar/order.ts";
+import { SidebarToggle } from "../sidebar/SidebarToggle.tsx";
 import { threadMenuItems } from "../sidebar/ThreadRow.tsx";
 import { readMarks, useConversationActive, workspace } from "../app/state.ts";
 import { unarchiveThread } from "./actions.ts";
@@ -20,22 +22,6 @@ import { Transcript } from "./Transcript.tsx";
 import { navigate } from "../app/route.ts";
 import { ProjectChoice } from "./new_thread_chips.tsx";
 
-export function unreadElsewhere(state: Pick<ChromeSnapshot, "threads" | "thread"> & Partial<Pick<ChromeSnapshot, "characters" | "character" | "allThreads">>): boolean {
-  if (state.threads.some((thread) => thread.id !== state.thread && (thread.unread ?? 0) > 0)) return true;
-  if (state.characters === undefined || state.allThreads === undefined) return false;
-  return threadsByCharacter({ characters: state.characters, character: state.character ?? null, threads: state.threads, allThreads: state.allThreads })
-    .some((each) => each.character !== state.character && totalUnread(each.threads) > 0);
-}
-
-function SidebarToggle({ open, mobile, toggle, unread }: { open: boolean; mobile: boolean; toggle: () => void; unread: boolean }) {
-  if (open) return null;
-  const label = mobile ? "Open sidebar" : "Expand sidebar";
-  return <span className="sidebar-toggle">
-    <IconButton icon={mobile ? "menu" : "panel"} label={unread ? `${label} (unread messages in another thread)` : label} onClick={toggle} />
-    {unread ? <span className="unread-dot" aria-hidden="true" /> : null}
-  </span>;
-}
-
 function ProjectCrumb({ state, id }: { state: ChromeSnapshot; id: string | undefined }) {
   if (id === undefined) return null;
   const name = state.projects.find((project) => project.id === id)?.name ?? id;
@@ -46,15 +32,9 @@ function ChatTopbar({ state, use, sidebarOpen, toggleSidebar, mobile, fresh, pro
   const [dialog, setDialog] = useState<ConversationDialog | "gallery" | null>(null);
   useEffect(() => {
     const allowed = ["take", "system", "compact", "gallery"];
-    const queued = takeConversationDialog(allowed);
-    if (queued !== undefined) setDialog(queued as ConversationDialog | "gallery");
     const open = (event: Event) => {
       const name = (event as CustomEvent<string>).detail;
-      if (allowed.includes(name)) {
-        event.preventDefault();
-        takeConversationDialog(allowed);
-        setDialog(name as ConversationDialog | "gallery");
-      }
+      if (allowed.includes(name)) setDialog(name as ConversationDialog | "gallery");
     };
     addEventListener(CONVERSATION_DIALOG_EVENT, open);
     return () => removeEventListener(CONVERSATION_DIALOG_EVENT, open);
@@ -70,12 +50,11 @@ function ChatTopbar({ state, use, sidebarOpen, toggleSidebar, mobile, fresh, pro
   const items: MenuItem[] = [
     { label: "Images…", icon: "image", onSelect: () => setDialog("gallery") },
     { label: "Compact…", icon: "compact", onSelect: () => setDialog("compact"), disabled: !ready || busy },
-    { label: "Fork…", icon: "branch", onSelect: () => openThreadDialog("fork", threadId), disabled: !ready },
     { label: "Roll back…", icon: "clock", onSelect: () => askPurge({ kind: "rollback" }), disabled: !ready || busy, danger: true },
     ...(thread === undefined ? [] : ["separator" as const, ...threadMenuItems(thread, ready)]),
   ];
   return <header className="topbar">
-    <SidebarToggle open={sidebarOpen} mobile={mobile} toggle={toggleSidebar} unread={unreadElsewhere(state)} />
+    <SidebarToggle state={state} open={sidebarOpen} mobile={mobile} toggle={toggleSidebar} />
     {state.character === null ? <div className="topbar-title"><span className="topbar-name">Shore</span></div> : <>
       <Avatar name={state.character} avatar={character?.avatar} size={30} />
       <div className="topbar-title">
@@ -90,16 +69,17 @@ function ChatTopbar({ state, use, sidebarOpen, toggleSidebar, mobile, fresh, pro
   </header>;
 }
 
-
 function NoCharacter({ state, newCharacter }: { state: ChromeSnapshot; newCharacter?: (() => void) | undefined }) {
   const ready = state.status === "ready";
   return <div className="empty">
     <p className="empty-title">{state.characters.length === 0 ? "Welcome to Shore" : "Choose a character"}</p>
-    <p className="empty-text">{state.characters.length === 0 ? "Connect a model provider and create your first character to start chatting." : "Select a character from the sidebar to view their threads."}</p>
-    {state.characters.length === 0 ? <div className="empty-actions">
-      {newCharacter === undefined ? null : <button type="button" className="button primary" disabled={!ready} onClick={newCharacter}>New character</button>}
-      <button type="button" className="button" onClick={() => navigate({ view: "settings", page: "providers" })}>Configure providers</button>
-    </div> : null}
+    {state.characters.length > 0 ? <CharacterChoices state={state} /> : <>
+      <p className="empty-text">Connect a model provider and create your first character to start chatting.</p>
+      <div className="empty-actions">
+        {newCharacter === undefined ? null : <button type="button" className="button primary" disabled={!ready} onClick={newCharacter}>New character</button>}
+        <button type="button" className="button" onClick={() => navigate({ view: "settings", page: "providers" })}>Configure providers</button>
+      </div>
+    </>}
   </div>;
 }
 

@@ -144,7 +144,7 @@ test("a thread's row opens it with a click, and its options with a right click",
   await click(view.named("The road")?.querySelector(".sidebar-item"));
   expect(sent(since, "switch_thread")).toEqual([{ name: "road", resync: true }]);
   await acting(() => { view.named("The road")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
-  expect(document.body.querySelectorAll("[role=menu][aria-label='Options for The road'] [role=menuitem]").length).toBe(5);
+  expect(document.body.querySelectorAll("[role=menu][aria-label='Options for The road'] [role=menuitem]").length).toBe(6);
 });
 
 test("a pinned project's row opens its page, says when something in it is being written, and has a menu that starts a thread in it, edits it, unpins it, moves it to a folder or archives it", async () => {
@@ -511,7 +511,7 @@ test("the sidebar's own icons, in both layouts", async () => {
   expect((await of(view, ".sidebar-list")).slice(1, 5)).toEqual(["chevronRight 14", "folder 14", "pin 14", "more 16"]);
 });
 
-test("a thread's menu pins it or unpins it, hides it or, once hidden, shows it again, and asks for the edit, move and archive dialogs", async () => {
+test("a thread's menu pins it or unpins it, hides it or, once hidden, shows it again, and asks for the edit, fork, move and archive dialogs", async () => {
   const { THREAD_DIALOG_EVENT } = await import("../../src/browser/app/intents.ts");
   const asked: unknown[] = [];
   const listen = (event: Event) => { asked.push((event as CustomEvent).detail); };
@@ -519,7 +519,7 @@ test("a thread's menu pins it or unpins it, hides it or, once hidden, shows it a
   app.restores.push(() => { removeEventListener(THREAD_DIALOG_EVENT, listen); });
   const view = await sidebar({ threads: [HOME, thread("side"), thread("kept", { pinned: "2026-11-02T00:00:00Z" })] });
   const choose = async (name: string, label: string) => { await click((await view.menu(`Options for ${name}`)).find((item) => item.textContent === label)); await settle(); };
-  expect((await view.menu("Options for side")).map((item) => [item.textContent, item.classList.contains("danger")])).toEqual([["Edit thread…", false], ["Pin", false], ["Move to project…", false], ["Hide from sidebar", false], ["Archive…", true]]);
+  expect((await view.menu("Options for side")).map((item) => [item.textContent, item.classList.contains("danger")])).toEqual([["Edit thread…", false], ["Fork…", false], ["Pin", false], ["Move to project…", false], ["Hide from sidebar", false], ["Archive…", true]]);
   const since = app.socket().sent.length;
   await choose("side", "Pin");
   await choose("kept", "Unpin");
@@ -533,9 +533,10 @@ test("a thread's menu pins it or unpins it, hides it or, once hidden, shows it a
   await settle();
   expect(sent(since, "thread_hide")).toEqual([{ name: "side", hidden: true }, { name: "side", hidden: false }]);
   await choose("side", "Edit thread…");
+  await choose("side", "Fork…");
   await choose("side", "Move to project…");
   await choose("side", "Archive…");
-  expect(asked).toEqual(["edit", "move", "archive"].map((kind) => ({ kind, threads: ["side"] })));
+  expect(asked).toEqual(["edit", "fork", "move", "archive"].map((kind) => ({ kind, threads: ["side"] })));
 });
 
 test("the thread opening is marked busy, unless it is already the one shown", async () => {

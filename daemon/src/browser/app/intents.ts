@@ -1,5 +1,4 @@
 let configQuery = "";
-let pendingConversationDialog: string | null = null;
 
 export function requestConfigSearch(query: string): void { configQuery = query; }
 
@@ -11,17 +10,8 @@ export function takeConfigSearch(): string {
 
 export const CONVERSATION_DIALOG_EVENT = "shore:conversation-dialog";
 
-export function openConversationDialog(name: string, queue = false): void {
-  const event = new CustomEvent(CONVERSATION_DIALOG_EVENT, { detail: name, cancelable: true });
-  dispatchEvent(event);
-  if (queue && !event.defaultPrevented) pendingConversationDialog = name;
-}
-
-export function takeConversationDialog(allowed: readonly string[]): string | undefined {
-  if (pendingConversationDialog === null || !allowed.includes(pendingConversationDialog)) return undefined;
-  const name = pendingConversationDialog;
-  pendingConversationDialog = null;
-  return name;
+export function openConversationDialog(name: string): void {
+  dispatchEvent(new CustomEvent<string>(CONVERSATION_DIALOG_EVENT, { detail: name }));
 }
 
 export const THREAD_DIALOG_EVENT = "shore:thread-dialog";

@@ -8,23 +8,25 @@ import { Chat } from "../chat/Chat.tsx";
 import { WRITE_EVENT } from "../chat/quote.ts";
 import { PurgeDialogs } from "../chat/purge.tsx";
 import { Settings } from "../settings/Settings.tsx";
-import { ActivityPage } from "../pages/ActivityPage.tsx";
+import { ActivityPage, showReminders } from "../pages/ActivityPage.tsx";
 import { ArchivedPage } from "../pages/ArchivedPage.tsx";
 import { HiddenPage } from "../pages/HiddenPage.tsx";
 import { ProjectDialog, ProjectPage } from "../pages/ProjectPage.tsx";
 import { ProjectsPage } from "../pages/ProjectsPage.tsx";
+import { ReminderDialog } from "../pages/ReminderDialog.tsx";
 import { CharacterPicker } from "../sidebar/CharacterPicker.tsx";
 import { NewCharacterDialog } from "../sidebar/dialogs.tsx";
+import { useProjectMenu } from "../sidebar/project_menu.tsx";
 import { whenNoDialogOpen } from "../ui/controls.tsx";
 import { focusHome, selectedMessage, stepMessage } from "../ui/focus.ts";
 import { focusedThread } from "../ui/rows.ts";
 import { Toasts, toasts } from "../ui/toast.tsx";
-import { useCloseRequest, useEscape, useMediaQuery, useStoredFlag, useStoredText, useWindowFocused } from "../ui/hooks.ts";
+import { useCloseRequest, useEscape, useFileDrop, useMediaQuery, useStoredFlag, useStoredText, useWindowFocused } from "../ui/hooks.ts";
 import { chosenWidth, SIDEBAR_WIDTH_KEY, SidebarResizer, widthStyle } from "../sidebar/width.tsx";
 import { ThreadDialogs } from "../chat/thread_dialogs.tsx";
 import { openConversationDialog, openThreadDialog, THREAD_DIALOG_EVENT, type ThreadDialogRequest } from "./intents.ts";
 import { Palette } from "./Palette.tsx";
-import { navigate, openSettings, useRoute, type Route } from "./route.ts";
+import { leaveSettings, navigate, openSettings, useRoute, type Route } from "./route.ts";
 import { selectedIn, stopSelecting } from "./selection.ts";
 import { ShortcutSheet } from "./ShortcutSheet.tsx";
 import { adjacent, currentBindings, globalAction, messageStep, nextUnread, writesText, type GlobalAction, type ThreadAction } from "./shortcuts.ts";
@@ -43,7 +45,7 @@ export function pageTitle(route: Route, state: Pick<ChromeSnapshot, "projects">,
   }
 }
 
-type ShellDialog = "character" | "characters" | "project" | "palette" | "help";
+type ShellDialog = "character" | "characters" | "project" | "reminder" | "palette" | "help";
 
 const ROW_ACTIONS: ReadonlySet<ThreadAction> = new Set<ThreadAction>(["edit-thread", "pin", "archive"]);
 const TYPED_INTO = "input, textarea, select, [contenteditable='true']";
@@ -73,6 +75,9 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
   const [dialog, setDialog] = useState<ShellDialog | null>(null);
   const [threadDialog, setThreadDialog] = useState<ThreadDialogRequest | null>(null);
   const newProject = () => setDialog("project");
+  const projectMenu = useProjectMenu(state, navigate);
+  const shownProject = route.view === "project" ? state.projects.find((project) => project.id === route.id && project.archived === undefined) : undefined;
+  const inProject = projectHere(route, state.opening?.thread ?? state.thread, state);
   const focused = useWindowFocused();
   const unread = unreadEverywhere(state, focused);
   useEffect(() => {
@@ -90,6 +95,7 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
     toasts.show(state.error, "error");
     workspace.dismissError();
   }, [state.error]);
+  useFileDrop(undefined);
   useThreadUrl(state.character, state.thread, state.opening === null);
   const shownThread = state.threads.find((thread) => thread.id === state.thread);
   const place = shownThread === undefined ? state.thread ?? "main" : threadLabel(shownThread);
@@ -103,8 +109,7 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
   const headedFor = state.opening?.thread ?? state.thread;
   const newThread = () => {
     setDrawer(false);
-    const project = projectHere(route, headedFor, state);
-    navigate(project === undefined ? { view: "new" } : { view: "new", project });
+    navigate(inProject === undefined ? { view: "new" } : { view: "new", project: inProject });
   };
   const onScreen = () => threadsOnScreen(state.threads, state.projects, pinnedProjects.of(state.character ?? ""), { open: state.thread, shown: headedFor, focused }, groupsByProject());
   const inChat = route.view === "chat" || route.view === "new";
@@ -183,6 +188,7 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
     if (inChat || inSidebar(at)) focusHome();
     else if (at.closest(".settings-content") !== null) focusOn(PAGE);
     else if (selected() !== undefined) stopSelecting();
+    else if (route.view === "settings") leaveSettings();
     else navigate({ view: "chat" });
   };
   useEffect(() => {
@@ -226,7 +232,9 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
     {dialog === "character" ? <NewCharacterDialog close={() => setDialog(null)} /> : null}
     {dialog === "characters" ? <CharacterPicker state={state} close={() => setDialog(null)} /> : null}
     {dialog === "project" && state.character !== null ? <ProjectDialog state={state} folders={folderNames(state.projects)} close={() => setDialog(null)} /> : null}
-    {dialog === "palette" ? <Palette state={state} fresh={route.view === "new"} close={() => setDialog(null)} act={act} newProject={newProject} newCharacter={() => setDialog("character")} openCharacters={() => setDialog("characters")} /> : null}
+    {dialog === "reminder" && state.character !== null ? <ReminderDialog state={state} project={inProject} close={() => setDialog(null)} added={(made) => { if (route.view === "activity") showReminders(made, route.project !== undefined); }} /> : null}
+    {projectMenu.dialog}
+    {dialog === "palette" ? <Palette state={state} view={route.view} page={shownProject === undefined ? undefined : { name: shownProject.name, items: projectMenu.items(shownProject) }} newReminder={() => setDialog("reminder")} close={() => setDialog(null)} act={act} newProject={newProject} newCharacter={() => setDialog("character")} openCharacters={() => setDialog("characters")} /> : null}
     {dialog === "help" ? <ShortcutSheet close={() => setDialog(null)} /> : null}
     {threadDialog === null ? null : <ThreadDialogs state={state} request={threadDialog} close={() => setThreadDialog(null)} />}
     <PurgeDialogs />

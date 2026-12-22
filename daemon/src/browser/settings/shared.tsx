@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { OperationInput, OperationName, OperationResult } from "../../operations/types.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
+import { ChooseCharacter } from "../sidebar/CharacterChoices.tsx";
 import { Spinner } from "../ui/controls.tsx";
 import { toasts } from "../ui/toast.tsx";
 import { errorText, workspace } from "../app/state.ts";
@@ -43,8 +44,8 @@ export function useAction(): { busy: boolean; run: (work: () => Promise<string |
   return { busy, run };
 }
 
-export function NeedsCharacter() {
-  return <p className="settings-description">Select a character in the sidebar to view these settings.</p>;
+export function NeedsCharacter({ state }: { state: ChromeSnapshot }) {
+  return <ChooseCharacter state={state} className="settings-description" />;
 }
 
 export function Loading({ error, children, ready }: { error: string; ready: boolean; children: ReactNode }) {

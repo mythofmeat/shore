@@ -5,7 +5,7 @@ import { Dialog, IconButton, Spinner } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { pickStep, radioKeys } from "../ui/rows.ts";
 import { toasts } from "../ui/toast.tsx";
-import { CONVERSATION_DIALOG_EVENT, takeConversationDialog } from "../app/intents.ts";
+import { CONVERSATION_DIALOG_EVENT } from "../app/intents.ts";
 import { currentBindings } from "../app/shortcuts.ts";
 import { errorText, workspace } from "../app/state.ts";
 import { configAt } from "../settings_forms.ts";
@@ -63,8 +63,7 @@ let lastShown: { character: string | null; listing?: ModelListing | undefined; e
 export function useModelPicking(): [boolean, (picking: boolean) => void] {
   const [picking, setPicking] = useState(false);
   useEffect(() => {
-    if (takeConversationDialog(["model"]) === "model") setPicking(true);
-    const open = (event: Event) => { if ((event as CustomEvent<string>).detail === "model") { event.preventDefault(); setPicking(true); } };
+    const open = (event: Event) => { if ((event as CustomEvent<string>).detail === "model") setPicking(true); };
     addEventListener(CONVERSATION_DIALOG_EVENT, open);
     return () => removeEventListener(CONVERSATION_DIALOG_EVENT, open);
   }, []);

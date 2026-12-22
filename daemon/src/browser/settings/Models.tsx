@@ -111,7 +111,7 @@ export function ModelsPage({ state }: { state: ChromeSnapshot }) {
   const [inspect, setInspect] = useState<Inspect>({ kind: "character" });
   const info = useOperation(state, "model_info", inspectArgs(inspect), [listing]);
   const standard = useModelEffort(state, listing?.character_default, [listing]);
-  if (state.character === null) return <NeedsCharacter />;
+  if (state.character === null) return <NeedsCharacter state={state} />;
   const thread = state.threads.find((item) => item.id === state.thread);
   const project = threadProject(state.projects, thread);
   const row = (target: ModelTarget, model: string | undefined, effort: string | undefined, source: string) => <SettingRow key={target.kind} label={targetLabel(target, state.character)} description={sourceLabel(source, state.character)}>

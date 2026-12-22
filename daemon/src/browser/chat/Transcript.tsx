@@ -17,6 +17,8 @@ import { MessageRow, type OpenImage } from "./Message.tsx";
 import { EndFollower } from "./end_follower.ts";
 import { regenReplaces, replyBlocks, replyKeys, savedPart, segmentDetail, segmentName, transcriptItems, visibleStreams } from "./transcript.ts";
 import { AddHandover, HandoverCard } from "./handover.tsx";
+import { NoReply } from "./no_reply.tsx";
+import { runningIn } from "../sidebar/order.ts";
 import { focusDone, focusedId, lookFurther, looks, pendingFocus, subscribeLooks } from "./focus.ts";
 
 const FIRST_ROWS = 24;
@@ -160,6 +162,10 @@ export function Transcript({ character, mobile, readOnly }: { character: string;
     watched.current = state.streams;
   }
   const replies = [...streams.map((stream, index) => ({ stream, saved: savedParts[index] })), ...(waiting === undefined ? [] : [{ stream: liveTurn(liveKey(waiting), waiting), saved: undefined }])];
+  const quiet = live && !readOnly && !busy && replies.length === 0 && outgoing === undefined && state.opening === null && !runningIn(state.running, state.character).has(state.thread ?? "main");
+  const newest = shown.at(-1);
+  const failure = quiet ? conversation.failure(scope) : undefined;
+  const unanswered = quiet && newest?.role === "user" && newest.origin !== "autonomous";
   const info = state.characters.find((item) => item.name === character);
   const openImage = useCallback<OpenImage>((source, caption) => setImage({ source, caption }), []);
   const loadEarlier = (segment: SegmentView) => {
@@ -183,7 +189,7 @@ export function Transcript({ character, mobile, readOnly }: { character: string;
       end.noted(node);
       anchor.current = null;
     } else keepAtEnd();
-  }, [visibleMessages, state.streams, state.media, rows.length, outgoing]);
+  }, [visibleMessages, state.streams, state.media, rows.length, outgoing, failure, unanswered]);
   useLayoutEffect(() => {
     if (!asking) return;
     end.follow();
@@ -251,12 +257,15 @@ export function Transcript({ character, mobile, readOnly }: { character: string;
           ...replies.map(({ stream, saved }) => <MessageRow key={stream.key} message={streamedMessage(stream, saved)} character={character} avatar={info?.avatar} last={false} metadata={undefined} display={display} busy={busy} mobile={mobile} openImage={openImage} readOnly={readOnly}
             live={{ finishing: stream.final, partial: stream.previewLimited === true, images: streamedImages(stream, state) }} />),
         ]}
+        {failure === undefined && !unanswered ? null : <NoReply key={failure} state={state} failure={failure} />}
         {view === null || view.segment.handover === null ? null : <HandoverCard title="Handover" detail="Handover generated when this segment was compacted" text={view.segment.handover} />}
         {view === null ? null : <SegmentLink lead="Next:" segment={view.next} ready={ready} />}
         {state.uncertain.filter((item) => item.phase !== "checking").map((item) => <div key={item.rid} className="notice-card" role="alert">
           <Icon name="alert" size={16} /><span>{item.phase === "lost" ? "Connection dropped while a request was in flight, and Shore could not confirm whether it finished." : "Connection dropped while a request was in flight. Shore is still processing it."}</span>
-          <button type="button" className="button" onClick={() => navigate({ view: "settings", page: "diagnostics" })}>Details</button>
-          <button type="button" className="button ghost" onClick={() => workspace.acknowledge(item.rid)}>Dismiss</button>
+          <div className="notice-actions">
+            <button type="button" className="button" onClick={() => navigate({ view: "settings", page: "diagnostics" })}>Details</button>
+            <button type="button" className="button ghost" onClick={() => workspace.acknowledge(item.rid)}>Dismiss</button>
+          </div>
         </div>)}
       </div>
     </div>

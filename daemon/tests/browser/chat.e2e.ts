@@ -96,13 +96,12 @@ test("a message whose reply was stopped can be edited and then answered from the
   await mine.getByRole("button", { name: "Save", exact: true }).click();
   await expect(mine.getByLabel("Edit message")).toHaveCount(0);
   await expect(mine).toContainText("Edited after stopping");
-  await mine.hover();
-  await mine.getByRole("button", { name: "Generate reply", exact: true }).click();
+  const generate = page.getByRole("button", { name: "Generate reply", exact: true });
+  await generate.click();
   await expect(replies.last()).toContainText("Edited after stopping");
   await expect(replies).toHaveCount(2);
   await expect(page.locator("article.message.user")).toHaveCount(2);
-  await mine.hover();
-  await expect(mine.getByRole("button", { name: "Generate reply", exact: true })).toHaveCount(0);
+  await expect(generate).toHaveCount(0);
   await check();
 });
 
@@ -510,7 +509,7 @@ test("a thread's menu in the sidebar edits, pins and archives it without opening
 
   await threadIn(threads, "main").click({ button: "right" });
   const menu = page.getByRole("menu", { name: "Options for main" });
-  await expect(menu.getByRole("menuitem")).toHaveText(["Edit thread…", "Pin", "Move to project…", "Hide from sidebar", "Archive…"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Edit thread…", "Fork…", "Pin", "Move to project…", "Hide from sidebar", "Archive…"]);
   await expect(menu.getByRole("menuitem", { name: "Archive…" })).toBeEnabled();
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
@@ -671,7 +670,7 @@ test("a model and its effort are chosen together, for the thread or as the defau
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page).toHaveURL(/#settings\/models$/);
   await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "Usage & limits" }).click();
-  await page.getByRole("button", { name: "Back to chat" }).click();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page).toHaveURL(/#settings\/usage$/);
   await finish();

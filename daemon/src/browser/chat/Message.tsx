@@ -162,7 +162,7 @@ export function MessageBody({ message, display, openImage, live = false, expande
   return embeds ? <Pictures.Provider value={pictures}>{body}</Pictures.Provider> : body;
 }
 
-function EditBox({ message, done }: { message: Message; done: () => void }) {
+function EditBox({ message, answered, busy: replying, done }: { message: Message; answered: boolean; busy: boolean; done: () => void }) {
   const [text, setText] = useState(message.content);
   const [original, setOriginal] = useState(message.content);
   const [busy, setBusy] = useState(false);
@@ -179,11 +179,15 @@ function EditBox({ message, done }: { message: Message; done: () => void }) {
     }).catch(() => {});
     return () => { alive = false; };
   }, [message.msg_id]);
-  useEffect(() => { const node = area.current; if (node !== null) { node.style.height = "auto"; node.style.height = `${String(Math.min(node.scrollHeight + 2, 480))}px`; } }, [text]);
-  const save = async () => {
-    if (text === original) { done(); return; }
+  useEffect(() => { const node = area.current; if (node !== null) { node.style.height = "auto"; node.style.height = `${String(Math.min(node.scrollHeight + 2, 480))}px`; node.parentElement?.scrollIntoView({ block: "nearest" }); } }, [text]);
+  const save = async (regenerate = false) => {
+    if (text === original && !regenerate) { done(); return; }
     setBusy(true);
-    try { await workspace.actions.run("edit", { ref: message.msg_id, content: text }); done(); }
+    try {
+      if (text !== original) await workspace.actions.run("edit", { ref: message.msg_id, content: text });
+      done();
+      if (regenerate) await conversation.regenerate({}, streamReplies());
+    }
     catch (error) { toasts.show(errorText(error), "error"); }
     finally { setBusy(false); }
   };
@@ -195,6 +199,7 @@ function EditBox({ message, done }: { message: Message; done: () => void }) {
     <div className="edit-actions">
       <span className="edit-hint">Esc to cancel · {keyLabel("Mod")}+Enter to save</span>
       <button type="button" className="button" onClick={done}>Cancel</button>
+      {answered ? <button type="button" className="button" disabled={busy || replying || text.trim() === ""} onClick={() => void save(true)}>Save and regenerate</button> : null}
       <button type="button" className="button primary" disabled={busy || text.trim() === ""} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</button>
     </div>
   </div>;
@@ -359,7 +364,6 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
     event.preventDefault();
     act(action);
   };
-  const answer = last && !assistant;
   const take = last && assistant;
   if (message.origin === "autonomous" && message.role === "user" && woken !== undefined) return <WakeCard wake={woken} character={character} text={message.content} />;
   if (message.origin === "autonomous" && !assistant) {
@@ -380,7 +384,6 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
   const actions: MenuItem[] = readOnly ? [{ label: "Copy", icon: "copy", onSelect: copy }] : [
     { label: "Copy", icon: "copy", onSelect: copy },
     { label: "Edit", icon: "edit", onSelect: () => setMode("edit") },
-    ...(answer ? [{ label: "Generate reply", icon: "send" as const, onSelect: reply, disabled: busy }] : []),
     ...(take ? [
       { label: "Regenerate", icon: "regenerate" as const, onSelect: reply, disabled: busy },
       { label: "Another take…", icon: "shuffle" as const, onSelect: () => openConversationDialog("take"), disabled: busy },
@@ -395,7 +398,6 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
       <IconButton icon="copy" label="Copy" onClick={copy} />
       {readOnly ? null : <>
         <IconButton icon="edit" label="Edit" onClick={() => setMode("edit")} />
-        {answer ? <IconButton icon="send" label="Generate reply" disabled={busy} onClick={reply} /> : null}
         {take ? <IconButton icon="regenerate" label="Regenerate" keys={currentBindings().regenerate[0]} disabled={busy} onClick={reply} /> : null}
         {take ? <IconButton icon="shuffle" label="Another take…" keys={currentBindings().take[0]} disabled={busy} onClick={() => openConversationDialog("take")} /> : null}
         <IconButton icon="trash" label="Delete" onClick={() => setMode("delete")} />
@@ -411,7 +413,7 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
         {mobile && mode === "view" && live === undefined ? <span className="message-menu"><Menu label="Message actions" items={actions} /></span> : null}
       </div>
       <Notes notes={notes} places={["start", "instead"]} />
-      {mode === "edit" ? <EditBox message={message} done={() => setMode("view")} /> : <div className="message-body" ref={body}>
+      {mode === "edit" ? <EditBox message={message} answered={lastUser && !last} busy={busy} done={() => setMode("view")} /> : <div className="message-body" ref={body}>
         {live !== undefined && message.content_blocks.length === 0 ? <div className="typing" aria-label="Waiting for the response"><span /><span /><span /></div> : <MessageBody message={message} display={display} openImage={openImage} live={live?.finishing === false} embeds={assistant} />}
         {live === undefined || live.images.length === 0 || display.images === "off" ? null : <div className="images">{live.images.map((image, index) => <ImageThumb key={index} source={image.source} caption={image.caption} open={openImage} />)}</div>}
         {live?.partial === true ? <p className="notice-inline">Showing only the most recent portion of a long response.</p> : null}

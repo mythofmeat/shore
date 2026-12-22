@@ -14,6 +14,7 @@ import { counted, listed } from "../ui/words.ts";
 import { ReminderRow } from "./ActivityPage.tsx";
 import { Page, PageTitle, Section, shortDay, type Frame } from "./Page.tsx";
 import { ProjectThreads } from "./ProjectThreads.tsx";
+import { ReminderDialog } from "./ReminderDialog.tsx";
 import { ArchiveProjectDialog, FolderField, unarchiveProject } from "./project_dialogs.tsx";
 import { onTrigger, quietIn, wakesOf } from "./wakes.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
@@ -33,7 +34,7 @@ export function changeWords(change: ProjectChangeView, character: string): strin
   return parts.length === 0 ? `${who} reordered the files` : `${who} ${parts.join(" and ")}`;
 }
 
-export function ProjectDialog({ state, project, folder: startIn, folders = [], close }: { state: ChromeSnapshot; project?: ProjectView; folder?: string | undefined; folders?: readonly string[]; close: () => void }) {
+export function ProjectDialog({ state, project, folder: startIn, folders = [], made: opened = (id) => { navigate({ view: "project", id }); }, close }: { state: ChromeSnapshot; project?: ProjectView; folder?: string | undefined; folders?: readonly string[]; made?: (id: string) => void; close: () => void }) {
   const { busy, error, run } = useSubmit(close);
   const [choice, setChoice] = useState<ModelChoice>({ model: project?.chat_model ?? null, effort: project?.reasoning_effort ?? null });
   const { model, effort } = choice;
@@ -51,7 +52,7 @@ export function ProjectDialog({ state, project, folder: startIn, folders = [], c
     workspace.noteProjects(listing.projects);
     if (project === undefined) {
       const made = listing.projects.find((each) => each.name === name.trim());
-      if (made !== undefined) navigate({ view: "project", id: made.id });
+      if (made !== undefined) opened(made.id);
     }
     return undefined;
   })}>
@@ -72,7 +73,7 @@ export function ProjectPage({ frame, id }: { frame: Frame; id: string }) {
   const { state } = frame;
   const now = useNow();
   const pinned = usePinnedProjects(state.character ?? "").includes(id);
-  const [dialog, setDialog] = useState<"edit" | "archive" | null>(null);
+  const [dialog, setDialog] = useState<"edit" | "archive" | "reminder" | null>(null);
   const { busy, run } = useAction();
   const ready = state.status === "ready";
   const project = state.projects.find((each) => each.id === id);
@@ -95,7 +96,7 @@ export function ProjectPage({ frame, id }: { frame: Frame; id: string }) {
     <div className="pg-grid">
       <div>
         <ProjectThreads state={state} project={project} threads={heard} now={now} />
-        <Section title="Reminders">
+        <Section title="Reminders" action={live ? <button type="button" className="button small" disabled={!ready} onClick={() => setDialog("reminder")}>New reminder</button> : undefined}>
           {reminders.length === 0 ? <p className="pg-card pg-empty">No reminders scheduled for this project.</p>
             : <ul className="pg-card pg-rows" aria-label="Reminders">{reminders.map((reminder) => <ReminderRow key={reminder.id} reminder={reminder} state={state} ready={ready} now={now} inProject />)}</ul>}
           {quiet === 0 ? null : <p className="pg-aside"><button type="button" className="link-button" onClick={() => navigate({ view: "activity", list: "quiet", project: project.id })}>{counted(quiet, "quiet wake")}</button></p>}
@@ -113,6 +114,7 @@ export function ProjectPage({ frame, id }: { frame: Frame; id: string }) {
       </div>
     </div>
     {dialog === "edit" ? <ProjectDialog state={state} project={project} folders={folderNames(state.projects)} close={() => setDialog(null)} /> : null}
+    {dialog === "reminder" ? <ReminderDialog state={state} project={project.id} close={() => setDialog(null)} /> : null}
     {dialog === "archive" ? <ArchiveProjectDialog state={state} project={project} close={() => setDialog(null)} /> : null}
   </Page>;
 }

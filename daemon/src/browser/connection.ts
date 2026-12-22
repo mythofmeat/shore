@@ -326,6 +326,8 @@ export class BrowserConnection {
     this.#emit({ kind: "frame", message });
   }
 
+  awaits(rid: string | null | undefined): boolean { return this.#pending.has(rid ?? ""); }
+
   live(): boolean {
     if (this.#status === "ready" && Date.now() - this.#ran >= ASLEEP_MS) this.#lost("reconnecting", "Tab was suspended; reconnecting", true);
     return this.#status === "ready";

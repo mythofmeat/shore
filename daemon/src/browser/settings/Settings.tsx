@@ -1,9 +1,9 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import type { ChromeSnapshot } from "../workspace.ts";
-import { IconButton } from "../ui/controls.tsx";
+import { SidebarToggle } from "../sidebar/SidebarToggle.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { useMediaQuery } from "../ui/hooks.ts";
-import { navigate, SETTINGS_PAGES, type SettingsPage } from "../app/route.ts";
+import { leaveSettings, navigate, SETTINGS_PAGES, type SettingsPage } from "../app/route.ts";
 import { errorText, workspace } from "../app/state.ts";
 import { isDesktopApp } from "../platform.ts";
 import { rowKeys } from "../ui/rows.ts";
@@ -60,7 +60,7 @@ export function Settings({ state, page, sidebarOpen, toggleSidebar }: { state: C
     navigate({ view: "settings", page: next });
   };
   const nav = <nav className="settings-nav" aria-label="Settings" data-rows onKeyDown={navKeys}>
-    <button type="button" data-row className="settings-nav-item back" onClick={() => navigate({ view: "chat" })}><Icon name="back" size={16} />Back to chat</button>
+    <button type="button" data-row className="settings-nav-item back" onClick={leaveSettings}><Icon name="back" size={16} />Back</button>
     {GROUPS.map((group) => <div key={group} className="settings-nav-group" role="group" aria-label={group}>
       <div className="settings-nav-heading">{group}</div>
       {SETTINGS_PAGES.filter((item) => item.group === group).map((item) =>
@@ -70,7 +70,7 @@ export function Settings({ state, page, sidebarOpen, toggleSidebar }: { state: C
   </nav>;
   return <div className="settings">
     {!sidebarOpen || narrow ? <header className="topbar settings-topbar">
-      {!sidebarOpen ? <IconButton icon={narrow ? "menu" : "panel"} label={narrow ? "Open sidebar" : "Expand sidebar"} onClick={toggleSidebar} /> : null}
+      <SidebarToggle state={state} open={sidebarOpen} mobile={narrow} toggle={toggleSidebar} />
       <div className="topbar-title"><span className="topbar-name">Settings</span></div>
     </header> : null}
     <ConnectionBanner state={state} />

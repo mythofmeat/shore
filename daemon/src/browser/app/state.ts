@@ -15,7 +15,8 @@ import { listRequests } from "../request_history.ts";
 import { followStoredWrites, readStored, storedChanged } from "../stored.ts";
 import { FontSizeStore, FONT_SIZE_STORAGE_KEY, type FontSizeId } from "../font_size.ts";
 import { ThemeStore, THEME_STORAGE_KEY, type ThemeId } from "../theme.ts";
-import { LAST_PAGE_KEY, navigate } from "./route.ts";
+import { LAST_PAGE_KEY, navigate, onChat } from "./route.ts";
+import { threadLabel, threadsByCharacter } from "../sidebar/order.ts";
 import { SIDEBAR_WIDTH_KEY } from "../sidebar/width.tsx";
 import { KEY_BINDINGS_KEY } from "./shortcuts.ts";
 import { toasts } from "../ui/toast.tsx";
@@ -40,7 +41,16 @@ function browserStorage(): Pick<Storage, "getItem" | "setItem"> {
 export const workspace = new Workspace(new BrowserConnection({
   origin: location.origin, contract: SHORE_WEB_CONTRACT, protocol: SHORE_WEB_PROTOCOL, character: route[0] || null, thread: route[1] || null,
 }), listRequests, (callback) => { requestAnimationFrame(callback); });
-export const conversation = new ConversationRequests(workspace.connection, uploadAttachment);
+
+function replyFailed({ character, thread }: ConversationScope, text: string): void {
+  const now = workspace.getSnapshot();
+  const headed = now.opening ?? now;
+  if (onChat() && headed.character === character && headed.thread === thread) return;
+  const failed = threadsByCharacter(now).find((each) => each.character === character)?.threads.find((each) => each.id === thread);
+  toasts.show(`“${failed === undefined ? thread ?? "main" : threadLabel(failed)}”: ${text}`, "error");
+}
+
+export const conversation = new ConversationRequests(workspace.connection, uploadAttachment, replyFailed);
 export const readMarks = new ReadMarks(workspace, () => document.hasFocus());
 export const replyMarks = new ReplyMarkStore(async (name, input) => await workspace.actions.run(name, input));
 export const unsent = new UnsentMessages(workspace.connection, listRequests, (message, dropped) => {

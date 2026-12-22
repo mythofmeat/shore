@@ -91,7 +91,7 @@ describe("thread actions", () => {
   const side = { id: "side", created_at: "2026-11-01T00:00:00Z", current: false, unread: 3 };
   const threads = [story, side];
 
-  test("hiding a thread shows the daemon's listing and says where the thread went, showing it again says nothing, and a failure relists with the reason", async () => {
+  test("hiding a thread shows the daemon's listing and says where the thread went, as does showing it again, and a failure relists with the reason", async () => {
     const { actions, state, toasts } = await load();
     const hidden = { ...LISTING, threads: [{ ...side, hidden: "2026-11-27T10:00:00Z" }, story] };
     answer = (request) => request["name"] === "thread_hide" ? (request["args"] as { hidden: boolean }).hidden ? hidden : { ...LISTING, threads } : catalogue(request);
@@ -100,12 +100,12 @@ describe("thread actions", () => {
     await actions.hideThread(side, true);
     expect([kept(), toasts()]).toEqual([[["side", true], ["story", false]], [["Moved “side” to Hidden", "info"]]]);
     await actions.hideThread(side, false);
-    expect([kept(), toasts().length]).toEqual([[["story", false], ["side", false]], 1]);
+    expect([kept(), toasts().slice(1)]).toEqual([[["story", false], ["side", false]], [["Moved “side” to the sidebar", "info"]]]);
     expect(sentSince(before).map((request) => request["args"])).toEqual([{ name: "side", hidden: true }, { name: "side", hidden: false }]);
     answer = (request) => { if (request["name"] === "thread_hide") throw new Error("hide failed"); return catalogue(request); };
     const failed = socket.sent.length;
     await actions.hideThread(side, true);
-    expect([sentSince(failed).map((request) => request["name"]), toasts().slice(1)]).toEqual([["thread_hide", "list_threads"], [["hide failed", "error"]]]);
+    expect([sentSince(failed).map((request) => request["name"]), toasts().slice(2)]).toEqual([["thread_hide", "list_threads"], [["hide failed", "error"]]]);
   });
 
   test("pinning a thread shows the daemon's listing, or relists with the reason", async () => {
@@ -138,7 +138,7 @@ describe("thread actions", () => {
     expect(state.workspace.getSnapshot().threads.find((thread) => thread.id === "side")).not.toHaveProperty("project");
   });
 
-  test("unarchiving a thread shows the daemon's listing, or relists with the reason", async () => {
+  test("unarchiving a thread shows the daemon's listing and says so, or relists with the reason", async () => {
     const { actions, state, toasts } = await load();
     state.workspace.applyThreadListing({ ...LISTING, threads: [{ ...side, archived: "2026-11-27T10:00:00Z" }, story] });
     answer = (request) => request["name"] === "unarchive_thread" ? { ...LISTING, threads } : catalogue(request);
@@ -148,7 +148,7 @@ describe("thread actions", () => {
     const failed = socket.sent.length;
     await actions.unarchiveThread(side);
     expect(sentSince(failed).map((request) => [request["name"], request["args"]])).toEqual([["unarchive_thread", { name: "side" }], ["list_threads", {}]]);
-    expect(toasts()).toEqual([["unarchive failed", "error"]]);
+    expect(toasts()).toEqual([["Unarchived “side”", "info"], ["unarchive failed", "error"]]);
   });
 
   test("unarchiving a thread says so when it brings an archived project back with it", async () => {
@@ -159,9 +159,9 @@ describe("thread actions", () => {
     answer = (request) => request["name"] === "unarchive_thread" ? { ...LISTING, threads } : catalogue(request);
     const gone = { ...side, archived: "2026-11-27T10:00:00Z" };
     for (const project of ["tales", "nowhere", undefined]) await actions.unarchiveThread({ ...gone, ...(project === undefined ? {} : { project }) });
-    expect(toasts()).toEqual([]);
+    expect(toasts()).toEqual(Array.from({ length: 3 }, () => ["Unarchived “side”", "info"]));
     await actions.unarchiveThread({ ...gone, label: "The lamp", project: "stories" });
-    expect(toasts()).toEqual([["Unarchived “The lamp” and its project, Stories", "info"]]);
+    expect(toasts().at(-1)).toEqual(["Unarchived “The lamp” and its project, Stories", "info"]);
   });
 
   test("unarchiving the open thread follows it when it gets its old name back, and leaves it be when it keeps its dated name or isn't open", async () => {

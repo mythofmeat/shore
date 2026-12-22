@@ -11,11 +11,13 @@ import { sentenceCase } from "../ui/words.ts";
 export function threadMenuItems(thread: ThreadView, ready: boolean): MenuItem[] {
   const { "edit-thread": [editing], pin: [pinning], archive: [archiving] } = currentBindings();
   const edit: MenuItem = { label: "Edit thread…", icon: "edit", onSelect: () => openThreadDialog("edit", thread.id), disabled: !ready, keys: editing };
-  if (thread.archived !== undefined) return [edit, { label: "Unarchive", icon: "unarchive", onSelect: () => void unarchiveThread(thread), disabled: !ready, keys: archiving }];
+  const fork: MenuItem = { label: "Fork…", icon: "branch", onSelect: () => openThreadDialog("fork", thread.id), disabled: !ready };
+  if (thread.archived !== undefined) return [edit, fork, { label: "Unarchive", icon: "unarchive", onSelect: () => void unarchiveThread(thread), disabled: !ready, keys: archiving }];
   const pinned = thread.pinned !== undefined;
   const hidden = thread.hidden !== undefined;
   return [
     edit,
+    fork,
     { label: pinned ? "Unpin" : "Pin", icon: "pin", onSelect: () => void pinThread(thread, !pinned), disabled: !ready, keys: pinning },
     { label: "Move to project…", icon: "move", onSelect: () => openThreadDialog("move", thread.id), disabled: !ready },
     { label: hidden ? "Show in sidebar" : "Hide from sidebar", icon: hidden ? "show" : "hide", onSelect: () => void hideThread(thread, !hidden), disabled: !ready },

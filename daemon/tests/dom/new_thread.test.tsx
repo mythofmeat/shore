@@ -264,14 +264,14 @@ test("a new thread in a project starts from the project's model and effort, an e
 
 test("a model asked for from elsewhere is chosen for the new thread, and the thread opened before is left alone", async () => {
   const { newThreadChoices } = await import("../../src/browser/chat/new_thread.ts");
-  const { openConversationDialog, takeConversationDialog } = await import("../../src/browser/app/intents.ts");
+  const { openConversationDialog } = await import("../../src/browser/app/intents.ts");
   app.restores.push(() => { newThreadChoices.set("ada", {}); });
   app.answer((request) => request["name"] === "list_models" ? MODELS : request["name"] === "model_settings" ? settingsOf(String((request["args"] as Record<string, unknown>)["name"])) : undefined);
   const view = await page();
   const since = app.socket().sent.length;
-  await acting(() => { openConversationDialog("model", true); });
+  await acting(() => { openConversationDialog("model"); });
   await settle();
-  expect([document.body.querySelector("dialog h2")?.textContent, takeConversationDialog(["model"])]).toEqual(["Model for new thread", undefined]);
+  expect(document.body.querySelector("dialog h2")?.textContent).toBe("Model for new thread");
   await click(option("anthropic:haiku"));
   await settle();
   await click(button(document.body, "Choose"));
@@ -324,14 +324,14 @@ test("the new thread page's project button lists the live projects by name, mark
     await view.rerender({});
   };
   const drafts = async () => Promise.all([undefined, "garden", "boat"].map(async (project) => await view.draft(newThreadDraft("ada", project))));
-  expect([chip()?.textContent, chip()?.classList.contains("on"), (await menu()).map((item) => [item.querySelector(".menu-label")?.textContent, item.getAttribute("aria-current")])]).toEqual(["Choose a project", false, [["No project", "true"], ["boat", null], ["Garden", null]]]);
+  expect([chip()?.textContent, chip()?.classList.contains("on"), (await menu()).map((item) => [item.querySelector(".menu-label")?.textContent, item.getAttribute("aria-current")])]).toEqual(["Choose a project", false, [["No project", "true"], ["boat", null], ["Garden", null], ["New project…", null]]]);
   await type(view.box(), "Water the roses");
   await until(async () => (await drafts())[0] === "Water the roses", "the draft being kept");
   const entries = history.length;
   await choose("Garden");
   await until(() => view.box()?.value === "Water the roses", "the words following");
   expect([location.hash, history.length, chip()?.textContent, view.empty()[0], await drafts()]).toEqual(["#new/garden", entries, "Garden", "New thread with ada", ["", "Water the roses", ""]]);
-  expect((await menu()).map((item) => item.getAttribute("aria-current"))).toEqual([null, null, "true"]);
+  expect((await menu()).map((item) => item.getAttribute("aria-current"))).toEqual([null, null, "true", null]);
   await choose("Garden");
   expect([location.hash, await drafts()], "the one it is in changes nothing").toEqual(["#new/garden", ["", "Water the roses", ""]]);
   await choose("boat");
@@ -379,15 +379,20 @@ test("words that can't be saved with the project they are brought to stay where 
   await none.save({ text: "", images: [] });
 });
 
-test("there is no project button while there is no project to choose, and nothing can be chosen while the first message is going", async () => {
+test("with no project to choose the project button still makes one, and nothing can be chosen while the first message is going", async () => {
   app.answer((request) => request["name"] === "create_thread" ? HOLD : undefined);
   const view = await page(undefined, { projects: [{ ...GARDEN, archived: "2026-11-02T00:00:00Z" }] });
-  expect(view.host.querySelector(".project-choice") === null).toBe(true);
+  const items = () => [...document.body.querySelectorAll<HTMLButtonElement>("[role=menu][aria-label='Project'] [role=menuitem]")];
+  await click(view.host.querySelector(".project-choice"));
+  expect(items().map((item) => [item.textContent, item.disabled])).toEqual([["No project", false], ["New project…", false]]);
+  await click(items()[1]);
+  expect(document.body.querySelector("dialog h2")?.textContent).toBe("New project");
+  await click(button(document.body, "Cancel"));
   await view.rerender({ projects: PROJECTS });
   await type(view.box(), FIRST);
   await click(view.send());
   await click(view.host.querySelector(".project-choice"));
-  expect([...document.body.querySelectorAll<HTMLButtonElement>("[role=menu][aria-label='Project'] [role=menuitem]")].map((item) => item.disabled)).toEqual([true, true, true]);
+  expect(items().map((item) => item.disabled)).toEqual([true, true, true, true]);
   await view.unmount();
 });
 

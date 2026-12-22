@@ -275,17 +275,17 @@ describe("a conversation's requests in flight", () => {
 
   test("a regeneration that does not complete says why", async () => {
     const outcomes: [RequestFinished["outcome"], string | undefined, string][] = [
-      ["failed", "the provider is down", "the provider is down"],
-      ["cancelled", undefined, "Regeneration stopped"],
-      ["superseded", undefined, "Regeneration superseded"],
-      ["failed", undefined, "Regeneration failed"],
+      ["cancelled", undefined, "Error: Regeneration stopped"],
+      ["superseded", undefined, "Error: Regeneration did not complete"],
+      ["failed", undefined, "Error: Regeneration did not complete"],
+      ["failed", "the provider is down", ""],
     ];
     for (const [outcome, error, said] of outcomes) {
       const link = connection();
       const { requests } = link;
       const regenerating = requests.regenerate().then(() => "", (problem: unknown) => String(problem));
       await link.finish("r_1", outcome, error);
-      expect(await regenerating).toBe(`Error: ${said}`);
+      expect([await regenerating, requests.failure({ character: "ada", thread: "main" })], "one the model failed is kept for its thread instead").toEqual([said, said === "" ? error : undefined]);
     }
   });
 

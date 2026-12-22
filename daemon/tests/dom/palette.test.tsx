@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
+import type { ComponentProps } from "react";
 
 import type { ThreadView } from "../../src/protocol/operations.ts";
+import type { Palette as PaletteType } from "../../src/browser/app/Palette.tsx";
+import type { MenuItem } from "../../src/browser/ui/controls.tsx";
 import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
 import { HOLD, useApp } from "./app.ts";
 import { acting, click, mount, type } from "./dom.ts";
@@ -20,9 +23,9 @@ async function chrome(over: Partial<ChromeSnapshot> = {}): Promise<ChromeSnapsho
   return { ...chromeOf(undefined, app.state().workspace.getSnapshot()), status: "ready", character: "ada", thread: "story", threads: [HOME, ...LAMPS], characters: [{ name: "ada" }, { name: "bo" }], ...over };
 }
 
-async function palette(state: ChromeSnapshot, closed: () => void = () => {}, act: (action: string) => void = () => {}, fresh = false) {
+async function palette(state: ChromeSnapshot, closed: () => void = () => {}, act: (action: string) => void = () => {}, on: Partial<Pick<ComponentProps<typeof PaletteType>, "view" | "page" | "newReminder">> = {}) {
   const { Palette } = await import("../../src/browser/app/Palette.tsx");
-  const element = (next: ChromeSnapshot) => <Palette state={next} fresh={fresh} close={closed} act={act} newProject={() => {}} newCharacter={() => {}} openCharacters={() => {}} />;
+  const element = (next: ChromeSnapshot) => <Palette state={next} newReminder={() => {}} {...on} close={closed} act={act} newProject={() => {}} newCharacter={() => {}} openCharacters={() => {}} />;
   const view = await mount(element(state));
   const options = () => [...view.host.querySelectorAll<HTMLButtonElement>("[role=option]")];
   const label = (item: Element) => item.querySelector(".palette-label")?.textContent ?? "";
@@ -167,46 +170,63 @@ test("other characters' threads are listed under their names, the visit before f
   ]);
 });
 
-test("Another take from the palette opens its dialog in the chat, and isn't offered for a thread kept to read", async () => {
-  const { navigate } = await import("../../src/browser/app/route.ts");
-  const { CONVERSATION_DIALOG_EVENT, takeConversationDialog } = await import("../../src/browser/app/intents.ts");
-  app.restores.push(() => { navigate({ view: "chat" }); });
+test("Another take from the palette opens its dialog, and isn't offered for a thread kept to read", async () => {
+  const { CONVERSATION_DIALOG_EVENT } = await import("../../src/browser/app/intents.ts");
   const heard: unknown[] = [];
   const hear = (event: Event) => { heard.push((event as CustomEvent).detail); };
   addEventListener(CONVERSATION_DIALOG_EVENT, hear);
   app.restores.push(() => { removeEventListener(CONVERSATION_DIALOG_EVENT, hear); });
-  navigate({ view: "settings", page: "models" });
   const view = await palette(await chrome());
   const since = app.socket().sent.length;
   await view.choose("Another take");
   await frame();
-  expect([location.hash, heard, app.sent(since).filter((request) => request["type"] === "regen")]).toEqual(["", ["take"], []]);
-  expect(takeConversationDialog(["take"]), "with no chat on screen to open it, it waits for one").toBe("take");
+  expect([heard, app.sent(since).filter((request) => request["type"] === "regen")]).toEqual([["take"], []]);
   await view.unmount();
   const kept = await palette(await chrome({ threads: [{ ...HOME, archived: "2026-11-27T10:00:00Z" }, ...LAMPS] }));
   expect(kept.labels().filter((label) => label.includes("take"))).toEqual([]);
 });
 
+test("on a page that shows no thread the palette offers nothing for the one left behind, and what a project's page is about can be done from there", async () => {
+  const { navigate } = await import("../../src/browser/app/route.ts");
+  app.restores.push(() => { navigate({ view: "chat" }); });
+  const { noteVisit } = await import("../../src/browser/app/recent.ts");
+  noteVisit("ada", "story");
+  navigate({ view: "project", id: "garden" });
+  const did: string[] = [];
+  const item = (label: string, disabled = false): MenuItem => ({ label, icon: "edit", disabled, onSelect: () => { did.push(label); } });
+  const page = { name: "Garden", items: [item("New thread"), item("Edit project…"), item("Unpin", true), "separator" as const, item("Archive…")] };
+  const view = await palette(await chrome(), () => { did.push("closed"); }, undefined, { view: "project", page, newReminder: () => { did.push("reminder"); } });
+  expect(view.sections().slice(1, 3).map(([name, , count]) => [name, count]), "only a new thread, and the project's own menu without what can't be done").toEqual([["Thread", 1], ["Project", 2]]);
+  expect([view.labels()[0], view.row("Archive…"), view.labels().filter((label) => /Regenerate|Archive thread|Pin thread|Compact|Fork|Edit thread|Images|system/u.test(label))]).toEqual(["story", [{ detail: "Garden", keys: null }], []]);
+  await view.choose("Edit project…");
+  await view.choose("New reminder");
+  expect([did, location.hash]).toEqual([["closed", "Edit project…", "closed", "reminder"], "#project/garden"]);
+});
+
 test("on the new thread page the palette is about the new thread: only its model is offered, without leaving the page, and the thread opened before it is one to go back to", async () => {
   const { navigate } = await import("../../src/browser/app/route.ts");
   const { noteVisit } = await import("../../src/browser/app/recent.ts");
-  const { takeConversationDialog } = await import("../../src/browser/app/intents.ts");
-  app.restores.push(() => { navigate({ view: "chat" }); });
+  const { CONVERSATION_DIALOG_EVENT } = await import("../../src/browser/app/intents.ts");
+  let heard: unknown[] = [];
+  const hear = (event: Event) => { heard.push((event as CustomEvent).detail); };
+  addEventListener(CONVERSATION_DIALOG_EVENT, hear);
+  app.restores.push(() => { removeEventListener(CONVERSATION_DIALOG_EVENT, hear); navigate({ view: "chat" }); });
   noteVisit("ada", "lamp-b");
   noteVisit("ada", "story");
   const about = ["New thread", "Choose a model"];
   for (const archived of [{}, { archived: "2026-11-27T10:00:00Z" }]) {
     navigate({ view: "new", project: "garden" });
-    const view = await palette(await chrome({ threads: [{ ...HOME, ...archived }, ...LAMPS] }), undefined, undefined, true);
+    const view = await palette(await chrome({ threads: [{ ...HOME, ...archived }, ...LAMPS] }), undefined, undefined, { view: "new" });
     const threads = "archived" in archived ? ["lamp-a", "lamp-b", "lamp-c"] : ["story", "lamp-a", "lamp-b", "lamp-c"];
     expect(view.labels().slice(0, threads.length + about.length + 1)).toEqual([...threads, ...about, "Projects"]);
     const since = app.socket().sent.length;
+    heard = [];
     await view.choose("Choose a model");
-    expect([location.hash, takeConversationDialog(["model"])]).toEqual(["#new/garden", "model"]);
+    expect([location.hash, heard]).toEqual(["#new/garden", ["model"]]);
     expect(app.sent(since)).toEqual([]);
     await view.unmount();
   }
-  const view = await palette(await chrome(), undefined, undefined, true);
+  const view = await palette(await chrome(), undefined, undefined, { view: "new" });
   await view.search("story");
   expect(view.row("story"), "it is not the open thread").toEqual([{ detail: "ada", keys: null }]);
   await view.press("Enter");
@@ -504,10 +524,10 @@ test("a search works while the settings keys can't be had: none are asked for un
   expect(view.labels()).toEqual(["lamp-a", "lamp-b", "lamp-c"]);
 });
 
-test("the palette opens thread and conversation dialogs, and characters, in the chat from wherever the user is", async () => {
+test("the palette opens thread and conversation dialogs for the open thread, and a character's chat from wherever the user is", async () => {
   app.answer((request) => request["name"] === "switch_character" ? { character: "bo", changed: true } : undefined);
   const { navigate } = await import("../../src/browser/app/route.ts");
-  const { CONVERSATION_DIALOG_EVENT, THREAD_DIALOG_EVENT, takeConversationDialog } = await import("../../src/browser/app/intents.ts");
+  const { CONVERSATION_DIALOG_EVENT, THREAD_DIALOG_EVENT } = await import("../../src/browser/app/intents.ts");
   app.restores.push(() => { navigate({ view: "chat" }); });
   const heard: unknown[] = [];
   const listen = (name: string) => {
@@ -518,17 +538,9 @@ test("the palette opens thread and conversation dialogs, and characters, in the 
   listen(THREAD_DIALOG_EVENT);
   listen(CONVERSATION_DIALOG_EVENT);
   const view = await palette(await chrome());
-
-  navigate({ view: "settings", page: "models" });
   await view.choose("Fork thread");
-  expect([location.hash, heard]).toEqual(["", [[THREAD_DIALOG_EVENT, { kind: "fork", threads: ["story"] }]]]);
-
-  navigate({ view: "settings", page: "models" });
   await view.choose("Compact thread");
-  expect(location.hash).toBe("");
-  await frame();
-  expect(heard.at(-1)).toEqual([CONVERSATION_DIALOG_EVENT, "compact"]);
-  expect(takeConversationDialog(["compact"]), "with no chat on screen to open it, it waits for one").toBe("compact");
+  expect(heard).toEqual([[THREAD_DIALOG_EVENT, { kind: "fork", threads: ["story"] }], [CONVERSATION_DIALOG_EVENT, "compact"]]);
 
   navigate({ view: "settings", page: "models" });
   const since = app.socket().sent.length;
@@ -553,12 +565,9 @@ test("the search box says which command is picked for a screen reader, and none 
   expect([view.labels(), said()]).toEqual([[], null]);
 });
 
-test("regenerating from the palette on another page goes back to the thread to show it", async () => {
-  const { navigate } = await import("../../src/browser/app/route.ts");
-  app.restores.push(() => { navigate({ view: "chat" }); });
-  navigate({ view: "settings", page: "usage" });
+test("regenerating from the palette asks for another reply", async () => {
   const view = await palette(await chrome());
   const since = app.socket().sent.length;
   await view.choose("Regenerate response");
-  expect([location.hash, app.sent(since).filter((request) => request["type"] === "regen").length]).toEqual(["", 1]);
+  expect(app.sent(since).filter((request) => request["type"] === "regen").length).toBe(1);
 });

@@ -180,7 +180,7 @@ test("a mark that fails is said so, and the toggles come back", async () => {
   expect(button(view.host, "Save").disabled).toBe(false);
 });
 
-test("the newest reply offers another take, in the toolbar and the phone menu, and the newest message of the user's offers a reply instead", async () => {
+test("the newest reply offers another take, in the toolbar and the phone menu, and a message of the user's never does", async () => {
   daemon();
   const { CONVERSATION_DIALOG_EVENT } = await import("../../src/browser/app/intents.ts");
   const opened: string[] = [];
@@ -208,17 +208,10 @@ test("the newest reply offers another take, in the toolbar and the phone menu, a
 
   const ask = { ...reply(), msg_id: "m_ask", role: "user" as const };
   const asking = await row(ask, { last: true });
-  expect(toolbar(asking.host)).toEqual([["Copy", false], ["Edit", false], ["Generate reply", false], ["Delete", false]]);
-  const replied = app.socket().sent.length;
-  await click(button(asking.host, "Generate reply"));
-  expect(app.sent(replied).filter((request) => request["type"] === "regen").map((request) => [request["another_take"], request["reason"], request["tags"]])).toEqual([[undefined, undefined, undefined]]);
-  expect(toolbar((await row(ask, { last: true, busy: true })).host).find(([label]) => label === "Generate reply")).toEqual(["Generate reply", true]);
+  expect(toolbar(asking.host)).toEqual([["Copy", false], ["Edit", false], ["Delete", false]]);
   const askingPhone = await row(ask, { last: true, mobile: true });
   await click(button(askingPhone.host, "Message actions"));
-  expect([...askingPhone.host.querySelectorAll("[role=menuitem]")].map((item) => item.textContent)).toEqual(["Copy", "Edit", "Generate reply", "Delete"]);
-  const tapped = app.socket().sent.length;
-  await click([...askingPhone.host.querySelectorAll("[role=menuitem]")].find((item) => item.textContent === "Generate reply"));
-  expect(app.sent(tapped).filter((request) => request["type"] === "regen")).toHaveLength(1);
+  expect([...askingPhone.host.querySelectorAll("[role=menuitem]")].map((item) => item.textContent)).toEqual(["Copy", "Edit", "Delete"]);
   expect(opened).toEqual(["take", "take"]);
 });
 
@@ -340,7 +333,7 @@ test("the palette offers another take once and the thread menu not at all, and t
   expect(document.body.querySelector("dialog h2")?.textContent).toBe("Another take");
   await view.unmount();
 
-  const palette = await mount(<Palette state={chrome} close={() => {}} act={() => {}} newProject={() => {}} newCharacter={() => {}} openCharacters={() => {}} />);
+  const palette = await mount(<Palette state={chrome} close={() => {}} act={() => {}} newReminder={() => {}} newProject={() => {}} newCharacter={() => {}} openCharacters={() => {}} />);
   const offered = [...palette.host.querySelectorAll("[role=option]")].map((item) => item.querySelector(".palette-label")?.textContent ?? "");
   expect(offered.filter((label) => /take|regenerate|with a reason/i.test(label))).toEqual(["Regenerate response", "Another take"]);
 });
@@ -597,22 +590,17 @@ test("the chat opens the another take dialog when asked by its name, and not by 
   expect([view.host.querySelector("dialog") === null, app.sent(before).filter((request) => request["type"] === "regen").map((request) => request["another_take"])]).toEqual([true, [true]]);
 });
 
-test("the palette offers another take and a model for the open thread, and taking another one returns to the chat", async () => {
+test("the palette offers another take and a model for the open thread, and not on a page that shows no thread", async () => {
   daemon();
   const { Palette } = await import("../../src/browser/app/Palette.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
-  const { navigate } = await import("../../src/browser/app/route.ts");
   const chrome = chromeOf(undefined, app.state().workspace.getSnapshot());
-  const offered = async (state: typeof chrome) => {
-    const palette = await mount(<Palette state={state} close={() => {}} act={() => {}} newProject={() => {}} newCharacter={() => {}} openCharacters={() => {}} />);
+  const offered = async (state: typeof chrome, view: "chat" | "settings" = "chat") => {
+    const palette = await mount(<Palette state={state} view={view} close={() => {}} act={() => {}} newReminder={() => {}} newProject={() => {}} newCharacter={() => {}} openCharacters={() => {}} />);
     const labels = [...palette.host.querySelectorAll("[role=option]")].map((item) => item.textContent ?? "");
     await palette.unmount();
     return [labels.some((label) => label.startsWith("Another take")), labels.some((label) => label.startsWith("Choose a model"))];
   };
   expect(await offered(chrome)).toEqual([true, true]);
-  navigate({ view: "settings", page: "models" });
-  const palette = await mount(<Palette state={chrome} close={() => {}} act={() => {}} newProject={() => {}} newCharacter={() => {}} openCharacters={() => {}} />);
-  await click([...palette.host.querySelectorAll("[role=option]")].find((item) => (item.textContent ?? "").startsWith("Another take")));
-  const { takeConversationDialog } = await import("../../src/browser/app/intents.ts");
-  expect([location.hash, takeConversationDialog(["take"])], "with no chat on the page to open the dialog, it is kept for the one coming").toEqual(["", "take"]);
+  expect(await offered(chrome, "settings")).toEqual([false, false]);
 });

@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ChromeSnapshot } from "../workspace.ts";
-import { Dialog } from "../ui/controls.tsx";
+import { Dialog, type MenuItem } from "../ui/controls.tsx";
 import { Icon, type IconName } from "../ui/icons.tsx";
 import { pickStep } from "../ui/rows.ts";
 import { hideThread, pinThread, unarchiveThread } from "../chat/actions.ts";
@@ -9,7 +9,7 @@ import { UnreadBadge, Working } from "../sidebar/ThreadRow.tsx";
 import { previousVisit, recentThreads, switcherThreads, type SwitcherThread } from "./recent.ts";
 import { openConversationDialog, openThreadDialog, requestConfigSearch, type ThreadDialogKind } from "./intents.ts";
 import { paletteMatches } from "./palette_search.ts";
-import { navigate, openSettings, SETTINGS_PAGES, type SettingsPage } from "./route.ts";
+import { navigate, openSettings, SETTINGS_PAGES, type Route, type SettingsPage } from "./route.ts";
 import { ACTIONS, chordParts, chordText, currentBindings, shortcutRows, type GlobalAction, type ShortcutId } from "./shortcuts.ts";
 import { enterSends, errorText, perform, streamReplies, conversation as chat, workspace } from "./state.ts";
 import { toasts } from "../ui/toast.tsx";
@@ -65,7 +65,7 @@ function rowsOf(commands: readonly Command[]): { command: Command; index: number
   return commands.map((command, index) => ({ command, index }));
 }
 
-export function Palette({ state, fresh = false, close, act, newProject, newCharacter, openCharacters }: { state: ChromeSnapshot; fresh?: boolean; close: () => void; act: (action: GlobalAction) => void; newProject: () => void; newCharacter: () => void; openCharacters: () => void }) {
+export function Palette({ state, view = "chat", page: about, close, act, newReminder, newProject, newCharacter, openCharacters }: { state: ChromeSnapshot; view?: Route["view"]; page?: { name: string; items: readonly MenuItem[] } | undefined; close: () => void; act: (action: GlobalAction) => void; newReminder: () => void; newProject: () => void; newCharacter: () => void; openCharacters: () => void }) {
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const [keys, setKeys] = useState<readonly string[]>();
@@ -82,7 +82,8 @@ export function Palette({ state, fresh = false, close, act, newProject, newChara
     const run = (work: () => void) => () => { close(); work(); };
     const bindings = currentBindings();
     const keysFor = (id: ShortcutId) => bindings[id][0];
-    const current = fresh ? null : state.thread;
+    const inChat = view === "chat";
+    const current = inChat ? state.thread : null;
     const openThread = state.threads.find((thread) => thread.id === current);
     const readOnly = readOnlyThread(openThread);
     const threadCommand = ({ character, thread }: SwitcherThread, note?: string): Command => ({
@@ -93,10 +94,9 @@ export function Palette({ state, fresh = false, close, act, newProject, newChara
     const previous = previousVisit(state.character, current);
     const others = switcherThreads(threadsByCharacter(state), { character: state.character, thread: current }, previous);
     const here = openThread === undefined || readOnly || state.character === null ? [] : [threadCommand({ character: state.character, thread: openThread }, "current")];
-    const toChat = () => { if (!fresh) navigate({ view: "chat" }); };
     const shown = ({ shortcut, ...command }: Pick<Command, "label" | "icon" | "keywords"> & { shortcut?: ShortcutId }) => ({ ...command, keys: shortcut === undefined ? undefined : keysFor(shortcut) });
-    const threadDialog = (kind: ThreadDialogKind, thread: string): Command => ({ ...shown(THREAD_DIALOGS[kind]), id: `thread-dialog:${kind}`, group: "Thread", run: run(() => { navigate({ view: "chat" }); openThreadDialog(kind, thread); }) });
-    const dialog = (name: keyof typeof DIALOGS): Command => ({ ...shown(DIALOGS[name]), id: `dialog:${name}`, group: "Thread", run: run(() => { openConversationDialog(name, true); toChat(); }) });
+    const threadDialog = (kind: ThreadDialogKind, thread: string): Command => ({ ...shown(THREAD_DIALOGS[kind]), id: `thread-dialog:${kind}`, group: "Thread", run: run(() => openThreadDialog(kind, thread)) });
+    const dialog = (name: keyof typeof DIALOGS): Command => ({ ...shown(DIALOGS[name]), id: `dialog:${name}`, group: "Thread", run: run(() => openConversationDialog(name)) });
     const filing: Command[] = openThread === undefined ? [] : readOnly
       ? [{ id: "unarchive", label: "Unarchive thread", keywords: "restore", keys: keysFor("archive"), icon: "unarchive", group: "Thread", run: run(() => void unarchiveThread(openThread)) }]
       : [
@@ -107,22 +107,25 @@ export function Palette({ state, fresh = false, close, act, newProject, newChara
       ];
     const conversation: Command[] = state.character === null ? [] : [
       { id: "new-thread", label: "New thread", keywords: "start create chat", keys: keysFor("new-thread"), icon: "plus", group: "Thread", run: run(() => act("new-thread")) },
-      ...(readOnly || fresh ? [] : [
-        { id: "regenerate", label: "Regenerate response", keywords: "retry redo reroll", keys: keysFor("regenerate"), icon: "regenerate" as const, group: "Thread", run: run(() => { navigate({ view: "chat" }); void chat.regenerate({}, streamReplies()).catch((failure: unknown) => toasts.show(errorText(failure), "error")); }) },
+      ...(readOnly || !inChat ? [] : [
+        { id: "regenerate", label: "Regenerate response", keywords: "retry redo reroll", keys: keysFor("regenerate"), icon: "regenerate" as const, group: "Thread", run: run(() => { void chat.regenerate({}, streamReplies()).catch((failure: unknown) => toasts.show(errorText(failure), "error")); }) },
         dialog("take"),
       ]),
-      ...(readOnly ? [] : [dialog("model")]),
+      ...(!readOnly && (inChat || view === "new") ? [dialog("model")] : []),
       ...filing,
-      ...(fresh ? [] : [dialog("compact")]),
+      ...(inChat ? [dialog("compact")] : []),
       ...(current === null ? [] : [threadDialog("fork", current), threadDialog("edit", current)]),
-      ...(fresh ? [] : [dialog("gallery")]),
-      ...(readOnly || fresh ? [] : [dialog("system")]),
+      ...(inChat ? [dialog("gallery")] : []),
+      ...(readOnly || !inChat ? [] : [dialog("system")]),
     ];
+    const shownPage: Command[] = about === undefined ? [] : about.items.flatMap((item) => item === "separator" || item.disabled === true || item.label === "New thread" ? []
+      : [{ id: `page:${item.label}`, label: item.label, detail: about.name, keywords: "project", icon: item.icon ?? "folder", group: "Project", run: run(item.onSelect) }]);
     const pages: Command[] = state.character === null ? [] : [
       { id: "projects", label: "Projects", detail: `${state.character} · every project`, keywords: "open folders list all", icon: "folder", group: "Pages and projects", run: run(() => navigate({ view: "projects" })) },
       { id: "activity", label: "Activity", detail: `${state.character} · reminders and wakes`, keywords: "open quiet", icon: "activity", group: "Pages and projects", run: run(() => navigate({ view: "activity" })) },
       { id: "archived", label: "Archived", detail: `${state.character} · archived threads and projects`, keywords: "open", icon: "archive", group: "Pages and projects", run: run(() => navigate({ view: "archived" })) },
       { id: "hidden", label: "Hidden", detail: `${state.character} · threads kept out of the sidebar`, keywords: "open", icon: "hide", group: "Pages and projects", run: run(() => navigate({ view: "hidden" })) },
+      { id: "new-reminder", label: "New reminder", keywords: "schedule create wake trigger", icon: "reminder", group: "Pages and projects", run: run(newReminder) },
       { id: "new-project", label: "New project…", keywords: "start create", icon: "plus", group: "Pages and projects", run: run(newProject) },
       ...state.projects.filter((project) => project.archived === undefined).map((project) => ({ id: `project:${project.id}`, label: project.name, detail: project.folder === undefined ? "Project" : `Project in ${project.folder}`, keywords: "open", icon: "folder" as const, group: "Pages and projects", run: run(() => navigate({ view: "project", id: project.id })) })),
     ];
@@ -139,9 +142,9 @@ export function Palette({ state, fresh = false, close, act, newProject, newChara
     const unlisted = shortcutRows(bindings, enterSends()).filter((row) => !COMMANDED.has(row.id)).map((row): Command => ({
       id: `shortcut:${row.description}`, label: row.description, detail: `Shortcut · ${row.keys.length === 0 ? "unassigned" : row.keys.map((chord) => chordText(chord)).join(", ")}`, icon: "info", group: "Shortcuts", run: run(() => navigate({ view: "settings", page: "keyboard" })),
     }));
-    const commands = [...conversation, ...pages, ...moves, ...characters, ...settings];
+    const commands = [...conversation, ...shownPage, ...pages, ...moves, ...characters, ...settings];
     return { browsed: [...recentThreads(others, previous, RECENT).map(listed), ...commands], searched: [...commands, ...others.map(listed), ...here], shortcuts: unlisted };
-  }, [state.characters, state.threads, state.allThreads, state.character, state.thread, state.projects, state.running, fresh, close, act, newProject, newCharacter, openCharacters]);
+  }, [state.characters, state.threads, state.allThreads, state.character, state.thread, state.projects, state.running, view, about, close, act, newReminder, newProject, newCharacter, openCharacters]);
   const visible = searching ? [...matching(searched, query), ...matching(shortcuts, query), ...matching(settingsKeys, query)].slice(0, MOST) : browsed;
   const groups = searching ? [["Results", rowsOf(visible)] as const] : [...Map.groupBy(rowsOf(visible), ({ command }) => command.group)];
   const current = Math.min(active, Math.max(visible.length - 1, 0));

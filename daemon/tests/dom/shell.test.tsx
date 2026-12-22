@@ -228,6 +228,35 @@ test("the palette's commands for getting around do what their shortcuts do, once
   expect([location.hash, view.dialog()], "the model asked for there is the new thread's").toEqual(["#new", "Model for new thread"]);
 });
 
+test("a file dropped where nothing takes it doesn't leave Shore for the file, while other drags are left alone", async () => {
+  const view = await shell();
+  const drag = async (name: string, types: string[], target: Element = view.host) => {
+    const event = new Event(name, { bubbles: true, cancelable: true });
+    const transfer = { types, files: [], dropEffect: "" };
+    Object.defineProperty(event, "dataTransfer", { value: transfer });
+    await acting(() => { target.dispatchEvent(event); });
+    return [event.defaultPrevented, transfer.dropEffect];
+  };
+  const { navigate } = await import("../../src/browser/app/route.ts");
+  await acting(() => { navigate({ view: "settings", page: "appearance" }); });
+  expect([await drag("dragover", ["Files"]), await drag("drop", ["Files"]), await drag("dragover", ["text/plain"]), await drag("drop", ["text/plain"])]).toEqual([[true, "none"], [true, ""], [false, ""], [false, ""]]);
+  const input = view.host.appendChild(document.createElement("input"));
+  input.type = "file";
+  expect(await drag("drop", ["Files"], input), "a file box takes its own").toEqual([false, ""]);
+  input.remove();
+});
+
+test("Escape in Settings goes back to the page it was opened from", async () => {
+  const { navigate } = await import("../../src/browser/app/route.ts");
+  await shell();
+  await acting(() => { navigate({ view: "projects" }); });
+  await acting(() => { navigate({ view: "settings", page: "usage" }); });
+  await press("Escape");
+  expect(location.hash).toBe("#projects");
+  await press("Escape");
+  expect(location.hash).toBe("");
+});
+
 test("a new thread needs a character, and opens from the sidebar's drawer, which it closes", async () => {
   const nobody = await shell({ character: null, thread: null });
   await press("O", { ...MOD, shiftKey: true });

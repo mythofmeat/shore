@@ -467,7 +467,7 @@ describe("choosing a project's threads to archive", () => {
     const row = () => view.rows("Threads")[0];
     const rightClick = async () => { await acting(() => { row()?.querySelector(".pg-open")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5, clientY: 5 })); }); };
     const more = button(view.host, "Options for BEANS");
-    expect([more.getAttribute("aria-expanded"), row()?.classList.contains("menu-open"), same.length]).toEqual(["false", false, 5]);
+    expect([more.getAttribute("aria-expanded"), row()?.classList.contains("menu-open"), same.length]).toEqual(["false", false, 6]);
     await click(more);
     expect([items(), row()?.classList.contains("menu-open"), more.getAttribute("aria-expanded")]).toEqual([same, true, "true"]);
     await click(opened().at(-1));
@@ -625,23 +625,27 @@ describe("the activity page", () => {
     expect((await render("activity", {})).text(".pg-empty")).toEqual(["No reminders on a trigger."]);
   });
 
-  test("cancels a reminder and lists them again, or says why it couldn't", async () => {
+  test("asks before deleting a reminder, then lists them again, or says why it couldn't", async () => {
     let listed: ReminderView[] = [reminder(1), reminder(2)];
     let refuse = false;
     answer((request) => {
-      if (request["name"] === "cancel_reminder") { if (refuse) return new Error("gone"); listed = listed.filter((each) => each.id !== (request["args"] as { id: number }).id); return { character: "ada", reminders: listed }; }
+      if (request["name"] === "cancel_reminder") { if (refuse) throw new Error("gone"); listed = listed.filter((each) => each.id !== (request["args"] as { id: number }).id); return { character: "ada", reminders: listed }; }
       if (request["name"] === "list_reminders") return { character: "ada", reminders: listed };
       return undefined;
     });
     const view = await render("activity", { reminders: listed });
     const since = app.socket().sent.length;
-    await click(button(view.rows("Reminders")[0] ?? view.host, "Cancel"));
-    await until(() => view.toasts().length === 1, "the cancel");
-    expect([asked(since, "cancel_reminder"), asked(since, "list_reminders").length, view.toasts(), app.state().workspace.getSnapshot().reminders.map((each) => each.id)]).toEqual([[{ id: 1 }], 1, ["Reminder cancelled"], [2]]);
+    const dialog = () => document.querySelector("dialog") ?? document.body;
+    await click(button(view.rows("Reminders")[0] ?? view.host, "Delete"));
+    expect([dialog().querySelector("h2")?.textContent, dialog().querySelector(".form-text")?.textContent, asked(since, "cancel_reminder")]).toEqual(["Delete this reminder?", `“${listed[0]?.note ?? ""}”`, []]);
+    await click(button(dialog(), "Delete"));
+    await until(() => view.toasts().length === 1, "the delete");
+    expect([asked(since, "cancel_reminder"), asked(since, "list_reminders").length, view.toasts(), app.state().workspace.getSnapshot().reminders.map((each) => each.id)]).toEqual([[{ id: 1 }], 1, ["Reminder deleted"], [2]]);
     refuse = true;
-    await click(button(view.rows("Reminders")[1] ?? view.host, "Cancel"));
-    await until(() => view.toasts().length === 2, "the refusal");
-    expect(view.toasts()[1]).toEqual([expect.any(String), "error"]);
+    await click(button(view.rows("Reminders")[1] ?? view.host, "Delete"));
+    await click(button(dialog(), "Delete"));
+    await until(() => dialog().querySelector("[role=alert]") instanceof Element, "the refusal");
+    expect([dialog().querySelector("[role=alert]")?.textContent, view.toasts().length]).toEqual(["gone", 1]);
   });
 
   test("edits a reminder in a dialog that sends only what changed, null to make it come due once, and says who changed it", async () => {
@@ -757,7 +761,7 @@ describe("the activity page", () => {
       ["Quiet", undefined, "Garden · Archived", "“Woke for old”"],
     ]);
     expect(rows().map((row) => row.querySelector(".act-when")?.textContent)).toEqual([newest, recent, before].map((at) => { const when = dayAndTime(at, Date.now()); return `${when.day}${when.time}`; }));
-    expect(rows().map((row) => row.querySelector("button")?.getAttribute("aria-label"))).toEqual(["Open Woke for two", "Open One", "Open Woke for old"]);
+    expect(rows().map((row) => row.querySelector("button[aria-label]")?.getAttribute("aria-label"))).toEqual(["Open Woke for two", "Open One", "Open Woke for old"]);
     const since = app.socket().sent.length;
     await click(button(view.host, "Open One"));
     await until(() => asked(since, "switch_thread").length === 1, "the thread opening");
@@ -859,6 +863,66 @@ describe("the activity page", () => {
   });
 });
 
+describe("changing a reminder", () => {
+  const field = (name: string) => [...document.querySelectorAll<HTMLInputElement | HTMLSelectElement>("dialog .field")].find((each) => each.querySelector("span")?.textContent.startsWith(name))?.querySelector<HTMLInputElement | HTMLSelectElement>("input, select");
+  const pick = async (name: string, value: string) => {
+    const select = field(name) as HTMLSelectElement;
+    await acting(() => { select.value = value; select.dispatchEvent(new Event("change", { bubbles: true })); });
+  };
+  const submit = async () => { await click(document.querySelector("dialog button[type=submit]")); await settle(10); };
+
+  test("moves it to another project or out of one, and names the archived one it is in", async () => {
+    const projects = [project("garden", "Garden"), project("boat", "Boat"), project("shed", "Shed", { archived: AT })];
+    const reminders = [reminder(1, { project: "garden" }), reminder(2, { project: "shed" })];
+    answer((request) => request["name"] === "edit_reminder" || request["name"] === "list_reminders" ? { character: "ada", reminders } : undefined);
+    const view = await render("activity", { projects, reminders });
+    const since = app.socket().sent.length;
+    for (const [row, to] of [[0, "boat"], [0, ""], [1, "garden"]] as const) {
+      await click(button(view.rows("Reminders")[row] ?? view.host, "Edit"));
+      if (row === 1) expect([...document.querySelectorAll("dialog option")].map((option) => option.textContent)).toEqual(["No project", "Shed", "Boat", "Garden"]);
+      await pick("Project", to);
+      await submit();
+    }
+    expect(asked(since, "edit_reminder")).toEqual([{ id: 1, project: "boat" }, { id: 1, project: null }, { id: 2, project: "garden" }]);
+  });
+
+  test("says when it is next checked rather than when it comes due once it runs on a trigger", async () => {
+    const view = await render("activity", { reminders: [reminder(1, { every: "10m" })] });
+    await click(button(view.host, "Edit"));
+    expect([field("When") !== undefined, field("Next check") === undefined]).toEqual([true, true]);
+    await type(field("Check"), "./mail");
+    expect([field("When") === undefined, field("Next check") !== undefined]).toEqual([true, true]);
+  });
+
+  test("a new one is shown in the list it went to, in the project it was made in when only that one is shown", async () => {
+    answer((request) => request["name"] === "add_reminder" || request["name"] === "list_reminders" ? { character: "ada", reminders: [] } : undefined);
+    for (const [from, project_, every, to] of [["#activity", "", "", "#activity"], ["#activity/quiet", "garden", "10m", "#activity/triggers"], ["#activity/triggers/garden", "boat", "", "#activity/scheduled/boat"]] as const) {
+      await visit(from);
+      const view = await render("activity", { projects: [project("garden", "Garden"), project("boat", "Boat")], reminders: [] });
+      await click(button(view.host, "New reminder"));
+      await type(document.querySelector("dialog textarea"), "Look");
+      await pick("Project", project_);
+      await type(field("Repeats every"), every);
+      await type(field("Check"), every === "" ? "" : "./mail");
+      await submit();
+      expect(location.hash, from).toBe(to);
+      await view.unmount();
+    }
+  });
+
+  test("a project's page makes one in that project, unless it is archived", async () => {
+    answer((request) => request["name"] === "add_reminder" || request["name"] === "list_reminders" ? { character: "ada", reminders: [] } : undefined);
+    const view = await render("project", { projects: [project("garden", "Garden")] });
+    await click(button(view.host, "New reminder"));
+    await type(document.querySelector("dialog textarea"), "Look");
+    const since = app.socket().sent.length;
+    await submit();
+    expect(asked(since, "add_reminder")).toEqual([{ when: expect.any(String) as string, note: "Look", project: "garden" }]);
+    await view.rerender({ projects: [project("garden", "Garden", { archived: AT })] });
+    expect([...view.host.querySelectorAll("button")].some((each) => each.textContent === "New reminder")).toBe(false);
+  });
+});
+
 describe("the hidden page", () => {
   const HIDDEN = { hidden: AT };
   test("lists the hidden threads, latest message first, with their project, age and what is new in them, opens one, and puts one back in the sidebar", async () => {
@@ -952,9 +1016,9 @@ describe("the archived page", () => {
 });
 
 describe("while Shore is away", () => {
-  test("no reminder can be cancelled and nothing archived can be unarchived", async () => {
+  test("no reminder can be deleted and nothing archived can be unarchived", async () => {
     const activity = await render("activity", { status: "connecting", reminders: [reminder(1)] });
-    expect(button(activity.host, "Cancel").disabled).toBe(true);
+    expect(button(activity.host, "Delete").disabled).toBe(true);
     const archived = await render("archived", { status: "connecting", projects: [project("garden", "Garden", { archived: AT })], threads: [thread("b", { archived: AT })] });
     expect([...archived.host.querySelectorAll<HTMLButtonElement>("button")].filter((each) => each.textContent === "Unarchive").map((each) => each.disabled)).toEqual([true, true]);
   });
@@ -989,7 +1053,8 @@ describe("every page's icons", () => {
 describe("every page", () => {
   test("opens the sidebar from its top bar when it's closed, asks for a character first, and shows the trail back", async () => {
     const view = await render("activity", { character: null });
-    expect([view.text(".topbar-name"), view.text(".pg-none"), view.host.querySelector(".avatar") === null]).toEqual([["Shore"], ["Select a character in the sidebar first."], true]);
+    expect([view.text(".topbar-name"), view.text(".pg-none"), view.host.querySelector(".avatar") === null]).toEqual([["Shore"], ["Choose a character"], false]);
+    expect(view.host.querySelectorAll(".character-choices button").length).toBe((await chrome()).characters.length);
     expect(view.host.querySelector("[aria-label='Expand sidebar']") === null).toBe(true);
     await view.rerender({}, false);
     await click(button(view.host, "Expand sidebar"));

@@ -419,7 +419,7 @@ export class Workspace {
         this.#stream(message);
         if (message.type !== "stream_chunk") this.#activity(message.type, message);
         return;
-      case "error": this.report(message.message); this.#activity(message.type, message); return;
+      case "error": if (!this.connection.awaits(message.rid)) this.report(message.message); this.#activity(message.type, message); return;
       case "request_finished":
         if (message.outcome !== "completed" || this.actions.pendingOperation(message.rid) === "run_tool") this.#patch({ streams: this.#state.streams.filter((stream) => stream.rid !== message.rid) });
         if (this.#state.uncertain.some((item) => item.rid === message.rid)) {

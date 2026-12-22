@@ -115,7 +115,7 @@ const ENDINGS: Readonly<Record<string, string>> = { end_turn: "Finished", stop: 
 
 function Calls({ calls, errors }: { calls: CallLogResult | undefined; errors: ErrorLogResult | undefined }) {
   const listing = calls !== undefined && "entries" in calls ? calls : undefined;
-  return <SettingsSection title="Recent model calls" description="Most recent model calls across replies and wakes. View full payloads in Traces & call log.">
+  return <SettingsSection title="Recent model calls" description="Most recent model calls across replies and wakes.">
     {listing?.enabled === false ? <p className="settings-empty">Call logging is disabled.</p> : null}
     {listing?.entries.length === 0 ? <p className="settings-empty">No calls yet.</p> : null}
     {listing === undefined || listing.entries.length === 0 ? null : <div className="table-wrap"><table className="data-table">
@@ -154,7 +154,7 @@ export function DiagnosticsPage({ state }: { state: ChromeSnapshot }) {
   const status = useOperation(state, "status", {}, [state.thread], chosen);
   const calls = useOperation(state, "call_log", { count: 10 }, [], chosen);
   const errors = useOperation(state, "error_log", { count: 5 }, [], chosen);
-  if (state.character === null) return <><NeedsCharacter /><RequestHistory state={state} /></>;
+  if (state.character === null) return <><NeedsCharacter state={state} /><RequestHistory state={state} /></>;
   const refresh = () => { status.refresh(); calls.refresh(); errors.refresh(); };
   return <>
     <div className="settings-section-head"><div><p className="settings-description">Current status and recent model calls for {state.character}.</p>

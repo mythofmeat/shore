@@ -345,7 +345,7 @@ describe("archiving a project", () => {
   test("says that its reminders keep going off", async () => {
     const said = async (count: number) => { const opened = await ask({ reminders: Array.from({ length: count }, (_, at) => reminder(at, { project: "boat" })).concat(reminder(9)) }); await opened.unmount(); return opened.said.slice(2); };
     expect([await said(0), await said(1), await said(2)]).toEqual([
-      [], ["Its reminder still goes off, in a thread outside the project. Cancel it on the project’s page first if you don’t want that."], ["Its 2 reminders still go off, in threads outside the project. Cancel them on the project’s page first if you don’t want that."],
+      [], ["Its reminder still goes off, in a thread outside the project. Delete it on the project’s page first if you don’t want that."], ["Its 2 reminders still go off, in threads outside the project. Delete them on the project’s page first if you don’t want that."],
     ]);
   });
 

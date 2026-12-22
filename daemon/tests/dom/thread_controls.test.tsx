@@ -104,7 +104,7 @@ test("a fork's id is made from its name, which becomes its label, copies the tur
     let closed = 0;
     const view = await mount(<ThreadDialogs state={state} request={{ kind: "fork", threads: ["story"] }} close={() => { closed += 1; }} />);
     const submit = () => document.body.querySelector<HTMLButtonElement>("dialog button[type=submit]");
-    expect([document.body.querySelector("dialog h2")?.textContent, submit()?.textContent, submit()?.disabled]).toEqual(["Fork “story”", "Fork", true]);
+    expect([document.body.querySelector("dialog h2")?.textContent, submit()?.textContent, submit()?.disabled]).toEqual(["Fork “story”", "Fork", false]);
     const since = app.socket().sent.length;
     await type(field(document.body, "Name"), name);
     await type(field(document.body, "Keep only the last N turns"), "0");
@@ -127,9 +127,35 @@ test("a fork's id is made from its name, which becomes its label, copies the tur
   expect(await fork("side", ""), "a name already an id needs no label, and one taken gets a number").toEqual({ ready: false, closed: 1, shown: ["Forked 4 turns into “side”"], sent: [
     ["fork_thread", { name: "side-2", from: "story" }], ["thread_label", { name: "side-2", label: "side" }], ["switch_thread", { name: "side-2", resync: true }],
   ] });
+  expect(await fork(" ", "3"), "a fork left without a name is named for its thread").toEqual({ ready: false, closed: 1, shown: ["Forked 3 turns into “story (fork)”"], sent: [
+    ["fork_thread", { name: "story-fork", from: "story", turns: 3 }], ["thread_label", { name: "story-fork", label: "story (fork)" }], ["switch_thread", { name: "story-fork", resync: true }],
+  ] });
   expect(await fork("road", ""), "a name that is its own id needs no label").toEqual({ ready: false, closed: 1, shown: ["Forked 4 turns into “road”"], sent: [
     ["fork_thread", { name: "road", from: "story" }], ["switch_thread", { name: "road", resync: true }],
   ] });
+});
+
+test("moving a thread can make the project it goes to", async () => {
+  const { ThreadDialogs } = await import("../../src/browser/chat/thread_dialogs.tsx");
+  const { chromeOf } = await import("../../src/browser/chrome.ts");
+  const boat = { id: "boat", name: "Boat", files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user" as const, history: [] };
+  app.answer((request) => request["name"] === "create_project" ? { character: "ada", projects: [boat] } : request["name"] === "thread_project" ? LISTING : undefined);
+  const state = (projects: (typeof boat)[]) => ({ ...chromeOf(undefined, app.state().workspace.getSnapshot()), status: "ready" as const, threads: [HOME, SIDE], projects });
+  const element = (projects: (typeof boat)[]) => <ThreadDialogs state={state(projects)} request={{ kind: "move", threads: ["side"] }} close={() => {}} />;
+  const view = await mount(element([]));
+  const titles = () => [...document.body.querySelectorAll("dialog h2")].map((title) => title.textContent);
+  await click(button(document.body, "New project…"));
+  expect(titles()).toEqual(["Move “side”", "New project"]);
+  const making = [...document.body.querySelectorAll("dialog")].at(-1);
+  await type(field(making ?? document.body, "Name"), "Boat");
+  await click(making?.querySelector("button[type=submit]"));
+  await settle();
+  await view.update(element([boat]));
+  expect([titles(), document.body.querySelector<HTMLSelectElement>("dialog select")?.selectedOptions[0]?.textContent, location.hash]).toEqual([["Move “side”"], "Boat", ""]);
+  const since = app.socket().sent.length;
+  await click(document.body.querySelector("dialog button[type=submit]"));
+  await settle();
+  expect(app.sent(since).filter((request) => request["name"] === "thread_project").map((request) => request["args"])).toEqual([{ name: "side", project: "boat" }]);
 });
 
 test("editing a thread opens on what the thread has, save nothing that wasn't changed, and choose its model in a picker for that thread alone", async () => {
