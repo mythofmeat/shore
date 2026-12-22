@@ -25,6 +25,7 @@ import { activityHeadline, blockViews, bodyItems, chatLogMessageId, formatToolIn
 import { showWorkspaceNote, swipe as swipeTo } from "./actions.ts";
 import { askPurge } from "./purge.tsx";
 import { everyWords } from "../pages/ActivityPage.tsx";
+import { onTrigger } from "../pages/wakes.ts";
 import { threadLabel } from "../sidebar/order.ts";
 
 const OPENER = /^\[(?:wake|heartbeat)(?: in "([^"\n]+)")?\]/;
@@ -301,11 +302,12 @@ const setDay = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "long
 
 function WakeCard({ wake, character, text }: { wake: ThreadWakeView; character: string; text: string }) {
   const from = useWorkspaceValue((live) => wake.from === undefined ? undefined : live.threads.find((thread) => thread.id === wake.from));
-  const every = everyWords(wake.every);
+  const trigger = useWorkspaceValue((live) => live.reminders.some((reminder) => reminder.id === wake.reminder && onTrigger(reminder)));
+  const every = trigger ? "on trigger" : everyWords(wake.every);
   const set = wake.set;
   return <details className="wake-card">
     <summary>
-      <Icon name="reminder" size={18} />
+      <Icon name={trigger ? "trigger" : "reminder"} size={18} />
       <span className="wake-card-text">
         <span className="wake-card-head"><b>{`${character}’s reminder`}</b>{` · ${wakeDay.format(Date.parse(wake.at))}`}{every === undefined ? "" : ` · ${every}`}{set === undefined ? null : <>{` · set ${setDay.format(Date.parse(set))}`}{wake.from === undefined ? null : <>{" in "}{from === undefined ? wake.from : <button type="button" className="link-button" onClick={(event) => { event.preventDefault(); openMessage({ thread: from.id, askedAt: set }); }}>{threadLabel(from)}</button>}</>}</>}</span>
         <span className="wake-card-note">“{wake.note}”</span>

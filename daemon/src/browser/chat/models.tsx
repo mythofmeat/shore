@@ -21,11 +21,9 @@ export function threadProject(projects: readonly ProjectView[], thread: Pick<Thr
   return thread?.project === undefined ? undefined : projects.find((each) => each.id === thread.project);
 }
 
-export function useModelListing(state: ChromeSnapshot, includeHidden = false, favoritesOnly = false, deps: readonly unknown[] = []): { listing: ModelListing | undefined; refresh: () => void; reload: () => Promise<ModelListing>; error: string } {
+export function useModelListing(state: ChromeSnapshot, includeHidden = false, favoritesOnly = false, deps: readonly unknown[] = []): { listing: ModelListing | undefined; reload: () => Promise<ModelListing>; error: string } {
   const [listing, setListing] = useState<ModelListing>();
   const [error, setError] = useState("");
-  const [version, setVersion] = useState(0);
-  const refresh = useCallback(() => setVersion((value) => value + 1), []);
   const request = useCallback(async () => await workspace.actions.run("list_models", { include_hidden: includeHidden, ...(favoritesOnly ? { favorites_only: true } : {}) }), [includeHidden, favoritesOnly]);
   useEffect(() => {
     if (state.status !== "ready" || state.character === null) return;
@@ -34,9 +32,9 @@ export function useModelListing(state: ChromeSnapshot, includeHidden = false, fa
       .then((result) => { if (alive) { setListing(result); setError(""); } })
       .catch((failure: unknown) => { if (alive) setError(errorText(failure)); });
     return () => { alive = false; };
-  }, [state.status, state.character, state.thread, request, version, ...deps]);
+  }, [state.status, state.character, state.thread, request, ...deps]);
   const reload = useCallback(async () => { const result = await request(); setListing(result); setError(""); return result; }, [request]);
-  return { listing, refresh, reload, error };
+  return { listing, reload, error };
 }
 
 interface PendingModel extends ModelChoice { character: string | null; thread: string | null; attempt: number }
@@ -156,7 +154,7 @@ export function ModelPicker({ state, close, target: initial, changed, scopes = t
 }) {
   const [hidden, setHidden] = useState(false);
   const [favorites, setFavorites] = useState(false);
-  const { listing, refresh, error } = useModelListing(state, hidden, favorites);
+  const { listing, error } = useModelListing(state, hidden, favorites);
   const [query, setQuery] = useState("");
   const thread = state.threads.find((item) => item.id === state.thread);
   const project = threadProject(state.projects, thread);
@@ -238,7 +236,7 @@ export function ModelPicker({ state, close, target: initial, changed, scopes = t
   const favorite = async (model: ModelSummary) => {
     const next = !starred(model);
     setStars(new Map(stars).set(model.qualified_name, next));
-    try { await workspace.actions.run("favorite_model", { name: model.qualified_name, favorite: next }); refresh(); }
+    try { await workspace.actions.run("favorite_model", { name: model.qualified_name, favorite: next }); }
     catch (failure) {
       setStars((known) => { const reverted = new Map(known); reverted.delete(model.qualified_name); return reverted; });
       toasts.show(errorText(failure), "error");

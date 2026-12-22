@@ -132,13 +132,9 @@
   box-shadow: 0 0 0 1.5px var(--accent), 0 0 12px var(--accent-glow);
 }
 
-[data-theme="fog"] .connection[data-tone="ok"] .connection-dot,
-[data-theme="fog"] .sidebar-item.thread.on::after {
-  box-shadow: 0 0 10px 2px var(--accent-glow);
-}
-
 [data-theme="fog"] .sidebar-item.thread.on::after {
   content: "";
+  box-shadow: 0 0 10px 2px var(--accent-glow);
   width: 6px;
   height: 6px;
   margin-left: auto;

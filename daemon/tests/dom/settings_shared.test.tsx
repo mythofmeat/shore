@@ -196,6 +196,25 @@ describe("a value tree", () => {
 });
 
 describe("pages and banners", () => {
+  test("the connection banner keeps out of the way while the page first connects, unless that takes more than a second", async () => {
+    const { ConnectionBanner } = await import("../../src/browser/app/banner.tsx");
+    const { chromeOf } = await import("../../src/browser/chrome.ts");
+    const snapshot = chromeOf(undefined, app.state().workspace.getSnapshot());
+    const view = await mount(<ConnectionBanner state={{ ...snapshot, status: "idle" }} />);
+    const says = () => view.host.querySelector(".banner")?.textContent ?? null;
+    await view.update(<ConnectionBanner state={{ ...snapshot, status: "connecting" }} />);
+    await acting(() => Bun.sleep(300));
+    expect(says()).toBeNull();
+    await view.update(<ConnectionBanner state={{ ...snapshot, status: "reconnecting" }} />);
+    expect(says(), "a lost connection is said at once").toBe("Reconnecting…Retry now");
+    await view.update(<ConnectionBanner state={{ ...snapshot, status: "connecting" }} />);
+    expect(says()).toBeNull();
+    await acting(() => Bun.sleep(1100));
+    expect(says()).toBe("Reconnecting…Retry now");
+    await view.update(<ConnectionBanner state={{ ...snapshot, status: "ready" }} />);
+    expect(says()).toBeNull();
+  });
+
   test("the connection banner offers a reload after an upgrade, and a retry otherwise", async () => {
     const { ConnectionBanner } = await import("../../src/browser/app/banner.tsx");
     const snapshot = app.state().workspace.getSnapshot();

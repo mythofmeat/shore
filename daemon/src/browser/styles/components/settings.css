@@ -134,6 +134,10 @@
   margin-top: 30px;
 }
 
+.settings-page > .sr-only + .settings-section {
+  margin-top: 0;
+}
+
 .settings-section-head {
   display: flex;
   align-items: center;

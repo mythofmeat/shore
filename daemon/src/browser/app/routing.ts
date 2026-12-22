@@ -11,7 +11,7 @@ export const SETTINGS_PAGES = [
   { id: "diagnostics", label: "Diagnostics", group: "Advanced" },
 ] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]["id"];
-export const ACTIVITY_LISTS = ["scheduled", "wakes", "quiet", "wrote"] as const;
+export const ACTIVITY_LISTS = ["scheduled", "triggers", "wakes", "quiet", "wrote"] as const;
 export type ActivityList = (typeof ACTIVITY_LISTS)[number];
 export type Route = { view: "chat" } | { view: "new"; project?: string } | { view: "activity"; list?: ActivityList | undefined; project?: string | undefined } | { view: "archived" } | { view: "hidden" } | { view: "projects"; folder?: string } | { view: "project"; id: string } | { view: "settings"; page: SettingsPage };
 

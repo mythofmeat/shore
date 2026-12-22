@@ -17,12 +17,20 @@ const NO_CHOICE: NewThreadChoice = {};
 class NewThreadChoices {
   readonly #choices = new Map<string, NewThreadChoice>();
   readonly #listeners = new Set<() => void>();
+  #starting = 0;
+  get starting(): boolean { return this.#starting > 0; }
+  async whileStarting(work: () => Promise<void>): Promise<void> {
+    this.#starting += 1;
+    this.#told();
+    try { await work(); } finally { this.#starting -= 1; this.#told(); }
+  }
+  #told(): void { for (const listener of this.#listeners) listener(); }
   subscribe = (listener: () => void): (() => void) => { this.#listeners.add(listener); return () => { this.#listeners.delete(listener); }; };
   of(character: string): NewThreadChoice { return this.#choices.get(character) ?? NO_CHOICE; }
   set(character: string, choice: NewThreadChoice): void {
     if (choice.model === undefined && choice.effort === undefined) this.#choices.delete(character);
     else this.#choices.set(character, choice);
-    for (const listener of this.#listeners) listener();
+    this.#told();
   }
 }
 

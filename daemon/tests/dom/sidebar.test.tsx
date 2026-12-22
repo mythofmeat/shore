@@ -7,7 +7,7 @@ const app = useApp();
 
 const settle = async () => { await acting(() => Bun.sleep(5)); };
 
-test("the sidebar heads the open character's threads with its name, and under them come settings and the connection", async () => {
+test("the sidebar heads the open character's threads with its name, and under them comes settings alone, whatever the connection", async () => {
   const { Sidebar } = await import("../../src/browser/sidebar/Sidebar.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
   const state = chromeOf(undefined, app.state().workspace.getSnapshot());
@@ -18,7 +18,7 @@ test("the sidebar heads the open character's threads with its name, and under th
   const sidebar = view.host.querySelector("aside.sidebar");
   expect(sidebar?.getAttribute("aria-label")).toBe("Characters and threads");
   expect([sidebar?.querySelector(".sidebar-character-name")?.textContent, sidebar?.querySelector(".sidebar-character > .sr-only")?.textContent, sidebar?.querySelector(".sidebar-character")?.getAttribute("aria-haspopup")]).toEqual(["ada", " (switch character)", "menu"]);
-  expect([...(sidebar?.querySelector(".sidebar-footer")?.children ?? [])].map((part) => part.textContent)).toEqual(["Settings", "Connected"]);
+  expect([...(sidebar?.querySelector(".sidebar-footer")?.children ?? [])].map((part) => part.textContent)).toEqual(["Settings"]);
 });
 
 test("Settings in the sidebar reopens the settings page last looked at, and on a phone it closes the drawer as well", async () => {
@@ -235,18 +235,4 @@ test("the search at the top of the sidebar opens the switcher, closing the phone
   steps.length = 0;
   expect(await open(true)).toEqual(["Search threads or commands", null]);
   expect(steps).toEqual(["close", "switcher"]);
-});
-
-test("the connection at the foot of the sidebar says whether it is connected, offline, waiting on an update or reconnecting", async () => {
-  const { Sidebar } = await import("../../src/browser/sidebar/Sidebar.tsx");
-  const { chromeOf } = await import("../../src/browser/chrome.ts");
-  const seen: unknown[] = [];
-  for (const status of ["ready", "error", "reload_required", "reconnecting"] as const) {
-    const view = await mount(<Sidebar newProject={() => {}} state={{ ...chromeOf(undefined, app.state().workspace.getSnapshot()), status }} mobile={false} close={() => {}} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => {}} openCharacters={() => {}} />);
-    await settle();
-    const connection = view.host.querySelector(".connection");
-    seen.push([connection?.textContent, connection?.getAttribute("data-tone"), connection?.getAttribute("title")]);
-    await view.unmount();
-  }
-  expect(seen).toEqual([["Connected", "ok", "Connected"], ["Offline", "bad", "Offline"], ["Update ready", "bad", "Update ready"], ["Reconnecting…", "wait", "Reconnecting…"]]);
 });

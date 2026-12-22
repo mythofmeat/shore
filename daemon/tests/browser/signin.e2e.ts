@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures.ts";
-import { PASSWORD, signIn, watchPage } from "./helpers.ts";
+import { PASSWORD, connected, signIn, watchPage } from "./helpers.ts";
 
 test("a wrong password is refused with a readable error, and the right one connects", async ({ page }) => {
   const errors: string[] = [];
@@ -41,7 +41,7 @@ test("a sign-in code from Settings › Devices signs in another browser once, an
   const phone = await (await browser.newContext()).newPage();
   const phoneCheck = await watchPage(phone);
   await phone.goto(link);
-  await expect(phone.getByText("Connected", { exact: true })).toBeVisible();
+  await connected(phone);
   expect(new URL(phone.url()).hash).toBe("");
   await phoneCheck();
   const late = await (await browser.newContext()).newPage();

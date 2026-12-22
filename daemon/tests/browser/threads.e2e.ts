@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { createCharacter, createProject, createThread, openProjects, send, signIn, threadIn, watchPage } from "./helpers.ts";
+import { connected, createCharacter, createProject, createThread, openProjects, send, signIn, threadIn, watchPage } from "./helpers.ts";
 
 interface Spacing { lineHeight: string; paddingTop: string; paddingBottom: string; borderTopWidth: string; borderBottomWidth: string }
 interface TextBox { rows: number; offsetHeight: number; ownerDocument: { defaultView: { getComputedStyle: (box: TextBox) => Spacing } | null } }
@@ -100,7 +100,7 @@ test("a thread a reminder started comes up in the sidebar unread, with its proje
   await dialog.getByRole("button", { name: "Schedule", exact: true }).click();
   await expect(dialog).toBeHidden();
   const row = page.getByRole("group", { name: "Recent" }).locator(".thread-row").first();
-  await expect(row.locator(".row-detail")).toHaveText("In Beans", { timeout: 25_000 });
+  await expect(row.locator(".row-project")).toHaveText("In Beans", { timeout: 25_000 });
   await expect(row.locator(".row-time")).toHaveText(/^(now|1m)$/);
   await expect(row.locator(".unread-dot")).toBeVisible();
   await row.locator(".sidebar-item").click();
@@ -133,13 +133,14 @@ test("the sidebar's threads fold away and stay folded, a thread in a project say
   const rows = list.locator(".thread-row .sidebar-name");
   await expect(headings).toHaveText(["Recent"]);
   await expect(rows).toHaveText(["tap", "road", "tide", "main"]);
-  await expect(list.locator(".row-detail"), "only the one in a project has a second line").toHaveText(["In stories / Saltmarsh"]);
+  await expect(list.locator(".row-project"), "only the one in a project says so").toHaveText(["In Saltmarsh"]);
+  await expect(threadIn(list, "tide")).toHaveAttribute("title", /\nIn stories \/ Saltmarsh\n/);
 
   const fold = (name: string) => list.getByRole("button", { name, exact: true });
   await fold("Recent").click();
   await expect(rows).toHaveCount(0);
   await page.reload();
-  await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+  await connected(page);
   await expect(fold("Recent"), "it stays folded").toHaveAttribute("aria-expanded", "false");
   await expect(rows).toHaveCount(0);
   await fold("Recent").click();
@@ -322,7 +323,7 @@ test("pinned threads lead and the rest follow by last message, or each sits unde
   const rows = list.locator(".thread-row .sidebar-name");
   await expect(headings).toHaveText(["Pinned", "Recent"]);
   await expect(rows).toHaveText(["kept", "loose", "stacked", "shelved", "main"]);
-  await expect(threadIn(list, "shelved").locator(".row-detail"), "a thread says its project").toHaveText("In Shelf");
+  await expect(threadIn(list, "shelved").locator(".row-project"), "a thread says its project").toHaveText("In Shelf");
   await expect(archived.locator(".sidebar-count")).toHaveText("1");
 
   await openProjects(page);

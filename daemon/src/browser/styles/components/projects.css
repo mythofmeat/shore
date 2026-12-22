@@ -595,7 +595,7 @@ button.pg-row:hover,
 
 .act-row {
   display: grid;
-  grid-template-columns: 92px minmax(0, 1fr) auto;
+  grid-template-columns: calc(12 * var(--text-md)) minmax(0, 1fr) auto;
   gap: 16px;
   align-items: start;
   padding: 14px 16px;
@@ -762,44 +762,6 @@ button.pg-row:hover,
   font-size: var(--text-md);
 }
 
-.project-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 240px;
-  height: 30px;
-  padding: 0 8px 0 10px;
-  border: 1px solid var(--line-2);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-2);
-  font-size: var(--text-sm);
-  white-space: nowrap;
-}
-
-.project-chip:is(:hover, [aria-expanded="true"]) {
-  border-color: var(--line-3);
-  color: var(--text);
-}
-
-.project-chip.on {
-  color: var(--text);
-}
-
-.project-chip > svg {
-  flex-shrink: 0;
-}
-
-.project-chip.on > svg:first-child {
-  color: var(--accent);
-}
-
-.project-chip-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 @container rows (max-width: 600px) {
   .act-row {
     grid-template-columns: minmax(0, 1fr) auto;
@@ -834,6 +796,3 @@ button.pg-row:hover,
   min-height: var(--touch);
 }
 
-.shell[data-layout="mobile"] .project-chip {
-  max-width: 44vw;
-}

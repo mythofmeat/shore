@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { CredentialStatus, ProviderPreset, ProviderStatus, SignInStarted } from "../../protocol/operations.ts";
 import type { OperationInput } from "../../operations/types.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
@@ -6,6 +6,7 @@ import { Dialog, Menu, Spinner, Switch } from "../ui/controls.tsx";
 import { toasts } from "../ui/toast.tsx";
 import { errorText, workspace } from "../app/state.ts";
 import { SettingsSection } from "./layout.tsx";
+import { canUse, isNext, OWN_SIGN_IN, selectionLine, STANDING, useProviderList } from "./logins.tsx";
 import { formatCost, formatNumber, formatTime, Loading, useAction, useOperation } from "./shared.tsx";
 
 function ProviderModels({ state, provider }: { state: ChromeSnapshot; provider: string }) {
@@ -304,26 +305,7 @@ function ConfirmDialog({ title, text, action, close, run }: { title: string; tex
   return <FormDialog title={title} close={close} action={action} danger submit={run}><p className="form-text">{text}</p></FormDialog>;
 }
 
-const STANDING: Record<CredentialStatus["standing"], { label: string; tone: string }> = {
-  works: { label: "Valid", tone: "ok" },
-  invalid: { label: "Rejected", tone: "warn" },
-  over_quota: { label: "Over quota", tone: "warn" },
-  signed_out: { label: "Signed out", tone: "warn" },
-  missing: { label: "Missing", tone: "warn" },
-  not_checked: { label: "Unchecked", tone: "off" },
-};
-
-const OWN_SIGN_IN = "agy";
-
 const ownLogins = (provider: ProviderStatus) => provider.sdk === OWN_SIGN_IN && provider.credentials.every((credential) => credential.kind === "login");
-const isNext = (credential: CredentialStatus) => credential.next === true;
-const isSettling = (credential: CredentialStatus) => credential.checking === true || isNext(credential);
-
-function canUse(provider: ProviderStatus, credential: CredentialStatus): boolean {
-  if (provider.selection !== "manual" || credential.standing === "signed_out") return false;
-  return credential.in_use ? provider.credentials.some(isNext) : !isNext(credential);
-}
-
 function credentialSource(credential: CredentialStatus, sdk: string): string {
   if (sdk === OWN_SIGN_IN) return [`${sdk} Google sign-in`, credential.hint === credential.name ? null : credential.hint].filter((part) => part !== null).join(" · ");
   if (credential.kind === "env") return `$${credential.env ?? ""}${credential.hint === null ? "" : ` ${credential.hint}`}`;
@@ -465,15 +447,6 @@ function modelsLine(provider: ProviderStatus): string {
   return `${String(provider.cache.visible)} discovered${provider.cache.hidden === 0 ? "" : `, ${String(provider.cache.hidden)} ignored`}, fetched ${formatTime(provider.cache.fetched_at)}`;
 }
 
-function selectionLine(provider: ProviderStatus): string {
-  if (provider.selection === "manual") {
-    const next = provider.credentials.find(isNext);
-    return next === undefined ? "Manual (stays on the chosen login)" : `Switches to ${next.name} when replies in progress have finished`;
-  }
-  if (provider.pinned !== null) return `Pinned to ${provider.pinned}`;
-  return "Automatic (first working key in order)";
-}
-
 function removalText(provider: ProviderStatus, credential: CredentialStatus): string {
   if (provider.sdk === OWN_SIGN_IN) return `Removes this login from ${provider.name} and deletes its saved sign-in. The Google account is not affected, and threads keep their conversations.`;
   if (credential.kind === "login") return `Removes this login from ${provider.name}. The saved session is deleted and its directory is moved aside.`;
@@ -543,18 +516,11 @@ function ProviderCard({ state, provider, sdks, refreshed }: { state: ChromeSnaps
   </div>;
 }
 
-const SOON_MS = 2000;
-
 export function ProvidersPage({ state }: { state: ChromeSnapshot }) {
-  const providers = useOperation(state, "list_providers", {}, []);
+  const providers = useProviderList(state);
   const presets = useOperation(state, "provider_presets", {}, [providers.data]);
   const [adding, setAdding] = useState(false);
   const { busy, run } = useAction();
-  useEffect(() => {
-    if (providers.data?.providers.some((provider) => provider.credentials.some(isSettling)) !== true) return undefined;
-    const soon = setTimeout(providers.refresh, SOON_MS);
-    return () => clearTimeout(soon);
-  }, [providers.data, providers.refresh]);
   const sdks = presets.data?.sdks ?? [];
   const all = providers.data?.providers ?? [];
   const groups: [string, string | undefined, ProviderStatus[]][] = [

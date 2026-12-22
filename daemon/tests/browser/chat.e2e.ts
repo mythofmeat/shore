@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Locator, Page, WebSocketRoute } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { createCharacter, createProject, createThread, send, signIn, threadIn, watchPage } from "./helpers.ts";
+import { connected, createCharacter, createProject, createThread, send, signIn, threadIn, watchPage } from "./helpers.ts";
 import { INTERRUPTED_REPLY_NOTE } from "../../src/engine/interrupted_note.ts";
 import { transparentPng, withTextChunk } from "../support/test_images.ts";
 
@@ -207,7 +207,7 @@ test("a picture of 15 MiB is sent, and the model and the page are both given a s
   const shown = page.locator("article.message.user img");
   await expect(page.locator("article.message.assistant").last()).toContainText("Asked to name the pictures sent: image/png under 1 KiB");
   await expect(shown).toHaveJSProperty("naturalWidth", 60);
-  await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+  await connected(page);
   await page.reload();
   await expect(shown).toHaveJSProperty("naturalWidth", 60);
   expect(largestFrame).toBeLessThan(1024 * 1024);
@@ -607,7 +607,7 @@ test("Alt and the arrows follow the sidebar as it is shown, pinned threads first
   await expect(headings).toHaveText(["Projects"]);
   await expect(rows()).toHaveText(["third", "main", "second", "first"]);
   await page.reload();
-  await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+  await connected(page);
   await expect(rows()).toHaveText(["third", "main", "second", "first"]);
   await expect(open).toHaveText("third");
   await expect(open).toBeEnabled();
@@ -665,7 +665,7 @@ test("a model and its effort are chosen together, for the thread or as the defau
   await expect(page.getByText("This thread now uses fast-fixture")).toBeVisible();
 
   await page.reload();
-  await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+  await connected(page);
   await expect(page.getByRole("button", { name: /^Chat model:/ })).toContainText("fast-fixture");
 
   await page.getByRole("button", { name: "Settings", exact: true }).click();
@@ -707,7 +707,7 @@ test("the usage display refreshes after a reply and otherwise leaves the daemon 
       seen = usageRequests;
       return unchanged;
     }, { intervals: [1000], message: "usage requests should stop on their own" }).toBe(true);
-    await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+    await connected(page);
     return usageRequests;
   };
   await page.addInitScript("localStorage.setItem('shore.view.v1.usage', 'always')");
@@ -778,36 +778,20 @@ test("a sent video plays in the browser's own player at a size its controls fit 
 
 interface Sized { scrollWidth: number; clientWidth: number }
 
-async function expectFooterInsideSidebar(page: Page, connection: string, place?: "beside Settings" | "below Settings"): Promise<void> {
+async function expectFooterInsideSidebar(page: Page): Promise<void> {
   const sidebar = page.getByRole("complementary", { name: "Characters and threads" });
   await sidebar.evaluate(async (side: { getAnimations: () => { finished: Promise<unknown> }[] }) => { await Promise.all(side.getAnimations().map((animation) => animation.finished)); });
-  const edges = async (part: Locator) => {
-    const box = await part.boundingBox();
-    if (box === null) throw new Error("a part of the sidebar's footer is not on the page");
-    return { left: box.x, right: box.x + box.width, top: box.y, bottom: box.y + box.height, middle: box.y + box.height / 2 };
-  };
-  const settingsButton = page.getByRole("button", { name: "Settings", exact: true });
-  const around = await edges(sidebar);
-  const footer = await edges(sidebar.locator(".sidebar-footer"));
-  const settings = await edges(settingsButton);
-  const link = await edges(page.getByText(connection, { exact: true }));
+  const settings = page.getByRole("button", { name: "Settings", exact: true });
+  const [around, button] = [await sidebar.boundingBox(), await settings.boundingBox()];
+  if (around === null || button === null) throw new Error("the sidebar or its Settings button is not on the page");
   expect(await sidebar.evaluate((side: Sized) => side.scrollWidth - side.clientWidth)).toBe(0);
-  for (const part of [settings, link]) {
-    expect(part.left).toBeGreaterThanOrEqual(around.left);
-    expect(part.right).toBeLessThanOrEqual(around.right);
-    expect(part.bottom).toBeLessThanOrEqual(around.bottom);
-  }
-  expect(await settingsButton.locator(".sidebar-name").evaluate((name: Sized) => name.scrollWidth - name.clientWidth), `"Settings" is cut short with "${connection}"`).toBe(0);
-  expect(Math.abs(link.right - footer.right), `"${connection}" keeps to the right edge`).toBeLessThanOrEqual(12);
-  const below = link.top >= settings.bottom;
-  if (place !== undefined) expect(below ? "below Settings" : "beside Settings", `where "${connection}" is`).toBe(place);
-  if (!below) {
-    expect(settings.right).toBeLessThanOrEqual(link.left);
-    expect(Math.abs(settings.middle - link.middle)).toBeLessThanOrEqual(1);
-  }
+  expect(button.x).toBeGreaterThanOrEqual(around.x);
+  expect(button.x + button.width).toBeLessThanOrEqual(around.x + around.width);
+  expect(button.y + button.height).toBeLessThanOrEqual(around.y + around.height);
+  expect(await settings.locator(".sidebar-name").evaluate((name: Sized) => name.scrollWidth - name.clientWidth), "Settings is cut short").toBe(0);
 }
 
-test("the sidebar's footer keeps Settings and the connection whole and inside the sidebar, with the largest text, while reconnecting and on the narrowest phone", async ({ page }) => {
+test("the sidebar's footer keeps Settings whole and inside the sidebar, with the largest text and on the narrowest phone, and only a banner says the connection is lost, on every page", async ({ page }) => {
   const finish = await watchPage(page);
   let cut = false;
   let live: WebSocketRoute | undefined;
@@ -818,25 +802,28 @@ test("the sidebar's footer keeps Settings and the connection whole and inside th
   });
   await signIn(page);
   await createCharacter(page, "plover");
-  await expectFooterInsideSidebar(page, "Connected", "beside Settings");
+  await expectFooterInsideSidebar(page);
 
   await page.evaluate("localStorage.setItem('shore.font-size', 'larger')");
   await page.reload();
-  await expect(page.getByText("Connected", { exact: true })).toBeVisible();
-  await expectFooterInsideSidebar(page, "Connected");
+  await connected(page);
+  await expectFooterInsideSidebar(page);
 
   await page.setViewportSize({ width: 280, height: 653 });
   await page.getByRole("button", { name: "Open sidebar", exact: true }).click();
-  await expectFooterInsideSidebar(page, "Connected");
+  await expectFooterInsideSidebar(page);
 
   cut = true;
   await live?.close();
-  await expect(page.getByText("Reconnecting…", { exact: true })).toBeVisible();
-  await expectFooterInsideSidebar(page, "Reconnecting…");
+  await expect(page.locator(".banner")).toContainText("Reconnecting…");
+  await expectFooterInsideSidebar(page);
 
   await page.setViewportSize({ width: 1440, height: 1000 });
   await expect(page.locator(".shell")).toHaveAttribute("data-layout", "desktop");
-  await expectFooterInsideSidebar(page, "Reconnecting…");
+  for (const place of ["settings/usage", "activity", "projects", ""]) {
+    await page.evaluate(`location.hash = "${place}"`);
+    await expect(page.locator(".banner").filter({ hasText: /Reconnecting…|Can’t reach Shore/ }), `on #${place}`).toBeVisible();
+  }
   await finish();
 });
 

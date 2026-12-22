@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { createCharacter, createProject, PASSWORD, send } from "./helpers.ts";
+import { PASSWORD, connected, createCharacter, createProject, send } from "./helpers.ts";
 import { SETTINGS_PAGES } from "../../src/browser/app/routing.ts";
 import { THEME_STORAGE_KEY } from "../../src/browser/theme.ts";
 
@@ -34,7 +34,7 @@ for (const theme of ["default", "fog"]) {
     await check("sign-in");
     await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+    await connected(page);
     await check("workspace with no character");
     await page.getByRole("complementary", { name: "Characters and threads" }).getByRole("button", { name: "New character", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "New character" })).toBeVisible();

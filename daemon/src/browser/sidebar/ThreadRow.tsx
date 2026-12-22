@@ -73,22 +73,23 @@ export interface ThreadRowLook {
   select: () => void;
 }
 
-export function ThreadRow({ thread, project, current, unread, drafted, doing, opening, ready, select, name = threadLabel(thread), filed = false, time, folder = false, pinned = thread.pinned !== undefined, more = [] }: ThreadRowLook & {
-  name?: string; filed?: boolean; time?: string; folder?: boolean; pinned?: boolean; more?: readonly MenuItem[];
+export function ThreadRow({ thread, project, current, unread, drafted, doing, opening, ready, select, openProject, time }: ThreadRowLook & {
+  openProject?: (() => void) | undefined; time?: string | undefined;
 }) {
   const menu = useRowMenu();
+  const name = threadLabel(thread);
   const open = () => { if (ready && !menu.swallowClick()) select(); };
-  const words = folder && project !== undefined ? <ProjectPath project={project} /> : <span className="sidebar-name">{name}</span>;
+  const more: MenuItem[] = openProject === undefined ? [] : [{ label: "Open project", icon: "folder", onSelect: openProject }];
   return <div className={`menu-row thread-row ${menu.at === null ? "" : "menu-open"}`} data-thread={thread.id} {...menu.handlers}>
     <div role="button" data-row tabIndex={ready ? 0 : -1} className={`sidebar-item thread ${current ? "on" : ""} ${unread > 0 ? "unread" : ""}`} aria-current={current ? "page" : undefined} aria-busy={opening} aria-disabled={!ready} onClick={open}
       title={rowTitle(thread, project)}
       onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } }}>
-      {folder ? <span className="sidebar-icon" aria-hidden="true"><Icon name="folder" size={14} /></span> : null}
-      {!filed || project === undefined ? words : <span className="row-words">{words}<span className="row-detail row-project"><Icon name="folder" size={12} /><span className="sr-only">In </span><ProjectPath project={project} className="row-project-name" /></span></span>}
+      <span className="sidebar-name">{name}</span>
       {drafted ? <span className="sidebar-draft" title="Unsent draft in this tab"><Icon name="edit" size={12} /><span className="sr-only">(unsent message)</span></span> : null}
       <Working says={opening ? "opening" : doing} />
       <Mark unread={unread} />
-      {pinned ? <Pinned end={time === undefined} /> : null}
+      {project === undefined || openProject === undefined ? null : <span className="row-project" title={`Open ${project.name}`} onClick={(event) => { event.stopPropagation(); if (!menu.swallowClick()) openProject(); }}><Icon name="folder" size={12} /><span className="sr-only">In </span><span className="row-project-name">{project.name}</span></span>}
+      {thread.pinned === undefined ? null : <Pinned end={time === undefined} />}
       {time === undefined ? null : <span className="row-time row-end">{time}</span>}
     </div>
     <IconButton icon="more" size={16} className="thread-more" label={`Options for ${name}`} aria-haspopup="menu" aria-expanded={menu.at !== null} onClick={menu.openFrom} />

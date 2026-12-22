@@ -301,6 +301,7 @@ describe("the words about projects", () => {
     const { shortDay } = await import("../../src/browser/pages/Page.tsx");
     const now = Date.now();
     const once = reminder(1);
+    expect(backgroundWords([reminder(1, { every: "10m", check: "./mail" }), reminder(2, { every: "15m", check: "./build" }), reminder(3, { every: "1d" })], now)).toBe("On trigger and daily");
     const each = (...rhythms: string[]) => rhythms.map((every, at) => reminder(at, { every }));
     const day = shortDay(once.at, now);
     expect([backgroundWords([], now), backgroundWords([once], now), backgroundWords(each("10m", "10m"), now), backgroundWords([...each("1d"), once], now), backgroundWords(each("1d", "1w", "2h"), now), backgroundWords([...each("1d", "1w", "2h"), once], now)]).toEqual([

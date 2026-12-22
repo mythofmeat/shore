@@ -46,7 +46,7 @@ function menuKeys(event: KeyboardEvent<HTMLElement>, list: HTMLElement | null, c
 }
 
 export function Menu({ label, items, trigger, triggerLabel, triggerClassName = "icon-button", align = "end", placement = "below", openEvent, defaultOpen = false, icon = "more", keys }: {
-  label: string; items: readonly MenuItem[]; trigger?: ReactNode; triggerLabel?: string; triggerClassName?: string; align?: "start" | "end"; placement?: "below" | "above"; openEvent?: string; defaultOpen?: boolean; icon?: IconName; keys?: string | undefined;
+  label: string; items: readonly MenuItem[]; trigger?: ReactNode; triggerLabel?: string; triggerClassName?: string; align?: "start" | "center" | "end"; placement?: "below" | "above"; openEvent?: string; defaultOpen?: boolean; icon?: IconName; keys?: string | undefined;
 }) {
   const name = triggerLabel ?? (trigger === undefined ? label : undefined);
   const [open, setOpen] = useState(defaultOpen);

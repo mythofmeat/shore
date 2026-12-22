@@ -1,5 +1,7 @@
 import type { ProjectView, RunningWork, ThreadView } from "../../protocol/operations.ts";
+import type { Route } from "../app/routing.ts";
 import { firstLine } from "../ui/words.ts";
+import type { ChromeSnapshot } from "../workspace.ts";
 
 export const NO_PROJECT = "";
 
@@ -127,6 +129,11 @@ function byName(a: string, b: string): number {
 
 export function liveProjects(projects: readonly ProjectView[]): ProjectView[] {
   return projects.filter((project) => project.archived === undefined).sort((a, b) => byName(a.name, b.name));
+}
+
+export function projectHere(route: Route, thread: string | null, { threads, projects }: Pick<ChromeSnapshot, "threads" | "projects">): string | undefined {
+  const id = route.view === "project" ? route.id : route.view === "new" || route.view === "activity" ? route.project : route.view === "chat" ? threads.find((each) => each.id === thread)?.project : undefined;
+  return projects.find((project) => project.id === id && project.archived === undefined)?.id;
 }
 
 export function folderNames(projects: readonly ProjectView[]): string[] {

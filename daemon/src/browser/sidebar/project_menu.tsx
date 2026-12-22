@@ -8,7 +8,7 @@ import type { MenuItem } from "../ui/controls.tsx";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { folderNames } from "./order.ts";
 
-export interface ProjectMenu { items: (project: ProjectView) => MenuItem[]; edit: (project: ProjectView) => MenuItem; dialog: ReactNode }
+export interface ProjectMenu { items: (project: ProjectView) => MenuItem[]; dialog: ReactNode }
 
 export function useProjectMenu(state: ChromeSnapshot, go: (route: Route) => void): ProjectMenu {
   const character = state.character ?? "";
@@ -17,15 +17,12 @@ export function useProjectMenu(state: ChromeSnapshot, go: (route: Route) => void
   const disabled = state.status !== "ready";
   const close = () => setAsked(null);
   const project = state.projects.find((each) => each.id === asked?.id);
-  const edit: ProjectMenu["edit"] = ({ id }) => ({ label: "Edit project…", icon: "edit", onSelect: () => setAsked({ kind: "edit", id }), disabled });
   return {
-    edit,
-    items: (item) => {
-      const { id, folder } = item;
+    items: ({ id, folder }) => {
       const on = pinned.includes(id);
       return [
         { label: "New thread", icon: "plus", onSelect: () => go({ view: "new", project: id }), disabled },
-        edit(item),
+        { label: "Edit project…", icon: "edit", onSelect: () => setAsked({ kind: "edit", id }), disabled },
         { label: on ? "Unpin" : "Pin to sidebar", icon: "pin", onSelect: () => pinnedProjects.set(character, id, !on) },
         { label: folder === undefined ? "Move to folder…" : "Move to another folder…", icon: "move", onSelect: () => setAsked({ kind: "move", id }), disabled },
         "separator",

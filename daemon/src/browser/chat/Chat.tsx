@@ -18,6 +18,7 @@ import { ConversationDialogs, type ConversationDialog } from "./dialogs.tsx";
 import { QuoteButton } from "./QuoteButton.tsx";
 import { Transcript } from "./Transcript.tsx";
 import { navigate } from "../app/route.ts";
+import { ProjectChoice } from "./new_thread_chips.tsx";
 
 export function unreadElsewhere(state: Pick<ChromeSnapshot, "threads" | "thread"> & Partial<Pick<ChromeSnapshot, "characters" | "character" | "allThreads">>): boolean {
   if (state.threads.some((thread) => thread.id !== state.thread && (thread.unread ?? 0) > 0)) return true;
@@ -112,8 +113,9 @@ function NewThread({ state, character, mobile, project }: { state: ChromeSnapsho
   return <>
     <div className="transcript-wrap"><div className="empty">
       <Avatar name={character} avatar={info?.avatar} size={56} />
-      <p className="empty-title">{inProject === undefined ? `New thread with ${character}` : `New thread in ${inProject.name}`}</p>
+      <p className="empty-title">{`New thread with ${character}`}</p>
       <p className="empty-text">{inProject === undefined ? "Send a message to start the thread and generate its title." : `Send a message to start the thread and generate its title. Project instructions and pinned files will be included for ${character}.`}</p>
+      <ProjectChoice state={state} character={character} project={project} />
     </div></div>
     <Composer key={`new:${character}:${project ?? ""}`} state={state} character={character} mobile={mobile} fresh project={project} />
   </>;

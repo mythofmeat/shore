@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { Sidebar } from "../sidebar/Sidebar.tsx";
-import { everyThread, folderNames, readOnlyThread, threadLabel, threadsInProject, threadsOnScreen, unreadEverywhere } from "../sidebar/order.ts";
+import { everyThread, folderNames, projectHere, readOnlyThread, threadLabel, threadsInProject, threadsOnScreen, unreadEverywhere } from "../sidebar/order.ts";
 import { pinThread, unarchiveThread } from "../chat/actions.ts";
 import { Chat } from "../chat/Chat.tsx";
 import { WRITE_EVENT } from "../chat/quote.ts";
@@ -100,8 +100,12 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
   }, [route, state.character, place, unread]);
   const toggle = () => { if (mobile) setDrawer(!drawer); else setExpanded(!expanded); };
   const frame = { state, sidebarOpen: open, toggleSidebar: toggle, mobile };
-  const newThread = () => { setDrawer(false); navigate({ view: "new" }); };
   const headedFor = state.opening?.thread ?? state.thread;
+  const newThread = () => {
+    setDrawer(false);
+    const project = projectHere(route, headedFor, state);
+    navigate(project === undefined ? { view: "new" } : { view: "new", project });
+  };
   const onScreen = () => threadsOnScreen(state.threads, state.projects, pinnedProjects.of(state.character ?? ""), { open: state.thread, shown: headedFor, focused }, groupsByProject());
   const inChat = route.view === "chat" || route.view === "new";
   const viewing = route.view === "project" ? route.id : route.view;

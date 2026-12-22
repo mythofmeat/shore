@@ -15,6 +15,7 @@ import { everyWords } from "./ActivityPage.tsx";
 import { Page, PageTitle, shortDay, type Frame } from "./Page.tsx";
 import { ProjectDialog } from "./ProjectPage.tsx";
 import { removeFolder, RenameFolderDialog } from "./project_dialogs.tsx";
+import { onTrigger } from "./wakes.ts";
 
 export interface ProjectLine { project: ProjectView; heard: ThreadView[]; quiet: ThreadView[]; reminders: ReminderView[]; last: string | undefined }
 
@@ -38,7 +39,7 @@ export function projectsSummary(lines: readonly ProjectLine[]): string {
 }
 
 export function backgroundWords(reminders: readonly ReminderView[], now: number): string | undefined {
-  const words = [...new Set(reminders.map((reminder) => everyWords(reminder.every) ?? `once on ${shortDay(reminder.at, now)}`))];
+  const words = [...new Set(reminders.map((reminder) => onTrigger(reminder) ? "on trigger" : everyWords(reminder.every) ?? `once on ${shortDay(reminder.at, now)}`))];
   if (words.length === 0) return undefined;
   return sentenceCase(listed(words.length <= 2 ? words : [...words.slice(0, 2), `${String(words.length - 2)} more`]));
 }

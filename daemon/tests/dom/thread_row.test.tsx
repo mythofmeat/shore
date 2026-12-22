@@ -39,23 +39,28 @@ test("a row names its thread, with its full label and when its last message was 
   expect([side.item()?.querySelector(".sidebar-icon.row-end")?.innerHTML, side.item()?.classList.contains("on"), side.item()?.getAttribute("aria-current"), side.item()?.getAttribute("title")]).toEqual([await icon("pin", 14), false, null, `A side road with a long name\nLast message ${when}`]);
 });
 
-test("a row can say under its name which project its thread is in, has nothing there for one in none, gives its age at its end, and can go by the name of its project", async () => {
+test("a row for a thread in a project names the project on the same line, before its age, and clicking that opens the project and not the thread, as does its menu", async () => {
+  const opened: string[] = [];
   const long = { ...SIDE, label: "The lamp", project: "stories" };
-  const lines = await row({ thread: long, project: { name: "Stories" }, filed: true, time: "2h" });
-  const under = lines.item()?.querySelector(".row-words > .sidebar-name + .row-detail");
-  expect([under?.textContent, under?.querySelector("svg")?.outerHTML, lines.item()?.querySelector(".row-time")?.textContent, lines.item()?.getAttribute("title")]).toEqual(["In Stories", await icon("folder", 12), "2h", "The lamp\nIn Stories\nNo messages yet"]);
-  await lines.unmount();
-  const inFolder = await row({ thread: long, project: { name: "Stories", folder: "rp" }, filed: true, time: "2h" });
-  expect([inFolder.item()?.querySelector(".row-detail")?.textContent, inFolder.item()?.querySelector(".project-folder")?.textContent, inFolder.item()?.getAttribute("title")?.split("\n")[1]], "and which folder that project is in").toEqual(["In rp / Stories", "rp", "In rp / Stories"]);
-  await inFolder.unmount();
-  const loose = await row({ filed: true, time: "2h" });
-  expect([loose.item()?.querySelector(".row-words") === null, loose.item()?.querySelector("svg") === null, loose.item()?.textContent], "a thread in no project is one line").toEqual([true, true, "side2h"]);
+  const filed = await row({ thread: long, project: { name: "Stories", folder: "rp" }, openProject: () => { opened.push("project"); }, time: "2h" });
+  const name = () => filed.item()?.querySelector<HTMLElement>(":scope > .row-project");
+  expect([name()?.textContent, name()?.querySelector("svg")?.outerHTML, name()?.getAttribute("title"), name()?.nextElementSibling?.textContent, filed.item()?.getAttribute("title")]).toEqual(["In Stories", await icon("folder", 12), "Open Stories", "2h", "The lamp\nIn rp / Stories\nNo messages yet"]);
+  await click(name());
+  expect([opened, filed.selected]).toEqual([["project"], []]);
+  await click(filed.host.querySelector(".thread-more"));
+  const items = [...document.body.querySelectorAll<HTMLElement>("[role=menu] [role=menuitem]")];
+  expect(items.map((item) => item.textContent)).toEqual(["Open project", "Edit thread…", "Pin", "Move to project…", "Hide from sidebar", "Archive…"]);
+  await click(items[0]);
+  expect([opened, filed.selected]).toEqual([["project", "project"], []]);
+  await filed.unmount();
+  const loose = await row({ time: "2h" });
+  expect([loose.item()?.querySelector("svg") === null, loose.item()?.textContent], "a thread in no project has only its name and age").toEqual([true, "side2h"]);
   await loose.unmount();
-  const one = await row({ thread: { ...long, pinned: "2026-11-27T10:00:00Z" }, project: { name: "Stories" }, time: "2h" });
-  expect([one.item()?.querySelector(".row-words") === null, one.item()?.querySelector(".row-time")?.textContent, one.item()?.querySelector(".sidebar-icon")?.classList.contains("row-end")], "the time takes the end, with the pin before it").toEqual([true, "2h", false]);
-  await one.unmount();
-  const named = await row({ thread: long, project: { name: "Stories", folder: "rp" }, name: "Stories", folder: true, time: "2h" });
-  expect([named.item()?.querySelector(".project-path")?.textContent, named.item()?.querySelector(".sidebar-icon")?.innerHTML, named.item()?.getAttribute("title")?.split("\n")[0], named.host.querySelector(".thread-more")?.getAttribute("aria-label")]).toEqual(["rp / Stories", await icon("folder", 14), "The lamp", "Options for Stories"]);
+  const under = await row({ thread: long, project: { name: "Stories" }, time: "2h" });
+  expect(under.item()?.querySelector(".row-project") === null, "under its project's own row the name isn't said again").toBe(true);
+  await under.unmount();
+  const pinned = await row({ thread: { ...SIDE, pinned: "2026-11-27T10:00:00Z" }, time: "2h" });
+  expect([pinned.item()?.querySelector(".row-time")?.textContent, pinned.item()?.querySelector(".sidebar-icon")?.classList.contains("row-end")], "the time takes the end, with the pin before it").toEqual(["2h", false]);
 });
 
 test("a row shows unread messages, an unsent message, and a reply or an opening under way", async () => {

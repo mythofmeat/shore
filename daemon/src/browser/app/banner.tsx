@@ -1,11 +1,20 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { workspace } from "./state.ts";
 
 const stoppedAt = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
+const SLOW_START_MS = 1000;
+
 export function ConnectionBanner({ state }: { state: ChromeSnapshot }) {
-  if (state.status === "ready") return null;
+  const starting = state.status === "idle" || state.status === "connecting";
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!starting) return undefined;
+    const late = setTimeout(() => setSlow(true), SLOW_START_MS);
+    return () => { clearTimeout(late); setSlow(false); };
+  }, [starting]);
+  if (state.status === "ready" || (starting && !slow)) return null;
   if (state.status === "reload_required") return <div className="banner" role="status">Shore was updated. <button type="button" className="button" onClick={() => location.reload()}>Reload</button></div>;
   return <div className="banner" role="status">{state.status === "error" ? state.detail || "Can’t reach Shore." : "Reconnecting…"}
     <button type="button" className="button" onClick={() => workspace.connection.reconnect()}>Retry now</button></div>;

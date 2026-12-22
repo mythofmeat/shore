@@ -9,7 +9,7 @@ import { Working } from "../sidebar/ThreadRow.tsx";
 import { useNow } from "../sidebar/row_time.ts";
 import { Icon } from "../ui/icons.tsx";
 import { dayAndTime, openThreadNamed, Page, PageTitle, shortDay, type Frame } from "./Page.tsx";
-import { wakesOf, type Wake } from "./wakes.ts";
+import { lastWoken, onTrigger, wakesOf, type Wake } from "./wakes.ts";
 
 export function everyWords(every: string | undefined): string | undefined {
   if (every === undefined) return undefined;
@@ -120,15 +120,19 @@ export function ReminderRow({ reminder, state, ready, now, inProject = false }: 
   const character = state.character ?? "The character";
   const when = dayAndTime(reminder.at, now);
   const every = everyWords(reminder.every);
+  const trigger = onTrigger(reminder);
+  const woken = reminder.every === undefined ? undefined : lastWoken(state.threads, reminder);
+  const wokenAt = woken?.wake === undefined ? undefined : dayAndTime(woken.wake.at, now);
   const from = reminder.created_in === undefined ? undefined : state.threads.find((thread) => thread.id === reminder.created_in);
   const wakeFailed = reminder.wake_failed;
   const tried = wakeFailed === undefined ? undefined : state.threads.find((thread) => thread.id === wakeFailed.thread);
   return <li className="act-row" data-reminder={reminder.id}>
-    <div className="act-when">{when.day}<span>{[when.time, every].filter((part) => part !== undefined).join(" · ")}</span></div>
+    <div className="act-when">{trigger ? "On trigger" : when.day}<span>{trigger ? `checked ${every ?? ""}` : [when.time, every].filter((part) => part !== undefined).join(" · ")}</span></div>
     <div className="act-main">
-      {inProject ? null : <div className="act-head"><Icon name="reminder" size={15} /><span className="act-where">{projectName(state.projects, reminder.project)}</span></div>}
+      {inProject ? null : <div className="act-head"><Icon name={trigger ? "trigger" : "reminder"} size={15} /><span className="act-where">{projectName(state.projects, reminder.project)}</span></div>}
       <p className="act-note">“{reminder.note}”</p>
       <div className="act-out">
+        {woken === undefined || wokenAt === undefined ? null : <span><Icon name="clock" size={13} />Last woke {character} <button type="button" className="link-button" onClick={() => openThreadNamed(woken.id)}>{wokenAt.day}, {wokenAt.time}</button></span>}
         <span><Icon name="chat" size={13} />Set {shortDay(reminder.created_at, now)}{reminder.created_in === undefined ? "" : " in "}{from === undefined ? reminder.created_in ?? "" : <button type="button" className="link-button" onClick={() => openThreadNamed(from.id)}>{threadLabel(from)}</button>}</span>
         {reminder.changed_at === undefined ? null : <span><Icon name="person" size={13} />Changed {shortDay(reminder.changed_at, now)} by {reminder.changed_by === "user" ? "you" : character}</span>}
         {reminder.check === undefined ? null : <span><Icon name="terminal" size={13} />Checks <code>{reminder.check.split(/(\s+)/).map((part, index) => part.trim() === "" ? part : <span key={index}>{part}</span>)}</code></span>}
@@ -175,6 +179,7 @@ function WakeRow({ wake: { thread, wake, ended }, projects, now, mixed, inProjec
 
 const WORDS: Readonly<Record<ActivityList, { name: string; none: string }>> = {
   scheduled: { name: "Scheduled", none: "No reminders scheduled" },
+  triggers: { name: "On trigger", none: "No reminders on a trigger" },
   wakes: { name: "All wakes", none: "No wakes yet" },
   quiet: { name: "Quiet wakes", none: "No quiet wakes" },
   wrote: { name: "Wrote to you", none: "No wakes with a message to you" },
@@ -198,11 +203,12 @@ export function ActivityPage({ frame, list = "scheduled", project }: { frame: Fr
   const inside = (id = NO_PROJECT) => !inProject || id === project;
   const everyWake = wakesOf(state);
   const wakes = everyWake.filter(({ thread }) => inside(thread.project));
-  const lists = { scheduled: state.reminders.filter((reminder) => inside(reminder.project)), wakes, quiet: wakes.filter(({ ended }) => ended === "quiet"), wrote: wakes.filter(({ ended }) => ended === "wrote") };
+  const reminders = state.reminders.filter((reminder) => inside(reminder.project));
+  const lists = { scheduled: reminders.filter((reminder) => !onTrigger(reminder)), triggers: reminders.filter(onTrigger).sort((a, b) => a.id - b.id), wakes, quiet: wakes.filter(({ ended }) => ended === "quiet"), wrote: wakes.filter(({ ended }) => ended === "wrote") };
   const places = [...new Set([...state.reminders.map((reminder) => reminder.project ?? NO_PROJECT), ...everyWake.map(({ thread }) => thread.project ?? NO_PROJECT), ...(inProject ? [project] : [])])];
   const choices = places.filter((id) => id !== NO_PROJECT).map((id) => ({ id, name: projectName(state.projects, id) })).sort((a, b) => a.name.localeCompare(b.name));
   return <Page frame={frame} label="Activity" crumbs={[{ label: "Activity" }]}>
-    <PageTitle icon="activity" title="Activity" action={<button type="button" className="button primary" disabled={!ready} onClick={() => setAdding(true)}>New reminder</button>}>{character} wakes when a reminder comes due. A wake where it didn’t write to you is quiet, and stays out of the sidebar.</PageTitle>
+    <PageTitle icon="activity" title="Activity" action={<button type="button" className="button primary" disabled={!ready} onClick={() => setAdding(true)}>New reminder</button>}>{character} wakes when a reminder comes due or its trigger goes off. A wake where it didn’t write to you is quiet, and stays out of the sidebar.</PageTitle>
     <div className="act-lists">
       <div className="pj-chips" role="group" aria-label="Show">
         {ACTIVITY_LISTS.map((id) => <button key={id} type="button" className="pj-chip" aria-pressed={id === list} onClick={() => replaceRoute({ view: "activity", list: id, project })}>
@@ -216,7 +222,7 @@ export function ActivityPage({ frame, list = "scheduled", project }: { frame: Fr
       </select>}
     </div>
     {lists[list].length === 0 ? <p className="pg-card pg-empty">{WORDS[list].none}{!inProject ? "" : project === NO_PROJECT ? " outside a project" : ` in ${projectName(state.projects, project)}`}.</p>
-      : list === "scheduled" ? <ul className="pg-card pg-rows" aria-label="Reminders">{lists.scheduled.map((reminder) => <ReminderRow key={reminder.id} reminder={reminder} state={state} ready={ready} now={now} inProject={inProject} />)}</ul>
+      : list === "scheduled" || list === "triggers" ? <ul className="pg-card pg-rows" aria-label="Reminders">{lists[list].map((reminder) => <ReminderRow key={reminder.id} reminder={reminder} state={state} ready={ready} now={now} inProject={inProject} />)}</ul>
       : <ul className="pg-card pg-rows" aria-label="Wakes">
         {lists[list].slice(0, count).map((wake) => <WakeRow key={wake.thread.id} wake={wake} projects={state.projects} now={now} mixed={list === "wakes"} inProject={inProject} />)}
         {lists[list].length <= count ? null : <li key={`past ${String(count)}`}><button type="button" data-row className="pg-row pg-more" onClick={() => setOlder({ place, count: count + FIRST_WAKES })}>Show older</button></li>}

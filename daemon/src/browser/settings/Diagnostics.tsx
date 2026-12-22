@@ -5,6 +5,7 @@ import type { ChromeSnapshot } from "../workspace.ts";
 import { navigate } from "../app/route.ts";
 import { errorText, workspace } from "../app/state.ts";
 import { listRequests, requestHistory } from "../request_history.ts";
+import { onTrigger } from "../pages/wakes.ts";
 import { SettingsSection } from "./layout.tsx";
 import { formatNumber, formatTime, Loading, NeedsCharacter, useAction, useOperation } from "./shared.tsx";
 import { callTypeLabel, hourRanges, requestStatus } from "./format.ts";
@@ -96,7 +97,8 @@ function doing({ kind, thread }: RunningWork): string {
 
 function Now({ report }: { report: StatusReport }) {
   const work = report.running?.work.filter((item) => item.character === report.character) ?? [];
-  const reminders = report.reminders ?? [];
+  const reminders = (report.reminders ?? []).filter((reminder) => !onTrigger(reminder));
+  const triggers = (report.reminders ?? []).length - reminders.length;
   const next = reminders[0];
   return <SettingsSection title="Current status">
     <div className="rows padded diagnosis">
@@ -104,6 +106,7 @@ function Now({ report }: { report: StatusReport }) {
       {report.running?.shutdown === null || report.running?.shutdown === undefined ? null : <p className="status-text wait">Daemon is shutting down. In-flight work has until {formatTime(report.running.shutdown.deadline)} to finish.</p>}
       {next === undefined ? <p>No reminders scheduled.</p>
         : <p>{reminders.length === 1 ? "1 reminder scheduled" : `${formatNumber(reminders.length)} reminders scheduled`}. Next at {formatTime(next.at)}: “{next.note}”</p>}
+      {triggers === 0 ? null : <p>{triggers === 1 ? "1 reminder on a trigger." : `${formatNumber(triggers)} reminders on a trigger.`}</p>}
     </div>
   </SettingsSection>;
 }

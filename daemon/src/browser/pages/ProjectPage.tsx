@@ -15,7 +15,7 @@ import { ReminderRow } from "./ActivityPage.tsx";
 import { Page, PageTitle, Section, shortDay, type Frame } from "./Page.tsx";
 import { ProjectThreads } from "./ProjectThreads.tsx";
 import { ArchiveProjectDialog, FolderField, unarchiveProject } from "./project_dialogs.tsx";
-import { quietIn, wakesOf } from "./wakes.ts";
+import { onTrigger, quietIn, wakesOf } from "./wakes.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 
 export function changeWords(change: ProjectChangeView, character: string): string {
@@ -81,7 +81,7 @@ export function ProjectPage({ frame, id }: { frame: Frame; id: string }) {
   const { archived, folder } = project;
   const { heard } = threadsInProject(state.threads, project);
   const quiet = quietIn(wakesOf(state), project.id);
-  const reminders = state.reminders.filter((reminder) => reminder.project === project.id);
+  const reminders = state.reminders.filter((reminder) => reminder.project === project.id).sort((a, b) => Number(onTrigger(a)) - Number(onTrigger(b)));
   const live = archived === undefined;
   return <Page frame={frame} label={project.name} crumbs={[live ? { label: "Projects", route: { view: "projects" } } : { label: "Archived", route: { view: "archived" } }, { label: project.name }]} actions={live
     ? <button type="button" className="button primary small" aria-label={`New thread in ${project.name}`} disabled={!ready} onClick={() => navigate({ view: "new", project: project.id })}><Icon name="plus" size={15} /><span className="pg-action-label">{frame.mobile ? "New thread" : `New thread in ${project.name}`}</span></button> : undefined}>

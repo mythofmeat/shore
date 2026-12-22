@@ -202,7 +202,8 @@ test("the new thread page's chips: effort only where the model honours a choice 
   const view = await page("garden", { projects: [garden] });
   await until(() => chipOf(view.host)[1] === "high", "the effort in the chip");
   const { iconsIn } = await import("./icons.tsx");
-  expect(await iconsIn(view.host.querySelector(".composer-bar") ?? view.host)).toEqual(["attach 18", "folder 14", "chevronUp 14", "chevronUp 14", "send 18"]);
+  expect(await iconsIn(view.host.querySelector(".composer-bar") ?? view.host)).toEqual(["attach 18", "chevronUp 14", "send 18"]);
+  expect(await iconsIn(view.host.querySelector(".project-choice") ?? view.host)).toEqual(["folder 16", "chevronDown 14"]);
 
   await click(view.host.querySelector(".model-chip"));
   await settle();
@@ -284,7 +285,7 @@ const PROJECT = { files: [], created_at: "2026-11-01T00:00:00Z", created_by: "us
 const GARDEN = { ...PROJECT, id: "garden", name: "Garden" };
 const PROJECTS = [GARDEN, { ...PROJECT, id: "boat", name: "boat" }, { ...PROJECT, id: "attic", name: "Attic", archived: "2026-11-02T00:00:00Z" }];
 
-test("a new thread in a project says so, shows the project in its trail and on its project button, and is made in the project", async () => {
+test("a new thread in a project shows the project in its trail and on its project button, and is made in the project", async () => {
   const { parseRoute } = await import("../../src/browser/app/routing.ts");
   app.answer((request) => {
     if (request["name"] === "create_thread") return LISTING;
@@ -292,8 +293,8 @@ test("a new thread in a project says so, shows the project in its trail and on i
     return undefined;
   });
   const view = await page("garden", { projects: [GARDEN] });
-  const chip = (host: HTMLElement) => [host.querySelector(".project-chip")?.textContent, host.querySelector(".project-chip")?.getAttribute("aria-label"), host.querySelector(".project-chip")?.classList.contains("on")];
-  expect(view.empty()).toEqual(["New thread in Garden", "Send a message to start the thread and generate its title. Project instructions and pinned files will be included for ada."]);
+  const chip = (host: HTMLElement) => [host.querySelector(".empty .project-choice")?.textContent, host.querySelector(".project-choice")?.getAttribute("aria-label"), host.querySelector(".project-choice")?.classList.contains("on")];
+  expect(view.empty()).toEqual(["New thread with ada", "Send a message to start the thread and generate its title. Project instructions and pinned files will be included for ada."]);
   expect([view.host.querySelector(".topbar-crumb")?.textContent, chip(view.host)]).toEqual(["Garden", ["Garden", "Project: Garden. Choose a project", true]]);
   const since = app.socket().sent.length;
   await type(view.box(), FIRST);
@@ -312,7 +313,7 @@ test("a new thread in a project says so, shows the project in its trail and on i
 test("the new thread page's project button lists the live projects by name, marks the one chosen, and takes what was typed along to another or out of them all, in place of the page it was on", async () => {
   const { newThreadDraft } = await import("../../src/browser/chat/new_thread.ts");
   const view = await page(undefined, { projects: PROJECTS });
-  const chip = () => view.host.querySelector<HTMLButtonElement>(".project-chip");
+  const chip = () => view.host.querySelector<HTMLButtonElement>(".project-choice");
   const menu = async () => {
     if (chip()?.getAttribute("aria-expanded") !== "true") await click(chip());
     return [...document.body.querySelectorAll<HTMLButtonElement>("[role=menu][aria-label='Project'] [role=menuitem]")];
@@ -323,13 +324,13 @@ test("the new thread page's project button lists the live projects by name, mark
     await view.rerender({});
   };
   const drafts = async () => Promise.all([undefined, "garden", "boat"].map(async (project) => await view.draft(newThreadDraft("ada", project))));
-  expect([chip()?.textContent, chip()?.classList.contains("on"), (await menu()).map((item) => [item.querySelector(".menu-label")?.textContent, item.getAttribute("aria-current")])]).toEqual(["No project", false, [["No project", "true"], ["boat", null], ["Garden", null]]]);
+  expect([chip()?.textContent, chip()?.classList.contains("on"), (await menu()).map((item) => [item.querySelector(".menu-label")?.textContent, item.getAttribute("aria-current")])]).toEqual(["Choose a project", false, [["No project", "true"], ["boat", null], ["Garden", null]]]);
   await type(view.box(), "Water the roses");
   await until(async () => (await drafts())[0] === "Water the roses", "the draft being kept");
   const entries = history.length;
   await choose("Garden");
   await until(() => view.box()?.value === "Water the roses", "the words following");
-  expect([location.hash, history.length, chip()?.textContent, view.empty()[0], await drafts()]).toEqual(["#new/garden", entries, "Garden", "New thread in Garden", ["", "Water the roses", ""]]);
+  expect([location.hash, history.length, chip()?.textContent, view.empty()[0], await drafts()]).toEqual(["#new/garden", entries, "Garden", "New thread with ada", ["", "Water the roses", ""]]);
   expect((await menu()).map((item) => item.getAttribute("aria-current"))).toEqual([null, null, "true"]);
   await choose("Garden");
   expect([location.hash, await drafts()], "the one it is in changes nothing").toEqual(["#new/garden", ["", "Water the roses", ""]]);
@@ -337,7 +338,7 @@ test("the new thread page's project button lists the live projects by name, mark
   await until(() => view.box()?.value === "Water the roses", "the words following again");
   await choose("No project");
   await until(() => view.box()?.value === "Water the roses", "the words coming back");
-  expect([location.hash, chip()?.textContent, await drafts()]).toEqual(["#new", "No project", ["Water the roses", "", ""]]);
+  expect([location.hash, chip()?.textContent, await drafts()]).toEqual(["#new", "Choose a project", ["Water the roses", "", ""]]);
   await view.unmount();
 });
 
@@ -381,11 +382,11 @@ test("words that can't be saved with the project they are brought to stay where 
 test("there is no project button while there is no project to choose, and nothing can be chosen while the first message is going", async () => {
   app.answer((request) => request["name"] === "create_thread" ? HOLD : undefined);
   const view = await page(undefined, { projects: [{ ...GARDEN, archived: "2026-11-02T00:00:00Z" }] });
-  expect(view.host.querySelector(".project-chip") === null).toBe(true);
+  expect(view.host.querySelector(".project-choice") === null).toBe(true);
   await view.rerender({ projects: PROJECTS });
   await type(view.box(), FIRST);
   await click(view.send());
-  await click(view.host.querySelector(".project-chip"));
+  await click(view.host.querySelector(".project-choice"));
   expect([...document.body.querySelectorAll<HTMLButtonElement>("[role=menu][aria-label='Project'] [role=menuitem]")].map((item) => item.disabled)).toEqual([true, true, true]);
   await view.unmount();
 });

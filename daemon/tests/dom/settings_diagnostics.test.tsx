@@ -70,6 +70,9 @@ describe("the diagnostics page's answers", () => {
     ]);
     const one = await diagnose({ ...report, running: { work: [], shutdown: null }, reminders: [reminder(1, "2026-11-19T09:00:00+00:00", "Later.")] });
     expect(one.lines("Current status")).toEqual([["Idle (no active replies, wakes, or compactions).", ""], [`1 reminder scheduled. Next at ${at("2026-11-19T09:00:00+00:00")}: “Later.”`, ""]]);
+    const checked = { ...reminder(3, "2026-11-18T12:10:00+00:00", "New mail."), check: "./mail", every: "10m" };
+    const triggered = await diagnose({ ...report, reminders: [checked, reminder(1, "2026-11-19T09:00:00+00:00", "Later.")] });
+    expect(triggered.lines("Current status").slice(1), "a trigger isn't due at any time").toEqual([[`1 reminder scheduled. Next at ${at("2026-11-19T09:00:00+00:00")}: “Later.”`, ""], ["1 reminder on a trigger.", ""]]);
     const none = await diagnose({ ...report, reminders: [] });
     expect(none.lines("Current status")).toEqual([["Idle (no active replies, wakes, or compactions).", ""], ["No reminders scheduled.", ""]]);
     const unknown = await diagnose({ ...report });

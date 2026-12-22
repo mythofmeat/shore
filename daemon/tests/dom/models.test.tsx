@@ -349,14 +349,14 @@ test("the arrow keys go through the models from the one in use, a search starts 
 
 test("when the model chosen leaves the list, the choice goes back to the one in use", async () => {
   let offered = [HAIKU, OPUS, GPT];
-  serve({ list_models: () => listing("anthropic:haiku", offered), favorite_model: () => ({ qualified_name: "openai:gpt", provider: "openai", model_id: "gpt", favorite: true, changed: true, favorites: ["openai:gpt"] }) });
+  serve({ list_models: () => listing("anthropic:haiku", offered) });
   const { ModelPicker } = await import("../../src/browser/chat/models.tsx");
   const view = await mount(<ModelPicker state={await chrome({ threads: [{ ...STORY, chat_model: "anthropic:haiku" }] })} target={{ kind: "thread" }} scopes={false} close={() => {}} />);
   await settle();
   await acting(() => { view.host.querySelector("input[type=search]")?.dispatchEvent(new KeyboardEvent("keydown", { key: "PageDown", bubbles: true, cancelable: true })); });
   expect(marked(view.host)).toEqual(["openai:gpt"]);
   offered = [HAIKU, OPUS];
-  await click(button(view.host, "Add openai:gpt to favorites"));
+  await click(checkbox(view.host, "Show hidden"));
   await settle();
   expect([rows(view.host).length, marked(view.host)]).toEqual([2, ["anthropic:haiku"]]);
 });
@@ -394,7 +394,7 @@ test("the picker shows a spinner until the models come, and only the listing it 
   expect(rows(view.host).map((row) => row[2])).toEqual(["openai:gpt"]);
 });
 
-test("a star changes at once and is saved, the listing is fetched again, and a star that can't be saved goes back and says why", async () => {
+test("a star changes at once and is saved, with its row staying where it is, and a star that can't be saved goes back and says why", async () => {
   const toasts = await toastSpy();
   serve({ list_models: () => listing("anthropic:opus"), favorite_model: () => HOLD });
   const { ModelPicker } = await import("../../src/browser/chat/models.tsx");
@@ -402,13 +402,15 @@ test("a star changes at once and is saved, the listing is fetched again, and a s
   await settle();
   const since = app.socket().sent.length;
   const star = (name: string) => button(view.host, `Add ${name} to favorites`);
+  const order = rows(view.host).map((row) => row[2]);
   await click(star("openai:gpt"));
   expect(rows(view.host).find((row) => row[2] === "openai:gpt")?.slice(6)).toEqual(["Remove openai:gpt from favorites", "icon-button favorite"]);
   await click(button(view.host, "Remove anthropic:haiku from favorites"));
   await reply("favorite_model", { qualified_name: "openai:gpt", provider: "openai", model_id: "gpt", favorite: true, changed: true, favorites: ["openai:gpt"] });
   expect(named(since, ["favorite_model", "list_models"])).toEqual([
-    ["favorite_model", { name: "openai:gpt", favorite: true }], ["favorite_model", { name: "anthropic:haiku", favorite: false }], ["list_models", { include_hidden: false }],
+    ["favorite_model", { name: "openai:gpt", favorite: true }], ["favorite_model", { name: "anthropic:haiku", favorite: false }],
   ]);
+  expect(rows(view.host).map((row) => row[2])).toEqual(order);
   serve({ list_models: () => listing("anthropic:opus"), favorite_model: () => { throw new Error("the list is locked"); } });
   await click(star("anthropic:opus"));
   await settle();

@@ -13,11 +13,15 @@ export async function watchPage(page: Page): Promise<() => Promise<void>> {
 
 export const PASSWORD = "browser test password";
 
+export async function connected(page: Page): Promise<void> {
+  await expect(page.getByRole("complementary", { name: "Characters and threads" }).getByRole("button", { name: /^New (thread|character)$/ })).toBeEnabled();
+}
+
 export async function signIn(page: Page, path = "/workspace"): Promise<void> {
   await page.goto(path);
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+  await connected(page);
 }
 
 export async function createCharacter(page: Page, name: string): Promise<void> {

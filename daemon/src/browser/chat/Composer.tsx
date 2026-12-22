@@ -19,7 +19,7 @@ import { MessageHints } from "./hints.tsx";
 import { ModelChip } from "./models.tsx";
 import { QUOTE_EVENT, QUOTE_READY_EVENT, withQuote, WRITE_EVENT } from "./quote.ts";
 import { droppedNotice } from "./sending.ts";
-import { hasFirstMessage, newThreadDraft, startThread, takeFirstMessage } from "./new_thread.ts";
+import { hasFirstMessage, newThreadChoices, newThreadDraft, startThread, takeFirstMessage } from "./new_thread.ts";
 import { NewThreadChips } from "./new_thread_chips.tsx";
 import type { default as VimEditorView, VimInput } from "./VimEditor.tsx";
 
@@ -137,7 +137,7 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
     if (!sendable(submitted) || !attachmentsFit(submitted)) return;
     submitting.current = true;
     setSending(true);
-    try { await startThread(character, submitted, state.threads.map((thread) => thread.id), project); } catch (error) { toasts.show(errorText(error), "error"); } finally { submitting.current = false; setSending(false); }
+    try { await newThreadChoices.whileStarting(() => startThread(character, submitted, state.threads.map((thread) => thread.id), project)); } catch (error) { toasts.show(errorText(error), "error"); } finally { submitting.current = false; setSending(false); }
   };
   const unchanged = () => {
     const { connection } = workspace;
@@ -241,7 +241,7 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
       <div className="composer-bar">
         <IconButton icon="attach" label="Attach files" disabled={!loaded} onClick={() => files.current?.click()} />
         <input ref={files} type="file" multiple hidden onChange={(event) => { const list = [...(event.target.files ?? [])]; event.target.value = ""; attach(list); }} />
-        {fresh ? <NewThreadChips state={state} character={character} project={project} sending={sending} /> : <ModelChip state={state} />}
+        {fresh ? <NewThreadChips state={state} character={character} project={project} /> : <ModelChip state={state} />}
         <MessageHints />
         <span className="composer-status">{unsaved ? "Draft not saved locally" : ""}</span>
         {streaming ? <button type="button" className="stop" disabled={stopping} onClick={() => { setStopping(true); conversation.cancel(); }}>{stopping ? <><span className="spinner chip-spinner" aria-hidden="true" />Stopping…</> : <><Icon name="stop" size={14} />Stop</>}</button>

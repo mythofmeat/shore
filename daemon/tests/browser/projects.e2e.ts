@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { createCharacter, createProject, openProjects, PASSWORD, send, signIn, threadIn, watchPage } from "./helpers.ts";
+import { PASSWORD, connected, createCharacter, createProject, openProjects, send, signIn, threadIn, watchPage } from "./helpers.ts";
 
 const rowOf = (page: Page, project: string) => page.getByRole("table", { name: "Projects" }).getByRole("row").filter({ has: page.getByText(project, { exact: true }) });
 
@@ -23,9 +23,9 @@ async function startThreadIn(page: Page, project: string, message: string): Prom
   await page.getByRole("button", { name: "New thread", exact: true }).click();
   const box = page.getByLabel("Message", { exact: true });
   await box.fill(message);
-  await page.getByRole("button", { name: "Project: No project. Choose a project", exact: true }).click();
+  await page.locator(".project-choice").click();
   await page.getByRole("menuitem", { name: project, exact: true }).click();
-  await expect(page.locator(".empty-title")).toHaveText(`New thread in ${project}`);
+  await expect(page.locator(".project-choice")).toHaveText(project);
   await expect(box, "what was typed comes along").toHaveValue(message);
   await send(page, message);
 }
@@ -146,17 +146,17 @@ test.describe("a project with many wakes", () => {
     await expect(page.getByRole("heading", { name: "Activity", level: 1 })).toBeVisible();
     const lists = page.getByRole("group", { name: "Show" }).getByRole("button");
     const wakes = page.getByRole("list", { name: "Wakes" }).locator("[data-thread]");
-    await expect(lists).toHaveText(["Scheduled 1", "All wakes 35", "Quiet wakes 33", "Wrote to you 2"]);
-    await expect(lists.nth(2)).toHaveAttribute("aria-pressed", "true");
+    await expect(lists).toHaveText(["Scheduled 1", "On trigger 0", "All wakes 35", "Quiet wakes 33", "Wrote to you 2"]);
+    await expect(lists.nth(3)).toHaveAttribute("aria-pressed", "true");
     await expect(wakes).toHaveCount(30);
     await page.getByRole("button", { name: "Show older", exact: true }).click();
     await expect(wakes).toHaveCount(33);
     await expect(wakes.nth(30).getByRole("button"), "the focus goes on from where it was").toBeFocused();
     await page.getByRole("combobox", { name: "Project" }).selectOption("All projects");
-    await lists.nth(3).click();
+    await lists.nth(4).click();
     await expect(wakes.locator(".act-thread")).toHaveText(["Bed three is dry", "Frost tonight"]);
     await page.reload();
-    await expect(lists.nth(3), "the address keeps the list").toHaveAttribute("aria-pressed", "true");
+    await expect(lists.nth(4), "the address keeps the list").toHaveAttribute("aria-pressed", "true");
     await wakes.first().getByRole("button", { name: "Open Bed three is dry", exact: true }).click();
     await expect(page.locator(".topbar-thread")).toHaveText("Bed three is dry");
     await finish();
@@ -205,15 +205,29 @@ test("the sidebar is one list by last message until Group by project is ticked, 
   const rows = list.locator(".thread-row .sidebar-name");
   await expect(headings).toHaveText(["Recent"]);
   await expect(rows).toHaveText(["the tide is out", "main"]);
-  await expect(list.locator(".thread-row").first().locator(".row-detail"), "a thread in a project says which").toHaveText("In Saltmarsh");
-  await expect(list.locator(".thread-row").last().locator(".row-detail"), "and one in none has no such line").toHaveCount(0);
+  await expect(list.locator(".thread-row").first().locator(".row-project"), "a thread in a project says which").toHaveText("In Saltmarsh");
+  await expect(list.locator(".thread-row").last().locator(".row-project")).toHaveCount(0);
+  const heights = await list.locator(".thread-row").evaluateAll((all: { getBoundingClientRect: () => { height: number } }[]) => all.map((row) => row.getBoundingClientRect().height));
+  expect(new Set(heights).size, "a row is as tall in a project as in none").toBe(1);
+  await list.locator(".row-project").click();
+  await expect(page.getByRole("heading", { name: "Saltmarsh", level: 1 }), "clicking the project opens it").toBeVisible();
+  await page.keyboard.press("ControlOrMeta+Shift+O");
+  await expect(page.locator(".project-choice"), "the shortcut starts a thread in the project it is pressed in").toHaveText("Saltmarsh");
+  await list.locator(".thread-row", { hasText: "the tide is out" }).locator(".sidebar-name").click();
+  await expect(page.locator(".topbar-thread")).toHaveText("the tide is out");
+  await page.keyboard.press("ControlOrMeta+Shift+O");
+  await expect(page.locator(".project-choice"), "and from inside one of its threads").toHaveText("Saltmarsh");
+  await list.locator(".thread-row", { hasText: "main" }).click();
+  await expect(page.locator(".topbar-thread")).toHaveText("main");
+  await page.keyboard.press("ControlOrMeta+Shift+O");
+  await expect(page.locator(".project-choice"), "but not from a thread in none").toHaveText("Choose a project");
   await groupByProject(page, true);
   await expect(headings).toHaveText(["Projects"]);
-  await expect(rows, "a project with one thread is one row, named after the project").toHaveText(["Saltmarsh", "main"]);
-  await expect(list.locator(".project-item")).toHaveText(["No project"]);
+  await expect(rows, "a project with one thread has it under it").toHaveText(["the tide is out", "main"]);
+  await expect(list.locator(".project-item .sidebar-name")).toHaveText(["Saltmarsh", "No project"]);
   await page.reload();
-  await expect(page.getByText("Connected", { exact: true })).toBeVisible();
-  await expect(rows, "it stays ticked").toHaveText(["Saltmarsh", "main"]);
+  await connected(page);
+  await expect(rows, "it stays ticked").toHaveText(["the tide is out", "main"]);
   await startThreadIn(page, "Saltmarsh", "the road north");
   await expect(rows, "with a second thread it has them under it").toHaveText(["the road north", "the tide is out", "main"]);
   await expect(list.locator(".project-item")).toHaveText(["Saltmarsh", "No project"]);
@@ -255,7 +269,7 @@ test("by project, every row's icon and name line up whether it has threads, one 
   await groupByProject(page, true);
   const list = page.locator(".sidebar-list");
   const project = (name: string) => list.locator(".project-row", { hasText: name });
-  const only = list.locator(".thread-row", { hasText: "Homepage" });
+  const only = project("Homepage");
   const thread = list.locator(".thread-row", { hasText: "the road north" });
   await page.mouse.move(900, 500);
   await expect(project("Cyrodiil")).toContainText("0 threads");
@@ -340,7 +354,7 @@ test("a project's threads fold away while one of them is open, the project is th
   };
   await folded(page);
   await page.reload();
-  await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+  await connected(page);
   await expect(page.locator("article.message.assistant")).toContainText("the road north");
   await folded(page);
 

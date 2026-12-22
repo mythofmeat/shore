@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures.ts";
-import { signIn, watchPage } from "./helpers.ts";
+import { connected, signIn, watchPage } from "./helpers.ts";
 
 async function stubbedPushService(): Promise<string> {
   const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
@@ -44,7 +44,7 @@ test("a browser can take pushes: the switch subscribes with the daemon's key and
 
   const resubscribed = page.waitForResponse((response) => response.url().endsWith("/api/push/subscribe"));
   await page.reload();
-  await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+  await connected(page);
   expect((await resubscribed).status(), "a reload gives the daemon the subscription the browser kept").toBe(204);
   await expect(page.getByRole("switch", { name: "Push to this browser" })).toHaveAttribute("aria-checked", "true");
 

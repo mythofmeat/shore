@@ -1155,6 +1155,22 @@ button.chip:hover {
   color: var(--text-3);
 }
 
+.project-choice {
+  gap: 8px;
+  max-width: min(320px, 100%);
+  margin-top: 14px;
+}
+
+.project-choice.on > svg:first-child {
+  color: var(--accent);
+}
+
+.project-choice-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .jump {
   position: absolute;
   bottom: 12px;
@@ -1477,7 +1493,7 @@ button.chip:hover {
   min-width: 0;
 }
 
-.shell[data-layout="mobile"] .composer-bar :is(.model-chip, .project-chip) {
+.shell[data-layout="mobile"] .composer-bar .model-chip {
   height: 40px;
 }
 
@@ -1678,11 +1694,15 @@ button.chip:hover {
   text-align: left;
 }
 
-.picker-item:hover:not(:disabled) {
+.picker-row:not(.on):has(> .picker-item:not(:disabled)):hover {
   background: var(--hover);
 }
 
-.picker-row.on > .picker-item:hover:not(:disabled) {
+.picker-row :focus-visible {
+  outline-offset: -2px;
+}
+
+.picker-row > .icon-button:hover:not(:disabled) {
   background: transparent;
 }
 
@@ -1726,6 +1746,10 @@ button.chip:hover {
 
 .icon-button.favorite {
   color: var(--accent);
+}
+
+.icon-button.favorite path {
+  fill: currentColor;
 }
 
 .form-text {

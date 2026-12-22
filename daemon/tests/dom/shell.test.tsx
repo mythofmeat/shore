@@ -549,7 +549,7 @@ test("the tab title names the thread and character, the new-thread page, Activit
   await acting(() => { navigate({ view: "project", id: "nowhere" }); });
   expect(document.title, "a project not in the list goes by Project").toBe("Project · ada");
   await acting(() => { navigate({ view: "new", project: "stories" }); });
-  expect([document.title, location.hash, view.host.querySelector(".empty-title")?.textContent, view.host.querySelector(".project-chip-name")?.textContent]).toEqual(["New thread in Stories · ada", "#new/stories", "New thread in Stories", "Stories"]);
+  expect([document.title, location.hash, view.host.querySelector(".empty-title")?.textContent, view.host.querySelector(".project-choice-name")?.textContent]).toEqual(["New thread in Stories · ada", "#new/stories", "New thread with ada", "Stories"]);
   await acting(() => { navigate({ view: "new", project: "nowhere" }); });
   expect(document.title).toBe("New thread in nowhere · ada");
   await acting(() => { navigate({ view: "new" }); });

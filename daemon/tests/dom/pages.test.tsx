@@ -568,12 +568,12 @@ describe("the activity page", () => {
   const woken = (id: string, at: string, more: Partial<ThreadView> = {}): ThreadView => thread(id, { auto_label: true, wake: { reminder: 1, note: `Woke for ${id}`, at, set: AT }, ...more });
   const which = (rows: Element[]) => rows.map((row) => row.getAttribute("data-thread"));
 
-  test("lists the reminders coming up, with when, how often, where, where they were set, their check and how it last failed", async () => {
+  test("lists the reminders coming up, with when, how often, where, and where they were set", async () => {
     const view = await render("activity", {
       threads: [thread("lamp", { label: "The lamp" })],
       projects: [project("garden", "Garden")],
       reminders: [
-        reminder(1, { every: "1d", project: "garden", created_in: "lamp", check: "test -f dry", failed: { at: AT, text: "exit 1\nmore" } }),
+        reminder(1, { every: "1d", project: "garden", created_in: "lamp" }),
         reminder(2, { every: "2h", project: "ghost", created_in: "gone" }),
         reminder(3, { every: "1w" }),
         reminder(4, { every: "1h" }),
@@ -582,8 +582,8 @@ describe("the activity page", () => {
         reminder(7, { every: "fortnightly" }),
       ],
     });
-    expect([view.crumbs(), view.text(".pg-title"), view.text(".pg-sub")]).toEqual([["ada", "/", "Activity"], ["Activity"], ["ada wakes when a reminder comes due. A wake where it didn’t write to you is quiet, and stays out of the sidebar."]]);
-    expect([chips(view.host), [...view.host.querySelectorAll(".act-lists option")].map((option) => option.textContent)]).toEqual([[["Scheduled 7", "true"], ["All wakes 0", "false"], ["Quiet wakes 0", "false"], ["Wrote to you 0", "false"]], ["All projects", "Garden", "ghost", "No project"]]);
+    expect([view.crumbs(), view.text(".pg-title"), view.text(".pg-sub")]).toEqual([["ada", "/", "Activity"], ["Activity"], ["ada wakes when a reminder comes due or its trigger goes off. A wake where it didn’t write to you is quiet, and stays out of the sidebar."]]);
+    expect([chips(view.host), [...view.host.querySelectorAll(".act-lists option")].map((option) => option.textContent)]).toEqual([[["Scheduled 7", "true"], ["On trigger 0", "false"], ["All wakes 0", "false"], ["Quiet wakes 0", "false"], ["Wrote to you 0", "false"]], ["All projects", "Garden", "ghost", "No project"]]);
     const rows = view.rows("Reminders");
     expect(rows.map((row) => row.querySelector(".act-when")?.textContent)).toEqual([
       "daily", "every 2 hours", "weekly", "hourly", "every minute", "every 3 weeks", "every fortnightly",
@@ -592,11 +592,37 @@ describe("the activity page", () => {
       ["Garden", "“Note 1”"], ["ghost", "“Note 2”"], ["No project", "“Note 3”"], ["No project", "“Note 4”"], ["No project", "“Note 5”"], ["No project", "“Note 6”"], ["No project", "“Note 7”"],
     ]);
     expect([...(rows[0]?.querySelectorAll(".act-out > span") ?? [])].map((span) => span.textContent)).toEqual([
-      `Set ${day(AT)} in The lamp`, "Checks test -f dry", `Check failed ${day(AT)}: exit 1`,
+      `Set ${day(AT)} in The lamp`,
     ]);
     expect([...(rows[1]?.querySelectorAll(".act-out > span") ?? [])].map((span) => span.textContent)).toEqual([`Set ${day(AT)} in gone`]);
     expect([...(rows[2]?.querySelectorAll(".act-out > span") ?? [])].map((span) => span.textContent)).toEqual([`Set ${day(AT)}`]);
     expect(view.text(".pg-empty")).toEqual([]);
+  });
+
+  test("lists the reminders that wait on a trigger apart from the scheduled ones, with how often it is checked, its check, how that last failed and the wake it last caused, and never a time it isn't due at", async () => {
+    const { dayAndTime } = await import("../../src/browser/pages/Page.tsx");
+    const [older, newer] = [ago(DAY), ago(HOUR)];
+    const view = await render("activity", {
+      threads: [thread("lamp", { label: "The lamp" }), woken("late", newer), woken("early", older), woken("other", ago(60_000), { wake: { reminder: 9, note: "Other", at: ago(60_000) } })],
+      projects: [project("garden", "Garden")],
+      reminders: [reminder(4, { check: "./once" }), reminder(3, { every: "10m", check: "./mail" }), reminder(1, { every: "1d", project: "garden", created_in: "lamp", check: "test -f dry", failed: { at: AT, text: "exit 1\nmore" } }), reminder(2, { every: "1w" })],
+    });
+    expect(view.rows("Reminders").map((row) => row.getAttribute("data-reminder")), "a check that is made once is due at a time").toEqual(["4", "2"]);
+    await choose(view.host, "On trigger");
+    expect([location.hash, chips(view.host).slice(0, 2)]).toEqual(["#activity/triggers", [["Scheduled 2", "false"], ["On trigger 2", "true"]]]);
+    const rows = view.rows("Reminders");
+    const last = dayAndTime(newer, Date.now());
+    expect(rows.map((row) => [row.querySelector(".act-when")?.textContent, ...[...row.querySelectorAll(".act-out > span")].map((span) => span.textContent)])).toEqual([
+      ["On triggerchecked daily", `Last woke ada ${last.day}, ${last.time}`, `Set ${day(AT)} in The lamp`, "Checks test -f dry", `Check failed ${day(AT)}: exit 1`],
+      ["On triggerchecked every 10 minutes", `Set ${day(AT)}`, "Checks ./mail"],
+    ]);
+    const since = app.socket().sent.length;
+    await click(button(view.host, `${last.day}, ${last.time}`));
+    await until(() => asked(since, "switch_thread").length === 1, "the wake opening");
+    expect(asked(since, "switch_thread")).toEqual([{ name: "late", resync: true }]);
+    await view.unmount();
+    await visit("#activity/triggers");
+    expect((await render("activity", {})).text(".pg-empty")).toEqual(["No reminders on a trigger."]);
   });
 
   test("cancels a reminder and lists them again, or says why it couldn't", async () => {
@@ -626,6 +652,7 @@ describe("the activity page", () => {
       if (request["name"] === "list_reminders") return { character: "ada", reminders: listed };
       return undefined;
     });
+    await visit("#activity/triggers");
     const view = await render("activity", { reminders: listed });
     const dialog = () => document.querySelector("dialog");
     await click(button(view.rows("Reminders")[0] ?? view.host, "Edit"));
@@ -697,7 +724,7 @@ describe("the activity page", () => {
       [`Set ${day(AT)}`, `Waking failed ${day(AT)}, trying again: no internet`, "In Watering"],
       [`Set ${day(AT)}`, `Waking failed ${day(AT)}, trying again: no`, "In gone"],
     ]);
-    expect(chips(view.host).map(([text]) => text)).toEqual(["Scheduled 2", "All wakes 1", "Quiet wakes 1", "Wrote to you 0"]);
+    expect(chips(view.host).map(([text]) => text)).toEqual(["Scheduled 2", "On trigger 0", "All wakes 1", "Quiet wakes 1", "Wrote to you 0"]);
     const since = app.socket().sent.length;
     await click(view.rows("Reminders")[0]?.querySelector(".act-out .link-button") ?? null);
     await until(() => asked(since, "switch_thread").length > 0, "the thread opening");
@@ -722,7 +749,7 @@ describe("the activity page", () => {
     });
     expect([view.rows("Wakes").length, view.text(".pg-empty")], "the reminders come first").toEqual([0, ["No reminders scheduled."]]);
     await choose(view.host, "All wakes");
-    expect([location.hash, chips(view.host)]).toEqual(["#activity/wakes", [["Scheduled 0", "false"], ["All wakes 3", "true"], ["Quiet wakes 2", "false"], ["Wrote to you 1", "false"]]]);
+    expect([location.hash, chips(view.host)]).toEqual(["#activity/wakes", [["Scheduled 0", "false"], ["On trigger 0", "false"], ["All wakes 3", "true"], ["Quiet wakes 2", "false"], ["Wrote to you 1", "false"]]]);
     const rows = () => view.rows("Wakes");
     expect(rows().map((row) => [".pill", ".act-thread", ".act-where", ".act-note"].map((part) => row.querySelector(part)?.textContent))).toEqual([
       ["Quiet", undefined, "No project", "“Woke for two”"],
@@ -740,9 +767,9 @@ describe("the activity page", () => {
   test("lists the quiet wakes and those that wrote to you apart, where no row needs to say which it is", async () => {
     await visit("#activity/quiet");
     const view = await render("activity", { projects: [project("garden", "Garden")], threads: [woken("one", ago(HOUR), { label: "One", project: "garden" }), woken("two", ago(2 * HOUR), { quiet: true }), woken("three", ago(3 * HOUR), { quiet: true, label: "Three", project: "garden" })] });
-    expect([chips(view.host)[2], which(view.rows("Wakes")), view.text(".pill"), view.text(".act-head")]).toEqual([["Quiet wakes 2", "true"], ["two", "three"], [], ["No project", "ThreeGarden"]]);
+    expect([chips(view.host)[3], which(view.rows("Wakes")), view.text(".pill"), view.text(".act-head")]).toEqual([["Quiet wakes 2", "true"], ["two", "three"], [], ["No project", "ThreeGarden"]]);
     await choose(view.host, "Wrote to you");
-    expect([location.hash, chips(view.host)[3], which(view.rows("Wakes")), view.text(".pill")]).toEqual(["#activity/wrote", ["Wrote to you 1", "true"], ["one"], []]);
+    expect([location.hash, chips(view.host)[4], which(view.rows("Wakes")), view.text(".pill")]).toEqual(["#activity/wrote", ["Wrote to you 1", "true"], ["one"], []]);
     await choose(view.host, "Scheduled");
     expect([location.hash, view.rows("Wakes").length]).toEqual(["#activity", 0]);
   });
@@ -752,9 +779,9 @@ describe("the activity page", () => {
     const work = (kind: "wake" | "message" | "compaction", character = "ada") => ({ kind, character, thread: "two", started_at: AT, running_secs: 1 });
     const view = await render("activity", { threads: [woken("two", ago(1000), { quiet: true })], running: [work("wake")] });
     const says = () => [view.text(".pill"), view.text(".pj-chip .sr-only"), view.text(".pj-count").join(" ")];
-    expect(says()).toEqual([["Running"], ["(a wake is running)"], "0 1 0 0"]);
+    expect(says()).toEqual([["Running"], ["(a wake is running)"], "0 0 1 0 0"]);
     await view.rerender({ running: [work("message"), work("compaction"), work("wake", "bo")] });
-    expect(says(), "a reply or a compaction in the thread later, or another character's wake, isn't the wake running").toEqual([["Quiet"], [], "0 1 1 0"]);
+    expect(says(), "a reply or a compaction in the thread later, or another character's wake, isn't the wake running").toEqual([["Quiet"], [], "0 0 1 1 0"]);
   });
 
   test("can be narrowed to one project, or to what is in none, which goes for every list, its counts and its address", async () => {
@@ -767,21 +794,21 @@ describe("the activity page", () => {
     const narrow = async (name: string) => { await type(select(), [...(select()?.options ?? [])].find((option) => option.textContent === name)?.value ?? "?"); };
     const counts = () => view.text(".pj-count").join(" ");
     const chosen = () => [...(select()?.options ?? [])].find((option) => option.selected)?.textContent;
-    expect([[...(select()?.options ?? [])].map((option) => option.textContent), chosen(), counts()], "only projects with something to show").toEqual([["All projects", "Garden", "Pond", "No project"], "All projects", "3 3 2 1"]);
+    expect([[...(select()?.options ?? [])].map((option) => option.textContent), chosen(), counts()], "only projects with something to show").toEqual([["All projects", "Garden", "Pond", "No project"], "All projects", "3 0 3 2 1"]);
     await narrow("Pond");
-    expect([location.hash, counts(), view.rows("Reminders").map((row) => [row.getAttribute("data-reminder"), row.querySelector(".act-where") === null])]).toEqual(["#activity/scheduled/pond", "2 0 0 0", [["1", true], ["3", true]]]);
+    expect([location.hash, counts(), view.rows("Reminders").map((row) => [row.getAttribute("data-reminder"), row.querySelector(".act-where") === null])]).toEqual(["#activity/scheduled/pond", "2 0 0 0 0", [["1", true], ["3", true]]]);
     await choose(view.host, "All wakes");
     expect([location.hash, view.text(".pg-empty")]).toEqual(["#activity/wakes/pond", ["No wakes yet in Pond."]]);
     await narrow("Garden");
-    expect([location.hash, counts(), view.rows("Wakes").map((row) => [row.getAttribute("data-thread"), row.querySelector(".act-where") === null])]).toEqual(["#activity/wakes/garden", "0 2 1 1", [["one", true], ["three", true]]]);
+    expect([location.hash, counts(), view.rows("Wakes").map((row) => [row.getAttribute("data-thread"), row.querySelector(".act-where") === null])]).toEqual(["#activity/wakes/garden", "0 0 2 1 1", [["one", true], ["three", true]]]);
     await choose(view.host, "Quiet wakes");
     expect([which(view.rows("Wakes")), view.text(".act-head")], "with nothing to say over the note there is no line for it").toEqual([["one"], []]);
     await narrow("No project");
-    expect([location.hash, chosen(), counts(), which(view.rows("Wakes"))]).toEqual(["#activity/quiet/", "No project", "1 1 1 0", ["two"]]);
+    expect([location.hash, chosen(), counts(), which(view.rows("Wakes"))]).toEqual(["#activity/quiet/", "No project", "1 0 1 1 0", ["two"]]);
     await choose(view.host, "Wrote to you");
     expect(view.text(".pg-empty")).toEqual(["No wakes with a message to you outside a project."]);
     await narrow("All projects");
-    expect([location.hash, counts()]).toEqual(["#activity/wrote", "3 3 2 1"]);
+    expect([location.hash, counts()]).toEqual(["#activity/wrote", "3 0 3 2 1"]);
   });
 
   test("has no projects to choose from when everything is in one place, but says which it was narrowed to from elsewhere", async () => {

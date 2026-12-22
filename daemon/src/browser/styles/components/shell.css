@@ -230,37 +230,33 @@
   margin-right: 8px;
 }
 
-.row-words {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-  padding: 5px 0;
-}
-
-.row-words .sidebar-name {
-  flex: none;
-}
-
-.row-detail {
-  overflow: hidden;
-  color: var(--text-3);
-  font-size: var(--text-sm);
-  font-weight: 400;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.sidebar-name:has(~ .row-project) {
+  flex: 1 1 auto;
 }
 
 .row-project {
-  display: flex;
+  display: inline-flex;
+  flex: 0 1000 auto;
   align-items: center;
-  gap: 5px;
-  color: var(--text-2);
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 58px;
+  color: var(--text-3);
+  font-size: var(--text-sm);
+  font-weight: 400;
 }
 
 .row-project > svg {
   flex-shrink: 0;
-  color: var(--accent);
+}
+
+.row-project:hover {
+  color: var(--text);
+}
+
+.row-project:hover > .row-project-name {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .project-path {
@@ -279,6 +275,7 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: pre;
 }
 
 .project-folder {
@@ -677,17 +674,8 @@ button.sidebar-search:hover {
 }
 
 .sidebar-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 8px;
   padding-top: 10px;
   border-top: 1px solid var(--line);
-}
-
-.sidebar-footer > .sidebar-item {
-  flex: auto;
-  width: auto;
 }
 
 .shell[data-layout="mobile"] .sidebar-item {
@@ -702,43 +690,6 @@ button.sidebar-search:hover {
 
 .shell[data-layout="mobile"] .sidebar-tools .sidebar-search {
   height: var(--touch);
-}
-
-.connection {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-  padding-right: 8px;
-  color: var(--text-3);
-  font-size: calc(12px * var(--font-scale));
-  white-space: nowrap;
-}
-
-.connection-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--text-3);
-}
-
-.connection[data-tone="ok"] .connection-dot {
-  background: var(--accent);
-  box-shadow: 0 0 8px var(--accent-glow);
-}
-
-.connection[data-tone="bad"] .connection-dot {
-  background: var(--danger);
-}
-
-.connection[data-tone="wait"] .connection-dot {
-  animation: pulse 1.2s ease-in-out infinite;
-}
-
-@keyframes pulse {
-  50% {
-    opacity: 0.3;
-  }
 }
 
 .topbar {

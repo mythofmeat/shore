@@ -53,11 +53,6 @@ function CharacterHeader({ state, mobile, ready, close, collapse, newThread, new
   </div>;
 }
 
-function ConnectionStatus({ status }: { status: ChromeSnapshot["status"] }) {
-  const [text, tone] = status === "ready" ? ["Connected", "ok"] : status === "error" ? ["Offline", "bad"] : status === "reload_required" ? ["Update ready", "bad"] : ["Reconnecting…", "wait"];
-  return <span className="connection" data-tone={tone} title={text}><span className="connection-dot" />{text}</span>;
-}
-
 export function Sidebar({ state, mobile, close, collapse, newCharacter, newThread, newProject, openSwitcher, openCharacters, resizer = null }: {
   state: ChromeSnapshot; mobile: boolean; close: () => void; collapse: () => void; newCharacter: () => void; newThread: () => void; newProject: () => void; openSwitcher: () => void; openCharacters: () => void; resizer?: ReactNode;
 }) {
@@ -96,7 +91,6 @@ export function Sidebar({ state, mobile, close, collapse, newCharacter, newThrea
       : <ThreadList state={state} grouped={grouped} shownThread={shownThread} ready={ready} select={selectThread} openPage={openPage} newProject={() => { if (mobile) close(); newProject(); }} />}
     <div className="sidebar-footer">
       <button type="button" className="sidebar-item" data-row onClick={() => { openSettings(state.character !== null); if (mobile) close(); }}><Icon name="settings" /><span className="sidebar-name">Settings</span></button>
-      <ConnectionStatus status={state.status} />
     </div>
     {resizer}
   </aside>;

@@ -306,19 +306,97 @@
   font-family: var(--font-body);
 }
 
-.budgets {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  margin: 16px 0;
+.login-group + .login-group,
+.login-group + .login,
+.login + .login:not(li) {
+  margin-top: 18px;
 }
 
-.budget-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 6px;
+.login-group > .rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.login-group > .setting-description {
+  margin: 8px 0 0;
+}
+
+.login-provider {
+  margin: 0 0 8px;
+  color: var(--text-2);
   font-size: var(--text-md);
+  font-weight: 500;
+}
+
+.login {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 18px;
+}
+
+li.login + li.login {
+  border-top: 1px solid var(--line);
+}
+
+.login-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-height: 28px;
+}
+
+.login-plan {
+  color: var(--text-3);
+  font-size: var(--text-sm);
+}
+
+.login-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.limit {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr) 44px 128px;
+  align-items: center;
+  gap: 4px 14px;
+  color: var(--text-2);
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+}
+
+.limit-used {
+  color: var(--text);
+  text-align: right;
+}
+
+.limit-resets,
+.limit-past {
+  color: var(--text-3);
+  font-size: var(--text-sm);
+}
+
+.limit-past {
+  grid-column: 2 / -1;
+  margin: 0;
+}
+
+.shell[data-layout="mobile"] .limit {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.shell[data-layout="mobile"] .limit > .budget-track {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+
+.shell[data-layout="mobile"] .limit-past {
+  grid-column: 1 / -1;
 }
 
 .budget-track {
@@ -395,15 +473,72 @@
 }
 
 .usage-controls {
+  --split-width: calc(11 * var(--text-md));
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   margin-bottom: 14px;
 }
 
+.usage-controls > .select {
+  flex: none;
+  width: var(--split-width);
+}
+
 .usage-filters {
-  margin-bottom: 14px;
+  flex: 1;
+  min-width: 0;
+}
+
+.usage-filters > .filter-grid {
+  margin-left: calc(-10px - var(--split-width));
+}
+
+.usage-filters > summary {
+  width: fit-content;
+  list-style: none;
+}
+
+.usage-filters > summary::-webkit-details-marker {
+  display: none;
+}
+
+.shell[data-layout="mobile"] .stacking > .data-table,
+.shell[data-layout="mobile"] .stacking > .data-table tbody {
+  display: block;
+}
+
+.shell[data-layout="mobile"] .stacking thead {
+  display: none;
+}
+
+.shell[data-layout="mobile"] .stacking tr {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 12px;
+  padding: 12px 14px;
+}
+
+.shell[data-layout="mobile"] .stacking tr + tr {
+  border-top: 1px solid var(--line);
+}
+
+.shell[data-layout="mobile"] .stacking td {
+  display: block;
+  padding: 0;
+  border: 0;
+  text-align: left;
+}
+
+.shell[data-layout="mobile"] .stacking td:first-child {
+  grid-column: 1 / -1;
+}
+
+.shell[data-layout="mobile"] .stacking td:not(:first-child)::before {
+  content: attr(data-label);
+  display: block;
+  color: var(--text-3);
+  font-size: var(--text-xs);
 }
 
 .filter-grid {
@@ -415,10 +550,6 @@
 .filter-grid .input {
   height: 36px;
   font-size: var(--text-md);
-}
-
-.usage-facts {
-  margin-top: 16px;
 }
 
 .config-search {

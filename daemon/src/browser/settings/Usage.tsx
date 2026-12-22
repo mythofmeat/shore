@@ -2,10 +2,13 @@ import { useState, type ReactNode } from "react";
 import type { UsageArgs, UsageBudget, UsageDimension, UsageResult, UsageSummaryRow } from "../../protocol/operations.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { budgetFocus, VIEW_CONTROLS } from "../preferences.ts";
-import { agyPlanLimits, claudePlanLimits, type NamedPlanLimit } from "../budget_display.ts";
 import { toasts } from "../ui/toast.tsx";
 import { display, useDisplay, workspace } from "../app/state.ts";
+import { navigate } from "../app/route.ts";
+import { Menu } from "../ui/controls.tsx";
+import { Icon } from "../ui/icons.tsx";
 import { SettingRow, SettingsSection } from "./layout.tsx";
+import { LimitLine, LoginLimits, useProviderList } from "./logins.tsx";
 import { downloadText, formatCost, formatNumber, formatTime, Loading, useAction, useOperation } from "./shared.tsx";
 import { callTypeLabel, costSourceLabel } from "./format.ts";
 
@@ -16,33 +19,14 @@ const DIMENSIONS: readonly [UsageDimension, string, string][] = [
 ];
 
 function BudgetBar({ budget }: { budget: UsageBudget }) {
-  const used = budget.percent_used * 100;
-  const percent = Math.min(100, Math.max(0, used));
-  return <div className="budget">
-    <div className="budget-head"><span className="setting-label">{budget.name}</span><span className="mono">{formatCost(budget.current_cost)} of {formatCost(budget.cost_limit)}</span></div>
-    <div className={`budget-track ${budget.status}`} role="progressbar" aria-label={`${budget.name} budget`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent)}><span style={{ width: `${String(percent)}%` }} /></div>
-    <div className="setting-description">{Math.round(used)}% used · {budget.period} · resets {formatTime(budget.reset_at)}{budget.over_limit ? ` · over limit (${budget.effective_action})` : ""}{budget.pace === undefined ? "" : ` · pace ${String(Math.round(budget.pace.percent_used * 100))}%`}</div>
-  </div>;
-}
-
-const PLAN_ACTIONS = { warn: "warns only", block: "blocks", pause_background: "pauses background work", pause_wakes: "pauses wakes" } as const;
-
-function PlanLimitBar({ name, limit, plan }: NamedPlanLimit & { plan: string }) {
-  const used = limit.percent_used * 100;
-  const percent = Math.min(100, Math.max(0, used));
-  const action = limit.action === "block" ? `blocks ${plan} calls` : PLAN_ACTIONS[limit.action];
-  const past = limit.over_limit ? ` · exceeded ${String(Math.round(limit.limit_at * 100))}% threshold (${action})` : "";
-  return <div className="budget">
-    <div className="budget-head"><span className="setting-label">{name}</span><span className="mono">{Math.round(used)}% used</span></div>
-    <div className={`budget-track ${limit.status}`} role="progressbar" aria-label={name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent)}><span style={{ width: `${String(percent)}%` }} /></div>
-    <div className="setting-description">{limit.resets_at === null ? "no reset reported" : `resets ${formatTime(limit.resets_at)}`}{past}</div>
-  </div>;
+  const facts = [`${formatCost(budget.current_cost)} of ${formatCost(budget.cost_limit)}`, budget.period, ...(budget.over_limit ? [`over limit (${budget.effective_action})`] : []), ...(budget.pace === undefined ? [] : [`pace ${String(Math.round(budget.pace.percent_used * 100))}%`])];
+  return <LimitLine name={budget.name} label={`${budget.name} budget`} used={budget.percent_used} resets={budget.reset_at} status={budget.status} past={facts.join(" · ")} />;
 }
 
 function Table({ head, rows }: { head: (string | [string, "number"])[]; rows: ReactNode[][] }) {
-  return <div className="table-wrap"><table className="data-table">
+  return <div className="table-wrap stacking"><table className="data-table">
     <thead><tr>{head.map((cell, index) => typeof cell === "string" ? <th key={index}>{cell}</th> : <th key={index} className="number">{cell[0]}</th>)}</tr></thead>
-    <tbody>{rows.map((row, index) => <tr key={index}>{row.map((cell, column) => <td key={column} className={typeof head[column] === "string" ? "" : "number"}>{cell}</td>)}</tr>)}</tbody>
+    <tbody>{rows.map((row, index) => <tr key={index}>{row.map((cell, column) => <td key={column} data-label={typeof head[column] === "string" ? head[column] : head[column]?.[0]} className={typeof head[column] === "string" ? "" : "number"}>{cell}</td>)}</tr>)}</tbody>
   </table>{rows.length === 0 ? <p className="settings-empty">No usage recorded for this period.</p> : null}</div>;
 }
 
@@ -50,20 +34,15 @@ const TOTAL_HEAD: [string, "number"][] = [["Calls", "number"], ["Cost", "number"
 const totals = (row: { call_count: number; total_input: number; total_output: number; total_cache_read: number; total_cache_write: number; total_cost: number }) =>
   [formatNumber(row.call_count), formatCost(row.total_cost), formatNumber(row.total_input), formatNumber(row.total_output), formatNumber(row.total_cache_read), formatNumber(row.total_cache_write)];
 
-function Limits({ result }: { result: Extract<UsageResult, { mode: "summary" }> }) {
-  const plan = result.claude_plan_limits;
-  const agy = result.agy_plan_limits;
-  return <SettingsSection title="Limits" description="Current usage against configured limits. Each limit uses its own rolling window regardless of the period selected below.">
-    {result.budgets.length === 0 && plan === null && agy === null ? <p className="settings-empty">No spending limits configured. Add a <code>[[budgets]]</code> section in configuration to cap spending.</p> : null}
-    {plan === null ? null : <div className="budgets">
-      {claudePlanLimits(plan).map((limit) => <PlanLimitBar key={limit.name} {...limit} plan="Claude" />)}
-      {plan.account === undefined ? null : <p className="setting-description">Claude login in use: {plan.account}</p>}
-    </div>}
-    {agy === null ? null : <div className="budgets">
-      {agyPlanLimits(agy).map((limit) => <PlanLimitBar key={limit.name} {...limit} plan="agy" />)}
-      {agy.account === undefined ? null : <p className="setting-description">agy login in use: {agy.account}</p>}
-    </div>}
-    {result.budgets.length === 0 ? null : <div className="budgets">{result.budgets.map((budget) => <BudgetBar key={budget.name} budget={budget} />)}</div>}
+function Limits({ state, result, changed }: { state: ChromeSnapshot; result: Extract<UsageResult, { mode: "summary" }>; changed: () => void }) {
+  const providers = useProviderList(state);
+  const { claude_plan_limits: claude, agy_plan_limits: agy, budgets } = result;
+  return <SettingsSection title="Limits" actions={<button type="button" className="button small" onClick={() => navigate({ view: "settings", page: "providers" })}>Manage logins</button>}>
+    {providers.data === undefined ? <Loading error={providers.error} ready={false}>{null}</Loading> : null}
+    {providers.data === undefined && providers.error === "" ? null : <>
+      <LoginLimits providers={providers.data?.providers ?? []} claude={claude} agy={agy} changed={() => { providers.refresh(); changed(); }} none={budgets.length > 0 ? null : <p className="settings-empty">No spending limits configured. Add a <code>[[budgets]]</code> section in configuration to cap spending.</p>} />
+      {budgets.length === 0 ? null : <div className="rows login">{budgets.map((budget) => <BudgetBar key={budget.name} budget={budget} />)}</div>}
+    </>}
   </SettingsSection>;
 }
 
@@ -105,7 +84,7 @@ function useFilterChoices(state: ChromeSnapshot, open: boolean): Record<FilterKe
 function Filters({ state, filters, change }: { state: ChromeSnapshot; filters: Record<FilterKey, string>; change: (filters: Record<FilterKey, string>) => void }) {
   const [open, setOpen] = useState(false);
   const choices = useFilterChoices(state, open);
-  return <details className="disclosure usage-filters" onToggle={(event) => setOpen(event.currentTarget.open)}><summary>Filters</summary>
+  return <details className="disclosure usage-filters" onToggle={(event) => setOpen(event.currentTarget.open)}><summary className="button"><Icon name="filter" size={14} />Filters</summary>
     <div className="filter-grid">
       {FILTERS.map(([key, label]) => {
         const values = choices[key].includes(filters[key]) || filters[key] === "" ? choices[key] : [filters[key], ...choices[key]];
@@ -130,9 +109,10 @@ function Problems({ state, result, args }: { state: ChromeSnapshot; result: Extr
     ...result.cost_sources.filter((source) => source.unpriced_calls > 0).map((source) => ({ key: `p:${source.cost_source}`, text: source.unpriced_calls === 1 ? "1 unpriced call (counted as $0)." : `${calls(source.unpriced_calls)} unpriced (counted as $0).` })),
     ...result.cache_health.filter((item) => item.state === "cold" && item.streak > 1).map((item) => ({ key: `c:${item.character}`, text: `${item.character}’s prompt cache has been cold for ${formatNumber(item.streak)} consecutive calls.` })),
   ];
+  if (lines.length + result.rate_limits.length + result.anomaly_count_7d === 0) return null;
   return <SettingsSection title="Anomalies & warnings" description="Unexpected cache misses, unresolved calls, and unpriced usage.">
     <div className="rows padded diagnosis">
-      {lines.length === 0 ? <p>No anomalies detected.</p> : lines.map((line) => <p key={line.key}>{line.text}</p>)}
+      {lines.map((line) => <p key={line.key}>{line.text}</p>)}
       {result.rate_limits.map((limit) => <p key={limit.host}>{limit.host}: {limit.requests_remaining === undefined ? "unknown" : `${formatNumber(limit.requests_remaining)} / ${formatNumber(limit.requests_limit)}`} requests remaining{limit.resets_at === undefined ? "" : ` (resets ${formatTime(limit.resets_at)})`}.</p>)}
     </div>
     {result.anomaly_count_7d === 0 ? null : <details className="disclosure usage-anomalies" onToggle={(event) => setOpen(event.currentTarget.open)}><summary>Anomalous calls</summary>
@@ -175,24 +155,25 @@ export function UsagePage({ state }: { state: ChromeSnapshot }) {
   const budgetNames = summary?.budgets.map((budget) => budget.name) ?? [];
   const focus = budgetFocus(values.budget);
   return <>
-    <p className="settings-description">Model spending and limit status recorded by the daemon.</p>
-    <Loading error={report.error} ready={summary !== undefined}>{summary === undefined ? null : <Limits result={summary} />}</Loading>
+    <Loading error={report.error} ready={summary !== undefined}>{summary === undefined ? null : <Limits state={state} result={summary} changed={report.refresh} />}</Loading>
     <SettingsSection title="Spending" actions={<div className="actions-row tight">
-      <button type="button" className="button" disabled={busy} onClick={() => exportAs("csv")}>Export CSV</button>
-      <button type="button" className="button" disabled={busy} onClick={() => exportAs("tsv")}>Export TSV</button>
+      <select className="select" aria-label="Period" value={period} onChange={(event) => setPeriod(event.target.value)}>
+        <option value="">{windowed ? "This budget window" : "Today"}</option>
+        {PERIODS.filter(([id]) => windowed || id !== "today").map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select>
+      <Menu label="Export" items={[
+        { label: "Export CSV", icon: "download", disabled: busy, onSelect: () => exportAs("csv") },
+        { label: "Export TSV", icon: "download", disabled: busy, onSelect: () => exportAs("tsv") },
+      ]} />
     </div>}>
-      <div className="usage-controls">
-        <select className="select" aria-label="Period" value={period} onChange={(event) => setPeriod(event.target.value)}>
-          <option value="">{windowed ? "This budget window" : "Today"}</option>
-          {PERIODS.filter(([id]) => windowed || id !== "today").map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-        </select>
-        <select className="select" aria-label="Group by" value={dimension} onChange={(event) => setDimension(event.target.value as UsageDimension)}>{DIMENSIONS.map(([id, , choice]) => <option key={id} value={id}>{choice}</option>)}</select>
-      </div>
-      <Filters state={state} filters={filters} change={setFilters} />
       {summary === undefined ? null : <>
         {summary.period_since === undefined ? null : <p className="settings-description">Since {formatTime(summary.period_since)} ({summary.timezone} time).</p>}
         <Totals result={summary} />
       </>}
+      <div className="usage-controls">
+        <select className="select" aria-label="Group by" value={dimension} onChange={(event) => setDimension(event.target.value as UsageDimension)}>{DIMENSIONS.map(([id, , choice]) => <option key={id} value={id}>{choice}</option>)}</select>
+        <Filters state={state} filters={filters} change={setFilters} />
+      </div>
       <Loading error={grouped.error} ready={breakdown !== undefined}>
         {breakdown === undefined ? null : <Table head={[DIMENSIONS.find(([key]) => key === breakdown.dimension)?.[1] ?? breakdown.dimension, ...TOTAL_HEAD]} rows={breakdown.summary.map((row) => [groupLabel(breakdown.dimension, row.group), ...totals(row)])} />}
       </Loading>

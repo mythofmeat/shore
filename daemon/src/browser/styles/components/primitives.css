@@ -88,6 +88,12 @@
   animation-name: appear-up;
 }
 
+@keyframes pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+
 @keyframes appear-up {
   from {
     transform: translateY(4px);
@@ -101,6 +107,11 @@
 
 .menu-list.align-start {
   left: 0;
+}
+
+.menu-list.align-center {
+  left: 50%;
+  translate: -50%;
 }
 
 .menu-list.above {
