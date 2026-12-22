@@ -48,8 +48,8 @@ const WARNED_LIMIT = 500;
 const PREVIEW_CHARS = 300;
 const warned = new Set<string>();
 const SYSTEM_MESSAGE_MODELS = new Set([
-  "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-fable-5-1", "claude-fable-5",
-  "claude-mythos-5-1", "claude-mythos-5", "claude-sonnet-5-5",
+  "claude-opus-5-6", "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-fable-5-2", "claude-fable-5-1", "claude-fable-5",
+  "claude-mythos-5-2", "claude-mythos-5-1", "claude-mythos-5", "claude-sonnet-5-6", "claude-sonnet-5-5",
 ]);
 
 type Block = Record<string, unknown>;
@@ -109,7 +109,7 @@ export function insertSystemNotes(body: Record<string, unknown>, notes: readonly
   if (notes.length === 0 || !Array.isArray(body.messages)) return body;
   const messages = body.messages as Message[];
   const keys = anchorKeys(messages);
-  const native = takesSystemMessages(body.model);
+  const native = takesSystemMessages(body.model) || messages.some(message => message.role === "system");
   const out: Message[] = [];
   for (let index = 0; index < messages.length; index += 1) {
     const message = messages[index] as Message;
