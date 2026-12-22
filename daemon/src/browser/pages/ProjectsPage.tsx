@@ -15,7 +15,7 @@ import { everyWords } from "./ActivityPage.tsx";
 import { Page, PageTitle, shortDay, type Frame } from "./Page.tsx";
 import { ProjectDialog } from "./ProjectPage.tsx";
 import { removeFolder, RenameFolderDialog } from "./project_dialogs.tsx";
-import { onTrigger } from "./wakes.ts";
+import { NEVER_WOKE, onTrigger, wakeRate, wakesOf, type Wake } from "./wakes.ts";
 
 export interface ProjectLine { project: ProjectView; heard: ThreadView[]; quiet: ThreadView[]; reminders: ReminderView[]; last: string | undefined }
 
@@ -38,18 +38,24 @@ export function projectsSummary(lines: readonly ProjectLine[]): string {
   return `${listed(parts.map(({ count, one, many }, index) => `${index === 0 ? counted(count, "project") : String(count)} ${count === 1 ? one : many}`))}.`;
 }
 
-export function backgroundWords(reminders: readonly ReminderView[], now: number): string | undefined {
-  const words = [...new Set(reminders.map((reminder) => onTrigger(reminder) ? "on trigger" : everyWords(reminder.every) ?? `once on ${shortDay(reminder.at, now)}`))];
-  if (words.length === 0) return undefined;
-  return sentenceCase(listed(words.length <= 2 ? words : [...words.slice(0, 2), `${String(words.length - 2)} more`]));
+export function backgroundWords(reminders: readonly ReminderView[], wakes: readonly Wake[], now: number): string | undefined {
+  const triggers = reminders.filter(onTrigger);
+  const words = [...new Set(reminders.filter((reminder) => !onTrigger(reminder)).map((reminder) => everyWords(reminder.every) ?? `once on ${shortDay(reminder.at, now)}`))];
+  const rate = wakeRate(triggers, wakes, now);
+  const checks = new Set(triggers.map((reminder) => everyWords(reminder.every)));
+  const parts = [
+    ...(words.length === 0 ? [] : [listed(words.length <= 2 ? words : [...words.slice(0, 2), `${String(words.length - 2)} more`])]),
+    ...(triggers.length === 0 ? [] : [...(rate === NEVER_WOKE && checks.size === 1 ? [`checked ${[...checks].join("")}`] : []), rate]),
+  ];
+  return parts.length === 0 ? undefined : sentenceCase(parts.join(" · "));
 }
 
-function Row({ line: { project, heard, reminders, last }, now, doing, pinned, items, pin }: {
-  line: ProjectLine; now: number; doing: Doing | undefined; pinned: boolean; items: readonly MenuItem[]; pin: () => void;
+function Row({ line: { project, heard, reminders, last }, wakes, now, doing, pinned, items, pin }: {
+  line: ProjectLine; wakes: readonly Wake[]; now: number; doing: Doing | undefined; pinned: boolean; items: readonly MenuItem[]; pin: () => void;
 }) {
   const menu = useRowMenu();
   const threads = heard.length === 0 ? [] : [counted(heard.length, "thread")];
-  const behind = backgroundWords(reminders, now);
+  const behind = backgroundWords(reminders, wakes, now);
   const meta = [...threads, ...(behind === undefined ? [] : [behind])];
   const when = last === undefined ? { text: "Never", title: "No messages yet" } : rowTime(last, now);
   return <div role="row" className={`pj-row ${menu.at === null ? "" : "menu-open"}`} {...menu.handlers}>
@@ -85,6 +91,7 @@ export function ProjectsPage({ frame, folder: asked }: { frame: Frame; folder?: 
   const [dialog, setDialog] = useState<"new" | "rename" | null>(null);
   const ready = state.status === "ready";
   const lines = projectLines(state.projects, state.threads, state.reminders);
+  const wakes = wakesOf(state);
   const inFolder = (name: string) => lines.filter(({ project }) => project.folder?.toLowerCase() === name.toLowerCase());
   const folders = folderNames(lines.map(({ project }) => project));
   const folder = folders.find((name) => name.toLowerCase() === asked?.toLowerCase());
@@ -115,7 +122,7 @@ export function ProjectsPage({ frame, folder: asked }: { frame: Frame; folder?: 
         {shown.map((line) => {
           const { id } = line.project;
           const on = pinned.includes(id);
-          return <Row key={id} line={line} now={now} doing={foremost([...line.heard, ...line.quiet].map((thread) => running.get(thread.id)))}
+          return <Row key={id} line={line} wakes={wakes} now={now} doing={foremost([...line.heard, ...line.quiet].map((thread) => running.get(thread.id)))}
             pinned={on} items={menu.items(line.project)} pin={() => pinnedProjects.set(character, id, !on)} />;
         })}
       </div>

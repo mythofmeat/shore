@@ -7,7 +7,8 @@ import { useNow } from "../sidebar/row_time.ts";
 import { Icon } from "../ui/icons.tsx";
 import { dayAndTime, openThreadNamed, Page, PageTitle, shortDay, type Frame } from "./Page.tsx";
 import { DeleteReminderDialog, ReminderDialog, type AddedReminder } from "./ReminderDialog.tsx";
-import { lastWoken, onTrigger, wakesOf, type Wake } from "./wakes.ts";
+import { sentenceCase } from "../ui/words.ts";
+import { lastWoken, onTrigger, wakeRate, wakesOf, type Wake } from "./wakes.ts";
 
 export function everyWords(every: string | undefined): string | undefined {
   if (every === undefined) return undefined;
@@ -45,7 +46,7 @@ export function ReminderRow({ reminder, state, ready, now, inProject = false }: 
   const wakeFailed = reminder.wake_failed;
   const tried = wakeFailed === undefined ? undefined : state.threads.find((thread) => thread.id === wakeFailed.thread);
   return <li className="act-row" data-reminder={reminder.id}>
-    <div className="act-when">{trigger ? "On trigger" : when.day}<span>{trigger ? `checked ${every ?? ""}` : [when.time, every].filter((part) => part !== undefined).join(" · ")}</span></div>
+    <div className="act-when">{trigger ? sentenceCase(wakeRate([reminder], wakesOf(state), now)) : when.day}<span>{trigger ? `checked ${every ?? ""}${/[dw]$/.test(reminder.every ?? "") ? ` at ${when.time}` : ""}` : [when.time, every].filter((part) => part !== undefined).join(" · ")}</span></div>
     <div className="act-main">
       {inProject ? null : <div className="act-head"><Icon name={trigger ? "trigger" : "reminder"} size={15} /><span className="act-where"><InProject projects={state.projects} id={reminder.project} /></span></div>}
       <p className="act-note">“{reminder.note}”</p>

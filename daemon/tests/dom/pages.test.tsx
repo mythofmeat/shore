@@ -599,7 +599,7 @@ describe("the activity page", () => {
     expect(view.text(".pg-empty")).toEqual([]);
   });
 
-  test("lists the reminders that wait on a trigger apart from the scheduled ones, with how often it is checked, its check, how that last failed and the wake it last caused, and never a time it isn't due at", async () => {
+  test("lists the reminders that wait on a trigger apart from the scheduled ones, with how often it has woken the character, how often it is checked, its check, how that last failed and the wake it last caused, and never a time it isn't due at", async () => {
     const { dayAndTime } = await import("../../src/browser/pages/Page.tsx");
     const [older, newer] = [ago(DAY), ago(HOUR)];
     const view = await render("activity", {
@@ -613,8 +613,8 @@ describe("the activity page", () => {
     const rows = view.rows("Reminders");
     const last = dayAndTime(newer, Date.now());
     expect(rows.map((row) => [row.querySelector(".act-when")?.textContent, ...[...row.querySelectorAll(".act-out > span")].map((span) => span.textContent)])).toEqual([
-      ["On triggerchecked daily", `Last woke ada ${last.day}, ${last.time}`, `Set ${day(AT)} in The lamp`, "Checks test -f dry", `Check failed ${day(AT)}: exit 1`],
-      ["On triggerchecked every 10 minutes", `Set ${day(AT)}`, "Checks ./mail"],
+      [`About 2 wakes a weekchecked daily at ${dayAndTime(AT, Date.now()).time}`, `Last woke ada ${last.day}, ${last.time}`, `Set ${day(AT)} in The lamp`, "Checks test -f dry", `Check failed ${day(AT)}: exit 1`],
+      ["No wakes yetchecked every 10 minutes", `Set ${day(AT)}`, "Checks ./mail"],
     ]);
     const since = app.socket().sent.length;
     await click(button(view.host, `${last.day}, ${last.time}`));

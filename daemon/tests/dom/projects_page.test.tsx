@@ -301,12 +301,28 @@ describe("the words about projects", () => {
     const { shortDay } = await import("../../src/browser/pages/Page.tsx");
     const now = Date.now();
     const once = reminder(1);
-    expect(backgroundWords([reminder(1, { every: "10m", check: "./mail" }), reminder(2, { every: "15m", check: "./build" }), reminder(3, { every: "1d" })], now)).toBe("On trigger and daily");
     const each = (...rhythms: string[]) => rhythms.map((every, at) => reminder(at, { every }));
     const day = shortDay(once.at, now);
-    expect([backgroundWords([], now), backgroundWords([once], now), backgroundWords(each("10m", "10m"), now), backgroundWords([...each("1d"), once], now), backgroundWords(each("1d", "1w", "2h"), now), backgroundWords([...each("1d", "1w", "2h"), once], now)]).toEqual([
+    expect([backgroundWords([], [], now), backgroundWords([once], [], now), backgroundWords(each("10m", "10m"), [], now), backgroundWords([...each("1d"), once], [], now), backgroundWords(each("1d", "1w", "2h"), [], now), backgroundWords([...each("1d", "1w", "2h"), once], [], now)]).toEqual([
       undefined, `Once on ${day}`, "Every 10 minutes", `Daily and once on ${day}`, "Daily, weekly and 1 more", "Daily, weekly and 2 more",
     ]);
+  });
+
+  test("reminders on a trigger are said by how often they have woken the character, together, after the rhythms of the others", async () => {
+    const { backgroundWords } = await import("../../src/browser/pages/ProjectsPage.tsx");
+    const now = Date.now();
+    const at = (days: number) => new Date(now - days * 24 * 60 * 60_000).toISOString();
+    const wakes = (id: number, ...days: number[]) => days.map((each) => ({ thread: thread(`w${String(each)}`), wake: { reminder: id, note: "n", at: at(each) }, ended: "quiet" as const }));
+    const mail = (days = 30) => reminder(1, { every: "10m", check: "./mail", created_at: at(days) });
+    const often = Array.from({ length: 42 }, (_, index) => index / 7);
+    const build = reminder(2, { every: "15m", check: "./build", created_at: at(3) });
+    expect([
+      backgroundWords([mail()], wakes(1, ...often), now), backgroundWords([mail()], wakes(1, 0, 1, 2, 3, 4, 5, 6), now), backgroundWords([mail()], wakes(1, 0.5, 3, 6, 8, 9), now), backgroundWords([mail()], wakes(1, 5, 20), now),
+      backgroundWords([mail()], wakes(1, 8), now), backgroundWords([mail()], wakes(2, 0.5), now),
+    ]).toEqual(["About 6 wakes a day", "About 1 wake a day", "About 3 wakes a week", "About 1 wake a week", "No wakes in the last week", "Checked every 10 minutes · no wakes yet"]);
+    expect(backgroundWords([mail(), build], [], now), "checked at different times").toBe("No wakes yet");
+    expect([backgroundWords([mail(2)], wakes(1, 0.1, 0.2, 1, 1.5), now), backgroundWords([mail(0.1)], wakes(1, 0.05), now)], "a new one by the days it has had, at least one").toEqual(["About 2 wakes a day", "About 1 wake a day"]);
+    expect(backgroundWords([mail(), build, reminder(3, { every: "1d" })], [...wakes(1, 1, 2), ...wakes(2, 1)], now)).toBe("Daily · about 3 wakes a week");
   });
 
   test("numbers, lists and sentences are written as people write them", async () => {
