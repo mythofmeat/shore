@@ -6,7 +6,6 @@ import type {
   ContentBlockParam,
   Message,
   MessageCreateParams,
-  MessageCreateParamsStreaming,
   MessageParam,
   OutputConfig,
   RawMessageStreamEvent,
@@ -43,6 +42,7 @@ import { type ConversationTurn, foldInlineSystemMessagesWithTail } from "../inli
 import { effectiveCacheTtl } from "../cache_capability.ts";
 import { anthropicClientFor } from "./anthropic_client.ts";
 import { parseToolArgs } from "../tool_args.ts";
+import { recordingRefusedThinking, recordRefusedThinking, withValidThinking } from "./thinking_binding.ts";
 
 type ThinkingDisplay = NonNullable<ProviderOptions["thinking_display"]>;
 
@@ -50,11 +50,12 @@ export class AnthropicProvider implements SidecarProvider {
   async *stream(req: SidecarRequest, signal?: AbortSignal): AsyncIterable<StreamEvent> {
     req = await limitRequestImages(req);
     const { client, params, placement } = buildAnthropicCall(req);
-    const stream = (await client.messages.create(
-      { ...params, stream: true } as MessageCreateParamsStreaming,
-      signal ? { signal } : undefined,
-    )) as AsyncIterable<RawMessageStreamEvent>;
-    for await (const event of anthropicStreamEvents(req.model, stream)) {
+    const stream: AsyncIterable<RawMessageStreamEvent> = await withValidThinking(
+      req,
+      { ...params, stream: true },
+      (sent, headers) => client.messages.create(sent, { headers, ...(signal ? { signal } : {}) }),
+    );
+    for await (const event of anthropicStreamEvents(req.model, recordingRefusedThinking(req, stream))) {
       if (event.type === "done" || event.type === "error") {
         recordCacheCall(req.context, req.model, placement, event.usage, event.type);
       }
@@ -66,9 +67,12 @@ export class AnthropicProvider implements SidecarProvider {
     req = await limitRequestImages(req);
     const startedAt = Date.now();
     const { client, params, placement } = buildAnthropicCall(req);
-    const message = (await client.messages
-      .stream(params, signal ? { signal } : undefined)
-      .finalMessage()) as Message;
+    const message: Message = await withValidThinking(
+      req,
+      params,
+      (sent, headers) => client.messages.stream(sent, { headers, ...(signal ? { signal } : {}) }).finalMessage(),
+    );
+    recordRefusedThinking(req, message);
 
     const content_blocks: ContentBlock[] = [];
     let textAccum = "";
