@@ -24,9 +24,9 @@ export const DEFAULT_IMAGE_SETTINGS: Readonly<ImageSettings> = Object.freeze({
 
 export const API_MAX_IMAGE_EDGE = 8000;
 
-export const MANY_IMAGES = 20;
+export const CLAUDE_MAX_IMAGE_EDGE = 3000;
 
-export const MANY_IMAGES_MAX_EDGE = 2000;
+export const CLAUDE_AGENT_MAX_IMAGE_EDGE = 2000;
 
 export const MAX_SENT_IMAGE_BYTES = 3_750_000;
 

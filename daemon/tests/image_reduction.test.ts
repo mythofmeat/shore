@@ -110,9 +110,12 @@ describe("shrinking a picture that won't fit", () => {
 });
 
 describe("the limits a model's pictures go under", () => {
-  test("a Claude agent's pictures go at most 2000 pixels a side and the API's at 8000, at the tier the model reads", () => {
+  test("a Claude agent's pictures go at most 2000 pixels a side, Claude's own at 3000 by any route, and other models' at 8000, at the tier the model reads", () => {
     expect(imageLimitsFor("claude_agent", "claude-opus-4-5")).toEqual({ tier: STANDARD_IMAGE_TIER, maxEdge: 2000 });
-    expect(imageLimitsFor("anthropic", "claude-opus-5-5")).toEqual({ tier: HIGH_RESOLUTION_IMAGE_TIER, maxEdge: 8000 });
+    expect(imageLimitsFor("anthropic", "claude-opus-5-5")).toEqual({ tier: HIGH_RESOLUTION_IMAGE_TIER, maxEdge: 3000 });
+    expect(imageLimitsFor("anthropic", "a-gateway-model")).toEqual({ tier: HIGH_RESOLUTION_IMAGE_TIER, maxEdge: 3000 });
+    expect(imageLimitsFor("openrouter", "anthropic/claude-opus-5.6")).toEqual({ tier: HIGH_RESOLUTION_IMAGE_TIER, maxEdge: 3000 });
+    expect(imageLimitsFor("gemini", "gemini-4-pro")).toEqual({ tier: HIGH_RESOLUTION_IMAGE_TIER, maxEdge: 8000 });
   });
 
   test("a picture's full resolution is what its tier and edge allow, and an unknown size stays unknown", () => {

@@ -179,7 +179,7 @@ describe("either way", () => {
     const server = fakeAnthropic(() => sse(REPLY));
     await collect(new AnthropicProvider().stream(request(server.url, { messages: await wideImage() })));
     await new AnthropicProvider().generate(request(server.url, { messages: await wideImage() }));
-    expect(server.bodies.map(sentWidth)).toEqual([8000, 8000]);
+    expect(server.bodies.map(sentWidth)).toEqual([3000, 3000]);
   });
 
   test("a call cancelled while it waits for the reply stops instead of finishing", async () => {

@@ -1,6 +1,6 @@
 import type { ContentBlock } from "../engine/types.ts";
 import type { SidecarProvider, SidecarRequest, StreamEvent, WireMessage } from "./types.ts";
-import { capRequestImages, countImageBlocks, isImageRejection, stripImageBlocks, textOnlyReason } from "./image_support.ts";
+import { capRequestImages, countImageBlocks, isImageRejection, requestImageCapFor, stripImageBlocks, textOnlyReason } from "./image_support.ts";
 import { requestTexts } from "./images.ts";
 import { limitRequestMedia } from "./media_support.ts";
 
@@ -17,7 +17,7 @@ export function withToolImages(provider: SidecarProvider, policy: ImagePolicy): 
     const texts = requestTexts(call);
     const req = limitRequestMedia(call);
     if (!refused && policy.support(req) !== false) {
-      const capped = capRequestImages(texts, req.messages);
+      const capped = capRequestImages(texts, req.messages, requestImageCapFor(req));
       if (capped.stripped === 0) return req;
       if (!capWarned) policy.warn(`${capped.stripped} older image(s) omitted from this request to stay within per-request image limits. Original images remain in conversation history.`);
       capWarned = true;

@@ -13,17 +13,20 @@ test("with no images config, every picture goes at most 2000 pixels a side and 7
   );
 });
 
-test("a request carrying more than twenty pictures sends each at most 2000 pixels a side, while one with twenty keeps wider ones", async () => {
-  const wide: ContentBlock = { type: "image", source: { type: "base64", media_type: "image/png", data: (await sizedImage(2100, 10)).toString("base64") } };
-  const widths = async (count: number): Promise<Set<number | undefined>> => {
+test("a picture goes to Claude at the same size however many a request carries, so what was already sent never changes", async () => {
+  const wide = async (width: number): Promise<ContentBlock> => ({ type: "image", source: { type: "base64", media_type: "image/png", data: (await sizedImage(width, 10)).toString("base64") } });
+  const pictures = [await wide(2576), await wide(3100)];
+  const widths = async (count: number, over: Partial<SidecarRequest> = {}): Promise<Set<number | undefined>> => {
     const request: SidecarRequest = {
-      sdk: "anthropic", model: "claude-opus-5-5", api_key: "test", max_tokens: 64, reasoning_replay: "all",
-      messages: [{ role: "user", content: [...Array.from({ length: count }, () => wide), { type: "text", text: "look" }] }],
+      sdk: "anthropic", model: "claude-opus-5-6", api_key: "test", max_tokens: 64, reasoning_replay: "all",
+      messages: [{ role: "user", content: [...Array.from({ length: count }, () => pictures).flat(), { type: "text", text: "look" }] }], ...over,
     };
     const sent = (await limitRequestImages(request)).messages.flatMap((message) => message.content);
     return new Set(sent.flatMap((block) => (block.type === "image" ? [base64ImageDimensions(block.source.data)?.width] : [])));
   };
 
-  expect(await widths(20)).toEqual(new Set([2100]));
-  expect(await widths(21)).toEqual(new Set([2000]));
+  expect(await widths(1)).toEqual(new Set([2576, 3000]));
+  expect(await widths(11)).toEqual(new Set([2576, 3000]));
+  expect(await widths(11, { sdk: "gemini", model: "gemini-4-pro" })).toEqual(new Set([2576, 3100]));
+  expect(await widths(1, { sdk: "claude_agent" })).toEqual(new Set([2000]));
 });

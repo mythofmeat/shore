@@ -104,9 +104,9 @@ async function changedHistory(url: string, over: Partial<SidecarRequest> = {}): 
 }
 
 describe("a conversation whose past changed under Claude's thinking", () => {
-  test("goes on when the picture past the twentieth makes Shore shrink the earlier ones", async () => {
+  test("is not one that has only gained its twenty-first picture", async () => {
     const server = strictAnthropic();
-    const wide = (await sizedImage(2048, 8)).toString("base64");
+    const wide = (await sizedImage(2576, 8)).toString("base64");
     const pictures = (count: number): ContentBlock[] => Array.from({ length: count }, () => ({ type: "image", source: { type: "base64", media_type: "image/png", data: wide } }));
     const ctx = context();
     const start: WireMessage = { role: "user", content: [...pictures(20), { type: "text", text: "look" }] };
@@ -115,10 +115,10 @@ describe("a conversation whose past changed under Claude's thinking", () => {
     const events = await collect(new AnthropicProvider().stream(request(server.url, [start, first, { role: "user", content: [...pictures(1), { type: "text", text: "and this" }] }], { context: ctx })));
 
     const widths = server.seen.map(({ body }) => base64ImageDimensions(String((required(required(body.messages[0]).content[0])["source"] as Rec)["data"]))?.width);
-    expect(widths).toEqual([2048, 2000, 2000]);
-    expect(server.statuses()).toEqual([200, 400, 200]);
+    expect(widths).toEqual([2576, 2576]);
+    expect(server.statuses()).toEqual([200, 200]);
     expect(events.at(-1)).toMatchObject({ type: "done", content: "Hello" });
-    expect(ctx.thinking_dropped).toBe(1);
+    expect(ctx.thinking_dropped).toBe(0);
   });
 
   test("is sent once more with the invalid thinking left to the API to drop, and the log says what the API found", async () => {

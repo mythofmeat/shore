@@ -5,13 +5,13 @@ import { base64ImageDimensions, mayBeTransparent, type ImageDimensions } from ".
 import { fitLongEdge, HIGH_RESOLUTION_IMAGE_TIER, imageTierForModel, reducedSize, sizeForTier, type ImageTier } from "./image_tokens.ts";
 import {
   API_MAX_IMAGE_EDGE,
+  CLAUDE_AGENT_MAX_IMAGE_EDGE,
+  CLAUDE_MAX_IMAGE_EDGE,
   DEFAULT_IMAGE_SETTINGS,
-  MANY_IMAGES,
-  MANY_IMAGES_MAX_EDGE,
   MAX_SENT_IMAGE_BYTES,
   type ImageSettings,
 } from "./image_settings.ts";
-import { countImageBlocks } from "./image_support.ts";
+import { claudeVersion } from "./claude_version.ts";
 import { base64Bytes } from "../util/base64.ts";
 
 type ImageSource = Extract<ContentBlock, { type: "image" }>["source"];
@@ -43,7 +43,12 @@ export const ORIGINAL_IMAGE_SETTINGS: Readonly<ImageSettings> = Object.freeze({
 });
 
 export function imageLimitsFor(sdk: Sdk, model: string): ImageLimits {
-  return { tier: imageTierForModel(model), maxEdge: sdk === "claude_agent" ? MANY_IMAGES_MAX_EDGE : API_MAX_IMAGE_EDGE };
+  return { tier: imageTierForModel(model), maxEdge: maxImageEdgeFor(sdk, model) };
+}
+
+function maxImageEdgeFor(sdk: Sdk, model: string): number {
+  if (sdk === "claude_agent") return CLAUDE_AGENT_MAX_IMAGE_EDGE;
+  return sdk === "anthropic" || claudeVersion(model) !== undefined ? CLAUDE_MAX_IMAGE_EDGE : API_MAX_IMAGE_EDGE;
 }
 
 export interface ImageVersion {
@@ -262,14 +267,8 @@ export async function limitImageBlocks(blocks: readonly ContentBlock[], maxEdge:
   return out;
 }
 
-function requestMaxImageEdge(request: Pick<SidecarRequest, "sdk" | "messages">): number {
-  return request.sdk === "claude_agent" || countImageBlocks(request.messages) > MANY_IMAGES
-    ? MANY_IMAGES_MAX_EDGE
-    : API_MAX_IMAGE_EDGE;
-}
-
 export async function limitRequestImages(request: SidecarRequest): Promise<SidecarRequest> {
-  const maxEdge = requestMaxImageEdge(request);
+  const maxEdge = maxImageEdgeFor(request.sdk, request.model);
   const messages = [];
   for (const message of request.messages) {
     messages.push({ ...message, content: await limitImageBlocks(message.content, maxEdge) });

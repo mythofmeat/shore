@@ -6,7 +6,7 @@ import { type SidecarRequest } from "../src/llm/types.ts";
 import { base64Bytes } from "../src/util/base64.ts";
 import { required } from "../src/util/required.ts";
 import { noisePng } from "./support/test_images.ts";
-import { capRequestImages, countImageBlocks, MAX_REQUEST_IMAGES, REQUEST_IMAGE_DROP_STEP } from "../src/llm/image_support";
+import { capRequestImages, countImageBlocks, MAX_REQUEST_IMAGES, REQUEST_IMAGE_DROP_STEP, requestImageCapFor } from "../src/llm/image_support";
 import { type WireMessage } from "../src/llm/types";
 import { HIGH_RESOLUTION_IMAGE_TIER, STANDARD_IMAGE_TIER, fitLongEdge, imageTierForModel, imageTokens, reducedSize, sizeForTier, visualTokens } from "../src/llm/image_tokens.ts";
 import { Texts } from "../src/texts/texts.ts";
@@ -58,6 +58,27 @@ function imageMessage(data = "AAAA"): WireMessage {
 }
 
 describe("capping images per request", () => {
+  test("Claude's own API gets the room it really has, and any other route or an older Claude gets what every platform takes", () => {
+    const roomy = { images: 600, chars: 100_000_000 };
+    const common = { images: 100, chars: 20_000_000 };
+    expect(requestImageCapFor({ sdk: "anthropic", model: "claude-opus-5-6" })).toEqual(roomy);
+    expect(requestImageCapFor({ sdk: "anthropic", model: "claude-sonnet-4-6", base_url: "https://api.anthropic.com/v1" })).toEqual(roomy);
+    expect(requestImageCapFor({ sdk: "anthropic", model: "claude-haiku-4-5" })).toEqual(common);
+    expect(requestImageCapFor({ sdk: "anthropic", model: "a-gateway-model" })).toEqual(common);
+    expect(requestImageCapFor({ sdk: "anthropic", model: "claude-opus-5-6", base_url: "https://gateway.example/v1" })).toEqual(common);
+    expect(requestImageCapFor({ sdk: "anthropic", model: "claude-opus-5-6", base_url: "not a url" })).toEqual(common);
+    expect(requestImageCapFor({ sdk: "claude_agent", model: "claude-opus-5-6" })).toEqual(common);
+  });
+
+  test("a cap drops the oldest pictures past its own count or size, and says which cap it was", () => {
+    const history = Array.from({ length: 60 }, () => imageMessage());
+    const kept = (cap: { images: number; chars: number }): number => countImageBlocks(capRequestImages(new Texts(), history, cap).messages);
+    expect(kept({ images: 60, chars: 240 })).toBe(60);
+    expect(kept({ images: 59, chars: 240 })).toBe(10);
+    expect(kept({ images: 60, chars: 239 })).toBe(0);
+    expect(JSON.stringify(capRequestImages(new Texts(), history, { images: 59, chars: 240 }).messages[0])).toContain("only the newest 59 images (up to 240 base64 characters total)");
+  });
+
   test("images up to the character limit all go, the same messages as before", () => {
     const history = [imageMessage("A".repeat(12_000_000)), imageMessage("A".repeat(8_000_000))];
     const capped = capRequestImages(new Texts(), history);
