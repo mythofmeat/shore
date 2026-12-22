@@ -194,6 +194,20 @@ test.describe("a project with many wakes", () => {
   });
 });
 
+test("a thread and its project with names of an ordinary length are both shown in full in the sidebar", async ({ page }) => {
+  const finish = await watchPage(page);
+  await signIn(page);
+  await createCharacter(page, "wren");
+  await createProject(page, "Allotment and greenhouse");
+  await startThreadIn(page, "Allotment and greenhouse", "Planning the raised beds");
+  const row = page.locator(".sidebar-list .thread-row").first();
+  for (const [part, text] of [[".sidebar-name", "Planning the raised beds"], [".row-project-name", "Allotment and greenhouse"]] as const) {
+    await expect(row.locator(part)).toHaveText(text);
+    expect(await row.locator(part).evaluate((name: { scrollWidth: number; clientWidth: number }) => name.scrollWidth - name.clientWidth), `${text} is not cut`).toBe(0);
+  }
+  await finish();
+});
+
 test("the sidebar is one list by last message until Group by project is ticked, which puts each thread under its project, keeps that after a reload, and unticked brings the list back", async ({ page }) => {
   const finish = await watchPage(page);
   await signIn(page);
@@ -207,8 +221,15 @@ test("the sidebar is one list by last message until Group by project is ticked, 
   await expect(rows).toHaveText(["the tide is out", "main"]);
   await expect(list.locator(".thread-row").first().locator(".row-project"), "a thread in a project says which").toHaveText("In Saltmarsh");
   await expect(list.locator(".thread-row").last().locator(".row-project")).toHaveCount(0);
-  const heights = await list.locator(".thread-row").evaluateAll((all: { getBoundingClientRect: () => { height: number } }[]) => all.map((row) => row.getBoundingClientRect().height));
-  expect(new Set(heights).size, "a row is as tall in a project as in none").toBe(1);
+  await openProjects(page);
+  await page.getByRole("button", { name: "Options for Saltmarsh", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Pin to sidebar", exact: true }).click();
+  await expect(list.locator(".project-row .row-time")).toHaveText("1 thread");
+  const heights = await list.locator(".thread-row, .project-row").evaluateAll((all: { getBoundingClientRect: () => { height: number } }[]) => all.map((row) => row.getBoundingClientRect().height));
+  expect(new Set(heights).size, "a row is as tall in a project as in none, and so is a pinned project").toBe(1);
+  await list.getByRole("button", { name: "Options for Saltmarsh", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Unpin", exact: true }).click();
+  await expect(headings).toHaveText(["Recent"]);
   await list.locator(".row-project").click();
   await expect(page.getByRole("heading", { name: "Saltmarsh", level: 1 }), "clicking the project opens it").toBeVisible();
   await page.keyboard.press("ControlOrMeta+Shift+O");

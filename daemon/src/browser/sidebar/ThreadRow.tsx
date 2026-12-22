@@ -1,4 +1,5 @@
 import type { ThreadView } from "../../protocol/operations.ts";
+import type { ReactNode } from "react";
 import { openThreadDialog } from "../app/intents.ts";
 import { currentBindings } from "../app/shortcuts.ts";
 import { hideThread, pinThread, unarchiveThread } from "../chat/actions.ts";
@@ -56,6 +57,10 @@ export function ProjectPath({ project: { name, folder }, className = "sidebar-na
   return <span className="project-path">{folder === undefined ? null : <><span className="project-folder">{folder}</span><span className="project-slash">{" / "}</span></>}<span className={className}>{name}</span></span>;
 }
 
+export function TwoLines({ detail, children }: { detail: ReactNode; children: ReactNode }) {
+  return <span className="row-lines"><span className="row-line">{children}</span><span className="row-detail">{detail}</span></span>;
+}
+
 const lastMessage = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 function rowTitle(thread: ThreadView, project: RowProject | undefined): string {
@@ -75,24 +80,28 @@ export interface ThreadRowLook {
   select: () => void;
 }
 
-export function ThreadRow({ thread, project, current, unread, drafted, doing, opening, ready, select, openProject, time }: ThreadRowLook & {
-  openProject?: (() => void) | undefined; time?: string | undefined;
+export function ThreadRow({ thread, project, current, unread, drafted, doing, opening, ready, select, openProject, time, twoLines = false }: ThreadRowLook & {
+  openProject?: (() => void) | undefined; time: string; twoLines?: boolean;
 }) {
   const menu = useRowMenu();
   const name = threadLabel(thread);
   const open = () => { if (ready && !menu.swallowClick()) select(); };
   const more: MenuItem[] = openProject === undefined ? [] : [{ label: "Open project", icon: "folder", onSelect: openProject }];
+  const line = <>
+    <span className="sidebar-name">{name}</span>
+    {drafted ? <span className="sidebar-draft" title="Unsent draft in this tab"><Icon name="edit" size={12} /><span className="sr-only">(unsent message)</span></span> : null}
+    <Working says={opening ? "opening" : doing} />
+    <Mark unread={unread} />
+    {thread.pinned === undefined ? null : <Pinned end={false} />}
+  </>;
   return <div className={`menu-row thread-row ${menu.at === null ? "" : "menu-open"}`} data-thread={thread.id} {...menu.handlers}>
     <div role="button" data-row tabIndex={ready ? 0 : -1} className={`sidebar-item thread ${current ? "on" : ""} ${unread > 0 ? "unread" : ""}`} aria-current={current ? "page" : undefined} aria-busy={opening} aria-disabled={!ready} onClick={open}
       title={rowTitle(thread, project)}
       onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } }}>
-      <span className="sidebar-name">{name}</span>
-      {drafted ? <span className="sidebar-draft" title="Unsent draft in this tab"><Icon name="edit" size={12} /><span className="sr-only">(unsent message)</span></span> : null}
-      <Working says={opening ? "opening" : doing} />
-      <Mark unread={unread} />
-      {project === undefined || openProject === undefined ? null : <span className="row-project" title={`Open ${project.name}`} onClick={(event) => { event.stopPropagation(); if (!menu.swallowClick()) openProject(); }}><Icon name="folder" size={12} /><span className="sr-only">In </span><span className="row-project-name">{project.name}</span></span>}
-      {thread.pinned === undefined ? null : <Pinned end={time === undefined} />}
-      {time === undefined ? null : <span className="row-time row-end">{time}</span>}
+      {twoLines ? <TwoLines detail={<>
+        <span className="row-time">{time}</span>
+        {project === undefined || openProject === undefined ? null : <span className="row-project" title={`Open ${project.name}`} onClick={(event) => { event.stopPropagation(); if (!menu.swallowClick()) openProject(); }}><Icon name="folder" size={12} /><span className="sr-only">In </span><ProjectPath project={project} className="row-project-name" /></span>}
+      </>}>{line}</TwoLines> : <>{line}<span className="row-time row-end">{time}</span></>}
     </div>
     <IconButton icon="more" size={16} className="thread-more" label={`Options for ${name}`} aria-haspopup="menu" aria-expanded={menu.at !== null} onClick={menu.openFrom} />
     {menu.at === null ? null : <PointMenu label={`Options for ${name}`} items={[...more, ...threadMenuItems(thread, ready)]} at={menu.at} close={menu.close} />}

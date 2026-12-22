@@ -58,26 +58,42 @@ async function edgesOf(part: Locator): Promise<Edges> {
 interface Scrolled { scrollWidth: number; clientWidth: number }
 const spill = (box: Scrolled) => box.scrollWidth - box.clientWidth;
 
-async function expectRowLaidOut(row: Locator, where: string, selectors: readonly string[], end: string, button: string): Promise<void> {
+async function expectInOrder(line: Locator, where: string, selectors: readonly string[]): Promise<void> {
+  const around = await edgesOf(line);
+  const parts = await Promise.all(selectors.map((selector) => edgesOf(line.locator(selector))));
+  for (const [index, part] of parts.entries()) {
+    const name = `${where}: ${String(selectors[index])}`;
+    expect(part.left, `${name} starts inside the row`).toBeGreaterThanOrEqual(around.left);
+    expect(part.right, `${name} ends inside the row`).toBeLessThanOrEqual(around.right);
+    expect(Math.abs((part.top + part.bottom) / 2 - (around.top + around.bottom) / 2), `${name} sits on the line's middle`).toBeLessThanOrEqual(1.5);
+    const next = parts[index + 1];
+    if (next !== undefined) expect(part.right, `${name} ends before the next starts`).toBeLessThanOrEqual(next.left);
+  }
+}
+
+async function expectRowLaidOut(row: Locator, where: string, selectors: readonly string[], twoLines: boolean): Promise<void> {
   const item = row.locator(".sidebar-item");
   expect(await item.evaluate(spill), `${where}: nothing spills out of the row`).toBe(0);
-  const [whole, around] = await Promise.all([edgesOf(row), edgesOf(item)]);
-  const shown = [...selectors, end];
-  const parts = await Promise.all(shown.map((selector) => edgesOf(item.locator(selector))));
-  for (const selector of shown.slice(1)) expect(await item.locator(selector).evaluate(spill), `${where}: ${selector} is not squeezed`).toBe(0);
-  for (const [index, part] of parts.entries()) {
-    expect(part.left, `${where}: ${String(shown[index])} starts inside the row`).toBeGreaterThanOrEqual(around.left);
-    expect(part.right, `${where}: ${String(shown[index])} ends inside the row`).toBeLessThanOrEqual(around.right);
-    expect(Math.abs((part.top + part.bottom) / 2 - (around.top + around.bottom) / 2), `${where}: ${String(shown[index])} sits on the row's midline`).toBeLessThanOrEqual(1.5);
-    const next = parts[index + 1];
-    if (next !== undefined) expect(part.right, `${where}: ${String(shown[index])} ends before the next starts`).toBeLessThanOrEqual(next.left);
-  }
+  for (const selector of [...selectors.slice(1), ".row-time"]) expect(await item.locator(selector).evaluate(spill), `${where}: ${selector} is not squeezed`).toBe(0);
+  if (twoLines) {
+    await expectInOrder(item.locator(".row-line"), where, selectors);
+    expect((await edgesOf(item.locator(".row-line"))).bottom, `${where}: the age is under the name`).toBeLessThanOrEqual((await edgesOf(item.locator(".row-detail"))).top);
+  } else await expectInOrder(item, where, [...selectors, ".row-time"]);
+  const places = async () => await Promise.all(selectors.map(async (selector) => await edgesOf(item.locator(selector))));
+  const before = await places();
   await row.hover();
-  await expect(row.locator(button), `${where}: the row's button shows under the pointer`).toHaveCSS("opacity", "1");
-  await expect(item.locator(end), `${where}: the button takes the place of ${end}`).toBeHidden();
-  const [mark, pressed] = await Promise.all([edgesOf(item.locator(selectors.at(-1) ?? "")), edgesOf(row.locator(button))]);
-  expect(mark.right, `${where}: the button leaves the row's marks showing`).toBeLessThanOrEqual(pressed.left);
+  const button = row.locator(".thread-more");
+  await expect(button, `${where}: the row's button shows under the pointer`).toHaveCSS("opacity", "1");
+  expect(await places(), `${where}: nothing moves for the button`).toEqual(before);
+  const [whole, pressed, time] = await Promise.all([edgesOf(row), edgesOf(button), edgesOf(item.locator(".row-time"))]);
   expect(pressed.right, `${where}: the button stays inside the row`).toBeLessThanOrEqual(whole.right);
+  if (twoLines) {
+    await expect(item.locator(".row-time"), `${where}: the age stays`).toBeVisible();
+    expect(time.right, `${where}: the button is beside the age`).toBeLessThanOrEqual(pressed.left);
+  } else {
+    await expect(item.locator(".row-time"), `${where}: the button takes the place of the age`).toBeHidden();
+    expect(before.at(-1)?.right, `${where}: the button leaves the row's marks showing`).toBeLessThanOrEqual(pressed.left);
+  }
 }
 
 async function rowAction(page: Page, label: string, item: string): Promise<void> {
@@ -133,8 +149,7 @@ test("the sidebar's threads fold away and stay folded, a thread in a project say
   const rows = list.locator(".thread-row .sidebar-name");
   await expect(headings).toHaveText(["Recent"]);
   await expect(rows).toHaveText(["tap", "road", "tide", "main"]);
-  await expect(list.locator(".row-project"), "only the one in a project says so").toHaveText(["In Saltmarsh"]);
-  await expect(threadIn(list, "tide")).toHaveAttribute("title", /\nIn stories \/ Saltmarsh\n/);
+  await expect(list.locator(".row-project"), "only the one in a project says so").toHaveText(["In stories / Saltmarsh"]);
 
   const fold = (name: string) => list.getByRole("button", { name, exact: true });
   await fold("Recent").click();
@@ -173,7 +188,7 @@ async function groupByProject(page: Page): Promise<void> {
   await expect(page.locator(".sidebar-list .thread-group-name")).toHaveText(["Projects"]);
 }
 
-test("a row's name, unsent mark, unread dot and pin sit on one line inside it in either order, the dot only while there are unread messages, and under the pointer its button leaves the marks showing, at the largest text and on the narrowest phone", async ({ page }) => {
+test("a row's name, unsent mark, unread dot and pin sit on one line inside it in either order, the dot only while there are unread messages, and under the pointer its button moves none of them, at the largest text and on the narrowest phone", async ({ page }) => {
   test.setTimeout(90_000);
   const finish = await watchPage(page);
   const long = "a-thread-whose-name-runs-on-well-past-the-sidebar";
@@ -186,11 +201,11 @@ test("a row's name, unsent mark, unread dot and pin sit on one line inside it in
   await page.getByLabel("Message", { exact: true }).fill("words not sent yet");
   await createThread(page, "kestrel", "quiet");
   await expect(row.locator(".sidebar-draft")).toBeVisible();
-  const pinned = async (where: string) => { await expectRowLaidOut(row, `pinned, ${where}`, [".sidebar-name", ".sidebar-draft", ".sidebar-icon"], ".row-time", ".thread-more"); };
-  const pinnedUnread = async (where: string) => { await expectRowLaidOut(row, `pinned and unread, ${where}`, [".sidebar-name", ".sidebar-draft", ".unread-dot", ".sidebar-icon"], ".row-time", ".thread-more"); };
-  const unpinnedUnread = async (where: string) => { await expectRowLaidOut(row, `unread, ${where}`, [".sidebar-name", ".sidebar-draft", ".unread-dot"], ".row-time", ".thread-more"); };
-  const grouped = async (where: string) => { await expectRowLaidOut(row, `by project, ${where}`, [".sidebar-name", ".sidebar-draft", ".unread-dot", ".sidebar-icon"], ".row-time", ".thread-more"); };
-  const unread = async () => { await expect(row.locator(".sidebar-item > .sr-only")).toHaveText("(1 unread message)"); };
+  const pinned = async (where: string) => { await expectRowLaidOut(row, `pinned, ${where}`, [".sidebar-name", ".sidebar-draft", ".sidebar-icon"], true); };
+  const pinnedUnread = async (where: string) => { await expectRowLaidOut(row, `pinned and unread, ${where}`, [".sidebar-name", ".sidebar-draft", ".unread-dot", ".sidebar-icon"], true); };
+  const unpinnedUnread = async (where: string) => { await expectRowLaidOut(row, `unread, ${where}`, [".sidebar-name", ".sidebar-draft", ".unread-dot"], true); };
+  const grouped = async (where: string) => { await expectRowLaidOut(row, `by project, ${where}`, [".sidebar-name", ".sidebar-draft", ".unread-dot", ".sidebar-icon"], false); };
+  const unread = async () => { await expect(row.locator(".unread-dot + .sr-only")).toHaveText("(1 unread message)"); };
   const narrowest = async () => {
     await page.setViewportSize({ width: 280, height: 653 });
     await page.getByRole("button", { name: /^Open sidebar/ }).click();

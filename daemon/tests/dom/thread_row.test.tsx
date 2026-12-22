@@ -15,7 +15,7 @@ const SIDE: ThreadView = { id: "side", created_at: "2026-11-02T00:00:00Z", curre
 async function row(shown: Partial<ComponentProps<typeof import("../../src/browser/sidebar/ThreadRow.tsx")["ThreadRow"]>> = {}) {
   const { ThreadRow } = await import("../../src/browser/sidebar/ThreadRow.tsx");
   const selected: number[] = [];
-  const view = await mount(<ThreadRow thread={SIDE} project={undefined} current={false} unread={0} drafted={false} doing={undefined} opening={false} ready select={() => selected.push(1)} {...shown} />);
+  const view = await mount(<ThreadRow thread={SIDE} project={undefined} current={false} unread={0} drafted={false} doing={undefined} opening={false} ready time="2h" select={() => selected.push(1)} {...shown} />);
   const box = () => view.host.querySelector(".thread-row");
   const item = () => view.host.querySelector<HTMLElement>(".sidebar-item");
   return { ...view, box, item, selected };
@@ -36,15 +36,16 @@ test("a row names its thread, with its full label and when its last message was 
   const at = "2026-11-27T10:00:00Z";
   const when = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(Date.parse(at));
   const side = await row({ thread: { ...SIDE, label: "A side road with a long name", last_active: at, pinned: at } });
-  expect([side.item()?.querySelector(".sidebar-icon.row-end")?.innerHTML, side.item()?.classList.contains("on"), side.item()?.getAttribute("aria-current"), side.item()?.getAttribute("title")]).toEqual([await icon("pin", 14), false, null, `A side road with a long name\nLast message ${when}`]);
+  expect([side.item()?.querySelector(".sidebar-icon")?.innerHTML, side.item()?.classList.contains("on"), side.item()?.getAttribute("aria-current"), side.item()?.getAttribute("title")]).toEqual([await icon("pin", 14), false, null, `A side road with a long name\nLast message ${when}`]);
 });
 
-test("a row for a thread in a project names the project on the same line, before its age, and clicking that opens the project and not the thread, as does its menu", async () => {
+test("in the one list a row has its thread's name on one line and its age and project under it, and clicking the project opens that and not the thread, as does its menu", async () => {
   const opened: string[] = [];
   const long = { ...SIDE, label: "The lamp", project: "stories" };
-  const filed = await row({ thread: long, project: { name: "Stories", folder: "rp" }, openProject: () => { opened.push("project"); }, time: "2h" });
-  const name = () => filed.item()?.querySelector<HTMLElement>(":scope > .row-project");
-  expect([name()?.textContent, name()?.querySelector("svg")?.outerHTML, name()?.getAttribute("title"), name()?.nextElementSibling?.textContent, filed.item()?.getAttribute("title")]).toEqual(["In Stories", await icon("folder", 12), "Open Stories", "2h", "The lamp\nIn rp / Stories\nNo messages yet"]);
+  const filed = await row({ thread: long, project: { name: "Stories", folder: "rp" }, openProject: () => { opened.push("project"); }, twoLines: true });
+  const lines = (view: typeof filed) => [...(view.item()?.querySelectorAll(".row-lines > span") ?? [])].map((line) => line.textContent);
+  const name = () => filed.item()?.querySelector<HTMLElement>(".row-detail > .row-project");
+  expect([lines(filed), name()?.querySelector("svg")?.outerHTML, name()?.getAttribute("title"), filed.item()?.getAttribute("title")]).toEqual([["The lamp", "2hIn rp / Stories"], await icon("folder", 12), "Open Stories", "The lamp\nIn rp / Stories\nNo messages yet"]);
   await click(name());
   expect([opened, filed.selected]).toEqual([["project"], []]);
   await click(filed.host.querySelector(".thread-more"));
@@ -53,14 +54,13 @@ test("a row for a thread in a project names the project on the same line, before
   await click(items[0]);
   expect([opened, filed.selected]).toEqual([["project", "project"], []]);
   await filed.unmount();
-  const loose = await row({ time: "2h" });
-  expect([loose.item()?.querySelector("svg") === null, loose.item()?.textContent], "a thread in no project has only its name and age").toEqual([true, "side2h"]);
-  await loose.unmount();
-  const under = await row({ thread: long, project: { name: "Stories" }, time: "2h" });
-  expect(under.item()?.querySelector(".row-project") === null, "under its project's own row the name isn't said again").toBe(true);
-  await under.unmount();
-  const pinned = await row({ thread: { ...SIDE, pinned: "2026-11-27T10:00:00Z" }, time: "2h" });
-  expect([pinned.item()?.querySelector(".row-time")?.textContent, pinned.item()?.querySelector(".sidebar-icon")?.classList.contains("row-end")], "the time takes the end, with the pin before it").toEqual(["2h", false]);
+  const loose = await row({ thread: { ...SIDE, pinned: "2026-11-27T10:00:00Z" }, twoLines: true });
+  expect([lines(loose), loose.item()?.querySelector(".row-line")?.lastElementChild?.className.trim()], "one in no project has only its age there, and a pin goes beside the name").toEqual([["side", "2h"], "sidebar-icon"]);
+});
+
+test("under its project a row is one line: its name, its pin and then its age, without the project again", async () => {
+  const under = await row({ thread: { ...SIDE, project: "stories", pinned: "2026-11-27T10:00:00Z" }, project: { name: "Stories" } });
+  expect([under.item()?.querySelector(".row-lines") === null, [...(under.item()?.children ?? [])].map((part) => part.className.trim())]).toEqual([true, ["sidebar-name", "sidebar-icon", "row-time row-end"]]);
 });
 
 test("a row shows unread messages, an unsent message, and a reply or an opening under way", async () => {

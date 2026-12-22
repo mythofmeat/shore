@@ -486,7 +486,7 @@ test("a project's row says which folder it is in, pinned in the one list and by 
   const projects = [project("stories", "Stories", { folder: "rp" }), project("tales", "Tales", { folder: "rp" }), project("loose", "Loose")];
   const threads = [HOME, thread("lighthouse", { project: "stories" }), thread("keeper", { project: "stories" }), thread("bean", { project: "tales" }), thread("a", { project: "loose" }), thread("b", { project: "loose" })];
   const view = await sidebar({ threads, projects });
-  expect(view.details().slice(0, 4)).toEqual([["Stories", null, "2 threads"], ["story", null, "now"], ["lighthouse", "In Stories", "empty"], ["keeper", "In Stories", "empty"]]);
+  expect(view.details().slice(0, 4)).toEqual([["Stories", null, "2 threads"], ["story", null, "now"], ["lighthouse", "In rp / Stories", "empty"], ["keeper", "In rp / Stories", "empty"]]);
   expect([view.projectRow("Stories")?.querySelector(".project-path")?.textContent, view.named("lighthouse")?.querySelector(".sidebar-item")?.getAttribute("title")?.split("\n")[1]]).toEqual(["rp / Stories", "In rp / Stories"]);
   await view.unmount();
   const grouped = await byProject({ threads, projects });

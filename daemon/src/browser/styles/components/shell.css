@@ -230,20 +230,38 @@
   margin-right: 8px;
 }
 
-.sidebar-name:has(~ .row-project) {
-  flex: 1 1 auto;
+.row-lines {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding: 6px 0;
+}
+
+.row-line,
+.row-detail {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.row-line {
+  gap: 8px;
+}
+
+.row-detail {
+  gap: 8px;
+  color: var(--text-3);
+  font-size: var(--text-sm);
+  font-weight: 400;
 }
 
 .row-project {
   display: inline-flex;
-  flex: 0 1000 auto;
   align-items: center;
-  justify-content: flex-end;
   gap: 4px;
-  min-width: 58px;
-  color: var(--text-3);
-  font-size: var(--text-sm);
-  font-weight: 400;
+  min-width: 0;
 }
 
 .row-project > svg {
@@ -254,7 +272,7 @@
   color: var(--text);
 }
 
-.row-project:hover > .row-project-name {
+.row-project:hover .row-project-name {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -468,13 +486,23 @@ button.sidebar-search:hover {
     min-width: var(--row-more);
   }
 
-  .menu-row:has(.thread-more) .sidebar-item:not(:has(> .row-end)):has(.sidebar-draft, .sidebar-replying),
-  .menu-row:has(.thread-more):is(:hover, :has(:focus-visible), .menu-open) .sidebar-item:not(:has(> .row-end)) {
+  .menu-row:has(.thread-more) .sidebar-item:not(:has(> :is(.row-end, .row-lines))):has(.sidebar-draft, .sidebar-replying),
+  .menu-row:has(.thread-more):is(:hover, :has(:focus-visible), .menu-open) .sidebar-item:not(:has(> :is(.row-end, .row-lines))) {
     padding-right: calc(var(--row-more) + 8px);
   }
 
   .menu-row:is(:hover, :has(:focus-visible), .menu-open) .row-end {
     visibility: hidden;
+  }
+
+  .row-detail {
+    padding-right: 24px;
+  }
+
+  .shell .menu-row:has(.row-lines) .thread-more {
+    bottom: 3px;
+    width: 26px;
+    height: 24px;
   }
 
   .sidebar-item.system > .sidebar-count {
