@@ -100,6 +100,7 @@ test("a fork's id is made from its name, which becomes its label, copies the tur
     }
   });
   const fork = async (name: string, turns: string) => {
+    await acting(() => { for (const toast of toasts.getSnapshot()) toasts.dismiss(toast.id); });
     let closed = 0;
     const view = await mount(<ThreadDialogs state={state} request={{ kind: "fork", threads: ["story"] }} close={() => { closed += 1; }} />);
     const submit = () => document.body.querySelector<HTMLButtonElement>("dialog button[type=submit]");
