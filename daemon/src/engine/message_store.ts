@@ -157,6 +157,7 @@ function serializeForStorage(msg: Message): string {
   if (msg.model !== undefined) ordered.push(["model", msg.model]);
   if (msg.origin !== undefined) ordered.push(["origin", msg.origin]);
   if (msg.last_elsewhere !== undefined) ordered.push(["last_elsewhere", msg.last_elsewhere]);
+  if (msg.prompt_changes !== undefined) ordered.push(["prompt_changes", msg.prompt_changes]);
   if (msg.shown_later !== undefined) ordered.push(["shown_later", msg.shown_later]);
   if (msg.notes !== undefined) ordered.push(["notes", msg.notes]);
   if (msg.wake !== undefined) ordered.push(["wake", msg.wake]);

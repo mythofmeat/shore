@@ -114,6 +114,7 @@ function view(ctx: ThreadContext, record: ThreadRecord, current: string): Thread
     ...(ctx.activity === undefined ? {} : { turns: activity?.turns ?? 0, unread: activity?.unread ?? 0 }),
     ...(activity?.last_active === undefined ? {} : { last_active: activity.last_active }),
     ...(ctx.warm === record.id ? { warm: true } : {}),
+    ...(activity?.thinking === undefined ? {} : { thinking: activity.thinking }),
   };
 }
 

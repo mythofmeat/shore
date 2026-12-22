@@ -65,7 +65,7 @@ export async function appendUserTurn(
   texts: Texts,
   rid: string | null = null,
   uploadSettings: Readonly<ImageSettings> = DEFAULT_IMAGE_SETTINGS,
-  annotations: Pick<Message, "last_elsewhere" | "origin"> = {},
+  annotations: Pick<Message, "last_elsewhere" | "prompt_changes" | "origin"> = {},
 ): Promise<PendingAlt | undefined> {
   if (regen) return engine.pendingRegenAlt() ?? { alternatives: [] };
   if (!bodyHasContent(body)) return undefined;

@@ -205,8 +205,8 @@ const USER_DESCRIPTIONS: Record<string, string> = {
 
 const PROMPT_DESCRIPTIONS: Record<string, string> = {
   prompt: "Ordered list of system prompt sections (each specifies `file`, `workspace`, or `shore`). A character-level list replaces the global list.",
-  file: "Config-directory template file (`{{char}}`, `{{user}}`), unreadable by the character and loaded fresh on each request. Missing files fail the request.",
-  workspace: "Workspace-relative file readable and editable by the character, sent verbatim. Snapshotted at thread start and refreshed on idle pause or compaction. Missing or empty files are skipped.",
+  file: "Config-directory template file (`{{char}}`, `{{user}}`), unreadable by the character and loaded fresh on each request, except in a thread on a Claude model, which keeps the version it started with until refresh or compaction. Missing files fail the request.",
+  workspace: "Workspace-relative file readable and editable by the character, sent verbatim. Snapshotted at thread start and refreshed on idle pause or compaction; on a Claude model, changes after an idle pause are sent as a note with the next message. Missing or empty files are skipped.",
   shore: "Built-in Shore section: `overview` (active thread, pinned threads, projects, reminders) or `project` (project instructions and pinned files). Legacy names `thread` and `thread_pins` remain supported.",
   model: "Regex matched against `provider:model_id` to restrict which models receive this section (e.g. `claude-opus-5`, `gemini-4`, `^agy:`). A shorthand such as `claude_agent:sonnet` is also matched as the model it stands for, `claude_agent:claude-sonnet-5-5`. Unset sends to all models.",
 };

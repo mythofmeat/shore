@@ -187,8 +187,12 @@ export interface RecordCall {
 
 const MAX_ATTEMPT_ERROR_CHARS = 500;
 
+function failed(record: Pick<RecordCall, "finish_reason" | "error">): boolean {
+  return record.finish_reason === "error" || (record.finish_reason === "refusal" && record.error !== undefined);
+}
+
 function attemptErrorText(record: Pick<RecordCall, "finish_reason" | "error">): string | null {
-  if (record.finish_reason !== "error") return null;
+  if (!failed(record)) return null;
   const text = record.error?.trim();
   if (text === undefined || text === "") return "provider call failed";
   return text.length <= MAX_ATTEMPT_ERROR_CHARS
@@ -398,7 +402,7 @@ export class Ledger {
                 error = $error
           WHERE id = $id AND status = 'pending'`,
       ).run({
-        $status: record.finish_reason === "error" ? "error" :
+        $status: failed(record) ? "error" :
           record.finish_reason === "cancelled" ? "cancelled" : "completed",
         $finished_at: row.ts,
         $call_id: row.id,
@@ -437,7 +441,7 @@ export class Ledger {
 
     const noCacheSignal =
       record.usage.cache_read_tokens === 0 && record.usage.cache_creation_tokens === 0;
-    if (record.finish_reason === "error" && noCacheSignal) {
+    if (failed(record) && noCacheSignal) {
       return { state: null, anomaly: null, reason: "errored_before_usage" };
     }
 

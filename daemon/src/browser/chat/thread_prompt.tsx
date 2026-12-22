@@ -101,7 +101,9 @@ export function ThreadPromptDialog({ label, view, replying, refresh, close }: {
   };
   const bytes = (text: string) => new TextEncoder().encode(text).length;
   return <Dialog title={`System prompt for “${label}”`} close={close} wide footer={<div className="prompt-refresh">
-    <p className="form-hint">Refreshes automatically after the prompt cache expires and when compacting this thread. Refreshing now re-reads files and re-runs commands, which invalidates the prompt cache on the next message.</p>
+    <p className="form-hint">{view.kept === true
+      ? "Refreshes automatically when compacting this thread. Changes after the prompt cache expires are sent as a note with the next message. Refreshing now re-reads files and re-runs commands, which invalidates the prompt cache and earlier thinking on the next message."
+      : "Refreshes automatically after the prompt cache expires and when compacting this thread. Refreshing now re-reads files and re-runs commands, which invalidates the prompt cache on the next message."}</p>
     {error === "" ? null : <p className="form-error" role="alert">{error}</p>}
     <button type="button" className="button" disabled={busy || replying} onClick={refreshNow}>{busy ? "Refreshing…" : "Refresh now"}</button>
   </div>}>

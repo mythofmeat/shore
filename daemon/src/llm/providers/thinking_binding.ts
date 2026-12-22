@@ -42,9 +42,13 @@ export async function withValidThinking<P extends MessageCreateParams, T>(
   return await send(droppingInvalid(params), BINDING_HEADERS);
 }
 
-export function recordRefusedThinking(req: SidecarRequest, message: Message): void {
+export function refusedThinking(message: Message): number {
   const changes = (message as Partial<Pick<BetaMessage, "input_transformations">>).input_transformations ?? [];
-  recordExtraThinkingDrops(req, changes.filter((change) => change.type === "thinking_dropped").length);
+  return new Set(changes.flatMap((change) => change.type === "thinking_dropped" ? [change.path] : [])).size;
+}
+
+export function recordRefusedThinking(req: SidecarRequest, message: Message): void {
+  recordExtraThinkingDrops(req, refusedThinking(message));
 }
 
 export async function* recordingRefusedThinking(

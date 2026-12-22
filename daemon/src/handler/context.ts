@@ -17,6 +17,7 @@ import { assemblePrompt, buildSystemBlocks, type AssembledPrompt, type PromptSec
 import type { PriorContext } from "../engine/segments.ts";
 import type { Message } from "../engine/types.ts";
 import {
+  applyDeferredEdits,
   ensureActivePromptSnapshot,
   loadOverview,
   loadPromptFile,
@@ -29,6 +30,7 @@ import {
   type PinPreview,
   type ThreadPin,
 } from "../memory/deferred_edits.ts";
+import { keepPrompt, keepsItsPrompt, keptPromptIn, type PromptPartText } from "../memory/kept_prompt.ts";
 import type { CharacterWorkspace } from "../tools/character_workspace.ts";
 import { buildRequestWithProviderKeys, type BuiltRequest } from "../llm/request.ts";
 import { summarizesTextBeforeTools } from "../llm/claude_version.ts";
@@ -41,6 +43,7 @@ import { characterWorkspace } from "../tools/character_workspace.ts";
 import { assembleToolSurface, renderToolDefs, shellText, toolEnabled } from "../tools/registry.ts";
 import { buildLlmMessages, type SentMessage } from "./wire_messages.ts";
 import { Texts } from "../texts/texts.ts";
+import { lineChanges } from "../util/line_changes.ts";
 
 export interface PrepareChatContextParams {
   thread?: string;
@@ -97,8 +100,10 @@ async function threadPrompt<P extends ThreadPin>(
   refreshing: boolean,
   loadPins: PinLoader<P>,
   snapshot?: ReadonlyMap<string, string>,
+  written?: string,
 ): Promise<ThreadPrompt & { pins: P[] }> {
-  const overview = await loadOverview(characterDataDir, thread, refreshing, snapshot);
+  const loaded = await loadOverview(characterDataDir, thread, refreshing, snapshot);
+  const overview = written === undefined ? loaded : { ...loaded, written };
   return { overview, pins: await loadPins(texts, characterDataDir, workspace, thread, overview.here.project?.files ?? []) };
 }
 
@@ -106,17 +111,23 @@ function nonBlank(content: string | undefined): string | undefined {
   return content?.trim() === "" ? undefined : content;
 }
 
-export async function loadThreadSystem(params: {
+interface ThreadSystemParams {
   character: string;
   characterDataDir: string;
   config: LoadedConfig;
   resolved: ResolvedModel;
   thread: string;
-}): Promise<AssembledPrompt["system"]> {
+}
+
+export async function loadThreadSystem(params: ThreadSystemParams): Promise<AssembledPrompt["system"]> {
+  const snapshot = readPromptSnapshot(params.characterDataDir, params.thread);
+  return keptPromptIn(snapshot, params.resolved)?.parts ?? await snapshotSystem(params, snapshot);
+}
+
+async function snapshotSystem(params: ThreadSystemParams, snapshot: ReadonlyMap<string, string>, written?: string): Promise<AssembledPrompt["system"]> {
   const { character, characterDataDir, config, resolved, thread } = params;
   const workspace = characterWorkspace(config, character);
   const texts = Texts.of(config);
-  const snapshot = readPromptSnapshot(characterDataDir, thread);
   const hasSnapshot = snapshot.has(SNAPSHOT_MARK);
   const sections = await promptSections(config, resolved, async (path) => hasSnapshot
     ? nonBlank(snapshot.get(path))
@@ -129,11 +140,38 @@ export async function loadThreadSystem(params: {
     false,
     async (...args) => await loadThreadPins(...args, snapshot, false),
     snapshot,
+    written,
   );
   return buildSystemBlocks({ thread: prompt, character_name: character, display_name: resolveDisplayName(config.app.chat), sections, has_bash: toolEnabled(config.app.tools, "bash"), texts });
 }
 
+function changesBetween(before: readonly PromptPartText[], after: readonly PromptPartText[], labels: ReadonlySet<string>): string {
+  const old = new Map(before.map(({ label, content }) => [label, content]));
+  const now = new Map(after.map(({ label, content }) => [label, content]));
+  return [...labels].flatMap((label) => {
+    const changes = lineChanges(old.get(label) ?? "", now.get(label) ?? "");
+    return changes === undefined ? [] : [`${label}:\n${changes}`];
+  }).join("\n\n");
+}
+
+export async function tellPromptChanges(params: ThreadSystemParams & { messages: readonly Message[] }): Promise<{ kept: boolean; note?: string }> {
+  const { character, characterDataDir, config, resolved, thread, messages } = params;
+  const kept = keptPromptIn(readPromptSnapshot(characterDataDir, thread), resolved);
+  if (kept === undefined || messages.length === 0) return { kept: false };
+  const lastNote = messages.findLast((message) => message.prompt_changes !== undefined)?.prompt_changes;
+  const before = kept.told !== undefined && kept.told.note === lastNote ? kept.told.parts : kept.parts;
+  await applyDeferredEdits(characterDataDir, characterWorkspace(config, character), thread, true);
+  const parts = await snapshotSystem(params, readPromptSnapshot(characterDataDir, thread), kept.written);
+  const refreshed = new Set(config.app.prompt.flatMap((part) => "file" in part ? [] : ["workspace" in part ? part.workspace : part.shore]));
+  const changes = changesBetween(before, parts, refreshed);
+  const note = changes === "" ? undefined : Texts.of(config).render("prompt_changes", { changes });
+  if (note === undefined) return { kept: true };
+  keepPrompt(characterDataDir, thread, resolved, { ...kept, told: { note, parts } });
+  return { kept: true, note };
+}
+
 export interface ThreadPromptPreview {
+  kept: boolean;
   system: AssembledPrompt["system"];
   changed: ReadonlySet<string>;
   pins: PinPreview[];
@@ -147,18 +185,22 @@ export async function previewThreadPrompt(params: {
   thread: string;
   refreshing: boolean;
 }): Promise<ThreadPromptPreview> {
-  const { character, characterDataDir, config, thread, refreshing } = params;
+  const { character, characterDataDir, config, thread } = params;
   const workspace = characterWorkspace(config, character);
   const texts = Texts.of(config);
   const changed = new Set<string>();
+  const kept = keptPromptIn(readPromptSnapshot(characterDataDir, thread), params.resolved);
+  const refreshing = params.refreshing && kept === undefined;
   const sections = await promptSections(config, params.resolved, async (path) => {
-    const file = await previewPromptFile(characterDataDir, workspace, path, thread, refreshing);
+    const file = await previewPromptFile(characterDataDir, workspace, path, thread, refreshing || kept !== undefined);
     if (file.changed) changed.add(path);
     return file.content;
   });
-  const prompt = await threadPrompt(texts, characterDataDir, workspace, thread, refreshing, async (...args) => await previewThreadPins(...args, refreshing));
+  const prompt = await threadPrompt(texts, characterDataDir, workspace, thread, refreshing, async (...args) => await previewThreadPins(...args, refreshing), undefined, kept?.written);
   const system = buildSystemBlocks({ thread: prompt, character_name: character, display_name: resolveDisplayName(config.app.chat), sections, has_bash: toolEnabled(config.app.tools, "bash"), texts });
-  return { system, changed, pins: prompt.pins };
+  if (kept === undefined) return { kept: keepsItsPrompt(params.resolved), system, changed, pins: prompt.pins };
+  const now = new Map(system.map(({ label, content }) => [label, content]));
+  return { kept: true, system: kept.parts, changed: new Set(kept.parts.flatMap(({ label, content }) => now.get(label) === content ? [] : [label])), pins: prompt.pins };
 }
 
 function withShellLimits(sdk: Sdk, defs: ToolDefinition[], limits: ToolLimitsView): ToolDefinition[] {
@@ -201,7 +243,8 @@ export async function prepareChatContext(
   const snapshot = readPromptSnapshot(characterDataDir, thread);
   const hasSnapshot = snapshot.has(SNAPSHOT_MARK);
   const texts = Texts.of(config);
-  const sections = await promptSections(config, resolved, async (path) => hasSnapshot
+  const kept = activeConversation ? keptPromptIn(snapshot, resolved) : undefined;
+  const sections = kept !== undefined ? [] : await promptSections(config, resolved, async (path) => hasSnapshot
     ? nonBlank(snapshot.get(path))
     : await loadPromptFile(
         characterDataDir,
@@ -210,16 +253,18 @@ export async function prepareChatContext(
         params.thread,
       ));
 
+  const shown = kept !== undefined ? undefined : await threadPrompt(
+    texts,
+    characterDataDir,
+    workspace,
+    thread,
+    false,
+    async (...args) => await loadThreadPins(...args, snapshot),
+    snapshot,
+  );
   const promptParams = {
-    thread: await threadPrompt(
-      texts,
-      characterDataDir,
-      workspace,
-      thread,
-      false,
-      async (...args) => await loadThreadPins(...args, snapshot),
-      snapshot,
-    ),
+    thread: shown,
+    kept_system: kept?.parts,
     character_name: character,
     display_name: displayName,
     sections,
@@ -248,11 +293,18 @@ export async function prepareChatContext(
   const beforeTools = toolsAvailable && summarizesTextBeforeTools(resolved.modelId)
     ? texts.render("text_before_tools", { user: displayName })
     : undefined;
-  const system = [
-    ...built,
+  const extra = kept?.extra ?? [
     ...(shell === undefined ? [] : [{ text: shell, label: "shell" }]),
     ...(beforeTools === undefined ? [] : [{ text: beforeTools, label: "text_before_tools" }]),
   ];
+  const system = [...built, ...extra];
+  if (shown !== undefined && activeConversation && hasSnapshot && keepsItsPrompt(resolved)) {
+    try {
+      keepPrompt(characterDataDir, thread, resolved, { written: shown.overview.written, parts: prompt.system, extra });
+    } catch (e) {
+      shoreLog.warn(`shore: could not keep the prompt of ${character}/${thread}: ${String(e)}`);
+    }
+  }
 
   const toolDefs = toolsAvailable
     ? assembleToolSurface(

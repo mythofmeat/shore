@@ -337,15 +337,24 @@ test("each thread, and each kind of call in it, has a session of its own", async
   const w = world();
   await reply(w.provider, request(FIRST));
   await reply(w.provider, request(FIRST, { context: { ...SIDE, thread: "other" } }));
-  await reply(w.provider, request(FIRST, { context: { ...SIDE, call_type: "wake" } }));
+  await reply(w.provider, request(FIRST, { context: { ...SIDE, call_type: "handover" } }));
   await reply(w.provider, request(FIRST, { context: { ...SIDE, thread: "main" } }));
   expect(did(w.fake).filter((step) => (step as string[])[0] !== "prompt")).toEqual([["new"], ["new"], ["new"], ["new"]]);
   expect(Object.fromEntries(Object.entries(w.book()).map(([key, thread]) => [key, thread.sessionId]))).toEqual({
     [sessionKey("ada", "", "main")]: "fake-session-4",
     [sessionKey("ada", "", "other")]: "fake-session-2",
     [KEY]: "fake-session-1",
-    [sessionKey("ada", "", "side", "wake")]: "fake-session-3",
+    [sessionKey("ada", "", "side", "handover")]: "fake-session-3",
   });
+});
+
+test("a reply in a thread a wake opened continues the wake's session", async () => {
+  const w = world();
+  await reply(w.provider, request(FIRST, { context: { ...SIDE, call_type: "wake" } }));
+  await reply(w.provider, request(NEXT));
+  expect(did(w.fake).filter((step) => (step as string[])[0] === "new")).toHaveLength(1);
+  expect(did(w.fake)).toContainEqual(["fork", "fake-session-1"]);
+  expect(Object.keys(w.book())).toEqual([KEY]);
 });
 
 const TAKES: FakeAcpScript = { turns: [{ steps: [{ text: "ok" }] }, { steps: [{ text: "first take" }] }, { steps: [{ text: "second take" }] }, { steps: [{ text: "on from the first" }] }] };

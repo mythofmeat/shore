@@ -49,7 +49,7 @@ const messages: Message[] = [{
   timestamp: NOW,
 }];
 
-const FILES = "Pinned project files and command outputs are included below. Edits and fresh command output appear here after an idle refresh or thread compaction.";
+const FILES = "Pinned project files and command outputs are included below. Edits and fresh command output reach you after an idle refresh or thread compaction.";
 const HEADER = `This thread belongs to project "Story".\n\n${FILES}`;
 
 async function setup(files: Record<string, string> = {}, cacheTtl?: string) {

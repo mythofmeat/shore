@@ -1769,6 +1769,12 @@ button.chip:hover {
   color: var(--accent);
 }
 
+.picker-warning {
+  margin: 0;
+  color: var(--accent);
+  font-size: var(--text-md);
+}
+
 .picker-effort {
   display: flex;
   flex-wrap: wrap;

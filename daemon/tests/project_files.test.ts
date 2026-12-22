@@ -90,7 +90,7 @@ async function story(data: string, files: string[], instructions?: string): Prom
   await createThread(data, "frank", "story", NOW, { project: "story" });
 }
 
-const HEADER = "This thread belongs to project \"Story\".\n\nPinned project files and command outputs are included below. Edits and fresh command output appear here after an idle refresh or thread compaction.";
+const HEADER = "This thread belongs to project \"Story\".\n\nPinned project files and command outputs are included below. Edits and fresh command output reach you after an idle refresh or thread compaction.";
 
 describe("a command in a project's files", () => {
   test("runs in the workspace as the thread's prompt is made, and what it printed is shown under the command, after the files before it", async () => {

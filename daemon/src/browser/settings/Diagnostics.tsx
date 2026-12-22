@@ -111,7 +111,7 @@ function Now({ report }: { report: StatusReport }) {
   </SettingsSection>;
 }
 
-const ENDINGS: Readonly<Record<string, string>> = { end_turn: "Finished", stop: "Finished", max_tokens: "Max tokens reached", length: "Max tokens reached", tool_use: "Tool call", tool_calls: "Tool call" };
+const ENDINGS: Readonly<Record<string, string>> = { end_turn: "Finished", stop: "Finished", max_tokens: "Max tokens reached", length: "Max tokens reached", tool_use: "Tool call", tool_calls: "Tool call", refusal: "Refused" };
 
 function Calls({ calls, errors }: { calls: CallLogResult | undefined; errors: ErrorLogResult | undefined }) {
   const listing = calls !== undefined && "entries" in calls ? calls : undefined;

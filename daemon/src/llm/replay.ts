@@ -1,6 +1,7 @@
 import { shoreLog } from "../log.ts";
 
 import type { ContentBlock } from "../engine/types.ts";
+import { readsThinkingOf } from "./thinking_readers.ts";
 import type { SidecarRequest, WireMessage } from "./types.ts";
 
 function isThinking(block: ContentBlock): boolean {
@@ -11,6 +12,10 @@ type ThinkingBlock = Extract<ContentBlock, { type: "thinking" | "redacted_thinki
 
 function isThinkingBlock(block: ContentBlock): block is ThinkingBlock {
   return isThinking(block);
+}
+
+export function isBoundThinking(block: ContentBlock): boolean {
+  return isThinkingBlock(block) && carriesOpaqueData(block);
 }
 
 function carriesOpaqueData(block: ThinkingBlock): boolean {
@@ -36,7 +41,7 @@ function mintedByTheActiveModel(
   if (hasForeignCarrier(block) && mintingModel !== activeModel) return false;
 
   if (mintingProvider !== undefined && mintingModel !== undefined) {
-    return mintingProvider === activeProvider && mintingModel === activeModel;
+    return readsThinkingOf({ provider: activeProvider, model: activeModel }, { provider: mintingProvider, model: mintingModel });
   }
   if (mintingProvider !== undefined) {
     return mintingProvider === activeProvider;
@@ -133,6 +138,11 @@ export function replayableMessages(req: SidecarRequest): WireMessage[] {
     );
   }
   return messages;
+}
+
+export function recordTurnThinkingDrops(req: SidecarRequest, dropped: number): void {
+  if (req.context === undefined) return;
+  req.context.thinking_dropped = Math.max(req.context.thinking_dropped ?? 0, dropped);
 }
 
 export function recordExtraThinkingDrops(req: SidecarRequest, dropped: number): void {

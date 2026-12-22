@@ -209,6 +209,7 @@ import messages__attachment from "../../prompts/messages/attachment.md" with { t
 import messages__attachment_gone from "../../prompts/messages/attachment_gone.md" with { type: "text" };
 import messages__pictures_not_sent from "../../prompts/messages/pictures_not_sent.md" with { type: "text" };
 import messages__sent_picture from "../../prompts/messages/sent_picture.md" with { type: "text" };
+import messages__prompt_changes from "../../prompts/messages/prompt_changes.md" with { type: "text" };
 import messages__time_later from "../../prompts/messages/time_later.md" with { type: "text" };
 import messages__time from "../../prompts/messages/time.md" with { type: "text" };
 import messages__wake_turn from "../../prompts/messages/wake_turn.md" with { type: "text" };
@@ -300,6 +301,7 @@ export const MESSAGE_TEXTS: readonly TextSpec[] = [
     last_thread: "ID of the previous thread the user was active in, if different",
     last_length: `elapsed time since activity in that thread: ${LENGTH}`,
   }),
+  text("prompt_changes", messages__prompt_changes, "Prepended to the first user message after the prompt cache expires in a thread on a Claude model, whose system prompt stays as first sent.", { changes: "changed lines of each prompt file, the overview, and the project, under its name" }),
   text("pictures_not_sent", messages__pictures_not_sent, "Prepended to the next user message when embedded images in the character's previous reply failed to send.", { pictures: "newline-separated list of failed embeds (- name: reason)" }),
   must("earlier_not_shown", messages__earlier_not_shown, "Inserted when earlier turns are truncated from context without a handover, or when turns were truncated after a handover."),
   must("handed_over", messages__handed_over, "Prepended at the start of a compacted thread (before the first user message, or as its own user turn if the character spoke first).", { handover: "compaction handover text (including any user edits)" }),

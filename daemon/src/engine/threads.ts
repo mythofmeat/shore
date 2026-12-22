@@ -26,6 +26,8 @@ import type { ThreadChoice } from "../config/preferences.ts";
 import { canonicalModelName } from "../config/models.ts";
 import { readProjects, type ProjectRecord } from "./projects.ts";
 import { shoreLog } from "../log.ts";
+import { isBoundThinking } from "../llm/replay.ts";
+import type { ThinkingModel } from "../llm/thinking_readers.ts";
 
 export const MAX_THREAD_ID_LENGTH = 64;
 
@@ -188,6 +190,7 @@ export interface ThreadActivity {
   last_active?: string;
   last_user?: string;
   unread: number;
+  thinking?: ThinkingModel[];
 }
 
 function messageTime(raw: unknown): number {
@@ -275,10 +278,18 @@ interface ActiveScan {
   seen: number;
   toolLoop: "none" | "tool_use" | "tool_result";
   reply: Reply | undefined;
+  thinking: Map<string, ThinkingModel>;
 }
 
 function emptyScan(): ActiveScan {
-  return { turns: 0, userTurns: 0, latest: -Infinity, latestUser: -Infinity, replies: [], seen: 0, toolLoop: "none", reply: undefined };
+  return { turns: 0, userTurns: 0, latest: -Infinity, latestUser: -Infinity, replies: [], seen: 0, toolLoop: "none", reply: undefined, thinking: new Map() };
+}
+
+function noteThinking(scan: ActiveScan, line: unknown): void {
+  if (typeof line !== "object" || line === null) return;
+  const { role, provider_key: provider, model, content_blocks: blocks } = line as Partial<Message>;
+  if (role !== "assistant" || provider === undefined || model === undefined || !Array.isArray(blocks) || !blocks.some(isBoundThinking)) return;
+  scan.thinking.set(JSON.stringify([provider, model]), { provider, model });
 }
 
 function followToolLoop(scan: ActiveScan, line: unknown, at: number): void {
@@ -309,6 +320,7 @@ function scanInto(scan: ActiveScan, lines: readonly unknown[]): ActiveScan {
       }
     }
     followToolLoop(scan, line, at);
+    noteThinking(scan, line);
     if (isReplyLine(line) && scan.reply !== undefined) scan.reply.time = time;
     if (time > scan.latest) scan.latest = time;
   }
@@ -380,6 +392,7 @@ export function threadActivityNow(data: string, character: string, id: string): 
     ...(Number.isNaN(lastActive) ? {} : { last_active: new Date(lastActive).toISOString() }),
     ...(Number.isNaN(last.user) ? {} : { last_user: new Date(last.user).toISOString() }),
     unread: unreadReplies(scan, threadReadMark(data, character, id)).length,
+    ...(scan.thinking.size === 0 ? {} : { thinking: [...scan.thinking.values()] }),
   };
 }
 

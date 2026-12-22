@@ -74,6 +74,7 @@ export interface PromptParams {
   character_name: string;
   display_name: string;
   sections: readonly PromptSection[];
+  kept_system?: readonly SystemBlock[] | undefined;
   has_prior_context: boolean;
   archived_last_at?: string | undefined;
   handover?: string | undefined;
@@ -93,7 +94,7 @@ export function assemblePrompt(
   const maxContext = params.max_context_tokens ?? DEFAULT_MAX_CONTEXT_TOKENS;
   const maxOutput = params.max_output_tokens ?? DEFAULT_MAX_OUTPUT_TOKENS;
 
-  const system = buildSystemBlocks(params, timeZone);
+  const system = params.kept_system === undefined ? buildSystemBlocks(params, timeZone) : [...params.kept_system];
   const opening = threadOpening(params.texts, params.handover);
   const availableForMessages = availableMessageTokens(system, maxContext, maxOutput, opening);
   const { trimmed, dropped } = trimMessages(
@@ -209,7 +210,7 @@ export function estimateMessageTokens(
 ): number {
   return msg.content_blocks.reduce(
     (total, block) => total + estimateBlockTokens(block, tier),
-    isToolResultOnly(msg) ? 0 : msg.images.reduce((total, image) => image.embed === undefined && image.file !== true ? total + attachedImageTokens(image, tier) : total, 0),
+    estimateTokens(msg.prompt_changes ?? "") + (isToolResultOnly(msg) ? 0 : msg.images.reduce((total, image) => image.embed === undefined && image.file !== true ? total + attachedImageTokens(image, tier) : total, 0)),
   );
 }
 
@@ -291,7 +292,7 @@ function trimMessages(
   timeZone: string,
   imageTier: ImageTier,
 ): { trimmed: { pm: PromptMessage; source: PromptSource }[]; dropped: boolean } {
-  const selected: { pm: PromptMessage; id: string; ts: string; wake: boolean; setOff: string | undefined; failed: boolean; elsewhere: Message["last_elsewhere"] }[] = [];
+  const selected: { pm: PromptMessage; id: string; ts: string; wake: boolean; setOff: string | undefined; failed: boolean; elsewhere: Message["last_elsewhere"]; changes: string | undefined }[] = [];
   let usedTokens = 0;
 
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -314,6 +315,7 @@ function trimMessages(
       setOff: msg.wake?.set_off,
       failed: msg.failed !== undefined,
       elsewhere: msg.last_elsewhere,
+      changes: msg.prompt_changes,
     });
   }
   selected.reverse();
@@ -330,23 +332,26 @@ function trimMessages(
   let lastMarkerMs: number | undefined;
   let unsent: ImageRef[] = [];
   const result: { pm: PromptMessage; source: PromptSource }[] = [];
+  const startWith = (pm: PromptMessage, text: string, notes: MessageNote[]): void => {
+    pm.content = `${text}\n\n${pm.content}`;
+    pm.content_blocks = [{ type: "text", text }, ...pm.content_blocks];
+    notes.unshift({ place: "start", text });
+  };
   const noticed = (pm: PromptMessage, notes: MessageNote[]): PromptMessage => {
     const notice = unsentNotice(texts, unsent);
     unsent = [];
-    if (notice === undefined) return pm;
-    pm.content = `${notice}\n\n${pm.content}`;
-    pm.content_blocks = [{ type: "text", text: notice }, ...pm.content_blocks];
-    notes.unshift({ place: "start", text: notice });
+    if (notice !== undefined) startWith(pm, notice, notes);
     return pm;
   };
 
-  for (const { pm, id, ts, wake, setOff, failed, elsewhere } of selected) {
+  for (const { pm, id, ts, wake, setOff, failed, elsewhere, changes } of selected) {
     const currentMs = parseRfc3339(ts);
     const notes: MessageNote[] = [];
 
     if (wake) result.push(addedTurn(noticed(syntheticUserTurn(wakeMarker(texts, currentMs, mode, timeZone, setOff)), [])));
     const written = pm.role === "user" && !isToolLoopMessage(pm.role, pm.content_blocks);
     if (written) noticed(pm, notes);
+    if (written && changes !== undefined) startWith(pm, changes, notes);
 
     const first = pm.content_blocks[0];
     if (written && currentMs !== undefined && first?.type === "text") {

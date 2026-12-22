@@ -36,6 +36,18 @@ test("a reminder going off wakes the character in a new thread named from its no
   });
 });
 
+test("the first reply in a thread a wake opened sends everything the wake sent, word for word, before the new message", async () => {
+  await withCharacter(async ({ runtime, data, script, say }) => {
+    writeReminders(data, "ada", { version: 1, next_id: 2, reminders: [{ id: 1, at: new Date(T0 - 60_000).toISOString(), note: "Water the beans", created_at: new Date(T0 - 3_600_000).toISOString(), created_by: "character" }] });
+    await runtime.reminders.ring("ada", T0);
+    await say("thanks", "water-the-beans");
+    const [wake, reply] = [required(script.wakes.at(-1)), required(script.replies.at(-1))];
+    expect(reply.messages.slice(0, wake.messages.length).map(({ role, content }) => ({ role, content }))).toEqual(wake.messages.map(({ role, content }) => ({ role, content })));
+    expect(reply.messages.length).toBe(wake.messages.length + 2);
+    expect(reply.system).toEqual(wake.system);
+  });
+});
+
 test("a wake that writes nothing tells no one, and leaves its thread marked as one the character kept to itself", async () => {
   await withCharacter(async ({ runtime, data, events, script }) => {
     const notified = spyOn(NotificationService.prototype, "notify").mockImplementation(() => {});

@@ -10,7 +10,9 @@ import { currentBindings } from "../app/shortcuts.ts";
 import { errorText, workspace } from "../app/state.ts";
 import { configAt } from "../settings_forms.ts";
 import { withKeys } from "../ui/keys.tsx";
+import { counted } from "../ui/words.ts";
 import { useOperation } from "../settings/shared.tsx";
+import { readsThinkingOf, type ThinkingModel } from "../../llm/thinking_readers.ts";
 import { EFFORT, useModelEffort, type ModelEffort } from "./effort.tsx";
 
 export type ModelTarget = { kind: "thread"; id?: string } | { kind: "project"; id: string; name: string } | { kind: "character" };
@@ -118,6 +120,21 @@ export function flattenModels(listing: ModelListing | undefined): ModelSummary[]
   return Object.values(listing.models).flat().sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.qualified_name.localeCompare(b.qualified_name));
 }
 
+function thinkingModel(name: string | null | undefined): ThinkingModel | undefined {
+  const index = name?.indexOf(":") ?? -1;
+  return name === null || name === undefined || index < 0 ? undefined : { provider: name.slice(0, index), model: name.slice(index + 1) };
+}
+
+export function losesThinking(thread: Pick<ThreadView, "thinking">, from: string | null | undefined, to: string | null | undefined): boolean {
+  const [current, next] = [thinkingModel(from), thinkingModel(to)];
+  return next !== undefined && (thread.thinking ?? []).some((writer) => !readsThinkingOf(next, writer) && (current === undefined || readsThinkingOf(current, writer)));
+}
+
+export function threadsUsing(state: Pick<ChromeSnapshot, "threads" | "projects">, target: Exclude<ModelTarget, { kind: "thread" }>): ThreadView[] {
+  return state.threads.filter((thread) => thread.archived === undefined && thread.chat_model === undefined &&
+    (target.kind === "project" ? thread.project === target.id : threadProject(state.projects, thread)?.chat_model === undefined));
+}
+
 export function targetLabel(target: ModelTarget, character: string | null): string {
   switch (target.kind) {
     case "thread": return target.id === undefined ? "This thread" : `Thread ${target.id}`;
@@ -188,6 +205,12 @@ export function ModelPicker({ state, close, target: initial, changed, scopes = t
   const choice: ModelChoice = { model: selected, effort: own ?? (kept ? saved.effort : chosen === null ? null : effort ?? null) };
   const same = choice.model === saved.model && (choice.effort === saved.effort || (target.kind === "character" && choice.effort === started));
   const nothing = same || (needle !== "" && models.length === 0);
+
+  useEffect(() => { void workspace.refreshThreads(); }, []);
+  const inUse = (target.kind === "character" ? listing?.character_default : holder?.chat_model) ?? inherited;
+  const affected = target.kind !== "thread" ? threadsUsing(state, target) : within === undefined && subject !== undefined ? [subject] : [];
+  const losing = affected.filter((each) => losesThinking(each, inUse, runs));
+  const only = losing.length === 1 && (target.kind === "thread" || losing[0]?.id === state.thread);
 
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => { list.current?.querySelector("[role=option][aria-selected=true]")?.scrollIntoView({ block: "nearest" }); }, [selected, listing]);
@@ -286,6 +309,7 @@ export function ModelPicker({ state, close, target: initial, changed, scopes = t
           <IconButton icon="star" tabIndex={index === stop ? 0 : -1} label={starred(model) ? `Remove ${model.qualified_name} from favorites` : `Add ${model.qualified_name} to favorites`} className={starred(model) ? "favorite" : ""} onClick={() => void favorite(model)} />
         </div>)}
     </div>
+    {losing.length === 0 ? null : <p className="picker-warning" role="status">This model can’t read earlier thinking in {only ? "this thread" : counted(losing.length, "thread")}.</p>}
     <EffortField offered={offered} current={effort} choose={setLevel} submit={submit} />
   </Dialog>;
 }

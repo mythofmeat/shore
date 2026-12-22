@@ -57,6 +57,7 @@ async function view(ctx: ThreadPromptContext, thread: string): Promise<ThreadPro
     thread,
     parts: preview.system.map((block) => ({ label: block.label, text: block.content, changed: preview.changed.has(block.label) })),
     pins: preview.pins.map(({ pin, bytes, shown, changed }) => ({ pin, bytes, shown, changed })),
+    ...(preview.kept ? { kept: true } : {}),
     handover: priorContext(ctx.dataDir, ctx.character, thread).handover ?? null,
   };
 }

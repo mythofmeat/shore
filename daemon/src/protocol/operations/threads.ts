@@ -85,6 +85,7 @@ export const ThreadPromptView = Type.Object({
   parts: Type.Array(Ref(ThreadPromptPart)),
   pins: Type.Array(Ref(ThreadPinStatus)),
   handover: Nullable(Type.String()),
+  kept: Omittable(Type.Boolean()),
 });
 export type ThreadPromptView = Static<typeof ThreadPromptView>;
 
@@ -93,6 +94,9 @@ export type ThreadForkOrigin = Static<typeof ThreadForkOrigin>;
 
 export const ThreadWakeView = Type.Object({ reminder: U64(), note: Type.String(), at: Type.String(), set: Omittable(Type.String()), every: Omittable(Type.String()), from: Omittable(Type.String()) });
 export type ThreadWakeView = Static<typeof ThreadWakeView>;
+
+export const ThreadThinking = Type.Object({ provider: Type.String(), model: Type.String() });
+export type ThreadThinking = Static<typeof ThreadThinking>;
 
 export const ThreadView = Type.Object({
   id: Type.String(),
@@ -114,6 +118,7 @@ export const ThreadView = Type.Object({
   turns: Omittable(U64()),
   unread: Omittable(U64()),
   warm: Omittable(Type.Boolean()),
+  thinking: Omittable(Type.Array(Ref(ThreadThinking))),
   forked_from: Omittable(Ref(ThreadForkOrigin)),
 });
 export type ThreadView = Static<typeof ThreadView>;

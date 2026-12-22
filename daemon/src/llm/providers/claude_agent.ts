@@ -72,6 +72,8 @@ import { startClaudeSignIn, type ClaudeSignInQuery, type SignInFlow } from "../c
 import type { ClaudeAccount } from "../claude_accounts.ts";
 import { claudePlanUsageEnvironment, fetchClaudePlanLimits, type ClaudePlanUsageQuery } from "../claude_plan_limits.ts";
 import { cacheTtlTier } from "../cache_capability.ts";
+import { recordTurnThinkingDrops } from "../replay.ts";
+import { refusedThinking } from "./thinking_binding.ts";
 import { hostZone } from "../../ledger/zoned.ts";
 import {
   streamErrorEvent,
@@ -332,10 +334,11 @@ function discardMissingAnchor(
   shoreLog.warn("claude_agent: discarded a session with a missing resume anchor");
 }
 
+const IN_THREAD: ReadonlySet<string> = new Set(["message", "tool_loop", "keepalive", "wake", "wake_tool_loop"]);
+
 export function conversationKey(req: SidecarRequest): string {
   const callType = req.context?.call_type;
-  const scope = callType === undefined || callType === "message" || callType === "tool_loop" || callType === "keepalive" || isAside(req)
-    ? undefined : callType === "wake_tool_loop" ? "wake" : callType;
+  const scope = callType === undefined || IN_THREAD.has(callType) || isAside(req) ? undefined : callType;
   return sessionKey(
     req.context?.character ?? "default",
     req.context?.ledger ?? "",
@@ -521,6 +524,8 @@ interface SdkTurnFacts {
   sawStopReason?: boolean;
   warnedNested?: boolean;
   refusal?: ClaudeAccountRefusal;
+  declined?: boolean;
+  onThinkingDropped?: (blocks: number) => void;
   onSession?: (sessionId: string) => void;
   onContextWindow?: (size: number | undefined) => void;
 }
@@ -651,7 +656,11 @@ async function* rawEventsOf(
   const startedMessages = new Set<string>();
   async function* emit(event: RawMessageStreamEvent): AsyncIterable<RawMessageStreamEvent> {
     if (endsATurn(event)) seen.sawStopReason = true;
-    if (event.type === "message_start") await onRoundStart();
+    if (event.type === "message_delta" && event.delta.stop_reason === "refusal") seen.declined = true;
+    if (event.type === "message_start") {
+      seen.onThinkingDropped?.(refusedThinking(event.message));
+      await onRoundStart();
+    }
     yield event;
     if (event.type === "message_stop") await onRoundEnd?.();
   }
@@ -944,6 +953,7 @@ export class ClaudeAgentProvider implements SidecarProvider {
     const seen: SdkTurnFacts = {
       account: accountFor(req).name, subtype: "success", assistantUuids: [], onSession: sessionNoter(req, path),
       onContextWindow: contextWindowNoter(req, this.#contextSize),
+      onThinkingDropped: (count) => { recordTurnThinkingDrops(req, count); },
     };
     const restartRound = (): void => {
       blocks = new BlockAssembler();
@@ -1016,6 +1026,7 @@ export class ClaudeAgentProvider implements SidecarProvider {
       yield {
         ...streamErrorEvent(launch ?? e, seen.usage ?? acc.usage, startedAt, firstTokenAt, Date.now),
         ...(cause === undefined ? {} : { cause }),
+        ...(seen.declined === true ? { refused: true } : {}),
       };
     } finally {
       release();
@@ -1389,7 +1400,7 @@ export async function* claudeAgentToolLoopEvents(
   const path = (deps.bookPath ?? bookPath)();
   const onSession = sessionNoter(req, path);
   const onContextWindow = contextWindowNoter(req, deps.contextSize);
-  const seen: SdkTurnFacts = { account: accountFor(req).name, subtype: "success", assistantUuids: [], onSession, onContextWindow };
+  const seen: SdkTurnFacts = { account: accountFor(req).name, subtype: "success", assistantUuids: [], onSession, onContextWindow, onThinkingDropped: (count) => { recordTurnThinkingDrops(req, count); } };
   const usageSoFar = (): Usage => seen.usage ?? acc.usage;
 
   const key = conversationKey(req);
@@ -1533,7 +1544,7 @@ export async function* claudeAgentToolLoopEvents(
     await round.finish();
     discardMissingAnchor(path, key, record, plan, e);
     const failure = claudeCodeLaunchFailure(e) ?? e;
-    yield { ...streamErrorEvent(failure, usageSoFar(), startedAt, firstTokenAt, Date.now), cause: toolFailure ?? failure };
+    yield { ...streamErrorEvent(failure, usageSoFar(), startedAt, firstTokenAt, Date.now), cause: toolFailure ?? failure, ...(seen.declined === true ? { refused: true } : {}) };
   } finally {
     abort.abort();
     await round.abandon();

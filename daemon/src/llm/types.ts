@@ -195,6 +195,7 @@ export type StreamEvent =
       aborted?: boolean;
       retry_after_ms?: number;
       timeout?: boolean;
+      refused?: boolean;
     };
 
 export function streamErrorEvent(

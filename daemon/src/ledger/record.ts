@@ -228,7 +228,7 @@ function tryRecord(
     shoreLog.error(`shore: failed to record ledger row: ${String(e)}`);
   }
   const finishReason = call.finish_reason;
-  if (observer === undefined || !callLanded(finishReason)) return;
+  if (observer === undefined || call.error !== undefined || !callLanded(finishReason)) return;
   try {
     observer(ctx, req.model, call.call_type ?? ctx.call_type, req, call.usage);
   } catch (e) {
@@ -398,7 +398,7 @@ export async function* recordingStream(
         tryRecord(ctx, req, {
           usage: useEstimate ? { ...seen, output_tokens: partial.usage.output_tokens } : seen,
           timing: event.timing,
-          finish_reason: event.aborted === true ? "cancelled" : "error",
+          finish_reason: event.aborted === true ? "cancelled" : event.refused === true ? "refusal" : "error",
           error: event.message,
           ...(useEstimate ? { output_tokens_estimated: true } : {}),
         }, attempt);

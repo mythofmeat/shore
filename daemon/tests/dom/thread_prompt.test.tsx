@@ -91,6 +91,12 @@ test("the prompt shows each part with its size, opens the overview and the proje
   expect(dialog("System prompt for “The lighthouse”") === undefined).toBe(true);
   await view.unmount();
 
+  app.answer((request) => request["name"] === "thread_prompt" ? { ...VIEW, kept: true } : undefined);
+  const claude = await settings(SIDE);
+  await click(button(document.body, "System prompt…"));
+  expect(dialog("System prompt for “The lighthouse”")?.querySelector(".prompt-refresh .form-hint")?.textContent).toBe("Refreshes automatically when compacting this thread. Changes after the prompt cache expires are sent as a note with the next message. Refreshing now re-reads files and re-runs commands, which invalidates the prompt cache and earlier thinking on the next message.");
+  await claude.unmount();
+
   app.answer((request) => request["name"] === "thread_prompt" ? { thread: "story", parts: [], pins: [], handover: null } : undefined);
   const story = await settings(HOME);
   await click(button(document.body, "System prompt…"));

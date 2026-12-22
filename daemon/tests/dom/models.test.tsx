@@ -286,6 +286,45 @@ test("the picker marks the model the thread uses, says which one it would inheri
   expect([marked(view.host), view.host.querySelector(".picker-check")?.closest(".picker-row") === view.host.querySelector(".picker-list > .picker-row")]).toEqual([["Use ada’s default"], true]);
 });
 
+test("the picker says before anything is saved when a model can't read the thinking already in the threads it would run, and not when it can or when the thread's model couldn't either", async () => {
+  const AGENT = model("claude_agent:claude-opus-5-6");
+  const [NEWER, OLDER] = [model("anthropic:claude-opus-5-6"), model("anthropic:claude-opus-5-5")];
+  const all: ModelListing = { ...listing(null, []), models: { anthropic: [NEWER, OLDER], claude_agent: [AGENT] }, character_default: OLDER.qualified_name };
+  serve({ list_models: () => all });
+  const { ModelPicker } = await import("../../src/browser/chat/models.tsx");
+  const thought = (by: string) => ({ thinking: [{ provider: by.slice(0, by.indexOf(":")), model: by.slice(by.indexOf(":") + 1) }] });
+  const warnings = async (state: Partial<ChromeSnapshot>, props: Partial<Parameters<typeof ModelPicker>[0]>, names: string[]) => {
+    const view = await mount(<ModelPicker state={await chrome(state)} close={() => {}} {...props} />);
+    await settle();
+    const said = [view.host.querySelector(".picker-warning")?.textContent ?? null];
+    for (const name of names) {
+      await click(option(view.host, name));
+      said.push(view.host.querySelector(".picker-warning")?.textContent ?? null);
+    }
+    await view.unmount();
+    return said;
+  };
+  const HERE = "This model can’t read earlier thinking in this thread.";
+  const models = [AGENT.qualified_name, NEWER.qualified_name, OLDER.qualified_name];
+
+  expect(await warnings({ threads: [{ ...STORY, chat_model: OLDER.qualified_name, ...thought(OLDER.qualified_name) }] }, {}, models)).toEqual([null, HERE, null, null]);
+  expect(await warnings({ threads: [{ ...STORY, chat_model: NEWER.qualified_name, ...thought(NEWER.qualified_name) }] }, {}, [OLDER.qualified_name, "Use ada’s default"]), "an older model can't read a newer one's").toEqual([null, HERE, HERE]);
+  expect(await warnings({ threads: [{ ...STORY, chat_model: AGENT.qualified_name, ...thought(NEWER.qualified_name) }] }, {}, [OLDER.qualified_name, NEWER.qualified_name]), "nothing is lost that wasn't already").toEqual([null, null, null]);
+  expect(await warnings({ threads: [{ ...STORY, chat_model: OLDER.qualified_name }] }, {}, models)).toEqual([null, null, null, null]);
+
+  const shed = { id: "shed", name: "Shed", created_at: STORY.created_at, created_by: "user" as const, files: [] };
+  const threads: ThreadView[] = [
+    { ...STORY, ...thought(OLDER.qualified_name) }, { ...SIDE, ...thought(OLDER.qualified_name) },
+    { id: "loft", created_at: STORY.created_at, current: false, project: "shed", ...thought(OLDER.qualified_name) },
+    { id: "gone", created_at: STORY.created_at, current: false, archived: STORY.created_at, ...thought(OLDER.qualified_name) },
+  ];
+  const world: Partial<ChromeSnapshot> = { threads, projects: [shed] as unknown as ChromeSnapshot["projects"] };
+  expect(await warnings(world, { target: { kind: "character" } }, models)).toEqual([null, "This model can’t read earlier thinking in 2 threads.", null, null]);
+  expect(await warnings(world, { target: { kind: "project", id: "shed", name: "Shed" } }, models)).toEqual([null, "This model can’t read earlier thinking in 1 thread.", null, null]);
+  expect(await warnings({ ...world, projects: [{ ...shed, chat_model: OLDER.qualified_name }] as unknown as ChromeSnapshot["projects"] }, { target: { kind: "character" } }, models)).toEqual([null, HERE, null, null]);
+  expect(await warnings(world, { target: { kind: "thread" }, scopes: false, within: null, current: { model: null, effort: null }, pick: () => {} }, models), "a new thread has nothing to lose").toEqual([null, null, null, null]);
+});
+
 test("the arrow keys go through the models from the one in use, a search starts again at its first, and Enter takes the one marked", async () => {
   serve({ list_models: () => listing("openai:gpt") });
   const scrolled: unknown[] = [];

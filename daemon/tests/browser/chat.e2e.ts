@@ -638,6 +638,27 @@ test("Alt and the arrows follow the sidebar as it is shown, pinned threads first
   await finish();
 });
 
+test("choosing a model that can't read the thread's earlier thinking says so before it is saved, on a desktop and on a phone", async ({ page }) => {
+  const finish = await watchPage(page);
+  await signIn(page);
+  await createCharacter(page, "heron");
+  await send(page, "signed thinking fixture");
+
+  const picker = page.getByRole("dialog", { name: "Choose a model" });
+  const warning = picker.getByText("This model can’t read earlier thinking in this thread.");
+  for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await page.getByRole("button", { name: /^Chat model:/ }).click();
+    await expect(picker.getByRole("option", { name: "anthropic:fast-fixture" })).toBeVisible();
+    await expect(warning).toBeHidden();
+    await picker.getByRole("option", { name: "anthropic:fast-fixture" }).click();
+    await expect(warning).toBeInViewport();
+    await expect(picker.getByRole("button", { name: "Save", exact: true })).toBeInViewport();
+    await picker.getByRole("button", { name: "Cancel", exact: true }).click();
+  }
+  await finish();
+});
+
 test("a model and its effort are chosen together, for the thread or as the default, and hold, and settings reopens on the last page", async ({ page }) => {
   const finish = await watchPage(page);
   await signIn(page);

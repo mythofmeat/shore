@@ -436,6 +436,19 @@ test("each round of a tool loop is recorded against an attempt of its own, the l
   expect(rows(path)).toHaveLength(4);
 });
 
+test("a reply the model's safeguards refused is recorded as a refusal with what it said, and doesn't count as a call that landed", async () => {
+  const { path, ctx, req } = subscribedStream();
+  const heard: string[] = [];
+  setCallObserver((_ctx, model) => { heard.push(model); });
+  await collect(recordingStream(ctx, req, events({ ...failed(usage()), refused: true } as StreamEvent), beginCallAttempt(ctx, req)));
+  expect(rows(path).map((row) => row.finish_reason)).toEqual(["refusal"]);
+  expect(attemptRows(path).map((row) => [row.status, row.error])).toEqual([["error", "overloaded"]]);
+  expect(heard).toEqual([]);
+  await collect(recordingStream(ctx, req, events(done("refusal")), beginCallAttempt(ctx, req)));
+  expect(attemptRows(path).map((row) => row.status)).toEqual(["error", "completed"]);
+  expect(heard).toEqual(["m"]);
+});
+
 test("an error mid-stream is recorded with the usage it reports, or with an estimate from the text and thinking streamed so far", async () => {
   const { path, ctx, req } = subscribedStream();
   await collect(recordingStream(ctx, req, events(text(32), thinking(32), failed(usage({ input_tokens: 40, output_tokens: 0 })))));

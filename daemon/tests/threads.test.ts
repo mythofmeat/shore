@@ -20,7 +20,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { HISTORY_DB_FILE, HistoryStore } from "../src/engine/history_store.ts";
 import { FORK_MARKER_FILE, forkThread, recoverForks, selectForkContext } from "../src/engine/fork.ts";
 import { versionOf } from "../src/engine/versions.ts";
-import { MessageStore } from "../src/engine/message_store.ts";
+import { MessageStore, serializeMessages } from "../src/engine/message_store.ts";
 import { refreshConversation, withConversation } from "../src/engine/lifecycle.ts";
 import type { ConversationEngine } from "../src/engine/conversation.ts";
 import { type ContentBlock, type Message } from "../src/engine/types.ts";
@@ -523,6 +523,19 @@ describe("thread activity", () => {
     await mkdir(join(data, "ada", "threads", "side"), { recursive: true });
     await run(data, join(data, "ada", "threads", "side", "active.jsonl"));
   }
+
+  test("a thread says which models wrote the signed thinking in it, each once, and nothing of thinking without a signature", async () => {
+    await scanned(async (data, file) => {
+      const thought = (provider_key: string, model: string, signature?: string) => serializeMessages([{
+        msg_id: crypto.randomUUID(), role: "assistant", content: "ok", images: [], timestamp: "2026-10-01T10:01:00.000Z", provider_key, model,
+        content_blocks: [{ type: "thinking", thinking: "hm", ...(signature === undefined ? {} : { signature }) }, { type: "text", text: "ok" }],
+      }]);
+      writeConversation(asConversation(file), asked("2026-10-01T10:00:00.000Z") + thought("agy", "gemini"));
+      expect(threadActivityNow(data, "ada", "side")).not.toHaveProperty("thinking");
+      writeConversation(asConversation(file), thought("anthropic", "opus", "a") + thought("claude_agent", "opus", "b") + thought("anthropic", "opus", "c"));
+      expect(threadActivityNow(data, "ada", "side").thinking).toEqual([{ provider: "anthropic", model: "opus" }, { provider: "claude_agent", model: "opus" }]);
+    });
+  });
 
   test("every kind of write to a thread shows in its counts on the next read", async () => {
     await scanned(async (data, file) => {

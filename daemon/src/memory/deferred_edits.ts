@@ -19,6 +19,7 @@ import { required } from "../util/required.ts";
 const THREAD_PINS_DIR = "thread_pins";
 export const SNAPSHOT_MARK = ".snapshot";
 const OVERVIEW = ".overview";
+export const KEPT_PROMPTS = ".kept/";
 
 function snapshotNames(characterDir: string, thread: string): Set<string> {
   const { data, character } = characterScope(characterDir);
@@ -208,11 +209,11 @@ async function copySnapshot(
   workspace: CharacterWorkspace,
   thread: string,
   seedOnly: boolean,
-  mark = true,
+  keepsPrompts: boolean,
 ): Promise<void> {
   const existing = snapshotNames(characterDataDir, thread);
   const keep: [string, string][] = [];
-  const drop: string[] = [];
+  const drop = keepsPrompts ? [] : [...existing].filter((name) => name.startsWith(KEPT_PROMPTS));
 
   let overview = seedOnly && existing.has(OVERVIEW) ? keptOverview(characterDataDir, thread) : undefined;
   if (overview === undefined) {
@@ -233,7 +234,7 @@ async function copySnapshot(
     if (content !== undefined) keep.push([name, content]);
     else if (!seedOnly && existing.has(name)) drop.push(name);
   }
-  if (mark && !existing.has(SNAPSHOT_MARK)) keep.push([SNAPSHOT_MARK, "1"]);
+  if (!existing.has(SNAPSHOT_MARK)) keep.push([SNAPSHOT_MARK, "1"]);
 
   applySnapshotChanges(characterDataDir, thread, keep, drop);
 }
@@ -250,8 +251,9 @@ export async function refreshActivePromptSnapshot(
   characterDataDir: string,
   workspace: CharacterWorkspace,
   thread = MAIN_THREAD,
+  keepsPrompts = false,
 ): Promise<void> {
-  await copySnapshot(characterDataDir, workspace, thread, false, true);
+  await copySnapshot(characterDataDir, workspace, thread, false, keepsPrompts);
 }
 
 export interface ThreadPin {
@@ -394,8 +396,9 @@ export async function applyDeferredEdits(
   characterDataDir: string,
   workspace: CharacterWorkspace,
   thread = MAIN_THREAD,
+  keepsPrompts = false,
 ): Promise<void> {
   if (await resetActivePromptSnapshotIfEmpty(characterDataDir, threadDirIn(characterDataDir, thread), thread)) return;
-  await refreshActivePromptSnapshot(characterDataDir, workspace, thread);
+  await refreshActivePromptSnapshot(characterDataDir, workspace, thread, keepsPrompts);
   clearDeferredEdits(characterDataDir, thread);
 }

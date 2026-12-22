@@ -69,6 +69,7 @@ export interface Message {
   attempt?: string;
   failed?: string;
   last_elsewhere?: { thread: string; at: string };
+  prompt_changes?: string;
   shown_later?: string;
   notes?: MessageNote[];
   wake?: { at: string; thread: string; set_off?: string; asked?: { thread: string; at: string } };

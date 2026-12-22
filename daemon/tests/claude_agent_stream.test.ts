@@ -409,6 +409,32 @@ describe("what a reply looks like to the caller", () => {
   });
 });
 
+describe("what a turn says about the model turning it down", () => {
+  const dropped = (...paths: string[]) => paths.map((path) => ({ type: "thinking_dropped", path, reason: "end_user_binding_mismatch" }));
+
+  test("earlier thinking the model couldn't read is counted once a block, as the most any round of the turn left out", async () => {
+    const context = { character: "ada", ledger: "", call_type: "message", thinking_enabled: true };
+    const req = request({ context: { ...context } });
+    await collect({ rounds: [
+      { blocks: [{ kind: "text", text: "Looking." }], inputTransformations: dropped("messages.1.content.0", "messages.1.content.0", "messages.3.content.0") },
+      { blocks: [{ kind: "text", text: "Done." }], inputTransformations: [...dropped("messages.1.content.0"), { type: "other", path: "messages.5" }] },
+    ] }, req);
+    expect(req.context?.thinking_dropped).toBe(2);
+    const whole = request({ context: { ...context } });
+    await collect({ rounds: [{ blocks: [{ kind: "text", text: "Done." }] }] }, whole);
+    expect(whole.context?.thinking_dropped).toBe(0);
+  });
+
+  test("a failure after the model refused is marked as a refusal, and any other isn't", async () => {
+    const ending = async (stopReason: string) => {
+      const { events } = await collect({ rounds: [{ blocks: [{ kind: "text", text: "" }], stopReason }], throwOn: new Error("API Error: Opus 5.6's safeguards flagged this message.") });
+      return events.flatMap((event) => event.type === "error" ? [[event.message, event.refused]] : []);
+    };
+    expect(await ending("refusal")).toEqual([["API Error: Opus 5.6's safeguards flagged this message.", true]]);
+    expect(await ending("end_turn")).toEqual([["API Error: Opus 5.6's safeguards flagged this message.", undefined]]);
+  });
+});
+
 describe("how a turn ends", () => {
   test.each([
     ["the stream's stop reason wins over the result's", { rounds: [{ blocks: [{ kind: "text", text: "cut" }], stopReason: "max_tokens" }], resultStopReason: "end_turn" }, "max_tokens"],

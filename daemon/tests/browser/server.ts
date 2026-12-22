@@ -87,6 +87,14 @@ const provider: SidecarProvider = {
     if (question.includes("fail this reply")) throw Object.assign(new Error("Fixture reply failure"), { status: 400 });
     yield { type: "start", model: request.model };
     yield { type: "thinking", text: "Considering the question" };
+    if (question.includes("signed thinking fixture")) {
+      yield { type: "text", text: "Thought through: signed thinking fixture" };
+      yield {
+        type: "done", content: "Thought through: signed thinking fixture", finish_reason: "end_turn", usage: { input_tokens: 4, output_tokens: 2, cache_read_tokens: 0, cache_creation_tokens: 0 }, timing: { total_ms: 1, time_to_first_token_ms: 1 },
+        content_blocks: [{ type: "thinking", thinking: "Considering the question", signature: "fixture-signature" }, { type: "text", text: "Thought through: signed thinking fixture" }],
+      };
+      return;
+    }
     if (question.includes("long live preview fixture")) {
       yield { type: "text", text: "x".repeat(1024 * 1024) + "LIVE_PREVIEW_TAIL" };
       await new Promise<void>((resolve) => { if (signal?.aborted) resolve(); else signal?.addEventListener("abort", () => resolve(), { once: true }); });
