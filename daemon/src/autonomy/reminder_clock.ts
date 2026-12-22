@@ -73,6 +73,7 @@ interface Ringing {
 
 const OUT_OF_TIME = "Timed out before the character responded";
 const MAX_WAKE_RETRIES = 5;
+const SAFEGUARD_BLOCK = /safeguards flagged this message/i;
 
 export class ReminderClock {
   readonly #deps: ReminderClockDeps;
@@ -144,7 +145,7 @@ export class ReminderClock {
       return;
     }
     const problem = cut(Texts.of(config), end.kind === "failed" ? end.problem.trim() : OUT_OF_TIME, CHECK_ERROR_CHARS);
-    if (waking.tries >= MAX_WAKE_RETRIES) {
+    if (waking.tries >= MAX_WAKE_RETRIES || SAFEGUARD_BLOCK.test(problem)) {
       await changeReminders(data, character, (index) => ({ index: afterRinging(index, reminder.id, now, this.#zone(), problem), value: undefined }));
       this.#deps.changed(character);
       shoreLog.error(`shore: reminder ${String(reminder.id)} for ${character} failed ${String(waking.tries)} times (${problem}); stopping retries`);

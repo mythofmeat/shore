@@ -288,6 +288,18 @@ describe("a reminder that goes off once", () => {
     });
   });
 
+  test("isn't retried after a safeguard block", async () => {
+    await quietly(async () => {
+      const w = await world();
+      w.reminders([reminder(1, ISO, "Water")]);
+      w.endWith("water", { kind: "failed", problem: "API Error: Opus 5.6's safeguards flagged this message." });
+      await w.clock.ring("ada", NOW);
+      expect(w.left()).toEqual([]);
+      await w.clock.ring("ada", later(10));
+      expect(w.seen.woken).toHaveLength(1);
+    });
+  });
+
   test("stopped at the wake's time limit is done with once the character had got anywhere, and kept when it hadn't", async () => {
     await quietly(async () => {
       for (const [standing, left] of [["unopened", 1], ["unanswered", 1], ["cut_off", 0], ["answered", 0]] as const) {
