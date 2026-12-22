@@ -877,7 +877,7 @@ button.sidebar-search:hover {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  max-width: 240px;
+  max-width: 320px;
   height: 30px;
   padding: 0 8px 0 10px;
   border: 1px solid var(--line-2);
@@ -896,6 +896,11 @@ button.sidebar-search:hover {
 .model-chip .mono {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.chip-effort {
+  flex: none;
+  color: var(--text-3);
 }
 
 .banner {
@@ -1027,14 +1032,4 @@ button.topbar-thread:disabled {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-}
-
-.picker-row.focused {
-  background: var(--hover);
-  box-shadow: inset 0 0 0 1px var(--accent-line);
-  border-radius: var(--radius-sm);
-}
-
-.picker-row.on.focused {
-  background: var(--accent-soft);
 }

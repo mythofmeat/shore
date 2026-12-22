@@ -24,6 +24,7 @@ export type ModelInfoArgs = Static<typeof ModelInfoArgs>;
 export const SwitchModelArgs = Type.Object({
   name: Type.Optional(Nullable(Type.String())),
   include_hidden: Type.Optional(Nullable(Type.Boolean())),
+  effort: Type.Optional(Nullable(Type.String())),
 }, { additionalProperties: false });
 export type SwitchModelArgs = Static<typeof SwitchModelArgs>;
 

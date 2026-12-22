@@ -361,8 +361,8 @@ describe("one lookup per completion", () => {
     expect(forms).toContain("--global");
     expect(forms.filter((form) => form.includes("=") || form.includes("wake"))).toEqual([]);
     expect(await offered(["model", "list"], "-", ROOT, catalog)).toContain("-f");
-    expect(await offered(["model", "use"], "-", ROOT, catalog)).toEqual(["--json", "-c", "-t", "--addr", "-h"]);
-    expect(await offered(["model", "use"], "--", ROOT, catalog)).toEqual(["--json", "--character", "--thread", "--addr", "--help"]);
+    expect(await offered(["model", "use"], "-", ROOT, catalog)).toEqual(["--effort", "--json", "-c", "-t", "--addr", "-h"]);
+    expect(await offered(["model", "use"], "--", ROOT, catalog)).toEqual(["--effort", "--json", "--character", "--thread", "--addr", "--help"]);
     expect(await offered(["model", "use"], "--j", ROOT, catalog)).toEqual(["--json"]);
     expect(await offered(["model", "use"], "", ROOT, catalog)).toEqual(["sonnet", "opus"]);
   });

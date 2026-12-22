@@ -585,6 +585,7 @@ test("New thread opens an empty page where its model can be chosen, and the firs
   await page.locator(".model-chip").click();
   const picker = page.getByRole("dialog", { name: "Model for new thread" });
   await picker.getByRole("option", { name: /^anthropic:fast-fixture/ }).click();
+  await picker.getByRole("button", { name: "Choose", exact: true }).click();
   await expect(picker).toBeHidden();
   await expect(page.locator(".model-chip")).toHaveText("fast-fixture");
   await box.fill("Could you sort the lighthouse photos?");

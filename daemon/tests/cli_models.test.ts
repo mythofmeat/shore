@@ -79,6 +79,7 @@ describe("each model command line sends the daemon exactly this command", () => 
     [["model", "--all"], "list_models", { include_hidden: true }],
     [["model", "-f"], "list_models", { favorites_only: true }],
     [["model", "use", "opus"], "switch_model", { name: "opus" }],
+    [["model", "use", "opus", "--effort", "max"], "switch_model", { name: "opus", effort: "max" }],
     [["model", "info"], "model_info", { name: "" }],
     [["model", "info", "opus"], "model_info", { name: "opus" }],
     [["model", "setting"], "model_settings", { overview: true }],
@@ -93,6 +94,7 @@ describe("each model command line sends the daemon exactly this command", () => 
     [["model", "fav", "opus", "--off"], "favorite_model", { name: "opus", favorite: false }],
     [["model", "reset"], "reset_model", {}],
     [["--thread", "lighthouse", "model", "use", "openrouter:glm"], "thread_model", { name: "lighthouse", model: "openrouter:glm" }],
+    [["--thread", "lighthouse", "model", "use", "openrouter:glm", "--effort", "low"], "thread_model", { name: "lighthouse", model: "openrouter:glm", effort: "low" }],
     [["--thread", "lighthouse", "model", "reset"], "thread_model", { name: "lighthouse" }],
     [["--thread", "lighthouse", "model", "setting", "reasoning_effort", "high"], "thread_effort", { name: "lighthouse", effort: "high" }],
     [["--thread", "lighthouse", "model", "setting", " reasoning_effort ", "--reset"], "thread_effort", { name: "lighthouse" }],
@@ -330,6 +332,7 @@ describe("changing the model", () => {
   test("switching the model says what it now is", async () => {
     const daemon = answering(() => switched());
     expect(shown((await daemon.run(["model", "use", "haiku"])).stdout)).toEqual(["Chat model set to anthropic:claude-haiku-4-5"]);
+    expect(shown((await daemon.run(["model", "use", "haiku", "--effort", "high"])).stdout)).toEqual(["Chat model set to anthropic:claude-haiku-4-5 · high"]);
   });
 
   test("switching the character's model says what it is, and when the thread keeps its own", () => {
@@ -381,6 +384,7 @@ describe("a model or reasoning effort for one thread", () => {
   test("a model used in a named thread is pinned to that thread", async () => {
     const pinned = answering(() => threads({ chat_model: "openrouter:glm" }));
     expect((await pinned.run(["--thread", "lighthouse", "model", "use", "openrouter:glm"])).stdout).toBe("Set thread lighthouse model to openrouter:glm\n");
+    expect((await pinned.run(["--thread", "lighthouse", "model", "use", "openrouter:glm", "--effort", "low"])).stdout).toBe("Set thread lighthouse model to openrouter:glm · low\n");
     const unpinned = answering(() => threads({ chat_model: null }));
     expect((await unpinned.run(["--thread", "lighthouse", "model", "reset"])).stdout).toBe("Reset thread lighthouse to character default model\n");
     expect(JSON.parse((await unpinned.run(["--thread", "lighthouse", "model", "reset", "--json"])).stdout)).toEqual(threads({ chat_model: null }));

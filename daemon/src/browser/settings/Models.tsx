@@ -6,7 +6,8 @@ import { IconButton, Spinner } from "../ui/controls.tsx";
 import { Field, fieldLabel } from "../ui/Field.tsx";
 import { toasts } from "../ui/toast.tsx";
 import { errorText, workspace } from "../app/state.ts";
-import { flattenModels, ModelPicker, shortModel, targetLabel, threadProject, useModelListing, type ModelTarget } from "../chat/models.tsx";
+import { EFFORT, useModelEffort } from "../chat/effort.tsx";
+import { flattenModels, ModelPicker, shortModel, targetLabel, threadProject, useModelListing, withEffort, type ModelTarget } from "../chat/models.tsx";
 import { SettingRow, SettingsSection } from "./layout.tsx";
 import { NeedsCharacter, useAction, useOperation } from "./shared.tsx";
 import { sourceLabel } from "./format.ts";
@@ -23,7 +24,7 @@ function inspectValue(target: Inspect): string {
 }
 
 const SETTING_LABELS: Readonly<Record<string, string>> = {
-  temperature: "Temperature", top_p: "Top P", reasoning_effort: "Reasoning effort", reasoning_budget_tokens: "Thinking budget", max_output_tokens: "Max output tokens",
+  temperature: "Temperature", top_p: "Top P", reasoning_budget_tokens: "Thinking budget", max_output_tokens: "Max output tokens",
   cache_ttl: "Prompt cache TTL", cache_keepalive: "Cache keepalive", cache_keepalive_pings: "Keepalive pings per reply", sdk: "SDK", reasoning_replay: "Replay prior reasoning",
   max_tool_rounds: "Tool rounds", openrouter_routing: "OpenRouter routing", gemini_thinking_mode: "Gemini thinking mode", zai_clear_reasoning: "Z.ai clear reasoning", supports_images: "Images",
 };
@@ -98,7 +99,7 @@ function ModelSettings({ state }: { state: ChromeSnapshot }) {
     </div>}>
     {error === "" ? null : <p className="form-error" role="alert">{error}</p>}
     {detail === undefined ? error === "" ? <Spinner label="Loading model settings" /> : null : <div className="rows">
-      {detail.setting_schema.filter((entry) => entry.applicability !== "rejected" && (entry.applicability !== "ignored" || savedFor(detail, scope, entry.key))).map((entry) => <SamplerRow key={`${entry.key}:${scope}`} entry={entry} detail={detail} scope={scope} saved={() => { setVersion({}); }} />)}
+      {detail.setting_schema.filter((entry) => entry.key !== EFFORT && entry.applicability !== "rejected" && (entry.applicability !== "ignored" || savedFor(detail, scope, entry.key))).map((entry) => <SamplerRow key={`${entry.key}:${scope}`} entry={entry} detail={detail} scope={scope} saved={() => { setVersion({}); }} />)}
     </div>}
   </SettingsSection>;
 }
@@ -106,24 +107,23 @@ function ModelSettings({ state }: { state: ChromeSnapshot }) {
 export function ModelsPage({ state }: { state: ChromeSnapshot }) {
   const { listing, reload } = useModelListing(state);
   const changed = async () => { workspace.noteActiveModel((await reload()).active ?? null); };
-  const [picker, setPicker] = useState<{ target: ModelTarget; current: string | null } | null>(null);
+  const [picker, setPicker] = useState<ModelTarget | null>(null);
   const [inspect, setInspect] = useState<Inspect>({ kind: "character" });
   const info = useOperation(state, "model_info", inspectArgs(inspect), [listing]);
+  const standard = useModelEffort(state, listing?.character_default, [listing]);
   if (state.character === null) return <NeedsCharacter />;
   const thread = state.threads.find((item) => item.id === state.thread);
   const project = threadProject(state.projects, thread);
-  const role = (name: string) => listing?.roles.find((item) => item.role === name);
-  const chat = role("chat");
-  const row = (target: ModelTarget, model: string | null | undefined, source: string | null | undefined) => <SettingRow key={target.kind} label={targetLabel(target, state.character)} description={sourceLabel(source, state.character)}>
-    <button type="button" className="select-button" onClick={() => setPicker({ target, current: model ?? null })}><span className="mono">{model ?? "Not set"}</span></button>
+  const row = (target: ModelTarget, model: string | undefined, effort: string | undefined, source: string) => <SettingRow key={target.kind} label={targetLabel(target, state.character)} description={sourceLabel(source, state.character)}>
+    <button type="button" className="select-button" onClick={() => setPicker(target)}><span className="mono">{model === undefined ? effort ?? "Not set" : withEffort(model, effort)}</span></button>
   </SettingRow>;
   return <>
     <p className="settings-description">Model selection for {state.character}. Changes apply on the next response.</p>
     <SettingsSection title="Chat">
       <div className="rows">
-        {row({ kind: "character" }, chat?.model, chat?.source)}
-        {project === undefined || project.archived !== undefined ? null : row({ kind: "project", id: project.id, name: project.name }, project.chat_model ?? null, project.chat_model === undefined ? "thread-default" : `project ${project.name}`)}
-        {state.thread === null ? null : row({ kind: "thread" }, thread?.chat_model ?? null, thread?.chat_model === undefined ? project?.chat_model === undefined ? "thread-default" : `inherits project ${project.name}` : `thread ${state.thread}`)}
+        {row({ kind: "character" }, listing?.character_default, standard.usual, "character")}
+        {project === undefined || project.archived !== undefined ? null : row({ kind: "project", id: project.id, name: project.name }, project.chat_model, project.reasoning_effort, project.chat_model === undefined ? "thread-default" : `project ${project.name}`)}
+        {state.thread === null ? null : row({ kind: "thread" }, thread?.chat_model, thread?.reasoning_effort, thread?.chat_model === undefined ? project?.chat_model === undefined ? "thread-default" : `inherits project ${project.name}` : `thread ${state.thread}`)}
       </div>
     </SettingsSection>
     <SettingsSection title="Model details" actions={<select className="select" aria-label="Show details for" value={inspectValue(inspect)} onChange={(event) => {
@@ -137,6 +137,6 @@ export function ModelsPage({ state }: { state: ChromeSnapshot }) {
       {info.data === undefined ? info.error === "" ? <Spinner label="Loading model details" /> : null : <div className="rows padded"><p className="setting-label mono">{info.data.qualified_name}</p><ModelDetails info={info.data} /></div>}
     </SettingsSection>
     {inspect.kind === "model" ? null : <ModelSettings state={state} />}
-    {picker === null ? null : <ModelPicker state={state} target={picker.target} current={picker.current} scopes={false} close={() => setPicker(null)} changed={changed} />}
+    {picker === null ? null : <ModelPicker state={state} target={picker} scopes={false} close={() => setPicker(null)} changed={changed} />}
   </>;
 }

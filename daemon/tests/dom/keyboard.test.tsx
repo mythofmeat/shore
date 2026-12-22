@@ -98,10 +98,6 @@ test("what is done to the open thread has a key, which works while typing", asyn
     await settle();
     expect([view.dialog(), at()], `${title}, closed`).toEqual([undefined, "box"]);
   }
-  await press("e", ALT);
-  expect([view.menu(), at()]).toEqual(["Reasoning effort", "highCurrent"]);
-  await press("Escape");
-  expect([view.menu(), at()]).toEqual([null, "box"]);
   let since = app.socket().sent.length;
   await press("r", ALT);
   expect(app.sent(since).filter((request) => request["type"] === "regen")).toHaveLength(1);
@@ -220,14 +216,12 @@ test("on a project's page the key that archives a thread does it to those ticked
   expect([await press("Escape"), location.hash, selectedIn("ada", "garden")], "where Esc leaves it alone too").toEqual([true, "", ["beans"]]);
 });
 
-test("a new thread has its model and effort to choose and nothing to file, other pages have no thread, and nothing is done while disconnected", async () => {
+test("a new thread has its model to choose and nothing to file, other pages have no thread, and nothing is done while disconnected", async () => {
   const view = await shell({ route: { view: "new" } });
   await press("m", ALT);
   expect(view.dialog()).toBe("Model for new thread");
   await acting(() => { document.querySelector("dialog")?.dispatchEvent(new Event("cancel", { cancelable: true })); });
-  await press("e", ALT);
-  expect([view.menu(), at(), view.toasts()]).toEqual(["Reasoning effort", "highCurrent", []]);
-  await press("Escape");
+  expect(view.toasts()).toEqual([]);
   for (const [key, init] of [["F2", {}], ["p", ALT], ["r", ALT]] as const) await press(key, init);
   expect([view.dialog(), new Set(view.toasts())]).toEqual([undefined, new Set(["Open a thread first"])]);
   await view.navigate({ view: "projects" });
@@ -470,13 +464,13 @@ test("buttons that have a key name it when pointed at, as it is now, and go by t
   localStorage.setItem("shore.key-bindings", JSON.stringify({ model: ["Alt+Y"] }));
   const view = await shell({ messages: TALK });
   const named = (...selectors: string[]) => selectors.map((selector) => { const found = view.host.querySelector(selector); return [found?.getAttribute("aria-label"), found?.getAttribute("title")]; });
-  const effort = "Reasoning effort: high. Change reasoning effort";
-  expect(named(".model-chip", ".effort-chip", "[aria-label=Regenerate]", "[aria-label='Another take…']", "[aria-label=Copy]", "[aria-label='New thread']", "[aria-label='Collapse sidebar']")).toEqual([
-    ["Chat model: anthropic:opus. Choose a model", "Choose a model (Alt+Y)"], [effort, `${effort} (Alt+E)`], ["Regenerate", "Regenerate (Alt+R)"], ["Another take…", "Another take… (Alt+Shift+R)"], ["Copy", "Copy"], ["New thread", "New thread (Ctrl+Shift+O)"], ["Collapse sidebar", "Collapse sidebar (Ctrl+\\)"],
+  const model = ["Chat model: anthropic:opus, high. Choose a model", "Choose a model (Alt+Y)"];
+  expect(named(".model-chip", "[aria-label=Regenerate]", "[aria-label='Another take…']", "[aria-label=Copy]", "[aria-label='New thread']", "[aria-label='Collapse sidebar']")).toEqual([
+    model, ["Regenerate", "Regenerate (Alt+R)"], ["Another take…", "Another take… (Alt+Shift+R)"], ["Copy", "Copy"], ["New thread", "New thread (Ctrl+Shift+O)"], ["Collapse sidebar", "Collapse sidebar (Ctrl+\\)"],
   ]);
   await view.navigate({ view: "new" });
   await settle(20);
-  expect(named(".model-chip", ".effort-chip")).toEqual([["Chat model: anthropic:opus. Choose a model", "Choose a model (Alt+Y)"], [effort, `${effort} (Alt+E)`]]);
+  expect(named(".model-chip")).toEqual([model]);
   await row("side");
   await acting(() => { document.activeElement?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
   expect([...document.querySelectorAll("[role=menuitem]")].map((item) => [item.querySelector(".menu-label")?.textContent, item.querySelector(".menu-keys")?.getAttribute("data-keys") ?? null])).toEqual([["Mark as waiting", "Alt+W"], ["Edit thread…", "F2"], ["Pin", "Alt+P"], ["Move to project…", null], ["Hide from sidebar", null], ["Archive…", "Alt+A"]]);

@@ -8,7 +8,7 @@ const app = useApp();
 const settle = async () => { await acting(() => Bun.sleep(5)); };
 const model = (qualified: string, extra: Record<string, unknown> = {}) => ({ name: qualified.slice(qualified.indexOf(":") + 1), qualified_name: qualified, sdk: "anthropic", model_id: qualified.slice(qualified.indexOf(":") + 1), source: "static", hidden: false, favorite: false, ...extra });
 const LISTING = {
-  models: { anthropic: [model("anthropic:opus"), model("anthropic:haiku")] }, active: "anthropic:opus",
+  models: { anthropic: [model("anthropic:opus"), model("anthropic:haiku")] }, active: "anthropic:opus", character_default: "anthropic:opus",
   roles: [{ role: "chat", model: "anthropic:opus", source: "character" }],
   include_hidden: false, favorites_only: false, favorite_count: 0, hidden_count: 0,
 };
@@ -25,6 +25,8 @@ const detail = (extra: Record<string, unknown> = {}) => ({
 });
 const changed = (key: string, extra: Record<string, unknown> = {}) => ({ changed: true, scope: "character", model: "anthropic:opus", provider: "anthropic", model_id: "claude-opus", key, value: 1, ...extra });
 
+const effortOf = (name: string) => detail({ model: name, effective_sampler: name === "anthropic:opus" ? { reasoning_effort: "max" } : {}, setting_schema: [setting("reasoning_effort", "string", "honored", { suggestions: ["low", "max"], allow_custom: false })] });
+
 function serve(overrides: Record<string, (args: Record<string, unknown>) => unknown> = {}) {
   app.answer((request) => {
     const name = String(request["name"]);
@@ -33,7 +35,7 @@ function serve(overrides: Record<string, (args: Record<string, unknown>) => unkn
     if (own !== undefined) return own(args);
     if (name === "list_models") return LISTING;
     if (name === "model_info") return info(typeof args["name"] === "string" ? args["name"] : "anthropic:opus");
-    if (name === "model_settings") return detail();
+    if (name === "model_settings") return typeof args["name"] !== "string" || args["key"] !== undefined ? detail() : effortOf(args["name"]);
     return undefined;
   });
 }
@@ -63,29 +65,36 @@ const settingRow = (root: ParentNode, label: string) => {
 };
 
 describe("the models page", () => {
-  test("needs a character, then shows the model each part uses and where that choice comes from", async () => {
+  test("needs a character, then shows the model and effort each part uses and where that choice comes from", async () => {
     serve();
     const none = await page({ character: null });
     expect(none.host.textContent).toBe("Select a character in the sidebar to view these settings.");
     const view = await page();
     expect(view.host.querySelector(":scope > .settings-description")?.textContent).toBe("Model selection for ada. Changes apply on the next response.");
-    expect(choices(section(view.host, "Chat"))).toEqual([["ada’s default", "anthropic:opus", "Character default (ada)"], ["This thread", "anthropic:haiku", "Thread override (story)"]]);
+    expect(choices(section(view.host, "Chat"))).toEqual([["ada’s default", "anthropic:opus · max", "Character default (ada)"], ["This thread", "anthropic:haiku", "Thread override (story)"]]);
     expect([...view.host.querySelectorAll(".settings-section h2")].map((title) => title.textContent)).toEqual(["Chat", "Model details", "Settings for opus"]);
     const plain = await page({ thread: "side" });
     expect(choices(section(plain.host, "Chat"))[1]).toEqual(["This thread", "Not set", "Uses ada’s default"]);
+    const set = await page({ threads: [{ id: "story", created_at: "2026-11-01T00:00:00Z", current: true, chat_model: "anthropic:haiku", reasoning_effort: "low" }, { id: "side", created_at: "2026-11-01T00:00:00Z", current: false, reasoning_effort: "low" }] });
+    expect(choices(section(set.host, "Chat"))[1]?.[1]).toBe("anthropic:haiku · low");
+    const effortOnly = await page({ thread: "side", threads: [{ id: "side", created_at: "2026-11-01T00:00:00Z", current: true, reasoning_effort: "low" }] });
+    expect(choices(section(effortOnly.host, "Chat"))[1]?.[1]).toBe("low");
+    serve({ list_models: () => ({ ...LISTING, active: "anthropic:haiku", roles: [{ role: "chat", model: "anthropic:haiku", source: "thread story" }] }) });
+    const overridden = await page();
+    expect(choices(section(overridden.host, "Chat"))[0], "the default is the character's own, whatever the open thread uses").toEqual(["ada’s default", "anthropic:opus · max", "Character default (ada)"]);
     const threadless = await page({ thread: null });
     expect(choices(section(threadless.host, "Chat")).length).toBe(1);
   });
 
   test("a thread in a project has a row for the project's model, and a thread without one of its own says it has the project's", async () => {
     serve();
-    const club = { id: "club", name: "Album club", files: [], chat_model: "anthropic:haiku", created_at: "2026-11-01T00:00:00Z", created_by: "user", history: [] };
+    const club = { id: "club", name: "Album club", files: [], chat_model: "anthropic:haiku", reasoning_effort: "low", created_at: "2026-11-01T00:00:00Z", created_by: "user", history: [] };
     const threads = [{ id: "story", created_at: "2026-11-01T00:00:00Z", current: true, project: "club" }];
     const view = await page({ threads, projects: [club] });
-    expect(choices(section(view.host, "Chat")).slice(1)).toEqual([["Project Album club", "anthropic:haiku", "Project override (Album club)"], ["This thread", "Not set", "Inherited from project (Album club)"]]);
+    expect(choices(section(view.host, "Chat")).slice(1)).toEqual([["Project Album club", "anthropic:haiku · low", "Project override (Album club)"], ["This thread", "Not set", "Inherited from project (Album club)"]]);
     await click(settingRow(view.host, "Project Album club").querySelector("button"));
     expect(document.querySelector("dialog h2")?.textContent).toBe("Model for project Album club");
-    const { chat_model: _model, ...bare } = club;
+    const { chat_model: _model, reasoning_effort: _effort, ...bare } = club;
     const unset = await page({ threads, projects: [bare] });
     expect(choices(section(unset.host, "Chat")).slice(1)).toEqual([["Project Album club", "Not set", "Uses ada’s default"], ["This thread", "Not set", "Uses ada’s default"]]);
     const archived = await page({ threads, projects: [{ ...club, archived: "2026-11-02T00:00:00Z" }] });
@@ -119,7 +128,7 @@ describe("the models page", () => {
     values.push(select?.value);
     expect(values).toEqual(["character", "model:anthropic:haiku", "character"]);
     expect(named(before, "model_info"), "details are read again once the model list arrives").toEqual([{}, {}, { name: "anthropic:haiku" }, {}]);
-    expect(named(before, "model_settings")).toEqual([{}, {}]);
+    expect(named(before, "model_settings").filter((args) => (args as { name?: string }).name === undefined)).toEqual([{}, {}]);
     expect(named(before, "tools"), "the page no longer asks which sub-agents there are").toEqual([]);
   });
 
@@ -220,22 +229,37 @@ describe("the models page", () => {
     expect(named(before, "model_settings").at(-1)).toEqual({ key: "temperature", name: "anthropic:opus" });
   });
 
-  test("the chat's model is changed in the picker, which then notes the new model", async () => {
+  test("the default model and its effort are changed together in the picker, and the page then shows both", async () => {
     const toasts = await toastSpy();
     let listing = LISTING;
-    serve({ list_models: () => listing, switch_model: () => ({ target: "current", active: "anthropic:haiku" }) });
-    const view = await page();
-    await click(choices(section(view.host, "Chat")).length > 0 ? section(view.host, "Chat")?.querySelector(".select-button") : null);
+    let saved: string | undefined;
+    serve({
+      list_models: () => listing, switch_model: () => { saved = "low"; return { target: "current", active: "anthropic:haiku" }; },
+      model_settings: (args) => args["name"] === "anthropic:haiku" ? { ...effortOf("anthropic:haiku"), effective_sampler: { reasoning_effort: saved } } : typeof args["name"] === "string" ? effortOf(args["name"]) : detail(),
+    });
+    const view = await page({ threads: [{ id: "story", created_at: "2026-11-01T00:00:00Z", current: true }] });
+    const row = () => section(view.host, "Chat")?.querySelector(".select-button") ?? null;
+    await click(row());
+    await settle();
     const dialog = () => view.host.querySelector("dialog");
-    expect([dialog()?.querySelector("h2")?.textContent, dialog()?.querySelector("[role=radiogroup]") === null, dialog()?.querySelector(".form-text")?.textContent]).toEqual(["Model for ada’s default", true, "Active model: anthropic:opus."]);
-    listing = { ...LISTING, active: "anthropic:haiku" };
-    const before = app.socket().sent.length;
+    expect([dialog()?.querySelector("h2")?.textContent, dialog()?.querySelector("[aria-label='Apply to']") === null, dialog()?.querySelector("[role=option][aria-selected=true]")?.textContent, dialog()?.querySelector("[role=radio][aria-checked=true]")?.textContent]).toEqual(["Model for ada’s default", true, "anthropic:opus", "max"]);
     await click([...dialog()?.querySelectorAll("[role=option]") ?? []].find((option) => option.textContent?.startsWith("anthropic:haiku")));
     await settle();
+    await click([...dialog()?.querySelectorAll("[role=radio]") ?? []].find((level) => level.textContent === "low"));
+    listing = { ...LISTING, active: "anthropic:haiku", character_default: "anthropic:haiku" };
+    const before = app.socket().sent.length;
+    await click(button(view.host.querySelector("dialog footer") ?? view.host, "Save"));
+    await settle();
     expect([dialog(), app.state().workspace.getSnapshot().config]).toMatchObject([null, { active_model: "anthropic:haiku" }]);
-    expect(named(before, "switch_model")).toEqual([{ name: "anthropic:haiku", include_hidden: false }]);
+    expect(named(before, "switch_model")).toEqual([{ name: "anthropic:haiku", include_hidden: false, effort: "low" }]);
     expect(named(before, "model_info").length, "the details follow the new listing").toBe(1);
-    expect(toasts()).toEqual([["ada’s default now uses haiku", "info"]]);
+    expect([row()?.textContent, toasts()]).toEqual(["anthropic:haiku · low", [["ada’s default now uses haiku · low", "info"]]]);
+  });
+
+  test("effort has no setting of its own, as it goes with the model", async () => {
+    serve({ model_settings: (args) => typeof args["name"] === "string" ? effortOf(args["name"]) : detail({ setting_schema: [setting("temperature", "number", "honored"), setting("reasoning_effort", "string", "honored", { suggestions: ["low"] })] }) });
+    const view = await page();
+    expect([...section(view.host, "Settings for opus")?.querySelectorAll(".setting-label") ?? []].map((label) => label.textContent)).toEqual(["Temperature"]);
   });
 
   test("the details picker always shows the details being shown, even when the page is drawn again", async () => {

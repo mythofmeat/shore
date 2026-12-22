@@ -187,14 +187,14 @@ test("Another take from the palette opens its dialog in the chat, and isn't offe
   expect(kept.labels().filter((label) => label.includes("take"))).toEqual([]);
 });
 
-test("on the new thread page the palette is about the new thread: only its model and effort are offered, without leaving the page, and the thread opened before it is one to go back to", async () => {
+test("on the new thread page the palette is about the new thread: only its model is offered, without leaving the page, and the thread opened before it is one to go back to", async () => {
   const { navigate } = await import("../../src/browser/app/route.ts");
   const { noteVisit } = await import("../../src/browser/app/recent.ts");
-  const { takeConversationDialog, takeEffortMenu } = await import("../../src/browser/app/intents.ts");
+  const { takeConversationDialog } = await import("../../src/browser/app/intents.ts");
   app.restores.push(() => { navigate({ view: "chat" }); });
   noteVisit("ada", "lamp-b");
   noteVisit("ada", "story");
-  const about = ["New thread", "Choose a model", "Change reasoning effort"];
+  const about = ["New thread", "Choose a model"];
   for (const archived of [{}, { archived: "2026-11-27T10:00:00Z" }]) {
     navigate({ view: "new", project: "garden" });
     const view = await palette(await chrome({ threads: [{ ...HOME, ...archived }, ...LAMPS] }), undefined, undefined, true);
@@ -203,8 +203,6 @@ test("on the new thread page the palette is about the new thread: only its model
     const since = app.socket().sent.length;
     await view.choose("Choose a model");
     expect([location.hash, takeConversationDialog(["model"])]).toEqual(["#new/garden", "model"]);
-    await view.choose("Change reasoning effort");
-    expect([location.hash, takeEffortMenu()]).toEqual(["#new/garden", true]);
     expect(app.sent(since)).toEqual([]);
     await view.unmount();
   }
@@ -272,9 +270,9 @@ test("with nothing typed the commands are under headings, after no more than six
   const view = await palette(await chrome({ threads: [HOME, ...["a", "b", "c", "d", "e", "f", "g"].map(lamp)] }));
   expect(view.sections().map(([name, heading]) => [name, heading])).toEqual(["Recent threads", "Thread", "Pages and projects", "Navigation", "Characters", "Settings"].map((name) => [name, name]));
   expect(view.sections()[0]?.[2]).toBe(6);
-  expect([view.row("New thread"), view.row("Settings"), view.row("Keyboard shortcuts"), view.row("Fork thread"), view.row("Show or hide the sidebar"), ...["Show keyboard shortcuts", "Go to the sidebar, or back", "Edit thread", "Another take", "Choose a model", "Compact thread", "Change reasoning effort", "Regenerate response", "Pin thread", "Mark thread as waiting", "Archive thread", "All characters"].map(view.row)]).toEqual([
+  expect([view.row("New thread"), view.row("Settings"), view.row("Keyboard shortcuts"), view.row("Fork thread"), view.row("Show or hide the sidebar"), ...["Show keyboard shortcuts", "Go to the sidebar, or back", "Edit thread", "Another take", "Choose a model", "Compact thread", "Regenerate response", "Pin thread", "Mark thread as waiting", "Archive thread", "All characters"].map(view.row)]).toEqual([
     [{ detail: "", keys: "Alt N" }], [{ detail: "Last visited page", keys: null }], [{ detail: "Settings · Chat", keys: null }], [{ detail: "", keys: null }], [{ detail: "", keys: "Ctrl \\" }],
-    ...["F1", "Alt T", "F2", "Alt Shift R", "Alt M", null, "Alt E", "Alt R", "Alt P", "Alt W", "Alt A"].map((keys) => [{ detail: "", keys }]), [{ detail: "Characters · pin and search", keys: "Ctrl Shift K" }],
+    ...["F1", "Alt T", "F2", "Alt Shift R", "Alt M", null, "Alt R", "Alt P", "Alt W", "Alt A"].map((keys) => [{ detail: "", keys }]), [{ detail: "Characters · pin and search", keys: "Ctrl Shift K" }],
   ]);
 });
 
@@ -291,10 +289,10 @@ test("Settings opens the page last looked at", async () => {
 });
 
 test("the open thread can be pinned, unpinned and unarchived, and an archived one offers nothing that writes to it or files it", async () => {
-  const writes = ["Another take", "Choose a model", "Change reasoning effort", "Move thread to project", "Pin thread", "Unpin thread", "Hide thread", "Unhide thread", "Archive thread", "Add system message", "Unarchive thread"];
+  const writes = ["Another take", "Choose a model", "Move thread to project", "Pin thread", "Unpin thread", "Hide thread", "Unhide thread", "Archive thread", "Add system message", "Unarchive thread"];
   const view = await palette(await chrome());
   const offered = () => view.labels().filter((label) => writes.includes(label));
-  expect(offered()).toEqual(["Another take", "Choose a model", "Change reasoning effort", "Move thread to project", "Pin thread", "Hide thread", "Archive thread", "Add system message"]);
+  expect(offered()).toEqual(["Another take", "Choose a model", "Move thread to project", "Pin thread", "Hide thread", "Archive thread", "Add system message"]);
   const since = app.socket().sent.length;
   await view.choose("Pin thread");
   await view.rerender(await chrome({ threads: [{ ...HOME, pinned: "2026-11-03T00:00:00Z" }, ...LAMPS] }));
@@ -314,7 +312,7 @@ test("the open thread can be pinned, unpinned and unarchived, and an archived on
   await view.choose("Unarchive thread");
   expect(asked(since, "unarchive_thread")).toEqual([{ name: "story" }]);
   await view.rerender(await chrome({ thread: null }));
-  expect(offered(), "with no thread open there is none to file").toEqual(["Another take", "Choose a model", "Change reasoning effort", "Add system message"]);
+  expect(offered(), "with no thread open there is none to file").toEqual(["Another take", "Choose a model", "Add system message"]);
 });
 
 test("what a shortcut does can be chosen from the palette, which leaves the doing to the shell, and with no character only the sidebar and the list of shortcuts are left", async () => {

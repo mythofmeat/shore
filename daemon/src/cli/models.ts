@@ -112,13 +112,13 @@ export function modelSettings(screen: Screen, data: ModelSettingsResult): string
   return "roles" in data ? settingsOverview(screen, data) : settingsDetail(screen, data);
 }
 
-export function modelSwitched(data: ModelSwitchResult): string {
+export function modelSwitched(data: ModelSwitchResult, effort?: string): string {
   const model = abbreviateModel(data.active ?? "(none)");
   if (data.target === "current") return data.active === null ? "No chat model configured\n" : `Current chat model: ${model}\n`;
   const shadowed = data.target === "character" ? data.shadowed_by_thread : undefined;
   const thread = shadowed === undefined ? "" : `  note: thread override${shadowed === null ? "" : ` (${shadowed})`} takes precedence in this thread\n`;
   if (data.target === "thread") return `Thread model set to ${model}\n`;
-  return `Chat model set to ${model}\n${thread}`;
+  return `Chat model set to ${model}${effort === undefined ? "" : ` · ${effort}`}\n${thread}`;
 }
 
 export function modelFavorited(data: ModelFavorite): string {
@@ -149,13 +149,13 @@ function threadFor(threads: ThreadListing, name: string): ThreadListing["threads
   return threads.threads.find((view) => view.id === name);
 }
 
-async function pinned(invocation: Invocation, name: string, model: string | undefined): Promise<void> {
+async function pinned(invocation: Invocation, name: string, model: string | undefined, effort?: string): Promise<void> {
   const { terminal } = invocation;
   const { connection } = await connect(invocation);
-  const threads = await connection.operation("thread_model", { name, ...optional("model", model) }, terminal);
+  const threads = await connection.operation("thread_model", { name, ...optional("model", model), ...optional("effort", effort) }, terminal);
   if (flag(invocation, "json")) return printJson(terminal, threads);
   const own = threadFor(threads, name)?.chat_model ?? undefined;
-  terminal.out(own === undefined ? `Reset thread ${name} to character default model\n` : `Set thread ${name} model to ${own}\n`);
+  terminal.out(own === undefined ? `Reset thread ${name} to character default model\n` : `Set thread ${name} model to ${own}${effort === undefined ? "" : ` · ${effort}`}\n`);
 }
 
 async function reset(invocation: Invocation): Promise<void> {
@@ -179,13 +179,14 @@ async function listModels(invocation: Invocation): Promise<void> {
 
 async function use(invocation: Invocation): Promise<void> {
   const name = text(invocation, "name") ?? "";
+  const effort = text(invocation, "effort");
   const thread = namedThread(invocation);
-  if (thread !== undefined) return pinned(invocation, thread, name);
+  if (thread !== undefined) return pinned(invocation, thread, name, effort);
   const { terminal } = invocation;
   const { connection } = await connect(invocation);
-  const data = await connection.operation("switch_model", { name }, terminal);
+  const data = await connection.operation("switch_model", { name, ...optional("effort", effort) }, terminal);
   if (flag(invocation, "json")) printJson(terminal, data);
-  else terminal.out(modelSwitched(data));
+  else terminal.out(modelSwitched(data, effort));
 }
 
 async function info(invocation: Invocation): Promise<void> {
@@ -255,9 +256,9 @@ export const MODEL: CommandSpec = {
       name: "use",
       about: "Set the active chat model",
       more: "Sets the character's default chat model (used by threads without an override). With -t, sets a model override for that thread only.",
-      examples: ["shore model use opus", "shore -t side model use sonnet"],
+      examples: ["shore model use opus", "shore model use opus --effort max", "shore -t side model use sonnet"],
       args: [MODEL_NAME],
-      options: [JSON_OPTION],
+      options: [{ long: "effort", value: "LEVEL", help: "Reasoning effort to use with it, e.g. low or high" }, JSON_OPTION],
       run: use,
     },
     {

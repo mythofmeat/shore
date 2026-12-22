@@ -11,16 +11,16 @@ import type { ThreadDialogRequest } from "../app/intents.ts";
 import { unselect } from "../app/selection.ts";
 import { moveThread } from "./actions.ts";
 import { Form, useSubmit } from "./dialogs.tsx";
-import { ModelPicker, shortModel, threadProject } from "./models.tsx";
+import { ModelPicker, shortModel, threadProject, withEffort, type ModelChoice } from "./models.tsx";
 
-async function saveThread(thread: ThreadView, typed: string | null, model: string | null): Promise<undefined> {
+async function saveThread(thread: ThreadView, typed: string | null, { model, effort }: ModelChoice): Promise<undefined> {
   const name = thread.id;
   if (typed === null) await workspace.actions.run("thread_label", { name, auto: true });
   else {
     const label = typed.trim();
     if (label !== (thread.label ?? "")) await workspace.actions.run("thread_label", { name, label: label === "" ? null : label });
   }
-  if (model !== (thread.chat_model ?? null)) await workspace.actions.run("thread_model", { name, model });
+  if (model !== (thread.chat_model ?? null) || effort !== (thread.reasoning_effort ?? null)) await workspace.actions.run("thread_model", { name, model, effort });
   await workspace.refreshThreads();
   return undefined;
 }
@@ -28,7 +28,7 @@ async function saveThread(thread: ThreadView, typed: string | null, model: strin
 function EditDialog({ state, thread, close }: { state: ChromeSnapshot; thread: ThreadView; close: () => void }) {
   const { busy, error, run } = useSubmit(close);
   const [label, setLabel] = useState(thread.label ?? "");
-  const [model, setModel] = useState<string | null>(thread.chat_model ?? null);
+  const [choice, setChoice] = useState<ModelChoice>({ model: thread.chat_model ?? null, effort: thread.reasoning_effort ?? null });
   const [picking, setPicking] = useState(false);
   const [viewing, setViewing] = useState(false);
   const prompt = useOperation(state, "thread_prompt", { name: thread.id }, [], true);
@@ -36,16 +36,17 @@ function EditDialog({ state, thread, close }: { state: ChromeSnapshot; thread: T
   const unnamed = threadLabel({ ...thread, label: "", auto_label: false });
   const project = threadProject(state.projects, thread);
   const inherited = project?.chat_model === undefined ? `${character}’s default` : `${project.name}’s model, ${shortModel(project.chat_model)}`;
-  return <Form title="Edit thread" close={close} busy={busy} error={error} action="Save" submit={() => run(async () => await saveThread(thread, label, model))}>
+  const runs = (name: (model: string) => string) => withEffort(choice.model === null ? inherited : name(choice.model), choice.effort);
+  return <Form title="Edit thread" close={close} busy={busy} error={error} action="Save" submit={() => run(async () => await saveThread(thread, label, choice))}>
     <label className="field"><span>Name</span><input className="input" data-autofocus value={label} placeholder={unnamed} onChange={(event) => setLabel(event.target.value)} onFocus={(event) => event.currentTarget.select()} /></label>
     <p className="form-hint">Leave empty to use {unnamed === thread.id ? "the thread ID" : "the reminder’s note"} (“{unnamed}”).</p>
-    <div className="pin-actions"><button type="button" className="button" disabled={busy} onClick={() => run(async () => await saveThread(thread, null, model))}>Auto-generate title</button></div>
+    <div className="pin-actions"><button type="button" className="button" disabled={busy} onClick={() => run(async () => await saveThread(thread, null, choice))}>Auto-generate title</button></div>
     <div className="field">
       <span>Model</span>
-      <button type="button" className="button thread-model" aria-label={`Model: ${model ?? inherited}. Change model`} onClick={() => setPicking(true)}><span className="mono">{model === null ? inherited : shortModel(model)}</span></button>
+      <button type="button" className="button thread-model" aria-label={`Model: ${runs((model) => model)}. Change model`} onClick={() => setPicking(true)}><span className="mono">{runs(shortModel)}</span></button>
     </div>
     <div className="pin-actions"><button type="button" className="button" disabled={prompt.data === undefined} onClick={() => setViewing(true)}>System prompt…</button></div>
-    {picking ? <ModelPicker state={state} close={() => setPicking(false)} target={{ kind: "thread", id: thread.id }} scopes={false} current={model} pick={setModel} /> : null}
+    {picking ? <ModelPicker state={state} close={() => setPicking(false)} target={{ kind: "thread", id: thread.id }} scopes={false} current={choice} pick={setChoice} /> : null}
     {viewing && prompt.data !== undefined ? <ThreadPromptDialog label={threadLabel(thread)} view={prompt.data} replying={conversation.activeIn({ character: state.character, thread: thread.id })} close={() => setViewing(false)} refresh={async () => {
       await workspace.actions.run("thread_prompt_refresh", { name: thread.id });
       await prompt.reload();

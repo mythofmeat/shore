@@ -1451,36 +1451,8 @@ button.chip:hover {
   margin-left: -6px;
 }
 
-.effort-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 8px 0 10px;
-  border: 1px solid var(--line-2);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-2);
-  font-size: var(--text-sm);
-  white-space: nowrap;
-}
-
-.effort-chip:hover,
-.effort-chip[aria-expanded="true"] {
-  border-color: var(--line-3);
-  color: var(--text);
-}
-
-.effort-name {
-  color: var(--text-3);
-}
-
-.shell[data-layout="mobile"] .effort-name {
-  display: none;
-}
-
 .shell[data-layout="mobile"] .model-chip {
-  max-width: 44vw;
+  max-width: 60vw;
 }
 
 .composer-status {
@@ -1608,6 +1580,7 @@ button.chip:hover {
 
 .picker-tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
 }
@@ -1619,6 +1592,11 @@ button.chip:hover {
 
 .dialog-body > .picker-search {
   flex: none;
+}
+
+.picker-tools > .picker-search {
+  flex-basis: 240px;
+  margin: 0;
 }
 
 .check {
@@ -1669,6 +1647,10 @@ button.chip:hover {
   background: var(--hover);
 }
 
+.picker-row.on > .picker-item:hover:not(:disabled) {
+  background: transparent;
+}
+
 .picker-name {
   min-width: 0;
   overflow: hidden;
@@ -1686,6 +1668,20 @@ button.chip:hover {
 .picker-check {
   margin-left: auto;
   color: var(--accent);
+}
+
+.picker-effort {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-height: 34px;
+  color: var(--text-2);
+  font-size: var(--text-md);
+}
+
+.picker-effort .segmented {
+  flex-wrap: wrap;
 }
 
 .picker-empty {
@@ -1945,7 +1941,6 @@ button.swipe-count:hover:not(:disabled) {
   transition: opacity 120ms ease 80ms;
 }
 
-.effort-chip.pending,
 .model-chip.pending {
   color: var(--text-3);
 }

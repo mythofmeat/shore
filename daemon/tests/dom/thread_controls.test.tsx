@@ -70,31 +70,6 @@ test("the open thread is marked read when it opens, when the window gets focus, 
   expect(marked(), "nothing is marked once the chat is closed").toEqual([minute(0), minute(1), minute(2), minute(3)]);
 });
 
-test("the palette opens the reasoning effort menu in the chat from wherever the user is", async () => {
-  const { Palette } = await import("../../src/browser/app/Palette.tsx");
-  const { chromeOf } = await import("../../src/browser/chrome.ts");
-  const { navigate } = await import("../../src/browser/app/route.ts");
-  const { EFFORT_MENU_EVENT } = await import("../../src/browser/app/intents.ts");
-  app.restores.push(() => { navigate({ view: "chat" }); });
-  const chrome = chromeOf(undefined, app.state().workspace.getSnapshot());
-  const palette = async (state: typeof chrome) => await mount(<Palette state={state} close={() => {}} act={() => {}} newProject={() => {}} newCharacter={() => {}} openCharacters={() => {}} />);
-  const option = (host: HTMLElement, label: string) => [...host.querySelectorAll("[role=option]")].find((item) => (item.textContent ?? "").startsWith(label));
-
-  await quiet();
-
-  let opened = 0;
-  const heard = () => { opened += 1; };
-  addEventListener(EFFORT_MENU_EVENT, heard);
-  app.restores.push(() => { removeEventListener(EFFORT_MENU_EVENT, heard); });
-  navigate({ view: "settings", page: "models" });
-  const away = await palette(chrome);
-  await click(option(away.host, "Change reasoning effort"));
-  expect(location.hash).toBe("");
-  await acting(async () => { await new Promise<void>((resolve) => { requestAnimationFrame(() => { resolve(); }); }); });
-  expect(opened).toBe(1);
-  await away.unmount();
-});
-
 const field = (root: ParentNode, name: string) => [...root.querySelectorAll("input, textarea, select")].find((control) => (control.closest("label")?.textContent ?? "").startsWith(name));
 
 test("each kind of thread dialog opens its own form, and one for a thread no longer there opens none", async () => {
@@ -159,14 +134,14 @@ test("a fork's id is made from its name, which becomes its label, copies the tur
 test("editing a thread opens on what the thread has, save nothing that wasn't changed, and choose its model in a picker for that thread alone", async () => {
   const { ThreadDialogs } = await import("../../src/browser/chat/thread_dialogs.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
-  const kept: ThreadView = { ...SIDE, id: "kept", label: "Lighthouse", chat_model: "anthropic:opus" };
+  const kept: ThreadView = { ...SIDE, id: "kept", label: "Lighthouse", chat_model: "anthropic:opus", reasoning_effort: "high" };
   const state = { ...chromeOf(undefined, app.state().workspace.getSnapshot()), threads: [HOME, SIDE, kept] };
   const dialogs = () => [...document.body.querySelectorAll("dialog")].map((dialog) => dialog.querySelector("h2")?.textContent);
   const label = () => (field(document.body, "Name") as HTMLInputElement | undefined)?.value;
   const model = () => document.body.querySelector(".thread-model")?.textContent;
 
   const mine = await mount(<ThreadDialogs state={state} request={{ kind: "edit", threads: ["kept"] }} close={() => {}} />);
-  expect([label(), model(), dialogs()]).toEqual(["Lighthouse", "opus", ["Edit thread"]]);
+  expect([label(), model(), dialogs(), document.body.querySelector(".thread-model")?.getAttribute("aria-label")]).toEqual(["Lighthouse", "opus · high", ["Edit thread"], "Model: anthropic:opus · high. Change model"]);
   const since = app.socket().sent.length;
   await click(button(document.body, "Save"));
   await settle();
@@ -194,20 +169,22 @@ test("saving an edited thread sends each change: a cleared name, and going back 
   app.answer((request) => String(request["name"]).startsWith("thread_") ? LISTING : undefined);
   const { ThreadDialogs } = await import("../../src/browser/chat/thread_dialogs.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
-  const kept: ThreadView = { ...SIDE, id: "kept", label: "Lighthouse", chat_model: "anthropic:opus" };
+  const kept: ThreadView = { ...SIDE, id: "kept", label: "Lighthouse", chat_model: "anthropic:opus", reasoning_effort: "high" };
   const state = { ...chromeOf(undefined, app.state().workspace.getSnapshot()), threads: [HOME, kept] };
 
   const view = await mount(<ThreadDialogs state={state} request={{ kind: "edit", threads: ["kept"] }} close={() => {}} />);
   const since = app.socket().sent.length;
   await type(field(document.body, "Name"), "  ");
   await click(document.body.querySelector(".thread-model"));
-  await click(button(document.body, "Use ada’s default"));
+  await click(document.body.querySelector(".picker-list .picker-item"));
+  await click(button(document.body, "Choose"));
+  await settle();
   await click(button(document.body, "Save"));
   await settle();
 
   expect(app.sent(since).filter((request) => String(request["name"]).startsWith("thread_")).map((request) => [request["name"], request["args"]])).toEqual([
     ["thread_label", { name: "kept", label: null }],
-    ["thread_model", { name: "kept", model: null }],
+    ["thread_model", { name: "kept", model: null, effort: null }],
   ]);
   await view.unmount();
   await quiet();

@@ -19,11 +19,14 @@ test("closing a menu, a dialog or an edit leaves the keys where they were, so ty
     await expect(dialog(page, name)).toBeHidden();
     await expect(box(page), name).toBeFocused();
   }
-  await page.keyboard.press("Alt+e");
-  await expect(page.getByRole("menu", { name: "Reasoning effort" })).toBeVisible();
-  await page.keyboard.type("h");
+  await page.keyboard.press("Alt+m");
+  await expect(dialog(page, "Choose a model").getByRole("radiogroup", { name: "Reasoning effort" })).toBeVisible();
+  const low = dialog(page, "Choose a model").getByRole("radio", { name: "low", exact: true });
+  await low.focus();
+  await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Enter");
-  await expect(page.locator(".effort-chip")).toContainText("high");
+  await expect(dialog(page, "Choose a model")).toBeHidden();
+  await expect(page.locator(".model-chip .chip-effort")).toHaveText("medium");
   await expect(box(page)).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await expect(page.getByRole("textbox", { name: "Edit message" })).toBeFocused();

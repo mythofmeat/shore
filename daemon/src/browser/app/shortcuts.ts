@@ -1,7 +1,7 @@
 import { readStored } from "../stored.ts";
 
 export type GlobalAction = "palette" | "characters" | "focus" | "threads" | "new-thread" | "previous-thread" | "next-thread" | "next-unread-thread" | "sidebar" | "settings" | "help" | ThreadAction;
-export type ThreadAction = "edit-thread" | "waiting" | "pin" | "archive" | "model" | "effort" | "regenerate" | "take";
+export type ThreadAction = "edit-thread" | "waiting" | "pin" | "archive" | "model" | "regenerate" | "take";
 export type BoxAction = "edit-last" | "previous-response" | "next-response" | "stop";
 export type MessageStep = "previous-message" | "next-message";
 export type MessageAction = "copy-message" | "quote-message" | "edit-message" | "delete-message" | "like-message" | "dislike-message" | "message-previous-response" | "message-next-response" | "message-steps";
@@ -34,7 +34,6 @@ export const ACTIONS: readonly ShortcutAction[] = [
   { id: "pin", description: "Pin or unpin thread", where: "Anywhere", keys: ["Alt+P"] },
   { id: "archive", description: "Archive or unarchive thread", where: "Anywhere", keys: ["Alt+A"] },
   { id: "model", description: "Choose a model", where: "Anywhere", keys: ["Alt+M"] },
-  { id: "effort", description: "Change reasoning effort", where: "Anywhere", keys: ["Alt+E"] },
   { id: "regenerate", description: "Regenerate response", where: "Anywhere", keys: ["Alt+R"] },
   { id: "take", description: "Another take", where: "Anywhere", keys: ["Alt+Shift+R"] },
   { id: "sidebar", description: "Show or hide the sidebar", where: "Anywhere", keys: ["Mod+\\"] },

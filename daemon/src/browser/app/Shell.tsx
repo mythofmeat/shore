@@ -22,7 +22,7 @@ import { Toasts, toasts } from "../ui/toast.tsx";
 import { useEscape, useMediaQuery, useStoredFlag, useStoredText, useWindowFocused } from "../ui/hooks.ts";
 import { chosenWidth, SIDEBAR_WIDTH_KEY, SidebarResizer, widthStyle } from "../sidebar/width.tsx";
 import { ThreadDialogs } from "../chat/thread_dialogs.tsx";
-import { openConversationDialog, openEffortMenu, openThreadDialog, THREAD_DIALOG_EVENT, type ThreadDialogRequest } from "./intents.ts";
+import { openConversationDialog, openThreadDialog, THREAD_DIALOG_EVENT, type ThreadDialogRequest } from "./intents.ts";
 import { Palette } from "./Palette.tsx";
 import { navigate, openSettings, useRoute, type Route } from "./route.ts";
 import { selectedIn, stopSelecting } from "./selection.ts";
@@ -123,10 +123,7 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
     const id = ROW_ACTIONS.has(action) ? focusedThread() ?? here : here;
     const thread = state.threads.find((each) => each.id === id);
     if (state.status !== "ready") return;
-    if ((action === "model" || action === "effort") && route.view === "new") {
-      if (action === "model") openConversationDialog("model"); else openEffortMenu();
-      return;
-    }
+    if (action === "model" && route.view === "new") { openConversationDialog("model"); return; }
     if (action === "archive" && actOnSelected()) return;
     if (thread === undefined) { toasts.show("Open a thread first"); return; }
     if (action === "edit-thread") { openThreadDialog("edit", thread.id); return; }
@@ -137,7 +134,6 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
       case "waiting": if (waitingOf([thread], state.thread, focused).length > 0) void markDone(thread).then(say("Done with")); else void markWaiting(thread); break;
       case "pin": void pinThread(thread, thread.pinned === undefined).then(say(thread.pinned === undefined ? "Pinned" : "Unpinned")); break;
       case "model": openConversationDialog("model"); break;
-      case "effort": openEffortMenu(); break;
       case "regenerate": case "take":
         if (conversation.activeIn({ character: state.character, thread: state.thread })) toasts.show("Wait for the current response to finish");
         else if (action === "take") openConversationDialog("take");
@@ -153,7 +149,7 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
         if (!open) flushSync(toggle);
         whenNoDialogOpen(focusSidebar);
         break;
-      case "edit-thread": case "waiting": case "pin": case "archive": case "model": case "effort": case "regenerate": case "take": actOnThread(action); break;
+      case "edit-thread": case "waiting": case "pin": case "archive": case "model": case "regenerate": case "take": actOnThread(action); break;
       case "palette": setDialog("palette"); break;
       case "focus": if (!inChat) flushSync(() => { navigate({ view: "chat" }); }); whenNoDialogOpen(() => { focusOn("#message-composer"); }); break;
       case "new-thread": if (state.character !== null) newThread(); break;

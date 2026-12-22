@@ -664,8 +664,13 @@ export async function setThreadModel(
   id: string,
   model: string | undefined,
   now: string,
+  effort?: string | null,
 ): Promise<ThreadsIndex> {
-  return await setThreadField(data, character, id, "chat_model", model, now);
+  const index = await ensureThreads(data, character, now);
+  const chosen = withSetting(requireThread(index, character, id), "chat_model", model);
+  const next = replaceThread(index, effort === undefined ? chosen : withSetting(chosen, "reasoning_effort", effort ?? undefined));
+  await writeThreadsIndex(data, character, next);
+  return next;
 }
 
 export async function setThreadEffort(

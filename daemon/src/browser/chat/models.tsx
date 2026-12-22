@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import type { ModelListing, ModelSummary, ProjectView, ThreadView } from "../../protocol/operations.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { Dialog, IconButton, Spinner } from "../ui/controls.tsx";
@@ -8,15 +8,20 @@ import { toasts } from "../ui/toast.tsx";
 import { CONVERSATION_DIALOG_EVENT, takeConversationDialog } from "../app/intents.ts";
 import { currentBindings } from "../app/shortcuts.ts";
 import { errorText, workspace } from "../app/state.ts";
+import { configAt } from "../settings_forms.ts";
 import { withKeys } from "../ui/keys.tsx";
+import { useOperation } from "../settings/shared.tsx";
+import { EFFORT, useModelEffort, type ModelEffort } from "./effort.tsx";
 
 export type ModelTarget = { kind: "thread"; id?: string } | { kind: "project"; id: string; name: string } | { kind: "character" };
+
+export interface ModelChoice { model: string | null; effort: string | null }
 
 export function threadProject(projects: readonly ProjectView[], thread: Pick<ThreadView, "project"> | undefined): ProjectView | undefined {
   return thread?.project === undefined ? undefined : projects.find((each) => each.id === thread.project);
 }
 
-export function useModelListing(state: ChromeSnapshot, includeHidden = false, favoritesOnly = false): { listing: ModelListing | undefined; refresh: () => void; reload: () => Promise<ModelListing>; error: string } {
+export function useModelListing(state: ChromeSnapshot, includeHidden = false, favoritesOnly = false, deps: readonly unknown[] = []): { listing: ModelListing | undefined; refresh: () => void; reload: () => Promise<ModelListing>; error: string } {
   const [listing, setListing] = useState<ModelListing>();
   const [error, setError] = useState("");
   const [version, setVersion] = useState(0);
@@ -29,12 +34,12 @@ export function useModelListing(state: ChromeSnapshot, includeHidden = false, fa
       .then((result) => { if (alive) { setListing(result); setError(""); } })
       .catch((failure: unknown) => { if (alive) setError(errorText(failure)); });
     return () => { alive = false; };
-  }, [state.status, state.character, state.thread, request, version]);
+  }, [state.status, state.character, state.thread, request, version, ...deps]);
   const reload = useCallback(async () => { const result = await request(); setListing(result); setError(""); return result; }, [request]);
   return { listing, refresh, reload, error };
 }
 
-interface PendingModel { character: string | null; thread: string | null; model: string | null; attempt: number }
+interface PendingModel extends ModelChoice { character: string | null; thread: string | null; attempt: number }
 
 class PendingModelStore {
   #pending: PendingModel | null = null;
@@ -50,12 +55,12 @@ class PendingModelStore {
 export const pendingModels = new PendingModelStore();
 let pendingAttempts = 0;
 
-export function usePendingModel(state: Pick<ChromeSnapshot, "character" | "thread">): { model: string | null } | undefined {
+export function usePendingModel(state: Pick<ChromeSnapshot, "character" | "thread">): ModelChoice | undefined {
   const pending = useSyncExternalStore(pendingModels.subscribe, pendingModels.getSnapshot);
-  return pending !== null && pending.character === state.character && pending.thread === state.thread ? { model: pending.model } : undefined;
+  return pending !== null && pending.character === state.character && pending.thread === state.thread ? { model: pending.model, effort: pending.effort } : undefined;
 }
 
-let lastListing: { character: string | null; listing: ModelListing } | undefined;
+let lastShown: { character: string | null; listing?: ModelListing | undefined; effort?: string | undefined } | undefined;
 
 export function useModelPicking(): [boolean, (picking: boolean) => void] {
   const [picking, setPicking] = useState(false);
@@ -68,18 +73,35 @@ export function useModelPicking(): [boolean, (picking: boolean) => void] {
   return [picking, setPicking];
 }
 
+export function ModelChipButton({ model, effort, saving = false, disabled, open }: { model: string | null | undefined; effort: string | null | undefined; saving?: boolean; disabled: boolean; open: () => void }) {
+  const level = effort ?? undefined;
+  return <button type="button" className={`model-chip ${saving ? "pending" : ""}`} aria-label={`Chat model: ${model ?? "unknown"}${level === undefined ? "" : `, ${level}`}${saving ? ", saving" : ""}. Choose a model`} title={withKeys("Choose a model", currentBindings().model[0])} disabled={disabled} onClick={open}>
+    <span className="mono">{model === undefined ? "…" : shortModel(model)}</span>{level === undefined ? null : <span className="chip-effort">{level}</span>}{saving ? <span className="spinner chip-spinner" aria-hidden="true" /> : <Icon name="chevronUp" size={14} />}
+  </button>;
+}
+
 export function ModelChip({ state }: { state: ChromeSnapshot }) {
-  const { listing, reload } = useModelListing(state);
+  const thread = state.threads.find((item) => item.id === state.thread);
+  const project = threadProject(state.projects, thread);
+  const choices = [thread?.chat_model, thread?.reasoning_effort, project?.chat_model, project?.reasoning_effort];
+  const { listing, reload } = useModelListing(state, false, false, choices);
+  const settings = useOperation(state, "model_settings", {}, [state.thread, configAt(state.config, "active_model"), ...choices], state.character !== null);
   const [picking, setPicking] = useModelPicking();
   const pending = usePendingModel(state);
-  if (listing !== undefined) lastListing = { character: state.character, listing };
-  const known = listing ?? (lastListing?.character === state.character ? lastListing.listing : undefined);
-  const shown = pending === undefined ? known?.active : pending.model ?? known?.active;
-  const changed = async () => { workspace.noteActiveModel((await reload()).active ?? null); };
+  const kept = lastShown?.character === state.character ? lastShown : undefined;
+  const detail = settings.data !== undefined && "setting_schema" in settings.data ? settings.data : undefined;
+  const honored = detail?.setting_schema.some((item) => item.key === EFFORT && item.applicability === "honored" && item.suggestions.length > 0) === true;
+  const effective = detail?.effective_sampler[EFFORT];
+  const known = listing ?? kept?.listing;
+  const effort = detail === undefined ? settings.error === "" ? kept?.effort : undefined : honored && typeof effective === "string" ? effective : undefined;
+  lastShown = { character: state.character, listing: known, effort };
+  const active = known === undefined ? undefined : known.active ?? null;
+  const changed = async () => {
+    const [models] = await Promise.all([reload(), settings.reload()]);
+    workspace.noteActiveModel(models.active ?? null);
+  };
   return <>
-    <button type="button" className={`model-chip ${pending === undefined ? "" : "pending"}`} aria-label={`Chat model: ${shown ?? "unknown"}${pending === undefined ? "" : ", saving"}. Choose a model`} title={withKeys("Choose a model", currentBindings().model[0])} disabled={state.status !== "ready"} onClick={() => setPicking(true)}>
-      <span className="mono">{known === undefined && pending === undefined ? "…" : shortModel(shown)}</span>{pending === undefined ? <Icon name="chevronUp" size={14} /> : <span className="spinner chip-spinner" aria-hidden="true" />}
-    </button>
+    <ModelChipButton model={pending?.model ?? active} effort={pending === undefined ? effort : pending.effort} saving={pending !== undefined} disabled={state.status !== "ready"} open={() => setPicking(true)} />
     {picking ? <ModelPicker state={state} close={() => setPicking(false)} changed={changed} /> : null}
   </>;
 }
@@ -88,6 +110,10 @@ export function shortModel(name: string | null | undefined): string {
   if (name === null || name === undefined || name === "") return "No model";
   const index = name.indexOf(":");
   return index < 0 ? name : name.slice(index + 1);
+}
+
+export function withEffort(model: string, effort: string | null | undefined): string {
+  return effort === null || effort === undefined ? model : `${model} · ${effort}`;
 }
 
 export function flattenModels(listing: ModelListing | undefined): ModelSummary[] {
@@ -103,19 +129,30 @@ export function targetLabel(target: ModelTarget, character: string | null): stri
   }
 }
 
-async function applyModel(state: ChromeSnapshot, target: ModelTarget, model: string | null, includeHidden: boolean): Promise<void> {
+async function applyModel(state: ChromeSnapshot, target: ModelTarget, { model, effort }: ModelChoice, usual: string | undefined, includeHidden: boolean): Promise<void> {
   switch (target.kind) {
-    case "thread": await workspace.actions.run("thread_model", { name: target.id ?? state.thread ?? "", model }); break;
-    case "project": workspace.noteProjects((await workspace.actions.run("edit_project", { id: target.id, model })).projects); break;
+    case "thread": await workspace.actions.run("thread_model", { name: target.id ?? state.thread ?? "", model, effort }); break;
+    case "project": workspace.noteProjects((await workspace.actions.run("edit_project", { id: target.id, model, effort })).projects); break;
     case "character":
       if (model === null) await workspace.actions.run("reset_model", {});
-      else await workspace.actions.run("switch_model", { name: model, include_hidden: includeHidden });
+      else await workspace.actions.run("switch_model", { name: model, include_hidden: includeHidden, ...(effort === null || effort === usual ? {} : { effort }) });
       break;
   }
 }
 
+function EffortField({ offered, current, choose, submit }: { offered: ModelEffort; current: string | undefined; choose: (level: string) => void; submit: () => void }) {
+  const levels = current === undefined || offered.levels.includes(current) ? offered.levels : [...offered.levels, current];
+  return <div className="picker-effort">
+    <span>Reasoning effort</span>
+    {offered.levels.length === 0 ? offered.known ? <span className="muted">This model does not support reasoning effort.</span> : null
+      : <div className="segmented" role="radiogroup" aria-label="Reasoning effort" onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); submit(); } else radioKeys(event); }}>
+        {levels.map((level) => <button key={level} type="button" role="radio" aria-checked={level === current} onClick={() => choose(level)}>{level}</button>)}
+      </div>}
+  </div>;
+}
+
 export function ModelPicker({ state, close, target: initial, changed, scopes = true, current, pick, title, within }: {
-  state: ChromeSnapshot; close: () => void; target?: ModelTarget; changed?: () => void | Promise<void>; scopes?: boolean; current?: string | null; pick?: (model: string | null) => void; title?: string; within?: ProjectView | null;
+  state: ChromeSnapshot; close: () => void; target?: ModelTarget; changed?: () => void | Promise<void>; scopes?: boolean; current?: ModelChoice; pick?: (choice: ModelChoice) => void; title?: string; within?: ProjectView | null;
 }) {
   const [hidden, setHidden] = useState(false);
   const [favorites, setFavorites] = useState(false);
@@ -125,43 +162,76 @@ export function ModelPicker({ state, close, target: initial, changed, scopes = t
   const project = threadProject(state.projects, thread);
   const projectScope: Extract<ModelTarget, { kind: "project" }> | undefined = project === undefined || project.archived !== undefined ? undefined : { kind: "project", id: project.id, name: project.name };
   const [target, setTarget] = useState<ModelTarget>(initial ?? { kind: "thread" });
-  const subject = target.kind === "thread" && target.id !== undefined ? state.threads.find((item) => item.id === target.id) : thread;
-  const inherited = within === undefined ? threadProject(state.projects, subject) : within;
+  const [picked, setPicked] = useState<string | null>();
+  const [level, setLevel] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [moved, setMoved] = useState<number | null>(null);
+  const [asked, setAsked] = useState(false);
+
+  const subject = target.kind === "thread" && target.id !== undefined ? state.threads.find((item) => item.id === target.id) : thread;
+  const above = target.kind !== "thread" ? undefined : within === undefined ? threadProject(state.projects, subject) : within ?? undefined;
+  const holder = target.kind === "project" ? state.projects.find((each) => each.id === target.id) : target.kind === "thread" ? subject : undefined;
+  const saved: ModelChoice = current ?? { model: (target.kind === "character" ? listing?.character_default : holder?.chat_model) ?? null, effort: holder?.reasoning_effort ?? null };
+  const inherited = target.kind === "character" ? undefined : above?.chat_model ?? listing?.character_default;
+  const usualOf = (offered: ModelEffort) => above?.reasoning_effort !== undefined && offered.fits(above.reasoning_effort) ? above.reasoning_effort : offered.usual;
+  const before = useModelEffort(state, saved.model ?? inherited);
+  const started = saved.effort !== null && before.fits(saved.effort) ? saved.effort : usualOf(before);
+
   const needle = query.trim().toLowerCase();
   const models = useMemo(() => flattenModels(listing).filter((model) => model.qualified_name.toLowerCase().includes(needle) || model.name.toLowerCase().includes(needle)), [listing, needle]);
+  const unlisted = needle === "" && listing !== undefined && saved.model !== null && !models.some((model) => model.qualified_name === saved.model) ? saved.model : undefined;
+  const names: (string | null)[] = [...(needle === "" ? [null] : []), ...(unlisted === undefined ? [] : [unlisted]), ...models.map((model) => model.qualified_name)];
+  const chosen = picked !== undefined && names.includes(picked) ? picked : needle === "" ? undefined : names[0];
+  const kept = chosen === undefined || (chosen !== null && chosen === saved.model);
+  const selected = kept ? saved.model : chosen;
+  const runs = selected ?? inherited;
+  const offered = useModelEffort(state, runs);
+  const own = level !== undefined && offered.fits(level) ? level : undefined;
+  const carried = selected !== null && started !== undefined && offered.fits(started) ? started : undefined;
+  const effort = own ?? (kept ? started : usualOf(offered) ?? carried);
+  const choice: ModelChoice = { model: selected, effort: own ?? (kept ? saved.effort : chosen === null ? null : effort ?? null) };
+  const same = choice.model === saved.model && (choice.effort === saved.effort || (target.kind === "character" && choice.effort === started));
+  const nothing = same || (needle !== "" && models.length === 0);
+
   const list = useRef<HTMLDivElement>(null);
-  useEffect(() => { setMoved(null); }, [needle, favorites, hidden]);
-  const active = current !== undefined ? current : listing?.active ?? null;
-  const first = needle === "" ? models.findIndex((model) => model.qualified_name === active) : 0;
-  const focused = Math.max(0, Math.min(moved ?? first, models.length - 1));
-  useEffect(() => { list.current?.querySelector(`[data-index="${String(focused)}"]`)?.scrollIntoView({ block: "nearest" }); }, [focused, listing]);
-  const chosenToast = (model: string | null) => model === null ? `${targetLabel(target, state.character)} now uses the default model` : `${targetLabel(target, state.character)} now uses ${shortModel(model)}`;
-  const chooseForChat = (model: string | null) => {
-    const attempt = ++pendingAttempts;
-    pendingModels.set({ character: state.character, thread: state.thread, model, attempt });
-    close();
-    void (async () => {
-      try {
-        await applyModel(state, target, model, hidden);
-        await workspace.refreshThreads();
-        await changed?.();
-        toasts.show(chosenToast(model));
-      } catch (failure) { toasts.show(errorText(failure), "error"); }
-      finally { if (pendingModels.getSnapshot()?.attempt === attempt) pendingModels.set(null); }
-    })();
+  useEffect(() => { list.current?.querySelector("[role=option][aria-selected=true]")?.scrollIntoView({ block: "nearest" }); }, [selected, listing]);
+  const usesIt = thread?.chat_model === undefined && project?.chat_model === undefined;
+  const forChat = (target.kind === "thread" && (target.id ?? state.thread) === state.thread) || (target.kind === "project" && thread?.chat_model === undefined) || (target.kind === "character" && usesIt);
+  const apply = async () => {
+    await applyModel(state, target, choice, offered.usual, hidden);
+    if (forChat) await workspace.refreshThreads();
+    await changed?.();
+    toasts.show(`${targetLabel(target, state.character)} now uses ${withEffort(choice.model === null ? "the default model" : shortModel(choice.model), choice.effort)}`);
   };
-  const choose = async (model: string | null) => {
-    if (pick !== undefined) { pick(model); close(); return; }
-    if ((target.kind === "thread" && (target.id ?? state.thread) === state.thread) || target.kind === "character" || (target.kind === "project" && thread?.chat_model === undefined)) { chooseForChat(model); return; }
-    setBusy(true);
-    try {
-      await applyModel(state, target, model, hidden);
-      await changed?.();
-      toasts.show(chosenToast(model));
-      close();
-    } catch (failure) { toasts.show(errorText(failure), "error"); } finally { setBusy(false); }
+  const save = async () => {
+    if (pick !== undefined) { pick(choice); close(); return; }
+    if (!forChat) {
+      setBusy(true);
+      try { await apply(); close(); }
+      catch (failure) { toasts.show(errorText(failure), "error"); } finally { setBusy(false); }
+      return;
+    }
+    const attempt = ++pendingAttempts;
+    pendingModels.set({ character: state.character, thread: state.thread, model: runs ?? null, effort: effort ?? null, attempt });
+    close();
+    try { await apply(); }
+    catch (failure) { toasts.show(errorText(failure), "error"); }
+    finally { if (pendingModels.getSnapshot()?.attempt === attempt) pendingModels.set(null); }
+  };
+  const submit = () => { if (!nothing && !busy) setAsked(true); };
+  const waiting = (selected !== null || level !== undefined) && (before.loading || offered.loading);
+  useEffect(() => {
+    if (!asked || waiting) return;
+    setAsked(false);
+    void save();
+  }, [asked, waiting]);
+
+  const keys = (event: KeyboardEvent<HTMLElement>) => {
+    if (busy || (event.target instanceof HTMLElement && event.target.closest("input[type=search], [role=option]") === null)) return;
+    if (event.key === "Enter") { event.preventDefault(); submit(); return; }
+    const next = pickStep(event.key, names.indexOf(selected), names.length);
+    if (next === undefined || names.length === 0) return;
+    event.preventDefault();
+    setPicked(names[next]);
   };
   const [stars, setStars] = useState<ReadonlyMap<string, boolean>>(new Map());
   const starred = (model: ModelSummary) => stars.get(model.qualified_name) ?? model.favorite;
@@ -174,40 +244,51 @@ export function ModelPicker({ state, close, target: initial, changed, scopes = t
       toasts.show(errorText(failure), "error");
     }
   };
-  const resettable = pick !== undefined || target.kind === "character"
-    || (target.kind === "thread" ? subject?.chat_model !== undefined : state.projects.find((each) => each.id === target.id)?.chat_model !== undefined);
   const resetLabel = target.kind === "character" ? "Use default model"
-    : target.kind === "thread" && inherited?.chat_model !== undefined ? `Use ${inherited.name}’s model` : `Use ${state.character ?? "the character"}’s default`;
-  return <Dialog title={title ?? (scopes ? "Choose a model" : target.kind === "project" ? `Model for project ${target.name}` : `Model for ${targetLabel(target, state.character).toLowerCase()}`)} close={close} wide>
+    : above?.chat_model !== undefined ? `Use ${above.name}’s model` : `Use ${state.character ?? "the character"}’s default`;
+  const inheriting = selected === null && (chosen === null || target.kind !== "character");
+  const stop = Math.max(0, models.findIndex((model) => model.qualified_name === selected));
+  const check = <Icon name="check" size={16} className="picker-check" />;
+  return <Dialog title={title ?? (scopes ? "Choose a model" : target.kind === "project" ? `Model for project ${target.name}` : `Model for ${targetLabel(target, state.character).toLowerCase()}`)} close={close} wide footer={<>
+    <button type="button" className="button" onClick={close}>Cancel</button>
+    <button type="button" className="button primary" disabled={nothing || busy || asked} onClick={submit}>{pick === undefined ? "Save" : "Choose"}</button>
+  </>}>
     {scopes ? <div className="segmented" role="radiogroup" aria-label="Apply to" onKeyDown={radioKeys}>
       <button type="button" role="radio" aria-checked={target.kind === "thread"} onClick={() => setTarget({ kind: "thread" })}>This thread</button>
       {projectScope === undefined ? null : <button type="button" role="radio" aria-checked={target.kind === "project"} onClick={() => setTarget(projectScope)}>This project</button>}
       <button type="button" role="radio" aria-checked={target.kind === "character"} onClick={() => setTarget({ kind: "character" })}>{state.character ?? "Character"}’s default</button>
     </div> : null}
-    <p className="form-text">Active model: <span className="mono">{active ?? "default"}</span>.</p>
     <div className="picker-tools">
-      <label className="sidebar-search picker-search"><Icon name="search" size={16} /><input type="search" data-autofocus aria-label="Search models" placeholder="Search models" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => {
-        if (models.length === 0) return;
-        const next = pickStep(event.key, focused, models.length);
-        if (next !== undefined) { event.preventDefault(); setMoved(next); }
-        else if (event.key === "Enter" && !busy) { event.preventDefault(); const picked = models[focused]; if (picked !== undefined) void choose(picked.qualified_name); }
-      }} /></label>
+      <label className="sidebar-search picker-search"><Icon name="search" size={16} /><input type="search" data-autofocus aria-label="Search models" placeholder="Search models" value={query} onChange={(event) => { setQuery(event.target.value); setPicked(undefined); }} onKeyDown={keys} /></label>
       <label className="check"><input type="checkbox" checked={favorites} onChange={(event) => setFavorites(event.target.checked)} />Favorites</label>
       <label className="check"><input type="checkbox" checked={hidden} onChange={(event) => setHidden(event.target.checked)} />Show hidden</label>
     </div>
     {error === "" ? null : <p className="form-error" role="alert">{error}</p>}
-    <div className="picker-list" role="listbox" aria-label="Models" ref={list}>
-      {resettable ? <button type="button" className="picker-item" disabled={busy} onClick={() => void choose(null)}><span className="picker-name">{resetLabel}</span></button> : null}
+    <div className="picker-list" role="listbox" aria-label="Models" ref={list} onKeyDown={keys}>
+      {needle === "" ? <div className={`picker-row ${inheriting ? "on" : ""}`}>
+        <button type="button" role="option" aria-selected={inheriting} tabIndex={-1} className="picker-item" disabled={busy} onClick={() => setPicked(null)}>
+          <span className="picker-name">{resetLabel}</span>
+          {inherited === undefined ? null : <span className="picker-detail mono">{shortModel(inherited)}</span>}
+          {inheriting ? check : null}
+        </button>
+      </div> : null}
+      {unlisted === undefined ? null : <div className={`picker-row ${unlisted === selected ? "on" : ""}`}>
+        <button type="button" role="option" aria-selected={unlisted === selected} tabIndex={-1} className="picker-item" disabled={busy} onClick={() => setPicked(unlisted)}>
+          <span className="picker-name mono">{unlisted}</span>
+          {unlisted === selected ? check : null}
+        </button>
+      </div>}
       {listing === undefined ? <div className="picker-empty"><Spinner label="Loading models" /></div> : models.length === 0 ? <p className="picker-empty">{favorites ? "No favorite models yet. Star a model to add it." : "No models match."}</p> : models.map((model, index) =>
-        <div key={model.qualified_name} className={`picker-row ${model.qualified_name === active ? "on" : ""}${index === focused ? " focused" : ""}`} data-index={index}>
-          <button type="button" role="option" aria-selected={model.qualified_name === active} className="picker-item" disabled={busy} onMouseEnter={() => setMoved(index)} onClick={() => void choose(model.qualified_name)}>
+        <div key={model.qualified_name} className={`picker-row ${model.qualified_name === selected ? "on" : ""}`}>
+          <button type="button" role="option" aria-selected={model.qualified_name === selected} tabIndex={-1} className="picker-item" disabled={busy} onClick={() => setPicked(model.qualified_name)}>
             <span className="picker-name mono">{model.qualified_name}</span>
             {model.name !== model.model_id ? <span className="picker-detail">{model.name}</span> : null}
             {model.hidden ? <span className="tag muted-tag">hidden</span> : null}
-            {model.qualified_name === active ? <Icon name="check" size={16} className="picker-check" /> : null}
+            {model.qualified_name === selected ? check : null}
           </button>
-          <IconButton icon="star" label={starred(model) ? `Remove ${model.qualified_name} from favorites` : `Add ${model.qualified_name} to favorites`} className={starred(model) ? "favorite" : ""} onClick={() => void favorite(model)} />
+          <IconButton icon="star" tabIndex={index === stop ? 0 : -1} label={starred(model) ? `Remove ${model.qualified_name} from favorites` : `Add ${model.qualified_name} to favorites`} className={starred(model) ? "favorite" : ""} onClick={() => void favorite(model)} />
         </div>)}
     </div>
+    <EffortField offered={offered} current={effort} choose={setLevel} submit={submit} />
   </Dialog>;
 }

@@ -62,7 +62,6 @@ test("the keyboard page lists every shortcut with its keys, which ones can't be 
     ["Pin or unpin thread", null, [["Alt+P", "Alt P"]], change],
     ["Archive or unarchive thread", null, [["Alt+A", "Alt A"]], change],
     ["Choose a model", null, [["Alt+M", "Alt M"]], change],
-    ["Change reasoning effort", null, [["Alt+E", "Alt E"]], change],
     ["Regenerate response", null, [["Alt+R", "Alt R"]], change],
     ["Another take", null, [["Alt+Shift+R", "Alt Shift R"]], change],
     ["Show or hide the sidebar", null, [["Ctrl+\\", "Ctrl \\"]], change],

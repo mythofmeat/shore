@@ -236,6 +236,26 @@ describe("choosing the character's model", () => {
     expect(switchModel({ ...ada, thread: "side", threadModel: "anthropic:claude-y" }, { name: "claude-x" })).toMatchObject({ shadowed_by_thread: "side" });
   });
 
+  test("an effort given with it is saved as the character's for that model, one the model can't take changes nothing, and none given leaves what was saved", async () => {
+    const ada = await world({ character: "ada", chat: "anthropic:claude-x" });
+    const kept = () => { const { selected, models } = loadPreferences(characterPreferencesPath(ada.dataDir, "ada")); return [selected.modelId, Object.fromEntries([...models].map(([key, { sampler }]) => [key, sampler]))]; };
+    setModelSetting(ada, { key: "max_output_tokens", value: 9000, name: "claude-y" });
+    switchModel(ada, { name: "claude-y", effort: "max" });
+    expect(kept()).toEqual(["claude-y", { "anthropic:claude-y": { maxOutputTokens: 9000, reasoningEffort: "max" } }]);
+    expect([detail(ada).model, detail(ada).effective_sampler["reasoning_effort"], detail(ada).scopes["reasoning_effort"]]).toEqual(["anthropic:claude-y", "max", "character_model"]);
+    switchModel(ada, { name: "claude-x" });
+    switchModel(ada, { name: "claude-y" });
+    expect(kept()).toEqual(["claude-y", { "anthropic:claude-y": { maxOutputTokens: 9000, reasoningEffort: "max" } }]);
+    expect(refusal(() => switchModel(ada, { name: "claude-x", effort: "" })).code).toBe("invalid_request");
+    expect(kept()[0]).toBe("claude-y");
+    switchModel(ada, { name: "claude-z", include_hidden: true, effort: " none " });
+    expect(kept(), "a hidden model's too, kept as the setting would be").toEqual(["claude-z", { "anthropic:claude-y": { maxOutputTokens: 9000, reasoningEffort: "max" }, "anthropic:claude-z": { reasoningEffort: "off" } }]);
+    switchModel(ada, { name: "claude-z", include_hidden: true, effort: null });
+    switchModel(ada, { name: "claude-x", effort: "low" });
+    switchModel(ada, { name: "claude-x", effort: null });
+    expect(kept()).toEqual(["claude-x", { "anthropic:claude-y": { maxOutputTokens: 9000, reasoningEffort: "max" } }]);
+  });
+
   test("a character's preferences that can't be read or written are refused saying why", async () => {
     const ada = await world({ character: "ada", chat: "anthropic:claude-x" });
     const path = characterPreferencesPath(ada.dataDir, "ada");

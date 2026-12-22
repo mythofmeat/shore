@@ -167,11 +167,13 @@ test("editing a thread starts on its name, focused, sends the new name or none w
   const chosen: ThreadView = { ...SIDE, chat_model: "anthropic:opus" };
   const generated = await threadDialog("edit", "side", await chrome({ threads: [HOME, chosen, LAMP] }));
   await click(document.body.querySelector(".thread-model"));
-  await click(button(document.body, "Use ada’s default"));
+  await click(document.body.querySelector(".picker-list .picker-item"));
+  await click(button(document.body, "Choose"));
+  await settle();
   since = app.socket().sent.length;
   await click(button(document.body, "Auto-generate title"));
   await settle();
-  expect([changes(since), generated.closed()]).toEqual([[["thread_label", { name: "side", auto: true }], ["thread_model", { name: "side", model: null }], ["list_threads", {}]], 1]);
+  expect([changes(since), generated.closed()]).toEqual([[["thread_label", { name: "side", auto: true }], ["thread_model", { name: "side", model: null, effort: null }], ["list_threads", {}]], 1]);
   await generated.unmount();
 
   app.answer((request) => { if (request["name"] === "thread_label") throw new Error("Thread has no messages to generate a title from."); return undefined; });

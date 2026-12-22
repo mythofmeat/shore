@@ -1,6 +1,5 @@
 let configQuery = "";
 let pendingConversationDialog: string | null = null;
-let pendingEffort = false;
 
 export function requestConfigSearch(query: string): void { configQuery = query; }
 
@@ -23,20 +22,6 @@ export function takeConversationDialog(allowed: readonly string[]): string | und
   const name = pendingConversationDialog;
   pendingConversationDialog = null;
   return name;
-}
-
-export const EFFORT_MENU_EVENT = "shore:effort-menu";
-
-export function openEffortMenu(queue = false): void {
-  const event = new CustomEvent(EFFORT_MENU_EVENT, { cancelable: true });
-  dispatchEvent(event);
-  if (queue && !event.defaultPrevented) pendingEffort = true;
-}
-
-export function takeEffortMenu(): boolean {
-  if (!pendingEffort) return false;
-  pendingEffort = false;
-  return true;
 }
 
 export const THREAD_DIALOG_EVENT = "shore:thread-dialog";

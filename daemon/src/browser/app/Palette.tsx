@@ -7,7 +7,7 @@ import { hideThread, markDone, markWaiting, pinThread, unarchiveThread } from ".
 import { readOnlyThread, runningIn, threadLabel, threadsByCharacter, waitingOf, type Doing } from "../sidebar/order.ts";
 import { UnreadBadge, Working } from "../sidebar/ThreadRow.tsx";
 import { previousVisit, recentThreads, switcherThreads, type SwitcherThread } from "./recent.ts";
-import { openConversationDialog, openEffortMenu, openThreadDialog, requestConfigSearch, type ThreadDialogKind } from "./intents.ts";
+import { openConversationDialog, openThreadDialog, requestConfigSearch, type ThreadDialogKind } from "./intents.ts";
 import { paletteMatches } from "./palette_search.ts";
 import { navigate, openSettings, SETTINGS_PAGES, type SettingsPage } from "./route.ts";
 import { ACTIONS, chordParts, chordText, currentBindings, shortcutRows, type GlobalAction, type ShortcutId } from "./shortcuts.ts";
@@ -28,7 +28,7 @@ const THREAD_DIALOGS: Readonly<Record<ThreadDialogKind, Pick<Command, "label" | 
 
 const DIALOGS = {
   take: { shortcut: "take", label: "Another take", icon: "shuffle", keywords: "regenerate retry redo reroll" },
-  model: { shortcut: "model", label: "Choose a model", icon: "chat", keywords: "change switch" },
+  model: { shortcut: "model", label: "Choose a model", icon: "chat", keywords: "change switch reasoning effort thinking" },
   compact: { label: "Compact thread", icon: "compact", keywords: "context handover summarize shorten" },
   gallery: { label: "Images", icon: "image", keywords: "pictures photos gallery" },
   system: { label: "Add system message", icon: "info", keywords: "note instruction" },
@@ -114,10 +114,7 @@ export function Palette({ state, fresh = false, close, act, newProject, newChara
         { id: "regenerate", label: "Regenerate response", keywords: "retry redo reroll", keys: keysFor("regenerate"), icon: "regenerate" as const, group: "Thread", run: run(() => { navigate({ view: "chat" }); void chat.regenerate({}, streamReplies()).catch((failure: unknown) => toasts.show(errorText(failure), "error")); }) },
         dialog("take"),
       ]),
-      ...(readOnly ? [] : [
-        dialog("model"),
-        { id: "effort", label: "Change reasoning effort", keywords: "thinking", keys: keysFor("effort"), icon: "settings" as const, group: "Thread", run: run(() => { openEffortMenu(true); toChat(); }) },
-      ]),
+      ...(readOnly ? [] : [dialog("model")]),
       ...filing,
       ...(fresh ? [] : [dialog("compact")]),
       ...(current === null ? [] : [threadDialog("fork", current), threadDialog("edit", current)]),

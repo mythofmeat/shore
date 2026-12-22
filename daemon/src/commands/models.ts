@@ -388,6 +388,8 @@ export function switchModel(ctx: ModelsContext, args: OperationInput<"switch_mod
 
   const character = requireCharacter(ctx);
   const prefs = loadCharacterPreferences(ctx, character);
+  const { effort } = args;
+  if (effort !== undefined) saveModelSetting(prefs, resolved, EFFORT_KEY, effort === null ? null : effortValue(ctx, resolved.qualifiedName, effort, "thread"));
   prefs.selected.provider = resolved.providerKey;
   prefs.selected.modelId = resolved.modelId;
   saveCharacter(ctx, character, prefs);
@@ -435,6 +437,14 @@ function saveCharacter(ctx: ModelsContext, character: string, prefs: ModelPrefer
   }
 }
 
+function saveModelSetting(prefs: ModelPreferences, model: ResolvedModel, key: string, value: unknown): void {
+  const modelKey = preferenceKey(model.providerKey, model.modelId);
+  const entry = prefs.models.get(modelKey) ?? { sampler: {} };
+  applySamplerValue(entry.sampler, key, value);
+  if (samplerIsEmpty(entry.sampler)) prefs.models.delete(modelKey);
+  else prefs.models.set(modelKey, entry);
+}
+
 export function setModelSetting(ctx: ModelsContext, args: OperationInput<"set_model_setting">): OperationResult<"set_model_setting"> {
   const rawKey = asStr(args["key"]);
   if (rawKey === undefined) throw invalidRequest("missing key");
@@ -466,14 +476,7 @@ export function setModelSetting(ctx: ModelsContext, args: OperationInput<"set_mo
   }
   const warning = keepaliveWarningAfter(sdk, model.modelId, current, key, value);
 
-  const write = <K>(slot: Map<K, { sampler: SamplerSettings }>, entryKey: K): void => {
-    const entry = slot.get(entryKey) ?? { sampler: {} };
-    applySamplerValue(entry.sampler, key, value);
-    if (samplerIsEmpty(entry.sampler)) slot.delete(entryKey);
-    else slot.set(entryKey, entry);
-  };
-  const modelKey = preferenceKey(model.providerKey, model.modelId);
-  write(prefs.models, modelKey);
+  saveModelSetting(prefs, model, key, value);
 
   if (character === undefined) saveGlobal(ctx, prefs);
   else saveCharacter(ctx, character, prefs);

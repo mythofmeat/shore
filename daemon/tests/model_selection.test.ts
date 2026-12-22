@@ -130,6 +130,28 @@ test("a thread's reasoning effort is its own: the thread runs with it over the c
   });
 });
 
+test("a thread's model and effort can be set together, the effort checked against that model, or the project's when none is named, and neither is changed when it is refused", async () => {
+  await withAda(async (runtime, run) => {
+    const own = () => { const { chat_model: model, reasoning_effort: effort } = runtime.registry.listThreads("ada").find((thread) => thread.id === "beds") ?? {}; return [model, effort]; };
+    const set = async (args: Record<string, unknown>) => {
+      const answered = await run("thread_model", { name: "beds", ...args }, "main");
+      return answered.type === "error" ? answered.message : own();
+    };
+    const refused = '`reasoning_effort` value "max" is out of domain; allowed: low, high, off';
+    await run("create_project", { name: "Garden", model: "measured" }, "main");
+    await run("create_thread", { name: "beds", project: "garden" }, "main");
+    expect(await set({ model: "fixture", effort: " max " })).toEqual(["chat.fixture", "max"]);
+    expect([await set({ model: "measured", effort: "max" }), own()]).toEqual([refused, ["chat.fixture", "max"]]);
+    expect(await set({ model: "measured" }), "one not named stays").toEqual(["chat.measured", "max"]);
+    expect(await set({ model: "measured", effort: "low" })).toEqual(["chat.measured", "low"]);
+    expect([await set({ model: null, effort: "max" }), own()], "the project's model is the one it would run").toEqual([refused, ["chat.measured", "low"]]);
+    expect(await set({ model: null, effort: "high" })).toEqual([undefined, "high"]);
+    expect(await set({ model: "", effort: " " })).toEqual([undefined, undefined]);
+    await set({ model: "fixture", effort: "max" });
+    expect(await set({ model: null, effort: null })).toEqual([undefined, undefined]);
+  });
+});
+
 test("a project's reasoning effort is what its threads run with unless they have their own, is checked against the project's model, and is reset by a new model that doesn't offer it", async () => {
   await withAda(async (_runtime, run) => {
     const saved = async (name: string, args: Record<string, unknown>) => {

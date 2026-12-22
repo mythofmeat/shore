@@ -153,6 +153,7 @@ export type ThreadProjectArgs = Static<typeof ThreadProjectArgs>;
 export const ThreadModelArgs = Type.Object({
   name: Type.String(),
   model: Type.Optional(Nullable(Type.String())),
+  effort: Type.Optional(Nullable(Type.String())),
 }, { additionalProperties: false });
 export type ThreadModelArgs = Static<typeof ThreadModelArgs>;
 

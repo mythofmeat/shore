@@ -57,6 +57,7 @@ export interface ThreadRegistry {
     id: string,
     model: string | undefined,
     signal?: AbortSignal,
+    effort?: string | null,
   ): Promise<ThreadsIndex>;
   setThreadEffort(
     character: string,
@@ -278,8 +279,9 @@ export async function threadEffort(ctx: ThreadContext, args: Args): Promise<Thre
 export async function threadModel(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
   const id = requiredId(args);
   const model = optionalText(args["model"], "model");
+  const effort = args["effort"] === undefined ? undefined : optionalText(args["effort"], "effort") ?? null;
   try {
-    return listing(ctx, await ctx.registry.setThreadModel(ctx.character, id, model, ctx.signal));
+    return listing(ctx, await ctx.registry.setThreadModel(ctx.character, id, model, ctx.signal, effort));
   } catch (e) {
     throw threadCommandError(e);
   }

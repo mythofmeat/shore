@@ -409,13 +409,14 @@ export class CharacterRegistry {
     id: string,
     model: string | undefined,
     signal?: AbortSignal,
+    effort?: string | null,
   ): Promise<ThreadsIndex> {
     return await this.#withThreadIndex(
       name,
       async () =>
         this.#remember(
           name,
-          await setThreadModel(this.#dataDir, name, id, model, new Date().toISOString()),
+          await setThreadModel(this.#dataDir, name, id, model, new Date().toISOString(), effort),
         ),
       signal,
     );

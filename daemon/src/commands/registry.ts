@@ -23,7 +23,7 @@ import { characterInfo, characterPrompt, createCharacter, listCharacters, switch
 import { discoverCharacters } from "../config/dirs.ts";
 import { required } from "../util/required.ts";
 import { allThreads, archiveThread, forkThread, listThreads, markLater, markRead, newThread, switchThread, unarchiveThread, threadLabel, threadModel, threadEffort, threadHide, threadPin, threadProject } from "./threads.ts";
-import { threadModelOf } from "../engine/threads.ts";
+import { projectModelOf, threadModelOf } from "../engine/threads.ts";
 import { findProject, readProjects, type ProjectRecord } from "../engine/projects.ts";
 import { addReminder, cancelReminder, createProject, editReminder, editProject, listReminders, listProjects, renameProjectFolder, type ProjectsContext } from "./projects.ts";
 import { archiveWithSignal, threadContext, threadListingContext } from "./thread_context.ts";
@@ -353,7 +353,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     ({ session }, args) => favoriteModel(session, args)),
   model_info: register("model_info", { ...modelPresentation, label: "Inspect model", fields: modelTargetFields },
     ({ session }, args) => modelInfo(session, args)),
-  switch_model: register("switch_model", { ...modelPresentation, label: "Select model", effects: ["model_selection", "config_write"], fields: { ...modelTargetFields, name: { ...modelTargetFields.name, hint: "Model to select. Chat selection sets the character's model, which every thread without its own model uses; roles write global configuration." }, include_hidden: modelHiddenField } },
+  switch_model: register("switch_model", { ...modelPresentation, label: "Select model", effects: ["model_selection", "config_write"], fields: { ...modelTargetFields, name: { ...modelTargetFields.name, hint: "Model to select. Chat selection sets the character's model, which every thread without its own model uses; roles write global configuration." }, include_hidden: modelHiddenField, effort: { label: "Reasoning effort", hint: "Saved with the model as the character's setting for it; null clears the saved one, and omitting it leaves that as it is" } } },
     ({ session }, args) => switchModel(session, args)),
   reset_model: register("reset_model", { ...modelPresentation, label: "Reset model selection", effects: ["model_selection", "config_write"], fields: {} },
     ({ session }, args) => resetModel(session, args)),
@@ -653,10 +653,15 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   }, async (context, args) => await renameProjectFolder(projectsContext(context), args)),
   thread_model: register("thread_model", {
     ...threadPresentation, label: "Set thread model", effects: ["model_selection"],
-    fields: { name: threadName, model: { label: "Chat model", choices: "models", hint: "Leave empty to inherit the character default" } },
+    fields: { name: threadName, model: { label: "Chat model", choices: "models", hint: "Leave empty to inherit the character default" }, effort: { label: "Reasoning effort", hint: "Reasoning effort supported by the model; null inherits the project or character setting, and omitting it keeps the thread's own" } },
   }, async (context, args) => {
-    const model = typeof args.model === "string" && args.model !== "" ? qualifiedModelName(context.session, args.model) : args.model;
-    return threadModel(await threadListingContext(context.deps, engineOf(context), context.session), { ...args, model });
+    const model = typeof args.model === "string" && args.model !== "" ? qualifiedModelName(context.session, args.model) : undefined;
+    const listing = await threadListingContext(context.deps, engineOf(context), context.session);
+    const asked = args.effort?.trim() ?? "";
+    if (asked === "") return threadModel(listing, { ...args, model, ...(args.effort === undefined ? {} : { effort: null }) });
+    const record = listing.registry.listThreads(listing.character).find((each) => each.id === args.name);
+    const runs = model ?? projectModelOf(record, readProjects(context.session.dataDir, listing.character).projects)?.model;
+    return threadModel(listing, { ...args, model, effort: effortValue(context.session, runs, asked, "thread") });
   }),
   thread_effort: register("thread_effort", {
     ...threadPresentation, label: "Set thread reasoning effort", effects: ["model_selection"],

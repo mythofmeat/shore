@@ -422,6 +422,7 @@ test("a full thread says so, doesn't send the next message and leaves it in the 
   await page.getByRole("button", { name: "New thread", exact: true }).click();
   await page.locator(".model-chip").click();
   await page.getByRole("dialog", { name: "Model for new thread" }).getByRole("option", { name: /^anthropic:fast-fixture/ }).click();
+  await page.getByRole("button", { name: "Choose", exact: true }).click();
   const box = page.getByLabel("Message", { exact: true });
   await box.fill(`Fill it up\n${"the lamp ".repeat(4500)}`);
   await box.press("Enter");
@@ -638,23 +639,28 @@ test("Alt and the arrows follow the sidebar as it is shown, pinned threads first
   await finish();
 });
 
-test("effort and model sit together in the message box, a change shows at once and holds, and settings reopens on the last page", async ({ page }) => {
+test("a model and its effort are chosen together, for the thread or as the default, and hold, and settings reopens on the last page", async ({ page }) => {
   const finish = await watchPage(page);
   await signIn(page);
   await createCharacter(page, "ibis");
 
-  const effort = page.getByRole("button", { name: /^Reasoning effort:/ });
-  await effort.click();
-  const level = page.getByRole("menu", { name: "Reasoning effort" }).getByRole("menuitem").first();
-  const chosen = (await level.locator(".menu-label").textContent()) ?? "";
-  await level.click();
-  await expect(effort).toContainText(chosen);
-
-  await page.getByRole("button", { name: /^Chat model:/ }).click();
-  const picker = page.getByRole("dialog", { name: "Choose a model" });
-  await picker.getByRole("option", { name: "anthropic:fast-fixture" }).click();
-  await expect(picker).toBeHidden();
   const model = page.getByRole("button", { name: /^Chat model:/ });
+  const picker = page.getByRole("dialog", { name: "Choose a model" });
+  await model.click();
+  await picker.getByRole("radio", { name: "ibis’s default" }).click();
+  await picker.getByRole("radio", { name: "max", exact: true }).click();
+  await picker.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(picker).toBeHidden();
+  await expect(model).toHaveText("claude-opus-4-8max");
+  await expect(page.getByText("ibis’s default now uses claude-opus-4-8 · max")).toBeVisible();
+  await page.getByRole("button", { name: "New thread", exact: true }).click();
+  await expect(model, "a new thread starts with both").toHaveText("claude-opus-4-8max");
+  await page.goBack();
+
+  await model.click();
+  await picker.getByRole("option", { name: "anthropic:fast-fixture" }).click();
+  await picker.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(picker).toBeHidden();
   await expect(model).toContainText("fast-fixture");
   await expect(page.getByText("This thread now uses fast-fixture")).toBeVisible();
 
