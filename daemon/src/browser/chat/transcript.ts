@@ -1,5 +1,6 @@
 import type { CompactionReport, MessageCopy, SegmentSummary } from "../../protocol/operations.ts";
 import type { ContentBlock, Message, ToolResultContent } from "../../protocol/types.ts";
+import type { Outgoing } from "./requests.ts";
 
 export type TranscriptItem =
   | { kind: "day"; key: string; label: string }
@@ -63,6 +64,11 @@ export function messageCopyLabel(copy: MessageCopy): string {
 
 export function lastTurnIndex(messages: readonly Message[]): number {
   return messages.findLastIndex((message) => message.role !== "system");
+}
+
+export function landed(sent: Outgoing, messages: readonly Message[]): boolean {
+  const before = messages.findIndex((message) => message.msg_id === sent.after);
+  return messages.slice(before + 1).some((message) => message.role === "user" && message.content === sent.text);
 }
 
 export function transcriptItems(messages: readonly Message[], now = new Date()): TranscriptItem[] {

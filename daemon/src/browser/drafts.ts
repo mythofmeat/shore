@@ -181,10 +181,15 @@ export async function withSendingLock<T>(work: () => Promise<T>): Promise<T> {
   return navigator.locks === undefined ? await work() : await navigator.locks.request("shore.draft.sending", work);
 }
 
+interface Sending { put?: SendingMessage; take?: string }
+interface Write { content: DraftContent; latest: object; sending: Sending | undefined }
+interface Waiting { write: Write; saved: Promise<void> }
+
 export class BrowserDraft {
   #id: string = randomUUID();
   #revision = 0;
   #queue: Promise<void> = Promise.resolve();
+  #next: Waiting | undefined;
   #current: DraftContent | undefined;
   #saving = false;
   readonly #listeners = new Set<(content: DraftContent) => void>();
@@ -239,27 +244,36 @@ export class BrowserDraft {
     return { restored: true, dropped };
   }
 
-  #save(content: DraftContent, sending?: { put?: SendingMessage; take?: string }): Promise<void> {
+  #save(content: DraftContent, sending?: Sending): Promise<void> {
     this.#current = content;
     const latest = {};
     this.#latest = latest;
     this.#saving = true;
     unsavedDrafts.add(this);
+    const waiting = sending?.take === undefined ? this.#next : undefined;
+    if (waiting !== undefined) Object.assign(waiting.write, { content, latest, sending });
+    const queued = waiting ?? this.#enqueue({ content, latest, sending });
+    this.#next = sending === undefined ? queued : undefined;
+    for (const listener of this.#listeners) listener(content);
+    return queued.saved;
+  }
+
+  #enqueue(write: Write): Waiting {
     const saved = this.#queue.then(async () => {
+      if (this.#next?.write === write) this.#next = undefined;
       try {
-        await this.#write(content, sending);
-        if (latest === this.#latest && !content.images.some((image) => unstorable.has(image))) unsavedDrafts.delete(this);
+        await this.#write(write.content, write.sending);
+        if (write.latest === this.#latest && !write.content.images.some((image) => unstorable.has(image))) unsavedDrafts.delete(this);
         for (const watcher of unsentWatchers) watcher();
       } finally {
-        if (latest === this.#latest) {
+        if (write.latest === this.#latest) {
           this.#saving = false;
-          for (const listener of this.#listeners) listener(content);
+          for (const listener of this.#listeners) listener(write.content);
         }
       }
     });
     this.#queue = saved.catch(() => {});
-    for (const listener of this.#listeners) listener(content);
-    return saved;
+    return { write, saved };
   }
 
   get current(): DraftContent | undefined { return this.#current; }
@@ -272,7 +286,7 @@ export class BrowserDraft {
 
   get unsaved(): boolean { return unsavedDrafts.has(this); }
 
-  async #write(content: DraftContent, sending?: { put?: SendingMessage; take?: string }): Promise<void> {
+  async #write(content: DraftContent, sending: Sending | undefined): Promise<void> {
     const db = await open();
     const saved = await new Promise<StoredDraft | undefined>((resolve, reject) => {
       const tx = db.transaction(["drafts", "attachments", "sending"], "readwrite", { durability: "strict" });

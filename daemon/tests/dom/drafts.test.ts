@@ -496,6 +496,7 @@ describe("a draft being saved", () => {
       const heard: string[] = [];
       const leave = draft.subscribe((content) => { heard.push(content.text); });
       const first = draft.save({ text: "one", images: [] });
+      await Promise.resolve();
       const second = draft.save({ text: "two", images: [] });
       expect([draft.saving, draft.unsaved]).toEqual([true, true]);
       expect(closing()).toBe(true);
@@ -827,10 +828,34 @@ describe("what the GitHub pass found untested", () => {
         return tx;
       });
       const first = draft.save({ text: "one", images: [] });
+      await Promise.resolve();
       const second = draft.save({ text: "two", images: [] });
       await first;
       await second;
     });
     expect(await rows("drafts")).toMatchObject([{ text: "two", revision: 2 }]);
+  });
+
+  test("while one save is being stored only the newest text waits, and a message being sent takes its place, so nothing typed holds it up", async () => {
+    const { IDBDatabase } = await import("fake-indexeddb");
+    const page = await tab();
+    await page.run(async ({ browserDraft }) => {
+      const draft = browserDraft("ada/main");
+      await draft.load();
+      const original: unknown = Reflect.get(IDBDatabase.prototype, "transaction");
+      let writes = 0;
+      swap(IDBDatabase.prototype, "transaction", function (this: IDBDatabase, ...args: unknown[]) {
+        if (args[1] === "readwrite") writes += 1;
+        return Reflect.apply(original as (...rest: unknown[]) => IDBTransaction, this, args);
+      });
+      const typed = [draft.save({ text: "h", images: [] })];
+      await Promise.resolve();
+      for (const text of ["he", "hel", "hell", "hello"]) typed.push(draft.save({ text, images: [] }));
+      const sent = draft.send("s_1", { text: "hello", images: [] });
+      const next = draft.save({ text: "and", images: [] });
+      await Promise.all([...typed, sent, next]);
+      expect(writes, "the first, the message, and what was typed after it").toBe(3);
+    });
+    expect([(await rows("drafts")).map((kept) => (kept as { text: string }).text), (await rows("sending")).map((kept) => (kept as { text: string }).text)]).toEqual([["and"], ["hello"]]);
   });
 });

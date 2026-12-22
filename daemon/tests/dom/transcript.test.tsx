@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 
 import type { SegmentSummary } from "../../src/protocol/operations.ts";
 import type { Message } from "../../src/protocol/types.ts";
+import type { Attachment } from "../../src/browser/request_forms.ts";
 import { HOLD, useApp } from "./app.ts";
 import { daemonRequests, FakeSocket, FakeUpload, HELLO, replace } from "./daemon.ts";
 import { acting, button, click, mount } from "./dom.ts";
@@ -95,6 +96,30 @@ test("an empty thread says so, and anything in it, a reply on its way included, 
   expect([present(empty.host.querySelector(".empty")), empty.host.querySelectorAll(".typing").length], "the reply being waited for").toEqual([false, 1]);
 });
 
+function sending(rid: string, text: string, files: Attachment[] = []): void {
+  const { conversation, workspace } = app.state();
+  conversation.show(rid, text, files, workspace.getSnapshot().messages.at(-1)?.msg_id);
+  void conversation.submit("message", { text, stream: true }, { rid, files }).catch(() => undefined);
+}
+
+test("a message stands in the thread from the moment it is sent, under the day it was sent, until the saved one takes its place", async () => {
+  const view = await transcript();
+  const { conversation } = app.state();
+  const texts = () => [...view.host.querySelectorAll("article.message.user")].map((row) => [row.querySelector(".prose")?.textContent, row.getAttribute("aria-busy")]);
+  await history([message("m_1", "user", { content: "Again", content_blocks: [{ type: "text", text: "Again" }] }), message("m_2")]);
+  await acting(() => { conversation.show("s_1", "Again", [], "m_2"); });
+  expect(texts(), "the same words said before are not it").toEqual([["Again", null], ["Again", "true"]]);
+  const row = view.host.querySelector("article.message.user[aria-busy]");
+  expect([row?.querySelector(".responding") === null, present(row?.querySelector("time")), [...view.host.querySelectorAll(".divider")].at(-1)?.textContent, view.host.querySelectorAll(".typing").length]).toEqual([true, true, "Today", 0]);
+  await acting(() => { sending("s_1", "Again"); });
+  expect([texts().length, view.host.querySelectorAll(".typing").length], "and once it has gone, the reply is waited for under it").toEqual([2, 1]);
+  const saved = message("m_3", "user", { content: "Again", content_blocks: [{ type: "text", text: "Again" }], timestamp: new Date().toISOString() });
+  await history([message("m_1", "user", { content: "Again", content_blocks: [{ type: "text", text: "Again" }] }), message("m_2"), saved]);
+  expect(texts(), "never both").toEqual([["Again", null], ["Again", null]]);
+  await frame({ type: "request_accepted", rid: "s_1" });
+  expect([texts().length, conversation.outgoing({ character: "ada", thread: "story" })]).toEqual([2, undefined]);
+});
+
 test("a message with files stands in the thread while they upload, as it will look once sent, saying how much has gone", async () => {
   FakeUpload.held = true;
   const shownFiles = new Map<string, Blob>();
@@ -102,10 +127,10 @@ test("a message with files stands in the thread while they upload, as it will lo
   replace(app.restores, URL, "revokeObjectURL", (url: string) => { shownFiles.delete(url); });
   const view = await transcript();
   const files = ["a.png", "notes\\2.txt", "b.webp"].map((filename) => ({ filename, mime_type: filename === "notes\\2.txt" ? "text/plain" : `image/${filename.slice(2)}`, file: new Blob(["x".repeat(20)]) }));
-  const { conversation, workspace } = app.state();
+  const { workspace } = app.state();
   const row = () => view.host.querySelector<HTMLElement>("article.message.user[aria-busy]");
   const looks = () => [row()?.querySelector(".responding")?.textContent, [...row()?.querySelectorAll(".images .image-thumb img") ?? []].map((image) => [image.getAttribute("alt"), shownFiles.get(image.getAttribute("src") ?? "") === files.find(({ filename }) => filename === image.getAttribute("alt"))?.file]), [...row()?.querySelectorAll(".attached-files .attached-file") ?? []].map((file) => file.textContent)];
-  await acting(() => { void conversation.submit("message", { text: "Look at **this**", stream: true }, { files }).catch(() => undefined); });
+  await acting(() => { sending("s_1", "Look at **this**", files); });
   await settle();
   const rid = app.socket().sent.at(-1)?.["rid"];
   expect([present(view.host.querySelector(".empty")), present(view.host.querySelector(".typing"))], "neither an empty thread nor waiting for a reply").toEqual([false, false]);
@@ -133,8 +158,8 @@ test("a message with only words or only a file shows no empty row for the rest, 
   FakeUpload.held = true;
   pages({ first: { messages: [message("old_1", "user")], segment: segment(1, "Spring") } });
   const view = await transcript();
-  const { conversation, workspace } = app.state();
-  await acting(() => { void conversation.submit("message", { text: "", stream: true }, { files: [{ filename: "a.txt", mime_type: "", file: new Blob(["a"]) }] }).catch(() => undefined); });
+  const { workspace } = app.state();
+  await acting(() => { sending("s_1", "", [{ filename: "a.txt", mime_type: "", file: new Blob(["a"]) }]); });
   await settle();
   const row = () => view.host.querySelector("article.message.user[aria-busy]");
   expect([row()?.querySelectorAll(".images").length, row()?.querySelectorAll(".attached-files").length]).toEqual([0, 1]);
@@ -146,7 +171,7 @@ test("a message with only words or only a file shows no empty row for the rest, 
   await frame({ type: "request_finished", rid: app.sent(0).findLast((request) => request["type"] === "message")?.["rid"], outcome: "failed", error: { code: "internal_error", message: "no" } });
   await settle();
   expect(present(row()), "gone with the message").toBe(false);
-  await acting(() => { void conversation.submit("message", { text: "", stream: true }, { files: [{ filename: "a.png", mime_type: "image/png", file: new Blob(["a"]) }] }).catch(() => undefined); });
+  await acting(() => { sending("s_2", "", [{ filename: "a.png", mime_type: "image/png", file: new Blob(["a"]) }]); });
   await settle();
   expect([row()?.querySelectorAll(".images").length, row()?.querySelectorAll(".attached-files").length]).toEqual([1, 0]);
 });
@@ -158,7 +183,7 @@ test("the end stays in view when a message with files joins the thread and as it
   const box = measure(view.log(), { height: 1000, client: 400, top: 600 });
   await box.scroll(600);
   box.size.height = 1200;
-  await acting(() => { void app.state().conversation.submit("message", { text: "Look", stream: true }, { files: [{ filename: "a.png", mime_type: "image/png", file: new Blob(["a"]) }] }).catch(() => undefined); });
+  await acting(() => { sending("s_1", "Look", [{ filename: "a.png", mime_type: "image/png", file: new Blob(["a"]) }]); });
   await settle();
   expect(box.size.top).toBe(1200);
   const loaded = async (height: number) => { box.size.height = height; await acting(() => { view.host.querySelector(".image-thumb img")?.dispatchEvent(new Event("load")); }); };

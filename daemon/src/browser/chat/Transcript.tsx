@@ -15,12 +15,13 @@ import type { Outgoing } from "./requests.ts";
 import { navigate } from "../app/route.ts";
 import { MessageRow, type OpenImage } from "./Message.tsx";
 import { EndFollower } from "./end_follower.ts";
-import { regenReplaces, replyBlocks, replyKeys, savedPart, segmentDetail, segmentName, transcriptItems, visibleStreams } from "./transcript.ts";
+import { landed, regenReplaces, replyBlocks, replyKeys, savedPart, segmentDetail, segmentName, timeLabel, transcriptItems, visibleStreams } from "./transcript.ts";
 import { AddHandover, HandoverCard } from "./handover.tsx";
 import { NoReply } from "./no_reply.tsx";
 import { runningIn } from "../sidebar/order.ts";
 import { focusDone, focusedId, lookFurther, looks, pendingFocus, subscribeLooks } from "./focus.ts";
 
+const OUTGOING = "outgoing";
 const FIRST_ROWS = 24;
 const FOCUS_MS = 2400;
 const MORE_ROWS = 32;
@@ -48,10 +49,12 @@ function OutgoingMessage({ message, mobile }: { message: Outgoing; mobile: boole
   const display = useDisplay();
   const pictures = display.images === "off" ? [] : message.files.filter(isPicture);
   const files = message.files.filter((file) => !isPicture(file));
-  return <article className="message user" aria-label="You, uploading" aria-busy="true" data-role="user">
+  const time = timeLabel(message.at);
+  const uploading = message.files.length > 0;
+  return <article className="message user" aria-label={`You, ${uploading ? "uploading" : time}`} aria-busy="true" data-role="user">
     <UserAvatar size={mobile ? 32 : 36} />
     <div className="message-main">
-      <div className="message-meta"><span className="message-name">You</span><span className="responding">{`uploading… ${String(percent)}%`}</span></div>
+      <div className="message-meta"><span className="message-name">You</span>{uploading ? <span className="responding">{`uploading… ${String(percent)}%`}</span> : display.timestamps === "off" ? null : <time dateTime={message.at}>{time}</time>}</div>
       <div className="message-body">
         <Markdown text={message.text} className="prose" />
         {pictures.length === 0 ? null : <div className="images">{pictures.map((picture, index) => <span key={index} className="image-thumb"><LocalPicture picture={picture} /></span>)}</div>}
@@ -131,10 +134,13 @@ export function Transcript({ character, mobile, readOnly }: { character: string;
   }, [replaced, visibleMessages]);
   const savedParts = streams.map((stream) => savedPart(shown, stream));
   const streaming = savedParts.flatMap((message) => message === undefined ? [] : [message.msg_id]).join("\n");
+  const sent = live ? conversation.outgoing(scope) : undefined;
+  const outgoing = sent === undefined || landed(sent, state.messages) ? undefined : sent;
   const items = useMemo(() => {
     const merged = new Set(streaming.split("\n"));
-    return transcriptItems(shown.filter((message) => !merged.has(message.msg_id)), new Date());
-  }, [shown, streaming]);
+    const saved = shown.filter((message) => !merged.has(message.msg_id));
+    return transcriptItems(outgoing === undefined ? saved : [...saved, { msg_id: OUTGOING, role: "user", content: outgoing.text, images: [], content_blocks: [], timestamp: outgoing.at }], new Date());
+  }, [shown, streaming, outgoing]);
   const [rowLimit, setRowLimit] = useState(FIRST_ROWS);
   useEffect(() => {
     if (items.length <= rowLimit) { setRowLimit(Infinity); return; }
@@ -152,8 +158,7 @@ export function Transcript({ character, mobile, readOnly }: { character: string;
   useEffect(() => { if (state.opening === null) replyMarks.want(markScope(state.character, state.thread), markable); });
   const lastUser = live ? state.messages.findLast((message) => message.role === "user")?.msg_id : undefined;
   const waiting = live && streams.length === 0 ? conversation.awaitingStream(scope) : undefined;
-  const outgoing = live ? conversation.outgoing(scope) : undefined;
-  const asking = live && conversation.activeIn(scope);
+  const asking = live && (sent !== undefined || conversation.activeIn(scope));
   const kept = useRef<ReadonlyMap<string, string>>(new Map());
   const watched = useRef<readonly LiveTurn[]>([]);
   if (live) {
@@ -249,11 +254,10 @@ export function Transcript({ character, mobile, readOnly }: { character: string;
           ...rows.map((item) => {
             switch (item.kind) {
               case "day": return <div key={item.key} className="divider" role="separator">{item.label}</div>;
-              case "message": return <MessageRow key={kept.current.get(item.key) ?? item.key} message={item.message} character={character} avatar={info?.avatar} last={live && item.last && replies.length === 0 && outgoing === undefined} lastUser={item.message.msg_id === lastUser}
+              case "message": return outgoing !== undefined && item.key === OUTGOING ? <OutgoingMessage key={item.key} message={outgoing} mobile={mobile} /> : <MessageRow key={kept.current.get(item.key) ?? item.key} message={item.message} character={character} avatar={info?.avatar} last={live && item.last && replies.length === 0} lastUser={item.message.msg_id === lastUser}
                 metadata={state.metadata[item.message.msg_id]} display={display} busy={busy} mobile={mobile} openImage={openImage} readOnly={!live || readOnly} />;
             }
           }),
-          ...(outgoing === undefined ? [] : [<OutgoingMessage key="outgoing" message={outgoing} mobile={mobile} />]),
           ...replies.map(({ stream, saved }) => <MessageRow key={stream.key} message={streamedMessage(stream, saved)} character={character} avatar={info?.avatar} last={false} metadata={undefined} display={display} busy={busy} mobile={mobile} openImage={openImage} readOnly={readOnly}
             live={{ finishing: stream.final, partial: stream.previewLimited === true, images: streamedImages(stream, state) }} />),
         ]}

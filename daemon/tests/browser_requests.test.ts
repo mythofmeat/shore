@@ -137,14 +137,15 @@ describe("a conversation's requests in flight", () => {
     const link = connection();
     const { requests, uploads } = link;
     const files = [image("a.png", 30), image("b.png", 70)];
-    void requests.submit("message", { text: "Look", stream: true, images: [] }, { files });
+    requests.show("r_1", "Look", files, "m_9");
+    void requests.submit("message", { text: "Look", stream: true, images: [] }, { rid: "r_1", files });
     const named = (link.submitted[0]?.request as { image_data?: { upload: string }[] } | undefined)?.image_data ?? [];
     expect(link.submitted[0]?.request).toEqual({ type: "message", text: "Look", stream: true, images: [], image_data: named.map(({ upload }, index) => ({ filename: files[index]?.filename ?? "", mime_type: "image/png", upload })) });
     const ids = named.map(({ upload }) => upload);
     expect([ids.length, new Set(ids).size, ids.every((id) => /^[a-f0-9-]{36}$/.test(id))]).toEqual([2, 2, true]);
     const here = { character: "ada", thread: "main" };
     const shown = requests.outgoing(here);
-    expect([shown?.text, shown?.files === files, shown?.percent]).toEqual(["Look", true, 0]);
+    expect([shown?.text, shown?.files === files, shown?.after, shown?.percent]).toEqual(["Look", true, "m_9", 0]);
     expect([requests.outgoing({ character: "ada", thread: "story" }), requests.awaitingStream(here), requests.activeIn(here)], "shown only where it was sent, in place of the reply to come").toEqual([undefined, undefined, true]);
 
     let heard = 0;
@@ -174,14 +175,34 @@ describe("a conversation's requests in flight", () => {
 
   test("with no files name none, upload nothing, and wait for their reply at once", () => {
     const link = connection();
-    void link.requests.submit("message", { text: "hi", stream: true, images: [] }, { files: [] });
-    expect([link.submitted[0]?.request, link.uploads.length, link.requests.outgoing({ character: "ada", thread: "main" }), link.requests.awaitingStream()]).toEqual([{ type: "message", text: "hi", stream: true, images: [] }, 0, undefined, "r_1"]);
+    link.requests.show("r_1", "hi", [], undefined);
+    void link.requests.submit("message", { text: "hi", stream: true, images: [] }, { rid: "r_1", files: [] });
+    expect([link.submitted[0]?.request, link.uploads.length, link.requests.outgoing({ character: "ada", thread: "main" })?.text, link.requests.awaitingStream()]).toEqual([{ type: "message", text: "hi", stream: true, images: [] }, 0, "hi", "r_1"]);
+  });
+
+  test("are shown where they were written before they are sent, until they are hidden or end without being taken", async () => {
+    const link = connection();
+    const { requests } = link;
+    const here = { character: "ada", thread: "main" };
+    let heard = 0;
+    requests.subscribe(() => { heard += 1; });
+    requests.show("r_1", "hi", [], undefined);
+    expect([requests.outgoing(here)?.text, requests.outgoing({ character: "ada", thread: "story" }), requests.activeIn(here), heard]).toEqual(["hi", undefined, false, 1]);
+    requests.hide("r_1");
+    requests.hide("r_1");
+    expect([requests.outgoing(here), heard]).toEqual([undefined, 2]);
+    requests.show("r_2", "again", [], undefined);
+    const refused = requests.submit("message", { text: "again", stream: true, images: [] }, { rid: "r_2" });
+    await link.finish("r_2", "failed", "this thread is full");
+    expect([(await refused).outcome, requests.outgoing(here)]).toEqual(["failed", undefined]);
   });
 
   test("count an empty file as nothing gone yet, and the last byte as everything", () => {
     for (const [size, sent, percent] of [[0, 0, 0], [1, 1, 100]] as const) {
       const link = connection();
-      void link.requests.submit("message", { text: "", stream: true }, { files: [image("a.txt", size)] });
+      const files = [image("a.txt", size)];
+      link.requests.show("r_1", "", files, undefined);
+      void link.requests.submit("message", { text: "", stream: true }, { rid: "r_1", files });
       link.uploads[0]?.progress(sent);
       expect(link.requests.outgoing({ character: "ada", thread: "main" })?.percent).toBe(percent);
     }

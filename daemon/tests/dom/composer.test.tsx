@@ -728,6 +728,7 @@ test("once the daemon took a message, a failed reply is kept for its thread and 
     await view.type("Taken");
     const since = app.socket().sent.length;
     await view.press("Enter");
+    expect([conversation.outgoing(here)?.text, view.box()?.value], "it is in the thread and not in the box at once").toEqual(["Taken", ""]);
     const rid = (await outgoing(since))[0]?.["rid"];
     expect(conversation.failure(here), "sending again lets go of the last failure").toBeUndefined();
     await frame({ type: "request_accepted", rid });

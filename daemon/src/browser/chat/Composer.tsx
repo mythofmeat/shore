@@ -156,6 +156,7 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
     let kept = true;
     let accepted = false;
     const restore = async (notice?: string) => {
+      conversation.hide(rid);
       let dropped = 0;
       try { ({ dropped } = await store.restore(rid, submitted, kept)); } catch (error) { workspace.report(error); }
       if (notice !== undefined) toasts.show(`${notice}${droppedNotice(dropped)}`, "error");
@@ -163,6 +164,7 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
     let finished: Promise<RequestFinished>;
     submitting.current = true;
     setSending(true);
+    conversation.show(rid, submitted.text, submitted.images, workspace.getSnapshot().messages.at(-1)?.msg_id);
     try {
       await store.send(rid, submitted).catch((error: unknown) => { kept = false; setUnsaved(true); workspace.report(error); });
       if (!unchanged()) { await restore("Thread changed before sending. Your draft was preserved."); return; }
