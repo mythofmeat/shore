@@ -333,6 +333,7 @@ export function withoutReminder(index: RemindersIndex, id: number): { index: Rem
 export interface ReminderEdit {
   at?: number | undefined;
   every?: Every | null | undefined;
+  project?: string | null | undefined;
   note?: string | undefined;
   check?: string | null | undefined;
   cwd?: string | null | undefined;
@@ -367,15 +368,16 @@ export function withReminderEdit(index: RemindersIndex, id: number, edit: Remind
   if (reminder === undefined) throw refusal("not_found", "reminders_not_found", { id: String(id) });
   const at = edit.at === undefined ? reminder.at : new Date(edit.at).toISOString();
   const every = edit.every === undefined ? reminder.every : edit.every === null ? undefined : everyKey(edit.every);
+  const project = edit.project === undefined ? reminder.project : edit.project ?? undefined;
   const note = edit.note === undefined ? reminder.note : cleanNote(edit.note);
   const check = blankAsNone(edit.check, reminder.check);
   const cwd = check === undefined ? undefined : blankAsNone(edit.cwd, reminder.cwd);
-  if (at === reminder.at && every === reminder.every && note === reminder.note && check === reminder.check && cwd === reminder.cwd) return { index, reminder, changed: false };
+  if (at === reminder.at && every === reminder.every && project === reminder.project && note === reminder.note && check === reminder.check && cwd === reminder.cwd) return { index, reminder, changed: false };
   const next: ReminderRecord = {
     id: reminder.id,
     at,
     ...(every === undefined ? {} : { every }),
-    ...(reminder.project === undefined ? {} : { project: reminder.project }),
+    ...(project === undefined ? {} : { project }),
     note,
     ...(check === undefined ? {} : { check }),
     ...(cwd === undefined ? {} : { cwd }),

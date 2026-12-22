@@ -120,6 +120,7 @@ export const EditReminderArgs = Type.Object({
   when: Type.Optional(Type.String()),
   note: Type.Optional(Type.String()),
   every: Type.Optional(Nullable(Type.String())),
+  project: Type.Optional(Nullable(Type.String())),
   check: Type.Optional(Nullable(Type.String())),
   cwd: Type.Optional(Nullable(Type.String())),
 }, { additionalProperties: false });

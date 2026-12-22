@@ -17,7 +17,7 @@ export const SURFACES: Readonly<Record<string, Tier>> = {
     "edit", "edit.ref", "edit.content", "get", "get.ref", "@editor",
     "delete", "delete.refs",
     "list_reminders", "add_reminder", "add_reminder.when", "add_reminder.note", "add_reminder.every", "add_reminder.project", "add_reminder.check", "add_reminder.cwd", "cancel_reminder", "cancel_reminder.id",
-    "edit_reminder", "edit_reminder.id", "edit_reminder.when", "edit_reminder.note", "edit_reminder.every", "edit_reminder.check", "edit_reminder.cwd",
+    "edit_reminder", "edit_reminder.id", "edit_reminder.when", "edit_reminder.note", "edit_reminder.every", "edit_reminder.project", "edit_reminder.check", "edit_reminder.cwd",
     "list_projects", "create_project", "create_project.name", "create_project.folder", "create_project.instructions", "create_project.files", "create_project.model", "create_project.effort",
     "edit_project", "edit_project.id", "edit_project.name", "edit_project.folder", "edit_project.instructions", "edit_project.files", "edit_project.model", "edit_project.effort", "edit_project.archived",
     "rename_project_folder", "rename_project_folder.from", "rename_project_folder.to",

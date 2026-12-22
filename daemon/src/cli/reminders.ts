@@ -124,6 +124,7 @@ function addedReminder(invocation: Invocation): OperationInput<"add_reminder"> {
 
 function changedReminder(invocation: Invocation): OperationInput<"edit_reminder"> {
   const every = cleared(invocation, "every");
+  const project = cleared(invocation, "project");
   const check = cleared(invocation, "check");
   const cwd = cleared(invocation, "in");
   return {
@@ -131,6 +132,7 @@ function changedReminder(invocation: Invocation): OperationInput<"edit_reminder"
     ...(text(invocation, "when") === undefined ? {} : { when: text(invocation, "when") ?? "" }),
     ...(text(invocation, "note") === undefined ? {} : { note: text(invocation, "note") ?? "" }),
     ...(every === undefined ? {} : { every }),
+    ...(project === undefined ? {} : { project }),
     ...(check === undefined ? {} : { check }),
     ...(cwd === undefined ? {} : { cwd }),
   };
@@ -161,7 +163,7 @@ export const REMINDER: CommandSpec = {
     },
     {
       name: "set",
-      about: "Change a reminder's time, note, repeat interval, or check",
+      about: "Change a reminder's time, note, repeat interval, project, or check",
       more: "Only the options given change. --when accepts local times ('18:00', 'tomorrow 9:00', 'fri 18:00', '2026-12-24 08:00') or delays ('in 2h'). The character is told the reminder was changed, and by you, when it comes due.",
       examples: ["shore reminder set 4 --when 'fri 18:00'", "shore reminder set 11 --every 2d --note 'Look at the notebook again.'", "shore reminder set 16 --no-check"],
       args: [REMINDER_ID],
@@ -169,6 +171,7 @@ export const REMINDER: CommandSpec = {
         { long: "when", value: "WHEN", help: "Next time it is due" },
         { long: "note", value: "NOTE", help: "What the character is told when it comes due" },
         ...clearable({ long: "every", value: "EVERY", help: "Recurrence interval, e.g. 30m, 2h, 1d, 1w" }, "Make the reminder one-shot"),
+        ...clearable({ long: "project", value: "PROJECT", help: "Project name or ID the wake thread belongs to", completes: "projects" }, "Take the reminder out of its project"),
         ...clearable({ long: "check", value: "COMMAND", help: "Shell command run first; wakes only on output" }, "Remove the check"),
         ...clearable({ long: "in", value: "FOLDER", help: "Workspace folder the check runs in" }, "Run the check in the workspace root"),
       ],

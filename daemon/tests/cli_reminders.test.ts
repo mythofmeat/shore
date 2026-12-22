@@ -41,6 +41,8 @@ describe("each reminder and project command line sends the daemon exactly this c
     [["reminder", "set", "3"], "edit_reminder", { id: 3 }],
     [["reminder", "set", "3", "--when", "fri 18:00", "--note", "Water the roses.", "--every", "2d", "--check", "./dry", "--in", "beds"], "edit_reminder", { id: 3, when: "fri 18:00", note: "Water the roses.", every: "2d", check: "./dry", cwd: "beds" }],
     [["reminder", "set", "3", "--no-every", "--no-check", "--no-in"], "edit_reminder", { id: 3, every: null, check: null, cwd: null }],
+    [["reminder", "set", "3", "--project", "club"], "edit_reminder", { id: 3, project: "club" }],
+    [["reminder", "set", "3", "--no-project"], "edit_reminder", { id: 3, project: null }],
     [["project"], "list_projects", {}],
     [["project", "new", "Album club"], "create_project", { name: "Album club" }],
     [["project", "new", "Album club", "--instructions", "One a week.", "--file", "club/so-far.md", "--file", "!date"], "create_project", { name: "Album club", instructions: "One a week.", files: ["club/so-far.md", "!date"] }],

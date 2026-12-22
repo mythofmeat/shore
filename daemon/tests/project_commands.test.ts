@@ -145,6 +145,16 @@ test("the user changes a reminder by its number, read on the clock of the zone g
   expect(await editReminder(ctx, { id: 1, note: "Water the roses" })).toEqual(listing);
   expect(told, "a change to what it already is says nothing changed").toEqual(["reminders"]);
   expect(await refusal(() => editReminder(ctx, { id: 9, note: "x" }))).toEqual(["not_found", expect.stringContaining("9")]);
+  const { projects: [garden] } = await createProject(ctx, { name: "Garden" });
+  await createProject(ctx, { name: "Shed" });
+  await editProject(ctx, { id: "Shed", archived: true });
+  told.length = 0;
+  expect((await editReminder(ctx, { id: 1, project: " garden " })).reminders[0]).toMatchObject({ note: "Water the roses", project: garden?.id });
+  expect((await editReminder(ctx, { id: 1, note: "Water the roses" })).reminders[0], "a project left out is kept").toHaveProperty("project", garden?.id);
+  for (const project of ["Shed", "Nowhere"]) expect(await refusal(() => editReminder(ctx, { id: 1, project }))).toEqual([expect.any(String), expect.any(String)]);
+  expect((await editReminder(ctx, { id: 1, project: null })).reminders[0]).not.toHaveProperty("project");
+  expect(told).toEqual(["reminders", "reminders"]);
+  told.splice(0, 2, "reminders");
   for (const bad of [{ when: "whenever" }, { when: "2026-11-18 09:00" }, { every: "monthly" }, { note: " " }]) {
     expect(await refusal(() => editReminder(ctx, { id: 1, ...bad }))).toEqual(["invalid_request", expect.any(String)]);
   }

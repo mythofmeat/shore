@@ -332,6 +332,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     when: { label: "When", hint: "Next time it is due: a local time ('18:00', 'tomorrow 9:00', '2026-12-24 08:00'), 'in 2h', or an ISO instant; omit to keep" },
     note: { label: "Note", multiline: true, hint: "What the character is told when it comes due; omit to keep" },
     every: { label: "Repeats every", hint: "Interval such as 30m, 2h, 1d or 1w; empty makes it one-shot; omit to keep" },
+    project: { label: "Project", hint: "Project name or ID the wake thread belongs to; empty for no project; omit to keep" },
     check: { label: "Check", hint: "Command run first; wakes only on output; empty removes it; omit to keep" },
     cwd: { label: "Check folder", hint: "Workspace folder the check runs in; empty for the workspace root; omit to keep" },
   } }, async (context, args) => await editReminder(projectsContext(context), args)),

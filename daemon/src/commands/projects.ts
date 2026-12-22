@@ -127,13 +127,17 @@ export function listReminders(ctx: ProjectsContext): OperationResult<"list_remin
   return { character: ctx.character, reminders: reminderViews(readReminders(ctx.data, ctx.character)) };
 }
 
+function projectOf(ctx: ProjectsContext, named: string | null | undefined): string | undefined {
+  const ref = named?.trim() ?? "";
+  return ref === "" ? undefined : requireLiveProject(readProjects(ctx.data, ctx.character), ref).id;
+}
+
 export async function addReminder(ctx: ProjectsContext, args: OperationInput<"add_reminder">): Promise<OperationResult<"add_reminder">> {
   const now = (ctx.now ?? Date.now)();
   try {
     const at = requireWhen(args.when, now, (ctx.zone ?? hostZone)());
     const every = args.every === undefined || args.every === null || args.every.trim() === "" ? undefined : requireEvery(args.every);
-    const projectRef = args.project?.trim() ?? "";
-    const project = projectRef === "" ? undefined : requireLiveProject(readProjects(ctx.data, ctx.character), projectRef).id;
+    const project = projectOf(ctx, args.project);
     const check = args.check?.trim() || undefined;
     const cwd = check === undefined ? undefined : args.cwd?.trim() || undefined;
     await changeReminders(ctx.data, ctx.character, (index) => {
@@ -161,7 +165,7 @@ export async function editReminder(ctx: ProjectsContext, args: OperationInput<"e
   const now = (ctx.now ?? Date.now)();
   let changed: boolean;
   try {
-    const edit = requireEdit(args, now, (ctx.zone ?? hostZone)());
+    const edit = { ...requireEdit(args, now, (ctx.zone ?? hostZone)()), ...(args.project === undefined ? {} : { project: projectOf(ctx, args.project) ?? null }) };
     changed = await changeReminders(ctx.data, ctx.character, (index) => {
       const made = withReminderEdit(index, args.id, edit, "user", now);
       return { index: made.index, value: made.changed };
