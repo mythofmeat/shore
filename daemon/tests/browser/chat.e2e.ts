@@ -945,3 +945,44 @@ test("a long line in a code block wraps beside its number, and selecting the cod
   expect(await page.evaluate("getSelection().selectAllChildren(document.querySelector('.assistant .code-block pre')); getSelection().toString()")).toBe(code);
   await check();
 });
+
+test("the end of a thread stays in view as the message box grows and the window shrinks, and a click outside keeps what was typed in a dialog", async ({ page }) => {
+  const finish = await watchPage(page);
+  await signIn(page);
+  await createCharacter(page, "heron");
+  for (let count = 1; count <= 5; count += 1) await send(page, `Line ${String(count)}\n\nof a talk\n\nlong enough\n\nto scroll`);
+  const log = page.getByRole("log");
+  const below = () => log.evaluate((node: { scrollHeight: number; scrollTop: number; clientHeight: number }) => Math.round(node.scrollHeight - node.scrollTop - node.clientHeight));
+  await expect.poll(below).toBe(0);
+  await page.getByLabel("Message", { exact: true }).fill("one\ntwo\nthree\nfour\nfive\nsix");
+  await expect.poll(below).toBe(0);
+  await page.setViewportSize({ width: 390, height: 460 });
+  await expect.poll(below).toBe(0);
+  await page.setViewportSize({ width: 1280, height: 700 });
+  await page.getByRole("button", { name: "Thread options" }).click();
+  await page.getByRole("menuitem", { name: /^Edit thread/ }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("textbox").first().fill("A talk half named");
+  await page.mouse.click(20, 680);
+  await expect(dialog.getByRole("textbox").first()).toHaveValue("A talk half named");
+  await finish();
+});
+
+test("going quickly through the threads by keyboard keeps the connection, and Shore opens again on the last one", async ({ page }) => {
+  await signIn(page);
+  await createCharacter(page, "plover");
+  for (const name of ["Reeds", "Shingle", "Marram"]) await createThread(page, "plover", name);
+  let closed = 0;
+  page.on("websocket", () => { closed += 1; });
+  await page.keyboard.down("Alt");
+  for (let step = 0; step < 90; step += 1) {
+    await page.keyboard.press(step % 6 < 3 ? "ArrowDown" : "ArrowUp");
+    await page.waitForTimeout(15);
+  }
+  await page.keyboard.up("Alt");
+  await page.locator(".sidebar-list .sidebar-item", { hasText: "Shingle" }).click();
+  await expect(page.locator("article.message.user")).toContainText("Shingle");
+  expect(closed, "no new connection was needed").toBe(0);
+  await page.goto("/");
+  await expect(page.locator(".topbar-thread")).toHaveText("Shingle");
+});

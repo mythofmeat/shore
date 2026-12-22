@@ -21,6 +21,7 @@
   border: 0;
   padding: 0;
   background: var(--scrim);
+  animation: fade 180ms var(--ease);
 }
 
 .sidebar {
@@ -917,8 +918,8 @@ button.topbar-thread {
 }
 
 .shell[data-layout="mobile"] button.topbar-thread {
-  margin-left: 0;
-  padding: 0;
+  margin: -14px 0 -12px;
+  padding: 14px 0 12px;
 }
 
 button.topbar-thread:hover:not(:disabled) {

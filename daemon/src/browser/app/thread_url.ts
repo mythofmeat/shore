@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { required } from "../../util/required.ts";
-import { perform, workspace } from "./state.ts";
+import { writeStored } from "../stored.ts";
+import { perform, PLACE_KEY, workspace } from "./state.ts";
 import { toasts } from "../ui/toast.tsx";
 import { noteVisit } from "./recent.ts";
 
@@ -27,6 +28,7 @@ export function useThreadUrl(character: string | null, thread: string | null, se
     if (character === null || !settled) return;
     noteVisit(character, thread ?? "main");
     const path = threadPath(character, thread);
+    writeStored(PLACE_KEY, path);
     const first = shown.current === null;
     const switched = shown.current === location.pathname;
     shown.current = path;

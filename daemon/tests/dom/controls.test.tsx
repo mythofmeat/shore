@@ -389,15 +389,35 @@ describe("a dialog", () => {
     const cancel = new Event("cancel", { cancelable: true });
     await acting(() => { dialog.dispatchEvent(cancel); });
     expect([closes, cancel.defaultPrevented]).toEqual([1, true]);
-    await acting(() => { dialog.click(); });
-    await acting(() => { dialog.querySelector("p")?.click(); });
+    const press = async (from: Element | null, to: Element | null) => { await acting(() => { from?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); to?.dispatchEvent(new MouseEvent("click", { bubbles: true })); }); };
+    const inside = dialog.querySelector("p");
+    await press(dialog, dialog);
+    await press(inside, inside);
     expect(closes).toBe(2);
+    await press(inside, dialog);
+    expect(closes, "a drag that began inside and ended outside").toBe(2);
     const [search, text] = [...dialog.querySelectorAll("input")];
     let inSearch: KeyboardEvent | undefined;
     await acting(() => { if (search !== undefined) inSearch = key(search, "Escape"); });
     expect([closes, inSearch?.defaultPrevented]).toEqual([3, true]);
     await acting(() => { if (text !== undefined) key(text, "Escape"); if (search !== undefined) key(search, "Enter"); });
     expect(closes).toBe(3);
+  });
+
+  test("stays open on a press outside once something has been typed in it, but not for a search", async () => {
+    const { Dialog } = await controls();
+    let closes = 0;
+    const view = await mount(<Dialog title="Edit" close={() => { closes += 1; }}><input type="search" /><input type="text" /></Dialog>);
+    const dialog = view.host.querySelector("dialog");
+    const [search, text] = [...dialog?.querySelectorAll("input") ?? []];
+    const typeIn = async (box: HTMLInputElement | undefined) => { await acting(() => { box?.dispatchEvent(new Event("input", { bubbles: true })); }); };
+    const pressOutside = async () => { await acting(() => { dialog?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); dialog?.click(); }); };
+    await typeIn(search);
+    await pressOutside();
+    expect(closes).toBe(1);
+    await typeIn(text);
+    await pressOutside();
+    expect(closes).toBe(1);
   });
 
   test("opens once even when React runs its effects twice", async () => {

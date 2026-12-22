@@ -32,14 +32,13 @@ export interface WebSocketState {
   drain?: () => void;
   detachAuth?: () => void;
   windowStart: number;
-  requests: number;
   bytesInWindow: number;
   pendingBytes: number;
 }
 
 export const socketState = (auth: WebSession): WebSocketState => ({
   auth, abort: new AbortController(), pending: new Map(), phase: "hello",
-  windowStart: Date.now(), requests: 0, bytesInWindow: 0, pendingBytes: 0,
+  windowStart: Date.now(), bytesInWindow: 0, pendingBytes: 0,
 });
 
 export class WebSocketPeers {
@@ -195,9 +194,7 @@ export class WebSocketPeers {
   #take(socket: ServerWebSocket<WebSocketState>, text: string | Buffer): readonly [code: number, reason: string] | undefined {
     const state = socket.data;
     const now = Date.now();
-    if (now - state.windowStart >= 1000) { state.windowStart = now; state.requests = 0; state.bytesInWindow = 0; }
-    state.requests += 1;
-    if (state.requests > WEB_LIMITS.requestsPerSecond) return [1008, "Request rate limit reached"];
+    if (now - state.windowStart >= 1000) { state.windowStart = now; state.bytesInWindow = 0; }
     const bytes = Buffer.byteLength(text);
     state.bytesInWindow += bytes;
     if (typeof text !== "string" || bytes > (state.phase === "hello" ? WEB_LIMITS.helloBytes : WEB_LIMITS.messageBytes) || state.bytesInWindow > WEB_LIMITS.messageBytes) {

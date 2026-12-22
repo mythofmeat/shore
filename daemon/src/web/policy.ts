@@ -9,7 +9,6 @@ export const WEB_LIMITS = {
   messageBytes: 32 * 1024 * 1024,
   queuedMessages: 128,
   pendingRequests: 32,
-  requestsPerSecond: 128,
   loginAttemptsPerMinute: 60,
   loginCodeMs: 5 * 60_000,
   loginCodes: 8,

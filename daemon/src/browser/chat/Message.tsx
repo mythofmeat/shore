@@ -37,11 +37,12 @@ export function openingText(content: string): string {
 export type OpenImage = (source: string, caption: string) => void;
 
 function ReasoningChip({ text, redacted, live }: { text: string; redacted: boolean; live: boolean }) {
-  const [open, setOpen] = useState(live);
+  const [chosen, setOpen] = useState<boolean>();
+  const open = chosen ?? live;
   if (redacted) return <div className="chip static"><span>Reasoning hidden by provider</span></div>;
   return <div className="reasoning">
     <button type="button" className="chip" aria-expanded={open} onClick={() => setOpen(!open)}>
-      <span>{live ? "Thinking…" : "Reasoning"}</span><Icon name={open ? "chevronUp" : "chevronRight"} size={14} />
+      <Icon name={open ? "chevronDown" : "chevronRight"} size={14} /><span>{live ? "Thinking…" : "Reasoning"}</span>
     </button>
     {open ? <div className="reasoning-text"><Markdown text={text} live={live} /></div> : null}
   </div>;
@@ -116,10 +117,11 @@ function Step({ step, live, openImage }: { step: StepView; live: boolean; openIm
 }
 
 function Activity({ steps, live, openImage, expanded }: { steps: StepView[]; live: boolean; openImage: OpenImage; expanded: boolean }) {
-  const [open, setOpen] = useState(expanded || live);
+  const [chosen, setOpen] = useState<boolean>();
+  const open = chosen ?? (expanded || live);
   const { label, detail } = activityHeadline(steps, live);
   const failed = steps.filter((step) => step.kind === "tool" && step.error).length;
-  return <div className={`activity ${open ? "open" : ""}`}>
+  return <div className={`activity${steps.length === 1 ? " single" : ""} ${open ? "open" : ""}`}>
     {steps.length > 1 ? <button type="button" className="activity-head" aria-expanded={open} onClick={() => setOpen(!open)}>
       <Icon name={open ? "chevronDown" : "chevronRight"} size={14} />
       <span className="activity-label">{label}</span>
@@ -313,16 +315,18 @@ function WakeCard({ wake, character, text }: { wake: ThreadWakeView; character: 
   </details>;
 }
 
-export const MessageRow = memo(function MessageRow({ message, character, avatar, last, lastUser = false, metadata, display, busy, mobile, openImage, readOnly = false }: {
+export interface LiveReplyView { finishing: boolean; partial: boolean; images: readonly { source: string; caption: string }[] }
+
+export const MessageRow = memo(function MessageRow({ message, character, avatar, last, lastUser = false, metadata, display, busy, mobile, openImage, readOnly = false, live }: {
   message: Message; character: string; avatar: CharacterAvatar | null | undefined; last: boolean; lastUser?: boolean; metadata: StreamMetadata | undefined;
-  display: ViewValues; busy: boolean; mobile: boolean; openImage: OpenImage; readOnly?: boolean;
+  display: ViewValues; busy: boolean; mobile: boolean; openImage: OpenImage; readOnly?: boolean; live?: LiveReplyView;
 }) {
   const [mode, setMode] = useState<"view" | "edit" | "delete">("view");
-  const scope = useWorkspaceValue((live) => markScope(live.character, live.thread));
-  const woken = useWorkspaceValue((live) => live.threads.find((thread) => thread.id === live.thread)?.wake);
+  const scope = useWorkspaceValue((state) => markScope(state.character, state.thread));
+  const woken = useWorkspaceValue((state) => state.threads.find((thread) => thread.id === state.thread)?.wake);
   useReplyMarks();
   const body = useRef<HTMLDivElement>(null);
-  const shown = message.role === "assistant" ? shownAttempt(replyMarks.attempts(message)) : undefined;
+  const shown = message.role === "assistant" && live === undefined ? shownAttempt(replyMarks.attempts(message)) : undefined;
   const position = shown?.position ?? (message.alt_index ?? 0) + 1;
   usePhraseHighlights(message.msg_id, body, shown?.marks ?? []);
   useEffect(() => {
@@ -383,9 +387,9 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
   ];
   const time = display.timestamps === "off" ? "" : timeLabel(message.timestamp);
   const meta = display.metadata === "on" ? [metadata === undefined ? message.model ?? "" : metadataLabel(metadata)].filter(Boolean).join(" · ") : "";
-  return <article className={`message ${message.role} ${mode !== "view" ? "active" : ""} ${last ? "last" : ""}`} aria-label={`${assistant ? character : "You"}, ${timeLabel(message.timestamp)}`} data-role={message.role}
-    data-msg-id={message.msg_id} data-alt-index={message.alt_index ?? 0} data-alt-count={message.alt_count ?? 1} onKeyDown={onKeyDown}>
-    {mode === "view" && !mobile ? <div className="message-actions" role="toolbar" aria-label="Message actions">
+  const saved = live === undefined ? { "data-msg-id": message.msg_id, "data-alt-index": message.alt_index ?? 0, "data-alt-count": message.alt_count ?? 1, onKeyDown } : { "aria-busy": true };
+  return <article className={`message ${message.role}${live === undefined ? "" : " streaming"} ${mode !== "view" ? "active" : ""} ${last ? "last" : ""}`} aria-label={`${assistant ? character : "You"}, ${live === undefined ? timeLabel(message.timestamp) : "responding"}`} data-role={message.role} {...saved}>
+    {mode === "view" && !mobile && live === undefined ? <div className="message-actions" role="toolbar" aria-label="Message actions">
       <IconButton icon="copy" label="Copy" onClick={copy} />
       {readOnly ? null : <>
         <IconButton icon="edit" label="Edit" onClick={() => setMode("edit")} />
@@ -401,21 +405,25 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
       <div className="message-meta">
         <span className="message-name">{assistant ? character : "You"}</span>
         {message.origin === "autonomous" ? <span className="tag" title="Generated autonomously during a wake">wake</span> : null}
-        {time === "" ? null : <time dateTime={message.timestamp}>{time}</time>}
-        {mobile && mode === "view" ? <span className="message-menu"><Menu label="Message actions" items={actions} /></span> : null}
+        {live !== undefined ? <span className="responding">{live.finishing ? "finishing…" : "responding…"}</span> : time === "" ? null : <time dateTime={message.timestamp}>{time}</time>}
+        {mobile && mode === "view" && live === undefined ? <span className="message-menu"><Menu label="Message actions" items={actions} /></span> : null}
       </div>
       <Notes notes={notes} places={["start", "instead"]} />
-      {mode === "edit" ? <EditBox message={message} done={() => setMode("view")} /> : <div className="message-body" ref={body}><MessageBody message={message} display={display} openImage={openImage} embeds={assistant} /></div>}
+      {mode === "edit" ? <EditBox message={message} done={() => setMode("view")} /> : <div className="message-body" ref={body}>
+        {live !== undefined && message.content_blocks.length === 0 ? <div className="typing" aria-label="Waiting for the response"><span /><span /><span /></div> : <MessageBody message={message} display={display} openImage={openImage} live={live?.finishing === false} embeds={assistant} />}
+        {live === undefined || live.images.length === 0 || display.images === "off" ? null : <div className="images">{live.images.map((image, index) => <ImageThumb key={index} source={image.source} caption={image.caption} open={openImage} />)}</div>}
+        {live?.partial === true ? <p className="notice-inline">Showing only the most recent portion of a long response.</p> : null}
+      </div>}
       {message.failed !== undefined ? <p className="reply-failed" role="note">Response failed partway through: {message.failed}</p> : null}
       <Notes notes={notes} places={["end", "after"]} />
       {meta === "" ? null : <div className="message-metadata">{meta}</div>}
       {assistant && mode === "view" ? <>
-        <MarkChips message={message} attempt={shown} position={position} />
+        {live === undefined ? <MarkChips message={message} attempt={shown} position={position} /> : null}
         <div className="reply-footer">
-          <MarkToggles message={message} scope={scope} attempt={shown} position={position} />
-          {readOnly ? null : <Swipe message={message} busy={busy} scope={scope} />}
+          {live === undefined ? <MarkToggles message={message} scope={scope} attempt={shown} position={position} /> : null}
+          {readOnly || live !== undefined ? null : <Swipe message={message} busy={busy} scope={scope} />}
         </div>
-        <RowMarkEditor message={message} scope={scope} attempt={shown} position={position} />
+        {live === undefined ? <RowMarkEditor message={message} scope={scope} attempt={shown} position={position} /> : null}
       </> : null}
       {mode === "delete" ? <DeleteConfirm message={message} done={() => setMode("view")} /> : null}
     </div>

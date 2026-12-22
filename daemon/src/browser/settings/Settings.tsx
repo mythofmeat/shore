@@ -71,7 +71,7 @@ export function Settings({ state, page, sidebarOpen, toggleSidebar }: { state: C
   return <div className="settings">
     {!sidebarOpen || narrow ? <header className="topbar settings-topbar">
       {!sidebarOpen ? <IconButton icon={narrow ? "menu" : "panel"} label={narrow ? "Open sidebar" : "Expand sidebar"} onClick={toggleSidebar} /> : null}
-      <div className="topbar-title"><span className="topbar-name">Settings</span>{narrow ? <><span className="topbar-separator">/</span><span className="topbar-thread">{label}</span></> : null}</div>
+      <div className="topbar-title"><span className="topbar-name">Settings</span></div>
     </header> : null}
     <ConnectionBanner state={state} />
     <HaltBanner state={state} />
@@ -79,7 +79,7 @@ export function Settings({ state, page, sidebarOpen, toggleSidebar }: { state: C
       {narrow ? <details ref={mobileNav} className="settings-nav-mobile"><summary>{label}<Icon name="chevronDown" size={14} /></summary>{nav}</details> : nav}
       <main className="settings-content" aria-label={label} tabIndex={-1}>
         <div className="settings-page">
-          <h1>{label}</h1>
+          <h1 className={narrow ? "sr-only" : undefined}>{label}</h1>
           <View state={state} />
         </div>
       </main>

@@ -129,7 +129,7 @@ describe("the diagnostics page's answers", () => {
     const view = await diagnose({ ...report });
     expect(view.titles()).toEqual(["Current status", "Recent model calls", "Tools and connections", "Recent requests", "Details"]);
     expect(view.asked).toEqual([["status", {}], ["call_log", { count: 10 }], ["error_log", { count: 5 }]]);
-    await click(view.host.querySelector(":scope > .settings-section-head button"));
+    await click(view.host.querySelector(":scope > .settings-section-head > button"));
     await settle();
     expect(view.asked.length).toBe(6);
     await view.thread("side");

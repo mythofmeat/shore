@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ButtonHTMLAttribu
 import { createPortal } from "react-dom";
 import { chordText, writesText } from "../app/shortcuts.ts";
 import { rememberFocus } from "./focus.ts";
+import { useCloseRequest } from "./hooks.ts";
 import { Icon, type IconName } from "./icons.tsx";
 import { withKeys } from "./keys.tsx";
 
@@ -69,6 +70,7 @@ export function Menu({ label, items, trigger, triggerLabel, triggerClassName = "
       back();
     };
   }, [open]);
+  useCloseRequest(open, () => setOpen(false));
   return <div className="menu" ref={root} onKeyDown={(event) => { menuKeys(event, list.current, () => setOpen(false)); }}>
     <button type="button" className={triggerClassName} aria-label={name} title={name === undefined ? undefined : withKeys(name, keys)} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>
       {trigger ?? <Icon name={icon} />}
@@ -106,6 +108,7 @@ export function PointMenu({ label, items, at, close }: { label: string; items: r
       back();
     };
   }, []);
+  useCloseRequest(true, close);
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     event.stopPropagation();
     menuKeys(event, list.current, close);
@@ -137,6 +140,8 @@ export function Dialog({ title, close, children, footer, wide = false, described
   const ref = useRef<HTMLDialogElement>(null);
   const back = useRef<() => void>(undefined);
   const titleId = useId();
+  const pressedOutside = useRef(false);
+  const typed = useRef(false);
   useEffect(() => {
     const dialog = ref.current;
     if (dialog === null || dialog.open) return;
@@ -149,7 +154,9 @@ export function Dialog({ title, close, children, footer, wide = false, described
     dispatchEvent(new Event(DIALOG_CLOSED_EVENT));
   }, []);
   return <dialog ref={ref} tabIndex={-1} className={`dialog ${wide ? "wide" : ""}`} aria-labelledby={titleId} aria-describedby={describedBy} onCancel={(event) => { event.preventDefault(); close(); }}
-    onClick={(event) => { if (event.target === event.currentTarget) close(); }}
+    onPointerDown={(event) => { pressedOutside.current = event.target === event.currentTarget; }}
+    onInput={(event) => { if (!isSearchBox(event.target)) typed.current = true; }}
+    onClick={(event) => { if (event.target === event.currentTarget && pressedOutside.current && !typed.current) close(); }}
     onKeyDown={(event) => { if (event.key === "Escape" && isSearchBox(event.target)) { event.preventDefault(); close(); } }}>
     <div className="dialog-body" tabIndex={-1}>
       <header className="dialog-header"><h2 id={titleId}>{title}</h2><IconButton icon="close" label="Close" onClick={close} /></header>

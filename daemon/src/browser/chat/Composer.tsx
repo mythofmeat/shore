@@ -19,7 +19,7 @@ import { MessageHints } from "./hints.tsx";
 import { ModelChip } from "./models.tsx";
 import { QUOTE_EVENT, QUOTE_READY_EVENT, withQuote, WRITE_EVENT } from "./quote.ts";
 import { droppedNotice } from "./sending.ts";
-import { newThreadDraft, startThread, takeFirstMessage } from "./new_thread.ts";
+import { hasFirstMessage, newThreadDraft, startThread, takeFirstMessage } from "./new_thread.ts";
 import { NewThreadChips } from "./new_thread_chips.tsx";
 import type { default as VimEditorView, VimInput } from "./VimEditor.tsx";
 
@@ -139,16 +139,16 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
     setSending(true);
     try { await startThread(character, submitted, state.threads.map((thread) => thread.id), project); } catch (error) { toasts.show(errorText(error), "error"); } finally { submitting.current = false; setSending(false); }
   };
+  const unchanged = () => {
+    const { connection } = workspace;
+    const selected = workspace.getSnapshot();
+    const synced = connection.selection;
+    return connection.status === "ready" && selected.opening === null && selected.character === state.character && selected.thread === state.thread && synced.character === state.character && synced.thread === state.thread;
+  };
   const sendHere = async () => {
     const submitted = current.current;
     if (!sendable(submitted)) return;
     if (streaming) { toasts.show("Wait for the current response to finish or stop it before sending.", "error"); return; }
-    const connection = workspace.connection;
-    const unchanged = () => {
-      const selected = workspace.getSnapshot();
-      const synced = connection.selection;
-      return connection.status === "ready" && selected.opening === null && selected.character === state.character && selected.thread === state.thread && synced.character === state.character && synced.thread === state.thread;
-    };
     if (!unchanged()) { toasts.show("Thread changed before sending. Your draft was preserved.", "error"); return; }
     if (!attachmentsFit(submitted)) return;
     workspace.closeSegment();
@@ -187,9 +187,11 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
   };
   const send = async () => { await reading.current; await (fresh ? start : sendHere)(); };
   useEffect(() => {
-    if (fresh || !loaded || !ready || state.opening !== null) return;
-    if (takeFirstMessage(key)) void send();
-  }, [loaded, ready, state.opening]);
+    if (fresh || state.opening !== null || !hasFirstMessage(key)) return;
+    const attempt = () => { if (!streaming && sendable(current.current) && unchanged() && takeFirstMessage(key)) void send(); };
+    attempt();
+    return workspace.subscribe(attempt);
+  });
   const submits = (mod: boolean, shift = false, alt = false) => mod || (!mobile && enterSends() && !shift && !alt);
   const boxKey = (event: KeyInput): boolean => {
     const action = boxAction(event, currentBindings());

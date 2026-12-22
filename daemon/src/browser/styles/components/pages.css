@@ -426,22 +426,24 @@
   margin: 0;
 }
 
-.config-group {
-  margin-bottom: 8px;
+.config-group + .config-group {
+  border-top: 1px solid var(--line);
+}
+
+.config-group > .rows {
+  border-width: 1px 0 0;
+  border-color: var(--line);
+  border-radius: 0;
 }
 
 .config-group > summary {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 40px;
-  padding: 0 4px;
+  min-height: 44px;
+  padding: 0 18px;
   color: var(--text);
   cursor: pointer;
-}
-
-.config-group[open] > summary {
-  margin-bottom: 8px;
 }
 
 .config-row {

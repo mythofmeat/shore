@@ -214,9 +214,21 @@ const awaitsTools = (message: Message): boolean => {
   return last === "tool_use" || last === "tool_result";
 };
 
-export function replySaved(stream: StreamReply, messages: readonly Message[]): boolean {
+function savedReply(stream: StreamReply, messages: readonly Message[]): Message | undefined {
   const newest = messages.at(-1);
-  return messages.some((message) => message.msg_id === stream.msgId) || (newest?.role === "assistant" && newest.msg_id !== stream.after && !awaitsTools(newest));
+  return messages.find((message) => message.msg_id === stream.msgId) ?? (newest?.role === "assistant" && newest.msg_id !== stream.after && !awaitsTools(newest) ? newest : undefined);
+}
+
+export function replySaved(stream: StreamReply, messages: readonly Message[]): boolean {
+  return savedReply(stream, messages) !== undefined;
+}
+
+export function replyKeys(known: ReadonlyMap<string, string>, streams: readonly (StreamReply & { key: string })[], messages: readonly Message[]): ReadonlyMap<string, string> {
+  const placed = new Map([...known].map(([id, key]) => [key, id]));
+  return new Map([...known, ...streams.flatMap((stream): [string, string][] => {
+    const id = savedReply(stream, messages)?.msg_id;
+    return id === undefined || (placed.get(stream.key) ?? id) !== id ? [] : [[id, stream.key]];
+  })]);
 }
 
 export function visibleStreams<T extends StreamReply & { final: boolean; rid: string | null }>(streams: readonly T[], messages: readonly Message[], active: ReadonlySet<string>): T[] {

@@ -74,6 +74,25 @@
   border-radius: 10px;
   background: var(--surface-3);
   box-shadow: 0 10px 28px var(--shadow);
+  animation: appear 110ms var(--ease);
+}
+
+@keyframes appear {
+  from {
+    transform: translateY(-4px);
+    opacity: 0;
+  }
+}
+
+.menu-list.above {
+  animation-name: appear-up;
+}
+
+@keyframes appear-up {
+  from {
+    transform: translateY(4px);
+    opacity: 0;
+  }
 }
 
 .menu-list.align-end {
@@ -190,6 +209,17 @@
 .dialog[open] {
   display: flex;
   flex-direction: column;
+  animation: appear-up 140ms var(--ease);
+}
+
+.dialog[open]::backdrop {
+  animation: fade 140ms var(--ease);
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
 }
 
 .dialog:focus,

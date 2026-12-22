@@ -405,6 +405,24 @@ test("a thread that can't be made is said so, and the first message stays in the
   await view.unmount();
 });
 
+test("a first message whose thread name turns out to be taken starts the thread under the next free name", async () => {
+  app.answer((request) => {
+    if (request["name"] === "list_threads") return { ...LISTING, threads: [HOME, { ...HOME, id: "lighthouse" }] };
+    if (request["name"] !== "create_thread") return undefined;
+    if ((request["args"] as { name: string }).name === "lighthouse") throw new Error("taken");
+    return HOLD;
+  });
+  const view = await page();
+  const since = app.socket().sent.length;
+  await type(view.box(), "Lighthouse");
+  await click(view.send());
+  await until(() => asked(since, "create_thread").length === 2, "a second name being tried");
+  expect([asked(since, "create_thread").map((args) => (args as { name: string }).name), view.toasts()]).toEqual([["lighthouse", "lighthouse-2"], []]);
+  const held = app.sent(since).filter((request) => request["name"] === "create_thread").at(-1)?.["rid"];
+  await acting(async () => { app.socket().receive({ type: "request_finished", rid: held, outcome: "failed", error: { code: "invalid_request", message: "enough" } }); await Bun.sleep(5); });
+  await view.unmount();
+});
+
 test("the first message starts one thread however often it is sent, and none when it is empty, too big, or Shore is away; after a refusal it can be sent again", async () => {
   const { navigate } = await import("../../src/browser/app/route.ts");
   const { browserDraft } = await import("../../src/browser/drafts.ts");

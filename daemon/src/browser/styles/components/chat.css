@@ -614,6 +614,10 @@
   font-size: var(--text-sm);
 }
 
+.shell[data-layout="mobile"] :is(button.chip, .activity-head, .tool-head, .code-copy) {
+  min-height: 40px;
+}
+
 button.chip:hover {
   color: var(--text);
 }
@@ -763,6 +767,15 @@ button.chip:hover {
 
 .activity.open {
   display: block;
+}
+
+.activity.single {
+  display: block;
+  margin: 0;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: none;
 }
 
 .activity-head {
@@ -1212,6 +1225,7 @@ button.chip:hover {
 .reply-footer {
   display: flex;
   align-items: center;
+  min-height: 30px;
   flex-wrap: wrap;
   gap: 2px 12px;
   margin: 6px 0 0 -8px;
@@ -1231,6 +1245,10 @@ button.chip:hover {
   width: 30px;
   height: 30px;
   color: var(--text-3);
+}
+
+.shell[data-layout="mobile"] .reply-footer {
+  min-height: 40px;
 }
 
 .shell[data-layout="mobile"] .mark-toggles .icon-button {
@@ -1389,11 +1407,11 @@ button.chip:hover {
 }
 
 .shell[data-layout="mobile"] .composer-wrap {
-  padding: 6px 10px calc(14px + env(safe-area-inset-bottom));
+  padding: 6px 8px calc(14px + env(safe-area-inset-bottom));
 }
 
 .composer {
-  width: min(var(--content-width), calc(100% - 2 * var(--gutter)));
+  width: calc(min(var(--content-width), 100%) - 2 * var(--gutter));
   margin: 0 auto;
   padding: 12px 10px 10px 16px;
   border: 1px solid var(--line-3);
@@ -1451,8 +1469,24 @@ button.chip:hover {
   margin-left: -6px;
 }
 
-.shell[data-layout="mobile"] .model-chip {
-  max-width: 60vw;
+.shell[data-layout="mobile"] .composer-bar {
+  flex-wrap: nowrap;
+}
+
+.composer-bar > .menu {
+  min-width: 0;
+}
+
+.shell[data-layout="mobile"] .composer-bar :is(.model-chip, .project-chip) {
+  height: 40px;
+}
+
+.shell[data-layout="mobile"] .composer-status:empty {
+  flex: 1 1 0;
+}
+
+.shell[data-layout="mobile"] .composer-bar > :is(.send, .stop) {
+  flex-shrink: 0;
 }
 
 .composer-status {
@@ -1484,7 +1518,8 @@ button.chip:hover {
 }
 
 .send:disabled {
-  opacity: 0.45;
+  background: var(--hover);
+  color: var(--text-3);
 }
 
 .stop {

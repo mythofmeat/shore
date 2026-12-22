@@ -43,7 +43,7 @@ test("reasoning is folded into a chip that opens and closes, says it is thinking
   const chip = () => view.host.querySelector<HTMLButtonElement>(".reasoning button.chip");
   expect([chip()?.textContent, chip()?.getAttribute("aria-expanded"), icons(chip()), has(view.host, ".reasoning-text")]).toEqual(["Reasoning", "false", [await drawn("chevronRight", 14)], false]);
   await click(chip());
-  expect([chip()?.getAttribute("aria-expanded"), icons(chip()), view.host.querySelector(".reasoning-text")?.textContent]).toEqual(["true", [await drawn("chevronUp", 14)], "Weighing it."]);
+  expect([chip()?.getAttribute("aria-expanded"), icons(chip()), view.host.querySelector(".reasoning-text")?.textContent]).toEqual(["true", [await drawn("chevronDown", 14)], "Weighing it."]);
   await click(chip());
   expect([chip()?.getAttribute("aria-expanded"), has(view.host, ".reasoning-text")]).toEqual(["false", false]);
 

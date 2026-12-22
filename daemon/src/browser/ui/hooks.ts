@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { rememberFocus } from "./focus.ts";
 import { readStored, subscribeStored, writeStored } from "../stored.ts";
 
@@ -40,6 +40,17 @@ export function useStoredText(key: string, fallback: () => string): [string, (va
 
 export function useReturnedFocus(): void {
   useEffect(() => rememberFocus(), []);
+}
+
+export function useCloseRequest(active: boolean, close: () => void): void {
+  const closing = useRef(close);
+  closing.current = close;
+  useEffect(() => {
+    if (!active || typeof CloseWatcher === "undefined") return;
+    const watcher = new CloseWatcher();
+    watcher.onclose = () => { closing.current(); };
+    return () => { watcher.destroy(); };
+  }, [active]);
 }
 
 export function useEscape(active: boolean, action: () => void): void {

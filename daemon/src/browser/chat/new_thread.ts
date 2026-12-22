@@ -49,6 +49,10 @@ export async function chooseProject(character: string, from: string | undefined,
   await here.save({ text: "", images: [] });
 }
 
+export function hasFirstMessage(conversation: string): boolean {
+  return firstMessages.has(conversation);
+}
+
 export function takeFirstMessage(conversation: string): boolean {
   return firstMessages.delete(conversation);
 }
@@ -57,10 +61,23 @@ export function newThreadId(text: string, taken: readonly string[]): string {
   return threadIdFromText(text, taken);
 }
 
+async function createThread(text: string, taken: readonly string[], options: { project?: string; model?: string }): Promise<string> {
+  const create = async (id: string): Promise<string> => {
+    await workspace.actions.run("create_thread", { name: id, auto_label: true, ...options });
+    return id;
+  };
+  const id = newThreadId(text, taken);
+  try { return await create(id); } catch (error) {
+    const listing = await workspace.actions.run("list_threads", {}).catch(() => undefined);
+    const free = listing === undefined ? id : newThreadId(text, listing.threads.map((thread) => thread.id));
+    if (free === id) throw error;
+    return await create(free);
+  }
+}
+
 export async function startThread(character: string, draft: DraftContent, taken: readonly string[], project?: string): Promise<void> {
-  const id = newThreadId(draft.text, taken);
   const choice = newThreadChoices.of(character);
-  await workspace.actions.run("create_thread", { name: id, auto_label: true, ...(project === undefined ? {} : { project }), ...(choice.model === undefined ? {} : { model: choice.model }) });
+  const id = await createThread(draft.text, taken, { ...(project === undefined ? {} : { project }), ...(choice.model === undefined ? {} : { model: choice.model }) });
   if (choice.effort !== undefined) await workspace.actions.run("thread_effort", { name: id, effort: choice.effort });
   newThreadChoices.set(character, {});
   const conversation = JSON.stringify([character, id]);

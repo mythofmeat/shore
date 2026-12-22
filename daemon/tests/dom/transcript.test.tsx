@@ -289,6 +289,60 @@ test("the thread follows new messages until the user scrolls up, and Latest brin
   expect(node.size.top).toBe(1800);
 });
 
+test("a small scroll up during a reply is enough to stop following it, and a message sent from there shows", async () => {
+  await history([message("m_1", "user")]);
+  const view = await transcript();
+  const node = measure(view.log(), { height: 1000, client: 400, top: 600 });
+  await frame({ type: "stream_start", rid: "r_1", regen: false });
+  await frame({ type: "stream_chunk", rid: "r_1", text: "One. ", content_type: "text" });
+  expect(node.size.top).toBe(1000);
+  node.size.top = 600;
+  await node.scroll(600);
+  await node.scroll(576);
+  node.size.height = 1040;
+  await frame({ type: "stream_chunk", rid: "r_1", text: "Two. ", content_type: "text" });
+  await settle(20);
+  expect([node.size.top, present(view.host.querySelector(".jump"))], "24 pixels up it stays, and still does as the reply grows").toEqual([576, false]);
+  node.size.height = 1200;
+  await frame({ type: "stream_chunk", rid: "r_1", text: "Three.", content_type: "text" });
+  await settle(20);
+  expect([node.size.top, view.host.querySelector(".jump")?.textContent]).toEqual([576, "Latest"]);
+  await frame({ type: "stream_end", metadata: META, rid: "r_1", content: "One. Two. Three.", is_final: true, msg_id: "m_2" });
+  await history([message("m_1", "user"), message("m_2")]);
+  expect(node.size.top).toBe(576);
+  await acting(() => { void app.state().conversation.submit("message", { text: "And then?" }).catch(() => undefined); });
+  await settle();
+  expect([node.size.top, present(view.host.querySelector(".jump"))]).toEqual([1200, false]);
+});
+
+test("a reply keeps its row from the first dots to the saved message, with what was opened in it", async () => {
+  await history([message("m_1", "user")]);
+  const view = await transcript();
+  const since = app.socket().sent.length;
+  await acting(() => { void app.state().conversation.submit("message", { text: "Why?" }).catch(() => undefined); });
+  await settle();
+  const rid = String(app.sent(since).find((request) => request["type"] === "message")?.["rid"]);
+  const row = () => [...view.host.querySelectorAll("article.message.assistant")].at(-1);
+  const first = row();
+  expect([present(first?.querySelector(".typing")), first?.getAttribute("aria-busy"), present(first?.querySelector(".reply-footer"))]).toEqual([true, "true", true]);
+  await frame({ type: "stream_start", rid, regen: false });
+  await frame({ type: "stream_chunk", rid, text: "Weighing it.", content_type: "thinking" });
+  await settle(20);
+  const chip = () => row()?.querySelector(".reasoning button");
+  expect([row() === first, chip()?.getAttribute("aria-expanded")], "reasoning is open while it is being written").toEqual([true, "true"]);
+  await frame({ type: "stream_chunk", rid, text: "Because.", content_type: "text" });
+  await settle(20);
+  expect(chip()?.getAttribute("aria-expanded"), "and folds once the answer starts").toBe("false");
+  await click(chip());
+  const words = row()?.querySelector(".message-body > .prose p");
+  await frame({ type: "stream_end", metadata: META, rid, content: "Because.", is_final: true, msg_id: "m_2" });
+  await history([message("m_1", "user"), message("m_2", "assistant", { content: "Because.", content_blocks: [{ type: "thinking", thinking: "Weighing it." }, { type: "text", text: "Because." }] })]);
+  await frame({ type: "request_finished", rid, outcome: "completed" });
+  await settle(20);
+  expect([row() === first, row()?.getAttribute("data-msg-id"), row()?.classList.contains("streaming"), chip()?.getAttribute("aria-expanded")]).toEqual([true, "m_2", false, "true"]);
+  expect(row()?.querySelector(".message-body > .prose p") === words, "so text selected in it stays selected").toBe(true);
+});
+
 test("an archived segment is shown read-only under a banner, with the way to the segments before and after it", async () => {
   pages({ first: { messages: [message("s_1", "user"), message("s_2")], segment: segment(3, "The lamp"), previous: segment(2), next: null } });
   const view = await transcript();
@@ -370,7 +424,8 @@ test("once an earlier page is in place, later changes don't jump back to where l
   const view = await transcript();
   await acting(async () => { await app.state().workspace.openSegment(10); });
   await settle();
-  const node = measure(view.log(), { height: 1000, client: 400, top: 500 });
+  const node = measure(view.log(), { height: 1000, client: 400, top: 600 });
+  await node.scroll(600);
   await node.scroll(119);
   await settle();
   expect([view.ids(), node.size.top, timers.held()], "the clean-up is still to come").toEqual([["g_1", "g_3"], 119, 1]);
@@ -611,7 +666,8 @@ test("after an earlier page fails to load, going back to the thread doesn't jump
   const view = await transcript();
   await acting(async () => { await app.state().workspace.openSegment(7); });
   await settle();
-  const node = measure(view.log(), { height: 1000, client: 400, top: 300 });
+  const node = measure(view.log(), { height: 1000, client: 400, top: 600 });
+  await node.scroll(600);
   await node.scroll(119);
   await settle(20);
   expect(app.state().workspace.getSnapshot().error).toContain("the archive is busy");

@@ -215,3 +215,28 @@ describe("closing with Escape", () => {
     expect(closed).toBe(2);
   });
 });
+
+describe("the phone's Back", () => {
+  test("closes what is open with the newest close it was given, and is let go once that is closed or gone", async () => {
+    const { useCloseRequest } = await hooks();
+    const watchers: { onclose: (() => void) | null; gone: boolean }[] = [];
+    class Watcher { onclose: (() => void) | null = null; gone = false; constructor() { watchers.push(this); } destroy() { this.gone = true; } }
+    const scope = globalThis as unknown as { CloseWatcher?: unknown };
+    const original = scope.CloseWatcher;
+    scope.CloseWatcher = Watcher;
+    restores.push(() => { if (original === undefined) delete scope.CloseWatcher; else scope.CloseWatcher = original; });
+    const closed: string[] = [];
+    const view = await renderHook(({ open, name }: { open: boolean; name: string }) => { useCloseRequest(open, () => { closed.push(name); }); }, { open: false, name: "first" });
+    expect(watchers).toHaveLength(0);
+    await view.rerender({ open: true, name: "second" });
+    await view.rerender({ open: true, name: "third" });
+    expect(watchers).toHaveLength(1);
+    await acting(() => { watchers[0]?.onclose?.(); });
+    expect(closed).toEqual(["third"]);
+    await view.rerender({ open: false, name: "third" });
+    expect(watchers.map((each) => each.gone)).toEqual([true]);
+    await view.rerender({ open: true, name: "third" });
+    await view.unmount();
+    expect(watchers.map((each) => each.gone)).toEqual([true, true]);
+  });
+});

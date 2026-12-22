@@ -106,10 +106,10 @@ export function ConfigurationPage({ state }: { state: ChromeSnapshot }) {
     </SettingsSection>
     <SettingsSection title="Settings" actions={<label className="sidebar-search config-search"><Icon name="search" size={16} /><input type="search" aria-label="Search settings" placeholder="Search settings" value={query} onChange={(event) => setQuery(event.target.value)} /></label>}>
       <Loading error={schema.error || view.error} ready={schema.data !== undefined && config !== undefined}>
-        {groups.length === 0 ? <p className="settings-empty">No settings match “{query}”.</p> : groups.map(([group, entries]) => <details key={group} className="config-group" open={needle !== ""}>
+        {groups.length === 0 ? <p className="settings-empty">No settings match “{query}”.</p> : <div className="rows">{groups.map(([group, entries]) => <details key={group} className="config-group" open={needle !== ""}>
           <summary><Icon name="chevronRight" size={14} className="config-chevron" /><span className="mono">{group}</span><span className="muted">{entries.length}</span></summary>
           <div className="rows">{entries.map((entry) => <ConfigRow key={entry.key} entry={entry} effective={configAt(config?.config, entry.key)} fallback={configAt(config?.defaults, entry.key)} sources={schema.data?.sources} saved={view.refresh} />)}</div>
-        </details>)}
+        </details>)}</div>}
       </Loading>
     </SettingsSection>
     <SettingsSection title="Tool access" description="Tools enabled for this character.">

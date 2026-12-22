@@ -118,7 +118,7 @@ function Calls({ calls, errors }: { calls: CallLogResult | undefined; errors: Er
     {listing === undefined || listing.entries.length === 0 ? null : <div className="table-wrap"><table className="data-table">
       <thead><tr><th>Time</th><th>Type</th><th>Model</th><th className="number">Duration</th><th>Status</th></tr></thead>
       <tbody>{listing.entries.map((entry) => <tr key={entry.id} className={entry.error === null ? "" : "bad-row"}>
-        <td>{formatTime(entry.ts)}</td><td>{entry.call_type === null ? "—" : callTypeLabel(entry.call_type)}</td><td className="mono">{entry.model ?? "—"}</td>
+        <td className="moment">{formatTime(entry.ts)}</td><td>{entry.call_type === null ? "—" : callTypeLabel(entry.call_type)}</td><td className="mono">{entry.model ?? "—"}</td>
         <td className="number">{entry.duration_ms === null ? "—" : seconds(entry.duration_ms)}</td>
         <td className={entry.error === null ? "" : "form-error"}>{entry.error ?? ENDINGS[entry.finish_reason ?? ""] ?? entry.finish_reason ?? "—"}</td>
       </tr>)}</tbody>
@@ -154,9 +154,9 @@ export function DiagnosticsPage({ state }: { state: ChromeSnapshot }) {
   if (state.character === null) return <><NeedsCharacter /><RequestHistory state={state} /></>;
   const refresh = () => { status.refresh(); calls.refresh(); errors.refresh(); };
   return <>
-    <div className="settings-section-head"><p className="settings-description">Current status and recent model calls for {state.character}.</p>
+    <div className="settings-section-head"><div><p className="settings-description">Current status and recent model calls for {state.character}.</p>
+      <p className="settings-description">View scheduled reminders and wake history on the <button type="button" className="link-button" onClick={() => navigate({ view: "activity" })}>Activity page</button>.</p></div>
       <button type="button" className="button" onClick={refresh}>Refresh</button></div>
-    <p className="settings-description wakes-pointer">View scheduled reminders and wake history on the <button type="button" className="link-button" onClick={() => navigate({ view: "activity" })}>Activity page</button>.</p>
     <Loading error={status.error} ready={status.data !== undefined}>{status.data === undefined ? null : <>
       <Now report={status.data} />
     </>}</Loading>

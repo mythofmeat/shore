@@ -19,7 +19,7 @@ import { whenNoDialogOpen } from "../ui/controls.tsx";
 import { focusHome, selectedMessage, stepMessage } from "../ui/focus.ts";
 import { focusedThread } from "../ui/rows.ts";
 import { Toasts, toasts } from "../ui/toast.tsx";
-import { useEscape, useMediaQuery, useStoredFlag, useStoredText, useWindowFocused } from "../ui/hooks.ts";
+import { useCloseRequest, useEscape, useMediaQuery, useStoredFlag, useStoredText, useWindowFocused } from "../ui/hooks.ts";
 import { chosenWidth, SIDEBAR_WIDTH_KEY, SidebarResizer, widthStyle } from "../sidebar/width.tsx";
 import { ThreadDialogs } from "../chat/thread_dialogs.tsx";
 import { openConversationDialog, openThreadDialog, THREAD_DIALOG_EVENT, type ThreadDialogRequest } from "./intents.ts";
@@ -83,6 +83,7 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
   const open = mobile ? drawer : expanded;
   const closeDrawer = useCallback(() => setDrawer(false), []);
   useEscape(drawer, closeDrawer);
+  useCloseRequest(drawer, closeDrawer);
   useEffect(() => { setDrawer(false); }, [mobile, state.character, state.thread]);
   useEffect(() => {
     if (state.error === "") return;

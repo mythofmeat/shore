@@ -256,7 +256,7 @@ describe("the settings screen", () => {
     globalThis.matchMedia = ((query: string) => ({ matches: query === "(max-width: 860px)", addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof matchMedia;
     app.restores.push(() => { globalThis.matchMedia = original; });
     const narrow = await mount(<Settings state={state.workspace.getSnapshot()} page="keyboard" sidebarOpen toggleSidebar={() => { toggled += 1; }} />);
-    expect([narrow.host.querySelector(".topbar-title")?.textContent, narrow.host.querySelector(".settings-nav-mobile summary")?.textContent]).toEqual(["Settings/Keyboard shortcuts", "Keyboard shortcuts"]);
+    expect([narrow.host.querySelector(".topbar-title")?.textContent, narrow.host.querySelector(".settings-nav-mobile summary")?.textContent]).toEqual(["Settings", "Keyboard shortcuts"]);
     expect(narrow.host.querySelector(".settings-nav-mobile summary svg")?.getAttribute("width")).toBe("14");
     expect(narrow.host.querySelector("[aria-label='Open sidebar']") === null, "the sidebar is open").toBe(true);
     const closed = await mount(<Settings state={state.workspace.getSnapshot()} page="keyboard" sidebarOpen={false} toggleSidebar={() => { toggled += 1; }} />);

@@ -1133,15 +1133,13 @@ describe("a browser's socket, once it is in", () => {
     await until(() => f.routed.some((route) => route.kind === "command" && route.meta.rid === "exact"), "a request the size of the queue to be taken");
   });
 
-  test("takes 128 messages in its first second, its hello among them, and closes on the next", async () => {
+  test("takes any number of requests in a second, refusing only those past the 32 it may have pending", async () => {
     const f = await fixture(); f.web.activate();
     const browser = connectBrowser(f.web.origin, (await f.login()).cookie);
     await browser.attach();
-    for (let sent = 0; sent < 127; sent += 1) browser.send({ type: "command", rid: `r${String(sent)}`, name: "status", args: {} });
-    await until(() => browser.messages.filter((frame) => frame.type === "error").length === 95, "the burst past the 32 pending requests to be refused");
+    for (let sent = 0; sent < 500; sent += 1) browser.send({ type: "command", rid: `r${String(sent)}`, name: "status", args: {} });
+    await until(() => browser.messages.filter((frame) => frame.type === "error").length === 468, "the burst past the 32 pending requests to be refused");
     expect(browser.socket.readyState).toBe(WebSocket.OPEN);
-    browser.send({ type: "command", rid: "one-too-many", name: "status", args: {} });
-    expect([(await browser.closed).code, browser.closeDetail]).toEqual([1008, "1008 Request rate limit reached"]);
   });
 
   test("takes as many bytes in its first second, its hello among them, as one message may hold, and closes on the next byte", async () => {
@@ -1226,7 +1224,7 @@ describe("what a browser's socket takes and refuses", () => {
     expect(taken(f, "too-soon")).toBe(false);
   });
 
-  test("starts its count and its bytes over exactly a second after its window opened, and again a second after that", async () => {
+  test("starts its bytes over exactly a second after its window opened, and again a second after that", async () => {
     const start = Date.now();
     setSystemTime(new Date(start));
     cleanups.push(() => { setSystemTime(); });
@@ -1234,19 +1232,15 @@ describe("what a browser's socket takes and refuses", () => {
     const browser = connectBrowser(f.web.origin, (await f.login()).cookie);
     await browser.attach();
     const errors = (): number => browser.messages.filter((frame) => frame.type === "error").length;
-    let next = 0;
-    const burst = (count: number): void => { for (let sent = 0; sent < count; sent += 1) { browser.send(command(`r${String(next)}`)); next += 1; } };
-    burst(127);
-    await until(() => errors() === 95, "the first second's requests past the 32 pending to be refused");
     setSystemTime(new Date(start + 1000));
-    browser.socket.send(sized("whole", WEB_LIMITS.messageBytes));
-    await until(() => errors() === 96, "a request as large as one may be, alone in its second, to be refused only for its queue");
+    browser.socket.send(sized("first", WEB_LIMITS.messageBytes));
+    await until(() => taken(f, "first"), "a request as large as one may be, alone in its second, to be taken");
     setSystemTime(new Date(start + 2000));
-    burst(128);
-    await until(() => errors() === 224, "the third second's requests to be refused as too many pending");
+    browser.socket.send(sized("second", WEB_LIMITS.messageBytes));
+    await until(() => errors() === 1, "another, alone in the next, to be refused only for its queue");
     expect(browser.socket.readyState).toBe(WebSocket.OPEN);
-    burst(1);
-    expect(await closing(browser)).toBe("1008 Request rate limit reached");
+    browser.send(command("one-too-many"));
+    expect(await closing(browser)).toBe("1009 Expected a bounded JSON text message");
   });
 
   test("needs a correlation ID of each request's own: there, ASCII, at most 128 bytes, and not one still pending", async () => {

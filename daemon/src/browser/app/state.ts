@@ -24,7 +24,9 @@ import { Workspace, type ChromeSnapshot, type WorkspaceSnapshot } from "../works
 declare const SHORE_WEB_CONTRACT: string;
 declare const SHORE_WEB_PROTOCOL: number;
 
-const route = location.pathname.startsWith("/workspace/") ? location.pathname.slice("/workspace/".length).split("/").map(decodeURIComponent) : [];
+export const PLACE_KEY = "shore.place";
+const address = location.pathname === "/" || location.pathname === "/workspace" ? readStored(PLACE_KEY) ?? "" : location.pathname;
+const route = address.startsWith("/workspace/") ? address.slice("/workspace/".length).split("/").map(decodeURIComponent) : [];
 
 function memoryStorage(): Pick<Storage, "getItem" | "setItem"> {
   const values = new Map<string, string>();

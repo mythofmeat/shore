@@ -1,3 +1,4 @@
+import { oneAtATime } from "./refreshes.ts";
 import { accumulateMetadata } from "./metadata.ts";
 import type { ReminderView, CharacterThreads, ConversationPage, HaltState, OperationDescriptor, ProjectView, RunningWork, SegmentSummary, ThreadListing, ThreadUnread, ThreadView } from "../protocol/operations.ts";
 import type { History, SendImage, ServerMessage } from "../protocol/server.ts";
@@ -23,6 +24,7 @@ export function inspectableRequest(request: Interrupted["request"]): Interrupted
 
 export interface LiveRound { reasoning: string; text: string; tools: string[] }
 export interface LiveTurn { key: string; rid: string | null; text: string; reasoning: string; blocks: ContentBlock[]; tools: string[]; round: LiveRound; final: boolean; msgId: string | null; after: string | undefined; metadata: StreamMetadata | null; previewLimited?: boolean; replaces?: string[] }
+export const liveKey = (rid: string | null): string => JSON.stringify(rid);
 export const liveTurn = (key: string, rid: string | null, after?: string): LiveTurn => ({ key, rid, after, text: "", reasoning: "", blocks: [], tools: [], round: { reasoning: "", text: "", tools: [] }, final: false, msgId: null, metadata: null });
 export interface Activity { id: number; type: string; data: unknown; previewLimited: boolean }
 export interface SegmentView { segment: SegmentSummary; handover: string | null; previous: SegmentSummary | null; next: SegmentSummary | null; messages: Message[]; before: number; hasEarlier: boolean; seenLive: string | null }
@@ -196,6 +198,10 @@ export class Workspace {
     const operation = this.#state.operations.find((item) => item.name === command?.name);
     return operation === undefined || changesState(operation, { ...(command?.args as Record<string, unknown>) });
   }
+  readonly #threadsChanged = oneAtATime(() => this.refreshThreads());
+  readonly #allThreadsChanged = oneAtATime(() => this.#refreshAllThreads());
+  readonly #projectsChanged = oneAtATime(() => this.refreshProjects());
+  readonly #remindersChanged = oneAtATime(() => this.refreshReminders());
   async refreshNavigation(): Promise<void> {
     const generation = {};
     this.#navigation = generation;
@@ -308,7 +314,7 @@ export class Workspace {
   }
   #stream(message: Extract<ServerMessage, { type: "stream_start" | "stream_chunk" | "stream_end" | "tool_call" | "tool_result" }>): void {
     const manual = this.actions.pendingOperation(message.rid) === "run_tool";
-    const key = JSON.stringify(message.rid ?? null);
+    const key = liveKey(message.rid ?? null);
     const current: LiveTurn = this.#state.streams.find((stream) => stream.key === key) ?? liveTurn(key, message.rid ?? null, this.#state.messages.at(-1)?.msg_id);
     const next = { ...current };
     let media = this.#state.media;
@@ -433,13 +439,13 @@ export class Workspace {
       case "provider_fallback_warning": case "usage_warning": case "plan_limit_warning": case "config_warning": case "shutdown":
         this.#activity(message.type, message); break;
       case "threads_changed":
-        if (this.connection.status === "ready") void (message.character === this.#state.character ? this.refreshThreads() : this.#refreshAllThreads());
+        if (this.connection.status === "ready") void (message.character === this.#state.character ? this.#threadsChanged() : this.#allThreadsChanged());
         this.#activity(message.type, message); break;
       case "projects_changed":
-        if (this.connection.status === "ready" && message.character === this.#state.character) void this.refreshProjects();
+        if (this.connection.status === "ready" && message.character === this.#state.character) void this.#projectsChanged();
         this.#activity(message.type, message); break;
       case "reminders_changed":
-        if (this.connection.status === "ready" && message.character === this.#state.character) void this.refreshReminders();
+        if (this.connection.status === "ready" && message.character === this.#state.character) void this.#remindersChanged();
         this.#activity(message.type, message); break;
       case "halt_changed":
         this.#haltListing = {};
