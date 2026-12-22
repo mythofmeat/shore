@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 
 import type { SegmentSummary } from "../../src/protocol/operations.ts";
 import type { Message } from "../../src/protocol/types.ts";
@@ -17,18 +17,6 @@ const message = (id: string, role: "user" | "assistant" = "assistant", extra: Pa
 const talk = (count: number): Message[] => Array.from({ length: count }, (_, index) => message(`m_${String(index + 1)}`, index % 2 === 0 ? "user" : "assistant"));
 const META = { model: "opus", tokens: { input: 1, output: 2, cache_read: 0, cache_write: 0 }, timing: { total_ms: 10, ttft_ms: 5 } };
 const segment = (index: number, label: string | null = null): SegmentSummary => ({ index, first_message_at: AT, last_message_at: AT, compacted_at: AT, turn_count: 2, excluded: false, label, note: null, memory_before: null, memory_after: null, handover: null });
-
-afterEach(async () => {
-  await acting(async () => {
-    for (const stream of app.state().workspace.getSnapshot().streams) if (!stream.final) app.socket().receive({ type: "stream_end", metadata: META, rid: stream.rid, content: "", is_final: true });
-    for (const request of app.socket().sent) if (typeof request["rid"] === "string") app.socket().receive({ type: "request_finished", rid: request["rid"], outcome: "completed" });
-    await Bun.sleep(5);
-  });
-  revision += 1;
-  await acting(() => { app.socket().receive({ type: "history", messages: [], config: {}, revision, selected_character: "ada", selected_thread: null }); });
-  await history([]);
-  app.state().workspace.closeSegment();
-});
 
 async function history(messages: Message[]): Promise<void> {
   revision += 1;
@@ -98,6 +86,7 @@ test("an empty thread says so, and anything in it, a reply on its way included, 
 
 function sending(rid: string, text: string, files: Attachment[] = []): void {
   const { conversation, workspace } = app.state();
+  app.restores.push(() => { conversation.hide(rid); });
   conversation.show(rid, text, files, workspace.getSnapshot().messages.at(-1)?.msg_id);
   void conversation.submit("message", { text, stream: true }, { rid, files }).catch(() => undefined);
 }
@@ -107,6 +96,7 @@ test("a message stands in the thread from the moment it is sent, under the day i
   const { conversation } = app.state();
   const texts = () => [...view.host.querySelectorAll("article.message.user")].map((row) => [row.querySelector(".prose")?.textContent, row.getAttribute("aria-busy")]);
   await history([message("m_1", "user", { content: "Again", content_blocks: [{ type: "text", text: "Again" }] }), message("m_2")]);
+  app.restores.push(() => { conversation.hide("s_1"); });
   await acting(() => { conversation.show("s_1", "Again", [], "m_2"); });
   expect(texts(), "the same words said before are not it").toEqual([["Again", null], ["Again", "true"]]);
   const row = view.host.querySelector("article.message.user[aria-busy]");
@@ -702,7 +692,6 @@ test("after an earlier page fails to load, going back to the thread doesn't jump
 });
 
 const PNG = "iVBORw0KGgo=";
-
 
 async function drawn(name: "archive", size: number): Promise<string> {
   const { Icon } = await import("../../src/browser/ui/icons.tsx");

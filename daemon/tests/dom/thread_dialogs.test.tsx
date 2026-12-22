@@ -1,4 +1,4 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import type { ReactElement } from "react";
 
 import type { ProjectView, ThreadView } from "../../src/protocol/operations.ts";
@@ -16,10 +16,6 @@ const LAMP: ThreadView = { id: "lamp", created_at: "2026-11-03T00:00:00Z", curre
 const GONE: ThreadView = { id: "gone", created_at: "2026-11-03T00:00:00Z", current: false, archived: "2026-11-04T00:00:00Z" };
 const project = (id: string, name: string, archived?: string): ProjectView => ({ id, name, files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user", history: [], ...(archived === undefined ? {} : { archived }) });
 const PROJECTS = [project("stories", "Stories"), project("work", "Work"), project("old", "Old", "2026-11-05T00:00:00Z")];
-
-afterEach(async () => {
-  await acting(() => { app.state().workspace.applyThreadListing(LISTING); });
-});
 
 async function chrome(over: Partial<ChromeSnapshot> = {}): Promise<ChromeSnapshot> {
   const { chromeOf } = await import("../../src/browser/chrome.ts");

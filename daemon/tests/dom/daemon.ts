@@ -29,11 +29,12 @@ export function catalogue(request: Record<string, unknown>): unknown {
 
 export class FakeSocket {
   static opened: FakeSocket[] = [];
+  static answering: Answer = catalogue;
   readonly sent: Record<string, unknown>[] = [];
   readonly #listeners = new Map<string, ((event: SocketEvent) => void)[]>();
-  readonly #unfinished = new Set<unknown>();
+  readonly #unfinished = new Map<unknown, unknown>();
   bufferedAmount = 0;
-  answer: Answer = catalogue;
+  answer: Answer = FakeSocket.answering;
 
   constructor(readonly url: string, readonly protocol: string) { FakeSocket.opened.push(this); }
   addEventListener(type: string, listener: (event: SocketEvent) => void): void { this.#listeners.set(type, [...(this.#listeners.get(type) ?? []), listener]); }
@@ -45,15 +46,15 @@ export class FakeSocket {
     this.fire("message", { data: JSON.stringify(frame) });
   }
 
-  cancelUnfinished(): void {
+  endUnfinished(): void {
     const unfinished = Array.from(this.#unfinished);
-    for (const rid of unfinished) this.receive({ type: "request_finished", rid, outcome: "cancelled" });
+    for (const [rid, type] of unfinished) this.receive({ type: "request_finished", rid, outcome: type === "message" || type === "regen" ? "completed" : "cancelled" });
   }
 
   send(text: string): void {
     const request = JSON.parse(text) as Record<string, unknown>;
     this.sent.push(request);
-    if ("rid" in request) this.#unfinished.add(request["rid"]);
+    if ("rid" in request) this.#unfinished.set(request["rid"], request["type"]);
     if (request["type"] !== "command") return;
     let data: unknown;
     try { data = this.answer(request); } catch (error) {
@@ -120,11 +121,11 @@ export async function connect(connection: BrowserConnection, restores: (() => vo
   replace(restores, globalThis, "XMLHttpRequest", FakeUpload);
   replace(restores, globalThis, "indexedDB", new IDBFactory());
   replace(restores, navigator, "locks", undefined);
+  replace(restores, FakeSocket, "answering", answer);
   connection.connect();
   await Bun.sleep(5);
   const socket = FakeSocket.opened.at(-1);
   if (socket === undefined) throw new Error("no socket was opened");
-  socket.answer = answer;
   socket.fire("open");
   socket.receive(HELLO);
   socket.receive(HISTORY);

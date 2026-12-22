@@ -1,14 +1,16 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { acting, blockStorage, renderHook, useDom } from "./dom.ts";
 
-useDom("http://shore.test:7340/workspace/ada?x=1#settings/usage");
+const START = "/workspace/ada?x=1#settings/usage";
+useDom(`http://shore.test:7340${START}`);
 
 const restores: (() => void)[] = [];
+let copy = 0;
+beforeEach(() => { copy += 1; history.replaceState(null, "", START); localStorage.clear(); });
 afterEach(() => { for (const restore of restores.splice(0)) restore(); });
 
-const COPY = "own";
-async function routes() { return await import(`../../src/browser/app/route.ts?${COPY}`) as typeof import("../../src/browser/app/route.ts"); }
+async function routes() { return await import(`../../src/browser/app/route.ts?own-${String(copy)}`) as typeof import("../../src/browser/app/route.ts"); }
 
 async function drain(): Promise<void> {
   await new Promise((resolve) => { setTimeout(resolve, 5); });

@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { connect, forgetKeptSettings, keptSettings, replace, type Answer } from "./daemon.ts";
 import { acting, blockStorage, renderHook, useDom } from "./dom.ts";
 
@@ -8,6 +8,7 @@ type State = typeof import("../../src/browser/app/state.ts");
 
 const restores: (() => void)[] = [];
 const loaded: State[] = [];
+beforeEach(forgetKeptSettings);
 afterEach(() => {
   for (const state of loaded.splice(0)) state.workspace.connection.stop();
   for (const restore of restores.splice(0).reverse()) restore();

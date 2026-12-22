@@ -13,6 +13,7 @@ const settle = async () => { await acting(() => Bun.sleep(5)); };
 const HOME: ThreadView = { id: "story", label: "Our story", created_at: "2026-11-01T00:00:00Z", current: true };
 const SIDE: ThreadView = { id: "side", label: "By the lamp", created_at: "2026-11-02T00:00:00Z", current: false };
 const PICTURE = { mime_type: "image/png", data: "YWRh" };
+let revision = Date.now();
 
 async function chrome(over: Partial<ChromeSnapshot> = {}): Promise<ChromeSnapshot> {
   const { chromeOf } = await import("../../src/browser/chrome.ts");
@@ -75,7 +76,7 @@ test("opening the chat on a thread with unread replies marks them read at once w
   const { workspace } = app.state();
   await acting(() => {
     workspace.applyThreadListing({ character: "ada", threads: [{ ...HOME, unread: 1 }, SIDE], current: "story" });
-    app.socket().receive({ type: "history", messages: [{ msg_id: "m_new", role: "assistant", content: "hi", content_blocks: [], timestamp: "2026-11-27T10:00:00.000Z", images: [] }], config: {}, revision: 45, selected_character: "ada", selected_thread: "story" });
+    app.socket().receive({ type: "history", messages: [{ msg_id: "m_new", role: "assistant", content: "hi", content_blocks: [], timestamp: "2026-11-27T10:00:00.000Z", images: [] }], config: {}, revision: (revision += 1), selected_character: "ada", selected_thread: "story" });
   });
   const { Chat } = await import("../../src/browser/chat/Chat.tsx");
   const state = await chrome();
@@ -86,12 +87,12 @@ test("opening the chat on a thread with unread replies marks them read at once w
 });
 
 test("the thread menu leaves redoing a reply to the reply itself, with a reply there or not", async () => {
-  const said = (id: string, role: string, revision: number) => ({ type: "history", messages: [{ msg_id: id, role, content: "hi", content_blocks: [], timestamp: "2026-11-27T10:00:00.000Z", images: [] }], config: {}, revision, selected_character: "ada", selected_thread: "side" });
+  const said = (id: string, role: string) => ({ type: "history", messages: [{ msg_id: id, role, content: "hi", content_blocks: [], timestamp: "2026-11-27T10:00:00.000Z", images: [] }], config: {}, revision: (revision += 1), selected_character: "ada", selected_thread: "side" });
   const labels = async (view: Awaited<ReturnType<typeof chat>>) => (await view.menu()).map(([label]) => label);
   const view = await chat(await chrome({ thread: "side" }));
   const offered = ["Images…", "Compact…", "Roll back…", "Edit thread…", "Fork…", "Pin", "Move to project…", "Hide from sidebar", "Archive…"];
   expect(await labels(view)).toEqual(offered);
-  await acting(() => { app.socket().receive(said("m_reply", "assistant", 51)); });
+  await acting(() => { app.socket().receive(said("m_reply", "assistant")); });
   expect(await labels(view)).toEqual(offered);
 });
 

@@ -5,14 +5,12 @@ import { EditorView } from "@codemirror/view";
 import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
 import type { DraftContent } from "../../src/browser/drafts.ts";
 import { useApp } from "./app.ts";
-import { HISTORY, replace } from "./daemon.ts";
+import { replace } from "./daemon.ts";
 import { acting, mount } from "./dom.ts";
 
 const app = useApp();
 const settle = async (ms = 5) => { await acting(() => Bun.sleep(ms)); };
 const KEY = JSON.stringify(["ada", "story"]);
-const META = { model: "opus", tokens: { input: 1, output: 2, cache_read: 0, cache_write: 0 }, timing: { total_ms: 10, ttft_ms: 5 } };
-let revision = Date.now();
 let focused: ReturnType<typeof spyOn<EditorView, "focus">>;
 
 beforeEach(() => {
@@ -20,17 +18,7 @@ beforeEach(() => {
   focused = spyOn(EditorView.prototype, "focus").mockImplementation(() => {});
 });
 
-afterEach(async () => {
-  focused.mockRestore();
-  await acting(async () => {
-    for (const stream of app.state().workspace.getSnapshot().streams) if (!stream.final) app.socket().receive({ type: "stream_end", metadata: META, rid: stream.rid, content: "", is_final: true });
-    for (const request of app.socket().sent) if (typeof request["rid"] === "string") app.socket().receive({ type: "request_finished", rid: request["rid"], outcome: "completed" });
-    await Bun.sleep(5);
-  });
-  revision += 1;
-  await acting(async () => { app.socket().receive({ ...HISTORY, messages: [], revision }); await Bun.sleep(5); });
-  localStorage.clear();
-});
+afterEach(() => { focused.mockRestore(); });
 
 async function chrome(over: Partial<ChromeSnapshot> = {}): Promise<ChromeSnapshot> {
   const { chromeOf } = await import("../../src/browser/chrome.ts");
@@ -41,7 +29,7 @@ async function composer({ over = {}, mobile = false, draft = { text: "", images:
   const { browserDraft } = await import("../../src/browser/drafts.ts");
   const store = browserDraft(KEY);
   await store.save(draft);
-  app.restores.push(() => { void store.save({ text: "", images: [] }); });
+  app.restores.push(() => store.save({ text: "", images: [] }));
   const { Composer } = await import("../../src/browser/chat/Composer.tsx");
   const element = (state: ChromeSnapshot) => <Composer state={state} character="ada" mobile={mobile} />;
   const view = await mount(element(await chrome(over)));

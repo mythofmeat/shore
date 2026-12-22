@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 
 import type { Message } from "../../src/protocol/types.ts";
 import { HOLD, useApp } from "./app.ts";
@@ -8,7 +8,6 @@ import { acting, button, click, mount } from "./dom.ts";
 const app = useApp();
 const settle = async (ms = 5) => { await acting(() => Bun.sleep(ms)); };
 const AT = "2026-11-12T10:00:00.000Z";
-const HERE = { character: "ada", thread: "story" };
 const said = (msg_id: string, role: "user" | "assistant", more: Partial<Message> = {}): Message => ({ msg_id, role, content: msg_id, content_blocks: [{ type: "text", text: msg_id }], images: [], timestamp: AT, ...more });
 const ASKED = said("m_ask", "user");
 let revision = Date.now();
@@ -24,11 +23,6 @@ async function history(messages: Message[], thread = "story"): Promise<void> {
   revision += 1;
   await acting(async () => { app.socket().receive({ ...HISTORY, messages, revision, config: { active_model: "claude:opus" }, selected_thread: thread }); await Bun.sleep(5); });
 }
-
-afterEach(async () => {
-  app.state().conversation.dismissFailure(HERE);
-  await history([]);
-});
 
 async function transcript({ readOnly = false, messages = [ASKED], logins = [login("work", { in_use: true })] }: { readOnly?: boolean; messages?: Message[]; logins?: unknown[] } = {}) {
   app.answer((request) => request["name"] === "list_providers" ? { providers: [provider("other", [login("spare")]), provider("claude", logins)] } : undefined);

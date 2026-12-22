@@ -51,7 +51,7 @@ test("Resume waits for the daemon's answer before it can be pressed again, and a
   expect(resume()?.disabled).toBe(true);
 
   answer = () => { throw new Error("the daemon couldn't resume"); };
-  app.socket().cancelUnfinished();
+  app.socket().endUnfinished();
   await settle();
   expect(resume()?.disabled).toBe(false);
   await acting(() => { resume()?.click(); });

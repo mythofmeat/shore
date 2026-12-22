@@ -230,7 +230,7 @@ describe("the settings screen", () => {
     await settle();
     expect(toggle()?.disabled).toBe(true);
     answer = () => { throw new Error("the daemon couldn't stop"); };
-    app.socket().cancelUnfinished();
+    app.socket().endUnfinished();
     await settle();
     expect(toggle()?.disabled).toBe(false);
     await acting(() => { toggle()?.click(); });

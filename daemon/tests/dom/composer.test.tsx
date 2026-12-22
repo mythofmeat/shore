@@ -1,4 +1,4 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 
 import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
 import type { DraftContent } from "../../src/browser/drafts.ts";
@@ -11,16 +11,6 @@ useStorableFiles();
 const settle = async (ms = 5) => { await acting(() => Bun.sleep(ms)); };
 const META = { model: "opus", tokens: { input: 1, output: 2, cache_read: 0, cache_write: 0 }, timing: { total_ms: 10, ttft_ms: 5 } };
 let revision = Date.now();
-
-afterEach(async () => {
-  await acting(async () => {
-    for (const stream of app.state().workspace.getSnapshot().streams) if (!stream.final) app.socket().receive({ type: "stream_end", metadata: META, rid: stream.rid, content: "", is_final: true });
-    for (const request of app.socket().sent) if (typeof request["rid"] === "string") app.socket().receive({ type: "request_finished", rid: request["rid"], outcome: "completed" });
-    await Bun.sleep(5);
-  });
-  revision += 1;
-  await acting(async () => { app.socket().receive({ ...HISTORY, messages: [], revision }); await Bun.sleep(5); });
-});
 const PICTURE = { filename: "dot.png", mime_type: "image/png", file: new Blob(["hi"], { type: "image/png" }) };
 const attachedTo = (request: Record<string, unknown> | undefined) => (request?.["image_data"] ?? []) as { filename: string; upload: string }[];
 const SENT_PICTURE = { filename: "dot.png", mime_type: "image/png", upload: expect.stringMatching(/^[a-f0-9-]{36}$/) as string };
@@ -50,7 +40,7 @@ const asked = (msg_id: string, content = "A question.") => ({ msg_id, role: "use
 async function composer({ over = {}, mobile = false, draft }: { over?: Partial<ChromeSnapshot>; mobile?: boolean; draft?: DraftContent } = {}) {
   const store = await draftStore();
   await store.save(draft ?? { text: "", images: [] });
-  app.restores.push(() => { void store.save({ text: "", images: [] }); localStorage.clear(); });
+  app.restores.push(() => store.save({ text: "", images: [] }));
   const { toasts } = await import("../../src/browser/ui/toast.tsx");
   const shown = spyOn(toasts, "show");
   app.restores.push(() => { shown.mockRestore(); });
@@ -218,7 +208,7 @@ test("on a computer the box takes the focus once its draft is there, after any o
   const store = await draftStore();
   let release: (value: DraftContent) => void = () => {};
   replace(app.restores, store, "load", () => new Promise<DraftContent>((resolve) => { release = resolve; }));
-  app.restores.push(() => { void store.save({ text: "", images: [] }); });
+  app.restores.push(() => store.save({ text: "", images: [] }));
   const { Composer } = await import("../../src/browser/chat/Composer.tsx");
   const view = await mount(<Composer state={await chrome()} character="ada" mobile={false} />);
   const box = view.host.querySelector("textarea");
@@ -278,7 +268,7 @@ test("a quote waits for the draft to load", async () => {
   const store = await draftStore();
   let release: (value: DraftContent) => void = () => {};
   replace(app.restores, store, "load", () => new Promise<DraftContent>((resolve) => { release = resolve; }));
-  app.restores.push(() => { void store.save({ text: "", images: [] }); });
+  app.restores.push(() => store.save({ text: "", images: [] }));
   let ready = 0;
   const hear = () => { ready += 1; };
   addEventListener(QUOTE_READY_EVENT, hear);
@@ -783,28 +773,31 @@ test("a message cut off by the connection is left for the page to recover, and o
   const view = await composer();
   const { InterruptedRequestError } = await import("../../src/browser/connection.ts");
   const { unclaimedSending } = await import("../../src/browser/drafts.ts");
-  const conversation = app.state().conversation;
-  const submit = conversation.submit.bind(conversation);
-  replace(app.restores, conversation, "submit", (name: "message" | "regen", values: Record<string, unknown>, options: { rid?: string }) => Promise.reject(new InterruptedRequestError(options.rid ?? "")));
+  const { connection } = app.state().workspace;
+  const submit = connection.submit.bind(connection);
+  const failing = (error: (rid: string) => Error) => {
+    replace(app.restores, connection, "submit", (_request: unknown, rid = "") => ({ rid, finished: Promise.reject(error(rid)) }));
+  };
+  failing((rid) => new InterruptedRequestError(rid));
   await view.type("Cut off");
   await view.press("Enter");
   await until(async () => (await unclaimedSending()).length > 0, "the cut-off message being left for the page");
   expect([view.box()?.value, view.toasts(), (await unclaimedSending()).map((row) => row.text)]).toEqual(["", [], ["Cut off"]]);
 
-  replace(app.restores, conversation, "submit", () => Promise.reject(new Error("The socket closed")));
+  failing(() => new Error("The socket closed"));
   await view.type("Not gone");
   await view.press("Enter");
   await until(() => view.toasts().length > 0, "the failure being said");
   expect([view.box()?.value, view.toasts()]).toEqual(["Not gone", [["The socket closed", "error"]]]);
 
-  replace(app.restores, conversation, "submit", (name: "message" | "regen", values: Record<string, unknown>, options: { rid?: string; accepted?: () => void }) => {
-    const finished = submit(name, values, options);
-    options.accepted?.();
-    return finished.then(() => { throw new Error("Lost after it was taken"); });
+  replace(app.restores, connection, "submit", (request: Parameters<typeof submit>[0], chosen?: string) => {
+    const { rid, finished } = submit(request, chosen);
+    return { rid, finished: finished.then(() => { throw new Error("Lost after it was taken"); }) };
   });
   const since = app.socket().sent.length;
   await view.press("Enter");
   const rid = (await outgoing(since))[0]?.["rid"];
+  await acting(() => { app.socket().receive({ type: "request_accepted", rid }); });
   await finish(rid, "completed");
   await until(() => view.stop() === null, "the reply being done");
   expect([view.box()?.value, view.toasts().length]).toEqual(["", 1]);

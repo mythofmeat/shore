@@ -1,4 +1,4 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 
 import type { MarkView } from "../../src/protocol/operations.ts";
 import type { Message } from "../../src/protocol/types.ts";
@@ -6,14 +6,8 @@ import { HOLD, useApp } from "./app.ts";
 import { acting, button, click, mount, type } from "./dom.ts";
 
 const app = useApp();
-
-afterEach(async () => {
-  await acting(async () => {
-    for (const request of app.socket().sent) if (typeof request["rid"] === "string") app.socket().receive({ type: "request_finished", rid: request["rid"], outcome: "completed" });
-    await Bun.sleep(10);
-  });
-});
 const AT = "2026-11-12T10:00:00.000Z";
+let revision = Date.now();
 const settle = async (): Promise<void> => { await acting(async () => { await Bun.sleep(10); }); };
 
 function reply(extra: Partial<Message> = {}): Message {
@@ -315,7 +309,7 @@ test("the palette offers another take once and the thread menu not at all, and t
     await Bun.sleep(5);
   });
   const before = app.socket().sent.length;
-  await acting(async () => { app.socket().receive({ type: "history", messages: turns, config: {}, revision: 2, selected_character: "ada", selected_thread: "story" }); await Bun.sleep(5); });
+  await acting(async () => { app.socket().receive({ type: "history", messages: turns, config: {}, revision: (revision += 1), selected_character: "ada", selected_thread: "story" }); await Bun.sleep(5); });
   app.state().replyMarks.want("", []);
   const { Chat } = await import("../../src/browser/chat/Chat.tsx");
   const { Palette } = await import("../../src/browser/app/Palette.tsx");
@@ -443,16 +437,17 @@ test("a reply's row carries which attempt it shows, a mark made before its marks
   const { MessageRow } = await import("../../src/browser/chat/Message.tsx");
   const { defaultViews } = await import("../../src/browser/preferences.ts");
   const shown = (message: Message) => mount(<MessageRow message={message} character="ada" avatar={null} last={false} metadata={undefined} display={defaultViews()} busy={false} mobile={false} openImage={() => {}} />);
+  const marked = () => state.sent.findLast(([name]) => name === "mark");
   const plain = await shown(reply({ msg_id: "m_unloaded" }));
   expect([plain.host.querySelector("article")?.getAttribute("data-alt-index"), plain.host.querySelector("article")?.getAttribute("data-alt-count")]).toEqual(["0", "1"]);
   await click(button(plain.host, "Like"));
   await settle();
-  expect(state.sent.at(-1)).toEqual(["mark", { ref: "m_unloaded", position: 1, kind: "like" }]);
+  expect(marked()).toEqual(["mark", { ref: "m_unloaded", position: 1, kind: "like" }]);
   await click(button(plain.host, "Close"));
   const second = await shown(reply({ msg_id: "m_second", alt_index: 1, alt_count: 2 }));
   await click(button(second.host, "Like"));
   await settle();
-  expect(state.sent.at(-1)).toEqual(["mark", { ref: "m_second", position: 2, kind: "like" }]);
+  expect(marked()).toEqual(["mark", { ref: "m_second", position: 2, kind: "like" }]);
   const asked = await shown({ ...reply({ msg_id: "m_user" }), role: "user" });
   expect(asked.host.querySelector(".reply-footer") === null).toBe(true);
   await click(button(plain.host, "Edit"));
@@ -572,7 +567,7 @@ test("the chat opens the another take dialog when asked by its name, and not by 
   const turns = [{ msg_id: "m_ask", role: "user", content: "Hi.", images: [], content_blocks: [{ type: "text", text: "Hi." }], timestamp: AT }, reply()];
   await acting(async () => {
     for (const request of app.socket().sent) if (request["type"] === "regen") app.socket().receive({ type: "request_finished", rid: request["rid"], outcome: "completed" });
-    app.socket().receive({ type: "history", messages: turns, config: {}, revision: 20, selected_character: "ada", selected_thread: "story" });
+    app.socket().receive({ type: "history", messages: turns, config: {}, revision: (revision += 1), selected_character: "ada", selected_thread: "story" });
     await Bun.sleep(5);
   });
   const { Chat } = await import("../../src/browser/chat/Chat.tsx");

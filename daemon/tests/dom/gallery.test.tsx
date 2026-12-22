@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 
 import type { SegmentSummary } from "../../src/protocol/operations.ts";
 import type { ImageRef, Message } from "../../src/protocol/types.ts";
@@ -24,11 +24,6 @@ async function history(messages: Message[]): Promise<void> {
   revision += 1;
   await acting(async () => { app.socket().receive({ type: "history", messages, config: {}, revision, selected_character: "ada", selected_thread: "story" }); await Bun.sleep(5); });
 }
-
-afterEach(async () => {
-  app.state().workspace.closeSegment();
-  await history([]);
-});
 
 async function gallery() {
   let closed = 0;
