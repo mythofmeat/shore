@@ -120,13 +120,13 @@ export function flattenModels(listing: ModelListing | undefined): ModelSummary[]
   return Object.values(listing.models).flat().sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.qualified_name.localeCompare(b.qualified_name));
 }
 
-function thinkingModel(name: string | null | undefined): ThinkingModel | undefined {
-  const index = name?.indexOf(":") ?? -1;
-  return name === null || name === undefined || index < 0 ? undefined : { provider: name.slice(0, index), model: name.slice(index + 1) };
+function thinkingModel(name: string): ThinkingModel | undefined {
+  const [provider = "", ...model] = name.split(":");
+  return model.length === 0 ? undefined : { provider, model: model.join(":") };
 }
 
 export function losesThinking(thread: Pick<ThreadView, "thinking">, from: string | null | undefined, to: string | null | undefined): boolean {
-  const [current, next] = [thinkingModel(from), thinkingModel(to)];
+  const [current, next] = [thinkingModel(from ?? ""), thinkingModel(to ?? "")];
   return next !== undefined && (thread.thinking ?? []).some((writer) => !readsThinkingOf(next, writer) && (current === undefined || readsThinkingOf(current, writer)));
 }
 
@@ -247,7 +247,7 @@ export function ModelPicker({ state, close, target: initial, changed, scopes = t
 
   const keys = (event: KeyboardEvent<HTMLElement>) => {
     if (busy || (event.target instanceof HTMLElement && event.target.closest("input[type=search], [role=option]") === null)) return;
-    if (event.key === "Enter") { event.preventDefault(); submit(); return; }
+    if (event.key === "Enter") { event.preventDefault(); submit(); }
     const next = pickStep(event.key, names.indexOf(selected), names.length);
     if (next === undefined || names.length === 0) return;
     event.preventDefault();

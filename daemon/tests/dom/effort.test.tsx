@@ -108,7 +108,7 @@ test("a level fits a model that offers it, and any level fits one that takes its
     const hook = await renderHook((state: ChromeSnapshot) => useModelEffort(state, "anthropic:opus"), await chrome());
     await settle();
     expect(hook.current().known).toBe(true);
-    return ["low", "odd"].map((level) => hook.current().fits(level));
+    return [...["low", "odd"].map((level) => hook.current().fits(level)), hook.current().usual];
   };
-  expect([await fits(["low"], false), await fits(["low"], true), await fits([], true), await fits([], false)]).toEqual([[true, false], [true, true], [false, false], [false, false]]);
+  expect([await fits(["low"], false), await fits(["low"], true), await fits([], true), await fits([], false)]).toEqual([[true, false, "high"], [true, true, "high"], [false, false, undefined], [false, false, undefined]]);
 });

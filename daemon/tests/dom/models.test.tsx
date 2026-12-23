@@ -264,8 +264,10 @@ test("a chip that is gone is no longer told about a model being saved", async ()
 test("the picker marks the model the thread uses, says which one it would inherit, names each model's details, and finds models by either name", async () => {
   serve({ list_models: () => ({ ...listing("anthropic:opus", [OPUS, HAIKU, GPT, model("openai:old", { hidden: true })]), character_default: "openai:gpt" }) });
   const { ModelPicker } = await import("../../src/browser/chat/models.tsx");
+  const since = app.socket().sent.length;
   const view = await mount(<ModelPicker state={await chrome({ threads: [{ ...STORY, chat_model: "anthropic:opus" }, SIDE] })} close={() => {}} />);
   await settle();
+  expect(named(since, ["list_threads"]), "what the threads use is asked for again").toEqual([["list_threads", {}]]);
   expect([view.host.querySelector(".picker-search svg")?.getAttribute("width"), alert(view.host), inherit(view.host)?.textContent, inherit(view.host)?.getAttribute("aria-selected")]).toEqual(["16", null, "Use ada’s defaultgpt", "false"]);
   expect(rows(view.host)).toEqual([
     ["picker-row ", "false", "anthropic:haiku", null, null, null, "Remove anthropic:haiku from favorites", "icon-button favorite"],
@@ -273,7 +275,9 @@ test("the picker marks the model the thread uses, says which one it would inheri
     ["picker-row ", "false", "openai:gpt", null, null, null, "Add openai:gpt to favorites", "icon-button "],
     ["picker-row ", "false", "openai:old", null, "hidden", null, "Add openai:old to favorites", "icon-button "],
   ]);
-  expect([...view.host.querySelectorAll<HTMLElement>(".picker-list button")].filter((item) => item.tabIndex === 0).map((item) => item.getAttribute("aria-label")), "Tab passes the models by, stopping once").toEqual(["Add anthropic:opus to favorites"]);
+  const tabStops = () => [...view.host.querySelectorAll<HTMLElement>(".picker-list button")].filter((item) => item.tabIndex !== -1).map((item) => [item.getAttribute("aria-label"), item.tabIndex]);
+  const first = () => view.host.querySelector(".picker-list > .picker-row");
+  expect([tabStops(), first()?.className], "Tab passes the models by, stopping once").toEqual([[["Add anthropic:opus to favorites", 0]], "picker-row "]);
   const search = view.host.querySelector("input[type=search]");
   await type(search, "claude");
   expect([rows(view.host).map((row) => row[2]), options(view.host).length, empty(view.host)]).toEqual([["anthropic:opus"], 1, null]);
@@ -283,7 +287,7 @@ test("the picker marks the model the thread uses, says which one it would inheri
   expect([rows(view.host), empty(view.host), button(view.host, "Save").disabled]).toEqual([[], "No models match.", true]);
   await type(search, "");
   await click(inherit(view.host));
-  expect([marked(view.host), view.host.querySelector(".picker-check")?.closest(".picker-row") === view.host.querySelector(".picker-list > .picker-row")]).toEqual([["Use ada’s default"], true]);
+  expect([marked(view.host), view.host.querySelector(".picker-check")?.closest(".picker-row") === first(), first()?.className, tabStops()]).toEqual([["Use ada’s default"], true, "picker-row on", [["Remove anthropic:haiku from favorites", 0]]]);
 });
 
 test("the picker says before anything is saved when a model can't read the thinking already in the threads it would run, and not when it can or when the thread's model couldn't either", async () => {
@@ -349,6 +353,10 @@ test("the arrow keys go through the models from the one in use, a search starts 
   await press("ArrowDown");
   await type(search, "");
   expect(marked(view.host), "back at the one in use").toEqual(["anthropic:opus"]);
+  await click(option(view.host, "openai:gpt"));
+  await type(search, "a");
+  expect(marked(view.host), "at its first even when the one chosen before it fits too").toEqual(["anthropic:haiku"]);
+  await type(search, "");
   await click(option(view.host, "anthropic:haiku"));
   expect(await press("ArrowDown", option(view.host, "anthropic:haiku")), "the keys work from a model that was clicked").toEqual([true, "anthropic:opus"]);
   expect([await press("ArrowDown", button(view.host, "Add openai:gpt to favorites")), await press("Enter", button(view.host, "Add openai:gpt to favorites"))], "but not from a star").toEqual([[false, "anthropic:opus"], [false, "anthropic:opus"]]);
@@ -368,8 +376,11 @@ test("the arrow keys go through the models from the one in use, a search starts 
 
   const unlisted = await mount(<ModelPicker state={await chrome()} target={{ kind: "thread" }} scopes={false} current={{ model: "gone:away", effort: null }} pick={() => {}} close={() => {}} />);
   await settle();
+  const away = () => { const row = option(unlisted.host, "gone:away")?.closest(".picker-row"); return [row?.className, row?.querySelector(".picker-check")?.getAttribute("width") ?? null, row?.querySelector("button")?.tabIndex]; };
+  expect(away()).toEqual(["picker-row on", "16", -1]);
   expect([marked(unlisted.host), [...unlisted.host.querySelectorAll(".picker-name")].map((name) => name.textContent)], "one that isn't listed is shown all the same").toEqual([["gone:away"], ["Use ada’s default", "gone:away", "anthropic:haiku", "anthropic:opus", "openai:gpt"]]);
   await click(option(unlisted.host, "openai:gpt"));
+  expect(away()).toEqual(["picker-row ", null, -1]);
   await acting(() => { option(unlisted.host, "openai:gpt")?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); });
   expect(marked(unlisted.host)).toEqual(["anthropic:opus"]);
   await click(option(unlisted.host, "gone:away"));
@@ -561,12 +572,12 @@ test("a model without effort levels says so, one with a level of its own shows i
 
   const keyed = await mount(<ModelPicker state={await chrome()} close={() => { closed += 1; }} />);
   await settle();
-  const press = async (key: string) => { await acting(() => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); }); await settle(); };
+  const press = async (key: string) => { const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }); await acting(() => { (document.activeElement ?? document.body).dispatchEvent(event); }); await settle(); return event.defaultPrevented; };
   await acting(() => { level(keyed.host, "low")?.focus(); });
   await press("ArrowRight");
   expect(levels(keyed.host)).toEqual(["low", "high*"]);
   const before = app.socket().sent.length;
-  await press("Enter");
+  expect(await press("Enter"), "Enter saves, and doesn't press the level it is on").toBe(true);
   expect([closed, named(before, ["thread_model"])]).toEqual([2, [["thread_model", { name: "story", model: null, effort: "high" }]]]);
 });
 
@@ -606,12 +617,37 @@ test("a reload of the models clears an earlier failure", async () => {
   let failing = true;
   serve({ list_models: () => { if (failing) throw new Error("not yet"); return listing("anthropic:opus"); } });
   const { useModelListing } = await import("../../src/browser/chat/models.tsx");
+  const since = app.socket().sent.length;
   const hook = await renderHook((state: ChromeSnapshot) => useModelListing(state), await chrome());
   await settle();
   expect([hook.current().error, hook.current().listing]).toEqual(["not yet", undefined]);
   failing = false;
   await acting(async () => { await hook.current().reload(); });
   expect([hook.current().error, hook.current().listing?.active]).toEqual(["", "anthropic:opus"]);
+  expect(named(since, ["list_models"]), "hidden models and favorites alone only when asked").toEqual([["list_models", { include_hidden: false }], ["list_models", { include_hidden: false }]]);
+});
+
+test("the picker for another thread or a project marks what that one uses, and with no default for the character nothing is marked until one is chosen", async () => {
+  serve({ list_models: () => listing(null) });
+  const { ModelPicker } = await import("../../src/browser/chat/models.tsx");
+  const project = (id: string, chat_model: string) => ({ id, name: id, files: [], chat_model, created_at: "2026-11-01T00:00:00Z", created_by: "user" as const, history: [] });
+  const open = async (target: ModelTarget) => {
+    const view = await mount(<ModelPicker state={await chrome({ projects: [project("attic", "anthropic:haiku"), project("club", "anthropic:opus")] })} target={target} scopes={false} close={() => {}} />);
+    await settle();
+    return view.host;
+  };
+  expect(marked(await open({ kind: "thread", id: "side" }))).toEqual(["openai:gpt"]);
+  expect(marked(await open({ kind: "project", id: "club", name: "club" }))).toEqual(["anthropic:opus"]);
+  const character = await open({ kind: "character" });
+  expect(marked(character)).toEqual([]);
+  await click(inherit(character));
+  expect(marked(character)).toEqual(["Use default model"]);
+});
+
+test("a model always reads its own thinking, whatever its name, and one named without a provider isn't judged", async () => {
+  const { losesThinking } = await import("../../src/browser/chat/models.tsx");
+  const thread = { thinking: [{ provider: "openrouter", model: "vendor/glm:free" }] };
+  expect([losesThinking(thread, undefined, "openrouter:vendor/glm:free"), losesThinking(thread, null, "openrouter:vendor/glm"), losesThinking(thread, null, "glm"), losesThinking({}, null, "openai:gpt")]).toEqual([false, true, false, false]);
 });
 
 test("in a thread of a project the picker can choose for the project, and a thread of it goes back to the project's model", async () => {
