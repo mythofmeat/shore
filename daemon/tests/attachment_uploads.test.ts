@@ -27,8 +27,8 @@ const kept = (directory: string) => existsSync(directory) ? readdirSync(director
 
 function arriving() {
   let source: ReadableStreamDefaultController<Uint8Array> | undefined;
-  const state = { cancelled: false };
-  const body = new ReadableStream<Uint8Array>({ start: (controller) => { source = controller; }, cancel: () => { state.cancelled = true; } });
+  const state = { cancelled: false, asked: 0 };
+  const body = new ReadableStream<Uint8Array>({ start: (controller) => { source = controller; }, pull: () => { state.asked += 1; }, cancel: () => { state.cancelled = true; } }, { highWaterMark: 0 });
   return { body, state, push: (piece: Uint8Array) => source?.enqueue(piece), end: () => source?.close(), fail: (error: Error) => source?.error(error) };
 }
 
@@ -127,10 +127,10 @@ describe("a file that doesn't make it", () => {
     const file = arriving();
     const received = rejectionOf(uploads.receive("laptop", A, file.body));
     const waiting = rejectionOf(uploads.take("laptop", A, "film.mkv", never));
-    await turnOver();
+    await turnsUntil(() => file.state.asked === 1, "waiting for the first piece");
     jest.advanceTimersByTime(59_999);
     file.push(bytes(1));
-    await turnOver();
+    await turnsUntil(() => file.state.asked === 2, "waiting for the next piece");
     jest.advanceTimersByTime(59_999);
     await turnOver();
     expect(kept(directory), "slow is fine, so long as it keeps coming").toHaveLength(1);
@@ -271,8 +271,7 @@ describe("a message that no longer wants its files", () => {
     await turnOver();
     expect(kept(directory)).toHaveLength(1);
     jest.advanceTimersByTime(1);
-    await turnOver();
-    expect(kept(directory)).toEqual([]);
+    await turnsUntil(() => kept(directory).length === 0, "deleting the file");
   });
 });
 
@@ -306,6 +305,15 @@ describe("a message's attachments", () => {
   });
 });
 
+const turn = () => Bun.file(import.meta.path).slice(0, 1).bytes();
+
 async function turnOver(): Promise<void> {
-  for (let turn = 0; turn < 20; turn += 1) await Bun.file(import.meta.path).slice(0, 1).bytes();
+  for (let turns = 0; turns < 20; turns += 1) await turn();
+}
+
+async function turnsUntil(holds: () => boolean, what: string): Promise<void> {
+  for (let turns = 0; !holds(); turns += 1) {
+    if (turns === 50_000) throw new Error(`${what} never happened`);
+    await turn();
+  }
 }
