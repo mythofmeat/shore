@@ -106,10 +106,6 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/browser/markdown.tsx:textWithPictures: if (raw === undefined 「|| → &&」 !value.includes(\"![[\")) return…",
   "src/browser/markdown.tsx:textWithPictures: …ned || !value.includes(\"![[\")) 「return renderPlainSegment(value, key); → {}」",
   "src/browser/chat/models.tsx:<module>: let pendingAttempts = 「0 → 1」;",
-  "src/browser/chat/models.tsx:useModelListing: …ersion, setVersion] = useState(「0 → 1」);",
-  "src/browser/chat/models.tsx:useModelListing: …=> setVersion((value) => value 「+ → -」 1), []);",
-  "src/browser/chat/models.tsx:useModelListing: … setVersion((value) => value + 「1 → 2」), []);",
-  "src/browser/chat/effort.tsx:EffortChip: const latest = useRef(「0 → 1」);",
   "src/ledger/plan_limits.ts:freshPlan: …ed: { five_hour: 0, seven_day: 「0 → 1」 },",
   "src/ledger/plan_limits.ts:freshPlan: observed: { five_hour: 「0 → 1」, seven_day: 0 },",
   "src/ledger/plan_limits.ts:holdClaudeAccount: if (left 「<= → <」 0) holds.delete(key);",
@@ -254,5 +250,5 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/handler/router.ts:<module>: const WAKE_SESSION = -「1 → 2」;",
   "src/handler/router.ts:MessageHandler.startWake: 「clearTimeout(timer); → {}」",
   "src/runtime.ts:wrote: …Blocks(message.content_blocks, 「false → true」))",
-  "src/browser/sidebar/order.ts:rank: …inned.includes(group.id) ? 1 : 「2 → 3」;",
+  "src/browser/sidebar/order.ts:rank: …inned.includes(group.id) ? 0 : 「1 → 2」;",
 ];
