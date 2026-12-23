@@ -10,7 +10,7 @@ export function sha256Hex(bytes: Uint8Array): string {
 
 const hashedFiles = new Map<string, { ino: number; size: number; mtimeMs: number; sha256: string }>();
 
-function fileSha256(path: string): string | undefined {
+export function fileSha256(path: string): string | undefined {
   const stat = statSync(path, { throwIfNoEntry: false });
   if (stat?.isFile() !== true) return undefined;
   const known = hashedFiles.get(path);

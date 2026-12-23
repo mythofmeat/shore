@@ -237,7 +237,6 @@ describe("staying connected", () => {
       link.connection.connect();
       await settle();
       link.sockets[0]?.fire("open");
-      link.sockets[0]?.receive(HELLO);
       jest.advanceTimersByTime(timeout - 1);
       expect(link.connection.status).toBe("connecting");
       jest.advanceTimersByTime(1);
@@ -246,8 +245,23 @@ describe("staying connected", () => {
       link.connection.stop();
     }
     const link = await ready();
-    jest.advanceTimersByTime(20_000);
+    jest.advanceTimersByTime(61_000);
     expect(link.connection.status, "a finished handshake has no deadline").toBe("ready");
+  });
+
+  test("a conversation still arriving over a slow connection has a minute from the daemon's hello", async () => {
+    jest.useFakeTimers();
+    const link = rig({ retryDelayMs: HOUR });
+    link.connection.connect();
+    await settle();
+    link.sockets[0]?.fire("open");
+    jest.advanceTimersByTime(9_000);
+    link.sockets[0]?.receive(HELLO);
+    jest.advanceTimersByTime(59_999);
+    expect([link.connection.status, link.sockets[0]?.closed]).toEqual(["connecting", false]);
+    jest.advanceTimersByTime(1);
+    expect(link.statuses().at(-1)).toBe("reconnecting: Connection setup timed out");
+    link.connection.stop();
   });
 
   test("a socket that closes or fails says how, and one that sends bytes is refused", async () => {

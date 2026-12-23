@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { conversationImages, imageFilename, mediaSource } from "../media.ts";
+import { conversationImages, imageFilename, pictureSource } from "../media.ts";
 import { FullPicture } from "../pictures.tsx";
 import { Dialog, Spinner } from "../ui/controls.tsx";
 import { perform, useWorkspace, workspace } from "../app/state.ts";
@@ -9,7 +9,7 @@ export function GalleryDialog({ close }: { close: () => void }) {
   const state = useWorkspace();
   const view = state.segmentView;
   const images = useMemo(() => (view === null ? conversationImages(state.messages, state.streams, state.media) : conversationImages(view.messages, [], [])).flatMap((image) => {
-    const source = mediaSource(image.data, image.mime);
+    const source = pictureSource(image, image.mime);
     const shown = source ?? (image.video === true ? image.full : undefined);
     return shown === undefined ? [] : [{ ...image, source: shown, still: source !== undefined }];
   }), [view, state.messages, state.streams, state.media]);

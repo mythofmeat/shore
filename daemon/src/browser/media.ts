@@ -6,8 +6,8 @@ import { replySaved } from "./chat/transcript.ts";
 import { MAX_LIVE_MEDIA_CHARS, recentItems } from "./live_limits.ts";
 
 export const MAX_LIVE_IMAGES = 128;
-export interface LiveImage extends SendImage { manual?: boolean; toolId?: string; previewData?: string | null | undefined; messageId?: string }
-export interface GalleryImage { id: string; caption: string; data: string | null | undefined; mime: string | undefined; full?: string; video?: boolean }
+export interface LiveImage extends SendImage { manual?: boolean; toolId?: string; previewData?: string | null | undefined; previewDigest?: string | undefined; messageId?: string }
+export interface GalleryImage { id: string; caption: string; data: string | null | undefined; url?: string | undefined; mime: string | undefined; full?: string; video?: boolean }
 
 export function retainLiveImages(images: readonly LiveImage[]): { items: LiveImage[]; limited: boolean } {
   return recentItems(images, MAX_LIVE_IMAGES, MAX_LIVE_MEDIA_CHARS, (image) => Object.values(image).reduce<number>((size, value) => size + (typeof value === "string" ? value.length : 0), 256));
@@ -23,11 +23,21 @@ export function mediaSource(data: string | null | undefined, mime?: string): str
   return type !== undefined && ["image/png", "image/jpeg", "image/gif", "image/webp"].includes(type) ? `data:${type};base64,${data}` : undefined;
 }
 
+type PictureBytes = { data?: string | null | undefined; digest?: string | undefined; url?: string | undefined };
+
+export function pictureSource(image: Pick<PictureBytes, "data" | "url">, mime?: string): string | undefined {
+  return mediaSource(image.data, mime) ?? image.url;
+}
+
+function pictureKey({ data, digest, url }: PictureBytes): string | undefined {
+  return digest ?? /([0-9a-f]{64})\.[a-z]+$/.exec(url ?? "")?.[1] ?? data ?? undefined;
+}
+
 function blockImages(blocks: readonly ContentBlock[], prefix: string): GalleryImage[] {
   return blocks.flatMap((block, index) => {
     const id = `${prefix}:${String(index)}`;
     switch (block.type) {
-      case "image": return [{ id, caption: "Inline image", data: block.source.data, mime: block.source.media_type }];
+      case "image": return [{ id, caption: "Inline image", data: block.source.data, url: block.source.url, mime: block.source.media_type }];
       case "tool_result": return typeof block.content === "string" ? [] : blockImages(block.content, id);
       case "text": case "thinking": case "redacted_thinking": case "tool_use": case "media": return [];
       default: { const unsupported: never = block; throw new Error(`Unsupported image block: ${JSON.stringify(unsupported)}`); }
@@ -42,7 +52,7 @@ function ownsToolImage(blocks: readonly ContentBlock[], image: LiveImage): boole
 function toolImageBlock(blocks: readonly ContentBlock[], image: LiveImage): ContentBlock | undefined {
   for (const block of blocks) {
     if (block.type !== "tool_result") continue;
-    if (block.tool_use_id === image.toolId && (block.is_error === true || (typeof block.content !== "string" && blockImages(block.content, "").some((entry) => image.previewData === undefined || image.previewData === null || entry.data === image.previewData)))) return block;
+    if (block.tool_use_id === image.toolId && (block.is_error === true || (typeof block.content !== "string" && blockImages(block.content, "").some((entry) => image.previewData === undefined || image.previewData === null || pictureKey(entry) === pictureKey({ data: image.previewData, digest: image.previewDigest }))))) return block;
     if (typeof block.content !== "string") {
       const nested = toolImageBlock(block.content, image);
       if (nested !== undefined) return nested;
@@ -70,11 +80,11 @@ export function reconcileImages(images: readonly LiveImage[], messages: readonly
 
 export function conversationImages(messages: readonly Message[], streams: readonly LiveTurn[], liveImages: readonly SendImage[]): GalleryImage[] {
   const storedPaths = new Set(messages.flatMap((message) => message.images.map((image) => image.path)));
-  const namedData = new Set([...messages.flatMap((message) => message.images), ...liveImages].flatMap((image) => typeof image.data === "string" ? [image.data] : []));
-  const inline = (blocks: readonly ContentBlock[], prefix: string) => blockImages(blocks, prefix).filter((image) => typeof image.data !== "string" || !namedData.has(image.data));
+  const named = new Set([...messages.flatMap((message) => message.images), ...liveImages].map(pictureKey));
+  const inline = (blocks: readonly ContentBlock[], prefix: string) => blockImages(blocks, prefix).filter((image) => !named.has(pictureKey(image) ?? ""));
   return [
     ...messages.flatMap((message) => [
-      ...message.images.flatMap((image, index) => image.path === "" || image.file === true ? [] : [{ id: `message:${message.msg_id}:image:${String(index)}`, caption: image.caption ?? image.name ?? (image.path.split(/[\\/]/).at(-1) || "Attached image"), data: image.data, mime: undefined, ...(typeof image.embed === "string" ? { full: pictureUrl(image.path), ...(isVideoFile(image.path) ? { video: true } : {}) } : {}) }]),
+      ...message.images.flatMap((image, index) => image.path === "" || image.file === true ? [] : [{ id: `message:${message.msg_id}:image:${String(index)}`, caption: image.caption ?? image.name ?? (image.path.split(/[\\/]/).at(-1) || "Attached image"), data: image.data, url: image.url, mime: undefined, ...(typeof image.embed === "string" ? { full: pictureUrl(image.path), ...(isVideoFile(image.path) ? { video: true } : {}) } : {}) }]),
       ...inline(message.content_blocks, `message:${message.msg_id}:block`),
     ]),
     ...streams.filter((stream) => !replySaved(stream, messages)).flatMap((stream) => inline(stream.blocks, `stream:${stream.key}`)),

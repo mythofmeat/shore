@@ -44,8 +44,9 @@ describe("avatars", () => {
       <Avatar name="eve" avatar={null} />
       <UserAvatar />
       <UserAvatar size={20} />
+      <Avatar name="flo" avatar={{ mime_type: "image/png", data: "", url: "/api/avatars/flo/ab" }} />
     </>);
-    const [ada, bo, cy, dee, eve, user, small] = [...view.host.children] as HTMLElement[];
+    const [ada, bo, cy, dee, eve, user, small, flo] = [...view.host.children] as HTMLElement[];
     expect([ada?.tagName, ada?.className, ada?.dataset["tone"], ada?.textContent, ada?.getAttribute("aria-hidden"), ada?.style.width, ada?.style.height, ada?.style.fontSize]).toEqual(["SPAN", "avatar ", "0", "A", "true", "36px", "36px", "15px"]);
     expect([bo?.className, bo?.style.width, bo?.style.fontSize]).toEqual(["avatar selected", "50px", "21px"]);
     expect([cy?.tagName, cy?.className, cy?.getAttribute("src"), cy?.getAttribute("alt"), cy?.style.width]).toEqual(["IMG", "avatar ", "data:image/png;base64,iVBOR", "", "36px"]);
@@ -53,6 +54,7 @@ describe("avatars", () => {
     expect([eve?.tagName, eve?.textContent]).toEqual(["SPAN", "E"]);
     expect([user?.className, user?.style.width, user?.style.height, user?.getAttribute("aria-hidden"), user?.querySelector("svg")?.getAttribute("width")]).toEqual(["avatar user", "36px", "36px", "true", "18"]);
     expect([small?.style.width, small?.querySelector("svg")?.getAttribute("width")]).toEqual(["20px", "10"]);
+    expect(flo?.getAttribute("src")).toBe("/api/avatars/flo/ab");
   });
 });
 

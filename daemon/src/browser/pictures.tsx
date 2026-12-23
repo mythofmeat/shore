@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import type { ImageRef } from "../protocol/types.ts";
 import { embedName, embedsIn, isVideoFile, sentFor, type Embed } from "../engine/embeds.ts";
-import { mediaSource, pictureUrl } from "./media.ts";
+import { pictureSource, pictureUrl } from "./media.ts";
 import { Icon } from "./ui/icons.tsx";
 
 export type OpenPicture = (source: string, caption: string) => void;
@@ -32,15 +32,14 @@ function SentVideo({ image }: { image: ImageRef }) {
   const caption = pictureCaption(image);
   const [failed, setFailed] = useState(false);
   if (failed) return <NamedPicture name={image.name ?? caption} title="Unable to play this video" video />;
-  return <video className="picture picture-video" src={pictureUrl(image.path)} poster={mediaSource(image.data)} aria-label={caption} controls autoPlay loop muted playsInline preload="metadata" onError={() => setFailed(true)} />;
+  return <video className="picture picture-video" src={pictureUrl(image.path)} poster={pictureSource(image)} aria-label={caption} controls autoPlay loop muted playsInline preload="metadata" onError={() => setFailed(true)} />;
 }
 
 export function SentPicture({ image, open }: { image: ImageRef; open: OpenPicture }) {
   if (isVideoFile(image.path)) return <SentVideo image={image} />;
   const caption = pictureCaption(image);
-  const source = mediaSource(image.data);
   return <button type="button" className="picture" onClick={() => open(pictureUrl(image.path), image.name ?? caption)} aria-label={`Open ${caption}`}>
-    <img src={source ?? pictureUrl(image.path)} alt={caption} loading="lazy" />
+    <img src={pictureSource(image) ?? pictureUrl(image.path)} alt={caption} loading="lazy" />
   </button>;
 }
 

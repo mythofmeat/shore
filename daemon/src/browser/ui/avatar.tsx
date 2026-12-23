@@ -18,7 +18,7 @@ export function initial(name: string): string {
 
 export function Avatar({ name, avatar, size = 36, selected = false }: { name: string; avatar?: CharacterAvatar | null | undefined; size?: number; selected?: boolean }) {
   const style = { width: size, height: size, fontSize: Math.round(size * 0.42) };
-  if (avatar !== undefined && avatar !== null) return <img className={`avatar ${selected ? "selected" : ""}`} style={style} src={`data:${avatar.mime_type};base64,${avatar.data}`} alt="" />;
+  if (avatar !== undefined && avatar !== null) return <img className={`avatar ${selected ? "selected" : ""}`} style={style} src={avatar.url ?? `data:${avatar.mime_type};base64,${avatar.data}`} alt="" />;
   return <span className={`avatar ${selected ? "selected" : ""}`} data-tone={avatarTone(name)} style={style} aria-hidden="true">{initial(name)}</span>;
 }
 

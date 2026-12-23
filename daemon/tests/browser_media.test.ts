@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { conversationImages, reconcileImages, retainLiveImages, type LiveImage } from "../src/browser/media.ts";
+import { conversationImages, pictureSource, reconcileImages, retainLiveImages, type LiveImage } from "../src/browser/media.ts";
 import { liveTurn } from "../src/browser/workspace.ts";
 import type { ContentBlock, ImageRef, Message } from "../src/protocol/types.ts";
 
@@ -98,6 +98,31 @@ describe("matching live pictures to the messages that saved them", () => {
     expect(reconcileImages([image], [owning], [message("m_2", [])]), "a message that only now holds it does").toEqual([{ ...image, messageId: "m_2" }]);
     expect(reconcileImages([image], [owning], [message("m_7", [result("t_1", [picture("pixels")])])]), "another message holding it before does not count").toEqual([{ ...image, messageId: "m_2" }]);
     expect(reconcileImages([image], [message("m_4", [{ type: "text", text: "no results" }])], [])).toEqual([image]);
+  });
+
+  test("a linked picture is matched to the live one by what they hold, through each message that replaces the last", () => {
+    const [mine, theirs] = ["a", "b"].map((name) => name.repeat(64)) as [string, string];
+    const linked = (digest: string): ContentBlock => ({ type: "image", source: { type: "base64", media_type: "image/png", data: "", url: `/api/threads/ada/main/pictures/${digest}.png` } });
+    const image: LiveImage = { path: "/shot.png", toolId: "t_1", data: "full", digest: theirs, previewData: "pixels", previewDigest: mine };
+    const first = message("m_2", [result("t_1", [linked(mine)])]);
+    expect(reconcileImages([image], [message("m_2", [result("t_1", [linked(theirs)])])], [])).toEqual([image]);
+    const claimed = reconcileImages([image], [first], []);
+    expect(claimed).toEqual([{ ...image, messageId: "m_2" }]);
+    expect(reconcileImages(claimed, [message("m_5", [result("t_1", [linked(mine)]), result("t_2", [linked(theirs)])])], [first])).toEqual([{ ...image, messageId: "m_5" }]);
+  });
+
+  test("the gallery lists a linked picture once, however many ways it is held", () => {
+    const [cat, dog, sun] = ["a", "b", "c"].map((name) => name.repeat(64)) as [string, string, string];
+    const url = (digest: string) => `/api/threads/ada/main/pictures/${digest}.png`;
+    const linked = (digest: string): ContentBlock => ({ type: "image", source: { type: "base64", media_type: "image/png", data: "", url: url(digest) } });
+    const gallery = conversationImages([message("m_1", [linked(cat), linked(dog), linked(sun)], [{ path: "/cat.png", url: url(cat) }])], [], [{ path: "/dog.png", data: "dog-data", digest: dog }]);
+    expect(gallery.map((item) => [item.id, item.data, item.url])).toEqual([
+      ["message:m_1:image:0", undefined, url(cat)],
+      ["message:m_1:block:2", "", url(sun)],
+      ["live:/dog.png", "dog-data", undefined],
+    ]);
+    expect(gallery.map((item) => pictureSource(item, item.mime))).toEqual([url(cat), url(sun), undefined]);
+    expect(pictureSource({ data: "iVBORw0KGgo=", url: url(cat) }), "bytes already here are shown first").toBe("data:image/png;base64,iVBORw0KGgo=");
   });
 
   test("a claimed picture follows its message, and moves to the message that replaced it", () => {

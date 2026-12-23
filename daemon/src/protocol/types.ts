@@ -8,18 +8,20 @@ export const ImageRef = Type.Object({
   path: Type.String(),
   caption: Type.Optional(Nullable(Type.String())),
   data: Type.Optional(Nullable(Type.String())),
+  digest: Type.Optional(Type.String()),
   embed: Type.Optional(Nullable(Type.String())),
   file: Type.Optional(Nullable(Type.Boolean())),
   name: Type.Optional(Nullable(Type.String())),
   problem: Type.Optional(Nullable(Type.String())),
   sha256: Type.Optional(Nullable(Type.String())),
+  url: Type.Optional(Type.String()),
 });
 export type ImageRef = Static<typeof ImageRef>;
 
 export type ToolResultContent = string | ContentBlock[];
 export const ToolResultContent: TUnsafe<ToolResultContent> = Type.Unsafe<ToolResultContent>(Type.Union([Type.String(), Type.Array(Ref(() => ContentBlock))]));
 
-export const ImageSource = OneOf([Type.Object({ type: Type.Literal("base64"), media_type: Type.String(), data: Type.String() })]);
+export const ImageSource = OneOf([Type.Object({ type: Type.Literal("base64"), media_type: Type.String(), data: Type.String(), url: Type.Optional(Type.String()) })]);
 export type ImageSource = Static<typeof ImageSource>;
 
 export const ContentBlock = OneOf([
@@ -104,7 +106,7 @@ export type TimingInfo = Static<typeof TimingInfo>;
 export const StreamMetadata = Type.Object({ tokens: Ref(TokenCounts), timing: Ref(TimingInfo), model: Type.String() });
 export type StreamMetadata = Static<typeof StreamMetadata>;
 
-export const CharacterAvatar = Type.Object({ mime_type: Type.String(), data: Type.String() });
+export const CharacterAvatar = Type.Object({ mime_type: Type.String(), data: Type.String(), url: Type.Optional(Type.String()) });
 export type CharacterAvatar = Static<typeof CharacterAvatar>;
 
 export const CharacterInfo = Type.Object({ name: Type.String(), avatar: Type.Optional(Nullable(Ref(CharacterAvatar))) });

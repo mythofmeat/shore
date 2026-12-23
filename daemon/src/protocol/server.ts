@@ -109,6 +109,7 @@ export const SendImage = Type.Object({
   path: Type.String(),
   caption: Type.Optional(Nullable(Type.String())),
   data: Type.Optional(Nullable(Type.String())),
+  digest: Type.Optional(Type.String()),
 });
 export type SendImage = Static<typeof SendImage>;
 

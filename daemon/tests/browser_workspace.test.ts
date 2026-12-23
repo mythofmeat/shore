@@ -790,6 +790,15 @@ describe("live replies", () => {
     expect(link.state().streams).toHaveLength(0);
   });
 
+  test("a live picture keeps the name of the bytes it shows, and of the preview it is matched by", async () => {
+    const link = await opened();
+    link.frame({ type: "send_image", rid: "r_1", path: "/a.png", data: "FULL", digest: "full" });
+    link.frame(answered("r_1", "t_1", { images: [{ path: "/a.png", data: "SMALL", digest: "small" }] }));
+    expect(link.state().media).toEqual([{ path: "/a.png", data: "FULL", digest: "full", rid: "r_1", toolId: "t_1", previewData: "SMALL", previewDigest: "small" }]);
+    link.frame(answered("r_2", "t_2", { images: [{ path: "/a.png", data: "NEW", digest: "new" }] }));
+    expect(link.state().media).toEqual([{ path: "/a.png", data: "NEW", digest: "new", rid: "r_2", toolId: "t_2", previewData: "NEW", previewDigest: "new" }]);
+  });
+
   test("pictures from tool results join the live pictures, keeping what the same call had", async () => {
     const link = await opened();
     link.frame(answered("r_1", "t_1", { images: [{ path: "/a.png", data: "A" }] }));

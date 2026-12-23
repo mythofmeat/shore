@@ -7,7 +7,7 @@ import { findModelCopy, MAX_IMAGE_BYTES } from "../llm/images.ts";
 import { isSentPicture, isSentVideo, shownPicturePath } from "../storage/sent_pictures.ts";
 import { pictureFileMatches } from "./picture_files.ts";
 
-function shownPath(path: string): string {
+export function shownPath(path: string): string {
   if (isSentPicture(path)) return shownPicturePath(path);
   return statSync(path).size > MAX_IMAGE_BYTES ? findModelCopy(path)?.path ?? path : path;
 }

@@ -3,7 +3,7 @@ import type { AlternativeListing, MessageCopy, ThreadWakeView } from "../../prot
 import type { CharacterAvatar, Message, MessageNote, NotePlace, StreamMetadata } from "../../protocol/types.ts";
 import type { ViewValues } from "../preferences.ts";
 import { copyText } from "../clipboard.ts";
-import { mediaSource } from "../media.ts";
+import { pictureSource } from "../media.ts";
 import { metadataLabel } from "../metadata.ts";
 import { Markdown } from "../markdown.tsx";
 import { AttachedFile, Pictures, SentPicture, unplacedPictures } from "../pictures.tsx";
@@ -140,7 +140,7 @@ export function MessageBody({ message, display, openImage, live = false, expande
   const items = bodyItems(shown);
   const sent = useMemo(() => embeds ? message.images.filter((image) => typeof image.embed === "string") : [], [embeds, message.images]);
   const images = display.images === "off" ? [] : message.images.flatMap((image) => {
-    const source = image.file === true || (typeof image.embed === "string" && embeds) ? undefined : mediaSource(image.data);
+    const source = image.file === true || (typeof image.embed === "string" && embeds) ? undefined : pictureSource(image);
     return source === undefined ? [] : [{ source, caption: image.caption ?? image.path.split(/[\\/]/).at(-1) ?? "Image" }];
   });
   const files = message.images.filter((image) => image.file === true);

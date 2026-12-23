@@ -1,5 +1,5 @@
 import type { CompactionReport, MessageCopy, SegmentSummary } from "../../protocol/operations.ts";
-import type { ContentBlock, Message, ToolResultContent } from "../../protocol/types.ts";
+import type { ContentBlock, ImageSource, Message, ToolResultContent } from "../../protocol/types.ts";
 import type { Outgoing } from "./requests.ts";
 
 export type TranscriptItem =
@@ -97,9 +97,13 @@ function toolResultText(content: ToolResultContent): string {
   return content.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n");
 }
 
+function inlineSource(source: ImageSource): string {
+  return source.url ?? `data:${source.media_type};base64,${source.data}`;
+}
+
 function toolResultImages(content: ToolResultContent): string[] {
   if (typeof content === "string") return [];
-  return content.flatMap((block) => block.type === "image" ? [`data:${block.source.media_type};base64,${block.source.data}`] : []);
+  return content.flatMap((block) => block.type === "image" ? [inlineSource(block.source)] : []);
 }
 
 export function blockViews(blocks: readonly ContentBlock[]): BlockView[] {
@@ -111,7 +115,7 @@ export function blockViews(blocks: readonly ContentBlock[]): BlockView[] {
       case "text": if (block.text.trim() !== "") views.push({ kind: "text", key, text: block.text }); break;
       case "thinking": if (block.thinking.trim() !== "") views.push({ kind: "thinking", key, text: block.thinking, redacted: false }); break;
       case "redacted_thinking": views.push({ kind: "thinking", key, text: "", redacted: true }); break;
-      case "image": views.push({ kind: "image", key, source: `data:${block.source.media_type};base64,${block.source.data}` }); break;
+      case "image": views.push({ kind: "image", key, source: inlineSource(block.source) }); break;
       case "tool_use": {
         const view = { kind: "tool" as const, key: `tool:${block.id}`, id: block.id, name: block.name, input: block.input, output: null, error: false, images: [] };
         tools.set(block.id, view); views.push(view); break;

@@ -90,6 +90,16 @@ test("pictures a tool gave back are shown in the open chip, numbered after the t
   expect([...one.host.querySelectorAll(".tool-body .images img")].map((image) => [image.getAttribute("src"), image.getAttribute("alt")])).toEqual([[`data:image/png;base64,${PNG}`, "snap image 1"]]);
 });
 
+test("pictures the daemon gave a link for load from it, wherever they are in a message", async () => {
+  const url = (name: string) => `/api/threads/ada/main/pictures/${name.repeat(64)}.png`;
+  const linked = (name: string): ContentBlock => ({ type: "image", source: { type: "base64", media_type: "image/png", data: "", url: url(name) } });
+  const shown = await body([used("s1", "snap", {}), result("s1", [linked("a")]), linked("b")], { images: [{ path: "/tmp/cat.png", url: url("c") }] });
+  await click(shown.host.querySelector(".tool-head"));
+  expect([...shown.host.querySelectorAll("img")].map((image) => [image.getAttribute("src"), image.getAttribute("loading")])).toEqual([[url("a"), "lazy"], [url("b"), "lazy"], [url("c"), "lazy"]]);
+  const sent = await body([{ type: "text", text: "![[lamp.png]]" }], { embeds: true, images: [{ path: `/sent/${"d".repeat(64)}.png`, embed: "lamp.png", url: url("e") }] });
+  expect([...sent.host.querySelectorAll("img")].map((image) => image.getAttribute("src"))).toEqual([url("e")]);
+});
+
 const LOG = [
   "2026-11-10 Tue 09:05  ada: hello there  m_42",
   "▶ 2026-11-10 Tue 09:06  you: the match  m_43 (thread story)",

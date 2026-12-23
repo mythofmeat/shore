@@ -5,7 +5,7 @@ import { createServer } from "node:net";
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { existsSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { exitIfStillRunning, startDaemon, type DaemonOptions, type RunningDaemon } from "../src/daemon/run.ts";
 import { StartupError } from "../src/daemon/startup.ts";
 import { Database } from "bun:sqlite";
@@ -36,6 +36,11 @@ import { PROMPT_LIST_TOML } from "./support/prompt_list.ts";
 import { signedInCli } from "./support/signed_in.ts";
 import { HALTED_MESSAGE } from "../src/halt.ts";
 import { testUploads } from "./support/uploads.ts";
+import { sizedImage } from "./support/sized_image.ts";
+import { MULTIMODAL_TOOL_RESULTS } from "../src/swp/content_projection.ts";
+import { sha256Hex } from "../src/engine/picture_files.ts";
+import { imageBlobDir } from "../src/storage/image_blobs.ts";
+import type { ServerMessage } from "../src/protocol/server.ts";
 
 const running: RunningDaemon[] = [];
 
@@ -459,6 +464,55 @@ describe("what a client gets", () => {
     } finally {
       client.close();
     }
+  });
+});
+
+describe("a browser opening a thread", () => {
+  test("is given links for its pictures and avatars, which the daemon answers from the thread, its compacted segments and the character", async () => {
+    const place = await layout();
+    const [face, open, kept] = await Promise.all([8, 9, 10].map((size) => sizedImage(size, size))) as [Buffer, Buffer, Buffer];
+    await writeFile(join(place.root, "config", "characters", "ada", "avatar.png"), face);
+    const daemon = await start(place);
+    const origin = required(daemon.web).origin;
+    const { code } = await (await fetch(`${origin}/api/login-code`, { method: "POST", headers: { authorization: `Bearer ${await signedInCli(origin)}` } })).json() as { code: string };
+    const cookie = (await fetch(`${origin}/api/login`, { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify({ code }) }))
+      .headers.get("set-cookie")?.split(";", 1)[0] ?? "";
+    const { registry } = daemon.runtime;
+    const thread = "soup";
+    await registry.createThread("ada", thread);
+    await (await registry.getOrCreate("ada", thread)).appendMessage({
+      msg_id: "m_test", role: "user", content: "", images: [], timestamp: new Date().toISOString(),
+      content_blocks: [{ type: "text", text: "look" }, { type: "image", source: { type: "base64", media_type: "image/png", data: open.toString("base64") } }],
+    });
+    const blobs = imageBlobDir(registry.globalConfig().dirs.cache, `ada/${thread}`);
+    await mkdir(blobs, { recursive: true });
+    const keptFile = `${sha256Hex(kept)}.png`;
+    await writeFile(join(blobs, keptFile), kept);
+
+    const browser = new BrowserSocket(origin, cookie);
+    try {
+      await browser.attach("ada", thread, [MULTIMODAL_TOOL_RESULTS]);
+      const hello = await browser.frame("hello") as Extract<ServerMessage, { type: "hello" }>;
+      const history = await browser.frame("history") as Extract<ServerMessage, { type: "history" }>;
+      const block = history.messages[0]?.content_blocks[1];
+      const get = async (path: string | undefined) => {
+        const answer = await fetch(`${origin}${required(path)}`, { headers: { cookie } });
+        return answer.ok ? sha256Hex(new Uint8Array(await answer.arrayBuffer())) : answer.status;
+      };
+      const link = block?.type === "image" ? required(block.source.url) : "";
+      expect(await get(link)).toBe(sha256Hex(open));
+      expect(await get(hello.characters.find((character) => character.name === "ada")?.avatar?.url)).toBe(sha256Hex(face));
+      const folder = dirname(link);
+      expect(await get(`${folder}/${keptFile}`)).toBe(sha256Hex(kept));
+      expect(await get(`${folder}/${"0".repeat(64)}.png`)).toBe(404);
+      const opened = spyOn(registry, "getOrCreate");
+      try {
+        expect(await get(`/api/threads/ada/nowhere/pictures/${basename(link)}`)).toBe(404);
+        expect(await get(`/api/threads/nobody/${thread}/pictures/${basename(link)}`)).toBe(404);
+        expect(opened, "a thread that isn't there is never opened").not.toHaveBeenCalled();
+      } finally { opened.mockRestore(); }
+      expect(await get(`/api/avatars/nobody/${sha256Hex(face)}`)).toBe(404);
+    } finally { await browser.close(); }
   });
 });
 

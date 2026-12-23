@@ -797,6 +797,43 @@ describe("what the page itself is served", () => {
 
 });
 
+describe("pictures and avatars a page links to", () => {
+  const FILE = `${"a".repeat(64)}.png`;
+  const avatar = { mime_type: "image/webp", data: Buffer.from("avatar bytes").toString("base64") };
+  const digest = createHash("sha256").update("avatar bytes").digest("hex");
+
+  test("are served to a signed-in browser, kept for good, and named by what they hold", async () => {
+    const asked: string[][] = [];
+    const f = await fixture({
+      threadPicture: async (character, thread, file) => { asked.push([character, thread, file]); return thread === "a thread" ? Buffer.from("picture bytes") : undefined; },
+      avatar: (character) => character === "ada b" ? avatar : undefined,
+    });
+    f.web.activate();
+    const { cookie } = await f.login();
+    const get = (path: string, headers?: Record<string, string>) => fetch(`${f.web.origin}${path}`, { headers: headers ?? { cookie } });
+    const shown = await get(`/api/threads/ada%20b/a%20thread/pictures/${FILE}`);
+    expect([shown.status, shown.headers.get("content-type"), shown.headers.get("cache-control"), await shown.text()]).toEqual([200, "image/png", "private, max-age=31536000, immutable", "picture bytes"]);
+    expect(asked).toEqual([["ada b", "a thread", FILE]]);
+    const face = await get(`/api/avatars/ada%20b/${digest}`);
+    expect([face.status, face.headers.get("content-type"), face.headers.get("cache-control"), await face.text()]).toEqual([200, "image/webp", "private, max-age=31536000, immutable", "avatar bytes"]);
+    expect((await get(`/api/threads/ada/other/pictures/${FILE}`)).status).toBe(404);
+    expect((await get(`/api/avatars/ada%20b/${"b".repeat(64)}`)).status, "an avatar changed since").toBe(404);
+    expect((await get(`/api/avatars/bo/${digest}`)).status).toBe(404);
+    expect((await get(`/api/threads/%E0%A4%A/main/pictures/${FILE}`)).status, "a name that can't be decoded").toBe(404);
+    for (const path of [`/api/threads/ada%20b/a%20thread/pictures/${FILE}`, `/api/avatars/ada%20b/${digest}`]) {
+      expect((await get(path, {})).status).toBe(401);
+      expect((await get(path, { cookie, "sec-fetch-site": "cross-site" })).status).toBe(403);
+    }
+    expect(asked).toHaveLength(2);
+  });
+
+  test("aren't found on a daemon that offers none", async () => {
+    const f = await fixture(); f.web.activate();
+    const { cookie } = await f.login();
+    for (const path of [`/api/threads/ada/main/pictures/${FILE}`, `/api/avatars/ada/${digest}`]) expect((await fetch(`${f.web.origin}${path}`, { headers: { cookie } })).status).toBe(404);
+  });
+});
+
 describe("the daemon's password", () => {
   const PASSWORD = "correct horse";
   const said = async (response: Response) => [response.status, response.status === 204 ? null : await response.json()];
@@ -1389,11 +1426,11 @@ describe("what the listener asks of Bun", () => {
     return { given: () => required(given), held };
   }
 
-  test("idles HTTP out after ten seconds and sockets after a minute, pings sockets, doesn't compress them, closes one that won't drain, and resumes one that does", async () => {
+  test("idles HTTP out after ten seconds and sockets after a minute, pings and compresses sockets, closes one that won't drain, and resumes one that does", async () => {
     const recorded = recordingServe();
     const f = await fixture(); f.web.activate();
     const given = recorded.given() as { idleTimeout: number; websocket: { idleTimeout: number; sendPings: boolean; perMessageDeflate: boolean; closeOnBackpressureLimit: boolean; drain: (socket: unknown) => void } };
-    expect([given.idleTimeout, given.websocket.idleTimeout, given.websocket.sendPings, given.websocket.perMessageDeflate, given.websocket.closeOnBackpressureLimit]).toEqual([10, 60, true, false, true]);
+    expect([given.idleTimeout, given.websocket.idleTimeout, given.websocket.sendPings, given.websocket.perMessageDeflate, given.websocket.closeOnBackpressureLimit]).toEqual([10, 60, true, true, true]);
     let drained = 0;
     given.websocket.drain({ data: { drain: () => { drained += 1; } } });
     expect(drained).toBe(1);

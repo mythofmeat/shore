@@ -348,7 +348,8 @@ export class Workspace {
         for (const image of message.images ?? []) {
           const original = media.find((item) => item.path === image.path);
           const sameRequest = (original?.rid ?? null) === (message.rid ?? null);
-          const retained = retainLiveImages([...media.filter((item) => item.path !== image.path), { ...image, ...(manual ? { manual: true } : {}), rid: message.rid ?? null, toolId: message.tool_id, previewData: image.data, ...(sameRequest && original?.toolId === message.tool_id && original.messageId !== undefined ? { messageId: original.messageId } : {}), data: sameRequest ? original?.data ?? image.data ?? null : image.data ?? null }]);
+          const kept = sameRequest && typeof original?.data === "string" ? original : image;
+          const retained = retainLiveImages([...media.filter((item) => item.path !== image.path), { ...image, ...(manual ? { manual: true } : {}), rid: message.rid ?? null, toolId: message.tool_id, previewData: image.data, ...(image.digest === undefined ? {} : { previewDigest: image.digest }), ...(sameRequest && original?.toolId === message.tool_id && original.messageId !== undefined ? { messageId: original.messageId } : {}), ...(kept.digest === undefined ? {} : { digest: kept.digest }), data: kept.data ?? null }]);
           media = retained.items;
           mediaLimited ||= retained.limited;
         }

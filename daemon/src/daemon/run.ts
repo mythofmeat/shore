@@ -9,7 +9,7 @@ import { emitNewMessageEvent } from "../handler/persistence.ts";
 import { createDefaultConfig } from "../config/loader.ts";
 import { ArchiveSpool } from "../commands/archive_spool.ts";
 import { AttachmentUploads } from "../handler/attachment_uploads.ts";
-import { rustJoin } from "../config/dirs.ts";
+import { archiveKey, rustJoin } from "../config/dirs.ts";
 import { buildMessageHandlerDeps, configReloader, labelNewSegments } from "../handler/deps.ts";
 import { MessageHandler } from "../handler/router.ts";
 import { ThreadUnreadTracker } from "../handler/thread_unread.ts";
@@ -36,6 +36,10 @@ import { describeWork, RunningCompactions, runningReport, type ShutdownWindowSta
 import { parseArgs, resolveStartup, StartupError } from "./startup.ts";
 import { OutdatedDatabaseError } from "../storage/database.ts";
 import { findSentPicture } from "../storage/sent_pictures.ts";
+import { imageBlobDir } from "../storage/image_blobs.ts";
+import { findLinkedPicture } from "../engine/linked_pictures.ts";
+import { characterMetadata } from "../commands/navigation.ts";
+import type { CharacterRegistry } from "../characters.ts";
 import { startCharacterInits } from "../tools/character_init.ts";
 import { sharePictureFolders } from "../tools/picture_access.ts";
 import { settleBackgroundPushes } from "../memory/compaction/background.ts";
@@ -149,6 +153,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
   const uploads = new AttachmentUploads(rustJoin(loaded.dirs.cache, "attachment-uploads"));
 
   let web: RunningWebServer | undefined;
+  let characters: CharacterRegistry | undefined;
   try {
     if (startup.web.enabled) {
       const { startWebServer } = await import("../web/server.ts");
@@ -157,6 +162,12 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
         server,
         recovery: { dataDir: dataLease.dataDir, cacheDir: loaded.dirs.cache },
         picture: (file) => findSentPicture(dataLease.dataDir, file),
+        threadPicture: async (character, thread, file) => {
+          if (characters?.listThreads(character).some((known) => known.id === thread) !== true) return undefined;
+          const engine = await characters.getOrCreate(character, thread);
+          return findLinkedPicture(engine.messages(), imageBlobDir(characters.globalConfig().dirs.cache, archiveKey(character, thread)), file);
+        },
+        avatar: (character) => characters?.hasCharacter(character) === true ? characterMetadata(characters.globalConfig().dirs.config, character).avatar ?? undefined : undefined,
         dataDir: dataLease.dataDir,
         transfers,
         uploads,
@@ -249,6 +260,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     });
     teardown.push(["runtime", async () => await runtime.shutdown()], ["autonomy", async () => await runtime.autonomy.shutdown()]);
 
+    characters = runtime.registry;
     const handshake = buildHandshakeProvider(runtime.registry);
     server.setHandshakeProvider(handshake);
 

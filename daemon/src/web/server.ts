@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { required } from "../util/required.ts";
 import type { WebConfig } from "../config/app.ts";
+import type { CharacterAvatar } from "../protocol/types.ts";
 import type { WebDevice, WebDeviceList, WebHello, WebProblem, WebSessionInfo, WebTransfer } from "../protocol/web.ts";
 import type { ArchiveSpool } from "../commands/archive_spool.ts";
 import type { AttachmentUploads } from "../handler/attachment_uploads.ts";
@@ -23,6 +24,7 @@ const servedAssets = new Map(Object.entries(browserAssets).map(([path, asset]) =
   body: asset.encoding === "base64" ? Buffer.from(asset.body, "base64") : asset.body,
   encoded: new Map(CONTENT_CODINGS.flatMap((coding) => { const copy = asset[coding]; return copy === undefined ? [] : [[coding, Buffer.from(copy, "base64")] as const]; })),
 }]));
+import { pictureDigest } from "../engine/linked_pictures.ts";
 import { ArchiveTransfers, ArchiveTransferError, type ArchiveTransferLimits } from "./archives.ts";
 import { WebRecovery, type WebRecoveryOptions } from "./recovery.ts";
 import { onPurge } from "../commands/purge_listeners.ts";
@@ -40,6 +42,8 @@ export interface WebServerOptions {
   readonly archiveLimits?: Partial<ArchiveTransferLimits>;
   readonly recovery?: WebRecoveryOptions;
   readonly picture?: (file: string) => string | undefined;
+  readonly threadPicture?: (character: string, thread: string, file: string) => Promise<Uint8Array | undefined>;
+  readonly avatar?: (character: string) => CharacterAvatar | undefined;
   readonly transfers?: ArchiveSpool;
   readonly uploads?: AttachmentUploads;
 }
@@ -71,6 +75,27 @@ function sessionInfo(session: WebSession, maxBytes: number): WebSessionInfo {
     contract: WEB_CONTRACT, protocol: WEB_PROTOCOL, expires_at: session.expiresAt,
     max_message_bytes: Math.min(maxBytes, WEB_LIMITS.messageBytes), max_pending_requests: WEB_LIMITS.pendingRequests,
   }, "browser session response");
+}
+
+interface ServedPicture { readonly type: string; readonly body: Bun.BunFile | Uint8Array<ArrayBuffer> }
+
+function pictureRequest(path: string, options: WebServerOptions): (() => Promise<ServedPicture | undefined>) | undefined {
+  const sent = /^\/api\/pictures\/([^/]+)$/.exec(path)?.[1];
+  if (sent !== undefined) return async () => {
+    const found = options.picture?.(sent);
+    return found === undefined ? undefined : { type: Bun.file(found).type, body: Bun.file(found) };
+  };
+  const [, character = "", thread = "", file] = /^\/api\/threads\/([^/]+)\/([^/]+)\/pictures\/([0-9a-f]{64}\.(?:png|jpg|gif|webp))$/.exec(path) ?? [];
+  if (file !== undefined) return async () => {
+    const found = await options.threadPicture?.(decodeURIComponent(character), decodeURIComponent(thread), file);
+    return found === undefined ? undefined : { type: Bun.file(file).type, body: new Uint8Array(found) };
+  };
+  const [, named, digest] = /^\/api\/avatars\/([^/]+)\/([0-9a-f]{64})$/.exec(path) ?? [];
+  if (named !== undefined) return async () => {
+    const avatar = options.avatar?.(decodeURIComponent(named));
+    return avatar === undefined || pictureDigest(avatar.data) !== digest ? undefined : { type: avatar.mime_type, body: new Uint8Array(Buffer.from(avatar.data, "base64")) };
+  };
+  return undefined;
 }
 
 export function startWebServer(options: WebServerOptions): RunningWebServer {
@@ -239,16 +264,16 @@ export function startWebServer(options: WebServerOptions): RunningWebServer {
           return new Response(request.method === "HEAD" ? null : coding === undefined ? asset.body : asset.encoded.get(coding), { headers });
         }
       }
-      const picture = /^\/api\/pictures\/([^/]+)$/.exec(url.pathname)?.[1];
-      if (picture !== undefined && (request.method === "GET" || request.method === "HEAD")) {
+      const findPicture = pictureRequest(url.pathname, options);
+      if (findPicture !== undefined && (request.method === "GET" || request.method === "HEAD")) {
         if (["cross-site", "same-site"].includes(request.headers.get("sec-fetch-site") ?? "")) return problem(403, "forbidden", "Another site’s page can’t use this daemon");
         if ((sessions.read(request, true) ?? sessions.read(request, false)) === undefined) return problem(401, "unauthorized", "Sign in to see pictures");
-        const path = options.picture?.(picture);
-        if (path === undefined) return problem(404, "not_found", "No such picture");
+        const picture = await findPicture().catch(() => undefined);
+        if (picture === undefined) return problem(404, "not_found", "No such picture");
         const headers = securityHeaders();
         headers.set("cache-control", "private, max-age=31536000, immutable");
-        headers.set("content-type", Bun.file(path).type);
-        return new Response(request.method === "HEAD" ? null : Bun.file(path), { headers });
+        headers.set("content-type", picture.type);
+        return new Response(request.method === "HEAD" ? null : picture.body, { headers });
       }
       if (url.pathname === "/api/sign-in" && request.method === "GET") return door.state();
       if ((url.pathname === "/api/sign-in" || url.pathname === "/api/password") && request.method === "POST") {
@@ -372,7 +397,7 @@ export function startWebServer(options: WebServerOptions): RunningWebServer {
       closeOnBackpressureLimit: true,
       idleTimeout: 60,
       sendPings: true,
-      perMessageDeflate: false,
+      perMessageDeflate: true,
       open(socket) { peers.open(socket); },
       message(socket, message) { peers.message(socket, message); },
       drain(socket) { socket.data.drain?.(); },

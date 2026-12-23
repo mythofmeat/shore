@@ -9,6 +9,7 @@ import { decodeClientMessage, rustTrim } from "../swp/framing.ts";
 import type { LocalPeer, Server } from "../swp/server.ts";
 import { REQUEST_LIFECYCLE_CAPABILITY, sessionMetaOf } from "../swp/session.ts";
 import type { WebSession } from "./auth.ts";
+import { linkedAvatars, withPictureLinks } from "./picture_links.ts";
 import { WEB_LIMITS } from "./policy.ts";
 import { REQUEST_HISTORY_LIMITS, RequestHistory, RequestHistoryError, type SettledRequest } from "./requests.ts";
 import { required } from "../util/required.ts";
@@ -16,6 +17,8 @@ import { required } from "../util/required.ts";
 function clientMessage(text: string): ClientMessage | undefined {
   try { return admitClientMessage(decodeClientMessage(JSON.parse(rustTrim(text)) as unknown)); } catch { return undefined; }
 }
+
+const COMPRESSED_FROM_BYTES = 1024;
 
 interface PendingRequest {
   bytes: number;
@@ -121,11 +124,15 @@ export class WebSocketPeers {
           }) } };
         }
       }
-      return message;
     } catch {
       this.close(socket, 1011, "Could not retain the request outcome");
       return message;
     }
+    return withPictureLinks(message, () => {
+      const id = state.peer?.session.sessionId;
+      const router = this.#server.sessionRouter;
+      return id === undefined ? { character: null, thread: null } : { character: router.characterFor(id), thread: router.threadFor(id) };
+    });
   }
 
   #send(socket: ServerWebSocket<WebSocketState>, message: ServerMessage): number {
@@ -135,7 +142,7 @@ export class WebSocketPeers {
       this.close(socket, 1013, "Outgoing limit reached; reconnect to refresh history");
       return 0;
     }
-    const sent = socket.send(text);
+    const sent = socket.send(text, bytes >= COMPRESSED_FROM_BYTES);
     if (sent === 0) this.close(socket, 1013, "Delivery interrupted; reconnect to refresh history");
     return sent;
   }
@@ -173,7 +180,7 @@ export class WebSocketPeers {
       state.peer = peer;
       clearTimeout(state.helloTimer);
       state.phase = "ready";
-      await this.#write(socket, { type: "hello", v: SWP_V1, server_name: "shore-daemon", characters: [...peer.characters] });
+      await this.#write(socket, { type: "hello", v: SWP_V1, server_name: "shore-daemon", characters: linkedAvatars(peer.characters) });
       const unannounced = this.#unannounced.get(state.auth.id) ?? [];
       for await (const message of peer.events()) {
         await this.#write(socket, message);

@@ -43,6 +43,7 @@ export interface BrowserConnectionOptions {
 }
 
 const TICK_MS = 30_000;
+const HISTORY_MS = 60_000;
 const ASLEEP_MS = 90_000;
 
 export class BrowserConnection {
@@ -301,6 +302,8 @@ export class BrowserConnection {
     if (message.type === "hello") {
       if (this.#hello || message.v !== 1) { this.#lost("error", "Unexpected Shore handshake"); return; }
       this.#hello = true;
+      clearTimeout(this.#handshake);
+      this.#handshake = setTimeout(() => { this.#lost("reconnecting", "Connection setup timed out"); }, HISTORY_MS);
     } else if (!this.#hello) { this.#lost("error", "Expected the daemon hello before events"); return; }
     if (this.#status !== "ready" && message.type === "history") {
       if (message.delta !== null && message.delta !== undefined) { this.#lost("error", "Expected a full conversation after connecting"); return; }
