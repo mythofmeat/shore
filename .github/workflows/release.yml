@@ -40,7 +40,7 @@ jobs:
 
   macos:
     needs: tag
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 30
     outputs:
       sha256: ${{ steps.zip.outputs.sha256 }}
