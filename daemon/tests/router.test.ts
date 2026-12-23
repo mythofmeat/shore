@@ -766,6 +766,33 @@ describe("replies", () => {
     expect(h.frames.get(3)).toEqual([]);
   });
 
+  test("a call being written is replayed in one piece until it runs, and never sent to a client that asked not to stream", async () => {
+    const input = (id: string, text: string): ServerMessage => ({ type: "tool_input", rid: "r1", tool_id: id, tool_name: "bash", text });
+    const ran: ServerMessage = { type: "tool_call", rid: "r1", tool_id: "t1", tool_name: "bash", input: { a: 1 } };
+    const frames = [chunk("Now."), input("t1", '{"a"'), input("t1", ":1}"), input("t2", "{"), input("t2", '"b'), ran];
+    const seenAfter = async (count: number, sent = frames) => {
+      const parked = deferred();
+      const h = world({
+        sessions: [{ id: 1 }, { id: 2, thread: "side" }],
+        runGeneration: async (params) => { for (const frame of sent.slice(0, count)) await params.send(frame); await parked.promise; },
+      });
+      await h.say(1, "r1", false);
+      await settle();
+      h.router.setSelectedThread(2, null);
+      h.router.reportMove(2);
+      await settle();
+      parked.resolve();
+      await h.handler.drain();
+      return { asker: h.frames.get(1), joined: h.frames.get(2) };
+    };
+    expect(await seenAfter(5)).toEqual({ asker: [], joined: [chunk("Now."), input("t1", '{"a":1}'), input("t2", '{"b')] });
+    expect(await seenAfter(6)).toEqual({ asker: [ran], joined: [chunk("Now."), input("t2", '{"b'), ran] });
+    const second: ServerMessage = { type: "tool_call", rid: "r1", tool_id: "t2", tool_name: "bash", input: {} };
+    const pair = [input("t1", '{"a":1}'), input("t2", "{}"), second, ran];
+    expect((await seenAfter(3, pair)).joined).toEqual([input("t1", '{"a":1}'), second]);
+    expect((await seenAfter(4, pair)).joined).toEqual([second, ran]);
+  });
+
   test("a session only gets the reply again by joining: moving away and back quietly isn't enough", async () => {
     const next = deferred();
     const last = deferred();

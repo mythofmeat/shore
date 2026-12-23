@@ -23,9 +23,10 @@ export function inspectableRequest(request: Interrupted["request"]): Interrupted
 }
 
 export interface LiveRound { reasoning: string; text: string; tools: string[] }
-export interface LiveTurn { key: string; rid: string | null; text: string; reasoning: string; blocks: ContentBlock[]; tools: string[]; round: LiveRound; final: boolean; msgId: string | null; after: string | undefined; metadata: StreamMetadata | null; previewLimited?: boolean; replaces?: string[] }
+export interface WrittenCall { id: string; name: string; text: string }
+export interface LiveTurn { key: string; rid: string | null; text: string; reasoning: string; blocks: ContentBlock[]; written: WrittenCall[]; tools: string[]; round: LiveRound; final: boolean; msgId: string | null; after: string | undefined; metadata: StreamMetadata | null; previewLimited?: boolean; replaces?: string[] }
 export const liveKey = (rid: string | null): string => JSON.stringify(rid);
-export const liveTurn = (key: string, rid: string | null, after?: string): LiveTurn => ({ key, rid, after, text: "", reasoning: "", blocks: [], tools: [], round: { reasoning: "", text: "", tools: [] }, final: false, msgId: null, metadata: null });
+export const liveTurn = (key: string, rid: string | null, after?: string): LiveTurn => ({ key, rid, after, text: "", reasoning: "", blocks: [], written: [], tools: [], round: { reasoning: "", text: "", tools: [] }, final: false, msgId: null, metadata: null });
 export interface Activity { id: number; type: string; data: unknown; previewLimited: boolean }
 export interface SegmentView { segment: SegmentSummary; handover: string | null; previous: SegmentSummary | null; next: SegmentSummary | null; messages: Message[]; before: number; hasEarlier: boolean; seenLive: string | null }
 export const SEGMENT_PAGE_TURNS = 32;
@@ -46,7 +47,7 @@ export type ChromeSnapshot = Omit<WorkspaceSnapshot, LiveField>;
 export const EVENT_POLICIES = {
   hello: "navigation", history: "conversation", new_message: "conversation",
   stream_start: "stream", stream_chunk: "stream", stream_end: "stream",
-  tool_call: "stream", tool_result: "stream", send_image: "media",
+  tool_input: "stream", tool_call: "stream", tool_result: "stream", send_image: "media",
   phase: "activity", command_output: "result", error: "warning",
   cache_warning: "warning", provider_warning: "warning", provider_fallback_warning: "warning",
   usage_warning: "warning", plan_limit_warning: "warning", config_warning: "warning", request_accepted: "completion", request_finished: "completion",
@@ -312,7 +313,7 @@ export class Workspace {
     for (const update of this.#unread.values()) if (update.character === character && !known.has(update)) merged = applyThreadUnread(merged, update);
     return merged;
   }
-  #stream(message: Extract<ServerMessage, { type: "stream_start" | "stream_chunk" | "stream_end" | "tool_call" | "tool_result" }>): void {
+  #stream(message: Extract<ServerMessage, { type: "stream_start" | "stream_chunk" | "stream_end" | "tool_input" | "tool_call" | "tool_result" }>): void {
     const manual = this.actions.pendingOperation(message.rid) === "run_tool";
     const key = liveKey(message.rid ?? null);
     const current: LiveTurn = this.#state.streams.find((stream) => stream.key === key) ?? liveTurn(key, message.rid ?? null, this.#state.messages.at(-1)?.msg_id);
@@ -325,6 +326,7 @@ export class Workspace {
         if (message.regen) next.replaces = message.replaces ?? [];
         break;
       case "stream_chunk": {
+        next.written = [];
         if (message.content_type === "thinking") next.reasoning += message.text;
         else next.text += message.text;
         const round = next.round.tools.length > 0 ? { reasoning: "", text: "", tools: [] } : next.round;
@@ -334,11 +336,20 @@ export class Workspace {
       case "stream_end":
         next.text = message.content;
         next.final = message.is_final;
+        next.written = [];
         next.msgId = message.msg_id ?? null;
         next.metadata = accumulateMetadata(next.metadata, message.metadata);
         next.blocks = message.terminal_content_blocks ?? next.blocks;
         break;
+      case "tool_input": {
+        const known = next.written.find((call) => call.id === message.tool_id);
+        next.written = known === undefined
+          ? [...next.written, { id: message.tool_id, name: message.tool_name, text: message.text }]
+          : next.written.map((call) => call === known ? { ...call, text: call.text + message.text } : call);
+        break;
+      }
       case "tool_call":
+        next.written = next.written.filter((call) => call.id !== message.tool_id);
         next.blocks = [...next.blocks, { type: "tool_use", id: message.tool_id, name: message.tool_name, input: message.input }];
         next.tools = [...next.tools, message.tool_id];
         next.round = { ...next.round, tools: [...next.round.tools, message.tool_id] };
@@ -368,7 +379,7 @@ export class Workspace {
     }
     const metadata = message.type === "stream_end" && message.is_final && next.msgId !== null && next.metadata !== null
       ? Object.fromEntries([...Object.entries(this.#state.metadata).filter(([id]) => id !== next.msgId), [next.msgId, next.metadata] as const].slice(-256)) : this.#state.metadata;
-    this.#patch({ metadata, media, mediaLimited, streams: manual ? this.#state.streams : [...this.#state.streams.filter((stream) => stream.key !== key), next].slice(-32) }, message.type === "stream_chunk");
+    this.#patch({ metadata, media, mediaLimited, streams: manual ? this.#state.streams : [...this.#state.streams.filter((stream) => stream.key !== key), next].slice(-32) }, message.type === "stream_chunk" || message.type === "tool_input");
   }
   #receive(update: ConnectionUpdate): void {
     if (update.kind === "status") {
@@ -416,9 +427,9 @@ export class Workspace {
         const messages = [...this.#state.messages, message];
         this.#patch({ messages: retainImages(messages, this.#state.messages, this.#state.media), media: reconcileImages(this.#state.media, messages, this.#state.messages), threads: touchThread(this.#state.threads, this.#state.character, message) }); return;
       }
-      case "stream_start": case "stream_chunk": case "stream_end": case "tool_call": case "tool_result":
+      case "stream_start": case "stream_chunk": case "stream_end": case "tool_input": case "tool_call": case "tool_result":
         this.#stream(message);
-        if (message.type !== "stream_chunk") this.#activity(message.type, message);
+        if (message.type !== "stream_chunk" && message.type !== "tool_input") this.#activity(message.type, message);
         return;
       case "error": if (!this.connection.awaits(message.rid)) this.report(message.message); this.#activity(message.type, message); return;
       case "request_finished":

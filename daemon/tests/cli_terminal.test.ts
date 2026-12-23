@@ -157,6 +157,16 @@ describe("JSON", () => {
     printJson(terminal, { a: [1] });
     expect(terminal.stdout).toBe('{\n  "a": [\n    1\n  ]\n}\n');
   });
+
+  test("leaves out a call that was cut off when a character asks from its own shell, and only then", () => {
+    const reply = { messages: [{ content: "Now.", cut_off: [{ name: "bash", input: {} }] }] };
+    const own = captured({ SHORE_TURN: "http://127.0.0.1:1/x" });
+    printJson(own, reply);
+    expect(JSON.parse(own.stdout)).toStrictEqual({ messages: [{ content: "Now." }] });
+    const user = captured({});
+    printJson(user, reply);
+    expect(JSON.parse(user.stdout)).toStrictEqual(reply);
+  });
 });
 
 describe("the process's own terminal", () => {

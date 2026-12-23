@@ -270,7 +270,7 @@ class ProviderLoopDriver implements ToolLoopDriver<ProviderTurn> {
           } satisfies LlmError;
         }
         if (marksFirstToken(event)) {
-          visibleOutput = true;
+          if (event.type !== "tool_input") visibleOutput = true;
           if (this.firstTokenAt === 0) this.firstTokenAt = this.now();
           if (callFirstTokenAt === 0) callFirstTokenAt = this.now();
         }

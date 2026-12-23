@@ -489,6 +489,24 @@ describe("a turn that runs tools", () => {
     expect(done(events).content).toBe("Read it.");
   });
 
+  test("a call Claude Code couldn't read is answered with its error, even when that comes after the round has ended", async () => {
+    const answers: [unknown, string][] = [["not valid JSON", "not valid JSON"], [[{ type: "text", text: "not valid JSON" }], '[{"type":"text","text":"not valid JSON"}]']];
+    for (const [content, kept] of answers) {
+      const tools = phase();
+      await drive({
+        rounds: [
+          {
+            blocks: [{ kind: "tool_use", id: "toolu_bad", name: "mcp__shore__read", input: { __unparsedToolInput: { raw: "{", len: 1 } } }], stopReason: "tool_use",
+            frames: [{ type: "user", message: { role: "user", content: [{ type: "text", text: "aside" }, { type: "tool_result", tool_use_id: "toolu_bad", content, is_error: true }] }, parent_tool_use_id: null, uuid: "answered", session_id: "session-fake" }],
+          },
+          { blocks: [{ kind: "text", text: "Trying again." }] },
+        ],
+      }, tools);
+      expect(tools.dispatched).toEqual([]);
+      expect(tools.recorded[1]).toEqual({ role: "user", blocks: [{ type: "tool_result", tool_use_id: "toolu_bad", content: kept, is_error: true }] });
+    }
+  });
+
   test("with no tools to offer, the turn is an ordinary reply", async () => {
     const tools = phase();
     const { events, agent } = await drive({ rounds: [{ blocks: [{ kind: "text", text: "Hi." }] }] }, tools, request({ tools: [] }));

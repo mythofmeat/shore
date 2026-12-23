@@ -48,6 +48,7 @@ export class SyncState {
       case "stream_chunk":
       case "stream_end":
       case "phase":
+      case "tool_input":
       case "tool_call":
       case "tool_result":
       case "send_image":

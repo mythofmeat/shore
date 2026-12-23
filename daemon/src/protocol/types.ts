@@ -59,6 +59,9 @@ export type NotePlace = Static<typeof NotePlace>;
 export const MessageNote = Type.Object({ place: Ref(NotePlace), text: Type.String() });
 export type MessageNote = Static<typeof MessageNote>;
 
+export const UnfinishedCall = Type.Object({ name: Type.String(), input: Type.Unknown() });
+export type UnfinishedCall = Static<typeof UnfinishedCall>;
+
 export const MessageAlternative = Type.Object({
   content: Type.String({ default: "" }),
   images: Type.Array(Ref(ImageRef), { default: [] }),
@@ -67,6 +70,7 @@ export const MessageAlternative = Type.Object({
   provider_key: Type.Optional(Nullable(Type.String())),
   model: Type.Optional(Nullable(Type.String())),
   failed: Type.Optional(Type.String()),
+  cut_off: Type.Optional(Type.Array(Ref(UnfinishedCall))),
 });
 export type MessageAlternative = Static<typeof MessageAlternative>;
 
@@ -93,6 +97,7 @@ export const Message = Type.Object({
   origin: Type.Optional(Nullable(Ref(MessageOrigin))),
   notes: Type.Optional(Type.Array(Ref(MessageNote))),
   failed: Type.Optional(Type.String()),
+  cut_off: Type.Optional(Type.Array(Ref(UnfinishedCall))),
   wake: Type.Optional(Ref(MessageWake)),
 });
 export type Message = Static<typeof Message>;

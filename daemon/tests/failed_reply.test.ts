@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
 import type { ContentBlock, Message } from "../src/engine/types.ts";
-import { failedReplyBlocks, unansweredToolResults } from "../src/handler/failed_reply.ts";
+import { failedReplyBlocks, neverRan, unansweredToolResults } from "../src/handler/failed_reply.ts";
 
 const at = "2026-12-09T10:00:00Z";
 const said = (role: Message["role"], content_blocks: ContentBlock[]): Message => ({ msg_id: `m_${role}`, role, content: "", images: [], content_blocks, timestamp: at });
@@ -31,4 +31,11 @@ test("each call a failed reply's rounds left unanswered is answered with why, in
     ],
   }]);
   expect(unansweredToolResults([said("assistant", [call("t1")]), said("user", [result("t1")])], "it failed", message)).toEqual([]);
+});
+
+test("a call that was written but is in none of the rounds a failed reply kept never ran", () => {
+  const written = (id: string) => ({ id, name: "bash", text: "{" });
+  const rounds = [said("assistant", [{ type: "text", text: "Look." }, call("t1")]), said("user", [result("t1")])];
+  expect(neverRan([written("t1"), written("t2"), written("t3")], rounds)).toEqual([written("t2"), written("t3")]);
+  expect(neverRan([written("t1")], [])).toEqual([written("t1")]);
 });

@@ -86,6 +86,14 @@ export const NewMessage = Type.Object({
 });
 export type NewMessage = Static<typeof NewMessage>;
 
+export const ToolInput = Type.Object({
+  rid: Type.Optional(Nullable(Type.String())),
+  tool_id: Type.String(),
+  tool_name: Type.String(),
+  text: Type.String(),
+});
+export type ToolInput = Static<typeof ToolInput>;
+
 export const ToolCall = Type.Object({
   rid: Type.Optional(Nullable(Type.String())),
   tool_id: Type.String(),
@@ -195,6 +203,7 @@ export const ServerMessage = OneOf([
   Tagged("type", "stream_end", StreamEnd),
   Tagged("type", "phase", Phase),
   Tagged("type", "new_message", NewMessage),
+  Tagged("type", "tool_input", ToolInput),
   Tagged("type", "tool_call", ToolCall),
   Tagged("type", "tool_result", ToolResult),
   Tagged("type", "send_image", SendImage),

@@ -196,6 +196,19 @@ describe("a reply that is kept", () => {
     expect(completed.map((args) => args[2])).toEqual([""]);
   });
 
+  test("that was cut off before it said anything is kept for the call it was writing, which isn't kept for the cache", async () => {
+    const cut_off = [{ name: "bash", input: { command: "ec" } }];
+    const cut = { ...result("claude-answered", []), cut_off };
+    const thread = new Thread();
+    const { ctx } = world();
+    await persistAndNotify(ctx, thread, params({ result: cut }));
+    expect(thread.kept).toMatchObject([{ role: "assistant", content: "", content_blocks: [], cut_off }]);
+    const request: WireRequest = { model: "claude-asked", messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }] };
+    expect(lastRequestWithResponse(request, completedResponseMessages(cut)).messages).toEqual(request.messages);
+    const spoken = completedResponseMessages({ ...result("claude-answered", [{ type: "text", text: "Now." }]), cut_off });
+    expect(JSON.stringify(lastRequestWithResponse(request, spoken))).not.toContain("cut_off");
+  });
+
   test("sends the pictures it names, says which in the notification, and sends none for what a tool round's results say", async () => {
     const root = testTmp(`persistence-${crypto.randomUUID()}`);
     const dir = join(root, "workspace");

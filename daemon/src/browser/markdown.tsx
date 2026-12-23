@@ -120,7 +120,7 @@ function textWithPictures(value: string, key: string, raw: string | undefined): 
     : <span key={key}>{parts.map((part, index) => typeof part === "string" ? renderPlainSegment(part, `${key}.p${String(index)}`) : <EmbeddedPicture key={index} embed={part} />)}</span>;
 }
 
-function CodeBlock({ code, lang }: { code: string; lang: string | null | undefined }) {
+export function CopyCode({ code }: { code: string }) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => { if (timer.current !== undefined) clearTimeout(timer.current); }, []);
@@ -133,14 +133,18 @@ function CodeBlock({ code, lang }: { code: string; lang: string | null | undefin
       timer.current = setTimeout(() => setCopied(false), 1500);
     }, () => {});
   };
+  return <button type="button" className="code-copy" aria-label={copied ? "Copied code" : "Copy code"} onClick={copy}>
+    <Icon name={copied ? "check" : "copy"} size={13} />
+    <span>{copied ? "Copied" : "Copy"}</span>
+  </button>;
+}
+
+function CodeBlock({ code, lang }: { code: string; lang: string | null | undefined }) {
   const lines = code.split("\n");
   return <div className="code-block">
     <div className="code-block-head">
       <span className="code-lang">{lang ?? ""}</span>
-      <button type="button" className="code-copy" aria-label={copied ? "Copied code" : "Copy code"} onClick={copy}>
-        <Icon name={copied ? "check" : "copy"} size={13} />
-        <span>{copied ? "Copied" : "Copy"}</span>
-      </button>
+      <CopyCode code={code} />
     </div>
     <pre><code data-language={lang ?? undefined} style={{ "--code-digits": String(lines.length).length } as CSSProperties}>{lines.map((line, index) => <span key={index} className="code-line">{index < lines.length - 1 ? `${line}\n` : line}</span>)}</code></pre>
   </div>;

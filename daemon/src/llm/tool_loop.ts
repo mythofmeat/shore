@@ -52,7 +52,7 @@ export async function* retryToolStream(
         lastError = event;
         throw event.cause ?? { kind: "stream_errored", ...event };
       }
-      if (event.type !== "start" && event.type !== "provider_warning" && event.type !== "ping") visible = true;
+      if (event.type !== "start" && event.type !== "provider_warning" && event.type !== "ping" && event.type !== "tool_input") visible = true;
       await channel.send(event);
     }
   };

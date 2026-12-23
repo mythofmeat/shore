@@ -1,7 +1,7 @@
 import { shoreLog } from "../log.ts";
 
 import type { ServerMessage } from "../protocol/server.ts";
-import type { ContentBlock, Message, MessageOrigin, Role } from "../engine/types.ts";
+import type { ContentBlock, Message, MessageOrigin, Role, UnfinishedCall } from "../engine/types.ts";
 import { pictureText } from "../engine/embeds.ts";
 import { deriveContentFromBlocks, MessageStore } from "../engine/message_store.ts";
 import type { PendingAlt } from "../engine/message_store.ts";
@@ -19,6 +19,7 @@ import { firstSentPicture, sendPictures, textsOf, type PictureSender } from "./p
 export interface CompletedResponseMessage {
   role: Role;
   content_blocks: ContentBlock[];
+  cut_off?: UnfinishedCall[];
 }
 
 export interface PersistEngine {
@@ -275,13 +276,14 @@ export function messageFromResponse(
     timestamp: ctx.now(),
     provider_key: providerKey,
     ...(model === "" ? {} : { model }),
+    ...(responseMsg.cut_off === undefined ? {} : { cut_off: responseMsg.cut_off }),
   };
 }
 
 export function completedResponseMessages(result: StreamResult): CompletedResponseMessage[] {
   const contentBlocks = contentBlocksForResult(result);
-  if (contentBlocks.length === 0) return [];
-  return [{ role: "assistant", content_blocks: contentBlocks }];
+  if (contentBlocks.length === 0 && result.cut_off === undefined) return [];
+  return [{ role: "assistant", content_blocks: contentBlocks, ...(result.cut_off === undefined ? {} : { cut_off: result.cut_off }) }];
 }
 
 export function contentBlocksForResult(result: StreamResult): ContentBlock[] {
@@ -296,6 +298,7 @@ export function appendResponseMessagesToRequest(
   responseMessages: CompletedResponseMessage[],
 ): void {
   for (const message of responseMessages) {
+    if (message.content_blocks.length === 0) continue;
     const turn: WireMessage = {
       role: message.role,
       content: message.content_blocks,

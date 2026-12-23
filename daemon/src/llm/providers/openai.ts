@@ -153,6 +153,7 @@ export async function* openAIStreamEvents(
           if (tc.id && tc.id !== state.id) state.id = tc.id;
           if (tc.function?.name) state.name = tc.function.name;
           if (tc.function?.arguments) state.argsJson += tc.function.arguments;
+          yield { type: "tool_input", id: state.id, name: state.name, text: tc.function?.arguments ?? "" };
         }
       }
 

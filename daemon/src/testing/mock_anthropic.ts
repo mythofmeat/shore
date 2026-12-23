@@ -15,6 +15,8 @@ interface MockToolUse {
   id?: string;
   name: string;
   input: unknown;
+  written?: string;
+  unclosed?: boolean;
 }
 
 interface AnthropicReply {
@@ -423,13 +425,13 @@ function streamResponse(
           index,
           content_block: { type: "tool_use", id: toolUseId(use, i), name: use.name, input: {} },
         });
-        for (const piece of split(JSON.stringify(use.input), chunkChars)) {
+        for (const piece of split(use.written ?? JSON.stringify(use.input), chunkChars)) {
           send("content_block_delta", {
             index,
             delta: { type: "input_json_delta", partial_json: piece },
           });
         }
-        send("content_block_stop", { index });
+        if (use.unclosed !== true) send("content_block_stop", { index });
         index++;
       }
 

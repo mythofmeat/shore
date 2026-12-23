@@ -1,5 +1,7 @@
 import type { CompactionReport, MessageCopy, SegmentSummary } from "../../protocol/operations.ts";
 import type { ContentBlock, ImageSource, Message, ToolResultContent } from "../../protocol/types.ts";
+import { isWholeJson, partialJson } from "../../util/partial_json.ts";
+import type { WrittenCall } from "../workspace.ts";
 import type { Outgoing } from "./requests.ts";
 
 export type TranscriptItem =
@@ -89,7 +91,7 @@ export function transcriptItems(messages: readonly Message[], now = new Date()):
 export type BlockView =
   | { kind: "text"; key: string; text: string }
   | { kind: "thinking"; key: string; text: string; redacted: boolean }
-  | { kind: "tool"; key: string; id: string; name: string; input: unknown; output: string | null; error: boolean; images: string[] }
+  | { kind: "tool"; key: string; id: string; name: string; input: unknown; output: string | null; error: boolean; images: string[]; writing?: boolean }
   | { kind: "image"; key: string; source: string };
 
 function toolResultText(content: ToolResultContent): string {
@@ -106,7 +108,7 @@ function toolResultImages(content: ToolResultContent): string[] {
   return content.flatMap((block) => block.type === "image" ? [inlineSource(block.source)] : []);
 }
 
-export function blockViews(blocks: readonly ContentBlock[]): BlockView[] {
+export function blockViews(blocks: readonly ContentBlock[], writing?: string): BlockView[] {
   const views: BlockView[] = [];
   const tools = new Map<string, Extract<BlockView, { kind: "tool" }>>();
   blocks.forEach((block, index) => {
@@ -117,7 +119,7 @@ export function blockViews(blocks: readonly ContentBlock[]): BlockView[] {
       case "redacted_thinking": views.push({ kind: "thinking", key, text: "", redacted: true }); break;
       case "image": views.push({ kind: "image", key, source: inlineSource(block.source) }); break;
       case "tool_use": {
-        const view = { kind: "tool" as const, key: `tool:${block.id}`, id: block.id, name: block.name, input: block.input, output: null, error: false, images: [] };
+        const view = { kind: "tool" as const, key: `tool:${block.id}`, id: block.id, name: block.name, input: block.input, output: null, error: false, images: [], ...(block.id === writing ? { writing: true } : {}) };
         tools.set(block.id, view); views.push(view); break;
       }
       case "tool_result": {
@@ -160,7 +162,7 @@ export function activityHeadline(steps: readonly StepView[], live: boolean): { l
   return { label, detail };
 }
 
-export interface LiveReply { reasoning: string; text: string; blocks: readonly ContentBlock[]; tools: readonly string[]; round: { reasoning: string; text: string; tools: readonly string[] } }
+export interface LiveReply { reasoning: string; text: string; blocks: readonly ContentBlock[]; written: readonly WrittenCall[]; tools: readonly string[]; round: { reasoning: string; text: string; tools: readonly string[] } }
 
 const toolUseIds = (blocks: readonly ContentBlock[]): string[] => blocks.flatMap((block) => block.type === "tool_use" ? [block.id] : []);
 
@@ -185,7 +187,18 @@ export function replyBlocks(stream: LiveReply, saved: Message | undefined): Cont
     ...(unsaved.reasoning === "" ? [] : [{ type: "thinking" as const, thinking: unsaved.reasoning }]),
     ...(unsaved.text === "" ? [] : [{ type: "text" as const, text: unsaved.text }]),
     ...tools,
+    ...stream.written.flatMap((call) => ids.includes(call.id) ? [] : [{ type: "tool_use" as const, id: call.id, name: call.name, input: call.text === "" ? {} : partialJson(call.text) }]),
   ];
+}
+
+export function beingWritten(stream: Pick<LiveReply, "written">): string | undefined {
+  const latest = stream.written.at(-1);
+  return latest === undefined || isWholeJson(latest.text) ? undefined : latest.id;
+}
+
+export function cutOffText(input: unknown): string {
+  const values = typeof input === "object" && input !== null ? Object.values(input) : [];
+  return values.length === 1 && typeof values[0] === "string" ? values[0] : formatToolInput(input);
 }
 
 function scalar(value: unknown): string | undefined {

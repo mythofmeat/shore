@@ -499,13 +499,16 @@ describe("choosing an alternative", () => {
   test("an attempt that failed partway says so wherever it is shown, and one that didn't says nothing of it", async () => {
     const { store, path } = await storeWith([
       message("q", "user", [text("go")]),
-      message("a", "assistant", [text("whole")], { alternatives: [option("whole"), { ...option("half"), failed: "the model went away" }], alt_index: 0 }),
+      message("a", "assistant", [text("whole")], { alternatives: [option("whole"), { ...option("half"), failed: "the model went away", cut_off: [{ name: "bash", input: { command: "ec" } }] }], alt_index: 0 }),
     ]);
     await store.selectAlt("a", 1);
-    expect(store.messages()[1]?.failed).toBe("the model went away");
+    expect(store.messages()[1]).toMatchObject({ failed: "the model went away", cut_off: [{ name: "bash", input: { command: "ec" } }] });
     expect(await reloaded(path)).toEqual(store.messages());
     await store.selectAlt("a", 0);
     expect(store.messages()[1]).not.toHaveProperty("failed");
+    expect(store.messages()[1]).not.toHaveProperty("cut_off");
+    expect(store.messages()[1]?.alternatives?.[1]?.cut_off).toEqual([{ name: "bash", input: { command: "ec" } }]);
+    expect(await reloaded(path)).toEqual(store.messages());
   });
 
   test("choosing an alternative of an earlier reply changes only that reply", async () => {

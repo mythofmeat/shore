@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -12,6 +12,8 @@ import type { AnthropicRequestRecord } from "../src/testing/mock_anthropic.ts";
 import { startMockAnthropic } from "../src/testing/mock_anthropic.ts";
 import { required } from "../src/util/required.ts";
 import type { ContentBlock } from "../src/engine/types.ts";
+import type { WrittenCall } from "../src/llm/stream.ts";
+import type { ServerMessage } from "../src/protocol/server.ts";
 import { toolResultText, type SidecarRequest, type WireMessage } from "../src/llm/types.ts";
 import { toolPhase } from "../src/tools/execute.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
@@ -312,6 +314,89 @@ test("a refused reply ends the turn with the refusal instead of a hidden retry, 
     await rm(dir, { recursive: true, force: true });
   }
 }, 60_000);
+
+describe("a command that never finished", () => {
+  const written = '{"command":"echo MARKER > a.txt\\nprint(1';
+
+  async function afterStarting(first: NonNullable<Parameters<typeof startMockAnthropic>[0]>["script"]) {
+    const dir = await mkdtemp(join(tmpdir(), "shore-agent-cut-"));
+    const workspace = join(dir, "heidi");
+    await mkdir(workspace);
+    const mock = await startMockAnthropic({ script: [...(first ?? []), { text: "Next answer." }], fallback: { text: "Later." } });
+    const provider = new ClaudeAgentProvider({
+      bookPath: () => join(dir, "sessions.json"),
+      runQuery: params => query({ ...params, options: { ...params.options, env: {
+        ...params.options.env, HOME: dir, CLAUDE_CONFIG_DIR: dir,
+        CLAUDE_SECURESTORAGE_CONFIG_DIR: dir, CLAUDE_CODE_OAUTH_TOKEN: "test-oauth-token",
+      } } }),
+    });
+    const recorded: ContentBlock[][] = [];
+    const frames: ServerMessage[] = [];
+    let cut: WrittenCall[] = [];
+    const say = (messages: WireMessage[]) => runGeneration({
+      sdk: "claude_agent", api_key: "", base_url: mock.url, model: "opus",
+      system: [{ label: "soul", text: SOUL }],
+      tools: [{ name: "bash", description: "Run a command", input_schema: { type: "object" }, shell: { timeout_ms: 20_000 } }],
+      context: { character: "heidi", workspace_dir: workspace, thinking_enabled: false, call_type: "message" },
+      max_tokens: 1024, reasoning_replay: "all", messages,
+    }, { providerKey: "claude-code" }, {
+      config: {
+        app: defaultAppConfig(), models: emptyCatalog(), providers: ProviderRegistry.empty(), rawTable: undefined,
+        dirs: { config: dir, data: dir, cache: dir, runtime: dir },
+      },
+      providers: { claude_agent: provider }, retry: { maxRetries: 0, backoffBaseMs: 0 },
+    }, {
+      signal: AbortSignal.timeout(60_000), sink: (frame) => { frames.push(frame); }, cutShort: (_blocks, calls) => { cut = calls; },
+      tools: toolPhase({
+        ctx: {
+          texts: new Texts(), userName: "eve", workspaceDir: workspace, characterName: "heidi", characterDataDir: dir,
+          conversationDir: dir, historyDbPath: join(dir, "history.db"), configDir: dir, cacheDir: dir,
+          historyIndexPath: join(dir, "chat_logs.db"), workspace: new CharacterWorkspace(workspace, undefined, []),
+        },
+        sendDirect: (frame) => { frames.push(frame); }, limits: { max_result_chars: 0, timeout_ms: 20_000 },
+        now: () => new Date().toISOString(), newMessageId: () => "unused",
+        onRecordTurn: (message) => { recorded.push(message.content_blocks ?? []); },
+      }),
+    });
+    const go: WireMessage = { role: "user", content: [{ type: "text", text: "Go." }] };
+    try {
+      const failed = await say([go]).then(() => "", (error: unknown) => (error as { message?: string }).message ?? String(error));
+      const during = mock.requests.length;
+      await say([go, { role: "assistant", content: [{ type: "text", text: "Now." }] }, { role: "user", content: [{ type: "text", text: "Again." }] }]);
+      const shown = frames.flatMap((frame) => frame.type === "tool_input" ? [[frame.tool_id, frame.tool_name, frame.text] as const] : []);
+      return { failed, during, requests: mock.requests, recorded, cut, shown };
+    } finally {
+      await mock.stop();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
+  test("because the reply was refused is shown as it was written and handed over, and no later request carries it", async () => {
+    const run = await afterStarting([{ text: "Now.", stopReason: "refusal", toolUses: [{ id: "toolu_cut", name: "Bash", input: {}, written, unclosed: true }] }]);
+    expect(run.failed).toContain("safeguards flagged this message");
+    expect(run.cut).toEqual([{ id: "toolu_cut", name: "bash", text: written }]);
+    expect(run.shown.length).toBeGreaterThan(2);
+    expect(run.shown.every(([id, name]) => id === "toolu_cut" && name === "bash")).toBe(true);
+    expect(run.shown.map(([, , text]) => text).join("")).toBe(written);
+    expect([run.during, run.recorded]).toEqual([1, []]);
+    expect(run.requests).toHaveLength(2);
+    expect(JSON.stringify(run.requests.map((request) => request.body))).not.toContain("MARKER");
+    expect(run.requests.map((request) => request.headers["anthropic-beta"]?.includes("fine-grained-tool-streaming-2025-05-14"))).toEqual([true, true]);
+    expect(JSON.stringify(run.requests.map((request) => request.body.tools))).not.toContain("eager_input_streaming");
+  }, 90_000);
+
+  test("because it wasn't valid JSON is answered with Claude Code's own error, which is recorded like any other result", async () => {
+    const run = await afterStarting([{ toolUses: [{ id: "toolu_bad", name: "Bash", input: {}, written }, { id: "toolu_good", name: "Bash", input: { command: "echo fine" } }] }]);
+    expect([run.failed, run.cut]).toEqual(["", []]);
+    expect(run.recorded).toHaveLength(2);
+    expect(run.recorded[1]).toEqual([
+      { type: "tool_result", tool_use_id: "toolu_bad", content: expect.stringContaining("could not be parsed as JSON") as string, is_error: true },
+      { type: "tool_result", tool_use_id: "toolu_good", content: "fine" },
+    ]);
+    const alone = await afterStarting([{ toolUses: [{ id: "toolu_bad", name: "Bash", input: {}, written }] }]);
+    expect(alone.recorded.map((blocks) => blocks.map((block) => block.type))).toEqual([["tool_use"], ["tool_result"]]);
+  }, 90_000);
+});
 
 test("a regenerate's note reaches the model with the new attempt and is gone from the next message, while an ordinary note stays", async () => {
   const dir = await mkdtemp(join(tmpdir(), "shore-agent-regen-note-"));

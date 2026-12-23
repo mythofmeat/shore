@@ -1,6 +1,6 @@
 import type { ConversationPage, RecentMessages, SegmentSummary } from "../protocol/operations.ts";
 import type { NewMessage } from "../protocol/server.ts";
-import type { ContentBlock, ImageRef, Message } from "../protocol/types.ts";
+import type { ContentBlock, ImageRef, Message, UnfinishedCall } from "../protocol/types.ts";
 import { channelRule, GUTTER, painted, primaryToolArg, processBody, ruled, RULE, sigilHeader, SIGIL, speakerTone, textLines, thinkingLine, type Screen } from "./drawing.ts";
 import { pictures } from "./pictures.ts";
 import { reflowReasoning } from "./reasoning.ts";
@@ -14,7 +14,7 @@ export interface LogFilter {
 
 type LogParts = Pick<LogFilter, "reasoning" | "tools">;
 
-type Shown = Pick<Message, "role" | "content" | "content_blocks" | "images" | "timestamp" | "failed"> & { readonly thread?: string };
+type Shown = Pick<Message, "role" | "content" | "content_blocks" | "images" | "timestamp" | "failed" | "cut_off"> & { readonly thread?: string };
 type Rendered = Extract<ContentBlock, { type: "text" | "thinking" | "tool_use" | "tool_result" }>;
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
@@ -169,7 +169,20 @@ function resultOf(block: Extract<ContentBlock, { type: "tool_result" }>): { fail
   return { failed: block.is_error === true, output: typeof block.content === "string" ? block.content : "" };
 }
 
-function toolHeader(block: Extract<ContentBlock, { type: "tool_use" }>): string {
+function cutOffCalls(message: Shown, filter: LogParts): readonly UnfinishedCall[] {
+  return filter.tools ? message.cut_off ?? [] : [];
+}
+
+function drawnCutOff(screen: Screen, call: UnfinishedCall): string {
+  return sigilHeader(screen, SIGIL.error, `${toolHeader(call)} ${DOT} Cut off before it ran`, "bad") + drawnInput(screen, call.input);
+}
+
+function drawnInput(screen: Screen, input: unknown): string {
+  const text = formatToolInput(input, MAX_TOOL_INPUT);
+  return text === undefined ? "" : processBody(screen, text);
+}
+
+function toolHeader(block: UnfinishedCall): string {
   const arg = primaryToolArg(block.input);
   return arg === undefined ? block.name : `${block.name} ${DOT} ${arg}`;
 }
@@ -181,10 +194,7 @@ export function heading(screen: Screen, name: string, time: string, tone: Tone |
 function drawnBlock(screen: Screen, block: Rendered): string {
   if (block.type === "text") return `${block.text}\n`;
   if (block.type === "thinking") return sigilHeader(screen, SIGIL.thinking, "Thinking", "thinking") + textLines(reflowReasoning(block.thinking)).map((line) => thinkingLine(screen, line)).join("");
-  if (block.type === "tool_use") {
-    const input = formatToolInput(block.input, MAX_TOOL_INPUT);
-    return sigilHeader(screen, SIGIL.tool, toolHeader(block), "warn") + (input === undefined ? "" : processBody(screen, input));
-  }
+  if (block.type === "tool_use") return sigilHeader(screen, SIGIL.tool, toolHeader(block), "warn") + drawnInput(screen, block.input);
   const { failed, output } = resultOf(block);
   return sigilHeader(screen, failed ? SIGIL.error : SIGIL.ok, failed ? "error" : "result", failed ? "bad" : "good") + processBody(screen, formatToolOutput(output));
 }
@@ -235,13 +245,14 @@ export function drawnLog(screen: Screen, messages: readonly Shown[], frame: Segm
     if (messages.length === 0) text += `${painted(screen, "muted", frame.empty)}\n\n`;
   }
   let previousDay: string | undefined;
-  for (const message of messages.filter((candidate) => renders(candidate, filter))) {
+  for (const message of messages.filter((candidate) => renders(candidate, filter) || cutOffCalls(candidate, filter).length > 0)) {
     const at = parseTimestamp(message.timestamp);
     const time = at === undefined ? "" : formatTime(at, previousDay);
     if (at !== undefined) previousDay = dayOf(at);
     if (!isToolResults(message)) text += speakerHeading(screen, message.role, name, message.thread === undefined ? time : `${message.thread} ${DOT} ${time}`);
     text += drawnContent(screen, message, filter);
     text += message.images.map((image) => `${GUTTER}${painted(screen, "warn", `\u{1F4CE} ${attachmentLabel(image)}`)}\n`).join("");
+    for (const call of cutOffCalls(message, filter)) text += drawnCutOff(screen, call);
     if (message.failed !== undefined) text += `${GUTTER}${painted(screen, "bad", `Reply failed partway through: ${message.failed}`)}\n`;
     text += "\n";
   }

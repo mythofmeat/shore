@@ -15,7 +15,7 @@ import type { Outgoing } from "./requests.ts";
 import { navigate } from "../app/route.ts";
 import { MessageRow, type OpenImage } from "./Message.tsx";
 import { EndFollower } from "./end_follower.ts";
-import { landed, regenReplaces, replyBlocks, replyKeys, savedPart, segmentDetail, segmentName, timeLabel, transcriptItems, visibleStreams } from "./transcript.ts";
+import { beingWritten, landed, regenReplaces, replyBlocks, replyKeys, savedPart, segmentDetail, segmentName, timeLabel, transcriptItems, visibleStreams } from "./transcript.ts";
 import { AddHandover, HandoverCard } from "./handover.tsx";
 import { NoReply } from "./no_reply.tsx";
 import { runningIn } from "../sidebar/order.ts";
@@ -259,7 +259,7 @@ export function Transcript({ character, mobile, readOnly }: { character: string;
             }
           }),
           ...replies.map(({ stream, saved }) => <MessageRow key={stream.key} message={streamedMessage(stream, saved)} character={character} avatar={info?.avatar} last={false} metadata={undefined} display={display} busy={busy} mobile={mobile} openImage={openImage} readOnly={readOnly}
-            live={{ finishing: stream.final, partial: stream.previewLimited === true, images: streamedImages(stream, state) }} />),
+            live={{ writing: beingWritten(stream), finishing: stream.final, partial: stream.previewLimited === true, images: streamedImages(stream, state) }} />),
         ]}
         {failure === undefined && !unanswered ? null : <NoReply key={failure} state={state} failure={failure} />}
         {view === null || view.segment.handover === null ? null : <HandoverCard title="Handover" detail="Handover generated when this segment was compacted" text={view.segment.handover} />}

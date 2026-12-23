@@ -46,6 +46,12 @@ import { recordingRefusedThinking, recordRefusedThinking, withValidThinking } fr
 
 type ThinkingDisplay = NonNullable<ProviderOptions["thinking_display"]>;
 
+export const UNBUFFERED_TOOL_INPUT_BETA = "fine-grained-tool-streaming-2025-05-14";
+
+function betaHeaders(betas: readonly string[]): Record<string, string> {
+  return betas.length === 0 ? {} : { "anthropic-beta": betas.join(",") };
+}
+
 export class AnthropicProvider implements SidecarProvider {
   async *stream(req: SidecarRequest, signal?: AbortSignal): AsyncIterable<StreamEvent> {
     req = await limitRequestImages(req);
@@ -53,7 +59,7 @@ export class AnthropicProvider implements SidecarProvider {
     const stream: AsyncIterable<RawMessageStreamEvent> = await withValidThinking(
       req,
       { ...params, stream: true },
-      (sent, headers) => client.messages.create(sent, { headers, ...(signal ? { signal } : {}) }),
+      (sent, betas) => client.messages.create(sent, { headers: betaHeaders([UNBUFFERED_TOOL_INPUT_BETA, ...betas]), ...(signal ? { signal } : {}) }),
     );
     for await (const event of anthropicStreamEvents(req.model, recordingRefusedThinking(req, stream))) {
       if (event.type === "done" || event.type === "error") {
@@ -70,7 +76,7 @@ export class AnthropicProvider implements SidecarProvider {
     const message: Message = await withValidThinking(
       req,
       params,
-      (sent, headers) => client.messages.stream(sent, { headers, ...(signal ? { signal } : {}) }).finalMessage(),
+      (sent, betas) => client.messages.stream(sent, { headers: betaHeaders(betas), ...(signal ? { signal } : {}) }).finalMessage(),
     );
     recordRefusedThinking(req, message);
 
@@ -106,7 +112,7 @@ export class AnthropicProvider implements SidecarProvider {
 type AccumState =
   | { kind: "text" }
   | { kind: "thinking"; signature: string }
-  | { kind: "tool_use"; id: string; name: string; partialJson: string };
+  | { kind: "tool_use"; id: string; name: string; partialJson: string; shown: boolean };
 
 export interface TurnAccumulator {
   text: string;
@@ -133,7 +139,10 @@ export async function* anthropicContentEvents(
       } else if (blk.type === "thinking") {
         accum.set(event.index, { kind: "thinking", signature: blk.signature ?? "" });
       } else if (blk.type === "tool_use") {
-        accum.set(event.index, { kind: "tool_use", id: blk.id, name: blk.name, partialJson: "" });
+        const before = accum.get(event.index);
+        const shown = before?.kind === "tool_use" && before.id === blk.id;
+        accum.set(event.index, { kind: "tool_use", id: blk.id, name: blk.name, partialJson: "", shown });
+        if (!shown) yield { type: "tool_input", id: blk.id, name: blk.name, text: "" };
       } else if (blk.type === "redacted_thinking") {
         yield { type: "redacted_thinking", data: blk.data };
       }
@@ -149,6 +158,7 @@ export async function* anthropicContentEvents(
         state.signature += d.signature;
       } else if (d.type === "input_json_delta" && state?.kind === "tool_use") {
         state.partialJson += d.partial_json;
+        if (!state.shown && d.partial_json !== "") yield { type: "tool_input", id: state.id, name: state.name, text: d.partial_json };
       }
     } else if (event.type === "content_block_stop") {
       const state = accum.get(event.index);

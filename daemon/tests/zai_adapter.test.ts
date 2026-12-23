@@ -103,14 +103,16 @@ test("maps Z.ai stream chunks to StreamEvents", async () => {
   expect(events[1]).toEqual({ type: "thinking", text: "think" });
   expect(events[2]).toEqual({ type: "reasoning_content", reasoning: "think" });
   expect(events[3]).toEqual({ type: "text", text: "Hello " });
-  expect(events[4]).toEqual({ type: "text", text: "world" });
-  expect(events[5]).toEqual({
+  expect(events[4]).toEqual({ type: "tool_input", id: "call_1", name: "lookup", text: '{"id":' });
+  expect(events[5]).toEqual({ type: "text", text: "world" });
+  expect(events[6]).toEqual({ type: "tool_input", id: "call_1", name: "lookup", text: "7}" });
+  expect(events[7]).toEqual({
     type: "tool_use",
     id: "call_1",
     name: "lookup",
     input: { id: 7 },
   });
-  expect(events[6]).toEqual({
+  expect(events[8]).toEqual({
     type: "done",
     content: "Hello world",
     finish_reason: "tool_use",
@@ -179,8 +181,9 @@ describe("streamed replies", () => {
       { choices: [{ index: 0, delta: { reasoning_content: "hmm" }, finish_reason: null }] },
       { choices: [{ index: 0, delta: { tool_calls: [{ id: "c", function: { name: "look", arguments: { at: 1 } } }] }, finish_reason: "tool_calls" }], usage },
     ]), tickingClock()));
-    expect(thinking.map((e) => e.type)).toEqual(["start", "thinking", "reasoning_content", "tool_use", "done"]);
-    expect(thinking[3]).toEqual({ type: "tool_use", id: "c", name: "look", input: { at: 1 } });
+    expect(thinking.map((e) => e.type)).toEqual(["start", "thinking", "tool_input", "reasoning_content", "tool_use", "done"]);
+    expect(thinking[2]).toEqual({ type: "tool_input", id: "c", name: "look", text: '{"at":1}' });
+    expect(thinking[4]).toEqual({ type: "tool_use", id: "c", name: "look", input: { at: 1 } });
 
     const toolsOnly = await collect(zaiStreamEvents("glm-5.1", fakeChunks([
       { choices: [{ index: 0, delta: { tool_calls: [{ index: 1, function: { arguments: "{}" } }] }, finish_reason: null }] },
@@ -191,6 +194,7 @@ describe("streamed replies", () => {
       { type: "tool_use", id: "first", name: "one", input: {} },
       { type: "tool_use", id: "second", name: "two", input: {} },
     ]);
+    expect(toolsOnly.at(3)).toEqual({ type: "tool_input", id: "second", name: "two", text: "" });
     expect(toolsOnly.at(-1)).toMatchObject({ type: "done", content: "", timing: { total_ms: 20, time_to_first_token_ms: 10 } });
     expect(toolsOnly.some((e) => e.type === "reasoning_content")).toBe(false);
   });

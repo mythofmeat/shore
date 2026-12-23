@@ -234,6 +234,25 @@ describe("the log", () => {
     ].join("\n"));
   });
 
+  test("a call that was cut off is drawn on a terminal with the tools, and never in plain text, which a character's own shell reads", async () => {
+    const cut = [
+      message("m_1", "user", "2026-11-23T09:58:00Z", "Go.", [{ type: "text", text: "Go." }]),
+      { ...message("m_2", "assistant", "2026-11-23T09:59:00Z", "", []), cut_off: [{ name: "bash", input: { command: "echo MARKER" } }, { name: "read", input: {} }] },
+    ];
+    expect((await asked(page(cut, false), ["log", "--tools"], DRAWN)).stdout).toEndWith([
+      rule("── ada · 09:59 "),
+      " │ ✗ bash · echo MARKER · Cut off before it ran",
+      " │   command: echo MARKER",
+      " │ ✗ read · Cut off before it ran",
+      "",
+      "",
+    ].join("\n"));
+    const alone = [{ ...message("m_2", "assistant", "2026-11-23T09:59:00Z", "", []), cut_off: [{ name: "bash", input: { command: "echo MARKER" } }] }];
+    expect((await asked(page(alone, false), ["log", "--tools"], DRAWN)).stdout).toContain(" │ ✗ bash · echo MARKER · Cut off before it ran");
+    expect((await asked(page(cut, false), ["log"], DRAWN)).stdout).not.toContain("MARKER");
+    expect((await asked(page(cut, false), ["log", "--tools"])).stdout).not.toContain("MARKER");
+  });
+
   test("cut short counts the turns it shows and drops the since", async () => {
     expect((await asked(page(conversation(), true), ["log"])).stdout).toStartWith("--- current context · 30 turns · last 2 turns shown ---\n");
     expect((await asked(page(conversation().slice(0, 1), true), ["log"])).stdout).toStartWith("--- current context · 30 turns · last 1 turn shown ---\n");

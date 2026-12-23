@@ -33,6 +33,7 @@ import {
   anthropicContentEvents,
   marksFirstToken,
   newTurnAccumulator,
+  UNBUFFERED_TOOL_INPUT_BETA,
   type TurnAccumulator,
 } from "./anthropic.ts";
 
@@ -406,7 +407,7 @@ async function buildOptions(
 ): Promise<Options> {
   const account = accountFor(req);
   const bash = bashSettings(req, surface?.native ?? []);
-  const env = { ...claudeAgentEnvironment(req.base_url, req.api_key, account.configDir), ...bash.env, ...surface?.shell?.env, ...contextFilterEnvironment(req.base_url, currentWireScope(), notes) };
+  const env: Record<string, string> = { ...claudeAgentEnvironment(req.base_url, req.api_key, account.configDir), ANTHROPIC_BETAS: UNBUFFERED_TOOL_INPUT_BETA, ...bash.env, ...surface?.shell?.env, ...contextFilterEnvironment(req.base_url, currentWireScope(), notes) };
   if (surface?.instance !== undefined) env.MAX_MCP_OUTPUT_TOKENS = String(MCP_OUTPUT_CEILING_TOKENS);
   const outputChars = bash.outputChars;
 
@@ -506,6 +507,10 @@ class ClaudeAccountRefusal extends Error {
   }
 }
 
+function neverParsed(input: unknown): boolean {
+  return typeof input === "object" && input !== null && "__unparsedToolInput" in input;
+}
+
 function accountRefusal(error: SDKAssistantMessageError, message: BetaMessage): ClaudeAccountRefusal | undefined {
   const refusal = ACCOUNT_REFUSALS[error];
   if (refusal === undefined) return undefined;
@@ -525,6 +530,7 @@ interface SdkTurnFacts {
   warnedNested?: boolean;
   refusal?: ClaudeAccountRefusal;
   declined?: boolean;
+  onUnreadInput?: (answer: ContentBlock) => Promise<void>;
   onThinkingDropped?: (blocks: number) => void;
   onSession?: (sessionId: string) => void;
   onContextWindow?: (size: number | undefined) => void;
@@ -654,6 +660,7 @@ async function* rawEventsOf(
   const toolStarts = new Map<string, Extract<RawMessageStreamEvent, { type: "content_block_start" }>>();
   const streamedToolIndexes = new Set<number>();
   const startedMessages = new Set<string>();
+  const unread = new Set<string>();
   async function* emit(event: RawMessageStreamEvent): AsyncIterable<RawMessageStreamEvent> {
     if (endsATurn(event)) seen.sawStopReason = true;
     if (event.type === "message_delta" && event.delta.stop_reason === "refusal") seen.declined = true;
@@ -697,12 +704,21 @@ async function* rawEventsOf(
         const start = toolStarts.get(block.id);
         if (start === undefined) continue;
         toolStarts.delete(block.id);
+        if (neverParsed(block.input)) unread.add(block.id);
         yield start;
         yield {
           type: "content_block_delta", index: start.index,
           delta: { type: "input_json_delta", partial_json: JSON.stringify(block.input) },
         };
         yield { type: "content_block_stop", index: start.index };
+      }
+    }
+
+    if (msg.type === "user" && typeof msg.message.content !== "string") {
+      for (const block of msg.message.content) {
+        if (block.type !== "tool_result" || !unread.delete(block.tool_use_id)) continue;
+        const content = typeof block.content === "string" ? block.content : JSON.stringify(block.content);
+        await seen.onUnreadInput?.({ type: "tool_result", tool_use_id: block.tool_use_id, content, is_error: true });
       }
     }
 
@@ -717,7 +733,7 @@ async function* rawEventsOf(
         toolStarts.set(event.content_block.id, event);
         streamedToolIndexes.add(event.index);
       }
-      if (!("index" in event && streamedToolIndexes.has(event.index))) yield* emit(event);
+      if (!(event.type === "content_block_stop" && streamedToolIndexes.has(event.index))) yield* emit(event);
     }
 
     if (msg.type === "system" && msg.subtype === "compact_boundary") {
@@ -1097,7 +1113,7 @@ const MCP_OUTPUT_CEILING_TOKENS = 1_000_000;
 export const TOOL_BUDGET_SPENT = shippedText("tool_budget_spent");
 
 function withBareName(event: StreamEvent, names: ToolNames): StreamEvent {
-  return event.type === "tool_use" ? { ...event, name: names.bareOf(event.name) ?? event.name } : event;
+  return event.type === "tool_use" || event.type === "tool_input" ? { ...event, name: names.bareOf(event.name) ?? event.name } : event;
 }
 
 const NATIVE_MATCHER = "^(Bash|Read)$";
@@ -1180,6 +1196,7 @@ class RoundLog {
   #assembler = new BlockAssembler();
   #results: ContentBlock[] = [];
   #claimed = new Set<string>();
+  readonly #unread: ContentBlock[] = [];
   readonly #running = new Map<string, Extract<NativeStart, { finish: unknown }>>();
   #turn: GenerateResponse | undefined;
   #finished = false;
@@ -1224,6 +1241,7 @@ class RoundLog {
           assistantRound,
         });
         this.#recordedAssistantRounds = this.#assistantRounds;
+        await this.#settleUnread();
       }
     } catch (error) {
       this.#failure = error;
@@ -1266,6 +1284,15 @@ class RoundLog {
     if (this.#results.length === this.#turn?.content_blocks.filter((block) => block.type === "tool_use").length) {
       await this.finishTools();
     }
+  }
+
+  async unreadInput(answer: ContentBlock): Promise<void> {
+    this.#unread.push(answer);
+    if (this.#turn !== undefined) await this.#settleUnread();
+  }
+
+  async #settleUnread(): Promise<void> {
+    for (const answer of this.#unread.splice(0)) await this.#settle(answer);
   }
 
   async nativeBegin(native: NativeTools, id: string, bare: string, input: unknown, signal: AbortSignal): Promise<NativeStart> {
@@ -1417,6 +1444,7 @@ export async function* claudeAgentToolLoopEvents(
   const served = servedTools(defs, native !== undefined);
   const notes: SystemNote[] = [];
   const round = new RoundLog(tools, req, notes);
+  seen.onUnreadInput = (answer) => round.unreadInput(answer);
   const cap = req.max_tool_rounds;
 
   let toolFailure: unknown;

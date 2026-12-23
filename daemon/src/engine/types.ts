@@ -40,6 +40,11 @@ export interface MessageNote {
   text: string;
 }
 
+export interface UnfinishedCall {
+  name: string;
+  input: unknown;
+}
+
 export interface MessageAlternative {
   content: string;
   images: ImageRef[];
@@ -50,6 +55,7 @@ export interface MessageAlternative {
   version?: string;
   attempt?: string;
   failed?: string;
+  cut_off?: UnfinishedCall[];
 }
 
 export interface Message {
@@ -68,6 +74,7 @@ export interface Message {
   version?: string;
   attempt?: string;
   failed?: string;
+  cut_off?: UnfinishedCall[];
   last_elsewhere?: { thread: string; at: string };
   prompt_changes?: string;
   shown_later?: string;

@@ -6,6 +6,7 @@ import type { ThreadWakeView } from "../../src/protocol/operations.ts";
 import type { ViewValues } from "../../src/browser/preferences.ts";
 import { HOLD, useApp } from "./app.ts";
 import { acting, button, click, mount, type } from "./dom.ts";
+import { iconsIn } from "./icons.tsx";
 import { INTERRUPTED_REPLY_NOTE } from "../../src/engine/interrupted_note.ts";
 
 const app = useApp();
@@ -472,6 +473,36 @@ test("a reply that failed partway says so, with why, and the list of responses t
   const listing = LISTED("Try");
   await held[0]?.finish({ ...listing, alternatives: listing.alternatives.map((alternative) => alternative.position === 1 ? { ...alternative, failed: "agy went silent" } : alternative) });
   expect([...document.querySelectorAll("dialog .alternative-head")].map((head) => [...head.querySelectorAll(".tag")].map((tag) => tag.textContent))).toEqual([["failed"], ["active"]]);
+});
+
+test("a call that was cut off is shown open after the reply, before why it failed, and can be copied or folded away", async () => {
+  const cut = message({ role: "assistant", content: "Now.", content_blocks: [{ type: "text", text: "Now." }], failed: "refused", cut_off: [{ name: "bash", input: { command: "echo one\necho two" } }, { name: "read", input: {} }] });
+  const shown = await row(cut, true);
+  const calls = [...shown.querySelectorAll(".message-main > .tool.cut-off")];
+  expect(calls.map((call) => [call.className, call.querySelector(".tool-head")?.textContent, call.querySelector(".tool-head")?.getAttribute("aria-expanded"), call.querySelector(".tool-body pre")?.textContent])).toEqual([
+    ["tool cut-off open", "bashecho oneCut off before it ran", "true", "command: echo one\necho two"],
+    ["tool cut-off open", "readCut off before it ran", "true", undefined],
+  ]);
+  const head = calls[0]?.querySelector(".tool-head") ?? document.createElement("div");
+  expect(await iconsIn(head)).toEqual(["terminal 14", "alert 14", "chevronUp 14"]);
+  expect(calls[1]?.nextElementSibling?.className).toBe("reply-failed");
+  expect(calls[0]?.previousElementSibling?.className).toBe("message-body");
+  const copied = spyOn(navigator.clipboard, "writeText").mockImplementation(() => Promise.resolve());
+  try {
+    const copy = button(shown, "Copy code");
+    expect([copy.textContent, await iconsIn(copy)]).toEqual(["Copy", ["copy 13"]]);
+    await click(copy);
+    expect(copied.mock.calls).toEqual([["echo one\necho two"]]);
+    expect([copy.getAttribute("aria-label"), copy.textContent, await iconsIn(copy)]).toEqual(["Copied code", "Copied", ["check 13"]]);
+  } finally {
+    copied.mockRestore();
+  }
+  await click(head);
+  expect([calls[0]?.className, calls[0]?.querySelector(".tool-body") === null, (await iconsIn(head)).at(-1)]).toEqual(["tool cut-off ", true, "chevronDown 14"]);
+
+  const toolless = await row(cut, true, { display: { tools: "off" } });
+  expect([toolless.querySelector(".cut-off") === null, toolless.querySelector(".reply-failed") === null]).toEqual([true, false]);
+  expect((await row(message({ role: "assistant", content: "Whole." }), true)).querySelector(".cut-off") === null).toBe(true);
 });
 
 test("the list of responses moved to another message shows that message's, and a failure that arrives late for the one before says nothing", async () => {

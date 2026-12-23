@@ -501,7 +501,7 @@
   text-transform: lowercase;
 }
 
-.prose .code-copy {
+:is(.prose, .tool) .code-copy {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -513,7 +513,7 @@
   font-size: var(--text-xs);
 }
 
-.prose .code-copy:hover {
+:is(.prose, .tool) .code-copy:hover {
   border-color: var(--line-3);
   background: var(--hover);
   color: var(--text);
@@ -685,6 +685,11 @@ button.chip:hover {
 
 .tool.open .tool-summary {
   flex: 1;
+  max-width: none;
+}
+
+.tool-head svg {
+  flex: none;
 }
 
 .tool-status.ok {
@@ -705,6 +710,22 @@ button.chip:hover {
   margin: 4px 0 4px;
   color: var(--text-3);
   font-size: var(--text-xs);
+}
+
+.tool-label.with-copy {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tool.cut-off {
+  margin: 8px 0 0;
+}
+
+.tool.cut-off .tool-status {
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
 }
 
 .tool-body pre {

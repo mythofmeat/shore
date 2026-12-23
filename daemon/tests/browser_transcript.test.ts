@@ -4,10 +4,12 @@ import type { SegmentSummary } from "../src/protocol/operations.ts";
 import type { ContentBlock, Message } from "../src/protocol/types.ts";
 import {
   activityHeadline,
+  beingWritten,
   blockViews,
   bodyItems,
   chatLogMessageId,
   compactionSummary,
+  cutOffText,
   dayLabel,
   formatToolInput,
   isChatLogTool,
@@ -198,7 +200,7 @@ describe("what a reply shows", () => {
 
 describe("a reply still arriving", () => {
   const stream = (overrides: Partial<Parameters<typeof replyBlocks>[0]> = {}): Parameters<typeof replyBlocks>[0] =>
-    ({ reasoning: "", text: "", blocks: [], tools: [], round: { reasoning: "", text: "", tools: [] }, ...overrides });
+    ({ reasoning: "", text: "", blocks: [], written: [], tools: [], round: { reasoning: "", text: "", tools: [] }, ...overrides });
 
   test("the saved part of a reply is the last message when it shares a tool call or waits on one", () => {
     expect(savedPart([], stream())).toBeUndefined();
@@ -224,6 +226,26 @@ describe("a reply still arriving", () => {
     }), message("m_2", "assistant", [text("first round"), toolUse("t_1")]))).toEqual([text("first round"), toolUse("t_1"), text("then more")]);
     expect(replyBlocks(stream({ text: "unsaved", tools: [], round: { reasoning: "", text: "unsaved", tools: [] } }), message("m_2", "assistant", [toolUse("t_5")])), "the saved call was the stream's own last round")
       .toEqual([toolUse("t_5")]);
+  });
+
+  test("a call still being written comes last, as far as it goes, unless its round is already saved", () => {
+    const written = [{ id: "t_1", name: "bash", text: '{"command":"ls"}' }, { id: "t_2", name: "bash", text: '{"command":"ec' }, { id: "t_3", name: "read", text: "" }];
+    const calls = [{ type: "tool_use", id: "t_1", name: "bash", input: { command: "ls" } }, { type: "tool_use", id: "t_2", name: "bash", input: { command: "ec" } }, { type: "tool_use", id: "t_3", name: "read", input: {} }];
+    expect(replyBlocks(stream({ text: "Now.", written }), undefined)).toEqual([text("Now."), ...calls] as ContentBlock[]);
+    expect(replyBlocks(stream({ written: written.slice(0, 2) }), message("m_2", "assistant", [toolUse("t_1")]))).toEqual([toolUse("t_1"), calls[1]] as ContentBlock[]);
+    expect(beingWritten(stream({ written }))).toBe("t_3");
+    expect(beingWritten(stream({ written: written.slice(0, 2) }))).toBe("t_2");
+    expect(beingWritten(stream({ written: written.slice(0, 1) })), "whole, and waiting to run").toBeUndefined();
+    expect(beingWritten(stream())).toBeUndefined();
+    const views = blockViews([toolUse("t_1"), toolUse("t_2")], "t_2");
+    expect(views.map((view) => view.kind === "tool" && view.writing)).toEqual([undefined, true]);
+  });
+
+  test("a call that was cut off is copied as the one thing it says, or as it is shown when it says more", () => {
+    expect(cutOffText({ command: "echo hi\nls" })).toBe("echo hi\nls");
+    expect(cutOffText({ command: "ls", timeout: 3 })).toBe("command: ls\ntimeout: 3");
+    expect(cutOffText({ timeout: 3 })).toBe("timeout: 3");
+    expect([cutOffText("not json"), cutOffText({}), cutOffText(null)]).toEqual(["not json", "", ""]);
   });
 
   test("a reply's stream shows while it runs, and a finished one only while it is awaited and until its message is saved", () => {

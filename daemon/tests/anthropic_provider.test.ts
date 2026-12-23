@@ -115,6 +115,8 @@ describe("a streamed reply", () => {
       { type: "thinking_signature", signature: "sig-1" },
       { type: "text", text: "Hello" },
       { type: "redacted_thinking", data: "opaque" },
+      { type: "tool_input", id: "toolu_1", name: "look", text: "" },
+      { type: "tool_input", id: "toolu_1", name: "look", text: '{"at":"sky"}' },
       { type: "tool_use", id: "toolu_1", name: "look", input: { at: "sky" } },
       { type: "text", text: " again" },
     ]);

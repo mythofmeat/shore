@@ -30,6 +30,7 @@ const RID_BEARING: ReadonlySet<string> = new Set([
   "stream_chunk",
   "stream_end",
   "phase",
+  "tool_input",
   "tool_call",
   "tool_result",
   "send_image",
@@ -161,6 +162,7 @@ const REPLAYED: ReadonlySet<string> = new Set([
   "stream_start",
   "stream_chunk",
   "stream_end",
+  "tool_input",
   "tool_call",
   "tool_result",
 ]);
@@ -207,7 +209,13 @@ function recordReplay(generation: ActiveGeneration, msg: ServerMessage): void {
   if (msg.type === "stream_end" && msg.is_final) generation.finished = true;
   else if (msg.type === "stream_chunk" && last?.type === "stream_chunk" && last.content_type === msg.content_type) {
     generation.replay[generation.replay.length - 1] = { ...last, text: last.text + msg.text };
+  } else if (msg.type === "tool_input" && last?.type === "tool_input" && last.tool_id === msg.tool_id) {
+    generation.replay[generation.replay.length - 1] = { ...last, text: last.text + msg.text };
   } else {
+    if (msg.type === "tool_call") {
+      const written = generation.replay.findIndex((frame) => frame.type === "tool_input" && frame.tool_id === msg.tool_id);
+      if (written >= 0) generation.replay.splice(written, 1);
+    }
     generation.replay.push(msg);
   }
 }
@@ -574,7 +582,7 @@ export class MessageHandler {
             void this.#deliver(target, msg, sessionId);
             continue;
           }
-          if (!body.stream && (msg.type === "stream_chunk" || (msg.type === "stream_start" && !msg.regen))) continue;
+          if (!body.stream && (msg.type === "stream_chunk" || msg.type === "tool_input" || (msg.type === "stream_start" && !msg.regen))) continue;
           issuerDelivery = target(msg);
         }
         await issuerDelivery;

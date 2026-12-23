@@ -168,6 +168,7 @@ export type StreamEvent =
   | { type: "reasoning_details"; details: unknown[] }
   | { type: "reasoning_content"; reasoning: string }
   | { type: "redacted_thinking"; data: string }
+  | { type: "tool_input"; id: string; name: string; text: string }
   | { type: "tool_use"; id: string; name: string; input: unknown; thought_signature?: string; input_error?: string; input_length?: number }
   | {
       type: "done";

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import type { ContentBlock } from "../src/engine/types.ts";
 import type { ServerMessage } from "../src/protocol/server.ts";
-import { consumeStream, emitStreamEnd, type RegenStart, type StreamResult } from "../src/llm/stream.ts";
+import { consumeStream, emitStreamEnd, type RegenStart, type StreamResult, type WrittenCall } from "../src/llm/stream.ts";
 import type { StreamEvent, Usage } from "../src/llm/types.ts";
 
 async function* events(list: readonly StreamEvent[]): AsyncIterable<StreamEvent> {
@@ -216,5 +216,49 @@ test("a signature ends its thinking, so thinking blocks in a row stay apart, and
         { type: "text", text: "Done." },
       ],
     },
+  });
+});
+
+describe("tool calls as they are written", () => {
+  const input = (id: string, text: string, name = "bash"): StreamEvent => ({ type: "tool_input", id, name, text });
+  const use = (id: string, value: unknown, extra: Partial<Extract<StreamEvent, { type: "tool_use" }>> = {}): StreamEvent => ({ type: "tool_use", id, name: "bash", input: value, ...extra });
+  const handed = async (list: readonly StreamEvent[]): Promise<WrittenCall[]> => {
+    let written: WrittenCall[] = [];
+    await consumeStream(events(list), { regen: false, sink: () => {}, cutShort: (_blocks, calls) => { written = calls; } });
+    return written;
+  };
+  const cutIn = (outcome: Awaited<ReturnType<typeof consume>>["outcome"]) => "ok" in outcome ? [outcome.ok.cut_off, outcome.ok.content_blocks] : undefined;
+
+  test("go to the client piece by piece, under the call they belong to", async () => {
+    const { frames } = await consume([input("t1", ""), input("t1", '{"command":'), input("t2", "{", "read")]);
+    expect(frames).toEqual([
+      { type: "tool_input", rid: "r1", tool_id: "t1", tool_name: "bash", text: "" },
+      { type: "tool_input", rid: "r1", tool_id: "t1", tool_name: "bash", text: '{"command":' },
+      { type: "tool_input", rid: "r1", tool_id: "t2", tool_name: "read", text: "{" },
+    ]);
+    const quiet: ServerMessage[] = [];
+    await consumeStream(events([input("t1", "")]), { regen: false, sink: (frame) => quiet.push(frame) });
+    expect(quiet).toMatchObject([{ type: "tool_input", rid: null }]);
+  });
+
+  test("written since the last words or thought are handed over when the stream is cut, finished or not", async () => {
+    expect(await handed([input("t1", "{}"), use("t1", {}), input("t2", '{"a'), input("t2", '":1')])).toEqual([{ id: "t1", name: "bash", text: "{}" }, { id: "t2", name: "bash", text: '{"a":1' }]);
+    expect(await handed([input("t1", "{}"), { type: "text", text: "Next." }, input("t2", "{")])).toEqual([{ id: "t2", name: "bash", text: "{" }]);
+    expect(await handed([input("t1", "{}"), { type: "thinking", text: "Hm." }])).toEqual([]);
+  });
+
+  test("a reply that ends partway through one says what it had written, and keeps no such call among its blocks", async () => {
+    const broken = use("t2", {}, { input_error: "Unterminated string", input_length: 14 });
+    const { outcome } = await consume([{ type: "text", text: "Now." }, input("t1", '{"command":"ls"}'), use("t1", { command: "ls" }), input("t2", '{"command":"ec'), broken, done({ finish_reason: "refusal" })]);
+    expect(cutIn(outcome)).toEqual([[{ name: "bash", input: { command: "ec" } }], [{ type: "text", text: "Now." }, { type: "tool_use", id: "t1", name: "bash", input: { command: "ls" } }]]);
+    const sent = done({ finish_reason: "refusal", content_blocks: [{ type: "text", text: "Now." }, { type: "tool_use", id: "t3", name: "bash", input: {} }, { type: "tool_use", id: "t4", name: "bash", input: {} }] });
+    expect(cutIn((await consume([input("t3", ""), sent])).outcome)).toEqual([[{ name: "bash", input: {} }], [{ type: "text", text: "Now." }, { type: "tool_use", id: "t4", name: "bash", input: {} }]]);
+  });
+
+  test("a reply that ends to have its calls run was not cut off, however a call was written", async () => {
+    const broken = use("t1", {}, { input_error: "bad", input_length: 1 });
+    const { outcome } = await consume([input("t1", "{"), broken, done({ finish_reason: "tool_use" })]);
+    expect("ok" in outcome && outcome.ok).not.toHaveProperty("cut_off");
+    expect(cutIn(outcome)?.[1]).toHaveLength(1);
   });
 });

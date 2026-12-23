@@ -665,13 +665,29 @@ describe("live replies", () => {
     const [main, other] = link.state().streams;
     expect(main).toEqual({
       key: JSON.stringify("r_1"), rid: "r_1", text: "Hello again", reasoning: "hmm", tools: ["t_1"], round: { reasoning: "", text: " again", tools: [] },
-      final: false, msgId: null, after: "m_2", metadata: null, previewLimited: false, blocks: [{ type: "tool_use", id: "t_1", name: "read", input: { path: "t_1" } }],
+      final: false, msgId: null, after: "m_2", metadata: null, previewLimited: false, written: [], blocks: [{ type: "tool_use", id: "t_1", name: "read", input: { path: "t_1" } }],
     });
     expect(other).toMatchObject({ key: JSON.stringify("r_2"), rid: "r_2", text: "other" });
     link.frame(chunk(null, "no request"));
     expect(link.state().streams.at(-1)).toMatchObject({ key: "null", rid: null });
     link.frame(chunk("r_1", "more thought", "thinking"));
     expect(link.state().streams.at(-1)?.round).toEqual({ reasoning: "more thought", text: " again", tools: [] });
+  });
+
+  test("a call being written gathers under its id until it runs, or until the reply says more or ends", async () => {
+    const link = await opened();
+    const writing = (id: string, text: string) => ({ type: "tool_input", rid: "r_1", tool_id: id, tool_name: "bash", text });
+    const written = () => link.state().streams.at(-1)?.written;
+    for (const frame of [writing("t_1", '{"a'), writing("t_1", '":1}'), writing("t_2", "{")]) link.frame(frame);
+    expect(written()).toEqual([{ id: "t_1", name: "bash", text: '{"a":1}' }, { id: "t_2", name: "bash", text: "{" }]);
+    expect(link.state().activity.filter((item) => item.type === "tool_input")).toEqual([]);
+    link.frame(called("r_1", "t_1"));
+    expect(written()).toEqual([{ id: "t_2", name: "bash", text: "{" }]);
+    link.frame(chunk("r_1", "Next."));
+    expect(written()).toEqual([]);
+    link.frame(writing("t_3", "{"));
+    link.frame({ type: "stream_end", rid: "r_1", content: "Next.", metadata: { tokens: { input: 0, output: 0, cache_read: 0, cache_write: 0 }, timing: { total_ms: 0, ttft_ms: 0 }, model: "m" }, finish_reason: "end_turn", is_final: true });
+    expect(written()).toEqual([]);
   });
 
   test("a reply remembers the message that was newest when its first frame came, so a reply saved after it can take its place", async () => {
@@ -1381,6 +1397,10 @@ describe("what the GitHub pass found untested", () => {
     const fresh = rig({}, (callback) => { queued.push(callback); });
     fresh.frame(chunk("r_1", "a"));
     expect(queued).toHaveLength(1);
+    const written: (() => void)[] = [];
+    const writing = rig({}, (callback) => { written.push(callback); });
+    writing.frame({ type: "tool_input", rid: "r_1", tool_id: "t_1", tool_name: "bash", text: "{" });
+    expect(written).toHaveLength(1);
   });
 
   test("a stream that starts has no text, a tool result is one of its blocks, and long reasoning is cut to the limit", async () => {

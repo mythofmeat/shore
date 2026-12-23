@@ -84,6 +84,15 @@ describe("a client's outgoing stream text", () => {
     expect(drain(separate)).toEqual([chunk("a"), chunk("b")]);
   });
 
+  test("a tool call being written joins only onto the piece of the same call right before it, and counts by the bytes it adds", () => {
+    const input = (text: string, extra: Partial<Extract<ServerMessage, { type: "tool_input" }>> = {}): ServerMessage => ({ type: "tool_input", rid: "r1", tool_id: "t1", tool_name: "bash", text, ...extra });
+    const queue = new OutboundQueue({ messages: 20, bytes: Infinity, coalesceStreams: true });
+    for (const message of [input("a"), input("b"), input("c", { tool_id: "t2" }), input("d", { tool_id: "t2", rid: "other" }), chunk("e"), input("f"), input("g")]) expect(queue.push(message)).toBe(true);
+    expect(drain(queue)).toEqual([input("ab"), input("c", { tool_id: "t2" }), input("d", { tool_id: "t2", rid: "other" }), chunk("e"), input("fg")]);
+    const tight = new OutboundQueue({ messages: 10, bytes: size(input("ab")), coalesceStreams: true });
+    expect([tight.push(input("a")), tight.push(input("b")), tight.push(input("c"))]).toEqual([true, true, false]);
+  });
+
   test("joined text counts by the bytes it adds, and leaves the queue with them", () => {
     const first = chunk("a");
     const budget = size(first) + 2;

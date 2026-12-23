@@ -68,7 +68,7 @@ describe("keeping a browser's conversation in step with the daemon", () => {
 
   test("every other frame is passed on", () => {
     const state = new SyncState(5, "ada", "main");
-    for (const type of ["hello", "shutdown", "ping", "command_output", "error", "stream_start", "stream_chunk", "stream_end", "phase", "tool_call", "tool_result", "send_image", "cache_warning", "provider_warning", "provider_fallback_warning", "threads_changed", "thread_unread", "usage_warning", "plan_limit_warning", "config_warning", "request_accepted", "request_finished"]) {
+    for (const type of ["hello", "shutdown", "ping", "command_output", "error", "stream_start", "stream_chunk", "stream_end", "phase", "tool_input", "tool_call", "tool_result", "send_image", "cache_warning", "provider_warning", "provider_fallback_warning", "threads_changed", "thread_unread", "usage_warning", "plan_limit_warning", "config_warning", "request_accepted", "request_finished"]) {
       expect(state.observe({ type } as ServerMessage), type).toBe("deliver");
     }
     expect(state.snapshot).toEqual({ character: "ada", thread: "main", messageRevision: 5, snapshotRevision: 5 });

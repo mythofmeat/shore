@@ -49,7 +49,7 @@ function strictAnthropic(options: { refuse?: (body: Body) => string | undefined 
       };
       const invalid = body.messages.flatMap(({ content }, at) => content.flatMap((block, index) =>
         block["type"] === "thinking" && block["signature"] !== prefixSignature(body, at) ? [`messages.${String(at)}.content.${String(index)}`] : []));
-      const drops = beta === "thinking-binding-controls-2026-08-01" && body.thinking?.block_binding?.prefix_mismatch_behavior === "drop_block";
+      const drops = (beta?.split(",") ?? []).includes("thinking-binding-controls-2026-08-01") && body.thinking?.block_binding?.prefix_mismatch_behavior === "drop_block";
       const refusal = options.refuse?.(body) ?? (invalid.length > 0 && !drops ? `${required(invalid[0])}: ${REFUSAL}` : undefined);
       if (refusal !== undefined) {
         return answer(400, Response.json({ type: "error", error: { type: "invalid_request_error", message: refusal } }, { status: 400 }));
@@ -156,6 +156,9 @@ describe("a conversation whose past changed under Claude's thinking", () => {
     await collect(new AnthropicProvider().stream(changed));
     expect(server.statuses()).toEqual([200, 400, 200, 200]);
     expect(warned.mock.calls).toHaveLength(1);
+    expect(server.seen.at(-1)?.beta).toBe("fine-grained-tool-streaming-2025-05-14,thinking-binding-controls-2026-08-01");
+    await collect(new AnthropicProvider().stream(request(server.url, [said("hi")], { context: context() })));
+    expect(server.seen.at(-1)?.beta).toBe("fine-grained-tool-streaming-2025-05-14");
 
     for (const other of [{ context: context() }, { context: { ...ctx, character: "bea" } }, { context: { ...ctx, ledger: "/elsewhere" } }, { context: ctx, model: "claude-sonnet-5-6" }]) {
       await reply(request(server.url, [said("hi")], other));

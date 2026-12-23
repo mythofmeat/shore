@@ -62,14 +62,16 @@ test("maps a reasoning + text + split tool_call stream to StreamEvents", async (
   expect(events[1]).toEqual({ type: "thinking", text: "think" });
   expect(events[2]).toEqual({ type: "text", text: "Hello " });
   expect(events[3]).toEqual({ type: "text", text: "world" });
-  expect(events[4]).toEqual({
+  expect(events[4]).toEqual({ type: "tool_input", id: "call_1", name: "search", text: '{"q":' });
+  expect(events[5]).toEqual({ type: "tool_input", id: "call_1", name: "search", text: '"x"}' });
+  expect(events[6]).toEqual({
     type: "tool_use",
     id: "call_1",
     name: "search",
     input: { q: "x" },
   });
 
-  const done = events[5];
+  const done = events[7];
   expect(done?.type).toBe("done");
   if (done?.type === "done") {
     expect(done.content).toBe("Hello world");
@@ -84,10 +86,10 @@ test("maps a reasoning + text + split tool_call stream to StreamEvents", async (
     expect(done.timing).toEqual({ total_ms: 20, time_to_first_token_ms: 10 });
   }
 
-  expect(events.length).toBe(6);
+  expect(events.length).toBe(8);
 
   for (const e of events) {
-    expect(["start", "text", "thinking", "thinking_signature", "redacted_thinking", "tool_use", "done"]).toContain(e.type);
+    expect(["start", "text", "thinking", "thinking_signature", "redacted_thinking", "tool_input", "tool_use", "done"]).toContain(e.type);
   }
 });
 

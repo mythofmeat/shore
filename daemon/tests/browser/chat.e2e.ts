@@ -993,3 +993,31 @@ test("going quickly through the threads by keyboard keeps the connection, and Sh
   await page.goto("/");
   await expect(page.locator(".topbar-thread")).toHaveText("Shingle");
 });
+
+test("a command is shown while it is being written, following its newest line, and what was written stays when the reply is cut off", async ({ page, context }) => {
+  const check = await watchPage(page);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await signIn(page);
+  await createCharacter(page, "lumen");
+  const box = page.getByLabel("Message", { exact: true });
+  await box.fill("Run the cut off command fixture");
+  await box.press("Enter");
+  const atEnd = (selector: string) => page.evaluate(`(() => { const pre = document.querySelector(${JSON.stringify(selector)}); return pre !== null && pre.scrollTop > 0 && pre.scrollHeight - pre.scrollTop - pre.clientHeight < 2; })()`);
+  const writing = page.locator("article.message.assistant.streaming .tool.open");
+  await expect(writing.getByText("Writing…", { exact: true })).toBeVisible();
+  await expect(writing.locator("pre")).toContainText('print("step 20")');
+  await expect.poll(() => atEnd("article.message.assistant.streaming .tool.open pre")).toBe(true);
+
+  const reply = page.locator("article.message.assistant:not(.streaming)");
+  const cut = reply.locator(".tool.cut-off");
+  await expect(cut).toContainText("Cut off before it ran");
+  await expect(cut.locator("pre")).toContainText('print("step 40');
+  expect(await atEnd(".tool.cut-off pre"), "opens where the command stopped").toBe(true);
+  await expect(reply.locator(".reply-failed")).toContainText("Fixture refusal");
+  await cut.getByRole("button", { name: "Copy code", exact: true }).click();
+  expect(await page.evaluate("navigator.clipboard.readText()")).toMatch(/^cat > build\.py <<'EOF'\nprint\("step 1"\)\n[^]*print\("step 40\\?"?\)?$/);
+  await page.reload();
+  await connected(page);
+  await expect(cut).toContainText("Cut off before it ran");
+  await check();
+});

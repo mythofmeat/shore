@@ -11,13 +11,13 @@ const PNG = "iVBORw0KGgo=";
 const AT = "2026-11-12T10:00:00.000Z";
 const settle = async (): Promise<void> => { await acting(async () => { await Bun.sleep(10); }); };
 
-interface BodyOptions { live?: boolean; expanded?: boolean; embeds?: boolean; display?: Partial<ViewValues>; content?: string; images?: ImageRef[] }
+interface BodyOptions { live?: boolean; writing?: string; expanded?: boolean; embeds?: boolean; display?: Partial<ViewValues>; content?: string; images?: ImageRef[] }
 
 async function body(blocks: ContentBlock[], options: BodyOptions = {}) {
   const { MessageBody } = await import("../../src/browser/chat/Message.tsx");
   const { defaultViews } = await import("../../src/browser/preferences.ts");
   const opened: [string, string][] = [];
-  const flags = { ...(options.live === undefined ? {} : { live: options.live }), ...(options.expanded === undefined ? {} : { expanded: options.expanded }), ...(options.embeds === undefined ? {} : { embeds: options.embeds }) };
+  const flags = { ...(options.live === undefined ? {} : { live: options.live }), ...(options.writing === undefined ? {} : { writing: options.writing }), ...(options.expanded === undefined ? {} : { expanded: options.expanded }), ...(options.embeds === undefined ? {} : { embeds: options.embeds }) };
   const view = await mount(<MessageBody message={{ content: options.content ?? "", content_blocks: blocks, images: options.images ?? [] }} display={{ ...defaultViews(), ...options.display }} openImage={(source, caption) => opened.push([source, caption])} {...flags} />);
   return { ...view, opened };
 }
@@ -76,6 +76,30 @@ test("a tool call is a chip with the tool's name, its first argument and how it 
   const quiet = await body([used("t4", "touch", { path: "a.md" }), result("t4", "")]);
   await click(quiet.host.querySelector(".tool-head"));
   expect(texts(quiet.host, ".tool-body pre")).toEqual(["path: a.md", "(no output)"]);
+});
+
+test("a call is open while it is being written, follows its newest line, and folds up once it runs", async () => {
+  const { MessageBody } = await import("../../src/browser/chat/Message.tsx");
+  const { defaultViews } = await import("../../src/browser/preferences.ts");
+  const element = (command: string, writing?: string) => <MessageBody message={{ content: "", content_blocks: [used("t1", "bash", { command })], images: [] }} display={defaultViews()} openImage={() => {}} live writing={writing} />;
+  const view = await mount(element("echo", "t1"));
+  const pre = () => view.host.querySelector<HTMLPreElement>(".tool-body pre");
+  expect([view.host.querySelector(".tool")?.className, view.host.querySelector(".tool-head .spinner")?.getAttribute("aria-label"), texts(view.host, ".tool-label"), pre()?.textContent]).toEqual(["tool open", "Writing", ["Input", "Writing…"], "command: echo"]);
+
+  const box = pre();
+  if (box === null) throw new Error("no command is shown");
+  let height = 500;
+  Object.defineProperties(box, { scrollHeight: { get: () => height }, clientHeight: { value: 320 } });
+  await view.update(element("echo one", "t1"));
+  expect(box.scrollTop).toBe(500);
+  box.scrollTop = 40;
+  box.dispatchEvent(new Event("scroll", { bubbles: true }));
+  height = 600;
+  await view.update(element("echo one two", "t1"));
+  expect([pre() === box, box.scrollTop], "scrolled up to read, so it stays there").toEqual([true, 40]);
+
+  await view.update(element("echo one two"));
+  expect([view.host.querySelector(".tool")?.className, view.host.querySelector(".tool-head .spinner")?.getAttribute("aria-label"), has(view.host, ".tool-body")]).toEqual(["tool ", "Running", false]);
 });
 
 test("pictures a tool gave back are shown in the open chip, numbered after the tool, and open full size", async () => {

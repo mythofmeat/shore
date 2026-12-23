@@ -1,11 +1,11 @@
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { AlternativeListing, MessageCopy, ThreadWakeView } from "../../protocol/operations.ts";
-import type { CharacterAvatar, Message, MessageNote, NotePlace, StreamMetadata } from "../../protocol/types.ts";
+import type { CharacterAvatar, Message, MessageNote, NotePlace, StreamMetadata, UnfinishedCall } from "../../protocol/types.ts";
 import type { ViewValues } from "../preferences.ts";
 import { copyText } from "../clipboard.ts";
 import { pictureSource } from "../media.ts";
 import { metadataLabel } from "../metadata.ts";
-import { Markdown } from "../markdown.tsx";
+import { CopyCode, Markdown } from "../markdown.tsx";
 import { AttachedFile, Pictures, SentPicture, unplacedPictures } from "../pictures.tsx";
 import { Avatar, UserAvatar } from "../ui/avatar.tsx";
 import { Dialog, IconButton, Menu, Spinner, type MenuItem } from "../ui/controls.tsx";
@@ -21,7 +21,8 @@ import { markScope, MarkChips, MarkEditor, MarkToggles, RowMarkEditor, toggleMar
 import { requestQuote } from "./QuoteButton.tsx";
 import { shownAttempt } from "./reply_marks.ts";
 import { INTERRUPTED_REPLY_NOTE } from "../../engine/interrupted_note.ts";
-import { activityHeadline, blockViews, bodyItems, chatLogMessageId, formatToolInput, isChatLogTool, messageCopyLabel, swipeState, timeLabel, toolSummary, type BlockView, type StepView } from "./transcript.ts";
+import { EndFollower } from "./end_follower.ts";
+import { activityHeadline, blockViews, bodyItems, chatLogMessageId, cutOffText, formatToolInput, isChatLogTool, messageCopyLabel, swipeState, timeLabel, toolSummary, type BlockView, type StepView } from "./transcript.ts";
 import { showWorkspaceNote, swipe as swipeTo } from "./actions.ts";
 import { askPurge } from "./purge.tsx";
 import { everyWords } from "../pages/ActivityPage.tsx";
@@ -49,8 +50,36 @@ function ReasoningChip({ text, redacted, live }: { text: string; redacted: boole
   </div>;
 }
 
+function WrittenInput({ text }: { text: string }) {
+  const box = useRef<HTMLPreElement>(null);
+  const end = useRef(new EndFollower());
+  useLayoutEffect(() => { if (box.current !== null) end.current.keep(box.current); }, [text]);
+  return <pre ref={box} className="mono" onScroll={(event) => end.current.scrolled(event.currentTarget)}>{text}</pre>;
+}
+
+function CutOffCall({ call }: { call: UnfinishedCall }) {
+  const [open, setOpen] = useState(true);
+  const summary = toolSummary(call.input);
+  const input = formatToolInput(call.input);
+  return <div className={`tool cut-off ${open ? "open" : ""}`}>
+    <button type="button" className="tool-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <Icon name="terminal" size={14} />
+      <span className="tool-name">{call.name}</span>
+      {summary === "" ? null : <span className="tool-summary mono">{summary}</span>}
+      <span className="tool-status error"><Icon name="alert" size={14} />Cut off before it ran</span>
+      <Icon name={open ? "chevronUp" : "chevronDown"} size={14} />
+    </button>
+    {open && input !== "" ? <div className="tool-body">
+      <div className="tool-label with-copy"><span>Input</span><CopyCode code={cutOffText(call.input)} /></div>
+      <WrittenInput text={input} />
+    </div> : null}
+  </div>;
+}
+
 function ToolChip({ view, openImage }: { view: Extract<BlockView, { kind: "tool" }>; openImage: OpenImage }) {
-  const [open, setOpen] = useState(false);
+  const [chosen, setOpen] = useState<boolean>();
+  const writing = view.writing === true;
+  const open = chosen ?? writing;
   const summary = toolSummary(view.input);
   const running = view.output === null;
   const input = formatToolInput(view.input);
@@ -59,12 +88,12 @@ function ToolChip({ view, openImage }: { view: Extract<BlockView, { kind: "tool"
       <Icon name="terminal" size={14} />
       <span className="tool-name">{view.name}</span>
       {summary === "" ? null : <span className="tool-summary mono">{summary}</span>}
-      {running ? <span className="spinner" aria-label="Running" /> : view.error ? <span className="tool-status error"><Icon name="alert" size={14} /><span className="sr-only">Failed</span></span> : <span className="tool-status ok"><Icon name="check" size={14} /><span className="sr-only">Done</span></span>}
+      {running ? <span className="spinner" aria-label={writing ? "Writing" : "Running"} /> : view.error ? <span className="tool-status error"><Icon name="alert" size={14} /><span className="sr-only">Failed</span></span> : <span className="tool-status ok"><Icon name="check" size={14} /><span className="sr-only">Done</span></span>}
       <Icon name={open ? "chevronUp" : "chevronDown"} size={14} />
     </button>
     {open ? <div className="tool-body">
-      {input === "" ? null : <><div className="tool-label">Input</div><pre className="mono">{input}</pre></>}
-      {view.output === null ? <div className="tool-label">Running…</div> : <><div className="tool-label">{view.error ? "Error" : "Output"}</div>{!view.error && view.output !== "" && isChatLogTool(view.name) ? <ChatLogOutput output={view.output} /> : <pre className="mono">{view.output === "" ? "(no output)" : view.output}</pre>}</>}
+      {input === "" ? null : <><div className="tool-label">Input</div>{writing ? <WrittenInput text={input} /> : <pre className="mono">{input}</pre>}</>}
+      {view.output === null ? <div className="tool-label">{writing ? "Writing…" : "Running…"}</div> : <><div className="tool-label">{view.error ? "Error" : "Output"}</div>{!view.error && view.output !== "" && isChatLogTool(view.name) ? <ChatLogOutput output={view.output} /> : <pre className="mono">{view.output === "" ? "(no output)" : view.output}</pre>}</>}
       {view.images.length === 0 ? null : <div className="images">{view.images.map((source, index) => <ImageThumb key={index} source={source} caption={`${view.name} image ${String(index + 1)}`} open={openImage} />)}</div>}
     </div> : null}
   </div>;
@@ -134,8 +163,8 @@ function Activity({ steps, live, openImage, expanded }: { steps: StepView[]; liv
   </div>;
 }
 
-export function MessageBody({ message, display, openImage, live = false, expanded = false, embeds = false }: { message: Pick<Message, "content" | "content_blocks" | "images">; display: ViewValues; openImage: OpenImage; live?: boolean; expanded?: boolean; embeds?: boolean }) {
-  const views = message.content_blocks.length === 0 ? [{ kind: "text" as const, key: "content", text: message.content }] : blockViews(message.content_blocks);
+export function MessageBody({ message, display, openImage, live = false, writing, expanded = false, embeds = false }: { message: Pick<Message, "content" | "content_blocks" | "images">; display: ViewValues; openImage: OpenImage; live?: boolean; writing?: string | undefined; expanded?: boolean; embeds?: boolean }) {
+  const views = message.content_blocks.length === 0 ? [{ kind: "text" as const, key: "content", text: message.content }] : blockViews(message.content_blocks, writing);
   const shown = views.filter((view) => view.kind === "thinking" ? display.thinking !== "off" : view.kind === "tool" ? display.tools !== "off" : view.kind !== "image" || display.images !== "off");
   const items = bodyItems(shown);
   const sent = useMemo(() => embeds ? message.images.filter((image) => typeof image.embed === "string") : [], [embeds, message.images]);
@@ -322,7 +351,7 @@ function WakeCard({ wake, character, text }: { wake: ThreadWakeView; character: 
   </details>;
 }
 
-export interface LiveReplyView { finishing: boolean; partial: boolean; images: readonly { source: string; caption: string }[] }
+export interface LiveReplyView { writing: string | undefined; finishing: boolean; partial: boolean; images: readonly { source: string; caption: string }[] }
 
 export const MessageRow = memo(function MessageRow({ message, character, avatar, last, lastUser = false, metadata, display, busy, mobile, openImage, readOnly = false, live }: {
   message: Message; character: string; avatar: CharacterAvatar | null | undefined; last: boolean; lastUser?: boolean; metadata: StreamMetadata | undefined;
@@ -414,10 +443,11 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
       </div>
       <Notes notes={notes} places={["start", "instead"]} />
       {mode === "edit" ? <EditBox message={message} answered={lastUser && !last} busy={busy} done={() => setMode("view")} /> : <div className="message-body" ref={body}>
-        {live !== undefined && message.content_blocks.length === 0 ? <div className="typing" aria-label="Waiting for the response"><span /><span /><span /></div> : <MessageBody message={message} display={display} openImage={openImage} live={live?.finishing === false} embeds={assistant} />}
+        {live !== undefined && message.content_blocks.length === 0 ? <div className="typing" aria-label="Waiting for the response"><span /><span /><span /></div> : <MessageBody message={message} display={display} openImage={openImage} live={live?.finishing === false} writing={live?.writing} embeds={assistant} />}
         {live === undefined || live.images.length === 0 || display.images === "off" ? null : <div className="images">{live.images.map((image, index) => <ImageThumb key={index} source={image.source} caption={image.caption} open={openImage} />)}</div>}
         {live?.partial === true ? <p className="notice-inline">Showing only the most recent portion of a long response.</p> : null}
       </div>}
+      {display.tools === "off" ? null : message.cut_off?.map((call, index) => <CutOffCall key={index} call={call} />)}
       {message.failed !== undefined ? <p className="reply-failed" role="note">Response failed partway through: {message.failed}</p> : null}
       <Notes notes={notes} places={["end", "after"]} />
       {meta === "" ? null : <div className="message-metadata">{meta}</div>}

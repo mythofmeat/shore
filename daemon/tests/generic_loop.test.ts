@@ -228,6 +228,17 @@ describe("driving a tool loop for a non-Anthropic dialect", () => {
   });
 });
 
+test("a call that fails while a tool call is still being written is tried again, and one that had said something isn't", async () => {
+  const attempts = async (...before: StreamEvent[]) => {
+    const failing = replying(...before, { type: "error", message: "overloaded", usage: FIRST, timing: TIMING });
+    const provider = new ScriptedProvider([failing, replying({ type: "text", text: "done" }, done("end_turn"))]);
+    const events = await collect(genericToolLoopEvents(provider, request({ tools: [] }), fakePhase(() => "").phase, undefined, Date.now, { settings: { maxRetries: 1, backoffBaseMs: 1 }, sleep: async () => {} }));
+    return events.at(-1)?.type;
+  };
+  expect(await attempts({ type: "tool_input", id: "t1", name: "read", text: "{" })).toBe("done");
+  expect(await attempts({ type: "text", text: "Now" }, { type: "tool_input", id: "t1", name: "read", text: "{" })).toBe("error");
+});
+
 describe("what a turn is made of", () => {
   test("everything a turn carries is kept, whatever order the provider sends it in, and each call reaches its tool as the provider gave it", async () => {
     const details = [{ type: "reasoning.text", text: "r" }];

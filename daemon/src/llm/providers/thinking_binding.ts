@@ -10,7 +10,7 @@ import { SESSION_KEY_SEPARATOR, sessionKey } from "./agent_sessions.ts";
 
 const BOUND_ELSEWHERE = "The block is bound to a different conversation";
 const DROP_INVALID: BetaThinkingBlockBinding = { prefix_mismatch_behavior: "drop_block" };
-const BINDING_HEADERS = { "anthropic-beta": "thinking-binding-controls-2026-08-01" };
+const BINDING_BETA = "thinking-binding-controls-2026-08-01";
 
 const mismatched = new Set<string>();
 
@@ -27,19 +27,19 @@ function droppingInvalid<P extends MessageCreateParams>(params: P): P {
 export async function withValidThinking<P extends MessageCreateParams, T>(
   req: SidecarRequest,
   params: P,
-  send: (params: P, headers: Record<string, string>) => Promise<T>,
+  send: (params: P, betas: readonly string[]) => Promise<T>,
 ): Promise<T> {
   const conversation = conversationOf(req);
   if (conversation === undefined || !mismatched.has(conversation)) {
     try {
-      return await send(params, {});
+      return await send(params, []);
     } catch (error) {
       if (!(error instanceof Anthropic.BadRequestError) || !error.message.includes(BOUND_ELSEWHERE)) throw error;
       if (conversation !== undefined) mismatched.add(conversation);
       shoreLog.warn(`shore: the conversation before some earlier thinking changed, so ${req.model} no longer accepts that thinking; sending again without it: ${error.message}`);
     }
   }
-  return await send(droppingInvalid(params), BINDING_HEADERS);
+  return await send(droppingInvalid(params), [BINDING_BETA]);
 }
 
 export function refusedThinking(message: Message): number {

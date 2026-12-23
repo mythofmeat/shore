@@ -122,6 +122,17 @@ const provider: SidecarProvider = {
       }
       return;
     }
+    if (question.includes("cut off command fixture")) {
+      const script = ["cat > build.py <<'EOF'", ...Array.from({ length: 40 }, (_, line) => `print("step ${String(line + 1)}")`)].join("\n");
+      const written = JSON.stringify({ command: script }).slice(0, -2);
+      yield { type: "text", text: "Building it now." };
+      yield { type: "tool_input", id: "cut-off", name: "bash", text: "" };
+      for (let at = 0; at < written.length; at += 24) {
+        yield { type: "tool_input", id: "cut-off", name: "bash", text: written.slice(at, at + 24) };
+        await Bun.sleep(40);
+      }
+      throw Object.assign(new Error("Fixture refusal"), { status: 400 });
+    }
     const looped = request.messages.at(-1)?.content.flatMap((block) => block.type === "tool_result" && block.tool_use_id.startsWith("loop-") ? [block.tool_use_id] : []) ?? [];
     if (question.includes("tool loop fixture") || looped.length > 0) {
       const asked = request.messages.findLast((message) => message.role === "user" && message.content.some((block) => block.type === "text"))?.content.filter((block) => block.type === "text").map((block) => block.text).join(" ") ?? "";

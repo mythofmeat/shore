@@ -23,7 +23,7 @@ import type { ContentBlock, Message } from "../engine/types.ts";
 import type { FallbackEvent } from "../llm/fallback.ts";
 import { describeError } from "../llm/errors.ts";
 import { runGeneration as runModelGeneration } from "../llm/generate.ts";
-import type { CutShort, RegenStart, StreamResult } from "../llm/stream.ts";
+import { cutOff, type CutShort, type RegenStart, type StreamResult, type WrittenCall } from "../llm/stream.ts";
 import type {
   CallContext,
   ProviderOptions,
@@ -55,7 +55,7 @@ import {
   type PersistContext,
   type PersistEngine,
 } from "./persistence.ts";
-import { failedReplyBlocks, unansweredToolResults } from "./failed_reply.ts";
+import { failedReplyBlocks, neverRan, unansweredToolResults } from "./failed_reply.ts";
 import type { GenerationParams, RunGeneration } from "./router.ts";
 import { readProjects } from "../engine/projects.ts";
 import { awaitsAutoLabel, noteContextTokens, threadActivities, threadChoiceOf, threadsTheCharacterSees, type ThreadRecord } from "../engine/threads.ts";
@@ -391,17 +391,20 @@ async function runGenerationCore(
       noteAttempt();
     };
     let streamedBeforeFailing: ContentBlock[] = [];
+    let written: WrittenCall[] = [];
     const keepFailedReply = async (error: unknown): Promise<void> => {
       const blocks = failedReplyBlocks(streamedBeforeFailing, rounds);
-      if (blocks.length === 0 && !intermediatePersisted) return;
+      const cut = neverRan(written, rounds);
+      if (blocks.length === 0 && cut.length === 0 && !intermediatePersisted) return;
       const failed: Message = {
         ...messageFromResponse({ now, newMessageId }, { role: "assistant", content_blocks: blocks }, resolved.providerKey, request.model),
         attempt: plan.attempt,
         failed: params.signal.aborted ? "Stopped" : describeError(error),
+        ...cutOff(cut),
       };
       try {
-        const cutOff = unansweredToolResults(rounds, Texts.of(config).always("reply_failed_tool"), { msg_id: newMessageId(), timestamp: failed.timestamp });
-        await applyGeneratedMessagesToEngine(engine, [...rounds, ...cutOff, failed], {
+        const unanswered = unansweredToolResults(rounds, Texts.of(config).always("reply_failed_tool"), { msg_id: newMessageId(), timestamp: failed.timestamp });
+        await applyGeneratedMessagesToEngine(engine, [...rounds, ...unanswered, failed], {
           regenAlt,
           responseEventIds: [failed.msg_id],
           emitEvent: deps.emitEvent,
@@ -427,7 +430,7 @@ async function runGenerationCore(
       newMessageId,
       persistIntermediate,
       recordWorkspaceWrite: recorder.track,
-      cutShort: (blocks) => { streamedBeforeFailing = blocks; },
+      cutShort: (blocks, calls) => { streamedBeforeFailing = blocks; written = calls; },
     }).catch(async (e: unknown) => {
       let error = e;
       if (imageSupport !== false && isImageRejection(e)) {

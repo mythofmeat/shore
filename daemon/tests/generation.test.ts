@@ -398,6 +398,25 @@ describe("a reply that fails partway", () => {
     expect(told).toStrictEqual([["user_input", "Leave me a note", undefined], ["assistant_reply", "Half of", "the model went away"]]);
   });
 
+  test("is kept with the call it was still writing, which the next message never carries, even when that call is all there was", async () => {
+    const writing: StreamEvent[] = [{ type: "tool_input", id: "t1", name: "bash", text: '{"command":"echo MARKER' }];
+    const events: ServerMessage[] = [];
+    const run = await runTurn({ history: [], regen: false, events: [{ type: "start", model: "claude-fixture" }, { type: "text", text: "Now." }, ...writing, failure("the model went away")], adjust: emitted(events) });
+    const [, kept] = await readBack(run.dataDir);
+    const cut_off = [{ name: "bash", input: { command: "echo MARKER" } }];
+    expect(kept).toMatchObject({ content: "Now.", content_blocks: [{ type: "text", text: "Now." }], failed: "the model went away", cut_off });
+    expect(events.flatMap((event) => event.type === "new_message" && event.origin === "assistant_reply" ? [event.cut_off] : [])).toEqual([cut_off]);
+
+    const only = await runTurn({ history: [], regen: false, events: [{ type: "start", model: "claude-fixture" }, ...writing, failure("the model went away")] });
+    const history = await readBack(only.dataDir);
+    expect(history[1]).toMatchObject({ content: "", content_blocks: [], failed: "the model went away", cut_off });
+    const seen: SidecarRequest[] = [];
+    await runTurn({ history: [...history], regen: false, seen, events: [{ type: "start", model: "claude-fixture" }, { type: "done", content: "Again.", finish_reason: "end_turn", usage, timing }] });
+    expect(seen).toHaveLength(1);
+    expect(JSON.stringify(seen)).toContain("Leave me a note");
+    expect(JSON.stringify(seen)).not.toContain("MARKER");
+  });
+
   test("that had streamed nothing, or was stopped, keeps nothing of itself", async () => {
     const nothing = await runTurn({ history: [], regen: false, events: [{ type: "start", model: "claude-fixture" }, failure("refused")] });
     expect(nothing.error).toContain("refused");

@@ -203,9 +203,9 @@ export async function* zaiStreamEvents(
           }
           if (tc.id) state.id = tc.id;
           if (tc.function?.name) state.name = tc.function.name;
-          if (tc.function?.arguments !== undefined) {
-            state.argsJson += stringifyArguments(tc.function.arguments);
-          }
+          const written = tc.function?.arguments === undefined ? "" : stringifyArguments(tc.function.arguments);
+          state.argsJson += written;
+          yield { type: "tool_input", id: state.id, name: state.name, text: written };
         }
       }
 
