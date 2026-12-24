@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { ConfigError, loadCharacterConfig, loadConfig, parentOf, parseConfigTable, type ConfigWarn } from "../src/config/loader.ts";
+import { ConfigError, loadCharacterConfig, loadConfig, parentOf, parseConfigTable, type ConfigWarn, type LoadedConfig } from "../src/config/loader.ts";
 import { testTmp } from "./support/tmp.ts";
 
 const DIRS = { config: "/nowhere/config", data: "/nowhere/data", cache: "/nowhere/cache", runtime: "/nowhere/runtime" };
@@ -103,6 +103,41 @@ describe("the files a config is read from", () => {
     const named = loadConfig(join(root, "config.toml"), { env: { SHORE_CONFIG_DIR: join(root, "elsewhere") }, onWarn: () => {} });
     const found = loadConfig(undefined, { env: { SHORE_CONFIG_DIR: root }, onWarn: () => {} });
     expect([named.dirs.config, found.dirs.config, found.app.chat.display_name, found.files]).toEqual([root, root, "Mara", [join(root, "config.toml")]]);
+  });
+
+  test("a prompt file or a text's file is found from the folder of the config that names it, and one named by its full path is left alone", async () => {
+    const parts = 'prompt = [{ file = "prompts/a.md", model = "opus" }, { file = "../b.md" }, { file = "/srv/c.md" }, { workspace = "SOUL.md" }, { shore = "overview" }]\n';
+    const texts = '[texts]\nprompt_changes = "changes.md"\ntool_read = "/srv/read.md"\nregenerate = false\n';
+    const root = await configDir({
+      "main/config.toml": parts + texts,
+      "drop/config.toml": 'prompt = [{ file = "main.md" }]\n[texts]\nprompt_changes = "main.md"\n',
+      "drop/conf.d/a.toml": parts + texts,
+      "included/config.toml": 'include = ["more/extra.toml", "beside.toml"]\n',
+      "included/more/extra.toml": parts,
+      "included/beside.toml": '[texts]\nprompt_changes = "changes.md"\n',
+      "own/config.toml": 'prompt = [{ file = "main.md" }]\n[texts]\nprompt_changes = "main.md"\nregenerate = "again.md"\n',
+      "own/characters/ada/config.toml": 'prompt = [{ file = "ada.md" }]\n[texts]\nprompt_changes = "changes.md"\n',
+      "own/characters/bo/config.toml": '[chat]\ndisplay_name = "Mara"\n',
+    });
+    const paths = (loaded: LoadedConfig | undefined): unknown[] => [loaded?.app.prompt, loaded?.app.texts];
+    const rest = [{ file: "/srv/c.md" }, { workspace: "SOUL.md" }, { shore: "overview" }];
+    const own = load(join(root, "own"));
+
+    expect(paths(load(join(root, "main")))).toEqual([
+      [{ file: "prompts/a.md", model: "opus" }, { file: "../b.md" }, ...rest], { prompt_changes: "changes.md", tool_read: "/srv/read.md", regenerate: false },
+    ]);
+    expect(paths(load(join(root, "drop")))).toEqual([
+      [{ file: join(root, "drop/conf.d/prompts/a.md"), model: "opus" }, { file: join(root, "drop/b.md") }, ...rest],
+      { prompt_changes: join(root, "drop/conf.d/changes.md"), tool_read: "/srv/read.md", regenerate: false },
+    ]);
+    expect(paths(load(join(root, "included")))).toEqual([
+      [{ file: join(root, "included/more/prompts/a.md"), model: "opus" }, { file: join(root, "included/b.md") }, ...rest], { prompt_changes: join(root, "included/changes.md") },
+    ]);
+    expect(paths(loadCharacterConfig(own, "ada", () => {}))).toEqual([
+      [{ file: join(root, "own/characters/ada/ada.md") }], { prompt_changes: join(root, "own/characters/ada/changes.md"), regenerate: "again.md" },
+    ]);
+    expect(paths(loadCharacterConfig(own, "bo", () => {}))).toEqual([[{ file: "main.md" }], { prompt_changes: "main.md", regenerate: "again.md" }]);
+    expect(paths(own)).toEqual([[{ file: "main.md" }], { prompt_changes: "main.md", regenerate: "again.md" }]);
   });
 
   test("a character's own config that won't load names its file", async () => {

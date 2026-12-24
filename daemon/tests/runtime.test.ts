@@ -339,7 +339,7 @@ describe("a runtime coming up", () => {
     const config = await install("", ["ada", "bea"]);
     await mkdir(join(config.dirs.config, "characters", "ada"), { recursive: true });
     await writeFile(join(config.dirs.config, "characters", "ada", "config.toml"), '[texts]\npicture_gone = "gone.md"\n');
-    await writeFile(join(config.dirs.config, "gone.md"), "(ada's picture {{name}} is gone)\n");
+    await writeFile(join(config.dirs.config, "characters", "ada", "gone.md"), "(ada's picture {{name}} is gone)\n");
     const runtime = await start(config);
     expect(characterTexts("ada").render("picture_gone", { name: "x.png" })).toBe("(ada's picture x.png is gone)");
     expect(characterTexts("bea").render("picture_gone", { name: "x.png" })).toBe("[image omitted: x.png, no longer cached]");
