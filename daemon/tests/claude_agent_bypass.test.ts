@@ -89,7 +89,7 @@ describe("Claude Code run in bypass mode", () => {
     ]);
     await agent.turn({ tools: TOOLS.map((tool) => tool.name === "bash" ? { ...tool, shore_runs: true } : tool) });
     expect([agent.ran, existsSync(join(agent.dir, "own"))]).toEqual([["bash", "read"], false]);
-    expect(agent.answers(1)).toEqual([expect.stringContaining("the lamp is on")]);
+    expect(agent.answers(1).map((answer) => answer.includes("the lamp is on"))).toEqual([true]);
   }, 60_000);
 
   test("runs nothing for a keepalive ping, whatever the model answers it with", async () => {
