@@ -60,9 +60,10 @@ describe("the options the SDK is run with", () => {
     expect(options?.disallowedTools).toContain("Agent");
   });
 
-  test("tool calls go to shore's canUseTool, not to the CLI's auto-mode classifier", async () => {
+  test("tool calls run in bypass mode, with no one asked about them and no classifier model", async () => {
     const { agent } = await collect({ rounds: [{ blocks: [{ kind: "text", text: "hi" }] }] });
-    expect(agent.calls[0]?.options.permissionMode).toBe("default");
+    expect(agent.calls[0]?.options).toMatchObject({ permissionMode: "bypassPermissions", allowDangerouslySkipPermissions: true });
+    expect(agent.calls[0]?.options).not.toHaveProperty("canUseTool");
   });
 });
 
@@ -432,6 +433,29 @@ describe("what a turn says about the model turning it down", () => {
     };
     expect(await ending("refusal")).toEqual([["API Error: Opus 5.6's safeguards flagged this message.", true]]);
     expect(await ending("end_turn")).toEqual([["API Error: Opus 5.6's safeguards flagged this message.", undefined]]);
+  });
+});
+
+describe("why a reply was refused", () => {
+  const why = { type: "refusal", category: "cyber", explanation: "It could enable cyber harm." };
+  const refusedWith = async (stopDetails: Record<string, unknown> | undefined, throwOn: unknown) => {
+    const { events } = await collect({ rounds: [{ blocks: [{ kind: "text", text: "Well" }], stopReason: "refusal", ...(stopDetails === undefined ? {} : { stopDetails }) }], ...(throwOn === undefined ? {} : { throwOn }) });
+    const last = events.at(-1);
+    return last?.type === "error" ? [last.message, last.stop_details] : last?.type === "done" ? [last.finish_reason, last.stop_details] : [];
+  };
+
+  test("is kept with the failure and opens what it says, as Claude Code's own text leaves the explanation out", async () => {
+    expect(await refusedWith(why, new Error("API Error: flagged. Details: `[cyber]`"))).toEqual(["It could enable cyber harm.\n\nAPI Error: flagged. Details: `[cyber]`", why]);
+    expect(await refusedWith(why, new Error("API Error: It could enable cyber harm."))).toEqual(["API Error: It could enable cyber harm.", why]);
+    const unexplained = { ...why, explanation: null };
+    expect(await refusedWith(unexplained, new Error("API Error: flagged."))).toEqual(["API Error: flagged.", unexplained]);
+    expect(await refusedWith(undefined, new Error("API Error: flagged."))).toEqual(["API Error: flagged.", undefined]);
+  });
+
+  test("is kept with a turn that ends without failing, however the reply came", async () => {
+    expect(await refusedWith(why, undefined)).toEqual(["refusal", why]);
+    const { events } = await collect({ rounds: [{ blocks: [{ kind: "text", text: "Well" }], stopReason: "refusal", stopDetails: why, unstreamed: true }] });
+    expect(finished(events).stop_details).toEqual(why);
   });
 });
 

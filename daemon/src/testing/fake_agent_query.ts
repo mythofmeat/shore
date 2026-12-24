@@ -33,6 +33,7 @@ interface FakeRound {
   blocks: FakeBlock[];
   toolCalls?: FakeToolCall[];
   stopReason?: string | null;
+  stopDetails?: Record<string, unknown>;
   startUsage?: FakeUsage;
   inputTransformations?: readonly unknown[];
   deltaUsage?: FakeUsage;
@@ -294,7 +295,7 @@ function* roundFrames(
         context_management: null,
         stop_reason: stopReasonOf(round),
         stop_sequence: null,
-        stop_details: null,
+        stop_details: round.stopDetails ?? null,
         usage: usageBlock({ ...round.startUsage, ...round.deltaUsage }),
       },
       parent_tool_use_id: parent,
@@ -310,7 +311,7 @@ function* roundFrames(
   yield wrap(
     {
       type: "message_delta",
-      delta: { stop_reason: stopReasonOf(round), stop_sequence: null },
+      delta: { stop_reason: stopReasonOf(round), stop_sequence: null, stop_details: round.stopDetails ?? null },
       usage: deltaUsageBlock(round.deltaUsage ?? {}),
     },
     `${messageId}_md`,
@@ -340,11 +341,6 @@ function abortion(signal: AbortSignal): Promise<never> {
     if (signal.aborted) reject(new AbortError());
     signal.addEventListener("abort", () => reject(new AbortError()), { once: true });
   });
-}
-
-interface CallsMade {
-  results: unknown[];
-  interrupted: boolean;
 }
 
 type HookOutput = { hookSpecificOutput?: Record<string, unknown> };
@@ -382,22 +378,25 @@ async function runNative(name: string, input: Record<string, unknown>, options: 
   }
 }
 
-async function callNative(name: string, id: string, input: Record<string, unknown>, options: Options, outcomes: FakeToolOutcome[]): Promise<unknown> {
-  const before = (await runHooks(options, "PreToolUse", { tool_name: name, tool_input: input }, id)).map((output) => output.hookSpecificOutput ?? {});
+function refused(name: string, options: Options, before: readonly Record<string, unknown>[]): string | undefined {
   const denied = before.find((output) => output["permissionDecision"] === "deny");
-  if (denied !== undefined) {
-    const reason = String(denied["permissionDecisionReason"]);
-    outcomes.push({ name, allowed: false, denial: reason });
-    return { type: "tool_result", tool_use_id: id, content: reason, is_error: true };
+  if (denied !== undefined) return String(denied["permissionDecisionReason"]);
+  if (options.permissionMode === "bypassPermissions" || before.some((output) => output["permissionDecision"] === "allow")) return undefined;
+  return `no one is there to approve ${name}`;
+}
+
+async function beforeCall(name: string, id: string, input: Record<string, unknown>, options: Options): Promise<Record<string, unknown>[]> {
+  return (await runHooks(options, "PreToolUse", { tool_name: name, tool_input: input }, id)).map((output) => output.hookSpecificOutput ?? {});
+}
+
+async function callNative(name: string, id: string, input: Record<string, unknown>, options: Options, outcomes: FakeToolOutcome[]): Promise<unknown> {
+  const before = await beforeCall(name, id, input, options);
+  const refusal = refused(name, options, before);
+  if (refusal !== undefined) {
+    outcomes.push({ name, allowed: false, denial: refusal });
+    return { type: "tool_result", tool_use_id: id, content: refusal, is_error: true };
   }
   const ran = (before.find((output) => output["updatedInput"] !== undefined)?.["updatedInput"] ?? input) as Record<string, unknown>;
-  if (!before.some((output) => output["permissionDecision"] === "allow")) {
-    const verdict = await options.canUseTool?.(name, input, { signal: new AbortController().signal, toolUseID: id, requestId: `req_${id}` });
-    if (verdict?.behavior === "deny") {
-      outcomes.push({ name, allowed: false, denial: verdict.message });
-      return { type: "tool_result", tool_use_id: id, content: verdict.message, is_error: true };
-    }
-  }
   const result = await runNative(name, ran, options);
   const after = "error" in result
     ? await runHooks(options, "PostToolUseFailure", { tool_name: name, tool_input: input, error: result.error, is_interrupt: false }, id)
@@ -415,23 +414,18 @@ async function callTools(
   client: Client | undefined,
   together: boolean,
   outcomes: FakeToolOutcome[],
-): Promise<CallsMade> {
-  let interrupted = false;
+): Promise<unknown[]> {
   const one = async (call: FakeToolCall, n: number): Promise<unknown> => {
     const id = call.id ?? `toolu_${String(index)}_${String(n)}`;
     const input = call.input ?? {};
     const native = nativeName(call.name, options);
     if (native !== undefined) return await callNative(native, call.invokedAs ?? id, call.invokedWith ?? input, options, outcomes);
     if (client === undefined) throw new Error(`the fake agent has no shore server for ${call.name}`);
-    const verdict = await options.canUseTool?.(wireName(call.name), input, {
-      signal: new AbortController().signal,
-      toolUseID: id,
-      requestId: `req_${String(index)}_${String(n)}`,
-    });
-    if (verdict?.behavior === "deny") {
-      outcomes.push({ name: wireName(call.name), allowed: false, denial: verdict.message });
-      if (verdict.interrupt === true) interrupted = true;
-      return { type: "tool_result", tool_use_id: id, content: verdict.message, is_error: true };
+    const wire = wireName(call.name);
+    const refusal = refused(wire, options, await beforeCall(wire, id, input, options));
+    if (refusal !== undefined) {
+      outcomes.push({ name: wire, allowed: false, denial: refusal });
+      return { type: "tool_result", tool_use_id: id, content: refusal, is_error: true };
     }
     try {
       const output = await client.callTool({ name: call.name, arguments: call.invokedWith ?? input });
@@ -443,10 +437,10 @@ async function callTools(
       return { type: "tool_result", tool_use_id: id, content: message, is_error: true };
     }
   };
-  if (together) return { results: await Promise.all(asked.map(one)), interrupted };
+  if (together) return await Promise.all(asked.map(one));
   const results: unknown[] = [];
   for (const [n, call] of asked.entries()) results.push(await one(call, n));
-  return { results, interrupted };
+  return results;
 }
 
 export function fakeAgent(scripts: FakeScript | readonly FakeScript[]): FakeAgent {
@@ -486,17 +480,15 @@ export function fakeAgent(scripts: FakeScript | readonly FakeScript[]): FakeAgen
         await Promise.resolve();
       }
       if (calling === undefined) continue;
-      const made = await live(calling);
+      const results = await live(calling);
 
       yield frame({
         type: "user",
-        message: { role: "user", content: made.results },
+        message: { role: "user", content: results },
         parent_tool_use_id: null,
         uuid: `msg_${String(index)}_results`,
         session_id: sessionId,
       });
-
-      if (made.interrupted) break;
     }
 
     for (const value of script.frames ?? []) yield frame(value);

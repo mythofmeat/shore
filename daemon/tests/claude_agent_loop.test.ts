@@ -214,7 +214,6 @@ describe("Claude Code's own Bash and Read", () => {
     expect(options?.tools).toEqual(["Bash", "Read"]);
     expect(options?.env).toMatchObject({ SHORE_TURN: "turn-1", CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" });
     expect(Object.keys(options?.mcpServers ?? {})).toEqual(["shore"]);
-    expect(await options?.canUseTool?.("Bash", {}, { signal: new AbortController().signal, toolUseID: "toolu_x", requestId: "req_x" })).toEqual({ behavior: "allow" });
     expect(tools.began).toEqual([{ id: "toolu_0_0", name: "bash", input: { command: "echo \"$SHORE_TURN\"" } }]);
     expect(tools.dispatched.map((use) => use.name)).toEqual(["search_web"]);
     expect(tools.outcomes).toEqual([{ output: "turn-1", isError: false }]);
@@ -264,7 +263,6 @@ describe("Claude Code's own Bash and Read", () => {
   test("are left to Shore's server for a tool phase that can't hand them over", async () => {
     const { agent } = await drive({ rounds: [{ blocks: [{ kind: "text", text: "Hi." }] }] }, phase(), request({ tools: SHELL_TOOLS }));
     expect(agent.calls[0]?.options.tools).toEqual([]);
-    expect(agent.calls[0]?.options.hooks).toBeUndefined();
     expect(agent.calls[0]?.options.env).not.toHaveProperty("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS");
   });
 
@@ -280,7 +278,7 @@ describe("Claude Code's own Bash and Read", () => {
     expect(open?.env).toMatchObject({ BASH_DEFAULT_TIMEOUT_MS: "86400000", BASH_MAX_TIMEOUT_MS: "86400000" });
     expect(open?.settings).not.toHaveProperty("bashOutputMaxChars");
     expect(Object.values(open?.hooks ?? {}).map((matchers) => matchers.map((matcher) => [matcher.matcher, matcher.timeout]))).toEqual([
-      [["^(Bash|Read)$", 7200]], [["^(Bash|Read)$", 7200]], [["^(Bash|Read)$", 7200]],
+      [[undefined, 7200]], [["^(Bash|Read)$", 7200]], [["^(Bash|Read)$", 7200]],
     ]);
   });
 

@@ -3,7 +3,7 @@ import type { ServerMessage } from "../protocol/server.ts";
 import type { ContentBlock as WireContentBlock } from "../protocol/types.ts";
 import type { LlmError } from "./errors.ts";
 import { partialJson } from "../util/partial_json.ts";
-import type { StreamEvent, Timing, Usage } from "./types.ts";
+import type { StopDetails, StreamEvent, Timing, Usage } from "./types.ts";
 
 export interface ReasoningCarrier {
   signature?: string;
@@ -23,6 +23,7 @@ export interface StreamResult {
   content: string;
   model: string;
   finish_reason: string;
+  stop_details?: StopDetails;
   usage: Usage;
   context_usage?: Usage;
   timing: Timing;
@@ -172,6 +173,7 @@ export class StreamAccumulator {
         if (event.content_blocks !== undefined) {
           result.content_blocks = withoutCalls(event.content_blocks as ContentBlock[], this.#cut(event.finish_reason));
         }
+        if (event.stop_details !== undefined) result.stop_details = event.stop_details;
         if (event.context_usage !== undefined) {
           result.context_usage = event.context_usage;
         }

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { defaultAppConfig } from "../src/config/app.ts";
 import { emptyCatalog } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
+import { closeLedgers, ledgerFor } from "../src/ledger/record.ts";
 import { runGeneration } from "../src/llm/generate.ts";
 import { ClaudeAgentProvider } from "../src/llm/providers/claude_agent.ts";
 import type { AnthropicRequestRecord } from "../src/testing/mock_anthropic.ts";
@@ -22,6 +23,7 @@ import { Texts } from "../src/texts/texts.ts";
 
 const EMAIL = "someone.private@example.com";
 const SDK_IDENTITY = "You are a Claude agent, built on Anthropic's Claude Agent SDK.";
+const WHY = { type: "refusal", category: "cyber", explanation: "This request was declined because it could enable cyber harm." };
 const SOUL = "# YOU ARE HEIDI\nYou are a companion, not a coding agent.";
 
 function blocksOf(message: unknown): unknown {
@@ -279,10 +281,10 @@ test("the character's bash and read are Claude Code's own, run in the workspace 
   }
 }, 90_000);
 
-test("a refused reply ends the turn with the refusal instead of a hidden retry, nudge or model switch", async () => {
+test("a refused reply ends the turn with the refusal and why, both kept in the call record, instead of a hidden retry, nudge or model switch", async () => {
   const dir = await mkdtemp(join(tmpdir(), "shore-agent-refusal-"));
   const mock = await startMockAnthropic({
-    script: [{ text: "Partial reply before the stop", stopReason: "refusal" }],
+    script: [{ text: "Partial reply before the stop", stopReason: "refusal", stopDetails: WHY }],
     fallback: { text: "A retried answer." },
   });
   const provider = new ClaudeAgentProvider({
@@ -297,7 +299,7 @@ test("a refused reply ends the turn with the refusal instead of a hidden retry, 
       sdk: "claude_agent", api_key: "", base_url: mock.url, model: "opus",
       system: [{ label: "soul", text: SOUL }],
       messages: [{ role: "user", content: [{ type: "text", text: "hello" }] }],
-      context: { character: "heidi", workspace_dir: dir, thinking_enabled: false, call_type: "message" },
+      context: { character: "heidi", workspace_dir: dir, thinking_enabled: false, call_type: "message", ledger: join(dir, "shore.db") },
       max_tokens: 1024, reasoning_replay: "all",
     }, { providerKey: "claude-code" }, {
       config: {
@@ -306,10 +308,15 @@ test("a refused reply ends the turn with the refusal instead of a hidden retry, 
       },
       providers: { claude_agent: provider }, retry: { maxRetries: 0, backoffBaseMs: 0 },
     }, { signal: AbortSignal.timeout(30_000), sink: () => {} });
-    expect(await turn.then(() => "", (error: unknown) => (error as { message?: string }).message ?? String(error))).toContain("safeguards flagged this message");
+    const failure = await turn.then(() => "", (error: unknown) => (error as { message?: string }).message ?? String(error));
+    expect(failure).toStartWith(`${WHY.explanation}\n\n`);
+    expect(failure).toContain("safeguards flagged this message");
+    const recorded = required(ledgerFor(join(dir, "shore.db"))).database.query("SELECT finish_reason, stop_details FROM calls").all() as { finish_reason: string; stop_details: string }[];
+    expect(recorded.map((row) => [row.finish_reason, JSON.parse(row.stop_details) as unknown])).toEqual([["refusal", WHY]]);
     expect(mock.requests).toHaveLength(1);
     expect(JSON.stringify(mock.requests[0]?.body)).not.toContain("safety classifier");
   } finally {
+    closeLedgers();
     await mock.stop();
     await rm(dir, { recursive: true, force: true });
   }
@@ -372,7 +379,8 @@ describe("a command that never finished", () => {
   }
 
   test("because the reply was refused is shown as it was written and handed over, and no later request carries it", async () => {
-    const run = await afterStarting([{ text: "Now.", stopReason: "refusal", toolUses: [{ id: "toolu_cut", name: "Bash", input: {}, written, unclosed: true }] }]);
+    const run = await afterStarting([{ text: "Now.", stopReason: "refusal", stopDetails: WHY, toolUses: [{ id: "toolu_cut", name: "Bash", input: {}, written, unclosed: true }] }]);
+    expect(run.failed).toStartWith(`${WHY.explanation}\n\n`);
     expect(run.failed).toContain("safeguards flagged this message");
     expect(run.cut).toEqual([{ id: "toolu_cut", name: "bash", text: written }]);
     expect(run.shown.length).toBeGreaterThan(2);

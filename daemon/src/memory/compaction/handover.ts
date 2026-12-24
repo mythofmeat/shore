@@ -9,6 +9,7 @@ import { describeError } from "../../llm/errors.ts";
 import type { GenerationOptions, KeySource } from "../../llm/generate.ts";
 import { imageLimitsFor } from "../../llm/prepare_images.ts";
 import type { GenerateResponse, SidecarRequest, WireMessage } from "../../llm/types.ts";
+import { stopExplanation } from "../../llm/types.ts";
 import { Texts } from "../../texts/texts.ts";
 import { toolLimitsFrom } from "../../tools/dispatch.ts";
 import { toolPhase } from "../../tools/execute.ts";
@@ -128,7 +129,10 @@ export async function writeHandover(config: LoadedConfig, deps: HandoverDeps, as
   } catch (error) {
     throw error instanceof CompactionError ? error : CompactionError.noHandover(describeError(error), error);
   }
-  if (reply.finish_reason === "refusal") throw CompactionError.noHandover("model refused the request");
+  if (reply.finish_reason === "refusal") {
+    const explanation = stopExplanation(reply.stop_details);
+    throw CompactionError.noHandover(`model refused the request${explanation === undefined ? "" : `: ${explanation}`}`);
+  }
   if (reply.finish_reason === "max_tokens" || reply.finish_reason === "length") throw CompactionError.noHandover("handover was truncated at the output token limit");
   const handover = handoverFromReply(reply.content_blocks);
   if (handover === undefined) throw CompactionError.noHandover("model returned an empty response");

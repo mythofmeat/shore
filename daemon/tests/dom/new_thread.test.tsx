@@ -351,6 +351,17 @@ test("a new thread in a project shows the project in its trail and on its projec
   await click(unknown.host.querySelector(".topbar-crumb"));
   expect(parseRoute(location.hash)).toEqual({ view: "project", id: "ghost" });
   await unknown.unmount();
+
+  const filed = await page("garden", { projects: [{ ...GARDEN, folder: "outside" }] });
+  const crumbs = () => [...filed.host.querySelectorAll<HTMLElement>(".topbar-path .topbar-crumb")];
+  expect([filed.host.querySelector(".topbar-title")?.textContent, crumbs().map((each) => each.textContent)]).toEqual(["ada/outside/Garden/New thread", ["outside", "Garden"]]);
+  await click(crumbs()[0]);
+  expect(parseRoute(location.hash)).toEqual({ view: "projects", folder: "outside" });
+  await filed.unmount();
+
+  const kept = await page("garden", { projects: [{ ...GARDEN, folder: "outside", archived: "2026-11-02T00:00:00Z" }] });
+  expect(kept.host.querySelector(".topbar-path")?.textContent, "an archived project is in no folder on the Projects page").toBe("ada/Garden");
+  await kept.unmount();
 });
 
 test("the new thread page's project button lists the live projects by name, marks the one chosen, and takes what was typed along to another or out of them all, in place of the page it was on", async () => {

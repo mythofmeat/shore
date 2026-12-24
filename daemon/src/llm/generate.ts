@@ -307,6 +307,7 @@ export async function generateViaStream(
       content: result.content,
       content_blocks: result.content_blocks,
       finish_reason: result.finish_reason,
+      ...(result.stop_details === undefined ? {} : { stop_details: result.stop_details }),
       usage: result.usage,
       timing: result.timing,
       model: result.model === "" ? request.model : result.model,

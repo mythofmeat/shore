@@ -26,7 +26,7 @@ import type {
   Usage,
   WireMessage,
 } from "../types.ts";
-import { streamErrorEvent } from "../types.ts";
+import { streamErrorEvent, withStopDetails } from "../types.ts";
 import {
   ANTHROPIC_CACHE_CONTROL_LIMIT,
   recordCacheCall,
@@ -102,6 +102,7 @@ export class AnthropicProvider implements SidecarProvider {
       content: textAccum,
       content_blocks,
       finish_reason: message.stop_reason ?? "end_turn",
+      ...withStopDetails(message.stop_details),
       usage,
       timing: { total_ms: total, time_to_first_token_ms: total },
       model: req.model,
@@ -117,6 +118,7 @@ type AccumState =
 export interface TurnAccumulator {
   text: string;
   stopReason: string;
+  stopDetails?: object | null;
   usage: Usage;
 }
 
@@ -173,7 +175,10 @@ export async function* anthropicContentEvents(
         };
       }
     } else if (event.type === "message_delta") {
-      if (event.delta.stop_reason) acc.stopReason = event.delta.stop_reason;
+      if (event.delta.stop_reason) {
+        acc.stopReason = event.delta.stop_reason;
+        acc.stopDetails = event.delta.stop_details;
+      }
       acc.usage = mergeAnthropicUsage(acc.usage, event.usage);
     }
   }
@@ -208,6 +213,7 @@ export async function* anthropicStreamEvents(
     type: "done",
     content: acc.text,
     finish_reason: acc.stopReason,
+    ...withStopDetails(acc.stopDetails),
     usage: acc.usage,
     timing: {
       total_ms: total,

@@ -80,13 +80,12 @@ export interface ThreadRowLook {
   select: () => void;
 }
 
-export function ThreadRow({ thread, project, current, unread, drafted, doing, opening, ready, select, openProject, time, twoLines = false }: ThreadRowLook & {
-  openProject?: (() => void) | undefined; time: string; twoLines?: boolean;
+export function ThreadRow({ thread, project, current, unread, drafted, doing, opening, ready, select, places = [], time, twoLines = false }: ThreadRowLook & {
+  places?: readonly MenuItem[]; time: string; twoLines?: boolean;
 }) {
   const menu = useRowMenu();
   const name = threadLabel(thread);
   const open = () => { if (ready && !menu.swallowClick()) select(); };
-  const more: MenuItem[] = openProject === undefined ? [] : [{ label: "Open project", icon: "folder", onSelect: openProject }];
   const line = <>
     <span className="sidebar-name">{name}</span>
     {drafted ? <span className="sidebar-draft" title="Unsent draft in this tab"><Icon name="edit" size={12} /><span className="sr-only">(unsent message)</span></span> : null}
@@ -100,10 +99,10 @@ export function ThreadRow({ thread, project, current, unread, drafted, doing, op
       onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } }}>
       {twoLines ? <TwoLines detail={<>
         <span className="row-time">{time}</span>
-        {project === undefined || openProject === undefined ? null : <span className="row-project" title={`Open ${project.name}`} onClick={(event) => { event.stopPropagation(); if (!menu.swallowClick()) openProject(); }}><Icon name="folder" size={12} /><span className="sr-only">In </span><ProjectPath project={project} className="row-project-name" /></span>}
+        {project === undefined ? null : <span className="row-project"><Icon name="folder" size={12} /><span className="sr-only">In </span><ProjectPath project={project} className="row-project-name" /></span>}
       </>}>{line}</TwoLines> : <>{line}<span className="row-time row-end">{time}</span></>}
     </div>
     <IconButton icon="more" size={16} className="thread-more" label={`Options for ${name}`} aria-haspopup="menu" aria-expanded={menu.at !== null} onClick={menu.openFrom} />
-    {menu.at === null ? null : <PointMenu label={`Options for ${name}`} items={[...more, ...threadMenuItems(thread, ready)]} at={menu.at} close={menu.close} />}
+    {menu.at === null ? null : <PointMenu label={`Options for ${name}`} items={[...places, ...threadMenuItems(thread, ready)]} at={menu.at} close={menu.close} />}
   </div>;
 }

@@ -31,7 +31,7 @@ export function MoveProjectDialog({ project, folders, close }: { project: Projec
     return moved === undefined ? `Removed ${project.name} from its folder` : `Moved ${project.name} to ${moved}`;
   })}>
     <FolderField value={folder} change={setFolder} folders={folders} autofocus />
-    <p className="form-hint">Select an existing folder or enter a new name. Leave empty to take the project out of its folder. Folders only sort the Projects page.</p>
+    <p className="form-hint">Select an existing folder or enter a new name. Leave empty to take the project out of its folder.</p>
   </Form>;
 }
 

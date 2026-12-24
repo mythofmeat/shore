@@ -170,6 +170,8 @@ test("a handover that can't be used says why: no model, a refusal, a reply cut o
   const whole = [text("<handover>Ada lit it.</handover>")];
   expect(await refusal(replying(whole), await world(false))).toEqual(["no_handover", "no chat model configured for this thread"]);
   expect(await refusal(replying(whole, "refusal"))).toEqual(["no_handover", "model refused the request"]);
+  const why = { type: "refusal", category: "cyber", explanation: "It could enable cyber harm." };
+  expect(await refusal({ ...replying(whole, "refusal"), stop_details: why })).toEqual(["no_handover", "model refused the request: It could enable cyber harm."]);
   expect(await refusal(replying(whole, "max_tokens"))).toEqual(["no_handover", "handover was truncated at the output token limit"]);
   expect(await refusal(replying(whole, "length"))).toEqual(["no_handover", "handover was truncated at the output token limit"]);
   expect(await refusal(replying([]))).toEqual(["no_handover", "model returned an empty response"]);

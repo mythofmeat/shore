@@ -156,9 +156,9 @@ test("Pin in the thread menu pins the open thread, and Unpin unpins it", async (
   expect(app.sent(since).filter((request) => request["name"] === "thread_pin").map((request) => request["args"])).toEqual([{ name: "side", pinned: true }, { name: "side", pinned: false }]);
 });
 
-test("the topbar names the project of a thread in one, and nothing for a thread in none", async () => {
-  const view = await chat(await chrome({ thread: "side", threads: [HOME, { ...SIDE, project: "garden" }], projects: [{ id: "garden", name: "Garden", files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user", history: [] }] }));
-  expect([...view.host.querySelectorAll(".topbar-title > *")].map((each) => each.textContent)).toEqual(["ada", "/", "Garden", "/", "By the lamp"]);
+test("the topbar names the project of a thread in one and the folder that is in, and nothing for a thread in none", async () => {
+  const view = await chat(await chrome({ thread: "side", threads: [HOME, { ...SIDE, project: "garden" }], projects: [{ id: "garden", name: "Garden", folder: "outside", files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user", history: [] }] }));
+  expect([...view.host.querySelectorAll(".topbar-title > *")].map((each) => each.textContent)).toEqual(["ada/outside/Garden", "/", "By the lamp"]);
   await view.rerender(await chrome({ thread: "side" }));
   expect([...view.host.querySelectorAll(".topbar-title > *")].map((each) => each.textContent)).toEqual(["ada", "/", "By the lamp"]);
 });

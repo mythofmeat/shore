@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { ComponentProps } from "react";
 
-import type { ThreadView } from "../../src/protocol/operations.ts";
+import type { ProjectView, ThreadView } from "../../src/protocol/operations.ts";
 import type { Palette as PaletteType } from "../../src/browser/app/Palette.tsx";
 import type { MenuItem } from "../../src/browser/ui/controls.tsx";
 import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
@@ -194,13 +194,28 @@ test("on a page that shows no thread the palette offers nothing for the one left
   navigate({ view: "project", id: "garden" });
   const did: string[] = [];
   const item = (label: string, disabled = false): MenuItem => ({ label, icon: "edit", disabled, onSelect: () => { did.push(label); } });
-  const page = { name: "Garden", items: [item("New thread"), item("Edit project…"), item("Unpin", true), "separator" as const, item("Archive…")] };
+  const page = { kind: "Project", name: "Garden", items: [item("New thread"), item("Edit project…"), item("Unpin", true), "separator" as const, item("Archive…")] };
   const view = await palette(await chrome(), () => { did.push("closed"); }, undefined, { view: "project", page, newReminder: () => { did.push("reminder"); } });
   expect(view.sections().slice(1, 3).map(([name, , count]) => [name, count]), "only a new thread, and the project's own menu without what can't be done").toEqual([["Thread", 1], ["Project", 2]]);
   expect([view.labels()[0], view.row("Archive…"), view.labels().filter((label) => /Regenerate|Archive thread|Pin thread|Compact|Fork|Edit thread|Images|system/u.test(label))]).toEqual(["story", [{ detail: "Garden", keys: null }], []]);
   await view.choose("Edit project…");
   await view.choose("New reminder");
   expect([did, location.hash]).toEqual([["closed", "Edit project…", "closed", "reminder"], "#project/garden"]);
+});
+
+test("the palette opens each folder that has a live project, and on a folder's page has the folder's menu", async () => {
+  const { navigate } = await import("../../src/browser/app/route.ts");
+  app.restores.push(() => { navigate({ view: "chat" }); });
+  const project = (id: string, folder: string, archived?: string): ProjectView => ({ id, name: id, folder, files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user", history: [], ...(archived === undefined ? {} : { archived }) });
+  const projects = [project("boat", "making"), project("comic", "Making"), project("attic", "old", "2026-11-02T00:00:00Z")];
+  const did: string[] = [];
+  const page = { kind: "Folder", name: "making", items: [{ label: "Rename folder…", icon: "edit" as const, onSelect: () => { did.push("rename"); } }] };
+  const view = await palette(await chrome({ projects }), () => {}, undefined, { view: "projects", page });
+  expect([view.row("making"), view.row("old"), view.row("Rename folder…")]).toEqual([[{ detail: "Folder", keys: null }], [], [{ detail: "making", keys: null }]]);
+  expect(view.sections().map(([name]) => name)).toContain("Folder");
+  await view.choose("Rename folder…");
+  await view.choose("making");
+  expect([did, location.hash]).toEqual([["rename"], "#projects/making"]);
 });
 
 test("on the new thread page the palette is about the new thread: only its model is offered, without leaving the page, and the thread opened before it is one to go back to", async () => {

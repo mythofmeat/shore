@@ -194,6 +194,69 @@ test.describe("a project with many wakes", () => {
   });
 });
 
+test("projects are sorted by a click on a column's heading, and on a phone, which has no headings, from a menu, kept in both", async ({ page, browser, baseURL }) => {
+  const finish = await watchPage(page);
+  await signIn(page);
+  await createCharacter(page, "wren");
+  for (const name of ["Homepage", "Saltmarsh", "Cyrodiil"]) await createProject(page, name);
+  await startThreadIn(page, "Homepage", "the front page");
+  await openProjects(page);
+  const names = page.locator(".pj-name");
+  await expect(names).toHaveText(["Homepage", "Cyrodiil", "Saltmarsh"]);
+  await expect(page.locator(".pj-sort")).toBeHidden();
+  const heading = page.getByRole("columnheader", { name: "Project", exact: true });
+  await saved(page, async () => { await heading.getByRole("button").click(); });
+  await expect(names).toHaveText(["Cyrodiil", "Homepage", "Saltmarsh"]);
+  await expect(heading).toHaveAttribute("aria-sort", "ascending");
+  const phone = await browser.newContext({ baseURL: baseURL ?? "", viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const held = await phone.newPage();
+  await held.goto("/workspace/wren/main#projects");
+  await held.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await held.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(held.locator(".pj-name"), "the order comes along").toHaveText(["Cyrodiil", "Homepage", "Saltmarsh"]);
+  await expect(held.locator(".pj-head")).toBeHidden();
+  await held.getByRole("button", { name: "Sorted by Project, ascending" }).tap();
+  await saved(held, async () => { await held.getByRole("menuitem", { name: "Project", exact: true }).tap(); });
+  await expect(held.locator(".pj-name")).toHaveText(["Saltmarsh", "Homepage", "Cyrodiil"]);
+  await phone.close();
+  await finish();
+});
+
+test("on a phone a tap on the project's name in a thread's row opens the thread, whose top bar opens the project and the folder, and the folder can be pinned", async ({ page, browser, baseURL }) => {
+  const finish = await watchPage(page);
+  await signIn(page);
+  await createCharacter(page, "wren");
+  await createProject(page, "Saltmarsh");
+  await startThreadIn(page, "Saltmarsh", "the tide is out");
+  await openProjects(page);
+  await moveToFolder(page, "Saltmarsh", "stories");
+  const phone = await browser.newContext({ baseURL: baseURL ?? "", viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const held = await phone.newPage();
+  await held.goto("/workspace/wren/main");
+  await held.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await held.getByRole("button", { name: "Sign in", exact: true }).click();
+  const openSidebar = async () => { await held.getByRole("button", { name: /^Open sidebar/ }).tap(); };
+  await openSidebar();
+  const list = held.locator(".sidebar-list");
+  await list.locator(".row-project-name", { hasText: "Saltmarsh" }).tap();
+  await expect(held.locator(".topbar-thread")).toHaveText("the tide is out");
+  const crumbs = held.locator(".topbar-crumb");
+  await expect(crumbs).toHaveText(["stories", "Saltmarsh"]);
+  await crumbs.nth(1).tap();
+  await expect(held.getByRole("heading", { name: "Saltmarsh", level: 1 })).toBeVisible();
+  await held.goBack();
+  await crumbs.first().tap();
+  await expect(held.locator(".pj-name")).toHaveText(["Saltmarsh"]);
+  await saved(held, async () => { await held.getByRole("button", { name: "Pin folder stories to the sidebar" }).tap(); });
+  await openSidebar();
+  await expect(list.locator(".thread-group-name").first()).toHaveText("Pinned");
+  const pinned = list.locator(".project-item").first();
+  await expect(pinned).toHaveText("stories1 project");
+  await expect(pinned).toHaveAttribute("aria-current", "page");
+  await phone.close();
+  await finish();
+});
+
 test("a thread and its project with names of an ordinary length are both shown in full in the sidebar", async ({ page }) => {
   const finish = await watchPage(page);
   await signIn(page);
@@ -231,7 +294,10 @@ test("the sidebar is one list by last message until Group by project is ticked, 
   await page.getByRole("menuitem", { name: "Unpin", exact: true }).click();
   await expect(headings).toHaveText(["Recent"]);
   await list.locator(".row-project").click();
-  await expect(page.getByRole("heading", { name: "Saltmarsh", level: 1 }), "clicking the project opens it").toBeVisible();
+  await expect(page.locator(".topbar-thread"), "clicking the project's name in a thread's row opens the thread").toHaveText("the tide is out");
+  await list.getByRole("button", { name: "Options for the tide is out", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Open project", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Saltmarsh", level: 1 }), "its menu opens the project").toBeVisible();
   await page.keyboard.press("ControlOrMeta+Shift+O");
   await expect(page.locator(".project-choice"), "the shortcut starts a thread in the project it is pressed in").toHaveText("Saltmarsh");
   await list.locator(".thread-row", { hasText: "the tide is out" }).locator(".sidebar-name").click();

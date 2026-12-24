@@ -25,6 +25,7 @@ interface AnthropicReply {
   thinkingSignature?: string;
   toolUses?: MockToolUse[];
   stopReason?: string;
+  stopDetails?: Record<string, unknown>;
   usage?: Partial<AnthropicUsage>;
   status?: number;
   errorBody?: unknown;
@@ -364,6 +365,7 @@ function messageResponse(reply: AnthropicReply, id: string, model: string, usage
     content: blocksOf(reply),
     stop_reason: stopReasonOf(reply),
     stop_sequence: null,
+    stop_details: reply.stopDetails ?? null,
     usage,
   };
 }
@@ -436,7 +438,7 @@ function streamResponse(
       }
 
       send("message_delta", {
-        delta: { stop_reason: stopReasonOf(reply), stop_sequence: null },
+        delta: { stop_reason: stopReasonOf(reply), stop_sequence: null, stop_details: reply.stopDetails ?? null },
         usage: { output_tokens: usage.output_tokens },
       });
       send("message_stop", {});
