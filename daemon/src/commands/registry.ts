@@ -277,8 +277,12 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   compact: register("compact", { category: "Memory", scope: "character", prerequisites: ["compaction"], effects: ["history_write", "workspace_write", "provider_call"], confirmation: "archive", label: "Compact thread", fields: {
     dry_run: { label: "Preview only", hint: "Shows how many turns would be compacted, without compacting them" },
     keep_turns: { label: "Retain recent turns", hint: "Number of recent turns to keep (0 keeps none; omit for default)" },
+    handover: { label: "Generate handover", hint: "Set to false to archive older turns without one" },
     focus: { label: "Focus", multiline: true, hint: "Optional topics to emphasize in the handover" },
-  }, policies: [{ condition: { kind: "equals", field: "dry_run", value: true }, effects: ["read"], confirmation: "none" }] }, (context, args) => {
+  }, policies: [
+    { condition: { kind: "equals", field: "dry_run", value: true }, effects: ["read"], confirmation: "none" },
+    { condition: { kind: "equals", field: "handover", value: false }, effects: ["history_write", "workspace_write"], confirmation: "archive" },
+  ] }, (context, args) => {
     const engine = engineOf(context);
     const compaction = context.deps.compaction;
     if (compaction === undefined) throw internalError("compact is not available in this build");

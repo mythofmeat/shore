@@ -34,6 +34,7 @@ export interface CompactionRunOptions {
   thread?: string;
   dryRun?: boolean;
   keepTurnsOverride?: number;
+  handover?: boolean;
   focus?: string;
   signal?: AbortSignal;
 }
@@ -43,10 +44,10 @@ export async function loadForCompaction(dataDir: string, character: string, thre
   return { store, rawContent: raw, messages: conversationView(store.messages()) };
 }
 
-function outcomeOf(character: string, plan: ArchivalPlan, retainedTurns: number, handover?: string): CompactionOutcome {
+function outcomeOf(character: string, plan: ArchivalPlan, retainedTurns: number, dryRun: boolean, handover?: string): CompactionOutcome {
   return {
     conversationId: character,
-    dryRun: handover === undefined,
+    dryRun,
     compactedTurns: countTurns(plan.conversation.slice(0, plan.splitAt)),
     retainedTurns,
     ...(handover === undefined ? {} : { handover }),
@@ -58,7 +59,7 @@ async function rotate(
   thread: string,
   deps: CompactionRunDeps,
   plan: ArchivalPlan,
-  handover: Handover,
+  handover: Handover | undefined,
 ): Promise<CompactionOutcome> {
   const dataDir = deps.config.dirs.data;
   const commit = openArchivalCommit(plan, await readLiveSource(dataDir, character, thread, plan.sourceContent));
@@ -75,11 +76,11 @@ async function rotate(
   ).archiveAndRetain("archive-only", {
     keepLastN: commit.retained,
     activeContent: commit.liveContent,
-    handover: handover.text,
-    ...(handover.label === undefined ? {} : { label: handover.label }),
+    ...(handover === undefined ? {} : { handover: handover.text }),
+    ...(handover?.label === undefined ? {} : { label: handover.label }),
   });
 
-  return outcomeOf(character, plan, commit.retainedTurns, handover.text);
+  return outcomeOf(character, plan, commit.retainedTurns, false, handover?.text);
 }
 
 export async function runCompactionPass(
@@ -99,10 +100,11 @@ export async function runCompactionPass(
     const plan = resolveArchivalPlan(dataDir, character, thread, loaded, { keepRecentTurns: keepTurns });
     if (plan === undefined) throw CompactionError.insufficientMessages(countTurns([...loaded.messages]), keepTurns);
     const retained = countTurns(plan.conversation.slice(plan.splitAt));
-    if (options.dryRun === true) return outcomeOf(character, plan, retained);
+    if (options.dryRun === true) return outcomeOf(character, plan, retained, true);
 
-    ended = deps.underWay?.(character, thread);
-    const handover = await withLogFields({ character, thread }, async () => await deps.handover(effective, {
+    const wanted = options.handover !== false;
+    if (wanted) ended = deps.underWay?.(character, thread);
+    const handover = !wanted ? undefined : await withLogFields({ character, thread }, async () => await deps.handover(effective, {
       character,
       thread,
       messages: plan.messages,

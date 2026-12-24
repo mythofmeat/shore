@@ -22,7 +22,7 @@ export const SURFACES: Readonly<Record<string, Tier>> = {
     "edit_project", "edit_project.id", "edit_project.name", "edit_project.folder", "edit_project.instructions", "edit_project.files", "edit_project.model", "edit_project.effort", "edit_project.archived",
     "rename_project_folder", "rename_project_folder.from", "rename_project_folder.to",
     "@follow", "@content", "@thinking", "@tools", "history_page", "history_page.segment",
-    "compact", "compact.keep_turns", "compact.focus",
+    "compact", "compact.keep_turns", "compact.handover", "compact.focus",
     "list_characters", "create_character", "create_character.name",
     "list_threads", "create_thread", "create_thread.name", "create_thread.label", "create_thread.model", "create_thread.project",
     "thread_label", "thread_label.name", "thread_label.label", "thread_prompt", "thread_prompt.name", "thread_prompt_refresh", "thread_prompt_refresh.name",

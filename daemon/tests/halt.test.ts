@@ -140,6 +140,7 @@ test("a listener that has stopped listening hears no later change", () => {
 test("a command calls a model as its arguments make it, an unknown one calls none, and arguments that aren't an object count as none given", () => {
   expect(commandCallsProvider({ name: "compact", args: {} })).toBe(true);
   expect(commandCallsProvider({ name: "compact", args: { dry_run: true } })).toBe(false);
+  expect([true, false].map((handover) => commandCallsProvider({ name: "compact", args: { handover } }))).toEqual([true, false]);
   expect(commandCallsProvider({ name: "status", args: {} })).toBe(false);
   expect(commandCallsProvider({ name: "no_such_command", args: {} })).toBe(false);
   expect(commandCallsProvider({ name: "compact" } as never)).toBe(true);

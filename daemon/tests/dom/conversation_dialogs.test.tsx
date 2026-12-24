@@ -12,7 +12,7 @@ test("compacting the context closes the dialog, then says how many turns were ar
   const shown = spyOn(toasts, "show");
   app.restores.push(() => { shown.mockRestore(); });
   app.answer((asked) => {
-    if (asked["name"] === "compact") return { status: "rotated", character: "ada", compacted_turns: 3, retained_turns: 1, dry_run: false };
+    if (asked["name"] === "compact") return { status: "rotated", character: "ada", compacted_turns: 3, retained_turns: 1, dry_run: false, handover: "The lamp is lit." };
     if (asked["name"] === "switch_thread") return { character: "ada", thread: "story", changed: false };
     return undefined;
   });
@@ -30,12 +30,46 @@ test("compacting the context closes the dialog, then says how many turns were ar
   expect(shown.mock.calls.map(([text]) => text)).toEqual(["Compacted 3 turns, keeping the last 1. Handover added at the top of the thread."]);
 });
 
+test("compacting without a handover asks for no focus, says what moves, and keeps the dialog until it is done or says why it wasn't", async () => {
+  const { ConversationDialogs } = await import("../../src/browser/chat/dialogs.tsx");
+  const { toasts } = await import("../../src/browser/ui/toast.tsx");
+  const shown = spyOn(toasts, "show");
+  app.restores.push(() => { shown.mockRestore(); });
+  let answer: () => unknown = () => { throw new Error("nothing to compact"); };
+  app.answer((asked) => {
+    if (asked["name"] === "compact") return answer();
+    if (asked["name"] === "switch_thread") return { character: "ada", thread: "story", changed: false };
+    return undefined;
+  });
+  let closed = 0;
+  const live = app.state().workspace.getSnapshot();
+  const view = await mount(<ConversationDialogs dialog="compact" state={live} close={() => { closed += 1; }} />);
+  const wanted = () => view.host.querySelector<HTMLInputElement>("label.check input");
+  const says = () => [view.host.querySelector(".form-text")?.textContent, view.host.querySelector("textarea") !== null];
+  expect([wanted()?.checked, view.host.querySelector("label.check")?.textContent, ...says()]).toEqual([true, "Generate handover", "ada will summarize the thread into a handover (this may take a minute). Older turns move into a segment accessible at the top of the thread, replaced in context by an editable handover. Unread replies and subsequent turns are preserved.", true]);
+  await type(view.host.querySelector("textarea"), "the lamp");
+  await click(wanted());
+  expect([wanted()?.checked, ...says()]).toEqual([false, "Older turns move into a segment accessible at the top of the thread. Unread replies and subsequent turns are preserved.", false]);
+  await view.update(<ConversationDialogs dialog="compact" state={{ ...live, handover: "The lamp is lit." }} close={() => { closed += 1; }} />);
+  expect(says()[0]).toBe("Older turns and the current handover move into a segment accessible at the top of the thread. Unread replies and subsequent turns are preserved.");
+  await click(button(view.host, "Compact"));
+  await settle();
+  expect([closed, view.host.querySelector("[role=alert]")?.textContent, shown.mock.calls.length]).toEqual([0, "nothing to compact", 0]);
+  answer = () => ({ status: "rotated", character: "ada", compacted_turns: 3, retained_turns: 1, dry_run: false });
+  await type(view.host.querySelector("input.input"), "1");
+  const before = app.socket().sent.length;
+  await click(button(view.host, "Compact"));
+  await settle();
+  expect(app.sent(before).filter((request) => request["type"] === "command").map((request) => [request["name"], request["args"]])).toEqual([["compact", { keep_turns: 1, handover: false }], ["list_threads", {}], ["switch_thread", { name: "story", resync: true }]]);
+  expect([closed, shown.mock.calls.map(([text]) => text)]).toEqual([1, ["Compacted 3 turns, keeping the last 1."]]);
+});
+
 test("a compaction that finishes after the user has moved on names the thread it compacted", async () => {
   const { ConversationDialogs } = await import("../../src/browser/chat/dialogs.tsx");
   const { toasts } = await import("../../src/browser/ui/toast.tsx");
   const shown = spyOn(toasts, "show");
   app.restores.push(() => { shown.mockRestore(); });
-  app.answer((asked) => asked["name"] === "compact" ? { status: "rotated", character: "ada", compacted_turns: 2, retained_turns: 0, dry_run: false } : undefined);
+  app.answer((asked) => asked["name"] === "compact" ? { status: "rotated", character: "ada", compacted_turns: 2, retained_turns: 0, dry_run: false, handover: "The lamp is lit." } : undefined);
   const live = app.state().workspace.getSnapshot();
   const elsewhere = {
     ...live, thread: "side",

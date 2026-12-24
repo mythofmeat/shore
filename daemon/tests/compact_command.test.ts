@@ -142,6 +142,21 @@ describe("compacting from a command", () => {
     expect(asked.map(([text, stop]) => [/focus on: ([^\\]*)/.exec(text)?.[1], stop === signal])).toEqual([["the oil", true], [undefined, false], [undefined, false]]);
   });
 
+  test("without a handover asks no model, isn't announced as under way, and starts the thread with neither a new handover nor the one it had", async () => {
+    const w = await world({ main: TALK, side: TALK });
+    const began: string[] = [];
+    const ctx = { ...command(w.config, () => Promise.reject(new Error("no model is asked"))), underWay: (_character: string, thread: string) => { began.push(thread); return () => {}; } };
+    await compact(engine("main"), command(w.config), { keep_turns: 1 });
+    expect(priorContext(w.data, "ada", "main").handover).toBe(HANDOVER);
+    const { active } = w;
+    expect(await compact(engine("main"), ctx, { keep_turns: 0, handover: false })).toEqual({ status: "rotated", character: "ada", dry_run: false, compacted_turns: 1, retained_turns: 0 });
+    expect([w.archived("main"), active("main"), began]).toEqual([2, "", []]);
+    expect(priorContext(w.data, "ada", "main")).toMatchObject({ archived: true, handover: undefined });
+    expect(await compact(engine("side"), ctx, { keep_turns: 1, handover: false, dry_run: true })).toEqual({ status: "rotated", character: "ada", dry_run: true, compacted_turns: 1, retained_turns: 1 });
+    const error = await rejectionOf(compact(engine("side"), ctx, { handover: false, focus: "the oil" })) as CommandError;
+    expect([error.code, error.message, w.archived("side")]).toEqual(["invalid_request", "focus only applies when a handover is generated", 0]);
+  });
+
   test("tries again with nothing kept when there is too little to keep, and says why that try failed in the same words", async () => {
     const w = await world({ main: TALK, side: TALK });
     expect(await compact(engine("main"), command(w.config), {})).toMatchObject({ compacted_turns: 2, retained_turns: 0 });

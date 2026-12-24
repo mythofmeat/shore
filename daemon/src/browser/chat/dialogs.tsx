@@ -76,21 +76,27 @@ export function ConversationDialogs({ dialog, state, close }: { dialog: Conversa
   const replying = useConversationActive({ character: state.character, thread: state.thread });
   const [text, setText] = useState("");
   const [turns, setTurns] = useState("");
+  const [handover, setHandover] = useState(true);
   const compacting = useCompacting(state);
   const label = thread === undefined ? state.thread ?? "" : threadLabel(thread);
   switch (dialog) {
     case "compact": return <Form title="Compact thread" close={close} busy={busy} error={error} action="Compact" disabled={replying || compacting || state.status !== "ready"} submit={() => {
-      close();
-      void compactInBackground(state, label, async () => {
+      const work = async () => {
         const focus = text.trim();
-        const report = await workspace.actions.run("compact", { ...(turns === "" ? {} : { keep_turns: Number(turns) }), ...(focus === "" ? {} : { focus }) });
+        const report = await workspace.actions.run("compact", { ...(turns === "" ? {} : { keep_turns: Number(turns) }), ...(!handover ? { handover } : focus === "" ? {} : { focus }) });
         if (viewing(state)) await resync(state);
         return compactionSummary(report);
-      });
+      };
+      if (!handover) { run(work); return; }
+      close();
+      void compactInBackground(state, label, work);
     }}>
       <ContextLimits state={state} />
-      <p className="form-text">{state.character} will summarize the thread into a handover (this may take a minute). Older turns move into a segment accessible at the top of the thread, replaced in context by an editable handover. Unread replies and subsequent turns are preserved.</p>
-      <label className="field"><span>Focus <span className="muted">(optional)</span></span><textarea className="input textarea" rows={2} placeholder="Topics or details the handover should emphasize" value={text} onChange={(event) => setText(event.target.value)} /></label>
+      <p className="form-text">{handover
+        ? `${state.character ?? ""} will summarize the thread into a handover (this may take a minute). Older turns move into a segment accessible at the top of the thread, replaced in context by an editable handover.`
+        : `Older turns ${state.handover === null ? "" : "and the current handover "}move into a segment accessible at the top of the thread.`} Unread replies and subsequent turns are preserved.</p>
+      <label className="check"><input type="checkbox" checked={handover} onChange={(event) => setHandover(event.target.checked)} />Generate handover</label>
+      {handover ? <label className="field"><span>Focus <span className="muted">(optional)</span></span><textarea className="input textarea" rows={2} placeholder="Topics or details the handover should emphasize" value={text} onChange={(event) => setText(event.target.value)} /></label> : null}
       <label className="field"><span>Turns to keep <span className="muted">(optional)</span></span><input className="input" inputMode="numeric" placeholder="Configured default" value={turns} onChange={(event) => setTurns(event.target.value.replace(/\D/g, ""))} /></label>
     </Form>;
     case "take": return <TakeForm close={close} busy={busy} error={error} />;

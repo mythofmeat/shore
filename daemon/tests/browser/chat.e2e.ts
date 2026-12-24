@@ -496,6 +496,23 @@ test("compacting from the palette starts on Enter, archives all but the turns as
   await expect(card).toHaveCount(2);
   await expect(card.first()).toContainText("Handover at the start of this segment");
   await expect(card.last()).toContainText("Handover generated when this segment was compacted");
+  await page.getByRole("button", { name: "Back to current", exact: true }).first().click();
+  await expect(card).toHaveCount(1);
+
+  await page.getByRole("button", { name: "Thread options" }).click();
+  await page.getByRole("menuitem", { name: "Compact…" }).click();
+  await dialog.getByLabel("Generate handover").uncheck();
+  await expect(dialog.getByLabel("Focus")).toHaveCount(0);
+  await dialog.getByLabel("Turns to keep").fill("0");
+  await dialog.getByRole("button", { name: "Compact", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("article.message")).toHaveCount(0);
+  await expect(card).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add handover", exact: true })).toBeVisible();
+  await page.getByLabel("Message", { exact: true }).fill("And now?");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("article.message.assistant").last()).toContainText("And now?");
+  await expect(page.locator("article.message.assistant").last(), "the next reply is asked for with no handover").not.toContainText("lit the lamp");
   await check();
 });
 
