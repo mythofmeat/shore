@@ -2,6 +2,7 @@ import { describe, expect, setSystemTime, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { HookInput, Options } from "@anthropic-ai/claude-agent-sdk";
 
 import { claudeAccountBusy, claudeAccountInUse } from "../src/ledger/plan_limits.ts";
 import { withProviderEvents } from "../src/llm/provider_events.ts";
@@ -155,6 +156,14 @@ describe("a keepalive ping with no stored transcript to re-read", () => {
   });
 });
 
+const NO_TOOLS = [undefined, { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "a keepalive ping runs no tools" } }];
+
+async function toolAnswers(options: Options | undefined): Promise<unknown[]> {
+  const asked = { hook_event_name: "PreToolUse", tool_name: "Read", tool_input: {}, tool_use_id: "toolu_1" } as unknown as HookInput;
+  return await Promise.all((options?.hooks?.PreToolUse ?? []).flatMap(({ matcher, hooks }) =>
+    hooks.map(async (hook) => [matcher, await hook(asked, "toolu_1", { signal: new AbortController().signal })])));
+}
+
 describe("what a keepalive ping may do", () => {
   test("it may not run tools, and makes one turn whether or not tools are offered", async () => {
     const ping = await pinging([WARM]);
@@ -163,16 +172,12 @@ describe("what a keepalive ping may do", () => {
     expect(offered?.maxTurns).toBe(1);
     expect(offered?.tools).toEqual(["Read"]);
     expect(Object.keys(offered?.mcpServers ?? {})).toEqual(["shore"]);
-    for (const name of ["Read", "mcp__shore__lamp"]) {
-      expect(await offered?.canUseTool?.(name, {}, { signal: new AbortController().signal, toolUseID: "toolu_1", requestId: "req_1" })).toEqual({
-        behavior: "deny", message: "a keepalive ping runs no tools",
-      });
-    }
+    expect(await toolAnswers(offered)).toEqual([NO_TOOLS]);
     await ping.provider.generate(request("keepalive", [user("hello")]));
     const bare = ping.agent.calls[1]?.options;
     expect(bare?.maxTurns).toBe(1);
     expect(bare).not.toHaveProperty("mcpServers");
-    expect(bare).not.toHaveProperty("canUseTool");
+    expect(bare).not.toHaveProperty("hooks");
   });
 });
 
@@ -185,7 +190,7 @@ describe("the tools a keepalive ping offers", () => {
     expect(offered).not.toHaveProperty("mcpServers");
     expect(offered?.env).toMatchObject({ BASH_DEFAULT_TIMEOUT_MS: "90000", BASH_MAX_TIMEOUT_MS: "90000", CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" });
     expect(offered?.settings).toMatchObject({ bashOutputMaxChars: 4000 });
-    expect(offered?.hooks).toBeUndefined();
+    expect(await toolAnswers(offered)).toEqual([NO_TOOLS]);
   });
 });
 

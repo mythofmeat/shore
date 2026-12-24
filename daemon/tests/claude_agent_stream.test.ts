@@ -60,9 +60,10 @@ describe("the options the SDK is run with", () => {
     expect(options?.disallowedTools).toContain("Agent");
   });
 
-  test("tool calls go to shore's canUseTool, not to the CLI's auto-mode classifier", async () => {
+  test("tool calls run in bypass mode, with no one asked about them and no classifier model", async () => {
     const { agent } = await collect({ rounds: [{ blocks: [{ kind: "text", text: "hi" }] }] });
-    expect(agent.calls[0]?.options.permissionMode).toBe("default");
+    expect(agent.calls[0]?.options).toMatchObject({ permissionMode: "bypassPermissions", allowDangerouslySkipPermissions: true });
+    expect(agent.calls[0]?.options).not.toHaveProperty("canUseTool");
   });
 });
 

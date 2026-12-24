@@ -9,7 +9,6 @@ import { dirname } from "node:path";
 
 import {
   query,
-  type CanUseTool,
   type HookCallback,
   type HookCallbackMatcher,
   type HookInput,
@@ -351,10 +350,9 @@ export function conversationKey(req: SidecarRequest): string {
 interface AgentToolSurface {
   instance: McpServer | undefined;
   native: string[];
-  canUseTool: CanUseTool;
   maxTurns: number | undefined;
   timeoutMs: number;
-  hooks?: Options["hooks"];
+  hooks: NonNullable<Options["hooks"]>;
   shell?: NativeShell | undefined;
 }
 
@@ -426,7 +424,8 @@ async function buildOptions(
     skills: [],
     allowedTools: [],
     disallowedTools: NESTED_LOOP_TOOLS,
-    permissionMode: "default",
+    permissionMode: "bypassPermissions",
+    allowDangerouslySkipPermissions: true,
     settings: { autoCompactEnabled: false, ...(cacheTtl === undefined ? {} : { promptCacheTtl: cacheTtl }), ...(outputChars === undefined ? {} : { bashOutputMaxChars: outputChars }) },
     includePartialMessages: true,
     cwd: req.context?.workspace_dir ?? tmpdir(),
@@ -437,8 +436,7 @@ async function buildOptions(
       ? { maxTurns: 1 }
       : {
           ...(surface.maxTurns === undefined ? {} : { maxTurns: surface.maxTurns }),
-          canUseTool: surface.canUseTool,
-          ...(surface.hooks === undefined ? {} : { hooks: surface.hooks }),
+          hooks: surface.hooks,
           ...(surface.instance === undefined ? {} : {
             mcpServers: {
               [SHORE_MCP_SERVER]: {
@@ -902,7 +900,7 @@ function keepaliveSurface(req: SidecarRequest): AgentToolSurface | undefined {
   return {
     instance: served.length === 0 ? undefined : shoreToolServer(served, new ToolNames(defs), () => Promise.reject(new Error(KEEPALIVE_REFUSAL))),
     native: nativeToolsOf(defs),
-    canUseTool: () => Promise.resolve({ behavior: "deny", message: KEEPALIVE_REFUSAL }),
+    hooks: { PreToolUse: [{ hooks: [() => Promise.resolve(hookRefusal(KEEPALIVE_REFUSAL))] }] },
     maxTurns: 1,
     timeoutMs: MCP_TOOL_TIMEOUT_MS,
   };
@@ -1146,15 +1144,16 @@ function hookInput<E extends HookInput["hook_event_name"]>(input: HookInput, _ev
 
 const HOOK_TIMEOUT_SECS = MCP_TOOL_TIMEOUT_MS / 1000;
 
-function nativeHooks(
+function toolHooks(
   round: RoundLog,
-  native: NativeTools,
+  native: NativeTools | undefined,
+  nativeNames: readonly string[],
   names: ToolNames,
   refusalNow: (toolName: string) => string | undefined,
   failed: (error: unknown) => void,
   signal: AbortSignal,
 ): NonNullable<Options["hooks"]> {
-  const on = (hook: HookCallback): HookCallbackMatcher[] => [{ matcher: NATIVE_MATCHER, hooks: [hook], timeout: HOOK_TIMEOUT_SECS }];
+  const on = (hook: HookCallback, matcher?: string): HookCallbackMatcher[] => [{ ...(matcher === undefined ? {} : { matcher }), hooks: [hook], timeout: HOOK_TIMEOUT_SECS }];
   const finish = async (id: string, outcome: NativeOutcome): Promise<SyncHookJSONOutput> => {
     try {
       await round.nativeFinish(id, outcome);
@@ -1168,8 +1167,9 @@ function nativeHooks(
       const input = hookInput(event, "PreToolUse");
       const refusal = refusalNow(input.tool_name);
       if (refusal !== undefined) return hookRefusal(refusal);
+      if (!nativeNames.includes(input.tool_name)) return {};
       try {
-        const start = await round.nativeBegin(native, input.tool_use_id, required(names.bareOf(input.tool_name)), input.tool_input, signal);
+        const start = await round.nativeBegin(required(native), input.tool_use_id, required(names.bareOf(input.tool_name)), input.tool_input, signal);
         if ("refused" in start) return hookRefusal(start.refused);
         const changed = start.command === undefined ? {} : { updatedInput: { ...(input.tool_input as Record<string, unknown>), command: start.command } };
         return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", ...changed } };
@@ -1181,11 +1181,11 @@ function nativeHooks(
     PostToolUse: on(async (event) => {
       const input = hookInput(event, "PostToolUse");
       return await finish(input.tool_use_id, nativeOutcome(input.tool_name, input.tool_input, input.tool_response));
-    }),
+    }, NATIVE_MATCHER),
     PostToolUseFailure: on(async (event) => {
       const input = hookInput(event, "PostToolUseFailure");
       return await finish(input.tool_use_id, { output: input.error, isError: true });
-    }),
+    }, NATIVE_MATCHER),
   };
 }
 
@@ -1467,12 +1467,7 @@ export async function* claudeAgentToolLoopEvents(
     return budgetBlockFor(req)?.message;
   };
 
-  const canUseTool: CanUseTool = (toolName) => {
-    const refusal = refusalNow(toolName);
-    return Promise.resolve(refusal === undefined ? { behavior: "allow" } : { behavior: "deny", message: refusal });
-  };
-
-  const hooks = nativeNames.length === 0 ? undefined : nativeHooks(round, required(native), names, refusalNow, failed, abort.signal);
+  const hooks = toolHooks(round, native, nativeNames, names, refusalNow, failed, abort.signal);
 
   const release = holdClaudeAccount(accountFor(req));
   try {
@@ -1486,16 +1481,15 @@ export async function* claudeAgentToolLoopEvents(
     notes.push(...turnNotes(record, history, req.messages, prepared.notes));
     let shell: NativeShell | undefined;
     try {
-      if (hooks !== undefined) shell = await native?.shell();
+      if (nativeNames.length > 0) shell = await native?.shell();
       const run = (deps.runQuery ?? query)({
         prompt: agentPrompt(history),
         options: await buildOptions(req, history, abort, {
           instance,
           native: nativeNames,
-          canUseTool,
           maxTurns: cap === undefined ? undefined : options.capBehavior === "stop_after_dispatch" ? Math.max(1, cap) : cap + 2,
           timeoutMs: MCP_TOOL_TIMEOUT_MS,
-          ...(hooks === undefined ? {} : { hooks }),
+          hooks,
           shell,
         }, notes),
       });
