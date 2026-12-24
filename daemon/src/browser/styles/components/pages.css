@@ -2,6 +2,11 @@
   display: contents;
 }
 
+.kv-row:has(> dd > .switch) > * {
+  display: flex;
+  align-items: center;
+}
+
 .kv.tree {
   grid-template-columns: minmax(120px, max-content) 1fr;
   font-size: var(--text-sm);

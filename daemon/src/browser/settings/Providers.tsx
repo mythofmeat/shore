@@ -406,7 +406,6 @@ function TransportForm({ provider, sdks, close, done }: { provider: ProviderStat
   const [discover, setDiscover] = useState(provider.discovery_enabled);
   const [ignore, setIgnore] = useState(provider.ignore_models.join("\n"));
   const [subscription, setSubscription] = useState(provider.subscription);
-  const [shoreBash, setShoreBash] = useState(provider.shore_bash === true);
   const patterns = ignore.split("\n").map((line) => line.trim()).filter((line) => line !== "");
   return <FormDialog title={`${provider.name} settings`} close={close} action="Save" submit={async () => {
     const changes: OperationInput<"update_provider"> = { provider: provider.name };
@@ -415,7 +414,6 @@ function TransportForm({ provider, sdks, close, done }: { provider: ProviderStat
     if (discover !== provider.discovery_enabled) changes.discover = discover;
     if (patterns.join("\n") !== provider.ignore_models.join("\n")) changes.ignore_models = patterns;
     if (subscription !== provider.subscription) changes.subscription = subscription;
-    if (shoreBash !== (provider.shore_bash === true)) changes.shore_bash = shoreBash;
     if (Object.keys(changes).length === 1) return undefined;
     const result = await workspace.actions.run("update_provider", changes);
     done();
@@ -426,7 +424,6 @@ function TransportForm({ provider, sdks, close, done }: { provider: ProviderStat
     <div className="field-row"><span className="field-label">Discover models</span><div className="field-input"><Switch checked={discover} change={setDiscover} label="Discover models" /></div></div>
     <label className="field"><span>Ignored models <span className="muted">(one glob pattern per line; prefix with ! to un-ignore)</span></span><textarea className="input textarea mono" rows={3} value={ignore} onChange={(event) => setIgnore(event.target.value)} /></label>
     <div className="field-row"><span className="field-label">Subscription billing</span><div className="field-input"><Switch checked={subscription} change={setSubscription} label="Subscription billing" /></div></div>
-    {provider.shore_bash === undefined ? null : <div className="field-row"><span className="field-label">Use Shore's bash</span><div className="field-input"><Switch checked={shoreBash} change={setShoreBash} label="Use Shore's bash" /></div></div>}
   </FormDialog>;
 }
 
@@ -461,6 +458,7 @@ function ProviderCard({ state, provider, sdks, refreshed }: { state: ChromeSnaps
   const [editing, setEditing] = useState(false);
   const [dialog, setDialog] = useState<CredentialDialog>();
   const { busy, run } = useAction();
+  const bash = useAction();
   const off = !provider.enabled;
   const standing = providerStanding(provider);
   const own = provider.sdk === OWN_SIGN_IN;
@@ -489,6 +487,9 @@ function ProviderCard({ state, provider, sdks, refreshed }: { state: ChromeSnaps
         {provider.no_auth && !own ? <div className="kv-row"><dt>Auth</dt><dd>None</dd></div> : provider.credentials.length < 2 ? null : <div className="kv-row"><dt>Selection</dt><dd>{selectionLine(provider)}</dd></div>}
         <div className="kv-row"><dt>Models</dt><dd>{modelsLine(provider)}</dd></div>
         {provider.ignore_models.length === 0 ? null : <div className="kv-row"><dt>Ignored models</dt><dd className="mono">{provider.ignore_models.join(", ")}</dd></div>}
+        {provider.shore_bash === undefined ? null : <div className="kv-row"><dt>Use Shore's bash</dt><dd><Switch checked={provider.shore_bash} disabled={bash.busy} label="Use Shore's bash" change={(shoreBash) => void bash.run(async () => {
+          const result = await workspace.actions.run("update_provider", { provider: provider.name, shore_bash: shoreBash }); refreshed(); return result.message;
+        })} /></dd></div>}
       </dl>
       {provider.no_auth && !own ? null : <ul className="credential-list" aria-label={`${provider.name} ${logins ? "logins" : own ? "sign-in" : "keys"}`}>
         {provider.credentials.map((credential, index) => <CredentialRow key={credential.name} provider={provider} credential={credential} index={index} count={keyCount} open={setDialog} refreshed={refreshed} />)}
