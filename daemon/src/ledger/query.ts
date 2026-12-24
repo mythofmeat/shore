@@ -119,6 +119,7 @@ function rowFromSqlite(r: Record<string, unknown>): CallRow {
     thinking_dropped: count(r["thinking_dropped"]),
     cache_state_reason: optText(r["cache_state_reason"]),
     attempt: optText(r["attempt"]),
+    stop_details: optText(r["stop_details"]),
   };
 }
 
@@ -314,7 +315,7 @@ const TSV_HEADER =
   "tool_surface\t" +
   "total_ms\tttft_ms\tfinish_reason\tthinking_enabled\t" +
   "cache_state\tcache_anomaly\t" +
-  "input_cost\toutput_cost\tcache_read_cost\tcache_write_cost\tcost_source\ttotal_cost";
+  "input_cost\toutput_cost\tcache_read_cost\tcache_write_cost\tcost_source\ttotal_cost\tstop_details";
 
 const optStr = (v: string | null): string => v ?? "";
 
@@ -362,6 +363,7 @@ function rowToTsv(r: CallRow): string {
     tsvNumber(r.cache_write_cost),
     optStr(r.cost_source),
     tsvNumber(r.total_cost),
+    optStr(r.stop_details),
   ].join("\t");
 }
 

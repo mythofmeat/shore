@@ -159,6 +159,17 @@ export interface Timing {
   time_to_first_token_ms: number;
 }
 
+export type StopDetails = Readonly<Record<string, unknown>>;
+
+export function withStopDetails(details: object | null | undefined): { stop_details?: StopDetails } {
+  return details === undefined || details === null ? {} : { stop_details: { ...details } };
+}
+
+export function stopExplanation(details: StopDetails | undefined): string | undefined {
+  const explanation = details?.["explanation"];
+  return typeof explanation === "string" && explanation.trim() !== "" ? explanation.trim() : undefined;
+}
+
 export type StreamEvent =
   | { type: "start"; model: string }
   | { type: "provider_warning"; message: string }
@@ -174,6 +185,7 @@ export type StreamEvent =
       type: "done";
       content: string;
       finish_reason: string;
+      stop_details?: StopDetails;
       content_blocks?: unknown[];
       usage: Usage;
       context_usage?: Usage;
@@ -184,6 +196,7 @@ export type StreamEvent =
       usage: Usage;
       timing: Timing;
       finish_reason: string;
+      stop_details?: StopDetails;
       continuation: boolean;
     }
   | { type: "ping" }
@@ -197,6 +210,7 @@ export type StreamEvent =
       retry_after_ms?: number;
       timeout?: boolean;
       refused?: boolean;
+      stop_details?: StopDetails;
     };
 
 export function streamErrorEvent(
@@ -225,6 +239,7 @@ export interface GenerateResponse {
   content: string;
   content_blocks: ContentBlock[];
   finish_reason: string;
+  stop_details?: StopDetails;
   usage: Usage;
   timing: Timing;
   model: string;

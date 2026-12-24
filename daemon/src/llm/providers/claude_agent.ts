@@ -76,16 +76,20 @@ import { recordTurnThinkingDrops } from "../replay.ts";
 import { refusedThinking } from "./thinking_binding.ts";
 import { hostZone } from "../../ledger/zoned.ts";
 import {
+  stopExplanation,
   streamErrorEvent,
   systemToText,
+  withStopDetails,
   type GenerateResponse,
   type SidecarProvider,
   type SidecarRequest,
+  type StopDetails,
   type StreamEvent,
   type Usage,
   type WireMessage,
   type ToolLoopOptions,
 } from "../types.ts";
+import { isAbortError } from "../abort.ts";
 import { isAside } from "../aside.ts";
 
 const NESTED_LOOP_TOOLS = ["Task", "Agent", "Skill"];
@@ -560,6 +564,16 @@ function sessionNoter(req: SidecarRequest, book: string): (sessionId: string) =>
   };
 }
 
+function withExplanation(error: unknown, seen: SdkTurnFacts, acc: TurnAccumulator): unknown {
+  const explanation = seen.declined === true ? stopExplanation(withStopDetails(acc.stopDetails).stop_details) : undefined;
+  if (explanation === undefined || !(error instanceof Error) || isAbortError(error) || error.message.includes(explanation)) return error;
+  return new Error(`${explanation}\n\n${error.message}`, { cause: error });
+}
+
+function refusedWith(seen: SdkTurnFacts, acc: TurnAccumulator): { refused?: boolean; stop_details?: StopDetails } {
+  return seen.declined === true ? { refused: true, ...withStopDetails(acc.stopDetails) } : {};
+}
+
 function finishReasonOf(seen: SdkTurnFacts, streamed: string): string {
   if (seen.subtype !== "success") return seen.subtype;
   if (seen.sawStopReason === true) return streamed;
@@ -1024,6 +1038,7 @@ export class ClaudeAgentProvider implements SidecarProvider {
         type: "done",
         content: acc.text,
         finish_reason: finishReasonOf(seen, acc.stopReason),
+        ...withStopDetails(acc.stopDetails),
         content_blocks: finalBlocks,
         usage: seen.usage ?? acc.usage,
         ...(context === undefined ? {} : { context_usage: context }),
@@ -1038,9 +1053,9 @@ export class ClaudeAgentProvider implements SidecarProvider {
       const launch = claudeCodeLaunchFailure(e);
       const cause = launch ?? (e instanceof ClaudeAccountRefusal ? e : undefined);
       yield {
-        ...streamErrorEvent(launch ?? e, seen.usage ?? acc.usage, startedAt, firstTokenAt, Date.now),
+        ...streamErrorEvent(launch ?? withExplanation(e, seen, acc), seen.usage ?? acc.usage, startedAt, firstTokenAt, Date.now),
         ...(cause === undefined ? {} : { cause }),
-        ...(seen.declined === true ? { refused: true } : {}),
+        ...refusedWith(seen, acc),
       };
     } finally {
       release();
@@ -1098,6 +1113,7 @@ export class ClaudeAgentProvider implements SidecarProvider {
       content: last.content,
       content_blocks: (last.content_blocks ?? []) as ContentBlock[],
       finish_reason: last.finish_reason,
+      ...withStopDetails(last.stop_details),
       usage: last.usage,
       timing: last.timing,
       model: req.model,
@@ -1545,6 +1561,7 @@ export async function* claudeAgentToolLoopEvents(
       content: acc.text,
       finish_reason: options.capBehavior === "stop_after_dispatch" && cap !== undefined && round.iterations >= cap
         ? "tool_use" : finishReasonOf(seen, acc.stopReason),
+      ...withStopDetails(acc.stopDetails),
       content_blocks: round.finalBlocks(),
       usage: usageSoFar(),
       ...(context === undefined ? {} : { context_usage: context }),
@@ -1565,8 +1582,8 @@ export async function* claudeAgentToolLoopEvents(
     }
     await round.finish();
     discardMissingAnchor(path, key, record, plan, e);
-    const failure = claudeCodeLaunchFailure(e) ?? e;
-    yield { ...streamErrorEvent(failure, usageSoFar(), startedAt, firstTokenAt, Date.now), cause: toolFailure ?? failure, ...(seen.declined === true ? { refused: true } : {}) };
+    const failure = claudeCodeLaunchFailure(e) ?? withExplanation(e, seen, acc);
+    yield { ...streamErrorEvent(failure, usageSoFar(), startedAt, firstTokenAt, Date.now), cause: toolFailure ?? failure, ...refusedWith(seen, acc) };
   } finally {
     abort.abort();
     await round.abandon();

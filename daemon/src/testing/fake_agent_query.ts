@@ -33,6 +33,7 @@ interface FakeRound {
   blocks: FakeBlock[];
   toolCalls?: FakeToolCall[];
   stopReason?: string | null;
+  stopDetails?: Record<string, unknown>;
   startUsage?: FakeUsage;
   inputTransformations?: readonly unknown[];
   deltaUsage?: FakeUsage;
@@ -294,7 +295,7 @@ function* roundFrames(
         context_management: null,
         stop_reason: stopReasonOf(round),
         stop_sequence: null,
-        stop_details: null,
+        stop_details: round.stopDetails ?? null,
         usage: usageBlock({ ...round.startUsage, ...round.deltaUsage }),
       },
       parent_tool_use_id: parent,
@@ -310,7 +311,7 @@ function* roundFrames(
   yield wrap(
     {
       type: "message_delta",
-      delta: { stop_reason: stopReasonOf(round), stop_sequence: null },
+      delta: { stop_reason: stopReasonOf(round), stop_sequence: null, stop_details: round.stopDetails ?? null },
       usage: deltaUsageBlock(round.deltaUsage ?? {}),
     },
     `${messageId}_md`,

@@ -21,9 +21,11 @@ import type {
   StreamEvent,
   Timing,
   GenerateResponse,
+  StopDetails,
   ToolLoopOptions,
   Usage,
 } from "../types.ts";
+import { withStopDetails } from "../types.ts";
 import { marksFirstToken } from "./anthropic.ts";
 import { pushAssistantBlocks } from "../request.ts";
 
@@ -32,6 +34,7 @@ interface ProviderTurn {
   blocks: ContentBlock[];
   toolCalls: ToolUseEvent[];
   finishReason: string;
+  stopDetails: StopDetails | undefined;
 }
 
 export interface ModelCallRetryOptions {
@@ -112,6 +115,7 @@ class TurnBuilder {
   private readonly calls = new Map<string, ToolUseEvent>();
   private completedBlocks: ContentBlock[] | undefined;
   finishReason = "end_turn";
+  stopDetails: StopDetails | undefined;
   usage: Usage = emptyUsage();
 
   accept(event: StreamEvent): void {
@@ -150,6 +154,7 @@ class TurnBuilder {
         }
         if (this.text === "") this.text = event.content;
         this.finishReason = event.finish_reason;
+        this.stopDetails = event.stop_details;
         this.usage = event.usage;
         break;
       default:
@@ -210,6 +215,7 @@ class ProviderLoopDriver implements ToolLoopDriver<ProviderTurn> {
   text = "";
   terminalBlocks: ContentBlock[] = [];
   terminalFinishReason = "end_turn";
+  terminalStopDetails: StopDetails | undefined;
   continuing = false;
   firstTokenAt = 0;
 
@@ -283,6 +289,7 @@ class ProviderLoopDriver implements ToolLoopDriver<ProviderTurn> {
           blocks,
           toolCalls: builder.toolCalls(),
           finishReason: builder.finishReason,
+          stopDetails: builder.stopDetails,
           response: {
             content: builder.textSoFar(), content_blocks: blocks, finish_reason: builder.finishReason,
             model: this.req.model, usage: builder.usage,
@@ -323,6 +330,7 @@ class ProviderLoopDriver implements ToolLoopDriver<ProviderTurn> {
     this.text += completed.text;
     this.terminalBlocks = completed.turn.blocks;
     this.terminalFinishReason = completed.turn.finishReason;
+    this.terminalStopDetails = completed.turn.stopDetails;
 
     await this.channel.send({
       type: "call_complete",
@@ -335,6 +343,7 @@ class ProviderLoopDriver implements ToolLoopDriver<ProviderTurn> {
             : completed.firstAt - this.callStartedAt,
       },
       finish_reason: completed.turn.finishReason,
+      ...withStopDetails(completed.turn.stopDetails),
       continuation: this.continuing,
     });
     this.continuing = true;
@@ -440,6 +449,7 @@ export async function* genericToolLoopEvents(
     type: "done",
     content: driver.text,
     finish_reason: driver.terminalFinishReason,
+    ...withStopDetails(driver.terminalStopDetails),
     content_blocks: driver.terminalBlocks,
     usage: driver.usage,
     context_usage: driver.lastCallUsage,

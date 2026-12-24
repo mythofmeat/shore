@@ -55,7 +55,8 @@ CREATE TABLE IF NOT EXISTS calls (
     thinking_dropped    INTEGER NOT NULL DEFAULT 0,
     cache_state_reason  TEXT,
     attempt             TEXT,
-    wake_trigger        TEXT
+    wake_trigger        TEXT,
+    stop_details        TEXT
 );
 
 CREATE TABLE IF NOT EXISTS call_attempts (
@@ -106,6 +107,7 @@ function addLaterColumns(db: Database): void {
   const columns = db.query("PRAGMA table_info(calls)").all() as { name: string }[];
   if (!columns.some((column) => column.name === "attempt")) db.run("ALTER TABLE calls ADD COLUMN attempt TEXT");
   if (!columns.some((column) => column.name === "wake_trigger")) db.run("ALTER TABLE calls ADD COLUMN wake_trigger TEXT");
+  if (!columns.some((column) => column.name === "stop_details")) db.run("ALTER TABLE calls ADD COLUMN stop_details TEXT");
   db.run("CREATE INDEX IF NOT EXISTS idx_calls_attempt ON calls (attempt) WHERE attempt IS NOT NULL");
 }
 
@@ -174,6 +176,7 @@ export interface RecordCall {
   usage: Usage;
   timing: Timing;
   finish_reason: string;
+  stop_details?: Readonly<Record<string, unknown>> | undefined;
   thinking_enabled: boolean;
   cache_ttl?: string | undefined;
   keepalive_window_secs?: number | undefined;
@@ -242,6 +245,7 @@ export interface CallRow {
   thinking_dropped: number;
   cache_state_reason: string | null;
   attempt: string | null;
+  stop_details: string | null;
 }
 
 const INSERT_SQL = `INSERT INTO calls (
@@ -250,14 +254,14 @@ const INSERT_SQL = `INSERT INTO calls (
   cache_ttl, reasoning_effort, tool_surface, total_ms, ttft_ms, finish_reason,
   thinking_enabled, cache_state, cache_anomaly,
   input_cost, output_cost, cache_read_cost, cache_write_cost,
-  cost_source, total_cost, output_tokens_estimated, thinking_dropped, cache_state_reason, attempt
+  cost_source, total_cost, output_tokens_estimated, thinking_dropped, cache_state_reason, attempt, stop_details
 ) VALUES (
   $ts, $character, $provider, $api_key_name, $model, $call_type,
   $input_tokens, $output_tokens, $cache_read_tokens, $cache_write_tokens,
   $cache_ttl, $reasoning_effort, $tool_surface, $total_ms, $ttft_ms, $finish_reason,
   $thinking_enabled, $cache_state, $cache_anomaly,
   $input_cost, $output_cost, $cache_read_cost, $cache_write_cost,
-  $cost_source, $total_cost, $output_tokens_estimated, $thinking_dropped, $cache_state_reason, $attempt
+  $cost_source, $total_cost, $output_tokens_estimated, $thinking_dropped, $cache_state_reason, $attempt, $stop_details
 )`;
 
 const LAST_ANTHROPIC_CALL_SQL = `SELECT ts, provider, model, thinking_enabled, cache_read_tokens, tool_surface
@@ -387,6 +391,7 @@ export class Ledger {
       $thinking_dropped: row.thinking_dropped,
       $cache_state_reason: row.cache_state_reason,
       $attempt: row.attempt,
+      $stop_details: row.stop_details,
     });
     if (attemptId === undefined) {
       const result = insert();
@@ -549,6 +554,7 @@ export class Ledger {
       thinking_dropped: record.thinking_dropped ?? 0,
       cache_state_reason: classified.reason,
       attempt: record.attempt ?? null,
+      stop_details: record.stop_details === undefined ? null : JSON.stringify(record.stop_details),
     };
   }
 }

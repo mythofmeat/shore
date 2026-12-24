@@ -174,7 +174,7 @@ const TSV_HEADER = [
   "ts", "character", "provider", "api_key_name", "model", "call_type",
   "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "cache_ttl", "reasoning_effort",
   "tool_surface", "total_ms", "ttft_ms", "finish_reason", "thinking_enabled", "cache_state", "cache_anomaly",
-  "input_cost", "output_cost", "cache_read_cost", "cache_write_cost", "cost_source", "total_cost",
+  "input_cost", "output_cost", "cache_read_cost", "cache_write_cost", "cost_source", "total_cost", "stop_details",
 ].join("\t");
 
 test("an export opens with the column names and writes each call on a line of its own, with every cost in plain decimals", () => {
@@ -185,7 +185,7 @@ test("an export opens with the column names and writes each call on a line of it
       cache_state: "warm", cache_anomaly: "unexpected_write", input_cost: 1.5e-7, output_cost: -1e-7, cache_read_cost: null,
       cache_write_cost: 0.25, cost_source: "pricing_catalog", total_cost: 1.5e21,
     },
-    { ts: "2026-03-18T10:00:00+00:00", character: "nova", cache_ttl: null, input_cost: 2e-7, output_cost: 3, cache_read_cost: 0, cache_write_cost: 0, cost_source: null, total_cost: 1e21 },
+    { ts: "2026-03-18T10:00:00+00:00", character: "nova", cache_ttl: null, input_cost: 2e-7, output_cost: 3, cache_read_cost: 0, cache_write_cost: 0, cost_source: null, total_cost: 1e21, stop_details: '{"category":"cyber"}' },
     { ts: "2026-03-18T11:00:00+00:00", character: "bo" },
   );
   expect(exportTsv(db, { character: "bo" }).split("\n")).toHaveLength(2);
@@ -194,11 +194,11 @@ test("an export opens with the column names and writes each call on a line of it
     [
       "2026-03-18T09:00:00+00:00", "ada", "anthropic", "", "claude-opus-4-6", "message", "1200", "300", "40", "2", "5m", "high",
       "abc123", "900", "80", "end_turn", "true", "warm", "unexpected_write", "0.00000015", "-0.0000001", "", "0.25", "pricing_catalog",
-      "1500000000000000000000",
+      "1500000000000000000000", "",
     ].join("\t"),
     [
       "2026-03-18T10:00:00+00:00", "nova", "anthropic", "default", "claude-opus-4-6", "message", "10", "5", "0", "0", "", "",
-      "", "100", "10", "end_turn", "false", "", "", "0.0000002", "3", "0", "0", "", "1000000000000000000000",
+      "", "100", "10", "end_turn", "false", "", "", "0.0000002", "3", "0", "0", "", "1000000000000000000000", '{"category":"cyber"}',
     ].join("\t"),
   ]);
   expect(exportTsv(ledgerWith(), {})).toBe(TSV_HEADER);
