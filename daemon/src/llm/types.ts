@@ -86,6 +86,7 @@ export interface ToolDefinition {
   description: string;
   input_schema: Record<string, unknown>;
   shell?: ShellLimits;
+  shore_runs?: true;
 }
 
 export interface ShellLimits {

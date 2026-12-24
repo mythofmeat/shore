@@ -46,7 +46,7 @@ export const SURFACES: Readonly<Record<string, Tier>> = {
     "provider_presets", "provider_detail", "provider_detail.provider",
     "add_provider", "add_provider.name", "add_provider.sdk", "add_provider.base_url", "add_provider.no_auth", "add_provider.discover",
     "update_provider", "update_provider.provider", "update_provider.enabled", "update_provider.sdk", "update_provider.base_url", "update_provider.discover",
-    "update_provider.ignore_models", "update_provider.subscription", "remove_provider", "remove_provider.provider",
+    "update_provider.ignore_models", "update_provider.subscription", "update_provider.shore_bash", "remove_provider", "remove_provider.provider",
     "add_credential", "add_credential.provider", "add_credential.name", "add_credential.secret", "add_credential.env", "add_credential.no_check",
     "update_credential", "update_credential.provider", "update_credential.credential", "update_credential.enabled", "update_credential.rename",
     "update_credential.secret", "update_credential.no_check", "remove_credential", "remove_credential.provider", "remove_credential.credential",

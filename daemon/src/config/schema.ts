@@ -130,7 +130,7 @@ export function configSchema(live: LiveInstances): SchemaEntry[] {
   };
   for (const name of new Set(["<name>", ...live.instancesAt("providers")])) {
     const prefix = ["providers", name];
-    for (const field of ["enabled", "subscription", "discover", "no_auth"]) add([...prefix, field], { kind: "boolean" });
+    for (const field of ["enabled", "subscription", "discover", "no_auth", "shore_bash"]) add([...prefix, field], { kind: "boolean" });
     for (const field of ["sdk", "base_url", "api_key_env", "pin"]) add([...prefix, field], { kind: "string", optional: true });
     add([...prefix, "ignore_models"], { kind: "list", item: { kind: "string" } });
     add([...prefix, "keys"], { kind: "list", item: { kind: "table" } });
@@ -261,6 +261,7 @@ const INSTANCE_DESCRIPTIONS: Record<string, Record<string, string>> = {
     base_url: "Custom API base URL overriding the SDK default (e.g. a local server).",
     api_key_env: "Environment variable containing the API key. For multiple keys, use `[[providers.<name>.keys]]` instead.",
     subscription: "Mark calls to this provider as subscription-covered (excluded from API spend tracking and budgets). Defaults to true for subscription providers and `claude_agent`/`agy`.",
+    shore_bash: "`claude_agent` and `agy` only: run `bash` with Shore's own tool instead of the program's. Defaults to false.",
     ignore_models: "Glob patterns on model IDs to exclude from model discovery (prefix with `!` to re-include; later patterns take precedence).",
   },
   mcp: {

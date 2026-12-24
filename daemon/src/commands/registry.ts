@@ -404,7 +404,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     provider: providerField, enabled: { label: "Enabled" }, sdk: { label: "SDK", hint: "Set null to reset to default" },
     base_url: { label: "Base URL", hint: "Set null to reset to default" }, discover: { label: "Discover models" },
     ignore_models: { label: "Ignored models", hint: "Glob patterns; prefix with ! to re-include a model" }, subscription: { label: "Billed as a subscription" },
-    no_auth: { label: "No authentication" }, setting: { label: "Model setting", hint: "Default setting for this provider's models, such as max_output_tokens" },
+    no_auth: { label: "No authentication" }, shore_bash: { label: "Use Shore's bash" }, setting: { label: "Model setting", hint: "Default setting for this provider's models, such as max_output_tokens" },
     value: { label: "Setting value", hint: "Set null to clear" },
   } }, (context, args) => updateProvider(adminContext(context), args)),
   remove_provider: register("remove_provider", { ...providerWrite, confirmation: "delete", label: "Remove provider", fields: { provider: providerField } },

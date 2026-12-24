@@ -80,6 +80,18 @@ describe("Claude Code run in bypass mode", () => {
     expect(agent.answers(2).slice(1).map((answer) => answer.includes("Tool call limit reached"))).toEqual([true, true]);
   }, 60_000);
 
+  test("sends a command to Shore when Shore is set to run bash, has no Bash of its own then, and still reads files itself", async () => {
+    const agent = await claudeCode((dir) => [
+      { toolUses: [{ id: "toolu_shore", name: "mcp__shore__bash", input: { command: "ls" } }] },
+      { toolUses: [{ id: "toolu_own", ...touch(dir, "own") }] },
+      { toolUses: [{ id: "toolu_read", name: "Read", input: { file_path: "/etc/hostname" } }] },
+      { text: "Done." },
+    ]);
+    await agent.turn({ tools: TOOLS.map((tool) => tool.name === "bash" ? { ...tool, shore_runs: true } : tool) });
+    expect([agent.ran, existsSync(join(agent.dir, "own"))]).toEqual([["bash", "read"], false]);
+    expect(agent.answers(1)).toEqual([expect.stringContaining("the lamp is on")]);
+  }, 60_000);
+
   test("runs nothing for a keepalive ping, whatever the model answers it with", async () => {
     const agent = await claudeCode((dir) => [{ toolUses: [touch(dir, "pinged"), { name: "mcp__shore__lamp", input: { state: "on" } }] }]);
     await agent.provider.generate(agent.request({ context: { character: "heidi", workspace_dir: agent.dir, thinking_enabled: false, call_type: "keepalive" } }));

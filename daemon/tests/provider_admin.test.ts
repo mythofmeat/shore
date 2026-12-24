@@ -752,6 +752,23 @@ describe("adding and changing providers", () => {
     expect(await written()).not.toContain("max_output_tokens");
   });
 
+  test("a provider on Claude Code or agy says whose bash it uses and can be told to use Shore's, each on its own, and any other provider refuses the setting", async () => {
+    const w = await world('[providers.agy]\n[providers.claude_agent]\n[providers.local]\nsdk = "openai"\nbase_url = "http://127.0.0.1:9/v1"\n');
+    const said = (named: string, shore_bash: boolean) => {
+      const { message, provider: status } = updateProvider(w.ctx, { provider: named, shore_bash });
+      return [message, status.shore_bash];
+    };
+    const before = await readFile(w.configPath, "utf8");
+    expect(() => said("local", true)).toThrow("local always uses Shore's bash; shore_bash is not applicable");
+    expect(await readFile(w.configPath, "utf8")).toBe(before);
+    expect(updateProvider(w.ctx, { provider: "local", discover: false }).provider).not.toHaveProperty("shore_bash");
+    expect(updateProvider(w.ctx, { provider: "claude_agent", discover: false }).provider.shore_bash).toBe(false);
+    expect(said("agy", true)).toEqual(["agy: using Shore's bash", true]);
+    expect(await readFile(w.configPath, "utf8")).toContain("[providers.agy]\nshore_bash = true");
+    expect(updateProvider(w.ctx, { provider: "claude_agent", discover: false }).provider.shore_bash).toBe(false);
+    expect(said("agy", false)).toEqual(["agy: using its own bash", false]);
+  });
+
   test("a provider's sdk and address go back to their defaults when cleared", async () => {
     const w = await world('[providers.deepseek]\nsdk = "openai"\nbase_url = "http://127.0.0.1:9/v1"\n');
     const cleared = updateProvider(w.ctx, { provider: "deepseek", sdk: null, base_url: null });

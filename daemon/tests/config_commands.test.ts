@@ -343,7 +343,7 @@ describe("a model's settings in the model commands", () => {
     expect(rows("providers.anthropic.")).toEqual([
       "api_key_env: string?", "base_url: string?", "cache_ttl: duration?", "discover: boolean", "enabled: boolean", "gemini_thinking_mode: auto | budget | level?", "ignore_models: list of string",
       "max_context_tokens: integer?", "max_output_tokens: integer?", "max_tool_rounds: integer?", "no_auth: boolean", "openrouter_routing: table?", "pin: string?", "reasoning_budget_tokens: integer?",
-      "reasoning_effort: string?", "reasoning_replay: all | none?", "sdk: string?", "subscription: boolean", "supports_images: boolean?", "temperature: number?",
+      "reasoning_effort: string?", "reasoning_replay: all | none?", "sdk: string?", "shore_bash: boolean", "subscription: boolean", "supports_images: boolean?", "temperature: number?",
       "top_p: number?", "zai_clear_reasoning: boolean?",
     ]);
   });

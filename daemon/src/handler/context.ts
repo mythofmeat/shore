@@ -35,7 +35,7 @@ import { buildRequestWithProviderKeys, type BuiltRequest } from "../llm/request.
 import { summarizesTextBeforeTools } from "../llm/claude_version.ts";
 import { imageTierForModel } from "../llm/image_tokens.ts";
 import { isHarness } from "../llm/harness.ts";
-import type { Sdk, SystemBlock, ToolDefinition, WireMessage } from "../llm/types.ts";
+import type { SystemBlock, ToolDefinition, WireMessage } from "../llm/types.ts";
 import { resultCharsFor, timeoutFor, toolLimitsFrom, type ToolLimitsView } from "../tools/dispatch.ts";
 import { toCredentialsEntry } from "../config/providers.ts";
 import { characterWorkspace } from "../tools/character_workspace.ts";
@@ -195,8 +195,17 @@ export async function previewThreadPrompt(params: {
   return { kept: true, system: kept.parts, changed: new Set(kept.parts.flatMap(({ label, content }) => now.get(label) === content ? [] : [label])), pins: prompt.pins };
 }
 
-function withShellLimits(sdk: Sdk, defs: ToolDefinition[], limits: ToolLimitsView): ToolDefinition[] {
-  if (!isHarness(sdk)) return defs;
+function harnessRunsBash(config: LoadedConfig, resolved: Pick<ResolvedModel, "sdk" | "providerKey">): boolean {
+  return isHarness(resolved.sdk) && config.providers.get(resolved.providerKey)?.shoreBash !== true;
+}
+
+function shellExplained(extra: SystemBlock[], harnessRuns: boolean, shell: string | undefined): SystemBlock[] {
+  if (!harnessRuns) return extra.filter(({ label }) => label !== "shell");
+  return shell === undefined || extra.some(({ label }) => label === "shell") ? extra : [{ text: shell, label: "shell" }, ...extra];
+}
+
+function withBashRunner(defs: ToolDefinition[], harnessRuns: boolean, limits: ToolLimitsView): ToolDefinition[] {
+  if (!harnessRuns) return defs.map((def) => def.name === "bash" ? { ...def, shore_runs: true } : def);
   const timeout = timeoutFor(limits, "bash");
   const chars = resultCharsFor(limits, "bash");
   return defs.map((def) => def.name !== "bash" ? def : {
@@ -273,16 +282,14 @@ export async function prepareChatContext(
   const toolsAvailable = anyToolEnabled(config.app) || mcpToolDefs.length > 0;
 
   const { messages: llmMessages, system: built, sent } = await buildLlmMessages(prompt, texts);
-  const shell = isHarness(resolved.sdk) && toolEnabled(config.app.tools, "bash")
+  const harnessRuns = harnessRunsBash(config, resolved);
+  const shell = harnessRuns && toolEnabled(config.app.tools, "bash")
     ? shellText(texts, { user: displayName, char: character })
     : undefined;
   const beforeTools = toolsAvailable && summarizesTextBeforeTools(resolved.modelId)
     ? texts.render("text_before_tools", { user: displayName })
     : undefined;
-  const extra = kept?.extra ?? [
-    ...(shell === undefined ? [] : [{ text: shell, label: "shell" }]),
-    ...(beforeTools === undefined ? [] : [{ text: beforeTools, label: "text_before_tools" }]),
-  ];
+  const extra = shellExplained(kept?.extra ?? (beforeTools === undefined ? [] : [{ text: beforeTools, label: "text_before_tools" }]), harnessRuns, shell);
   const system = [...built, ...extra];
   if (shown !== undefined && hasSnapshot && keepsItsPrompt(resolved)) {
     try {
@@ -292,9 +299,10 @@ export async function prepareChatContext(
     }
   }
 
+  const ownDefs = renderToolDefs(texts, config.app.tools, character, displayName);
   const toolDefs = toolsAvailable
     ? assembleToolSurface(
-        withShellLimits(resolved.sdk, renderToolDefs(texts, config.app.tools, character, displayName), toolLimitsFrom(config.app.tools)),
+        isHarness(resolved.sdk) ? withBashRunner(ownDefs, harnessRuns, toolLimitsFrom(config.app.tools)) : ownDefs,
         mcpToolDefs,
       )
     : undefined;

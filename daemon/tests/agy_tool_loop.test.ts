@@ -1183,6 +1183,15 @@ test("a turn whose loop has no way to follow agy's own calls serves bash and rea
   expect(w.got).toEqual([heard("ran bash")]);
 });
 
+test("a bash Shore is set to run goes through agy's MCP tool to Shore's own, while read stays agy's", async () => {
+  const w = world((net) => ({ turns: [{ steps: [{ tool: net.call("bash", { command: "ls" }) }, { text: "Done." }] }] }));
+  const { log, phase } = natively();
+  const all = await events(w.provider, request([user("go")], { tools: [{ ...tool("bash"), shore_runs: true }, tool("read")] }), phase);
+  expect(uses(all)).toEqual(["start", ["call_1", "bash", { command: "ls" }], "Done.", "done"]);
+  expect(runs(log)).toEqual([["run", "call_1", "bash", { command: "ls" }]]);
+  expect(w.got).toEqual([heard("ran bash")]);
+});
+
 test("what agy is given follows what the character has: its own tools for bash and read, Shore's endpoint only when Shore serves a tool, read_file beside the endpoint for what its results name, a shell only with bash, and the character's folder only with a tool of agy's own", async () => {
   const cases: [ToolDefinition[], string[], boolean, string, unknown[]][] = [
     [[SHELL, tool("read"), WATER], OWN_NAMES, true, "/w", [["shell", { carried: true, limitMs: 20_000 }], ["shell closed"]]],
@@ -1190,6 +1199,7 @@ test("what agy is given follows what the character has: its own tools for bash a
     [[SHELL], ["run_command"], false, "/w", [["shell", { carried: true, limitMs: 20_000 }], ["shell closed"]]],
     [[tool("read")], ["read_file"], false, "/w", []],
     [[tool("read"), WATER], ["read_file"], true, "/w", []],
+    [[{ ...tool("bash"), shore_runs: true }, tool("read")], ["read_file"], true, "/w", []],
     [[WATER], ["read_file"], true, "", []],
     [[], [], false, "", []],
   ];
@@ -1197,8 +1207,8 @@ test("what agy is given follows what the character has: its own tools for bash a
     const w = world({ turns: [{ steps: [{ text: "ok" }] }] });
     const { log, phase } = natively();
     await events(w.provider, request([user("hello")], { tools: offered }), phase);
-    const served = offered.filter((def) => def.name.startsWith("mcp__"));
-    const mine = own.filter((name) => offered.some((def) => (def.name === "bash" && name === "run_command") || (def.name === "read" && name === "read_file")));
+    const served = offered.filter((def) => def.name.startsWith("mcp__") || def.shore_runs === true);
+    const mine = own.filter((name) => offered.some((def) => (def.name === "bash" && def.shore_runs !== true && name === "run_command") || (def.name === "read" && name === "read_file")));
     const limit = offered.find((def) => def.name === "bash")?.shell?.timeout_ms;
     expect(w.fake.sessions.map((session) => [session.cwd, session.agent])).toEqual([[cwd === "" ? agyPaths(w.root).cwd : cwd, agentFile(agyPromptWith("You are Ada.", served, agyToolNote(mine, limit)), own, mcp)]]);
     expect(log.filter((entry) => String((entry as unknown[])[0]).startsWith("shell"))).toEqual(shells);

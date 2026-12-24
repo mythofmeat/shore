@@ -27,6 +27,7 @@ import { classifyCredentialFailure, defaultApiKeyEnv, isKeylessSdk, OWN_SIGN_IN_
 import { AGY_ACCOUNT_REFRESH_MS, AGY_OTHER_ACCOUNTS_REFRESH_MS, refreshAgyAccounts } from "../llm/agy_account.ts";
 import { credentialStanding, forgetCredentialStanding, noteCredentialStanding } from "../llm/credential_standing.ts";
 import { cachePath, discoverAnthropic, discoverGemini, discoverOpenAiCompatible, describeDiscoveryError, readCacheSync, type DiscoveryResult } from "../llm/discovery.ts";
+import { isHarness } from "../llm/harness.ts";
 import { fetchNanoGptSubscription } from "../llm/nanogpt_subscription.ts";
 import { isNanoGptProvider } from "../llm/providers/nanogpt_config.ts";
 import { defaultBaseUrl } from "../llm/request.ts";
@@ -246,6 +247,7 @@ export function providerStatus(ctx: ProviderAdminContext, name: string, entry: P
     ignore_models: [...entry.ignoreModels],
     subscription: entry.subscription,
     no_auth: entry.noAuth,
+    ...(isHarness(sdk) ? { shore_bash: entry.shoreBash } : {}),
     selection: isKeylessSdk(sdk) || usesOwnSignIn(sdk) ? "manual" : "order",
     pinned: entry.pin ?? null,
     credential_kind: isKeylessSdk(sdk) ? "login" : entry.noAuth ? "none" : "api_key",
@@ -381,6 +383,10 @@ export function updateProvider(ctx: ProviderAdminContext, args: OperationInput<"
     set("ignore_models", `[${patterns.map(toml).join(", ")}]`, patterns.length === 0 ? "no models ignored" : `ignoring ${patterns.join(", ")}`);
   }
   if (args.subscription !== undefined) set("subscription", String(args.subscription), args.subscription ? "billed as a subscription" : "billed per call");
+  if (args.shore_bash !== undefined) {
+    if (!isHarness(sdkOf(name, entry))) throw invalidRequest(`${name} always uses Shore's bash; shore_bash is not applicable`);
+    set("shore_bash", String(args.shore_bash), args.shore_bash ? "using Shore's bash" : "using its own bash");
+  }
   if (args.no_auth !== undefined) {
     if (usesOwnSignIn(sdkOf(name, entry))) throw invalidRequest(`${name} uses ${sdkOf(name, entry)}'s own sign-in; no_auth is not applicable`);
     if (args.no_auth && isKeylessSdk(sdkOf(name, entry))) throw invalidRequest(`${name} uses account login; no_auth is not applicable`);

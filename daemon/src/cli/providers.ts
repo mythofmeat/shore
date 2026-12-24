@@ -152,6 +152,7 @@ export function providerDetail(screen: Screen, provider: ProviderStatus): string
   rows.add("base url", provider.base_url === null || provider.base_url === "" ? "(SDK default)" : provider.base_url);
   if (provider.ignore_models.length > 0) rows.add("ignores", provider.ignore_models.join(", "));
   if (provider.subscription) rows.add("billing", "subscription");
+  if (provider.shore_bash !== undefined) rows.add("bash", provider.shore_bash ? "Shore's" : "its own");
   if (provider.selection !== "manual" || provider.credentials.length > 1) rows.add("selection", selection(provider));
   rows.add("catalog", catalog(provider));
   return `${section(screen, "provider", provider.name)}${providerHead(screen, provider)}${rows.drawn(screen)}\n${section(screen, credentialLabel(provider))}${credentialRows(screen, provider)}`;
@@ -327,6 +328,7 @@ const FLAGGED: ReadonlyMap<string, string> = new Map([
   ["discover", "--discover or --no-discover"],
   ["ignore_models", "--ignore-models"],
   ["subscription", "--subscription or --no-subscription"],
+  ["shore_bash", "--shore-bash or --no-shore-bash"],
   ["enabled", "--enable or --disable"],
 ]);
 
@@ -370,6 +372,7 @@ export function setPlan(invocation: Invocation): Plan {
     ...optional("discover", switched(invocation, "discover")),
     ...optional("ignore_models", ignored === undefined ? undefined : [...ignored]),
     ...optional("subscription", switched(invocation, "subscription")),
+    ...optional("shore_bash", switched(invocation, "shore-bash")),
   };
   const calls: Call[] = Object.keys(fields).length === 0 ? [] : [call("update_provider", { provider, ...fields })];
   for (const pair of list(invocation, "default")) {
@@ -687,6 +690,7 @@ export const PROVIDER: CommandSpec = {
         ...toggle("discover", "Enable automatic model discovery", "Disable automatic model discovery"),
         { long: "ignore-models", value: "PATTERNS", help: "Comma-separated glob patterns for models to hide, e.g. '*:free'" },
         ...toggle("subscription", "Mark provider as subscription-billed", "Mark provider as pay-per-use"),
+        ...toggle("shore-bash", "Run bash with Shore's own tool (claude_agent and agy)", "Run bash with the program's own tool"),
         ...toggle("enable", "Enable provider", "Disable provider without removing it", "disable"),
         { long: "default", value: "SETTING=VALUE", repeats: true, check: settingPair, completes: "provider-defaults", help: "Set default model parameter as SETTING=VALUE, e.g. max-output-tokens=8000 (repeatable)" },
         { long: "reset", value: "SETTING", repeats: true, completes: "provider-settings", help: "Reset setting to default, e.g. base-url or max-output-tokens (repeatable)" },

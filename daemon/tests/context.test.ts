@@ -38,7 +38,7 @@ interface World {
   request: (messages: Message[]) => Promise<SidecarRequest>;
 }
 
-async function world(prompt?: PromptPart[], tune: (app: AppConfig, model: Record<string, unknown>) => void = () => {}): Promise<World> {
+async function world(prompt?: PromptPart[], tune: (app: AppConfig, model: Record<string, unknown>) => void = () => {}, providers = ProviderRegistry.empty()): Promise<World> {
   const root = await mkdtemp(testTmp("shore-context-"));
   const app = promptedAppConfig();
   if (prompt !== undefined) app.prompt = prompt;
@@ -54,7 +54,7 @@ async function world(prompt?: PromptPart[], tune: (app: AppConfig, model: Record
   tune(app, model);
   models.chat.set("chat.fixture", model as unknown as ResolvedModel);
   const config: LoadedConfig = {
-    app, models, providers: ProviderRegistry.empty(), rawTable: undefined,
+    app, models, providers, rawTable: undefined,
     dirs: { config: join(root, "config"), data: join(root, "data"), cache: join(root, "cache"), runtime: join(root, "runtime") },
   };
   const resolved = findEffectiveModel(configView(config), config.dirs.cache, "fixture", true);
@@ -166,11 +166,11 @@ test("the times on the user's messages are given in the zone asked for", async (
 });
 
 for (const [sdk, providerKey] of [["claude_agent", "claude-code"], ["agy", "agy"]] as const) {
-  const harness = (tune: (app: AppConfig) => void) => world(undefined, (app, model) => {
+  const harness = (tune: (app: AppConfig, model: Record<string, unknown>) => void, providers?: ProviderRegistry) => world(undefined, (app, model) => {
     model["sdk"] = sdk;
     model["providerKey"] = providerKey;
-    tune(app);
-  });
+    tune(app, model);
+  }, providers);
 
   test(`under ${sdk}, a harness, the system prompt ends with what the shell offers when bash is on, and bash carries its limits for the harness's own tool`, async () => {
     const shell = required(new Texts().render("shell", { user: "eve", char: "ada" }));
@@ -198,6 +198,53 @@ for (const [sdk, providerKey] of [["claude_agent", "claude-code"], ["agy", "agy"
     expect(await limitOf(0)).toStrictEqual({ timeout_ms: 300_000 });
     expect(await limitOf(1)).toStrictEqual({ timeout_ms: 300_000, output_chars: 1 });
   });
+
+  test(`under ${sdk}, a provider set to use Shore's bash gets it as Shore describes it, with the shell explained there and not in the system prompt, and read stays the harness's; another provider's setting changes nothing`, async () => {
+    const shell = required(new Texts().render("shell", { user: "eve", char: "ada" }));
+    const asked = async (section: Record<string, unknown>) => {
+      const agent = await harness((app) => { app.tools.enabled = ["bash", "read"]; }, ProviderRegistry.fromSection(section));
+      const { system, tools } = await agent.request([said("hello")]);
+      return { labels: system?.map((block) => block.label), bash: tools?.find((tool) => tool.name === "bash"), read: tools?.find((tool) => tool.name === "read") };
+    };
+    const shores = await asked({ [providerKey]: { sdk, shore_bash: true } });
+    expect(shores.labels).not.toContain("shell");
+    expect([shores.bash?.shore_runs, shores.bash?.description.endsWith(shell)]).toEqual([true, true]);
+    expect(shores.bash).not.toHaveProperty("shell");
+    expect(shores.read).not.toHaveProperty("shore_runs");
+    for (const section of [{ [providerKey]: { sdk, shore_bash: false } }, { [providerKey]: { sdk }, other: { sdk, shore_bash: true } }]) {
+      const own = await asked(section);
+      expect(own.labels).toContain("shell");
+      expect(own.bash).not.toHaveProperty("shore_runs");
+      expect(own.bash?.shell).toEqual({ timeout_ms: 300_000, output_chars: 50_000 });
+    }
+  });
+
+  test(`under ${sdk}, a thread that keeps its prompt loses the shell's explanation when its provider turns to Shore's bash, and has it again, once, when it turns back`, async () => {
+    const providers = ProviderRegistry.fromSection({ [providerKey]: { sdk } });
+    const entry = required(providers.get(providerKey));
+    const agent = await harness((app, model) => {
+      app.tools.enabled = ["bash"];
+      model["modelId"] = "claude-opus-5-5";
+    }, providers);
+    const labels = async (shoreBash: boolean) => {
+      entry.shoreBash = shoreBash;
+      return (await agent.request([said("hello")])).system?.map((block) => block.label).slice(-2);
+    };
+    const before = await labels(false);
+    expect(before).toEqual(["shell", "text_before_tools"]);
+    expect(await labels(false)).toEqual(before);
+    expect(await labels(true)).not.toContain("shell");
+    expect(await labels(false)).toEqual(before);
+
+    entry.shoreBash = true;
+    const begun = await harness((app, model) => {
+      app.tools.enabled = ["bash"];
+      model["modelId"] = "claude-opus-5-5";
+    }, providers);
+    expect((await begun.request([said("hello")])).system?.map((block) => block.label)).not.toContain("shell");
+    entry.shoreBash = false;
+    expect((await begun.request([said("hello")])).system?.map((block) => block.label).slice(-2)).toEqual(before);
+  });
 }
 
 test("a provider that is no harness runs Shore's own bash, so its system prompt has no word of a harness's shell and its bash carries no limits for one", async () => {
@@ -205,6 +252,7 @@ test("a provider that is no harness runs Shore's own bash, so its system prompt 
   const sent = await elsewhere.request([said("hello")]);
   expect(sent.system?.map((block) => block.label)).not.toContain("shell");
   expect(sent.tools?.find((tool) => tool.name === "bash")).not.toHaveProperty("shell");
+  expect(sent.tools?.find((tool) => tool.name === "bash")).not.toHaveProperty("shore_runs");
 });
 
 test("a character with tools, on a model that only summarizes text written before a tool call, is told last of all to put what the user should read after its last one", async () => {

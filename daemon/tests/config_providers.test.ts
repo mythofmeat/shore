@@ -46,7 +46,7 @@ describe("the provider registry", () => {
 
   test("a setting it doesn't know is refused with every setting a provider and a key can have", () => {
     expect(refusalOf({ x: { bogus: 1 } })).toBe(
-      "ProviderRegistryError: providers.x: unknown field `bogus`, expected one of `enabled`, `subscription`, `no_auth`, `pin`, `sdk`, " +
+      "ProviderRegistryError: providers.x: unknown field `bogus`, expected one of `enabled`, `subscription`, `no_auth`, `shore_bash`, `pin`, `sdk`, " +
         "`base_url`, `api_key_env`, `keys`, `discover`, `ignore_models`, `max_context_tokens`, `max_output_tokens`, `temperature`, " +
         "`top_p`, `reasoning_effort`, `reasoning_budget_tokens`, `cache_ttl`, `reasoning_replay`, `max_tool_rounds`, `openrouter_routing`, " +
         "`gemini_thinking_mode`, `zai_clear_reasoning`, `supports_images`",

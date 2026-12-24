@@ -102,6 +102,11 @@ describe("the names shore's tools travel under", () => {
     expect(new ToolNames([def("look.up")]).bareOf("mcp__shore__look_up")).toBe("look.up");
   });
 
+  test("bash travels as Claude Code's own unless Shore is set to run it", () => {
+    expect(new ToolNames([def("bash")]).wireOf("bash")).toBe("Bash");
+    expect(new ToolNames([{ ...def("bash"), shore_runs: true }]).wireOf("bash")).toBe("mcp__shore__bash");
+  });
+
   test("a refused name says which tools clash or how long the name became, in an error named for the problem", () => {
     const long = "a".repeat(129 - "mcp__shore__".length);
     const refusal = (defs: ToolDefinition[]): unknown => {

@@ -883,6 +883,21 @@ describe("the providers page", () => {
     await view.unmount();
   });
 
+  test("the settings of a provider on Claude Code or agy choose whose bash it uses, each its own", async () => {
+    providers = [claude([login("work")], { shore_bash: false }), provider("agy", { sdk: "agy", no_auth: true, shore_bash: true })];
+    serve({ update_provider: (args) => changed(args, "saved") });
+    const view = await page();
+    const since = app.socket().sent.length;
+    for (const [name, on] of [["claude_agent", false], ["agy", true]] as const) {
+      await choose(card(view.host, name), name, "Settings…");
+      expect(form(view.host).at(-1)).toEqual(["Use Shore's bash", on]);
+      await click(button(dialog(view.host) ?? view.host, "Use Shore's bash"));
+      await submit(view.host);
+    }
+    expect(named(since, "update_provider")).toEqual([{ provider: "claude_agent", shore_bash: true }, { provider: "agy", shore_bash: false }]);
+    await view.unmount();
+  });
+
   test("signing in a login opens Claude's page in a new tab, takes the code back, can start over after a failure, and lets go of a sign-in that is cancelled", async () => {
     providers = [claude([login("work")])];
     const toasts = await toastSpy();

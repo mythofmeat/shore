@@ -27,6 +27,7 @@ describe("a provider's settings", () => {
       [{ enabled: "yes" }, 'providers.x.enabled: invalid type: string "yes", expected boolean'],
       [{ subscription: 1 }, "providers.x.subscription: invalid type: integer `1`, expected boolean"],
       [{ no_auth: "no" }, 'providers.x.no_auth: invalid type: string "no", expected boolean'],
+      [{ shore_bash: "yes" }, 'providers.x.shore_bash: invalid type: string "yes", expected boolean'],
       [{ pin: 5 }, "providers.x.pin: invalid type: integer `5`, expected string"],
       [{ sdk: 5 }, "providers.x.sdk: invalid type: integer `5`, expected string"],
       [{ sdk: "pigeon" }, "providers.x.sdk: unknown variant `pigeon`"],

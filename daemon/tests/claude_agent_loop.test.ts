@@ -225,6 +225,20 @@ describe("Claude Code's own Bash and Read", () => {
     expect(done(events)).toMatchObject({ content: "Done." });
   });
 
+  test("leave bash to Shore when Shore is set to run it, and keep read", async () => {
+    const tools = nativePhase();
+    const { agent } = await drive({ rounds: [
+      { blocks: [], toolCalls: [{ name: "bash", input: { command: "ls" } }] },
+      { blocks: [{ kind: "text", text: "Done." }] },
+    ] }, tools, request({ tools: [{ ...def("bash"), shore_runs: true }, def("read")] }));
+    const options = agent.calls[0]?.options;
+    expect(options?.tools).toEqual(["Read"]);
+    expect(options?.env).not.toHaveProperty("BASH_DEFAULT_TIMEOUT_MS");
+    expect(Object.keys(options?.mcpServers ?? {})).toEqual(["shore"]);
+    expect([tools.began, tools.dispatched]).toEqual([[], [{ id: "toolu_0_0", name: "bash", input: { command: "ls" } }]]);
+    expect(tools.recorded[1]).toEqual({ role: "user", blocks: [result("toolu_0_0", "ok")] });
+  });
+
   test("run the command Shore hands back in place of the one asked for, and a failing one is answered as an error", async () => {
     const tools = nativePhase((use) => use.name !== "bash" ? undefined : {
       command: "echo wrapped; exit 4",

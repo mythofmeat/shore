@@ -9,10 +9,14 @@ export function isHarness(sdk: Sdk): boolean {
   return HARNESS_TOOLS[sdk] !== undefined;
 }
 
+export function harnessToolFor(tools: ReadonlyMap<string, string>, def: ToolDefinition): string | undefined {
+  return def.shore_runs === true ? undefined : tools.get(def.name);
+}
+
 export function harnessToolsOf(tools: ReadonlyMap<string, string>, defs: readonly ToolDefinition[]): string[] {
-  return defs.flatMap((def) => tools.get(def.name) ?? []);
+  return defs.flatMap((def) => harnessToolFor(tools, def) ?? []);
 }
 
 export function servedByShore(tools: ReadonlyMap<string, string>, defs: readonly ToolDefinition[]): ToolDefinition[] {
-  return defs.filter((def) => !tools.has(def.name));
+  return defs.filter((def) => harnessToolFor(tools, def) === undefined);
 }

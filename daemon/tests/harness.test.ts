@@ -21,6 +21,9 @@ test("of the tools a character is offered, a harness runs the ones it has a tool
   expect(servedByShore(own, offered)).toEqual([tool("mcp__garden__water"), tool("mcp__garden__prune")]);
   expect(harnessToolsOf(own, [tool("read")])).toEqual(["read_file"]);
   expect(servedByShore(own, [tool("read")])).toEqual([]);
+  const shores: ToolDefinition = { ...tool("bash"), shore_runs: true };
+  expect(harnessToolsOf(own, [tool("read"), shores])).toEqual(["read_file"]);
+  expect(servedByShore(own, [tool("read"), shores])).toEqual([shores]);
   expect(harnessToolsOf(new Map(), offered)).toEqual([]);
   expect(servedByShore(new Map(), offered)).toEqual(offered);
 });
