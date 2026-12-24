@@ -1,7 +1,9 @@
+import { createHash, randomBytes } from "node:crypto";
 import type { Locator, Page, WebSocketRoute } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { createCharacter, createProject, createThread, send, signIn, watchPage } from "./helpers.ts";
+import { connected, createCharacter, createProject, createThread, send, signIn, threadIn, watchPage } from "./helpers.ts";
 import { INTERRUPTED_REPLY_NOTE } from "../../src/engine/interrupted_note.ts";
+import { transparentPng, withTextChunk } from "../support/test_images.ts";
 
 test("sending clears the message box at once and regenerating replaces the reply in place", async ({ page }) => {
   const check = await watchPage(page);
@@ -37,6 +39,39 @@ test("sending clears the message box at once and regenerating replaces the reply
   await check();
 });
 
+test("a streaming reply's header is as tall as a finished one's, with its label as plain text beside the name", async ({ page }) => {
+  const check = await watchPage(page);
+  await signIn(page);
+  await createCharacter(page, "lumen");
+  await send(page, "Answer once, then hold regenerations");
+  const settled = page.locator("article.message.assistant:not(.streaming)");
+  const streaming = page.locator("article.message.assistant.streaming");
+  const label = streaming.getByText("responding…", { exact: true });
+  const headerHeight = async (reply: Locator) => (await reply.locator(".message-meta").boundingBox())?.height;
+  for (const [layout, size] of [["desktop", { width: 1440, height: 1000 }], ["mobile", { width: 390, height: 844 }]] as const) {
+    await page.setViewportSize(size);
+    await expect(page.locator(".shell")).toHaveAttribute("data-layout", layout);
+    const finished = await headerHeight(settled);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await settled.hover();
+    await settled.getByRole("button", { name: "Regenerate", exact: true }).click();
+    await page.setViewportSize(size);
+    await expect(page.locator(".shell")).toHaveAttribute("data-layout", layout);
+    await expect(label).toBeVisible();
+    await expect(streaming, "the reply itself has taken the place of the one shown while waiting for it").toContainText("Considering the question");
+    expect(await headerHeight(streaming)).toBe(finished);
+    await expect(label).toHaveCSS("border-top-width", "0px");
+    await expect(label).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    const name = await streaming.locator(".message-name").boundingBox();
+    const beside = await label.boundingBox();
+    expect(beside?.x).toBeCloseTo((name?.x ?? 0) + (name?.width ?? 0) + 8, 0);
+    expect(beside?.width).toBeLessThan(100);
+    await page.getByRole("button", { name: "Stop", exact: true }).click();
+    await expect(streaming).toHaveCount(0);
+  }
+  await check();
+});
+
 test("a message whose reply was stopped can be edited and then answered from the browser", async ({ page }) => {
   const check = await watchPage(page);
   await signIn(page);
@@ -61,13 +96,12 @@ test("a message whose reply was stopped can be edited and then answered from the
   await mine.getByRole("button", { name: "Save", exact: true }).click();
   await expect(mine.getByLabel("Edit message")).toHaveCount(0);
   await expect(mine).toContainText("Edited after stopping");
-  await mine.hover();
-  await mine.getByRole("button", { name: "Generate reply", exact: true }).click();
+  const generate = page.getByRole("button", { name: "Generate reply", exact: true });
+  await generate.click();
   await expect(replies.last()).toContainText("Edited after stopping");
   await expect(replies).toHaveCount(2);
   await expect(page.locator("article.message.user")).toHaveCount(2);
-  await mine.hover();
-  await expect(mine.getByRole("button", { name: "Generate reply", exact: true })).toHaveCount(0);
+  await expect(generate).toHaveCount(0);
   await check();
 });
 
@@ -147,7 +181,7 @@ test("reloading between sending and the daemon saving the message never loses it
   await page.reload();
   await expect(box).toHaveValue("A message the daemon never received");
   await expect(page.getByRole("button", { name: "Remove pixel.png" })).toBeVisible();
-  await expect(page.getByText("Your earlier message to wren wasn’t saved, so it’s back in its message box.")).toBeVisible();
+  await expect(page.getByText("Your previous message to wren was not saved and has been restored to the draft.")).toBeVisible();
   await expect(page.locator("article.message.user")).toHaveCount(1);
   expect(await unconfirmedSends(page)).toBe(0);
 
@@ -155,6 +189,81 @@ test("reloading between sending and the daemon saving the message never loses it
   await expect(page.locator("article.message.user").last()).toContainText("A message the daemon never received");
   await expect(page.locator("article.message.user")).toHaveCount(2);
   await expect(page.locator(".attachment")).toHaveCount(0);
+  await check();
+});
+
+test("a picture of 15 MiB is sent, and the model and the page are both given a smaller copy, after a reload too", async ({ page }) => {
+  const check = await watchPage(page);
+  let largestFrame = 0;
+  page.on("websocket", (socket) => { socket.on("framereceived", ({ payload }) => { largestFrame = Math.max(largestFrame, payload.length); }); });
+  await signIn(page);
+  await createCharacter(page, "wren");
+  await page.locator('input[type="file"]').setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: withTextChunk(transparentPng(60, 40), 15 * 1024 * 1024) });
+  await expect(page.getByRole("button", { name: "Remove photo.png" })).toBeVisible();
+  const box = page.getByLabel("Message", { exact: true });
+  await box.fill("Please name the pictures sent");
+  await box.press("Enter");
+  const shown = page.locator("article.message.user img");
+  await expect(page.locator("article.message.assistant").last()).toContainText("Asked to name the pictures sent: image/png under 1 KiB");
+  await expect(shown).toHaveJSProperty("naturalWidth", 60);
+  await connected(page);
+  await page.reload();
+  await expect(shown).toHaveJSProperty("naturalWidth", 60);
+  expect(largestFrame).toBeLessThan(1024 * 1024);
+  await check();
+});
+
+test("a file of 48 MiB uploads apart from its message, which shows how far it has got, gives everything back when stopped or reloaded, and arrives whole", async ({ page }) => {
+  const check = await watchPage(page);
+  let largestFrame = 0;
+  page.on("websocket", (socket) => { socket.on("framesent", ({ payload }) => { largestFrame = Math.max(largestFrame, payload.length); }); });
+  await signIn(page);
+  await createCharacter(page, "wren");
+  await createThread(page, "wren", "side");
+  const network = await page.context().newCDPSession(page);
+  await network.send("Network.enable");
+  const uploadAt = async (bytesPerSecond: number) => { await network.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: bytesPerSecond }); };
+  const film = randomBytes(48 * 1024 * 1024);
+  const box = page.getByLabel("Message", { exact: true });
+  const attached = page.locator(".composer .attachment");
+  const uploading = page.locator("article.message.user", { hasText: "uploading…" });
+  const threads = page.getByRole("navigation", { name: "wren threads" });
+
+  await uploadAt(2 * 1024 * 1024);
+  await page.locator('input[type="file"]').setInputFiles([{ name: "film.mkv", mimeType: "video/x-matroska", buffer: film }, { name: "pixel.png", mimeType: "image/png", buffer: PIXEL }]);
+  await box.fill("Here is the film");
+  await box.press("Enter");
+  await expect(uploading).toContainText(/uploading… [1-9]\d?%/);
+  await expect(uploading).toContainText("Here is the film");
+  await expect(uploading.getByText("film.mkv")).toBeVisible();
+  await expect(uploading.getByRole("img", { name: "pixel.png" })).toHaveJSProperty("naturalWidth", 1);
+  await expect(uploading).toBeInViewport({ ratio: 1 });
+  await expect(attached).toHaveCount(0);
+  await threadIn(threads, "main").click();
+  await expect(page.locator(".topbar-thread")).toHaveText("main");
+  await expect(uploading).toHaveCount(0);
+  await threadIn(threads, "side").click();
+  await expect(uploading).toContainText("Here is the film");
+
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(uploading).toHaveCount(0);
+  await expect(box).toHaveValue("Here is the film");
+  await expect(attached).toHaveCount(2);
+
+  await box.press("Enter");
+  await expect(uploading, "it has been put aside to send, not only shown").toContainText(/uploading… [1-9]\d?%/);
+  await page.reload();
+  await expect(page.getByText("Your previous message to wren was not saved and has been restored to the draft.")).toBeVisible();
+  await expect(box).toHaveValue("Here is the film");
+  await expect(attached).toHaveCount(2);
+
+  await uploadAt(-1);
+  await box.press("Enter");
+  await expect(page.locator("article.message.assistant").last()).toContainText(`${createHash("sha256").update(film).digest("hex")}.mkv`);
+  await expect(page.locator("article.message.user")).toHaveCount(2);
+  await expect(page.locator("article.message.user").last().locator(".attached-file")).toHaveText("film.mkv");
+  await expect(attached).toHaveCount(0);
+  expect(largestFrame, "nothing big goes over the socket").toBeLessThan(64 * 1024);
   await check();
 });
 
@@ -190,25 +299,25 @@ test("a message the daemon saved is never brought back when the thread switches 
   await expect.poll(() => held.length).toBe(1);
   holding = false;
   const threads = page.getByRole("navigation", { name: "tern threads" });
-  await threads.getByRole("button", { name: "main", exact: true }).click();
+  await threadIn(threads, "main").click();
   await expect(page.locator(".topbar-thread")).toHaveText("main");
   await expect(page.getByRole("alert").filter({ hasText: "Fixture reply failure" })).toBeVisible();
   await expect.poll(() => unconfirmedSends(page)).toBe(0);
 
-  await threads.getByRole("button", { name: "side", exact: true }).click();
+  await threadIn(threads, "side").click();
   await expect(page.locator(".topbar-thread")).toHaveText("side");
   await expect(page.locator("article.message.user")).toHaveCount(2);
   await expect(page.locator("article.message.user").last()).toContainText("Please fail this reply once it is saved");
   await expect(box).toHaveValue("");
-  await expect(page.getByText(/Your draft was restored|back in its message box/)).toHaveCount(0);
+  await expect(page.getByText(/Draft restored|restored to the draft/)).toHaveCount(0);
   await check();
 });
 
-test("archiving the open thread takes every tab on it home, closes what was open there and shows the next message", async ({ page, context }) => {
+test("archiving the open thread takes every tab on it to the latest of the others, closes what was open there and shows the next message", async ({ page, context }) => {
   const check = await watchPage(page);
   await signIn(page);
   await createCharacter(page, "wren");
-  await send(page, "A message for home");
+  await send(page, "A message for main");
   await createThread(page, "wren", "side");
   await send(page, "A message for the side thread");
 
@@ -216,8 +325,8 @@ test("archiving the open thread takes every tab on it home, closes what was open
   await otherTab.goto("/workspace/wren/side");
   await expect(otherTab.locator("article.message.user").last()).toContainText("A message for the side thread");
   await otherTab.getByRole("button", { name: "Thread options" }).click();
-  await otherTab.getByRole("menuitem", { name: "Compact context…" }).click();
-  await expect(otherTab.getByRole("dialog", { name: "Compact context" })).toBeVisible();
+  await otherTab.getByRole("menuitem", { name: "Compact…" }).click();
+  await expect(otherTab.getByRole("dialog", { name: "Compact thread" })).toBeVisible();
 
   await page.bringToFront();
   await page.getByRole("button", { name: "Thread options" }).click();
@@ -231,9 +340,9 @@ test("archiving the open thread takes every tab on it home, closes what was open
   for (const tab of [page, otherTab]) {
     await expect(tab.locator(".topbar-thread")).toHaveText("main");
     await expect(tab).toHaveURL(/\/workspace\/wren\/main$/);
-    await expect(tab.getByRole("navigation", { name: "wren threads" }).getByRole("button", { name: "side", exact: true })).toHaveCount(0);
+    await expect(threadIn(tab.getByRole("navigation", { name: "wren threads" }), "side")).toHaveCount(0);
     await expect(tab.locator("dialog[open]")).toHaveCount(0);
-    await expect(tab.locator("article.message.user")).toContainText("A message for home");
+    await expect(tab.locator("article.message.user")).toContainText("A message for main");
   }
 
   await otherTab.bringToFront();
@@ -250,7 +359,7 @@ test("vim mode edits with vim keys, keeps the draft over a reload, attaches past
   await createCharacter(page, "vesper");
   await page.evaluate("location.hash = '#settings/keyboard'");
   await page.getByRole("switch", { name: "Vim mode", exact: true }).click();
-  await expect(page.getByText("Stop a response, or move focus to the thread, in insert mode (Esc itself switches to normal mode)", { exact: true })).toBeVisible();
+  await expect(page.getByText("Stop response, or select a message (Esc does so from normal mode)", { exact: true })).toBeVisible();
   await page.evaluate("location.hash = ''");
   const box = page.getByRole("textbox", { name: "Message", exact: true }).and(page.locator("[contenteditable]"));
   await expect(box).toBeFocused();
@@ -305,7 +414,41 @@ test("vim mode edits with vim keys, keeps the draft over a reload, attaches past
   await check();
 });
 
-test("compacting from the palette starts on Enter and compacts all but the turns asked to be kept", async ({ page }) => {
+test("a full thread says so, doesn't send the next message and leaves it in the box, and takes it once compacted", async ({ page }) => {
+  const check = await watchPage(page);
+  await signIn(page);
+  await createCharacter(page, "wren");
+  await page.getByRole("button", { name: "New thread", exact: true }).click();
+  await page.locator(".model-chip").click();
+  await page.getByRole("dialog", { name: "Model for new thread" }).getByRole("option", { name: /^anthropic:fast-fixture/ }).click();
+  await page.getByRole("button", { name: "Choose", exact: true }).click();
+  const box = page.getByLabel("Message", { exact: true });
+  await box.fill(`Fill it up\n${"the lamp ".repeat(4500)}`);
+  await box.press("Enter");
+  await expect(page.locator("article.message.assistant")).toHaveCount(1);
+  const notice = page.locator(".banner", { hasText: "Context is full." });
+  await expect(notice).toContainText("Compact this thread before sending another message.");
+  await expect(page.getByRole("button", { name: "Context 100%", exact: true })).toBeVisible();
+
+  await box.fill("Is there room?");
+  await box.press("Enter");
+  await expect(page.getByText("This thread is full; message not sent.").first()).toBeVisible();
+  await expect(box).toHaveValue("Is there room?");
+  await expect(page.locator("article.message.user")).toHaveCount(1);
+
+  await notice.getByRole("button", { name: "Compact…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Compact thread" });
+  await dialog.getByLabel("Turns to keep").fill("0");
+  await dialog.getByRole("button", { name: "Compact", exact: true }).click();
+  await expect(page.locator(".handover-card-body")).toHaveText("They lit the lamp.");
+  await expect(notice).toBeHidden();
+  await box.press("Enter");
+  await expect(page.locator("article.message.assistant").last()).toContainText("Is there room?");
+  await expect(box).toHaveValue("");
+  await check();
+});
+
+test("compacting from the palette starts on Enter, archives all but the turns asked to be kept, and leaves a handover that can be edited and is what the character goes on from", async ({ page }) => {
   const check = await watchPage(page);
   await signIn(page);
   await createCharacter(page, "wren");
@@ -313,19 +456,50 @@ test("compacting from the palette starts on Enter and compacts all but the turns
   await send(page, "Keep the recent turn");
 
   await page.keyboard.press("ControlOrMeta+k");
-  await page.getByLabel("Search commands").fill("Compact context");
+  await page.getByLabel("Search commands").fill("Compact thread");
   await page.keyboard.press("Enter");
-  const dialog = page.getByRole("dialog", { name: "Compact context" });
+  const dialog = page.getByRole("dialog", { name: "Compact thread" });
   await expect(dialog.getByRole("button", { name: "Compact", exact: true })).toBeFocused();
+  await dialog.getByLabel("Focus").fill("the oil");
   await dialog.getByLabel("Turns to keep").fill("1");
   await dialog.getByLabel("Turns to keep").press("Enter");
   await expect(dialog).toBeHidden();
   await expect(page.locator("article.message.user")).toHaveCount(1);
   await expect(page.locator("article.message.user")).toContainText("Keep the recent turn");
+
+  const card = page.locator(".handover-card");
+  await expect(card.locator(".handover-card-body")).toHaveText("They lit the lamp. Above all: the oil");
+  await expect(card.locator(".handover-card-body"), "the card starts folded").toBeHidden();
+  await card.locator("summary").click();
+  await expect(card.locator(".handover-card-body")).toBeVisible();
+  await card.getByRole("button", { name: "Edit", exact: true }).click();
+  const editing = page.getByRole("dialog", { name: "Edit handover" });
+  await expect(editing.getByLabel("Handover")).toBeFocused();
+  await editing.getByLabel("Handover").fill("They put the lamp out.");
+  await editing.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(editing).toBeHidden();
+  await expect(card.locator(".handover-card-body"), "pressing Edit doesn't fold the card").toBeVisible();
+  await expect(card.locator(".handover-card-body")).toHaveText("They put the lamp out.");
+  await page.reload();
+  await expect(card.locator(".handover-card-body")).toHaveText("They put the lamp out.");
+
+  await page.getByRole("button", { name: "Thread options" }).click();
+  await page.getByRole("menuitem", { name: "Compact…" }).click();
+  await dialog.getByLabel("Turns to keep").fill("0");
+  await dialog.getByRole("button", { name: "Compact", exact: true }).click();
+  await expect(page.locator("article.message.user")).toHaveCount(0);
+  await expect(card.locator(".handover-card-body")).toHaveText("They lit the lamp.");
+  await page.getByLabel("Message", { exact: true }).fill("What now?");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("article.message.assistant").last(), "the next reply is asked for with the handover first").toContainText(/Handover summary:\]\s*They lit the lamp\.\s*\[End of handover\./);
+  await page.getByRole("button", { name: "View", exact: true }).click();
+  await expect(card).toHaveCount(2);
+  await expect(card.first()).toContainText("Handover at the start of this segment");
+  await expect(card.last()).toContainText("Handover generated when this segment was compacted");
   await check();
 });
 
-test("a thread's menu in the sidebar renames, pins and archives it without opening it, home can't be archived, and archiving the open thread lands on home", async ({ page }) => {
+test("a thread's menu in the sidebar edits, pins and archives it without opening it, archiving the open thread lands on the latest of the others, and a thread's archive warning says so only when it is the open one", async ({ page }) => {
   const finish = await watchPage(page);
   await signIn(page);
   await createCharacter(page, "plover");
@@ -333,121 +507,191 @@ test("a thread's menu in the sidebar renames, pins and archives it without openi
   await send(page, "written in side");
   const threads = page.getByRole("navigation", { name: "plover threads" });
 
-  await threads.getByRole("button", { name: "main", exact: true }).click({ button: "right" });
+  await threadIn(threads, "main").click({ button: "right" });
   const menu = page.getByRole("menu", { name: "Options for main" });
-  await expect(menu.getByRole("menuitem")).toHaveText(["Pin", "Rename", "Move to project…", "Archive"]);
-  await expect(menu.getByRole("menuitem", { name: "Archive" })).toBeDisabled();
+  await expect(menu.getByRole("menuitem")).toHaveText(["Edit thread…", "Fork…", "Pin", "Move to project…", "Hide from sidebar", "Archive…"]);
+  await expect(menu.getByRole("menuitem", { name: "Archive…" })).toBeEnabled();
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
 
-  await threads.getByRole("button", { name: "main", exact: true }).hover();
+  await threadIn(threads, "main").hover();
   await threads.getByRole("button", { name: "Options for main" }).click();
-  await page.getByRole("menuitem", { name: "Rename" }).click();
-  const rename = page.getByRole("dialog", { name: "Rename thread" });
-  await rename.getByLabel("Name", { exact: true }).fill("Everyday");
-  await rename.getByRole("button", { name: "Rename", exact: true }).click();
-  await expect(rename).toBeHidden();
-  await expect(threads.getByRole("button", { name: "Everyday", exact: true })).toBeVisible();
+  await page.getByRole("menuitem", { name: "Edit thread…" }).click();
+  const edit = page.getByRole("dialog", { name: "Edit thread" });
+  const byModel = edit.getByRole("button", { name: "Auto-generate title" });
+  await expect(edit.getByLabel("Name", { exact: true })).toBeFocused();
+  await byModel.click();
+  await expect(edit.getByRole("alert")).toHaveText("Thread has no messages to generate a title from.");
+  await edit.getByLabel("Name", { exact: true }).fill("Everyday");
+  await edit.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(edit).toBeHidden();
+  await expect(threadIn(threads, "Everyday")).toBeVisible();
   await expect(page.locator(".topbar-thread")).toHaveText("side");
 
-  await threads.getByRole("button", { name: "Everyday", exact: true }).click({ button: "right" });
+  await threadIn(threads, "Everyday").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Pin" }).click();
-  await expect(threads.locator(".thread-group-name").first()).toHaveText("Pinned");
+  await expect(threads.locator(".thread-group-name")).toHaveText(["Pinned", "Recent"]);
   await expect(threads.locator(".thread-row .sidebar-name")).toHaveText(["Everyday", "side"]);
   await expect(page.locator(".topbar-thread")).toHaveText("side");
 
-  await threads.getByRole("button", { name: "side", exact: true }).click({ button: "right" });
+  await threadIn(threads, "side").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Archive" }).click();
   const archive = page.getByRole("dialog", { name: "Archive “side”?" });
   await archive.getByRole("button", { name: "Archive", exact: true }).click();
   await expect(archive).toBeHidden();
   await expect(page.locator(".topbar-thread")).toHaveText("Everyday");
   await expect(page).toHaveURL(/\/workspace\/plover\/main$/);
-  await expect(threads.getByRole("button", { name: "side", exact: true })).toHaveCount(0);
+  await expect(threadIn(threads, "side")).toHaveCount(0);
   await send(page, "after the archive");
   await expect(page.locator("article.message.user").last()).toContainText("after the archive");
+
+  await createThread(page, "plover", "later");
+  await threadIn(threads, "Everyday").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Archive" }).click();
+  const everyday = page.getByRole("dialog", { name: "Archive “Everyday”?" });
+  await expect(everyday).toContainText("This thread will move to Archived. plover will no longer see it");
+  await everyday.getByRole("button", { name: "Archive", exact: true }).click();
+  await expect(everyday).toBeHidden();
+  await expect(threads.locator(".thread-row .sidebar-name")).toHaveText(["later"]);
+  await expect(page.locator(".topbar-thread")).toHaveText("later");
+
+  await threadIn(threads, "later").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Edit thread…" }).click();
+  await expect(edit.getByLabel("Name", { exact: true })).toHaveValue("later");
+  await expect(edit.getByLabel("Name", { exact: true })).toBeFocused();
+  await byModel.click();
+  await expect(edit).toBeHidden();
+  await expect(page.locator(".topbar-thread")).toHaveText(/^Now Answer \d+: later$/);
   await finish();
 });
 
-test("pinned threads lead, a project's threads stay off the list, Alt and the arrows follow the list as shown, and a new message in a project's thread lights its project's row", async ({ page }) => {
+test("Alt and the arrows follow the sidebar as it is shown, pinned threads first and then the latest, or by project, where a new message in a project's thread lights its row, or its project's row when that is folded", async ({ page }) => {
   const finish = await watchPage(page);
   await signIn(page);
   await createCharacter(page, "marten");
   for (const name of ["first", "second", "third"]) await createThread(page, "marten", name);
   const threads = page.getByRole("navigation", { name: "marten threads" });
+  const headings = threads.locator(".thread-group-name");
   const rows = () => threads.locator(".thread-row .sidebar-name");
   await expect(rows()).toHaveText(["third", "second", "first", "main"]);
-  await expect(threads.locator(".thread-group-name")).toHaveText(["Projects", "Today"]);
+  await expect(headings).toHaveText(["Recent"]);
 
-  await threads.getByRole("button", { name: "first", exact: true }).click({ button: "right" });
+  await threadIn(threads, "first").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Pin" }).click();
   await expect(rows()).toHaveText(["first", "third", "second", "main"]);
+  await expect(headings).toHaveText(["Pinned", "Recent"]);
 
   await createProject(page, "Stories");
-  await threads.getByRole("button", { name: "second", exact: true }).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Move to project…" }).click();
-  const move = page.getByRole("dialog", { name: "Move “second”" });
-  await move.getByLabel("Project").selectOption({ label: "Stories" });
-  await move.getByRole("button", { name: "Move", exact: true }).click();
-  await expect(move).toBeHidden();
-  await expect(rows()).toHaveText(["first", "third", "main"]);
-  const stories = threads.locator(".project-item", { hasText: "Stories" });
-  await expect(stories).toBeVisible();
+  for (const name of ["first", "second"]) {
+    await threadIn(threads, name).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Move to project…" }).click();
+    const move = page.getByRole("dialog", { name: `Move “${name}”` });
+    await move.getByLabel("Project").selectOption({ label: "Stories" });
+    await move.getByRole("button", { name: "Move", exact: true }).click();
+    await expect(move).toBeHidden();
+  }
+  await expect(rows(), "moving them leaves them where they were").toHaveText(["first", "third", "second", "main"]);
 
-  await threads.getByRole("button", { name: "main", exact: true }).click();
-  await expect(page.locator(".topbar-thread")).toHaveText("main");
-  await expect(page.locator(".topbar-thread")).toBeEnabled();
+  const open = page.locator(".topbar-thread");
+  await threadIn(threads, "main").click();
+  await expect(open).toHaveText("main");
+  await expect(open).toBeEnabled();
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect(open, "down from the bottom is the top").toHaveText("first");
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect(open).toHaveText("third");
+
+  await page.getByRole("button", { name: "Sidebar view", exact: true }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Group by project", exact: true }).click();
+  await expect(headings).toHaveText(["Projects"]);
+  await expect(rows()).toHaveText(["third", "main", "second", "first"]);
   await page.reload();
-  await expect(page.getByText("Connected", { exact: true })).toBeVisible();
-  await expect(rows()).toHaveText(["first", "third", "main"]);
-
+  await connected(page);
+  await expect(rows()).toHaveText(["third", "main", "second", "first"]);
+  await expect(open).toHaveText("third");
+  await expect(open).toBeEnabled();
   await page.keyboard.press("Alt+ArrowDown");
-  await expect(page.locator(".topbar-thread"), "down from the bottom is the top").toHaveText("first");
+  await expect(open).toHaveText("main");
   await page.keyboard.press("Alt+ArrowDown");
-  await expect(page.locator(".topbar-thread"), "second is in a project, so it is passed over").toHaveText("third");
+  await expect(open, "on into the next project").toHaveText("second");
+  await threadIn(threads, "main").click();
+  await expect(open).toHaveText("main");
 
-  await expect(stories.locator(".unread-dot")).toHaveCount(0);
+  const stories = threads.locator(".project-item", { hasText: "Stories" });
+  const second = threads.getByRole("group", { name: "Stories threads" }).locator(".thread-row", { hasText: "second" });
+  await expect(second.locator(".unread-dot")).toHaveCount(0);
   const other = await page.context().newPage();
   await other.addInitScript("document.hasFocus = () => false");
   await other.goto("/workspace/marten/second");
   await send(other, "written from another tab");
   await other.close();
-  await expect(stories.locator(".unread-dot"), "the project's row says one of its threads has a new message").toBeVisible();
-  await expect(stories).toContainText("(unread messages)");
+  await expect(second.locator(".unread-dot"), "the thread's own row says it has a new message").toBeVisible();
+  await expect(stories.locator(".unread-dot")).toHaveCount(0);
+  await expect(rows(), "and its project comes first").toHaveText(["second", "first", "third", "main"]);
+  await threads.getByRole("button", { name: "Collapse Stories threads" }).click();
+  await expect(rows()).toHaveText(["third", "main"]);
+  await expect(stories.locator(".unread-dot"), "the folded project's row says one of its threads has a new message").toBeVisible();
+  await expect(stories).toContainText("(1 unread message)");
   await stories.click();
   await expect(page.getByRole("heading", { name: "Stories", level: 1 })).toBeVisible();
-  await expect(page.getByRole("list", { name: "Threads" }).getByRole("button", { name: /second/ })).toContainText("(unread)");
+  await expect(page.getByRole("list", { name: "Threads" }).getByRole("button", { name: /^second/ })).toContainText("(1 unread message)");
   await finish();
 });
 
-test("effort and model sit together in the message box, a change shows at once and holds, and settings reopens on the last page", async ({ page }) => {
+test("choosing a model that can't read the thread's earlier thinking says so before it is saved, on a desktop and on a phone", async ({ page }) => {
+  const finish = await watchPage(page);
+  await signIn(page);
+  await createCharacter(page, "heron");
+  await send(page, "signed thinking fixture");
+
+  const picker = page.getByRole("dialog", { name: "Choose a model" });
+  const warning = picker.getByText("This model can’t read earlier thinking in this thread.");
+  for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await page.getByRole("button", { name: /^Chat model:/ }).click();
+    await expect(picker.getByRole("option", { name: "anthropic:fast-fixture" })).toBeVisible();
+    await expect(warning).toBeHidden();
+    await picker.getByRole("option", { name: "anthropic:fast-fixture" }).click();
+    await expect(warning).toBeInViewport();
+    await expect(picker.getByRole("button", { name: "Save", exact: true })).toBeInViewport();
+    await picker.getByRole("button", { name: "Cancel", exact: true }).click();
+  }
+  await finish();
+});
+
+test("a model and its effort are chosen together, for the thread or as the default, and hold, and settings reopens on the last page", async ({ page }) => {
   const finish = await watchPage(page);
   await signIn(page);
   await createCharacter(page, "ibis");
 
-  const effort = page.getByRole("button", { name: /^Reasoning effort:/ });
-  await effort.click();
-  const level = page.getByRole("menu", { name: "Reasoning effort" }).getByRole("menuitem").first();
-  const chosen = (await level.locator(".menu-label").textContent()) ?? "";
-  await level.click();
-  await expect(effort).toContainText(chosen);
-
-  await page.getByRole("button", { name: /^Chat model:/ }).click();
-  const picker = page.getByRole("dialog", { name: "Choose a model" });
-  await picker.getByRole("option", { name: "anthropic:fast-fixture" }).click();
-  await expect(picker).toBeHidden();
   const model = page.getByRole("button", { name: /^Chat model:/ });
+  const picker = page.getByRole("dialog", { name: "Choose a model" });
+  await model.click();
+  await picker.getByRole("radio", { name: "ibis’s default" }).click();
+  await picker.getByRole("radio", { name: "max", exact: true }).click();
+  await picker.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(picker).toBeHidden();
+  await expect(model).toHaveText("claude-opus-4-8max");
+  await expect(page.getByText("ibis’s default now uses claude-opus-4-8 · max")).toBeVisible();
+  await page.getByRole("button", { name: "New thread", exact: true }).click();
+  await expect(model, "a new thread starts with both").toHaveText("claude-opus-4-8max");
+  await page.goBack();
+
+  await model.click();
+  await picker.getByRole("option", { name: "anthropic:fast-fixture" }).click();
+  await picker.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(picker).toBeHidden();
   await expect(model).toContainText("fast-fixture");
-  await expect(page.getByText("ibis’s default now uses fast-fixture")).toBeVisible();
+  await expect(page.getByText("This thread now uses fast-fixture")).toBeVisible();
 
   await page.reload();
-  await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+  await connected(page);
   await expect(page.getByRole("button", { name: /^Chat model:/ })).toContainText("fast-fixture");
 
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page).toHaveURL(/#settings\/models$/);
-  await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "Usage & budgets" }).click();
-  await page.getByRole("button", { name: "Back to chat" }).click();
+  await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "Usage & limits" }).click();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page).toHaveURL(/#settings\/usage$/);
   await finish();
@@ -483,7 +727,7 @@ test("the usage display refreshes after a reply and otherwise leaves the daemon 
       seen = usageRequests;
       return unchanged;
     }, { intervals: [1000], message: "usage requests should stop on their own" }).toBe(true);
-    await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+    await connected(page);
     return usageRequests;
   };
   await page.addInitScript("localStorage.setItem('shore.view.v1.usage', 'always')");
@@ -554,36 +798,20 @@ test("a sent video plays in the browser's own player at a size its controls fit 
 
 interface Sized { scrollWidth: number; clientWidth: number }
 
-async function expectFooterInsideSidebar(page: Page, connection: string, place?: "beside Settings" | "below Settings"): Promise<void> {
+async function expectFooterInsideSidebar(page: Page): Promise<void> {
   const sidebar = page.getByRole("complementary", { name: "Characters and threads" });
   await sidebar.evaluate(async (side: { getAnimations: () => { finished: Promise<unknown> }[] }) => { await Promise.all(side.getAnimations().map((animation) => animation.finished)); });
-  const edges = async (part: Locator) => {
-    const box = await part.boundingBox();
-    if (box === null) throw new Error("a part of the sidebar's footer is not on the page");
-    return { left: box.x, right: box.x + box.width, top: box.y, bottom: box.y + box.height, middle: box.y + box.height / 2 };
-  };
-  const settingsButton = page.getByRole("button", { name: "Settings", exact: true });
-  const around = await edges(sidebar);
-  const footer = await edges(sidebar.locator(".sidebar-footer"));
-  const settings = await edges(settingsButton);
-  const link = await edges(page.getByText(connection, { exact: true }));
+  const settings = page.getByRole("button", { name: "Settings", exact: true });
+  const [around, button] = [await sidebar.boundingBox(), await settings.boundingBox()];
+  if (around === null || button === null) throw new Error("the sidebar or its Settings button is not on the page");
   expect(await sidebar.evaluate((side: Sized) => side.scrollWidth - side.clientWidth)).toBe(0);
-  for (const part of [settings, link]) {
-    expect(part.left).toBeGreaterThanOrEqual(around.left);
-    expect(part.right).toBeLessThanOrEqual(around.right);
-    expect(part.bottom).toBeLessThanOrEqual(around.bottom);
-  }
-  expect(await settingsButton.locator(".sidebar-name").evaluate((name: Sized) => name.scrollWidth - name.clientWidth), `"Settings" is cut short with "${connection}"`).toBe(0);
-  expect(Math.abs(link.right - footer.right), `"${connection}" keeps to the right edge`).toBeLessThanOrEqual(12);
-  const below = link.top >= settings.bottom;
-  if (place !== undefined) expect(below ? "below Settings" : "beside Settings", `where "${connection}" is`).toBe(place);
-  if (!below) {
-    expect(settings.right).toBeLessThanOrEqual(link.left);
-    expect(Math.abs(settings.middle - link.middle)).toBeLessThanOrEqual(1);
-  }
+  expect(button.x).toBeGreaterThanOrEqual(around.x);
+  expect(button.x + button.width).toBeLessThanOrEqual(around.x + around.width);
+  expect(button.y + button.height).toBeLessThanOrEqual(around.y + around.height);
+  expect(await settings.locator(".sidebar-name").evaluate((name: Sized) => name.scrollWidth - name.clientWidth), "Settings is cut short").toBe(0);
 }
 
-test("the sidebar's footer keeps Settings and the connection whole and inside the sidebar, with the largest text, while reconnecting and on the narrowest phone", async ({ page }) => {
+test("the sidebar's footer keeps Settings whole and inside the sidebar, with the largest text and on the narrowest phone, and only a banner says the connection is lost, on every page", async ({ page }) => {
   const finish = await watchPage(page);
   let cut = false;
   let live: WebSocketRoute | undefined;
@@ -594,25 +822,28 @@ test("the sidebar's footer keeps Settings and the connection whole and inside th
   });
   await signIn(page);
   await createCharacter(page, "plover");
-  await expectFooterInsideSidebar(page, "Connected", "beside Settings");
+  await expectFooterInsideSidebar(page);
 
   await page.evaluate("localStorage.setItem('shore.font-size', 'larger')");
   await page.reload();
-  await expect(page.getByText("Connected", { exact: true })).toBeVisible();
-  await expectFooterInsideSidebar(page, "Connected");
+  await connected(page);
+  await expectFooterInsideSidebar(page);
 
   await page.setViewportSize({ width: 280, height: 653 });
   await page.getByRole("button", { name: "Open sidebar", exact: true }).click();
-  await expectFooterInsideSidebar(page, "Connected");
+  await expectFooterInsideSidebar(page);
 
   cut = true;
   await live?.close();
-  await expect(page.getByText("Reconnecting…", { exact: true })).toBeVisible();
-  await expectFooterInsideSidebar(page, "Reconnecting…");
+  await expect(page.locator(".banner")).toContainText("Reconnecting…");
+  await expectFooterInsideSidebar(page);
 
   await page.setViewportSize({ width: 1440, height: 1000 });
   await expect(page.locator(".shell")).toHaveAttribute("data-layout", "desktop");
-  await expectFooterInsideSidebar(page, "Reconnecting…");
+  for (const place of ["settings/usage", "activity", "projects", ""]) {
+    await page.evaluate(`location.hash = "${place}"`);
+    await expect(page.locator(".banner").filter({ hasText: /Reconnecting…|Can’t reach Shore/ }), `on #${place}`).toBeVisible();
+  }
   await finish();
 });
 
@@ -622,7 +853,7 @@ async function expectOfferInsideNote(note: Locator): Promise<void> {
     if (box === null) throw new Error("a part of the note is not on the page");
     return { left: box.x, right: box.x + box.width, top: box.y, bottom: box.y + box.height };
   };
-  const [around, words, offer] = await Promise.all([edges(note), edges(note.locator(".prose")), edges(note.getByRole("button", { name: "Continue the reply" }))]);
+  const [around, words, offer] = await Promise.all([edges(note), edges(note.locator(".prose")), edges(note.getByRole("button", { name: "Continue response" }))]);
   expect(await note.evaluate((part: Sized) => part.scrollWidth - part.clientWidth)).toBe(0);
   expect(offer.left).toBeGreaterThanOrEqual(around.left);
   expect(offer.right).toBeLessThanOrEqual(around.right);
@@ -635,7 +866,7 @@ test("a reply cut short by a restart says so in its thread and carries on at a c
   await signIn(page);
   await createCharacter(page, "stray");
   const note = page.locator("div.system-note").filter({ hasText: INTERRUPTED_REPLY_NOTE });
-  const offer = note.getByRole("button", { name: "Continue the reply" });
+  const offer = note.getByRole("button", { name: "Continue response" });
   await expect(offer).toBeEnabled();
   await expectOfferInsideNote(note);
 
@@ -694,9 +925,99 @@ test("a reply stays one row from its first frame to its saved message when the e
     await expect(page.getByText(text, { exact: true })).toHaveCount(1);
   };
 
-  await answer(() => page.getByRole("button", { name: "Continue the reply" }).click(), "Answer 1: ", 1);
+  await answer(() => page.getByRole("button", { name: "Continue response" }).click(), "Answer 1: ", 1);
   const box = page.getByLabel("Message", { exact: true });
   await answer(async () => { await box.fill("A plain question"); await box.press("Enter"); }, "Answer 2: A plain question", 2);
   await answer(async () => { await box.fill("Run the tool loop fixture"); await box.press("Enter"); }, "Found both notes.", 3);
   await finish();
+});
+
+test("a long line in a code block wraps beside its number, and selecting the code leaves the numbers out", async ({ page }) => {
+  const check = await watchPage(page);
+  await signIn(page);
+  await createCharacter(page, "lumen");
+  const code = `first\n\n  ${"word ".repeat(80)}end\n${"x".repeat(400)}\nlast`;
+  await send(page, `Some code:\n\n\`\`\`js\n${code}\n\`\`\``);
+  const block = page.locator("article.message.assistant:not(.streaming) .code-block pre");
+  const lines = block.locator(".code-line");
+  await expect(lines).toHaveCount(5);
+  for (const size of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(size);
+    const [one = 0, blank, words, unbroken, last] = await Promise.all((await lines.all()).map(async (line) => (await line.boundingBox())?.height));
+    expect([blank, last]).toEqual([one, one]);
+    expect(Math.min(words ?? 0, unbroken ?? 0)).toBeGreaterThan(one * 1.5);
+    expect(await block.evaluate((pre: Sized) => pre.scrollWidth - pre.clientWidth)).toBe(0);
+  }
+  expect(await page.evaluate("getComputedStyle(document.querySelector('.assistant .code-line'), '::before').content")).toContain("counter(code-line)");
+  expect(await page.evaluate("getSelection().selectAllChildren(document.querySelector('.assistant .code-block pre')); getSelection().toString()")).toBe(code);
+  await check();
+});
+
+test("the end of a thread stays in view as the message box grows and the window shrinks, and a click outside keeps what was typed in a dialog", async ({ page }) => {
+  const finish = await watchPage(page);
+  await signIn(page);
+  await createCharacter(page, "heron");
+  for (let count = 1; count <= 5; count += 1) await send(page, `Line ${String(count)}\n\nof a talk\n\nlong enough\n\nto scroll`);
+  const log = page.getByRole("log");
+  const below = () => log.evaluate((node: { scrollHeight: number; scrollTop: number; clientHeight: number }) => Math.round(node.scrollHeight - node.scrollTop - node.clientHeight));
+  await expect.poll(below).toBe(0);
+  await page.getByLabel("Message", { exact: true }).fill("one\ntwo\nthree\nfour\nfive\nsix");
+  await expect.poll(below).toBe(0);
+  await page.setViewportSize({ width: 390, height: 460 });
+  await expect.poll(below).toBe(0);
+  await page.setViewportSize({ width: 1280, height: 700 });
+  await page.getByRole("button", { name: "Thread options" }).click();
+  await page.getByRole("menuitem", { name: /^Edit thread/ }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("textbox").first().fill("A talk half named");
+  await page.mouse.click(20, 680);
+  await expect(dialog.getByRole("textbox").first()).toHaveValue("A talk half named");
+  await finish();
+});
+
+test("going quickly through the threads by keyboard keeps the connection, and Shore opens again on the last one", async ({ page }) => {
+  await signIn(page);
+  await createCharacter(page, "plover");
+  for (const name of ["Reeds", "Shingle", "Marram"]) await createThread(page, "plover", name);
+  let closed = 0;
+  page.on("websocket", () => { closed += 1; });
+  await page.keyboard.down("Alt");
+  for (let step = 0; step < 90; step += 1) {
+    await page.keyboard.press(step % 6 < 3 ? "ArrowDown" : "ArrowUp");
+    await page.waitForTimeout(15);
+  }
+  await page.keyboard.up("Alt");
+  await page.locator(".sidebar-list .sidebar-item", { hasText: "Shingle" }).click();
+  await expect(page.locator("article.message.user")).toContainText("Shingle");
+  expect(closed, "no new connection was needed").toBe(0);
+  await page.goto("/");
+  await expect(page.locator(".topbar-thread")).toHaveText("Shingle");
+});
+
+test("a command is shown while it is being written, following its newest line, and what was written stays when the reply is cut off", async ({ page, context }) => {
+  const check = await watchPage(page);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await signIn(page);
+  await createCharacter(page, "lumen");
+  const box = page.getByLabel("Message", { exact: true });
+  await box.fill("Run the cut off command fixture");
+  await box.press("Enter");
+  const atEnd = (selector: string) => page.evaluate(`(() => { const pre = document.querySelector(${JSON.stringify(selector)}); return pre !== null && pre.scrollTop > 0 && pre.scrollHeight - pre.scrollTop - pre.clientHeight < 2; })()`);
+  const writing = page.locator("article.message.assistant.streaming .tool.open");
+  await expect(writing.getByText("Writing…", { exact: true })).toBeVisible();
+  await expect(writing.locator("pre")).toContainText('print("step 20")');
+  await expect.poll(() => atEnd("article.message.assistant.streaming .tool.open pre")).toBe(true);
+
+  const reply = page.locator("article.message.assistant:not(.streaming)");
+  const cut = reply.locator(".tool.cut-off");
+  await expect(cut).toContainText("Cut off before it ran");
+  await expect(cut.locator("pre")).toContainText('print("step 40');
+  expect(await atEnd(".tool.cut-off pre"), "opens where the command stopped").toBe(true);
+  await expect(reply.locator(".reply-failed")).toContainText("Fixture refusal");
+  await cut.getByRole("button", { name: "Copy code", exact: true }).click();
+  expect(await page.evaluate("navigator.clipboard.readText()")).toMatch(/^cat > build\.py <<'EOF'\nprint\("step 1"\)\n[^]*print\("step 40\\?"?\)?$/);
+  await page.reload();
+  await connected(page);
+  await expect(cut).toContainText("Cut off before it ran");
+  await check();
 });

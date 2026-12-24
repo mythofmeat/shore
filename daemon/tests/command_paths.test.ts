@@ -87,7 +87,7 @@ test("switching character can open one of its threads straight away; a thread it
       await Promise.resolve();
       asked.push([selectedCharacter, selectedThread]);
       if (locked) throw new Error("the history is locked");
-      return { messages: [], previousSegment: null, config: {}, selectedCharacter, selectedThread: selectedThread ?? null, revision: 0 };
+      return { messages: [], previousSegment: null, handover: null, config: {}, selectedCharacter, selectedThread: selectedThread ?? null, revision: 0 };
     },
   };
   await world(async (dispatch, runtime) => {

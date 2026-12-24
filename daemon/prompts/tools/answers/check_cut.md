@@ -1,1 +1,1 @@
-{{text}}… [cut]
+{{text}}… [truncated]

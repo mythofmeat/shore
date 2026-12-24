@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 
 import type { SegmentSummary } from "../../src/protocol/operations.ts";
 import type { ImageRef, Message } from "../../src/protocol/types.ts";
@@ -13,7 +13,7 @@ const JPEG = "/9j/4AAQ";
 let revision = Date.now();
 
 const message = (id: string, images: ImageRef[], content_blocks: Message["content_blocks"] = []): Message => ({ msg_id: id, role: "assistant", content: "", content_blocks, images, timestamp: AT });
-const segment = (index: number, label: string | null = null): SegmentSummary => ({ index, first_message_at: AT, last_message_at: AT, compacted_at: AT, turn_count: 2, excluded: false, label, note: null, memory_before: null, memory_after: null });
+const segment = (index: number, label: string | null = null): SegmentSummary => ({ index, first_message_at: AT, last_message_at: AT, compacted_at: AT, turn_count: 2, excluded: false, label, note: null, memory_before: null, memory_after: null, handover: null });
 const CONTEXT = [
   message("m_1", [{ path: "dot.png", data: PNG, caption: "A dot" }]),
   message("m_2", [{ path: "clip.mp4", embed: "clip.mp4", data: null, caption: "A clip" }, { path: "lost.png", embed: "lost.png", data: null, caption: "Lost" }]),
@@ -24,11 +24,6 @@ async function history(messages: Message[]): Promise<void> {
   revision += 1;
   await acting(async () => { app.socket().receive({ type: "history", messages, config: {}, revision, selected_character: "ada", selected_thread: "story" }); await Bun.sleep(5); });
 }
-
-afterEach(async () => {
-  app.state().workspace.closeSegment();
-  await history([]);
-});
 
 async function gallery() {
   let closed = 0;
@@ -63,7 +58,7 @@ async function gallery() {
 test("the images dialog shows each picture and video in the current context, and leaves out a picture it has nothing to show for", async () => {
   await history(CONTEXT);
   const view = await gallery();
-  expect([view.title(), view.earlier()]).toEqual(["Images in the current context", null]);
+  expect([view.title(), view.earlier()]).toEqual(["Images in current context", null]);
   expect(view.thumbs()).toEqual([
     ["Open A dot", "img", `data:image/png;base64,${PNG}`],
     ["Open A clip", "video", "/api/pictures/clip.mp4"],
@@ -73,7 +68,7 @@ test("the images dialog shows each picture and video in the current context, and
   await view.unmount();
   await history([]);
   const none = await gallery();
-  expect([none.thumbs(), none.note()]).toEqual([[], "No images in the current context."]);
+  expect([none.thumbs(), none.note()]).toEqual([[], "No images in current context."]);
 });
 
 test("an image opens large with a way to download it, Previous and Next step through the rest, and Close goes back to all of them before closing the dialog", async () => {
@@ -91,10 +86,10 @@ test("an image opens large with a way to download it, Previous and Next step thr
   await click(button(view.host, "Previous"));
   expect(view.title()).toBe("A clip");
   await click(button(view.host, "All images"));
-  expect([view.title(), view.thumbs().length]).toEqual(["Images in the current context", 4]);
+  expect([view.title(), view.thumbs().length]).toEqual(["Images in current context", 4]);
   await click(button(view.host, "Open A walk"));
   await click(button(view.host, "Close"));
-  expect([view.title(), view.closed()]).toEqual(["Images in the current context", 0]);
+  expect([view.title(), view.closed()]).toEqual(["Images in current context", 0]);
   await click(button(view.host, "Close"));
   expect(view.closed()).toBe(1);
 });
@@ -113,21 +108,21 @@ test("in an archived segment the dialog shows only the segment's images, and loa
     const before = (request["args"] as { before?: number }).before;
     const page = pages[String(before ?? "first")];
     if (page === undefined) return undefined;
-    const data = { messages: page.messages, cursor: 0, next_before: (before ?? 8) - 1, has_more_before: page.more, total_turns: 9, segment: segment(3, "The lamp"), previous_segment: null, next_segment: null };
+    const data = { messages: page.messages, cursor: 0, next_before: (before ?? 8) - 1, has_more_before: page.more, total_turns: 9, handover: null, segment: segment(3, "The lamp"), previous_segment: null, next_segment: null };
     if (!holding) return data;
     release = () => { app.socket().receive({ type: "command_output", rid: request["rid"], name: "history_page", data }); app.socket().receive({ type: "request_finished", rid: request["rid"], outcome: "completed" }); };
     return HOLD;
   });
   await acting(async () => { await app.state().workspace.openSegment(3); });
   const view = await gallery();
-  expect([view.title(), view.thumbs().map(([label]) => label), view.earlier()]).toEqual(["Images in Segment 3 · The lamp", ["Open Late"], "Load images from earlier in this segment"]);
+  expect([view.title(), view.thumbs().map(([label]) => label), view.earlier()]).toEqual(["Images in Segment 3 · The lamp", ["Open Late"], "Load earlier messages in this segment"]);
   holding = true;
-  await click(button(view.host, "Load images from earlier in this segment"));
+  await click(button(view.host, "Load earlier messages in this segment"));
   expect(view.earlier()).toBe("Loading earlier messages");
   holding = false;
   await acting(async () => { release(); await Bun.sleep(5); });
-  expect([view.thumbs().map(([label]) => label), view.earlier()]).toEqual([["Open Middle", "Open Late"], "Load images from earlier in this segment"]);
-  await click(button(view.host, "Load images from earlier in this segment"));
+  expect([view.thumbs().map(([label]) => label), view.earlier()]).toEqual([["Open Middle", "Open Late"], "Load earlier messages in this segment"]);
+  await click(button(view.host, "Load earlier messages in this segment"));
   await settle();
   expect([view.thumbs().map(([label]) => label), view.earlier()]).toEqual([["Open Early", "Open Middle", "Open Late"], null]);
   await view.unmount();
@@ -135,5 +130,5 @@ test("in an archived segment the dialog shows only the segment's images, and loa
   pages["first"] = { messages: [message("s_9", [])], more: false };
   await acting(async () => { await app.state().workspace.openSegment(4); });
   const bare = await gallery();
-  expect([bare.title(), bare.note()]).toEqual(["Images in Segment 3 · The lamp", "No images in the loaded part of this segment."]);
+  expect([bare.title(), bare.note()]).toEqual(["Images in Segment 3 · The lamp", "No images in loaded messages of this segment."]);
 });

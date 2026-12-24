@@ -31,7 +31,7 @@ function replyAt(engine: ConversationEngine, reference: string | null | undefine
   const latest = reference === undefined || reference === null || reference === "last" || reference === "latest";
   const msgId = latest ? merged.findLast((message) => message.role === "assistant")?.msg_id : resolveRef(merged, reference);
   const found = msgId === undefined ? undefined : engine.reply(msgId);
-  if (found === undefined) throw notFound(latest ? "No reply here yet to mark" : `No reply ${reference} here; only the character's replies can be marked`);
+  if (found === undefined) throw notFound(latest ? "No assistant reply found to mark" : `Reply not found: ${reference} (only assistant replies can be marked)`);
   return found.reply;
 }
 
@@ -52,13 +52,13 @@ function phraseIn(target: Target, phrase: string | null | undefined): string | u
   if (phrase === undefined || phrase === null) return undefined;
   const text = target.reply.attempts[target.index]?.text ?? "";
   const found = locatePhrase(text, phrase);
-  if (found === undefined) throw invalidRequest(`${JSON.stringify(phrase.trim())} isn't in the text of attempt ${String(target.index + 1)}`);
+  if (found === undefined) throw invalidRequest(`Phrase ${JSON.stringify(phrase.trim())} not found in attempt ${String(target.index + 1)}`);
   return found;
 }
 
 function reasonOf(reason: string | null | undefined): string | undefined {
   const written = reason?.trim() ?? "";
-  if (Array.from(written).length > MAX_MARK_REASON_CHARS) throw invalidRequest(`A reason is at most ${String(MAX_MARK_REASON_CHARS)} characters`);
+  if (Array.from(written).length > MAX_MARK_REASON_CHARS) throw invalidRequest(`Reason exceeds maximum length of ${String(MAX_MARK_REASON_CHARS)} characters`);
   return written === "" ? undefined : written;
 }
 
@@ -82,7 +82,7 @@ export async function unmark(context: MarkContext, args: OperationInput<"unmark"
   const scope = scopeOf(context);
   if (held === undefined) throw notFound(`Attempt ${String(target.index + 1)} has no marks`);
   const changed = removeMark(scope, held, phrase);
-  if (!changed) throw notFound(phrase === undefined ? `Attempt ${String(target.index + 1)} has no mark on the whole reply` : `Attempt ${String(target.index + 1)} has no mark on ${JSON.stringify(phrase)}`);
+  if (!changed) throw notFound(phrase === undefined ? `Attempt ${String(target.index + 1)} has no reply-level mark` : `Attempt ${String(target.index + 1)} has no mark for ${JSON.stringify(phrase)}`);
   return changedResult(scope, target, held, phrase, changed);
 }
 

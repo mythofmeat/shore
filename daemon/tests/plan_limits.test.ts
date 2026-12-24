@@ -8,13 +8,12 @@ import {
   claudeAccountBusy,
   claudeAccountInUse,
   claudeAccountInUsePath,
-  claudeAccountOrder,
   claudeAccountRemoved,
   claudeAccounts,
   claudeAccountSignedOut,
-  claudeAccountsFreeAt,
   claudeConfigDirs,
-  claudeLoginOverview,
+  claudeLoginForCalls,
+  claudeLogins,
   claudePlanBlockFor,
   claudePlanInstant,
   claudePlanLimitsKnown,
@@ -24,7 +23,6 @@ import {
   configureClaudePlanLimits,
   holdClaudeAccount,
   newlyCrossedPlanLimitWarnings,
-  noClaudeLoginReason,
   observeClaudeRateLimit,
   readClaudePlanLimits,
   refreshClaudeAccount,
@@ -37,7 +35,7 @@ import {
   type ClaudePlanReading,
 } from "../src/ledger/plan_limits.ts";
 import type { UsageConfig } from "../src/ledger/budget.ts";
-import { claudeAccountsRoot, type ClaudeLoginSetting, type ClaudeLoginSettings } from "../src/llm/claude_accounts.ts";
+import { claudeAccountsRoot, type ClaudeLoginEntry, type ClaudeLoginSettings } from "../src/llm/claude_accounts.ts";
 import type { SidecarRequest } from "../src/llm/types.ts";
 import { shoreLog } from "../src/log.ts";
 import { providerCacheDir } from "../src/storage/provider_cache.ts";
@@ -88,7 +86,7 @@ function ok(five_hour: ClaudePlanReading | null, seven_day: ClaudePlanReading | 
 }
 
 const roomy = (): ClaudePlanCheck => ok(reading(0, HOUR), reading(0.1, 2 * DAY));
-const sessionFull = (resetsIn: number): ClaudePlanCheck => ok(reading(0.99, resetsIn), reading(0.1, 3 * DAY));
+const sessionFull = (resetsIn: number): ClaudePlanCheck => ok(reading(1, resetsIn), reading(0.1, 3 * DAY));
 
 interface Polled {
   asked: string[];
@@ -110,12 +108,12 @@ function configure(options: ClaudePlanLimitsOptions & { checks?: Record<string, 
   return { asked };
 }
 
-function settings(logins: ClaudeLoginSetting[], pin?: string): () => ClaudeLoginSettings {
-  return () => ({ provider: "claude_agent", logins, ...(pin === undefined ? {} : { pin }) });
+function settings(logins: ClaudeLoginEntry[]): () => ClaudeLoginSettings {
+  return () => ({ provider: "claude_agent", logins });
 }
 
-function login(name: string, over: Partial<ClaudeLoginSetting> = {}): ClaudeLoginSetting {
-  return { name, enabled: true, limits: {}, ...over };
+function login(name: string, over: Partial<ClaudeLoginEntry> = {}): ClaudeLoginEntry {
+  return { name, ...over };
 }
 
 const names = (): string[] => claudeAccounts().map((account) => account.name);
@@ -166,7 +164,7 @@ test("a restart goes back to the login that was in use, as the cache remembers i
 test("logins added on disk show up once the last look is thirty seconds old, or at once when the login settings change", () => {
   setSystemTime(new Date(T));
   const home = homeWith(A);
-  let logins: ClaudeLoginSetting[] = [];
+  let logins: ClaudeLoginEntry[] = [];
   configure({ home, settings: () => ({ provider: "claude_agent", logins }) });
   signIn(home, "b", B);
 
@@ -216,7 +214,7 @@ test("when the login in use leaves the disk, the first login left takes over", (
   useClaudeAccount(B, "test");
   rmSync(join(claudeAccountsRoot(home), "b"), { recursive: true });
   rescanClaudeAccounts(T, true);
-  expect(claudeLoginOverview(T).logins.map((entry) => [entry.account.name, entry.in_use])).toEqual([[A, true]]);
+  expect(claudeLogins(T).map((entry) => [entry.account.name, entry.in_use])).toEqual([[A, true]]);
 });
 
 test("a login stays busy while anyone holds it, a hold released twice counts once, and other logins stay free", () => {
@@ -275,7 +273,7 @@ test("the login in use is the chosen one while it is signed in, and the first si
   expect(claudeAccountInUse().name).toBe(C);
 });
 
-test("plan limits count as known once the only login has readings, and always while shore chooses among several logins", () => {
+test("plan limits count as known once the daemon's own login has readings, and always while shore has logins of its own", () => {
   configure({});
   expect(claudePlanLimitsKnown()).toBe(false);
   observeClaudeRateLimit({ status: "allowed", rateLimitType: "seven_day", utilization: 0.1 }, undefined, T);
@@ -285,63 +283,51 @@ test("plan limits count as known once the only login has readings, and always wh
   expect(claudePlanLimitsKnown()).toBe(true);
 });
 
-test("a pinned login becomes the login in use, and is remembered as such", () => {
+test("a login chosen takes calls at once, and is remembered as the login in use", () => {
   const home = homeWith(A, B);
   const cacheDir = scratch();
-  configure({ home, cacheDir, settings: settings([], B) });
-  expect(claudeAccountOrder(T).map((account) => account.name)).toEqual([B]);
-  expect(claudeAccountInUse().name).toBe(B);
+  configure({ home, cacheDir });
+  expect(claudeLoginForCalls(T).name).toBe(A);
+  useClaudeAccount(B, "test");
+  expect(claudeLoginForCalls(T).name).toBe(B);
   expect(readFileSync(claudeAccountInUsePath(cacheDir), "utf8")).toBe(`${B}\n`);
 });
 
-test("the logins to try start with the one in use, then the others with room or not yet read, leaving out limited and signed-out ones", async () => {
-  setSystemTime(new Date(T));
-  const D = "d@example.com";
-  const E = "e@example.com";
-  const home = homeWith(A, B, C, D, E);
-  configure({ home, checks: { [A]: roomy(), [B]: roomy(), [D]: sessionFull(HOUR) } });
-  for (const name of [A, B, D, E]) await refreshClaudeAccount(name, T);
-  expect(claudeAccountOrder(T).map((account) => account.name)).toEqual([A, B, C]);
-
-  signIn(home, "f", "f@example.com");
-  expect(claudeAccountOrder(T + 30_000).map((account) => account.name)).toEqual([A, B, C, "f@example.com"]);
-});
-
-test("when the login in use runs out of room, the logins to try move on to one with room, which becomes the login in use", async () => {
-  const home = homeWith(A, B);
-  configure({ home, checks: { [A]: sessionFull(HOUR), [B]: roomy() } });
-  await refreshClaudePlanLimits(0, T);
-  expect(claudeAccountInUse().name).toBe(A);
-  expect(claudeAccountOrder(T).map((account) => account.name)).toEqual([B]);
-  expect(claudeAccountInUse().name).toBe(B);
-});
-
-test("a disabled login in use is left out of the logins to try while no other login has room to move to", () => {
-  const home = homeWith(A, B);
-  configure({ home, settings: settings([login(A, { enabled: false })]) });
-  expect(claudeAccountOrder(T).map((account) => account.name)).toEqual([B]);
-  expect(claudeAccountInUse().name).toBe(A);
-});
-
-test("a pin to a login that is missing or disabled leaves no login to try", () => {
-  const home = homeWith(A, B);
-  configure({ home, settings: settings([], "nobody") });
-  expect(claudeAccountOrder(T)).toEqual([]);
-  configure({ home, settings: settings([login(B, { enabled: false })], B) });
-  expect(claudeAccountOrder(T)).toEqual([]);
-});
-
-test("removing the login in use moves to the remaining login whose week resets soonest, and the removed login is gone at once", async () => {
+test("calls stay on the login in use when it is at its limit or not checked yet, while another login has room", async () => {
   setSystemTime(new Date(T));
   const home = homeWith(A, B, C);
-  configure({
-    home,
-    checks: {
-      [A]: sessionFull(HOUR),
-      [B]: ok(reading(0, HOUR), reading(0.1, DAY)),
-      [C]: ok(reading(0, HOUR), reading(0.1, 2 * DAY)),
-    },
-  });
+  configure({ home, checks: { [A]: sessionFull(HOUR), [B]: roomy() } });
+  await refreshClaudeAccount(A, T);
+  await refreshClaudeAccount(B, T);
+  expect(claudeLoginForCalls(T).name).toBe(A);
+  expect(claudeLogins(T).map((entry) => [entry.account.name, entry.state, entry.in_use])).toEqual([[A, "limited", true], [B, "ok", false], [C, "unknown", false]]);
+  useClaudeAccount(C, "test");
+  expect(claudeLoginForCalls(T).name).toBe(C);
+});
+
+test("calls on a chosen login that isn't signed in yet are refused, saying how to sign it in, rather than moved to another", () => {
+  setSystemTime(new Date(T));
+  const home = homeWith(A);
+  const cacheDir = scratch();
+  const remembered = claudeAccountInUsePath(cacheDir);
+  mkdirSync(join(remembered, ".."), { recursive: true });
+  writeFileSync(remembered, "later\n");
+  configure({ home, cacheDir, settings: settings([login("later", { dir: "later" })]) });
+  expect(() => claudeLoginForCalls(T)).toThrow('Claude login "later" is not signed in yet; sign it in with `shore provider auth login claude_agent later`');
+  signIn(home, "later", "later@example.com");
+  expect(claudeLoginForCalls(T + 30_000).name).toBe("later");
+});
+
+test("with nothing remembered, the first login signed in is the one in use, passing over one not signed in yet", () => {
+  configure({ home: homeWith(B), settings: settings([login("aaa", { dir: "aaa" })]) });
+  expect(names()).toEqual(["aaa", B]);
+  expect(claudeLoginForCalls(T).name).toBe(B);
+});
+
+test("removing the login in use moves to the first other login that is signed in, and the removed login is gone at once", async () => {
+  setSystemTime(new Date(T));
+  const home = homeWith(A, B, C);
+  configure({ home, checks: { [B]: roomy(), [C]: sessionFull(HOUR) } });
   await refreshClaudePlanLimits(0, T);
   useClaudeAccount(B, "test");
   rmSync(join(claudeAccountsRoot(home), "b"), { recursive: true });
@@ -349,6 +335,14 @@ test("removing the login in use moves to the remaining login whose week resets s
   expect(claudeAccountRemoved(B, T + 1000)).toBe(C);
   expect(names()).toEqual([A, C]);
   expect(claudeAccountInUse().name).toBe(C);
+});
+
+test("removing a login not in use leaves the login in use as it is", () => {
+  const home = homeWith(A, B);
+  configure({ home });
+  rmSync(join(claudeAccountsRoot(home), "b"), { recursive: true });
+  expect(claudeAccountRemoved(B, T)).toBe(A);
+  expect(names()).toEqual([A]);
 });
 
 test("removing the login in use when every other login is signed out moves to the first of them that is signed in at all", async () => {
@@ -362,50 +356,14 @@ test("removing the login in use when every other login is signed out moves to th
   expect(claudeAccountRemoved(B, T + 1000)).toBe(A);
 });
 
-test("with a pin that can't be used, the reason says whether the pinned login is missing or why it can't be used", () => {
-  const home = homeWith(A, B);
-  configure({ home, settings: settings([], "nobody") });
-  expect(noClaudeLoginReason()).toBe(
-    'claude_agent uses only the Claude login "nobody", but there\'s no such login. Sign it in with `shore provider auth login claude_agent nobody`, or go back to choosing with `shore provider auth use claude_agent --auto`',
-  );
-
-  configure({ home, settings: settings([login(B, { enabled: false })], B) });
-  expect(noClaudeLoginReason()).toBe(
-    `claude_agent uses only the Claude login "${B}", but disabled. Sign it in with \`shore provider auth login claude_agent ${B}\`, or go back to choosing with \`shore provider auth use claude_agent --auto\``,
-  );
-});
-
 test("a login found signed out shows as signed out with the command to sign it back in, and an unknown login signing out changes nothing", () => {
   configure({});
   claudeAccountSignedOut("nobody");
-  expect(claudeLoginOverview(T).logins.map((entry) => entry.signed_out)).toEqual([false]);
+  expect(claudeLogins(T).map((entry) => entry.signed_out)).toEqual([false]);
   claudeAccountSignedOut("subscription");
-  const [entry] = claudeLoginOverview(T).logins;
+  const [entry] = claudeLogins(T);
   expect(entry?.signed_out).toBe(true);
   expect(entry?.login_command).toBe("shore provider auth login claude_agent subscription");
-});
-
-test("logins free up when the first limited login resets, never while one has room, and only the pinned one counts under a pin", async () => {
-  const home = homeWith(A, B);
-  configure({ home, checks: { [A]: sessionFull(2 * HOUR), [B]: roomy() } });
-  await refreshClaudePlanLimits(0, T);
-  expect(claudeAccountsFreeAt(T)).toBeUndefined();
-
-  configure({ home, checks: { [A]: sessionFull(2 * HOUR), [B]: sessionFull(HOUR) } });
-  await refreshClaudePlanLimits(0, T);
-  expect(claudeAccountsFreeAt(T)).toBe("2026-03-18T13:00:00+00:00");
-
-  configure({ home, settings: settings([], A), checks: { [A]: sessionFull(2 * HOUR), [B]: sessionFull(HOUR) } });
-  await refreshClaudePlanLimits(0, T);
-  expect(claudeAccountsFreeAt(T)).toBe("2026-03-18T14:00:00+00:00");
-
-  configure({ home, checks: { [A]: sessionFull(2 * HOUR) } });
-  await refreshClaudePlanLimits(0, T);
-  expect(claudeAccountsFreeAt(T)).toBe("2026-03-18T14:00:00+00:00");
-
-  configure({ home, checks: {} });
-  await refreshClaudePlanLimits(0, T);
-  expect(claudeAccountsFreeAt(T)).toBeUndefined();
 });
 
 test("switching to a login that isn't there keeps the login in use, and without a cache folder the switch is only remembered in memory", () => {
@@ -419,7 +377,7 @@ test("switching to a login that isn't there keeps the login in use, and without 
 test("without a usage check configured, refreshing leaves every login unchecked", async () => {
   configure({});
   await refreshClaudePlanLimits(0, T);
-  expect(claudeLoginOverview(T).logins.map((entry) => entry.detail)).toEqual(["not checked yet"]);
+  expect(claudeLogins(T).map((entry) => entry.detail)).toEqual(["not checked yet"]);
   expect(await refreshClaudeAccount("subscription", T)).toBe("unchecked");
 });
 
@@ -509,7 +467,7 @@ test("checking one login looks for it on disk first, reports a login not signed 
 test("a check that fails records why, whether it threw an error or something else, and frees the login", async () => {
   configure({ fetch: () => Promise.reject(new Error("usage endpoint down")) });
   expect(await refreshClaudeAccount("subscription", T)).toEqual({ error: "usage endpoint down" });
-  expect(claudeLoginOverview(T).logins.map((entry) => entry.detail)).toEqual(["couldn't check: usage endpoint down"]);
+  expect(claudeLogins(T).map((entry) => entry.detail)).toEqual(["couldn't check: usage endpoint down"]);
   expect(claudeAccountBusy({})).toBe(false);
 
   configure({ fetch: async () => { await Promise.resolve(); throw "offline"; } });
@@ -520,9 +478,9 @@ test("a check keeps the email it learns, and a later signed-out check doesn't fo
   const answers: ClaudePlanCheck[] = [ok(null, null, "me@example.com"), { status: "logged_out" }];
   configure({ fetch: () => Promise.resolve(answers.shift() ?? { status: "unavailable" }) });
   await refreshClaudeAccount("subscription", T);
-  expect(claudeLoginOverview(T).logins.map((entry) => entry.email)).toEqual(["me@example.com"]);
+  expect(claudeLogins(T).map((entry) => entry.email)).toEqual(["me@example.com"]);
   await refreshClaudeAccount("subscription", T + 1);
-  expect(claudeLoginOverview(T).logins.map((entry) => entry.email)).toEqual(["me@example.com"]);
+  expect(claudeLogins(T).map((entry) => entry.email)).toEqual(["me@example.com"]);
 });
 
 test("a rate limit seen while a check is running wins over that check's older reading for the same window", async () => {
@@ -669,7 +627,6 @@ test("the plan limits report for the only login shows each window's standing aga
   expect(claudePlanLimitsReport(undefined, T)).toEqual({
     updated_at: "2026-03-18T12:00:00+00:00",
     subscription_type: "pro",
-    accounts: [],
     windows: [
       { window: "five_hour", percent_used: 0.5, resets_at: "2026-03-18T13:00:00.000Z", status: "ok", warning_thresholds: [0.8, 0.95], crossed_warn_at: [], limit_at: 1, action: "pause_background", over_limit: false },
       { window: "seven_day", percent_used: 1, resets_at: "2026-03-20T12:00:00.000Z", status: "over_limit", warning_thresholds: [0.8, 0.95], crossed_warn_at: [0.8, 0.95], limit_at: 1, action: "pause_background", over_limit: true },
@@ -688,48 +645,32 @@ test("the only login's report needs at least one window with a reading", async (
   expect(claudePlanLimitsReport(undefined, T)?.windows.map((limit) => [limit.window, limit.percent_used])).toEqual([["five_hour", 0.3]]);
 });
 
-test("with several logins and none read for the one in use, the report is as fresh as the latest other login's reading", async () => {
-  const home = homeWith(A, B, C);
-  configure({ home, checks: { [B]: roomy(), [C]: roomy() } });
-  await refreshClaudeAccount(B, T);
-  await refreshClaudeAccount(C, T + 1000);
-  const report = claudePlanLimitsReport(undefined, T + 2000);
-  expect([report?.account, report?.updated_at, report?.windows]).toEqual([A, "2026-03-18T12:00:01+00:00", []]);
-});
-
-test("the login overview's reason says when there's only one login, when a pin holds, or why the login in use was chosen", () => {
-  configure({});
-  expect(claudeLoginOverview(T).reason).toBe('"subscription" is the only Claude login');
-  configure({ settings: settings([], "subscription") });
-  expect(claudeLoginOverview(T).reason).toBe('set to use only "subscription"');
-
+test("with several logins, the report shows the login in use and names it, and has nothing to show until that login is read", async () => {
   const home = homeWith(A, B);
-  configure({ home });
-  expect(claudeLoginOverview(T).reason).toBe(`"${A}" not checked yet`);
-  configure({ home, settings: settings([], B) });
-  expect(claudeLoginOverview(T).reason).toBe(`set to use only "${B}"`);
-  configure({ home, settings: settings([login(B, { enabled: false })], B) });
-  expect(claudeLoginOverview(T).reason).toBe(noClaudeLoginReason());
-  expect(claudeLoginOverview(T).reason).toContain("but disabled");
+  configure({ home, checks: { [A]: roomy(), [B]: ok(reading(0.5, HOUR), null) } });
+  await refreshClaudeAccount(B, T);
+  expect(claudePlanLimitsReport(undefined, T)).toBeUndefined();
+  await refreshClaudeAccount(A, T);
+  expect(claudePlanLimitsReport(undefined, T)).toMatchObject({ account: A, windows: [{ window: "five_hour", percent_used: 0 }, { window: "seven_day", percent_used: 0.1 }] });
+  useClaudeAccount(B, "test");
+  expect(claudePlanLimitsReport(undefined, T)).toMatchObject({ account: B, windows: [{ window: "five_hour", percent_used: 0.5 }] });
 });
 
-test("the login overview marks the pinned and the disabled logins, and takes in logins added on disk at once", () => {
+test("the login list marks the login in use, and takes in logins added on disk at once", () => {
   setSystemTime(new Date(T));
   const home = homeWith(A, B);
-  configure({ home, settings: settings([login(B, { enabled: false })], A) });
+  configure({ home });
+  useClaudeAccount(B, "test");
   signIn(home, "c", C);
-  expect(claudeLoginOverview(T + 1).logins.map((entry) => [entry.account.name, entry.enabled, entry.pinned])).toEqual([
-    [A, true, true], [B, false, false], [C, true, false],
-  ]);
+  expect(claudeLogins(T + 1).map((entry) => [entry.account.name, entry.in_use])).toEqual([[A, false], [B, true], [C, false]]);
 });
 
-test("the login overview shows a window the login sets its own limit on even before any reading, and marks it at the limit once reached", () => {
-  configure({ settings: settings([login("subscription", { limits: { session: 0.5 } })]) });
-  expect(claudeLoginOverview(T).logins[0]?.windows).toEqual([
-    { window: "five_hour", label: "session", percent_used: 0, resets_at: null, limit: 0.5, limit_set: true, at_limit: false },
-  ]);
-  observeClaudeRateLimit({ status: "allowed", rateLimitType: "five_hour", utilization: 0.5 }, undefined, T);
-  expect(claudeLoginOverview(T).logins[0]?.windows.map((window) => window.at_limit)).toEqual([true]);
+test("the login list shows each window that has a reading, and one past its reset as unused", () => {
+  configure({});
+  expect(claudeLogins(T)[0]?.windows).toEqual([]);
+  observeClaudeRateLimit({ status: "allowed", rateLimitType: "five_hour", utilization: 0.5, resetsAt: (T + HOUR) / 1000 }, undefined, T);
+  expect(claudeLogins(T)[0]?.windows).toEqual([{ window: "five_hour", label: "session", percent_used: 0.5, resets_at: "2026-03-18T13:00:00+00:00" }]);
+  expect(claudeLogins(T + HOUR)[0]?.windows).toEqual([{ window: "five_hour", label: "session", percent_used: 0, resets_at: null }]);
 });
 
 function claudeCall(context: Partial<NonNullable<SidecarRequest["context"]>> | undefined, sdk: SidecarRequest["sdk"] = "claude_agent"): SidecarRequest {
@@ -766,34 +707,6 @@ test("a plan limit with no reset time blocks without saying when it resets, and 
     summary: `Claude 5-hour limit (${A}) is at 95% (limit 90%, Claude calls blocked)`,
   });
   expect(claudePlanBlockFor(claudeCall({ api_key_name: "nobody" }), T)?.budget_name).toBe(`Claude 5-hour limit (${A})`);
-});
-
-test("a Claude call on a login past its own limit is refused, saying when the login resets if it knows, and one under its limit goes ahead", () => {
-  const home = homeWith(A, B);
-  const free: UsageConfig = { timezone: "utc" };
-  configure({ home, settings: settings([login(A, { limits: { weekly: 0.7 } })]) });
-  observeClaudeRateLimit({ status: "allowed", rateLimitType: "seven_day", utilization: 0.6 }, A, T);
-  expect(claudePlanBlockFor(claudeCall({ api_key_name: A, usage: free }), T)).toBeUndefined();
-  configure({ home, settings: settings([login(A, { limits: { weekly: 0.5 } }), login(B, { limits: { session: 0.5 } })]) });
-  observeClaudeRateLimit({ status: "allowed", rateLimitType: "seven_day", utilization: 0.6, resetsAt: (T + DAY) / 1000 }, A, T);
-  observeClaudeRateLimit({ status: "allowed", rateLimitType: "five_hour", utilization: 0.5 }, B, T);
-  expect(claudePlanBlockFor(claudeCall({ api_key_name: A, usage: free }), T)).toEqual({
-    budget_name: `${A} weekly limit`,
-    scope: "plan",
-    login_limit: true,
-    api_key: A,
-    reset_at: "2026-03-19T12:00:00+00:00",
-    message: `Claude login "${A}" has used 60% of its weekly window, and its limit is 50%; it resets at 2026-03-19T12:00:00+00:00`,
-    summary: `Claude login ${A} has used 60% of its weekly window, and its limit is 50%; resets 2026-03-19 12:00 PM`,
-  });
-  expect(claudePlanBlockFor(claudeCall({ api_key_name: B, usage: free }), T)).toEqual({
-    budget_name: `${B} session limit`,
-    scope: "plan",
-    login_limit: true,
-    api_key: B,
-    message: `Claude login "${B}" has used 50% of its session window, and its limit is 50%`,
-    summary: `Claude login ${B} has used 50% of its session window, and its limit is 50%`,
-  });
 });
 
 function warningLedger(): Ledger {

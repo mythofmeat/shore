@@ -4,7 +4,7 @@ import { conversationCharacter, droppedNotice, sentFate } from "../src/browser/c
 import { QUOTE_EVENT, quoteText, withQuote } from "../src/browser/chat/quote.ts";
 import { ReadMarks } from "../src/browser/chat/read_marks.ts";
 import { workspaceNote } from "../src/browser/chat/workspace_note.ts";
-import { SETTINGS_PAGES, parseRoute, routeHash } from "../src/browser/app/routing.ts";
+import { SETTINGS_PAGES, parseRoute, routeHash, startingPlace } from "../src/browser/app/routing.ts";
 import { DEFAULT_FONT_SIZE, FONT_SIZE_STORAGE_KEY, FontSizeStore, isFontSizeId, storedFontSize } from "../src/browser/font_size.ts";
 import { accumulateMetadata, metadataLabel } from "../src/browser/metadata.ts";
 import { assertModelSettingsCoverage, modelSettingControl } from "../src/browser/model_forms.ts";
@@ -39,11 +39,11 @@ describe("undoing a reply's workspace changes", () => {
   test("says what was restored and which changed files were left alone", () => {
     expect(workspaceNote(undefined)).toBeUndefined();
     expect(workspaceNote({ restored: [], skipped: [] })).toBeUndefined();
-    expect(workspaceNote({ restored: ["a"], skipped: [], kept: "later_turns" })).toBe("Workspace files kept: later turns build on this one");
+    expect(workspaceNote({ restored: ["a"], skipped: [], kept: "later_turns" })).toBe("Workspace files kept (referenced by later turns)");
     expect(workspaceNote({ restored: ["a"], skipped: [] })).toBe("Restored 1 workspace file");
-    expect(workspaceNote({ restored: ["a", "b"], skipped: ["c"] })).toBe("Restored 2 workspace files; 1 workspace file changed since and was left as is: c");
-    expect(workspaceNote({ restored: [], skipped: ["c", "d", "e", "f"] })).toBe("4 workspace files changed since and were left as is: c, d, e, …");
-    expect(workspaceNote({ restored: [], skipped: ["c", "d", "e"] })).toBe("3 workspace files changed since and were left as is: c, d, e");
+    expect(workspaceNote({ restored: ["a", "b"], skipped: ["c"] })).toBe("Restored 2 workspace files; 1 workspace file modified since and left unchanged: c");
+    expect(workspaceNote({ restored: [], skipped: ["c", "d", "e", "f"] })).toBe("4 workspace files modified since and left unchanged: c, d, e, …");
+    expect(workspaceNote({ restored: [], skipped: ["c", "d", "e"] })).toBe("3 workspace files modified since and left unchanged: c, d, e");
   });
 });
 
@@ -118,8 +118,8 @@ describe("sending a message", () => {
 
   test("dropped attachments are mentioned only when there were some, and a conversation key names its character", () => {
     expect(droppedNotice(0)).toBe("");
-    expect(droppedNotice(1)).toBe(" 1 image attached while it was sending didn’t fit and was removed.");
-    expect(droppedNotice(3)).toBe(" 3 images attached while it was sending didn’t fit and were removed.");
+    expect(droppedNotice(1)).toBe(" 1 attachment added while sending exceeded the limit and was removed.");
+    expect(droppedNotice(3)).toBe(" 3 attachments added while sending exceeded the limit and were removed.");
     expect(conversationCharacter('["ada","main"]')).toBe("ada");
     expect(conversationCharacter("[3]")).toBeUndefined();
     expect(conversationCharacter("not json")).toBeUndefined();
@@ -179,16 +179,23 @@ describe("small pieces of the page", () => {
     expect(fieldLabel("__")).toBe("__");
   });
 
-  test("the address fragment picks the new-thread page, for a project or not, Activity, Archived, a project by its id, or the settings page, defaulting to models, and anything else is the chat", () => {
+  test("the address fragment picks the new-thread page, for a project or not, Activity, Archived, every project or a folder of them, a project by its id, or the settings page, defaulting to models, and anything else is the chat", () => {
+    const activity = { view: "activity", list: undefined, project: undefined } as const;
     expect(parseRoute("")).toEqual({ view: "chat" });
     expect(parseRoute("#chat")).toEqual({ view: "chat" });
-    expect([parseRoute("#new"), parseRoute("#activity"), parseRoute("#archived"), parseRoute("#scheduled"), parseRoute("#wakes")]).toEqual([{ view: "new" }, { view: "activity" }, { view: "archived" }, { view: "chat" }, { view: "chat" }]);
-    expect([parseRoute("#project/stories"), parseRoute("#project/book%20club%2F2"), parseRoute("#project/"), parseRoute("#project/50%"), parseRoute("x#project/stories"), parseRoute("#new/stories"), parseRoute("#new/")]).toEqual([
+    expect([parseRoute("#new"), parseRoute("#activity"), parseRoute("#archived"), parseRoute("#scheduled"), parseRoute("#wakes")]).toEqual([{ view: "new" }, activity, { view: "archived" }, { view: "chat" }, { view: "chat" }]);
+    expect([parseRoute("#project/stories"), parseRoute("#project/book%20club%2F2"), parseRoute("#project/"), parseRoute("#project/50%"), parseRoute("x#project/stories"), parseRoute("#new/stories"), parseRoute("#new/"), parseRoute("#projects"), parseRoute("#projects/book%20club%2F2"), parseRoute("#projects/"), parseRoute("#projectsx")]).toEqual([
       { view: "project", id: "stories" }, { view: "project", id: "book club/2" }, { view: "chat" }, { view: "project", id: "50%" }, { view: "chat" }, { view: "new", project: "stories" }, { view: "chat" },
+      { view: "projects" }, { view: "projects", folder: "book club/2" }, { view: "chat" }, { view: "chat" },
     ]);
-    const routes = [{ view: "chat" }, { view: "new" }, { view: "new", project: "book club/2" }, { view: "activity" }, { view: "archived" }, { view: "project", id: "book club/2" }, { view: "settings", page: "usage" }] as const;
-    expect(routes.map((route) => routeHash(route))).toEqual(["", "#new", "#new/book%20club%2F2", "#activity", "#archived", "#project/book%20club%2F2", "#settings/usage"]);
+    const routes = [{ view: "chat" }, { view: "new" }, { view: "new", project: "book club/2" }, activity, { view: "archived" }, { view: "hidden" }, { view: "projects" }, { view: "projects", folder: "book club/2" }, { view: "project", id: "book club/2" }, { view: "settings", page: "usage" }] as const;
+    expect(routes.map((route) => routeHash(route))).toEqual(["", "#new", "#new/book%20club%2F2", "#activity", "#archived", "#hidden", "#projects", "#projects/book%20club%2F2", "#project/book%20club%2F2", "#settings/usage"]);
     expect(routes.map((route) => parseRoute(routeHash(route)))).toEqual([...routes]);
+    const lists = [{ ...activity, list: "wakes" }, { ...activity, list: "quiet", project: "book club/2" }, { ...activity, list: "wrote", project: "" }, { ...activity, list: "scheduled", project: "garden" }] as const;
+    expect(lists.map((route) => routeHash(route)), "Activity says which list, and of which project").toEqual(["#activity/wakes", "#activity/quiet/book%20club%2F2", "#activity/wrote/", "#activity/scheduled/garden"]);
+    expect(lists.map((route) => parseRoute(routeHash(route)))).toEqual([...lists]);
+    expect([routeHash({ view: "activity" }), routeHash({ ...activity, list: "scheduled" }), routeHash({ ...activity, project: "garden" })]).toEqual(["#activity", "#activity", "#activity/scheduled/garden"]);
+    expect([parseRoute("#activity/loud"), parseRoute("#activity/loud/garden"), parseRoute("#activity/quiet/a/b"), parseRoute("#activity/"), parseRoute("#activityx"), parseRoute("x#activity/quiet")]).toEqual([activity, { ...activity, project: "garden" }, { ...activity, list: "quiet", project: "a/b" }, { view: "chat" }, { view: "chat" }, { view: "chat" }]);
     expect(parseRoute("#settings")).toEqual({ view: "settings", page: "models" });
     expect(parseRoute("#settings/usage")).toEqual({ view: "settings", page: "usage" });
     expect(parseRoute("#settings/nowhere")).toEqual({ view: "settings", page: "models" });
@@ -237,9 +244,9 @@ describe("small pieces of the page", () => {
     expect(asked[0]?.[0]).toBe("/api/requests/list");
     expect(asked[0]?.[1]).toMatchObject({ method: "POST", credentials: "same-origin", redirect: "error", cache: "no-store" });
     answer = Response.json({ requests: "nope" });
-    expect(await listRequests().then(() => "", (error: unknown) => String(error))).toBe("Error: The daemon sent an unexpected request history. Reload the page.");
+    expect(await listRequests().then(() => "", (error: unknown) => String(error))).toBe("Error: Unexpected request history response from daemon. Reload the page.");
     answer = new Response("", { status: 401 });
-    expect(await requestHistory("/clear").then(() => "", (error: unknown) => String(error))).toBe("Error: Couldn’t load request history. Try again after reconnecting.");
+    expect(await requestHistory("/clear").then(() => "", (error: unknown) => String(error))).toBe("Error: Could not load request history. Try again after reconnecting.");
   });
 });
 
@@ -327,4 +334,13 @@ describe("read marks", () => {
       expect(view.marked, JSON.stringify(state)).toEqual([]);
     }
   });
+});
+
+test("an address that names no thread starts where this browser last was, and one that names a thread or another page is kept to", () => {
+  const last = "/workspace/bo/old%20road";
+  const nowhere = { character: null, thread: null };
+  expect(["/", "/workspace", "/workspace/ada/story", "/workspace/ada", "/workspace/", "/settings"].map((path) => startingPlace(path, last))).toEqual([
+    { character: "bo", thread: "old road" }, { character: "bo", thread: "old road" }, { character: "ada", thread: "story" }, { character: "ada", thread: null }, nowhere, nowhere,
+  ]);
+  expect([startingPlace("/", null), startingPlace("/", "elsewhere")]).toEqual([nowhere, nowhere]);
 });

@@ -246,8 +246,24 @@ test("a reply that is agy's own warning with no usage fails the turn as unavaila
   const error = await rejectionOf(events(provider.stream(request())));
   expect(error).toBeInstanceOf(AgyUnavailable);
   expect((error as Error).message).toBe(`agy could not run the turn: ${warning}`);
-  expect((await events(provider.stream(request()))).at(-1)).toMatchObject({ type: "done", content: warning });
+  const shown = await events(provider.stream(request()));
+  expect(shown.at(-1)).toMatchObject({ type: "done", content: warning });
+  expect(shown.filter((event) => event.type === "text")).toEqual([{ type: "text", text: warning }]);
   expect((await events(provider.stream(request()))).at(-1)).toMatchObject({ type: "done", content: "no warning" });
+});
+
+test("agy running out of quota fails the turn even when it reports tokens, whatever came before it, and shows none of the warning", async () => {
+  const quota = "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 134h58m51s.";
+  const { provider } = open({ turns: [{ steps: [{ text: quota }] }, { steps: [{ text: "Let me look." }, { text: `\n${quota}` }] }] });
+  for (const before of [[], ["Let me look."]]) {
+    const shown: string[] = [];
+    const error = await rejectionOf((async () => {
+      for await (const event of provider.stream(request())) if (event.type === "text") shown.push(event.text);
+    })());
+    expect(error).toBeInstanceOf(AgyUnavailable);
+    expect((error as Error).message).toBe(`agy could not finish the turn: ${quota}`);
+    expect(shown).toEqual(before);
+  }
 });
 
 test("a turn agy answers with an error fails with that error, and one that can't get a session never sends a prompt", async () => {
@@ -345,7 +361,7 @@ test("a line agy writes in its log about trying a model call again reaches the r
   expect(seen).toEqual([START, { type: "provider_warning", message: NOTICE }]);
 });
 
-test("a turn hands on the context size agy reports for its model, under the name its provider has in Shore, the last one agy reported, and none when agy reported none", async () => {
+test("a turn hands on how much of the context size agy reports for its model agy fills before it compacts, under the name its provider has in Shore, by the last size agy reported, and none when agy reported none", async () => {
   const sizes: unknown[][] = [];
   const contextSize: AgyContextSize = (...reported) => {
     sizes.push(reported);
@@ -353,22 +369,22 @@ test("a turn hands on the context size agy reports for its model, under the name
   const { provider } = open({
     turns: [
       { steps: [{ text: "one" }] },
-      { steps: [{ update: { sessionUpdate: "usage_update", used: 12, size: 2_000_000 } }, { text: "two" }, { update: { sessionUpdate: "session_info_update", title: "Sizes" } }] },
+      { steps: [{ update: { sessionUpdate: "usage_update", used: 12, size: 300_000 } }, { text: "two" }, { update: { sessionUpdate: "session_info_update", title: "Sizes" } }] },
     ],
   }, undefined, { contextSize });
   await events(provider.stream(request()));
   await events(provider.stream(request({ provider_key: "google", model: "gemini-4-neon" })));
-  expect(sizes).toStrictEqual([["agy", "gemini-4-hydrogen", 1_048_576], ["google", "gemini-4-neon", 2_000_000]]);
+  expect(sizes).toStrictEqual([["agy", "gemini-4-hydrogen", 838_860], ["google", "gemini-4-neon", 240_000]]);
   const signedOut = open({ signedOut: true }, undefined, { contextSize });
   await rejectionOf(events(signedOut.provider.stream(request())));
   expect(sizes.slice(2)).toStrictEqual([["agy", "gemini-4-hydrogen", undefined]]);
 });
 
-test("left to itself, a provider keeps the context size agy reports where Shore reads it for the turns after", async () => {
+test("left to itself, a provider keeps the context size agy fills before it compacts where Shore reads it for the turns after", async () => {
   const { provider } = open({ turns: [{ steps: [{ text: "hi" }] }] });
   const key = `agy-sizes-${randomUUID()}`;
   await events(provider.stream(request({ provider_key: key })));
-  expect(readLearnedContextSizes(resolveShoreDirs().cache, key)).toStrictEqual({ "gemini-4-hydrogen": 1_048_576 });
+  expect(readLearnedContextSizes(resolveShoreDirs().cache, key)).toStrictEqual({ "gemini-4-hydrogen": 838_860 });
 });
 
 function cancels(fake: FakeAcp): unknown[] {

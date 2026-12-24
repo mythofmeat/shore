@@ -1,1 +1,1 @@
-(The command printed nothing.)
+(No output.)

@@ -12,6 +12,7 @@ import type { WireMessage } from "../src/llm/types.ts";
 import * as imageCache from "../src/storage/image_cache.ts";
 import { Texts } from "../src/texts/texts.ts";
 import { sizedImage } from "./support/sized_image.ts";
+import { withTextChunk } from "./support/test_images.ts";
 import { testTmp } from "./support/tmp.ts";
 
 const GIF = "R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==";
@@ -102,7 +103,7 @@ describe("leaving pictures out of a request", () => {
     ] }];
     const out = stripImageBlocks(texts, messages, textOnlyReason("p", "m"), 2).messages[0]?.content ?? [];
     expect(out.map((block) => block.type)).toEqual(["text", "tool_result", "tool_result", "tool_result", "tool_result", "image"]);
-    expect(out[1]).toEqual({ type: "tool_result", tool_use_id: "a", is_error: true, content: [{ type: "text", text: "kept words" }, { type: "text", text: "[image omitted: a tool result image — p/m does not accept images]" }] });
+    expect(out[1]).toEqual({ type: "tool_result", tool_use_id: "a", is_error: true, content: [{ type: "text", text: "kept words" }, { type: "text", text: "[image omitted: a tool result image: p/m does not accept images]" }] });
     expect(out[2]).toMatchObject({ tool_use_id: "b", is_error: true });
     expect(out[3]).toEqual({ type: "tool_result", tool_use_id: "c", content: "plain" });
     expect(out[4]).toMatchObject({ tool_use_id: "d", is_error: false });
@@ -149,15 +150,35 @@ describe("taking in pictures a client sends", () => {
     }
   });
 
-  test("a new picture too big for a model is kept and counted in the cache once, but not taken in, and is noted with its size", async () => {
+  test("a new picture too big for a model is taken in all the same, kept whole beside its smaller copy, and both are counted once", async () => {
+    const dir = await cache();
+    const counted = spyOn(imageCache, "noteCachedImages");
+    try {
+      const big = withTextChunk(await sizedImage(40, 30), MAX_IMAGE_BYTES);
+      const upload = { filename: "photo.png", data: big.toString("base64") };
+      const first = await ingestImages(new Texts(), dir, "ada", ["photo.png"], [upload]);
+      const kept = first.images[0]?.path ?? "";
+      expect(first).toEqual({ images: [{ path: kept, name: "photo.png", sha256: sha256Hex(big) }], blocks: [] });
+      const copyBytes = Bun.file(findModelCopy(kept)?.path ?? "").size;
+      expect([Bun.file(kept).size, copyBytes > 0, copyBytes < 1000]).toEqual([big.byteLength, true, true]);
+      expect(counted.mock.calls.map(([, bytes]) => bytes)).toEqual([big.byteLength + copyBytes]);
+      expect(await ingestImages(new Texts(), dir, "ada", ["photo.png"], [upload]), "it is still a picture the second time").toEqual(first);
+      expect(counted.mock.calls).toHaveLength(1);
+    } finally {
+      counted.mockRestore();
+    }
+  });
+
+  test("a new picture too big for a model that can't be made smaller is taken in as a file instead, and counted in the cache once", async () => {
     const dir = await cache();
     const counted = spyOn(imageCache, "noteCachedImages");
     try {
       const big = Buffer.alloc(MAX_IMAGE_BYTES + 1);
       const data = big.toString("base64");
       const taken = await ingestImages(new Texts(), dir, "ada", ["big.png"], [{ filename: "big.png", data }]);
-      expect(taken).toEqual({ images: [], blocks: [{ type: "text", text: `[image omitted: big.png — it is ${String(big.byteLength)} bytes, over the ${String(MAX_IMAGE_BYTES)}-byte limit]` }] });
-      expect(existsSync(join(imageCache.attachmentCacheDir(dir, "ada"), `${sha256Hex(big)}.png`))).toBe(true);
+      const path = join(imageCache.attachmentCacheDir(dir, "ada"), `${sha256Hex(big)}.png`);
+      expect(taken).toEqual({ images: [{ path, name: "big.png", sha256: sha256Hex(big), file: true }], blocks: [] });
+      expect(existsSync(path)).toBe(true);
       expect(counted.mock.calls.map(([, bytes]) => bytes)).toEqual([big.byteLength]);
       await ingestImages(new Texts(), dir, "ada", [], [{ filename: "big.png", data }]);
       expect(counted.mock.calls).toHaveLength(1);
@@ -171,6 +192,6 @@ describe("taking in pictures a client sends", () => {
     const png = (await sizedImage(2, 2)).toString("base64");
     const taken = await ingestImages(new Texts(), dir, "ada", ["a.png", "b.png", "c.png"], [{ filename: "a.png", data: png }, { filename: "b.png", data: png }]);
     expect(taken.images).toHaveLength(2);
-    expect(taken.blocks).toEqual([{ type: "text", text: "[image omitted: c.png — the client could not upload it]" }]);
+    expect(taken.blocks).toEqual([{ type: "text", text: "[image omitted: c.png: the client could not upload it]" }]);
   });
 });

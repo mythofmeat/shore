@@ -1,1 +1,1 @@
-it exited with status {{code}}{{#if said}}: {{said}}{{/if}}
+exited with status {{code}}{{#if said}}: {{said}}{{/if}}

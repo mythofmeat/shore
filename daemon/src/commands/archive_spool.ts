@@ -29,7 +29,7 @@ export class ArchiveSpool {
 
   async reserve(owner: string): Promise<SpoolEntry> {
     if ([...this.#transfers.values()].filter((transfer) => transfer.owner === owner).length >= MAX_PER_OWNER) {
-      throw invalidRequest(`A device may hold at most ${String(MAX_PER_OWNER)} exports and imports; download or use one, or wait a quarter of an hour`);
+      throw invalidRequest(`Maximum of ${String(MAX_PER_OWNER)} active transfers per device; complete an existing transfer or wait 15 minutes.`);
     }
     this.#root ??= rm(this.directory, { recursive: true, force: true })
       .then(async () => { await mkdir(this.directory, { recursive: true, mode: 0o700 }); return this.directory; });
@@ -57,7 +57,7 @@ export class ArchiveSpool {
           bytes += chunk.byteLength;
         }
       } finally { await file.close(); }
-      if (bytes === 0) throw invalidRequest("An upload needs at least one byte");
+      if (bytes === 0) throw invalidRequest("Upload cannot be empty");
     } catch (error) {
       await rm(entry.directory, { recursive: true });
       throw error;
@@ -83,7 +83,7 @@ export class ArchiveSpool {
             const file = await open(transfer.file, "r");
             try {
               const { bytesRead } = await file.read(chunk, 0, chunk.length, offset);
-              if (bytesRead === 0) throw new Error("The export ended before its recorded size");
+              if (bytesRead === 0) throw new Error("Unexpected EOF while reading export archive");
               offset += bytesRead;
               output.enqueue(chunk.subarray(0, bytesRead));
             } finally { await file.close(); }

@@ -1,1 +1,1 @@
-{{path}}: {{type}}, {{bytes}} bytes; sound files are not supported, because this model can't hear them through Shore
+{{path}}: {{type}}, {{bytes}} bytes; audio input is not supported by this model

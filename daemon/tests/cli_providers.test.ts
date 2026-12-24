@@ -127,11 +127,6 @@ describe("each provider command line sends the daemon exactly this command", () 
     [["provider", "auth", "set", "openrouter", "work", "--spend", "inf/month"], "set_credential_limit", { provider: "openrouter", credential: "work", cost_usd: null, period: "month" }],
     [["provider", "auth", "set", "openrouter", "work", "--spend=-NaN"], "set_credential_limit", { provider: "openrouter", credential: "work", cost_usd: null }],
     [["provider", "auth", "set", "openrouter", "work", "--spend", "+3./mo"], "set_credential_limit", { provider: "openrouter", credential: "work", cost_usd: 3, period: "month" }],
-    [["provider", "auth", "set", "claude_agent", "main", "--session", "80%", "--weekly", " 50 "], "set_credential_limit", { provider: "claude_agent", credential: "main", windows: [{ window: "session", limit: 0.8 }, { window: "weekly", limit: 0.5 }] }],
-    [["provider", "auth", "set", "claude_agent", "main", "--session", "0.5%"], "set_credential_limit", { provider: "claude_agent", credential: "main", windows: [{ window: "session", limit: 0.005 }] }],
-    [["provider", "auth", "set", "claude_agent", "main", "--weekly", "100%%"], "set_credential_limit", { provider: "claude_agent", credential: "main", windows: [{ window: "weekly", limit: 1 }] }],
-    [["provider", "auth", "set", "claude_agent", "main", "--session", "off"], "set_credential_limit", { provider: "claude_agent", credential: "main", windows: [{ window: "session", limit: null }] }],
-    [["provider", "auth", "set", "claude_agent", "main", "--weekly", "none", "--session", " default "], "set_credential_limit", { provider: "claude_agent", credential: "main", windows: [{ window: "session", limit: null }, { window: "weekly", limit: null }] }],
   ];
   for (const [argv, name, body] of cases) {
     test(argv.join(" "), async () => {
@@ -178,37 +173,27 @@ describe("several changes in one command", () => {
       ["update_credential", { provider: "openrouter", credential: "work", enabled: false, rename: "office" }],
     ]);
     expect(ran.stdout).toStartWith("change 1\nchange 2\n\n");
-    const windows = numbered();
-    await windows.run(["provider", "auth", "set", "claude_agent", "main", "--weekly", "50", "--enable"]);
-    expect(sent(windows).map(([name]) => name)).toEqual(["set_credential_limit", "update_credential"]);
   });
 
 });
 
 describe("refused provider command lines", () => {
   const refusals: readonly (readonly [readonly string[], string])[] = [
-    [["provider", "auth", "set", "claude_agent", "main", "--session", "0%"], "--session takes a percentage above 0 and at most 100, or off; got \"0%\""],
-    [["provider", "auth", "set", "claude_agent", "main", "--session", "100.5"], "--session takes a percentage above 0 and at most 100, or off; got \"100.5\""],
-    [["provider", "auth", "set", "claude_agent", "main", "--session", "lots"], "--session takes a percentage like 80%, or off; got \"lots\""],
-    [["provider", "auth", "set", "claude_agent", "main", "--weekly", "nan"], "--weekly takes a percentage above 0 and at most 100, or off; got \"nan\""],
-    [["provider", "auth", "set", "claude_agent", "main", "--weekly=-inf"], "--weekly takes a percentage above 0 and at most 100, or off; got \"-inf\""],
-    [["provider", "auth", "set", "claude_agent", "main", "--weekly", "Infinity"], "--weekly takes a percentage above 0 and at most 100, or off; got \"Infinity\""],
-    [["provider", "auth", "set", "claude_agent", "main", "--weekly=-1"], "--weekly takes a percentage above 0 and at most 100, or off; got \"-1\""],
-    [["provider", "auth", "set", "openrouter", "work", "--spend", "lots"], "--spend takes an amount in dollars and a period, like 20/month, or off; got \"lots\""],
-    [["provider", "auth", "set", "openrouter", "work", "--spend", "/month"], "--spend takes an amount in dollars and a period, like 20/month, or off; got \"/month\""],
-    [["provider", "auth", "set", "openrouter", "work", "--spend", "0x10"], "--spend takes an amount in dollars and a period, like 20/month, or off; got \"0x10\""],
-    [["provider", "auth", "set", "openrouter", "work", "--spend", "20/fortnight"], "--spend periods are hour, day, week or month; got \"fortnight\""],
-    [["provider", "auth", "set", "openrouter", "work", "--spend", "20/toString"], "--spend periods are hour, day, week or month; got \"toString\""],
-    [["provider", "auth", "set", "openrouter", "work"], "say what to change; `shore provider auth set --help` lists what can be"],
-    [["provider", "auth", "use", "openrouter"], "name the key or login to use, or --auto: `shore provider auth use openrouter <name>`"],
-    [["provider", "set", "openrouter"], "say what to change; `shore provider set --help` lists what can be"],
-    [["provider", "set", "openrouter", "--default", "discover=off"], "discover has its own flag: --discover or --no-discover"],
-    [["provider", "set", "openrouter", "--default", " base-url =x"], "base-url has its own flag: --base-url"],
-    [["provider", "set", "openrouter", "--default", "sdk=openai"], "sdk has its own flag: --sdk"],
-    [["provider", "set", "openrouter", "--default", "no-auth=true"], "no-auth has its own flag: --auth or --no-auth"],
-    [["provider", "set", "openrouter", "--default", "ignore_models=x"], "ignore_models has its own flag: --ignore-models"],
-    [["provider", "set", "openrouter", "--default", "subscription=1"], "subscription has its own flag: --subscription or --no-subscription"],
-    [["provider", "set", "openrouter", "--default", "enabled=no"], "enabled has its own flag: --enable or --disable"],
+    [["provider", "auth", "set", "openrouter", "work", "--spend", "lots"], "--spend expects an amount and optional period (e.g. 20/month) or 'off'; got \"lots\""],
+    [["provider", "auth", "set", "openrouter", "work", "--spend", "/month"], "--spend expects an amount and optional period (e.g. 20/month) or 'off'; got \"/month\""],
+    [["provider", "auth", "set", "openrouter", "work", "--spend", "0x10"], "--spend expects an amount and optional period (e.g. 20/month) or 'off'; got \"0x10\""],
+    [["provider", "auth", "set", "openrouter", "work", "--spend", "20/fortnight"], "invalid --spend period \"fortnight\"; expected hour, day, week, or month"],
+    [["provider", "auth", "set", "openrouter", "work", "--spend", "20/toString"], "invalid --spend period \"toString\"; expected hour, day, week, or month"],
+    [["provider", "auth", "set", "openrouter", "work"], "no changes specified; see `shore provider auth set --help`"],
+    [["provider", "auth", "use", "openrouter"], "specify a credential name or pass --auto: `shore provider auth use openrouter <name>`"],
+    [["provider", "set", "openrouter"], "no changes specified; see `shore provider set --help`"],
+    [["provider", "set", "openrouter", "--default", "discover=off"], "use --discover or --no-discover instead of --default discover"],
+    [["provider", "set", "openrouter", "--default", " base-url =x"], "use --base-url instead of --default base-url"],
+    [["provider", "set", "openrouter", "--default", "sdk=openai"], "use --sdk instead of --default sdk"],
+    [["provider", "set", "openrouter", "--default", "no-auth=true"], "use --auth or --no-auth instead of --default no-auth"],
+    [["provider", "set", "openrouter", "--default", "ignore_models=x"], "use --ignore-models instead of --default ignore_models"],
+    [["provider", "set", "openrouter", "--default", "subscription=1"], "use --subscription or --no-subscription instead of --default subscription"],
+    [["provider", "set", "openrouter", "--default", "enabled=no"], "use --enable or --disable instead of --default enabled"],
   ];
   for (const [argv, problem] of refusals) {
     test(argv.join(" "), async () => {
@@ -226,15 +211,15 @@ describe("refused provider command lines", () => {
       [["provider", "auth", "set", "openrouter", "work", "--disable", "--enable"], "the argument '--enable' cannot be used with '--disable'"],
       [["provider", "auth", "add", "openrouter", "--stdin", "--env", "KEY"], "the argument '--stdin' cannot be used with '--env <VAR>'"],
       [["provider", "auth", "use", "openrouter", "work", "--auto"], "the argument '--auto' cannot be used with '[CREDENTIAL]'"],
-      [["provider", "auth", "set", "openrouter", "work", "--spend", "1", "--weekly", "5"], "the argument '--spend <USD[/PERIOD]>' cannot be used with '--weekly <PERCENT>'"],
+      [["provider", "auth", "set", "claude_agent", "main", "--weekly", "50%"], "unexpected argument '--weekly' found"],
       [["provider", "auth", "replace", "openrouter", "work", "--env", "KEY"], "unexpected argument '--env' found"],
       [["provider", "add", "x", "--no-auth", "--no-key"], "the argument '--no-auth' cannot be used with '--no-key'"],
       [["provider", "add", "x", "--no-key", "--stdin"], "the argument '--no-key' cannot be used with '--stdin'"],
       [["provider", "set", "openrouter", "--discover", "--no-discover"], "the argument '--discover' cannot be used with '--no-discover'"],
       [["provider", "set", "openrouter", "--auth", "--no-auth"], "the argument '--auth' cannot be used with '--no-auth'"],
       [["provider", "set", "openrouter", "--enable", "--disable"], "the argument '--enable' cannot be used with '--disable'"],
-      [["provider", "set", "openrouter", "--default", "discover"], "invalid value 'discover' for '--default <SETTING=VALUE>': expected setting=value, such as max-output-tokens=8000"],
-      [["provider", "set", "openrouter", "--default", "=8"], "invalid value '=8' for '--default <SETTING=VALUE>': '=8' has no setting name before the '='"],
+      [["provider", "set", "openrouter", "--default", "discover"], "invalid value 'discover' for '--default <SETTING=VALUE>': expected setting=value, e.g. max-output-tokens=8000"],
+      [["provider", "set", "openrouter", "--default", "=8"], "invalid value '=8' for '--default <SETTING=VALUE>': missing setting name before '=' in '=8'"],
     ] as const) {
       const ran = await daemon.run(argv);
       expect([argv, ran.code, ran.stderr.split("\n\nUsage:")[0]?.split("\n\nFor more")[0]]).toEqual([argv, 2, `error: ${problem}`]);
@@ -245,7 +230,7 @@ describe("refused provider command lines", () => {
   test("the old name-first spelling points at the command that comes first now", async () => {
     const daemon = answering();
     const ran = await daemon.run(["provider", "openrouter", "auth"]);
-    expect([ran.code, ran.stderr]).toEqual([1, "error: the command comes before the name: `shore provider show`\n\n  shore provider show openrouter\n"]);
+    expect([ran.code, ran.stderr]).toEqual([1, "error: put the subcommand before the name: `shore provider show`\n\n  shore provider show openrouter\n"]);
     expect(daemon.calls).toEqual([]);
   });
 });
@@ -255,12 +240,12 @@ describe("keys", () => {
     const daemon = answering();
     const ran = await daemon.run(["provider", "auth", "add", "openrouter", "work"], { inTerminal: true, secrets: [" sk-typed "] });
     expect(ran.code).toBe(0);
-    expect(ran.stderr).toBe("openrouter key work (not shown as you type): ");
+    expect(ran.stderr).toBe("openrouter key work (input hidden): ");
     expect(sent(daemon)).toEqual([["provider_detail", { provider: "openrouter" }], ["add_credential", { provider: "openrouter", name: "work", secret: "sk-typed" }]]);
     expect(ran.stdout).toStartWith("Changed openrouter\n\n── provider · openrouter ");
     const unnamed = answering();
     const bare = await unnamed.run(["provider", "auth", "add", "openrouter"], { inTerminal: true, secrets: ["sk-1"] });
-    expect(bare.stderr).toBe("openrouter API key (not shown as you type): ");
+    expect(bare.stderr).toBe("openrouter API key (input hidden): ");
     expect(sent(unnamed).at(-1)).toEqual(["add_credential", { provider: "openrouter", secret: "sk-1" }]);
   });
 
@@ -277,7 +262,7 @@ describe("keys", () => {
   test("replacing a key asks for the new one and changes the stored one", async () => {
     const daemon = answering();
     const ran = await daemon.run(["provider", "auth", "replace", "openrouter", "work"], { inTerminal: true, secrets: ["sk-new"] });
-    expect(ran.stderr).toBe("openrouter key work (not shown as you type): ");
+    expect(ran.stderr).toBe("openrouter key work (input hidden): ");
     expect(sent(daemon)).toEqual([["update_credential", { provider: "openrouter", credential: "work", secret: "sk-new" }]]);
     const piped = answering();
     await piped.run(["provider", "auth", "replace", "openrouter", "work", "--stdin", "--no-check"], { input: "sk-3" });
@@ -286,9 +271,9 @@ describe("keys", () => {
 
   test("a key that can't be asked for, isn't typed, or doesn't come in changes nothing", async () => {
     const daemon = answering();
-    expect(await daemon.run(["provider", "auth", "add", "openrouter", "work"])).toEqual({ code: 1, stdout: "", stderr: "error: there's no terminal to ask for the key on; pipe it in with --stdin, or point at an environment variable with --env\n" });
-    expect((await daemon.run(["provider", "auth", "add", "openrouter", "work"], { inTerminal: true, secrets: ["  "] })).stderr).toEndWith("error: no key was typed; nothing changed\n");
-    expect((await daemon.run(["provider", "auth", "add", "openrouter", "--stdin"], { input: " \n" })).stderr).toBe("error: nothing came in on standard input\n");
+    expect(await daemon.run(["provider", "auth", "add", "openrouter", "work"])).toEqual({ code: 1, stdout: "", stderr: "error: no interactive terminal available; pass the key via --stdin or --env\n" });
+    expect((await daemon.run(["provider", "auth", "add", "openrouter", "work"], { inTerminal: true, secrets: ["  "] })).stderr).toEndWith("error: empty key; no changes made\n");
+    expect((await daemon.run(["provider", "auth", "add", "openrouter", "--stdin"], { input: " \n" })).stderr).toBe("error: empty standard input\n");
     expect(sent(daemon).filter(([name]) => name !== "provider_detail")).toEqual([]);
   });
 });
@@ -300,7 +285,7 @@ describe("signing in", () => {
     const daemon = signing();
     const ran = await daemon.run(["provider", "auth", "login", "claude_agent", "main"], { input: " CODE-1 \n" });
     expect(ran.code).toBe(0);
-    expect(ran.stderr).toBe("Open this link to sign in:\n\nhttps://claude.example/sign-in\n\nPaste the code here: ");
+    expect(ran.stderr).toBe("Open this link to sign in:\n\nhttps://claude.example/sign-in\n\nAuthorization code: ");
     expect(sent(daemon)).toEqual([["start_sign_in", { provider: "claude_agent", credential: "main" }], ["finish_sign_in", { provider: "claude_agent", credential: "main", code: "CODE-1" }]]);
     expect(ran.stdout).toStartWith("Changed openrouter\n");
     const json = await daemon.run(["provider", "auth", "login", "claude_agent", "main", "--json"], { input: "CODE-2" });
@@ -320,11 +305,16 @@ describe("signing in", () => {
   test("a provider that runs on agy signs in with no login named, and adding to it starts the same sign-in", async () => {
     const daemon = answering((call) => answer(call, provider("agy", { sdk: "agy", no_auth: true, credential_kind: "none" })));
     const ran = await daemon.run(["provider", "auth", "login", "agy"], { input: "4/code\n" });
-    expect([ran.code, ran.stderr]).toEqual([0, "Open this link to sign in:\n\nhttps://claude.example/sign-in\n\nPaste the code here: "]);
+    expect([ran.code, ran.stderr]).toEqual([0, "Open this link to sign in:\n\nhttps://claude.example/sign-in\n\nAuthorization code: "]);
     expect(sent(daemon)).toEqual([["start_sign_in", { provider: "agy" }], ["finish_sign_in", { provider: "claude_agent", credential: "main", code: "4/code" }]]);
     await daemon.run(["provider", "auth", "add", "agy"], { input: "4/code" });
     expect(sent(daemon).slice(2).map(([name, args]) => [name, name === "finish_sign_in" ? null : args])).toEqual([
       ["provider_detail", { provider: "agy" }], ["start_sign_in", { provider: "agy", add: true }], ["finish_sign_in", null],
+    ]);
+    await daemon.run(["provider", "auth", "login", "agy", "ada@example.com"], { input: "4/code" });
+    await daemon.run(["provider", "auth", "use", "agy", "ada@example.com"]);
+    expect(sent(daemon).slice(5).filter(([name]) => name !== "finish_sign_in")).toEqual([
+      ["start_sign_in", { provider: "agy", credential: "ada@example.com" }], ["select_credential", { provider: "agy", credential: "ada@example.com" }],
     ]);
     const keyed = answering((call) => answer(call, provider("local", { sdk: "openai", no_auth: true, credential_kind: "none" })));
     await keyed.run(["provider", "auth", "add", "local", "--stdin"], { input: "sk" });
@@ -336,20 +326,20 @@ describe("signing in", () => {
     const daemon = signing();
     const login = ["provider", "auth", "login", "claude_agent", "main"];
     const empty = await daemon.run(login, { input: "  \n" });
-    expect([empty.code, empty.stderr.endsWith("Paste the code here: error: stopped signing in; nothing changed\n")]).toEqual([1, true]);
+    expect([empty.code, empty.stderr.endsWith("Authorization code: error: sign-in cancelled; no changes made\n")]).toEqual([1, true]);
     expect(sent(daemon).at(-1)).toEqual(["cancel_sign_in", { provider: "claude_agent", credential: "main" }]);
     const stopped = await daemon.run(login, { input: "CODE", interrupt: true });
-    expect(stopped.stderr).toEndWith("Paste the code here: \nerror: stopped signing in; nothing changed\n");
+    expect(stopped.stderr).toEndWith("Authorization code: \nerror: sign-in cancelled; no changes made\n");
     expect(sent(daemon).map(([name]) => name)).toEqual(["start_sign_in", "cancel_sign_in", "start_sign_in", "cancel_sign_in"]);
     const refused = failing("cancel_sign_in");
-    expect((await refused.run(login)).stderr).toEndWith("error: stopped signing in; nothing changed\n");
+    expect((await refused.run(login)).stderr).toEndWith("error: sign-in cancelled; no changes made\n");
   });
 
   test("a sign-in that fails to finish says how to pick it back up", async () => {
     const daemon = failing("finish_sign_in");
     const ran = await daemon.run(["provider", "auth", "login", "claude_agent", "main"], { input: "CODE" });
     expect(ran.code).toBe(1);
-    expect(ran.stderr).toEndWith("error: finish_sign_in failed\nRun the same command again to pick the sign-in back up\n");
+    expect(ran.stderr).toEndWith("error: finish_sign_in failed\nRe-run the same command to resume sign-in.\n");
   });
 });
 
@@ -358,15 +348,15 @@ describe("removing", () => {
     const daemon = answering();
     for (const answered of ["y", " YES "]) {
       const ran = await daemon.run(["provider", "remove", "openrouter"], { inTerminal: true, input: answered });
-      expect(ran).toEqual({ code: 0, stdout: "Removed provider openrouter from /cfg/providers.toml\n", stderr: "Remove provider openrouter, its stored keys and their limits? [y/N]\n" });
+      expect(ran).toEqual({ code: 0, stdout: "Removed provider openrouter from /cfg/providers.toml\n", stderr: "Remove provider openrouter, its stored keys, and their limits? [y/N]\n" });
     }
-    expect(await daemon.run(["provider", "auth", "remove", "openrouter", "work"], { inTerminal: true, input: "n" })).toEqual({ code: 0, stdout: "", stderr: "Remove work from openrouter? [y/N]\nLeft as it was\n" });
+    expect(await daemon.run(["provider", "auth", "remove", "openrouter", "work"], { inTerminal: true, input: "n" })).toEqual({ code: 0, stdout: "", stderr: "Remove work from openrouter? [y/N]\nCancelled; no changes made\n" });
     expect(sent(daemon)).toEqual([["remove_provider", { provider: "openrouter" }], ["remove_provider", { provider: "openrouter" }]]);
   });
 
   test("without a terminal it needs --yes", async () => {
     const daemon = answering();
-    expect(await daemon.run(["provider", "remove", "openrouter"])).toEqual({ code: 1, stdout: "", stderr: "error: removing provider openrouter can't be undone; run it again with --yes\n" });
+    expect(await daemon.run(["provider", "remove", "openrouter"])).toEqual({ code: 1, stdout: "", stderr: "error: removing provider openrouter cannot be undone; pass --yes to confirm\n" });
     expect(daemon.calls).toEqual([]);
   });
 });
@@ -375,7 +365,7 @@ describe("adding a provider", () => {
   test("a known provider goes on to ask for its key", async () => {
     const daemon = answering();
     const ran = await daemon.run(["provider", "add", "openrouter"], { inTerminal: true, secrets: ["sk-k"] });
-    expect(ran.stderr).toBe("openrouter API key (not shown as you type): ");
+    expect(ran.stderr).toBe("openrouter API key (input hidden): ");
     expect(ran.stdout).toContain("── keys");
     expect(ran.stdout).toContain("(none)\n\nChanged openrouter\n");
     expect(sent(daemon)).toEqual([["add_provider", { name: "openrouter" }], ["add_credential", { provider: "openrouter", secret: "sk-k" }]]);
@@ -387,20 +377,21 @@ describe("adding a provider", () => {
   test("without a terminal, or for JSON, it says how to add the key instead", async () => {
     const daemon = answering();
     const ran = await daemon.run(["provider", "add", "openrouter"]);
-    expect(ran.stdout).toEndWith("(none)\n\nAdd its key with `shore provider auth add openrouter`, or pipe one in with --stdin\n");
+    expect(ran.stdout).toEndWith("(none)\n\nAdd an API key with `shore provider auth add openrouter`, or pass one via --stdin\n");
     const json = await daemon.run(["provider", "add", "openrouter", "--json"], { inTerminal: true });
-    expect(json.stdout).toEndWith("}\n\nAdd its key with `shore provider auth add openrouter`, or pipe one in with --stdin\n");
+    expect(() => { JSON.parse(json.stdout); }).not.toThrow();
+    expect(json.stderr).toBe("Add an API key with `shore provider auth add openrouter`, or pass one via --stdin\n");
     expect(sent(daemon).map(([name]) => name)).toEqual(["add_provider", "add_provider"]);
   });
 
   test("a key already found in the daemon's environment is used rather than asked for", async () => {
     const reading = (env: string | null): StandIn => answering(() => changed(provider("openrouter", { credentials: [credential("missing", "env", "missing"), credential("default", "env", "works", { env })] })));
     const found = await reading("OPENROUTER_API_KEY").run(["provider", "add", "openrouter"], { inTerminal: true });
-    expect(found.stdout).toEndWith("\n\nIt reads $OPENROUTER_API_KEY from the daemon's environment; add another key with `shore provider auth add openrouter`\n");
+    expect(found.stdout).toEndWith("\n\nUsing $OPENROUTER_API_KEY from the daemon environment; add another key with `shore provider auth add openrouter`\n");
     const piped = reading("OPENROUTER_API_KEY");
     await piped.run(["provider", "add", "openrouter", "--stdin"], { input: "sk-mine" });
     expect(sent(piped).at(-1)).toEqual(["add_credential", { provider: "openrouter", secret: "sk-mine" }]);
-    expect((await reading(null).run(["provider", "add", "openrouter"])).stdout).toEndWith("It reads $its key from the daemon's environment; add another key with `shore provider auth add openrouter`\n");
+    expect((await reading(null).run(["provider", "add", "openrouter"])).stdout).toEndWith("Using the environment variable from the daemon environment; add another key with `shore provider auth add openrouter`\n");
   });
 
   test("a provider without auth, signed in with logins or by its own harness, or told not to, asks for no key", async () => {
@@ -411,7 +402,7 @@ describe("adding a provider", () => {
     for (const argv of adds) {
       const daemon = answering();
       const ran = await daemon.run(argv, { inTerminal: true, secrets: ["sk-unasked"] });
-      expect([argv, ran.stderr, ran.stdout.includes("Add its key")]).toEqual([argv, "", false]);
+      expect([argv, ran.stderr, ran.stdout.includes("Add an API key")]).toEqual([argv, "", false]);
       expect(sent(daemon).map(([name]) => name)).toEqual(["add_provider"]);
     }
   });
@@ -439,18 +430,18 @@ describe("provider output", () => {
       "── providers",
       "✓ anthropic anthropic · discovery",
       "keys 5 · using work · 1 missing: spare · rejected: bad",
-      "catalog not fetched yet",
+      "catalog not fetched",
       "",
       "· local openai",
       "base url http://localhost:11434/v1",
-      "keys none needed",
-      "catalog 3 shown of 5",
+      "keys no auth required",
+      "catalog 3/5 models",
       "",
       "✓ claude claude-agent",
       "logins 1",
-      "catalog 3 shown of 9",
+      "catalog 3/9 models",
     ]);
-    expect(shown(providerList(PLAIN, { providers: [] }))).toEqual(["── providers", "(no providers configured; `shore provider add` lists the ones shore knows)"]);
+    expect(shown(providerList(PLAIN, { providers: [] }))).toEqual(["── providers", "(no providers configured; run `shore provider add` to list presets)"]);
   });
 
   test("a provider's keys are flagged when one is rejected or none in use is left", () => {
@@ -464,39 +455,59 @@ describe("provider output", () => {
     expect(providerList(COLOURED, { providers: [provider("on")] })).toContain(`${ESC}[38;5;10m✓${ESC}[0m on  openai\n`);
   });
 
-  const windowed = (label: string, used: number): CredentialWindow[] => [{ window: label, label, percent_used: used, resets_at: null, limit: 0.8, limit_set: false, at_limit: true }];
+  const windowed = (label: string, used: number): CredentialWindow[] => [{ window: label, label, percent_used: used, resets_at: null }];
 
   test("a provider with its own sign-in shows how the sign-in stands in the list, and the sign-in with its limits in the detail", () => {
-    const week = { window: "Gemini Models weekly limit", label: "Gemini Models weekly limit", percent_used: 0.23, resets_at: null, limit: 1, limit_set: false, at_limit: false };
+    const week = { window: "Gemini Models weekly limit", label: "Gemini Models weekly limit", percent_used: 0.23, resets_at: null };
     const agy = (standing: CredentialStatus["standing"], extra: Partial<CredentialStatus> = {}): ProviderStatus =>
-      provider("google", { sdk: "agy", no_auth: true, credentials: [credential("google", "none", standing, { in_use: true, ...extra })] });
+      provider("google", { sdk: "agy", no_auth: true, selection: "manual", credentials: [credential("google", "none", standing, { in_use: true, ...extra })] });
     const listed = (status: ProviderStatus): string => shown(providerList(PLAIN, { providers: [status] }))[2] ?? "";
-    expect([listed(agy("works")), listed(agy("signed_out")), listed(agy("over_quota")), listed(agy("not_checked")), listed(provider("google", { sdk: "agy", no_auth: true }))]).toEqual([
-      "sign-in works", "sign-in signed out", "sign-in over quota", "sign-in not checked yet", "sign-in not checked yet",
+    expect([listed(agy("works")), listed(agy("signed_out")), listed(agy("over_quota")), listed(agy("not_checked")), listed(provider("google", { sdk: "agy", no_auth: true, selection: "manual" }))]).toEqual([
+      "sign-in ok", "sign-in signed out", "sign-in over quota", "sign-in unchecked", "sign-in unchecked",
     ]);
     const warned = (status: ProviderStatus): boolean => providerList(COLOURED, { providers: [status] }).includes(`${ESC}[38;5;11m`);
     expect([warned(agy("works")), warned(agy("signed_out")), warned(agy("over_quota")), warned(agy("not_checked"))]).toEqual([false, true, true, false]);
     expect(shown(providerDetail(PLAIN, agy("works", { windows: [week] }))).slice(-3)).toEqual([
       "── sign-in",
-      "* google agy's own sign-in · works",
+      "* google agy sign-in · ok",
       "Gemini Models weekly limit █████░░░░░░░░░░░░░░░ 23%",
     ]);
     expect(shown(providerDetail(PLAIN, agy("signed_out", { detail: "agy is not signed in to a Google account" }))).slice(-2)).toEqual([
       "── sign-in",
-      "* google agy's own sign-in · signed out agy is not signed in to a Google account",
+      "* google agy sign-in · signed out agy is not signed in to a Google account",
     ]);
-    expect(shown(providerDetail(PLAIN, provider("local", { no_auth: true, credentials: [credential("none", "none", "works")] }))).slice(-2)).toEqual(["── keys", "none no key · works"]);
-    expect(listed(provider("claude", { sdk: "claude_agent", credentials: [credential("max", "login", "works")] }))).toBe("logins 1");
+    expect(shown(providerDetail(PLAIN, provider("local", { no_auth: true, credentials: [credential("none", "none", "works")] }))).slice(-2)).toEqual(["── keys", "none no key · ok"]);
+    expect(listed(provider("claude", { sdk: "claude_agent", selection: "manual", credentials: [credential("max", "login", "works", { in_use: true })] }))).toBe("logins 1 · using max · ok");
+    expect(shown(providerDetail(PLAIN, agy("works"))).some((line) => line.startsWith("selection"))).toBe(false);
+  });
+
+  test("with several of agy's logins the list names the one in use and how it stands, and the detail says which comes next", () => {
+    const login = (name: string, standing: CredentialStatus["standing"], extra: Partial<CredentialStatus> = {}) => credential(name, "login", standing, { hint: `${name}@example.com`, ...extra });
+    const agy = (...credentials: CredentialStatus[]): ProviderStatus => provider("agy", { sdk: "agy", no_auth: true, selection: "manual", credentials });
+    const using = (standing: CredentialStatus["standing"]) => login("ada", standing, { in_use: true });
+    const bea = login("bea", "signed_out");
+    const listed = (status: ProviderStatus): string => shown(providerList(PLAIN, { providers: [status] }))[2] ?? "";
+    expect([agy(using("works")), agy(bea, using("works")), agy(using("over_quota"), bea), agy(using("signed_out"), bea), agy(bea, login("cy", "not_checked"))].map(listed)).toEqual([
+      "logins 1 · using ada · ok", "logins 2 · using ada · ok", "logins 2 · using ada · at limit", "logins 2 · using ada · signed out", "logins 2 · signed out",
+    ]);
+    const warned = (status: ProviderStatus): boolean => providerList(COLOURED, { providers: [status] }).includes(`${ESC}[38;5;11m${String(status.credentials.length)}`);
+    expect([agy(using("works"), bea), agy(using("over_quota"), bea), agy(using("signed_out"), bea)].map(warned)).toEqual([false, true, true]);
+    const detail = (status: ProviderStatus) => shown(providerDetail(PLAIN, status)).filter((line) => /^(selection|── logins|[*!]? ?(ada|bea)) ?/.test(line));
+    expect(detail(agy(using("works"), login("bea", "works")))).toEqual(["selection manual (stays on the chosen login)", "── logins", "* ada login ada@example.com · ok", "bea login bea@example.com · ok"]);
+    expect(detail(agy(using("works"), login("bea", "works", { next: true })))).toEqual([
+      "selection switches to bea when replies in progress have finished", "── logins", "* ada login ada@example.com · ok", "bea login bea@example.com · ok · next",
+    ]);
+    expect(detail(agy(using("works")))).toEqual(["── logins", "* ada login ada@example.com · ok"]);
   });
 
   test("provider detail shows how it picks a credential and each one with its windows and sign-in", () => {
     const status = provider("claude", {
-      sdk: "claude-agent", ignore_models: ["claude-2", "claude-instant"], subscription: true, selection: "room", selection_detail: "max has the most room",
+      sdk: "claude-agent", ignore_models: ["claude-2", "claude-instant"], subscription: true, selection: "manual",
       cache: { present: true, models: 4, visible: 3, hidden: 1, fetched_at: null },
       credentials: [
         credential("max", "login", "works", {
           in_use: true, hint: "ada@example.com", plan: "max", login_command: "shore provider claude auth max --login",
-          windows: [{ window: "five_hour", label: "5-hour", percent_used: 0.25, resets_at: null, limit: 0.8, limit_set: true, at_limit: false }],
+          windows: [{ window: "five_hour", label: "5-hour", percent_used: 0.25, resets_at: null }],
         }),
         credential("pro", "login", "over_quota", { detail: "weekly limit", login_command: "shore provider claude auth pro --login" }),
         credential("team", "login", "works", { windows: windowed("weekly", 0.5) }),
@@ -507,32 +518,31 @@ describe("provider output", () => {
     expect(shown(providerDetail(PLAIN, status))).toEqual([
       "── provider · claude",
       "✓ claude claude-agent",
-      "base url (sdk default)",
+      "base url (SDK default)",
       "ignores claude-2, claude-instant",
       "billing subscription",
-      "uses a login with room, preferring the week that resets soonest",
-      "right now max has the most room",
-      "catalog 3 shown of 4",
+      "selection manual (stays on the chosen login)",
+      "catalog 3/4 models",
       "",
       "── logins",
-      "* max login ada@example.com · works",
-      `5-hour ${"█".repeat(5)}${"░".repeat(15)} limit 80% 25%`,
+      "* max login ada@example.com · ok",
+      `5-hour ${"█".repeat(5)}${"░".repeat(15)} 25%`,
       "sign in with: shore provider claude auth max --login",
-      "! pro login · at a limit weekly limit",
+      "! pro login · at limit weekly limit",
       "sign in with: shore provider claude auth pro --login",
-      "team login · works",
-      `weekly ${"█".repeat(10)}${"░".repeat(10)} moves on when another login has room 50%`,
-      "· old stored sk-…1234 · rejected · disabled",
-      "ci $ANTHROPIC_API_KEY · not checked yet",
+      "team login · ok",
+      `weekly ${"█".repeat(10)}${"░".repeat(10)} 50%`,
+      "· old stored sk-…1234 · invalid · disabled",
+      "ci $ANTHROPIC_API_KEY · unchecked",
     ]);
   });
 
   test("a provider's rows sit under its name, and its keys line up with each other", () => {
     const status = provider("p", { ignore_models: ["gpt-3"], credentials: [credential("a", "api_key", "works"), credential("longer", "api_key", "works")] });
     const drawn = providerDetail(PLAIN, status);
-    expect(drawn).toContain("\n    base url  (sdk default)\n    ignores   gpt-3\n    uses      first that works, in order\n    catalog   not fetched yet\n");
-    expect(drawn).toEndWith("\n  a       stored  · works\n  longer  stored  · works\n");
-    expect(providerList(PLAIN, { providers: [provider("on")] })).toEndWith("\n  ✓ on  openai\n    keys     0\n    catalog  not fetched yet\n");
+    expect(drawn).toContain("\n    base url   (SDK default)\n    ignores    gpt-3\n    selection  failover (in configured order)\n    catalog    not fetched\n");
+    expect(drawn).toEndWith("\n  a       stored  · ok\n  longer  stored  · ok\n");
+    expect(providerList(PLAIN, { providers: [provider("on")] })).toEndWith("\n  ✓ on  openai\n    keys     0\n    catalog  not fetched\n");
   });
 
   test("a provider pinned to one key says so and one with no keys says none", () => {
@@ -541,14 +551,13 @@ describe("provider output", () => {
       "── provider · openrouter",
       "· openrouter openai · discovery",
       "base url https://openrouter.ai/api/v1",
-      "uses only work",
-      "catalog not fetched yet",
+      "selection pinned to work",
+      "catalog not fetched",
       "",
       "── keys",
       "(none)",
     ]);
-    expect(shown(providerDetail(PLAIN, provider("openrouter", { pinned: "", selection_detail: "" })))).toContain("uses first that works, in order");
-    expect(shown(providerDetail(PLAIN, provider("openrouter")))).not.toContain("right now");
+    expect(shown(providerDetail(PLAIN, provider("openrouter", { pinned: "" })))).toContain("selection failover (in configured order)");
   });
 
   test("each credential is marked and coloured by how it stands", () => {
@@ -563,41 +572,41 @@ describe("provider output", () => {
 
   test("each credential says how it is stored and how it stands", () => {
     const value = (kind: CredentialStatus["kind"], standing: CredentialStatus["standing"], extra: Partial<CredentialStatus>): string => shown(providerDetail(PLAIN, provider("p", { credentials: [credential("max", kind, standing, extra)] }))).at(-1) ?? "";
-    expect(value("api_key", "works", { hint: "sk-…abcd", pinned: true })).toBe("max stored sk-…abcd · works · only this key");
+    expect(value("api_key", "works", { hint: "sk-…abcd", pinned: true })).toBe("max stored sk-…abcd · ok · pinned");
     expect(value("api_key", "over_quota", { hint: "sk-…abcd" })).toBe("! max stored sk-…abcd · over quota");
     expect(value("env", "missing", { env: "OPENAI_API_KEY", hint: "sk-…9f" })).toBe("! max $OPENAI_API_KEY sk-…9f · missing");
     expect(value("env", "signed_out", { env: "OPENAI_API_KEY", enabled: false })).toBe("· max $OPENAI_API_KEY · signed out · disabled");
-    expect(value("env", "works", { hint: "" })).toBe("max $ · works");
-    expect(value("login", "over_quota", { hint: "ada@example.com", plan: "max" })).toBe("! max login ada@example.com · at a limit");
-    expect(value("login", "works", { hint: "max", plan: "pro" })).toBe("max login pro · works");
-    expect(value("login", "invalid", {})).toBe("! max login · rejected");
-    expect(value("none", "not_checked", {})).toBe("max no key · not checked yet");
+    expect(value("env", "works", { hint: "" })).toBe("max $ · ok");
+    expect(value("login", "over_quota", { hint: "ada@example.com", plan: "max" })).toBe("! max login ada@example.com · at limit");
+    expect(value("login", "works", { hint: "max", plan: "pro" })).toBe("max login pro · ok");
+    expect(value("login", "invalid", {})).toBe("! max login · invalid");
+    expect(value("none", "not_checked", {})).toBe("max no key · unchecked");
   });
 
   test("a credential note shows its problem, its spend limit and its recent use", () => {
     const noted = (standing: CredentialStatus["standing"], extra: Partial<CredentialStatus>): string => shown(providerDetail(PLAIN, provider("p", { credentials: [credential("work", "api_key", standing, { hint: "h", ...extra })] }))).at(-1) ?? "";
-    expect(noted("invalid", { detail: "key revoked" })).toBe("! work stored h · rejected key revoked");
-    expect(noted("works", { detail: "fine" })).toBe("work stored h · works");
-    expect(noted("invalid", { detail: "rejected" })).toBe("! work stored h · rejected");
-    expect(noted("invalid", { detail: "" })).toBe("! work stored h · rejected");
+    expect(noted("invalid", { detail: "key revoked" })).toBe("! work stored h · invalid key revoked");
+    expect(noted("works", { detail: "fine" })).toBe("work stored h · ok");
+    expect(noted("invalid", { detail: "invalid" })).toBe("! work stored h · invalid");
+    expect(noted("invalid", { detail: "" })).toBe("! work stored h · invalid");
     expect(noted("over_quota", {
       limit: { cost_usd: 10, period: "month", spent_usd: 10.5, at_limit: true, resets_at: "2026-12-01T00:00:00Z" },
       usage: { cost_usd: 1.25, calls: 42, since: "2026-11-01T00:00:00Z" },
     })).toBe("! work stored h · over quota $10.50 of $10.00/month (at limit) · $1.25 in 30d, 42 calls");
-    expect(noted("works", { limit: { cost_usd: 5, period: "week", spent_usd: 1, at_limit: false, resets_at: "2026-12-01T00:00:00Z" } })).toBe("work stored h · works $1.00 of $5.00/week");
-    expect(noted("works", { usage: { cost_usd: 0.005, calls: 0, since: "" } })).toBe("work stored h · works $0.01 in 30d, — calls");
+    expect(noted("works", { limit: { cost_usd: 5, period: "week", spent_usd: 1, at_limit: false, resets_at: "2026-12-01T00:00:00Z" } })).toBe("work stored h · ok $1.00 of $5.00/week");
+    expect(noted("works", { usage: { cost_usd: 0.005, calls: 0, since: "" } })).toBe("work stored h · ok $0.01 in 30d, — calls");
   });
 
-  test("a login's windows say when they reset and what limit was set on them", () => {
+  test("a login's windows say when they reset", () => {
     const windows: CredentialWindow[] = [
-      { window: "five_hour", label: "5-hour", percent_used: 0.85, resets_at: "soon", limit: 0.8, limit_set: true, at_limit: true },
-      { window: "seven_day", label: "weekly", percent_used: 0.2, resets_at: null, limit: 0, limit_set: false, at_limit: false },
-      { window: "x", label: "x", percent_used: 0, resets_at: "", limit: 0.505, limit_set: true, at_limit: false },
+      { window: "five_hour", label: "5-hour", percent_used: 0.85, resets_at: "soon" },
+      { window: "seven_day", label: "weekly", percent_used: 0.2, resets_at: null },
+      { window: "x", label: "x", percent_used: 0, resets_at: "" },
     ];
     expect(shown(loginWindows(PLAIN, windows))).toEqual([
-      `5-hour ${"█".repeat(17)}${"░".repeat(3)} resets soon · limit 80%, reached 85%`,
+      `5-hour ${"█".repeat(17)}${"░".repeat(3)} resets soon 85%`,
       `weekly ${"█".repeat(4)}${"░".repeat(16)} 20%`,
-      `x ${"░".repeat(20)} limit 51% 0%`,
+      `x ${"░".repeat(20)} 0%`,
     ]);
     expect(loginWindows(PLAIN, windows).split("\n")[1]).toStartWith("  weekly  ");
   });
@@ -606,7 +615,7 @@ describe("provider output", () => {
     const at = new Date(2026, 11, 7, 0, 5);
     const noon = new Date(2026, 11, 8, 12, 30);
     const evening = new Date(2026, 11, 9, 21, 0);
-    const reset = (date: Date): string => loginWindows(PLAIN, [{ window: "w", label: "w", percent_used: 0, resets_at: date.toISOString(), limit: 0, limit_set: false, at_limit: false }]);
+    const reset = (date: Date): string => loginWindows(PLAIN, [{ window: "w", label: "w", percent_used: 0, resets_at: date.toISOString() }]);
     expect([reset(at), reset(noon), reset(evening)].map((line) => /resets (.*?) {2}/.exec(line)?.[1])).toEqual(["Mon 12:05 AM", "Tue 12:30 PM", "Wed 9:00 PM"]);
   });
 
@@ -621,13 +630,13 @@ describe("provider output", () => {
       sdks: [],
     };
     expect(shown(providerPresets(PLAIN, data))).toEqual([
-      "── known providers",
-      "✓ anthropic anthropic · key in $ANTHROPIC_API_KEY added",
+      "── provider presets",
+      "✓ anthropic anthropic · $ANTHROPIC_API_KEY added",
       "claude claude-agent · Claude login",
-      "odd openai · key in $",
-      "agy agy · its own sign-in",
+      "odd openai · $",
+      "agy agy · managed sign-in",
       "",
-      "Add one with `shore provider add <name>`, or your own with `shore provider add <name> --sdk openai --base-url <url>`",
+      "Add a preset with `shore provider add <name>`, or a custom provider with `shore provider add <name> --sdk openai --base-url <url>`",
     ]);
     expect(providerPresets(COLOURED, data)).toContain(`${ESC}[38;5;8manthropic${ESC}[0m`);
     expect(providerPresets(COLOURED, data)).toContain(`claude${ESC}[0m     claude-agent · Claude login\n`);
@@ -635,8 +644,8 @@ describe("provider output", () => {
 
   test("testing a credential says whether it works and why", () => {
     const tested = (ok: boolean, standing: CredentialStatus["standing"], detail: string): string[] => shown(credentialTested(PLAIN, { provider: "anthropic", credential: "work", ok, standing, detail, model_count: null }));
-    expect(tested(true, "works", "3 models")).toEqual(["✓ anthropic work works 3 models"]);
-    expect(tested(false, "invalid", "401 from the api")).toEqual(["! anthropic work rejected 401 from the api"]);
+    expect(tested(true, "works", "3 models")).toEqual(["✓ anthropic work ok 3 models"]);
+    expect(tested(false, "invalid", "401 from the api")).toEqual(["! anthropic work invalid 401 from the api"]);
     expect(credentialTested(COLOURED, { provider: "a", credential: "w", ok: false, standing: "over_quota", detail: "", model_count: null })).toContain(`${ESC}[38;5;11mover quota${ESC}[0m`);
   });
 
@@ -651,8 +660,8 @@ describe("provider output", () => {
 
   test("removing a provider counts the keys and limits that went with it", () => {
     const removed = (keys: number, limits: number): string[] => shown(providerRemoved(PLAIN, { provider: "openrouter", keys_removed: keys, limits_removed: limits, file: "/cfg/providers.toml" }));
-    expect(removed(2, 1)).toEqual(["Removed provider openrouter with its 2 stored keys and 1 spend limit from /cfg/providers.toml"]);
-    expect(removed(1, 3)).toEqual(["Removed provider openrouter with its 1 stored key and 3 spend limits from /cfg/providers.toml"]);
+    expect(removed(2, 1)).toEqual(["Removed provider openrouter (2 stored keys, 1 spend limit) from /cfg/providers.toml"]);
+    expect(removed(1, 3)).toEqual(["Removed provider openrouter (1 stored key, 3 spend limits) from /cfg/providers.toml"]);
     expect(removed(0, 0)).toEqual(["Removed provider openrouter from /cfg/providers.toml"]);
   });
 
@@ -671,7 +680,7 @@ describe("provider output", () => {
       "",
       "2 hidden · --all to include",
     ]);
-    expect(shown(providerModels(PLAIN, MODELS as never))).toEqual(["── models · openrouter", "(nothing discovered yet)"]);
+    expect(shown(providerModels(PLAIN, MODELS as never))).toEqual(["── models · openrouter", "(no models discovered)"]);
     expect(shown(providerModels(PLAIN, { ...MODELS, discovered: [model("a", null), model("b", "")] } as never))).toEqual(["── models · openrouter", "MODEL ID", "a", "b"]);
   });
 
@@ -692,7 +701,7 @@ describe("provider output", () => {
     const toned = providersRefreshed(COLOURED, all);
     expect(toned).toContain(tinted(COLOURED, "bad", "401"));
     expect(toned).not.toContain(tinted(COLOURED, "bad", "3 models"));
-    expect(providersRefreshed(PLAIN, { results: [], skipped: [] })).toBe(`── refreshed providers ${"─".repeat(57)}\n  (no provider finds its own models)\n`);
+    expect(providersRefreshed(PLAIN, { results: [], skipped: [] })).toBe(`── refreshed providers ${"─".repeat(57)}\n  (no providers support model discovery)\n`);
   });
 
   test("each command draws its answer, or prints it as JSON", async () => {
@@ -702,9 +711,9 @@ describe("provider output", () => {
       [["provider", "models", "openrouter"], "── models · openrouter "],
       [["provider", "refresh", "openrouter"], "Refreshed openrouter: 3 models"],
       [["provider", "refresh"], "── refreshed providers "],
-      [["provider", "add"], "── known providers "],
+      [["provider", "add"], "── provider presets "],
       [["provider", "show", "openrouter"], "── provider · openrouter "],
-      [["provider", "auth", "test", "openrouter", "work"], "  ✓ openrouter work  works  3 models"],
+      [["provider", "auth", "test", "openrouter", "work"], "  ✓ openrouter work  ok  3 models"],
       [["provider", "remove", "openrouter", "-y"], "Removed provider openrouter"],
     ] as const) {
       expect([argv, (await daemon.run(argv)).stdout.slice(0, start.length)]).toEqual([argv, start]);
@@ -722,11 +731,11 @@ describe("provider help", () => {
   test("the provider command's help lists its commands, each taking the provider after it", async () => {
     const daemon = answering();
     const help = (await daemon.run(["provider", "--help"])).stdout;
-    expect(help).toStartWith("List, add or change providers and their keys\n\nUsage: shore provider [OPTIONS] [COMMAND]\n\nCommands:\n  show     Show a provider's transport, keys or logins, and models\n  add      Add a provider, or list the ones Shore knows\n  set      Change a provider's settings\n");
+    expect(help).toStartWith("List, add, configure, or remove providers and credentials\n\nUsage: shore provider [OPTIONS] [COMMAND]\n\nCommands:\n  show     Show provider configuration, credentials, and model catalog status\n  add      Add a provider or list built-in presets\n  set      Update provider settings\n");
     expect(help).toEndWith("Examples:\n  shore provider add openrouter\n  shore provider show openrouter\n  shore provider auth test openrouter work\n  shore provider auth set openrouter work --spend 20/month\n");
     const auth = (await daemon.run(["provider", "auth", "--help"])).stdout;
     expect(auth).toContain("Usage: shore provider auth [OPTIONS] <COMMAND>\n");
-    expect(auth).toContain("  add      Add a key, or sign a new login in\n");
+    expect(auth).toContain("  add      Add an API key or sign in a new login\n");
     const add = (await daemon.run(["provider", "auth", "add", "--help"])).stdout;
     expect(add).toContain("Usage: shore provider auth add [OPTIONS] <PROVIDER> [NAME]\n");
     expect(add).toContain("      --json       Output raw JSON\n");
@@ -764,7 +773,6 @@ describe("completing provider command lines", () => {
       ["provider auth use openrouter ", ["work", "personal"]],
       ["provider auth order openrouter work ", ["work", "personal"]],
       ["provider auth set openrouter work --spend ", ["off"]],
-      ["provider auth set openrouter work --session ", ["off"]],
       ["provider set openrouter --reset ", ["base-url", "max-output-tokens"]],
       ["provider set openrouter --default ", ["max-output-tokens="]],
       ["provider set openrouter --sdk ", ["openai", "gemini"]],

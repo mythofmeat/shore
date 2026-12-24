@@ -8,13 +8,15 @@ export class Browser {
   readonly frames: ServerMessage[] = [];
   readonly offered: string[] = [];
   readonly closes: string[] = [];
+  readonly compressed: string[] = [];
   readonly #waiting = new Set<() => void>();
   buffered = 0;
   accepts: (text: string) => number = (text) => Buffer.byteLength(text);
 
   constructor(readonly data: WebSocketState) {}
 
-  send(text: string): number {
+  send(text: string, compress = false): number {
+    if (compress) this.compressed.push(text);
     const sent = this.accepts(text);
     this.offered.push(text);
     if (sent !== 0) this.frames.push(JSON.parse(text) as ServerMessage);

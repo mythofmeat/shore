@@ -7,6 +7,7 @@ import { describeHttpFailure, describeLoadFailure, retryDelay, type Failure } fr
 import { applicationMenuTemplate, contextMenuTemplate, trayMenuTemplate, type MenuActions } from "./menus.ts";
 import { dockBadge, notificationArgs, OSASCRIPT } from "./notify.ts";
 import { readSettings, writeSettings, ZOOM_LIMIT, type Settings } from "./settings.ts";
+import { textFile, type TextFile } from "./text_file.ts";
 import { unreadCount } from "./title.ts";
 
 const MAC = process.platform === "darwin";
@@ -21,6 +22,11 @@ const ADDRESS_FLAG = "--address=";
 const PERMISSIONS = new Set(["notifications", "clipboard-sanitized-write", "fullscreen"]);
 const ERR_ABORTED = -3;
 
+async function openTextEditor(path: string): Promise<string> {
+  if (!MAC) return await shell.openPath(path);
+  return await new Promise((resolve) => { execFile("/usr/bin/open", ["-t", path], (error) => { resolve(error?.message ?? ""); }); });
+}
+
 function trayImage(unread: boolean): NativeImage {
   if (!MAC) return nativeImage.createFromPath(unread ? TRAY_UNREAD_ICON : TRAY_ICON);
   const image = nativeImage.createFromPath(unread ? TRAY_UNREAD_TEMPLATE : TRAY_TEMPLATE);
@@ -30,6 +36,7 @@ function trayImage(unread: boolean): NativeImage {
 
 class Desktop {
   #settings: Settings;
+  #address: string | null;
   #window: BrowserWindow | null = null;
   #tray: Tray | null = null;
   #quitting = false;
@@ -37,17 +44,19 @@ class Desktop {
   #attempt = 0;
   #unread = false;
   #quotable = false;
+  readonly #textFiles = new Set<TextFile>();
   readonly #secureOrigin: string | null;
 
   constructor(readonly settingsPath: string) {
     this.#settings = readSettings(settingsPath);
+    this.#address = this.#settings.address;
     const requested = process.argv.find((arg) => arg.startsWith(ADDRESS_FLAG));
     if (requested !== undefined) {
       const parsed = parseAddress(requested.slice(ADDRESS_FLAG.length));
-      if (parsed.ok) this.#save({ address: parsed.origin });
+      if (parsed.ok) this.#address = parsed.origin;
       else console.error(`shore-desktop: ${parsed.message}`);
     }
-    const address = this.#settings.address;
+    const address = this.#address;
     this.#secureOrigin = address !== null && needsSecureOverride(address) ? address : null;
     if (this.#secureOrigin !== null) app.commandLine.appendSwitch("unsafely-treat-insecure-origin-as-secure", this.#secureOrigin);
   }
@@ -56,12 +65,18 @@ class Desktop {
     app.on("second-instance", () => { this.#show(); });
     app.on("activate", () => { this.#show(); });
     app.on("before-quit", () => { this.#quitting = true; });
+    app.on("will-quit", () => { for (const file of this.#textFiles) file.close(); });
     ipcMain.handle("shell:connect", (event, input: unknown) => this.#connect(event, input));
+    ipcMain.on("shell:cancel", (event) => { if (this.#fromShell(event) && this.#address !== null) this.#showDaemon(); });
     ipcMain.on("shell:retry", (event) => { if (this.#fromShell(event)) this.#showDaemon(); });
     ipcMain.on("shell:edit", (event) => { if (this.#fromShell(event)) this.#showConnect(); });
     ipcMain.on("page:focus", (event) => { if (this.#onDaemon(event.senderFrame?.url ?? "")) this.#show(); });
     ipcMain.on("page:quote-ready", (event) => { if (this.#onDaemon(event.senderFrame?.url ?? "")) this.#quotable = true; });
-    ipcMain.on("page:notify", (event, title: unknown, body: unknown) => { if (this.#onDaemon(event.senderFrame?.url ?? "")) this.#notify(title, body); });
+    ipcMain.on("page:quote-unready", (event) => { if (this.#onDaemon(event.senderFrame?.url ?? "")) this.#quotable = false; });
+    ipcMain.handle("page:edit-text", (event, id: unknown, text: unknown) => this.#editText(event, id, text));
+    ipcMain.on("page:notify", (event, title: unknown, body: unknown) => {
+      if (this.#onDaemon(event.senderFrame?.url ?? "")) this.#notify(title, body);
+    });
     void app.whenReady().then(() => { this.#ready(); });
   }
 
@@ -79,6 +94,11 @@ class Desktop {
   readonly #menuActions: MenuActions = {
     show: () => { this.#show(); },
     changeAddress: () => { this.#show(); this.#showConnect(); },
+    openSettings: () => {
+      this.#show();
+      const contents = this.#window?.webContents;
+      if (contents !== undefined && this.#onDaemon(contents.getURL())) contents.send("page:open-settings");
+    },
     reload: () => { this.#reload(); },
     setCloseToTray: (enabled) => { this.#save({ closeToTray: enabled }); this.#refreshMenus(); },
     zoom: (step) => { this.#zoom(step); },
@@ -91,9 +111,9 @@ class Desktop {
   }
 
   #createWindow(): BrowserWindow {
-    const { width, height, maximized } = this.#settings.window;
+    const { width, height, x, y, maximized } = this.#settings.window;
     const window = new BrowserWindow({
-      width, height, minWidth: 360, minHeight: 420, title: "Shore", icon: ICON, backgroundColor: "#111214", autoHideMenuBar: true,
+      width, height, ...(x === undefined || y === undefined ? {} : { x, y }), minWidth: 360, minHeight: 420, title: "Shore", icon: ICON, backgroundColor: "#111214", autoHideMenuBar: true,
       webPreferences: { preload: join(ROOT, "preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, backgroundThrottling: false, spellcheck: true },
     });
     if (maximized) window.maximize();
@@ -107,7 +127,15 @@ class Desktop {
     contents.on("will-redirect", (event) => {
       if (this.#onDaemon(event.url)) return;
       event.preventDefault();
-      if (event.isMainFrame) this.#failAfterLoad({ title: "This address redirects somewhere else", detail: `It sent Shore to ${event.url}. If that is the daemon, use that address instead.` });
+      if (event.isMainFrame) {
+        const parsed = parseAddress(event.url);
+        this.#failAfterLoad({
+          title: "Server redirects to another address",
+          detail: `This address redirected to ${event.url}. Switch to that address if it is your Shore server.`,
+          retryable: false,
+          ...(parsed.ok ? { redirect: parsed.origin } : {}),
+        });
+      }
     });
     contents.on("did-fail-load", (_event, code, description, url, mainFrame) => {
       if (mainFrame && code !== ERR_ABORTED && this.#onDaemon(url)) this.#failAfterLoad(describeLoadFailure(description));
@@ -121,7 +149,7 @@ class Desktop {
       contents.navigationHistory.clear();
     });
     contents.on("render-process-gone", (_event, details) => {
-      if (details.reason !== "clean-exit") this.#showFailure({ title: "The page stopped unexpectedly", detail: `Chromium reported: ${details.reason}` });
+      if (details.reason !== "clean-exit") this.#showFailure({ title: "Shore closed unexpectedly", detail: "The page stopped responding. Click Try again to reload.", retryable: false });
     });
     contents.on("zoom-changed", (_event, direction) => { this.#zoom(direction === "in" ? 1 : -1); });
     contents.on("page-title-updated", (_event, title) => { this.#updateUnread(title); });
@@ -139,7 +167,7 @@ class Desktop {
     });
     window.on("close", (event) => {
       const bounds = window.getNormalBounds();
-      this.#save({ window: { width: bounds.width, height: bounds.height, maximized: window.isMaximized() } });
+      this.#save({ window: { width: bounds.width, height: bounds.height, x: bounds.x, y: bounds.y, maximized: window.isMaximized() } });
       if (this.#quitting || (!MAC && (!this.#settings.closeToTray || this.#tray === null))) return;
       event.preventDefault();
       if (MAC && window.isFullScreen()) {
@@ -160,7 +188,7 @@ class Desktop {
       if (!MAC) tray.on("click", () => { this.#toggle(); });
       return tray;
     } catch (error) {
-      console.error("shore-desktop: no system tray, so closing the window quits", error);
+      console.error("shore-desktop: system tray unavailable; closing the window will quit", error);
       return null;
     }
   }
@@ -179,7 +207,7 @@ class Desktop {
 
   #notify(title: unknown, body: unknown): void {
     if (!MAC || typeof title !== "string" || typeof body !== "string") return;
-    execFile(OSASCRIPT, notificationArgs(title, body), (error) => { if (error !== null) console.error("shore-desktop: couldn't post a notification", error); });
+    execFile(OSASCRIPT, notificationArgs(title, body), (error) => { if (error !== null) console.error("shore-desktop: failed to send notification", error); });
     if (this.#window?.isFocused() !== true) app.dock?.bounce("informational");
   }
 
@@ -192,12 +220,12 @@ class Desktop {
   }
 
   #toggle(): void {
-    if (this.#window?.isVisible() === true && this.#window.isFocused()) this.#window.hide();
+    if (this.#window?.isVisible() === true && !this.#window.isMinimized()) this.#window.hide();
     else this.#show();
   }
 
   #showDaemon(): void {
-    const address = this.#settings.address;
+    const address = this.#address;
     const contents = this.#window?.webContents;
     if (address === null) { this.#showConnect(); return; }
     if (contents === undefined) return;
@@ -215,7 +243,7 @@ class Desktop {
   }
 
   #showConnect(): void {
-    this.#showShell({ view: "connect", address: this.#settings.address ?? "" });
+    this.#showShell({ view: "connect", address: this.#address ?? "", ...(this.#address === null ? {} : { canCancel: "1" }) });
   }
 
   #failAfterLoad(failure: Failure): void {
@@ -225,7 +253,14 @@ class Desktop {
 
   #showFailure(failure: Failure): void {
     this.#attempt += 1;
-    this.#showShell({ view: "unreachable", address: this.#settings.address ?? "", title: failure.title, detail: failure.detail, retry: String(retryDelay(this.#attempt)) });
+    this.#showShell({
+      view: "unreachable",
+      address: this.#address ?? "",
+      title: failure.title,
+      detail: failure.detail,
+      ...(failure.retryable === false ? {} : { retry: String(retryDelay(this.#attempt)) }),
+      ...(failure.redirect === undefined ? {} : { redirect: failure.redirect }),
+    });
   }
 
   #reload(): void {
@@ -244,9 +279,10 @@ class Desktop {
   }
 
   #connect(event: IpcMainInvokeEvent, input: unknown): string | null {
-    if (!this.#fromShell(event) || typeof input !== "string") return "Only Shore's own address page can change the address.";
+    if (!this.#fromShell(event) || typeof input !== "string") return "Server address can only be changed from the connection page.";
     const parsed = parseAddress(input);
     if (!parsed.ok) return parsed.message;
+    this.#address = parsed.origin;
     this.#save({ address: parsed.origin });
     this.#attempt = 0;
     if (needsSecureOverride(parsed.origin) && parsed.origin !== this.#secureOrigin) {
@@ -258,13 +294,27 @@ class Desktop {
     return null;
   }
 
+  async #editText(event: IpcMainInvokeEvent, id: unknown, text: unknown): Promise<string | null> {
+    if (!this.#onDaemon(event.senderFrame?.url ?? "") || typeof id !== "string" || typeof text !== "string") return "Text can only be edited from Shore.";
+    const file = textFile(text, (edited) => {
+      const contents = this.#window?.webContents;
+      if (contents !== undefined && this.#onDaemon(contents.getURL())) contents.send("page:text-edited", id, edited);
+    });
+    this.#textFiles.add(file);
+    const failure = await openTextEditor(file.path);
+    if (failure === "") return null;
+    this.#textFiles.delete(file);
+    file.close();
+    return failure;
+  }
+
   #openExternal(url: string): void {
     const target = externalUrl(url);
     if (target !== null) shell.openExternal(target).catch(() => {});
   }
 
   #onDaemon(url: string): boolean {
-    return this.#settings.address !== null && sameOrigin(url, this.#settings.address);
+    return this.#address !== null && sameOrigin(url, this.#address);
   }
 
   #isShell(url: string): boolean {
@@ -281,7 +331,7 @@ class Desktop {
 
   #save(patch: Partial<Settings>): void {
     this.#settings = { ...this.#settings, ...patch };
-    try { writeSettings(this.settingsPath, this.#settings); } catch (error) { console.error("shore-desktop: couldn't save settings", error); }
+    try { writeSettings(this.settingsPath, this.#settings); } catch (error) { console.error("shore-desktop: failed to save settings", error); }
   }
 }
 

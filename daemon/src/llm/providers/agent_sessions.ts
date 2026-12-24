@@ -2,7 +2,7 @@ import { dirname } from "node:path";
 
 import { MAIN_THREAD, resolveShoreDirs, rustJoin } from "../../config/dirs.ts";
 import { shoreLog } from "../../log.ts";
-import { pack, withStorage } from "../../storage/store.ts";
+import { pack, unpack, withStorage } from "../../storage/store.ts";
 import { reconcileSessions, retireSession, storedBook } from "./agent_session_retention.ts";
 import { forgetAgySessions, type AgyForget } from "./agy_forget.ts";
 
@@ -58,6 +58,13 @@ export function bookPath(): string {
 
 export function readBook(path: string): SessionBook {
   return withStorage(dirname(path), storedBook);
+}
+
+export function readSession(path: string, key: string): SessionRecord | undefined {
+  return withStorage(dirname(path), (db) => {
+    const row = db.query("SELECT record FROM agent_sessions WHERE session_key = ?1").get(key) as { record: Uint8Array } | null;
+    return row === null ? undefined : JSON.parse(unpack(row.record)) as SessionRecord;
+  });
 }
 
 export function writeBook(path: string, book: SessionBook, nowMs = Date.now()): void {

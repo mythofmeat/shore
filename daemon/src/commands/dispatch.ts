@@ -20,12 +20,13 @@ import type { SessionActivateContext } from "./activate.ts";
 import type { KeepalivePingContext } from "./keepalive.ts";
 import type { RunToolContext } from "./run_tool.ts";
 
-import type { ThreadReads, ThreadRegistry } from "./threads.ts";
+import type { ThreadNamer, ThreadReads, ThreadRegistry } from "./threads.ts";
 import { commandOperations, isRegisteredOperation, runRegisteredOperation } from "./registry.ts";
 import type { HistoryIndexSource } from "./history_index.ts";
 import type { McpServerStatus } from "../tools/mcp_registry.ts";
 import type { ArchiveContext } from "./archive.ts";
 import type { Halt } from "../halt.ts";
+import type { McpServers } from "../tools/mcp_holder.ts";
 
 export interface CommandSession {
   config: LoadedConfig;
@@ -35,6 +36,7 @@ export interface CommandSession {
   activeModel: string | undefined;
   thread?: string;
   threadModel?: string;
+  projectModel?: { project: string; model: string };
   threadEffort?: string;
   runtime: ConfigRuntime;
   signal?: AbortSignal;
@@ -44,6 +46,7 @@ export interface CommandSession {
 
 export interface CommandDeps {
   threads?: ThreadRegistry;
+  titles?: ThreadNamer;
   reads?: ThreadReads;
   halt?: Pick<Halt, "halted" | "set" | "state">;
   autonomy: AutonomyService;
@@ -53,17 +56,17 @@ export interface CommandDeps {
   now?: () => number;
   localNow?: () => number;
   fetchImpl?: typeof fetch;
-  compaction?: Omit<CompactContext, "config" | "autonomy">;
+  compaction?: Omit<CompactContext, "config">;
   keepalive?: Omit<KeepalivePingContext, "config" | "dataDir">;
   activate?: Pick<SessionActivateContext, "register">;
   runTool?: Pick<RunToolContext, "tools" | "mcpTools">;
   historyIndex?: HistoryIndexSource;
-  mcpStatus?: () => readonly McpServerStatus[];
+  mcpStatus?: (servers: McpServers) => readonly McpServerStatus[];
   running?: () => RunningStatusReport;
   archive?: ArchiveContext;
   onCharacterCreated?: (character: string) => Promise<void>;
   threadsChanged?: (character: string, thread: string) => void;
-  characterChanged?: (character: string, what: "projects" | "alarms") => void;
+  characterChanged?: (character: string, what: "projects" | "reminders") => void;
 }
 
 export async function runCommand(

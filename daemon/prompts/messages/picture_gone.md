@@ -1,1 +1,1 @@
-[image omitted: {{name}} — no longer cached]
+[image omitted: {{name}}, no longer cached]

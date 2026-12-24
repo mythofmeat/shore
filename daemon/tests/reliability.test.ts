@@ -16,6 +16,7 @@ import { runProcess } from "../src/tools/process.ts";
 import { ConversationEngine } from "../src/engine/conversation.ts";
 import { runCompactionPass } from "../src/memory/compaction/run.ts";
 import { legacyRow, readLegacyRow } from "./support/legacy_state.ts";
+import { writes } from "./support/handover.ts";
 
 test("a restored legacy file cannot overwrite authoritative database state", async () => {
   const root = await mkdtemp(testTmp("legacy-conflict-"));
@@ -83,7 +84,7 @@ test("cancelling generation reaches an in-flight MCP tool", async () => {
   h.config.app.tools.enabled = [TOOL];
   const parent = new AbortController();
   let observed: AbortSignal | undefined;
-  const mcp = { call: async (_name: string, _input: unknown, _texts: unknown, signal?: AbortSignal) => {
+  const mcp = { call: async (_name: string, _input: unknown, _texts: unknown, _servers: unknown, signal?: AbortSignal) => {
     observed = signal;
     parent.abort();
     await new Promise((resolve) => { setTimeout(resolve, 20); });
@@ -235,7 +236,7 @@ test("an archive started while a reply is running waits for the reply, and archi
   } });
   const running = h.run().catch(() => {});
   await started.ready;
-  const archiving = runCompactionPass("ada", { config: h.config }, { keepTurnsOverride: 0 });
+  const archiving = runCompactionPass("ada", { config: h.config, handover: writes() }, { keepTurnsOverride: 0 });
   await delay(20);
   paused.release();
   await Promise.all([running, archiving]);

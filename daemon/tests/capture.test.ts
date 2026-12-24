@@ -5,6 +5,7 @@ import { capturedEvents, captureProviders, withCallCapture, type CallRecorder } 
 import { recordProviderEvent } from "../src/llm/provider_events.ts";
 import { REDACTED } from "../src/llm/redact.ts";
 import type { GenerateResponse, SidecarProvider, SidecarRequest, StreamEvent, Usage } from "../src/llm/types.ts";
+import { required } from "../src/util/required.ts";
 import { outcomeOf } from "./support/outcome.ts";
 
 const MODULE = new URL("../src/llm/capture.ts", import.meta.url).pathname;
@@ -141,6 +142,18 @@ describe("a streamed call is recorded when it ends", () => {
     expect(lines(store.records[0])).toEqual([{ type: "tool_use", error: "event not serializable" }, done]);
   });
 
+  test("a streamed call records the initial request even if the provider mutates req.messages while streaming", async () => {
+    const store = recorder();
+    const req = request();
+    await Array.fromAsync(capturedEvents(store, req, async function* () {
+      required(req.messages[0]).content.push({ type: "text", text: "added" });
+      req.messages.push({ role: "assistant", content: [{ type: "text", text: "mutated" }] });
+      yield done;
+    }));
+    const recorded = JSON.parse(store.records[0]?.request_body ?? "{}") as { messages?: unknown[] };
+    expect(recorded.messages).toEqual([{ role: "user", content: [{ type: "text", text: "hi" }] }]);
+  });
+
   test("each call's id counts on by one from the call before it", async () => {
     const store = recorder();
     await streamed(store, [done]);
@@ -179,6 +192,7 @@ describe("a generated call is recorded", () => {
     const store = recorder();
     expect(await withCallCapture(provider(async () => response), store, clock()).generate(request())).toEqual(response);
     const [record] = store.records;
+    expect(JSON.parse(record?.request_body ?? "{}")).toMatchObject({ model: "claude-test", api_key: REDACTED, messages: request().messages });
     expect([record?.finish_reason, record?.usage.cache_write_tokens, record?.duration_ms, record?.error, JSON.parse(record?.response_body ?? "null")]).toEqual([
       "end_turn", 4, 450, null, response,
     ]);

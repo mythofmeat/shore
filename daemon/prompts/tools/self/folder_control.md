@@ -1,1 +1,1 @@
-A folder's name can't have control characters in it.
+Folder name cannot contain control characters.

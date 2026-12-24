@@ -1,95 +1,10 @@
-import { conversationOf } from "../../storage/conversations.ts";
-import { shoreLog } from "../../log.ts";
+const pushes = new Set<Promise<void>>();
 
-
-import { characterDataDir, threadDataDir } from "../../config/dirs.ts";
-import { outsideConversation } from "../../engine/lifecycle.ts";
-
-import { MessageStore } from "../../engine/message_store";
-import { conversationView } from "./plan.ts";
-import type { CompactionOutcome, ConversationMessage } from "./types";
-
-
-export interface LoadedConversation {
-  store: MessageStore;
-  conversationDir: string;
-  rawContent: string;
-  messages: ConversationMessage[];
+export function pushInBackground(push: Promise<void>): void {
+  pushes.add(push);
+  void push.then(() => pushes.delete(push));
 }
 
-export async function loadMessagesForCompaction(
-  dataDir: string,
-  character: string,
-  thread: string,
-): Promise<LoadedConversation> {
-  const conversationDir = threadDataDir(dataDir, character, thread);
-  const { store, raw } = await MessageStore.loadWithRaw(conversationOf(dataDir, character, thread));
-  return {
-    store,
-    conversationDir,
-    rawContent: raw,
-    messages: conversationView(store.messages()),
-  };
-}
-
-export type Notify = (title: string, body: string) => void;
-
-export type CompactionCompletion =
-  | { kind: "completed"; retained: number }
-  | { kind: "skipped"; reason: string };
-
-export function handleCompactionOutcome(
-  character: string,
-  notify: Notify,
-  outcome: CompactionOutcome,
-): CompactionCompletion {
-  shoreLog.info(
-    `shore: archived the conversation for ${character} ` +
-      `(compacted_turns=${String(outcome.compactedTurns)}, ` +
-      `retained_turns=${String(outcome.retainedTurns)})`,
-  );
-  notify(
-    `Shore - ${character}`,
-    `Conversation compacted (${String(outcome.compactedTurns)} turn${outcome.compactedTurns === 1 ? "" : "s"})`,
-  );
-  return { kind: "completed", retained: outcome.retainedTurns };
-}
-
-const queuedPasses = new Set<string>();
-const characterQueues = new Map<string, Promise<void>>();
-const backgroundPasses = new Set<Promise<void>>();
-const stopping = new Set<string>();
-
-export function compactLater(dataDir: string, character: string, thread: string, run: () => Promise<void>): void {
-  const key = JSON.stringify([characterDataDir(dataDir, character), thread]);
-  if (stopping.has(dataDir) || queuedPasses.has(key)) return;
-  queuedPasses.add(key);
-  const queue = characterDataDir(dataDir, character);
-  const previous = characterQueues.get(queue) ?? Promise.resolve();
-  const work: Promise<void> = outsideConversation(async () => {
-    await previous;
-    try {
-      if (!stopping.has(dataDir)) await run();
-    } catch (e) {
-      shoreLog.warn(`shore: background compaction for ${character}/${thread} failed: ${String(e)}`);
-    } finally {
-      queuedPasses.delete(key);
-    }
-  });
-  characterQueues.set(queue, work);
-  alongsidePasses(work);
-}
-
-export function alongsidePasses(work: Promise<void>): void {
-  backgroundPasses.add(work);
-  void work.then(() => backgroundPasses.delete(work));
-}
-
-export async function stopBackgroundCompactions(dataDir: string): Promise<void> {
-  stopping.add(dataDir);
-  try {
-    while (backgroundPasses.size > 0) await Promise.allSettled(backgroundPasses);
-  } finally {
-    stopping.delete(dataDir);
-  }
+export async function settleBackgroundPushes(): Promise<void> {
+  while (pushes.size > 0) await Promise.allSettled(pushes);
 }

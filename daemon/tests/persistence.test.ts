@@ -32,9 +32,6 @@ class Thread {
   currentRevision(): number {
     return 7;
   }
-  userTurnCount(): number {
-    return 1;
-  }
 }
 
 interface World {
@@ -44,7 +41,6 @@ interface World {
   notified: unknown[][];
   completed: unknown[][];
   lastRequests: WireRequest[];
-  replied: [string, number][];
 }
 
 function world(checks: { usage?: () => Promise<UsageBudgetWarningEvent[]>; plan?: (character: string, call: PlanCall) => Promise<PlanLimitWarningEvent[]> } = {}): World {
@@ -53,14 +49,12 @@ function world(checks: { usage?: () => Promise<UsageBudgetWarningEvent[]>; plan?
   const notified: unknown[][] = [];
   const completed: unknown[][] = [];
   const lastRequests: WireRequest[] = [];
-  const replied: [string, number][] = [];
   let ids = 0;
   const ctx: PersistContext = {
     emitEvent: (message) => { events.push(message); },
     sendDirect: (message) => { frames.push(message); },
     autonomy: {
       notifyLastRequest: (_character, request) => { lastRequests.push(request); },
-      notifyAssistantMessage: (character, turnCount) => { replied.push([character, turnCount]); },
     },
     notifier: {
       notify: (...args: unknown[]) => { notified.push(args); },
@@ -71,7 +65,7 @@ function world(checks: { usage?: () => Promise<UsageBudgetWarningEvent[]>; plan?
     now: () => NOW,
     newMessageId: () => `m_reply_${String(++ids)}`,
   };
-  return { ctx, frames, events, notified, completed, lastRequests, replied };
+  return { ctx, frames, events, notified, completed, lastRequests };
 }
 
 function result(model: string, blocks: ContentBlock[], content = ""): StreamResult {
@@ -138,9 +132,9 @@ describe("a reply that is kept", () => {
     expect(blank.kept.map((message) => "model" in message)).toEqual([false, false]);
   });
 
-  test("marks what the model said with the attempt it belongs to, leaves a note sent only for that attempt out of what keeps the cache warm, and tells the character's own time how many turns the thread has", async () => {
+  test("marks what the model said with the attempt it belongs to, and leaves a note sent only for that attempt out of what keeps the cache warm", async () => {
     const thread = new Thread();
-    const { ctx, lastRequests, replied } = world();
+    const { ctx, lastRequests } = world();
     await persistAndNotify(ctx, thread, params({
       toolIntermediateMessages: [call, answer],
       attempt: "at_2",
@@ -151,11 +145,19 @@ describe("a reply that is kept", () => {
     }));
     expect(thread.kept.map((message) => [message.role, message.attempt])).toEqual([["assistant", "at_2"], ["user", undefined], ["assistant", "at_2"]]);
     expect(lastRequests.map((request) => request.messages.map((message) => message.content.map((block) => block.type === "text" ? block.text : block.type)))).toEqual([[["Leave me a note"], ["Here you go."]]]);
-    expect(replied).toEqual([["ada", 1]]);
 
     const unmarked = new Thread();
     await persistAndNotify(world().ctx, unmarked, params({ toolIntermediateMessages: [call] }));
     expect(unmarked.kept.map((message) => "attempt" in message)).toEqual([false, false]);
+  });
+
+  test("is what the cache is kept warm with and is announced as done, unless a reminder woke the character for it", async () => {
+    const told = async (wake: boolean | undefined): Promise<number[]> => {
+      const { ctx, lastRequests, completed } = world();
+      await persistAndNotify(ctx, new Thread(), params(wake === undefined ? {} : { wake }));
+      return [lastRequests.length, completed.length];
+    };
+    expect([await told(undefined), await told(false), await told(true)]).toEqual([[1, 1], [1, 1], [0, 0]]);
   });
 
   test("shows the pictures its tool rounds put up, and the event for it carries them too", async () => {
@@ -182,7 +184,7 @@ describe("a reply that is kept", () => {
       result: result("claude-answered", [{ type: "text", text: "Here you go." }, { type: "tool_result", tool_use_id: "tool_read", content: "the file says hi" }]),
     }));
     expect(events.flatMap((event) => event.type === "new_message" ? [event.content] : [])).toEqual(["Here you go.\nthe file says hi"]);
-    expect(completed.map((args) => args[1])).toEqual(["Here you go.\nthe file says hi"]);
+    expect(completed.map((args) => [args[0], args[2]])).toEqual([["ada", "Here you go.\nthe file says hi"]]);
   });
 
   test("that came back empty keeps nothing and tells the notification nothing", async () => {
@@ -191,7 +193,20 @@ describe("a reply that is kept", () => {
     const { ctx, completed } = world();
     await persistAndNotify(ctx, thread, params({ result: result("claude-answered", []) }));
     expect(thread.kept).toEqual([]);
-    expect(completed.map((args) => args[1])).toEqual([""]);
+    expect(completed.map((args) => args[2])).toEqual([""]);
+  });
+
+  test("that was cut off before it said anything is kept for the call it was writing, which isn't kept for the cache", async () => {
+    const cut_off = [{ name: "bash", input: { command: "ec" } }];
+    const cut = { ...result("claude-answered", []), cut_off };
+    const thread = new Thread();
+    const { ctx } = world();
+    await persistAndNotify(ctx, thread, params({ result: cut }));
+    expect(thread.kept).toMatchObject([{ role: "assistant", content: "", content_blocks: [], cut_off }]);
+    const request: WireRequest = { model: "claude-asked", messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }] };
+    expect(lastRequestWithResponse(request, completedResponseMessages(cut)).messages).toEqual(request.messages);
+    const spoken = completedResponseMessages({ ...result("claude-answered", [{ type: "text", text: "Now." }]), cut_off });
+    expect(JSON.stringify(lastRequestWithResponse(request, spoken))).not.toContain("cut_off");
   });
 
   test("sends the pictures it names, says which in the notification, and sends none for what a tool round's results say", async () => {
@@ -210,7 +225,7 @@ describe("a reply that is kept", () => {
       pictures: { workspace: new CharacterWorkspace(dir), dir: sent },
     }));
     expect(thread.kept.map((message) => message.images.map((image) => image.name))).toEqual([[], [], ["lamp.png"]]);
-    expect(completed.map((args) => [args[1], (args[3] as { name?: string } | undefined)?.name])).toEqual([["The lamp: [picture: lamp.png]", "lamp.png"]]);
+    expect(completed.map((args) => [args[2], (args[4] as { name?: string } | undefined)?.name])).toEqual([["The lamp: [picture: lamp.png]", "lamp.png"]]);
   });
 });
 
@@ -223,8 +238,8 @@ describe("after a reply is kept", () => {
       ["r-1", "pace", "spending faster than the month allows", "monthly"],
     ]);
     expect(notified).toEqual([
-      ["usage_warning", "Shore usage warning", "80% of the monthly budget"],
-      ["usage_warning", "Shore usage warning", "spending faster than the month allows"],
+      ["ada", "usage_warning", "Shore usage warning", "80% of the monthly budget"],
+      ["ada", "usage_warning", "Shore usage warning", "spending faster than the month allows"],
     ]);
   });
 
@@ -243,7 +258,7 @@ describe("after a reply is kept", () => {
     await persistAndNotify(on.ctx, new Thread(), params({ plan: { sdk: "claude_agent", model: "opus" } }));
     expect(asked).toEqual([["ada", { sdk: "claude_agent", model: "opus" }]]);
     expect(on.frames).toEqual([{ type: "plan_limit_warning", rid: null, ...planWarning }]);
-    expect(on.notified).toEqual([["usage_warning", "Shore usage warning", "The session limit is 90% used"]]);
+    expect(on.notified).toEqual([["ada", "usage_warning", "Shore usage warning", "The session limit is 90% used"]]);
   });
 
   test("a reply on Claude's plan isn't done until its plan limit warnings are told", async () => {
@@ -273,7 +288,7 @@ describe("after a reply is kept", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(frames).toEqual([{ type: "plan_limit_warning", rid: null, ...planWarning }]);
-    expect(notified).toEqual([["usage_warning", "Shore usage warning", "The session limit is 90% used"]]);
+    expect(notified).toEqual([["ada", "usage_warning", "Shore usage warning", "The session limit is 90% used"]]);
   });
 
   test("a check for crossed limits that fails is logged and the reply still lands", async () => {

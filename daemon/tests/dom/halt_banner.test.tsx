@@ -22,8 +22,8 @@ test("while Shore is stopped a banner says so and since when, and its Resume ask
   const banner = () => view.host.querySelector(".banner.halted");
   expect(banner()?.getAttribute("role")).toBe("alert");
   expect(banner()?.textContent?.startsWith(haltedText(SINCE))).toBe(true);
-  expect(haltedText(SINCE)).toStartWith("Shore is stopped since ");
-  expect(haltedText(undefined)).toBe("Shore is stopped. It calls no model and starts no wake or schedule check until you resume it.");
+  expect(haltedText(SINCE)).toStartWith("Shore is paused since ");
+  expect(haltedText(undefined)).toBe("Shore is paused. Model calls and reminders won’t run until you resume.");
 
   const asked = app.socket().sent.length;
   await acting(() => { view.host.querySelector<HTMLButtonElement>(".banner.halted button")?.click(); });
@@ -35,7 +35,7 @@ test("while Shore is stopped a banner says so and since when, and its Resume ask
   expect(view.host.querySelector<HTMLButtonElement>(".banner.halted button")?.disabled).toBe(true);
   for (const halt of [null, { halted: false }]) {
     await view.update(<HaltBanner state={await chrome({ halt })} />);
-    expect(banner()).toBeNull();
+    expect(banner() === null).toBe(true);
   }
 });
 
@@ -51,7 +51,7 @@ test("Resume waits for the daemon's answer before it can be pressed again, and a
   expect(resume()?.disabled).toBe(true);
 
   answer = () => { throw new Error("the daemon couldn't resume"); };
-  app.socket().cancelUnfinished();
+  app.socket().endUnfinished();
   await settle();
   expect(resume()?.disabled).toBe(false);
   await acting(() => { resume()?.click(); });

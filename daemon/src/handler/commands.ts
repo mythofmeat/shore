@@ -20,12 +20,13 @@ import { runRegisteredOperation, isRegisteredOperation, commandOperations, comma
 import { operationPolicy } from "../operations/policy.ts";
 import { HALTED_MESSAGE, type Halt } from "../halt.ts";
 import { parseOperationInput, parseOperationResult } from "../operations/contracts.ts";
-import { threadModelOf, type ThreadRecord } from "../engine/threads.ts";
+import { projectModelOf, threadChoice, type ThreadRecord } from "../engine/threads.ts";
+import { readProjects } from "../engine/projects.ts";
 import { afterConfigurationCommand, afterCommand, type DispatchRuntime } from "./command_dispatch.ts";
 import type { HandshakeProvider } from "../swp/handshake.ts";
 import type { SessionRouter } from "../swp/session.ts";
 import type { FrameSink } from "../llm/stream.ts";
-import type { RequestMeta } from "../swp/session.ts";
+import { sessionOwner, type RequestMeta } from "../swp/session.ts";
 
 export interface CommandRegistry {
   resolveCharacter(selected: string | undefined): string;
@@ -73,7 +74,7 @@ export async function dispatchCommand(
   const archive = originalDeps.commands.archive;
   const deps = archive === undefined ? originalDeps : {
     ...originalDeps, commands: { ...originalDeps.commands, archive: {
-      ...archive, owner: meta.session.owner ?? `session-${String(meta.session.sessionId)}`, ...(meta.session.archiveLimits === undefined ? {} : { limits: meta.session.archiveLimits }),
+      ...archive, owner: sessionOwner(meta.session), ...(meta.session.archiveLimits === undefined ? {} : { limits: meta.session.archiveLimits }),
     } },
   };
   const sessionId = meta.session.sessionId;
@@ -237,9 +238,11 @@ function characterSession(
       findEffectiveModel(view, cacheDir, name, includeHidden),
   );
 
-  const threads = deps.registry.listThreads(character);
-  const threadModel = threadModelOf(threads, thread);
-  const threadEffort = threads.find((record) => record.id === thread)?.reasoning_effort;
+  const record = deps.registry.listThreads(character).find((each) => each.id === thread);
+  const threadModel = record?.chat_model;
+  const { projects } = readProjects(deps.dataDir, character);
+  const projectModel = projectModelOf(record, projects);
+  const threadEffort = threadChoice(record, projects).effort;
 
   return {
     config,
@@ -249,6 +252,7 @@ function characterSession(
     activeModel: saved?.qualifiedName,
     thread,
     ...(threadModel === undefined ? {} : { threadModel }),
+    ...(projectModel === undefined ? {} : { projectModel }),
     ...(threadEffort === undefined ? {} : { threadEffort }),
     runtime: deps.runtime,
     signal,
@@ -276,6 +280,7 @@ function frameWithRid(frame: ServerMessage, rid: string | undefined): ServerMess
     case "stream_chunk":
     case "stream_end":
     case "phase":
+    case "tool_input":
     case "tool_call":
     case "tool_result":
     case "send_image":

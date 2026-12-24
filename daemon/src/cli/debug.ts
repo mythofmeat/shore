@@ -10,12 +10,12 @@ import { formatToolOutput } from "./tool_display.ts";
 import { indentTo, note, section } from "./vocab.ts";
 
 const JSON_OPTION = { long: "json", help: "Output raw JSON" } as const;
-const RAW_OPTION = { long: "raw", help: "Also print the untruncated result" } as const;
+const RAW_OPTION = { long: "raw", help: "Print untruncated output" } as const;
 
 export const keyValue: Check = (value) => {
   const equals = value.indexOf("=");
-  if (equals === -1) return `expected key=value, got '${value}'; pass nested values with --input '{...}'`;
-  return equals === 0 ? `'${value}' has no argument name before the '='` : undefined;
+  if (equals === -1) return `expected key=value, got '${value}'; use --input '{...}' for nested JSON`;
+  return equals === 0 ? `missing key name before '=' in '${value}'` : undefined;
 };
 
 export const jsonObject: Check = (value) => {
@@ -23,9 +23,9 @@ export const jsonObject: Check = (value) => {
   try {
     parsed = JSON.parse(value);
   } catch (error) {
-    return `not valid JSON: ${error instanceof Error ? error.message : String(error)}`;
+    return `invalid JSON: ${error instanceof Error ? error.message : String(error)}`;
   }
-  return isRecord(parsed) ? undefined : "must be a JSON object, e.g. '{\"path\":\"notes.md\"}'";
+  return isRecord(parsed) ? undefined : "expected a JSON object, e.g. '{\"path\":\"notes.md\"}'";
 };
 
 function cacheTokens(tokens: number): string {
@@ -35,35 +35,35 @@ function cacheTokens(tokens: number): string {
 export function keepaliveText(keepalive: KeepaliveActivation): string {
   switch (keepalive.status) {
     case "primed": {
-      const paid = keepalive.cache_creation_tokens > 0 ? `wrote ${cacheTokens(keepalive.cache_creation_tokens)}` : `read ${cacheTokens(keepalive.cache_read_tokens)} and wrote none`;
-      return `started: it ${paid}; next ping in ${compactDuration(keepalive.seconds_until_ping)}`;
+      const paid = keepalive.cache_creation_tokens > 0 ? `wrote ${cacheTokens(keepalive.cache_creation_tokens)}` : `read ${cacheTokens(keepalive.cache_read_tokens)}, wrote 0`;
+      return `started (${paid}); next ping in ${compactDuration(keepalive.seconds_until_ping)}`;
     }
     case "resumed":
       return `already warm; next ping in ${compactDuration(keepalive.seconds_until_ping)}`;
     case "off":
-      return "off; this character's model sets cache_keepalive = off";
+      return "disabled (model sets cache_keepalive = off)";
     case "unavailable":
     case "skipped":
       return `not started: ${keepalive.detail}`;
     case "failed":
-      return `the first ping failed: ${keepalive.detail}`;
+      return `initial ping failed: ${keepalive.detail}`;
   }
 }
 
 export function sessionText(data: SessionActivated): string {
-  return `${data.registered ? `Started ${data.character}'s cache keepalive` : `${data.character}'s cache keepalive was already running`}\n  keepalive  ${keepaliveText(data.keepalive)}\n`;
+  return `${data.registered ? `Started cache keepalive for ${data.character}` : `Cache keepalive already running for ${data.character}`}\n  keepalive  ${keepaliveText(data.keepalive)}\n`;
 }
 
 export function pingText(data: KeepalivePingResult): string {
   const who = `Keepalive ping for ${data.character}`;
-  if (data.status === "skipped") return `${who}: skipped, ${data.reason}\n`;
-  const said = data.status === "warm" ? `${who}: the cache was warm; it read ${cacheTokens(data.cache_read_tokens)}` : `${who}: the cache was cold; it read nothing and wrote ${cacheTokens(data.cache_creation_tokens)}`;
-  return `${said}\n  sent from  ${data.source}\n  ${data.note}\n`;
+  if (data.status === "skipped") return `${who}: skipped (${data.reason})\n`;
+  const said = data.status === "warm" ? `${who}: cache warm (read ${cacheTokens(data.cache_read_tokens)})` : `${who}: cache cold (wrote ${cacheTokens(data.cache_creation_tokens)})`;
+  return `${said}\n  source     ${data.source}\n  ${data.note}\n`;
 }
 
 function definitionText(screen: Screen, data: ToolDescription): string {
   let drawn = section(screen, data.tool, data.kind);
-  if (!data.enabled) drawn += `${note(screen, "this tool is off for this character, so the model never sees it")}\n`;
+  if (!data.enabled) drawn += `${note(screen, "disabled for this character (hidden from the model)")}\n`;
   if (data.description === "") drawn += note(screen, "(no description)");
   for (const line of textLines(data.description)) {
     drawn += line.trim() === "" ? "\n" : wrapLine(line, screen.width - 4).map((wrapped) => `${indentTo(0)}${wrapped}\n`).join("");
@@ -74,12 +74,12 @@ function definitionText(screen: Screen, data: ToolDescription): string {
 
 function runNotes(data: ToolRunReport): string[] {
   const notes: string[] = [];
-  if (data.rejected) notes.push("refused before it ran; nothing changed");
+  if (data.rejected) notes.push("rejected before execution; no changes made");
   if (data.truncated) {
-    const tail = data.raw === null ? "; --raw prints the rest" : "; the whole result is below";
-    notes.push(`cut short: the model would see ${String(Array.from(data.output).length)} of ${String(data.result_chars)} characters${tail}`);
+    const tail = data.raw === null ? " (pass --raw for full output)" : " (showing full output below)";
+    notes.push(`truncated: model sees ${String(Array.from(data.output).length)} of ${String(data.result_chars)} chars${tail}`);
   }
-  if (!data.enabled) notes.push("this tool is off for this character: it ran here, but the model can't call it (see `shore config tools`)");
+  if (!data.enabled) notes.push("disabled for this character: ran directly, but unavailable to the model (see `shore config tools`)");
   return notes;
 }
 
@@ -89,7 +89,7 @@ function reportText(screen: Screen, data: ToolRunReport): string {
     + `${painted(screen, data.ok ? "good" : "bad", data.ok ? "  ok" : "  failed")}${painted(screen, "muted", ` · ${formatDurationMs(natural(data.duration_ms) ?? 0)} · ${String(data.result_chars)} characters`)}\n`
     + runNotes(data).map((line) => note(screen, line)).join("");
   const body = data.raw ?? data.output;
-  const shown = body === "" ? note(screen, "(the tool returned nothing)") : textLines(formatToolOutput(body)).map((line) => `${indentTo(0)}${line}\n`).join("");
+  const shown = body === "" ? note(screen, "(empty output)") : textLines(formatToolOutput(body)).map((line) => `${indentTo(0)}${line}\n`).join("");
   return `${drawn}\n${shown}`;
 }
 
@@ -131,26 +131,26 @@ async function debugTool(invocation: Invocation): Promise<void> {
 }
 
 export const CONTROL: readonly CommandSpec[] = [
-  { name: "start-keepalive", about: "Start the character's cache keepalive without sending a message", run: plain("session_activate", {}, (_screen, data) => sessionText(data)) },
+  { name: "start-keepalive", about: "Start cache keepalive without sending a message", run: plain("session_activate", {}, (_screen, data) => sessionText(data)) },
 ];
 
 export const DEBUG: CommandSpec = {
   name: "debug",
-  about: "Run a tool by hand, or ping the cache",
+  about: "Run tools directly or test cache keepalive",
   commands: [
-    { name: "keepalive-ping", about: "Send a cache keepalive ping now and say whether it read the cache", run: plain("keepalive_ping_now", {}, (_screen, data) => pingText(data)) },
+    { name: "keepalive-ping", about: "Send a cache keepalive ping immediately and report cache status", run: plain("keepalive_ping_now", {}, (_screen, data) => pingText(data)) },
     {
       name: "tool",
-      about: "Run one tool by hand and print what the model would get back",
-      more: "It runs for real: `bash` runs commands on the daemon's machine.",
+      about: "Execute a tool directly and print its output",
+      more: "Executes for real on the daemon host (e.g. `bash` runs shell commands).",
       examples: ["shore debug tool bash \"command=cat notes.md\"", "shore debug tool read file_path=notes.md limit=20"],
       args: [
-        { name: "NAME", completes: "tools", help: "A built-in tool, or `mcp__<server>__<tool>`" },
-        { name: "ARGS", optional: true, many: true, check: keyValue, completes: "tool-arguments", help: "The tool's arguments, as key=value" },
+        { name: "NAME", completes: "tools", help: "Built-in tool name or `mcp__<server>__<tool>`" },
+        { name: "ARGS", optional: true, many: true, check: keyValue, completes: "tool-arguments", help: "Tool arguments as key=value pairs" },
       ],
       options: [
-        { long: "input", value: "INPUT", check: jsonObject, help: "All the arguments as a JSON object, for nested values; key=value pairs override it" },
-        { long: "describe", help: "Print the tool's description as the character sees it, instead of running it" },
+        { long: "input", value: "INPUT", check: jsonObject, help: "Tool arguments as a JSON object (overridden by key=value pairs)" },
+        { long: "describe", help: "Print tool description and input schema instead of executing" },
         RAW_OPTION,
         JSON_OPTION,
       ],

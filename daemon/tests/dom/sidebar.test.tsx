@@ -7,7 +7,7 @@ const app = useApp();
 
 const settle = async () => { await acting(() => Bun.sleep(5)); };
 
-test("the sidebar heads the open character's threads with its name, and under them come settings and the connection", async () => {
+test("the sidebar heads the open character's threads with its name, and under them comes settings alone, whatever the connection", async () => {
   const { Sidebar } = await import("../../src/browser/sidebar/Sidebar.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
   const state = chromeOf(undefined, app.state().workspace.getSnapshot());
@@ -18,7 +18,7 @@ test("the sidebar heads the open character's threads with its name, and under th
   const sidebar = view.host.querySelector("aside.sidebar");
   expect(sidebar?.getAttribute("aria-label")).toBe("Characters and threads");
   expect([sidebar?.querySelector(".sidebar-character-name")?.textContent, sidebar?.querySelector(".sidebar-character > .sr-only")?.textContent, sidebar?.querySelector(".sidebar-character")?.getAttribute("aria-haspopup")]).toEqual(["ada", " (switch character)", "menu"]);
-  expect([...(sidebar?.querySelector(".sidebar-footer")?.children ?? [])].map((part) => part.textContent)).toEqual(["Settings", "Connected"]);
+  expect([...(sidebar?.querySelector(".sidebar-footer")?.children ?? [])].map((part) => part.textContent)).toEqual(["Settings"]);
 });
 
 test("Settings in the sidebar reopens the settings page last looked at, and on a phone it closes the drawer as well", async () => {
@@ -58,7 +58,7 @@ async function sideBar(over: Record<string, unknown>, mobile = false, close: () 
   });
   const { Sidebar } = await import("../../src/browser/sidebar/Sidebar.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
-  const threads = [{ id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, home: true, current: true }, { id: "side", created_at: "2026-11-02T00:00:00Z", compaction: false, home: false, current: false }];
+  const threads = [{ id: "story", created_at: "2026-11-01T00:00:00Z", current: true }, { id: "side", created_at: "2026-11-02T00:00:00Z", current: false }];
   const state = { ...chromeOf(undefined, app.state().workspace.getSnapshot()), status: "ready", character: "ada", thread: "story", threads, characters: [{ name: "ada" }, { name: "bo" }], ...over };
   const called: string[] = [];
   const view = await mount(<Sidebar newProject={() => {}} state={state} mobile={mobile} close={close} collapse={() => called.push("collapse")} newCharacter={() => called.push("new character")} newThread={() => called.push("new thread")} openSwitcher={() => {}} openCharacters={() => called.push("characters")} />);
@@ -72,10 +72,29 @@ async function sideBar(over: Record<string, unknown>, mobile = false, close: () 
   return { ...view, header, character, thread, shown, called };
 }
 
+test("with no settings page looked at yet, Settings opens the models, or the providers while there is no character", async () => {
+  const { Sidebar } = await import("../../src/browser/sidebar/Sidebar.tsx");
+  const { chromeOf } = await import("../../src/browser/chrome.ts");
+  const { navigate } = await import("../../src/browser/app/route.ts");
+  app.restores.push(() => { navigate({ view: "chat" }); localStorage.clear(); });
+  const state = chromeOf(undefined, app.state().workspace.getSnapshot());
+  const opened: string[] = [];
+  for (const character of ["ada", null]) {
+    await acting(() => { navigate({ view: "chat" }); });
+    localStorage.clear();
+    const view = await mount(<Sidebar newProject={() => {}} state={{ ...state, character }} mobile={false} close={() => {}} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => {}} openCharacters={() => {}} />);
+    await acting(() => { [...view.host.querySelectorAll("button")].find((each) => each.textContent === "Settings")?.click(); });
+    opened.push(location.hash);
+    await view.unmount();
+  }
+  expect(opened).toEqual(["#settings/models", "#settings/providers"]);
+});
+
 test("choosing a character or thread shows the chat, closes the phone drawer, and opens it only when it isn't the one shown", async () => {
   const { navigate } = await import("../../src/browser/app/route.ts");
   app.restores.push(() => { navigate({ view: "chat" }); });
   const asked = (since: number) => app.sent(since).filter((request) => String(request["name"]).startsWith("switch_")).map((request) => [request["name"], request["args"]]);
+  const { threadPath } = await import("../../src/browser/app/thread_url.ts");
   const closed: string[] = [];
   for (const mobile of [false, true]) {
     const view = await sideBar({}, mobile, () => closed.push(mobile ? "phone" : "desk"));
@@ -87,7 +106,7 @@ test("choosing a character or thread shows the chat, closes the phone drawer, an
     await acting(() => { navigate({ view: "settings", page: "usage" }); });
     since = app.socket().sent.length;
     await acting(() => { view.thread("side")?.click(); });
-    expect([location.hash, asked(since)]).toEqual(["", [["switch_thread", { name: "side", resync: true }]]]);
+    expect([location.hash, location.pathname, asked(since)], "at its own address from the start").toEqual(["", threadPath("ada", "side"), [["switch_thread", { name: "side", resync: true }]]]);
     since = app.socket().sent.length;
     const ada = await view.character("ada");
     await acting(() => { ada?.click(); view.thread("story")?.click(); });
@@ -112,8 +131,18 @@ test("the header names the shown character, or the one being opened with a spinn
   await pictured.shown();
   expect([...document.body.querySelectorAll<HTMLElement>("[role=menu][aria-label='Characters'] > *")].map((item) => item.getAttribute("role") === "separator" ? "—" : `${String(item.querySelector(".menu-label")?.textContent)} ${item.querySelector<HTMLElement>(".avatar")?.style.width ?? ""}`), "each character with its picture, then a line").toEqual(["ada 22px", "bo 22px", "—", "All characters… ", "New character… "]);
   await pictured.unmount();
+  const { pinnedCharacters } = app.state();
+  app.restores.push(() => { for (const name of pinnedCharacters.names() ?? []) pinnedCharacters.toggle(name); });
+  for (const [name, lines] of [["ada", ["ada", "—", "bo", "—"]], ["bo", ["ada", "bo", "—"]]] as const) {
+    await acting(() => { pinnedCharacters.toggle(name); });
+    const some = await sideBar({});
+    await some.shown();
+    expect([...document.body.querySelectorAll<HTMLElement>("[role=menu][aria-label='Characters'] > *")].map((item) => item.getAttribute("role") === "separator" ? "—" : item.querySelector(".menu-label")?.textContent).slice(0, -2), "a line under those pinned, if there are others").toEqual([...lines]);
+    await some.unmount();
+  }
+  await acting(() => { for (const name of ["ada", "bo"]) pinnedCharacters.toggle(name); });
   const settled = await sideBar({ opening: { character: "ada", thread: "side" } });
-  expect([settled.header()?.querySelector(".sidebar-character-name")?.textContent, settled.header()?.querySelector(".sidebar-replying")], "the open character opening another thread isn't busy").toEqual(["ada", null]);
+  expect([settled.header()?.querySelector(".sidebar-character-name")?.textContent, settled.header()?.querySelector(".sidebar-replying") === null], "the open character opening another thread isn't busy").toEqual(["ada", true]);
   await settled.unmount();
   const empty = (over: Record<string, unknown>) => sideBar(over).then(async (view) => {
     const button = [...view.host.querySelectorAll<HTMLButtonElement>(".sidebar-list button")].find((each) => each.textContent === "New character");
@@ -124,16 +153,16 @@ test("the header names the shown character, or the one being opened with a spinn
   });
   expect(await empty({ characters: [], character: null })).toEqual(["No characters yet.", "Shore (choose a character)", ["new character"]]);
   const nobody = await sideBar({ characters: [], character: null });
-  expect([nobody.header()?.querySelector(".character-more-icon svg")?.getAttribute("width"), (await nobody.shown()).map((item) => item[0]), document.body.querySelector("[role=menu] [role=separator]")], "no characters, no line").toEqual(["18", ["All characters…", "New character…"], null]);
+  expect([nobody.header()?.querySelector(".character-more-icon svg")?.getAttribute("width"), (await nobody.shown()).map((item) => item[0]), document.body.querySelector("[role=menu] [role=separator]") === null], "no characters, no line").toEqual(["18", ["All characters…", "New character…"], true]);
   await nobody.unmount();
   expect(await empty({ characters: [], character: null, status: "reconnecting" })).toEqual([null, "Shore (choose a character)", []]);
-  expect((await empty({}))[0], "a character with no projects says so, not that there are no characters").toBe("No projects yet.");
+  expect((await empty({}))[0], "with a character open it says nothing of the kind").toBeNull();
 });
 
 test("a reply starting elsewhere shows on its thread without the sidebar being drawn again", async () => {
   const { conversation } = app.state();
   const view = await sideBar({ thread: "side" });
-  expect(view.thread("story")?.querySelector(".sidebar-replying")).toBeNull();
+  expect(view.thread("story")?.querySelector(".sidebar-replying") === null).toBe(true);
   await acting(() => { void conversation.submit("message", { text: "hello" }).catch(() => undefined); });
   await settle();
   expect(view.thread("story")?.querySelector(".sidebar-replying .sr-only")?.textContent).toBe("(replying)");
@@ -141,7 +170,7 @@ test("a reply starting elsewhere shows on its thread without the sidebar being d
 
 test("another character's unread replies show in the switcher and as a dot on its chevron, the open character's are left to its threads, and those of characters not pinned count on All characters", async () => {
   const { pinnedCharacters } = app.state();
-  const thread = (id: string, over: Record<string, unknown> = {}) => ({ id, created_at: "2026-11-01T00:00:00Z", compaction: false, home: false, current: false, ...over });
+  const thread = (id: string, over: Record<string, unknown> = {}) => ({ id, created_at: "2026-11-01T00:00:00Z", current: false, ...over });
   const allThreads = [
     { character: "ada", threads: [thread("story", { unread: 9 })] },
     { character: "bo", threads: [thread("main", { unread: 2 }), thread("rowing", { unread: 1 })] },
@@ -149,13 +178,13 @@ test("another character's unread replies show in the switcher and as a dot on it
     { character: "dee", threads: [thread("main", { unread: 1 })] },
   ];
   const dot = (view: Awaited<ReturnType<typeof sideBar>>) => view.header()?.querySelector(".sidebar-character-chevron .sr-only")?.textContent ?? null;
-  const view = await sideBar({ characters: [{ name: "ada" }, { name: "bo" }, { name: "cy" }, { name: "dee" }], threads: [thread("story", { home: true, unread: 5 })], allThreads });
+  const view = await sideBar({ characters: [{ name: "ada" }, { name: "bo" }, { name: "cy" }, { name: "dee" }], threads: [thread("story", { unread: 5 })], allThreads });
   expect([dot(view), (await view.shown()).slice(0, 4)]).toEqual(["(unread messages from other characters)", [["ada", null, "true", false], ["bo", "3 unread", null, false], ["cy", null, null, false], ["dee", "1 unread", null, false]]]);
   await view.unmount();
   await acting(() => { pinnedCharacters.toggle("ada"); pinnedCharacters.toggle("cy"); });
   app.restores.push(() => { pinnedCharacters.toggle("ada"); pinnedCharacters.toggle("cy"); });
   const pinned = await sideBar({ characters: [{ name: "ada" }, { name: "bo" }, { name: "cy" }, { name: "dee" }], allThreads });
-  expect((await pinned.shown()).map((item) => [item[0], item[1]])).toEqual([["ada", null], ["cy", null], ["All characters…", "4 unread"], ["New character…", null]]);
+  expect((await pinned.shown()).map((item) => [item[0], item[1]])).toEqual([["ada", null], ["cy", null], ["bo", "3 unread"], ["dee", "1 unread"], ["All characters…", null], ["New character…", null]]);
   await pinned.unmount();
   const one = await sideBar({ allThreads: [{ character: "bo", threads: [thread("main", { unread: 1 })] }] });
   expect(dot(one), "one unread message is enough").toBe("(unread messages from other characters)");
@@ -176,13 +205,13 @@ test("the header starts a thread with its +, collapses the sidebar or closes the
   const phone = await sideBar({}, true, () => closed.push("close"));
   await acting(() => { phone.host.querySelector<HTMLButtonElement>(".sidebar-header [aria-label='Close sidebar']")?.click(); });
   await click(await phone.character("All characters…"));
-  expect([closed, phone.called, phone.host.querySelector(".sidebar-header [aria-label='Collapse sidebar']")]).toEqual([["close", "close"], ["characters"], null]);
+  expect([closed, phone.called, phone.host.querySelector(".sidebar-header [aria-label='Collapse sidebar']") === null]).toEqual([["close", "close"], ["characters"], true]);
   await phone.unmount();
   const offline = await sideBar({ status: "reconnecting" });
   expect([offline.host.querySelector<HTMLButtonElement>(".sidebar-header [aria-label='New thread']")?.disabled, (await offline.shown()).map((item) => item[3])]).toEqual([true, [true, true, true, true]]);
   await offline.unmount();
   const none = await sideBar({ character: null, characters: [] });
-  expect([none.host.querySelector(".sidebar-header [aria-label='New thread']"), none.header()?.textContent]).toEqual([null, "Shore (choose a character)"]);
+  expect([none.host.querySelector(".sidebar-header [aria-label='New thread']") === null, none.header()?.textContent]).toEqual([true, "Shore (choose a character)"]);
 });
 
 test("the sidebar's search names the palette's keys as they are now, and none once it has none", async () => {
@@ -212,23 +241,9 @@ test("the search at the top of the sidebar opens the switcher, closing the phone
     await view.unmount();
     return shown;
   };
-  expect(await open(false)).toEqual(["Find a thread or command", "Ctrl K"]);
+  expect(await open(false)).toEqual(["Search threads or commands", "Ctrl K"]);
   expect(steps).toEqual(["switcher"]);
   steps.length = 0;
-  expect(await open(true)).toEqual(["Find a thread or command", null]);
+  expect(await open(true)).toEqual(["Search threads or commands", null]);
   expect(steps).toEqual(["close", "switcher"]);
-});
-
-test("the connection at the foot of the sidebar says whether it is connected, offline, waiting on an update or reconnecting", async () => {
-  const { Sidebar } = await import("../../src/browser/sidebar/Sidebar.tsx");
-  const { chromeOf } = await import("../../src/browser/chrome.ts");
-  const seen: unknown[] = [];
-  for (const status of ["ready", "error", "reload_required", "reconnecting"] as const) {
-    const view = await mount(<Sidebar newProject={() => {}} state={{ ...chromeOf(undefined, app.state().workspace.getSnapshot()), status }} mobile={false} close={() => {}} collapse={() => {}} newCharacter={() => {}} newThread={() => {}} openSwitcher={() => {}} openCharacters={() => {}} />);
-    await settle();
-    const connection = view.host.querySelector(".connection");
-    seen.push([connection?.textContent, connection?.getAttribute("data-tone"), connection?.getAttribute("title")]);
-    await view.unmount();
-  }
-  expect(seen).toEqual([["Connected", "ok", "Connected"], ["Offline", "bad", "Offline"], ["Update ready", "bad", "Update ready"], ["Reconnecting…", "wait", "Reconnecting…"]]);
 });

@@ -44,7 +44,27 @@ export function isLlmError(value: unknown): value is LlmError {
 }
 
 export function missingKeyText(source: string): string {
-  return source.startsWith("stored key ") ? `the ${source} has no value saved on the daemon` : `API key environment variable ${source} is not set`;
+  return source.startsWith("stored key ")
+    ? `The ${source} has no value saved. Add an API key in Settings › Providers.`
+    : `API key environment variable ${source} is not set. Add a key in Settings › Providers or set ${source}.`;
+}
+
+function humanizeHttpBody(status: number, raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed === "") return `HTTP ${String(status)}`;
+  if (/^<!doctype\s+html\b|^<html\b/i.test(trimmed)) {
+    const label = status === 502 ? "Bad gateway" : status === 503 ? "Service unavailable" : status === 504 ? "Gateway timeout" : status === 529 ? "Provider overloaded" : status >= 500 ? "Upstream server error" : "HTTP error";
+    return `HTTP ${String(status)}: ${label}`;
+  }
+  try {
+    const { error, message, detail } = JSON.parse(trimmed) as Record<string, unknown>;
+    const nested = (error as { message?: unknown } | null | undefined)?.message;
+    const said = [nested, message, detail, error].find((each): each is string => typeof each === "string" && each.trim() !== "");
+    if (said !== undefined) return `HTTP ${String(status)}: ${said.trim()}`;
+  } catch {
+  }
+  const compact = trimmed.replace(/\s+/g, " ");
+  return `HTTP ${String(status)}: ${compact.length > 300 ? `${compact.slice(0, 297)}…` : compact}`;
 }
 
 export function describeError(e: unknown): string {
@@ -56,27 +76,27 @@ export function describeError(e: unknown): string {
 export function describeLlmError(error: LlmError): string {
   switch (error.kind) {
     case "transport":
-      return `HTTP request failed: ${error.message}`;
+      return `Request failed: ${error.message}`;
     case "http_status":
-      return `HTTP ${error.status}: ${error.body}`;
+      return humanizeHttpBody(error.status, error.body);
     case "serialize":
-      return `failed to serialize request: ${error.message}`;
+      return `Failed to encode request: ${error.message}`;
     case "deserialize":
-      return `failed to parse response: ${error.message}`;
+      return `Failed to read provider response: ${error.message}`;
     case "incomplete_stream":
-      return "stream ended without done event";
+      return "The model stream ended unexpectedly before finishing.";
     case "stream_errored":
-      return `stream errored after partial usage: ${error.message}`;
+      return `Stream interrupted: ${error.message}`;
     case "missing_api_key":
       return missingKeyText(error.var);
     case "launch_failed":
       return error.message;
     case "provider":
-      return `provider error: ${error.message}`;
+      return `Provider error: ${error.message}`;
     case "budget_blocked":
       return error.message;
     case "aborted":
-      return `request was cancelled: ${error.message}`;
+      return `Request cancelled: ${error.message}`;
   }
 }
 

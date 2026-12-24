@@ -26,24 +26,22 @@ async function reading(): Promise<{ write: (toml: string) => Promise<void>; read
     read: () => {
       const { compaction } = loadConfig(join(root, "config.toml"), { env: { SHORE_CONFIG_DIR: root }, onWarn: () => {} }).app;
       return [
-        compaction.enabled, compaction.label_segments, Number(compaction.idle_after.asSecs()),
-        Number(compaction.archive_after.asSecs()), compaction.min_turns, compaction.max_turns, compaction.max_context_tokens,
-        compaction.keep_recent_turns, compaction.git_push,
+        compaction.label_segments, compaction.keep_recent_turns, compaction.git_push,
       ];
     },
   };
 }
 
-test("[compaction] is read under the names in the file, and a new install compacts after two idle hours and pushes nothing", async () => {
+test("[compaction] is read under the names in the file, a new install pushes nothing, and the limits an older config may still hold are passed over, whatever they say", async () => {
   const { write, read } = await reading();
   await write('[chat]\ndisplay_name = "eve"\n');
-  expect(read()).toEqual([true, true, 7200, 0, 12, 30, 200_000, 2, false]);
+  expect(read()).toEqual([true, 2, false]);
 
   await write([
     "[compaction]", "enabled = false", "label_segments = false", 'idle_after = "40m"',
-    'archive_after = "3d"', "min_turns = 4", "max_turns = 40", "max_context_tokens = 500000", "keep_recent_turns = 0", "git_push = true", "",
+    'archive_after = "3d"', "min_turns = 20", "max_turns = 10", "max_context_tokens = 500000", "keep_recent_turns = 40", "git_push = true", "",
   ].join("\n"));
-  expect(read()).toEqual([false, false, 2400, 259_200, 4, 40, 500_000, 0, true]);
+  expect(read()).toEqual([false, 40, true]);
 
   await write("[compaction]\nwrite_memory = false\n");
   expect(read).toThrow("unknown field `compaction.write_memory`");
@@ -58,21 +56,6 @@ test("[compaction] is read under the names in the file, and a new install compac
   expect(read).toThrow("unknown field `dreaming`, expected one of ");
 });
 
-test("a compaction setting that can't work is refused, naming the key as the file has it", async () => {
-  const { write, read } = await reading();
-  await write('[compaction]\nidle_after = "1500ms"\n');
-  expect(read).toThrow("compaction.idle_after is 1500ms. Idle thresholds must be a whole number of seconds: the compaction triggers truncate to seconds before comparing, so a value like `1.5s` would fire early. Use `1s` or `2s`.");
-  await write('[compaction]\narchive_after = "2500ms"\n');
-  expect(read).toThrow("compaction.archive_after is 2500ms. Idle thresholds must be a whole number of seconds: the compaction triggers truncate to seconds before comparing, so a value like `1.5s` would fire early. Use `2s` or `3s`.");
-  await write("[compaction]\nmin_turns = 2\nkeep_recent_turns = 2\n");
-  expect(read).toThrow("compaction.min_turns (2) and max_turns (30) must both be greater than keep_recent_turns (2); raise the turn thresholds or lower keep_recent_turns");
-  await write("[compaction]\nmin_turns = 20\nmax_turns = 10\n");
-  expect(read).toThrow("compaction.max_turns (10) must be >= min_turns (20)");
-
-  await write('[compaction]\nenabled = false\nidle_after = "1500ms"\nmin_turns = 20\nmax_turns = 10\n');
-  expect(read()[0]).toBe(false);
-});
-
 test("[marks] is read from the file, and a section with nothing under its heading leaves the defaults", async () => {
   const root = await mkdtemp(testTmp("shore-sections-config-"));
   await writeFile(join(root, "config.toml"), ["[marks]", 'like_tags = ["funny"]', 'dislike_tags = ["flat"]', ""].join("\n"));
@@ -81,8 +64,8 @@ test("[marks] is read from the file, and a section with nothing under its headin
 
   await writeFile(join(root, "config.toml"), "[wakes]\n[compaction]\n[marks]\n");
   const bare = loadConfig(join(root, "config.toml"), { env: { SHORE_CONFIG_DIR: root }, onWarn: () => {} }).app;
-  expect([bare.wakes.enabled, bare.wakes.check_time_limit.asMillis(), bare.wakes.time_limit.asMillis(), bare.compaction.enabled, bare.marks]).toEqual([
-    false, 60_000, 1_800_000, true, { like_tags: [], dislike_tags: ["didn't look hard enough", "out of character", "too long", "repetitive"] },
+  expect([bare.wakes.enabled, bare.wakes.check_time_limit.asMillis(), bare.wakes.time_limit.asMillis(), bare.compaction.keep_recent_turns, bare.marks]).toEqual([
+    false, 60_000, 1_800_000, 2, { like_tags: [], dislike_tags: ["didn't look hard enough", "out of character", "too long", "repetitive"] },
   ]);
 });
 
@@ -105,7 +88,7 @@ test("the browser listener's address is checked only while it is on, and image s
   expect(await outcomeOf(load("[images]\nquality = 0\n"))).toThrow(/^images\.quality is 0; it must be from 1 to 100$/);
 });
 
-test("[daemon] holds the web listener, on by default, and the cache forensics switch; a change to it or to [notifications] needs a restart", async () => {
+test("[daemon] holds the web listener, on by default, and the cache forensics switch; a change to it needs a restart, and one to [notifications] doesn't", async () => {
   const root = await mkdtemp(testTmp("shore-config-sections-"));
   const loaded = async (toml: string) => {
     await writeFile(join(root, "config.toml"), toml);
@@ -126,7 +109,7 @@ test("[daemon] holds the web listener, on by default, and the cache forensics sw
 
   expect(restartRequiredChanges(plain, plain)).toEqual([]);
   expect(restartRequiredChanges(plain, set)).toEqual(["[daemon]"]);
-  expect(restartRequiredChanges(plain, await loaded('[notifications]\ntopic = "shore"\n'))).toEqual(["[notifications]"]);
+  expect(restartRequiredChanges(plain, await loaded('[notifications]\ntopic = "shore"\n'))).toEqual([]);
   expect(restartRequiredChanges(plain, await loaded('[marks]\nlike_tags = ["funny"]\n'))).toEqual([]);
 });
 
@@ -243,10 +226,11 @@ test("[notifications] is read under the names in the file: how to deliver, which
   ].join("\n"))).toEqual(["ntfy", ["error", "usage_warning"], 30_000, "https://ntfy.example", "shore", "NTFY_TOKEN", ["say", "{title}"]]);
   expect((await load('[notifications]\npush_topic = 5\npush_every = "2h"\n')).app.notifications).not.toHaveProperty("push_topic");
   expect((await read("[notifications]\nevents = []\n"))[1]).toEqual([]);
+  expect((await read('[notifications]\nevents = ["compaction_complete", "error"]\n'))[1], "an event Shore no longer sends is passed over").toEqual(["error"]);
 
   expect(await outcomeOf(load('[notifications]\nvia = "pigeon"\n'))).toThrow("notifications.via must be off, notify_send, ntfy, command");
   expect(await outcomeOf(load('[notifications]\nevents = ["error", "nope"]\n'))).toThrow("notifications.events contains an unknown event");
-  expect(await outcomeOf(load('[notifications]\nevents = "error"\n'))).toThrow('notifications.events: invalid type: string "error", expected list of autonomous_message | cache_warning | compaction_complete | error | message_complete | usage_warning');
+  expect(await outcomeOf(load('[notifications]\nevents = "error"\n'))).toThrow('notifications.events: invalid type: string "error", expected list of autonomous_message | cache_warning | error | message_complete | usage_warning');
   expect(await outcomeOf(load("[notifications.events]\nerror = true\n"))).toThrow("notifications.events: invalid type: map, expected list of ");
   expect(await outcomeOf(load("[notifications]\nenabled = true\n"))).toThrow("unknown field `notifications.enabled`");
   expect(await outcomeOf(load('[notifications.ntfy]\ntopic = "shore"\n'))).toThrow("unknown field `notifications.ntfy`");

@@ -1,8 +1,10 @@
 import { resolveShoreDirs } from "../../config/dirs.ts";
 import { shoreLog } from "../../log.ts";
+import { Texts } from "../../texts/texts.ts";
 import { noteFootprint, turnOf } from "../../storage/footprints.ts";
 import { dirname } from "node:path";
 import { AbortError } from "../abort.ts";
+import { isAside } from "../aside.ts";
 import { AcpError } from "../acp/client.ts";
 import { recordContextSize } from "../context_sizes.ts";
 import { describeError } from "../errors.ts";
@@ -10,21 +12,21 @@ import type { AcpContent, AcpUsage, PermissionOutcome, PermissionRequest, Sessio
 import { harnessToolsOf, servedByShore } from "../harness.ts";
 import { retryToolStream } from "../tool_loop.ts";
 import { ToolLoopStop } from "../tool_loop_control.ts";
-import { systemToText, type GenerateResponse, type SidecarProvider, type SidecarRequest, type StreamEvent, type ToolLoopOptions, type Usage, type WireMessage } from "../types.ts";
+import { streamErrorEvent, systemToText, type GenerateResponse, type SidecarProvider, type SidecarRequest, type StreamEvent, type ToolLoopOptions, type Usage, type WireMessage } from "../types.ts";
 import { withResultCeiling } from "../../tools/dispatch.ts";
 import type { NativeOutcome, NativeShell, NativeStart, ToolPhase } from "../../tools/execute.ts";
 import { required } from "../../util/required.ts";
 import type { ContentBlock } from "../../engine/types.ts";
-import { AgyUnavailable, sharedAgyConnection, type AgyConnection, type AgySession, type AgySessionSpec } from "./agy_connection.ts";
-import { agyBrain } from "./agy_profile.ts";
+import { sharedAgyConnection, type AgyConnection, type AgyLogins, type AgySession, type AgySessionSpec } from "./agy_connection.ts";
+import { AGY_COMPACT_PERCENT, agyBrain } from "./agy_profile.ts";
 import { AGY_IMAGE_CEILING_BYTES, AGY_RESULT_CEILING_BYTES, agyAnswerOf, agyPromptWith } from "./agy_mcp.ts";
 import { AGY_STALL_MS, AgyStalled, AgyStallWatch } from "./agy_stall.ts";
 import { agyOpening, agyPrompt } from "./agy_prompt.ts";
 import { agyAgentHash, agyChain, agyMessageHash, agyTurnFootprint, continuesThread, keptSnapshots, readAgyStore, samePoint, snapshotFor, writeAgyStore, type AgyStore, type AgyThread } from "./agy_sessions.ts";
-import { AGY_CALL_ABANDONED, AGY_COMMAND_TOOL, AGY_READ_TOOL, AGY_TOOLS, AGY_TURN_MEDIA_BYTES, AgyCall, agyAsk, agyMediaRefusal, agyOutcome, agyOutcomeOf, agyResult, agyToolNote, type AgyAsk } from "./agy_tools.ts";
+import { AGY_COMMAND_TOOL, AGY_READ_TOOL, AGY_TOOLS, AGY_TURN_MEDIA_BYTES, AgyCall, agyAsk, agyMediaRefusal, agyOutcome, agyOutcomeOf, agyResult, agyToolNote, type AgyAsk } from "./agy_tools.ts";
 import type { AgyAccount } from "./agy_usage.ts";
-import type { SignInFlow } from "../claude_sign_in.ts";
-import { BlockAssembler, conversationKey, TOOL_BUDGET_SPENT } from "./claude_agent.ts";
+import { AgyWarningHold } from "./agy_warning.ts";
+import { BlockAssembler, conversationKey } from "./claude_agent.ts";
 import { addUsage } from "./generic_loop.ts";
 
 export const AGY_CANCEL_GRACE_MS = 10_000;
@@ -70,7 +72,6 @@ const CHUNKS: Record<string, "text" | "thinking"> = { agent_message_chunk: "text
 const RETRYING = "shore_agy_retrying";
 const OVER = "shore_agy_call_over";
 const NONE: ReadonlyMap<string, string> = new Map();
-const ABANDONED: NativeOutcome = { output: AGY_CALL_ABANDONED, isError: true };
 const NO_USAGE = { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 };
 
 function refuse(request: PermissionRequest): PermissionOutcome {
@@ -150,6 +151,10 @@ export class AgyProvider implements SidecarProvider {
     });
   }
 
+  #sized(req: SidecarRequest, reported: number | undefined): void {
+    this.#contextSize(req.provider_key ?? req.sdk, req.model, reported === undefined ? undefined : Math.floor(reported * AGY_COMPACT_PERCENT / 100));
+  }
+
   #watch(mailbox: Mailbox, stall: AgyStallWatch): () => void {
     return this.#connection.watch((notice) => {
       stall.heard();
@@ -161,35 +166,28 @@ export class AgyProvider implements SidecarProvider {
     return new AgyStalled(this.#stallMs, this.#connection.paths.stalledLog);
   }
 
-  agyAccount(): Promise<AgyAccount> {
-    return this.#connection.account();
+  agyAccount(id?: string): Promise<AgyAccount> {
+    return this.#connection.account(id);
   }
 
-  async signIn(): Promise<SignInFlow> {
-    const login = await this.#connection.login();
-    return {
-      url: login.url,
-      state: "",
-      close: login.close,
-      submit: async (code) => {
-        await login.submit(code);
-        return {};
-      },
-    };
+  get agyLogins(): AgyLogins {
+    return this.#connection;
   }
 
   async *stream(req: SidecarRequest, signal?: AbortSignal): AsyncIterable<StreamEvent> {
     const startedAt = this.#now();
     let firstTokenAt = 0;
     let content = "";
+    const hold = new AgyWarningHold();
     let size: number | undefined;
     yield { type: "start", model: req.model };
     const spec: AgySessionSpec = { systemPrompt: systemToText(req.system) };
     const key = conversationKey(req);
-    const turn: Turn = { key, ours: !this.#busy.has(key), agent: agyAgentHash(spec), hashes: req.messages.map(agyMessageHash), continued: false, sent: false };
+    const turn: Turn = { key, ours: !isAside(req) && !this.#busy.has(key), agent: agyAgentHash(spec), hashes: req.messages.map(agyMessageHash), continued: false, sent: false };
     if (turn.ours) this.#busy.add(key);
+    this.#connection.begin();
     try {
-      const { opened, prompt } = await this.#open(turn, spec, req.messages);
+      const { opened, prompt } = await this.#openFor(req, turn, spec);
       noteAgyTurn(req, turn);
       const { client, session } = opened;
       await this.#connection.configure(opened, "model", req.model);
@@ -220,8 +218,10 @@ export class AgyProvider implements SidecarProvider {
           if (update.sessionUpdate === RETRYING) yield { type: "provider_warning", message: text };
           if (type === undefined || text === "") continue;
           if (firstTokenAt === 0) firstTokenAt = this.#now();
-          if (type === "text") content += text;
-          yield { type, text };
+          const shown = type === "text" ? hold.take(text) : text;
+          if (shown === "") continue;
+          if (type === "text") content += shown;
+          yield { type, text: shown };
         }
       } finally {
         stop.abort();
@@ -233,7 +233,13 @@ export class AgyProvider implements SidecarProvider {
         throw error;
       });
       if (result.stopReason === "cancelled") throw stall.stalled ? this.#stalled() : new AbortError();
-      if (result.usage === undefined && content.startsWith("⚠")) throw new AgyUnavailable(`agy could not run the turn: ${content}`);
+      const failure = hold.failure(result.usage);
+      if (failure !== undefined) throw failure;
+      const held = hold.release();
+      if (held !== "") {
+        content += held;
+        yield { type: "text", text: held };
+      }
       turn.said = [{ role: "assistant", content: [{ type: "text", text: content }] }];
       const total = this.#now() - startedAt;
       yield {
@@ -245,7 +251,8 @@ export class AgyProvider implements SidecarProvider {
       };
     } finally {
       this.#settle(turn);
-      this.#contextSize(req.provider_key ?? req.sdk, req.model, size);
+      this.#connection.over();
+      this.#sized(req, size);
     }
   }
 
@@ -253,10 +260,12 @@ export class AgyProvider implements SidecarProvider {
     return retryToolStream((tools, inner) => this.#withTools(req, tools, inner, options), phase, signal, options.retry);
   }
 
-  async *#withTools(req: SidecarRequest, phase: ToolPhase, signal: AbortSignal, options: ToolLoopOptions): AsyncGenerator<StreamEvent> {
+  async *#withTools(req: SidecarRequest, phase: ToolPhase, signal: AbortSignal, options: ToolLoopOptions): AsyncGenerator<StreamEvent, void, void> {
     const startedAt = this.#now();
     let firstTokenAt = 0;
     yield { type: "start", model: req.model };
+    const texts = req.texts ?? new Texts();
+    const abandoned: NativeOutcome = { output: texts.always("agy_call_abandoned"), isError: true };
     const offered = req.tools ?? [];
     const native = phase.native;
     const agyRuns = native === undefined ? NONE : AGY_TOOLS;
@@ -266,14 +275,15 @@ export class AgyProvider implements SidecarProvider {
     const limitMs = offered.find((def) => def.name === "bash")?.shell?.timeout_ms;
     const cwd = own.length === 0 ? undefined : req.context?.workspace_dir;
     const spec: AgySessionSpec = {
-      systemPrompt: agyPromptWith(systemToText(req.system), served, agyToolNote(own, limitMs)),
+      systemPrompt: agyPromptWith(systemToText(req.system), served, agyToolNote(own, limitMs, texts), texts),
       tools: served.length > 0 && !own.includes(AGY_READ_TOOL) ? [...own, AGY_READ_TOOL] : own,
       mcp: served.length > 0,
       ...(cwd === undefined ? {} : { cwd }),
     };
     const key = conversationKey(req);
-    const turn: Turn = { key, ours: !this.#busy.has(key), agent: agyAgentHash(spec), hashes: [], continued: false, sent: false };
+    const turn: Turn = { key, ours: !isAside(req) && !this.#busy.has(key), agent: agyAgentHash(spec), hashes: [], continued: false, sent: false };
     if (turn.ours) this.#busy.add(key);
+    this.#connection.begin();
     const cap = req.max_tool_rounds ?? Number.POSITIVE_INFINITY;
     const stopAtCap = options.capBehavior === "stop_after_dispatch";
     let usage: Usage = NO_USAGE;
@@ -285,6 +295,13 @@ export class AgyProvider implements SidecarProvider {
     let rounds = 0;
     let finish = "end_turn";
     let shell: NativeShell | undefined;
+    const say = function* (type: "text" | "thinking", shown: string): Generator<StreamEvent> {
+      if (shown === "") return;
+      if (type === "text") text += shown;
+      const event: StreamEvent = { type, text: shown };
+      assembler.absorb(event);
+      yield event;
+    };
     const answer = (reason: string, blocks: ContentBlock[]): GenerateResponse => ({
       model: req.model, content: text, content_blocks: blocks, finish_reason: reason, usage: { ...NO_USAGE }, timing: { total_ms: 0, time_to_first_token_ms: 0 },
     });
@@ -293,9 +310,9 @@ export class AgyProvider implements SidecarProvider {
       let stopped = (await between(phase, req)).stop;
       turn.hashes = req.messages.map(agyMessageHash);
       if (!stopped) {
-        const { opened, prompt: first } = await this.#open(turn, spec, req.messages);
+        const { opened, prompt: first } = await this.#openFor(req, turn, spec);
         noteAgyTurn(req, turn);
-        this.#connection.tools.open(opened.session.sessionId, served);
+        this.#connection.tools.open(opened.session.sessionId, served, texts);
         await this.#connection.configure(opened, "model", req.model);
         await this.#connection.configure(opened, "thought_level", req.provider_options?.reasoning_effort);
         if (runs) shell = await native?.shell({ carried: true, limitMs });
@@ -345,7 +362,7 @@ export class AgyProvider implements SidecarProvider {
           const id = update.toolCallId ?? "";
           const known = calls.get(id);
           if (known !== undefined) return known;
-          const ask = agyAsk(update, own, brain);
+          const ask = agyAsk(update, own, brain, texts);
           const call = new AgyCall(ask.kind === "own", () => {
             shoreLog.warn(`agy: agy asked to run ${String(update.name)} without asking Shore's hook first, so Shore refused the call`);
           });
@@ -422,6 +439,7 @@ export class AgyProvider implements SidecarProvider {
         prompted.then(over, over);
         prompt = undefined;
         let cut = false;
+        const hold = new AgyWarningHold();
         const run = async (round: Round, ask: Asked): Promise<void> => {
           const { call, use } = round;
           if (ask.kind === "shore") {
@@ -440,9 +458,9 @@ export class AgyProvider implements SidecarProvider {
           round.start = start;
           running.set(use.id, round);
           const bytes = start.media ?? 0;
-          if (call.over) await conclude(round, lastWord.get(use.id) ?? ABANDONED);
+          if (call.over) await conclude(round, lastWord.get(use.id) ?? abandoned);
           else if (media.opened + bytes > AGY_TURN_MEDIA_BYTES) {
-            const refusal = agyMediaRefusal(bytes, media.opened);
+            const refusal = agyMediaRefusal(bytes, media.opened, texts);
             await conclude(round, { output: refusal, isError: true });
             call.refuse(refusal);
           } else {
@@ -456,17 +474,16 @@ export class AgyProvider implements SidecarProvider {
             const chunk = chunkText(update);
             if (type !== undefined && chunk !== "") {
               if (firstTokenAt === 0) firstTokenAt = this.#now();
-              if (type === "text") text += chunk;
-              const event: StreamEvent = { type, text: chunk };
-              assembler.absorb(event);
-              yield event;
+              if (type === "thinking") yield* say("text", hold.release());
+              yield* say(type, type === "text" ? hold.take(chunk) : chunk);
             }
             used = update.used ?? used;
             size = update.size ?? size;
             if (update.sessionUpdate === RETRYING) yield { type: "provider_warning", message: chunk };
             if (update.sessionUpdate === "tool_call") {
+              yield* say("text", hold.release());
               if (rounds + queue.length >= cap) {
-                if (!closing) prompt = [{ type: "text", text: TOOL_BUDGET_SPENT }];
+                if (!closing) prompt = [{ type: "text", text: texts.always("tool_budget_spent") }];
                 closing = true;
                 cut = true;
                 break;
@@ -495,8 +512,8 @@ export class AgyProvider implements SidecarProvider {
           unhook();
           for (const round of queue.splice(0)) {
             if (!round.recorded) await open(round);
-            await conclude(round, ABANDONED);
-            await close(round, round.result ?? agyResult(round.use.id, ABANDONED));
+            await conclude(round, abandoned);
+            await close(round, round.result ?? agyResult(round.use.id, abandoned));
           }
         }
         const result = await prompted.catch((error: unknown) => {
@@ -505,9 +522,11 @@ export class AgyProvider implements SidecarProvider {
           throw error;
         });
         usage = addUsage(usage, usageOf(result.usage));
+        const failure = cut || result.stopReason === "cancelled" ? undefined : hold.failure(result.usage);
+        if (failure !== undefined) return yield { ...streamErrorEvent(failure, usage, startedAt, firstTokenAt, this.#now), cause: failure };
+        yield* say("text", hold.release());
         if (cut) continue;
         if (result.stopReason === "cancelled") throw stall.stalled ? this.#stalled() : new AbortError();
-        if (result.usage === undefined && text.startsWith("⚠")) throw new AgyUnavailable(`agy could not run the turn: ${text}`);
         finish = result.stopReason;
       }
       if (stopped && stopAtCap) finish = "tool_use";
@@ -532,11 +551,29 @@ export class AgyProvider implements SidecarProvider {
     } finally {
       shell?.close();
       this.#settle(turn);
-      this.#contextSize(req.provider_key ?? req.sdk, req.model, size);
+      this.#connection.over();
+      this.#sized(req, size);
     }
   }
 
-  async #open(turn: Turn, spec: AgySessionSpec, messages: readonly WireMessage[]): Promise<{ opened: AgySession; prompt: AcpContent[] }> {
+  async #openFor(req: SidecarRequest, turn: Turn, spec: AgySessionSpec): Promise<{ opened: AgySession; prompt: AcpContent[] }> {
+    const texts = req.texts ?? new Texts();
+    return (isAside(req) ? await this.#openAside(turn, spec, req.messages, texts) : undefined) ?? await this.#open(turn, spec, req.messages, texts);
+  }
+
+  async #openAside(turn: Turn, spec: AgySessionSpec, messages: readonly WireMessage[], texts: Texts): Promise<{ opened: AgySession; prompt: AcpContent[] } | undefined> {
+    const thread = readAgyStore(this.#connection.paths.sessions).threads[turn.key];
+    if (thread === undefined || !continuesThread(thread, turn.agent, turn.hashes)) return undefined;
+    const opened = await this.#connection.fork(thread.sessionId, spec).catch((error: unknown) => {
+      if (!(error instanceof AcpError)) throw error;
+      shoreLog.warn(`agy: could not copy this thread's session (${error.message}), so a new one reads the conversation instead`);
+    });
+    if (opened === undefined) return undefined;
+    turn.opened = opened;
+    return { opened, prompt: agyPrompt(messages.slice(thread.count), texts) };
+  }
+
+  async #open(turn: Turn, spec: AgySessionSpec, messages: readonly WireMessage[], texts: Texts): Promise<{ opened: AgySession; prompt: AcpContent[] }> {
     const path = this.#connection.paths.sessions;
     const store: AgyStore = turn.ours ? readAgyStore(path) : { threads: {}, snapshots: {} };
     const thread = store.threads[turn.key];
@@ -549,7 +586,7 @@ export class AgyProvider implements SidecarProvider {
         turn.opened = loaded;
         turn.continued = true;
         await this.#keep(path, turn.key, spec, thread);
-        return { opened: loaded, prompt: agyPrompt(messages.slice(thread.count)) };
+        return { opened: loaded, prompt: agyPrompt(messages.slice(thread.count), texts) };
       }
       this.#forget(path, turn.key, thread.sessionId);
     } else if (thread !== undefined) this.#shelve(path, turn.key, thread);
@@ -563,10 +600,10 @@ export class AgyProvider implements SidecarProvider {
       if (forked !== undefined) {
         turn.opened = forked;
         shoreLog.info(`agy: carried this thread on from a copy of its session kept when it held ${String(back.count)} messages`);
-        return { opened: forked, prompt: agyPrompt(messages.slice(back.count)) };
+        return { opened: forked, prompt: agyPrompt(messages.slice(back.count), texts) };
       }
     }
-    const opening = agyOpening(messages);
+    const opening = agyOpening(messages, texts);
     turn.opened = await this.#connection.session(opening.history === "" ? spec : { ...spec, systemPrompt: `${spec.systemPrompt}\n\n${opening.history}` });
     shoreLog.info(`agy: started a new session with ${String(opening.earlier)} earlier messages in its system prompt`);
     return { opened: turn.opened, prompt: opening.prompt };

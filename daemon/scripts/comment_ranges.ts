@@ -4,7 +4,7 @@ import {
   computeLineStarts,
   createScanner,
   isTriviaKind,
-} from "typescript/unstable/ast";
+} from "typescript/ast";
 
 export interface CommentRange {
   pos: number;

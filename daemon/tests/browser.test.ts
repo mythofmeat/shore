@@ -9,7 +9,7 @@ import { Pictures, unplacedPictures } from "../src/browser/pictures.tsx";
 import { runInNewContext } from "node:vm";
 
 function emptySnapshot(): WorkspaceSnapshot {
-  return { characters: [], threads: [], operations: [], requests: [], messages: [], metadata: {}, streams: [], media: [], mediaLimited: false, activity: [], config: {}, error: "", status: "ready", detail: "", character: "ada", thread: "main", previousSegment: null, segmentView: null, uncertain: [], opening: null, spendingRequestsFinished: 0, allThreads: [], halt: null, projects: [], alarms: [] };
+  return { characters: [], threads: [], operations: [], requests: [], messages: [], metadata: {}, streams: [], media: [], mediaLimited: false, activity: [], config: {}, error: "", status: "ready", detail: "", character: "ada", thread: "main", previousSegment: null, handover: null, segmentView: null, uncertain: [], opening: null, spendingRequestsFinished: 0, allThreads: [], halt: null, projects: [], reminders: [], running: [] };
 }
 
 test("markdown renders formatting but never raw HTML, unsafe links or remote images", () => {
@@ -65,6 +65,8 @@ test("image sources allow raster data only and download names cannot escape thei
   for (const mime of ["image/svg+xml", "text/html", "image/png;url=evil"]) expect(mediaSource(png, mime)).toBeUndefined();
   expect(imageFilename("../private\\secret\u0000.svg", `data:image/png;base64,${png}`)).toBe(".._private_secret_.svg.png");
   expect(imageFilename("photo.jpg", "data:image/jpeg;base64,/9j/")).toBe("photo.jpg");
+  expect(imageFilename("photo.JPEG", "data:image/jpeg;base64,/9j/")).toBe("photo.JPEG");
+  expect(imageFilename("the.sea.jpeg", "data:image/webp;base64,UklGR"), "a smaller copy is named for what it is").toBe("the.sea.webp");
   expect(imageFilename("a b\u0000c\u007Fd\u001Fe", "data:image/png;base64,")).toBe("a b_c_d_e.png");
   expect(imageFilename("", "data:image/webp;base64,UklGR")).toBe("shore-image.webp");
   expect(imageFilename("a".repeat(1000), `data:image/png;base64,${png}`).length).toBe(184);

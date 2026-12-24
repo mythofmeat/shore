@@ -5,7 +5,6 @@ import { join } from "node:path";
 
 import { CharacterConfigError, CharacterError, CharacterRegistry, EngineCharacterNotFound } from "../src/characters.ts";
 import { ForkBusy } from "../src/engine/fork.ts";
-import { ensureThreads } from "../src/engine/threads.ts";
 import { tryBeginCompaction } from "../src/memory/compaction/manager.ts";
 import { ConversationEngine } from "../src/engine/conversation.ts";
 import { rejectionOf } from "./support/outcome.ts";
@@ -268,14 +267,13 @@ test("a new global config is what every character's config is built on from then
   expect(registry.effectiveConfig("ada").app.chat.display_name).toBe("After");
 });
 
-test("forking a thread makes the new thread known at once and lets the next fork go ahead, but waits out a compaction", async () => {
+test("forking the only thread a character has had makes the new thread known at once and lets the next fork go ahead, but waits out a compaction", async () => {
   const root = makeRoot();
   const configDir = join(root, "config");
   const dataDir = join(root, "data");
   mkdirSync(join(configDir, "characters", "ada"), { recursive: true });
   writeFileSync(join(configDir, "config.toml"), "\n");
   const at = "2026-12-02T09:00:00.000Z";
-  await ensureThreads(dataDir, "ada", at);
   const registry = await CharacterRegistry.create(configDir, dataDir, loadFrom(join(configDir, "config.toml")));
   const engine = await registry.getOrCreate("ada");
   await engine.appendMessage({ msg_id: "m1", role: "user", content: "hi", images: [], content_blocks: [{ type: "text", text: "hi" }], timestamp: at });

@@ -1,4 +1,5 @@
 export const QUOTE_EVENT = "shore:quote";
+export const WRITE_EVENT = "shore:write";
 export const QUOTE_READY_EVENT = "shore:quote-ready";
 export const QUOTE_SELECTION_EVENT = "shore:quote-selection";
 

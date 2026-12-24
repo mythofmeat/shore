@@ -17,17 +17,17 @@ function saved(data: object, archive: string): Record<string, unknown> {
 }
 
 export function backupSummary(data: BackupExported, incremental: boolean): string {
-  if (!incremental) return `Downloaded everything (${bytes(data.bytes)}); exporting to this folder again only sends what changed`;
-  return `Changed since the last export: ${String(data.files_sent)} of ${String(data.files)} files and ${String(data.blocks_sent)} of ${String(data.blocks)} database blocks (${bytes(data.bytes)} downloaded)`;
+  if (!incremental) return `Full backup downloaded (${bytes(data.bytes)}); subsequent exports to this directory are incremental`;
+  return `Incremental update: ${String(data.files_sent)}/${String(data.files)} files and ${String(data.blocks_sent)}/${String(data.blocks)} database blocks (${bytes(data.bytes)} downloaded)`;
 }
 
 export function importText(data: ArchiveImported, archive: string): string {
   const lines = data.characters.map((character) => `Imported character ${character}`);
-  if (data.skipped.length > 0) lines.push(`Left alone, already here: ${data.skipped.join(", ")}`);
+  if (data.skipped.length > 0) lines.push(`Skipped (already exists): ${data.skipped.join(", ")}`);
   if (data.restored.length > 0) lines.push("Restored:", ...data.restored.map((path) => `  ${path}`));
-  if (data.kept.length > 0) lines.push("Kept the daemon's own copy of:", ...data.kept.map((path) => `  ${path}`));
-  if (data.secrets_left_out === true) lines.push("This backup left out the provider keys stored on the daemon; add them again with `shore provider auth add <provider>`");
-  if (data.characters.length === 0 && data.restored.length === 0) lines.push(`Nothing to import: everything in ${archive} is already here`);
+  if (data.kept.length > 0) lines.push("Kept existing daemon files:", ...data.kept.map((path) => `  ${path}`));
+  if (data.secrets_left_out === true) lines.push("Provider API keys were excluded from this backup; add them with `shore provider auth add <provider>`");
+  if (data.characters.length === 0 && data.restored.length === 0) lines.push(`Nothing to import: all items in ${archive} already exist`);
   return lines.map((line) => `${line}\n`).join("");
 }
 
@@ -46,22 +46,22 @@ async function backUp(invocation: Invocation): Promise<void> {
   const { connection } = await connect(invocation);
   const { baseManifest, commitUpdate, prepareFolder } = await import("./backups.ts");
   const folder = resolve(text(invocation, "output") ?? BACKUP_FOLDER);
-  status(terminal, `Checking the backup in ${folder}...`);
+  status(terminal, `Checking backup directory ${folder}...`);
   const previous = prepareFolder(folder, flag(invocation, "full"));
   const listing = previous === undefined ? undefined : baseManifest(previous);
-  const base = listing === undefined ? undefined : await uploaded(connection, terminal, new Blob([listing]).stream(), listing.length, "Sending what the folder holds");
-  status(terminal, previous === undefined ? "Collecting everything for the first export into this folder..." : "Collecting what changed since the last export...");
+  const base = listing === undefined ? undefined : await uploaded(connection, terminal, new Blob([listing]).stream(), listing.length, "Uploading local manifest");
+  status(terminal, previous === undefined ? "Creating full backup..." : "Creating incremental backup...");
   const data = await connection.operation("export_backup", { ...optional("base", base), ...optional("include_secrets", flag(invocation, "include-secrets") || undefined) }, terminal);
   const delta = await fetched(connection, terminal, data.transfer, data.bytes, folder);
-  status(terminal, "Updating the folder...");
+  status(terminal, "Applying backup update...");
   const manifest = commitUpdate(folder, delta);
   if (flag(invocation, "json")) {
     printJson(terminal, saved(data, folder));
     return;
   }
   const names = manifest.characters.length === 0 ? "no characters" : manifest.characters.join(", ");
-  terminal.out(`Backed up ${names} and the global configuration to ${folder}\n${backupSummary(data, previous !== undefined)}\n`);
-  if (data.secrets_left_out === true) terminal.out("The provider keys stored on the daemon were left out; --include-secrets backs them up too, in plain text\n");
+  terminal.out(`Backed up ${names} and global configuration to ${folder}\n${backupSummary(data, previous !== undefined)}\n`);
+  if (data.secrets_left_out === true) terminal.out("Provider API keys were excluded; pass --include-secrets to include them in plaintext\n");
 }
 
 async function uploadFile(connection: Connection, terminal: Terminal, path: string): Promise<string> {
@@ -71,9 +71,9 @@ async function uploadFile(connection: Connection, terminal: Terminal, path: stri
 async function uploadFolder(connection: Connection, terminal: Terminal, folder: string): Promise<string> {
   const { openBackup, writeRestoreArchive } = await import("./backups.ts");
   const backup = openBackup(folder);
-  if (backup === undefined) throw new Error(`${folder} is not a Shore backup folder`);
+  if (backup === undefined) throw new Error(`${folder} is not a Shore backup directory`);
   const archive = join(dirname(resolve(folder)), `.shore-restore-${randomUUID()}`);
-  status(terminal, "Packing the backup...");
+  status(terminal, "Packing backup archive...");
   await writeRestoreArchive(backup, archive);
   try {
     return await uploadFile(connection, terminal, archive);
@@ -94,15 +94,15 @@ async function importArchive(invocation: Invocation): Promise<void> {
 
 export const EXPORT: CommandSpec = {
   name: "export",
-  about: "Export a character to a file, or back up everything",
-  more: "A backup holds every character and the global configuration. Backing up into the same folder again only sends what changed.",
+  about: "Export a character archive or create a full backup",
+  more: "A backup includes all characters and global configuration. Exporting to the same directory again transfers only changes.",
   examples: ["shore export", "shore export aria -o aria.tar", "shore export --all -o ~/shore-backup"],
-  args: [{ name: "CHARACTER", optional: true, completes: "characters", help: "The character to export; defaults to the one you're talking to" }],
+  args: [{ name: "CHARACTER", optional: true, completes: "characters", help: "Character to export (default: active character)" }],
   options: [
-    { long: "all", conflicts: ["character"], help: "Back up everything into a folder" },
-    { long: "full", requires: "all", help: "With --all, send everything again instead of only what changed" },
-    { long: "include-secrets", requires: "all", help: "With --all, also back up the provider keys stored on the daemon; the backup then holds them in plain text" },
-    { long: "output", short: "o", value: "PATH", help: "Where to save it on this machine; defaults to <character>.shore.tar, or the folder shore-backup with --all" },
+    { long: "all", conflicts: ["character"], help: "Back up all characters and global configuration to a directory" },
+    { long: "full", requires: "all", help: "Force a full backup instead of an incremental update (requires --all)" },
+    { long: "include-secrets", requires: "all", help: "Include stored provider API keys in plaintext (requires --all)" },
+    { long: "output", short: "o", value: "PATH", help: "Output file or directory path (default: <character>.shore.tar, or shore-backup with --all)" },
     { long: "json", help: "Output raw JSON" },
   ],
   run: async (invocation) => {
@@ -112,9 +112,9 @@ export const EXPORT: CommandSpec = {
 
 export const IMPORT: CommandSpec = {
   name: "import",
-  about: "Import a character's export, or a backup",
-  more: "Characters and files that are already on the daemon are never overwritten.",
-  args: [{ name: "FILE", help: "An export file or backup folder that `shore export` made, on this machine" }],
+  about: "Import a character archive or backup directory",
+  more: "Existing characters and files on the daemon are never overwritten.",
+  args: [{ name: "FILE", help: "Archive file or backup directory created by `shore export`" }],
   options: [{ long: "json", help: "Output raw JSON" }],
   run: importArchive,
 };

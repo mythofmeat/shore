@@ -3,10 +3,10 @@ import { text, type CommandSpec } from "./spec.ts";
 
 export const AGY_HOOK: CommandSpec = {
   name: AGY_HOOK_COMMAND,
-  about: "Pass a question from one of agy's hooks to the daemon",
-  more: "agy runs this before and after each command or file read of a character. It sends what it reads from standard input to URL and prints the daemon's answer.",
+  about: "Forward an agy hook request to the daemon",
+  more: "Invoked by agy before and after character commands and file reads. Posts standard input to URL and prints the daemon's response.",
   hidden: true,
-  args: [{ name: "URL", help: "Where the daemon takes the question" }],
+  args: [{ name: "URL", help: "Daemon hook endpoint URL" }],
   run: async (invocation) => {
     const { terminal } = invocation;
     const question = await terminal.readInput();
@@ -14,9 +14,9 @@ export const AGY_HOOK: CommandSpec = {
     try {
       response = await fetch(text(invocation, "url") ?? "", { method: "POST", headers: { "content-type": "application/json" }, body: question });
     } catch (error) {
-      throw new Error(`could not reach Shore: ${error instanceof Error ? error.message : String(error)}`);
+      throw new Error(`failed to reach Shore: ${error instanceof Error ? error.message : String(error)}`);
     }
-    if (!response.ok) throw new Error(`Shore refused the question (${String(response.status)})`);
+    if (!response.ok) throw new Error(`Shore rejected hook request (HTTP ${String(response.status)})`);
     terminal.out(await response.text());
   },
 };

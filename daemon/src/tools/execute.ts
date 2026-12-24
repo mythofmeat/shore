@@ -562,7 +562,7 @@ export function nativeTools(exec: ToolExecution, keep: (id: string, pictures: Im
 
   return {
     shell: async (options = {}) => {
-      const opened = await openShell(ctx);
+      const opened = await openShell(ctx, { syncHistory: false });
       const env = { ...passedThrough(), ...bashEnvironment(ctx.characterName, root, root, opened.env) };
       shell = { ...options, env: { ...env, PWD: undefined }, pathFirst: opened.pathFirst };
       const path = opened.pathFirst === undefined ? undefined : `${opened.pathFirst}:${process.env.PATH ?? ""}`;

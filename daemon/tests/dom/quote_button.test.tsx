@@ -72,10 +72,10 @@ test("words chosen across two messages or outside them get no button, and words 
   const view = await quoting();
   await view.choose([".first", 0], [".first", 4]);
   await view.choose([".first", 0], [".other", 6]);
-  expect(view.quote()).toBeNull();
+  expect(view.quote() === null).toBe(true);
   await view.choose([".first", 0], [".first", 4]);
   await view.choose([".before", 0], [".before", 6]);
-  expect(view.quote()).toBeNull();
+  expect(view.quote() === null).toBe(true);
   await view.choose([".before", 7], [".second", 4]);
   await click(view.quote());
   await view.choose([".second", 5], [".after", 5]);
@@ -94,20 +94,20 @@ test("pressing elsewhere hides the button until the press ends, and Esc hides it
   const view = await quoting();
   await view.choose([".first", 0], [".first", 4]);
   await view.fire(view.page.querySelector(".after") as Element, pointer("pointerdown"));
-  expect(view.quote()).toBeNull();
+  expect(view.quote() === null).toBe(true);
   await view.choose([".first", 0], [".first", 2]);
-  expect(view.quote()).toBeNull();
+  expect(view.quote() === null).toBe(true);
   await view.fire(view.page.querySelector(".after") as Element, pointer("pointerup"));
-  expect(view.quote()).not.toBeNull();
+  expect(view.quote() !== null).toBe(true);
   await view.choose([".first", 0], [".first", 4]);
-  expect(view.quote()).not.toBeNull();
+  expect(view.quote() !== null).toBe(true);
 
   await view.fire(document.body, new KeyboardEvent("keydown", { key: "a", bubbles: true }));
-  expect(view.quote()).not.toBeNull();
+  expect(view.quote() !== null).toBe(true);
   await view.fire(document.body, new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  expect(view.quote()).toBeNull();
+  expect(view.quote() === null).toBe(true);
   await view.fire(view.page.querySelector(".after") as Element, pointer("pointerup"));
-  expect(view.quote()).toBeNull();
+  expect(view.quote() === null).toBe(true);
 });
 
 test("presses are seen even on parts of the page that keep them to themselves, and the button follows the words when anything scrolls or the window resizes", async () => {
@@ -116,7 +116,7 @@ test("presses are seen even on parts of the page that keep them to themselves, a
   for (const type of ["pointerdown", "pointerup"]) stubborn.addEventListener(type, (event) => { event.stopPropagation(); });
   await view.choose([".first", 0], [".first", 4]);
   await view.fire(stubborn, pointer("pointerdown"));
-  expect(view.quote()).toBeNull();
+  expect(view.quote() === null).toBe(true);
   await view.fire(stubborn, pointer("pointerup"));
   expect(view.quote()?.style.top).toBe("128px");
 

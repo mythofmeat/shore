@@ -1,7 +1,8 @@
-import type { ContentBlock } from "../engine/types.ts";
+import type { ContentBlock, UnfinishedCall } from "../engine/types.ts";
 import type { ServerMessage } from "../protocol/server.ts";
 import type { ContentBlock as WireContentBlock } from "../protocol/types.ts";
 import type { LlmError } from "./errors.ts";
+import { partialJson } from "../util/partial_json.ts";
 import type { StreamEvent, Timing, Usage } from "./types.ts";
 
 export interface ReasoningCarrier {
@@ -27,11 +28,26 @@ export interface StreamResult {
   timing: Timing;
   tool_uses: ToolUseEvent[];
   content_blocks: ContentBlock[];
+  cut_off?: UnfinishedCall[];
+}
+
+export interface WrittenCall {
+  id: string;
+  name: string;
+  text: string;
 }
 
 export type FrameSink = (message: ServerMessage) => void;
 
 export type RegenStart = false | { readonly replaces: readonly string[] };
+
+export function cutOff(calls: readonly WrittenCall[]): { cut_off?: UnfinishedCall[] } {
+  return calls.length === 0 ? {} : { cut_off: calls.map(({ name, text }) => ({ name, input: text === "" ? {} : partialJson(text) })) };
+}
+
+function withoutCalls(blocks: readonly ContentBlock[], calls: readonly WrittenCall[]): ContentBlock[] {
+  return blocks.filter((block) => block.type !== "tool_use" || !calls.some((call) => call.id === block.id));
+}
 
 export class StreamAccumulator {
   #model = "";
@@ -40,6 +56,7 @@ export class StreamAccumulator {
   #textBuf = "";
   #thinkingBuf = "";
   #pendingCarrier: ReasoningCarrier | undefined = undefined;
+  #written: WrittenCall[] = [];
 
   flushText(): void {
     if (this.#textBuf !== "") {
@@ -78,6 +95,7 @@ export class StreamAccumulator {
 
       case "text": {
         this.flushThinking();
+        this.#written = [];
         this.#textBuf += event.text;
         sink({
           type: "stream_chunk",
@@ -90,6 +108,7 @@ export class StreamAccumulator {
 
       case "thinking": {
         this.flushText();
+        this.#written = [];
         this.#thinkingBuf += event.text;
         sink({
           type: "stream_chunk",
@@ -101,7 +120,9 @@ export class StreamAccumulator {
       }
 
       case "thinking_signature":
+        this.flushText();
         this.#pendingCarrier = { signature: event.signature };
+        this.flushThinking();
         return { kind: "continue" };
 
       case "reasoning_details":
@@ -116,6 +137,14 @@ export class StreamAccumulator {
         this.flushText();
         this.flushThinking();
         this.#contentBlocks.push({ type: "redacted_thinking", data: event.data });
+        return { kind: "continue" };
+      }
+
+      case "tool_input": {
+        const known = this.#written.find((call) => call.id === event.id);
+        if (known === undefined) this.#written.push({ id: event.id, name: event.name, text: event.text });
+        else known.text += event.text;
+        sink({ type: "tool_input", rid: rid ?? null, tool_id: event.id, tool_name: event.name, text: event.text });
         return { kind: "continue" };
       }
 
@@ -141,7 +170,7 @@ export class StreamAccumulator {
       case "done": {
         const result = this.finish(event.content, event.finish_reason, event.usage, event.timing);
         if (event.content_blocks !== undefined) {
-          result.content_blocks = event.content_blocks as ContentBlock[];
+          result.content_blocks = withoutCalls(event.content_blocks as ContentBlock[], this.#cut(event.finish_reason));
         }
         if (event.context_usage !== undefined) {
           result.context_usage = event.context_usage;
@@ -180,9 +209,20 @@ export class StreamAccumulator {
     return [...this.#contentBlocks];
   }
 
+  written(): WrittenCall[] {
+    return [...this.#written];
+  }
+
+  #cut(finishReason: string): WrittenCall[] {
+    if (finishReason === "tool_use") return [];
+    const whole = new Set(this.#toolUses.flatMap((use) => use.input_error === undefined ? [use.id] : []));
+    return this.#written.filter((call) => !whole.has(call.id));
+  }
+
   finish(content: string, finishReason: string, usage: Usage, timing: Timing): StreamResult {
     this.flushText();
     this.flushThinking();
+    const cut = this.#cut(finishReason);
 
     return {
       content,
@@ -191,7 +231,8 @@ export class StreamAccumulator {
       usage,
       timing,
       tool_uses: this.#toolUses,
-      content_blocks: this.#contentBlocks,
+      content_blocks: withoutCalls(this.#contentBlocks, cut),
+      ...cutOff(cut),
     };
   }
 }
@@ -203,7 +244,7 @@ export type StreamStep =
 
 export type ConsumeOutcome = { ok: StreamResult } | { err: LlmError };
 
-export type CutShort = (streamed: ContentBlock[]) => void;
+export type CutShort = (streamed: ContentBlock[], written: WrittenCall[]) => void;
 
 export async function consumeStream(
   events: AsyncIterable<StreamEvent>,
@@ -222,7 +263,7 @@ export async function consumeStream(
     }
     return { err: { kind: "incomplete_stream" } };
   } finally {
-    if (!finished) options.cutShort?.(accumulator.streamed());
+    if (!finished) options.cutShort?.(accumulator.streamed(), accumulator.written());
   }
 }
 

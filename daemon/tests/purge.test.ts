@@ -53,6 +53,9 @@ function fake(id: string, messages: Message[], dir: string): Fake {
       removed.push([...ids]);
       shown = shown.filter((message) => !ids.includes(message.msg_id));
     },
+    replaceMessages: async (replacements: readonly Message[]) => {
+      shown = shown.map((message) => replacements.find((each) => each.msg_id === message.msg_id) ?? message);
+    },
   } as unknown as ConversationEngine;
   return { engine, removed };
 }
@@ -151,8 +154,8 @@ test("a reply goes with its sessions, their stored transcripts and Claude Code's
   expect([closes, garden.removed]).toEqual([1, [["g2"]]]);
   expect(result).toStrictEqual({
     threads: [{ thread: "main", deleted: ["r2", "r2t", "r2b"], segment: null }],
-    removed: { messages: 4, sessions: 2, transcript_entries: 4, claude_code_files: 6, captures: 6, pictures: 0, commits: 0 },
-    pushed: [], moved: [], readers: [],
+    removed: { messages: 4, sessions: 2, transcript_entries: 4, claude_code_files: 6, captures: 6, pictures: 0, commits: 0, outputs: 0 },
+    pushed: [], moved: [], readers: [], handovers: [],
   });
   expect(main.engine.messages().map((message) => message.msg_id)).toEqual(["u1", "r1", "u2", "u3"]);
   expect(garden.engine.messages().map((message) => message.msg_id)).toEqual(["g1"]);
@@ -172,7 +175,7 @@ test("your message goes with the replies to it, up to your next message", async 
   expect(main.engine.messages().map((message) => message.msg_id)).toEqual(["u1", "r1", "u3", "r3"]);
 });
 
-test("a wake kept from before alarms goes whole when its opening is picked, with its agy sessions and the copies made after it began, and what read it is listed", async () => {
+test("a wake kept from before reminders goes whole when its opening is picked, with its agy sessions and the copies made after it began, and what read it is listed", async () => {
   const w = await world();
   const main = fake("main", [
     user("u1", 0, "hello"), reply("r1", 1, "hi"),
@@ -219,14 +222,41 @@ test("a whole segment is emptied and kept out of search, and a rollback takes ev
   expect(withStorage(w.data, (db) => db.query("SELECT thread, attempt FROM reply_marks ORDER BY id").all())).toEqual([{ thread: "garden", attempt: "at_p2" }]);
 });
 
+test("a purge names the handovers written since the earliest it took in each thread, a segment it thins keeps its own, and one it empties loses it", async () => {
+  const w = await world();
+  const store = HistoryStore.open(join(w.data, HISTORY_DB_FILE));
+  const handed = (at: number) => ({ file: "0", compacted_at: minute(at), handover: `as of ${String(at)}` });
+  store.putSegment("ada", 0, handed(10), [user("o1", 0, "old"), reply("o2", 1, "older")]);
+  store.putSegment("ada", 1, handed(20), [user("o3", 12, "new"), reply("o4", 13, "newer"), user("o5", 14, "newest"), reply("o6", 15, "last")]);
+  store.putSegment("ada", 2, { file: "0", compacted_at: minute(22) }, [user("o7", 21, "bare")]);
+  store.putSegment("ada/side", 0, handed(40), []);
+  store.putSegment("ada/garden", 0, handed(60), [user("p1", 50, "plant"), reply("p2", 51, "planted")]);
+  try {
+    const main = fake("main", [user("u1", 30, "hello"), reply("r1", 31, "hi")], w.data);
+    const garden = fake("garden", [user("g1", 70, "rain"), reply("g2", 71, "wet")], w.data);
+    const side = fake("side", [user("s1", 40, "then"), reply("s2", 80, "after")], w.data);
+    expect((await purge(w.ctx(side, [side]), { refs: ["s1"] })).handovers, "one written at that very time may tell of it").toEqual([{ thread: "side", segment: 0 }]);
+    const handovers = async (args: Parameters<typeof purge>[1]) => (await purge(w.ctx(main, [main, garden]), args)).handovers;
+    expect(await handovers({ refs: ["r1"] })).toEqual([]);
+    expect(await handovers({ since: minute(14) })).toEqual([{ thread: "main", segment: 1 }]);
+    expect(store.entries("ada").map((entry) => entry.handover)).toEqual(["as of 10", "as of 20", undefined]);
+    expect(store.readSegment("ada/garden", 0)).toEqual([]);
+    expect(store.entry("ada/garden", 0)?.handover).toBeUndefined();
+    expect(await handovers({ segment: 0 })).toEqual([{ thread: "main", segment: 1 }]);
+    expect(store.entry("ada", 0)?.handover).toBeUndefined();
+  } finally {
+    store.close();
+  }
+});
+
 test("a purge needs exactly one of references, a segment or a time, and something there to purge", async () => {
   const w = await world();
   const main = fake("main", [user("u1", 0, "hello")], w.data);
   const refused = async (args: Parameters<typeof purge>[1]): Promise<string> => String(await rejectionOf(purge(w.ctx(main, [main]), args)));
-  expect(await refused({})).toContain("give exactly one of refs, segment or since");
-  expect(await refused({ refs: "u1", since: minute(0) })).toContain("give exactly one of refs, segment or since");
-  expect(await refused({ since: "yesterday" })).toContain("since must be a local time");
-  expect(await refused({ since: minute(5) })).toContain("nothing to purge there");
+  expect(await refused({})).toContain("Specify exactly one of refs, segment, or since");
+  expect(await refused({ refs: "u1", since: minute(0) })).toContain("Specify exactly one of refs, segment, or since");
+  expect(await refused({ since: "yesterday" })).toContain("Invalid since timestamp");
+  expect(await refused({ since: minute(5) })).toContain("No matching messages to purge");
   expect(await refused({ segment: 3 })).toContain('segment 3 not found in "main"');
   expect(await refused({ refs: "nope" })).toContain("message not found: nope");
 });
@@ -305,7 +335,7 @@ test("a commit already pushed or changed since is left and listed, newest first,
   const told = warned.mock.calls.map((call) => String(call[0]));
   warned.mockRestore();
   expect([result.pushed, result.moved, result.removed.commits]).toEqual([[commit("refs/remotes/origin/dev", 3), commit("refs/remotes/origin/main", 1)], [commit("refs/heads/main", 5)], 0]);
-  expect(told.filter((line) => line.includes('"broken"'))).toEqual(['shore: a purge couldn\'t look in "broken", which couldn\'t be opened: Error: no thread broken', 'shore: a purge couldn\'t look in "broken", which couldn\'t be opened: Error: no thread broken']);
+  expect(told.filter((line) => line.includes('"broken"'))).toEqual(['shore: purge skipped thread "broken" (failed to open): Error: no thread broken']);
 });
 
 test("a thread that fails to delete fails the purge, and shore.db failing to compact afterwards only warns", async () => {
@@ -322,9 +352,68 @@ test("a thread that fails to delete fails the purge, and shore.db failing to com
   const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
   try {
     expect((await purge(w.ctx(main, [main]), { refs: "r1" })).threads).toEqual([{ thread: "main", deleted: ["r1"], segment: null }]);
-    expect(warned.mock.calls.map((call) => String(call[0]))).toEqual(["shore: after a purge, shore.db couldn't be compacted, so freed pages may still hold what was purged until the next checkpoint: Error: disk I/O error"]);
+    expect(warned.mock.calls.map((call) => String(call[0]))).toEqual(["shore: failed to vacuum shore.db after purge; freed pages may remain until next checkpoint: Error: disk I/O error"]);
   } finally {
     refused.mockRestore();
     warned.mockRestore();
   }
+});
+
+test("a dry run says what would go, copies elsewhere, what read it and the handovers since included, and takes nothing", async () => {
+  const w = await world();
+  const copy = user("u1", 0, "the spare key is under the third step");
+  const main = fake("main", [copy, reply("r1", 1, "noted", "at_1"), user("u2", 5, "later"), asked("r2", 6, "log", { ref: "u1" })], w.data);
+  const garden = fake("garden", [{ ...copy }, user("g1", 2, "seeds")], w.data);
+  const store = HistoryStore.open(join(w.data, HISTORY_DB_FILE));
+  store.putSegment("ada", 0, { file: "0.jsonl", compacted_at: minute(3), handover: "The key." }, [{ ...copy }, user("o1", 0, "older")]);
+  store.close();
+  captured(w, "own", 1, "main", "at_1");
+  const told: string[] = [];
+  const stop = onPurge((character) => told.push(character));
+  const result = await purge(w.ctx(main, [main, garden]), { refs: "u1", dry_run: true });
+  stop();
+  expect(result).toStrictEqual({
+    dry_run: true,
+    threads: [{ thread: "main", deleted: ["u1", "r1"], segment: null }, { thread: "garden", deleted: ["u1"], segment: null }, { thread: "main", deleted: ["u1"], segment: 0 }],
+    removed: { messages: 4, sessions: 0, transcript_entries: 0, claude_code_files: 0, captures: 0, pictures: 0, commits: 0, outputs: 0 },
+    pushed: [], moved: [], readers: [expect.objectContaining({ thread: "main", msg_id: "r2" }) as never], handovers: [{ thread: "main", segment: 0 }],
+  });
+  expect([main.removed, garden.removed, callIds(w), told]).toEqual([[], [], ["own"], []]);
+  expect((await purge(w.ctx(main, [main, garden]), { refs: "u1", dry_run: false })).threads).toHaveLength(3);
+  expect(main.engine.messages().map((message) => message.msg_id)).toEqual(["u2", "r2"]);
+});
+
+test("what later lookups showed of it is emptied, and nothing else in those messages, the threads without one or the segments without one", async () => {
+  const w = await world();
+  const secret = "the lighthouse keeper hides the spare key under the third step";
+  const looked = (n: number, id: string): Message[] => [
+    said(`${id}-call`, n, "assistant", [{ type: "tool_use", id: `${id}-found`, name: "bash", input: { command: `grep "${secret}" notes` } }, { type: "tool_use", id: `${id}-other`, name: "bash", input: { command: "ls" } }]),
+    said(`${id}-results`, n, "user", [{ type: "tool_result", tool_use_id: `${id}-found`, content: secret }, { type: "tool_result", tool_use_id: `${id}-other`, content: "notes" }]),
+    said(`${id}-more`, n, "user", [{ type: "tool_result", tool_use_id: `${id}-other`, content: "notes" }]),
+  ];
+  const emptied = (id: string) => ({
+    msg_id: `${id}-results`, content: "[output removed]\nnotes",
+    content_blocks: [{ type: "tool_result", tool_use_id: `${id}-found`, content: "[output removed]" }, { type: "tool_result", tool_use_id: `${id}-other`, content: "notes" }],
+  });
+  const main = fake("main", [user("u1", 0, secret), reply("r1", 1, "noted"), user("u2", 2, "find it"), ...looked(3, "main")], w.data);
+  const garden = fake("garden", [user("g1", 4, "seeds")], w.data);
+  const replaced: Record<string, unknown[]> = {};
+  for (const each of [main, garden]) {
+    const replace = each.engine.replaceMessages.bind(each.engine);
+    each.engine.replaceMessages = async (messages) => { replaced[each.engine.thread] = [...messages]; await replace(messages); };
+  }
+  const store = HistoryStore.open(join(w.data, HISTORY_DB_FILE));
+  store.putSegment("ada/side", 0, { file: "0.jsonl", compacted_at: minute(9) }, [user("s1", 5, "look again"), ...looked(6, "side")]);
+  store.putSegment("ada/side", 1, { file: "1.jsonl", compacted_at: minute(9) }, [user("s2", 7, "nothing here")]);
+  const rewrites = spyOn(HistoryStore.prototype, "replaceSegmentMessages");
+  const refreshed: unknown[] = [];
+  const result = await purge(w.ctx(main, [main, garden], { refreshIndex: async (rewritten) => { refreshed.push(rewritten); } }), { refs: "u1" });
+  const segments = rewrites.mock.calls.map(([key, idx]) => [key, idx]);
+  rewrites.mockRestore();
+  expect(result.removed.outputs).toBe(2);
+  expect(replaced).toMatchObject({ main: [emptied("main")] });
+  expect(replaced["main"]).toHaveLength(1);
+  expect([refreshed, segments]).toEqual([[["main"]], [["ada/side", 0]]]);
+  expect(store.readSegment("ada/side", 0)[2]).toMatchObject(emptied("side"));
+  store.close();
 });

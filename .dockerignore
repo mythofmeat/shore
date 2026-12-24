@@ -9,3 +9,5 @@ out
 .git
 config
 workspace
+daemon/tests
+daemon/test-results

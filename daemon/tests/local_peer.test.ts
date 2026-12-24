@@ -15,7 +15,7 @@ const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
 
 const snapshot = (character: string | null, thread: string | null | undefined, config: unknown = "fresh"): HistorySnapshot =>
-  ({ messages: [], previousSegment: null, config, selectedCharacter: character, selectedThread: thread ?? "main", revision: 0 });
+  ({ messages: [], previousSegment: null, handover: null, config, selectedCharacter: character, selectedThread: thread ?? "main", revision: 0 });
 
 const full = (config: string): ServerMessage => ({ type: "history", messages: [], config, selected_character: "ada", selected_thread: "main", revision: 1 });
 const chunk = (text: string): ServerMessage => ({ type: "stream_chunk", rid: "r", text, content_type: "text" });
@@ -420,5 +420,5 @@ test("the characters a server offers are its handshake's, or the default one wit
 });
 
 test("the default handshake has no history and no thread", async () => {
-  expect(await DEFAULT_HANDSHAKE.history("ada", "main")).toEqual({ messages: [], previousSegment: null, config: {}, selectedCharacter: "ada", selectedThread: null, revision: 0 });
+  expect(await DEFAULT_HANDSHAKE.history("ada", "main")).toEqual({ messages: [], previousSegment: null, handover: null, config: {}, selectedCharacter: "ada", selectedThread: null, revision: 0 });
 });

@@ -99,7 +99,7 @@ test("a file the user sent that isn't a picture is not sent, only its name and p
   expect(await shownAs({ ...message, images: [{ path: file, file: true }] }), "one kept without its name is named by its file").toEqual([`[attachment: ${basename(file)} at ${file}]`, "read this"]);
 
   evictCachedImages(cache, 0, Date.now() + 2 * 60 * 60 * 1000);
-  expect(await shownAs(message)).toEqual(["[attachment omitted: notes.md — no longer cached]", "read this"]);
+  expect(await shownAs(message)).toEqual(["[attachment omitted: notes.md, no longer cached]", "read this"]);
 });
 
 test("a picture a tool returns with no file of its own says where its copy is kept, and one read from a file does not", async () => {
@@ -109,8 +109,8 @@ test("a picture a tool returns with no file of its own says where its copy is ke
   await writeFile(join(workspaceDir, "drawing.png"), png);
 
   const captured = await run("mcp__browser__screenshot", {});
-  const file = /\[screenshot attached; its file is (.+)\]/.exec(captured.text)?.[1] ?? "";
-  expect(captured.text).toBe(`captured\n[screenshot attached; its file is ${file}]`);
+  const file = /\[screenshot attached; saved at (.+)\]/.exec(captured.text)?.[1] ?? "";
+  expect(captured.text).toBe(`captured\n[screenshot attached; saved at ${file}]`);
   expect(dirname(file)).toBe(join(characterCacheDir(cache, "ada"), "images", "tools"));
   expect(await readFile(file)).toEqual(png);
 
@@ -129,7 +129,7 @@ test("a picture read from a file that had to be made smaller says so, and still 
 
   expect(lines).toHaveLength(3);
   expect(lines[0]).toBe(`${file}: image/png, 2400×8, ${String(png.byteLength)} bytes`);
-  expect(lines[1]).toStartWith(`[${file}: reduced from `);
+  expect(lines[1]).toStartWith(`[${file}: resized from `);
   expect(lines[1]).toContain(" 2400×8");
   expect(lines[2]).toBe(`[${file} attached]`);
 });

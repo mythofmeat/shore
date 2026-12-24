@@ -143,22 +143,22 @@ describe("how the settings pages word things", () => {
     });
     expect(requestStatus(request("running"))).toEqual({ text: "Still running", tone: "wait" });
     expect(requestStatus(request("uncertain")).tone).toBe("bad");
-    expect(requestStatus(request("uncertain")).text).toContain("Check the affected thread or setting");
+    expect(requestStatus(request("uncertain")).text).toContain("Verify the affected thread or setting");
     expect(requestStatus(request("completed"))).toEqual({ text: "Completed", tone: "ok" });
     expect(requestStatus(request("failed", "disk full"))).toEqual({ text: "disk full", tone: "bad" });
     expect(requestStatus(request("failed"))).toEqual({ text: "Failed", tone: "bad" });
     expect(requestStatus(request("cancelled"))).toEqual({ text: "Cancelled", tone: "wait" });
-    expect(requestStatus(request("superseded"))).toEqual({ text: "Replaced by newer work", tone: "wait" });
+    expect(requestStatus(request("superseded"))).toEqual({ text: "Superseded by newer request", tone: "wait" });
   });
 
   test("an archive's phase reads as where it is and what is next", () => {
     const archive = (phase: WebArchiveInfo["phase"], overrides: Partial<WebArchiveInfo> = {}): WebArchiveInfo =>
       ({ id: "a", filename: "ada.tar", bytes: 1, expires_at: 0, phase, downloadable: false, ...overrides });
     expect(archiveStatus(archive("uploading"))).toEqual({ text: "Uploading…", tone: "wait" });
-    expect(archiveStatus(archive("exporting"))).toEqual({ text: "Preparing the export…", tone: "wait" });
+    expect(archiveStatus(archive("exporting"))).toEqual({ text: "Exporting…", tone: "wait" });
     expect(archiveStatus(archive("importing"))).toEqual({ text: "Importing…", tone: "wait" });
     expect(archiveStatus(archive("ready", { downloadable: true }))).toEqual({ text: "Ready to download", tone: "ok" });
-    expect(archiveStatus(archive("ready"))).toEqual({ text: "Uploaded, ready to import", tone: "ok" });
+    expect(archiveStatus(archive("ready"))).toEqual({ text: "Uploaded (ready to import)", tone: "ok" });
     expect(archiveStatus(archive("imported", { result: { name: "import_character", data: { character: "bo" } } as NonNullable<WebArchiveInfo["result"]> }))).toEqual({ text: "Imported bo", tone: "ok" });
     expect(archiveStatus(archive("imported"))).toEqual({ text: "Imported", tone: "ok" });
     expect(archiveStatus(archive("imported", { result: { name: "export_character", data: {} } as NonNullable<WebArchiveInfo["result"]> })).text).toBe("Imported");
@@ -171,15 +171,17 @@ describe("how the settings pages word things", () => {
     expect(sourceLabel(null, "ada")).toBeUndefined();
     expect(sourceLabel(undefined, "ada")).toBeUndefined();
     expect(sourceLabel("", "ada")).toBeUndefined();
-    expect(sourceLabel("character", "ada")).toBe("Chosen for ada");
-    expect(sourceLabel("character", null)).toBe("Chosen for this character");
-    expect(sourceLabel("inherits chat (opus)", null)).toBe("Same as chat (opus)");
-    expect(sourceLabel("thread story", null)).toBe("Chosen for thread story");
-    expect(sourceLabel("first in catalog", null)).toBe("First model in the catalog");
+    expect(sourceLabel("character", "ada")).toBe("Character default (ada)");
+    expect(sourceLabel("character", null)).toBe("Character default (current)");
+    expect(sourceLabel("inherits chat (opus)", null)).toBe("Inherited from chat (opus)");
+    expect(sourceLabel("thread story", null)).toBe("Thread override (story)");
+    expect(sourceLabel("project Album club", null)).toBe("Project override (Album club)");
+    expect(sourceLabel("inherits project Album club", null)).toBe("Inherited from project (Album club)");
+    expect(sourceLabel("first in catalog", null)).toBe("First model in catalog");
     expect(sourceLabel("thread-default", "ada")).toBe("Uses ada’s default");
-    expect(sourceLabel("thread-default", null)).toBe("Uses the character’s default");
-    expect(sourceLabel("chat.model", null)).toBe("From the configuration (chat.model)");
-    expect(sourceLabel("wakes.model", null)).toBe("From the configuration (wakes.model)");
+    expect(sourceLabel("thread-default", null)).toBe("Uses character’s default");
+    expect(sourceLabel("chat.model", null)).toBe("From config (chat.model)");
+    expect(sourceLabel("wakes.model", null)).toBe("From config (wakes.model)");
     expect(sourceLabel("chat model", null)).toBe("chat model");
     expect(sourceLabel("x.model.y", null)).toBe("x.model.y");
   });

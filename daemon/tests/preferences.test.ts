@@ -119,6 +119,34 @@ describe("a preferences file", () => {
     expect(serializePreferences(await preferences("[background.wake]\ntemperature = 0.9\n"))).toBe(empty);
   });
 
+  test("names each model without a [1m] that changes nothing, and settings saved under both names become one, the plain name's kept where both set a field, which is said", async () => {
+    const path = join(await scratch(), "models.toml");
+    await writeFile(path, [
+      'favorites = ["claude_agent:claude-opus-5-5[1m]", "claude_agent:claude-opus-5-5", "claude_agent:claude-opus-4-6[1m]"]',
+      "[selected]", 'provider = "claude_agent"', 'model_id = "claude-fable-5-2[1m]"',
+      '[models."claude_agent:claude-opus-5-5"]', 'reasoning_effort = "max"', 'cache_ttl = "1h"',
+      '[models."claude_agent:claude-opus-5-5[1m]"]', 'reasoning_effort = "high"', 'cache_keepalive = "off"',
+      '[models."claude_agent:claude-sonnet-5-5[1m]"]', 'reasoning_effort = "low"',
+      "",
+    ].join("\n"));
+    const [read, warned] = quietly(() => loadPreferences(path));
+    expect(serializePreferences(read)).toBe([
+      'favorites = ["claude_agent:claude-opus-4-6[1m]", "claude_agent:claude-opus-5-5"]',
+      "",
+      "[selected]", 'provider = "claude_agent"', 'model_id = "claude-fable-5-2"',
+      "",
+      "[defaults.sampler]",
+      "",
+      '[models."claude_agent:claude-opus-5-5"]', 'reasoning_effort = "max"', 'cache_ttl = "1h"', 'cache_keepalive = "off"',
+      "",
+      '[models."claude_agent:claude-sonnet-5-5"]', 'reasoning_effort = "low"',
+      "",
+    ].join("\n"));
+    expect(warned).toEqual([
+      "shore: settings for model claude_agent:claude-opus-5-5[1m] are the same model's as claude_agent:claude-opus-5-5; where both set a field, claude_agent:claude-opus-5-5's is kept",
+    ]);
+  });
+
   test("keeps each favorite once, in order, and drops an empty one", async () => {
     expect((await preferences('favorites = ["b", "", "a", "b"]\n')).favorites).toEqual(["a", "b"]);
   });

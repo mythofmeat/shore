@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { characterDataDir } from "./dirs.ts";
 
 import {
+  canonicalModelId,
+  canonicalModelName,
   firstChatModel,
   hardcodedProviderDefaults,
   defaultSdk,
@@ -808,7 +810,8 @@ function readPreferences(table: Record<string, unknown>): ReadResult<ModelPrefer
     }
     for (const raw of favorites) {
       if (typeof raw !== "string") return { err: invalidType(raw, "a string") };
-      if (raw !== "" && !out.favorites.includes(raw)) out.favorites.push(raw);
+      const name = canonicalModelName(raw);
+      if (name !== "" && !out.favorites.includes(name)) out.favorites.push(name);
     }
     out.favorites.sort(compareByCodePoint);
   }
@@ -825,7 +828,7 @@ function readPreferences(table: Record<string, unknown>): ReadResult<ModelPrefer
       const raw = selected[key];
       if (raw === undefined) continue;
       if (typeof raw !== "string") return { err: invalidType(raw, "a string") };
-      out.selected[field] = raw;
+      out.selected[field] = canonicalModelId(raw);
     }
   }
 
@@ -851,7 +854,10 @@ function readPreferences(table: Record<string, unknown>): ReadResult<ModelPrefer
       if (!isTable(value)) return { err: `invalid type: expected a table for \`${key}\`` };
       const read = readSampler(value);
       if ("err" in read) return read;
-      out.models.set(key, { sampler: read.ok });
+      const name = canonicalModelName(key);
+      const kept = out.models.get(name);
+      if (kept !== undefined) shoreLog.warn(`shore: settings for model ${key} are the same model's as ${name}; where both set a field, ${name}'s is kept`);
+      out.models.set(name, { sampler: { ...read.ok, ...kept?.sampler } });
     }
   }
 

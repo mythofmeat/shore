@@ -1,6 +1,6 @@
-import { expect, spyOn, test } from "bun:test";
+import { expect, jest, spyOn, test } from "bun:test";
 
-import { AcpClient, AcpClosed, AcpError } from "../src/llm/acp/client.ts";
+import { ACP_END_WITHIN_MS, AcpClient, AcpClosed, AcpError } from "../src/llm/acp/client.ts";
 import type { AcpExit, AcpWire, InitializeResult, PermissionOutcome, PermissionRequest, SessionListener, SessionResult, SessionUpdate } from "../src/llm/acp/types.ts";
 import { AbortError } from "../src/llm/abort.ts";
 import { fakeAcp, type FakeAcp, type FakeAcpScript } from "../src/testing/fake_acp_agent.ts";
@@ -295,6 +295,66 @@ test("close kills the agent process", async () => {
   client.close();
   expect(fake.kills).toBe(1);
   expect((await client.finished).exit).toEqual({ code: 143, stderr: "" });
+});
+
+test("an agent that hasn't ended five seconds after it was closed is ended by force, once, and one that has ended isn't", async () => {
+  const signals: unknown[] = [];
+  const closing = (ends: boolean, exited = Promise.withResolvers<AcpExit>()) => {
+    return new AcpClient({
+      write: () => {},
+      lines: (async function* (): AsyncGenerator<string> {
+        await exited.promise;
+        yield "{}";
+      })(),
+      exited: exited.promise,
+      kill: (signal) => {
+        signals.push(signal);
+        if (ends || signal === "SIGKILL") exited.resolve({ code: 143, stderr: "" });
+      },
+    });
+  };
+  jest.useFakeTimers();
+  try {
+    expect(ACP_END_WITHIN_MS).toBe(5000);
+    const stubborn = closing(false);
+    stubborn.close();
+    stubborn.close();
+    jest.advanceTimersByTime(4999);
+    expect(signals).toEqual([undefined, undefined]);
+    jest.advanceTimersByTime(1);
+    expect(signals).toEqual([undefined, undefined, "SIGKILL"]);
+    expect((await stubborn.finished).exit.code).toBe(143);
+    signals.length = 0;
+    const willing = closing(true);
+    willing.close();
+    await willing.finished;
+    willing.close();
+    jest.advanceTimersByTime(60_000);
+    expect(signals).toEqual([undefined, undefined]);
+    signals.length = 0;
+    const exited = Promise.withResolvers<AcpExit>();
+    const ended = closing(false, exited);
+    exited.resolve({ code: 0, stderr: "" });
+    await ended.finished;
+    ended.close();
+    jest.advanceTimersByTime(60_000);
+    expect(signals).toEqual([undefined]);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("waiting to end an agent by force holds no process open", async () => {
+  const set = spyOn(globalThis, "setTimeout");
+  try {
+    const { client } = open();
+    client.close();
+    const waits = set.mock.results.filter((_, at) => set.mock.calls[at]?.[1] === ACP_END_WITHIN_MS).map((result) => (result.value as ReturnType<typeof setTimeout>).hasRef());
+    expect(waits).toEqual([false]);
+    await client.finished;
+  } finally {
+    set.mockRestore();
+  }
 });
 
 test("a wire that fails while being read is killed, and its waiting requests fail with the exit", async () => {

@@ -9,12 +9,11 @@ import { shoreLog } from "./log.ts";
 
 import { mkdirSync, rmSync } from "node:fs";
 
-import { InProcessAutonomyExecutor } from "./autonomy/in_process.ts";
 import { KeepaliveService, startKeepaliveTimer } from "./cache/keepalive.ts";
 import { LastRequestCache } from "./cache/last_request.ts";
 import { CachedRequestRefresher } from "./cache/refresh.ts";
 import { AutonomyService, startAutonomyTimer } from "./autonomy/service.ts";
-import { AlarmClock, type AlarmClockDeps } from "./autonomy/alarm_clock.ts";
+import { ReminderClock, type ReminderClockDeps } from "./autonomy/reminder_clock.ts";
 import { deriveContentFromBlocks } from "./engine/message_store.ts";
 import { CallStore, capturesPath } from "./call_store.ts";
 import { CharacterRegistry } from "./characters.ts";
@@ -28,6 +27,8 @@ import {
   MAIN_THREAD,
 } from "./config/dirs.ts";
 import { moveToProjects } from "./engine/move_to_projects.ts";
+import { adoptAlarms } from "./engine/reminders.ts";
+import { wakeStanding } from "./engine/wake_standing.ts";
 import { HISTORY_DB_FILE } from "./engine/history_store.ts";
 import { mcpBearerToken, type McpServerConfig } from "./config/app.ts";
 import type { LoadedConfig } from "./config/loader.ts";
@@ -55,13 +56,14 @@ import type { SidecarProvider, SidecarRequest } from "./llm/types.ts";
 import { installWireCapture } from "./llm/wire_capture.ts";
 import { prefixFingerprint } from "./cache/keepalive.ts";
 import { McpClient, type McpServerSpec } from "./mcp/client.ts";
-import { NotificationService, realSink, type BrowserPushes } from "./notifications.ts";
+import { NotificationService, realSink, type BrowserPushes, type SuppressPush } from "./notifications.ts";
 import {
   McpRegistry,
   type McpRegistryOptions,
   type McpServerConfigView,
 } from "./tools/mcp_registry.ts";
-import { McpHolder } from "./tools/mcp_holder.ts";
+import { McpHolder, mcpServerKey, type WantedMcpServer } from "./tools/mcp_holder.ts";
+import { compareByCodePoint } from "./util/sort.ts";
 import { historyIndexPath } from "./memory/history_index.ts";
 import { HistoryIndexService } from "./memory/history_index_service.ts";
 import { SnapshotGate } from "./snapshot_gate.ts";
@@ -89,6 +91,7 @@ export interface RuntimeOptions {
   mcpRegistryOptions?: Omit<McpRegistryOptions, "onToolsChanged"> | undefined;
   diagnostics?: Diagnostics | undefined;
   pushes?: BrowserPushes | undefined;
+  suppressPush?: SuppressPush | undefined;
 }
 
 export interface ShoreRuntime {
@@ -104,13 +107,14 @@ export interface ShoreRuntime {
   readonly notifier: NotificationService;
   readonly keepalive: KeepaliveService;
   readonly autonomy: AutonomyService;
-  readonly alarms: AlarmClock;
+  readonly reminders: ReminderClock;
   readonly historyIndex: HistoryIndexService;
   readonly snapshotGate: SnapshotGate;
   readonly halt: Halt;
   refreshHistoryIndexes(): Promise<void>;
-  refreshMcpCaches(registry: McpRegistry): Promise<void>;
-  wakeWith(wake: AlarmClockDeps["wake"]): void;
+  refreshMcpCaches(): Promise<void>;
+  reconnectMcp(): Promise<boolean>;
+  wakeWith(wake: ReminderClockDeps["wake"]): void;
   shutdown(): Promise<void>;
 }
 
@@ -126,7 +130,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
   evictCachedImages(config.dirs.cache);
   await moveCharactersToProjects(config);
 
-  const notifier = new NotificationService(config.app.notifications, realSink, options.pushes);
+  const notifier = new NotificationService((character) => registry.effectiveConfig(character).app.notifications, realSink, options.pushes, options.suppressPush);
   const snapshotGate = new SnapshotGate();
   const callStore = openCallStore(config);
   const halt = Halt.load(config.dirs.data);
@@ -158,7 +162,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
   configureSecretStore(config.dirs.data);
   configureCredentialStanding(config.dirs.cache);
   const agy = options.providers.agy;
-  configureAgyAccount(agy?.agyAccount?.bind(agy), agy?.signIn?.bind(agy, undefined));
+  configureAgyAccount(agy?.agyAccount?.bind(agy), agy?.agyLogins);
 
   useCharacterTexts((character) => Texts.of(registry.effectiveConfig(character)));
   noteFirstTexts(config.dirs.data);
@@ -189,8 +193,10 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
     (req) => {
       const provider = providers[req.sdk];
       if (!provider) throw new Error(`unsupported sdk: ${req.sdk}`);
+      const character = req.context?.character;
+      const settings = character === undefined ? registry.globalConfig() : registry.effectiveConfig(character);
       return provider.generate(
-        withResolvedCredential(withWorkspaceDir(req, config), config, options.env ?? process.env),
+        withResolvedCredential(withWorkspaceDir(req, settings), settings, options.env ?? process.env),
       );
     },
     () => Date.now(),
@@ -204,18 +210,21 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
   const cache = new LastRequestCache(keepalive);
 
   const connectMcp = options.connectMcp ?? McpClient.connect;
-  const refreshMcpCaches = async (mcpRegistry: McpRegistry): Promise<void> => {
-    await refreshMcpPromptCaches(cache, registry, config.dirs.data, mcpRegistry, options.env);
+  const mcp = new McpHolder(new Map());
+  const refreshMcpCaches = async (): Promise<void> => {
+    await refreshMcpPromptCaches(cache, registry, config.dirs.data, mcp, options.env);
   };
-  const mcp = new McpHolder(
-    await connectMcpRegistry(
-      config,
-      connectMcp,
-      refreshMcpCaches,
-      options.mcpRegistryOptions,
-      options.env,
-    ),
-  );
+  const reconnectMcp = async (): Promise<boolean> => await reconnectMcpServers(mcp, registry, {
+    connect: connectMcp,
+    options: {
+      ...options.mcpRegistryOptions,
+      onToolsChanged: async (changed) => {
+        if (mcp.holds(changed)) await refreshMcpCaches();
+      },
+    },
+    ...(options.env === undefined ? {} : { env: options.env }),
+  });
+  await reconnectMcp();
 
   const cacheRefresh = new CachedRequestRefresher({
     disarm: (character) => { keepalive.disarm(character); },
@@ -226,23 +235,25 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
       config.dirs.data,
       registry.effectiveConfig(character),
       {
-        mcpRegistry: { toolDefsFiltered: (patterns) => mcp.current.toolDefsFiltered(patterns) },
+        mcpRegistry: mcp,
         ...(thread === undefined ? {} : { thread }),
         ...(options.env === undefined ? {} : { env: options.env }),
       },
     )),
   });
 
-  let wake: AlarmClockDeps["wake"] | undefined;
+  let wake: ReminderClockDeps["wake"] | undefined;
   const emitEvent = options.emitEvent;
-  const alarms = new AlarmClock({
+  const reminders = new ReminderClock({
     config: (character) => registry.effectiveConfig(character),
     threads: (character) => registry.listThreads(character),
     createThread: async (character, id, threadOptions) => { await registry.createThread(character, id, threadOptions); },
-    wake: async (character, thread, text, limitMs) => {
+    wake: async (character, thread, text, limitMs, again) => {
       if (wake === undefined) throw new Error("Shore can't start a wake before it takes messages");
-      await wake(character, thread, text, limitMs);
+      return await wake(character, thread, text, limitMs, again);
     },
+    ready: async (character, thread, opener) => await (await registry.getOrCreate(character, thread)).readyForAnotherWake(opener),
+    standing: async (character, thread) => wakeStanding((await registry.getOrCreate(character, thread)).messages()),
     wrote: async (character, thread) => {
       const written = (await registry.getOrCreate(character, thread)).messages()
         .filter((message) => message.role === "assistant")
@@ -252,30 +263,15 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
     },
     notice: async (character, thread, wrote) => {
       await registry.noticeThread(character, thread);
-      notifier.notify("autonomous_message", `Shore - ${character}`, wrote);
+      notifier.notify(character, "autonomous_message", `Shore - ${character}`, wrote);
     },
     changed: (character, thread) => {
-      if (thread === undefined) emitEvent?.({ type: "alarms_changed", character });
+      if (thread === undefined) emitEvent?.({ type: "reminders_changed", character });
       else emitEvent?.({ type: "threads_changed", character, thread });
     },
     env: options.env,
   });
-  const autonomy: AutonomyService = new AutonomyService(
-    new InProcessAutonomyExecutor({
-      registry,
-      cache,
-      rebuild: {
-        env: options.env,
-        mcpRegistry: {
-          toolDefsFiltered: (patterns) => mcp.current.toolDefsFiltered(patterns),
-        },
-      },
-      alarms,
-      notifyCompactionComplete: compactionCompleteNotifier(notifier),
-      beginForeground: () => historyIndex.beginForeground(),
-      runActivity: async (run) => await snapshotGate.withActivity(run),
-    }),
-  );
+  const autonomy = new AutonomyService({ ringReminders: async (character, now) => { await reminders.ring(character, now); } });
   autonomy.attachKeepalive(keepalive);
   autonomy.pauseWhile(() => halt.halted);
 
@@ -292,12 +288,13 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
     notifier,
     keepalive,
     autonomy,
-    alarms,
+    reminders,
     historyIndex,
     snapshotGate,
     halt,
     refreshHistoryIndexes,
     refreshMcpCaches,
+    reconnectMcp,
     wakeWith(next) {
       wake = next;
     },
@@ -306,7 +303,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
       closeSignIns();
       closeAgy();
       await historyIndex.shutdown();
-      await mcp.current.shutdown();
+      await mcp.shutdown();
       await registry.close();
       closeWorkspaceHelpers();
       closeStorageConnections();
@@ -358,20 +355,20 @@ export function startRuntimeClocks(
   };
 }
 
-export function compactionCompleteNotifier(
-  notifier: Pick<NotificationService, "notify">,
-): (title: string, body: string) => void {
-  return (title, body) => notifier.notify("compaction_complete", title, body);
-}
-
 async function moveCharactersToProjects(config: LoadedConfig): Promise<void> {
   for (const character of discoverCharacters(config.dirs.config)) {
     try {
+      const adopted = adoptAlarms(config.dirs.data, character);
+      if (adopted !== undefined) shoreLog.info(`shore: moved ${character}'s ${String(adopted)} alarms to reminders.json; alarms.json is kept under retired/`);
+    } catch (error) {
+      shoreLog.error(`shore: couldn't move ${character}'s alarms to reminders.json: ${String(error)}`);
+    }
+    try {
       const moved = await moveToProjects(config.dirs.data, character);
       if (moved === undefined) continue;
-      shoreLog.info(`shore: moved ${character} to projects and alarms: ${String(moved.projects)} projects, ${String(moved.alarms)} alarms, ${String(moved.archived.length)} threads archived${moved.skipped.length === 0 ? "" : `; left as they were: ${moved.skipped.join(", ")}`}`);
+      shoreLog.info(`shore: moved ${character} to projects and reminders: ${String(moved.projects)} projects, ${String(moved.reminders)} reminders, ${String(moved.archived.length)} threads archived${moved.skipped.length === 0 ? "" : `; left as they were: ${moved.skipped.join(", ")}`}`);
     } catch (error) {
-      shoreLog.error(`shore: couldn't move ${character} to projects and alarms: ${String(error)}`);
+      shoreLog.error(`shore: couldn't move ${character} to projects and reminders: ${String(error)}`);
     }
   }
 }
@@ -411,18 +408,38 @@ export function mcpConfigView(
   env: Record<string, string | undefined> = process.env,
 ): Record<string, McpServerConfigView> {
   const servers: Record<string, McpServerConfigView> = {};
-  for (const [name, server] of config.app.mcp) {
-    servers[name] = {
-      ...(server.command === undefined ? {} : { command: server.command }),
-      args: server.args,
-      env: Object.fromEntries(server.env),
-      ...(server.working_dir === undefined ? {} : { cwd: server.working_dir }),
-      ...(server.user === undefined ? {} : { user: server.user }),
-      ...(server.url === undefined ? {} : { url: server.url }),
-      headers: mcpHeaders(name, server, env),
-    };
-  }
+  for (const [name, server] of config.app.mcp) servers[name] = mcpServerView(name, server, env);
   return servers;
+}
+
+export function mcpServerView(
+  name: string,
+  server: McpServerConfig,
+  env: Record<string, string | undefined>,
+): McpServerConfigView {
+  return {
+    ...(server.command === undefined ? {} : { command: server.command }),
+    args: server.args,
+    env: Object.fromEntries(server.env),
+    ...(server.working_dir === undefined ? {} : { cwd: server.working_dir }),
+    ...(server.user === undefined ? {} : { user: server.user }),
+    ...(server.url === undefined ? {} : { url: server.url }),
+    headers: mcpHeaders(name, server, env),
+  };
+}
+
+export function wantedMcpServers(
+  configs: readonly LoadedConfig[],
+  env: Record<string, string | undefined> = process.env,
+): Map<string, WantedMcpServer> {
+  const wanted = new Map<string, WantedMcpServer>();
+  for (const config of configs) {
+    for (const [name, server] of config.app.mcp) {
+      const key = mcpServerKey(name, server);
+      if (!wanted.has(key)) wanted.set(key, { name, view: mcpServerView(name, server, env) });
+    }
+  }
+  return wanted;
 }
 
 function mcpHeaders(
@@ -443,27 +460,51 @@ function mcpHeaders(
   return { ...headers, Authorization: `Bearer ${token}` };
 }
 
-async function connectMcpRegistry(
-  config: LoadedConfig,
-  connect: (spec: McpServerSpec) => Promise<McpClient>,
-  onToolsChanged: (registry: McpRegistry, server: string) => Promise<void>,
-  options: Omit<McpRegistryOptions, "onToolsChanged"> = {},
-  env: NodeJS.ProcessEnv = process.env,
-): Promise<McpRegistry> {
-  return await McpRegistry.fromConfig(
-    mcpConfigView(config, env),
-    pluginsDir(config.dirs.data),
-    connect,
-    undefined,
-    { ...options, onToolsChanged },
+export interface McpConnecting {
+  connect: (spec: McpServerSpec) => Promise<McpClient>;
+  options: McpRegistryOptions;
+  env?: NodeJS.ProcessEnv;
+}
+
+export async function reconnectMcpServers(
+  holder: McpHolder,
+  registry: Pick<CharacterRegistry, "globalConfig" | "availableCharacters" | "effectiveConfig">,
+  connecting: McpConnecting,
+): Promise<boolean> {
+  const global = registry.globalConfig();
+  const wanted = wantedMcpServers(
+    [global, ...registry.availableCharacters().map((character) => registry.effectiveConfig(character))],
+    connecting.env ?? process.env,
   );
+  const running = holder.registries;
+  const fresh: McpRegistry[] = [];
+  const next = new Map<string, McpRegistry>();
+  for (const [key, { name, view }] of [...wanted].sort(([a], [b]) => compareByCodePoint(a, b))) {
+    const source = { [name]: view };
+    const current = running.get(key);
+    if (current?.matchesConfig(source) === true) {
+      next.set(key, current);
+      continue;
+    }
+    const connected = await McpRegistry.fromConfig(source, pluginsDir(global.dirs.data), connecting.connect, undefined, connecting.options);
+    fresh.push(connected);
+    next.set(key, connected);
+  }
+  if (fresh.length === 0 && next.size === running.size) return false;
+  if (running.size > 0 && next.size > 0 && [...next.values()].every((each) => each.connectedServers() === 0)) {
+    shoreLog.error("shore: [mcp] reload connected none of the configured servers; keeping the running ones");
+    await Promise.all(fresh.map(async (each) => { await each.shutdown(); }));
+    return false;
+  }
+  await Promise.all(holder.replace(next).map(async (each) => { await each.shutdown(); }));
+  return true;
 }
 
 async function refreshMcpPromptCaches(
   cache: Pick<LastRequestCache, "cachedCharacters" | "invalidate" | "reprimeFromDisk">,
   registry: Pick<CharacterRegistry, "effectiveConfig">,
   dataDir: string,
-  mcpRegistry: Pick<McpRegistry, "toolDefsFiltered">,
+  mcpRegistry: Pick<McpHolder, "toolDefsFiltered">,
   env?: NodeJS.ProcessEnv,
 ): Promise<void> {
   for (const character of cache.cachedCharacters()) {
@@ -490,8 +531,7 @@ export function sharedToolDeps(mcp: McpHolder, shared: SharedToolDeps): ToolCont
     ...(shared.historyIndex === undefined ? {} : { historyUpToDate: async (character: string) => { await shared.historyIndex?.()?.bringUpToDate(character); } }),
     ...(turn === undefined ? {} : { signal: turn.signal }),
     ...(turn?.thread === undefined ? {} : { thread: turn.thread }),
-    mcpRegistry: mcp.callView(),
-    mcpToolDefs: (patterns) => mcp.current.toolDefsFiltered(patterns),
+    mcpRegistry: mcp,
   };
 }
 

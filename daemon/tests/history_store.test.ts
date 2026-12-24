@@ -316,7 +316,7 @@ test("each archived conversation is listed with its turns, its first and last ti
   ]);
   store.putSegment("ada", 1, {
     file: HISTORY_DB_FILE, compacted_at: "2026-08-14T11:00:00Z", compaction_id: "pass-1",
-    memory_before: "before", memory_after: "after", excluded: true, label: "Second", note: "kept for later",
+    memory_before: "before", memory_after: "after", handover: "They settled the second question.", excluded: true, label: "Second", note: "kept for later",
   }, [
     { ...message("u2", "second question"), timestamp: "2026-08-14T10:00:00Z" },
     { ...message("a2", "second answer"), timestamp: "2026-08-14T10:01:00Z" },
@@ -327,7 +327,7 @@ test("each archived conversation is listed with its turns, its first and last ti
   ]);
   const bare = { idx: 0, file: HISTORY_DB_FILE, compacted_at: "2026-08-13T11:00:00Z", turn_count: 1, first_message_at: "2026-08-13T10:00:00Z", last_message_at: "2026-08-13T10:01:00Z" };
   const full = {
-    idx: 1, file: HISTORY_DB_FILE, compacted_at: "2026-08-14T11:00:00Z", compaction_id: "pass-1", memory_before: "before", memory_after: "after",
+    idx: 1, file: HISTORY_DB_FILE, compacted_at: "2026-08-14T11:00:00Z", compaction_id: "pass-1", memory_before: "before", memory_after: "after", handover: "They settled the second question.",
     excluded: true, label: "Second", note: "kept for later", turn_count: 2, first_message_at: "2026-08-14T10:00:00Z", last_message_at: "2026-08-14T10:02:00Z",
   };
   expect(store.entries("ada")).toEqual([bare, full]);
@@ -367,6 +367,10 @@ test("purging messages from a segment keeps the rest with its label and note, a 
   expect([store.readSegment("ada", 2), emptied?.excluded, emptied?.label, emptied?.note, emptied?.compacted_at]).toEqual([[], true, undefined, undefined, entry.compacted_at]);
   expect([store.purgeSegmentMessages("ada", 3), store.entry("ada", 3)?.label, store.entry("ada", 3)?.excluded]).toEqual([[], "Storm", undefined]);
   expect([store.purgeSegmentMessages("ada", 0, ["gone"]), store.purgeSegmentMessages("ada", 9)]).toEqual([[], []]);
+  const left = blobs();
+  store.replaceSegmentMessages("ada", 0, [message("a2", "4")]);
+  expect([store.readSegment("ada", 0).map((each) => each.content), store.entry("ada", 0)], "a replaced message's old body goes too").toMatchObject([["one", "4"], { label: "Storm", note: "keep", turn_count: 1 }]);
+  expect(blobs()).toBe(left);
   store.close();
 });
 
@@ -378,4 +382,28 @@ test("a sent picture is still shown while any archived message or response of th
   store.putSegment("bo", 0, { file: HISTORY_DB_FILE, compacted_at: "2026-08-13T11:00:00+10:00" }, [{ ...message("a9", "mine"), images: [picture("three.png")] }]);
   expect(["one.png", "two.png", "three.png", "four.png"].map((name) => store.imagesNamed("ada", name))).toEqual([true, true, false, false]);
   expect(store.imagesNamed("bo", "three.png")).toBe(true);
+});
+
+test("a database made before handovers gains a place for them, and keeps what it holds", () => {
+  const path = join(testTmp(`history-handover-${crypto.randomUUID()}`), HISTORY_DB_FILE);
+  fs.mkdirSync(join(path, ".."), { recursive: true });
+  const entry = { file: "0001.jsonl", compacted_at: "2026-08-13T10:01:00+10:00" };
+  const fork = { fork_id: "fk_1", child: "side", source: "main", created_at: "2026-08-13T10:02:00+10:00", turn_count: 1 };
+  const made = HistoryStore.open(path);
+  made.putSegment("ada", 0, entry, [message("u1", "hello")]);
+  made.recordThreadFork("ada", fork);
+  made.close();
+  const old = new Database(path);
+  for (const table of ["history_segments", "history_thread_forks"]) old.run(`ALTER TABLE ${table} DROP COLUMN handover`);
+  old.close();
+
+  const store = HistoryStore.open(path);
+  try {
+    expect([store.entry("ada", 0), store.threadForks("ada"), store.forkHandover("ada/side")]).toMatchObject([entry, [fork], undefined]);
+    expect(store.entry("ada", 0)).not.toHaveProperty("handover");
+    expect([store.setHandover("ada", 0, "They said hello."), store.setHandover("ada", 1, "Nothing."), store.setForkHandover("ada/side", "They went on.")]).toEqual([true, false, true]);
+    expect([store.entry("ada", 0)?.handover, store.forkHandover("ada/side"), store.forkHandover("ada")]).toEqual(["They said hello.", "They went on.", undefined]);
+  } finally {
+    store.close();
+  }
 });

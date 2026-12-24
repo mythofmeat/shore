@@ -7,11 +7,35 @@ import engine__regenerate from "../../prompts/engine/regenerate.md" with { type:
 import engine__overview from "../../prompts/engine/overview.md" with { type: "text" };
 import engine__overview_thread from "../../prompts/engine/overview_thread.md" with { type: "text" };
 import engine__overview_project from "../../prompts/engine/overview_project.md" with { type: "text" };
-import engine__overview_alarm from "../../prompts/engine/overview_alarm.md" with { type: "text" };
+import engine__overview_reminder from "../../prompts/engine/overview_reminder.md" with { type: "text" };
 import engine__overview_more from "../../prompts/engine/overview_more.md" with { type: "text" };
 import engine__thread_title from "../../prompts/engine/thread_title.md" with { type: "text" };
+import engine__text_before_tools from "../../prompts/engine/text_before_tools.md" with { type: "text" };
 import engine__project from "../../prompts/engine/project.md" with { type: "text" };
-import engine__alarm_wake from "../../prompts/engine/alarm_wake.md" with { type: "text" };
+import engine__reminder_wake from "../../prompts/engine/reminder_wake.md" with { type: "text" };
+import engine__reminder_wake_again from "../../prompts/engine/reminder_wake_again.md" with { type: "text" };
+import engine__attempt_heading from "../../prompts/engine/attempt_heading.md" with { type: "text" };
+import engine__attempt_mark from "../../prompts/engine/attempt_mark.md" with { type: "text" };
+import engine__claude_agent_resume from "../../prompts/engine/claude_agent_resume.md" with { type: "text" };
+import tools__results__tool_budget_spent from "../../prompts/tools/results/tool_budget_spent.md" with { type: "text" };
+import agy__earlier_messages_open from "../../prompts/agy/earlier_messages_open.md" with { type: "text" };
+import agy__earlier_messages_close from "../../prompts/agy/earlier_messages_close.md" with { type: "text" };
+import agy__added_messages_open from "../../prompts/agy/added_messages_open.md" with { type: "text" };
+import agy__added_messages_close from "../../prompts/agy/added_messages_close.md" with { type: "text" };
+import agy__earlier_pictures from "../../prompts/agy/earlier_pictures.md" with { type: "text" };
+import agy__goes_on from "../../prompts/agy/goes_on.md" with { type: "text" };
+import agy__command_note from "../../prompts/agy/command_note.md" with { type: "text" };
+import agy__read_note from "../../prompts/agy/read_note.md" with { type: "text" };
+import agy__media_refusal from "../../prompts/agy/media_refusal.md" with { type: "text" };
+import agy__call_abandoned from "../../prompts/agy/call_abandoned.md" with { type: "text" };
+import agy__call_refused from "../../prompts/agy/call_refused.md" with { type: "text" };
+import agy__reads_only_own from "../../prompts/agy/reads_only_own.md" with { type: "text" };
+import agy__tool_guide from "../../prompts/agy/tool_guide.md" with { type: "text" };
+import agy__tool_list_short from "../../prompts/agy/tool_list_short.md" with { type: "text" };
+import agy__no_turn from "../../prompts/agy/no_turn.md" with { type: "text" };
+import agy__no_result from "../../prompts/agy/no_result.md" with { type: "text" };
+import agy__unknown_tool from "../../prompts/agy/unknown_tool.md" with { type: "text" };
+import memory__compaction__handover from "../../prompts/memory/compaction/handover.md" with { type: "text" };
 import memory__compaction__label from "../../prompts/memory/compaction/label.md" with { type: "text" };
 import images__image_omitted from "../../prompts/images/image_omitted.md" with { type: "text" };
 import images__in_message from "../../prompts/images/in_message.md" with { type: "text" };
@@ -101,6 +125,7 @@ import t__tools__results__rejected from "../../prompts/tools/results/rejected.md
 import t__tools__results__background from "../../prompts/tools/results/background.md" with { type: "text" };
 import t__tools__results__unreadable from "../../prompts/tools/results/unreadable.md" with { type: "text" };
 import t__tools__results__not_offered from "../../prompts/tools/results/not_offered.md" with { type: "text" };
+import t__tools__results__purged from "../../prompts/tools/results/purged.md" with { type: "text" };
 import t__tools__results__media_unsaved from "../../prompts/tools/results/media_unsaved.md" with { type: "text" };
 import t__tools__results__media_attached from "../../prompts/tools/results/media_attached.md" with { type: "text" };
 import t__tools__results__media_failed from "../../prompts/tools/results/media_failed.md" with { type: "text" };
@@ -159,7 +184,6 @@ import t__tools__workspace__names__tried_as from "../../prompts/tools/workspace/
 import t__tools__workspace__names__link_failed from "../../prompts/tools/workspace/names/link_failed.md" with { type: "text" };
 import t__messages__sending__unsearched from "../../prompts/messages/sending/unsearched.md" with { type: "text" };
 import t__messages__sending__failed from "../../prompts/messages/sending/failed.md" with { type: "text" };
-import t__messages__sending__too_many from "../../prompts/messages/sending/too_many.md" with { type: "text" };
 import t__messages__sending__problem from "../../prompts/messages/sending/problem.md" with { type: "text" };
 import t__tools__threads__threads__answers__exists from "../../prompts/tools/threads/threads/answers/exists.md" with { type: "text" };
 import t__tools__threads__threads__answers__not_found from "../../prompts/tools/threads/threads/answers/not_found.md" with { type: "text" };
@@ -173,6 +197,7 @@ import t__tools__self__files_no_bash from "../../prompts/tools/self/files_no_bas
 import t__tools__self__file_in_prompt from "../../prompts/tools/self/file_in_prompt.md" with { type: "text" };
 import t__tools__self__files_unloadable from "../../prompts/tools/self/files_unloadable.md" with { type: "text" };
 import messages__earlier_not_shown from "../../prompts/messages/earlier_not_shown.md" with { type: "text" };
+import messages__handed_over from "../../prompts/messages/handed_over.md" with { type: "text" };
 import messages__opened_by_you from "../../prompts/messages/opened_by_you.md" with { type: "text" };
 import messages__picture_gone from "../../prompts/messages/picture_gone.md" with { type: "text" };
 import messages__reply_failed from "../../prompts/messages/reply_failed.md" with { type: "text" };
@@ -184,6 +209,7 @@ import messages__attachment from "../../prompts/messages/attachment.md" with { t
 import messages__attachment_gone from "../../prompts/messages/attachment_gone.md" with { type: "text" };
 import messages__pictures_not_sent from "../../prompts/messages/pictures_not_sent.md" with { type: "text" };
 import messages__sent_picture from "../../prompts/messages/sent_picture.md" with { type: "text" };
+import messages__prompt_changes from "../../prompts/messages/prompt_changes.md" with { type: "text" };
 import messages__time_later from "../../prompts/messages/time_later.md" with { type: "text" };
 import messages__time from "../../prompts/messages/time.md" with { type: "text" };
 import messages__wake_turn from "../../prompts/messages/wake_turn.md" with { type: "text" };
@@ -205,18 +231,21 @@ import values__length from "../../prompts/values/length.md" with { type: "text" 
 import values__weekday from "../../prompts/values/weekday.md" with { type: "text" };
 import t__tools__self__thread_started from "../../prompts/tools/self/thread_started.md" with { type: "text" };
 import t__tools__self__thread_no_text from "../../prompts/tools/self/thread_no_text.md" with { type: "text" };
-import t__tools__self__alarm_set from "../../prompts/tools/self/alarm_set.md" with { type: "text" };
-import t__tools__self__alarm_line from "../../prompts/tools/self/alarm_line.md" with { type: "text" };
-import t__tools__self__alarm_none from "../../prompts/tools/self/alarm_none.md" with { type: "text" };
-import t__tools__self__alarm_cancelled from "../../prompts/tools/self/alarm_cancelled.md" with { type: "text" };
-import t__tools__self__alarm_id_form from "../../prompts/tools/self/alarm_id_form.md" with { type: "text" };
-import t__tools__self__alarm_no_when from "../../prompts/tools/self/alarm_no_when.md" with { type: "text" };
+import t__tools__self__reminder_set from "../../prompts/tools/self/reminder_set.md" with { type: "text" };
+import t__tools__self__reminder_line from "../../prompts/tools/self/reminder_line.md" with { type: "text" };
+import t__tools__self__reminder_none from "../../prompts/tools/self/reminder_none.md" with { type: "text" };
+import t__tools__self__reminder_cancelled from "../../prompts/tools/self/reminder_cancelled.md" with { type: "text" };
+import t__tools__self__reminder_id_form from "../../prompts/tools/self/reminder_id_form.md" with { type: "text" };
+import t__tools__self__reminder_no_when from "../../prompts/tools/self/reminder_no_when.md" with { type: "text" };
 import t__tools__self__when_form from "../../prompts/tools/self/when_form.md" with { type: "text" };
 import t__tools__self__when_past from "../../prompts/tools/self/when_past.md" with { type: "text" };
 import t__tools__self__every_form from "../../prompts/tools/self/every_form.md" with { type: "text" };
 import t__tools__self__note_empty from "../../prompts/tools/self/note_empty.md" with { type: "text" };
 import t__tools__self__note_long from "../../prompts/tools/self/note_long.md" with { type: "text" };
-import t__tools__self__alarm_not_found from "../../prompts/tools/self/alarm_not_found.md" with { type: "text" };
+import t__tools__self__reminder_not_found from "../../prompts/tools/self/reminder_not_found.md" with { type: "text" };
+import t__tools__self__reminder_changed from "../../prompts/tools/self/reminder_changed.md" with { type: "text" };
+import t__tools__self__reminder_unchanged from "../../prompts/tools/self/reminder_unchanged.md" with { type: "text" };
+import t__tools__self__reminder_edit_nothing from "../../prompts/tools/self/reminder_edit_nothing.md" with { type: "text" };
 import t__tools__self__project_made from "../../prompts/tools/self/project_made.md" with { type: "text" };
 import t__tools__self__project_changed from "../../prompts/tools/self/project_changed.md" with { type: "text" };
 import t__tools__self__change_name from "../../prompts/tools/self/change_name.md" with { type: "text" };
@@ -254,57 +283,61 @@ function must(name: string, shipped: string, where: string, values: Record<strin
   return text(name, shipped, where, values, true);
 }
 
-const WHEN = "the time, like Friday 2026-10-30 · 12:00 PM, with the day named as weekday has it";
-const LENGTH = "a length of time, as length has it, like 5 minutes, about an hour or 3 days";
-const EXACT = "as exact_length has it";
+const WHEN = "formatted timestamp (e.g. Friday 2026-10-30 · 12:00 PM) using the weekday template";
+const LENGTH = "rounded duration from the length template (e.g. 5 minutes, about an hour, 3 days)";
+const EXACT = "formatted duration from the exact_length template";
 
 export const MESSAGE_TEXTS: readonly TextSpec[] = [
-  text("picture", messages__picture, "Before a picture the user attached, naming its file, and in place of the picture in chat_logs.", { path: "the picture's file, or in chat_logs its name once the file is gone" }),
-  text("embed_sent", messages__embed_sent, "In chat_logs, in place of a picture or video the character put in a message and sent.", { name: "its file's name", video: "set when it is a video" }),
-  text("embed_not_sent", messages__embed_not_sent, "The same, for one that could not be sent.", { name: "the name it was given in the message", video: "set when the name is a video's" }),
-  must("attachment", messages__attachment, "Before a message, for each file the user attached that is not a picture: the file is not sent, only where it is kept. In chat_logs too, without the path once the file is gone.", { name: "the file's name as the user sent it", path: "where Shore keeps it, unset in chat_logs once the file is gone" }),
-  must("attachment_gone", messages__attachment_gone, "In place of attachment once Shore no longer keeps the file.", { name: "the file's name as the user sent it" }),
-  must("picture_gone", messages__picture_gone, "In place of a picture whose file is gone: one the user attached, or one a tool returned that Shore no longer keeps.", { name: "the picture's file name" }),
-  text("time", messages__time, "At the start of a user's message: the time, when chat.user_timestamps says one is due.", { now: WHEN }),
-  text("time_later", messages__time_later, "In place of time after a gap of half an hour or more.", {
-    gap: "how long it has been, as length has it, like about an hour, 3 hours or about a day",
+  text("picture", messages__picture, "Inserted before an attached user image (naming its file path) and used as its placeholder in chat logs.", { path: "image file path, or filename in chat logs once evicted from cache" }),
+  text("embed_sent", messages__embed_sent, "Placeholder in chat logs for an image or video embedded in a character reply.", { name: "filename", video: "set for videos" }),
+  text("embed_not_sent", messages__embed_not_sent, "Placeholder in chat logs for an embedded image or video that failed to send.", { name: "filename from the message", video: "set for videos" }),
+  must("attachment", messages__attachment, "Inserted before a user message for each non-image file attachment (path only; file contents are not sent inline).", { name: "original filename", path: "cached file path (omitted in chat logs once evicted)" }),
+  must("attachment_gone", messages__attachment_gone, "Replaces attachment once the cached file has been evicted.", { name: "original filename" }),
+  must("picture_gone", messages__picture_gone, "Replaces an attached user image or tool-result image once the cached file has been evicted.", { name: "image filename" }),
+  text("time", messages__time, "Timestamp prepended to a user message when chat.user_timestamps triggers.", { now: WHEN }),
+  text("time_later", messages__time_later, "Timestamp prepended to a user message after an idle gap of at least 30 minutes.", {
+    gap: "elapsed time from the length template (e.g. about an hour, 3 hours, about a day)",
     now: WHEN,
-    last_thread: "the other thread the user was last in, when it was another one",
-    last_length: `how long ago they were last there: ${LENGTH}`,
+    last_thread: "ID of the previous thread the user was active in, if different",
+    last_length: `elapsed time since activity in that thread: ${LENGTH}`,
   }),
-  text("pictures_not_sent", messages__pictures_not_sent, "At the start of the user's message after one of the character's whose pictures could not be sent.", { pictures: "a line for each picture: - its name: why" }),
-  must("earlier_not_shown", messages__earlier_not_shown, "A user turn put first when the conversation would otherwise open with the character's turn and earlier turns were left out."),
-  must("opened_by_you", messages__opened_by_you, "The same, when the character opened the conversation."),
-  must("wake_turn", messages__wake_turn, "A user turn put before a message the character sent from a wake.", { at: `when it was sent, unless chat.user_timestamps is never: ${WHEN}` }),
-  text("reply_failed", messages__reply_failed, "At the end of a reply of the character's that failed partway through, kept with what it had written by then."),
-  must("reply_failed_tool", messages__reply_failed_tool, "The result of a tool call the character made in a reply that failed before the tool returned."),
-  must("sent_picture", messages__sent_picture, "In place of a picture the character sent, where the picture itself is not sent back.", { caption: "its caption, when it has one" }),
-  text("regenerate", engine__regenerate, "After the last message, while a reply is written again.", {
-    user: "the user's name",
-    take: "set when the user asked for another take",
-    reason: "why the user asked for it again, when they said",
-    attempts: "the earlier attempts",
+  text("prompt_changes", messages__prompt_changes, "Prepended to the first user message after the prompt cache expires in a thread on a Claude model, whose system prompt stays as first sent.", { changes: "changed lines of each prompt file, the overview, and the project, under its name" }),
+  text("pictures_not_sent", messages__pictures_not_sent, "Prepended to the next user message when embedded images in the character's previous reply failed to send.", { pictures: "newline-separated list of failed embeds (- name: reason)" }),
+  must("earlier_not_shown", messages__earlier_not_shown, "Inserted when earlier turns are truncated from context without a handover, or when turns were truncated after a handover."),
+  must("handed_over", messages__handed_over, "Prepended at the start of a compacted thread (before the first user message, or as its own user turn if the character spoke first).", { handover: "compaction handover text (including any user edits)" }),
+  must("opened_by_you", messages__opened_by_you, "Synthetic opening user turn when a conversation begins with a character message."),
+  must("wake_turn", messages__wake_turn, "Synthetic user turn inserted before an autonomous wake message.", { at: `timestamp (omitted if chat.user_timestamps is never): ${WHEN}` }),
+  text("reply_failed", messages__reply_failed, "Appended to a partial character reply that failed mid-generation."),
+  must("reply_failed_tool", messages__reply_failed_tool, "Placeholder tool result for a tool call in a reply that failed before the tool returned."),
+  must("sent_picture", messages__sent_picture, "Text placeholder for an image sent by the character when the image itself is not resent.", { caption: "image caption, if present" }),
+  text("regenerate", engine__regenerate, "Temporary note injected after the last message during reply regeneration.", {
+    user: "user display name",
+    take: "set when the user requested an alternative take",
+    reason: "user feedback for rejecting the previous attempt, if provided",
+    attempts: "formatted earlier attempts",
   }),
+  must("attempt_heading", engine__attempt_heading, "Header line for each earlier attempt inside the regenerate note.", { position: "1-based attempt number", shown: "set for the attempt currently shown to the user", user: "user display name" }),
+  must("attempt_mark", engine__attempt_mark, "Feedback line for a like or dislike on an earlier attempt inside the regenerate note.", { user: "user display name", like: "set for a like (unset for a dislike)", phrase: "highlighted phrase, if the mark targets specific text", reason: "tags and/or written reason, if provided" }),
 ];
 
-const DAY = (name: string): string => `set on a ${name}`;
+const DAY = (name: string): string => `set on ${name}`;
 
 export const VALUE_TEXTS: readonly TextSpec[] = [
-  text("length", values__length, "How long it has been, rounded: in status_item, status_cleared, time_later, the last_wrote_ texts and threads_entry. One of its values is set.", {
-    a_minute: "set when it rounds to a minute or less",
-    minutes: "how many minutes it rounds to, when that is more than one and it is under an hour",
-    about_an_hour: "set from an hour to an hour and a half, and in time_later's gap from half an hour",
-    hours: "how many hours it rounds to, from an hour and a half to 18 hours",
-    about_a_day: "set from 18 to 36 hours",
-    days: "how many days it rounds to, from 36 hours on",
+  text("length", values__length, "Rounded relative duration used in timestamps and status summaries. Exactly one bucket variable is set.", {
+    a_minute: "set when rounded to 1 minute or less",
+    minutes: "rounded minutes (2 to 59)",
+    about_an_hour: "set for 1 to 1.5 hours (or from 30 minutes in time_later gaps)",
+    hours: "rounded hours (2 to 18)",
+    about_a_day: "set for 18 to 36 hours",
+    days: "rounded days (36+ hours)",
   }),
-  text("exact_length", values__exact_length, "A length of time Shore's settings give: the time limit of a command in a project's files. One of seconds, minutes and hours is set.", {
-    seconds: "how many seconds, when it is under a minute",
-    minutes: "how many whole minutes, when it is a minute or more and not a whole number of hours",
-    hours: "how many hours, when it is a whole number of them",
-    one: "set when that number is 1",
+  text("exact_length", values__exact_length, "Exact configured duration (e.g. project command timeout). One of seconds, minutes, or hours is set.", {
+    seconds: "seconds (under 1 minute)",
+    minutes: "whole minutes (1+ minutes, not a whole hour)",
+    hours: "whole hours",
+    one: "set when the numeric value is 1",
   }),
-  text("weekday", values__weekday, "The day's name at the start of every time Shore writes for the model, like the time line's. One of its values is set.", {
+  text("weekday", values__weekday, "Day name used in timestamps sent to the model. Exactly one day variable is set.", {
     sunday: DAY("Sunday"),
     monday: DAY("Monday"),
     tuesday: DAY("Tuesday"),
@@ -316,270 +349,286 @@ export const VALUE_TEXTS: readonly TextSpec[] = [
 ];
 
 export const SYSTEM_TEXTS: readonly TextSpec[] = [
-  text("overview", engine__overview, "The system prompt's overview part: where the character is, and its threads, projects and alarms.", {
-    user: "the user's name",
-    thread: "this thread's id",
-    label: "its label, when it has one",
-    project: "the project it is in, when it is in one",
-    written: `when the overview was written: ${WHEN}`,
-    pinned: "the pinned threads, one overview_thread line each, when there are any",
-    projects: "the projects, one overview_project line each, when there are any",
-    threads: "the threads in no project, newest first, one overview_thread line each, when there are any",
-    alarms: "the alarms, soonest first, one overview_alarm line each, when there are any",
+  text("overview", engine__overview, "System prompt overview section listing the active thread, pinned threads, projects, recent threads, and reminders.", {
+    user: "user display name",
+    thread: "current thread ID",
+    label: "current thread label, if set",
+    project: "current project name, if in a project",
+    written: `when the overview was generated: ${WHEN}`,
+    pinned: "pinned threads list (overview_thread lines), if any",
+    projects: "projects list (overview_project lines), if any",
+    threads: "recent non-project threads (overview_thread lines), if any",
+    reminders: "upcoming reminders (overview_reminder lines), if any",
+    has_bash: "set when the bash tool is enabled for this character",
   }),
-  text("overview_thread", engine__overview_thread, "A thread in the overview.", { thread: "its id", label: "its label, when it has one", project: "its project, when it is in one", when: `when it was last active: ${WHEN}` }),
-  text("overview_project", engine__overview_project, "A project in the overview.", { name: "its name", folder: "the folder it is in, when it is in one", count: "how many threads are in it", one: "set when that is one", newest: "its newest thread's label", when: `when that thread was last active: ${WHEN}` }),
-  text("overview_alarm", engine__overview_alarm, "An alarm in the overview.", { id: "its number", when: `when it goes off next: ${WHEN}`, every: "how often it repeats, like 1d or 2h, when it does", project: "its project, when it has one", note: "its note, on one line and cut short" }),
-  text("overview_more", engine__overview_more, "After the overview's threads or alarms, when there are more than it lists.", { count: "how many more" }),
-  must("alarm_wake", engine__alarm_wake, "The message that opens the thread an alarm wakes the character in.", {
-    id: "the alarm's number",
-    now: `when it went off: ${WHEN}`,
-    set: `when it was set: ${WHEN}`,
-    from: "the thread it was set in, when it was set in one",
-    every: "how often it repeats, like 1d or 2h, when it does",
-    note: "its note",
-    output: "what its check printed, when it has a check",
-    project: "the project the thread is in, when the alarm has one",
-    user: "the user's name",
+  text("overview_thread", engine__overview_thread, "Single thread entry in the overview.", { thread: "thread ID", label: "thread label, if set", project: "project name, if in a project", when: `last activity time: ${WHEN}` }),
+  text("overview_project", engine__overview_project, "Single project entry in the overview.", { name: "project name", folder: "folder name, if set", count: "thread count", one: "set when count is 1", newest: "label of the newest thread", when: `last activity time of the newest thread: ${WHEN}` }),
+  text("overview_reminder", engine__overview_reminder, "Single reminder entry in the overview.", { id: "reminder ID", when: `next due time: ${WHEN}`, every: "recurrence interval (e.g. 1d, 2h), if recurring", project: "project name, if set", note: "reminder note (single line, truncated)", failed: "last check failure message (single line, truncated), if any", failed_at: `time of last check failure: ${WHEN}`, wake_failed: "last wake failure message (single line, truncated), if a retry is pending", wake_failed_at: `time of last wake failure: ${WHEN}` }),
+  text("overview_more", engine__overview_more, "Overflow line shown when more threads or reminders exist than are listed in the overview.", { count: "number of omitted items" }),
+  must("reminder_wake", engine__reminder_wake, "Opening message delivered when a reminder wakes the character in a new thread.", {
+    id: "reminder ID",
+    now: `time the reminder came due: ${WHEN}`,
+    set: `time the reminder was created: ${WHEN}`,
+    from: "source thread ID where the reminder was set, if any",
+    every: "recurrence interval (e.g. 1d, 2h), if recurring",
+    changed: `time the reminder was last changed, if it was: ${WHEN}`,
+    by_user: "set when the user made that change",
+    late: `current time, if an earlier wake attempt failed: ${WHEN}`,
+    problem: "why that attempt failed",
+    check: "check command, if set",
+    failed: "check failure message, if it failed (one-shot reminders only)",
+    note: "reminder note",
+    output: "check command output, if the reminder has a check",
+    project: "project name, if the reminder belongs to a project",
+    user: "user display name",
   }),
-  text("project", engine__project, "The system prompt's project part, in a thread in a project.", { name: "the project's name", instructions: "its instructions, when it has any", files: "set when it has files" }),
-  text("pinned_file", engine__pinned_file, "A project's file, in the project part.", { path: "the file's path", content: "what is in it, when anything is" }),
-  text("pinned_command", engine__pinned_command, "A command in a project's files, in the project part.", { command: "the command", output: "what it printed, once it has run" }),
-  text("pin_left_out", engine__pin_left_out, "In place of a project file that doesn't fit in what a project's files can take together.", { limit: "how much they can take, like 128 KB", path: "the file, when it is a file rather than a command" }),
-  text("pin_cut", engine__pin_cut, "After the part of a project file that fits, when the rest doesn't.", { limit: "how much a project's files can take, like 128 KB", path: "the file, when it is a file rather than a command" }),
+  must("reminder_wake_again", engine__reminder_wake_again, "Message delivered when a reminder wakes the character again after a wake was cut off partway.", {
+    id: "reminder ID",
+    now: `current time: ${WHEN}`,
+    problem: "why the earlier wake was cut off, if known",
+  }),
+  text("project", engine__project, "System prompt project section included for threads belonging to a project.", { name: "project name", instructions: "project instructions, if set", files: "set when the project has pinned files or commands" }),
+  text("pinned_file", engine__pinned_file, "Pinned workspace file block inside the project section.", { path: "file path", content: "file contents, if present and non-empty" }),
+  text("pinned_command", engine__pinned_command, "Pinned command output block inside the project section.", { command: "shell command", output: "command output once executed" }),
+  text("pin_left_out", engine__pin_left_out, "Placeholder when a pinned project file or command output is omitted due to the total size limit.", { limit: "total project files size limit (e.g. 128 KB)", path: "file path (unset for commands)" }),
+  text("pin_cut", engine__pin_cut, "Truncation notice when a pinned project file or command output is cut off by the total size limit.", { limit: "total project files size limit (e.g. 128 KB)", path: "file path (unset for commands)" }),
+  text("text_before_tools", engine__text_before_tools, "Appended to the system prompt for tool-enabled characters on Claude models that summarize pre-tool text (Fable 5+, Mythos 5.1+, Opus/Sonnet 5.5+).", { user: "user display name" }),
 ];
 
 export const OTHER_TEXTS: readonly TextSpec[] = [
-  text("result_cut", tools__results__result_cut, "In a tool's result that was too long, where it was cut.", {
-    tail: "how many characters are shown after the note, when any are",
-    left_out: "how many characters are left out",
-    total: "how many the result had",
-    lines: "how many whole lines are left out, like 1 line or 12 lines, when the cut falls between lines",
-    head: "how many characters are shown before the note",
+  text("result_cut", tools__results__result_cut, "Truncation marker inserted in oversized tool results.", {
+    tail: "trailing characters kept after the marker, if any",
+    left_out: "number of omitted characters",
+    total: "original total character count",
+    lines: "omitted line count (e.g. 1 line, 12 lines) when cut on line boundaries",
+    head: "leading characters kept before the marker",
   }),
-  text("prompt_reload", tools__results__prompt_reload, "After the result of a tool that changed a file in the prompt.", { files: "the files, with \", \" between them" }),
-  must("start_refused", tools__results__start_refused, "shore self thread's result when pictures in the opening of a new thread can't be sent.", { pictures: "a line for each picture: - its name: why" }),
-  must("label", memory__compaction__label, "The request for a segment's label, after the segment's conversation written out as lines of who said what, each message cut at 1,000 bytes and the whole cut to 30,000 bytes from the middle.", { char: "the character's name", user: "the user's name", cut: "set when anything was cut" }),
-  must("thread_title", engine__thread_title, "The request for a new thread's title, after the first message the user sent in it, cut at 2,000 bytes.", { char: "the character's name", user: "the user's name", cut: "set when the message was cut" }),
-  must("idle_resume", engine__idle_resume, "The user turn of a request rebuilt to keep the cache warm, when the conversation has none."),
-  text("output_cut", tools__results__output_cut, "After what a bash command printed, on each of its output and its errors, when it printed more than 1 MB there."),
+  text("prompt_reload", tools__results__prompt_reload, "Appended to a tool result when it modifies a prompt file in the workspace.", { files: "comma-separated modified file paths" }),
+  must("start_refused", tools__results__start_refused, "Error returned by shore self thread new when embedded images in the opening message cannot be sent.", { pictures: "newline-separated list of failed embeds (- name: reason)" }),
+  must("handover", memory__compaction__handover, "Compaction prompt appended as a user turn to generate the thread handover (parsed from <handover>...</handover>, or full reply).", { char: "character name", user: "user display name", keep: "number of retained recent turns, if non-zero", one: "set when keep is 1", focus: "user-provided compaction focus, if any", label: "set when a <label>...</label> summary should also be generated" }),
+  must("label", memory__compaction__label, "Prompt sent after an archived segment transcript to generate a short segment label (when no handover produced one).", { char: "character name", user: "user display name", cut: "set when any message or the transcript was truncated" }),
+  must("thread_title", engine__thread_title, "Prompt sent after a thread transcript to generate or refresh a sidebar title.", { char: "character name", user: "user display name", cut: "set when any message or the transcript was truncated", latest: "set when refreshing a title from recent messages" }),
+  must("idle_resume", engine__idle_resume, "Synthetic user turn used for cache keepalive requests when a thread has no messages yet."),
+  must("claude_agent_resume", engine__claude_agent_resume, "Internal user prompt sent on claude_agent when resuming a turn after tool results (stripped from history by Shore's context filter)."),
+  text("output_cut", tools__results__output_cut, "Appended to bash stdout or stderr when output exceeds the 1 MB capture cap."),
 ];
 
-const OMITTED = "why, as one of the image_ reasons has it";
+const OMITTED = "omission reason from one of the image_* templates";
 
 export const IMAGE_TEXTS: readonly TextSpec[] = [
-  text("image_omitted", images__image_omitted, "In place of a picture that can't be sent to the model.", { image: "the picture's file name, or image_in_message or image_in_tool_result when it has none", reason: OMITTED }),
-  text("image_in_message", images__in_message, "What image_omitted calls a picture in a message that has no file name."),
-  text("image_in_tool_result", images__in_tool_result, "What image_omitted calls a picture in a tool's result that has no file name."),
-  text("image_type", images__type, "image_omitted's reason when a picture's type is not one models take.", { type: "its type, when it has one" }),
-  text("image_extension", images__extension, "image_omitted's reason when a picture's file name doesn't end in a type models take.", { extension: "the end of its file name, like .bmp, when it has one" }),
-  text("image_no_data", images__no_data, "image_omitted's reason when a picture came with nothing in it."),
-  text("image_too_big", images__too_big, "image_omitted's reason when a picture is too big to send.", { bytes: "how many bytes it is", limit: "how many it can be" }),
-  text("image_changed", images__changed, "image_omitted's reason when a picture's file has changed since the model was shown it."),
-  text("image_unreadable", images__unreadable, "image_omitted's reason when a picture's file can't be read.", { error: "why" }),
-  text("image_not_uploaded", images__not_uploaded, "image_omitted's reason when the client named a picture it didn't send."),
-  text("image_not_saved", images__not_saved, "image_omitted's reason when Shore couldn't keep a picture the user sent."),
-  text("image_request_cap", images__request_cap, "image_omitted's reason when a request carries more pictures than it can, for each older one left out.", { images: "how many it can carry", chars: "how many base64 characters they can be together" }),
-  text("image_text_only", images__text_only, "image_omitted's reason when the model doesn't take pictures.", { model: "the provider and model, like openrouter/some-model" }),
-  text("image_from_tool", images__from_tool, "Before the pictures of a tool's result, on providers that take them in a message of their own: OpenAI's and the AI SDK's.", { tool: "the tool's name, when Shore knows it", id: "the tool call's id" }),
-  text("image_from_tool_one", images__from_tool_one, "Before each picture of a tool's result on Gemini models before Gemini 3.", { tool: "the tool's name, or the call's id when Shore doesn't know it", id: "the tool call's id" }),
+  text("image_omitted", images__image_omitted, "Placeholder for an image that cannot be sent to the model.", { image: "image filename, or image_in_message / image_in_tool_result", reason: OMITTED }),
+  text("image_in_message", images__in_message, "Fallback label in image_omitted for an unnamed image in a message."),
+  text("image_in_tool_result", images__in_tool_result, "Fallback label in image_omitted for an unnamed image in a tool result."),
+  text("image_type", images__type, "Reason in image_omitted for an unsupported image MIME type.", { type: "MIME type, if known" }),
+  text("image_extension", images__extension, "Reason in image_omitted for an unsupported image file extension.", { extension: "file extension (e.g. .bmp), if present" }),
+  text("image_no_data", images__no_data, "Reason in image_omitted when an image payload is empty."),
+  text("image_too_big", images__too_big, "Reason in image_omitted when an image exceeds the size limit.", { bytes: "actual size in bytes", limit: "maximum allowed bytes" }),
+  text("image_changed", images__changed, "Reason in image_omitted when a cached image file changed on disk."),
+  text("image_unreadable", images__unreadable, "Reason in image_omitted when an image file cannot be read.", { error: "error message" }),
+  text("image_not_uploaded", images__not_uploaded, "Reason in image_omitted when a referenced upload was missing from the client request."),
+  text("image_not_saved", images__not_saved, "Reason in image_omitted when Shore failed to save an uploaded image."),
+  text("image_request_cap", images__request_cap, "Reason in image_omitted for older images dropped to stay within the per-request image cap.", { images: "maximum images per request", chars: "maximum total base64 characters" }),
+  text("image_text_only", images__text_only, "Reason in image_omitted when the target model does not accept image input.", { model: "provider/model identifier" }),
+  text("image_from_tool", images__from_tool, "Header before tool-result images on providers that place them in a follow-up user message (OpenAI, AI SDK).", { tool: "tool name, if known", id: "tool call ID" }),
+  text("image_from_tool_one", images__from_tool_one, "Header before each tool-result image on pre-Gemini-3 models.", { tool: "tool name (or call ID if unknown)", id: "tool call ID" }),
 ];
 
 export const MEDIA_TEXTS: readonly TextSpec[] = [
-  text("media_omitted", media__omitted, "In place of a sound or video that can't be sent to the model.", { type: "its type, like audio/mpeg", video: "set when it is a video", reason: "why, as media_not_taken or media_request_cap has it" }),
-  text("media_not_taken", media__not_taken, "media_omitted's reason when the model doesn't take sound or video of its type.", { model: "the provider and model, like openrouter/some-model" }),
-  text("media_request_cap", media__request_cap, "media_omitted's reason for an older sound or video left out so that those sent stay within what a request can carry.", { chars: "how many base64 characters they can be together" }),
-  text("media_from_tool", media__from_tool, "Before each sound or video of a tool's result, on providers that take it in a part or message of its own: Gemini's, OpenAI's and the AI SDK's.", { video: "set when it is a video", tool: "the tool's name, or the call's id when Shore doesn't know it", id: "the tool call's id" }),
-  must("media_gone", media__gone, "In place of a sound or video a tool returned that Shore no longer keeps.", { video: "set when it is a video", name: "its file name in Shore's cache" }),
+  text("media_omitted", media__omitted, "Placeholder for audio or video that cannot be sent to the model.", { type: "MIME type (e.g. audio/mpeg)", video: "set for video", reason: "reason from media_not_taken or media_request_cap" }),
+  text("media_not_taken", media__not_taken, "Reason in media_omitted when the target model does not support that audio/video MIME type.", { model: "provider/model identifier" }),
+  text("media_request_cap", media__request_cap, "Reason in media_omitted for older audio/video dropped to stay within the per-request budget.", { chars: "maximum total base64 characters" }),
+  text("media_from_tool", media__from_tool, "Header before tool-result audio or video on providers that send it as a separate part or message.", { video: "set for video", tool: "tool name (or call ID if unknown)", id: "tool call ID" }),
+  must("media_gone", media__gone, "Placeholder for tool-result audio or video once evicted from cache.", { video: "set for video", name: "cached filename" }),
 ];
 
-const READ_PATH = "the file's path";
-const READ_LIST = "the images' names, with \", \" between them and how many more after the first few";
+const READ_PATH = "file path";
+const READ_LIST = "comma-separated image names (with overflow count)";
 
 export const READ_TEXTS: readonly TextSpec[] = [
-  text("read_lines", read__lines, "The first line of what read answers for a text file.", { path: READ_PATH, from: "the first line shown", to: "the last line shown" }),
-  text("read_more", read__more, "The last line of what read answers when the file goes on past what it shows.", { offset: "the line to go on from", limit: "the limit it was given" }),
-  text("read_end", read__end, "The last line of what read answers when it shows the end of the file."),
-  must("read_empty", read__empty, "What read answers for an empty file.", { path: READ_PATH }),
-  must("read_past_end", read__past_end, "What read answers when the offset it was given is past the file's last line.", { path: READ_PATH, offset: "the offset" }),
-  text("read_line_cut", read__line_cut, "After a line read cuts short because it is too long.", { chars: "how many characters of it are shown" }),
-  must("read_binary", read__binary, "read's error for a file that isn't text.", { path: READ_PATH }),
-  must("read_not_utf8", read__not_utf8, "read's error for a file that isn't UTF-8 text.", { path: READ_PATH }),
-  text("read_found", read__found, "Before what read answers when the file it was given doesn't exist and it found one of that name.", { asked: "what it was given", link: "the file it found, as a link" }),
-  text("read_found_folder", read__found_folder, "The same, when it was given a folder and found a file of that name.", { asked: "what it was given", link: "the file it found, as a link" }),
-  must("read_missing", read__missing, "read's error for a file that doesn't exist and has no other file of its name.", { path: READ_PATH, why: "what the search by name found" }),
-  must("read_folder_options", read__folder_options, "read's error when it is given offset, limit or original for a folder."),
-  must("read_image_data", read__image_data, "read's error for a file named as a picture that isn't one it can read.", { path: READ_PATH }),
-  must("read_text_options", read__text_options, "read's error when it is given offset or limit for a picture."),
-  must("read_original_off", read__original_off, "read's error when it is given original while images.read.allow_original is off."),
-  must("read_original_image", read__original_image, "read's error when it is given original for a file that isn't a picture."),
-  text("read_index_cut", read__index_cut, "After a folder's INDEX.md that read shows in place of the folder, when the folder's listing doesn't fit after it.", { folder: "the folder" }),
-  text("read_folder", read__folder, "The first line of what read answers for a folder.", { path: "the folder" }),
-  text("read_folder_cut", read__folder_cut, "The last line of a folder's listing that is too long to show whole.", { entries: "how many entries are shown", one: "set when there is one" }),
-  text("read_folder_counts", read__folder_counts, "The last line of a folder's listing.", { folders: "how many folders, like 1 folder or 3 folders", files: "how many files, like 1 file or 3 files", hidden: "how many hidden files and folders are left out, when any are" }),
-  text("read_image", read__image, "What read answers for a picture, before the picture.", { path: READ_PATH, type: "its type, like image/png", width: "its width in pixels", height: "its height in pixels", bytes: "how many bytes it is" }),
-  text("read_video", read__video, "What read answers for a video it sends whole, to a model that takes video, before the video.", { path: READ_PATH, type: "its type, like video/mp4", bytes: "how many bytes it is" }),
-  text("read_video_frame", read__video_frame, "What read answers for a video, before its first frame: to a model that doesn't take video, or for a video too big to send whole.", { path: READ_PATH, type: "its type, like video/mp4", bytes: "how many bytes it is", limit: "how many bytes a video sent whole can be, when the model takes video but this one is too big" }),
-  must("read_no_frame", read__no_frame, "read's error for a video whose first frame can't be read.", { path: READ_PATH, type: "its type, like video/mp4", bytes: "how many bytes it is" }),
-  must("read_sound_off", read__sound_off, "read's error for a sound file, when the model doesn't take sound.", { path: READ_PATH, type: "its type, like audio/mpeg", bytes: "how many bytes it is" }),
-  text("read_sound", read__sound, "What read answers for a sound file, to a model that takes sound, before the sound.", { path: READ_PATH, type: "its type, like audio/mpeg", bytes: "how many bytes it is", converted: "set when it was made into an MP3, because the model doesn't take its type or it was too big" }),
-  must("read_sound_too_big", read__sound_too_big, "read's error for a sound file too big to send, even made into an MP3.", { path: READ_PATH, type: "its type, like audio/mpeg", bytes: "how many bytes it is", limit: "how many bytes a sound can be" }),
-  must("read_sound_unconverted", read__sound_unconverted, "read's error for a sound file of a type the model doesn't take, or too big, that ffmpeg couldn't make into an MP3.", { path: READ_PATH, type: "its type, like audio/mpeg", bytes: "how many bytes it is" }),
-  must("read_not_reduced", read__not_reduced, "read's error for a picture that can't be made small enough to send.", { path: READ_PATH, error: "why" }),
-  must("read_not_decoded", read__not_decoded, "read's error for a picture that can't be decoded.", { path: READ_PATH }),
-  text("read_md_images_off", read__md_images_off, "After what read answers for a Markdown file whose pictures aren't sent because pictures are off for read.", { images: READ_LIST }),
-  text("read_md_images_over", read__md_images_over, "After what read answers for a Markdown file whose pictures don't fit in what one read can send.", { images: READ_LIST, bytes: "how many bytes of pictures one read can send" }),
-  text("read_md_image_failed", read__md_image_failed, "After what read answers for a Markdown file, for each picture in it that can't be sent.", { image: "the picture as the file names it", error: "why" }),
-  text("read_md_more_failed", read__md_more_failed, "After those, when more pictures than are named can't be sent.", { count: "how many more" }),
-  text("read_md_more_images", read__md_more_images, "After what read answers for a Markdown file with more pictures in it than one read sends.", { count: "how many more", max: "how many one read sends" }),
-  text("read_md_failed", read__md_failed, "After what read answers for a Markdown file whose pictures can't be looked for at all.", { error: "why" }),
-  must("read_md_nul", read__md_nul, "Why a picture in a Markdown file can't be sent when its path has a NUL byte in it."),
-  must("read_md_changed", read__md_changed, "Why the pictures in a Markdown file can't be looked for when the file changes while read reads it."),
+  text("read_lines", read__lines, "Header line of a text read result.", { path: READ_PATH, from: "first line number", to: "last line number" }),
+  text("read_more", read__more, "Footer line of a partial text read result.", { offset: "next starting line number", limit: "line limit used" }),
+  text("read_end", read__end, "Footer line when a text read reaches end of file."),
+  must("read_empty", read__empty, "Result returned when reading an empty file.", { path: READ_PATH }),
+  must("read_past_end", read__past_end, "Result returned when offset is past the end of the file.", { path: READ_PATH, offset: "requested offset" }),
+  text("read_line_cut", read__line_cut, "Suffix on a line truncated for exceeding the per-line character limit.", { chars: "characters shown" }),
+  must("read_binary", read__binary, "Error returned when reading an unsupported binary file.", { path: READ_PATH }),
+  must("read_not_utf8", read__not_utf8, "Error returned when reading a file that is not valid UTF-8.", { path: READ_PATH }),
+  text("read_found", read__found, "Notice prepended when a missing plain path resolved via wikilink name lookup.", { asked: "requested path", link: "matched wikilink" }),
+  text("read_found_folder", read__found_folder, "Notice prepended when a directory path without a trailing slash matched a file by name.", { asked: "requested path", link: "matched wikilink" }),
+  must("read_missing", read__missing, "Error returned when a path does not exist and name lookup finds no match.", { path: READ_PATH, why: "name-lookup error detail" }),
+  must("read_folder_options", read__folder_options, "Error returned when offset, limit, or original is passed for a directory."),
+  must("read_image_data", read__image_data, "Error returned when a file with an image extension contains invalid or unsupported image data.", { path: READ_PATH }),
+  must("read_text_options", read__text_options, "Error returned when offset or limit is passed for a non-text file."),
+  must("read_original_off", read__original_off, "Error returned when original: true is passed while images.read.allow_original is false."),
+  must("read_original_image", read__original_image, "Error returned when original: true is passed for a non-image file."),
+  text("read_index_cut", read__index_cut, "Note appended after a directory's INDEX.md when the directory listing does not fit.", { folder: "directory path" }),
+  text("read_folder", read__folder, "Header line of a directory listing.", { path: "directory path" }),
+  text("read_folder_cut", read__folder_cut, "Footer line when a directory listing is truncated.", { entries: "number of entries shown", one: "set when count is 1" }),
+  text("read_folder_counts", read__folder_counts, "Summary line at the bottom of a directory listing.", { folders: "formatted directory count (e.g. 1 folder, 3 folders)", files: "formatted file count (e.g. 1 file, 3 files)", hidden: "count of omitted hidden entries, if any" }),
+  text("read_image", read__image, "Metadata line returned with an image read.", { path: READ_PATH, type: "MIME type (e.g. image/png)", width: "width in pixels", height: "height in pixels", bytes: "file size in bytes" }),
+  text("read_video", read__video, "Metadata line returned with a full video read.", { path: READ_PATH, type: "MIME type (e.g. video/mp4)", bytes: "file size in bytes" }),
+  text("read_video_frame", read__video_frame, "Metadata line returned when a video falls back to its first frame.", { path: READ_PATH, type: "MIME type (e.g. video/mp4)", bytes: "file size in bytes", limit: "byte limit, set when fallback was caused by file size" }),
+  must("read_no_frame", read__no_frame, "Error returned when ffmpeg cannot extract a video's first frame.", { path: READ_PATH, type: "MIME type (e.g. video/mp4)", bytes: "file size in bytes" }),
+  must("read_sound_off", read__sound_off, "Error returned when reading audio for a model without audio input support.", { path: READ_PATH, type: "MIME type (e.g. audio/mpeg)", bytes: "file size in bytes" }),
+  text("read_sound", read__sound, "Metadata line returned with an audio read.", { path: READ_PATH, type: "MIME type (e.g. audio/mpeg)", bytes: "file size in bytes", converted: "set when transcoded to MP3" }),
+  must("read_sound_too_big", read__sound_too_big, "Error returned when an audio file exceeds the size limit even after MP3 transcoding.", { path: READ_PATH, type: "MIME type (e.g. audio/mpeg)", bytes: "file size in bytes", limit: "maximum allowed bytes" }),
+  must("read_sound_unconverted", read__sound_unconverted, "Error returned when ffmpeg fails to transcode an audio file to MP3.", { path: READ_PATH, type: "MIME type (e.g. audio/mpeg)", bytes: "file size in bytes" }),
+  must("read_not_reduced", read__not_reduced, "Error returned when an image cannot be resized within configured limits.", { path: READ_PATH, error: "error message" }),
+  must("read_not_decoded", read__not_decoded, "Error returned when an image cannot be decoded.", { path: READ_PATH }),
+  text("read_md_images_off", read__md_images_off, "Note appended to a Markdown read when inline images are disabled.", { images: READ_LIST }),
+  text("read_md_images_over", read__md_images_over, "Note appended to a Markdown read for images skipped due to the inline image byte budget.", { images: READ_LIST, bytes: "inline image byte budget" }),
+  text("read_md_image_failed", read__md_image_failed, "Note appended to a Markdown read for each embedded image that failed to load.", { image: "image reference from the Markdown file", error: "error message" }),
+  text("read_md_more_failed", read__md_more_failed, "Overflow note when more Markdown images failed than are listed individually.", { count: "number of additional failed images" }),
+  text("read_md_more_images", read__md_more_images, "Note appended to a Markdown read when more images appear than the per-read cap.", { count: "number of skipped images", max: "maximum images expanded per read" }),
+  text("read_md_failed", read__md_failed, "Note appended to a Markdown read when inline image expansion fails overall.", { error: "error message" }),
+  must("read_md_nul", read__md_nul, "Error detail when an embedded Markdown image path contains a NUL byte."),
+  must("read_md_changed", read__md_changed, "Error detail when a Markdown file changes on disk while expanding images."),
 ];
 
-const MCP_TYPE = "its type, when the server gave one";
-const MCP_SIZE = "how big it is, like 512 bytes or 1.2 MB";
-const MCP_URI = "the resource's address, when the server gave one";
+const MCP_TYPE = "MIME type, if provided by the server";
+const MCP_SIZE = "formatted size (e.g. 512 bytes, 1.2 MB)";
+const MCP_URI = "resource URI, if provided by the server";
 
 export const MCP_TEXTS: readonly TextSpec[] = [
-  text("mcp_unknown", mcp__unknown, "In an MCP tool's result, in place of content of a kind Shore doesn't know.", { type: "the kind the server called it, when it gave one" }),
-  text("mcp_no_image", mcp__no_image, "In an MCP tool's result, in place of a picture the server sent nothing of."),
-  text("mcp_no_audio", mcp__no_audio, "In an MCP tool's result, in place of audio the server sent nothing of."),
-  text("mcp_audio", mcp__audio, "In an MCP tool's result, in place of audio, which Shore can't send a model.", { type: MCP_TYPE, size: MCP_SIZE }),
-  text("mcp_image_type", mcp__image_type, "In an MCP tool's result, in place of a picture of a type models don't take.", { type: MCP_TYPE }),
-  text("mcp_resource", mcp__resource, "In an MCP tool's result, a resource the server sent as text, with the text.", { uri: MCP_URI, text: "the resource's text" }),
-  text("mcp_resource_binary", mcp__resource_binary, "In an MCP tool's result, in place of a resource that is neither text nor a picture.", { uri: MCP_URI, type: MCP_TYPE, size: MCP_SIZE }),
-  text("mcp_resource_empty", mcp__resource_empty, "In an MCP tool's result, in place of a resource the server sent nothing of.", { uri: MCP_URI }),
-  text("mcp_resource_link", mcp__resource_link, "In an MCP tool's result, a link to a resource.", { name: "its name, when the server gave one", uri: MCP_URI, type: MCP_TYPE }),
+  text("mcp_unknown", mcp__unknown, "Placeholder in an MCP tool result for an unsupported content block type.", { type: "block type reported by the server, if any" }),
+  text("mcp_no_image", mcp__no_image, "Placeholder in an MCP tool result for an empty image block."),
+  text("mcp_no_audio", mcp__no_audio, "Placeholder in an MCP tool result for an empty audio block."),
+  text("mcp_audio", mcp__audio, "Placeholder in an MCP tool result for audio content (not forwarded by Shore).", { type: MCP_TYPE, size: MCP_SIZE }),
+  text("mcp_image_type", mcp__image_type, "Placeholder in an MCP tool result for an image with an unsupported MIME type.", { type: MCP_TYPE }),
+  text("mcp_resource", mcp__resource, "Wrapper for a text resource returned by an MCP tool.", { uri: MCP_URI, text: "resource text" }),
+  text("mcp_resource_binary", mcp__resource_binary, "Placeholder in an MCP tool result for a non-text, non-image binary resource.", { uri: MCP_URI, type: MCP_TYPE, size: MCP_SIZE }),
+  text("mcp_resource_empty", mcp__resource_empty, "Placeholder in an MCP tool result for an empty resource.", { uri: MCP_URI }),
+  text("mcp_resource_link", mcp__resource_link, "Formatted resource link returned by an MCP tool.", { name: "resource name, if provided", uri: MCP_URI, type: MCP_TYPE }),
 ];
 
 export const TOOL_COMMON_TEXTS: readonly TextSpec[] = [
-  must("tool_dry_run", t__tools__common__dry_run, "The error of a tool, or one of its actions, that would change something, when it is called in a dry run.", { tool: "the tool, and its action when it has one" }),
+  must("tool_dry_run", t__tools__common__dry_run, "Error returned when a mutating tool is called during a dry run.", { tool: "tool name (and action, if applicable)" }),
 ];
 
 export const ARG_COMMON_TEXTS: readonly TextSpec[] = [
 ];
 
 export const FILE_TEXTS: readonly TextSpec[] = [
-  must("file_path_form", t__tools__workspace__files__path_form, "The error of read for a file_path that is blank or has a NUL byte in it."),
-  must("file_no_workspace", t__tools__workspace__files__no_workspace, "The error of a tool that works in the workspace when the character has none."),
-  must("file_not_regular", t__tools__workspace__files__not_regular, "read's error for something that isn't a file, like a device.", { path: "the file's path" }),
-  must("file_too_big", t__tools__workspace__files__too_big, "read's error for a picture, or a Markdown file it looks for pictures in, too big to read.", { path: "the file's path", kind: "what it is, as file_kind_image or file_kind_markdown has it", limit: "how many bytes it can be" }),
-  must("file_changed", t__tools__workspace__files__changed, "read's error for a picture, or a Markdown file it looks for pictures in, that changed while it was read.", { path: "the file's path", kind: "what it is, as file_kind_image or file_kind_markdown has it" }),
-  must("file_kind_image", t__tools__workspace__files__kind_image, "What file_too_big and file_changed call a picture."),
-  must("file_kind_markdown", t__tools__workspace__files__kind_markdown, "What file_too_big and file_changed call a Markdown file read looks for pictures in."),
+  must("file_path_form", t__tools__workspace__files__path_form, "Error returned by read when file_path is empty or contains a NUL byte."),
+  must("file_no_workspace", t__tools__workspace__files__no_workspace, "Error returned by a workspace tool when no workspace is configured."),
+  must("file_not_regular", t__tools__workspace__files__not_regular, "Error returned by read for non-regular files (such as devices or sockets).", { path: "file path" }),
+  must("file_too_big", t__tools__workspace__files__too_big, "Error returned by read when an image or Markdown file exceeds the input size limit.", { path: "file path", kind: "label from file_kind_image or file_kind_markdown", limit: "maximum allowed bytes" }),
+  must("file_changed", t__tools__workspace__files__changed, "Error returned by read when an image or Markdown file changes during reading.", { path: "file path", kind: "label from file_kind_image or file_kind_markdown" }),
+  must("file_kind_image", t__tools__workspace__files__kind_image, "Kind label for images in file_too_big and file_changed."),
+  must("file_kind_markdown", t__tools__workspace__files__kind_markdown, "Kind label for Markdown files in file_too_big and file_changed."),
 ];
 
 export const PICTURE_SEND_TEXTS: readonly TextSpec[] = [
-  must("picture_send_unreadable", t__messages__sending__unreadable, "Why a picture the character put in a message can't be sent, when its file can't be read and says no more."),
-  must("picture_send_too_big", t__messages__sending__too_big, "Why a picture or video the character put in a message can't be sent, when it is too big.", { bytes: "how many bytes it is", limit: "how many it can be", video: "set when it is a video" }),
-  must("picture_send_type", t__messages__sending__type, "Why a file the character put in a message as a picture can't be sent, when it isn't one."),
-  must("picture_send_too_many", t__messages__sending__too_many, "Why a picture the character put in a message can't be sent, when the message has too many.", { count: "how many are sent" }),
-  must("picture_send_unsearched", t__messages__sending__unsearched, "Why the pictures the character put in a message weren't sent, when the workspace couldn't be searched for them.", { error: "why" }),
-  must("picture_send_failed", t__messages__sending__failed, "Why a picture the character put in a message wasn't sent, when it was found but couldn't be kept.", { error: "why" }),
-  must("picture_send_problem", t__messages__sending__problem, "Each picture in send_refused and start_refused.", { picture: "the picture as the message has it", problem: "why it can't be sent" }),
+  must("picture_send_unreadable", t__messages__sending__unreadable, "Failure reason when an embedded image in a character reply cannot be read."),
+  must("picture_send_too_big", t__messages__sending__too_big, "Failure reason when an embedded image or video exceeds the size limit.", { bytes: "actual size in bytes", limit: "maximum allowed bytes", video: "set for videos" }),
+  must("picture_send_type", t__messages__sending__type, "Failure reason when an embedded file is not a supported image or video format."),
+  must("picture_send_unsearched", t__messages__sending__unsearched, "Failure reason when workspace search fails while resolving embedded media.", { error: "error message" }),
+  must("picture_send_failed", t__messages__sending__failed, "Failure reason when a resolved embed cannot be stored or sent.", { error: "error message" }),
+  must("picture_send_problem", t__messages__sending__problem, "Line format for each failed embed in pictures_not_sent and start_refused.", { picture: "embed reference from the message", problem: "failure reason" }),
 ];
 
 export const TOOL_RESULT_TEXTS: readonly TextSpec[] = [
-  must("tool_invalid_args", t__tools__results__invalid_args, "A tool's result when it refuses what it was given.", { error: "why, as one of the tool's errors has it" }),
-  must("tool_io", t__tools__results__io, "A tool's result when what it does fails.", { error: "why, as one of the tool's errors has it" }),
-  must("tool_not_implemented", t__tools__results__not_implemented, "A tool's result when Shore can't run it here.", { tool: "the tool" }),
-  must("tool_timed_out", t__tools__results__timed_out, "A tool's result when it ran out of time and stopped.", { seconds: "how many seconds it had", stopped: "set when what it printed before it stopped is known", output: "what it printed, its errors after tool_stderr" }),
-  must("tool_timed_out_unconfirmed", t__tools__results__timed_out_unconfirmed, "A tool's result when it ran out of time and hasn't said it stopped.", { seconds: "how many seconds it had" }),
-  text("tool_stderr", t__tools__results__stderr, "Before what a command wrote to its errors, in bash's result and in tool_timed_out.", { stderr: "what it wrote" }),
-  must("tool_rejected", t__tools__results__rejected, "A tool's result when Shore refuses the call before running it.", { tool: "the tool", reason: "why, as the tool_arg_ texts or tool_not_offered have it" }),
-  must("bash_background", t__tools__results__background, "Why Claude Code's Bash, which a character uses under claude_agent, is refused a command to run in the background.", {}),
-  must("read_unreadable", t__tools__results__unreadable, "Why a harness's own file reader, which a character uses under claude_agent and agy, is refused a file the character's tools user can't read.", { path: "the file, as the call named it" }),
-  must("tool_not_offered", t__tools__results__not_offered, "Why a call to a tool that is off is refused."),
-  text("tool_media_unsaved", t__tools__results__media_unsaved, "After a tool's result when Shore couldn't keep a copy of one of its pictures.", { label: "what it is, like a picture's path or its type and size" }),
-  text("tool_media_attached", t__tools__results__media_attached, "After a picture a tool's result sends.", { label: "what it is, like a picture's path or its type and size", file: "the file Shore keeps it in, when it has none of its own" }),
-  text("tool_media_failed", t__tools__results__media_failed, "After a tool's result, for a picture that couldn't be sent.", { label: "what it is, like a picture's path or its type and size", error: "why" }),
-  text("tool_media_skipped", t__tools__results__media_skipped, "After a tool's result, for pictures past what one result sends.", { labels: "the pictures, as list_and_more has them", off: "set when pictures are off for this tool", images: "how many pictures one result sends", bytes: "how many bytes of them" }),
-  text("tool_media_left_out", t__tools__results__media_left_out, "In an MCP tool's error, for each picture it sent.", { label: "what it is, like a picture's path or its type and size" }),
-  text("tool_media_full", t__tools__results__media_full, "After a picture read sends whole when asked for with original.", { label: "what it is, like a picture's path or its type and size", original: "the picture as it is, like 4000×3000 PNG", sent: "what was sent, with what it costs as tool_media_tokens has it", first_frame: "set when it is an animation" }),
-  text("tool_media_reduced", t__tools__results__media_reduced, "After a picture read made smaller to send, when images.read.tell_model is on.", { label: "what it is, like a picture's path or its type and size", original: "the picture as it is, with what it would cost", sent: "what was sent, with what it costs", first_frame: "set when it is an animation", offer: "set when images.read.allow_original is on", path: "the picture's file, when it isn't its label" }),
-  text("tool_media_preview", t__tools__results__media_preview, "On agy, between the small preview of a picture agy would not show the model whole and the picture itself, which agy saves to a file the model opens with its read_file.", { label: "what it is, like a picture's path or its type and size", preview: "the preview, like 171×107 JPEG", full: "the picture itself, like 2000×1250 JPEG" }),
-  text("tool_media_tokens", t__tools__results__media_tokens, "What a picture costs, in tool_media_full and tool_media_reduced.", { count: "how many tokens", one: "set when it is one" }),
-  text("tool_list_and_more", t__tools__results__list_and_more, "A list cut short, in tool_media_skipped and read's notes on Markdown pictures.", { list: "the first few, with \", \" between them", count: "how many more" }),
+  must("tool_invalid_args", t__tools__results__invalid_args, "Prefix for invalid-argument tool errors.", { error: "validation error detail" }),
+  must("tool_io", t__tools__results__io, "Prefix for I/O tool errors.", { error: "I/O error detail" }),
+  must("tool_not_implemented", t__tools__results__not_implemented, "Error returned for an unimplemented tool.", { tool: "tool name" }),
+  must("tool_timed_out", t__tools__results__timed_out, "Error returned when a tool call exceeds its timeout and is terminated.", { seconds: "timeout in seconds", stopped: "set when partial output was captured", output: "captured output (stderr preceded by tool_stderr)" }),
+  must("tool_timed_out_unconfirmed", t__tools__results__timed_out_unconfirmed, "Error returned when a tool call times out and cancellation was not acknowledged.", { seconds: "timeout in seconds" }),
+  text("tool_stderr", t__tools__results__stderr, "Header before stderr output in bash results and tool_timed_out.", { stderr: "stderr text" }),
+  must("tool_rejected", t__tools__results__rejected, "Error returned when Shore rejects a tool call before execution.", { tool: "tool name", reason: "rejection reason from tool_arg_* or tool_not_offered" }),
+  must("tool_budget_spent", tools__results__tool_budget_spent, "Message sent on claude_agent and agy when a turn reaches its max_tool_rounds limit."),
+  must("bash_background", t__tools__results__background, "Refusal message when run_in_background is requested on claude_agent's Bash tool.", {}),
+  must("read_unreadable", t__tools__results__unreadable, "Refusal message when a harness file reader requests a file the character's tool user cannot read.", { path: "requested file path" }),
+  must("tool_not_offered", t__tools__results__not_offered, "Rejection reason when the model calls a disabled tool."),
+  must("purged_output", t__tools__results__purged, "Replaces a tool result that showed a message which was later purged."),
+  text("tool_media_unsaved", t__tools__results__media_unsaved, "Note when Shore could not cache a separate copy of a tool-result image.", { label: "media label (path or type and size)" }),
+  text("tool_media_attached", t__tools__results__media_attached, "Note appended after an attached tool-result image.", { label: "media label (path or type and size)", file: "cached file path, if the image had no workspace path" }),
+  text("tool_media_failed", t__tools__results__media_failed, "Note appended when a tool-result image fails preparation.", { label: "media label (path or type and size)", error: "error message" }),
+  text("tool_media_skipped", t__tools__results__media_skipped, "Note appended for tool-result images skipped due to policy or per-result limits.", { labels: "formatted list from tool_list_and_more", off: "set when inline images are disabled for the tool", images: "maximum images per tool result", bytes: "maximum prepared bytes per tool result" }),
+  text("tool_media_left_out", t__tools__results__media_left_out, "Placeholder for media omitted from an error tool result.", { label: "media label (path or type and size)" }),
+  text("tool_media_full", t__tools__results__media_full, "Note for an image read with original: true at full model-supported resolution.", { label: "media label", original: "original dimensions and format (e.g. 4000×3000 PNG)", sent: "sent dimensions, format, and token cost", first_frame: "set for animated images" }),
+  text("tool_media_reduced", t__tools__results__media_reduced, "Note for a resized image read when images.read.tell_model is enabled.", { label: "media label", original: "original dimensions, format, and token cost", sent: "sent dimensions, format, and token cost", first_frame: "set for animated images", offer: "set when images.read.allow_original is true", path: "workspace file path, if different from label" }),
+  text("tool_media_preview", t__tools__results__media_preview, "Note on agy separating an inline preview image from the full image saved to disk.", { label: "media label", preview: "preview dimensions and format", full: "full image dimensions and format" }),
+  text("tool_media_tokens", t__tools__results__media_tokens, "Token count fragment used in tool_media_full and tool_media_reduced.", { count: "formatted token count", one: "set when count is 1" }),
+  text("tool_list_and_more", t__tools__results__list_and_more, "Overflow list format used in tool_media_skipped and Markdown image notes.", { list: "comma-separated first items", count: "number of remaining items" }),
 ];
 
 export const TOOL_OUTPUT_TEXTS: readonly TextSpec[] = [
-  text("output_bash", t__tools__results__output__bash, "bash's result.", { code: "its exit status, when it exited", workdir: "where it ran", printed: "set when it printed anything", stdout: "what it printed", stderr: "what it wrote to its errors, after tool_stderr", reload: "prompt_reload, when it changed a file in the prompt" }),
+  text("output_bash", t__tools__results__output__bash, "Formatted output of the bash tool.", { code: "exit code (unset if killed by signal)", workdir: "working directory", printed: "set when stdout is non-empty", stdout: "stdout text", stderr: "formatted stderr block, if non-empty", reload: "prompt_reload notice, if prompt files were edited" }),
 ];
 
 export const MCP_ERROR_TEXTS: readonly TextSpec[] = [
-  must("mcp_tool_error", t__mcp__errors__tool_error, "An MCP tool's result when the server says the call failed.", { tool: "the tool", error: "what the server sent" }),
-  must("mcp_request_failed", t__mcp__errors__request_failed, "An MCP tool's result when the request to its server fails.", { server: "the server", error: "why" }),
-  must("mcp_bad_arguments", t__mcp__errors__bad_arguments, "An MCP tool's result for arguments that aren't an object.", { tool: "the tool", args: "what it was given, as JSON" }),
-  must("mcp_cancelled", t__mcp__errors__cancelled, "An MCP tool's result when it was stopped.", { tool: "the tool", server: "the server" }),
-  must("mcp_unavailable", t__mcp__errors__unavailable, "An MCP tool's result when its server isn't connected.", { server: "the server" }),
+  must("mcp_tool_error", t__mcp__errors__tool_error, "Error returned when an MCP server reports a tool execution error.", { tool: "tool name", error: "server error message" }),
+  must("mcp_request_failed", t__mcp__errors__request_failed, "Error returned when transport/RPC communication with an MCP server fails.", { server: "server name", error: "error message" }),
+  must("mcp_bad_arguments", t__mcp__errors__bad_arguments, "Error returned when an MCP tool receives non-object arguments.", { tool: "tool name", args: "JSON-serialized arguments received" }),
+  must("mcp_cancelled", t__mcp__errors__cancelled, "Error returned when an MCP tool call is cancelled.", { tool: "tool name", server: "server name" }),
+  must("mcp_unavailable", t__mcp__errors__unavailable, "Error returned when the target MCP server is disconnected.", { server: "server name" }),
 ];
 
 export const TOOL_ARG_TEXTS: readonly TextSpec[] = [
-  must("tool_arg_json", t__tools__arguments__schema__json, "In tool_rejected, when the model's arguments weren't JSON.", { why: "what the JSON parser said", chars: "how many characters arrived" }),
-  must("tool_arg_not_object", t__tools__arguments__schema__not_object, "In tool_rejected, when the arguments weren't an object.", { given: "what they were, like an array or null" }),
-  must("tool_arg_missing", t__tools__arguments__schema__missing, "In tool_rejected, for each argument the tool needs that wasn't given; they are joined with \"; \".", { argument: "the argument, in backticks" }),
-  must("tool_arg_extra", t__tools__arguments__schema__extra, "In tool_rejected, for each argument the tool doesn't take.", { argument: "the argument, in backticks" }),
-  must("tool_arg_type", t__tools__arguments__schema__type, "In tool_rejected, for an argument of the wrong type.", { argument: "the argument, in backticks", an: "set when the type starts with a vowel", type: "the type it must be, like string" }),
-  must("tool_arg_enum", t__tools__arguments__schema__enum, "In tool_rejected, for an argument that isn't one of the values the tool takes.", { argument: "the argument, in backticks", allowed: "the values, with \", \" between them" }),
-  must("tool_arg_format", t__tools__arguments__schema__format, "In tool_rejected, for an argument in the wrong format.", { argument: "the argument, in backticks", format: "the format, in quotes" }),
-  must("tool_arg_other", t__tools__arguments__schema__other, "In tool_rejected, for any other way an argument doesn't fit.", { argument: "the argument, in backticks", problem: "what the schema checker said", keyword: "the rule it broke" }),
+  must("tool_arg_json", t__tools__arguments__schema__json, "Rejection detail in tool_rejected when tool arguments are invalid JSON.", { why: "JSON parse error", chars: "character count received" }),
+  must("tool_arg_not_object", t__tools__arguments__schema__not_object, "Rejection detail in tool_rejected when tool arguments are not a JSON object.", { given: "actual JSON type (e.g. array, null)" }),
+  must("tool_arg_missing", t__tools__arguments__schema__missing, "Rejection detail in tool_rejected for each missing required argument.", { argument: "argument name in backticks" }),
+  must("tool_arg_extra", t__tools__arguments__schema__extra, "Rejection detail in tool_rejected for each unexpected argument.", { argument: "argument name in backticks" }),
+  must("tool_arg_type", t__tools__arguments__schema__type, "Rejection detail in tool_rejected for an argument with the wrong type.", { argument: "argument name in backticks", an: "set when type starts with a vowel", type: "expected type name" }),
+  must("tool_arg_enum", t__tools__arguments__schema__enum, "Rejection detail in tool_rejected for an argument outside its allowed enum values.", { argument: "argument name in backticks", allowed: "comma-separated allowed values" }),
+  must("tool_arg_format", t__tools__arguments__schema__format, "Rejection detail in tool_rejected for an argument failing a JSON Schema format check.", { argument: "argument name in backticks", format: "expected format name in quotes" }),
+  must("tool_arg_other", t__tools__arguments__schema__other, "Fallback rejection detail in tool_rejected for other JSON Schema violations.", { argument: "argument name in backticks", problem: "validator error message", keyword: "violated JSON Schema keyword" }),
 ];
 
 export const PIN_TEXTS: readonly TextSpec[] = [
-  text("pin_output_cut", t__engine__pins__output_cut, "After the part of a command project file's output that fits, when the rest doesn't.", { limit: "how much a project file can be: a size, like 32 KB", total: "how much it printed" }),
-  text("pin_killed", t__engine__pins__killed, "After a command project file's output when it was killed."),
-  text("pin_exit_status", t__engine__pins__exit_status, "After a command project file's output when it failed.", { code: "its exit status" }),
-  text("pin_timed_out", t__engine__pins__timed_out, "In place of a command project file's output when it ran out of time.", { limit: `its time limit, ${EXACT}, like 30 seconds` }),
-  text("pin_not_run", t__engine__pins__not_run, "In place of a command project file's output when it couldn't be run.", { error: "why" }),
-  text("pin_silent", t__engine__pins__silent, "In place of a command project file's output when it printed nothing."),
-  text("pin_file_unshown", t__engine__pins__file_unshown, "In place of a project file that isn't text.", { path: "the file", reason: "why, as pin_is_picture or pin_not_utf8 has it" }),
-  text("pin_file_cut", t__engine__pins__file_cut, "After the part of a project file that fits, when the rest doesn't.", { limit: "how much a project file can be: a size, like 32 KB", total: "how big the file is", path: "the file" }),
-  must("pin_is_picture", t__engine__pins__is_picture, "Why a project file isn't shown, or can't be added, when it is a picture."),
-  must("pin_not_utf8", t__engine__pins__not_utf8, "Why a project file isn't shown, or can't be added, when it isn't text."),
-  must("pin_no_index", t__engine__pins__no_index, "Why a link to a folder can't be a project file, when the folder has no INDEX.md.", { link: "the link", folder: "the folder", index: "the file it needs, INDEX.md" }),
-  must("pin_not_file", t__engine__pins__not_file, "Why something that isn't a file can't be a project file.", { file: "what was given", folder: "set when it is a folder" }),
-  must("pin_missing", t__engine__pins__missing, "Why a file that doesn't exist can't be a project file.", { file: "what was given", link: "the file of its name Shore found, when it found one", why: "what the search by name found, when it found none" }),
-  must("pin_too_big", t__engine__pins__too_big, "Why a file too big can't be a project file.", { file: "the file", size: "how big it is", limit: "how big a project file can be" }),
-  must("pin_not_text", t__engine__pins__not_text, "Why a file that isn't text can't be a project file.", { file: "the file", reason: "why, as pin_is_picture or pin_not_utf8 has it" }),
-  must("pin_too_many", t__engine__pins__too_many, "Why files can't be project files together when they are too big together.", { total: "how big they are together", limit: "how big a thread's project files can be together" }),
+  text("pin_output_cut", t__engine__pins__output_cut, "Truncation notice when a pinned command's output exceeds the per-file size limit.", { limit: "per-file size limit (e.g. 32 KB)", total: "actual output size" }),
+  text("pin_killed", t__engine__pins__killed, "Note appended when a pinned command was killed by a signal."),
+  text("pin_exit_status", t__engine__pins__exit_status, "Note appended when a pinned command exited non-zero.", { code: "exit status code" }),
+  text("pin_timed_out", t__engine__pins__timed_out, "Placeholder when a pinned command exceeded its timeout.", { limit: `timeout duration (${EXACT})` }),
+  text("pin_not_run", t__engine__pins__not_run, "Placeholder when a pinned command could not be started.", { error: "error message" }),
+  text("pin_silent", t__engine__pins__silent, "Placeholder when a pinned command produced no output."),
+  text("pin_file_unshown", t__engine__pins__file_unshown, "Placeholder when a pinned project file is not valid text.", { path: "file path", reason: "reason from pin_is_picture or pin_not_utf8" }),
+  text("pin_file_cut", t__engine__pins__file_cut, "Truncation notice when a pinned project file exceeds the per-file size limit.", { limit: "per-file size limit (e.g. 32 KB)", total: "actual file size", path: "file path" }),
+  must("pin_is_picture", t__engine__pins__is_picture, "Reason used in pin_file_unshown and pin_not_text for image files."),
+  must("pin_not_utf8", t__engine__pins__not_utf8, "Reason used in pin_file_unshown and pin_not_text for non-UTF-8 files."),
+  must("pin_no_index", t__engine__pins__no_index, "Error when pinning a directory wikilink that has no INDEX.md.", { link: "wikilink", folder: "directory path", index: "expected index filename (INDEX.md)" }),
+  must("pin_not_file", t__engine__pins__not_file, "Error when pinning a path that is not a regular file.", { file: "given path", folder: "set when the path is a directory" }),
+  must("pin_missing", t__engine__pins__missing, "Error when pinning a missing file.", { file: "given path", link: "suggested wikilink match, if found", why: "name-lookup error detail, if no match found" }),
+  must("pin_too_big", t__engine__pins__too_big, "Error when pinning a file that exceeds the per-file size limit.", { file: "file path", size: "file size", limit: "per-file size limit" }),
+  must("pin_not_text", t__engine__pins__not_text, "Error when pinning a non-text file.", { file: "file path", reason: "reason from pin_is_picture or pin_not_utf8" }),
+  must("pin_too_many", t__engine__pins__too_many, "Error when pinned project files exceed the combined size limit.", { total: "combined size", limit: "combined size limit" }),
 ];
 
 export const MISC_TOOL_TEXTS: readonly TextSpec[] = [
-  must("shell", tools__bash__shell, "What a character's shell has from Shore: its chat logs and the shore self commands. It follows bash's description, and under claude_agent and agy ends the system prompt.", { user: "the user's name", char: "the character's name" }),
-  must("bash_command_form", t__tools__answers__bash_command_form, "bash's error for a command that is blank or has a NUL byte in it."),
-  must("bash_workdir_form", t__tools__answers__bash_workdir_form, "bash's error for a workdir with a NUL byte in it."),
-  must("bash_not_run", t__tools__answers__bash_not_run, "bash's error when the command couldn't be started.", { workdir: "where it was to run", error: "why" }),
-  must("workspace_not_made", t__tools__answers__workspace_not_made, "The error of bash or apply_patch when the character has no workspace yet and it can't be made.", { dir: "the workspace folder", user: "the user the tools run as, or empty when they run as the daemon's", error: "why" }),
-  must("check_timed_out", t__tools__answers__check_timed_out, "Why an alarm's check failed, when it ran out of time."),
-  must("check_not_run", t__tools__answers__check_not_run, "Why an alarm's check failed, when it couldn't be started.", { error: "why" }),
-  must("check_failed", t__tools__answers__check_failed, "Why an alarm's check failed, when it exited with an error.", { code: "its exit status", said: "what it wrote to its errors, cut at 500 characters, when it wrote any" }),
-  text("check_cut", t__tools__answers__check_cut, "An alarm check's output or error cut short.", { text: "the part kept" }),
+  must("shell", tools__bash__shell, "Reference for $SHORE_CHAT_LOGS and shore self commands. Appended to the bash tool description (or the system prompt on claude_agent and agy).", { user: "user display name", char: "character name" }),
+  must("bash_command_form", t__tools__answers__bash_command_form, "Error when bash receives an empty command or NUL byte."),
+  must("bash_workdir_form", t__tools__answers__bash_workdir_form, "Error when bash receives a workdir containing a NUL byte."),
+  must("bash_not_run", t__tools__answers__bash_not_run, "Error when the bash process cannot be spawned.", { workdir: "working directory", error: "error message" }),
+  must("workspace_not_made", t__tools__answers__workspace_not_made, "Error when Shore cannot create the character workspace directory.", { dir: "workspace path", user: "configured tools.user, if any", error: "error message" }),
+  must("check_timed_out", t__tools__answers__check_timed_out, "Failure message recorded when a reminder check command times out."),
+  must("check_not_run", t__tools__answers__check_not_run, "Failure message recorded when a reminder check command cannot be started.", { error: "error message" }),
+  must("check_failed", t__tools__answers__check_failed, "Failure message recorded when a reminder check command exits non-zero.", { code: "exit status code", said: "stderr excerpt (max 500 chars), if any" }),
+  text("check_cut", t__tools__answers__check_cut, "Truncation suffix for oversized reminder check output, stderr, or wake failure messages.", { text: "retained prefix" }),
 ];
 
 export const NAME_TEXTS: readonly TextSpec[] = [
-  must("names_many", t__tools__workspace__names__many, "Why a link to a file or folder by name can't be followed when more than one fits it.", { count: "how many fit", folders: "set when they are folders", shown: "links to the first few, with \", \" between them", more: "how many more fit, when not all are shown" }),
-  must("names_none", t__tools__workspace__names__none, "Why a link to a file or folder by name can't be followed when nothing fits it.", { file: "set when a file was looked for", folder: "set when a folder was looked for", close: "links to names close to it, with \", \" between them, when there are any" }),
-  must("names_not_shown", t__tools__workspace__names__not_shown, "Why a link to a picture can't be shown when what it names isn't one.", { folder: "set when it names a folder", path: "what it names", kind: "what it should be, as names_picture or names_picture_or_video has it", suggestion: "a link to a picture with the same name, when there is one" }),
-  must("names_picture", t__tools__workspace__names__picture, "What names_not_shown says a picture in a Markdown file should be."),
-  must("names_picture_or_video", t__tools__workspace__names__picture_or_video, "What names_not_shown says a picture in a message should be."),
-  must("names_no_file", t__tools__workspace__names__no_file, "Why a link like [[]] can't be followed."),
-  must("names_tried_as", t__tools__workspace__names__tried_as, "Why read can't find a file by its name, after it tried the path as a link.", { link: "the link it tried", error: "why that failed" }),
-  must("names_link_failed", t__tools__workspace__names__link_failed, "read's error for a link it can't follow.", { link: "the link", error: "why" }),
+  must("names_many", t__tools__workspace__names__many, "Error when a wikilink matches multiple files or directories.", { count: "total match count", folders: "set when matching directories", shown: "comma-separated disambiguated links", more: "remaining match count, if truncated" }),
+  must("names_none", t__tools__workspace__names__none, "Error when a wikilink matches nothing.", { file: "set when searching files", folder: "set when searching directories", close: "comma-separated similar link suggestions, if any" }),
+  must("names_not_shown", t__tools__workspace__names__not_shown, "Error when an embedded media wikilink resolves to a non-media file or directory.", { folder: "set when target is a directory", path: "resolved path", kind: "expected type from names_picture or names_picture_or_video", suggestion: "matching media link with the same stem, if any" }),
+  must("names_picture", t__tools__workspace__names__picture, "Expected type label in names_not_shown for Markdown image embeds."),
+  must("names_picture_or_video", t__tools__workspace__names__picture_or_video, "Expected type label in names_not_shown for message media embeds."),
+  must("names_no_file", t__tools__workspace__names__no_file, "Error when a wikilink target is empty (e.g. [[]])."),
+  must("names_tried_as", t__tools__workspace__names__tried_as, "Detail appended to read_missing after fallback wikilink lookup fails.", { link: "wikilink tried", error: "lookup error" }),
+  must("names_link_failed", t__tools__workspace__names__link_failed, "Error returned by read when a wikilink fails to resolve.", { link: "wikilink", error: "lookup error" }),
 ];
 
 export const THREAD_REFUSAL_TEXTS: readonly TextSpec[] = [
-  must("threads_exists", t__tools__threads__threads__answers__exists, "shore self thread's error for a name another thread has.", { thread: "the thread's name, in quotes", character: "the character's name" }),
-  must("threads_not_found", t__tools__threads__threads__answers__not_found, "The error for a thread the character doesn't have, or has archived.", { thread: "the thread's name, in quotes", character: "the character's name" }),
-  must("projects_file_command_empty", t__tools__self__file_command_empty, "shore self project's error for a file that is only a !."),
-  must("projects_file_command_lines", t__tools__self__file_command_lines, "shore self project's error for a command file of more than one line.", { pin: "the command, in quotes" }),
-  must("projects_file_path_empty", t__tools__self__file_path_empty, "shore self project's error for a file with no path."),
-  must("projects_file_leaves", t__tools__self__file_leaves, "shore self project's error for a file with .. in its path.", { pin: "the file, in quotes" }),
-  must("projects_file_bang", t__tools__self__file_bang, "shore self project's error for a file whose path starts with !.", { path: "the file" }),
-  must("projects_files_too_many", t__tools__self__files_too_many, "shore self project's error for more files than a project can have.", { count: "how many it can have" }),
-  must("projects_files_no_bash", t__tools__self__files_no_bash, "shore self project's error for a command file added by a character without bash.", { pins: "the commands, with \", \" between them" }),
-  must("projects_file_in_prompt", t__tools__self__file_in_prompt, "Why a file can't be one of a project's files, in projects_files_unloadable, when it is already in the character's prompt.", { path: "the file" }),
-  must("projects_files_unloadable", t__tools__self__files_unloadable, "shore self project's error for files it can't find or load.", { one: "set when it is one file", problems: "each file's problem, after \"- \", one to a line" }),
+  must("threads_exists", t__tools__threads__threads__answers__exists, "Error when creating a thread with an ID that already exists.", { thread: "quoted thread ID", character: "character name" }),
+  must("threads_not_found", t__tools__threads__threads__answers__not_found, "Error when referencing a missing or archived thread.", { thread: "quoted thread ID", character: "character name" }),
+  must("projects_file_command_empty", t__tools__self__file_command_empty, "Error when a project file entry is just '!'.", {}),
+  must("projects_file_command_lines", t__tools__self__file_command_lines, "Error when a pinned project command spans multiple lines.", { pin: "quoted command entry" }),
+  must("projects_file_path_empty", t__tools__self__file_path_empty, "Error when a pinned project file path is empty."),
+  must("projects_file_leaves", t__tools__self__file_leaves, "Error when a pinned project file path traverses outside the workspace.", { pin: "quoted file path" }),
+  must("projects_file_bang", t__tools__self__file_bang, "Error when a workspace file path starts with '!' (reserved for commands).", { path: "file path" }),
+  must("projects_files_too_many", t__tools__self__files_too_many, "Error when a project exceeds the maximum number of pinned files.", { count: "maximum files per project" }),
+  must("projects_files_no_bash", t__tools__self__files_no_bash, "Error when a character without bash attempts to add pinned commands to a project.", { pins: "comma-separated command entries" }),
+  must("projects_file_in_prompt", t__tools__self__file_in_prompt, "Reason in projects_files_unloadable when a file is already in the system prompt list.", { path: "file path" }),
+  must("projects_files_unloadable", t__tools__self__files_unloadable, "Error when one or more pinned project files cannot be loaded.", { one: "set when only one file failed", problems: "newline-separated problem list" }),
 ];
 
 const TOOL_TEXTS_SHIPPED: Readonly<Record<string, { description: string; parameters: Readonly<Record<string, string>> }>> = {
@@ -587,7 +636,7 @@ const TOOL_TEXTS_SHIPPED: Readonly<Record<string, { description: string; paramet
   bash: { description: tools__bash__bash, parameters: { command: tools__bash__command, workdir: tools__bash__workdir } },
 };
 
-const TOOL_VALUES = { user: "the user's name", char: "the character's name", character_name: "the character's name", "<tool>": "a tool's own name, such as {{read}}, while that tool is on" };
+const TOOL_VALUES = { user: "user display name", char: "character name", character_name: "character name", "<tool>": "enabled tool name placeholder (e.g. {{read}})" };
 
 export function toolText(tool: string): string {
   return `tool_${tool}`;
@@ -603,43 +652,66 @@ export const TOOL_TEXTS: readonly TextSpec[] = Object.entries(TOOL_TEXTS_SHIPPED
 ]);
 
 export const SELF_TEXTS: readonly TextSpec[] = [
-  text("self_thread_started", t__tools__self__thread_started, "What shore self thread new answers once it starts a thread.", { thread: "its id", label: "its label, or its id when it has none", project: "its project, when it is in one", user: "the user's name" }),
-  must("self_thread_no_text", t__tools__self__thread_no_text, "shore self thread new's error when there is no first message."),
-  text("self_alarm_set", t__tools__self__alarm_set, "What shore self alarm add answers once it sets an alarm.", { id: "its number", when: `when it goes off first: ${WHEN}`, every: "how often it repeats, when it does", project: "its project, when it has one", check: "its check, when it has one" }),
-  text("self_alarm_line", t__tools__self__alarm_line, "One alarm in what shore self alarm list answers.", { id: "its number", when: `when it goes off next: ${WHEN}`, every: "how often it repeats, when it does", project: "its project, when it has one", check: "its check, when it has one", note: "its note", failed: "why its check failed last time, when it did", failed_at: `when that was: ${WHEN}` }),
-  text("self_alarm_none", t__tools__self__alarm_none, "What shore self alarm list answers when there are no alarms."),
-  text("self_alarm_cancelled", t__tools__self__alarm_cancelled, "What shore self alarm cancel answers once it cancels an alarm.", { id: "its number", note: "its note" }),
-  must("self_alarm_id_form", t__tools__self__alarm_id_form, "shore self alarm cancel's error for an ID that isn't a number."),
-  must("self_alarm_no_when", t__tools__self__alarm_no_when, "shore self alarm add's error when no time is given."),
-  must("alarms_when_form", t__tools__self__when_form, "shore self alarm add's error for a WHEN it can't read.", { when: "what was given" }),
-  must("alarms_when_past", t__tools__self__when_past, "shore self alarm add's error for a WHEN that has passed.", { when: "what was given" }),
-  must("alarms_every_form", t__tools__self__every_form, "shore self alarm add's error for an --every it can't read.", { every: "what was given" }),
-  must("alarms_note_empty", t__tools__self__note_empty, "shore self alarm add's error for an alarm with no note."),
-  must("alarms_note_long", t__tools__self__note_long, "shore self alarm add's error for a note that is too long.", { max: "how long a note can be" }),
-  must("alarms_not_found", t__tools__self__alarm_not_found, "shore self alarm cancel's error for an alarm there isn't.", { id: "the number given" }),
-  text("self_project_made", t__tools__self__project_made, "What shore self project new answers once it makes a project.", { name: "its name", project: "its id", folder: "the folder it is in, when it is in one", files: "its files, with \", \" between them, when it has any" }),
-  text("self_project_changed", t__tools__self__project_changed, "What shore self project edit answers once it changes a project.", { name: "its name", changes: "what changed, as the self_change_ texts have it, with \"; \" between them" }),
-  text("self_change_name", t__tools__self__change_name, "In self_project_changed, for a new name.", { name: "the new name" }),
-  text("self_change_instructions", t__tools__self__change_instructions, "In self_project_changed, for its instructions.", { set: "set when it had none before", cleared: "set when it has none now" }),
-  text("self_change_files", t__tools__self__change_files, "In self_project_changed, for its files.", { files: "its files now, with \", \" between them, when it has any" }),
-  text("self_change_folder", t__tools__self__change_folder, "In self_project_changed, for the folder it is in.", { folder: "the folder it is in now, when it is in one" }),
-  text("self_project_unchanged", t__tools__self__project_unchanged, "What shore self project edit answers when nothing changed.", { name: "its name" }),
-  text("self_project_line", t__tools__self__project_line, "One project in what shore self project list answers.", { name: "its name", project: "its id", folder: "the folder it is in, when it is in one", archived: "set when it is archived", count: "how many threads are in it", one: "set when that is one", instructions: "its instructions, when it has any", files: "its files, with \", \" between them, when it has any" }),
-  text("self_project_none", t__tools__self__project_none, "What shore self project list answers when there are no projects."),
-  must("self_project_no_name", t__tools__self__project_no_name, "shore self project edit's error when no project is named."),
-  must("projects_name_empty", t__tools__self__name_empty, "The error for a project with no name."),
-  must("projects_name_long", t__tools__self__name_long, "The error for a project name that is too long.", { max: "how long a name can be" }),
-  must("projects_name_control", t__tools__self__name_control, "The error for a project name with control characters."),
-  must("projects_folder_long", t__tools__self__folder_long, "The error for a folder name that is too long.", { max: "how long a folder name can be" }),
-  must("projects_folder_control", t__tools__self__folder_control, "The error for a folder name with control characters."),
-  must("projects_folder_not_found", t__tools__self__folder_not_found, "The error for a folder no project is in.", { folder: "what was given, in quotes" }),
-  must("projects_not_found", t__tools__self__project_not_found, "The error for a project there isn't.", { project: "what was given, in quotes" }),
-  must("projects_exists", t__tools__self__project_exists, "The error for a project name another project has.", { project: "the name, in quotes" }),
-  must("projects_archived", t__tools__self__project_archived, "The error for changing or using an archived project.", { project: "its name, in quotes", user: "the user's name" }),
-  must("self_unavailable", t__tools__self__unavailable, "The error of a shore self command where Shore can't run it."),
+  text("self_thread_started", t__tools__self__thread_started, "Confirmation printed by shore self thread new.", { thread: "new thread ID", label: "thread label or ID", project: "project name, if set", user: "user display name" }),
+  must("self_thread_no_text", t__tools__self__thread_no_text, "Error when shore self thread new is called with no message text."),
+  text("self_reminder_set", t__tools__self__reminder_set, "Confirmation printed by shore self reminder add.", { id: "reminder ID", when: `first due time: ${WHEN}`, every: "recurrence interval, if set", project: "project name, if set", check: "check command, if set" }),
+  text("self_reminder_line", t__tools__self__reminder_line, "Single reminder entry printed by shore self reminder list.", { id: "reminder ID", when: `next due time: ${WHEN}`, every: "recurrence interval, if set", project: "project name, if set", check: "check command, if set", note: "reminder note", failed: "last check failure message, if any", failed_at: `time of last check failure: ${WHEN}`, wake_failed: "last wake failure message, if a retry is pending", wake_failed_at: `time of last wake failure: ${WHEN}` }),
+  text("self_reminder_none", t__tools__self__reminder_none, "Output of shore self reminder list when no reminders are set."),
+  text("self_reminder_cancelled", t__tools__self__reminder_cancelled, "Confirmation printed by shore self reminder cancel.", { id: "reminder ID", note: "cancelled reminder note" }),
+  must("self_reminder_id_form", t__tools__self__reminder_id_form, "Error when shore self reminder edit or cancel receives a non-numeric ID."),
+  text("self_reminder_changed", t__tools__self__reminder_changed, "Confirmation printed by shore self reminder edit.", { id: "reminder ID", when: `next due time: ${WHEN}`, every: "recurrence interval, if set", project: "project name, if set", check: "check command, if set" }),
+  text("self_reminder_unchanged", t__tools__self__reminder_unchanged, "Output of shore self reminder edit when nothing differs from the reminder as it was.", { id: "reminder ID" }),
+  must("self_reminder_edit_nothing", t__tools__self__reminder_edit_nothing, "Error when shore self reminder edit is given nothing to change."),
+  must("self_reminder_no_when", t__tools__self__reminder_no_when, "Error when shore self reminder add is called without a time."),
+  must("reminders_when_form", t__tools__self__when_form, "Error when a reminder time string cannot be parsed.", { when: "input string" }),
+  must("reminders_when_past", t__tools__self__when_past, "Error when a reminder time is in the past.", { when: "input string" }),
+  must("reminders_every_form", t__tools__self__every_form, "Error when a reminder --every interval cannot be parsed.", { every: "input string" }),
+  must("reminders_note_empty", t__tools__self__note_empty, "Error when a reminder note is empty."),
+  must("reminders_note_long", t__tools__self__note_long, "Error when a reminder note exceeds the character limit.", { max: "maximum characters" }),
+  must("reminders_not_found", t__tools__self__reminder_not_found, "Error when changing or cancelling a reminder ID that does not exist.", { id: "requested reminder ID" }),
+  text("self_project_made", t__tools__self__project_made, "Confirmation printed by shore self project new.", { name: "project name", project: "project ID", folder: "folder name, if set", files: "comma-separated pinned files, if any" }),
+  text("self_project_changed", t__tools__self__project_changed, "Confirmation printed by shore self project edit.", { name: "project name", changes: "semicolon-separated summary from self_change_* templates" }),
+  text("self_change_name", t__tools__self__change_name, "Change fragment in self_project_changed when the project is renamed.", { name: "new name" }),
+  text("self_change_instructions", t__tools__self__change_instructions, "Change fragment in self_project_changed when project instructions change.", { set: "set when instructions were newly added", cleared: "set when instructions were cleared" }),
+  text("self_change_files", t__tools__self__change_files, "Change fragment in self_project_changed when pinned files change.", { files: "comma-separated pinned files, if any" }),
+  text("self_change_folder", t__tools__self__change_folder, "Change fragment in self_project_changed when the project folder changes.", { folder: "folder name, if set" }),
+  text("self_project_unchanged", t__tools__self__project_unchanged, "Output of shore self project edit when no fields changed.", { name: "project name" }),
+  text("self_project_line", t__tools__self__project_line, "Single project entry printed by shore self project list.", { name: "project name", project: "project ID", folder: "folder name, if set", archived: "set if archived", count: "thread count", one: "set when count is 1", instructions: "project instructions, if set", files: "comma-separated pinned files, if any" }),
+  text("self_project_none", t__tools__self__project_none, "Output of shore self project list when no projects exist."),
+  must("self_project_no_name", t__tools__self__project_no_name, "Error when shore self project edit is called without a project name or ID."),
+  must("projects_name_empty", t__tools__self__name_empty, "Error when a project name is empty."),
+  must("projects_name_long", t__tools__self__name_long, "Error when a project name exceeds the character limit.", { max: "maximum characters" }),
+  must("projects_name_control", t__tools__self__name_control, "Error when a project name contains control characters."),
+  must("projects_folder_long", t__tools__self__folder_long, "Error when a folder name exceeds the character limit.", { max: "maximum characters" }),
+  must("projects_folder_control", t__tools__self__folder_control, "Error when a folder name contains control characters."),
+  must("projects_folder_not_found", t__tools__self__folder_not_found, "Error when referencing a folder that contains no projects.", { folder: "quoted folder name" }),
+  must("projects_not_found", t__tools__self__project_not_found, "Error when referencing a project that does not exist.", { project: "quoted project name or ID" }),
+  must("projects_exists", t__tools__self__project_exists, "Error when creating or renaming a project to an existing name.", { project: "quoted project name" }),
+  must("projects_archived", t__tools__self__project_archived, "Error when editing or using an archived project.", { project: "quoted project name", user: "user display name" }),
+  must("self_unavailable", t__tools__self__unavailable, "Error when a shore self command runs outside an active turn."),
 ];
 
-export const TEXTS: readonly TextSpec[] = [...SELF_TEXTS, ...MESSAGE_TEXTS, ...VALUE_TEXTS, ...SYSTEM_TEXTS, ...TOOL_TEXTS, ...OTHER_TEXTS, ...IMAGE_TEXTS, ...MEDIA_TEXTS, ...READ_TEXTS, ...MCP_TEXTS, ...TOOL_COMMON_TEXTS, ...ARG_COMMON_TEXTS, ...FILE_TEXTS, ...PICTURE_SEND_TEXTS, ...TOOL_RESULT_TEXTS, ...TOOL_OUTPUT_TEXTS, ...MCP_ERROR_TEXTS, ...TOOL_ARG_TEXTS, ...PIN_TEXTS, ...MISC_TOOL_TEXTS, ...NAME_TEXTS, ...THREAD_REFUSAL_TEXTS];
+export const AGY_TEXTS: readonly TextSpec[] = [
+  must("agy_earlier_messages_open", agy__earlier_messages_open, "Header before replayed conversation history when opening a new agy session."),
+  must("agy_earlier_messages_close", agy__earlier_messages_close, "Footer after replayed conversation history when opening a new agy session."),
+  must("agy_added_messages_open", agy__added_messages_open, "Header before messages added since the last reply on a resumed agy session."),
+  must("agy_added_messages_close", agy__added_messages_close, "Footer after messages added since the last reply on a resumed agy session."),
+  must("agy_earlier_pictures", agy__earlier_pictures, "Header before numbered images referenced in replayed agy history."),
+  must("agy_goes_on", agy__goes_on, "Prompt sent to agy when continuing a conversation with no trailing user turn."),
+  text("agy_command_note", agy__command_note, "System prompt note on agy explaining the shell pre-tool hook notice and command timeout.", { tool: "agy shell tool name", limit: "timeout in seconds, if configured" }),
+  text("agy_read_note", agy__read_note, "System prompt note on agy explaining absolute path requirements and per-turn media cap.", { tool: "agy file reader tool name", limit: "per-turn media byte cap (e.g. 10 MB)" }),
+  must("agy_media_refusal", agy__media_refusal, "Error when an agy file read exceeds the per-turn media byte cap.", { size: "file size (e.g. 12 MB)", opened: "media already opened this turn, if non-zero", limit: "per-turn media byte cap" }),
+  must("agy_call_abandoned", agy__call_abandoned, "Tool result placeholder when agy exits before a running tool call finishes."),
+  must("agy_call_refused", agy__call_refused, "Permission refusal message when agy calls a disallowed tool."),
+  must("agy_reads_only_own", agy__reads_only_own, "Permission refusal message when agy calls its file reader outside tool-result files.", { tool: "agy file reader tool name" }),
+  must("agy_tool_guide", agy__tool_guide, "System prompt section on agy documenting Shore-served MCP tools.", { mcp_tool: "agy MCP call tool name", server: "Shore MCP server name", tools: "rendered tool definitions and JSON schemas" }),
+  must("agy_tool_list_short", agy__tool_list_short, "Short list_tools response on agy when the full tool guide exceeds the result size ceiling.", { names: "comma-separated tool names" }),
+  must("agy_no_turn", agy__no_turn, "Error returned by Shore's agy MCP endpoint when no turn is active."),
+  must("agy_no_result", agy__no_result, "Error returned by Shore's agy MCP endpoint when no tool result is available."),
+  must("agy_unknown_tool", agy__unknown_tool, "Error returned by Shore's agy MCP endpoint for an unknown tool name.", { tool: "requested tool name", names: "comma-separated available tool names" }),
+];
+
+export const TEXTS: readonly TextSpec[] = [...SELF_TEXTS, ...MESSAGE_TEXTS, ...VALUE_TEXTS, ...SYSTEM_TEXTS, ...TOOL_TEXTS, ...OTHER_TEXTS, ...IMAGE_TEXTS, ...MEDIA_TEXTS, ...READ_TEXTS, ...MCP_TEXTS, ...TOOL_COMMON_TEXTS, ...ARG_COMMON_TEXTS, ...FILE_TEXTS, ...PICTURE_SEND_TEXTS, ...TOOL_RESULT_TEXTS, ...TOOL_OUTPUT_TEXTS, ...MCP_ERROR_TEXTS, ...TOOL_ARG_TEXTS, ...PIN_TEXTS, ...MISC_TOOL_TEXTS, ...NAME_TEXTS, ...THREAD_REFUSAL_TEXTS, ...AGY_TEXTS];
 
 export const TEXT_SPECS: ReadonlyMap<string, TextSpec> = new Map(TEXTS.map((spec) => [spec.name, spec]));
 

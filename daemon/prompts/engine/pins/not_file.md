@@ -1,1 +1,1 @@
-{{file}} is {{#if folder}}a folder{{else}}not a regular file{{/if}}
+{{file}} is {{#if folder}}a directory{{else}}not a regular file{{/if}}

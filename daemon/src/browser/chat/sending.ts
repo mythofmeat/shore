@@ -10,7 +10,7 @@ export function sentFate(request: WebRequestInfo | undefined): SentFate {
 
 export function droppedNotice(dropped: number): string {
   if (dropped === 0) return "";
-  return ` ${String(dropped)} image${dropped === 1 ? "" : "s"} attached while it was sending didn’t fit and ${dropped === 1 ? "was" : "were"} removed.`;
+  return ` ${String(dropped)} attachment${dropped === 1 ? "" : "s"} added while sending exceeded the limit and ${dropped === 1 ? "was" : "were"} removed.`;
 }
 
 export function conversationCharacter(conversation: string): string | undefined {

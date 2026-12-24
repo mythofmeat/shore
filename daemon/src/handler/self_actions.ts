@@ -1,6 +1,6 @@
 import type { CharacterRegistry } from "../characters.ts";
 import { threadDataDir } from "../config/dirs.ts";
-import { changeAlarms, readAlarms, requireEvery, requireWhen, upcoming, withNewAlarm, withoutAlarm } from "../engine/alarms.ts";
+import { changeReminders, readReminders, requireEdit, requireEvery, requireWhen, upcoming, withNewReminder, withoutReminder, withReminderEdit } from "../engine/reminders.ts";
 import { withConversation } from "../engine/lifecycle.ts";
 import { changeProjects, readProjects, requireLiveProject, requireProject, withNewProject, withProjectEdit, type ProjectRecord } from "../engine/projects.ts";
 import type { Message } from "../engine/types.ts";
@@ -20,7 +20,7 @@ export interface SelfActionDeps {
   registry: CharacterRegistry;
   dataDir: string;
   emitEvent?: ((message: ServerMessage) => void) | undefined;
-  nameThread?: ((character: string, thread: string, text: string) => void) | undefined;
+  nameThread?: ((character: string, thread: string, messages: readonly Message[]) => void) | undefined;
   now?: () => number;
   zone?: () => string;
 }
@@ -39,7 +39,7 @@ export function selfActions(deps: SelfActionDeps, character: string, from: strin
   const now = deps.now ?? Date.now;
   const zone = deps.zone ?? hostZone;
   const projectsChanged = (): void => { deps.emitEvent?.({ type: "projects_changed", character }); };
-  const alarmsChanged = (): void => { deps.emitEvent?.({ type: "alarms_changed", character }); };
+  const remindersChanged = (): void => { deps.emitEvent?.({ type: "reminders_changed", character }); };
 
   return {
     async newThread(request) {
@@ -53,7 +53,6 @@ export function selfActions(deps: SelfActionDeps, character: string, from: strin
       const created = await registry.createThread(character, id, {
         ...(label === undefined ? { auto_label: true as const } : { label }),
         created_by: "character",
-        compaction: true,
         ...(project === undefined ? {} : { project: project.id }),
       });
       const engine = await registry.getOrCreate(character, id);
@@ -70,18 +69,18 @@ export function selfActions(deps: SelfActionDeps, character: string, from: strin
         await engine.appendMessage(message);
       });
       if (deps.emitEvent !== undefined) emitNewMessageEvent(deps.emitEvent, character, "assistant_reply", engine.currentRevision(), message, id);
-      if (label === undefined) deps.nameThread?.(character, id, request.text);
+      if (label === undefined) deps.nameThread?.(character, id, [message]);
       deps.emitEvent?.({ type: "threads_changed", character, thread: id });
       return { thread: required(created.threads.find((record) => record.id === id)), project: project?.name };
     },
 
-    async addAlarm(request) {
+    async addReminder(request) {
       const at = now();
       const when = requireWhen(request.when, at, zone());
       const every = request.every === undefined || request.every.trim() === "" ? undefined : requireEvery(request.every);
       const project = liveProject(data, character, request.project);
-      const alarm = await changeAlarms(data, character, (index) => {
-        const made = withNewAlarm(index, {
+      const reminder = await changeReminders(data, character, (index) => {
+        const made = withNewReminder(index, {
           at: when,
           every,
           project: project?.id,
@@ -91,23 +90,34 @@ export function selfActions(deps: SelfActionDeps, character: string, from: strin
           by: "character",
           createdIn: from,
         }, at);
-        return { index: made.index, value: made.alarm };
+        return { index: made.index, value: made.reminder };
       });
-      alarmsChanged();
-      return { alarm, project: project?.name };
+      remindersChanged();
+      return { reminder, project: project?.name };
     },
 
-    alarms() {
-      return upcoming(readAlarms(data, character)).map((alarm) => ({ alarm, project: projectName(data, character, alarm.project) }));
+    reminders() {
+      return upcoming(readReminders(data, character)).map((reminder) => ({ reminder, project: projectName(data, character, reminder.project) }));
     },
 
-    async cancelAlarm(id) {
-      const alarm = await changeAlarms(data, character, (index) => {
-        const cut = withoutAlarm(index, id);
-        return { index: cut.index, value: cut.alarm };
+    async editReminder(id, change) {
+      const at = now();
+      const edit = requireEdit(change, at, zone());
+      const made = await changeReminders(data, character, (index) => {
+        const next = withReminderEdit(index, id, edit, "character", at);
+        return { index: next.index, value: next };
       });
-      alarmsChanged();
-      return alarm;
+      if (made.changed) remindersChanged();
+      return { reminder: made.reminder, project: projectName(data, character, made.reminder.project), changed: made.changed };
+    },
+
+    async cancelReminder(id) {
+      const reminder = await changeReminders(data, character, (index) => {
+        const cut = withoutReminder(index, id);
+        return { index: cut.index, value: cut.reminder };
+      });
+      remindersChanged();
+      return reminder;
     },
 
     async newProject(request) {

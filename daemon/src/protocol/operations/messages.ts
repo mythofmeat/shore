@@ -38,6 +38,7 @@ export const PurgeArgs = Type.Object({
   segment: Type.Optional(Nullable(U64({ maximum: Number.MAX_SAFE_INTEGER }))),
   since: Type.Optional(Nullable(Type.String())),
   thread: Type.Optional(Nullable(Type.String())),
+  dry_run: Type.Optional(Type.Boolean()),
 }, { additionalProperties: false });
 export type PurgeArgs = Static<typeof PurgeArgs>;
 
@@ -67,8 +68,21 @@ export const ConversationPage = Type.Object({
   segment: Nullable(Ref(SegmentSummary)),
   previous_segment: Nullable(Ref(SegmentSummary)),
   next_segment: Nullable(Ref(SegmentSummary)),
+  handover: Nullable(Type.String()),
 });
 export type ConversationPage = Static<typeof ConversationPage>;
+
+export const RecentMessagesArgs = Type.Object({
+  turns: Type.Optional(Nullable(U64())),
+  role: Type.Optional(Ref(Role)),
+}, { additionalProperties: false });
+export type RecentMessagesArgs = Static<typeof RecentMessagesArgs>;
+
+export const ThreadMessage = Type.Object({ thread: Type.String(), ...Message.properties });
+export type ThreadMessage = Static<typeof ThreadMessage>;
+
+export const RecentMessages = Type.Object({ turns: Usize(), messages: Type.Array(Ref(ThreadMessage)) });
+export type RecentMessages = Static<typeof RecentMessages>;
 
 export const MessageEdited = Type.Object({ ref: Type.String(), edited: Type.Boolean() });
 export type MessageEdited = Static<typeof MessageEdited>;
@@ -103,6 +117,7 @@ export const PurgeRemoved = Type.Object({
   captures: Usize(),
   pictures: Usize(),
   commits: Usize(),
+  outputs: Usize(),
 });
 export type PurgeRemoved = Static<typeof PurgeRemoved>;
 
@@ -115,12 +130,17 @@ export type PurgeReaderMatch = Static<typeof PurgeReaderMatch>;
 export const PurgeReader = Type.Object({ thread: Type.String(), msg_id: Type.String(), at: Type.String(), tool: Type.String(), matched: Ref(PurgeReaderMatch) });
 export type PurgeReader = Static<typeof PurgeReader>;
 
+export const PurgeHandover = Type.Object({ thread: Type.String(), segment: Usize() });
+export type PurgeHandover = Static<typeof PurgeHandover>;
+
 export const Purged = Type.Object({
+  dry_run: Omittable(Type.Boolean()),
   threads: Type.Array(Ref(PurgedThread)),
   removed: Ref(PurgeRemoved),
   pushed: Type.Array(Ref(PurgeCommit)),
   moved: Type.Array(Ref(PurgeCommit)),
   readers: Type.Array(Ref(PurgeReader)),
+  handovers: Type.Array(Ref(PurgeHandover)),
 });
 export type Purged = Static<typeof Purged>;
 

@@ -60,7 +60,7 @@ async function sleepAndWake(socket: FakeSocket, wake: number): Promise<FakeSocke
   expect(socket.sent.slice(asleep), `wake ${String(wake)}`).toEqual([]);
   await acting(() => { socket.fire("close", { code: 1006, reason: "" }); });
   const next = await opened(sockets);
-  expect(next.sent.some((request) => request["name"] === "list_alarms"), "the alarms are asked for again once connected").toBe(true);
+  expect(next.sent.some((request) => request["name"] === "list_reminders"), "the reminders are asked for again once connected").toBe(true);
   return next;
 }
 
@@ -76,13 +76,13 @@ test("Stop pressed right after a sleep sends nothing into the dead socket, says 
   const { socket } = shown;
   const stop = () => shown.view.host.querySelector<HTMLButtonElement>("button.stop");
   await acting(() => { socket.receive({ type: "stream_start", rid: "r_reply", regen: false }); });
-  expect(stop(), "a reply is being written").not.toBeNull();
+  expect(stop() !== null, "a reply is being written").toBe(true);
   const asleep = socket.sent.length;
   const sockets = FakeSocket.opened.length;
   setSystemTime(new Date(Date.now() + 10 * 60_000));
   await acting(() => { stop()?.click(); });
   expect(socket.sent.slice(asleep)).toEqual([]);
-  expect(shown.errors()).toEqual(["Shore was reconnecting, so the reply wasn't stopped. Try again in a moment."]);
+  expect(shown.errors()).toEqual(["Could not stop response while reconnecting. Try again shortly."]);
   const next = await opened(sockets);
   await acting(() => { next.receive({ type: "stream_start", rid: "r_reply", regen: false }); });
   await acting(() => { stop()?.click(); });
@@ -108,9 +108,9 @@ test("a connection that drops with requests in flight shows a notice only for wh
   expect([await reading, await writing, await losing]).toEqual(["interrupted", "interrupted", "interrupted"]);
   expect(shown.cards(), "nothing is claimed before the daemon is asked").toBe(0);
   const next = await opened(sockets);
-  expect(shown.notices()).toEqual(["The connection dropped while a request was in flight. Shore keeps working on it, and this notice clears when it finishes.", "Shore lost track of a request that was in flight, so it can't tell whether it finished. Review it to check what happened."]);
+  expect(shown.notices()).toEqual(["Connection dropped while a request was in flight. Shore is still processing it.", "Connection dropped while a request was in flight, and Shore could not confirm whether it finished."]);
   await acting(() => { next.receive({ type: "request_finished", rid: writingRid, outcome: "completed" }); });
-  expect(shown.notices()).toEqual(["Shore lost track of a request that was in flight, so it can't tell whether it finished. Review it to check what happened."]);
+  expect(shown.notices()).toEqual(["Connection dropped while a request was in flight, and Shore could not confirm whether it finished."]);
 });
 
 test("with Recent requests open across a drop, what it lists counts as seen, even when it hears back before the notices are settled", async () => {
@@ -134,7 +134,7 @@ test("with Recent requests open across a drop, what it lists counts as seen, eve
   try {
     await acting(() => { socket.fire("close", { code: 1006, reason: "" }); });
     await opened(sockets);
-    expect(shown.view.host.querySelector("[aria-label='Mark thread read request']"), "Recent requests lists it").not.toBeNull();
+    expect(shown.view.host.querySelector("[aria-label='Mark thread read request']") !== null, "Recent requests lists it").toBe(true);
     await acting(() => { release(); });
     await settle(30);
     expect(workspace.getSnapshot().uncertain).toEqual([]);

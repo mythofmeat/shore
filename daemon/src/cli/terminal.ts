@@ -1,5 +1,6 @@
 import { createInterface } from "node:readline";
 
+import { SELF_TURN_VAR } from "../tools/self_desk.ts";
 import { typed } from "./keys.ts";
 
 export type Env = Readonly<Record<string, string | undefined>>;
@@ -57,11 +58,12 @@ export function printServerError(terminal: Terminal, message: string): void {
 
 export function printConfigWarning(terminal: Terminal, warning: { readonly path: string; readonly character?: string | null | undefined; readonly message: string }): void {
   const whose = warning.character === undefined || warning.character === null ? "" : ` for ${warning.character}`;
-  printWarning(terminal, `${warning.path}${whose} wasn't applied: ${asClause(warning.message)}; the daemon keeps the last config that loaded`);
+  printWarning(terminal, `${warning.path}${whose} not applied: ${asClause(warning.message)}; keeping previous configuration`);
 }
 
 export function printJson(terminal: Terminal, data: unknown): void {
-  terminal.out(`${JSON.stringify(data, null, 2)}\n`);
+  const inTurn = terminal.env[SELF_TURN_VAR] !== undefined;
+  terminal.out(`${JSON.stringify(data, (key, value: unknown) => inTurn && key === "cut_off" ? undefined : value, 2)}\n`);
 }
 
 export class Reported extends Error {}
@@ -97,11 +99,11 @@ export function readSecret(input: KeyInput, write: (text: string) => void, promp
       }
       finish();
       if (next.kind === "entered") resolve(next.secret);
-      else reject(new Error("cancelled; nothing changed"));
+      else reject(new Error("cancelled; no changes made"));
     };
     const onEnd = (): void => {
       finish();
-      reject(new Error("cancelled; nothing changed"));
+      reject(new Error("cancelled; no changes made"));
     };
     input.on("data", onData);
     input.on("end", onEnd);

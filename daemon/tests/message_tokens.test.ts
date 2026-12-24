@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import { assemblePrompt, estimateMessageTokens, messageBudgetFor, nearMessageBudget } from "../src/engine/prompt.ts";
+import { assemblePrompt, estimateMessageTokens, messageBudgetFor } from "../src/engine/prompt.ts";
 import { estimateTokens, withSafetyMargin } from "../src/engine/tokens.ts";
 import type { Message } from "../src/engine/types.ts";
 import { modelCopyPath } from "../src/llm/images.ts";
@@ -66,24 +66,16 @@ test("an attached picture is counted by the copy made for the model when there i
   expect(estimateMessageTokens(said({ images: [{ path: small, data: "A" }] }))).toBe(4 + UNREADABLE_PICTURE);
 });
 
-test("a conversation is near its budget once its newest messages reach nine tenths of it", () => {
-  const four = said();
-  const three = said({ content: "eight ch", content_blocks: [{ type: "text", text: "eight ch" }] });
-  expect([estimateMessageTokens(four), estimateMessageTokens(three)]).toEqual([4, 3]);
-  expect(nearMessageBudget([], 40)).toBe(false);
-  expect(nearMessageBudget([...Array.from({ length: 8 }, () => four), three], 40)).toBe(false);
-  expect(nearMessageBudget(Array.from({ length: 9 }, () => four), 40)).toBe(true);
-});
-
-test("the room left for messages keeps a tenth back, and is none when the system prompt and reply already fill the context", () => {
+test("the room left for messages is what the system prompt, the reply and a handover leave, with a tenth kept back, and is none when those already fill the context", () => {
   expect([withSafetyMargin(100), withSafetyMargin(0), withSafetyMargin(-5)]).toEqual([90, 0, 0]);
   const system = [{ label: "soul", content: "x".repeat(320) }];
-  expect(messageBudgetFor(system, 1_100, 900)).toBe(90);
-  expect(messageBudgetFor(system, 900, 900)).toBe(0);
+  expect(messageBudgetFor(system, 1_100, 900, undefined)).toBe(90);
+  expect(messageBudgetFor(system, 1_100, 900, "x".repeat(160))).toBe(45);
+  expect(messageBudgetFor(system, 900, 900, undefined)).toBe(0);
 });
 
 test("a time that isn't RFC 3339 gets no time marker, even one Date can read", () => {
-  const opened = (timestamp: string) => assemblePrompt({ texts: new Texts(), character_name: "ada", display_name: "sam", sections: [], has_prior_context: false, messages: [said({ timestamp })], user_timestamp_mode: "always" }, "UTC").messages[0]?.content;
+  const opened = (timestamp: string) => assemblePrompt({ has_bash: true, texts: new Texts(), character_name: "ada", display_name: "sam", sections: [], has_prior_context: false, messages: [said({ timestamp })], user_timestamp_mode: "always" }, "UTC").messages[0]?.content;
   expect([opened("2026-11-01T09:00:00"), opened("2026-11-01T09:00:00Z")]).toEqual(["hello there", "[Sunday 2026-11-01 · 9:00 AM]\n\nhello there"]);
 });
 
@@ -92,6 +84,6 @@ test("a message from before content blocks starts the prompt like any message th
     said({ msg_id: "u", content: "from before blocks", content_blocks: [] }),
     said({ msg_id: "a", role: "assistant", content: "hello again", content_blocks: [{ type: "text", text: "hello again" }], timestamp: "2026-10-30T12:01:00.000Z" }),
   ];
-  const prompt = assemblePrompt({ texts: new Texts(), character_name: "ada", display_name: "sam", sections: [], has_prior_context: false, messages, user_timestamp_mode: "never" }, "UTC");
+  const prompt = assemblePrompt({ has_bash: true, texts: new Texts(), character_name: "ada", display_name: "sam", sections: [], has_prior_context: false, messages, user_timestamp_mode: "never" }, "UTC");
   expect(prompt.messages.map((message) => [message.role, message.content])).toEqual([["user", "from before blocks"], ["assistant", "hello again"]]);
 });

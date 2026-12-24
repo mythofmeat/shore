@@ -49,7 +49,7 @@ describe("characters", () => {
   test("a new character names its config folder and workspace and where its prompt is laid out", async () => {
     const daemon = answering(() => ({ character: "bo", config_dir: "/cfg/characters/bo", workspace_dir: "/ws/bo" }));
     const ran = await daemon.run(["character", "new", "bo"]);
-    expect(ran).toEqual({ code: 0, stderr: "", stdout: "Created bo\n  config     /cfg/characters/bo\n  workspace  /ws/bo\nTalk to it with `shore character use bo`\n" });
+    expect(ran).toEqual({ code: 0, stderr: "", stdout: "Created character bo\n  config     /cfg/characters/bo\n  workspace  /ws/bo\nSwitch to it with `shore character use bo`\n" });
     expect(sent(daemon)).toEqual([["create_character", { name: "bo" }]]);
   });
 
@@ -76,14 +76,14 @@ describe("characters", () => {
   test("character info shows each fact on its own row, the override warned about", () => {
     expect(characterDetails(PLAIN, { ...DETAILS, has_config_override: true })).toBe([
       `── character · ada ${"─".repeat(61)}`,
-      "  in use       yes",
+      "  active       yes",
       "  config       /cfg/ada",
-      "  own config   yes",
+      "  config override yes",
       "  prompt files SOUL.md, notes/MAP.md",
       "  data         /data/ada",
       "",
     ].join("\n"));
-    expect(characterDetails(PLAIN, { ...DETAILS, active: false, prompt_files: [] })).not.toMatch(/in use|own config|prompt files/);
+    expect(characterDetails(PLAIN, { ...DETAILS, active: false, prompt_files: [] })).not.toMatch(/active|config override|prompt files/);
     const coloured = characterDetails({ coloured: true, decorated: true, width: 80 }, { ...DETAILS, has_config_override: true });
     expect(coloured).toContain(`${ESC}[38;5;10myes${ESC}[0m`);
     expect(coloured).toContain(`${ESC}[38;5;11myes${ESC}[0m`);
@@ -105,19 +105,19 @@ describe("characters", () => {
     save(daemon, "active_character", "bo");
     expect((await daemon.run(["character"])).stdout).toBe(`── characters ${"─".repeat(66)}\n    ada\n  * bo\n`);
     expect(JSON.parse((await daemon.run(["character", "--json"])).stdout)).toEqual(listing);
-    expect(characterList(PLAIN, { characters: [] }, undefined)).toBe(`── characters ${"─".repeat(66)}\n  (none yet; \`shore character new <name>\` makes one)\n`);
+    expect(characterList(PLAIN, { characters: [] }, undefined)).toBe(`── characters ${"─".repeat(66)}\n  (no characters; run \`shore character new <name>\` to create one)\n`);
     expect(characterList({ coloured: true, decorated: true, width: 20 }, { characters: [{ name: "bo" }] }, "bo")).toContain(`${ESC}[38;5;14m*${ESC}[0m ${ESC}[38;5;14mbo${ESC}[0m`);
   });
 
   test("switching character saves it once the daemon serves it, and refuses one it doesn't", async () => {
     const daemon = answering(() => ({}), { hello: (asked) => ({ character: asked.character === "bo" ? "bo" : "ada", thread: "main" }) });
     const switched = await daemon.run(["character", "use", "bo"]);
-    expect(switched).toEqual({ code: 0, stderr: "", stdout: "Talking to bo\n" });
+    expect(switched).toEqual({ code: 0, stderr: "", stdout: "Active character set to bo\n" });
     const shadowed = await daemon.run(["character", "use", "bo"], {}, { SHORE_CHARACTER: "ada" });
-    expect([shadowed.stdout, shadowed.stderr]).toEqual(["Talking to bo\n", "warning: SHORE_CHARACTER names ada in this shell, so commands here still talk to ada; unset it to use bo\n"]);
+    expect([shadowed.stdout, shadowed.stderr]).toEqual(["Active character set to bo\n", "warning: SHORE_CHARACTER is set to ada in this shell and overrides the saved selection; unset it to use bo\n"]);
     expect(saved(daemon, "active_character")).toBe("bo");
     const refused = await daemon.run(["character", "use", "cy"]);
-    expect(refused).toEqual({ code: 1, stdout: "", stderr: "error: no character named \"cy\"; `shore character` lists them\n" });
+    expect(refused).toEqual({ code: 1, stdout: "", stderr: "error: character \"cy\" not found; run `shore character` to list available characters\n" });
     expect(saved(daemon, "active_character")).toBe("bo");
     expect(daemon.calls).toEqual([]);
   });
@@ -127,7 +127,7 @@ describe("deleting a character", () => {
   test("without a terminal to confirm on, it asks for --yes and deletes nothing", async () => {
     const daemon = answering(() => deleted("ada"));
     const ran = await daemon.run(["character", "delete", "ada"]);
-    expect(ran).toEqual({ code: 1, stdout: "", stderr: "error: deleting ada can't be undone; run it again with --yes, and with --export FILE to save a copy first\n" });
+    expect(ran).toEqual({ code: 1, stdout: "", stderr: "error: deleting ada cannot be undone; pass --yes to confirm (use --export FILE to save a backup first)\n" });
     expect(daemon.calls).toEqual([]);
   });
 
@@ -135,12 +135,12 @@ describe("deleting a character", () => {
     const daemon = answering((call) => deleted(String(call.body["character"])));
     const typed: Typing = { inTerminal: true, input: " bo \n" };
     const yes = await daemon.run(["character", "delete", "bo"], typed);
-    expect(yes.stderr).toBe("Deleting bo removes its workspace, config, avatar, threads, data, search indexes, history and usage from the daemon's machine. This can't be undone.\nType bo to confirm: ");
+    expect(yes.stderr).toBe("Deleting bo permanently removes its workspace, config, avatar, threads, data, search indexes, history, and usage on the daemon.\nType bo to confirm: ");
     expect(yes.stdout).toBe("Deleted bo\n");
     expect(sent(daemon)).toEqual([["delete_character", { character: "bo", confirm: "bo" }]]);
     const no = await daemon.run(["character", "delete", "bo"], { inTerminal: true, input: "b\nbo\n" });
     expect([no.code, no.stdout]).toEqual([0, ""]);
-    expect(no.stderr).toEndWith("Type bo to confirm: Left bo alone\n");
+    expect(no.stderr).toEndWith("Type bo to confirm: Cancelled; bo was not deleted\n");
     expect(daemon.calls).toHaveLength(1);
   });
 
@@ -149,11 +149,11 @@ describe("deleting a character", () => {
     save(daemon, "active_character", "ada");
     save(daemon, "active_thread/ada", "lighthouse");
     const ran = await daemon.run(["character", "delete", "ada", "--yes"]);
-    expect(ran).toEqual({ code: 0, stdout: "Deleted ada\n  removed /cfg/ada\n", stderr: "ada was the character you talked to; `shore character` lists the others\n" });
+    expect(ran).toEqual({ code: 0, stdout: "Deleted ada\n  removed /cfg/ada\n", stderr: "Cleared active character ada; run `shore character` to list remaining characters\n" });
     expect([saved(daemon, "active_character"), saved(daemon, "active_thread/ada")]).toEqual([undefined, undefined]);
     save(daemon, "active_character", "bo");
     const named = await daemon.run(["character", "delete", "ada", "-y"], {}, { SHORE_CHARACTER: "ada" });
-    expect(named).toEqual({ code: 0, stdout: "Deleted ada\n  removed /cfg/ada\n", stderr: "warning: SHORE_CHARACTER still names ada in this shell; unset it\n" });
+    expect(named).toEqual({ code: 0, stdout: "Deleted ada\n  removed /cfg/ada\n", stderr: "warning: SHORE_CHARACTER is still set to ada in this shell; unset it\n" });
     expect(saved(daemon, "active_character")).toBe("bo");
   });
 
@@ -165,7 +165,7 @@ describe("deleting a character", () => {
     mkdirSync(join(daemon.env["SHORE_DATA_DIR"] ?? "", "active_thread", "bo", "stuck"), { recursive: true });
     const stuck = await daemon.run(["character", "delete", "bo", "--yes"]);
     expect(stuck.code).toBe(0);
-    expect(stuck.stderr).toStartWith("error: could not forget the thread saved for bo: ");
+    expect(stuck.stderr).toStartWith("error: failed to clear saved thread for bo: ");
   });
 
   test("a saved character that can't be forgotten is reported after the delete", async () => {
@@ -176,7 +176,7 @@ describe("deleting a character", () => {
     try {
       const ran = await daemon.run(["character", "delete", "ada", "--yes"]);
       expect([ran.code, ran.stdout]).toEqual([0, "Deleted ada\n"]);
-      expect(ran.stderr).toStartWith("error: could not forget character ada: ");
+      expect(ran.stderr).toStartWith("error: failed to clear active character ada: ");
     } finally {
       chmodSync(data, 0o755);
     }
@@ -205,17 +205,17 @@ describe("deleting a character", () => {
     const json = await daemon.run(["character", "delete", "ada", "--yes", "--json", "--export", join(folder, "two.tar")]);
     expect(JSON.parse(json.stdout)).toEqual({ ...deleted("ada"), archive: join(folder, "two.tar") });
     const watched = await daemon.run(["character", "delete", "ada", "--yes", "--export", join(folder, "watched.tar")], { errTerminal: true });
-    expect(watched.stderr).toBe("Packing ada on the daemon...\n\r\u001B[2KDownloading 5 B of 5 B (100%)\n");
+    expect(watched.stderr).toBe("Preparing export for ada...\n\r\u001B[2KDownloading 5 B of 5 B (100%)\n");
   });
 
   test("an export the daemon keeps, or sends short, deletes nothing and leaves no file behind", async () => {
     const folder = mkdtempSync(join(testRunRoot(), "cli-export-"));
     const exported = { character: "ada", archive: "/srv/ada.tar", bytes: 9, live: false, call_diagnostics: "kept", external_memory: "none" };
     const kept = answering(() => exported);
-    expect(await kept.run(["character", "delete", "ada", "--yes", "--export", join(folder, "a.tar")])).toEqual({ code: 1, stdout: "", stderr: "error: the daemon kept the export instead of offering it for download\n" });
+    expect(await kept.run(["character", "delete", "ada", "--yes", "--export", join(folder, "a.tar")])).toEqual({ code: 1, stdout: "", stderr: "error: daemon did not return a download transfer token\n" });
     expect(sent(kept)).toEqual([["export_character", { character: "ada" }]]);
     const short = answering(() => ({ ...exported, transfer: "t-2" }), { transfers: { "t-2": "tar" } });
-    expect(await short.run(["character", "delete", "ada", "--yes", "--export", join(folder, "b.tar")])).toEqual({ code: 1, stdout: "", stderr: "error: the daemon sent 3 of the export's 9 bytes\n" });
+    expect(await short.run(["character", "delete", "ada", "--yes", "--export", join(folder, "b.tar")])).toEqual({ code: 1, stdout: "", stderr: "error: incomplete download: received 3 of 9 bytes\n" });
     expect(readdirSync(folder)).toEqual([]);
   });
 
@@ -224,9 +224,9 @@ describe("deleting a character", () => {
     writeFileSync(join(folder, "taken.tar"), "");
     expect(archiveTarget(join(folder, "new.tar"), "ada")).toBe(join(folder, "new.tar"));
     expect(() => archiveTarget(join(folder, "taken.tar"), "ada")).toThrow(`refusing to overwrite ${join(folder, "taken.tar")}`);
-    expect(() => archiveTarget(join(folder, "missing", "a.tar"), "ada")).toThrow(`no directory to write ${join(folder, "missing", "a.tar")} into`);
-    expect(() => archiveTarget(join(folder, "taken.tar", "a.tar"), "ada")).toThrow("no directory to write");
-    expect(() => archiveTarget(join(folder, "taken.tar", "sub", "a.tar"), "ada")).toThrow("no directory to write");
+    expect(() => archiveTarget(join(folder, "missing", "a.tar"), "ada")).toThrow(`parent directory does not exist for ${join(folder, "missing", "a.tar")}`);
+    expect(() => archiveTarget(join(folder, "taken.tar", "a.tar"), "ada")).toThrow("parent directory does not exist");
+    expect(() => archiveTarget(join(folder, "taken.tar", "sub", "a.tar"), "ada")).toThrow("parent directory does not exist");
     mkdirSync(join(folder, "real"));
     symlinkSync(join(folder, "real"), join(folder, "linked"));
     expect(archiveTarget(join(folder, "linked", "a.tar"), "ada")).toBe(join(folder, "linked", "a.tar"));

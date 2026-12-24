@@ -29,17 +29,20 @@ describe("where a new character lands", () => {
     }
   });
 
-  test("its config folder is made, and it is found as a character, with no workspace until something needs one", async () => {
+  test("its config folder and workspace are created, and an optional prompt writes SOUL.md", async () => {
     const config = await tempRoot();
     const workspaces = join(config, "workspaces");
 
-    const out = await createCharacter(config, { name: "ada" }, workspaceUnder(workspaces));
+    const out = await createCharacter(config, { name: "ada", prompt: "You are Ada." }, workspaceUnder(workspaces));
 
     expect(out).toEqual({ character: "ada", config_dir: join(config, "characters", "ada"), workspace_dir: join(workspaces, "ada") });
     expect((await stat(out.config_dir)).isDirectory()).toBe(true);
     expect(await readdir(out.config_dir)).toEqual([]);
-    expect(await outcomeOf(stat(out.workspace_dir))).toThrow("ENOENT");
+    expect((await stat(out.workspace_dir)).isDirectory()).toBe(true);
+    expect(await Bun.file(join(out.workspace_dir, "SOUL.md")).text()).toBe("You are Ada.");
     expect(discoverCharacters(config)).toEqual(["ada"]);
+    await createCharacter(config, { name: "bo", prompt: "You are Bo." }, (name) => new CharacterWorkspace(join(workspaces, name), undefined, ["WHO.md", "NOTES.md"]));
+    expect(await readdir(join(workspaces, "bo"))).toEqual(["WHO.md"]);
   });
 });
 

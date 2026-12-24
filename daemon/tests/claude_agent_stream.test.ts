@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ModelUsage } from "@anthropic-ai/claude-agent-sdk";
 
-import { claudeAccountBusy, claudeAccountInUse, claudeLoginOverview, configureClaudePlanLimits } from "../src/ledger/plan_limits.ts";
+import { claudeAccountBusy, claudeAccountInUse, claudeLogins, configureClaudePlanLimits } from "../src/ledger/plan_limits.ts";
 import type { ClaudePlanUsageQuery } from "../src/llm/claude_plan_limits.ts";
 import type { ClaudeSignInQuery } from "../src/llm/claude_sign_in.ts";
 import { providerEventIteration } from "../src/llm/provider_events.ts";
@@ -308,6 +308,22 @@ describe("what a reply looks like to the caller", () => {
     }
   });
 
+  test("two thinking blocks in a row, like reasoning and then a note before a call, stay two, each with its own signature", async () => {
+    const blocks: FakeScript["rounds"][number]["blocks"] = [
+      { kind: "thinking", text: "ponder", signature: "sig-1" },
+      { kind: "thinking", text: "The bed is dry.", signature: "sig-2" },
+      { kind: "text", text: "Done." },
+    ];
+    for (const unstreamed of [false, true]) {
+      const { events } = await collect({ rounds: [{ blocks, unstreamed }] });
+      expect(finished(events).content_blocks).toEqual([
+        { type: "thinking", thinking: "ponder", signature: "sig-1" },
+        { type: "thinking", thinking: "The bed is dry.", signature: "sig-2" },
+        { type: "text", text: "Done." },
+      ]);
+    }
+  });
+
   test("a reply that ends in thinking keeps that thinking", async () => {
     const { events } = await collect({ rounds: [{ blocks: [{ kind: "text", text: "Hmm." }, { kind: "thinking", text: "still thinking", signature: "sig-2" }] }] });
     expect(finished(events).content_blocks).toEqual([
@@ -390,6 +406,32 @@ describe("what a reply looks like to the caller", () => {
     const again = wholeMessage("m1", [{ type: "text", text: "Once." }]);
     const { events } = await collect({ rounds: [], frames: [again, again] });
     expect(events.filter((event) => event.type === "text")).toEqual([{ type: "text", text: "Once." }]);
+  });
+});
+
+describe("what a turn says about the model turning it down", () => {
+  const dropped = (...paths: string[]) => paths.map((path) => ({ type: "thinking_dropped", path, reason: "end_user_binding_mismatch" }));
+
+  test("earlier thinking the model couldn't read is counted once a block, as the most any round of the turn left out", async () => {
+    const context = { character: "ada", ledger: "", call_type: "message", thinking_enabled: true };
+    const req = request({ context: { ...context } });
+    await collect({ rounds: [
+      { blocks: [{ kind: "text", text: "Looking." }], inputTransformations: dropped("messages.1.content.0", "messages.1.content.0", "messages.3.content.0") },
+      { blocks: [{ kind: "text", text: "Done." }], inputTransformations: [...dropped("messages.1.content.0"), { type: "other", path: "messages.5" }] },
+    ] }, req);
+    expect(req.context?.thinking_dropped).toBe(2);
+    const whole = request({ context: { ...context } });
+    await collect({ rounds: [{ blocks: [{ kind: "text", text: "Done." }] }] }, whole);
+    expect(whole.context?.thinking_dropped).toBe(0);
+  });
+
+  test("a failure after the model refused is marked as a refusal, and any other isn't", async () => {
+    const ending = async (stopReason: string) => {
+      const { events } = await collect({ rounds: [{ blocks: [{ kind: "text", text: "" }], stopReason }], throwOn: new Error("API Error: Opus 5.6's safeguards flagged this message.") });
+      return events.flatMap((event) => event.type === "error" ? [[event.message, event.refused]] : []);
+    };
+    expect(await ending("refusal")).toEqual([["API Error: Opus 5.6's safeguards flagged this message.", true]]);
+    expect(await ending("end_turn")).toEqual([["API Error: Opus 5.6's safeguards flagged this message.", undefined]]);
   });
 });
 
@@ -493,17 +535,9 @@ describe("an account that refuses the call", () => {
 
   test("an account whose sign-in failed is marked signed out, and one that is only limited is not", async () => {
     await collect({ rounds: [{ blocks: [], apiError: "rate_limit" }] });
-    expect(claudeLoginOverview().logins.map((login) => login.signed_out)).toEqual([false]);
+    expect(claudeLogins().map((login) => login.signed_out)).toEqual([false]);
     await collect({ rounds: [{ blocks: [], apiError: "authentication_failed" }] });
-    expect(claudeLoginOverview().logins.map((login) => login.signed_out)).toEqual([true]);
-  });
-
-  test("when every account is out, the refusal says when the first one is free again", async () => {
-    const resetsAt = Math.floor(Date.now() / 1000) + 3600;
-    const limited = { type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "five_hour", resetsAt }, uuid: "r-1", session_id: SESSION };
-    const { events } = await collect({ rounds: [{ blocks: [], frames: [limited] }, { blocks: [], apiError: "rate_limit" }] });
-    const resetAt = (failure(events).cause as { resetAt?: string } | undefined)?.resetAt;
-    expect(Date.parse(resetAt ?? "")).toBe(resetsAt * 1000);
+    expect(claudeLogins().map((login) => login.signed_out)).toEqual([true]);
   });
 
   test("an error that is not the account's doesn't fail the turn", async () => {

@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, realpathSync, statSync, type Stats } from "node:fs";
-import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 
 import { sha256Hex } from "../engine/picture_files.ts";
 import type { ImageRef } from "../engine/types.ts";
@@ -151,9 +151,9 @@ export class ImageLocator {
 
   #hash(path: string): string | undefined {
     if (this.#hashes.has(path)) return this.#hashes.get(path);
-    let sha256: string | undefined;
+    let sha256 = /^[0-9a-f]{64}$/.exec(parse(path).name)?.[0];
     try {
-      sha256 = sha256Hex(readFileSync(path));
+      sha256 ??= sha256Hex(readFileSync(path));
     } catch {}
     this.#hashes.set(path, sha256);
     return sha256;

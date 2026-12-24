@@ -27,6 +27,7 @@ import { testTmp } from "./support/tmp.ts";
 import { until } from "./support/until.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
 import { asConversation } from "./support/storage.ts";
+import { testUploads } from "./support/uploads.ts";
 
 const KEY_ENV = "SHORE_CACHE_REFRESH_KEY";
 
@@ -216,7 +217,6 @@ test("changing the model answers before the rebuild runs, and the rebuild then r
 
 test("a rebuild that starts the moment a turn arms its keepalive finds the turn's reply already written, so the keepalive stays armed", async () => {
   await withAda(async (config, env) => {
-    config.app.compaction.enabled = false;
     config.app.tools.enabled = [];
     const reply = (request: SidecarRequest): GenerateResponse => ({ model: request.model, content: "hi", content_blocks: [{ type: "text", text: "hi" }], finish_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1, cache_read_tokens: 0, cache_creation_tokens: 0 }, timing: { total_ms: 1, time_to_first_token_ms: 1 } });
     const runtime = await createRuntime({ config, providers: { anthropic: { generate: async (request) => reply(request), stream: (request) => eventsForResponse(reply(request)) } }, env });
@@ -234,7 +234,7 @@ test("a rebuild that starts the moment a turn arms its keepalive finds the turn'
         await append(msg);
       });
       const session = { sessionId: 1, clientId: 1, clientType: "test", clientName: "test", capabilities: [], selectedCharacter: "ada", selectedThread: "main" };
-      const deps = buildGenerationDeps({ runtime, providers: runtime.providers, autonomy: new TurnAutonomyBridge(runtime.autonomy), diagnostics: new Diagnostics(), env, emitEvent: () => {} });
+      const deps = buildGenerationDeps({ runtime, providers: runtime.providers, autonomy: new TurnAutonomyBridge(runtime.autonomy), diagnostics: new Diagnostics(), env, uploads: testUploads(), emitEvent: () => {} });
       await runGeneration(deps, {
         meta: { session, rid: "chat", kind: "message" },
         body: { rid: "chat", text: "hello", stream: true, images: [], image_data: [] },
@@ -259,7 +259,6 @@ test("a message sent right after a model change uses the new model, with the reb
       sdk: "anthropic", modelId: "claude-other", apiKeyEnv: KEY_ENV,
       maxContextTokens: 200_000, maxOutputTokens: 4096,
     });
-    config.app.compaction.enabled = false;
     config.app.tools.enabled = [];
     const seen: SidecarRequest[] = [];
     const reply = (request: SidecarRequest): GenerateResponse => {
@@ -278,7 +277,7 @@ test("a message sent right after a model change uses the new model, with the reb
         return await reprime(...args);
       });
       expect((await dispatchCommand(commands, { name: "switch_model", args: { name: "other" } }, { session, rid: "change", kind: "command" })).type).toBe("command_output");
-      const deps = buildGenerationDeps({ runtime, providers: runtime.providers, autonomy, diagnostics: new Diagnostics(), env, emitEvent: () => {} });
+      const deps = buildGenerationDeps({ runtime, providers: runtime.providers, autonomy, diagnostics: new Diagnostics(), env, uploads: testUploads(), emitEvent: () => {} });
       await runGeneration(deps, {
         meta: { session, rid: "chat", kind: "message" },
         body: { rid: "chat", text: "hello", stream: true, images: [], image_data: [] },

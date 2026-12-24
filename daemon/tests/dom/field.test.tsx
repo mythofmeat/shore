@@ -67,7 +67,7 @@ describe("other single fields", () => {
     expect(yes.changes).toEqual([false]);
     expect((await field({ kind: "boolean" }, "true")).host.querySelector("[role=switch]")?.getAttribute("aria-checked")).toBe("false");
     const nothing = await field({ kind: "null" }, null);
-    expect([nothing.host.querySelector(".muted")?.textContent, nothing.host.querySelector("input")]).toEqual(["No value", null]);
+    expect([nothing.host.querySelector(".muted")?.textContent, nothing.host.querySelector("input") === null]).toEqual(["No value", true]);
   });
 
   test("JSON is edited as text, passed on once it parses, and flagged until then", async () => {
@@ -98,7 +98,7 @@ describe("a list field", () => {
     expect(list.changes).toEqual([["a", "c"], ["b"], ["a", "b", ""]]);
     const empty = await field({ kind: "array", item: { kind: "integer", minimum: 2 } }, "not a list");
     expect(empty.host.querySelectorAll("input")).toHaveLength(0);
-    await click(button(empty.host, "Add an item"));
+    await click(button(empty.host, "Add item"));
     expect(empty.changes).toEqual([[2]]);
   });
 });
@@ -151,11 +151,11 @@ describe("a group field", () => {
 
   test("leaves extra JSON entries to the group's own fields, but offers them when it has none", async () => {
     const withFields = await field({ kind: "object", fields: { a: { kind: "string" } }, required: [], additional: { kind: "json" } }, { a: "x", b: 1 });
-    expect(withFields.host.querySelector("input[aria-label='New entry name']")).toBeNull();
+    expect(withFields.host.querySelector("input[aria-label='New entry name']") === null).toBe(true);
     const without = await field({ kind: "object", fields: {}, required: [], additional: { kind: "json" } }, { b: 1 });
-    expect(without.host.querySelector("input[aria-label='New entry name']")).not.toBeNull();
+    expect(without.host.querySelector("input[aria-label='New entry name']") !== null).toBe(true);
     const closed = await field({ kind: "object", fields: {}, required: [] }, { b: 1 });
-    expect(closed.host.querySelector("input[aria-label='New entry name']")).toBeNull();
+    expect(closed.host.querySelector("input[aria-label='New entry name']") === null).toBe(true);
   });
 });
 
@@ -166,7 +166,7 @@ describe("a field of several kinds", () => {
     const group = view.host.querySelector("[role=radiogroup]");
     expect(group?.getAttribute("aria-label")).toBe("Thing type");
     const radios = [...view.host.querySelectorAll("[role=radio]")];
-    expect(radios.map((radio) => radio.textContent)).toEqual(["Text", "Choice", "Whole number", "Number", "Yes or no", "Nothing", "List", "Group", "JSON", "Other"]);
+    expect(radios.map((radio) => radio.textContent)).toEqual(["Text", "Choice", "Integer", "Number", "Boolean", "Null", "List", "Object", "JSON", "Other"]);
     expect(radios.map((radio) => radio.getAttribute("aria-checked"))).toEqual(["false", "false", "true", "false", "false", "false", "false", "false", "false", "false"]);
     expect(view.host.querySelector("input")?.value).toBe("4");
     await click(radios[5]);
@@ -182,7 +182,7 @@ describe("a field of several kinds", () => {
     const unset = await field({ kind: "union", options: [{ kind: "string" }, { kind: "json" }] }, undefined);
     expect([...unset.host.querySelectorAll("[role=radio]")].map((radio) => radio.getAttribute("aria-checked")), "JSON takes anything, but not an unset value").toEqual(["true", "false"]);
     const single = await field({ kind: "union", options: [{ kind: "boolean" }] }, true);
-    expect([single.host.querySelector("[role=radiogroup]"), single.host.querySelector("[role=switch]")?.getAttribute("aria-checked")]).toEqual([null, "true"]);
+    expect([single.host.querySelector("[role=radiogroup]") === null, single.host.querySelector("[role=switch]")?.getAttribute("aria-checked")]).toEqual([true, "true"]);
     const none = await field({ kind: "union", options: [] }, 1);
     expect(none.host.innerHTML).toBe("");
   });
@@ -190,5 +190,64 @@ describe("a field of several kinds", () => {
   test("lays out wide kinds as blocks in a group", async () => {
     const view = await field({ kind: "object", fields: { list: { kind: "array", item: { kind: "string" } }, either: { kind: "union", options: [{ kind: "string" }] }, raw: { kind: "json" }, child: { kind: "object", fields: {}, required: [] }, flag: { kind: "boolean" } }, required: [] }, {});
     expect([...view.host.querySelectorAll(":scope > .field-object > .field-row")].map((row) => row.className)).toEqual(["field-row block", "field-row block", "field-row block", "field-row block", "field-row "]);
+  });
+});
+
+describe("a value changed from outside the field", () => {
+  async function shown(control: Control, value: unknown) {
+    const { Field } = await import("../../src/browser/ui/Field.tsx");
+    const drawn = (next: unknown) => <Field control={control} value={next} change={() => {}} label="Thing" id="thing" />;
+    const view = await mount(drawn(value));
+    const box = () => view.host.querySelector<HTMLInputElement | HTMLTextAreaElement>("#thing");
+    return {
+      typed: async (text: string) => { await type(box(), text); },
+      given: async (next: unknown) => { await view.update(drawn(next)); },
+      says: () => [box()?.value, view.host.querySelector(".form-error")?.textContent ?? null],
+    };
+  }
+
+  test("replaces the number shown and any complaint about it, and leaves alone text that already says it", async () => {
+    const whole = await shown({ kind: "integer" }, 3);
+    await whole.typed("1.5");
+    expect(whole.says()).toEqual(["1.5", "Enter a whole number"]);
+    await whole.typed("4");
+    expect(whole.says()).toEqual(["4", null]);
+    await whole.typed("x");
+    await whole.typed(" ");
+    expect(whole.says()).toEqual([" ", null]);
+    await whole.given(undefined);
+    expect(whole.says()).toEqual([" ", null]);
+    await whole.typed("x");
+    await whole.given(5);
+    expect(whole.says()).toEqual(["5", null]);
+    await whole.typed("7.0");
+    await whole.given(7);
+    expect(whole.says()).toEqual(["7.0", null]);
+    await whole.given(undefined);
+    expect(whole.says()).toEqual(["", null]);
+    await whole.given(0);
+    expect(whole.says()).toEqual(["0", null]);
+    const decimal = await shown({ kind: "number" }, 1);
+    await decimal.typed("one");
+    expect(decimal.says()).toEqual(["one", "Enter a valid number"]);
+  });
+
+  test("replaces the JSON shown and any complaint about it, and leaves alone text that already says it", async () => {
+    const json = await shown({ kind: "json" }, { a: 1 });
+    await json.typed("{");
+    await json.given({ b: 2 });
+    expect(json.says()).toEqual(['{\n  "b": 2\n}', null]);
+    await json.typed("[1]");
+    await json.given([1]);
+    expect(json.says()).toEqual(["[1]", null]);
+    await json.given(undefined);
+    expect(json.says()).toEqual(["", null]);
+    await json.given(3);
+    expect(json.says()).toEqual(["3", null]);
+    await json.typed("  ");
+    await json.given(undefined);
+    expect(json.says()).toEqual(["  ", null]);
+    await json.given(4);
+    expect(json.says()).toEqual(["4", null]);
   });
 });

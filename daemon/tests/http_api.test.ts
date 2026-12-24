@@ -183,7 +183,7 @@ describe("running an operation over HTTP", () => {
     const upload = () => fetch(`${place.origin}/api/transfers`, { method: "POST", body: "x", headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/octet-stream" } });
     for (let held = 0; held < 4; held += 1) expect((await upload()).status).toBe(200);
     const refused = await upload();
-    expect([refused.status, await refused.json()]).toEqual([400, { code: "invalid_request", message: "A device may hold at most 4 exports and imports; download or use one, or wait a quarter of an hour" }]);
+    expect([refused.status, await refused.json()]).toEqual([400, { code: "invalid_request", message: "Maximum of 4 active transfers per device; complete an existing transfer or wait 15 minutes." }]);
   });
 
   test("a command's answer is its result, and a failure is its code and message under the matching HTTP status", async () => {
@@ -220,17 +220,18 @@ describe("running an operation over HTTP", () => {
     expect(ada.threads.map((thread) => thread.id)).not.toContain("garden");
   });
 
-  test("a request talks in the thread it names, a thread that doesn't exist means the home thread, and an unknown character means none", async () => {
+  test("a request talks in the thread it names, a thread that doesn't exist means the most recently active one, and an unknown character means none", async () => {
     const place = await daemon(replying("noted"));
     const nobody = await post(place, "/api/op/list_threads?character=nobody", TOKEN, {});
     expect(nobody.status).toBe(400);
     expect(((await nobody.json()) as { message: string }).message).toContain("multiple characters");
     expect((await post(place, "/api/op/create_thread?character=ada", TOKEN, { name: "garden" })).status).toBe(200);
     expect((await post(place, "/api/op/message?character=ada&thread=garden", TOKEN, { text: "in the garden", stream: false })).status).toBe(200);
-    expect((await post(place, "/api/op/message?character=ada&thread=nowhere", TOKEN, { text: "at home", stream: false })).status).toBe(200);
+    expect((await post(place, "/api/op/message?character=ada&thread=nowhere", TOKEN, { text: "still there", stream: false })).status).toBe(200);
     const contents = async (query: string) => ((await (await post(place, `/api/op/log?${query}`, TOKEN, {})).json()) as { messages: { content: string }[] }).messages.map((message) => message.content);
-    expect(await contents("character=ada&thread=garden")).toEqual(["in the garden", "noted"]);
-    expect(await contents("character=ada")).toEqual(["at home", "noted"]);
+    expect(await contents("character=ada&thread=garden")).toEqual(["in the garden", "noted", "still there", "noted"]);
+    expect(await contents("character=ada")).toEqual(["in the garden", "noted", "still there", "noted"]);
+    expect(await contents("character=ada&thread=main")).toEqual([]);
   });
 
   test("a message streams its frames one JSON object per line when asked, and otherwise answers how it finished", async () => {
@@ -270,6 +271,64 @@ describe("running an operation over HTTP", () => {
     const stopped = await post(place, "/api/op/cancel?character=ada", TOKEN);
     expect([stopped.status, stopped.headers.get("shore-request")]).toEqual([200, null]);
     expect(await stopped.json()).toBeNull();
+  });
+});
+
+describe("files sent apart from their message", () => {
+  const put = (place: Place, id: string, credential: string, body: Uint8Array | string) => fetch(`${place.origin}/api/attachments/${id}`, { method: "PUT", body, headers: { authorization: `Bearer ${credential}` } });
+  const message = (upload: string, filename = "film.mkv") => ({ text: "look", stream: false, image_data: [{ filename, upload }] });
+
+  test("a file too big for a message goes with it all the same, whichever of the two is sent first, and an empty one does too", async () => {
+    const place = await daemon(replying("nice"));
+    const film = new Uint8Array(33 * 1024 * 1024).map((_, at) => at % 251);
+    const [first, second, empty] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+    const uploaded = await put(place, first, TOKEN, film);
+    expect([uploaded.status, await uploaded.text()]).toEqual([204, ""]);
+    expect(await (await post(place, "/api/op/message?character=ada", TOKEN, message(first))).json()).toMatchObject({ outcome: "completed" });
+
+    const waiting = post(place, "/api/op/message?character=ada", TOKEN, message(second));
+    expect((await put(place, second, TOKEN, film)).status).toBe(204);
+    expect(await (await waiting).json()).toMatchObject({ outcome: "completed" });
+
+    expect((await put(place, empty, TOKEN, "")).status).toBe(204);
+    expect(await (await post(place, "/api/op/message?character=ada", TOKEN, message(empty, "empty.txt"))).json()).toMatchObject({ outcome: "completed" });
+
+    const log = await (await post(place, "/api/op/log?character=ada", TOKEN, { count: 10 })).json() as { messages: { role: string; images: { name: string; path: string }[] }[] };
+    const sent = log.messages.filter(({ role }) => role === "user").map(({ images }) => required(images[0]));
+    expect(sent.map(({ name, path }) => [name, statSync(path).size])).toEqual([["film.mkv", film.length], ["film.mkv", film.length], ["empty.txt", 0]]);
+  });
+
+  test("a message whose file never made it fails with the reason, and an id is good for one upload", async () => {
+    const place = await daemon(replying("unused"));
+    const id = crypto.randomUUID();
+    expect((await put(place, id, TOKEN, "words")).status).toBe(204);
+    const again = await put(place, id, TOKEN, "others");
+    expect([again.status, await again.json()]).toEqual([400, { code: "invalid_request", message: "already uploaded" }]);
+
+    const cut = crypto.randomUUID();
+    const waiting = post(place, "/api/op/message?character=ada", TOKEN, message(cut));
+    const leaving = new AbortController();
+    const upload = fetch(`${place.origin}/api/attachments/${cut}`, {
+      method: "PUT", headers: { authorization: `Bearer ${TOKEN}` }, signal: leaving.signal,
+      body: new ReadableStream<Uint8Array>({ start: (controller) => { controller.enqueue(new Uint8Array(100_000)); } }),
+    }).catch(() => undefined);
+    await Bun.sleep(100);
+    leaving.abort();
+    await upload;
+    const failed = await waiting;
+    expect([failed.status, await failed.json()]).toEqual([400, { code: "invalid_request", message: "Upload of film.mkv failed: connection lost" }]);
+  });
+
+  test("a key that may send messages may send their files, another may not, and only an id's own address takes one", async () => {
+    const place = await daemon();
+    const speaker = await automationKey(place, ["message"], "Speaker");
+    const reader = await automationKey(place, ["status"], "Reader");
+    const id = crypto.randomUUID();
+    expect((await put(place, id, reader.token, "words")).status).toBe(403);
+    expect((await put(place, id, speaker.token, "words")).status).toBe(204);
+    expect((await put(place, id, "not-a-credential", "words")).status).toBe(401);
+    for (const elsewhere of ["", "photo.png", `${id}/more`, id.slice(1)]) expect((await put(place, elsewhere, TOKEN, "words")).status).toBe(404);
+    expect((await fetch(`${place.origin}/api/attachments/${id}`, { headers: { authorization: `Bearer ${TOKEN}` } })).status).toBe(404);
   });
 });
 

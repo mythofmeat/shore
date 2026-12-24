@@ -1,6 +1,6 @@
 import { Type, type Static } from "typebox";
 import { EmptyObject, Enum, F64, Nullable, Omittable, OneOf, Ref, Tagged, U16, U32, U64 } from "./schema.ts";
-import { PlanWindow, HaltState, SegmentSummary, ThreadUnread } from "./operations.ts";
+import { PlanWindow, HaltState, RunningWorkList, SegmentSummary, ThreadUnread } from "./operations.ts";
 import { CharacterInfo, ContentBlock, ErrorCode, ImageRef, Message, StreamMetadata } from "./types.ts";
 
 export const ServerHello = Type.Object({
@@ -19,6 +19,7 @@ export const History = Type.Object({
   rid: Type.Optional(Nullable(Type.String())),
   messages: Type.Array(Ref(Message)),
   previous_segment: Type.Optional(Nullable(Ref(SegmentSummary))),
+  handover: Type.Optional(Nullable(Type.String())),
   config: Type.Unknown({ default: null }),
   selected_character: Type.Optional(Nullable(Type.String())),
   selected_thread: Type.Optional(Nullable(Type.String())),
@@ -85,6 +86,14 @@ export const NewMessage = Type.Object({
 });
 export type NewMessage = Static<typeof NewMessage>;
 
+export const ToolInput = Type.Object({
+  rid: Type.Optional(Nullable(Type.String())),
+  tool_id: Type.String(),
+  tool_name: Type.String(),
+  text: Type.String(),
+});
+export type ToolInput = Static<typeof ToolInput>;
+
 export const ToolCall = Type.Object({
   rid: Type.Optional(Nullable(Type.String())),
   tool_id: Type.String(),
@@ -108,6 +117,7 @@ export const SendImage = Type.Object({
   path: Type.String(),
   caption: Type.Optional(Nullable(Type.String())),
   data: Type.Optional(Nullable(Type.String())),
+  digest: Type.Optional(Type.String()),
 });
 export type SendImage = Static<typeof SendImage>;
 
@@ -193,6 +203,7 @@ export const ServerMessage = OneOf([
   Tagged("type", "stream_end", StreamEnd),
   Tagged("type", "phase", Phase),
   Tagged("type", "new_message", NewMessage),
+  Tagged("type", "tool_input", ToolInput),
   Tagged("type", "tool_call", ToolCall),
   Tagged("type", "tool_result", ToolResult),
   Tagged("type", "send_image", SendImage),
@@ -206,8 +217,9 @@ export const ServerMessage = OneOf([
   Tagged("type", "request_finished", RequestFinished),
   Tagged("type", "threads_changed", ThreadsChanged),
   Tagged("type", "projects_changed", CharacterChanged),
-  Tagged("type", "alarms_changed", CharacterChanged),
+  Tagged("type", "reminders_changed", CharacterChanged),
   Tagged("type", "thread_unread", ThreadUnread),
   Tagged("type", "halt_changed", HaltState),
+  Tagged("type", "running_changed", RunningWorkList),
 ]);
 export type ServerMessage = Static<typeof ServerMessage>;

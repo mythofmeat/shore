@@ -1,1 +1,1 @@
-together these files are {{total}}; a project's files can be at most {{limit}} together
+total size is {{total}} (max {{limit}} for all project files)

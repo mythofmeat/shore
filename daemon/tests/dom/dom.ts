@@ -3,6 +3,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, createElement, type ReactElement } from "react";
 
 const mounted = new Set<() => Promise<void>>();
+const storable = { Blob: globalThis.Blob, File: globalThis.File };
 
 export interface InsideDom {
   start?: () => unknown;
@@ -21,6 +22,10 @@ export function useDom(url = "http://shore.test:7340/", inside: InsideDom = {}):
     Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
     await GlobalRegistrator.unregister();
   });
+}
+
+export function useStorableFiles(): void {
+  beforeAll(() => { Object.assign(globalThis, storable); });
 }
 
 export async function acting(work: () => unknown): Promise<void> {
@@ -69,6 +74,18 @@ export function blockStorage(): () => void {
   const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   Object.defineProperty(globalThis, "localStorage", { configurable: true, get: () => { throw new Error("storage is blocked"); } });
   return () => { if (original === undefined) Reflect.deleteProperty(globalThis, "localStorage"); else Object.defineProperty(globalThis, "localStorage", original); };
+}
+
+export function phoneBack(restores: (() => void)[]): () => Promise<void> {
+  const watching = new Set<Watcher>();
+  class Watcher {
+    onclose: (() => void) | null = null;
+    constructor() { watching.add(this); }
+    destroy(): void { watching.delete(this); }
+  }
+  Reflect.set(globalThis, "CloseWatcher", Watcher);
+  restores.push(() => { Reflect.deleteProperty(globalThis, "CloseWatcher"); });
+  return async () => { await acting(() => { [...watching].at(-1)?.onclose?.(); }); };
 }
 
 export async function type(element: Element | null | undefined, value: string): Promise<void> {

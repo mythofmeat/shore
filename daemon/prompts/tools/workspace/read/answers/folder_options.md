@@ -1,1 +1,1 @@
-offset, limit and original do not apply to folders
+offset, limit, and original do not apply to directories

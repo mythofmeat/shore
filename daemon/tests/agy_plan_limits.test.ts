@@ -14,9 +14,12 @@ import { planCallOf } from "../src/ledger/plan_limits.ts";
 import { budgetBlockFor } from "../src/ledger/gate.ts";
 import { Ledger } from "../src/ledger/store.ts";
 import { agyAccountReading, configureAgyAccount, refreshAgyAccount } from "../src/llm/agy_account.ts";
+import type { AgyLoginState } from "../src/llm/providers/agy_accounts.ts";
+import type { AgyLogins } from "../src/llm/providers/agy_connection.ts";
 import type { AgyAccount, AgyLimit } from "../src/llm/providers/agy_usage.ts";
 import type { SidecarRequest } from "../src/llm/types.ts";
 import type { PlanLimit, PlanWindow } from "../src/protocol/operations.ts";
+import { required } from "../src/util/required.ts";
 
 const T = Date.parse("2026-12-08T12:00:00Z");
 const HOUR = 3_600_000;
@@ -104,6 +107,18 @@ test("agy's limits report each group's windows as shares used, 5-hour first, and
     ],
   });
   expect(agyPlanLimitsReport(undefined, T + 2 * HOUR)?.groups[0]?.windows[0]).toStrictEqual(level("five_hour", 0, null));
+});
+
+test("agy's limits name the login they are for once there are several to tell apart", async () => {
+  const login = (name: string, inUse: boolean): AgyLoginState => ({ id: name, name, inUse, next: false, signedIn: true });
+  const named = async (...logins: AgyLoginState[]): Promise<unknown[]> => {
+    configureAgyAccount(() => Promise.resolve(SIGNED_IN), { logins } as unknown as AgyLogins);
+    await refreshAgyAccount(0, T);
+    const report = required(agyPlanLimitsReport(undefined, T));
+    return ["account" in report, report.account, report.groups.length];
+  };
+  expect(await named(login("ada", true), login("work", false))).toStrictEqual([true, "ada", 2]);
+  expect(await named(login("ada", true))).toStrictEqual([false, undefined, 2]);
 });
 
 test("agy's limits for a model are its own group's, or every group when no group names the model", async () => {

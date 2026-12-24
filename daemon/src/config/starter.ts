@@ -8,6 +8,7 @@ export function renderStarterConfig(): string {
 
 [providers.anthropic]
 api_key_env = "ANTHROPIC_API_KEY"
+discover = true
 
 [chat]
 model = "anthropic:claude-opus-4-8"

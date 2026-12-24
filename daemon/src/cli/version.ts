@@ -3,7 +3,7 @@ import { probe, type Fetch } from "./connection.ts";
 import { CLIENT_VERSION, skewHint } from "./skew.ts";
 import type { Invocation } from "./spec.ts";
 
-const PROBE_DEADLINE_MS = 2000;
+const PROBE_DEADLINE_MS = 400;
 
 export async function printVersion(invocation: Invocation, fetcher: Fetch = fetch): Promise<void> {
   const { terminal } = invocation;
@@ -13,7 +13,7 @@ export async function printVersion(invocation: Invocation, fetcher: Fetch = fetc
     try {
       addr = discoverAddress(terminal);
     } catch (error) {
-      terminal.out(`daemon: not found (${(error as Error).message})\n`);
+      terminal.err(`daemon: not found (${(error as Error).message})\n`);
       return;
     }
   }
@@ -23,6 +23,6 @@ export async function printVersion(invocation: Invocation, fetcher: Fetch = fetc
     const hint = skewHint(CLIENT_VERSION, daemon);
     if (hint !== undefined) terminal.out(`${hint}\n`);
   } catch (error) {
-    terminal.out(`daemon: not reachable at ${addr} (${(error as Error).message})\n`);
+    terminal.err(`daemon: not reachable at ${addr} (${(error as Error).message})\n`);
   }
 }

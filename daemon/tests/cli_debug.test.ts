@@ -84,10 +84,10 @@ describe("the keepalive by hand", () => {
       character: "ada", registered: true,
       keepalive: { status: "resumed", interval_secs: 270, next_ping_at: "2026-11-12T00:04:00Z", seconds_until_ping: 240 },
     }));
-    expect(lines((await daemon.run(["start-keepalive"])).stdout)).toEqual(["Started ada's cache keepalive", "keepalive already warm; next ping in 4m"]);
+    expect(lines((await daemon.run(["start-keepalive"])).stdout)).toEqual(["Started cache keepalive for ada", "keepalive already warm; next ping in 4m"]);
     expect(lines(sessionText({ character: "ada", registered: false, keepalive: { status: "off" } }))).toEqual([
-      "ada's cache keepalive was already running",
-      "keepalive off; this character's model sets cache_keepalive = off",
+      "Cache keepalive already running for ada",
+      "keepalive disabled (model sets cache_keepalive = off)",
     ]);
   });
 
@@ -95,31 +95,31 @@ describe("the keepalive by hand", () => {
     const scheduled = { interval_secs: 270, next_ping_at: "later" };
     const primed = (written: number, seconds: number): KeepaliveActivation => ({ status: "primed", input_tokens: 1, cache_read_tokens: 3000, cache_creation_tokens: written, wrote_cache: written > 0, ...scheduled, seconds_until_ping: seconds });
     const resumed = (seconds: number): KeepaliveActivation => ({ status: "resumed", ...scheduled, seconds_until_ping: seconds });
-    expect(keepaliveText(primed(4000, 240))).toBe("started: it wrote 4000 cache tokens; next ping in 4m");
-    expect(keepaliveText(primed(0, 3660))).toBe("started: it read 3000 cache tokens and wrote none; next ping in 1h 1m");
-    expect(keepaliveText(primed(1, 60))).toBe("started: it wrote 1 cache token; next ping in 1m");
+    expect(keepaliveText(primed(4000, 240))).toBe("started (wrote 4000 cache tokens); next ping in 4m");
+    expect(keepaliveText(primed(0, 3660))).toBe("started (read 3000 cache tokens, wrote 0); next ping in 1h 1m");
+    expect(keepaliveText(primed(1, 60))).toBe("started (wrote 1 cache token); next ping in 1m");
     expect([90_061, 5, 0, -125].map((seconds) => keepaliveText(resumed(seconds)))).toEqual([
       "already warm; next ping in 1d 1h", "already warm; next ping in 5s", "already warm; next ping in 0s", "already warm; next ping in -2m",
     ]);
     expect(keepaliveText({ status: "unavailable", detail: "no cached request" })).toBe("not started: no cached request");
     expect(keepaliveText({ status: "skipped", detail: "model is local" })).toBe("not started: model is local");
-    expect(keepaliveText({ status: "failed", detail: "overloaded" })).toBe("the first ping failed: overloaded");
+    expect(keepaliveText({ status: "failed", detail: "overloaded" })).toBe("initial ping failed: overloaded");
   });
 
   test("a keepalive ping says whether it read the cache and where it was sent from", async () => {
     const warm = { status: "warm", character: "ada", source: "cached_last_request", input_tokens: 12, cache_read_tokens: 5000, cache_creation_tokens: 0, note: "the next ping is in 4m" } as const;
     const daemon = answering(() => warm);
-    expect(lines((await daemon.run(["debug", "keepalive-ping"])).stdout)).toEqual(["Keepalive ping for ada: the cache was warm; it read 5000 cache tokens", "sent from cached_last_request", "the next ping is in 4m"]);
+    expect(lines((await daemon.run(["debug", "keepalive-ping"])).stdout)).toEqual(["Keepalive ping for ada: cache warm (read 5000 cache tokens)", "source cached_last_request", "the next ping is in 4m"]);
     expect(sent(daemon)).toEqual([["keepalive_ping_now", {}]]);
     expect(lines(pingText({ ...warm, status: "cold", source: "rebuilt_from_disk", cache_creation_tokens: 4100 }))).toEqual([
-      "Keepalive ping for ada: the cache was cold; it read nothing and wrote 4100 cache tokens", "sent from rebuilt_from_disk", "the next ping is in 4m",
+      "Keepalive ping for ada: cache cold (wrote 4100 cache tokens)", "source rebuilt_from_disk", "the next ping is in 4m",
     ]);
-    expect(pingText({ status: "skipped", character: "ada", reason: "no request yet" })).toBe("Keepalive ping for ada: skipped, no request yet\n");
+    expect(pingText({ status: "skipped", character: "ada", reason: "no request yet" })).toBe("Keepalive ping for ada: skipped (no request yet)\n");
   });
 
   test("debug on its own prints its help, which lists what it can do, without asking the daemon", async () => {
     const daemon = answering(() => ({}));
-    expect((await daemon.run(["debug"])).stdout).toBe(renderHelp([ROOT, DEBUG], {}));
+    expect((await daemon.run(["debug"])).stdout).toBe(renderHelp([ROOT, DEBUG], daemon.env));
     expect(daemon.calls).toEqual([]);
   });
 });
@@ -148,9 +148,9 @@ describe("running a tool by hand", () => {
       expect(ran.code).toBe(2);
       return ran.stderr;
     };
-    expect(await refused("oops")).toContain("expected key=value, got 'oops'; pass nested values with --input '{...}'");
-    expect(await refused("=x")).toContain("'=x' has no argument name before the '='");
-    expect(await refused("--input", "[1, 2]")).toContain("must be a JSON object, e.g. '{\"path\":\"notes.md\"}'");
+    expect(await refused("oops")).toContain("expected key=value, got 'oops'; use --input '{...}' for nested JSON");
+    expect(await refused("=x")).toContain("missing key name before '=' in '=x'");
+    expect(await refused("--input", "[1, 2]")).toContain("expected a JSON object, e.g. '{\"path\":\"notes.md\"}'");
     const broken = "{\"path\":";
     const problem = ((): string => {
       try {
@@ -160,8 +160,8 @@ describe("running a tool by hand", () => {
         return error instanceof Error ? error.message : "";
       }
     })();
-    expect(await refused("--input", broken)).toContain(`not valid JSON: ${problem}\n`);
-    expect(await refused("--input", "7")).toContain("must be a JSON object");
+    expect(await refused("--input", broken)).toContain(`invalid JSON: ${problem}\n`);
+    expect(await refused("--input", "7")).toContain("expected a JSON object");
     expect(daemon.calls).toEqual([]);
   });
 
@@ -170,16 +170,16 @@ describe("running a tool by hand", () => {
     expect(shown(runToolText(PLAIN, run))).toEqual([
       "── search · mcp",
       "failed · 1.5s · 12 characters",
-      "refused before it ran; nothing changed",
-      "cut short: the model would see 5 of 12 characters; --raw prints the rest",
-      "this tool is off for this character: it ran here, but the model can't call it (see `shore config tools`)",
+      "rejected before execution; no changes made",
+      "truncated: model sees 5 of 12 chars (pass --raw for full output)",
+      "disabled for this character: ran directly, but unavailable to the model (see `shore config tools`)",
       "",
       "hello",
     ]);
     expect(shown(runToolText(PLAIN, report({ duration_ms: 3, result_chars: 9, truncated: true, output: "", raw: "full text" })))).toEqual([
-      "── read", "ok · 3ms · 9 characters", "cut short: the model would see 0 of 9 characters; the whole result is below", "", "full text",
+      "── read", "ok · 3ms · 9 characters", "truncated: model sees 0 of 9 chars (showing full output below)", "", "full text",
     ]);
-    expect(shown(runToolText(PLAIN, report({ result_chars: 0, output: "" })))).toEqual(["── read", "ok · 3ms · 0 characters", "", "(the tool returned nothing)"]);
+    expect(shown(runToolText(PLAIN, report({ result_chars: 0, output: "" })))).toEqual(["── read", "ok · 3ms · 0 characters", "", "(empty output)"]);
     expect(runToolText(PLAIN, report({ output: "one\ntwo" })).endsWith("\n\n  one\n  two\n")).toBe(true);
   });
 
@@ -198,7 +198,7 @@ describe("running a tool by hand", () => {
     const shownFor = (more: Record<string, unknown>): string[] => shown(runToolText(PLAIN, definition({ description: "Read a file.\n\nGive it a path.", ...more })));
     expect(shownFor({ enabled: false })).toEqual([
       "── read · builtin",
-      "this tool is off for this character, so the model never sees it",
+      "disabled for this character (hidden from the model)",
       "",
       "Read a file.",
       "",

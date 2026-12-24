@@ -215,3 +215,89 @@ describe("closing with Escape", () => {
     expect(closed).toBe(2);
   });
 });
+
+describe("the phone's Back", () => {
+  test("closes what is open with the newest close it was given, and is let go once that is closed or gone", async () => {
+    const { useCloseRequest } = await hooks();
+    const watchers: { onclose: (() => void) | null; gone: boolean }[] = [];
+    class Watcher { onclose: (() => void) | null = null; gone = false; constructor() { watchers.push(this); } destroy() { this.gone = true; } }
+    const scope = globalThis as unknown as { CloseWatcher?: unknown };
+    const original = scope.CloseWatcher;
+    scope.CloseWatcher = Watcher;
+    restores.push(() => { if (original === undefined) delete scope.CloseWatcher; else scope.CloseWatcher = original; });
+    const closed: string[] = [];
+    const view = await renderHook(({ open, name }: { open: boolean; name: string }) => { useCloseRequest(open, () => { closed.push(name); }); }, { open: false, name: "first" });
+    expect(watchers).toHaveLength(0);
+    await view.rerender({ open: true, name: "second" });
+    await view.rerender({ open: true, name: "third" });
+    expect(watchers).toHaveLength(1);
+    await acting(() => { watchers[0]?.onclose?.(); });
+    expect(closed).toEqual(["third"]);
+    await view.rerender({ open: false, name: "third" });
+    expect(watchers.map((each) => each.gone)).toEqual([true]);
+    await view.rerender({ open: true, name: "third" });
+    await view.unmount();
+    expect(watchers.map((each) => each.gone)).toEqual([true, true]);
+  });
+});
+
+describe("dropping files", () => {
+  const send = async (name: string, over: Record<string, unknown> = {}) => {
+    const event = new Event(name, { bubbles: true, cancelable: true });
+    for (const [key, value] of Object.entries({ dataTransfer: { types: ["Files"], files: [new File(["x"], "x.txt")], dropEffect: "" }, ...over })) Object.defineProperty(event, key, { value });
+    await acting(() => { document.body.dispatchEvent(event); });
+    return event;
+  };
+
+  test("what takes files goes before the page that takes none, is the newest it was given, and hears when the files leave the window, until it is gone", async () => {
+    const { useFileDrop } = await hooks();
+    const heard: string[] = [];
+    const page = await renderHook(() => { useFileDrop(undefined, (over) => { heard.push(`page ${String(over)}`); }); }, undefined);
+    const box = await renderHook<void, string>((name) => { useFileDrop((files) => { heard.push(`${name} takes ${String(files.length)}`); }, (over) => { heard.push(`${name} ${String(over)}`); }); }, "first");
+    await box.rerender("second");
+    await send("dragover");
+    expect(heard.splice(0)).toEqual(["second true"]);
+    await send("dragleave", { relatedTarget: document.body });
+    expect(heard).toEqual([]);
+    await send("dragleave", { relatedTarget: null });
+    expect(heard.splice(0)).toEqual(["page false", "second false"]);
+    await send("drop");
+    expect(heard.splice(0)).toEqual(["second false", "second takes 1", "page false"]);
+    await box.unmount();
+    expect((await send("dragover")).defaultPrevented, "a page that takes none still keeps the browser from opening them").toBe(true);
+    await send("dragleave", { relatedTarget: null });
+    await send("drop");
+    expect(heard.splice(0)).toEqual(["page false", "page false", "page false"]);
+    await page.unmount();
+    for (const name of ["dragover", "dragleave", "drop"]) await send(name, { relatedTarget: null });
+    expect(heard).toEqual([]);
+  });
+
+  test("with a dialog open over what takes files they are left to the dialog, and a text box is no place of its own for them", async () => {
+    const { useFileDrop } = await hooks();
+    const taken: string[] = [];
+    await renderHook((take: (files: readonly File[]) => void) => { useFileDrop(take, (over) => { taken.push(`dragging ${String(over)}`); }); }, (files) => { taken.push(`${String(files.length)} files`); });
+    const drag = async (name: string, target: Element) => {
+      const event = new Event(name, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "dataTransfer", { value: { types: ["Files"], files: [new File(["x"], "x.txt")], dropEffect: "" } });
+      await acting(() => { target.dispatchEvent(event); });
+      return [event.defaultPrevented, taken.splice(0)];
+    };
+    const box = document.body.appendChild(document.createElement("input"));
+    expect([await drag("dragover", box), await drag("drop", box)]).toEqual([[true, ["dragging true"]], [true, ["dragging false", "1 files"]]]);
+    box.type = "file";
+    expect([await drag("dragover", box), await drag("drop", box)]).toEqual([[false, []], [false, ["dragging false"]]]);
+    const dialog = document.body.appendChild(document.createElement("dialog"));
+    dialog.setAttribute("open", "");
+    expect([await drag("dragover", document.body), await drag("drop", document.body)]).toEqual([[false, []], [false, ["dragging false"]]]);
+  });
+});
+
+describe("the desktop app", () => {
+  test("is known by what it sets on the page, or by its browser's name", async () => {
+    const { isDesktopApp } = await import("../../src/browser/platform.ts");
+    restores.push(() => { Reflect.deleteProperty(navigator, "userAgent"); Reflect.deleteProperty(globalThis, "__shoreDesktop"); });
+    const as = (name: string, mark?: unknown) => { Object.defineProperty(navigator, "userAgent", { configurable: true, value: name }); Reflect.set(globalThis, "__shoreDesktop", mark); return isDesktopApp(); };
+    expect([as("Chrome/130.0"), as("Chrome/130.0 Electron/38.0"), as("Chrome/130.0", true), as("Chrome/130.0", false)]).toEqual([false, true, true, false]);
+  });
+});

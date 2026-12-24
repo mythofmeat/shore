@@ -1,7 +1,7 @@
 import { hostname } from "node:os";
 
 import type { WebDevice, WebDeviceList, WebLoginCode, WebSignInGranted, WebSignInState } from "../protocol/web.ts";
-import { baseUrl, originOf } from "./address.ts";
+import { baseUrl, clientConfigPath, discoverAddress, originOf, saveClientDefaultIfUnset } from "./address.ts";
 import { answeredStatus, reach, type Fetch } from "./connection.ts";
 import { screenOf, type Screen } from "./drawing.ts";
 import { DaemonError } from "./failure.ts";
@@ -18,7 +18,7 @@ async function validators(): Promise<typeof import("../browser/validators.genera
 }
 
 function read<T>(value: unknown, valid: Check<T>, what: string): T {
-  if (!valid(value)) throw new DaemonError("protocol", `the daemon's ${what} could not be read`);
+  if (!valid(value)) throw new DaemonError("protocol", `invalid ${what} response from daemon`);
   return value;
 }
 
@@ -35,59 +35,63 @@ function posted(body: unknown): RequestInit {
 
 export function thisComputer(name: string = hostname()): string {
   const trimmed = name.trim();
-  return trimmed === "" ? "command line" : trimmed;
+  return trimmed === "" ? "CLI" : trimmed;
 }
 
 async function password(terminal: Terminal, fromInput: boolean, prompt: string): Promise<string> {
   if (fromInput) return (await terminal.readInput()).replace(/[\r\n]+$/, "");
-  if (!terminal.inIsTerminal) throw new Error("there's no terminal to ask for the password on; pipe it in with --stdin");
+  if (!terminal.inIsTerminal) throw new Error("no interactive terminal available for password prompt; pass it via --stdin");
   return await terminal.readSecret(prompt);
 }
 
 async function chosenPassword(terminal: Terminal, base: string, origin: string, fromInput: boolean, fetcher: Fetch): Promise<string> {
-  terminal.err(`${origin} has no password yet; choose one, and every browser and CLI signs in with it\n`);
-  const chosen = await password(terminal, fromInput, "New password (not shown as you type): ");
-  if (!fromInput && (await password(terminal, false, "Type it again: ")) !== chosen) throw new Error("the two passwords differ; nothing changed");
+  terminal.err(`${origin} has no password yet. Set an initial password for all browsers and CLIs:\n`);
+  const chosen = await password(terminal, fromInput, "New password (input hidden): ");
+  if (!fromInput && (await password(terminal, false, "Confirm password: ")) !== chosen) throw new Error("passwords do not match; no changes made");
   await answered(await reach(fetcher, `${base}/api/password`, posted({ password: chosen })));
   return chosen;
 }
 
 export async function signIn(invocation: Invocation, fetcher: Fetch = fetch): Promise<void> {
   const { terminal } = invocation;
-  const address = text(invocation, "address") ?? "";
+  const address = text(invocation, "address") ?? invocation.leading.addr ?? discoverAddress(terminal);
   const fromInput = flag(invocation, "stdin");
   const base = baseUrl(address);
   const origin = originOf(address);
   const { validWebSignInState, validWebSignInGranted } = await validators();
   const state: WebSignInState = read(await answered(await reach(fetcher, `${base}/api/sign-in`, {})), validWebSignInState, "sign-in state");
-  const given = state.password_set ? await password(terminal, fromInput, "Password (not shown as you type): ") : await chosenPassword(terminal, base, origin, fromInput, fetcher);
+  const given = state.password_set ? await password(terminal, fromInput, "Password (input hidden): ") : await chosenPassword(terminal, base, origin, fromInput, fetcher);
   const called = text(invocation, "name") ?? thisComputer();
   const granted: WebSignInGranted = read(await answered(await reach(fetcher, `${base}/api/sign-in`, posted({ name: called, password: given }))), validWebSignInGranted, "sign-in");
   const path = signInsPath(terminal.env);
   saveSignIn(path, origin, granted.token);
-  terminal.out(`Signed in to ${origin}; the sign-in is kept in ${path}\nTo use this daemon without --addr, set SHORE_ADDR=${origin} or default_address in client.toml\n`);
+  const savedDefault = saveClientDefaultIfUnset(terminal.env, origin);
+  const next = savedDefault
+    ? `Saved ${origin} as default_address in ${clientConfigPath(terminal.env)}`
+    : `To skip --addr, set SHORE_ADDR=${origin} or default_address in client.toml`;
+  terminal.out(`Signed in to ${origin}; credentials saved to ${path}\n${next}\n`);
 }
 
 const pad = (part: number): string => String(part).padStart(2, "0");
 
 export function usedAt(at: number | undefined): string {
-  if (at === undefined || at <= 0) return "not used yet";
+  if (at === undefined || at <= 0) return "never used";
   const when = new Date(at);
-  if (Number.isNaN(when.getTime())) return "used at an unreadable time";
-  return `used ${String(when.getFullYear())}-${pad(when.getMonth() + 1)}-${pad(when.getDate())} ${pad(when.getHours())}:${pad(when.getMinutes())}`;
+  if (Number.isNaN(when.getTime())) return "invalid timestamp";
+  return `last used ${String(when.getFullYear())}-${pad(when.getMonth() + 1)}-${pad(when.getDate())} ${pad(when.getHours())}:${pad(when.getMinutes())}`;
 }
 
 function kindOf(device: WebDevice): string {
   if (device.kind === "browser") return "browser";
-  if (device.kind === "cli") return "command line";
+  if (device.kind === "cli") return "CLI";
   const operations = device.operations ?? [];
-  return operations.length === 0 ? "automation key" : `automation key for ${operations.join(", ")}`;
+  return operations.length === 0 ? "automation key" : `automation key (${operations.join(", ")})`;
 }
 
 export function deviceLines(screen: Screen, list: WebDeviceList): string {
   const rows = new Rows();
-  for (const device of list.devices) rows.add(device.id, `${device.name} · ${kindOf(device)} · ${usedAt(device.last_used_at)}`, device.current ? { mark: "active", note: "this one", tone: "active" } : {});
-  return `${section(screen, "signed in")}${rows.empty ? empty(screen, "nothing") : rows.drawn(screen)}`;
+  for (const device of list.devices) rows.add(device.id, `${device.name} · ${kindOf(device)} · ${usedAt(device.last_used_at)}`, device.current ? { mark: "active", note: "current", tone: "active" } : {});
+  return `${section(screen, "devices")}${rows.empty ? empty(screen, "no signed-in devices") : rows.drawn(screen)}`;
 }
 
 const pretty = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
@@ -103,7 +107,7 @@ export async function signOut(invocation: Invocation, fetcher: Fetch = fetch): P
   const { connection } = await connect(invocation, fetcher);
   const id = text(invocation, "id") ?? "";
   await connection.postWeb("/api/devices/revoke", { id });
-  invocation.terminal.out(`Signed out ${id}\n`);
+  invocation.terminal.out(flag(invocation, "json") ? pretty({ revoked: id }) : `Signed out ${id}\n`);
 }
 
 export async function link(invocation: Invocation, fetcher: Fetch = fetch): Promise<void> {
@@ -115,5 +119,5 @@ export async function link(invocation: Invocation, fetcher: Fetch = fetch): Prom
   const url = `${origin}/#login=${code.code}`;
   invocation.terminal.out(flag(invocation, "json")
     ? pretty({ link: url, code: code.code, expires_at: code.expires_at })
-    : `${url}\nOpen it in a browser within five minutes; it works once, and saves typing the password there\n`);
+    : `${url}\nOpen this one-time link in a browser within 5 minutes to sign in without a password.\n`);
 }

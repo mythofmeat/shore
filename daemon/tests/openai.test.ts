@@ -62,14 +62,16 @@ test("maps a reasoning + text + split tool_call stream to StreamEvents", async (
   expect(events[1]).toEqual({ type: "thinking", text: "think" });
   expect(events[2]).toEqual({ type: "text", text: "Hello " });
   expect(events[3]).toEqual({ type: "text", text: "world" });
-  expect(events[4]).toEqual({
+  expect(events[4]).toEqual({ type: "tool_input", id: "call_1", name: "search", text: '{"q":' });
+  expect(events[5]).toEqual({ type: "tool_input", id: "call_1", name: "search", text: '"x"}' });
+  expect(events[6]).toEqual({
     type: "tool_use",
     id: "call_1",
     name: "search",
     input: { q: "x" },
   });
 
-  const done = events[5];
+  const done = events[7];
   expect(done?.type).toBe("done");
   if (done?.type === "done") {
     expect(done.content).toBe("Hello world");
@@ -84,10 +86,10 @@ test("maps a reasoning + text + split tool_call stream to StreamEvents", async (
     expect(done.timing).toEqual({ total_ms: 20, time_to_first_token_ms: 10 });
   }
 
-  expect(events.length).toBe(6);
+  expect(events.length).toBe(8);
 
   for (const e of events) {
-    expect(["start", "text", "thinking", "thinking_signature", "redacted_thinking", "tool_use", "done"]).toContain(e.type);
+    expect(["start", "text", "thinking", "thinking_signature", "redacted_thinking", "tool_input", "tool_use", "done"]).toContain(e.type);
   }
 });
 
@@ -414,12 +416,12 @@ describe("how conversation turns are written for OpenAI", () => {
       { role: "user", content: [
         { type: "text", text: "Images from tool screenshot (tool_call_id: t1):" },
         { type: "image_url", image_url: { url: "data:image/png;base64,iVBORw0K" } },
-        { type: "text", text: "[image omitted: a tool result image — image/bmp is not a supported format]" },
+        { type: "text", text: "[image omitted: a tool result image: image/bmp is not a supported format]" },
         { type: "text", text: "Images from tool result (tool_call_id: t2):" },
         { type: "image_url", image_url: { url: "data:image/png;base64,iVBORw0K" } },
         { type: "text", text: "look" },
         { type: "image_url", image_url: { url: "data:image/png;base64,iVBORw0K" } },
-        { type: "text", text: "[image omitted: an attached image — image/bmp is not a supported format]" },
+        { type: "text", text: "[image omitted: an attached image: image/bmp is not a supported format]" },
       ] },
     ] as never);
     expect(turnToOpenAI({ role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "only" }] })).toEqual([{ role: "tool", tool_call_id: "t1", content: "only" }]);
@@ -432,9 +434,9 @@ describe("how conversation turns are written for OpenAI", () => {
       { role: "tool", tool_call_id: "t1", content: "heard" },
       { role: "tool", tool_call_id: "t2", content: "" },
       { role: "user", content: [
-        { type: "text", text: "Sound from tool screenshot (tool_call_id: t1):" },
+        { type: "text", text: "Audio from tool screenshot (tool_call_id: t1):" },
         { type: "input_audio", input_audio: { data: "UklG", format: "wav" } },
-        { type: "text", text: "Sound from tool t2 (tool_call_id: t2):" },
+        { type: "text", text: "Audio from tool t2 (tool_call_id: t2):" },
         { type: "input_audio", input_audio: { data: "UklG", format: "mp3" } },
         { type: "input_audio", input_audio: { data: "UklG", format: "mp3" } },
       ] },

@@ -115,6 +115,8 @@ describe("a streamed reply", () => {
       { type: "thinking_signature", signature: "sig-1" },
       { type: "text", text: "Hello" },
       { type: "redacted_thinking", data: "opaque" },
+      { type: "tool_input", id: "toolu_1", name: "look", text: "" },
+      { type: "tool_input", id: "toolu_1", name: "look", text: '{"at":"sky"}' },
       { type: "tool_use", id: "toolu_1", name: "look", input: { at: "sky" } },
       { type: "text", text: " again" },
     ]);
@@ -179,7 +181,7 @@ describe("either way", () => {
     const server = fakeAnthropic(() => sse(REPLY));
     await collect(new AnthropicProvider().stream(request(server.url, { messages: await wideImage() })));
     await new AnthropicProvider().generate(request(server.url, { messages: await wideImage() }));
-    expect(server.bodies.map(sentWidth)).toEqual([8000, 8000]);
+    expect(server.bodies.map(sentWidth)).toEqual([3000, 3000]);
   });
 
   test("a call cancelled while it waits for the reply stops instead of finishing", async () => {

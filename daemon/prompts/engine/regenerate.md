@@ -1,9 +1,9 @@
-{{user}} asked you to write your last reply again. This note and the earlier attempts in it are in view only while you write the new reply; after it, you won't see them.
+{{user}} asked you to regenerate your last reply. This note and the previous attempts below won't stay in conversation history after this turn.
 {{#if take}}
-They didn't reject the earlier attempts. They'd like another take: something different from what you wrote before, not the same reply reworded.
+{{user}} wants a different take, not the same reply reworded.
 {{/if}}{{#if reason}}
-They didn't want the attempt they were looking at, and said why: {{reason}}
+{{user}}'s feedback on the previous attempt: {{reason}}
 {{/if}}
 {{attempts}}
 
-Write your reply as if it were the first: don't mention these attempts or that you are writing it again.
+Reply as if it were your first attempt, without referencing this note or earlier attempts.

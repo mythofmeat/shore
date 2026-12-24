@@ -4,7 +4,7 @@ import { mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 
 import { characterDataDir, characterThreadsIndex } from "../src/config/dirs.ts";
-import { readAlarms } from "../src/engine/alarms.ts";
+import { readReminders } from "../src/engine/reminders.ts";
 import { moveToProjects } from "../src/engine/move_to_projects.ts";
 import { readProjects, withNewProject, writeProjects } from "../src/engine/projects.ts";
 import { readThreadsIndex } from "../src/engine/threads.ts";
@@ -27,9 +27,9 @@ async function place(files: Record<string, unknown>): Promise<{ data: string; di
   return { data, dir, file: (name) => readDocument(join(dir, name)) };
 }
 
-const thread = (id: string, extra: Record<string, unknown> = {}) => ({ id, created_at: MADE, compaction: true, ...extra });
+const thread = (id: string, extra: Record<string, unknown> = {}) => ({ id, created_at: MADE, ...extra });
 
-describe("moving a character's threads to projects and alarms", () => {
+describe("moving a character's threads to projects and reminders", () => {
   test("leaves a character with no thread list, one it can't read, or one already moved alone", async () => {
     expect(await moveToProjects((await place({})).data, "ada", NOW)).toBeUndefined();
     expect(await moveToProjects((await place({ "threads.json": "{ nope" })).data, "ada", NOW)).toBeUndefined();
@@ -38,7 +38,7 @@ describe("moving a character's threads to projects and alarms", () => {
     expect([await moveToProjects(moved.data, "ada", NOW), moved.file("retired/threads.json")]).toEqual([undefined, undefined]);
   });
 
-  test("gives each thread with a purpose or files a project of its own, archived with the thread or while it was on hold, and pins the favourites and the home thread", async () => {
+  test("gives each thread with a purpose or files a project of its own, archived with the thread or while it was on hold, and pins the favourites", async () => {
     const w = await place({ "threads.json": {
       version: 1, home: "main", wakes: "wakes", asked: "asked", heartbeat: "beat",
       threads: [
@@ -57,7 +57,7 @@ describe("moving a character's threads to projects and alarms", () => {
       ],
     } });
     const moved = await moveToProjects(w.data, "ada", NOW);
-    expect(moved).toEqual({ projects: 5, archived: ["held", "feedy", "wakes", "asked"], alarms: 0, skipped: [] });
+    expect(moved).toEqual({ projects: 5, archived: ["held", "feedy", "wakes", "asked"], reminders: 0, skipped: [] });
     expect(readProjects(w.data, "ada").projects.map((project) => [project.id, project.name, project.instructions, project.files, project.created_by, project.archived])).toEqual([
       ["story", "Story", "Write a story.", ["a.md", "!date"], "user", undefined],
       ["story-2", "Story (2)", "Another.", undefined, "user", undefined],
@@ -67,7 +67,7 @@ describe("moving a character's threads to projects and alarms", () => {
     ]);
     const threads = (await readThreadsIndex(w.data, "ada"))?.threads ?? [];
     expect(threads.map((each) => [each.id, each.project, each.pinned, each.archived === undefined ? undefined : "archived"])).toEqual([
-      ["main", undefined, ISO, undefined],
+      ["main", undefined, undefined, undefined],
       ["story", "story", "2026-10-05T00:00:00.000Z", undefined],
       ["tale", "story-2", undefined, undefined],
       ["held", undefined, undefined, "archived"],
@@ -88,19 +88,19 @@ describe("moving a character's threads to projects and alarms", () => {
     expect(await moveToProjects(w.data, "ada", NOW), "once moved, it isn't moved again").toBeUndefined();
   });
 
-  test("keeps a home thread's own pin, names a project apart from those there are, and brings back threads that were sealed away", async () => {
+  test("keeps a favourite's own time as its pin, names a project apart from those there are, and brings back threads that were sealed away", async () => {
     const w = await place({
       "threads.json": { version: 1, home: "main", threads: [thread("main", { favorite: "2026-10-03T00:00:00.000Z" }), thread("lamp", { label: "Lamp", purpose: "Light." })] },
       "sealed.json": [{ id: "secret", label: "Secret", created_at: MADE }, { id: "main" }, { id: 3 }, { id: "bare", label: 4 }],
     });
     writeProjects(w.data, "ada", withNewProject({ version: 1, projects: [] }, { name: "lamp", by: "user" }, MADE).index);
-    expect(await moveToProjects(w.data, "ada", NOW)).toEqual({ projects: 2, archived: [], alarms: 0, skipped: [] });
+    expect(await moveToProjects(w.data, "ada", NOW)).toEqual({ projects: 2, archived: [], reminders: 0, skipped: [] });
     expect(readProjects(w.data, "ada").projects.map((project) => [project.id, project.name])).toEqual([["lamp", "lamp"], ["lamp-2", "Lamp (2)"]]);
     expect((await readThreadsIndex(w.data, "ada"))?.threads).toEqual([
-      { id: "main", created_at: MADE, compaction: true, pinned: "2026-10-03T00:00:00.000Z" },
-      { id: "lamp", label: "Lamp", created_at: MADE, compaction: true, project: "lamp-2" },
-      { id: "secret", label: "Secret", created_at: MADE, created_by: "character", compaction: false },
-      { id: "bare", created_at: new Date(0).toISOString(), created_by: "character", compaction: false },
+      { id: "main", created_at: MADE, pinned: "2026-10-03T00:00:00.000Z" },
+      { id: "lamp", label: "Lamp", created_at: MADE, project: "lamp-2" },
+      { id: "secret", label: "Secret", created_at: MADE, created_by: "character" },
+      { id: "bare", created_at: new Date(0).toISOString(), created_by: "character" },
     ]);
     expect([existsSync(join(w.dir, "sealed.json")), w.file("retired/sealed.json") !== undefined]).toEqual([false, true]);
   });
@@ -110,16 +110,16 @@ describe("moving a character's threads to projects and alarms", () => {
     const w = await place({ "threads.json": raw, "sealed.json": [{ id: "secret", created_at: MADE }] });
     const archiving = spyOn(threadsModule, "archiveThread").mockImplementation(async () => { await Promise.resolve(); throw new Error("the thread is busy"); });
     try {
-      expect(await moveToProjects(w.data, "ada", NOW)).toEqual({ projects: 3, archived: ["woken"], alarms: 0, skipped: ["woken"] });
+      expect(await moveToProjects(w.data, "ada", NOW)).toEqual({ projects: 3, archived: ["woken"], reminders: 0, skipped: ["woken"] });
     } finally { archiving.mockRestore(); }
     expect(w.file("retired/threads.json")).toBe(`${JSON.stringify(raw, null, 2)}\n`);
     expect(readProjects(w.data, "ada").projects.map((project) => project.name)).toEqual(["Story", "Story (2)", "Story (3)"]);
     expect((await readThreadsIndex(w.data, "ada"))?.threads.map((each) => each.id)).toEqual(["main", "woken", "a", "b", "c", "secret"]);
     const asked = await place({ "threads.json": { version: 1, home: "main", asked: "asked", threads: [thread("main"), thread("asked")] } });
-    expect(await moveToProjects(asked.data, "ada", NOW)).toEqual({ projects: 0, archived: ["asked"], alarms: 0, skipped: [] });
+    expect(await moveToProjects(asked.data, "ada", NOW)).toEqual({ projects: 0, archived: ["asked"], reminders: 0, skipped: [] });
   });
 
-  test("turns each repeating schedule into an alarm, a check that never woke into one that keeps quiet, and a wake asked for into a one-off alarm, and puts the old files away", async () => {
+  test("turns each repeating schedule into a reminder, a check that never woke into one that keeps quiet, and a wake asked for into a one-off reminder, and puts the old files away", async () => {
     const w = await place({
       "threads.json": { version: 1, home: "main", threads: [thread("main", { pinned: MADE })] },
       "triggers.json": { last: {
@@ -138,10 +138,10 @@ describe("moving a character's threads to projects and alarms", () => {
       "wakes.jsonl": "",
     });
     const moved = await moveToProjects(w.data, "ada", NOW);
-    expect(moved).toEqual({ projects: 0, archived: [], alarms: 7, skipped: ["monday", "odd", "mute"] });
+    expect(moved).toEqual({ projects: 0, archived: [], reminders: 7, skipped: ["monday", "odd", "mute"] });
     const at = (ms: number) => new Date(NOW + ms).toISOString();
     const made = { created_at: ISO, created_by: "character" as const };
-    expect(readAlarms(w.data, "ada")).toEqual({ version: 1, next_id: 8, alarms: [
+    expect(readReminders(w.data, "ada")).toEqual({ version: 1, next_id: 8, reminders: [
       { id: 1, at: at(DAY), every: "1d", note: "Water the plants.", check: "test -f dry", cwd: "garden", ...made },
       { id: 2, at: at(2 * HOUR), every: "2h", note: "quiet", check: "./look.sh > /dev/null", ...made },
       { id: 3, at: at(14 * DAY), every: "2w", note: "weekly", ...made },
@@ -155,7 +155,7 @@ describe("moving a character's threads to projects and alarms", () => {
 
   test("moves the old files away even from a thread list already in the new shape", async () => {
     const w = await place({ "threads.json": { version: 1, home: "main", threads: [thread("main", { pinned: MADE })] }, "push.json": "{}" });
-    expect(await moveToProjects(w.data, "ada", NOW)).toEqual({ projects: 0, archived: [], alarms: 0, skipped: [] });
+    expect(await moveToProjects(w.data, "ada", NOW)).toEqual({ projects: 0, archived: [], reminders: 0, skipped: [] });
     expect([existsSync(join(w.dir, "push.json")), w.file("retired/push.json"), w.file("retired/threads.json") !== undefined]).toEqual([false, "{}", true]);
   });
 });

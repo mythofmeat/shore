@@ -1,1 +1,1 @@
-is a picture
+is an image

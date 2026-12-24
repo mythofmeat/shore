@@ -55,6 +55,7 @@ export interface ModelsContext {
   activeModel: string | undefined;
   thread?: string;
   threadModel?: string;
+  projectModel?: { project: string; model: string };
   threadEffort?: string;
   configPath?: string;
   runtime?: ConfigRuntime;
@@ -104,9 +105,9 @@ export function effectiveChatModel(
   return resolveChatModelForCharacter(configView(config), character, findEffective, thread, preferences);
 }
 
-export function sessionThread(ctx: Pick<ModelsContext, "threadModel" | "threadEffort">): ThreadChoice {
+export function sessionThread(ctx: Pick<ModelsContext, "threadModel" | "projectModel" | "threadEffort">): ThreadChoice {
   return {
-    ...modelChoice(ctx.threadModel),
+    ...modelChoice(ctx.threadModel ?? ctx.projectModel?.model),
     ...(ctx.threadEffort === undefined ? {} : { effort: ctx.threadEffort }),
   };
 }
@@ -115,14 +116,19 @@ function modelChoice(model: string | undefined): ThreadChoice {
   return model === undefined ? {} : { model };
 }
 
-export function threadEffortValue(ctx: ModelsContext, threadModel: string | undefined, effort: string): string {
-  const model = effectiveChatModel(ctx.config, requireCharacter(ctx), modelChoice(threadModel), ctx.preferences);
-  if (model === undefined) throw invalidRequest("no chat model resolves for this thread, so there is no reasoning effort to set");
+export function effortValue(ctx: ModelsContext, chosenModel: string | undefined, effort: string, where: "thread" | "project"): string {
+  const model = effectiveChatModel(ctx.config, requireCharacter(ctx), modelChoice(chosenModel), ctx.preferences);
+  if (model === undefined) throw invalidRequest(`No chat model configured for this ${where}; cannot set reasoning_effort`);
   const failure = capabilityCheck(model.sdk, EFFORT_KEY, effort, model.support, model.modelId);
   if (failure !== undefined) throw failure;
   const sampler: SamplerSettings = {};
   applySamplerValue(sampler, EFFORT_KEY, effort);
   return required(sampler.reasoningEffort);
+}
+
+export function effortFits(ctx: ModelsContext, chosenModel: string | undefined, effort: string): boolean {
+  const model = effectiveChatModel(ctx.config, requireCharacter(ctx), modelChoice(chosenModel), ctx.preferences);
+  return model === undefined || capabilityCheck(model.sdk, EFFORT_KEY, effort, model.support, model.modelId) === undefined;
 }
 
 const EFFORT_KEY = "reasoning_effort";
@@ -166,13 +172,18 @@ function qualify(ctx: ModelsContext, name: string): string {
   }
 }
 
+function chatSource(ctx: ModelsContext): string {
+  if (ctx.threadModel !== undefined) return `thread ${ctx.thread ?? ""}`.trim();
+  return ctx.projectModel === undefined ? "character" : `project ${ctx.projectModel.project}`;
+}
+
 function chatRole(ctx: ModelsContext): ModelRole {
   const resolved = effectiveChatModel(ctx.config, ctx.characterName, sessionThread(ctx), ctx.preferences);
   if (resolved !== undefined) {
     return {
       role: "chat",
       model: resolved.qualifiedName,
-      source: ctx.threadModel === undefined ? "character" : `thread ${ctx.thread ?? ""}`.trim(),
+      source: chatSource(ctx),
     };
   }
   const fallback = ctx.config.app.chat.model;
@@ -272,7 +283,7 @@ export function listModels(ctx: ModelsContext, args: OperationInput<"list_models
     (e) => e.hidden && !favorites.has(e.resolved.qualifiedName),
   ).length;
 
-  const { threadModel: _model, threadEffort: _effort, ...unthreaded } = ctx;
+  const { threadModel: _model, projectModel: _project, threadEffort: _effort, ...unthreaded } = ctx;
   const characterDefault = ctx.characterName === undefined ? undefined : activeName(unthreaded);
   return {
     models: modelsByProvider(shown, favorites),
@@ -377,6 +388,8 @@ export function switchModel(ctx: ModelsContext, args: OperationInput<"switch_mod
 
   const character = requireCharacter(ctx);
   const prefs = loadCharacterPreferences(ctx, character);
+  const { effort } = args;
+  if (effort !== undefined) saveModelSetting(prefs, resolved, EFFORT_KEY, effort === null ? null : effortValue(ctx, resolved.qualifiedName, effort, "thread"));
   prefs.selected.provider = resolved.providerKey;
   prefs.selected.modelId = resolved.modelId;
   saveCharacter(ctx, character, prefs);
@@ -388,7 +401,7 @@ export function switchModel(ctx: ModelsContext, args: OperationInput<"switch_mod
     provider: resolved.providerKey,
     model_id: resolved.modelId,
     changed: true,
-    ...(ctx.threadModel === undefined ? {} : { shadowed_by_thread: ctx.thread ?? null }),
+    ...(sessionThread(ctx).model === undefined ? {} : { shadowed_by_thread: ctx.thread ?? null }),
   };
 }
 
@@ -424,6 +437,14 @@ function saveCharacter(ctx: ModelsContext, character: string, prefs: ModelPrefer
   }
 }
 
+function saveModelSetting(prefs: ModelPreferences, model: ResolvedModel, key: string, value: unknown): void {
+  const modelKey = preferenceKey(model.providerKey, model.modelId);
+  const entry = prefs.models.get(modelKey) ?? { sampler: {} };
+  applySamplerValue(entry.sampler, key, value);
+  if (samplerIsEmpty(entry.sampler)) prefs.models.delete(modelKey);
+  else prefs.models.set(modelKey, entry);
+}
+
 export function setModelSetting(ctx: ModelsContext, args: OperationInput<"set_model_setting">): OperationResult<"set_model_setting"> {
   const rawKey = asStr(args["key"]);
   if (rawKey === undefined) throw invalidRequest("missing key");
@@ -455,14 +476,7 @@ export function setModelSetting(ctx: ModelsContext, args: OperationInput<"set_mo
   }
   const warning = keepaliveWarningAfter(sdk, model.modelId, current, key, value);
 
-  const write = <K>(slot: Map<K, { sampler: SamplerSettings }>, entryKey: K): void => {
-    const entry = slot.get(entryKey) ?? { sampler: {} };
-    applySamplerValue(entry.sampler, key, value);
-    if (samplerIsEmpty(entry.sampler)) slot.delete(entryKey);
-    else slot.set(entryKey, entry);
-  };
-  const modelKey = preferenceKey(model.providerKey, model.modelId);
-  write(prefs.models, modelKey);
+  saveModelSetting(prefs, model, key, value);
 
   if (character === undefined) saveGlobal(ctx, prefs);
   else saveCharacter(ctx, character, prefs);

@@ -176,37 +176,33 @@ describe("bash on Shore's tool surface", () => {
     expect(head.length).toBeGreaterThan(29_990);
     expect(tail.length).toBeGreaterThan(19_990);
     expect(result.output).toBe(
-      `${head.slice(0, -1)}\n\n[tool_result truncated: this result was too long, so its middle is left out here: ` +
-      `${n(missing.length)} of its ${n(raw.length)} characters, ${n(firstBack - lastShown - 1)} lines. Nothing else is missing: ` +
-      `the first ${n(head.length)} characters are above this note and the last ${n(tail.length)} are below it. ` +
-      `To see the rest, narrow the call to a more specific path, pattern or range, or write the output to a file and read it in parts.]\n\n${tail}`,
+      `${head.slice(0, -1)}\n\n[truncated: ${n(missing.length)} of ${n(raw.length)} characters omitted from middle ` +
+      `(${n(firstBack - lastShown - 1)} lines); showing first ${n(head.length)} and last ${n(tail.length)} characters]\n\n${tail}`,
     );
     expect(result.window).toEqual({ output: result.output, truncated: true, originalChars: raw.length, headChars: head.length, tailChars: tail.length });
   });
 
   test("a result with no line break near the cut is cut inside a line and says so, and one that fits is left alone", () => {
-    const note = (size: string, shown: string, part = "middle") =>
-      `[tool_result truncated: this result was too long, so its ${part} is left out here: ${size}. Nothing else is missing: ${shown}. ` +
-      `To see the rest, narrow the call to a more specific path, pattern or range, or write the output to a file and read it in parts.]`;
-    const both = (head: number, tail: number) => `the first ${String(head)} characters are above this note and the last ${String(tail)} are below it`;
-    const inside = (gone: number, all: number) => `${String(gone)} of its ${String(all)} characters; the cut falls inside a line`;
+    const note = (gone: number, all: number, head: number, tail?: number, lines?: string) =>
+      `[truncated: ${String(gone)} of ${String(all)} characters omitted from ${tail === undefined ? "end" : "middle"}${lines === undefined ? "" : ` (${lines})`}; ` +
+      `showing ${tail === undefined ? `first ${String(head)}` : `first ${String(head)} and last ${String(tail)}`} characters]`;
     const cut = (text: string, max = 10) => windowToolResult(new Texts(), text, max).output;
 
-    expect(cut("x".repeat(100))).toBe(`xxxxxx\n\n${note(inside(90, 100), both(6, 4))}\n\nxxxx`);
-    expect(cut(`abc\n${"x".repeat(96)}`)).toBe(`abc\n\n${note(inside(92, 100), both(4, 4))}\n\nxxxx`);
-    expect(cut(`ab\n${"x".repeat(97)}`)).toBe(`ab\nxxx\n\n${note(inside(90, 100), both(6, 4))}\n\nxxxx`);
-    expect(cut(`${"x".repeat(96)}\nabc`)).toBe(`xxxxxx\n\n${note(inside(90, 100), both(6, 4))}\n\nabc`.replace("last 4", "last 3").replace("90 of", "91 of"));
-    expect(cut(`${"x".repeat(95)}\nabcd`)).toBe(`xxxxxx\n\n${note(inside(90, 100), both(6, 4))}\n\nabcd`);
-    expect(cut(`${"x".repeat(97)}\nab`)).toBe(`xxxxxx\n\n${note(inside(90, 100), both(6, 4))}\n\nx\nab`);
-    expect(cut("aaaaa\nbbbbb\nccccc\nddd")).toBe(`aaaaa\n\n${note("12 of its 21 characters, 2 lines", both(6, 3))}\n\nddd`);
-    expect(cut("aaaaa\nbbbbb\ncc\ndd", 14)).toBe(`aaaaa\n\n${note("6 of its 17 characters, 1 line", both(6, 5))}\n\ncc\ndd`);
-    expect(cut("ab\ncd\nef", 1)).toBe(`a\n\n${note("7 of its 8 characters; the cut falls inside a line", "only the first 1 characters are shown", "end")}`);
-    expect(cut("a\nbbbbbbb", 2)).toBe(`a\n\n${note("7 of its 9 characters, 0 lines", "only the first 2 characters are shown", "end")}`);
-    expect(cut(`abcd\n${"x".repeat(95)}`)).toBe(`abcd\n\n${note(inside(91, 100), both(5, 4))}\n\nxxxx`);
-    expect(cut(`${"x".repeat(92)}\n${"y".repeat(7)}`, 30)).toBe(`${"x".repeat(18)}\n\n${note(inside(75, 100), both(18, 7))}\n\nyyyyyyy`);
-    expect(cut(`${"x".repeat(93)}\n${"y".repeat(6)}`, 30)).toBe(`${"x".repeat(18)}\n\n${note(inside(70, 100), both(18, 12))}\n\nxxxxx\nyyyyyy`);
-    expect(cut("a\nbbbbbbbb", 3)).toBe(`a\n\n${note(inside(7, 10), both(2, 1))}\n\nb`);
-    expect(cut("😀".repeat(20))).toBe(`${"😀".repeat(6)}\n\n${note(inside(10, 20), both(6, 4))}\n\n${"😀".repeat(4)}`);
+    expect(cut("x".repeat(100))).toBe(`xxxxxx\n\n${note(90, 100, 6, 4)}\n\nxxxx`);
+    expect(cut(`abc\n${"x".repeat(96)}`)).toBe(`abc\n\n${note(92, 100, 4, 4)}\n\nxxxx`);
+    expect(cut(`ab\n${"x".repeat(97)}`)).toBe(`ab\nxxx\n\n${note(90, 100, 6, 4)}\n\nxxxx`);
+    expect(cut(`${"x".repeat(96)}\nabc`)).toBe(`xxxxxx\n\n${note(91, 100, 6, 3)}\n\nabc`);
+    expect(cut(`${"x".repeat(95)}\nabcd`)).toBe(`xxxxxx\n\n${note(90, 100, 6, 4)}\n\nabcd`);
+    expect(cut(`${"x".repeat(97)}\nab`)).toBe(`xxxxxx\n\n${note(90, 100, 6, 4)}\n\nx\nab`);
+    expect(cut("aaaaa\nbbbbb\nccccc\nddd")).toBe(`aaaaa\n\n${note(12, 21, 6, 3, "2 lines")}\n\nddd`);
+    expect(cut("aaaaa\nbbbbb\ncc\ndd", 14)).toBe(`aaaaa\n\n${note(6, 17, 6, 5, "1 line")}\n\ncc\ndd`);
+    expect(cut("ab\ncd\nef", 1)).toBe(`a\n\n${note(7, 8, 1)}`);
+    expect(cut("a\nbbbbbbb", 2)).toBe(`a\n\n${note(7, 9, 2, undefined, "0 lines")}`);
+    expect(cut(`abcd\n${"x".repeat(95)}`)).toBe(`abcd\n\n${note(91, 100, 5, 4)}\n\nxxxx`);
+    expect(cut(`${"x".repeat(92)}\n${"y".repeat(7)}`, 30)).toBe(`${"x".repeat(18)}\n\n${note(75, 100, 18, 7)}\n\nyyyyyyy`);
+    expect(cut(`${"x".repeat(93)}\n${"y".repeat(6)}`, 30)).toBe(`${"x".repeat(18)}\n\n${note(70, 100, 18, 12)}\n\nxxxxx\nyyyyyy`);
+    expect(cut("a\nbbbbbbbb", 3)).toBe(`a\n\n${note(7, 10, 2, 1)}\n\nb`);
+    expect(cut("😀".repeat(20))).toBe(`${"😀".repeat(6)}\n\n${note(10, 20, 6, 4)}\n\n${"😀".repeat(4)}`);
 
     expect(windowToolResult(new Texts(), "0123456789", 10)).toEqual({ output: "0123456789", truncated: false, originalChars: 10, headChars: 10, tailChars: 0 });
     expect(windowToolResult(new Texts(), "x".repeat(100), 0).output).toBe("x".repeat(100));
@@ -214,16 +210,14 @@ describe("bash on Shore's tool surface", () => {
   });
 
   test("measured in bytes, a result of many-byte characters is cut sooner, never inside a character, and its note still counts characters", () => {
-    const note = (size: string, shown: string) =>
-      `[tool_result truncated: this result was too long, so its middle is left out here: ${size}; the cut falls inside a line. Nothing else is missing: ${shown}. ` +
-      `To see the rest, narrow the call to a more specific path, pattern or range, or write the output to a file and read it in parts.]`;
-    const both = (head: number, tail: number) => `the first ${String(head)} characters are above this note and the last ${String(tail)} are below it`;
+    const note = (gone: number, all: number, head: number, tail: number) =>
+      `[truncated: ${String(gone)} of ${String(all)} characters omitted from middle; showing first ${String(head)} and last ${String(tail)} characters]`;
     const window = (text: string, max: number) => windowToolResult(new Texts(), text, max, "bytes");
 
     expect(window("é".repeat(5), 10)).toEqual({ output: "é".repeat(5), truncated: false, originalChars: 5, headChars: 5, tailChars: 0 });
     expect(windowToolResult(new Texts(), `${"é".repeat(5)}x`, 10).truncated).toBe(false);
-    expect(window(`${"é".repeat(5)}x`, 10)).toEqual({ output: `ééé\n\n${note("1 of its 6 characters", both(3, 2))}\n\néx`, truncated: true, originalChars: 6, headChars: 3, tailChars: 2 });
-    expect(window("😀".repeat(20), 40).output).toBe(`${"😀".repeat(6)}\n\n${note("10 of its 20 characters", both(6, 4))}\n\n${"😀".repeat(4)}`);
+    expect(window(`${"é".repeat(5)}x`, 10)).toEqual({ output: `ééé\n\n${note(1, 6, 3, 2)}\n\néx`, truncated: true, originalChars: 6, headChars: 3, tailChars: 2 });
+    expect(window("😀".repeat(20), 40).output).toBe(`${"😀".repeat(6)}\n\n${note(10, 20, 6, 4)}\n\n${"😀".repeat(4)}`);
     expect(window(`aaaaa😀${"b".repeat(20)}`, 10)).toMatchObject({ truncated: true, headChars: 5, tailChars: 4 });
     expect(window(`${"b".repeat(20)}😀aaa`, 10)).toMatchObject({ truncated: true, headChars: 6, tailChars: 3 });
     expect(window("x".repeat(100), 10)).toEqual(windowToolResult(new Texts(), "x".repeat(100), 10));
@@ -258,7 +252,7 @@ describe("bash on Shore's tool surface", () => {
     const { run, exec } = await world();
     const shown = async (ceiling?: number) => {
       const result = await (ceiling === undefined ? run("seq 1 1000") : withResultCeiling(ceiling, () => run("seq 1 1000")));
-      const notes = result.output.match(/\[tool_result truncated/g) ?? [];
+      const notes = result.output.match(/\[truncated:/g) ?? [];
       return { notes: notes.length, kept: (result.window?.headChars ?? 0) + (result.window?.tailChars ?? 0) };
     };
     const whole = (await run("seq 1 1000")).raw.length;
@@ -286,10 +280,10 @@ describe("bash on Shore's tool surface", () => {
       expect(result.isError).toBe(true);
       return result.output;
     };
-    expect(await stopped("echo one; echo two >&2")).toBe("timed out after 0s and was cancelled\nOutput before it was stopped:\none\nstderr:\ntwo");
-    expect(await stopped("echo one; echo")).toBe("timed out after 0s and was cancelled\nOutput before it was stopped:\none\n");
-    expect(await stopped("echo two >&2")).toBe("timed out after 0s and was cancelled\nOutput before it was stopped:\nstderr:\ntwo");
-    expect(await stopped("true")).toBe("timed out after 0s and was cancelled\nIt printed nothing before it was stopped.");
+    expect(await stopped("echo one; echo two >&2")).toBe("Timed out after 0s.\nPartial output:\none\nstderr:\ntwo");
+    expect(await stopped("echo one; echo")).toBe("Timed out after 0s.\nPartial output:\none\n");
+    expect(await stopped("echo two >&2")).toBe("Timed out after 0s.\nPartial output:\nstderr:\ntwo");
+    expect(await stopped("true")).toBe("Timed out after 0s.\nNo output before timeout.");
   });
 });
 

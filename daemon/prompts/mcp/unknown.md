@@ -1,1 +1,1 @@
-[{{#if type}}{{type}}{{else}}unlabelled{{/if}} content omitted: shore cannot render it]
+[{{#if type}}{{type}}{{else}}unknown{{/if}} content omitted: unsupported]

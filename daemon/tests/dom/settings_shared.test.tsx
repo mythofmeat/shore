@@ -109,23 +109,25 @@ describe("small settings pieces", () => {
   test("ask for a character, show loading, errors or the content, and lay out sections and rows", async () => {
     const { Loading, NeedsCharacter } = await shared();
     const { SettingRow, SettingsSection } = await import("../../src/browser/settings/layout.tsx");
+    const { chromeOf } = await import("../../src/browser/chrome.ts");
+    const nobody = { ...chromeOf(undefined, app.state().workspace.getSnapshot()), characters: [] };
     const view = await mount(<>
-      <NeedsCharacter />
+      <NeedsCharacter state={nobody} />
       <Loading error="" ready={false}><p>content</p></Loading>
       <Loading error="broken" ready><p>content</p></Loading>
       <Loading error="" ready><p id="content">content</p></Loading>
       <SettingsSection title="Title" description="About it" actions={<button type="button">Act</button>}><p>inside</p></SettingsSection>
       <SettingsSection title="Bare"><SettingRow label="Plain" /><SettingRow label="Linked" htmlFor="field" description="Help"><input id="field" /></SettingRow></SettingsSection>
     </>);
-    expect(view.host.querySelector(".settings-description")?.textContent).toBe("Choose a character in the sidebar first; these settings belong to a character.");
-    expect(view.host.querySelector(".settings-empty [role=status]")).not.toBeNull();
+    expect(view.host.querySelector(".settings-description")?.textContent).toBe("No characters yet.");
+    expect(view.host.querySelector(".settings-empty [role=status]") !== null).toBe(true);
     expect(view.host.querySelector("[role=alert]")?.textContent).toBe("broken");
     expect(view.host.querySelector("#content")?.textContent).toBe("content");
     const [titled, bare] = [...view.host.querySelectorAll(".settings-section")];
     expect([titled?.querySelector("h2")?.textContent, titled?.querySelector(".settings-description")?.textContent, titled?.querySelector(".settings-section-head button")?.textContent]).toEqual(["Title", "About it", "Act"]);
-    expect([bare?.querySelector(".settings-description"), bare?.querySelectorAll(".setting-row").length]).toEqual([null, 2]);
+    expect([bare?.querySelector(".settings-description") === null, bare?.querySelectorAll(".setting-row").length]).toEqual([true, 2]);
     const [plain, linked] = [...(bare?.querySelectorAll(".setting-row") ?? [])];
-    expect([plain?.querySelector("div.setting-label")?.textContent, plain?.querySelector(".setting-control"), plain?.querySelector(".setting-description")]).toEqual(["Plain", null, null]);
+    expect([plain?.querySelector("div.setting-label")?.textContent, plain?.querySelector(".setting-control") === null, plain?.querySelector(".setting-description") === null]).toEqual(["Plain", true, true]);
     expect([linked?.querySelector("label")?.htmlFor, linked?.querySelector(".setting-description")?.textContent, linked?.querySelector(".setting-control input")?.id]).toEqual(["field", "Help", "field"]);
   });
 
@@ -190,12 +192,36 @@ describe("a value tree", () => {
     expect(five.querySelector("dl dt")?.textContent).toBe("Leaf");
     const six = await inLists(6);
     expect(six.querySelectorAll("ol")).toHaveLength(6);
-    expect(six.querySelector("dl")).toBeNull();
+    expect(six.querySelector("dl") === null).toBe(true);
     expect(six.querySelector("span.mono")?.textContent).toBe('{"leaf":1}');
   });
 });
 
 describe("pages and banners", () => {
+  test("the connection banner keeps out of the way while the page first connects, unless that takes a second", async () => {
+    const { ConnectionBanner } = await import("../../src/browser/app/banner.tsx");
+    const { chromeOf } = await import("../../src/browser/chrome.ts");
+    const snapshot = chromeOf(undefined, app.state().workspace.getSnapshot());
+    const drawn = (status: typeof snapshot.status) => <ConnectionBanner state={{ ...snapshot, status }} />;
+    jest.useFakeTimers();
+    app.restores.push(() => { jest.useRealTimers(); });
+    const view = await mount(drawn("idle"));
+    const says = () => view.host.querySelector(".banner")?.textContent ?? null;
+    const pass = async (ms: number) => { await acting(() => { jest.advanceTimersByTime(ms); }); return says(); };
+    await view.update(drawn("connecting"));
+    expect([await pass(999), await pass(1)]).toEqual([null, "Reconnecting…Retry now"]);
+    await view.update(drawn("ready"));
+    expect(says()).toBeNull();
+    await view.update(drawn("connecting"));
+    expect(await pass(500), "the next connection has its own second").toBeNull();
+    await view.update(drawn("reconnecting"));
+    expect(says(), "a lost connection is said at once").toBe("Reconnecting…Retry now");
+    await view.update(drawn("connecting"));
+    const waiting = jest.getTimerCount();
+    await view.unmount();
+    expect(waiting - jest.getTimerCount()).toBe(1);
+  });
+
   test("the connection banner offers a reload after an upgrade, and a retry otherwise", async () => {
     const { ConnectionBanner } = await import("../../src/browser/app/banner.tsx");
     const snapshot = app.state().workspace.getSnapshot();
@@ -208,7 +234,7 @@ describe("pages and banners", () => {
     expect(view.host.querySelector("[role=status]")?.textContent).toBe("Shore was updated. Reload");
     await click(button(view.host, "Reload"));
     expect(reloads).toHaveBeenCalledTimes(1);
-    for (const [status, detail, text] of [["error", "Wrong origin", "Wrong origin"], ["error", "", "Can’t reach the daemon."], ["reconnecting", "ignored", "Reconnecting…"]] as const) {
+    for (const [status, detail, text] of [["error", "Wrong origin", "Wrong origin"], ["error", "", "Can’t reach Shore."], ["reconnecting", "ignored", "Reconnecting…"]] as const) {
       await view.update(<ConnectionBanner state={{ ...snapshot, status, detail }} />);
       expect(view.host.querySelector("[role=status]")?.textContent, status).toBe(`${text}Retry now`);
     }
@@ -240,8 +266,8 @@ describe("pages and banners", () => {
     await acting(() => Promise.resolve());
     const fields = [...view.host.querySelectorAll("input")];
     const go = button(view.host, "Sign in");
-    expect([view.host.querySelector("h1")?.textContent, view.host.querySelector(".signin-hint"), fields.map((input) => [input.type, input.autocomplete]), go.disabled, view.host.querySelector("[role=alert]")])
-      .toEqual(["Sign in", null, [["password", "current-password"]], true, null]);
+    expect([view.host.querySelector("h1")?.textContent, view.host.querySelector(".signin-hint") === null, fields.map((input) => [input.type, input.autocomplete]), go.disabled, view.host.querySelector("[role=alert]") === null])
+      .toEqual(["Sign in", true, [["password", "current-password"]], true, true]);
     await type(fields[0] ?? null, "correct horse");
     await click(go);
     await acting(() => Promise.resolve());
@@ -250,7 +276,7 @@ describe("pages and banners", () => {
     outcome = undefined;
     await click(go);
     await acting(() => Promise.resolve());
-    expect([view.host.querySelector("[role=alert]"), fields[0]?.value, chosen.mock.calls]).toEqual([null, "", []]);
+    expect([view.host.querySelector("[role=alert]") === null, fields[0]?.value, chosen.mock.calls]).toEqual([true, "", []]);
     await view.update(<SignIn detail="This sign-in link has expired or was already used. Sign in with the password instead." />);
     expect(view.host.querySelector("[role=alert]")?.textContent).toBe("This sign-in link has expired or was already used. Sign in with the password instead.");
     await view.unmount();
@@ -267,14 +293,14 @@ describe("pages and banners", () => {
     app.restores.push(() => { asked.mockRestore(); chosen.mockRestore(); signIn.mockRestore(); });
     const view = await mount(<SignIn detail="Connection stopped" />);
     await acting(() => Promise.resolve());
-    expect([view.host.querySelector("h1")?.textContent, view.host.querySelector(".signin-hint")?.textContent]).toEqual(["Choose a password", "This daemon has no password yet. Every browser and command line signs in with the one you choose here."]);
+    expect([view.host.querySelector("h1")?.textContent, view.host.querySelector(".signin-hint")?.textContent]).toEqual(["Set a password", "Choose a password to protect this Shore instance. You’ll use it to sign in from browsers, the desktop app, and the CLI."]);
     const [first, again] = [...view.host.querySelectorAll("input")];
     expect([first?.autocomplete, again?.autocomplete]).toEqual(["new-password", "new-password"]);
     const go = button(view.host, "Set password and sign in");
     await type(first ?? null, "first pass");
-    expect([go.disabled, view.host.querySelector("[role=alert]")], "nothing typed again yet is not a mismatch").toEqual([true, null]);
+    expect([go.disabled, view.host.querySelector("[role=alert]") === null], "nothing typed again yet is not a mismatch").toEqual([true, true]);
     await type(again ?? null, "first pasz");
-    expect([go.disabled, view.host.querySelector("[role=alert]")?.textContent]).toEqual([true, "The two passwords differ."]);
+    expect([go.disabled, view.host.querySelector("[role=alert]")?.textContent]).toEqual([true, "Passwords do not match."]);
     await type(again ?? null, "first pass");
     expect(go.disabled).toBe(false);
     await click(go);
@@ -283,11 +309,27 @@ describe("pages and banners", () => {
     const fields = [...view.host.querySelectorAll("input")];
     expect([view.host.querySelector("h1")?.textContent, fields.map((input) => [input.autocomplete, input.value]), view.host.querySelector("[role=alert]")?.textContent])
       .toEqual(["Sign in", [["current-password", "first pass"]], "Could not reach the daemon"]);
+    expect([...view.host.querySelectorAll("button")].map((each) => each.textContent), "signing in again is the way to try again").toEqual(["Sign in"]);
     outcome = undefined;
     await click(button(view.host, "Sign in"));
     await acting(() => Promise.resolve());
     expect([order, fields[0]?.value]).toEqual([["choose first pass", 'sign in {"password":"first pass"}', 'sign in {"password":"first pass"}'], ""]);
     await view.unmount();
+  });
+
+  test("when the daemon can't be asked how to sign in, the page says why and offers to try again until it can", async () => {
+    const { SignIn } = await import("../../src/browser/app/SignIn.tsx");
+    let reachable = false;
+    const asked = spyOn(app.state().workspace.connection, "signInState").mockImplementation(async () => { await Promise.resolve(); if (!reachable) throw new Error("Can’t reach Shore"); return { password_set: true }; });
+    app.restores.push(() => { asked.mockRestore(); });
+    const view = await mount(<SignIn detail="Connection stopped" />);
+    const shown = () => [view.host.querySelector("[role=alert]")?.textContent ?? null, [...view.host.querySelectorAll("button")].map((each) => each.textContent)];
+    await acting(() => Promise.resolve());
+    expect(shown()).toEqual(["Can’t reach Shore", ["Sign in", "Retry connection"]]);
+    reachable = true;
+    await click(button(view.host, "Retry connection"));
+    await acting(() => Promise.resolve());
+    expect([shown(), asked.mock.calls.length]).toEqual([[null, ["Sign in"]], 2]);
   });
 
   test("the sign-in page waits for the daemon's answer, says if there was none, and waits while it signs in", async () => {
@@ -299,6 +341,8 @@ describe("pages and banners", () => {
     const signIn = spyOn(connection, "signIn").mockImplementation(async () => { await new Promise<void>((resolve) => { release = resolve; }); });
     app.restores.push(() => { asked.mockRestore(); signIn.mockRestore(); });
     const view = await mount(<SignIn detail="Connection stopped" />);
+    const buttons = () => [...view.host.querySelectorAll("button")].map((each) => each.textContent);
+    expect(buttons(), "there is nothing to try again yet").toEqual(["Sign in"]);
     await type(view.host.querySelector("input"), "correct horse");
     expect(button(view.host, "Sign in").disabled, "not before the daemon says").toBe(true);
     answer();
@@ -320,31 +364,5 @@ describe("pages and banners", () => {
     await acting(() => Promise.resolve());
     expect(odd.host.querySelector("[role=alert]")?.textContent, "whatever was thrown is said").toBe("plainly not");
     await odd.unmount();
-  });
-
-  test("the debug page needs a character, runs each control, and shows its last result", async () => {
-    const { DebugPage } = await import("../../src/browser/settings/Debug.tsx");
-    const { toasts } = await import("../../src/browser/ui/toast.tsx");
-    const shown = spyOn(toasts, "show");
-    app.restores.push(() => { shown.mockRestore(); });
-    const snapshot = app.state().workspace.getSnapshot();
-    const view = await mount(<DebugPage state={{ ...snapshot, character: null }} />);
-    expect(view.host.textContent).toContain("Choose a character");
-    const results: Record<string, unknown> = {
-      keepalive_ping_now: { status: "skipped", character: "ada", reason: "cold" }, session_activate: { character: "ada", registered: true, keepalive: { status: "off" } },
-    };
-    app.answer((request) => results[request["name"] as string]);
-    await view.update(<DebugPage state={{ ...snapshot, character: "ada" }} />);
-    expect(view.host.querySelector(".settings-description")?.textContent).toBe("Controls for ada’s prompt cache. Each acts as soon as you press it.");
-    for (const title of ["Ping", "Start"]) {
-      await click(button(view.host, title));
-      await acting(() => Bun.sleep(5));
-    }
-    expect(view.host.querySelector(".settings-section:last-child h2")?.textContent).toBe("Last result: Start");
-    results["keepalive_ping_now"] = { status: "skipped", character: "ada", reason: "warm" };
-    await click(button(view.host, "Ping"));
-    await acting(() => Bun.sleep(5));
-    expect(view.host.querySelector(".settings-section:last-child h2")?.textContent).toBe("Last result: Ping");
-    expect(shown.mock.calls.map(([text]) => text)).toEqual(["Keepalive skipped", "Keepalive started", "Keepalive skipped"]);
   });
 });

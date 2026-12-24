@@ -15,7 +15,7 @@ const budget = (name: string, extra: Record<string, unknown> = {}) => ({
   compaction_allowed_over_budget: true, filters: { character: null, provider: null, api_key: null, model: null, call_type: null, usage_kind: [] }, ...extra,
 });
 const limit = (window: string, extra: Record<string, unknown> = {}) => ({ ...level, window, percent_used: 0.42, resets_at: DAY, limit_at: 0.9, ...extra });
-const plans = (windows: unknown[], extra: Record<string, unknown> = {}) => ({ updated_at: DAY, subscription_type: "max", windows, accounts: [], ...extra });
+const plans = (windows: unknown[], extra: Record<string, unknown> = {}) => ({ updated_at: DAY, subscription_type: "max", windows, ...extra });
 const report = (budgets: unknown[], claude_plan_limits?: unknown, agy_plan_limits?: unknown) => ({
   mode: "budget", timezone: "UTC", budgets, call_attempts: { pending: 0, unresolved: 0, estimated_cost_at_risk: 0 },
   ...(claude_plan_limits === undefined ? {} : { claude_plan_limits }), ...(agy_plan_limits === undefined ? {} : { agy_plan_limits }),
@@ -68,7 +68,7 @@ test("the usage chip asks for the budgets only while usage is shown and the daem
   const away = await chip(await chrome({ status: "reconnecting" }));
   expect([away.budget(), asked(since)]).toEqual([null, []]);
   await away.rerender(await chrome());
-  expect([away.budget(), asked(since)]).toEqual([["budget-chip ", "Daily: 25% of its cap used", "Daily 25% · $0.50", "25%"], [{ budget: true }]]);
+  expect([away.budget(), asked(since)]).toEqual([["budget-chip ", "Daily: 25% of cap used", "Daily 25% · $0.50", "25%"], [{ budget: true }]]);
   await shown("off");
   expect(away.budget()).toBeNull();
 });
@@ -86,11 +86,11 @@ test("the chip shows the budget in focus: the fullest by default or the one name
   };
   const DAILY = budget("Daily", { percent_used: 0.42, current_cost: 0.845 });
   const WEEKLY = budget("Weekly", { percent_used: 0.1, current_cost: 3 });
-  expect(await looks([WEEKLY, DAILY])).toEqual(["budget-chip ", "Daily: 42% of its cap used", "Daily 42% · $0.84", "42%"]);
-  expect(await looks([DAILY, WEEKLY], "always", "weekly")).toEqual(["budget-chip ", "Weekly: 10% of its cap used", "Weekly 10% · $3.00", "10%"]);
-  expect(await looks([budget("Daily", { pace: pace(0.6) })], "always", "Daily:pace")).toEqual(["budget-chip ", "Daily: 60% of its pace used", "Daily 60% · $0.50", "60%"]);
+  expect(await looks([WEEKLY, DAILY])).toEqual(["budget-chip ", "Daily: 42% of cap used", "Daily 42% · $0.84", "42%"]);
+  expect(await looks([DAILY, WEEKLY], "always", "weekly")).toEqual(["budget-chip ", "Weekly: 10% of cap used", "Weekly 10% · $3.00", "10%"]);
+  expect(await looks([budget("Daily", { pace: pace(0.6) })], "always", "Daily:pace")).toEqual(["budget-chip ", "Daily: 60% of pace used", "Daily 60% · $0.50", "60%"]);
   expect((await looks([budget("Daily", { crossed_warn_at: [0.8], percent_used: 0.8 })]))?.[0]).toBe("budget-chip warning");
-  expect(await looks([budget("Daily", { over_limit: true, percent_used: 1.3 })])).toEqual(["budget-chip warning", "Daily: 130% of its cap used", "Daily 130% · $0.50", "100%"]);
+  expect(await looks([budget("Daily", { over_limit: true, percent_used: 1.3 })])).toEqual(["budget-chip warning", "Daily: 130% of cap used", "Daily 130% · $0.50", "100%"]);
   expect(await looks([DAILY], "warn"), "nothing to warn about").toBeNull();
   expect((await looks([budget("Daily", { crossed_warn_at: [0.8] })], "warn"))?.[0]).toBe("budget-chip warning");
   expect(await looks([])).toBeNull();
@@ -129,6 +129,14 @@ test("with agy's limits for the chat model the chip shows each of their windows,
   expect(view.plan()).toEqual([
     "agy Gemini Models 5-hour limit: 42% used · agy Gemini Models weekly limit: 90% used", ["budget-chip-window ", "5h 42%", "42%"], ["budget-chip-window warning", "7d 90%", "90%"],
   ]);
+  await view.unmount();
+});
+
+test("with several agy logins the chip names the one whose limits it shows", async () => {
+  app.answer((request) => request["name"] === "usage" ? report([], undefined, { updated_at: DAY, account: "ada@example.com", groups: [{ name: "Gemini Models", windows: [limit("seven_day")] }] }) : undefined);
+  await shown("always");
+  const view = await chip(await chrome());
+  expect(view.plan()?.[0]).toBe("ada@example.com: agy Gemini Models weekly limit: 42% used");
   await view.unmount();
 });
 

@@ -1,9 +1,9 @@
 import { Type, type Static } from "typebox";
 import { Enum, F64, I64, Nullable, Omittable, Ref, U32, U64, Usize } from "../schema.ts";
 import { TokenCounts } from "../types.ts";
-import { AlarmView } from "./projects.ts";
+import { ReminderView } from "./projects.ts";
 
-export const RunningWorkKind = Enum(["message", "wake"]);
+export const RunningWorkKind = Enum(["message", "wake", "compaction"]);
 export type RunningWorkKind = Static<typeof RunningWorkKind>;
 
 export const RunningWork = Type.Object({
@@ -14,6 +14,9 @@ export const RunningWork = Type.Object({
   running_secs: U64(),
 });
 export type RunningWork = Static<typeof RunningWork>;
+
+export const RunningWorkList = Type.Object({ work: Type.Array(Ref(RunningWork)) });
+export type RunningWorkList = Static<typeof RunningWorkList>;
 
 export const ShutdownWindow = Type.Object({ requested_at: Type.String(), deadline: Type.String() });
 export type ShutdownWindow = Static<typeof ShutdownWindow>;
@@ -138,7 +141,7 @@ export const StatusReport = Type.Object({
   pending_deferred_edit_count: Usize(),
   pending_deferred_edits: Type.Array(Type.String()),
   tokens: Ref(TokenCounts),
-  alarms: Omittable(Type.Array(Ref(AlarmView))),
+  reminders: Omittable(Type.Array(Ref(ReminderView))),
   activity: Nullable(Ref(ActivityStatusReport)),
   history_index: Nullable(Ref(HistoryIndexResult)),
   mcp: Omittable(Ref(McpStatusReport)),

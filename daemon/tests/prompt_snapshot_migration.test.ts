@@ -20,7 +20,7 @@ function install(): string {
 
 const adopt = (data: string): void => withStorage(data, adoptPromptSnapshots);
 
-test("an older release's prompt snapshots and edit queues, for the home thread and the others, move into their tables once, and other rows stay", async () => {
+test("an older release's prompt snapshots and edit queues, for the main thread and the others, move into their tables once, and other rows stay", async () => {
   const data = install();
   const ada = join(data, "ada");
   legacyRow(data, "ada/active_prompt/SOUL.md", "soul", "ada");

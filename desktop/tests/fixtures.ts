@@ -87,9 +87,14 @@ export const test = base.extend<{ profile: string; launch: (options?: LaunchOpti
   },
 });
 
+export async function connected(page: Page): Promise<void> {
+  const add = page.getByRole("complementary", { name: "Characters and threads" }).getByRole("button", { name: /^New (thread|character)$/ });
+  await expect(add.or(page.getByText("Choose a character", { exact: true })).first()).toBeVisible();
+}
+
 export async function signIn(page: Page): Promise<void> {
   await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+  await connected(page);
 }

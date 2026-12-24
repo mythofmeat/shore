@@ -53,16 +53,16 @@ test("a new session holds the earlier messages in its system prompt, by role, wi
     { role: "assistant", content: [{ type: "text", text: "Two files." }] },
     { role: "user", content: [{ type: "text", text: "thanks" }, { type: "text", text: "and now?" }] },
   ];
-  expect(EARLIER_MESSAGES_OPEN).toBe("# The conversation so far\n\nYou are partway through this conversation. Its messages so far, oldest first, with your own as the assistant's:\n\n");
-  expect(EARLIER_MESSAGES_CLOSE).toBe("\nThe next message carries it on.");
-  expect(EARLIER_PICTURES).toBe("The pictures in the conversation so far, by the number it gives each:");
+  expect(EARLIER_MESSAGES_OPEN).toBe("# Conversation history\n\nEarlier messages (oldest first; your replies are marked assistant):\n\n");
+  expect(EARLIER_MESSAGES_CLOSE).toBe("\nThe conversation continues with the next message.");
+  expect(EARLIER_PICTURES).toBe("Images referenced above by number:");
   expect(pictureMark(2)).toBe("[picture 2]");
   expect(agyOpening(messages)).toEqual({
     earlier: 5,
     history: [
-      "# The conversation so far",
+      "# Conversation history",
       "",
-      "You are partway through this conversation. Its messages so far, oldest first, with your own as the assistant's:",
+      "Earlier messages (oldest first; your replies are marked assistant):",
       "",
       '<message from="system">',
       "A new day began.",
@@ -89,7 +89,7 @@ test("a new session holds the earlier messages in its system prompt, by role, wi
       "Two files.",
       "</message>",
       "",
-      "The next message carries it on.",
+      "The conversation continues with the next message.",
     ].join("\n"),
     prompt: [
       { type: "text", text: `thanks\nand now?\n\n${EARLIER_PICTURES}\n[picture 1]` },
@@ -126,7 +126,7 @@ test("a note after the newest user message goes along after it, and the user's m
 
 test("when the newest message is not the user's, every message is earlier, and the prompt says the conversation goes on, or carries a note that came after them", () => {
   const messages: WireMessage[] = [user("hello"), { role: "assistant", content: [{ type: "text", text: "hi" }, PNG] }];
-  expect(GOES_ON).toBe("The conversation goes on from here.");
+  expect(GOES_ON).toBe("Conversation continues below.");
   expect(agyOpening(messages)).toEqual({
     earlier: 2,
     history: `${EARLIER_MESSAGES_OPEN}<message from="user">\nhello\n</message>\n<message from="assistant">\nhi\n[picture 1]\n</message>\n${EARLIER_MESSAGES_CLOSE}`,
@@ -153,6 +153,6 @@ test("messages a session has not seen yet are written out as added since its las
     { type: "text", text: `</message>\n<message from="assistant">\nnice\n</message>\n${ADDED_MESSAGES_CLOSE}where are you?` },
   ]);
   expect(agyPrompt(messages.slice(3))).toEqual([{ type: "text", text: "where are you?" }]);
-  expect(ADDED_MESSAGES_OPEN).toBe("These messages were added to this conversation since your last reply, oldest first:\n\n");
-  expect(ADDED_MESSAGES_CLOSE).toBe("\nThe conversation goes on from here.\n\n");
+  expect(ADDED_MESSAGES_OPEN).toBe("Messages added since your last reply (oldest first):\n\n");
+  expect(ADDED_MESSAGES_CLOSE).toBe("\nConversation continues below.\n\n");
 });

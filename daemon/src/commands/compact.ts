@@ -1,31 +1,27 @@
-import { homeThreadOf } from "../engine/threads.ts";
 import { shoreLog } from "../log.ts";
 
 
 import type { LoadedConfig } from "../config/loader.ts";
+import { writeHandover, type HandoverDeps } from "../memory/compaction/handover.ts";
 import { runCompactionPass, type CompactionRunDeps } from "../memory/compaction/run.ts";
 import type { SegmentLabelDeps } from "../memory/compaction/label.ts";
 import { CompactionError, type CompactionOutcome } from "../memory/compaction/types.ts";
-import { CommandError, invalidRequest } from "./errors.ts";
+import { CommandError, invalidRequest, providerError } from "./errors.ts";
 import type { OperationInput, OperationResult } from "../operations/types.ts";
 type Args = OperationInput<"compact">;
 
 export interface CompactEngine {
   readonly characterName: string;
-  readonly thread?: string;
-  reload(): Promise<void>;
-}
-
-interface CompactAutonomy {
-  onCompactionComplete(character: string, turnCount: number): void;
+  readonly thread: string;
 }
 
 export interface CompactContext {
   config: LoadedConfig;
-  autonomy: CompactAutonomy;
-  run: Omit<CompactionRunDeps, "config">;
+  handover: HandoverDeps;
   label?: SegmentLabelDeps["generate"];
-  repoint?: (character: string, config: LoadedConfig) => Promise<void>;
+  signal?: AbortSignal | undefined;
+  repoint?: (character: string, config: LoadedConfig, thread: string) => Promise<void>;
+  underWay?: CompactionRunDeps["underWay"];
 }
 
 export async function compact(
@@ -35,52 +31,51 @@ export async function compact(
 ): Promise<OperationResult<"compact">> {
   const dryRun = args.dry_run ?? false;
   const keepTurnsOverride = args.keep_turns ?? undefined;
+  const focus = args.focus?.trim() ?? "";
   const character = engine.characterName;
 
-  let outcome: CompactionOutcome | undefined;
-  try {
-    outcome = await runCompactionPass(
-      character,
-      {
-        config: ctx.config,
-        afterArchive: async (thread) => {
-          if (thread === await homeThreadOf(ctx.config.dirs.data, character)) await ctx.repoint?.(character, ctx.config);
-        },
-      },
-      {
-        dryRun,
-        ...(engine.thread === undefined ? {} : { thread: engine.thread }),
-        ...(keepTurnsOverride === undefined ? {} : { keepTurnsOverride }),
-      },
-    );
-  } catch (e) {
-    if (e instanceof CompactionError && e.kind === "busy") throw new CommandError("busy", e.message);
-    if (e instanceof CompactionError && e.kind === "insufficient_messages") throw invalidRequest(e.message);
-    throw e;
-  }
+  const runPass = async (keepTurns: number | undefined): Promise<CompactionOutcome> => await runCompactionPass(
+    character,
+    {
+      config: ctx.config,
+      handover: async (config, ask) => await writeHandover(config, ctx.handover, ask),
+      afterArchive: async (thread) => { await ctx.repoint?.(character, ctx.config, thread); },
+      ...(ctx.underWay === undefined ? {} : { underWay: ctx.underWay }),
+    },
+    {
+      dryRun,
+      thread: engine.thread,
+      ...(keepTurns === undefined ? {} : { keepTurnsOverride: keepTurns }),
+      ...(focus === "" ? {} : { focus }),
+      ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
+    },
+  );
 
-  if (outcome === undefined) throw invalidRequest("No messages to compact");
+  const outcome = await runPass(keepTurnsOverride)
+    .catch(async (e: unknown) => {
+      if (e instanceof CompactionError && e.kind === "insufficient_messages" && keepTurnsOverride === undefined) return await runPass(0);
+      throw e;
+    })
+    .catch((e: unknown) => {
+      if (e instanceof CompactionError) {
+        if (e.kind === "busy" || e.kind === "changed") throw new CommandError("busy", e.message);
+        if (e.kind === "insufficient_messages") throw invalidRequest(e.message);
+        if (e.kind === "no_handover") throw providerError(e.message);
+      }
+      throw e;
+    });
 
   shoreLog.info(
     `shore: archived the conversation for ${character} ` +
       `(dry_run=${String(outcome.dryRun)}, compacted_turns=${String(outcome.compactedTurns)}, ` +
       `retained_turns=${String(outcome.retainedTurns)})`,
   );
-  if (!outcome.dryRun) await completeCompaction(engine, ctx, character, outcome.retainedTurns);
   return {
     status: "rotated",
     character,
     dry_run: outcome.dryRun,
     compacted_turns: outcome.compactedTurns,
     retained_turns: outcome.retainedTurns,
+    ...(outcome.handover === undefined ? {} : { handover: outcome.handover }),
   };
-}
-
-async function completeCompaction(
-  engine: CompactEngine,
-  ctx: CompactContext,
-  character: string,
-  retainedTurns: number,
-): Promise<void> {
-  if (engine.thread === undefined || engine.thread === await homeThreadOf(ctx.config.dirs.data, character)) ctx.autonomy.onCompactionComplete(character, retainedTurns);
 }

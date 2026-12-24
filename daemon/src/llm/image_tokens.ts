@@ -1,3 +1,4 @@
+import { claudeIsAtLeast, claudeVersion } from "./claude_version.ts";
 import type { ImageDimensions } from "./image_dimensions.ts";
 import { DEFAULT_IMAGE_SETTINGS, type ImageSettings } from "./image_settings.ts";
 
@@ -12,21 +13,9 @@ export const STANDARD_IMAGE_TIER: ImageTier = { maxEdge: 56 * PATCH_PIXELS, maxT
 
 export const HIGH_RESOLUTION_IMAGE_TIER: ImageTier = { maxEdge: 92 * PATCH_PIXELS, maxTokens: 4784 };
 
-const CLAUDE_VERSIONS = [
-  /claude-(?:opus|sonnet|haiku|fable|mythos)-(\d+)(?:[-.](\d{1,2}))?(?!\d)/,
-  /claude-(\d+)(?:[-.](\d{1,2}))?-(?:opus|sonnet|haiku)/,
-];
-
 export function imageTierForModel(modelId: string): ImageTier {
-  const id = modelId.toLowerCase();
-  for (const pattern of CLAUDE_VERSIONS) {
-    const match = pattern.exec(id);
-    if (match === null) continue;
-    const major = Number(match[1]);
-    const minor = Number(match[2] ?? "0");
-    return major > 4 || (major === 4 && minor >= 7) ? HIGH_RESOLUTION_IMAGE_TIER : STANDARD_IMAGE_TIER;
-  }
-  return HIGH_RESOLUTION_IMAGE_TIER;
+  const version = claudeVersion(modelId);
+  return version === undefined || claudeIsAtLeast(version, [4, 7]) ? HIGH_RESOLUTION_IMAGE_TIER : STANDARD_IMAGE_TIER;
 }
 
 export function imageTokens(dimensions: ImageDimensions | undefined, tier: ImageTier): number {

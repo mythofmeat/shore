@@ -59,10 +59,6 @@ export class ConfigDuration {
     return this.millis;
   }
 
-  asSecs(): bigint {
-    return this.millis / MILLIS_PER_SECOND;
-  }
-
   toString(): string {
     const ms = this.millis;
     if (ms === 0n) return "0s";

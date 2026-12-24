@@ -1,1 +1,1 @@
-it is not a PNG, JPEG, GIF or WebP picture, or an MP4 or WebM video
+unsupported format (expected PNG, JPEG, GIF, WebP, MP4, or WebM)

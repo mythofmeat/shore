@@ -93,19 +93,13 @@ describe("a provider's keys", () => {
     expect([limit({ spend_limit_usd: 0.5 }), limit({ spend_limit_usd: BigInt(5), spend_period: "week" })]).toEqual([{ costUsd: 0.5, period: "month" }, { costUsd: 5, period: "week" }]);
   });
 
-  test("a login's share of a window is above 0 and at most 1, and only a provider that signs in has logins with folders and windows", () => {
-    const login = (key: Record<string, unknown>) => fromSection({ x: { sdk: "claude_agent", keys: [{ name: "work", ...key }] } }).get("x")?.keys[0];
-    expect([login({ session_limit: 1 })?.windowLimits, login({ weekly_limit: BigInt(1) })?.windowLimits, login({ session_limit: 0.5, dir: "work-2" })?.dir])
-      .toEqual([{ session: 1 }, { weekly: 1 }, "work-2"]);
-    for (const [key, refusal] of [
-      [{ session_limit: 0 }, "providers.x.keys[0].session_limit: must be a fraction above 0 and at most 1 (0.5 is half the window)"],
-      [{ weekly_limit: 1.5 }, "providers.x.keys[0].weekly_limit: must be a fraction above 0 and at most 1 (0.5 is half the window)"],
-      [{ weekly_limit: "half" }, "providers.x.keys[0].weekly_limit: must be a fraction above 0 and at most 1 (0.5 is half the window)"],
-      [{ session_limit: Number.NaN }, "providers.x.keys[0].session_limit: must be a fraction above 0 and at most 1 (0.5 is half the window)"],
-      [{ dir: 5 }, "providers.x.keys[0].dir: invalid type: integer `5`, expected string"],
-    ] as const) {
-      expect(refusalOf({ x: { sdk: "claude_agent", keys: [{ name: "work", ...key }] } })).toBe(refusal);
-    }
+  test("only a provider that signs in has logins with folders, and its logins are neither pinned, turned off nor limited", () => {
+    expect(fromSection({ x: { sdk: "claude_agent", keys: [{ name: "work", dir: "work-2", enabled: true }] } }).get("x")?.keys[0]?.dir).toBe("work-2");
+    const login = (provider: Record<string, unknown>, key: Record<string, unknown> = {}) => refusalOf({ x: { sdk: "claude_agent", ...provider, keys: [{ name: "work", ...key }] } });
+    expect(login({}, { dir: 5 })).toBe("providers.x.keys[0].dir: invalid type: integer `5`, expected string");
+    expect(login({ pin: "work" })).toBe("[providers.x] sets `pin`, which Claude logins don't have; choose the login to use with `shore provider auth use x <login>`");
+    expect(login({}, { enabled: false })).toBe('[providers.x] login "work" sets `enabled`, which Claude logins don\'t have; choose the login to use with `shore provider auth use x <login>`');
+    expect(login({}, { weekly_limit: 0.5 })).toStartWith("providers.x.keys[0]: unknown field `weekly_limit`, expected one of ");
     expect(refusalOf({ x: { sdk: "claude_agent", keys: [{ name: "a", dir: "shared" }, { name: "b", dir: "shared" }] } })).toBe('providers.x: logins "a" and "b" both use the folder "shared"');
     expect(refusalOf({ x: { keys: [{ name: "work", dir: "work" }] } })).toBe('[providers.x] key "work" sets `dir`, which only a login of a provider that signs in (claude_agent) has');
   });

@@ -12,20 +12,22 @@ test("compacting the context closes the dialog, then says how many turns were ar
   const shown = spyOn(toasts, "show");
   app.restores.push(() => { shown.mockRestore(); });
   app.answer((asked) => {
-    if (asked["name"] === "compact") return { status: "rotated", character: "ada", compacted_turns: 3, retained_turns: 1, dry_run: false, memory_files_written: [] };
+    if (asked["name"] === "compact") return { status: "rotated", character: "ada", compacted_turns: 3, retained_turns: 1, dry_run: false };
     if (asked["name"] === "switch_thread") return { character: "ada", thread: "story", changed: false };
     return undefined;
   });
   let closed = 0;
   const view = await mount(<ConversationDialogs dialog="compact" state={app.state().workspace.getSnapshot()} close={() => { closed += 1; }} />);
   await type(view.host.querySelector("input.input"), "1");
+  expect(view.host.querySelector("textarea")?.getAttribute("rows")).toBe("2");
+  await type(view.host.querySelector("textarea"), "  the lamp, mostly ");
   const before = app.socket().sent.length;
   await click(button(view.host, "Compact"));
   expect(closed).toBe(1);
   await settle();
   const asked = app.sent(before).filter((request) => request["type"] === "command").map((request) => [request["name"], request["args"]]);
-  expect(asked).toEqual([["compact", { keep_turns: 1 }], ["list_threads", {}], ["switch_thread", { name: "story", resync: true }]]);
-  expect(shown.mock.calls.map(([text]) => text)).toEqual(["Compacted 3 turns and kept the last 1."]);
+  expect(asked).toEqual([["compact", { keep_turns: 1, focus: "the lamp, mostly" }], ["list_threads", {}], ["switch_thread", { name: "story", resync: true }]]);
+  expect(shown.mock.calls.map(([text]) => text)).toEqual(["Compacted 3 turns, keeping the last 1. Handover added at the top of the thread."]);
 });
 
 test("a compaction that finishes after the user has moved on names the thread it compacted", async () => {
@@ -33,16 +35,16 @@ test("a compaction that finishes after the user has moved on names the thread it
   const { toasts } = await import("../../src/browser/ui/toast.tsx");
   const shown = spyOn(toasts, "show");
   app.restores.push(() => { shown.mockRestore(); });
-  app.answer((asked) => asked["name"] === "compact" ? { status: "rotated", character: "ada", compacted_turns: 2, retained_turns: 0, dry_run: false, memory_files_written: [] } : undefined);
+  app.answer((asked) => asked["name"] === "compact" ? { status: "rotated", character: "ada", compacted_turns: 2, retained_turns: 0, dry_run: false } : undefined);
   const live = app.state().workspace.getSnapshot();
   const elsewhere = {
     ...live, thread: "side",
-    threads: [...live.threads, { id: "lamp", label: "By the lamp", created_at: "2026-11-02T00:00:00Z", compaction: true, home: false, current: false }, { id: "side", label: "Side", created_at: "2026-11-03T00:00:00Z", compaction: true, home: false, current: false }],
+    threads: [...live.threads, { id: "lamp", label: "By the lamp", created_at: "2026-11-02T00:00:00Z", current: false }, { id: "side", label: "Side", created_at: "2026-11-03T00:00:00Z", current: false }],
   };
   const view = await mount(<ConversationDialogs dialog="compact" state={elsewhere} close={() => {}} />);
   await click(button(view.host, "Compact"));
   await settle();
-  expect(shown.mock.calls.map(([text]) => text)).toEqual(["“Side”: Compacted 2 turns and kept the last 0."]);
+  expect(shown.mock.calls.map(([text]) => text)).toEqual(["“Side”: Compacted 2 turns, keeping none. Handover added at the top of the thread."]);
 });
 
 test("adding a system message waits for some text, then sends it trimmed and closes", async () => {
@@ -62,10 +64,10 @@ test("adding a system message waits for some text, then sends it trimmed and clo
   expect(closed).toBe(1);
 });
 
-test("the compact dialog shows the thread's limits, and compacting waits for the connection and for a running reply", async () => {
+test("the compact dialog shows how full the thread is, and compacting waits for the connection, for a running reply and for a compaction already under way", async () => {
   const { ConversationDialogs } = await import("../../src/browser/chat/dialogs.tsx");
   const { conversation } = app.state();
-  app.answer((asked) => asked["name"] === "context_use" ? { thread: "story", mode: "trim", turns: 3, min_turns: 4, max_turns: 40, max_context_tokens: 150_000, message_tokens: 150, trim_at: 773_000 } : undefined);
+  app.answer((asked) => asked["name"] === "context_use" ? { thread: "story", turns: 3, message_tokens: 150, message_budget: 773_000, room: "enough" } : undefined);
   const live = app.state().workspace.getSnapshot();
   const view = await mount(<ConversationDialogs dialog="compact" state={live} close={() => {}} />);
   await settle();
@@ -78,6 +80,12 @@ test("the compact dialog shows the thread's limits, and compacting waits for the
   expect(button(view.host, "Compact").disabled).toBe(true);
   const message = app.sent(since).find((request) => request["type"] === "message");
   await acting(() => { app.socket().receive({ type: "request_finished", rid: message?.["rid"], outcome: "completed" }); });
+  expect(button(view.host, "Compact").disabled).toBe(false);
+  const { whileCompacting } = await import("../../src/browser/chat/compacting.ts");
+  const work = Promise.withResolvers<void>();
+  await acting(() => { void whileCompacting({ character: live.character, thread: live.thread }, () => work.promise); });
+  expect(button(view.host, "Compact").disabled).toBe(true);
+  await acting(() => { work.resolve(); });
   expect(button(view.host, "Compact").disabled).toBe(false);
 });
 

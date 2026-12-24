@@ -5,10 +5,11 @@ import path from "node:path";
 
 import type { ContentBlock } from "../engine/types.ts";
 import { makeProviderCacheFolderSync, providerCacheDir } from "../storage/provider_cache.ts";
+import { claudeIsAtLeast, claudeVersion } from "./claude_version.ts";
 import { describeError } from "./errors.ts";
 import { unnamedOmission, type ImagePlace, type Omission } from "./images.ts";
 import type { Texts } from "../texts/texts.ts";
-import { toolResultImages, type WireMessage } from "./types.ts";
+import { toolResultImages, type SidecarRequest, type WireMessage } from "./types.ts";
 
 const LEARNED_VERSION = 1;
 
@@ -162,9 +163,24 @@ export const MAX_REQUEST_IMAGE_BASE64_CHARS = 20_000_000;
 export const REQUEST_IMAGE_DROP_STEP = 50;
 const REQUEST_IMAGE_DROP_STEP_CHARS = 10_000_000;
 
-export function capRequestImages(texts: Texts, messages: readonly WireMessage[]): StripOutcome {
+export interface RequestImageCap {
+  images: number;
+  chars: number;
+}
+
+const COMMON_CAP: Readonly<RequestImageCap> = Object.freeze({ images: MAX_REQUEST_IMAGES, chars: MAX_REQUEST_IMAGE_BASE64_CHARS });
+const CLAUDE_API_CAP: Readonly<RequestImageCap> = Object.freeze({ images: 600, chars: 100_000_000 });
+const CLAUDE_API_HOST = "api.anthropic.com";
+
+export function requestImageCapFor(request: Pick<SidecarRequest, "sdk" | "model" | "base_url">): Readonly<RequestImageCap> {
+  const direct = request.sdk === "anthropic" && (request.base_url === undefined || URL.parse(request.base_url)?.host === CLAUDE_API_HOST);
+  const version = claudeVersion(request.model);
+  return direct && version !== undefined && claudeIsAtLeast(version, [4, 6]) ? CLAUDE_API_CAP : COMMON_CAP;
+}
+
+export function capRequestImages(texts: Texts, messages: readonly WireMessage[], cap: Readonly<RequestImageCap> = COMMON_CAP): StripOutcome {
   const sizes = messages.flatMap((message) => message.content.flatMap(imagesOf)).map((image) => image.source.data.length);
-  const target = Math.ceil((sizes.reduce((total, size) => total + size, 0) - MAX_REQUEST_IMAGE_BASE64_CHARS) / REQUEST_IMAGE_DROP_STEP_CHARS) * REQUEST_IMAGE_DROP_STEP_CHARS;
+  const target = Math.ceil((sizes.reduce((total, size) => total + size, 0) - cap.chars) / REQUEST_IMAGE_DROP_STEP_CHARS) * REQUEST_IMAGE_DROP_STEP_CHARS;
   let dropped = 0;
   let count = 0;
   for (const size of sizes) {
@@ -175,8 +191,8 @@ export function capRequestImages(texts: Texts, messages: readonly WireMessage[])
   return stripImageBlocks(
     texts,
     messages,
-    { reason: "image_request_cap", values: { images: String(MAX_REQUEST_IMAGES), chars: String(MAX_REQUEST_IMAGE_BASE64_CHARS) } },
-    Math.max(Math.ceil((sizes.length - MAX_REQUEST_IMAGES) / REQUEST_IMAGE_DROP_STEP) * REQUEST_IMAGE_DROP_STEP, count),
+    { reason: "image_request_cap", values: { images: String(cap.images), chars: String(cap.chars) } },
+    Math.max(Math.ceil((sizes.length - cap.images) / REQUEST_IMAGE_DROP_STEP) * REQUEST_IMAGE_DROP_STEP, count),
   );
 }
 

@@ -151,9 +151,35 @@ jobs:
           path: coverage-map.json
           key: mutation-coverage-map-${{ github.sha }}
 
+  version:
+    if: github.base_ref == 'main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: contrib/release.sh check
+
+  packages:
+    if: github.base_ref == 'main'
+    uses: ./.github/workflows/package.yml
+
+  image:
+    if: github.base_ref == 'main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: "false"
+        with:
+          context: .
+          file: daemon/Dockerfile
+
   daemon:
     if: always()
-    needs: [checks, unit, isolation, browser, plan, mutation]
+    needs: [checks, unit, isolation, browser, plan, mutation, desktop, desktop-macos-app, desktop-macos, version, packages, image]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -178,7 +204,29 @@ jobs:
       - run: bun test
       - run: bun run build
 
+  desktop-macos-app:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: daemon/.bun-version
+      - run: bun install --frozen-lockfile
+        working-directory: desktop
+      - run: bun run app:macos
+        working-directory: desktop
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: verify-macos
+          path: out/desktop/Shore-*-arm64.zip
+          if-no-files-found: error
+          retention-days: 1
+
   desktop-macos:
+    needs: desktop-macos-app
     runs-on: macos-15
     timeout-minutes: 30
     env:
@@ -194,10 +242,10 @@ jobs:
           bun-version-file: daemon/.bun-version
       - run: bun install --frozen-lockfile
         working-directory: desktop
-      - run: bun run app:macos
-        working-directory: desktop
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: verify-macos
+          path: out/desktop
       - run: |
           zip="$GITHUB_WORKSPACE/out/desktop/Shore-$(sed -n 's/^  "version": "\(.*\)",$/\1/p' desktop/package.json)-arm64.zip"
           sed -i '' -e "s|^  sha256 \".*\"$|  sha256 \"$(shasum -a 256 "$zip" | cut -d' ' -f1)\"|" -e "s|^  url \".*\"$|  url \"file://$zip\"|" tap/Casks/shore-desktop.rb

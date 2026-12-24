@@ -1,13 +1,15 @@
 import type { ContentBlock } from "../../engine/types.ts";
+import { shippedText } from "../../texts/registry.ts";
+import { Texts } from "../../texts/texts.ts";
 import type { AcpContent } from "../acp/types.ts";
 import type { WireMessage } from "../types.ts";
 
-export const EARLIER_MESSAGES_OPEN = "# The conversation so far\n\nYou are partway through this conversation. Its messages so far, oldest first, with your own as the assistant's:\n\n";
-export const EARLIER_MESSAGES_CLOSE = "\nThe next message carries it on.";
-export const ADDED_MESSAGES_OPEN = "These messages were added to this conversation since your last reply, oldest first:\n\n";
-export const ADDED_MESSAGES_CLOSE = "\nThe conversation goes on from here.\n\n";
-export const EARLIER_PICTURES = "The pictures in the conversation so far, by the number it gives each:";
-export const GOES_ON = "The conversation goes on from here.";
+export const EARLIER_MESSAGES_OPEN = `${shippedText("agy_earlier_messages_open")}\n\n`;
+export const EARLIER_MESSAGES_CLOSE = `\n${shippedText("agy_earlier_messages_close")}`;
+export const ADDED_MESSAGES_OPEN = `${shippedText("agy_added_messages_open")}\n\n`;
+export const ADDED_MESSAGES_CLOSE = `\n${shippedText("agy_added_messages_close")}\n\n`;
+export const EARLIER_PICTURES = shippedText("agy_earlier_pictures");
+export const GOES_ON = shippedText("agy_goes_on");
 
 export function pictureMark(number: number): string {
   return `[picture ${String(number)}]`;
@@ -86,13 +88,13 @@ function said(parts: Parts, messages: readonly WireMessage[]): void {
   }
 }
 
-export function agyPrompt(messages: readonly WireMessage[]): AcpContent[] {
+export function agyPrompt(messages: readonly WireMessage[], texts: Texts = new Texts()): AcpContent[] {
   const parts = new Parts();
   const newest = newestTurn(messages);
   if (newest > 0) {
-    parts.text(ADDED_MESSAGES_OPEN);
+    parts.text(`${texts.always("agy_added_messages_open")}\n\n`);
     written(parts, messages.slice(0, newest));
-    parts.text(ADDED_MESSAGES_CLOSE);
+    parts.text(`\n${texts.always("agy_added_messages_close")}\n\n`);
   }
   said(parts, messages.slice(newest));
   parts.flush();
@@ -105,19 +107,19 @@ export interface AgyOpening {
   prompt: AcpContent[];
 }
 
-export function agyOpening(messages: readonly WireMessage[]): AgyOpening {
+export function agyOpening(messages: readonly WireMessage[], texts: Texts = new Texts()): AgyOpening {
   const newest = newestTurn(messages);
   const transcript = new Transcript();
   if (newest > 0) {
-    transcript.text(EARLIER_MESSAGES_OPEN);
+    transcript.text(`${texts.always("agy_earlier_messages_open")}\n\n`);
     written(transcript, messages.slice(0, newest));
-    transcript.text(EARLIER_MESSAGES_CLOSE);
+    transcript.text(`\n${texts.always("agy_earlier_messages_close")}`);
   }
   const parts = new Parts();
-  if (newest === messages.length && newest > 0) parts.text(`${GOES_ON}\n`);
+  if (newest === messages.length && newest > 0) parts.text(`${texts.always("agy_goes_on")}\n`);
   said(parts, messages.slice(newest));
   if (transcript.pictures.length > 0) {
-    parts.text(`\n${EARLIER_PICTURES}\n`);
+    parts.text(`\n${texts.always("agy_earlier_pictures")}\n`);
     for (const [index, picture] of transcript.pictures.entries()) {
       parts.text(`${pictureMark(index + 1)}\n`);
       parts.image(picture.mimeType, picture.data);

@@ -1,29 +1,65 @@
+import { textEditor } from "../platform.ts";
 import { readStored } from "../stored.ts";
 
-export type ShortcutId = "palette" | "focus" | "new-thread" | "previous-thread" | "next-thread" | "next-unread-thread" | "sidebar" | "settings" | "help"
-  | "edit-last" | "previous-response" | "next-response" | "stop";
-export type ShortcutPlace = "Anywhere" | "Message box" | "Thread";
-export interface ShortcutAction { id: ShortcutId; description: string; where: "Anywhere" | "Message box"; keys: readonly string[] }
+export type GlobalAction = "palette" | "characters" | "focus" | "text-editor" | "threads" | "new-thread" | "previous-thread" | "next-thread" | "next-unread-thread" | "sidebar" | "settings" | "help" | ThreadAction;
+export type ThreadAction = "edit-thread" | "pin" | "archive" | "model" | "regenerate" | "take";
+export type BoxAction = "edit-last" | "previous-response" | "next-response" | "stop";
+export type MessageStep = "previous-message" | "next-message";
+export type MessageAction = "copy-message" | "quote-message" | "edit-message" | "delete-message" | "like-message" | "dislike-message" | "message-previous-response" | "message-next-response" | "message-steps";
+export type ShortcutId = GlobalAction | BoxAction | MessageStep | MessageAction;
+export type ShortcutPlace = "Anywhere" | "Message box" | "Thread" | "Sidebar, lists and menus";
+export interface ShortcutAction { id: ShortcutId; description: string; where: "Anywhere" | "Message box" | "Thread"; keys: readonly string[] }
 export type Bindings = Readonly<Record<ShortcutId, readonly string[]>>;
 export interface ShortcutRow { id?: ShortcutId; description: string; where: ShortcutPlace; keys: readonly string[]; fixed?: string }
 
 export const KEY_BINDINGS_KEY = "shore.key-bindings";
 
+export const SHORTCUT_PLACES: readonly ShortcutPlace[] = ["Anywhere", "Message box", "Thread", "Sidebar, lists and menus"];
+
+export const PLACE_NOTES: Readonly<Partial<Record<ShortcutPlace, string>>> = {
+  Thread: "Press Esc in the message box to select a message, then use these keys. The two that select a message also work while you type if they include Alt or Ctrl.",
+  "Sidebar, lists and menus": "With a thread’s row focused, the keys that edit, pin or archive a thread act on that thread. With threads selected on a project’s page, the archive key archives those and Esc stops selecting.",
+};
+
 export const ACTIONS: readonly ShortcutAction[] = [
   { id: "palette", description: "Open the command palette", where: "Anywhere", keys: ["Mod+K"] },
+  { id: "characters", description: "Switch character", where: "Anywhere", keys: ["Mod+Shift+K"] },
   { id: "focus", description: "Focus the message box", where: "Anywhere", keys: ["Mod+/"] },
+  { id: "text-editor", description: "Open the message box in your editor", where: "Anywhere", keys: ["Mod+G"] },
+  { id: "threads", description: "Go to the sidebar, or back", where: "Anywhere", keys: ["Alt+T"] },
   { id: "new-thread", description: "New thread", where: "Anywhere", keys: ["Mod+Shift+O"] },
   { id: "previous-thread", description: "Previous thread", where: "Anywhere", keys: ["Alt+ArrowUp"] },
   { id: "next-thread", description: "Next thread", where: "Anywhere", keys: ["Alt+ArrowDown"] },
   { id: "next-unread-thread", description: "Next thread with unread messages", where: "Anywhere", keys: ["Alt+Shift+ArrowDown"] },
+  { id: "edit-thread", description: "Edit thread", where: "Anywhere", keys: ["F2"] },
+  { id: "pin", description: "Pin or unpin thread", where: "Anywhere", keys: ["Alt+P"] },
+  { id: "archive", description: "Archive or unarchive thread", where: "Anywhere", keys: ["Alt+A"] },
+  { id: "model", description: "Choose a model", where: "Anywhere", keys: ["Alt+M"] },
+  { id: "regenerate", description: "Regenerate response", where: "Anywhere", keys: ["Alt+R"] },
+  { id: "take", description: "Another take", where: "Anywhere", keys: ["Alt+Shift+R"] },
   { id: "sidebar", description: "Show or hide the sidebar", where: "Anywhere", keys: ["Mod+\\"] },
   { id: "settings", description: "Open settings", where: "Anywhere", keys: ["Mod+,"] },
-  { id: "help", description: "Show keyboard shortcuts", where: "Anywhere", keys: ["?"] },
-  { id: "edit-last", description: "Edit your last message when the box is empty", where: "Message box", keys: ["ArrowUp"] },
-  { id: "previous-response", description: "Previous response when the box is empty", where: "Message box", keys: ["ArrowLeft"] },
-  { id: "next-response", description: "Next response when the box is empty, or a new one after the last", where: "Message box", keys: ["ArrowRight"] },
-  { id: "stop", description: "Stop a response, or move focus to the thread", where: "Message box", keys: ["Escape"] },
+  { id: "help", description: "Show keyboard shortcuts", where: "Anywhere", keys: ["F1", "?"] },
+  { id: "edit-last", description: "Edit last message (when input is empty)", where: "Message box", keys: ["ArrowUp"] },
+  { id: "previous-response", description: "Previous response (when input is empty)", where: "Message box", keys: ["Alt+ArrowLeft"] },
+  { id: "next-response", description: "Next response (when input is empty)", where: "Message box", keys: ["Alt+ArrowRight"] },
+  { id: "stop", description: "Stop response, or select a message", where: "Message box", keys: ["Escape"] },
+  { id: "previous-message", description: "Select the message above", where: "Thread", keys: ["K", "Alt+K"] },
+  { id: "next-message", description: "Select the message below", where: "Thread", keys: ["J", "Alt+J"] },
+  { id: "copy-message", description: "Copy message", where: "Thread", keys: ["C"] },
+  { id: "quote-message", description: "Quote message", where: "Thread", keys: ["Q"] },
+  { id: "edit-message", description: "Edit message", where: "Thread", keys: ["E"] },
+  { id: "delete-message", description: "Delete message", where: "Thread", keys: ["Delete", "Backspace"] },
+  { id: "like-message", description: "Like response", where: "Thread", keys: ["L"] },
+  { id: "dislike-message", description: "Dislike response", where: "Thread", keys: ["D"] },
+  { id: "message-previous-response", description: "Show its previous response", where: "Thread", keys: ["ArrowLeft"] },
+  { id: "message-next-response", description: "Show its next response", where: "Thread", keys: ["ArrowRight"] },
+  { id: "message-steps", description: "Open or close its reasoning and tools", where: "Thread", keys: ["O"] },
 ];
+
+function offered(action: ShortcutAction): boolean {
+  return action.id !== "text-editor" || textEditor() !== undefined;
+}
 
 function byAction(keys: (action: ShortcutAction) => readonly string[]): Bindings {
   return Object.fromEntries(ACTIONS.map((action) => [action.id, keys(action)])) as Record<ShortcutId, readonly string[]>;
@@ -107,8 +143,9 @@ export function currentBindings(): Bindings {
 
 export function refusal(where: ShortcutAction["where"], chord: string, mac = IS_MAC): string | undefined {
   const { held, key } = splitChord(chord);
-  if (key === "Enter") return `${chordText(chord, mac)} can’t be a shortcut: Enter sends messages, starts new lines and presses buttons.`;
-  if (where === "Message box" && held.every((name) => name === "Shift") && (typed(key) || key === "Space")) return `${chordText(chord, mac)} types text in the message box, so it can’t be a shortcut there.`;
+  if (key === "Enter") return `${chordText(chord, mac)} cannot be bound: Enter is reserved for sending messages, inserting newlines, and activating buttons.`;
+  if (where === "Message box" && held.every((name) => name === "Shift") && (typed(key) || key === "Space")) return `${chordText(chord, mac)} inserts text in the message input and cannot be bound there.`;
+  if (where === "Thread" && chord === "Escape") return "Esc goes back to the message box and cannot be bound there.";
   return undefined;
 }
 
@@ -119,40 +156,63 @@ export function assign(bindings: Bindings, id: ShortcutId, keys: readonly string
   return { bindings: byAction((action) => action.id === id ? [...keys] : bindings[action.id].filter((chord) => !keys.includes(chord))), from };
 }
 
-export type GlobalAction = Extract<ShortcutId, "palette" | "focus" | "new-thread" | "previous-thread" | "next-thread" | "next-unread-thread" | "sidebar" | "settings" | "help">;
-export type BoxAction = Extract<ShortcutId, "edit-last" | "previous-response" | "next-response" | "stop">;
-
 function bound(event: KeyInput, bindings: Bindings, where: ShortcutAction["where"], mac: boolean): ShortcutId | undefined {
   const chord = chordOf(event, mac);
-  return ACTIONS.find((action) => action.where === where && bindings[action.id].some((key) => key === chord))?.id;
+  return ACTIONS.find((action) => action.where === where && offered(action) && bindings[action.id].some((key) => key === chord))?.id;
+}
+
+function plain(event: KeyInput): boolean {
+  return !event.ctrlKey && !event.metaKey && !event.altKey;
+}
+
+export function writesText(event: KeyInput): boolean {
+  return plain(event) && typed(event.key);
 }
 
 export function globalAction(event: KeyInput, typing: boolean, bindings: Bindings = DEFAULT_BINDINGS, mac = IS_MAC): GlobalAction | undefined {
   const action = bound(event, bindings, "Anywhere", mac) as GlobalAction | undefined;
-  return typing && !event.ctrlKey && !event.metaKey && !event.altKey ? undefined : action;
+  return typing && plain(event) && !/^F\d+$/.test(event.key) ? undefined : action;
 }
 
 export function boxAction(event: KeyInput, bindings: Bindings = DEFAULT_BINDINGS, mac = IS_MAC): BoxAction | undefined {
   return bound(event, bindings, "Message box", mac) as BoxAction | undefined;
 }
 
+export function messageKey(event: KeyInput, bindings: Bindings = DEFAULT_BINDINGS, mac = IS_MAC): MessageStep | MessageAction | undefined {
+  return bound(event, bindings, "Thread", mac) as MessageStep | MessageAction | undefined;
+}
+
+export function messageStep(event: KeyInput, selected: boolean, bindings: Bindings = DEFAULT_BINDINGS, mac = IS_MAC): -1 | 1 | undefined {
+  if (!selected && plain(event)) return undefined;
+  const action = messageKey(event, bindings, mac);
+  return action === "previous-message" ? -1 : action === "next-message" ? 1 : undefined;
+}
+
+const LISTS = "Sidebar, lists and menus";
+
 const VIM: Readonly<Partial<Record<ShortcutId, string>>> = {
-  "edit-last": "Edit your last message when the box is empty, in insert mode",
-  "previous-response": "Previous response when the box is empty, in insert mode",
-  "next-response": "Next response when the box is empty, or a new one after the last, in insert mode",
-  stop: "Stop a response, or move focus to the thread, in insert mode (Esc itself switches to normal mode)",
+  "edit-last": "Edit last message (in insert mode, when input is empty)",
+  "previous-response": "Previous response (in insert mode, when input is empty)",
+  "next-response": "Next response (in insert mode, when input is empty)",
+  stop: "Stop response, or select a message (Esc does so from normal mode)",
 };
 
 export function shortcutRows(bindings: Bindings, enterSends: boolean, vim = false): ShortcutRow[] {
   const send: ShortcutRow = enterSends
-    ? { description: vim ? "Send in insert mode (Shift+Enter for a new line)" : "Send (Shift+Enter for a new line)", where: "Message box", keys: ["Enter"], fixed: "Set by Enter sends" }
-    : { description: vim ? "Send from any mode (Enter adds a new line in insert mode)" : "Send (Enter for a new line)", where: "Message box", keys: ["Mod+Enter"], fixed: "Set by Enter sends" };
-  const actions = ACTIONS.map((action): ShortcutRow => ({ id: action.id, description: vim ? VIM[action.id] ?? action.description : action.description, where: action.where, keys: bindings[action.id] }));
+    ? { description: vim ? "Send in insert mode (Shift+Enter for a newline)" : "Send (Shift+Enter for a newline)", where: "Message box", keys: ["Enter"], fixed: "Controlled by Enter sends" }
+    : { description: vim ? "Send from any mode (Enter inserts a newline in insert mode)" : "Send (Enter for a newline)", where: "Message box", keys: ["Mod+Enter"], fixed: "Controlled by Enter sends" };
+  const actions = ACTIONS.filter(offered).map((action): ShortcutRow => ({ id: action.id, description: vim ? VIM[action.id] ?? action.description : action.description, where: action.where, keys: bindings[action.id] }));
   return [
     ...actions.filter((row) => row.where === "Anywhere"),
     send,
     ...actions.filter((row) => row.where === "Message box"),
-    { description: "Scroll the thread", where: "Thread", keys: ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"], fixed: "Your browser’s own scrolling keys" },
+    ...actions.filter((row) => row.where === "Thread"),
+    { description: "Back to the message box", where: "Thread", keys: ["Escape"], fixed: "Typing with no message selected goes back too" },
+    { description: "Scroll the thread", where: "Thread", keys: ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"], fixed: "Browser default scrolling" },
+    { description: "Move between rows", where: LISTS, keys: ["ArrowUp", "ArrowDown", "Home", "End"], fixed: "In a menu, a letter goes to the next item that starts with it" },
+    { description: "Fold or unfold a group or project", where: LISTS, keys: ["ArrowLeft", "ArrowRight"], fixed: "Left from a thread goes to its project" },
+    { description: "Open a row’s menu", where: LISTS, keys: ["Shift+F10"], fixed: "Or the Menu key" },
+    { description: "Back to the thread", where: LISTS, keys: ["Escape"], fixed: "From the sidebar, settings and every other page" },
   ];
 }
 
@@ -168,12 +228,4 @@ export function nextUnread(threads: readonly { id: string; unread?: number }[], 
 export function adjacent<T>(items: readonly T[], current: T | undefined, step: number): T | undefined {
   const index = current === undefined ? -1 : items.indexOf(current);
   return items[(index + step + items.length) % items.length];
-}
-
-export function paletteMatches(commands: readonly { label: string; detail?: string; keywords?: string }[], query: string): number[] {
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  return commands.flatMap((command, index) => {
-    const text = `${command.label} ${command.detail ?? ""} ${command.keywords ?? ""}`.toLowerCase();
-    return words.every((word) => text.includes(word)) ? [index] : [];
-  });
 }

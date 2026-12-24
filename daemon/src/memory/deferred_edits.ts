@@ -1,4 +1,4 @@
-import { conversationIn, readConversation } from "../storage/conversations.ts";
+import { conversationIn, conversationMark } from "../storage/conversations.ts";
 import { characterScope, pack, unpack, withStorage } from "../storage/store.ts";
 import { join } from "node:path";
 
@@ -6,7 +6,6 @@ import {
   MAIN_THREAD,
   threadDirIn,
 } from "../config/dirs.ts";
-import { homeThreadIn } from "../engine/threads.ts";
 import { pinnedCommand } from "../engine/projects.ts";
 import { isOverview, overviewOf, type Overview } from "../engine/overview.ts";
 
@@ -18,8 +17,37 @@ import type { PinShown } from "../protocol/operations.ts";
 import { required } from "../util/required.ts";
 
 const THREAD_PINS_DIR = "thread_pins";
-const SNAPSHOT_MARK = ".snapshot";
+export const SNAPSHOT_MARK = ".snapshot";
 const OVERVIEW = ".overview";
+export const KEPT_PROMPTS = ".kept/";
+
+function snapshotNames(characterDir: string, thread: string): Set<string> {
+  const { data, character } = characterScope(characterDir);
+  const rows = withStorage(data, (db) => db.query("SELECT name FROM prompt_snapshots WHERE character = ?1 AND thread = ?2").all(character, thread) as { name: string }[]);
+  return new Set(rows.map((row) => row.name));
+}
+
+export function readPromptSnapshot(characterDir: string, thread = MAIN_THREAD): Map<string, string> {
+  const { data, character } = characterScope(characterDir);
+  const rows = withStorage(data, (db) => db.query("SELECT name, content FROM prompt_snapshots WHERE character = ?1 AND thread = ?2").all(character, thread) as { name: string; content: Uint8Array }[]);
+  return new Map(rows.map((row) => [row.name, unpack(row.content)]));
+}
+
+function applySnapshotChanges(
+  characterDir: string,
+  thread: string,
+  keep: readonly (readonly [string, string])[],
+  drop: readonly string[],
+): void {
+  const { data, character } = characterScope(characterDir);
+  withStorage(data, (db) => db.transaction(() => {
+    const upsert = db.query(`INSERT INTO prompt_snapshots(character, thread, name, content) VALUES (?1, ?2, ?3, ?4)
+      ON CONFLICT(character, thread, name) DO UPDATE SET content = excluded.content`);
+    for (const [name, content] of keep) upsert.run(character, thread, name, pack(content));
+    const remove = db.query("DELETE FROM prompt_snapshots WHERE character = ?1 AND thread = ?2 AND name = ?3");
+    for (const name of drop) remove.run(character, thread, name);
+  })());
+}
 
 function snapshotFile(characterDir: string, thread: string, name: string): string | undefined {
   const { data, character } = characterScope(characterDir);
@@ -31,11 +59,6 @@ export function keepSnapshotFile(characterDir: string, thread: string, name: str
   const { data, character } = characterScope(characterDir);
   withStorage(data, (db) => db.query(`INSERT INTO prompt_snapshots(character, thread, name, content) VALUES (?1, ?2, ?3, ?4)
     ON CONFLICT(character, thread, name) DO UPDATE SET content = excluded.content`).run(character, thread, name, pack(content)));
-}
-
-function dropSnapshotFile(characterDir: string, thread: string, name: string): void {
-  const { data, character } = characterScope(characterDir);
-  withStorage(data, (db) => db.query("DELETE FROM prompt_snapshots WHERE character = ?1 AND thread = ?2 AND name = ?3").run(character, thread, name));
 }
 
 function clearDeferredEdits(characterDir: string, thread: string): void {
@@ -138,69 +161,62 @@ export async function changedPromptFiles(
   return changed;
 }
 
-async function copyPromptVisibleFile(
-  characterDataDir: string,
-  workspace: CharacterWorkspace,
-  path: string,
-  seedOnly: boolean,
-  thread: string,
-): Promise<void> {
-  if (seedOnly && snapshotFile(characterDataDir, thread, path) !== undefined) return;
-  const content = await workspaceFile(workspace, path);
-  if (content !== undefined) keepSnapshotFile(characterDataDir, thread, path, content);
-  else dropSnapshotFile(characterDataDir, thread, path);
-}
-
 async function liveOverview(characterDataDir: string, thread: string): Promise<Overview> {
   const { data, character } = characterScope(characterDataDir);
   return await overviewOf(data, character, thread, Date.now());
 }
 
-function keptOverview(characterDataDir: string, thread: string): Overview | undefined {
+function parseOverview(raw: string | undefined): Overview | undefined {
   try {
-    const parsed: unknown = JSON.parse(snapshotFile(characterDataDir, thread, OVERVIEW) ?? "");
+    const parsed: unknown = JSON.parse(raw ?? "");
     return isOverview(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
 }
 
-async function writeOverview(characterDataDir: string, thread: string, seedOnly: boolean): Promise<Overview> {
-  const kept = seedOnly ? keptOverview(characterDataDir, thread) : undefined;
-  if (kept !== undefined) return kept;
-  const overview = await liveOverview(characterDataDir, thread);
-  keepSnapshotFile(characterDataDir, thread, OVERVIEW, JSON.stringify(overview));
-  return overview;
+function keptOverview(characterDataDir: string, thread: string): Overview | undefined {
+  return parseOverview(snapshotFile(characterDataDir, thread, OVERVIEW));
 }
 
-export async function loadOverview(characterDataDir: string, thread: string, refreshing: boolean): Promise<Overview> {
-  if (!refreshing && await activePromptSnapshotExists(characterDataDir, thread)) {
-    const kept = keptOverview(characterDataDir, thread);
-    if (kept !== undefined) return kept;
-  }
-  return await liveOverview(characterDataDir, thread);
+export async function loadOverview(characterDataDir: string, thread: string, snapshot: ReadonlyMap<string, string>): Promise<Overview> {
+  const kept = snapshot.has(SNAPSHOT_MARK) ? parseOverview(snapshot.get(OVERVIEW)) : undefined;
+  return kept ?? await liveOverview(characterDataDir, thread);
 }
 
-async function copyProjectFile(
+async function copySnapshot(
   characterDataDir: string,
   workspace: CharacterWorkspace,
-  pin: string,
-  seedOnly: boolean,
   thread: string,
+  seedOnly: boolean,
+  keepsPrompts: boolean,
 ): Promise<void> {
-  const path = `${THREAD_PINS_DIR}/${pin}`;
-  if (seedOnly && snapshotFile(characterDataDir, thread, path) !== undefined) return;
-  const content = await pinContent(characterDataDir, workspace, pin);
-  if (content !== undefined) keepSnapshotFile(characterDataDir, thread, path, content);
-  else dropSnapshotFile(characterDataDir, thread, path);
-}
+  const existing = snapshotNames(characterDataDir, thread);
+  const keep: [string, string][] = [];
+  const drop = keepsPrompts ? [] : [...existing].filter((name) => name.startsWith(KEPT_PROMPTS));
 
-async function copySnapshot(characterDataDir: string, workspace: CharacterWorkspace, thread: string, seedOnly: boolean): Promise<void> {
-  const overview = await writeOverview(characterDataDir, thread, seedOnly);
-  await Promise.all([
-    ...workspace.promptFiles.map(async (path) => { await copyPromptVisibleFile(characterDataDir, workspace, path, seedOnly, thread); }),
-    ...(overview.here.project?.files ?? []).map(async (pin) => { await copyProjectFile(characterDataDir, workspace, pin, seedOnly, thread); }),
+  let overview = seedOnly && existing.has(OVERVIEW) ? keptOverview(characterDataDir, thread) : undefined;
+  if (overview === undefined) {
+    overview = await liveOverview(characterDataDir, thread);
+    keep.push([OVERVIEW, JSON.stringify(overview)]);
+  }
+
+  const promptFiles = seedOnly ? workspace.promptFiles.filter((path) => !existing.has(path)) : workspace.promptFiles;
+  const projectPins = overview.here.project?.files ?? [];
+  const pins = seedOnly ? projectPins.filter((pin) => !existing.has(`${THREAD_PINS_DIR}/${pin}`)) : projectPins;
+
+  const [fileContents, pinContents] = await Promise.all([
+    Promise.all(promptFiles.map(async (path) => [path, await workspaceFile(workspace, path)] as const)),
+    Promise.all(pins.map(async (pin) => [`${THREAD_PINS_DIR}/${pin}`, await pinContent(characterDataDir, workspace, pin)] as const)),
   ]);
+
+  for (const [name, content] of [...fileContents, ...pinContents]) {
+    if (content !== undefined) keep.push([name, content]);
+    else drop.push(name);
+  }
+  if (!existing.has(SNAPSHOT_MARK)) keep.push([SNAPSHOT_MARK, "1"]);
+
+  applySnapshotChanges(characterDataDir, thread, keep, drop);
 }
 
 export async function ensureActivePromptSnapshot(
@@ -208,17 +224,16 @@ export async function ensureActivePromptSnapshot(
   workspace: CharacterWorkspace,
   thread = MAIN_THREAD,
 ): Promise<void> {
-  await copySnapshot(characterDataDir, workspace, thread, true);
-  keepSnapshotFile(characterDataDir, thread, SNAPSHOT_MARK, "1");
+  await copySnapshot(characterDataDir, workspace, thread, true, true);
 }
 
 export async function refreshActivePromptSnapshot(
   characterDataDir: string,
   workspace: CharacterWorkspace,
-  thread = MAIN_THREAD,
+  thread: string,
+  keepsPrompts: boolean,
 ): Promise<void> {
-  keepSnapshotFile(characterDataDir, thread, SNAPSHOT_MARK, "1");
-  await copySnapshot(characterDataDir, workspace, thread, false);
+  await copySnapshot(characterDataDir, workspace, thread, false, keepsPrompts);
 }
 
 export interface ThreadPin {
@@ -247,13 +262,15 @@ export async function loadThreadPins(
   texts: Texts,
   characterDataDir: string,
   workspace: CharacterWorkspace,
-  thread: string,
   pins: readonly string[],
+  snapshot: ReadonlyMap<string, string>,
+  runCommands: boolean,
 ): Promise<FittedPin[]> {
-  const snapshot = await activePromptSnapshotExists(characterDataDir, thread);
-  const contents = await Promise.all(pins.map(async (pin) => snapshot
-    ? pinCopy(characterDataDir, thread, pin)
-    : await pinContent(characterDataDir, workspace, pin)));
+  const contents = await Promise.all(pins.map(async (pin) => {
+    if (snapshot.has(SNAPSHOT_MARK)) return snapshot.get(`${THREAD_PINS_DIR}/${pin}`);
+    if (!runCommands && pinnedCommand(pin) !== undefined) return undefined;
+    return await pinContent(characterDataDir, workspace, pin);
+  }));
   return fitThreadPins(texts, pins, contents);
 }
 
@@ -334,9 +351,10 @@ export async function resetActivePromptSnapshot(characterDataDir: string, thread
   clearDeferredEdits(characterDataDir, thread);
 }
 
-async function conversationHasMessages(conversationDir: string): Promise<boolean> {
+function conversationHasMessages(conversationDir: string): boolean {
   try {
-    return (readConversation(conversationIn(conversationDir)) ?? "").trim() !== "";
+    const mark = conversationMark(conversationIn(conversationDir));
+    return mark !== undefined && mark.last >= 0;
   } catch {
     return true;
   }
@@ -347,7 +365,7 @@ export async function resetActivePromptSnapshotIfEmpty(
   conversationDir: string,
   thread = MAIN_THREAD,
 ): Promise<boolean> {
-  if (await conversationHasMessages(conversationDir)) return false;
+  if (conversationHasMessages(conversationDir)) return false;
   await resetActivePromptSnapshot(characterDataDir, thread);
   return true;
 }
@@ -355,10 +373,10 @@ export async function resetActivePromptSnapshotIfEmpty(
 export async function applyDeferredEdits(
   characterDataDir: string,
   workspace: CharacterWorkspace,
-  thread?: string,
+  thread = MAIN_THREAD,
+  keepsPrompts = false,
 ): Promise<void> {
-  const selected = thread ?? await homeThreadIn(characterDataDir);
-  if (await resetActivePromptSnapshotIfEmpty(characterDataDir, threadDirIn(characterDataDir, selected), selected)) return;
-  await refreshActivePromptSnapshot(characterDataDir, workspace, selected);
-  clearDeferredEdits(characterDataDir, selected);
+  if (await resetActivePromptSnapshotIfEmpty(characterDataDir, threadDirIn(characterDataDir, thread), thread)) return;
+  await refreshActivePromptSnapshot(characterDataDir, workspace, thread, keepsPrompts);
+  clearDeferredEdits(characterDataDir, thread);
 }

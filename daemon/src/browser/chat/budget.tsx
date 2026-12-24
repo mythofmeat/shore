@@ -13,7 +13,7 @@ interface ChipPlan {
 
 function chipPlan(result: Extract<UsageResult, { mode: "budget" }>): ChipPlan | undefined {
   if (result.claude_plan_limits !== undefined) return { account: result.claude_plan_limits.account, limits: claudePlanLimits(result.claude_plan_limits) };
-  return result.agy_plan_limits === undefined ? undefined : { account: undefined, limits: agyPlanLimits(result.agy_plan_limits) };
+  return result.agy_plan_limits === undefined ? undefined : { account: result.agy_plan_limits.account, limits: agyPlanLimits(result.agy_plan_limits) };
 }
 
 function PlanChip({ plan, mode }: { plan: ChipPlan; mode: string }) {
@@ -44,7 +44,7 @@ export function BudgetChip({ state }: { state: ChromeSnapshot }) {
   const budget = budgets.find((item) => item.name === focused.budget.name);
   const percent = Math.round(focused.level.percent_used * 100);
   const warning = focused.level.over_limit || focused.level.crossed_warn_at.length > 0;
-  return <button type="button" className={`budget-chip ${warning ? "warning" : ""}`} title={`${focused.budget.name}: ${String(percent)}% of its ${focused.scope === "pace" ? "pace" : "cap"} used`} onClick={() => navigate({ view: "settings", page: "usage" })}>
+  return <button type="button" className={`budget-chip ${warning ? "warning" : ""}`} title={`${focused.budget.name}: ${String(percent)}% of ${focused.scope === "pace" ? "pace" : "cap"} used`} onClick={() => navigate({ view: "settings", page: "usage" })}>
     <span className="budget-chip-bar"><span style={{ width: `${String(Math.min(100, percent))}%` }} /></span>
     <span>{focused.budget.name} {percent}%{budget === undefined ? "" : ` · $${budget.current_cost.toFixed(2)}`}</span>
   </button>;

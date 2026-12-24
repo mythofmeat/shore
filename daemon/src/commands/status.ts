@@ -8,7 +8,8 @@ import { pendingDeferredEditPaths } from "../memory/deferred_edits.ts";
 import { historyIndexSection, type HistoryIndexSource } from "./history_index.ts";
 import type { OperationInput, OperationResult } from "../operations/types.ts";
 import type { ActivityStatusReport, McpStatusReport, RunningStatusReport } from "../protocol/operations.ts";
-import { readAlarms, upcoming } from "../engine/alarms.ts";
+import { readReminders } from "../engine/reminders.ts";
+import { reminderViews } from "./projects.ts";
 
 type Args = OperationInput<"error_log">;
 
@@ -95,7 +96,7 @@ export async function status(ctx: StatusContext): Promise<OperationResult<"statu
   const tokens = ctx.conversationTokens;
   const halts = ctx.autonomy.keepaliveHalts(ctx.characterName);
   const mcp = ctx.mcpServers === undefined ? undefined : mcpWire(ctx.mcpServers);
-  const alarms = upcoming(readAlarms(ctx.dataDir, ctx.characterName));
+  const reminders = reminderViews(readReminders(ctx.dataDir, ctx.characterName));
   const sections = {
     tokens: {
       input: tokens.input,
@@ -103,7 +104,7 @@ export async function status(ctx: StatusContext): Promise<OperationResult<"statu
       cache_read: tokens.cache_read,
       cache_write: tokens.cache_write,
     },
-    alarms,
+    reminders,
     activity: report === undefined ? null : activityWire(report.stats, report.messageCount),
     history_index: historyIndexSection(ctx.historyIndex, ctx.characterName),
     ...(mcp === undefined ? {} : { mcp }),

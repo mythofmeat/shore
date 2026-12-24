@@ -10,7 +10,7 @@ export const HOLD = Symbol("the daemon has not answered yet");
 
 export const HELLO = { type: "hello", v: 1, server_name: "shore", characters: [{ name: "ada" }] };
 export const HISTORY = { type: "history", messages: [], config: {}, revision: 1, selected_character: "ada", selected_thread: "story" };
-export const LISTING = { character: "ada", threads: [{ id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, home: true, current: true }], home: "story", current: "story" };
+export const LISTING = { character: "ada", threads: [{ id: "story", created_at: "2026-11-01T00:00:00Z", current: true }], current: "story" };
 
 export function catalogue(request: Record<string, unknown>): unknown {
   switch (request["name"]) {
@@ -19,20 +19,22 @@ export function catalogue(request: Record<string, unknown>): unknown {
     case "list_threads": return LISTING;
     case "all_threads": return { characters: [{ character: "ada", threads: LISTING.threads }] };
     case "list_projects": return { character: "ada", projects: [] };
-    case "list_alarms": return { character: "ada", alarms: [] };
+    case "list_reminders": return { character: "ada", reminders: [] };
     case "halt": return { halted: false };
-    case "context_use": return { thread: "story", mode: "compaction", turns: 0, min_turns: 0, max_turns: 0, max_context_tokens: 0, message_tokens: 0, trim_at: 100_000 };
+    case "running": return { work: [] };
+    case "context_use": return { thread: "story", turns: 0, message_tokens: 0, message_budget: 100_000, room: "enough" };
     default: return undefined;
   }
 }
 
 export class FakeSocket {
   static opened: FakeSocket[] = [];
+  static answering: Answer = catalogue;
   readonly sent: Record<string, unknown>[] = [];
   readonly #listeners = new Map<string, ((event: SocketEvent) => void)[]>();
-  readonly #unfinished = new Set<unknown>();
+  readonly #unfinished = new Map<unknown, unknown>();
   bufferedAmount = 0;
-  answer: Answer = catalogue;
+  answer: Answer = FakeSocket.answering;
 
   constructor(readonly url: string, readonly protocol: string) { FakeSocket.opened.push(this); }
   addEventListener(type: string, listener: (event: SocketEvent) => void): void { this.#listeners.set(type, [...(this.#listeners.get(type) ?? []), listener]); }
@@ -44,15 +46,15 @@ export class FakeSocket {
     this.fire("message", { data: JSON.stringify(frame) });
   }
 
-  cancelUnfinished(): void {
+  endUnfinished(): void {
     const unfinished = Array.from(this.#unfinished);
-    for (const rid of unfinished) this.receive({ type: "request_finished", rid, outcome: "cancelled" });
+    for (const [rid, type] of unfinished) this.receive({ type: "request_finished", rid, outcome: type === "message" || type === "regen" ? "completed" : "cancelled" });
   }
 
   send(text: string): void {
     const request = JSON.parse(text) as Record<string, unknown>;
     this.sent.push(request);
-    if ("rid" in request) this.#unfinished.add(request["rid"]);
+    if ("rid" in request) this.#unfinished.set(request["rid"], request["type"]);
     if (request["type"] !== "command") return;
     let data: unknown;
     try { data = this.answer(request); } catch (error) {
@@ -65,6 +67,28 @@ export class FakeSocket {
       this.receive({ type: "request_finished", rid: request["rid"], outcome: "completed" });
     });
   }
+}
+
+export class FakeUpload {
+  static started: FakeUpload[] = [];
+  static held = false;
+  readonly upload: { onprogress: ((event: { loaded: number }) => void) | null } = { onprogress: null };
+  onloadend: (() => void) | null = null;
+  status = 0;
+  asked = "";
+  aborted = false;
+  body = new Blob();
+
+  open(method: string, url: string): void { this.asked = `${method} ${url}`; }
+  send(body: Blob): void {
+    this.body = body;
+    FakeUpload.started.push(this);
+    if (!FakeUpload.held) queueMicrotask(() => { this.arrive(); });
+  }
+  sent(bytes: number): void { this.upload.onprogress?.({ loaded: bytes }); }
+  arrive(): void { this.sent(this.body.size); this.end(204); }
+  end(status: number): void { this.status = status; this.onloadend?.(); }
+  abort(): void { this.aborted = true; this.end(0); }
 }
 
 export const keptSettings = { values: {} as Record<string, string>, lists: 0, saves: [] as Record<string, string>[] };
@@ -94,13 +118,14 @@ export function replace(restores: (() => void)[], target: object, key: string, v
 export async function connect(connection: BrowserConnection, restores: (() => void)[], answer: Answer = catalogue): Promise<FakeSocket> {
   replace(restores, globalThis, "fetch", answerPage);
   replace(restores, globalThis, "WebSocket", FakeSocket);
+  replace(restores, globalThis, "XMLHttpRequest", FakeUpload);
   replace(restores, globalThis, "indexedDB", new IDBFactory());
   replace(restores, navigator, "locks", undefined);
+  replace(restores, FakeSocket, "answering", answer);
   connection.connect();
   await Bun.sleep(5);
   const socket = FakeSocket.opened.at(-1);
   if (socket === undefined) throw new Error("no socket was opened");
-  socket.answer = answer;
   socket.fire("open");
   socket.receive(HELLO);
   socket.receive(HISTORY);

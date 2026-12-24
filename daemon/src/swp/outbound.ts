@@ -19,6 +19,16 @@ export interface QueueLimits {
   coalesceStreams?: boolean;
 }
 
+function joined(last: ServerMessage, next: ServerMessage): { message: ServerMessage; added: string } | undefined {
+  if (last.type === "stream_chunk" && next.type === "stream_chunk" && last.rid === next.rid && last.content_type === next.content_type) {
+    return { message: { ...last, text: last.text + next.text }, added: next.text };
+  }
+  if (last.type === "tool_input" && next.type === "tool_input" && last.rid === next.rid && last.tool_id === next.tool_id) {
+    return { message: { ...last, text: last.text + next.text }, added: next.text };
+  }
+  return undefined;
+}
+
 export class OutboundQueue {
   readonly #items: { message: ServerMessage; bytes: number; large: boolean; live: boolean }[] = [];
   #bytes = 0;
@@ -34,13 +44,12 @@ export class OutboundQueue {
     }
     const limits = this.limits;
     const last = this.#items.at(-1);
-    if (limits?.coalesceStreams === true && last?.message.type === "stream_chunk" && message.type === "stream_chunk" &&
-      last.message.rid === message.rid && last.message.content_type === message.content_type) {
-      const merged = { ...last.message, text: last.message.text + message.text };
-      const bytes = last.bytes + Buffer.byteLength(JSON.stringify(message.text)) - 2;
+    const merged = limits?.coalesceStreams === true && last !== undefined ? joined(last.message, message) : undefined;
+    if (limits !== undefined && last !== undefined && merged !== undefined) {
+      const bytes = last.bytes + Buffer.byteLength(JSON.stringify(merged.added)) - 2;
       if (this.#bytes - last.bytes + bytes > limits.bytes) return false;
       this.#bytes += bytes - last.bytes;
-      last.message = merged; last.bytes = bytes;
+      last.message = merged.message; last.bytes = bytes;
       return true;
     }
     const size = limits === undefined || limits.bytes === Infinity ? 0 : encodeServerMessage(message).bytes;

@@ -35,7 +35,7 @@ describe("the archive spool", () => {
   test("refuses an empty upload and keeps nothing of it", async () => {
     const directory = place();
     const spool = new ArchiveSpool(directory);
-    expect(await outcomeOf(spool.receive("laptop", new Blob([]).stream()))).toThrow("An upload needs at least one byte");
+    expect(await outcomeOf(spool.receive("laptop", new Blob([]).stream()))).toThrow("Upload cannot be empty");
     expect(readdirSync(directory)).toEqual([]);
   });
 
@@ -50,7 +50,7 @@ describe("the archive spool", () => {
   test("holds at most four transfers for one device, while others still have room", async () => {
     const spool = new ArchiveSpool(place());
     for (let held = 0; held < 4; held += 1) await spool.receive("laptop", new Blob(["x"]).stream());
-    expect(await outcomeOf(spool.receive("laptop", new Blob(["x"]).stream()))).toThrow("at most 4 exports and imports");
+    expect(await outcomeOf(spool.receive("laptop", new Blob(["x"]).stream()))).toThrow("Maximum of 4 active transfers per device");
     expect((await spool.receive("phone", new Blob(["x"]).stream())).bytes).toBe(1);
   });
 
@@ -78,7 +78,7 @@ describe("the archive spool", () => {
     const entries = readdirSync(directory);
     expect(entries).toEqual([shortId]);
     truncateSync(join(directory, shortId, "archive.tar"), 0);
-    expect(await outcomeOf(new Response(spool.send("laptop", shortId).stream).arrayBuffer())).toThrow("The export ended before its recorded size");
+    expect(await outcomeOf(new Response(spool.send("laptop", shortId).stream).arrayBuffer())).toThrow("Unexpected EOF while reading export archive");
     expect(readdirSync(directory)).toEqual([]);
   });
 

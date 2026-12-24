@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 
 import { CommandError } from "../src/commands/errors.ts";
 import {
-  favoriteModel, listModels, modelInfo, modelSettings, qualifiedModelName, setModelSetting, switchModel, threadEffortValue, type ModelsContext,
+  favoriteModel, listModels, modelInfo, modelSettings, qualifiedModelName, setModelSetting, switchModel, effortFits, effortValue, type ModelsContext,
 } from "../src/commands/models.ts";
 import { loadConfig } from "../src/config/loader.ts";
 import { addFavorite, characterPreferencesPath, emptyPreferences, globalPreferencesPath, loadPreferences, saveGlobalPreferences } from "../src/config/preferences.ts";
@@ -36,7 +36,7 @@ async function world(options: Options = {}): Promise<ModelsContext & { configPat
       { provider_key: "anthropic", model_id: "claude-z", sdk: "anthropic", discovered_at: "2026-11-24T00:00:00Z" },
     ],
   });
-  const runtime = { reloadRuntimeConfig: () => {}, adoptGlobalConfig: () => {}, notifyPromptSnapshotRefreshed: () => {} };
+  const runtime = { adoptGlobalConfig: () => {}, notifyPromptSnapshotRefreshed: () => {} };
   return {
     config, configPath, dataDir: config.dirs.data, characterName: options.character, activeModel: undefined, env,
     ...(options.configBacked === false ? {} : { runtime }),
@@ -59,10 +59,11 @@ const overview = (ctx: ModelsContext): ModelSettingsOverview => modelSettings(ct
 describe("a thread's reasoning effort", () => {
   test("is checked against the model the thread runs and kept as the setting would be, and refused with no character or no chat model to check it against", async () => {
     const ada = await world({ character: "ada" });
-    expect([threadEffortValue(ada, undefined, " high "), threadEffortValue(ada, "anthropic:claude-y", "disabled")]).toEqual(["high", "off"]);
-    expect(refusal(() => threadEffortValue({ ...ada, characterName: undefined }, undefined, "high"))).toEqual({ code: "invalid_request", message: "this command requires an attached character" });
+    expect([effortValue(ada, undefined, " high ", "thread"), effortValue(ada, "anthropic:claude-y", "disabled", "project")]).toEqual(["high", "off"]);
+    expect(refusal(() => effortValue({ ...ada, characterName: undefined }, undefined, "high", "thread"))).toEqual({ code: "invalid_request", message: "this command requires an attached character" });
     const empty = await world({ character: "ada", providers: ["[providers.anthropic]", 'api_key_env = "K"'] });
-    expect(refusal(() => threadEffortValue(empty, undefined, "high"))).toEqual({ code: "invalid_request", message: "no chat model resolves for this thread, so there is no reasoning effort to set" });
+    expect((["thread", "project"] as const).map((where) => refusal(() => effortValue(empty, undefined, "high", where)))).toEqual(["thread", "project"].map((where) => ({ code: "invalid_request", message: `No chat model configured for this ${where}; cannot set reasoning_effort` })));
+    expect(effortFits(empty, undefined, "high"), "with no model to check it against, an effort is kept").toBe(true);
   });
 
   test("is what the session's thread runs with, said to come from the thread, and not what a model named outright runs with", async () => {
@@ -233,6 +234,26 @@ describe("choosing the character's model", () => {
       target: "character", active: "anthropic:claude-z", qualified_name: "anthropic:claude-z", provider: "anthropic", model_id: "claude-z", changed: true,
     });
     expect(switchModel({ ...ada, thread: "side", threadModel: "anthropic:claude-y" }, { name: "claude-x" })).toMatchObject({ shadowed_by_thread: "side" });
+  });
+
+  test("an effort given with it is saved as the character's for that model, one the model can't take changes nothing, and none given leaves what was saved", async () => {
+    const ada = await world({ character: "ada", chat: "anthropic:claude-x" });
+    const kept = () => { const { selected, models } = loadPreferences(characterPreferencesPath(ada.dataDir, "ada")); return [selected.modelId, Object.fromEntries([...models].map(([key, { sampler }]) => [key, sampler]))]; };
+    setModelSetting(ada, { key: "max_output_tokens", value: 9000, name: "claude-y" });
+    switchModel(ada, { name: "claude-y", effort: "max" });
+    expect(kept()).toEqual(["claude-y", { "anthropic:claude-y": { maxOutputTokens: 9000, reasoningEffort: "max" } }]);
+    expect([detail(ada).model, detail(ada).effective_sampler["reasoning_effort"], detail(ada).scopes["reasoning_effort"]]).toEqual(["anthropic:claude-y", "max", "character_model"]);
+    switchModel(ada, { name: "claude-x" });
+    switchModel(ada, { name: "claude-y" });
+    expect(kept()).toEqual(["claude-y", { "anthropic:claude-y": { maxOutputTokens: 9000, reasoningEffort: "max" } }]);
+    expect(refusal(() => switchModel(ada, { name: "claude-x", effort: "" })).code).toBe("invalid_request");
+    expect(kept()[0]).toBe("claude-y");
+    switchModel(ada, { name: "claude-z", include_hidden: true, effort: " none " });
+    expect(kept(), "a hidden model's too, kept as the setting would be").toEqual(["claude-z", { "anthropic:claude-y": { maxOutputTokens: 9000, reasoningEffort: "max" }, "anthropic:claude-z": { reasoningEffort: "off" } }]);
+    switchModel(ada, { name: "claude-z", include_hidden: true, effort: null });
+    switchModel(ada, { name: "claude-x", effort: "low" });
+    switchModel(ada, { name: "claude-x", effort: null });
+    expect(kept()).toEqual(["claude-x", { "anthropic:claude-y": { maxOutputTokens: 9000, reasoningEffort: "max" } }]);
   });
 
   test("a character's preferences that can't be read or written are refused saying why", async () => {

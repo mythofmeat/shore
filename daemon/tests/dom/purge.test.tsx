@@ -35,31 +35,30 @@ const dialog = () => document.body.querySelector("dialog");
 const title = () => dialog()?.querySelector("h2")?.textContent;
 const texts = () => [...dialog()?.querySelectorAll("p.form-text") ?? []].map((each) => each.textContent);
 const submit = () => document.body.querySelector<HTMLButtonElement>("dialog button[type=submit]");
-const LEFT_BEHIND = "what it posted in other threads, the commits it made that weren't pushed, the model sessions that held it, Claude Code's files for them, the calls captured from then on in its thread, sent pictures nothing else shows, and its lines in the chat log database. Freed space is wiped, and this can't be undone.";
 
-const NOTHING_ELSE: Purged["removed"] = { messages: 1, sessions: 0, transcript_entries: 0, claude_code_files: 0, captures: 0, pictures: 0, commits: 0 };
+const NOTHING_ELSE: Purged["removed"] = { messages: 1, sessions: 0, transcript_entries: 0, claude_code_files: 0, captures: 0, pictures: 0, commits: 0, outputs: 0 };
 
 test("each kind of purge asks first in its own words, can be called off, and says what to purge", async () => {
   const held = hold();
   const view = await dialogs();
   const purgeIt = async () => {
     await click(submit());
-    await held.at(-1)?.finish({ threads: [], removed: NOTHING_ELSE, pushed: [], moved: [], readers: [] } satisfies Purged);
+    await held.at(-1)?.finish({ threads: [], removed: NOTHING_ELSE, pushed: [], moved: [], readers: [], handovers: [] } satisfies Purged);
   };
-  expect(dialog()).toBeNull();
+  expect(dialog() === null).toBe(true);
   await view.ask({ kind: "reply", ref: "m1" });
   expect([title(), texts(), submit()?.textContent, submit()?.className, submit()?.disabled]).toEqual([
-    "Purge this reply?", [`The reply goes with its tool calls and everything it left behind: ${LEFT_BEHIND}`], "Purge", "button danger", false,
+    "Purge this reply?", ["Permanently deletes this reply, its tool calls, and related stored history and images. This cannot be undone."], "Purge", "button danger", false,
   ]);
   await click(button(document.body, "Cancel"));
-  expect(dialog()).toBeNull();
+  expect(dialog() === null).toBe(true);
   await view.ask({ kind: "message", ref: "m2" });
-  expect([title(), texts()]).toEqual(["Purge your message and the replies to it?", [`Your message goes with the replies to it, up to your next message, and everything they left behind: ${LEFT_BEHIND}`]]);
+  expect([title(), texts()]).toEqual(["Purge this message and its replies?", ["Permanently deletes your message, all replies up to your next message, and related stored history and images. This cannot be undone."]]);
   await purgeIt();
   await view.ask({ kind: "reply", ref: "m3" });
   await purgeIt();
   await view.ask({ kind: "segment", thread: "old", index: 2 });
-  expect([title(), texts()]).toEqual(["Purge segment 2?", [`Every message in it goes, with everything they left behind: ${LEFT_BEHIND} The segment stays in the list, empty and excluded from search.`]]);
+  expect([title(), texts()]).toEqual(["Purge segment 2?", ["Permanently deletes all messages in this compacted segment and its related data. This cannot be undone."]]);
   await purgeIt();
   expect(held.map((each) => each.args)).toEqual([{ refs: ["m2"] }, { refs: ["m3"] }, { segment: 2, thread: "old" }]);
 });
@@ -69,8 +68,8 @@ test("a rollback waits for a time, sends it as a moment, and one that fails says
   const view = await dialogs();
   await view.ask({ kind: "rollback" });
   expect([title(), texts(), submit()?.textContent, submit()?.disabled]).toEqual([
-    "Roll back to a time",
-    [`Every reply and wake that began at or after this time goes, in every thread and compacted segment, with your messages among them and everything they left behind: ${LEFT_BEHIND}`],
+    "Roll back to timestamp",
+    ["Permanently deletes every message, reply, and compacted segment from this time onward across all threads for this character. This cannot be undone."],
     "Roll back", true,
   ]);
   await type(dialog()?.querySelector("input[type=datetime-local]"), "2026-12-09T14:30");
@@ -80,7 +79,7 @@ test("a rollback waits for a time, sends it as a moment, and one that fails says
   await held[0]?.fail("the database is locked");
   expect([dialog()?.querySelector("[role=alert]")?.textContent, submit()?.textContent, submit()?.disabled]).toEqual(["the database is locked", "Roll back", false]);
   await click(submit());
-  expect([held.length, dialog()?.querySelector("[role=alert]")]).toEqual([2, null]);
+  expect([held.length, dialog()?.querySelector("[role=alert]") === null]).toEqual([2, true]);
 });
 
 test("what was purged is listed with what was left and the later turns that read it, the threads and other pages are told, and a reader opens its thread", async () => {
@@ -109,7 +108,7 @@ test("what was purged is listed with what was left and the later turns that read
       { thread: "old", deleted: ["o1"], segment: 0 },
       { thread: "side", deleted: [], segment: null },
     ],
-    removed: { messages: 4, sessions: 2, transcript_entries: 0, claude_code_files: 3, captures: 1, pictures: 2, commits: 1 },
+    removed: { messages: 4, sessions: 2, transcript_entries: 0, claude_code_files: 3, captures: 1, pictures: 2, commits: 1, outputs: 2 },
     pushed: [pushed],
     moved: [{ repo: "/home/ada/notes", ref: "refs/heads/dev", from: "c".repeat(40), to: "d".repeat(40) }],
     readers: [
@@ -117,29 +116,31 @@ test("what was purged is listed with what was left and the later turns that read
       { thread: "side", msg_id: "s2", at, tool: "read", matched: "id" },
       { thread: "lamp", msg_id: "l1", at, tool: "bash", matched: "text" },
     ],
+    handovers: [{ thread: "story", segment: 2 }, { thread: "lamp", segment: 0 }],
   } satisfies Purged);
   await settle();
   const section = (name: string) => dialog()?.querySelector(`section[aria-label="${name}"]`);
   const items = (root: Element | null | undefined) => [...root?.querySelectorAll("li") ?? []].map((each) => each.textContent);
   expect([title(), items(dialog()?.querySelector(".purge-result > ul")), texts()[0]]).toEqual([
-    "Purged", ["2 messages from “story”", "1 message from segment 0 of “old”", "1 message it posted in other threads"],
-    "Also removed 2 model sessions, 3 Claude Code files, 1 captured call, 2 sent pictures, 1 commit.",
+    "Purged", ["2 messages from “story”", "1 message from segment 0 of “old”", "1 message posted in other threads"],
+    "Also removed 2 model sessions, 3 Claude Code files, 1 captured call, 2 sent pictures, 1 commit, 2 tool outputs.",
   ]);
   expect([section("Pushed commits")?.querySelector("h3")?.textContent, items(section("Pushed commits")), section("Pushed commits")?.querySelector("code")?.textContent]).toEqual([
-    "Pushed, so left in place", [`/home/ada/notes · origin/main · aaaaaaaaaaaa..bbbbbbbbbbbb${String(pushUndo(pushed))}`], pushUndo(pushed),
+    "Pushed commits (left in place)", [`/home/ada/notes · origin/main · aaaaaaaaaaaa..bbbbbbbbbbbb${String(pushUndo(pushed))}`], pushUndo(pushed),
   ]);
-  expect([section("Changed branches")?.querySelector("h3")?.textContent, items(section("Changed branches")), section("Changed branches")?.querySelector("code")]).toEqual([
-    "Changed since, so left in place", ["/home/ada/notes · dev · cccccccccccc..dddddddddddd"], null,
+  expect([section("Modified branches")?.querySelector("h3")?.textContent, items(section("Modified branches")), section("Modified branches")?.querySelector("code") === null]).toEqual([
+    "Modified branches (left in place)", ["/home/ada/notes · dev · cccccccccccc..dddddddddddd"], true,
   ]);
-  expect(items(section("Later turns that read it"))).toEqual([
-    `“side” · ${timeLabel(at)} · bash, looked at the purged time`,
-    `“side” · ${timeLabel(at)} · read, names a purged message`,
-    `“lamp” · ${timeLabel(at)} · bash, quotes purged words`,
+  expect(items(section("Subsequent turns that read purged content"))).toEqual([
+    `“side” · ${timeLabel(at)} · bash, queried the purged time range`,
+    `“side” · ${timeLabel(at)} · read, referenced a purged message ID`,
+    `“lamp” · ${timeLabel(at)} · bash, quoted purged text`,
   ]);
+  expect([section("Subsequent handovers")?.querySelector("h3")?.textContent, items(section("Subsequent handovers"))]).toEqual(["Subsequent handovers", ["“story” · segment 2", "“lamp” · segment 0"]]);
   expect([told, shown.mock.calls.map(([text]) => text), app.sent(since).filter((request) => request["name"] === "list_threads")]).toEqual([1, ["Restored 1 workspace file"], [expect.objectContaining({ name: "list_threads" })]]);
-  await click(button(section("Later turns that read it") ?? document.body, "“lamp”"));
+  await click(button(section("Subsequent turns that read purged content") ?? document.body, "“lamp”"));
   await settle();
-  expect([dialog(), opened]).toEqual([null, ["lamp"]]);
+  expect([dialog() === null, opened]).toEqual([true, ["lamp"]]);
 });
 
 test("a purge that took only what was asked lists just that, Done closes it, and asking again starts over", async () => {
@@ -147,14 +148,14 @@ test("a purge that took only what was asked lists just that, Done closes it, and
   const view = await dialogs();
   await view.ask({ kind: "reply", ref: "m1" });
   await click(submit());
-  await held[0]?.finish({ threads: [{ thread: "story", deleted: ["m1"], segment: null }], removed: NOTHING_ELSE, pushed: [], moved: [], readers: [] } satisfies Purged);
+  await held[0]?.finish({ threads: [{ thread: "story", deleted: ["m1"], segment: null }], removed: NOTHING_ELSE, pushed: [], moved: [], readers: [], handovers: [] } satisfies Purged);
   expect([title(), dialog()?.querySelector(".purge-result")?.textContent]).toEqual(["Purged", "1 message from “story”"]);
   await view.ask({ kind: "message", ref: "m2" });
-  expect(title()).toBe("Purge your message and the replies to it?");
+  expect(title()).toBe("Purge this message and its replies?");
   await click(submit());
-  await held[1]?.finish({ threads: [{ thread: "story", deleted: ["m2"], segment: null }], removed: NOTHING_ELSE, pushed: [], moved: [], readers: [] } satisfies Purged);
+  await held[1]?.finish({ threads: [{ thread: "story", deleted: ["m2"], segment: null }], removed: NOTHING_ELSE, pushed: [], moved: [], readers: [], handovers: [] } satisfies Purged);
   await click(button(document.body, "Done"));
-  expect(dialog()).toBeNull();
+  expect(dialog() === null).toBe(true);
   const { PURGE_EVENT } = await import("../../src/browser/chat/purge.tsx");
   const removed = spyOn(globalThis, "removeEventListener");
   app.restores.push(() => { removed.mockRestore(); });

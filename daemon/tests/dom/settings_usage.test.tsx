@@ -14,8 +14,7 @@ const budget = (name: string, extra: Record<string, unknown> = {}) => ({
   compaction_allowed_over_budget: true, filters: { character: null, provider: null, api_key: null, model: null, call_type: null, usage_kind: [] }, ...extra,
 });
 const limit = (window: string, extra: Record<string, unknown> = {}) => ({ ...level, window, percent_used: 0.42, resets_at: DAY, limit_at: 0.9, ...extra });
-const account = (name: string, extra: Record<string, unknown> = {}) => ({ name, in_use: false, state: "ok", detail: "fine", email: null, subscription_type: null, windows: [], ...extra });
-const plans = (windows: unknown[], accounts: unknown[] = []) => ({ updated_at: DAY, subscription_type: "max", windows, accounts });
+const plans = (windows: unknown[], extra: Record<string, unknown> = {}) => ({ updated_at: DAY, subscription_type: "max", windows, ...extra });
 const attempts = (pending: number, unresolved: number) => ({ pending, unresolved, estimated_cost_at_risk: 0.25 });
 const summary = (extra: Record<string, unknown> = {}) => ({
   mode: "summary", period: "day", timezone: "UTC", summary: [], cache_health: [], anomaly_count_7d: 0, anomaly_counts_7d: [], cache_coverage: [], cost_sources: [], rate_limits: [],
@@ -23,8 +22,19 @@ const summary = (extra: Record<string, unknown> = {}) => ({
 });
 const totals = { call_count: 1234, total_input: 1, total_output: 2, total_cache_read: 3, total_cache_write: 4, total_cost: 0.5 };
 
-function serve(reports: { summary?: () => unknown; grouped?: (args: Record<string, unknown>) => unknown; anomalies?: () => unknown; exported?: (args: Record<string, unknown>) => unknown } = {}) {
+const login = (name: string, extra: Record<string, unknown> = {}) => ({
+  name, kind: "login", enabled: true, standing: "works", detail: null, hint: name, env: null, checked_at: null, pinned: false, in_use: false, warn_on_fallback: false, limit: null, usage: null, windows: [], ...extra,
+});
+const provider = (name: string, credentials: unknown[], extra: Record<string, unknown> = {}) => ({
+  name, enabled: true, sdk: name, base_url: null, discovery_enabled: false, keys: [], ignore_models: [], subscription: true, no_auth: false, selection: "manual", pinned: null, credentials,
+  cache: { present: false, models: 0, visible: 0, hidden: 0, fetched_at: null }, ...extra,
+});
+const used = (window: string, percent: number, resets: string | null = DAY, label = window) => ({ window, label, percent_used: percent, resets_at: resets });
+
+function serve(reports: { providers?: () => unknown[]; select?: (args: Record<string, unknown>) => unknown; summary?: () => unknown; grouped?: (args: Record<string, unknown>) => unknown; anomalies?: () => unknown; exported?: (args: Record<string, unknown>) => unknown } = {}) {
   app.answer((request) => {
+    if (request["name"] === "list_providers") return { providers: reports.providers?.() ?? [] };
+    if (request["name"] === "select_credential") return reports.select?.(request["args"] as Record<string, unknown>) ?? HOLD;
     if (request["name"] !== "usage") return undefined;
     const args = request["args"] as Record<string, unknown>;
     if (args["export_csv"] === true || args["export_tsv"] === true) return reports.exported?.(args) ?? HOLD;
@@ -43,7 +53,7 @@ async function page() {
     ...view,
     section,
     titles: () => [...view.host.querySelectorAll(".settings-section h2")].map((title) => title.textContent),
-    lines: () => [...(section("Worth a look")?.querySelectorAll(".diagnosis p") ?? [])].map((line) => line.textContent),
+    lines: () => [...(section("Anomalies & warnings")?.querySelectorAll(".diagnosis p") ?? [])].map((line) => line.textContent),
     stats: () => [...view.host.querySelectorAll(".usage-totals .stat")].map((stat) => [stat.querySelector(".stat-label")?.textContent, stat.querySelector(".stat-value")?.textContent]),
     options: (label: string) => [...view.host.querySelectorAll(`select[aria-label='${label}'] option`)].map((option) => [option.getAttribute("value"), option.textContent]),
   };
@@ -59,44 +69,77 @@ const table = (root: ParentNode | undefined) => ({
   rows: [...(root?.querySelectorAll("tbody tr") ?? [])].map((row) => [...row.querySelectorAll("td")].map((cell) => [cell.textContent, cell.className])),
   empty: root?.querySelector(".table-wrap .settings-empty")?.textContent ?? null,
 });
-const bars = (root: ParentNode | undefined) => [...(root?.querySelectorAll(".budgets .budget") ?? [])].map((item) => ({
-  head: [...item.querySelectorAll(".budget-head > span")].map((part) => part.textContent),
-  tracks: [...item.querySelectorAll("[role=progressbar]")].map((track) => [track.className, track.getAttribute("aria-label"), track.getAttribute("aria-valuemin"), track.getAttribute("aria-valuemax"), track.getAttribute("aria-valuenow"), track.querySelector("span")?.style.width, track.getAttribute("title")]),
-  notes: [...item.querySelectorAll(".setting-description")].map((note) => note.textContent),
-}));
+const bars = (root: ParentNode | null | undefined) => [...(root?.querySelectorAll(".limit") ?? [])].map((item) => {
+  const track = item.querySelector("[role=progressbar]");
+  return {
+    says: [".limit-name", ".limit-used", ".limit-resets", ".limit-past"].map((part) => item.querySelector(part)?.textContent ?? null),
+    track: [track?.className, track?.getAttribute("aria-label"), track?.getAttribute("aria-valuenow"), track?.querySelector("span")?.style.width],
+  };
+});
+const logins = (root: ParentNode | null | undefined) => [...(root?.querySelectorAll("li.login") ?? [])].map((item) => [item.querySelector(".setting-label")?.textContent, [...item.querySelectorAll(".login-head .login-plan, .tag")].map((part) => part.textContent), [...item.querySelectorAll("button")].map((each) => each.getAttribute("aria-label"))]);
 const usageArgs = (since: number) => app.sent(since).filter((request) => request["name"] === "usage").map((request) => request["args"]);
 
 describe("the usage page", () => {
-  test("the limits come first, each budget, plan limit and account with how much of it is used, whatever the period", async () => {
+  test("the limits come first: each login with its plan and how much of each of its limits is used, whether it is in use or not, then each budget, whatever the period", async () => {
     const format = await formats();
-    serve({ summary: () => summary({
-      budgets: [budget("daily", { percent_used: 1.006, current_cost: 2.012, over_limit: true, effective_action: "block", status: "over_limit", pace: pace(0.5) }), budget("tiny", { percent_used: 0.004 })],
-      claude_plan_limits: plans([limit("five_hour", { percent_used: 1.2, over_limit: true, action: "pause_background", status: "over_limit" }), limit("seven_day", { percent_used: 0.004, resets_at: null })], [
-        account("work", { in_use: true, email: "a@b.c", subscription_type: "max", state: "limited", detail: "5-hour window full", login_command: "claude login",
-          windows: [{ window: "five_hour", percent_used: 1.5, resets_at: DAY }, { window: "seven_day", percent_used: 0.004, resets_at: null }] }),
-        account("home", { email: "home", state: "unknown", detail: "never checked", windows: [{ window: "seven_day", percent_used: 0.25, resets_at: null }] }),
-      ]),
-    }) });
+    const { resetWords } = await import("../../src/browser/settings/logins.tsx");
+    serve({
+      providers: () => [
+        provider("claude_agent", [login("work", { plan: "Max", in_use: true, windows: [used("five_hour", 1.2), used("seven_day", 0.004, null)] }), login("home", { windows: [used("five_hour", 0.25), used("fable", 0.5, DAY, "Fable weekly")] }), login("old", { standing: "signed_out" })]),
+        provider("anthropic", [login("main", { kind: "api_key" }), login("second", { kind: "api_key" })], { selection: "order" }),
+        provider("off", [login("a"), login("b")], { enabled: false }),
+      ],
+      summary: () => summary({
+        budgets: [budget("daily", { percent_used: 1.006, current_cost: 2.012, over_limit: true, effective_action: "block", status: "over_limit", pace: pace(0.5) }), budget("tiny", { percent_used: 0.004 })],
+        claude_plan_limits: plans([limit("five_hour", { percent_used: 1.2, over_limit: true, action: "pause_background", status: "over_limit" }), limit("seven_day", { percent_used: 0.004, resets_at: null })], { account: "work" }),
+      }),
+    });
     const view = await page();
-    expect(view.host.querySelector(":scope > .settings-description")?.textContent).toBe("What the daemon has spent on models, and how close it is to each limit. The costs come from the daemon’s record of every call.");
-    expect(view.titles()).toEqual(["Limits", "Spending", "Worth a look", "In the chat"]);
-    expect(view.section("Limits")?.querySelector(".settings-description")?.textContent).toBe("How much of each limit is used. Each has its own window, whatever the period below.");
-    const resets = format.time(DAY);
-    const track = (name: string, valueNow: string, width: string, kind = "ok", title: string | null = null) => [`budget-track ${kind}`, name, "0", "100", valueNow, width, title];
-    expect(bars(view.section("Limits"))).toEqual([
-      { head: ["Claude 5-hour limit", "120% of the plan"], tracks: [track("Claude 5-hour limit", "100", "100%", "over_limit")], notes: [`resets ${resets} · past its 90% limit, so it pauses background work`] },
-      { head: ["Claude weekly limit", "0% of the plan"], tracks: [track("Claude weekly limit", "0", "0.4%")], notes: ["no reset reported"] },
-      { head: ["work (in use)", "a@b.c · max"], tracks: [track("work Claude 5-hour limit", "100", "100%", "over_limit", `Claude 5-hour limit: 100%, resets ${resets}`), track("work Claude weekly limit", "0", "0.4%", "over_limit", "Claude weekly limit: 0%")], notes: ["at a limit: 5-hour window full", "Sign in with claude login"] },
-      { head: ["home", ""], tracks: [track("home Claude weekly limit", "25", "25%", "ok", "Claude weekly limit: 25%")], notes: ["not checked: never checked"] },
-      { head: ["daily", `${format.cost(2.012)} of ${format.cost(2)}`], tracks: [track("daily budget", "100", "100%", "over_limit")], notes: [`101% used · day · resets ${resets} · over limit (block) · pace 50%`] },
-      { head: ["tiny", `${format.cost(0.5)} of ${format.cost(2)}`], tracks: [track("tiny budget", "0", "0.4%")], notes: [`0% used · day · resets ${resets}`] },
+    expect(view.titles()).toEqual(["Limits", "Spending", "Chat header"]);
+    const limits = view.section("Limits");
+    expect([[...(limits?.querySelectorAll(".login-provider") ?? [])].map((each) => each.textContent), logins(limits)], "only providers whose login is picked by hand").toEqual([["Claude"], [["work", ["Max", "In use"], []], ["home", [], ["Use home"]], ["old", ["Signed out"], []]]]);
+    const resets = resetWords(DAY, Date.now());
+    expect(bars(limits)).toEqual([
+      { says: ["5-hour limit", "120%", resets, "Exceeded 90% threshold (pauses background work)"], track: ["budget-track over_limit", "work: 5-hour limit", "100", "100%"] },
+      { says: ["Weekly limit", "0%", "no reset reported", null], track: ["budget-track ok", "work: Weekly limit", "0", "0%"] },
+      { says: ["5-hour limit", "25%", resets, null], track: ["budget-track ok", "home: 5-hour limit", "25", "25%"] },
+      { says: ["Fable weekly", "50%", resets, null], track: ["budget-track ok", "home: Fable weekly", "50", "50%"] },
+      { says: ["daily", "101%", resets, `${format.cost(2.012)} of ${format.cost(2)} · day · over limit (block) · pace 50%`], track: ["budget-track over_limit", "daily budget", "100", "100%"] },
+      { says: ["tiny", "0%", resets, `${format.cost(0.5)} of ${format.cost(2)} · day`], track: ["budget-track ok", "tiny budget", "0", "0%"] },
     ]);
-    expect(view.section("Limits")?.querySelector(".settings-empty")).toBeNull();
+    await click(button(view.host, "Manage logins"));
+    expect(location.hash).toBe("#settings/providers");
   });
 
-  test("agy's limits follow Claude's, each window named by the models it covers, and one past its limit says what it stops", async () => {
-    const format = await formats();
-    serve({ summary: () => summary({
+  test("another login is one click away: it is asked for, the page says when it takes over and can keep the old one until then, and its limits show once it is in use", async () => {
+    const { toasts } = await import("../../src/browser/ui/toast.tsx");
+    const shown = spyOn(toasts, "show");
+    app.restores.push(() => { shown.mockRestore(); });
+    let stage: "work" | "waiting" | "home" = "work";
+    const list = () => [provider("claude_agent", [login("work", { in_use: stage !== "home", windows: [used("five_hour", 1)] }), login("home", { in_use: stage === "home", ...(stage === "waiting" ? { next: true } : {}), windows: [used("five_hour", 0.1)] })])];
+    serve({ providers: list, select: (args) => { stage = args["credential"] === "home" ? "waiting" : "work"; return { provider: list()[0], message: `now ${String(args["credential"])}`, file: "/srv/shore/config.toml" }; }, summary: () => summary() });
+    const view = await page();
+    const since = app.socket().sent.length;
+    const note = () => view.section("Limits")?.querySelector(".login-group > .setting-description")?.textContent ?? null;
+    expect([logins(view.section("Limits")), note()]).toEqual([[["work", ["In use"], []], ["home", [], ["Use home"]]], null]);
+    await click(button(view.host, "Use home"));
+    await settle();
+    expect([logins(view.section("Limits")), note()]).toEqual([[["work", ["In use"], ["Keep using work"]], ["home", ["Next"], []]], "Switches to home when replies in progress have finished"]);
+    expect([usageArgs(since).length > 0, shown.mock.calls], "the limits are read again").toEqual([true, [["now home"]]]);
+    await click(button(view.host, "Keep using work"));
+    await settle();
+    expect([logins(view.section("Limits")), note()]).toEqual([[["work", ["In use"], []], ["home", [], ["Use home"]]], null]);
+    expect(app.sent(since).filter((request) => request["name"] === "select_credential").map((request) => request["args"])).toEqual([{ provider: "claude_agent", credential: "home" }, { provider: "claude_agent", credential: "work" }]);
+    await click(button(view.host, "Use home"));
+    await settle();
+    stage = "home";
+    const deadline = performance.now() + 4000;
+    while (logins(view.section("Limits"))[1]?.[1]?.[0] !== "In use" && performance.now() < deadline) await acting(() => Bun.sleep(50));
+    expect(logins(view.section("Limits")), "it looks again by itself until the switch is made").toEqual([["work", [], ["Use work"]], ["home", ["In use"], []]]);
+  });
+
+  test("limits no login reports are listed on their own, agy's named by the models they cover, and one past its limit says what it stops", async () => {
+    serve({ providers: () => [provider("agy", [login("google", { kind: "none", in_use: true })])], summary: () => summary({
       claude_plan_limits: plans([limit("five_hour", { percent_used: 1, over_limit: true, action: "block", status: "over_limit" })]),
       agy_plan_limits: { updated_at: DAY, groups: [
         { name: "Gemini Models", windows: [limit("five_hour", { percent_used: 0.25 }), limit("seven_day", { percent_used: 1, over_limit: true, action: "block", status: "over_limit" })] },
@@ -104,24 +147,108 @@ describe("the usage page", () => {
       ] },
     }) });
     const view = await page();
-    const resets = format.time(DAY);
-    expect(bars(view.section("Limits")).map((bar) => [...bar.head, ...bar.notes])).toEqual([
-      ["Claude 5-hour limit", "100% of the plan", `resets ${resets} · past its 90% limit, so it blocks Claude calls`],
-      ["agy Gemini Models 5-hour limit", "25% of the plan", `resets ${resets}`],
-      ["agy Gemini Models weekly limit", "100% of the plan", `resets ${resets} · past its 90% limit, so it blocks agy calls`],
-      ["agy Claude and GPT models weekly limit", "0% of the plan", "no reset reported"],
+    expect(bars(view.section("Limits")).map(({ says: [name, percent, , past] }) => [name, percent, past])).toEqual([
+      ["Claude 5-hour limit", "100%", "Exceeded 90% threshold (blocks Claude calls)"],
+      ["Agy Gemini Models 5-hour limit", "25%", null],
+      ["Agy Gemini Models weekly limit", "100%", "Exceeded 90% threshold (blocks agy calls)"],
+      ["Agy Claude and GPT models weekly limit", "0%", null],
     ]);
   });
 
-  test("with no limits set the page says how to set one, and a plan limit or a budget alone shows on its own", async () => {
+  test("an agy login in use says which of its plan's limits is past, beside its own readings", async () => {
+    serve({ providers: () => [provider("agy", [login("ada", { in_use: true, windows: [used("Gemini weekly", 1)] }), login("bo")])], summary: () => summary({ agy_plan_limits: { updated_at: DAY, account: "ada", groups: [{ name: "Gemini Models", windows: [limit("seven_day", { percent_used: 1, over_limit: true, action: "block" })] }] } }) });
+    const view = await page();
+    expect([bars(view.section("Limits")).map(({ says }) => says[0]), [...view.host.querySelectorAll("li.login > .limit-past")].map((each) => each.textContent), logins(view.section("Limits"))[1]]).toEqual([["Gemini weekly"], ["agy Gemini Models weekly limit exceeded 90% threshold (blocks agy calls)"], ["bo", ["Valid"], ["Use bo"]]]);
+  });
+
+  test("a reset within a day is a time, and one a day off or more has its day", async () => {
+    const { resetWords } = await import("../../src/browser/settings/logins.tsx");
+    const now = Date.parse(DAY);
+    const at = (ms: number) => new Date(now + ms);
+    const [clock, dayAndClock] = [new Intl.DateTimeFormat(undefined, { timeStyle: "short" }), new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })];
+    const day = 86_400_000;
+    expect([day / 8, day - 1, day, day * 2].map((ms) => resetWords(at(ms).toISOString(), now))).toEqual([
+      `resets ${clock.format(at(day / 8))}`, `resets ${clock.format(at(day - 1))}`, `resets ${dayAndClock.format(at(day))}`, `resets ${dayAndClock.format(at(day * 2))}`,
+    ]);
+    expect(resetWords(null, now)).toBe("no reset reported");
+  });
+
+  test("a limit's bar runs from nothing to all of it, and its reset has the full date when there is one", async () => {
+    const { LimitLine } = await import("../../src/browser/settings/logins.tsx");
+    const format = await formats();
+    const view = await mount(<><LimitLine name="a" used={0.5} resets={DAY} status="ok" /><LimitLine name="b" used={0.5} resets={null} status="ok" /></>);
+    expect([...view.host.querySelectorAll("[role=progressbar]")].map((bar) => [bar.getAttribute("aria-label"), bar.getAttribute("aria-valuemin"), bar.getAttribute("aria-valuemax")])).toEqual([["a", "0", "100"], ["b", "0", "100"]]);
+    expect([...view.host.querySelectorAll(".limit-resets")].map((resets) => resets.getAttribute("title"))).toEqual([format.time(DAY), null]);
+  });
+
+  test("what is said of a provider's choice of key or login", async () => {
+    const { selectionLine } = await import("../../src/browser/settings/logins.tsx");
+    const line = (credentials: unknown[], extra: Record<string, unknown>) => selectionLine(provider("x", credentials, extra) as never);
+    expect([line([], { selection: "order", pinned: "spare" }), line([], { selection: "order" }), line([login("a")], {}), line([login("a"), login("b", { next: true })], {})]).toEqual([
+      "Pinned to spare", "Automatic (first working key in order)", "Manual (stays on the chosen login)", "Switches to b when replies in progress have finished",
+    ]);
+  });
+
+  const windowed = [used("five_hour", 0.5)];
+  async function limitsOf(providers: unknown[], { claude = null, agy = null }: { claude?: unknown; agy?: unknown } = {}) {
+    const { LoginLimits } = await import("../../src/browser/settings/logins.tsx");
+    const view = await mount(<LoginLimits providers={providers as never} claude={claude as never} agy={agy as never} changed={() => {}} none="nothing" />);
+    const shown = {
+      groups: [...view.host.querySelectorAll(".login-group")].map((group) => [group.querySelector("h3")?.textContent, group.querySelector("ul")?.getAttribute("aria-label")]),
+      loose: [...view.host.querySelectorAll(":scope > .rows.login .limit-name")].map((name) => name.textContent),
+      past: [...view.host.querySelectorAll("li.login > .limit-past")].map((line) => line.textContent),
+      tracks: [...view.host.querySelectorAll("li.login .budget-track")].map((track) => track.className),
+      text: view.host.textContent,
+    };
+    await view.unmount();
+    return shown;
+  }
+
+  test("a provider's logins are listed when there is a choice of them or one has limits to show", async () => {
+    const heads = async (credentials: unknown[]) => (await limitsOf([provider("claude_agent", credentials)])).groups.length;
+    expect([await heads([login("a")]), await heads([login("a", { windows: windowed })]), await heads([login("a"), login("b")])]).toEqual([0, 1, 1]);
+    expect((await limitsOf([provider("claude_agent", [login("a")])])).text).toBe("nothing");
+  });
+
+  test("providers of the same kind go by their own names, and one of a kind by its plan's", async () => {
+    const claude = (name: string) => provider(name, [login("a"), login("b")], { sdk: "claude_agent" });
+    const agy = provider("google", [login("c"), login("d")], { sdk: "agy" });
+    expect((await limitsOf([claude("home"), claude("work"), agy])).groups).toEqual([["home", "home logins"], ["work", "work logins"], ["agy", "agy logins"]]);
+    expect((await limitsOf([claude("home"), agy])).groups).toEqual([["Claude", "Claude logins"], ["agy", "agy logins"]]);
+  });
+
+  test("a plan's limits stand on their own unless the login in use for it shows them", async () => {
+    const claude = plans([limit("seven_day")]);
+    const agy = { updated_at: DAY, groups: [{ name: "Gemini Models", windows: [limit("seven_day")] }] };
+    const using = provider("claude_agent", [login("a", { in_use: true, windows: windowed }), login("b")]);
+    expect((await limitsOf([using], { claude, agy })).loose).toEqual(["Agy Gemini Models weekly limit"]);
+    const unread = provider("claude_agent", [login("a", { in_use: true }), login("b", { windows: windowed })]);
+    expect((await limitsOf([unread], { claude })), "one login's limits and one of its plan's").toMatchObject({ groups: [["Claude", "Claude logins"]], loose: ["Claude weekly limit"] });
+  });
+
+  test("a login used up is marked so, the one in use says which limits with no reading of their own are past, and one waiting its turn can be kept from it", async () => {
+    const over = { over_limit: true, action: "block", status: "over_limit" };
+    const claude = plans([limit("five_hour"), limit("seven_day", over)]);
+    const shown = await limitsOf([provider("claude_agent", [login("a", { in_use: true, windows: [used("five_hour", 0.99)] }), login("b", { next: true, windows: [used("five_hour", 1), used("seven_day", 0.999)] })])], { claude });
+    expect([shown.tracks, shown.past]).toEqual([["budget-track ok", "budget-track over_limit", "budget-track ok"], ["Claude weekly limit exceeded 90% threshold (blocks Claude calls)"]]);
+    expect(shown.text).toContain("In useKeep");
+    const calm = provider("claude_agent", [login("a", { in_use: true, windows: windowed }), login("b")]);
+    expect((await limitsOf([calm], { claude: plans([limit("five_hour", over), limit("seven_day")]) })).past, "a reading of its own says it, and a limit not reached needs no saying").toEqual([]);
+    expect((await limitsOf([provider("claude_agent", [login("a", { in_use: true }), login("b")])])).text).toContain("bValidUse");
+  });
+
+  test("with no limits set the page says how to set one, a plan limit or a budget alone shows on its own, and logins that can't be listed say why with the limits still there", async () => {
     const answers = [summary(), summary({ claude_plan_limits: plans([limit("seven_day")]) }), summary({ agy_plan_limits: { updated_at: DAY, groups: [{ name: "Gemini Models", windows: [limit("seven_day")] }] } }), summary({ budgets: [budget("daily")] })];
-    for (const [heads, empty] of [[[], "No spending limits are set. Add a [[budgets]] section to the configuration to cap what is spent."], [["Claude weekly limit"], null], [["agy Gemini Models weekly limit"], null], [["daily"], null]] as const) {
+    for (const [heads, empty] of [[[], "No spending limits configured. Add a [[budgets]] section in configuration to cap spending."], [["Claude weekly limit"], null], [["Agy Gemini Models weekly limit"], null], [["daily"], null]] as const) {
       const next = answers.shift();
       serve({ summary: () => next });
       const view = await page();
-      expect([bars(view.section("Limits")).map((bar) => bar.head[0]), view.section("Limits")?.querySelector(".settings-empty")?.textContent ?? null]).toEqual([[...heads], empty]);
+      expect([bars(view.section("Limits")).map(({ says }) => says[0]), view.section("Limits")?.querySelector(".settings-empty")?.textContent ?? null]).toEqual([[...heads], empty]);
       await view.unmount();
     }
+    serve({ providers: () => { throw new Error("no logins"); }, summary: () => summary({ budgets: [budget("daily")] }) });
+    const view = await page();
+    expect([view.section("Limits")?.querySelector("[role=alert]")?.textContent, bars(view.section("Limits")).map(({ says }) => says[0])]).toEqual(["no logins", ["daily"]]);
   });
 
   test("spending adds up the period's cost and calls, says when the period began, and splits them as chosen", async () => {
@@ -139,22 +266,22 @@ describe("the usage page", () => {
       rows: [[["anthropic opus", ""], [(1234).toLocaleString(), number], [format.cost(0.5), number], ["1", number], ["2", number], ["3", number], ["4", number]]],
       empty: null,
     });
-    expect(view.options("Split by")).toEqual([
-      ["model", "By model"], ["provider", "By provider"], ["call_type", "By what it was for"], ["kind", "By kind of call"], ["api_key", "By API key"], ["cost_source", "By where the price came from"],
+    expect(view.options("Group by")).toEqual([
+      ["model", "By model"], ["provider", "By provider"], ["call_type", "By call type"], ["kind", "By call kind"], ["api_key", "By API key"], ["cost_source", "By pricing source"],
     ]);
-    await type(view.host.querySelector("select[aria-label='Split by']"), "cost_source");
+    await type(view.host.querySelector("select[aria-label='Group by']"), "cost_source");
     await settle();
     const split = table(view.section("Spending"));
-    expect([split.head[0], split.rows, split.empty]).toEqual([["Price from", ""], [], "No usage recorded for this period."]);
+    expect([split.head[0], split.rows, split.empty]).toEqual([["Pricing source", ""], [], "No usage recorded for this period."]);
     const quiet = await (async () => { await view.unmount(); serve(); return await page(); })();
-    expect([quiet.stats(), quiet.section("Spending")?.querySelector(":scope > .settings-description")]).toEqual([[["Spent", format.cost(0)], ["Calls", "0"]], null]);
+    expect([quiet.stats(), quiet.section("Spending")?.querySelector(":scope > .settings-description") === null]).toEqual([[["Spent", format.cost(0)], ["Calls", "0"]], true]);
   });
 
   test("the period starts at the budget window when there is one, and otherwise at today, without saying today twice", async () => {
     serve({ summary: () => summary({ period: "budget" }) });
-    const windowed = await page();
-    expect(windowed.options("Period")).toEqual([["", "This budget window"], ["today", "Today"], ["week", "This week"], ["month", "This month"], ["7d", "Last 7 days"], ["30d", "Last 30 days"], ["all", "All time"]]);
-    await windowed.unmount();
+    const inBudget = await page();
+    expect(inBudget.options("Period")).toEqual([["", "This budget window"], ["today", "Today"], ["week", "This week"], ["month", "This month"], ["7d", "Last 7 days"], ["30d", "Last 30 days"], ["all", "All time"]]);
+    await inBudget.unmount();
     serve({ summary: () => summary({ period: "today" }) });
     const daily = await page();
     expect(daily.options("Period")).toEqual([["", "Today"], ["week", "This week"], ["month", "This month"], ["7d", "Last 7 days"], ["30d", "Last 30 days"], ["all", "All time"]]);
@@ -175,14 +302,14 @@ describe("the usage page", () => {
     expect(view.host.querySelectorAll(".settings-empty [role=status]").length, "both reports are on their way").toBe(2);
     expect(usageArgs(before), "the filters' choices wait until they are opened").toEqual([{}, { group_by: "model" }]);
     await type(view.host.querySelector("select[aria-label=Period]"), "30d");
-    await type(view.host.querySelector("select[aria-label='Split by']"), "call_type");
+    await type(view.host.querySelector("select[aria-label='Group by']"), "call_type");
     const filters = view.host.querySelector<HTMLDetailsElement>(".usage-filters");
     await acting(() => { if (filters !== null) { filters.open = true; filters.dispatchEvent(new Event("toggle")); } });
     await settle();
     const filter = (name: string) => [...view.host.querySelectorAll(".filter-grid label")].find((label) => label.querySelector("span")?.textContent === name)?.querySelector("select");
     const choices = (name: string) => [...filter(name)?.querySelectorAll("option") ?? []].map((option) => [option.getAttribute("value"), option.textContent]);
-    expect([view.host.querySelector(".usage-filters summary")?.textContent, [...view.host.querySelectorAll(".filter-grid label span")].map((label) => label.textContent)]).toEqual(["Only calls that match", ["Provider", "Model", "API key", "For", "Character"]]);
-    expect(["Provider", "Model", "API key", "For", "Character"].map(choices)).toEqual([
+    expect([view.host.querySelector(".usage-filters summary")?.textContent, [...view.host.querySelectorAll(".filter-grid label span")].map((label) => label.textContent)]).toEqual(["Filters", ["Provider", "Model", "API key", "Type", "Character"]]);
+    expect(["Provider", "Model", "API key", "Type", "Character"].map(choices)).toEqual([
       [["", "Any"], ["anthropic", "anthropic"], ["openai", "openai"]],
       [["", "Any"], ["opus", "opus"]],
       [["", "Any"], ["main", "main"], ["unknown", "Not recorded"]],
@@ -191,7 +318,7 @@ describe("the usage page", () => {
     ]);
     await type(filter("Provider"), "anthropic");
     await type(filter("API key"), "main");
-    await type(filter("For"), "wake");
+    await type(filter("Type"), "wake");
     await type(filter("Character"), "ada");
     await settle();
     const filtered = { last: "30d", provider: "anthropic", api_key: "main", call_type: "wake", character: "ada" };
@@ -240,14 +367,14 @@ describe("the usage page", () => {
     } as Record<string, unknown[]>)[String(args["group_by"])] ?? [] }) });
     const view = await page();
     const first = async (dimension: string) => {
-      await type(view.host.querySelector("select[aria-label='Split by']"), dimension);
+      await type(view.host.querySelector("select[aria-label='Group by']"), dimension);
       await settle();
       return [...(view.section("Spending")?.querySelectorAll("tbody tr") ?? [])].map((row) => [row.querySelector("td")?.textContent, row.querySelector("td .mono") !== null]);
     };
     expect(await first("model")).toEqual([["anthropic opus", true]]);
-    expect(await first("call_type")).toEqual([["Reply, after a tool", false], ["mystery", false]]);
-    expect(await first("kind")).toEqual([["Reply that used tools", false]]);
-    expect(await first("cost_source")).toEqual([["Reported by the provider", false]]);
+    expect(await first("call_type")).toEqual([["Reply (tool loop)", false], ["mystery", false]]);
+    expect(await first("kind")).toEqual([["Reply (with tools)", false]]);
+    expect(await first("cost_source")).toEqual([["Provider-reported", false]]);
     expect(await first("api_key")).toEqual([["Not recorded", false], ["main", true]]);
   });
 
@@ -265,32 +392,32 @@ describe("the usage page", () => {
       { ts: DAY, character: "bo", model: "haiku", call_type: "keepalive", anomaly: null, cache_read_tokens: 0, cache_write_tokens: 0 },
     ] }) });
     const view = await page();
-    expect(view.section("Worth a look")?.querySelector(".settings-description")?.textContent).toBe("Calls that cost more than they should have, or that these costs may not show.");
+    expect(view.section("Anomalies & warnings")?.querySelector(".settings-description")?.textContent).toBe("Unexpected cache misses, unresolved calls, and unpriced usage.");
     expect(view.lines()).toEqual([
-      "1 call in the last 7 days wrote the prompt cache again instead of reading it.",
-      "2 calls in the last 7 days found the cache expired while it was being kept warm.",
-      "1 call in the last 7 days kept the cache warm after it had already gone cold.",
-      "1 call in the last 7 days kept the cache warm by writing much of it again.",
-      "2 calls in the last 7 days kept the cache warm and missed it twice in a row.",
-      "1 call in the last 7 days had “odd”.",
-      `3 calls haven’t said how they ended, so up to ${format.cost(0.25)} may be missing from these costs.`,
-      "1 call had no price, so it counts as nothing here.",
-      "3 calls had no price, so they count as nothing here.",
-      "bo’s prompt cache has been cold for 2 calls in a row.",
-      `api.example allows 40 of 50 requests now, until ${format.time(DAY)}.`,
-      "other allows 5 of — requests now.",
-      "quiet allows an unknown number of requests now.",
+      "1 call in the last 7 days: rewrote the prompt cache instead of reading it.",
+      "2 calls in the last 7 days: cache expired during keepalive.",
+      "1 call in the last 7 days: keepalive ran on a cold cache.",
+      "1 call in the last 7 days: keepalive rewrote most of the cache.",
+      "2 calls in the last 7 days: keepalive missed the cache twice consecutively.",
+      "1 call in the last 7 days: odd.",
+      `3 calls unresolved (up to ${format.cost(0.25)} may be missing from totals).`,
+      "1 unpriced call (counted as $0).",
+      "3 calls unpriced (counted as $0).",
+      "bo’s prompt cache has been cold for 2 consecutive calls.",
+      `api.example: 40 / 50 requests remaining (resets ${format.time(DAY)}).`,
+      "other: 5 / — requests remaining.",
+      "quiet: unknown requests remaining.",
     ]);
     const since = app.socket().sent.length;
-    const more = view.section("Worth a look")?.querySelector<HTMLDetailsElement>("details.usage-anomalies");
-    expect([more?.querySelector("summary")?.textContent, usageArgs(since)]).toEqual(["The calls that cost more", []]);
+    const more = view.section("Anomalies & warnings")?.querySelector<HTMLDetailsElement>("details.usage-anomalies");
+    expect([more?.querySelector("summary")?.textContent, usageArgs(since)]).toEqual(["Anomalous calls", []]);
     await acting(() => { if (more !== null && more !== undefined) { more.open = true; more.dispatchEvent(new Event("toggle")); } });
     await settle();
     expect(usageArgs(since)).toEqual([{ anomalies: true }]);
     expect(table(more ?? undefined)).toEqual({
-      head: [["When", ""], ["Character", ""], ["Model", ""], ["For", ""], ["What happened", ""], ["Cache read", "number"], ["Cache write", "number"]],
+      head: [["Time", ""], ["Character", ""], ["Model", ""], ["Type", ""], ["Anomaly", ""], ["Cache read", "number"], ["Cache write", "number"]],
       rows: [
-        [[format.time(DAY), ""], ["ada", ""], ["opus", ""], ["Reply", ""], ["wrote the prompt cache again instead of reading it", ""], [(1000).toLocaleString(), "number"], ["2", "number"]],
+        [[format.time(DAY), ""], ["ada", ""], ["opus", ""], ["Reply", ""], ["rewrote the prompt cache instead of reading it", ""], [(1000).toLocaleString(), "number"], ["2", "number"]],
         [[format.time(DAY), ""], ["bo", ""], ["haiku", ""], ["Wake", ""], ["strange", ""], ["0", "number"], ["5", "number"]],
         [[format.time(DAY), ""], ["bo", ""], ["haiku", ""], ["Cache keepalive", ""], ["—", ""], ["0", "number"], ["0", "number"]],
       ],
@@ -298,14 +425,35 @@ describe("the usage page", () => {
     });
   });
 
-  test("worth a look says when nothing is unusual, and hides the costly calls when there were none", async () => {
+  test("as many rate limits as warnings, or as calls out of the ordinary, are still shown", async () => {
+    const rate = { host: "api.example", observed_at: DAY, requests_limit: 10, requests_remaining: 5 };
+    for (const [extra, lines] of [[{ rate_limits: [rate], call_attempts: attempts(1, 0) }, 2], [{ rate_limits: [rate], anomaly_count_7d: 1 }, 1]] as const) {
+      serve({ summary: () => summary(extra) });
+      const view = await page();
+      expect(view.lines()).toHaveLength(lines);
+      await view.unmount();
+    }
+  });
+
+  test("the limits say they are loading until the logins are in, and the page's tables name each cell's column for narrow screens", async () => {
+    app.answer((request) => request["name"] === "list_providers" ? HOLD : request["name"] !== "usage" ? undefined
+      : (request["args"] as Record<string, unknown>)["group_by"] === undefined ? summary({ summary: [{ provider: "anthropic", model: "opus", ...totals }] }) : { mode: "summary_by", dimension: "model", period: "day", summary: [{ group: "opus", ...totals }] });
+    const view = await page();
+    expect(view.section("Limits")?.querySelectorAll(".spinner").length).toBe(1);
+    const cells = [...view.host.querySelectorAll(".data-table tbody tr")][0]?.querySelectorAll("td") ?? [];
+    const heads = [...view.host.querySelectorAll(".data-table thead th")].map((head) => head.textContent);
+    expect([[...cells].map((cell) => cell.getAttribute("data-label")), heads.length > 6]).toEqual([heads, true]);
+    expect(view.host.querySelector(".usage-filters summary svg")?.getAttribute("width")).toBe("14");
+  });
+
+  test("with nothing unusual there are no warnings, and the costly calls are left out when there were none", async () => {
     serve({ summary: () => summary({ call_attempts: attempts(1, 0), cost_sources: [{ cost_source: "catalog", calls: 1, unpriced_calls: 0, total_cost: 1 }], cache_health: [{ character: "ada", state: "cold", streak: 1 }] }) });
     const view = await page();
-    expect([view.lines(), view.section("Worth a look")?.querySelector("details")]).toEqual([[`1 call hasn’t said how it ended, so up to ${(await formats()).cost(0.25)} may be missing from these costs.`], null]);
+    expect([view.lines(), view.section("Anomalies & warnings")?.querySelector("details") === null]).toEqual([[`1 unresolved call (up to ${(await formats()).cost(0.25)} may be missing from totals).`], true]);
     await view.unmount();
     serve();
     const calm = await page();
-    expect(calm.lines()).toEqual(["Nothing unusual."]);
+    expect(calm.titles()).toEqual(["Limits", "Spending", "Chat header"]);
   });
 
   test("a report that can't be read says why where it would be", async () => {
@@ -314,7 +462,7 @@ describe("the usage page", () => {
       throw new Error((request["args"] as Record<string, unknown>)["group_by"] === undefined ? "no ledger" : "no split");
     });
     const view = await page();
-    expect([[...view.host.querySelectorAll("[role=alert]")].map((alert) => alert.textContent), view.titles()]).toEqual([["no ledger", "no split"], ["Spending", "In the chat"]]);
+    expect([[...view.host.querySelectorAll("[role=alert]")].map((alert) => alert.textContent), view.titles()]).toEqual([["no ledger", "no split"], ["Spending", "Chat header"]]);
   });
 
   test("exports the report as CSV or TSV, and says when no export came back", async () => {
@@ -331,17 +479,23 @@ describe("the usage page", () => {
     await type(view.host.querySelector("select[aria-label=Period]"), "week");
     await settle();
     const before = app.socket().sent.length;
-    await click(button(view.host, "Export CSV"));
-    expect([button(view.host, "Export CSV").disabled, button(view.host, "Export TSV").disabled]).toEqual([true, true]);
+    const choice = async (name: string) => {
+      if (view.host.querySelector("[role=menu][aria-label=Export]") === null) await click(button(view.host, "Export"));
+      const item = [...view.host.querySelectorAll<HTMLButtonElement>("[role=menu][aria-label=Export] [role=menuitem]")].find((each) => each.textContent === name);
+      if (item === undefined) throw new Error(`no ${name} in the menu`);
+      return item;
+    };
+    await click(await choice("Export CSV"));
+    expect([(await choice("Export CSV")).disabled, (await choice("Export TSV")).disabled]).toEqual([true, true]);
     const held = app.sent(before).find((request) => request["name"] === "usage");
     app.socket().receive({ type: "command_output", rid: held?.["rid"], name: "usage", data: { mode: "csv", data: "a,b" } });
     app.socket().receive({ type: "request_finished", rid: held?.["rid"], outcome: "completed" });
     await settle();
-    expect([button(view.host, "Export CSV").disabled, button(view.host, "Export TSV").disabled]).toEqual([false, false]);
+    expect([(await choice("Export CSV")).disabled, (await choice("Export TSV")).disabled]).toEqual([false, false]);
     exporting = (args) => args["export_tsv"] === true ? { mode: "tsv", data: "a\tb" } : summary();
-    await click(button(view.host, "Export TSV"));
+    await click(await choice("Export TSV"));
     await settle();
-    await click(button(view.host, "Export CSV"));
+    await click(await choice("Export CSV"));
     await settle();
     expect(usageArgs(before)).toEqual([{ last: "week", export_csv: true }, { last: "week", export_tsv: true }, { last: "week", export_csv: true }]);
     const blobs = await Promise.all(made.mock.calls.map(async ([blob]) => [(blob as Blob).type, await (blob as Blob).text()]));
@@ -360,10 +514,10 @@ describe("the usage page", () => {
     const usage = view.host.querySelector<HTMLSelectElement>("select[aria-label='Usage display']");
     const chosen = view.host.querySelector<HTMLSelectElement>("select[aria-label=Budget]");
     const measure = view.host.querySelector<HTMLSelectElement>("select[aria-label='Budget measure']");
-    expect([...(view.section("In the chat")?.querySelectorAll(".setting-row .setting-text") ?? [])].map((row) => [row.querySelector(".setting-label")?.textContent, row.querySelector(".setting-description")?.textContent])).toEqual([
-      ["Usage display", "Show a budget chip in the top bar."], ["Budget focus", "Which budget the chip follows, and whether it tracks the cap or the pace."],
+    expect([...(view.section("Chat header")?.querySelectorAll(".setting-row .setting-text") ?? [])].map((row) => [row.querySelector(".setting-label")?.textContent, row.querySelector(".setting-description")?.textContent])).toEqual([
+      ["Usage display", "Show a budget chip in the top bar."], ["Budget focus", "Which budget the chip tracks and whether it follows the cap or pace."],
     ]);
-    expect(view.section("In the chat")?.querySelector(".settings-section-head .settings-description")).toBeNull();
+    expect(view.section("Chat header")?.querySelector(".settings-section-head .settings-description") === null).toBe(true);
     expect([view.options("Usage display"), view.options("Budget measure")]).toEqual([[["off", "Never"], ["warn", "Only near a limit"], ["always", "Always"]], [["auto", "Whichever is higher"], ["cap", "Spending cap"], ["pace", "Pace"]]]);
     expect([usage?.value, chosen?.value, measure?.value, view.options("Budget")]).toEqual(["off", "", "auto", [["", "Most used"], ["daily", "daily"], ["odd:name", "odd:name"]]]);
     await type(usage, "warn");

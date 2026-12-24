@@ -330,11 +330,16 @@ const DAEMON: StructSpec<DaemonConfig> = {
   },
 };
 
+const SYSTEM_USERNAMES = new Set(["root", "shore", "nobody", "daemon", "node", "bun", "app", "www-data"]);
+
 export function resolveDisplayName(
   chat: Pick<ChatConfig, "display_name">,
   env: Record<string, string | undefined> = process.env,
 ): string {
-  return chat.display_name ?? env["USER"] ?? "User";
+  if (chat.display_name !== undefined && chat.display_name.trim() !== "") return chat.display_name;
+  const user = env["USER"]?.trim();
+  if (user !== undefined && user !== "" && !SYSTEM_USERNAMES.has(user.toLowerCase())) return user;
+  return "User";
 }
 
 type UserTimestampMode = "auto" | "always" | "never";
@@ -603,25 +608,13 @@ function imageSettingsProblem(settings: ImageOverride | ImageSettings): string |
 }
 
 export interface CompactionConfig {
-  enabled: boolean;
   label_segments: boolean;
-  idle_after: ConfigDuration;
-  archive_after: ConfigDuration;
-  min_turns: number;
-  max_turns: number;
-  max_context_tokens: number;
   keep_recent_turns: number;
   git_push: boolean;
 }
 
 export const defaultCompactionConfig = (): CompactionConfig => ({
-  enabled: true,
   label_segments: true,
-  idle_after: ConfigDuration.fromSecs(7200),
-  archive_after: ConfigDuration.fromSecs(0),
-  min_turns: 12,
-  max_turns: 30,
-  max_context_tokens: 200_000,
   keep_recent_turns: 2,
   git_push: false,
 });
@@ -630,59 +623,12 @@ const COMPACTION: StructSpec<CompactionConfig> = {
   name: "CompactionConfig",
   make: defaultCompactionConfig,
   fields: {
-    enabled: readBool,
     label_segments: readBool,
-    idle_after: readDuration,
-    archive_after: readDuration,
-    min_turns: readUsize,
-    max_turns: readUsize,
-    max_context_tokens: readUsize,
     keep_recent_turns: readUsize,
     git_push: readBool,
   },
+  retired: ["enabled", "min_turns", "max_turns", "max_context_tokens", "idle_after", "archive_after"],
 };
-
-function rejectFractionalSeconds(field: string, value: ConfigDuration): string | undefined {
-  const millis = value.asMillisExact();
-  if (millis % 1000n === 0n) return undefined;
-  return (
-    `${field} is ${millis}ms. Idle thresholds must be a whole number of seconds: ` +
-    "the compaction triggers truncate to seconds before comparing, so a " +
-    `value like \`1.5s\` would fire early. Use \`${millis / 1000n}s\` or ` +
-    `\`${millis / 1000n + 1n}s\`.`
-  );
-}
-
-export function validateCompaction(compaction: CompactionConfig): string | undefined {
-  if (!compaction.enabled) return undefined;
-
-  const idle = rejectFractionalSeconds(
-    "compaction.idle_after",
-    compaction.idle_after,
-  );
-  if (idle !== undefined) return idle;
-  const archive = rejectFractionalSeconds(
-    "compaction.archive_after",
-    compaction.archive_after,
-  );
-  if (archive !== undefined) return archive;
-
-  const k = compaction.keep_recent_turns;
-  if (compaction.min_turns <= k || compaction.max_turns <= k) {
-    return (
-      `compaction.min_turns (${compaction.min_turns}) and max_turns ` +
-      `(${compaction.max_turns}) must both be greater than keep_recent_turns ` +
-      `(${k}); raise the turn thresholds or lower keep_recent_turns`
-    );
-  }
-  if (compaction.max_turns < compaction.min_turns) {
-    return (
-      `compaction.max_turns (${compaction.max_turns}) must be >= ` +
-      `min_turns (${compaction.min_turns})`
-    );
-  }
-  return undefined;
-}
 
 export type ThinkingReplay = "all" | "none";
 
@@ -740,17 +686,19 @@ export type NotificationVia = "off" | "notify_send" | "ntfy" | "command";
 
 const NOTIFICATION_VIAS: readonly NotificationVia[] = ["off", "notify_send", "ntfy", "command"];
 
-export const NOTIFICATION_EVENTS = ["autonomous_message", "cache_warning", "compaction_complete", "error", "message_complete", "usage_warning"] as const;
+export const NOTIFICATION_EVENTS = ["autonomous_message", "cache_warning", "error", "message_complete", "usage_warning"] as const;
+
+const RETIRED_NOTIFICATION_EVENTS: readonly string[] = ["compaction_complete"];
 
 export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
 
 const readNotificationEvents: Reader<NotificationEvent[]> = typed(
   (v) => {
     if (!Array.isArray(v)) return { err: invalidType(v, typeWords({ kind: "list", item: { kind: "enum", variants: NOTIFICATION_EVENTS } })) };
-    if (v.some((event) => !(NOTIFICATION_EVENTS as readonly unknown[]).includes(event))) return { err: "notifications.events contains an unknown event" };
+    if (v.some((event) => ![...NOTIFICATION_EVENTS, ...RETIRED_NOTIFICATION_EVENTS].includes(event as string))) return { err: "notifications.events contains an unknown event" };
     return { ok: NOTIFICATION_EVENTS.filter((event) => v.includes(event)) };
   },
-  { kind: "list", item: { kind: "enum", variants: NOTIFICATION_EVENTS } },
+  { kind: "list", item: { kind: "enum", variants: NOTIFICATION_EVENTS, retiredVariants: RETIRED_NOTIFICATION_EVENTS } },
 );
 
 export interface NotificationsConfig {
@@ -1014,8 +962,11 @@ interface PromptPartFields {
 
 export type PromptPart = ({ file: string } | { workspace: string } | { shore: ShorePromptPart }) & { model?: string };
 
-export function promptPartsFor(parts: readonly PromptPart[], qualifiedName: string): PromptPart[] {
-  return parts.filter((part) => part.model === undefined || new RegExp(part.model).test(qualifiedName));
+export function promptPartsFor(parts: readonly PromptPart[], names: readonly string[]): PromptPart[] {
+  return parts.filter((part) => {
+    const model = part.model;
+    return model === undefined || names.some((name) => new RegExp(model).test(name));
+  });
 }
 
 const readModelPattern: Reader<string> = typed(

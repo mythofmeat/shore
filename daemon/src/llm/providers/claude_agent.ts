@@ -2,7 +2,6 @@ import { limitRequestImages } from "../prepare_images.ts";
 import { recordProviderEvent } from "../provider_events.ts";
 import { recordContextSize } from "../context_sizes.ts";
 import { retryToolStream } from "../tool_loop.ts";
-import { addUsage } from "./generic_loop.ts";
 import { ToolLoopStop } from "../tool_loop_control.ts";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -27,11 +26,14 @@ import type { BetaMessage, BetaRawMessageStreamEvent } from "@anthropic-ai/sdk/r
 import type { RawMessageStreamEvent } from "@anthropic-ai/sdk/resources/messages";
 
 import { shoreLog } from "../../log.ts";
+import { shippedText } from "../../texts/registry.ts";
+import { Texts } from "../../texts/texts.ts";
 import { noteFootprint, turnOf } from "../../storage/footprints.ts";
 import {
   anthropicContentEvents,
   marksFirstToken,
   newTurnAccumulator,
+  UNBUFFERED_TOOL_INPUT_BETA,
   type TurnAccumulator,
 } from "./anthropic.ts";
 
@@ -41,6 +43,7 @@ import {
   SESSION_KEY_SEPARATOR,
   bookPath,
   readBook,
+  readSession,
   sessionKey,
   writeBook,
   writeSession,
@@ -62,17 +65,16 @@ import {
   claudeAccountInUse,
   claudeAccountNamed,
   claudeAccountSignedOut,
-  claudeAccountsFreeAt,
   holdClaudeAccount,
-  nextClaudeAccount,
   observeClaudeRateLimit,
-  useClaudeAccount,
   type ClaudePlanCheck,
 } from "../../ledger/plan_limits.ts";
 import { startClaudeSignIn, type ClaudeSignInQuery, type SignInFlow } from "../claude_sign_in.ts";
 import type { ClaudeAccount } from "../claude_accounts.ts";
 import { claudePlanUsageEnvironment, fetchClaudePlanLimits, type ClaudePlanUsageQuery } from "../claude_plan_limits.ts";
 import { cacheTtlTier } from "../cache_capability.ts";
+import { recordTurnThinkingDrops } from "../replay.ts";
+import { refusedThinking } from "./thinking_binding.ts";
 import { hostZone } from "../../ledger/zoned.ts";
 import {
   streamErrorEvent,
@@ -85,6 +87,7 @@ import {
   type WireMessage,
   type ToolLoopOptions,
 } from "../types.ts";
+import { isAside } from "../aside.ts";
 
 const NESTED_LOOP_TOOLS = ["Task", "Agent", "Skill"];
 
@@ -189,7 +192,19 @@ interface NativeTurnPlan extends TurnPlan {
   seeded?: true;
 }
 
+const unrecorded = (store: SessionStore): SessionStore => ({ ...store, append: () => Promise.resolve() });
+
 async function withNativeHistory(plan: TurnPlan, req: SidecarRequest, path: string, key: string, record: SessionRecord | undefined): Promise<NativeTurnPlan> {
+  if (isAside(req)) return await asideHistory(plan, req, path, key, record);
+  return continuedHistory(plan, path, key, record) ?? await seededHistory(req, nativeHistoryStore(path, key));
+}
+
+async function asideHistory(plan: TurnPlan, req: SidecarRequest, path: string, key: string, record: SessionRecord | undefined): Promise<NativeTurnPlan> {
+  const history = continuedHistory(plan, path, key, record) ?? await seededHistory(req, throwawayHistoryStore());
+  return { ...history, fork: history.resume !== undefined, sessionStore: unrecorded(history.sessionStore) };
+}
+
+function continuedHistory(plan: TurnPlan, path: string, key: string, record: SessionRecord | undefined): NativeTurnPlan | undefined {
   const continuing = plan.resume !== undefined && !plan.fork;
   const pending = continuing ? record?.pendingAssistantHashes ?? [] : [];
   const acknowledged = !continuing || (
@@ -201,17 +216,19 @@ async function withNativeHistory(plan: TurnPlan, req: SidecarRequest, path: stri
   );
   const remaining = plan.delivered.slice(pending.length);
   const current = remaining[0];
-  if ((plan.resume === undefined || record?.storedTranscript === true) && acknowledged && remaining.length === 1 && current?.role === "user" &&
-    !current.content.some((block) => block.type === "tool_use" || block.type === "tool_result")) {
-    const kept = continuing ? record?.pendingAssistantUuids?.at(-1) : undefined;
-    return {
-      ...plan,
-      ...(kept === undefined ? {} : { resumeSessionAt: kept }),
-      content: current.content,
-      sessionStore: nativeHistoryStore(path, key),
-    };
-  }
-  const seeded = await seedNativeHistory(req, nativeHistoryStore(path, key));
+  if ((plan.resume !== undefined && record?.storedTranscript !== true) || !acknowledged || remaining.length !== 1 || current?.role !== "user" ||
+    current.content.some((block) => block.type === "tool_use" || block.type === "tool_result")) return undefined;
+  const kept = continuing ? record?.pendingAssistantUuids?.at(-1) : undefined;
+  return {
+    ...plan,
+    ...(kept === undefined ? {} : { resumeSessionAt: kept }),
+    content: current.content,
+    sessionStore: nativeHistoryStore(path, key),
+  };
+}
+
+async function seededHistory(req: SidecarRequest, store: SessionStore): Promise<NativeTurnPlan> {
+  const seeded = await seedNativeHistory(req, store);
   shoreLog.info("claude_agent: initialized native history from Shore's active conversation");
   return {
     content: seeded.promptContent,
@@ -318,10 +335,11 @@ function discardMissingAnchor(
   shoreLog.warn("claude_agent: discarded a session with a missing resume anchor");
 }
 
+const IN_THREAD: ReadonlySet<string> = new Set(["message", "tool_loop", "keepalive", "wake", "wake_tool_loop"]);
+
 export function conversationKey(req: SidecarRequest): string {
   const callType = req.context?.call_type;
-  const scope = callType === undefined || callType === "message" || callType === "tool_loop" || callType === "keepalive"
-    ? undefined : callType === "wake_tool_loop" ? "wake" : callType;
+  const scope = callType === undefined || IN_THREAD.has(callType) || isAside(req) ? undefined : callType;
   return sessionKey(
     req.context?.character ?? "default",
     req.context?.ledger ?? "",
@@ -389,7 +407,7 @@ async function buildOptions(
 ): Promise<Options> {
   const account = accountFor(req);
   const bash = bashSettings(req, surface?.native ?? []);
-  const env = { ...claudeAgentEnvironment(req.base_url, req.api_key, account.configDir), ...bash.env, ...surface?.shell?.env, ...contextFilterEnvironment(req.base_url, currentWireScope(), notes) };
+  const env: Record<string, string> = { ...claudeAgentEnvironment(req.base_url, req.api_key, account.configDir), ANTHROPIC_BETAS: UNBUFFERED_TOOL_INPUT_BETA, ...bash.env, ...surface?.shell?.env, ...contextFilterEnvironment(req.base_url, currentWireScope(), notes) };
   if (surface?.instance !== undefined) env.MAX_MCP_OUTPUT_TOKENS = String(MCP_OUTPUT_CEILING_TOKENS);
   const outputChars = bash.outputChars;
 
@@ -461,10 +479,6 @@ function usageFrom(raw: unknown): Usage {
   };
 }
 
-function emptyUsage(): Usage {
-  return { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 };
-}
-
 function lastRoundUsage(acc: TurnAccumulator): Usage | undefined {
   const u = acc.usage;
   const context = u.input_tokens + u.cache_read_tokens + u.cache_creation_tokens;
@@ -484,7 +498,6 @@ const ACCOUNT_REFUSALS: Partial<Record<SDKAssistantMessageError, { status: numbe
 class ClaudeAccountRefusal extends Error {
   readonly status: number;
   readonly body: string;
-  resetAt?: string;
 
   constructor(status: number, type: string, message: string) {
     super(`claude_agent: ${message}`);
@@ -494,10 +507,8 @@ class ClaudeAccountRefusal extends Error {
   }
 }
 
-function noteWhenAccountsFree(e: unknown): void {
-  if (!(e instanceof ClaudeAccountRefusal)) return;
-  const free = claudeAccountsFreeAt();
-  if (free !== undefined) e.resetAt = free;
+function neverParsed(input: unknown): boolean {
+  return typeof input === "object" && input !== null && "__unparsedToolInput" in input;
 }
 
 function accountRefusal(error: SDKAssistantMessageError, message: BetaMessage): ClaudeAccountRefusal | undefined {
@@ -518,6 +529,9 @@ interface SdkTurnFacts {
   sawStopReason?: boolean;
   warnedNested?: boolean;
   refusal?: ClaudeAccountRefusal;
+  declined?: boolean;
+  onUnreadInput?: (answer: ContentBlock) => Promise<void>;
+  onThinkingDropped?: (blocks: number) => void;
   onSession?: (sessionId: string) => void;
   onContextWindow?: (size: number | undefined) => void;
 }
@@ -646,9 +660,14 @@ async function* rawEventsOf(
   const toolStarts = new Map<string, Extract<RawMessageStreamEvent, { type: "content_block_start" }>>();
   const streamedToolIndexes = new Set<number>();
   const startedMessages = new Set<string>();
+  const unread = new Set<string>();
   async function* emit(event: RawMessageStreamEvent): AsyncIterable<RawMessageStreamEvent> {
     if (endsATurn(event)) seen.sawStopReason = true;
-    if (event.type === "message_start") await onRoundStart();
+    if (event.type === "message_delta" && event.delta.stop_reason === "refusal") seen.declined = true;
+    if (event.type === "message_start") {
+      seen.onThinkingDropped?.(refusedThinking(event.message));
+      await onRoundStart();
+    }
     yield event;
     if (event.type === "message_stop") await onRoundEnd?.();
   }
@@ -685,12 +704,21 @@ async function* rawEventsOf(
         const start = toolStarts.get(block.id);
         if (start === undefined) continue;
         toolStarts.delete(block.id);
+        if (neverParsed(block.input)) unread.add(block.id);
         yield start;
         yield {
           type: "content_block_delta", index: start.index,
           delta: { type: "input_json_delta", partial_json: JSON.stringify(block.input) },
         };
         yield { type: "content_block_stop", index: start.index };
+      }
+    }
+
+    if (msg.type === "user" && typeof msg.message.content !== "string") {
+      for (const block of msg.message.content) {
+        if (block.type !== "tool_result" || !unread.delete(block.tool_use_id)) continue;
+        const content = typeof block.content === "string" ? block.content : JSON.stringify(block.content);
+        await seen.onUnreadInput?.({ type: "tool_result", tool_use_id: block.tool_use_id, content, is_error: true });
       }
     }
 
@@ -705,7 +733,7 @@ async function* rawEventsOf(
         toolStarts.set(event.content_block.id, event);
         streamedToolIndexes.add(event.index);
       }
-      if (!("index" in event && streamedToolIndexes.has(event.index))) yield* emit(event);
+      if (!(event.type === "content_block_stop" && streamedToolIndexes.has(event.index))) yield* emit(event);
     }
 
     if (msg.type === "system" && msg.subtype === "compact_boundary") {
@@ -760,6 +788,7 @@ export class BlockAssembler {
     switch (event.type) {
       case "thinking_signature":
         this.#signature = event.signature;
+        this.#flushThinking();
         break;
       case "text":
         this.#flushThinking();
@@ -846,7 +875,7 @@ export async function keepalivePlan(req: SidecarRequest, record: SessionRecord |
     keptEntries: [],
     delivered: [],
     content: KEEPALIVE_PROMPT,
-    sessionStore: { ...store, append: () => Promise.resolve() },
+    sessionStore: unrecorded(store),
     notes: (record.systemNotes ?? []).map(({ anchor, text }) => ({ anchor, text })),
   };
 }
@@ -858,7 +887,7 @@ async function unstoredKeepalivePlan(req: SidecarRequest): Promise<NativeTurnPla
     ? { ...limited, messages: [...limited.messages, { role: "user", content: KEEPALIVE_PROMPT }] }
     : limited);
   const history = throwawayHistoryStore();
-  const sessionStore = { ...history, append: () => Promise.resolve() };
+  const sessionStore = unrecorded(history);
   if (request.messages.length === 1) {
     return { fork: false, keptEntries: [], delivered: [], content: request.messages[0]?.content ?? [], sessionStore, notes };
   }
@@ -940,6 +969,7 @@ export class ClaudeAgentProvider implements SidecarProvider {
     const seen: SdkTurnFacts = {
       account: accountFor(req).name, subtype: "success", assistantUuids: [], onSession: sessionNoter(req, path),
       onContextWindow: contextWindowNoter(req, this.#contextSize),
+      onThinkingDropped: (count) => { recordTurnThinkingDrops(req, count); },
     };
     const restartRound = (): void => {
       blocks = new BlockAssembler();
@@ -947,7 +977,7 @@ export class ClaudeAgentProvider implements SidecarProvider {
     };
 
     const key = conversationKey(req);
-    const record = readBook(path)[key];
+    const record = readSession(path, key);
     let plan = planTurn(record, req.messages);
 
     const abort = new AbortController();
@@ -973,7 +1003,7 @@ export class ClaudeAgentProvider implements SidecarProvider {
       }
 
       const finalBlocks = blocks.finish();
-      if (seen.sessionId !== undefined) {
+      if (seen.sessionId !== undefined && !isAside(req)) {
         writeSession(path, key, {
           version: SESSION_BOOK_VERSION,
           sessionId: seen.sessionId,
@@ -1008,11 +1038,11 @@ export class ClaudeAgentProvider implements SidecarProvider {
       abort.abort();
       discardMissingAnchor(path, key, record, plan, e);
       const launch = claudeCodeLaunchFailure(e);
-      noteWhenAccountsFree(e);
       const cause = launch ?? (e instanceof ClaudeAccountRefusal ? e : undefined);
       yield {
         ...streamErrorEvent(launch ?? e, seen.usage ?? acc.usage, startedAt, firstTokenAt, Date.now),
         ...(cause === undefined ? {} : { cause }),
+        ...(seen.declined === true ? { refused: true } : {}),
       };
     } finally {
       release();
@@ -1033,7 +1063,7 @@ export class ClaudeAgentProvider implements SidecarProvider {
     const startedAt = Date.now();
     const path = this.#bookPath();
     const key = conversationKey(req);
-    const plan = await keepalivePlan(req, readBook(path)[key], path, key);
+    const plan = await keepalivePlan(req, readSession(path, key), path, key);
     const abort = new AbortController();
     if (signal?.aborted) abort.abort();
     signal?.addEventListener("abort", () => abort.abort());
@@ -1080,11 +1110,10 @@ export class ClaudeAgentProvider implements SidecarProvider {
 const MCP_TOOL_TIMEOUT_MS = 2 * 60 * 60 * 1000;
 const MCP_OUTPUT_CEILING_TOKENS = 1_000_000;
 
-export const TOOL_BUDGET_SPENT =
-  "You have used the tool budget for this turn. Answer with what you already have.";
+export const TOOL_BUDGET_SPENT = shippedText("tool_budget_spent");
 
 function withBareName(event: StreamEvent, names: ToolNames): StreamEvent {
-  return event.type === "tool_use" ? { ...event, name: names.bareOf(event.name) ?? event.name } : event;
+  return event.type === "tool_use" || event.type === "tool_input" ? { ...event, name: names.bareOf(event.name) ?? event.name } : event;
 }
 
 const NATIVE_MATCHER = "^(Bash|Read)$";
@@ -1167,6 +1196,7 @@ class RoundLog {
   #assembler = new BlockAssembler();
   #results: ContentBlock[] = [];
   #claimed = new Set<string>();
+  readonly #unread: ContentBlock[] = [];
   readonly #running = new Map<string, Extract<NativeStart, { finish: unknown }>>();
   #turn: GenerateResponse | undefined;
   #finished = false;
@@ -1174,7 +1204,7 @@ class RoundLog {
   #resolveReady!: () => void;
   #failure: unknown;
   #serial: Promise<unknown> = Promise.resolve();
-  #nativeMessages: { message: WireMessage; assistantRound?: number }[] = [];
+  readonly #nativeMessages: { message: WireMessage; assistantRound?: number }[] = [];
   #assistantRounds = 0;
   #recordedAssistantRounds = 0;
   iterations = 0;
@@ -1211,6 +1241,7 @@ class RoundLog {
           assistantRound,
         });
         this.#recordedAssistantRounds = this.#assistantRounds;
+        await this.#settleUnread();
       }
     } catch (error) {
       this.#failure = error;
@@ -1253,6 +1284,15 @@ class RoundLog {
     if (this.#results.length === this.#turn?.content_blocks.filter((block) => block.type === "tool_use").length) {
       await this.finishTools();
     }
+  }
+
+  async unreadInput(answer: ContentBlock): Promise<void> {
+    this.#unread.push(answer);
+    if (this.#turn !== undefined) await this.#settleUnread();
+  }
+
+  async #settleUnread(): Promise<void> {
+    for (const answer of this.#unread.splice(0)) await this.#settle(answer);
   }
 
   async nativeBegin(native: NativeTools, id: string, bare: string, input: unknown, signal: AbortSignal): Promise<NativeStart> {
@@ -1328,18 +1368,6 @@ class RoundLog {
     return assistantUuids.slice(this.#recordedAssistantRounds);
   }
 
-  get betweenRounds(): boolean {
-    return this.#turn === undefined || this.#finished;
-  }
-
-  handOff(): WireMessage[] {
-    const finished = this.#nativeMessages.map(({ message }) => message);
-    this.#nativeMessages = [];
-    this.#assistantRounds = 0;
-    this.#recordedAssistantRounds = 0;
-    return finished;
-  }
-
   async abandon(): Promise<void> {
     const running = [...this.#running.values()];
     this.#running.clear();
@@ -1379,10 +1407,6 @@ class RoundLog {
   }
 }
 
-function onAccount(req: SidecarRequest, name: string): SidecarRequest {
-  return req.context === undefined ? req : { ...req, context: { ...req.context, api_key_name: name } };
-}
-
 export async function* claudeAgentToolLoopEvents(
   req: SidecarRequest,
   tools: ToolPhase,
@@ -1390,12 +1414,12 @@ export async function* claudeAgentToolLoopEvents(
   deps: ClaudeAgentDeps = {},
   options: ToolLoopOptions = {},
 ): AsyncIterable<StreamEvent> {
-  req = await limitRequestImages(req);
   const defs = req.tools ?? [];
   if (defs.length === 0) {
     yield* new ClaudeAgentProvider(deps).stream(req, signal);
     return;
   }
+  req = { ...req, messages: [...req.messages] };
 
   const startedAt = Date.now();
   let firstTokenAt = 0;
@@ -1403,14 +1427,12 @@ export async function* claudeAgentToolLoopEvents(
   const path = (deps.bookPath ?? bookPath)();
   const onSession = sessionNoter(req, path);
   const onContextWindow = contextWindowNoter(req, deps.contextSize);
-  let seen: SdkTurnFacts = { account: accountFor(req).name, subtype: "success", assistantUuids: [], onSession, onContextWindow };
-  let spent = emptyUsage();
-  const usageSoFar = (): Usage => addUsage(spent, seen.usage ?? acc.usage);
-  let current = req;
+  const seen: SdkTurnFacts = { account: accountFor(req).name, subtype: "success", assistantUuids: [], onSession, onContextWindow, onThinkingDropped: (count) => { recordTurnThinkingDrops(req, count); } };
+  const usageSoFar = (): Usage => seen.usage ?? acc.usage;
 
   const key = conversationKey(req);
-  const record = readBook(path)[key];
-  let plan = planTurn(record, req.messages);
+  const record = readSession(path, key);
+  let plan: TurnPlan = coldStart(req.messages);
 
   const abort = new AbortController();
   if (signal?.aborted) abort.abort();
@@ -1422,6 +1444,7 @@ export async function* claudeAgentToolLoopEvents(
   const served = servedTools(defs, native !== undefined);
   const notes: SystemNote[] = [];
   const round = new RoundLog(tools, req, notes);
+  seen.onUnreadInput = (answer) => round.unreadInput(answer);
   const cap = req.max_tool_rounds;
 
   let toolFailure: unknown;
@@ -1440,9 +1463,8 @@ export async function* claudeAgentToolLoopEvents(
 
   const refusalNow = (toolName: string): string | undefined => {
     if (names.bareOf(toolName) === undefined) return `${toolName} is not one of shore's tools`;
-    if (cap !== undefined && round.iterations >= cap) return TOOL_BUDGET_SPENT;
-    const blocked = budgetBlockFor(current);
-    return blocked !== undefined && blocked.login_limit !== true ? blocked.message : undefined;
+    if (cap !== undefined && round.iterations >= cap) return (req.texts ?? new Texts()).always("tool_budget_spent");
+    return budgetBlockFor(req)?.message;
   };
 
   const canUseTool: CanUseTool = (toolName) => {
@@ -1452,86 +1474,56 @@ export async function* claudeAgentToolLoopEvents(
 
   const hooks = nativeNames.length === 0 ? undefined : nativeHooks(round, required(native), names, refusalNow, failed, abort.signal);
 
-  let release = holdClaudeAccount(accountFor(req));
+  const release = holdClaudeAccount(accountFor(req));
   try {
     yield { type: "start", model: req.model };
     await tools.beforeTurn?.(req);
     const prepared = splitSystemNotes(await limitRequestImages(req));
     Object.assign(req, prepared.request);
     plan = planTurn(record, req.messages);
-    let history = await withNativeHistory(plan, req, path, key, record);
+    const history = await withNativeHistory(plan, req, path, key, record);
     plan = history;
     notes.push(...turnNotes(record, history, req.messages, prepared.notes));
-    const refused = new Set<string>();
-    for (;;) {
-      const leg = new AbortController();
-      const stopLeg = (): void => { leg.abort(); };
-      if (abort.signal.aborted) stopLeg();
-      abort.signal.addEventListener("abort", stopLeg);
-      let shell: NativeShell | undefined;
-      try {
-        if (hooks !== undefined) shell = await native?.shell();
-        const run = (deps.runQuery ?? query)({
-          prompt: agentPrompt(history),
-          options: await buildOptions(current, history, leg, {
-            instance,
-            native: nativeNames,
-            canUseTool,
-            maxTurns: cap === undefined ? undefined : options.capBehavior === "stop_after_dispatch" ? Math.max(1, cap) : cap + 2,
-            timeoutMs: MCP_TOOL_TIMEOUT_MS,
-            ...(hooks === undefined ? {} : { hooks }),
-            shell,
-          }, notes),
-        });
+    let shell: NativeShell | undefined;
+    try {
+      if (hooks !== undefined) shell = await native?.shell();
+      const run = (deps.runQuery ?? query)({
+        prompt: agentPrompt(history),
+        options: await buildOptions(req, history, abort, {
+          instance,
+          native: nativeNames,
+          canUseTool,
+          maxTurns: cap === undefined ? undefined : options.capBehavior === "stop_after_dispatch" ? Math.max(1, cap) : cap + 2,
+          timeoutMs: MCP_TOOL_TIMEOUT_MS,
+          ...(hooks === undefined ? {} : { hooks }),
+          shell,
+        }, notes),
+      });
 
-        const events = anthropicContentEvents(
-          rawEventsOf(run, seen, async () => {
-            if (round.stopped || (options.capBehavior === "stop_after_dispatch" && cap !== undefined && round.iterations >= cap)) {
-              throw new ToolLoopStop();
-            }
-            await round.close(acc);
-          }, () => round.modelFinished(acc)),
-          acc,
-        );
-        for await (const streamed of events) {
-          const event = withBareName(streamed, names);
-          if (firstTokenAt === 0 && marksFirstToken(event)) firstTokenAt = Date.now();
-          round.absorb(event);
-          yield event;
-        }
-        break;
-      } catch (e) {
-        if (!(e instanceof ClaudeAccountRefusal) || toolFailure !== undefined || !round.betweenRounds) throw e;
-        refused.add(seen.account);
-        let next = nextClaudeAccount(refused);
-        while (next !== undefined && budgetBlockFor(onAccount(current, next.name)) !== undefined) {
-          refused.add(next.name);
-          next = nextClaudeAccount(refused);
-        }
-        if (next === undefined) throw e;
-        stopLeg();
-        const why = e.message.replace(/^claude_agent: /, "");
-        release();
-        release = holdClaudeAccount(next);
-        useClaudeAccount(next.name, `"${seen.account}" refused a call partway through a turn: ${why}`);
-        yield { type: "provider_warning", message: `Claude account ${seen.account} refused to go on (${why}); carrying on with ${next.name}` };
-        spent = usageSoFar();
-        await round.close(acc);
-        acc.usage = emptyUsage();
-        current = { ...onAccount(current, next.name), messages: [...current.messages, ...round.handOff()] };
-        seen = { account: next.name, subtype: "success", assistantUuids: [], onSession, onContextWindow };
-        history = await withNativeHistory(planTurn(record, current.messages), current, path, key, record);
-        plan = history;
-      } finally {
-        shell?.close();
+      const events = anthropicContentEvents(
+        rawEventsOf(run, seen, async () => {
+          if (round.stopped || (options.capBehavior === "stop_after_dispatch" && cap !== undefined && round.iterations >= cap)) {
+            throw new ToolLoopStop();
+          }
+          await round.close(acc);
+        }, () => round.modelFinished(acc)),
+        acc,
+      );
+      for await (const streamed of events) {
+        const event = withBareName(streamed, names);
+        if (firstTokenAt === 0 && marksFirstToken(event)) firstTokenAt = Date.now();
+        round.absorb(event);
+        yield event;
       }
+    } finally {
+      shell?.close();
     }
 
     if (toolFailure !== undefined) throw toolFailure;
     if (round.stopped) throw new ToolLoopStop();
     await round.finish();
 
-    if (seen.sessionId !== undefined) {
+    if (seen.sessionId !== undefined && !isAside(req)) {
       const pendingAssistantUuids = round.pendingAssistantUuids(seen.assistantUuids);
       writeSession(path, key, {
         version: SESSION_BOOK_VERSION,
@@ -1579,9 +1571,8 @@ export async function* claudeAgentToolLoopEvents(
     }
     await round.finish();
     discardMissingAnchor(path, key, record, plan, e);
-    noteWhenAccountsFree(e);
     const failure = claudeCodeLaunchFailure(e) ?? e;
-    yield { ...streamErrorEvent(failure, usageSoFar(), startedAt, firstTokenAt, Date.now), cause: toolFailure ?? failure };
+    yield { ...streamErrorEvent(failure, usageSoFar(), startedAt, firstTokenAt, Date.now), cause: toolFailure ?? failure, ...(seen.declined === true ? { refused: true } : {}) };
   } finally {
     abort.abort();
     await round.abandon();

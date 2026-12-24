@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { ThreadPinStatus, ThreadPromptView, ThreadView } from "../../protocol/operations.ts";
+import type { ThreadPinStatus, ThreadPromptView } from "../../protocol/operations.ts";
 import { errorText, workspace } from "../app/state.ts";
 import { Dialog, Spinner } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
@@ -16,16 +16,16 @@ export function pinSize(bytes: number): string {
   return tenths % 10 === 0 ? `${String(tenths / 10)} KB` : `${(tenths / 10).toFixed(1)} KB`;
 }
 
-const OVER = "past what a project’s files can take together";
+const OVER = "exceeds the project file size limit";
 
 function pinState(pin: ThreadPinStatus): { text: string; tone: "" | "warn" | "danger" | "quiet" } {
   if (pin.shown === "nothing") {
-    return pin.pin.startsWith("!") ? { text: "runs with the next message", tone: "quiet" } : { text: "empty, or not in the workspace", tone: "danger" };
+    return pin.pin.startsWith("!") ? { text: "runs on next message", tone: "quiet" } : { text: "empty or not found in workspace", tone: "danger" };
   }
   const size = pinSize(pin.bytes);
-  if (pin.shown === "cut") return { text: `${size} · cut: ${OVER}`, tone: "warn" };
-  if (pin.shown === "left_out") return { text: `${size} · left out: ${OVER}`, tone: "danger" };
-  return pin.changed ? { text: `${size} · changed since; the model sees it after a refresh`, tone: "warn" } : { text: size, tone: "" };
+  if (pin.shown === "cut") return { text: `${size} · truncated (${OVER})`, tone: "warn" };
+  if (pin.shown === "left_out") return { text: `${size} · omitted (${OVER})`, tone: "danger" };
+  return pin.changed ? { text: `${size} · modified (refresh to update)`, tone: "warn" } : { text: size, tone: "" };
 }
 
 export function SavedPins({ pins }: { pins: readonly ThreadPinStatus[] }) {
@@ -48,8 +48,8 @@ function FilePicker({ pinned, pick, close }: { pinned: readonly string[]; pick: 
   }, []);
   const needle = query.trim().toLowerCase();
   const matching = useMemo(() => (files ?? []).filter((file) => file.toLowerCase().includes(needle)), [files, needle]);
-  return <Dialog title="Add a file" close={close} wide>
-    <p className="form-text">Hidden files, pictures and videos aren’t listed. Any path, [[link]] or !command can still be typed into the list.</p>
+  return <Dialog title="Add file" close={close} wide>
+    <p className="form-text">Hidden files, images, and videos are omitted. Any path, [[link]], or !command can still be entered manually.</p>
     <div className="picker-tools">
       <label className="sidebar-search picker-search"><Icon name="search" size={16} /><input type="search" data-autofocus aria-label="Search workspace files" placeholder="Search workspace files" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
     </div>
@@ -64,7 +64,7 @@ function FilePicker({ pinned, pick, close }: { pinned: readonly string[]; pick: 
             {on ? <Icon name="check" size={16} className="picker-check" /> : null}
           </button>;
         })}
-      {matching.length > SHOWN_FILES ? <p className="picker-empty">{matching.length - SHOWN_FILES} more; type to narrow the list.</p> : null}
+      {matching.length > SHOWN_FILES ? <p className="picker-empty">{matching.length - SHOWN_FILES} more; type to filter.</p> : null}
     </div>
   </Dialog>;
 }
@@ -81,7 +81,7 @@ export function PinsField({ label, value, change, note, hint, children }: { labe
     <label className="field"><span>{label} <span className="muted">({note})</span></span><textarea ref={box} className="input textarea mono" rows={3} wrap="off" placeholder={"stories/lighthouse.md\n!git log --oneline -5\n[[lighthouse/]]"} value={value} onChange={(event) => change(event.target.value)} /></label>
     {hint === undefined ? null : <p className="form-hint">{hint}</p>}
     <div className="pin-actions">
-      <button type="button" className="button" onClick={() => setPicking(true)}>Add a file…</button>
+      <button type="button" className="button" onClick={() => setPicking(true)}>Add file…</button>
       {children}
     </div>
     {picking ? <FilePicker pinned={pinned} close={() => setPicking(false)} pick={(file) => { change([...pinned, file].join("\n")); setPicked({ file }); }} /> : null}
@@ -90,8 +90,8 @@ export function PinsField({ label, value, change, note, hint, children }: { labe
 
 const OPEN_PARTS = new Set(["overview", "project"]);
 
-export function ThreadPromptDialog({ thread, label, view, replying, refresh, close }: {
-  thread: ThreadView; label: string; view: ThreadPromptView; replying: boolean; refresh: () => Promise<void>; close: () => void;
+export function ThreadPromptDialog({ label, view, replying, refresh, close }: {
+  label: string; view: ThreadPromptView; replying: boolean; refresh: () => Promise<void>; close: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -100,17 +100,26 @@ export function ThreadPromptDialog({ thread, label, view, replying, refresh, clo
     void refresh().catch((failure: unknown) => setError(errorText(failure))).finally(() => setBusy(false));
   };
   const bytes = (text: string) => new TextEncoder().encode(text).length;
-  return <Dialog title={`Prompt for “${label}”`} close={close} wide footer={<div className="prompt-refresh">
-    <p className="form-hint">The prompt refreshes on its own {thread.home ? "when this thread compacts" : "after a long pause here, and when this thread compacts"}. Refreshing now reads its files and runs their commands again, and the next message misses the prompt cache.</p>
+  return <Dialog title={`System prompt for “${label}”`} close={close} wide footer={<div className="prompt-refresh">
+    <p className="form-hint">{view.kept === true
+      ? "Refreshes automatically when compacting this thread. Changes after the prompt cache expires are sent as a note with the next message. Refreshing now re-reads files and re-runs commands, which invalidates the prompt cache and earlier thinking on the next message."
+      : "Refreshes automatically after the prompt cache expires and when compacting this thread. Refreshing now re-reads files and re-runs commands, which invalidates the prompt cache on the next message."}</p>
     {error === "" ? null : <p className="form-error" role="alert">{error}</p>}
     <button type="button" className="button" disabled={busy || replying} onClick={refreshNow}>{busy ? "Refreshing…" : "Refresh now"}</button>
   </div>}>
-    <p className="form-text">The system prompt this thread’s next message sends. The notes Shore puts on messages and the tool descriptions aren’t part of it; Settings › Traces shows whole requests while call logging is on.</p>
+    <p className="form-text">The system prompt sent with the next message in this thread. Per-message notes and tool schemas are excluded.</p>
     {view.pins.length === 0 ? null : <SavedPins pins={view.pins} />}
     {view.parts.length === 0 ? <p className="form-text">This thread has no system prompt.</p> : view.parts.map((part) =>
       <details key={part.label} className="disclosure payload prompt-part" open={OPEN_PARTS.has(part.label)}>
-        <summary><span className="mono">{part.label}</span> <span className="muted">{pinSize(bytes(part.text))}</span>{part.changed ? <span className="tag">changed since; the model sees it after a refresh</span> : null}</summary>
+        <summary><span className="mono">{part.label}</span> <span className="muted">{pinSize(bytes(part.text))}</span>{part.changed ? <span className="tag">modified (refresh to update)</span> : null}</summary>
         <pre className="readout">{part.text}</pre>
       </details>)}
+    {view.handover === null ? null : <>
+      <p className="form-text">The conversation begins with this handover in place of compacted turns:</p>
+      <details className="disclosure payload prompt-part">
+        <summary><span className="mono">handover</span> <span className="muted">{pinSize(bytes(view.handover))}</span></summary>
+        <pre className="readout">{view.handover}</pre>
+      </details>
+    </>}
   </Dialog>;
 }

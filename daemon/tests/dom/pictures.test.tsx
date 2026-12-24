@@ -13,13 +13,13 @@ test("a sent video the browser cannot play gives way to its name, with the video
   const player = view.host.querySelector("video");
   expect(player?.getAttribute("src")).toBe("/api/pictures/abc.mp4");
   expect(player?.getAttribute("aria-label")).toBe("tide.mp4");
-  expect(view.host.querySelector(".picture-name")).toBeNull();
+  expect(view.host.querySelector(".picture-name") === null).toBe(true);
 
   await acting(() => { player?.dispatchEvent(new Event("error")); });
-  expect(view.host.querySelector("video")).toBeNull();
+  expect(view.host.querySelector("video") === null).toBe(true);
   const name = view.host.querySelector(".picture-name");
   expect(name?.textContent).toBe("tide.mp4");
-  expect(name?.getAttribute("title")).toBe("This video can’t play here");
+  expect(name?.getAttribute("title")).toBe("Unable to play this video");
   const icon = await mount(<Icon name="video" size={14} />);
   expect(name?.querySelector("svg")?.outerHTML).toBe(icon.host.innerHTML);
 });
@@ -45,8 +45,8 @@ test("a full picture fits the window until it is clicked, then shows at its own 
   seen.push(state());
   await click(view.host.querySelector(".lightbox-zoom"));
   seen.push(state());
-  const fitted = ["lightbox-frame ", "false", "Show the picture at full size", "the pier"];
-  expect(seen).toEqual([fitted, ["lightbox-frame actual", "true", "Fit the picture to the window", "the pier"], fitted]);
+  const fitted = ["lightbox-frame ", "false", "View full size", "the pier"];
+  expect(seen).toEqual([fitted, ["lightbox-frame actual", "true", "Fit image to window", "the pier"], fitted]);
 });
 
 test("an embed shows its sent picture, names one that is still sending or wasn't sent and says why, and outside a conversation stays as it was written", async () => {
@@ -71,7 +71,7 @@ test("an embed shows its sent picture, names one that is still sending or wasn't
   };
   const sent = [["Open lamp.png", "/api/pictures/abc.png"], ["Open pier.png", "/api/pictures/def.png"]];
   expect([await seen(false), await seen(true)]).toEqual([
-    [...sent, ["tide.mp4", "This video was not sent", "video"], ["gone.png", "gone.png is larger than 10 MB", "image"], ["blank.png", "This picture was not sent", "image"]],
+    [...sent, ["tide.mp4", "Video not sent", "video"], ["gone.png", "gone.png is larger than 10 MB", "image"], ["blank.png", "Image not sent", "image"]],
     [...sent, ["tide.mp4", "Sending…", "video"], ["gone.png", "gone.png is larger than 10 MB", "image"], ["blank.png", "Sending…", "image"]],
   ]);
 

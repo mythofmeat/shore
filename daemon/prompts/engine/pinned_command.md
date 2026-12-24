@@ -1,3 +1,3 @@
 ## $ {{command}}
 
-{{#if output}}{{output}}{{else}}(This command hasn't run yet.){{/if}}
+{{#if output}}{{output}}{{else}}(Command has not run yet.){{/if}}

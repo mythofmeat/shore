@@ -11,7 +11,7 @@ import { recordAttempt, removeMark, setMark, type AttemptAsked, type MarkInput }
 import { serializeMessages } from "../src/engine/message_store.ts";
 import type { Message } from "../src/engine/types.ts";
 import { ledgerFor } from "../src/ledger/record.ts";
-import { indexedMessages, messageText, refreshHistoryIndex, scrubHistoryIndex, withHistoryIndexLock } from "../src/memory/history_index.ts";
+import { forgetLiveRows, indexedMessages, messageText, refreshHistoryIndex, scrubHistoryIndex, withHistoryIndexLock } from "../src/memory/history_index.ts";
 import { HistoryIndexService, type HistoryIndexRegistration } from "../src/memory/history_index_service.ts";
 import { shoreLog } from "../src/log.ts";
 import { conversationOf, forgetThreadState, writeConversation } from "../src/storage/conversations.ts";
@@ -105,7 +105,7 @@ describe("what the chat logs hold", () => {
       thought("a1", 1, "I should look.", [{ id: "t1", name: "bash", input: { command: "cat lamp" } }, { id: "t2", name: "read", input: { file_path: "gone.md" } }]),
       results("u2", 2, [{ id: "t1", content: "lit" }, { id: "t2", content: "no such file", failed: true }]),
       message("a2", "It is lit.", 3),
-    ], { label: "The lamp", note: "kept" });
+    ], { label: "The lamp", note: "kept", handover: "Ada looked, and it is lit." });
     w.live("main", [message("u3", "and the door?", 10), message("a3", "Shut.", 11)]);
     expect(await w.refresh()).toBe(true);
     expect(record(w)).toEqual([
@@ -125,8 +125,8 @@ describe("what the chat logs hold", () => {
       { speaker: "user", at: "2026-11-01 09:00:00" },
       { speaker: "character", at: "2026-11-01 09:03:00" },
     ]);
-    expect(w.rows("SELECT thread, number, label, note, started_at, turns FROM conversations")).toEqual([
-      { thread: "main", number: 0, label: "The lamp", note: "kept", started_at: "2026-11-01 09:00:00", turns: 1 },
+    expect(w.rows("SELECT thread, number, label, note, handover, started_at, turns FROM conversations")).toEqual([
+      { thread: "main", number: 0, label: "The lamp", note: "kept", handover: "Ada looked, and it is lit.", started_at: "2026-11-01 09:00:00", turns: 1 },
     ]);
     expect(await w.refresh()).toBe(false);
   });
@@ -230,16 +230,16 @@ describe("what the chat logs hold", () => {
     expect(messageText(message("u2", "a picture", 1, { images: [{ path: kept, name: "lamp.png" }] }), new Texts())).toBe(`[picture: ${kept}]\na picture`);
   });
 
-  test("lists the threads, the home first and a thread an alarm woke marked as a wake with its note, and when each was last written to by the user", async () => {
+  test("lists the threads, one a reminder woke marked as a wake with its note, and when each was last written to by the user", async () => {
     const w = await archive();
     await createThread(w.data, "frank", "ring", "2026-11-01T00:00:00Z");
-    await createThread(w.data, "frank", "lamp", "2026-11-01T00:00:00Z", { wake: { alarm: 3, note: "Trim the lamp.", at: "2026-11-01T09:00:00Z", set: "2026-10-31T09:00:00Z" }, created_by: "character" });
+    await createThread(w.data, "frank", "lamp", "2026-11-01T00:00:00Z", { wake: { reminder: 3, note: "Trim the lamp.", at: "2026-11-01T09:00:00Z", set: "2026-10-31T09:00:00Z" }, created_by: "character" });
     w.live("ring", [message("u1", "a ring", 0)]);
     await w.refresh();
     expect(record(w, "ring")).toEqual([["message", null, "u1", "a ring"]]);
     expect(w.rows("SELECT id, kind, created_by, wake_note FROM threads ORDER BY id")).toEqual([
       { id: "lamp", kind: "wake", created_by: "character", wake_note: "Trim the lamp." },
-      { id: "main", kind: "home", created_by: null, wake_note: null },
+      { id: "main", kind: null, created_by: null, wake_note: null },
       { id: "ring", kind: null, created_by: null, wake_note: null },
     ]);
     expect(w.rows("SELECT last_user_message_at FROM threads WHERE id = 'ring'")).toEqual([{ last_user_message_at: "2026-11-01 09:00:00" }]);
@@ -871,4 +871,23 @@ describe("wiping what leaves the chat log", () => {
     scrubHistoryIndex(w.indexPath);
     expect(existsSync(w.indexPath)).toBe(false);
   });
+});
+
+test("the live rows of the threads named are forgotten while archived ones and other threads' stay, and an index not made yet is left unmade", async () => {
+  const a = await archive();
+  await createThread(a.data, "frank", "side", "2026-11-01T09:00:00Z");
+  a.live("main", [message("u1", "the lamp", 1)]);
+  a.live("side", [message("u2", "the oil", 2)]);
+  a.put("main", 0, [message("u0", "the wick", 0)]);
+  forgetLiveRows(a.indexPath, ["main"]);
+  expect(existsSync(a.indexPath)).toBe(false);
+  await a.refresh();
+  const left = () => a.rows<{ text: string }>("SELECT text FROM messages ORDER BY text").map((row) => row.text);
+  expect(left()).toEqual(["the lamp", "the oil", "the wick"]);
+  const closed = spyOn(Database.prototype, "close");
+  forgetLiveRows(a.indexPath, []);
+  forgetLiveRows(a.indexPath, ["main"]);
+  expect(closed).toHaveBeenCalledTimes(2);
+  closed.mockRestore();
+  expect(left()).toEqual(["the oil", "the wick"]);
 });

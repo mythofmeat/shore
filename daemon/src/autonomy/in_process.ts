@@ -1,79 +1,14 @@
 import { shoreLog } from "../log.ts";
 
-import { runIdleCompaction } from "./idle_compaction.ts";
-import { runDeepIdleArchive } from "./deep_archive.ts";
-import type { LastRequestCache } from "../cache/last_request.ts";
-import type { AutonomyActionResult, AutonomyExecutor } from "./runner.ts";
-import type { CompactionReason } from "./tick.ts";
-import type { CharacterRegistry } from "../characters.ts";
 import { rustJoin } from "../config/dirs.ts";
 import type { LoadedConfig } from "../config/loader.ts";
 import { usageConfigView } from "../ledger/budget.ts";
+import { ASIDE_CALL_TYPE } from "../llm/aside.ts";
 import { generateViaStream } from "../llm/generate.ts";
+import type { HandoverDeps } from "../memory/compaction/handover.ts";
 import { thinkingEnabled } from "../llm/request.ts";
 import type { GenerateDeps } from "../llm/generate.ts";
 import type { GenerateResponse, SidecarRequest } from "../llm/types.ts";
-import type { RebuildDeps } from "../cache/rebuild.ts";
-import type { AlarmClock } from "./alarm_clock.ts";
-
-export interface InProcessExecutorDeps {
-  registry: Pick<CharacterRegistry, "effectiveConfig">;
-  cache: LastRequestCache;
-  rebuild: RebuildDeps;
-  alarms?: AlarmClock;
-  notifyCompactionComplete?: (title: string, body: string) => void;
-  beginForeground?: () => () => void;
-  runActivity?: <T>(run: () => Promise<T>) => Promise<T>;
-}
-
-export class InProcessAutonomyExecutor implements AutonomyExecutor {
-  readonly #deps: InProcessExecutorDeps;
-
-  constructor(deps: InProcessExecutorDeps) {
-    this.#deps = deps;
-  }
-
-  async ringAlarms(character: string, now: number): Promise<void> {
-    await this.#deps.alarms?.ring(character, now);
-  }
-
-  async runCompaction(character: string, _reason: CompactionReason): Promise<AutonomyActionResult> {
-    return await this.#withForeground(async () => {
-      const config = this.#deps.registry.effectiveConfig(character);
-      return await runIdleCompaction(character, {
-        config,
-        cache: this.#deps.cache,
-        rebuild: this.#deps.rebuild,
-      });
-    });
-  }
-
-  async runDeepArchive(character: string): Promise<AutonomyActionResult> {
-    return await this.#withForeground(async () => {
-      const config = this.#deps.registry.effectiveConfig(character);
-      return await runDeepIdleArchive(character, {
-        config,
-        cache: this.#deps.cache,
-        rebuild: this.#deps.rebuild,
-        ...(this.#deps.notifyCompactionComplete === undefined
-          ? {}
-          : { notify: this.#deps.notifyCompactionComplete }),
-      });
-    });
-  }
-
-  async #withForeground<T>(run: () => Promise<T>): Promise<T> {
-    const foreground = async () => {
-      const end = this.#deps.beginForeground?.();
-      try {
-        return await run();
-      } finally {
-        end?.();
-      }
-    };
-    return await (this.#deps.runActivity?.(foreground) ?? foreground());
-  }
-}
 
 export type CompactionGenerate = (
   request: SidecarRequest,
@@ -81,13 +16,16 @@ export type CompactionGenerate = (
   character: string,
 ) => Promise<GenerateResponse>;
 
-export function compactionGenerate(deps: GenerateDeps, { foreground = false }: { foreground?: boolean } = {}): CompactionGenerate {
+export type CharacterGenerateDeps = Omit<GenerateDeps, "config"> & { config: (character: string) => LoadedConfig };
+
+export function compactionGenerate(deps: CharacterGenerateDeps, { foreground = false }: { foreground?: boolean } = {}): CompactionGenerate {
   return async (request, model, character) => {
-    labelAccountedCall(request, deps.config, character, "label", foreground);
+    const config = deps.config(character);
+    labelAccountedCall(request, config, character, "label", foreground);
     const { response, fallbacks } = await generateViaStream(
       request,
       { providerKey: model.provider_key, apiKeyEnv: model.api_key_env },
-      deps,
+      { ...deps, config },
       {},
     );
     for (const event of fallbacks) {
@@ -95,6 +33,18 @@ export function compactionGenerate(deps: GenerateDeps, { foreground = false }: {
         `shore: a segment label for ${character} rotated ${event.from.name} → ` +
           `${event.to?.name ?? "(none)"}: ${event.reason}`,
       );
+    }
+    return response;
+  };
+}
+
+export function handoverGenerate(deps: CharacterGenerateDeps): HandoverDeps["generate"] {
+  return async (request, model, character, options) => {
+    const config = deps.config(character);
+    labelAccountedCall(request, config, character, ASIDE_CALL_TYPE, true);
+    const { response, fallbacks } = await generateViaStream(request, model, { ...deps, config }, options);
+    for (const event of fallbacks) {
+      shoreLog.warn(`shore: the handover for ${character} rotated ${event.from.name} → ${event.to?.name ?? "(none)"}: ${event.reason}`);
     }
     return response;
   };

@@ -1,1 +1,1 @@
-[{{label}} not sent to the model: {{error}}]
+[{{label}} not sent: {{error}}]

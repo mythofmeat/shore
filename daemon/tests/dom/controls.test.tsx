@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { StrictMode, type ReactElement } from "react";
 
-import { acting, mount, useDom } from "./dom.ts";
+import { acting, mount, phoneBack, useDom } from "./dom.ts";
 
 useDom();
 
@@ -42,6 +42,27 @@ describe("an icon button", () => {
 });
 
 describe("a menu", () => {
+  test("closes on the phone's Back, whether it opens from a button or at a point", async () => {
+    const { Menu, PointMenu } = await controls();
+    const undo: (() => void)[] = [];
+    const back = phoneBack(undo);
+    try {
+      const items = [{ label: "Rename", onSelect: () => {} }];
+      const view = await mount(<Menu label="Actions" items={items} />);
+      const open = () => view.host.querySelector("[role=menu]") !== null;
+      await back();
+      expect(open()).toBe(false);
+      await acting(() => { view.host.querySelector("button")?.click(); });
+      expect(open()).toBe(true);
+      await back();
+      expect(open()).toBe(false);
+      let closes = 0;
+      await mount(<PointMenu label="Message" items={items} at={{ x: 10, y: 10 }} close={() => { closes += 1; }} />);
+      await back();
+      expect(closes).toBe(1);
+    } finally { for (const restore of undo) restore(); }
+  });
+
   test("opens from its button on the first enabled item, and closes with a choice, outside, or Escape back on its button", async () => {
     const { Menu } = await controls();
     const chosen: string[] = [];
@@ -56,7 +77,7 @@ describe("a menu", () => {
     </div>);
     const trigger = view.host.querySelector("button");
     expect([trigger?.getAttribute("aria-label"), trigger?.title, trigger?.getAttribute("aria-haspopup"), trigger?.getAttribute("aria-expanded"), trigger?.hasAttribute("aria-controls"), trigger?.className]).toEqual(["Thread actions", "Thread actions", "menu", "false", false, "icon-button"]);
-    expect(view.host.querySelector("[role=menu]")).toBeNull();
+    expect(view.host.querySelector("[role=menu]") === null).toBe(true);
     await acting(() => { trigger?.click(); });
     const list = view.host.querySelector("[role=menu]");
     expect([list?.getAttribute("aria-label"), list?.className, list?.id === trigger?.getAttribute("aria-controls"), trigger?.getAttribute("aria-expanded")]).toEqual(["Thread actions", "menu-list align-end below", true, "true"]);
@@ -68,13 +89,13 @@ describe("a menu", () => {
     ]);
     await acting(() => { items[1]?.click(); });
     expect(chosen).toEqual(["rename"]);
-    expect(view.host.querySelector("[role=menu]")).toBeNull();
+    expect(view.host.querySelector("[role=menu]") === null).toBe(true);
 
     await acting(() => { trigger?.click(); });
     await acting(() => { view.host.querySelector("[role=menu]")?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); });
-    expect(view.host.querySelector("[role=menu]"), "a press inside keeps it open").not.toBeNull();
+    expect(view.host.querySelector("[role=menu]") !== null, "a press inside keeps it open").toBe(true);
     await acting(() => { document.getElementById("elsewhere")?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); });
-    expect(view.host.querySelector("[role=menu]")).toBeNull();
+    expect(view.host.querySelector("[role=menu]") === null).toBe(true);
 
     await acting(() => { trigger?.click(); });
     let outer = 0;
@@ -83,11 +104,11 @@ describe("a menu", () => {
     restores.push(() => { document.removeEventListener("keydown", count); });
     let escape: KeyboardEvent | undefined;
     await acting(() => { escape = key(document.activeElement ?? view.host, "Escape"); });
-    expect(view.host.querySelector("[role=menu]")).toBeNull();
+    expect(view.host.querySelector("[role=menu]") === null).toBe(true);
     expect([escape?.defaultPrevented, outer, document.activeElement === trigger]).toEqual([true, 0, true]);
     await acting(() => { trigger?.click(); });
     await acting(() => { trigger?.click(); });
-    expect(view.host.querySelector("[role=menu]"), "its button toggles it").toBeNull();
+    expect(view.host.querySelector("[role=menu]") === null, "its button toggles it").toBe(true);
     const ignored = key(trigger ?? view.host, "ArrowDown");
     expect(ignored.defaultPrevented, "keys do nothing while closed").toBe(false);
   });
@@ -108,6 +129,66 @@ describe("a menu", () => {
     expect(other?.defaultPrevented).toBe(false);
   });
 
+  test("Home and End go to its ends, a letter to the next enabled item that starts with it, and Tab closes it", async () => {
+    const { Menu } = await controls();
+    const item = (label: string, disabled = false) => ({ label, disabled, onSelect: () => {} });
+    const view = await mount(<Menu label="Pick" items={[item("Edit"), item("Pause", true), item("Pin"), item("Archive"), item("Purge")]} />);
+    const trigger = labelled(view.host, "Pick");
+    trigger.focus();
+    await acting(() => { trigger.click(); });
+    const press = async (name: string, init: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...init });
+      await acting(() => { (document.activeElement ?? view.host).dispatchEvent(event); });
+      return [document.activeElement?.textContent, event.defaultPrevented];
+    };
+    for (const [name, expected] of [["End", "Purge"], ["Home", "Edit"], ["p", "Pin"], ["P", "Purge"], ["p", "Pin"], ["a", "Archive"], ["a", "Archive"]] as const) expect(await press(name), name).toEqual([expected, true]);
+    expect([await press("x"), await press("e", { ctrlKey: true })], "no such item, or a shortcut").toEqual([["Archive", false], ["Archive", false]]);
+    expect(await press("Tab")).toEqual(["", true]);
+    expect([view.host.querySelector("[role=menu]") === null, document.activeElement === trigger]).toEqual([true, true]);
+  });
+
+  test("puts the focus back where it was when it was opened from elsewhere, and leaves it where a choice moved it", async () => {
+    const { Menu } = await controls();
+    const view = await mount(<><input /><Menu label="Effort" openEvent="test:menu" items={[{ label: "high", onSelect: () => {} }, { label: "focus", onSelect: () => { view.host.querySelector("p")?.focus(); } }]} /><p tabIndex={-1}>elsewhere</p></>);
+    const box = view.host.querySelector("input");
+    box?.focus();
+    await acting(() => { dispatchEvent(new Event("test:menu")); });
+    expect(document.activeElement?.textContent).toBe("high");
+    await acting(() => { labelled(view.host, "high").click(); });
+    expect(document.activeElement === box).toBe(true);
+    await acting(() => { dispatchEvent(new Event("test:menu")); });
+    await acting(() => { labelled(view.host, "focus").click(); });
+    expect(document.activeElement?.textContent).toBe("elsewhere");
+  });
+
+  test("opens on the current item when there is one that can be chosen", async () => {
+    const { Menu, PointMenu } = await controls();
+    const items = (off: boolean) => ["low", "high", "max"].map((label) => ({ label, current: label === "high", disabled: off && label === "high", onSelect: () => {} }));
+    const view = await mount(<Menu label="Effort" defaultOpen items={items(false)} />);
+    expect(document.activeElement?.textContent).toBe("high");
+    await view.unmount();
+    const off = await mount(<Menu label="Effort" defaultOpen items={items(true)} />);
+    expect(document.activeElement?.textContent).toBe("low");
+    await off.unmount();
+    await mount(<PointMenu label="Effort" items={items(false)} at={{ x: 10, y: 10 }} close={() => {}} />);
+    expect(document.activeElement?.textContent).toBe("high");
+  });
+
+  test("an item and a button show the key that does the same, which is no part of what they are called", async () => {
+    const { IconButton, Menu } = await controls();
+    const view = await mount(<><Menu label="Thread" defaultOpen items={[{ label: "Pin", keys: "Alt+P", onSelect: () => {} }, { label: "Hide", onSelect: () => {} }]} /><IconButton icon="plus" label="New thread" keys="Mod+Shift+O" /><IconButton icon="plus" label="Other" keys={undefined} /></>);
+    expect([...view.host.querySelectorAll("[role=menuitem]")].map((item) => [item.textContent, item.querySelector(".menu-keys")?.getAttribute("data-keys") ?? null, item.querySelector(".menu-keys")?.getAttribute("aria-hidden") ?? null])).toEqual([["Pin", "Alt+P", "true"], ["Hide", null, null]]);
+    expect(["New thread", "Other"].map((label) => [labelled(view.host, label).getAttribute("aria-label"), labelled(view.host, label).title])).toEqual([["New thread", "New thread (Ctrl+Shift+O)"], ["Other", "Other"]]);
+  });
+
+  test("an item that can be ticked says whether it is, with a tick when it is and room for one when it isn't", async () => {
+    const { Menu } = await controls();
+    const view = await mount(<Menu label="View" defaultOpen items={[{ label: "Group", checked: true, onSelect: () => {} }, { label: "Wide", checked: false, onSelect: () => {} }, { label: "Reset", onSelect: () => {} }]} />);
+    expect([...view.host.querySelectorAll("[role=menu] button")].map((item) => [item.textContent, item.getAttribute("role"), item.getAttribute("aria-checked"), item.querySelector(".menu-check") !== null, item.querySelector(".menu-check svg")?.getAttribute("width")])).toEqual([
+      ["Group", "menuitemcheckbox", "true", true, "12"], ["Wide", "menuitemcheckbox", "false", true, undefined], ["Reset", "menuitem", null, false, undefined],
+    ]);
+  });
+
   test("an item with a description shows it under its label, named by the label alone and described by the rest", async () => {
     const { Menu } = await controls();
     const view = await mount(<Menu label="Key" defaultOpen items={[
@@ -123,7 +204,7 @@ describe("a menu", () => {
     expect([parts(first), parts(second), first?.getAttribute("aria-labelledby") === second?.getAttribute("aria-labelledby")]).toEqual([
       ["Pick keys automatically", "First that works, in order", true, true], ["Pick logins automatically", "One with room", true, true], false,
     ]);
-    expect([plain?.querySelector(".menu-text"), plain?.querySelector(".menu-label")?.textContent, plain?.querySelector(".menu-detail")?.textContent, plain?.hasAttribute("aria-labelledby"), plain?.hasAttribute("aria-describedby")]).toEqual([null, "Sort by activity", "On", false, false]);
+    expect([plain?.querySelector(".menu-text") === null, plain?.querySelector(".menu-label")?.textContent, plain?.querySelector(".menu-detail")?.textContent, plain?.hasAttribute("aria-labelledby"), plain?.hasAttribute("aria-describedby")]).toEqual([true, "Sort by activity", "On", false, false]);
   });
 
   test("takes its own trigger, placement and icon, and can be opened by an event while mounted", async () => {
@@ -150,7 +231,7 @@ describe("a menu", () => {
     await acting(() => { trigger?.click(); });
     expect([view.host.querySelector("[role=menu]") !== null, presses(adds).length, presses(removes).length]).toEqual([true, 1, 0]);
     await acting(() => { trigger?.click(); });
-    expect([view.host.querySelector("[role=menu]"), presses(adds).length, presses(removes)]).toEqual([null, 1, presses(adds)]);
+    expect([view.host.querySelector("[role=menu]") === null, presses(adds).length, presses(removes).length, presses(removes)[0] === presses(adds)[0]]).toEqual([true, 1, 1, true]);
   });
 
   test("an open event stops opening it once it is gone", async () => {
@@ -173,7 +254,7 @@ describe("a menu at a point", () => {
     const items = [{ label: "Off", disabled: true, onSelect: () => {} }, { label: "Copy", icon: "copy" as const, detail: "C", onSelect: () => { chosen.push("copy"); } }, "separator" as const, { label: "Delete", danger: true, onSelect: () => {} }];
     const view = await mount(<PointMenu label="Message" items={items} at={{ x: 2000, y: 3 }} close={() => { closed.push("closed"); }} />);
     const list = document.body.querySelector<HTMLElement>(".menu-list.point");
-    expect(list?.parentElement).toBe(document.body);
+    expect(list?.parentElement === document.body).toBe(true);
     expect([list?.style.left, list?.style.top, list?.getAttribute("aria-label")]).toEqual([`${String(innerWidth - 108)}px`, "8px", "Message"]);
     expect(document.activeElement?.textContent).toBe("CopyC");
     expect([...(list?.querySelectorAll("[role=menuitem]") ?? [])].map((item) => item.className)).toEqual(["", "", "danger"]);
@@ -222,7 +303,7 @@ describe("a menu at a point", () => {
     list.dispatchEvent(context);
     expect(context.defaultPrevented).toBe(true);
     await view.unmount();
-    expect(document.activeElement).toBe(opener);
+    expect(document.activeElement === opener).toBe(true);
     await acting(() => { dispatchEvent(new Event("resize")); document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); dispatchEvent(new Event("blur")); });
     expect(closes, "nothing is listening once it is gone").toBe(5);
   });
@@ -287,20 +368,37 @@ describe("a dialog", () => {
     expect(closes).toBe(1);
   });
 
-  test("focuses an enabled submit button, then a primary action, then itself", async () => {
+  test("focuses an enabled submit button, then a primary action, then what scrolls in it", async () => {
     const { Dialog } = await controls();
     const cases: [ReactElement, string][] = [
       [<><button type="submit" disabled>Off</button><button type="submit">Go</button></>, "Go"],
       [<div className="form-actions"><button className="button primary" disabled>Off</button><button className="button primary">Do</button></div>, "Do"],
-      [<p>nothing to press</p>, "DIALOG"],
+      [<p>nothing to press</p>, "dialog-body"],
     ];
     for (const [children, expected] of cases) {
       const view = await mount(<Dialog title="T" close={() => {}}>{children}</Dialog>);
-      expect(document.activeElement?.tagName === "DIALOG" ? "DIALOG" : document.activeElement?.textContent).toBe(expected);
-      expect(view.host.querySelector(".dialog-footer")).toBeNull();
+      expect(document.activeElement?.className === "dialog-body" ? "dialog-body" : document.activeElement?.textContent).toBe(expected);
+      expect([view.host.querySelector(".dialog-footer") === null, view.host.querySelector(".dialog-body")?.getAttribute("tabindex")]).toEqual([true, "-1"]);
       expect(view.host.querySelector("dialog")?.className).toBe("dialog ");
       await view.unmount();
     }
+  });
+
+  test("puts the focus back where it was before it says it has closed, and one opened by another puts it back where the first would have", async () => {
+    const { Dialog } = await controls();
+    const opener = document.createElement("button");
+    document.body.append(opener);
+    opener.focus();
+    const heard: boolean[] = [];
+    const hear = () => { heard.push(document.activeElement === opener); };
+    addEventListener("shore:dialog-closed", hear);
+    restores.push(() => { removeEventListener("shore:dialog-closed", hear); });
+    const view = await mount(<StrictMode><Dialog key="first" title="First" close={() => {}}><input data-autofocus /></Dialog></StrictMode>);
+    expect(document.activeElement?.tagName).toBe("INPUT");
+    await view.update(<StrictMode><Dialog key="second" title="Second" close={() => {}}><textarea data-autofocus /></Dialog></StrictMode>);
+    expect(document.activeElement?.tagName).toBe("TEXTAREA");
+    await view.unmount();
+    expect([document.activeElement === opener, heard.at(-1)]).toEqual([true, true]);
   });
 
   test("closes on cancel, on its backdrop and on Escape in a search box, but not on clicks or keys inside", async () => {
@@ -312,15 +410,37 @@ describe("a dialog", () => {
     const cancel = new Event("cancel", { cancelable: true });
     await acting(() => { dialog.dispatchEvent(cancel); });
     expect([closes, cancel.defaultPrevented]).toEqual([1, true]);
-    await acting(() => { dialog.click(); });
-    await acting(() => { dialog.querySelector("p")?.click(); });
+    const press = async (from: Element | null, to: Element | null) => { await acting(() => { from?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); to?.dispatchEvent(new MouseEvent("click", { bubbles: true })); }); };
+    const inside = dialog.querySelector("p");
+    await press(null, dialog);
+    expect(closes, "a click with no press before it").toBe(1);
+    await press(dialog, dialog);
+    await press(inside, inside);
     expect(closes).toBe(2);
+    await press(inside, dialog);
+    expect(closes, "a drag that began inside and ended outside").toBe(2);
     const [search, text] = [...dialog.querySelectorAll("input")];
     let inSearch: KeyboardEvent | undefined;
     await acting(() => { if (search !== undefined) inSearch = key(search, "Escape"); });
     expect([closes, inSearch?.defaultPrevented]).toEqual([3, true]);
     await acting(() => { if (text !== undefined) key(text, "Escape"); if (search !== undefined) key(search, "Enter"); });
     expect(closes).toBe(3);
+  });
+
+  test("stays open on a press outside once something has been typed in it, but not for a search", async () => {
+    const { Dialog } = await controls();
+    let closes = 0;
+    const view = await mount(<Dialog title="Edit" close={() => { closes += 1; }}><input type="search" /><input type="text" /></Dialog>);
+    const dialog = view.host.querySelector("dialog");
+    const [search, text] = [...dialog?.querySelectorAll("input") ?? []];
+    const typeIn = async (box: HTMLInputElement | undefined) => { await acting(() => { box?.dispatchEvent(new Event("input", { bubbles: true })); }); };
+    const pressOutside = async () => { await acting(() => { dialog?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); dialog?.click(); }); };
+    await typeIn(search);
+    await pressOutside();
+    expect(closes).toBe(1);
+    await typeIn(text);
+    await pressOutside();
+    expect(closes).toBe(1);
   });
 
   test("opens once even when React runs its effects twice", async () => {

@@ -1,1 +1,1 @@
-Nothing changed in {{name}}.
+No changes to {{name}}.

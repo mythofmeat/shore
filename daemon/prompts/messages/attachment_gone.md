@@ -1,1 +1,1 @@
-[attachment omitted: {{name}} — no longer cached]
+[attachment omitted: {{name}}, no longer cached]

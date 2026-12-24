@@ -6,7 +6,6 @@ import type {
   ContentBlockParam,
   Message,
   MessageCreateParams,
-  MessageCreateParamsStreaming,
   MessageParam,
   OutputConfig,
   RawMessageStreamEvent,
@@ -43,18 +42,26 @@ import { type ConversationTurn, foldInlineSystemMessagesWithTail } from "../inli
 import { effectiveCacheTtl } from "../cache_capability.ts";
 import { anthropicClientFor } from "./anthropic_client.ts";
 import { parseToolArgs } from "../tool_args.ts";
+import { recordingRefusedThinking, recordRefusedThinking, withValidThinking } from "./thinking_binding.ts";
 
 type ThinkingDisplay = NonNullable<ProviderOptions["thinking_display"]>;
+
+export const UNBUFFERED_TOOL_INPUT_BETA = "fine-grained-tool-streaming-2025-05-14";
+
+function betaHeaders(betas: readonly string[]): Record<string, string> {
+  return betas.length === 0 ? {} : { "anthropic-beta": betas.join(",") };
+}
 
 export class AnthropicProvider implements SidecarProvider {
   async *stream(req: SidecarRequest, signal?: AbortSignal): AsyncIterable<StreamEvent> {
     req = await limitRequestImages(req);
     const { client, params, placement } = buildAnthropicCall(req);
-    const stream = (await client.messages.create(
-      { ...params, stream: true } as MessageCreateParamsStreaming,
-      signal ? { signal } : undefined,
-    )) as AsyncIterable<RawMessageStreamEvent>;
-    for await (const event of anthropicStreamEvents(req.model, stream)) {
+    const stream: AsyncIterable<RawMessageStreamEvent> = await withValidThinking(
+      req,
+      { ...params, stream: true },
+      (sent, betas) => client.messages.create(sent, { headers: betaHeaders([UNBUFFERED_TOOL_INPUT_BETA, ...betas]), ...(signal ? { signal } : {}) }),
+    );
+    for await (const event of anthropicStreamEvents(req.model, recordingRefusedThinking(req, stream))) {
       if (event.type === "done" || event.type === "error") {
         recordCacheCall(req.context, req.model, placement, event.usage, event.type);
       }
@@ -66,9 +73,12 @@ export class AnthropicProvider implements SidecarProvider {
     req = await limitRequestImages(req);
     const startedAt = Date.now();
     const { client, params, placement } = buildAnthropicCall(req);
-    const message = (await client.messages
-      .stream(params, signal ? { signal } : undefined)
-      .finalMessage()) as Message;
+    const message: Message = await withValidThinking(
+      req,
+      params,
+      (sent, betas) => client.messages.stream(sent, { headers: betaHeaders(betas), ...(signal ? { signal } : {}) }).finalMessage(),
+    );
+    recordRefusedThinking(req, message);
 
     const content_blocks: ContentBlock[] = [];
     let textAccum = "";
@@ -102,7 +112,7 @@ export class AnthropicProvider implements SidecarProvider {
 type AccumState =
   | { kind: "text" }
   | { kind: "thinking"; signature: string }
-  | { kind: "tool_use"; id: string; name: string; partialJson: string };
+  | { kind: "tool_use"; id: string; name: string; partialJson: string; shown: boolean };
 
 export interface TurnAccumulator {
   text: string;
@@ -129,7 +139,10 @@ export async function* anthropicContentEvents(
       } else if (blk.type === "thinking") {
         accum.set(event.index, { kind: "thinking", signature: blk.signature ?? "" });
       } else if (blk.type === "tool_use") {
-        accum.set(event.index, { kind: "tool_use", id: blk.id, name: blk.name, partialJson: "" });
+        const before = accum.get(event.index);
+        const shown = before?.kind === "tool_use" && before.id === blk.id;
+        accum.set(event.index, { kind: "tool_use", id: blk.id, name: blk.name, partialJson: "", shown });
+        if (!shown) yield { type: "tool_input", id: blk.id, name: blk.name, text: "" };
       } else if (blk.type === "redacted_thinking") {
         yield { type: "redacted_thinking", data: blk.data };
       }
@@ -145,6 +158,7 @@ export async function* anthropicContentEvents(
         state.signature += d.signature;
       } else if (d.type === "input_json_delta" && state?.kind === "tool_use") {
         state.partialJson += d.partial_json;
+        if (!state.shown && d.partial_json !== "") yield { type: "tool_input", id: state.id, name: state.name, text: d.partial_json };
       }
     } else if (event.type === "content_block_stop") {
       const state = accum.get(event.index);

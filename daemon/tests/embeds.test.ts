@@ -75,7 +75,7 @@ test("the notice lists each unsent picture once", () => {
   const attached = { path: "/y.png", embed: undefined };
   expect(unsentNotice(new Texts(), [sent])).toBeUndefined();
   expect(unsentNotice(new Texts(), [unsent, unsent, sent, attached])).toBe(
-    "[These pictures in your last message were not sent, so only their names were shown:\n- ![[gone]]: no picture matches; did you mean ![[gone2.png]]?\nSend a picture again in a new message if you meant to show it.]",
+    "[These images in your last message were not sent:\n- ![[gone]]: no picture matches; did you mean ![[gone2.png]]?]",
   );
 });
 

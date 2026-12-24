@@ -30,7 +30,6 @@ interface World {
 
 function recorder(calls: string[]): ConfigRuntime {
   return {
-    reloadRuntimeConfig: () => calls.push("reloadRuntimeConfig"),
     adoptGlobalConfig: () => calls.push("adoptGlobalConfig"),
     notifyPromptSnapshotRefreshed: (c) => calls.push(`notifyPromptSnapshotRefreshed:${c}`),
   };
@@ -76,7 +75,7 @@ async function build(
   };
 }
 
-describe("the switch for a character's alarms", () => {
+describe("the switch for a character's reminders", () => {
   test("is shown under [wakes], on or off, and a setting from the old wakes is read past without being one", async () => {
     const on = await build(undefined, '[wakes]\nenabled = true\nmax_idle_wakes = 9\nmodel = "anthropic:gone"\n[texts]\nwake = "Wake up."\n');
     expect(config(on.ctx, { key: "wakes.enabled" })).toMatchObject({ key: "wakes.enabled", config: true });
@@ -165,11 +164,11 @@ describe("[tools] and [notifications] in config output", () => {
     expect(rows.get("tools.bash")).toMatchObject({ kind: "table", settable: false });
     expect(rows.get("tools")).toMatchObject({ kind: "table", key_source: "tools" });
     expect(rows.get("tools.enabled")).toMatchObject({ kind: "list", item_kind: "string", source: "tools" });
-    expect(rows.get("notifications.via")).toMatchObject({ kind: "enum", values: ["off", "notify_send", "ntfy", "command"], settable: true, restart_required: true });
+    expect(rows.get("notifications.via")).toMatchObject({ kind: "enum", values: ["off", "notify_send", "ntfy", "command"], settable: true, restart_required: false });
     expect(rows.get("notifications.events")).toMatchObject({
-      kind: "list", item_kind: "enum", settable: true, values: ["autonomous_message", "cache_warning", "compaction_complete", "error", "message_complete", "usage_warning"],
+      kind: "list", item_kind: "enum", settable: true, values: ["autonomous_message", "cache_warning", "error", "message_complete", "usage_warning"],
     });
-    expect([rows.get("daemon")?.restart_required, rows.get("notifications.topic")?.restart_required, rows.get("daemon.web.bind_addr")?.restart_required]).toEqual([true, true, true]);
+    expect([rows.get("daemon")?.restart_required, rows.get("notifications.topic")?.restart_required, rows.get("daemon.web.bind_addr")?.restart_required]).toEqual([true, false, true]);
     expect([rows.get("tools.enabled")?.restart_required, rows.get("marks.like_tags")?.restart_required, rows.get("marks.dislike_tags")?.restart_required]).toEqual([false, false, false]);
   });
 
@@ -256,8 +255,8 @@ describe("a tool looked up by name", () => {
     expect([describeTool("Ada", run, { tool: "bash" }).enabled, describeTool("Ada", run, { tool: "bash" }).kind]).toEqual([false, "builtin"]);
     expect(describeTool("Ada", run, { tool: "mcp__web__fetch" })).toMatchObject({ kind: "mcp", enabled: true, description: "Fetches a page" });
     expect(describeTool("Ada", run, { tool: "mcp__web__bare" })).toMatchObject({ kind: "mcp", enabled: false, description: "" });
-    expect(() => describeTool("Ada", run, { tool: "nope" })).toThrow("There is no tool named 'nope'. Built-in tools: read, bash. MCP tools are called as mcp__<server>__<tool>.");
-    expect(() => describeTool("Ada", run, { tool: "mcp__web__gone" })).toThrow("There is no MCP tool named 'mcp__web__gone'. Connected: mcp__web__fetch, mcp__web__bare");
+    expect(() => describeTool("Ada", run, { tool: "nope" })).toThrow("Unknown tool 'nope'. Built-in tools: read, bash. MCP tools are called as mcp__<server>__<tool>.");
+    expect(() => describeTool("Ada", run, { tool: "mcp__web__gone" })).toThrow("Unknown MCP tool 'mcp__web__gone'. Connected: mcp__web__fetch, mcp__web__bare");
   });
 });
 
@@ -508,12 +507,12 @@ describe("reloading the config", () => {
     expect(await configReload(world.ctx, { apply: true })).toEqual({
       applied: true, restart_required: ["[daemon]"], config_path: world.ctx.configPath, character: "ada", changed_prompt_files: ["SOUL.md"], prompts_refreshed: false,
     });
-    expect([world.ctx.config.app.chat.model, world.calls]).toEqual(["anthropic:second", ["adoptGlobalConfig", "reloadRuntimeConfig"]]);
+    expect([world.ctx.config.app.chat.model, world.calls]).toEqual(["anthropic:second", ["adoptGlobalConfig"]]);
 
     const refreshing = await reloadable("ada");
     writeConversation(asConversation(join(refreshing.data, "threads", "main", "active.jsonl")), `${JSON.stringify({ msg_id: "m1", role: "user", content: "hi", images: [], content_blocks: [{ type: "text", text: "hi" }], timestamp: "2026-11-22T00:00:00Z" })}\n`);
     expect(await configReload(refreshing.ctx, { apply: true, refresh_prompts: true })).toMatchObject({ applied: true, changed_prompt_files: ["SOUL.md"], prompts_refreshed: true });
-    expect(refreshing.calls).toEqual(["notifyPromptSnapshotRefreshed:ada", "adoptGlobalConfig", "reloadRuntimeConfig"]);
+    expect(refreshing.calls).toEqual(["notifyPromptSnapshotRefreshed:ada", "adoptGlobalConfig"]);
     expect(await loadActivePromptFile(refreshing.data, "SOUL.md")).toBe("Ada, second.");
   });
 

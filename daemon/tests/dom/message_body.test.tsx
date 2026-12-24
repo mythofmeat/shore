@@ -11,13 +11,13 @@ const PNG = "iVBORw0KGgo=";
 const AT = "2026-11-12T10:00:00.000Z";
 const settle = async (): Promise<void> => { await acting(async () => { await Bun.sleep(10); }); };
 
-interface BodyOptions { live?: boolean; expanded?: boolean; embeds?: boolean; display?: Partial<ViewValues>; content?: string; images?: ImageRef[] }
+interface BodyOptions { live?: boolean; writing?: string; expanded?: boolean; embeds?: boolean; display?: Partial<ViewValues>; content?: string; images?: ImageRef[] }
 
 async function body(blocks: ContentBlock[], options: BodyOptions = {}) {
   const { MessageBody } = await import("../../src/browser/chat/Message.tsx");
   const { defaultViews } = await import("../../src/browser/preferences.ts");
   const opened: [string, string][] = [];
-  const flags = { ...(options.live === undefined ? {} : { live: options.live }), ...(options.expanded === undefined ? {} : { expanded: options.expanded }), ...(options.embeds === undefined ? {} : { embeds: options.embeds }) };
+  const flags = { ...(options.live === undefined ? {} : { live: options.live }), ...(options.writing === undefined ? {} : { writing: options.writing }), ...(options.expanded === undefined ? {} : { expanded: options.expanded }), ...(options.embeds === undefined ? {} : { embeds: options.embeds }) };
   const view = await mount(<MessageBody message={{ content: options.content ?? "", content_blocks: blocks, images: options.images ?? [] }} display={{ ...defaultViews(), ...options.display }} openImage={(source, caption) => opened.push([source, caption])} {...flags} />);
   return { ...view, opened };
 }
@@ -43,25 +43,25 @@ test("reasoning is folded into a chip that opens and closes, says it is thinking
   const chip = () => view.host.querySelector<HTMLButtonElement>(".reasoning button.chip");
   expect([chip()?.textContent, chip()?.getAttribute("aria-expanded"), icons(chip()), has(view.host, ".reasoning-text")]).toEqual(["Reasoning", "false", [await drawn("chevronRight", 14)], false]);
   await click(chip());
-  expect([chip()?.getAttribute("aria-expanded"), icons(chip()), view.host.querySelector(".reasoning-text")?.textContent]).toEqual(["true", [await drawn("chevronUp", 14)], "Weighing it."]);
+  expect([chip()?.getAttribute("aria-expanded"), icons(chip()), view.host.querySelector(".reasoning-text")?.textContent]).toEqual(["true", [await drawn("chevronDown", 14)], "Weighing it."]);
   await click(chip());
   expect([chip()?.getAttribute("aria-expanded"), has(view.host, ".reasoning-text")]).toEqual(["false", false]);
 
   expect((await body([thought("Weighing it.")], { live: true })).host.querySelector(".reasoning button.chip")?.textContent).toBe("Thinking…");
   const hidden = await body([{ type: "redacted_thinking", data: "sealed" }]);
-  expect([hidden.host.querySelector(".chip.static")?.textContent, has(hidden.host, "button")]).toEqual(["Reasoning hidden by the provider", false]);
+  expect([hidden.host.querySelector(".chip.static")?.textContent, has(hidden.host, "button")]).toEqual(["Reasoning hidden by provider", false]);
 });
 
 test("a tool call is a chip with the tool's name, its first argument and how it went, that opens on what went in and what came out", async () => {
   const view = await body([used("t1", "read_file", { path: "notes.md", limit: 3 }), result("t1", "line one")]);
   const head = () => view.host.querySelector<HTMLButtonElement>(".tool-head");
-  expect([has(view.host, ".activity"), view.host.querySelector(".tool")?.className, head()?.getAttribute("aria-expanded"), head()?.textContent, has(view.host, ".tool-body")]).toEqual([false, "tool ", "false", "read_filenotes.mdDone", false]);
+  expect([has(view.host, ".activity-head"), view.host.querySelector(".tool")?.className, head()?.getAttribute("aria-expanded"), head()?.textContent, has(view.host, ".tool-body")]).toEqual([false, "tool ", "false", "read_filenotes.mdDone", false]);
   expect(icons(head())).toEqual([await drawn("terminal", 14), await drawn("check", 14), await drawn("chevronDown", 14)]);
   await click(head());
   expect([view.host.querySelector(".tool")?.className, head()?.getAttribute("aria-expanded"), icons(head()).at(-1)]).toEqual(["tool open", "true", await drawn("chevronUp", 14)]);
   expect([texts(view.host, ".tool-label"), texts(view.host, ".tool-body pre"), has(view.host, ".tool-body pre.chat-log"), has(view.host, ".tool-body .images")]).toEqual([["Input", "Output"], ["path: notes.md\nlimit: 3", "line one"], false, false]);
   await click(head());
-  expect(view.host.querySelector(".tool-body")).toBeNull();
+  expect(view.host.querySelector(".tool-body") === null).toBe(true);
 
   const running = await body([used("t2", "search", { query: "tide" })]);
   expect([running.host.querySelector(".tool-head")?.textContent, running.host.querySelector(".tool-head .spinner")?.getAttribute("aria-label"), has(running.host, ".tool-status")]).toEqual(["searchtide", "Running", false]);
@@ -78,6 +78,30 @@ test("a tool call is a chip with the tool's name, its first argument and how it 
   expect(texts(quiet.host, ".tool-body pre")).toEqual(["path: a.md", "(no output)"]);
 });
 
+test("a call is open while it is being written, follows its newest line, and folds up once it runs", async () => {
+  const { MessageBody } = await import("../../src/browser/chat/Message.tsx");
+  const { defaultViews } = await import("../../src/browser/preferences.ts");
+  const element = (command: string, writing?: string) => <MessageBody message={{ content: "", content_blocks: [used("t1", "bash", { command })], images: [] }} display={defaultViews()} openImage={() => {}} live writing={writing} />;
+  const view = await mount(element("echo", "t1"));
+  const pre = () => view.host.querySelector<HTMLPreElement>(".tool-body pre");
+  expect([view.host.querySelector(".tool")?.className, view.host.querySelector(".tool-head .spinner")?.getAttribute("aria-label"), texts(view.host, ".tool-label"), pre()?.textContent]).toEqual(["tool open", "Writing", ["Input", "Writing…"], "command: echo"]);
+
+  const box = pre();
+  if (box === null) throw new Error("no command is shown");
+  let height = 500;
+  Object.defineProperties(box, { scrollHeight: { get: () => height }, clientHeight: { value: 320 } });
+  await view.update(element("echo one", "t1"));
+  expect(box.scrollTop).toBe(500);
+  box.scrollTop = 40;
+  box.dispatchEvent(new Event("scroll", { bubbles: true }));
+  height = 600;
+  await view.update(element("echo one two", "t1"));
+  expect([pre() === box, box.scrollTop], "scrolled up to read, so it stays there").toEqual([true, 40]);
+
+  await view.update(element("echo one two"));
+  expect([view.host.querySelector(".tool")?.className, view.host.querySelector(".tool-head .spinner")?.getAttribute("aria-label"), has(view.host, ".tool-body")]).toEqual(["tool ", "Running", false]);
+});
+
 test("pictures a tool gave back are shown in the open chip, numbered after the tool, and open full size", async () => {
   const two = await body([used("s1", "snap", { url: "https://example.test" }), result("s1", [{ type: "text", text: "two shots" }, picture(), picture("iVBORw0KGgoB")])]);
   await click(two.host.querySelector(".tool-head"));
@@ -88,6 +112,16 @@ test("pictures a tool gave back are shown in the open chip, numbered after the t
   const one = await body([used("s2", "snap", {}), result("s2", [picture()])]);
   await click(one.host.querySelector(".tool-head"));
   expect([...one.host.querySelectorAll(".tool-body .images img")].map((image) => [image.getAttribute("src"), image.getAttribute("alt")])).toEqual([[`data:image/png;base64,${PNG}`, "snap image 1"]]);
+});
+
+test("pictures the daemon gave a link for load from it, wherever they are in a message", async () => {
+  const url = (name: string) => `/api/threads/ada/main/pictures/${name.repeat(64)}.png`;
+  const linked = (name: string): ContentBlock => ({ type: "image", source: { type: "base64", media_type: "image/png", data: "", url: url(name) } });
+  const shown = await body([used("s1", "snap", {}), result("s1", [linked("a")]), linked("b")], { images: [{ path: "/tmp/cat.png", url: url("c") }] });
+  await click(shown.host.querySelector(".tool-head"));
+  expect([...shown.host.querySelectorAll("img")].map((image) => [image.getAttribute("src"), image.getAttribute("loading")])).toEqual([[url("a"), "lazy"], [url("b"), "lazy"], [url("c"), "lazy"]]);
+  const sent = await body([{ type: "text", text: "![[lamp.png]]" }], { embeds: true, images: [{ path: `/sent/${"d".repeat(64)}.png`, embed: "lamp.png", url: url("e") }] });
+  expect([...sent.host.querySelectorAll("img")].map((image) => image.getAttribute("src"))).toEqual([url("e")]);
 });
 
 const LOG = [
@@ -110,7 +144,7 @@ function segments(found: Record<string, Copy[]>) {
     if (args.action === "find") return { character: "ada", found: Object.entries(found).map(([msg_id, copies]) => ({ msg_id, copies })) };
     const copy = Object.values(found).flat().find((each) => each.thread === args.thread && each.segment === args.index);
     if (copy !== undefined) copy.excluded = args.action === "exclude";
-    const changed = { character: "ada", thread: args.thread, action: args.action, segment: { index: args.index, first_message_at: AT, last_message_at: AT, compacted_at: AT, turn_count: 1, excluded: copy?.excluded ?? false, label: null, note: null, memory_before: null, memory_after: null } };
+    const changed = { character: "ada", thread: args.thread, action: args.action, segment: { index: args.index, first_message_at: AT, last_message_at: AT, compacted_at: AT, turn_count: 1, excluded: copy?.excluded ?? false, label: null, note: null, memory_before: null, memory_after: null, handover: null } };
     if (hold) { held.push({ ...request, changed }); return HOLD; }
     return changed;
   });
@@ -187,8 +221,10 @@ test("steps taken one after another are folded together under what was done, how
   await click(head());
   expect([view.host.querySelector(".activity")?.className, head()?.getAttribute("aria-expanded"), icons(head())[0], [...view.host.querySelector(".activity-steps")?.children ?? []].map((step) => step.className)]).toEqual(["activity open", "true", await drawn("chevronDown", 14), ["reasoning", "tool ", "tool "]]);
   await click(head());
-  expect(view.host.querySelector(".activity-steps")).toBeNull();
+  expect(view.host.querySelector(".activity-steps") === null).toBe(true);
 
+  const alone = await body([thought("One.")]);
+  expect([alone.host.querySelector(".activity")?.classList.contains("single"), view.host.querySelector(".activity")?.classList.contains("single"), has(alone.host, ".activity-head")]).toEqual([true, false, false]);
   const pondering = await body([thought("One."), thought("Two.")], { expanded: true });
   expect([pondering.host.querySelector(".activity-label")?.textContent, has(pondering.host, ".activity-detail"), has(pondering.host, ".activity-head .tool-status"), has(pondering.host, ".activity-head .spinner"), texts(pondering.host, ".activity-steps .chip")]).toEqual(["Reasoning", false, false, false, ["Reasoning", "Reasoning"]]);
   const working = await body([thought("One."), thought("Two.")], { live: true, expanded: true });
@@ -223,7 +259,7 @@ test("pictures that came with a message are shown after it by caption or file na
   expect([...view.host.querySelectorAll(":scope > .images .image-thumb")].map((thumb) => thumb.getAttribute("aria-label"))).toEqual(["Open a lamp", "Open cat.png"]);
   await click(button(view.host, "Open cat.png"));
   expect(view.opened).toEqual([[`data:image/png;base64,${PNG}`, "cat.png"]]);
-  expect((await body([], { images, display: { images: "off" } })).host.querySelector(".images")).toBeNull();
+  expect((await body([], { images, display: { images: "off" } })).host.querySelector(".images") === null).toBe(true);
 });
 
 test("files that came with a message are named after it, pictures turned off or not, and never drawn as pictures", async () => {
@@ -233,7 +269,7 @@ test("files that came with a message are named after it, pictures turned off or 
   expect(named(view)).toEqual([["plan.pdf", "plan.pdf", "14"], ["cd34", "cd34", "14"]]);
   expect([...view.host.querySelectorAll(".image-thumb")].map((thumb) => thumb.getAttribute("aria-label"))).toEqual(["Open a lamp"]);
   expect(named(await body([], { images, display: { images: "off" } }))).toHaveLength(2);
-  expect((await body([], { images: images.slice(2) })).host.querySelector(".attached-files")).toBeNull();
+  expect((await body([], { images: images.slice(2) })).host.querySelector(".attached-files") === null).toBe(true);
 });
 
 const SENT: ImageRef[] = [
@@ -245,7 +281,7 @@ test("pictures a reply sent are drawn where its words put them, the rest after i
   const words = [{ type: "text" as const, text: "Look: ![[cat.png]]" }];
   const placed = await body(words, { images: SENT, embeds: true });
   expect([...placed.host.querySelectorAll("button.picture")].map((shown) => [shown.closest(".prose") !== null, shown.getAttribute("aria-label")])).toEqual([[true, "Open cat.png"], [false, "Open dog.png"]]);
-  expect(placed.host.querySelector(".image-thumb")).toBeNull();
+  expect(placed.host.querySelector(".image-thumb") === null).toBe(true);
   await click(button(placed.host, "Open cat.png"));
   expect(placed.opened).toEqual([["/api/pictures/abc.png", "cat.png"]]);
 

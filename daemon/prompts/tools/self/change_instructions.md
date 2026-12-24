@@ -1,1 +1,1 @@
-{{#if cleared}}cleared its instructions{{else}}{{#if set}}gave it instructions{{else}}changed its instructions{{/if}}{{/if}}
+{{#if cleared}}instructions cleared{{else}}{{#if set}}instructions set{{else}}instructions updated{{/if}}{{/if}}

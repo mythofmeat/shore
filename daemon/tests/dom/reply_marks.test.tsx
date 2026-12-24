@@ -1,4 +1,4 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 
 import type { MarkView } from "../../src/protocol/operations.ts";
 import type { Message } from "../../src/protocol/types.ts";
@@ -6,14 +6,8 @@ import { HOLD, useApp } from "./app.ts";
 import { acting, button, click, mount, type } from "./dom.ts";
 
 const app = useApp();
-
-afterEach(async () => {
-  await acting(async () => {
-    for (const request of app.socket().sent) if (typeof request["rid"] === "string") app.socket().receive({ type: "request_finished", rid: request["rid"], outcome: "completed" });
-    await Bun.sleep(10);
-  });
-});
 const AT = "2026-11-12T10:00:00.000Z";
+let revision = Date.now();
 const settle = async (): Promise<void> => { await acting(async () => { await Bun.sleep(10); }); };
 
 function reply(extra: Partial<Message> = {}): Message {
@@ -73,8 +67,8 @@ test("a reply's like and dislike show its mark, liking it opens a place to say w
   await click(button(view.host, "Like"));
   await settle();
   expect(state.sent.at(-1)).toEqual(["mark", { ref: "m_reply", position: 1, kind: "like" }]);
-  expect(pressed(view.host)).toEqual([["Liked; remove the like", "true"], ["Dislike", "false"]]);
-  expect(editor(view.host)?.getAttribute("aria-label")).toBe("Your mark on this response");
+  expect(pressed(view.host)).toEqual([["Remove like", "true"], ["Dislike", "false"]]);
+  expect(editor(view.host)?.getAttribute("aria-label")).toBe("Edit rating for this response");
   expect([...view.host.querySelectorAll(".mark-editor [role=radio]")].map((radio) => [radio.textContent, radio.getAttribute("aria-checked")])).toEqual([["Like", "true"], ["Dislike", "false"]]);
   const offered = () => [...view.host.querySelectorAll(".mark-tag")].map((tag) => [tag.textContent, tag.getAttribute("aria-pressed")]);
   expect(offered()).toEqual([["warm", "false"]]);
@@ -90,11 +84,11 @@ test("a reply's like and dislike show its mark, liking it opens a place to say w
   await click(button(view.host, "Save"));
   await settle();
   expect(state.sent.at(-1)).toEqual(["mark", { ref: "m_reply", position: 1, kind: "like", reason: "warm but long", tags: ["warm"] }]);
-  expect(editor(view.host)).toBeNull();
+  expect(editor(view.host) === null).toBe(true);
   expect(chips(view.host)).toEqual([["mark-chip like whole", "Likedwarm; warm but long"]]);
 
   await click(button(view.host, "Liked: warm; warm but long. Change"));
-  expect(editor(view.host)).not.toBeNull();
+  expect(editor(view.host) !== null).toBe(true);
   expect(offered(), "an open mark shows the tags it holds").toEqual([["warm", "true"]]);
   await click([...view.host.querySelectorAll(".mark-editor [role=radio]")][1]);
   expect(offered()).toEqual([["too long", "false"], ["repetitive", "false"]]);
@@ -102,9 +96,9 @@ test("a reply's like and dislike show its mark, liking it opens a place to say w
   expect(offered(), "going back to the mark's own kind brings back the tags it holds").toEqual([["warm", "true"]]);
   expect((view.host.querySelector(".mark-reason") as HTMLTextAreaElement).value).toBe("warm but long");
   await click(button(view.host, "Close"));
-  expect(editor(view.host)).toBeNull();
+  expect(editor(view.host) === null).toBe(true);
 
-  await click(button(view.host, "Liked; remove the like"));
+  await click(button(view.host, "Remove like"));
   await settle();
   expect(state.sent.at(-1)).toEqual(["unmark", { ref: "m_reply", position: 1 }]);
   expect(chips(view.host)).toEqual([]);
@@ -121,21 +115,21 @@ test("the editor turns a dislike into a like, saves with Ctrl+Enter, closes with
   await acting(() => { key(editor(view.host), "Enter", true); });
   await settle();
   expect(state.sent.at(-1)).toEqual(["mark", { ref: "m_reply", position: 1, kind: "like", reason: "", tags: [] }]);
-  expect(editor(view.host)).toBeNull();
+  expect(editor(view.host) === null).toBe(true);
 
   await click(button(view.host, "Dislike"));
   await settle();
   await acting(() => { key(editor(view.host), "Enter"); });
-  expect(editor(view.host), "Enter alone doesn't save").not.toBeNull();
+  expect(editor(view.host) !== null, "Enter alone doesn't save").toBe(true);
   await acting(() => { key(editor(view.host), "Escape"); });
-  expect(editor(view.host)).toBeNull();
+  expect(editor(view.host) === null).toBe(true);
   expect(state.sent.filter(([name]) => name === "mark")).toHaveLength(3);
 
   await click(button(view.host, "Disliked. Change"));
-  await click(button(view.host, "Remove mark"));
+  await click(button(view.host, "Remove"));
   await settle();
   expect(state.sent.at(-1)).toEqual(["unmark", { ref: "m_reply", position: 1 }]);
-  expect(editor(view.host)).toBeNull();
+  expect(editor(view.host) === null).toBe(true);
   expect(chips(view.host)).toEqual([]);
 });
 
@@ -150,9 +144,9 @@ test("a mark on words is shown with them, opens their own editor, and is lit up 
   expect(lit.get("shore-dislike")?.ranges.map((range) => range.toString())).toEqual(["sea is"]);
   expect(lit.get("shore-like")?.size, "words no longer in the text light nothing").toBe(0);
   await click(button(view.host, "Disliked “sea **is**”: repetitive. Change"));
-  expect(editor(view.host)?.getAttribute("aria-label")).toBe("Your mark on “sea **is**”");
+  expect(editor(view.host)?.getAttribute("aria-label")).toBe("Edit rating for “sea **is**”");
   expect(editor(view.host)?.querySelector(".mark-editor-what")?.textContent).toBe("“sea **is**”");
-  expect(view.host.querySelector(".mark-editor .button.ghost")?.textContent).toBe("Remove mark");
+  expect(view.host.querySelector(".mark-editor .button.ghost")?.textContent).toBe("Remove");
   await view.unmount();
   expect(lit.get("shore-dislike")?.size).toBe(0);
 });
@@ -167,7 +161,7 @@ test("a mark that fails is said so, and the toggles come back", async () => {
   await click(button(view.host, "Like"));
   await settle();
   expect(shown.mock.calls.map(([text, tone]) => [text, tone])).toEqual([["the daemon said no", "error"]]);
-  expect(editor(view.host)).toBeNull();
+  expect(editor(view.host) === null).toBe(true);
   expect((button(view.host, "Like")).disabled).toBe(false);
   state.fail = false;
   await click(button(view.host, "Like"));
@@ -176,11 +170,11 @@ test("a mark that fails is said so, and the toggles come back", async () => {
   await click(button(view.host, "Save"));
   await settle();
   expect(shown.mock.calls.at(-1)?.[0]).toBe("the daemon said no");
-  expect(editor(view.host), "a failed save keeps the editor open").not.toBeNull();
+  expect(editor(view.host) !== null, "a failed save keeps the editor open").toBe(true);
   expect(button(view.host, "Save").disabled).toBe(false);
 });
 
-test("the newest reply offers another take, in the toolbar and the phone menu, and the newest message of the user's offers a reply instead", async () => {
+test("the newest reply offers another take, in the toolbar and the phone menu, and a message of the user's never does", async () => {
   daemon();
   const { CONVERSATION_DIALOG_EVENT } = await import("../../src/browser/app/intents.ts");
   const opened: string[] = [];
@@ -189,7 +183,7 @@ test("the newest reply offers another take, in the toolbar and the phone menu, a
   app.restores.push(() => { removeEventListener(CONVERSATION_DIALOG_EVENT, listen); });
   const toolbar = (host: HTMLElement) => [...host.querySelectorAll(".message-actions > button")].map((item) => [item.getAttribute("aria-label"), (item as HTMLButtonElement).disabled]);
   const view = await row(reply(), { last: true });
-  expect(toolbar(view.host)).toEqual([["Copy", false], ["Edit", false], ["Another take…", false], ["Delete", false]]);
+  expect(toolbar(view.host)).toEqual([["Copy", false], ["Edit", false], ["Regenerate", false], ["Another take…", false], ["Delete", false]]);
   const before = app.socket().sent.length;
   await click(button(view.host, "Another take…"));
   expect([opened, app.sent(before).filter((request) => request["type"] === "regen")]).toEqual([["take"], []]);
@@ -197,27 +191,21 @@ test("the newest reply offers another take, in the toolbar and the phone menu, a
 
   const phone = await row(reply(), { last: true, mobile: true });
   await click(button(phone.host, "Message actions"));
-  expect([...phone.host.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].map((item) => [item.textContent, item.disabled])).toEqual([["Copy", false], ["Edit", false], ["Another take…", false], ["Delete", false]]);
+  expect([...phone.host.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].map((item) => [item.textContent, item.disabled])).toEqual([["Copy", false], ["Edit", false], ["Regenerate", false], ["Another take…", false], ["Delete", false]]);
   await click([...phone.host.querySelectorAll("[role=menuitem]")].find((item) => item.textContent === "Another take…"));
   expect(opened).toEqual(["take", "take"]);
   const busyPhone = await row(reply(), { last: true, mobile: true, busy: true });
   await click(button(busyPhone.host, "Message actions"));
   expect([...busyPhone.host.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].find((item) => item.textContent === "Another take…")?.disabled).toBe(true);
-  expect(toolbar((await row(reply(), { last: false })).host).map(([label]) => label)).toEqual(["Copy", "Edit", "Delete"]);
+  const older = await row(reply(), { last: false });
+  expect(toolbar(older.host).map(([label]) => label)).toEqual(["Copy", "Edit", "Delete"]);
 
   const ask = { ...reply(), msg_id: "m_ask", role: "user" as const };
   const asking = await row(ask, { last: true });
-  expect(toolbar(asking.host)).toEqual([["Copy", false], ["Edit", false], ["Generate reply", false], ["Delete", false]]);
-  const replied = app.socket().sent.length;
-  await click(button(asking.host, "Generate reply"));
-  expect(app.sent(replied).filter((request) => request["type"] === "regen").map((request) => [request["another_take"], request["reason"], request["tags"]])).toEqual([[undefined, undefined, undefined]]);
-  expect(toolbar((await row(ask, { last: true, busy: true })).host).find(([label]) => label === "Generate reply")).toEqual(["Generate reply", true]);
+  expect(toolbar(asking.host)).toEqual([["Copy", false], ["Edit", false], ["Delete", false]]);
   const askingPhone = await row(ask, { last: true, mobile: true });
   await click(button(askingPhone.host, "Message actions"));
-  expect([...askingPhone.host.querySelectorAll("[role=menuitem]")].map((item) => item.textContent)).toEqual(["Copy", "Edit", "Generate reply", "Delete"]);
-  const tapped = app.socket().sent.length;
-  await click([...askingPhone.host.querySelectorAll("[role=menuitem]")].find((item) => item.textContent === "Generate reply"));
-  expect(app.sent(tapped).filter((request) => request["type"] === "regen")).toHaveLength(1);
+  expect([...askingPhone.host.querySelectorAll("[role=menuitem]")].map((item) => item.textContent)).toEqual(["Copy", "Edit", "Delete"]);
   expect(opened).toEqual(["take", "take"]);
 });
 
@@ -232,16 +220,16 @@ test("each response in the list has its own marks and toggles, and its editor op
   await settle();
   const list = () => document.body.querySelector(".alternatives");
   expect([...(list()?.querySelectorAll(".alternative") ?? [])].map((item) => [item.className, chips(item).map(([, text]) => text)])).toEqual([["alternative ", ["Dislikedflat"]], ["alternative on", []]]);
-  expect(list()?.querySelector(".alternative-pick")?.getAttribute("aria-label")).toBe("Response 1. Show it");
+  expect(list()?.querySelector(".alternative-pick")?.getAttribute("aria-label")).toBe("Response 1. Select");
   const first = list()?.querySelector(".alternative");
   if (!(first instanceof HTMLElement)) throw new Error("no first response");
   await click(button(first, "Like"));
   await settle();
   expect(state.sent.at(-1)).toEqual(["mark", { ref: "m_reply", position: 1, kind: "like" }]);
-  expect(editor(first)).not.toBeNull();
-  expect([...view.host.querySelectorAll(".mark-editor")].filter((open) => open.closest(".alternatives") === null), "the row behind the list doesn't open one too").toEqual([]);
+  expect(editor(first) !== null).toBe(true);
+  expect([...view.host.querySelectorAll(".mark-editor")].filter((open) => open.closest(".alternatives") === null), "the row behind the list doesn't open one too").toHaveLength(0);
   await click(button(first, "Close"));
-  expect(editor(first)).toBeNull();
+  expect(editor(first) === null).toBe(true);
 });
 
 test("another take needs nothing more, and a tag or words go with it as the reason", async () => {
@@ -255,10 +243,10 @@ test("another take needs nothing more, and a tag or words go with it as the reas
   };
   const action = (host: HTMLElement) => host.querySelector<HTMLButtonElement>("button[type=submit]");
   const plain = await open();
-  expect([plain.host.querySelector("dialog h2")?.textContent, action(plain.host)?.textContent, action(plain.host)?.disabled]).toEqual(["Another take", "Ask for another take", false]);
+  expect([plain.host.querySelector("dialog h2")?.textContent, action(plain.host)?.textContent, action(plain.host)?.disabled]).toEqual(["Another take", "Generate another take", false]);
   expect([...plain.host.querySelectorAll(".form-text, .form-hint")].map((text) => text.textContent)).toEqual([
-    "The new response sees the earlier ones and is asked for something different. If you say why the shown one missed, it’s marked as disliked.",
-    "To regenerate without the earlier ones, use the arrow after the last response.",
+    "Generates a new response while showing previous attempts so the model avoids repeating them. Providing feedback marks the current response as disliked.",
+    "To regenerate from scratch without previous attempts, use the Regenerate button on the last response.",
   ]);
   const asked = app.socket().sent.length;
   await click(action(plain.host));
@@ -273,7 +261,7 @@ test("another take needs nothing more, and a tag or words go with it as the reas
   expect(button(view.host, "too long").getAttribute("aria-pressed")).toBe("false");
   await type(view.host.querySelector("textarea"), "  It missed the point.  ");
   await click(button(view.host, "repetitive"));
-  expect(action(view.host)?.textContent).toBe("Ask for another take");
+  expect(action(view.host)?.textContent).toBe("Generate another take");
   const before = app.socket().sent.length;
   await click(action(view.host));
   expect(closed).toBe(2);
@@ -298,15 +286,19 @@ test("selected words in a reply can be liked or disliked as well as quoted, and 
   };
   await choose("[data-msg-id=m_ask] p", 0, 4);
   expect([...view.host.querySelectorAll("button")].map((item) => item.textContent)).toEqual(["Quote"]);
-  expect(view.host.querySelector("[role=toolbar]")).toBeNull();
+  expect(view.host.querySelector("[role=toolbar]") === null).toBe(true);
   await choose("[data-msg-id=m_reply] p", 4, 7);
-  expect(view.host.querySelector("[role=toolbar]")?.getAttribute("aria-label")).toBe("Selected words");
+  expect(view.host.querySelector("[role=toolbar]")?.getAttribute("aria-label")).toBe("Selected text actions");
   expect([...view.host.querySelectorAll("button")].map((item) => item.textContent)).toEqual(["Quote", "Like", "Dislike"]);
+  const unheard = new AbortController();
+  addEventListener("selectionchange", (event) => { event.stopImmediatePropagation(); }, { capture: true, signal: unheard.signal });
   await click(button(view.host, "Dislike"));
+  expect(view.host.querySelector("[role=toolbar]") === null, "closed at once, before the page hears that the selection is gone").toBe(true);
+  unheard.abort();
   await settle();
   expect(state.sent.at(-1)).toEqual(["mark", { ref: "m_reply", position: 1, kind: "dislike", phrase: "sea" }]);
   expect(app.state().replyMarks.editing()).toEqual({ ref: "m_reply", position: 1, phrase: "sea", place: "row" });
-  expect(view.host.querySelector("[role=toolbar]")).toBeNull();
+  expect(view.host.querySelector("[role=toolbar]") === null).toBe(true);
   host.remove();
 });
 
@@ -321,7 +313,7 @@ test("the palette offers another take once and the thread menu not at all, and t
     await Bun.sleep(5);
   });
   const before = app.socket().sent.length;
-  await acting(async () => { app.socket().receive({ type: "history", messages: turns, config: {}, revision: 2, selected_character: "ada", selected_thread: "story" }); await Bun.sleep(5); });
+  await acting(async () => { app.socket().receive({ type: "history", messages: turns, config: {}, revision: (revision += 1), selected_character: "ada", selected_thread: "story" }); await Bun.sleep(5); });
   app.state().replyMarks.want("", []);
   const { Chat } = await import("../../src/browser/chat/Chat.tsx");
   const { Palette } = await import("../../src/browser/app/Palette.tsx");
@@ -330,7 +322,7 @@ test("the palette offers another take once and the thread menu not at all, and t
   const view = await mount(<Chat state={chrome} sidebarOpen toggleSidebar={() => {}} mobile={false} />);
   await settle();
   expect(app.sent(before).filter((request) => request["name"] === "marks").map((request) => request["args"])).toEqual([{ refs: ["m_reply"] }]);
-  expect(view.host.querySelector(".reply-footer .mark-toggle")).not.toBeNull();
+  expect(view.host.querySelector(".reply-footer .mark-toggle") !== null).toBe(true);
 
   await click(button(view.host, "Thread options"));
   const items = [...view.host.querySelectorAll(".topbar [role=menuitem]")].map((item) => item.textContent ?? "");
@@ -339,9 +331,9 @@ test("the palette offers another take once and the thread menu not at all, and t
   expect(document.body.querySelector("dialog h2")?.textContent).toBe("Another take");
   await view.unmount();
 
-  const palette = await mount(<Palette state={chrome} close={() => {}} newThread={() => {}} newProject={() => {}} newCharacter={() => {}} openCharacters={() => {}} />);
+  const palette = await mount(<Palette state={chrome} close={() => {}} act={() => {}} newReminder={() => {}} newProject={() => {}} newCharacter={() => {}} openCharacters={() => {}} />);
   const offered = [...palette.host.querySelectorAll("[role=option]")].map((item) => item.querySelector(".palette-label")?.textContent ?? "");
-  expect(offered.filter((label) => /take|regenerate|with a reason/i.test(label))).toEqual(["Another take"]);
+  expect(offered.filter((label) => /take|regenerate|with a reason/i.test(label))).toEqual(["Regenerate response", "Another take"]);
 });
 
 function patch(target: object, name: string, value: PropertyDescriptor): void {
@@ -357,7 +349,7 @@ test("toggles and chips are drawn at their sizes and say when a mark has no reas
   const view = await row(reply());
   expect([width(view.host, ".mark-toggle.like"), width(view.host, ".mark-toggle.dislike"), width(view.host, ".mark-chip")]).toEqual(["15", "15", "13"]);
   expect([...view.host.querySelectorAll(".mark-toggle")].map((toggle) => toggle.className)).toEqual(["icon-button mark-toggle like on", "icon-button mark-toggle dislike"]);
-  expect([...view.host.querySelectorAll(".mark-chip")].map((chip) => chip.getAttribute("title"))).toEqual(["Add a reason", "flat"]);
+  expect([...view.host.querySelectorAll(".mark-chip")].map((chip) => chip.getAttribute("title"))).toEqual(["Add reason", "flat"]);
   let answer = (): void => {};
   app.answer((asked) => {
     if (asked["name"] !== "mark") return undefined;
@@ -372,7 +364,7 @@ test("toggles and chips are drawn at their sizes and say when a mark has no reas
   expect([...view.host.querySelectorAll(".mark-toggle")].map((toggle) => (toggle as HTMLButtonElement).disabled)).toEqual([false, false]);
   expect(state.sent).toHaveLength(1);
   const bare = await row(reply({ msg_id: "m_bare" }));
-  expect(bare.host.querySelector(".mark-chips"), "no marks, no chips").toBeNull();
+  expect(bare.host.querySelector(".mark-chips") === null, "no marks, no chips").toBe(true);
 });
 
 test("the editor takes the focus without scrolling, keeps its keys to itself, and shows it is saving", async () => {
@@ -400,7 +392,18 @@ test("the editor takes the focus without scrolling, keeps its keys to itself, an
   let escaping: KeyboardEvent | undefined;
   await acting(() => { escaping = keyed("Escape"); });
   expect(escaping?.defaultPrevented).toBe(true);
-  expect(editor(view.host)).toBeNull();
+  expect(editor(view.host) === null).toBe(true);
+});
+
+test("closing the editor gives the focus back to the button that opened it", async () => {
+  daemon();
+  const view = await row(reply());
+  await acting(() => { button(view.host, "Like").focus(); });
+  await click(button(view.host, "Like"));
+  await settle();
+  expect(document.activeElement?.className).toContain("mark-reason");
+  await acting(() => { key(document.activeElement, "Escape"); });
+  expect([editor(view.host) === null, document.activeElement === button(view.host, "Remove like")]).toEqual([true, true]);
 });
 
 test("words are lit only in the reply's own text, across paragraphs, from where they start, and nothing breaks without the highlight API or a body", async () => {
@@ -430,7 +433,7 @@ test("words are lit only in the reply's own text, across paragraphs, from where 
   expect(lit.get("shore-dislike")?.ranges.map((range) => range.toString())).toEqual(["one.Start", "understood"]);
   expect(lit.get("shore-like")?.ranges.map((range) => [range.toString(), range.startContainer.textContent])).toEqual([["very wide", "very"]]);
   await click(button(view.host, "Edit"));
-  expect(view.host.querySelector(".edit-box"), "editing a lit reply doesn't break").not.toBeNull();
+  expect(view.host.querySelector(".edit-box") !== null, "editing a lit reply doesn't break").toBe(true);
 });
 
 test("a reply's row carries which attempt it shows, a mark made before its marks load goes on the shown attempt, and only replies being read get marks", async () => {
@@ -438,20 +441,21 @@ test("a reply's row carries which attempt it shows, a mark made before its marks
   const { MessageRow } = await import("../../src/browser/chat/Message.tsx");
   const { defaultViews } = await import("../../src/browser/preferences.ts");
   const shown = (message: Message) => mount(<MessageRow message={message} character="ada" avatar={null} last={false} metadata={undefined} display={defaultViews()} busy={false} mobile={false} openImage={() => {}} />);
+  const marked = () => state.sent.findLast(([name]) => name === "mark");
   const plain = await shown(reply({ msg_id: "m_unloaded" }));
   expect([plain.host.querySelector("article")?.getAttribute("data-alt-index"), plain.host.querySelector("article")?.getAttribute("data-alt-count")]).toEqual(["0", "1"]);
   await click(button(plain.host, "Like"));
   await settle();
-  expect(state.sent.at(-1)).toEqual(["mark", { ref: "m_unloaded", position: 1, kind: "like" }]);
+  expect(marked()).toEqual(["mark", { ref: "m_unloaded", position: 1, kind: "like" }]);
   await click(button(plain.host, "Close"));
   const second = await shown(reply({ msg_id: "m_second", alt_index: 1, alt_count: 2 }));
   await click(button(second.host, "Like"));
   await settle();
-  expect(state.sent.at(-1)).toEqual(["mark", { ref: "m_second", position: 2, kind: "like" }]);
+  expect(marked()).toEqual(["mark", { ref: "m_second", position: 2, kind: "like" }]);
   const asked = await shown({ ...reply({ msg_id: "m_user" }), role: "user" });
-  expect(asked.host.querySelector(".reply-footer")).toBeNull();
+  expect(asked.host.querySelector(".reply-footer") === null).toBe(true);
   await click(button(plain.host, "Edit"));
-  expect(plain.host.querySelector(".reply-footer"), "editing hides the marks").toBeNull();
+  expect(plain.host.querySelector(".reply-footer") === null, "editing hides the marks").toBe(true);
 });
 
 test("the list of responses tags only the one shown, and closing it closes any editor open in it", async () => {
@@ -463,14 +467,14 @@ test("the list of responses tags only the one shown, and closing it closes any e
   const view = await row(message, { last: true });
   await click(button(view.host, "Response 2 / 2. Show all responses"));
   await settle();
-  expect([...document.body.querySelectorAll(".alternative")].map((item) => item.querySelector(".tag")?.textContent ?? null)).toEqual([null, "shown"]);
+  expect([...document.body.querySelectorAll(".alternative")].map((item) => item.querySelector(".tag")?.textContent ?? null)).toEqual([null, "active"]);
   const first = document.body.querySelector(".alternative");
   if (!(first instanceof HTMLElement)) throw new Error("no first response");
   await click(button(first, "Like"));
   await settle();
   expect(app.state().replyMarks.editing()?.place).toBe("dialog");
   await click(button(document.body.querySelector("dialog") ?? document.body, "Close"));
-  expect(document.body.querySelector(".alternatives")).toBeNull();
+  expect(document.body.querySelector(".alternatives") === null).toBe(true);
   expect(app.state().replyMarks.editing()).toBeNull();
 });
 
@@ -517,7 +521,7 @@ test("the selection's buttons sit under it and stay on screen, the toolbar keeps
   expect(placed()).toBe("108px");
   const press = new PointerEvent("pointerdown", { bubbles: true, cancelable: true });
   await acting(async () => { button(view.host, "Like").dispatchEvent(press); await Bun.sleep(10); });
-  expect(press.defaultPrevented).toBe(true);
+  expect([press.defaultPrevented, view.host.querySelector(".quote-selection") === null]).toEqual([true, true]);
   expect(state.sent.at(-1)).toEqual(["mark", { ref: "m_reply", position: 2, kind: "like", phrase: "The" }]);
   await choose("[data-msg-id=m_unknown] p", middle);
   await click(button(view.host, "Dislike"));
@@ -539,7 +543,7 @@ test("the another take dialog and the editor load the tags when nothing has yet,
   await settle();
   expect([...dialog.host.querySelectorAll(".mark-tag")].map((tag) => tag.textContent)).toEqual(["only"]);
   expect(dialog.host.querySelector(".mark-tags")?.getAttribute("aria-label")).toBe("Reasons");
-  expect(dialog.host.querySelector(".field span")?.textContent).toBe("Why the shown response missed (optional)");
+  expect(dialog.host.querySelector(".field span")?.textContent).toBe("Feedback on current response (optional)");
   expect(dialog.host.querySelector("textarea")?.getAttribute("rows")).toBe("4");
   await click(button(dialog.host, "only"));
   expect(dialog.host.querySelector(".mark-tag")?.className).toBe("mark-tag on");
@@ -549,7 +553,7 @@ test("the another take dialog and the editor load the tags when nothing has yet,
   app.state().replyMarks.want("fresher", []);
   const none = await mount(<ConversationDialogs dialog="take" state={app.state().workspace.getSnapshot()} close={() => {}} />);
   await settle();
-  expect(none.host.querySelector(".mark-tags")).toBeNull();
+  expect(none.host.querySelector(".mark-tags") === null).toBe(true);
   await none.unmount();
 
   tags = ["only"];
@@ -567,7 +571,7 @@ test("the chat opens the another take dialog when asked by its name, and not by 
   const turns = [{ msg_id: "m_ask", role: "user", content: "Hi.", images: [], content_blocks: [{ type: "text", text: "Hi." }], timestamp: AT }, reply()];
   await acting(async () => {
     for (const request of app.socket().sent) if (request["type"] === "regen") app.socket().receive({ type: "request_finished", rid: request["rid"], outcome: "completed" });
-    app.socket().receive({ type: "history", messages: turns, config: {}, revision: 20, selected_character: "ada", selected_thread: "story" });
+    app.socket().receive({ type: "history", messages: turns, config: {}, revision: (revision += 1), selected_character: "ada", selected_thread: "story" });
     await Bun.sleep(5);
   });
   const { Chat } = await import("../../src/browser/chat/Chat.tsx");
@@ -577,29 +581,25 @@ test("the chat opens the another take dialog when asked by its name, and not by 
   const view = await mount(<Chat state={chrome} sidebarOpen toggleSidebar={() => {}} mobile={false} />);
   await acting(() => { openConversationDialog("nonsense"); });
   await acting(() => { openConversationDialog("reason"); });
-  expect(view.host.querySelector("dialog")).toBeNull();
+  expect(view.host.querySelector("dialog") === null).toBe(true);
   await acting(() => { openConversationDialog("take"); });
   expect(view.host.querySelector("dialog h2")?.textContent).toBe("Another take");
   const before = app.socket().sent.length;
   await click(view.host.querySelector<HTMLButtonElement>("dialog button[type=submit]"));
-  expect([view.host.querySelector("dialog"), app.sent(before).filter((request) => request["type"] === "regen").map((request) => request["another_take"])]).toEqual([null, [true]]);
+  expect([view.host.querySelector("dialog") === null, app.sent(before).filter((request) => request["type"] === "regen").map((request) => request["another_take"])]).toEqual([true, [true]]);
 });
 
-test("the palette offers another take and a model for the open thread, and taking another one returns to the chat", async () => {
+test("the palette offers another take and a model for the open thread, and not on a page that shows no thread", async () => {
   daemon();
   const { Palette } = await import("../../src/browser/app/Palette.tsx");
   const { chromeOf } = await import("../../src/browser/chrome.ts");
-  const { navigate } = await import("../../src/browser/app/route.ts");
   const chrome = chromeOf(undefined, app.state().workspace.getSnapshot());
-  const offered = async (state: typeof chrome) => {
-    const palette = await mount(<Palette state={state} close={() => {}} newThread={() => {}} newProject={() => {}} newCharacter={() => {}} openCharacters={() => {}} />);
+  const offered = async (state: typeof chrome, view: "chat" | "settings" = "chat") => {
+    const palette = await mount(<Palette state={state} view={view} close={() => {}} act={() => {}} newReminder={() => {}} newProject={() => {}} newCharacter={() => {}} openCharacters={() => {}} />);
     const labels = [...palette.host.querySelectorAll("[role=option]")].map((item) => item.textContent ?? "");
     await palette.unmount();
     return [labels.some((label) => label.startsWith("Another take")), labels.some((label) => label.startsWith("Choose a model"))];
   };
   expect(await offered(chrome)).toEqual([true, true]);
-  navigate({ view: "settings", page: "models" });
-  const palette = await mount(<Palette state={chrome} close={() => {}} newThread={() => {}} newProject={() => {}} newCharacter={() => {}} openCharacters={() => {}} />);
-  await click([...palette.host.querySelectorAll("[role=option]")].find((item) => (item.textContent ?? "").startsWith("Another take")));
-  expect(location.hash).toBe("");
+  expect(await offered(chrome, "settings")).toEqual([false, false]);
 });

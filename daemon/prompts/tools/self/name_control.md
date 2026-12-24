@@ -1,1 +1,1 @@
-A project's name can't have control characters in it.
+Project name cannot contain control characters.

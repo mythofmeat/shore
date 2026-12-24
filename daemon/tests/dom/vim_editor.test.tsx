@@ -9,7 +9,7 @@ useDom();
 
 
 
-type Handlers = Pick<VimEditorProps, "change" | "submit" | "pressed" | "paste">;
+type Handlers = Pick<VimEditorProps, "change" | "submit" | "pressed" | "escaped" | "paste">;
 
 async function editor({ text = "hi", editable = true, autoFocus = false, handlers = {} }: { text?: string; editable?: boolean; autoFocus?: boolean; handlers?: Partial<Handlers> } = {}) {
   const { default: VimEditor } = await import("../../src/browser/chat/VimEditor.tsx");
@@ -18,6 +18,7 @@ async function editor({ text = "hi", editable = true, autoFocus = false, handler
     change: (next) => { calls.push(["change", next]); },
     submit: (mod) => { calls.push(["submit", mod]); return true; },
     pressed: (event) => { calls.push(["pressed", event.key]); return false; },
+    escaped: (event) => { calls.push(["escaped", event.key]); return true; },
     paste: (files) => { calls.push(["paste", files.map((file) => file.name)]); },
   };
   const handle: { current: VimInput | null } = { current: null };
@@ -38,7 +39,7 @@ async function editor({ text = "hi", editable = true, autoFocus = false, handler
     head: () => cm.state.selection.main.head,
     mode: () => root.querySelector(".cm-vim-panel")?.textContent ?? "",
     content,
-    press: async (key: string, init: KeyboardEventInit & { keyCode?: number } = {}) => {
+    press: async (key: string, init: Omit<KeyboardEventInit, "keyCode"> & { keyCode?: number } = {}) => {
       const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
       await acting(() => { content()?.dispatchEvent(event); });
       return event.defaultPrevented;
@@ -52,7 +53,7 @@ test("the editor opens on the draft in insert mode, with the caret at its end, n
     const view = await editor({ text: "hello" });
     expect(shadow.mock.calls).toEqual([[{ mode: "open", delegatesFocus: true }]]);
     expect([view.host.className, view.doc(), view.head(), view.mode(), view.content()?.getAttribute("aria-label"), view.cm.state.facet(EditorView.darkTheme)]).toEqual(["vim-composer", "hello", 5, "--INSERT--", "Message", true]);
-    expect(view.root.querySelector(".cm-placeholder")).toBeNull();
+    expect(view.root.querySelector(".cm-placeholder") === null).toBe(true);
     const empty = await editor({ text: "" });
     expect(empty.root.querySelector(".cm-placeholder")?.textContent).toBe("Message ada");
   } finally { shadow.mockRestore(); }
@@ -97,6 +98,40 @@ test("in insert mode every other key is offered to the message box first, and on
   expect(view.calls.slice(before).filter(([name]) => name === "pressed"), "normal mode keeps its keys, even ones it has no use for").toEqual([]);
 });
 
+test("Esc is the message box's once Vim has no use for it: in normal mode with no keys waiting for more", async () => {
+  const view = await editor({ text: "one two" });
+  const escaped = () => view.calls.filter(([name]) => name === "escaped").length;
+  const escape = async () => { const taken = await view.press("Escape", { keyCode: 27 }); return [taken, escaped(), view.mode()]; };
+  expect(await escape(), "leaving insert mode").toEqual([true, 0, "--NORMAL--"]);
+  expect(await escape()).toEqual([true, 1, "--NORMAL--"]);
+  await view.press("2", { keyCode: 50 });
+  expect((await escape())[1], "a count is called off first").toBe(1);
+  await view.press("d", { keyCode: 68 });
+  expect((await escape())[1], "and so is a command half given").toBe(1);
+  await view.press("v", { keyCode: 86 });
+  expect(view.mode()).toBe("--VISUAL--");
+  expect(await escape(), "leaving visual mode").toEqual([true, 1, "--NORMAL--"]);
+  await view.press("x", { keyCode: 88 });
+  expect([view.doc().length, (await escape())[1]], "a finished command leaves nothing waiting").toEqual([6, 2]);
+});
+
+test("asked to write, the editor takes the focus in insert mode, after the letter the caret was on", async () => {
+  const view = await editor({ text: "abc" });
+  await acting(() => { view.handle.current?.write(); });
+  expect([document.activeElement === view.host, view.mode(), view.head()], "already in insert mode, the caret stays").toEqual([true, "--INSERT--", 3]);
+  await view.press("Escape", { keyCode: 27 });
+  expect([view.mode(), view.head()]).toEqual(["--NORMAL--", 2]);
+  await acting(() => { view.handle.current?.write(); });
+  expect([view.mode(), view.head()]).toEqual(["--INSERT--", 3]);
+});
+
+test("the focus given to the box as a whole goes to its text, not to what scrolls it", async () => {
+  const view = await editor({ text: "abc" });
+  const scroller = view.root.querySelector<HTMLElement>(".cm-scroller");
+  await acting(() => { scroller?.focus(); });
+  expect(view.root.activeElement === view.content()).toBe(true);
+});
+
 test("what is typed is reported, a new draft from outside replaces the text without being reported back, and the same draft leaves the selection alone", async () => {
   const view = await editor({ text: "hello world" });
   await acting(() => { view.cm.dispatch({ changes: { from: 11, insert: "!" } }); });
@@ -115,7 +150,7 @@ test("what is typed is reported, a new draft from outside replaces the text with
   expect(view.calls.at(-1), "the newest handler hears it").toEqual(["changed again"]);
 });
 
-test("pictures pasted in go to the message box and nothing else is taken from the paste, and dropped files are left to the box", async () => {
+test("files pasted in go to the message box and dropped files are left to the box", async () => {
   const view = await editor({ text: "" });
   const paste = async (files: File[], text: string) => {
     const event = new Event("paste", { bubbles: true, cancelable: true });
@@ -123,9 +158,9 @@ test("pictures pasted in go to the message box and nothing else is taken from th
     await acting(() => { view.content()?.dispatchEvent(event); });
     return event.defaultPrevented;
   };
-  expect([await paste([new File(["x"], "note.txt", { type: "text/plain" })], "words"), view.doc()], "the editor pastes words itself").toEqual([true, "words"]);
+  expect([await paste([], "words"), view.doc()], "the editor pastes words itself").toEqual([true, "words"]);
   expect([await paste([new File(["x"], "one.png", { type: "image/png" }), new File(["x"], "note.txt", { type: "text/plain" })], " and more"), view.doc()]).toEqual([true, "words"]);
-  expect(view.calls.filter(([name]) => name === "paste")).toEqual([["paste", ["one.png"]]]);
+  expect(view.calls.filter(([name]) => name === "paste")).toEqual([["paste", ["one.png", "note.txt"]]]);
   await acting(() => { view.cm.dispatch({ changes: { from: 0, to: view.cm.state.doc.length, insert: "" } }); });
 
   const dispatch = document.dispatchEvent.bind(document);
@@ -175,7 +210,7 @@ test("a closed editor is taken down and asking it to focus or move does nothing"
   await acting(() => { view.cm.dispatch({ selection: EditorSelection.cursor(1) }); });
   const kept = view.handle.current;
   await view.unmount();
-  expect(view.root.querySelector(".cm-editor")).toBeNull();
-  expect(() => { kept?.focus(); kept?.toEnd(); }).not.toThrow();
+  expect(view.root.querySelector(".cm-editor") === null).toBe(true);
+  expect(() => { kept?.focus(); kept?.write(); kept?.toEnd(); }).not.toThrow();
   expect(view.head()).toBe(1);
 });

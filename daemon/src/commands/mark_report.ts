@@ -27,7 +27,7 @@ const TAGS = `SELECT m.kind, t.value AS tag, count(*) AS count
 FROM reply_attempts r JOIN reply_marks m ON ${SAME_ATTEMPT} JOIN json_each(m.tags) t
 WHERE ${IN_PERIOD} GROUP BY m.kind, t.value ORDER BY m.kind DESC, count(*) DESC, t.value`;
 
-const PERIODS = "today, week, month, all, or a count such as 4h, 7d, 2w or 1M";
+const PERIODS = "today, week, month, all, or a duration such as 4h, 7d, 2w, or 1M";
 
 interface AttemptRow {
   at: string;
@@ -65,9 +65,9 @@ function grouped(rows: readonly AttemptRow[], by: MarkReportGrouping, context: M
 export function markReport(context: MarkReportContext, args: OperationInput<"mark_report">): MarkReport {
   const last = args.last ?? "all";
   const since = last === "all" ? null : parseLastPeriod(last, context.now ?? Date.now(), context.timezone, context.options);
-  if (since === undefined) throw invalidRequest(`Unknown period ${JSON.stringify(last)}; give ${PERIODS}`);
+  if (since === undefined) throw invalidRequest(`Unknown period ${JSON.stringify(last)}; expected ${PERIODS}`);
   const ledger = ledgerFor(context.ledger);
-  if (ledger === null) throw internalError(`The usage ledger at ${context.ledger} can't be opened`);
+  if (ledger === null) throw internalError(`Failed to open usage ledger at ${context.ledger}`);
   const character = args.character ?? null;
   const by = args.by ?? "model";
   const rows = ledger.database.query(ATTEMPTS).all(character, since) as AttemptRow[];

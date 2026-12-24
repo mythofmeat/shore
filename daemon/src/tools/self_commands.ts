@@ -1,4 +1,4 @@
-import { AlarmError, alarmErrorText, type AlarmRecord } from "../engine/alarms.ts";
+import { ReminderError, reminderErrorText, type ReminderRecord } from "../engine/reminders.ts";
 import { formatWallClock } from "../engine/wall_clock.ts";
 import { ProjectError, projectErrorText, type ProjectRecord } from "../engine/projects.ts";
 import { hostZone } from "../ledger/zoned.ts";
@@ -36,8 +36,8 @@ async function thread(input: Record<string, unknown>, ctx: ToolContext): Promise
   return ctx.texts.always("self_thread_started", { thread: started.thread.id, label: started.thread.label ?? started.thread.id, project: started.project, user: ctx.userName });
 }
 
-function alarmLine(texts: Texts, record: AlarmRecord, projectName: string | undefined): string {
-  return texts.always("self_alarm_line", {
+function reminderLine(texts: Texts, record: ReminderRecord, projectName: string | undefined): string {
+  return texts.always("self_reminder_line", {
     id: String(record.id),
     when: when(texts, record.at),
     every: record.every,
@@ -46,26 +46,45 @@ function alarmLine(texts: Texts, record: AlarmRecord, projectName: string | unde
     note: record.note,
     failed: record.failed?.text,
     failed_at: record.failed === undefined ? undefined : when(texts, record.failed.at),
+    wake_failed: record.waking?.failed?.text,
+    wake_failed_at: record.waking?.failed === undefined ? undefined : when(texts, record.waking.failed.at),
   });
 }
 
-async function alarm(input: Record<string, unknown>, ctx: ToolContext): Promise<string> {
+function cleared(input: Record<string, unknown>, key: string): string | null | undefined {
+  const value = given(input, key);
+  return value === "" ? null : value;
+}
+
+function reminderId(input: Record<string, unknown>, texts: Texts): number {
+  const id = Number(given(input, "id")?.replace(/^#/, ""));
+  if (!Number.isSafeInteger(id) || id < 1) throw new ToolIoError(texts.always("self_reminder_id_form"));
+  return id;
+}
+
+async function reminder(input: Record<string, unknown>, ctx: ToolContext): Promise<string> {
   const texts = ctx.texts;
   switch (given(input, "action")) {
     case "list": {
-      const listed = actions(ctx).alarms();
-      return listed.length === 0 ? texts.always("self_alarm_none") : listed.map((each) => alarmLine(texts, each.alarm, each.project)).join("\n");
+      const listed = actions(ctx).reminders();
+      return listed.length === 0 ? texts.always("self_reminder_none") : listed.map((each) => reminderLine(texts, each.reminder, each.project)).join("\n");
+    }
+    case "edit": {
+      const id = reminderId(input, texts);
+      const change = { when: given(input, "when"), note: given(input, "note"), every: cleared(input, "every"), check: cleared(input, "check"), cwd: cleared(input, "cwd") };
+      if (Object.values(change).every((value) => value === undefined)) throw new ToolIoError(texts.always("self_reminder_edit_nothing"));
+      const edited = await actions(ctx).editReminder(id, change);
+      if (!edited.changed) return texts.always("self_reminder_unchanged", { id: String(id) });
+      return texts.always("self_reminder_changed", { id: String(id), when: when(texts, edited.reminder.at), every: edited.reminder.every, project: edited.project, check: edited.reminder.check });
     }
     case "cancel": {
-      const id = Number(given(input, "id")?.replace(/^#/, ""));
-      if (!Number.isSafeInteger(id) || id < 1) throw new ToolIoError(texts.always("self_alarm_id_form"));
-      const cancelled = await actions(ctx).cancelAlarm(id);
-      return texts.always("self_alarm_cancelled", { id: String(cancelled.id), note: cancelled.note });
+      const cancelled = await actions(ctx).cancelReminder(reminderId(input, texts));
+      return texts.always("self_reminder_cancelled", { id: String(cancelled.id), note: cancelled.note });
     }
     default: {
       const at = given(input, "when");
-      if (at === undefined || at.trim() === "") throw new ToolIoError(texts.always("self_alarm_no_when"));
-      const set = await actions(ctx).addAlarm({
+      if (at === undefined || at.trim() === "") throw new ToolIoError(texts.always("self_reminder_no_when"));
+      const set = await actions(ctx).addReminder({
         when: at,
         note: given(input, "note") ?? "",
         every: given(input, "every"),
@@ -73,7 +92,7 @@ async function alarm(input: Record<string, unknown>, ctx: ToolContext): Promise<
         check: given(input, "check"),
         cwd: given(input, "cwd"),
       });
-      return texts.always("self_alarm_set", { id: String(set.alarm.id), when: when(texts, set.alarm.at), every: set.alarm.every, project: set.project, check: set.alarm.check });
+      return texts.always("self_reminder_set", { id: String(set.reminder.id), when: when(texts, set.reminder.at), every: set.reminder.every, project: set.project, check: set.reminder.check });
     }
   }
 }
@@ -136,15 +155,15 @@ async function answer(command: SelfCommand, input: Record<string, unknown>, ctx:
   switch (command) {
     case "thread":
       return await thread(input, ctx);
-    case "alarm":
-      return await alarm(input, ctx);
+    case "reminder":
+      return await reminder(input, ctx);
     case "project":
       return await project(input, ctx);
   }
 }
 
 function failure(ctx: ToolContext, error: unknown): string {
-  if (error instanceof AlarmError) return alarmErrorText(ctx.texts, error);
+  if (error instanceof ReminderError) return reminderErrorText(ctx.texts, error);
   if (error instanceof ProjectError) return projectErrorText(ctx.texts, error, { user: ctx.userName });
   return errorText(ctx.texts, error);
 }

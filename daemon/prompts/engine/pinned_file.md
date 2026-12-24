@@ -1,3 +1,3 @@
 ## {{path}}
 
-{{#if content}}{{content}}{{else}}(This file is empty or isn't in the workspace.){{/if}}
+{{#if content}}{{content}}{{else}}(Empty or missing from workspace.){{/if}}

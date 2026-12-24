@@ -86,8 +86,11 @@ function flags(options: readonly OptionSpec[], current: string): readonly Candid
   return options.filter((option) => option.hidden !== true).map((option) => ({ value: long || option.short === undefined ? `--${option.long}` : `-${option.short}`, help: option.help }));
 }
 
-function offeredOptions(path: Path): OptionSpec[] {
-  return optionsIn(path).filter((option) => path.length === 1 || option.global !== true);
+const LOCAL_ONLY_COMMANDS = new Set(["daemon", "completions"]);
+
+function offeredOptions(path: Path, includeGlobal = false): OptionSpec[] {
+  const allowGlobal = includeGlobal && !LOCAL_ONLY_COMMANDS.has(path[1]?.name ?? "");
+  return optionsIn(path).filter((option) => path.length === 1 || allowGlobal || option.global !== true);
 }
 
 export async function candidates(root: CommandSpec, words: readonly string[], current: string, lookup: Lookup): Promise<Candidate[]> {
@@ -95,7 +98,7 @@ export async function candidates(root: CommandSpec, words: readonly string[], cu
   const leaf = leafOf(line.path);
   let offered: readonly Candidate[];
   if (line.pending !== undefined) offered = await values(line.pending, line, lookup);
-  else if (current.startsWith("-")) offered = flags(offeredOptions(line.path), current);
+  else if (current.startsWith("-")) offered = flags(offeredOptions(line.path, true), current);
   else {
     const commands = line.position === 0 ? (leaf.commands ?? []).filter((command) => command.hidden !== true).map((command) => ({ value: command.name, help: command.about })) : [];
     const arg: ArgSpec | undefined = leaf.args?.[line.position];

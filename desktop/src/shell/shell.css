@@ -75,7 +75,7 @@ body {
 }
 
 .delayed {
-  animation: appear 0.2s ease 0.8s both;
+  animation: appear 0.15s ease 0.15s both;
 }
 
 @keyframes appear {

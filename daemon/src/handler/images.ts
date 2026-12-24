@@ -1,4 +1,4 @@
-import { attachmentCacheDir, keepCachedImage, markImagesUsed, noteCachedImages } from "../storage/image_cache.ts";
+import { attachmentCacheDir, keepCachedImage, markImagesUsed, moveIntoImageCache, noteCachedImages, type KeptImage } from "../storage/image_cache.ts";
 import { shoreLog } from "../log.ts";
 
 import { readFile } from "node:fs/promises";
@@ -12,11 +12,13 @@ import { DEFAULT_IMAGE_SETTINGS, type ImageSettings } from "../llm/image_setting
 import { atomicWrite } from "../engine/atomic.ts";
 import { required } from "../util/required.ts";
 
-export interface ImageUpload {
-  filename: string;
-  mime_type?: string;
-  data: string;
+export interface ReceivedFile {
+  readonly path: string;
+  readonly bytes: number;
+  readonly sha256: string;
 }
+
+export type ImageUpload = { filename: string; mime_type?: string } & ({ data: string } | { file: ReceivedFile });
 
 export function mediaTypeForPath(path: string): string | undefined {
   const ext = asciiLowercase(path.split(".").pop() ?? "");
@@ -106,23 +108,23 @@ export function fileExtension(name: string): string | undefined {
 
 interface Saved {
   ref: ImageRef;
-  added: boolean;
-  bytes: Uint8Array;
+  mediaType: string | undefined;
+  added: number;
 }
 
-async function saveAttachment(attachmentsDir: string, upload: ImageUpload, bytes: Uint8Array): Promise<Saved | undefined> {
-  const picture = pictureFileName(upload.filename, upload.mime_type, bytes);
+async function saveAttachment(attachmentsDir: string, upload: ImageUpload, start: Uint8Array, bytes: number, put: (extension: string | undefined) => Promise<KeptImage>): Promise<Saved | undefined> {
+  const picture = pictureFileName(upload.filename, upload.mime_type, start);
   const name = sanitizeFilename(upload.filename);
   const extension = picture === undefined ? fileExtension(name) : asciiLowercase(picture.slice(picture.lastIndexOf(".") + 1));
-  let kept: Awaited<ReturnType<typeof keepCachedImage>>;
+  let kept: KeptImage;
   try {
-    kept = await keepCachedImage(attachmentsDir, bytes, extension);
+    kept = await put(extension);
   } catch (e) {
     shoreLog.warn(`shore: failed to save ${upload.filename} to attachments: ${String(e)}`);
     return undefined;
   }
   if (kept.added) shoreLog.info(`shore: saved incoming ${picture === undefined ? "file" : "image"} to attachments: ${upload.filename} -> ${kept.path}`);
-  return { ref: { path: kept.path, name, sha256: kept.sha256, ...(picture === undefined ? { file: true } : {}) }, added: kept.added, bytes };
+  return { ref: { path: kept.path, name, sha256: kept.sha256, ...(picture === undefined ? { file: true } : {}) }, mediaType: sniffMediaType(start), added: kept.added ? bytes : 0 };
 }
 
 export async function ingestImages(
@@ -146,20 +148,10 @@ export async function ingestImages(
       omit(label, { reason: "image_not_saved" });
       return;
     }
-    const added = saved.added ? saved.bytes.byteLength : 0;
-    if (saved.ref.file === true) {
-      images.push(saved.ref);
-      if (added !== 0) noteCachedImages(cacheDir, added);
-      return;
-    }
-    const resolution = resolveImage(saved.ref);
-    if ("omitted" in resolution) {
-      omit(label, resolution.omitted);
-      if (added !== 0) noteCachedImages(cacheDir, added);
-      return;
-    }
-    const copied = findModelCopy(saved.ref.path) === undefined ? await saveModelCopy(saved.ref.path, saved.bytes, settings) : 0;
-    images.push(saved.ref);
+    const { ref, mediaType, added } = saved;
+    const hadCopy = findModelCopy(ref.path) !== undefined;
+    const copied = hadCopy || mediaType === undefined ? 0 : await saveModelCopy(ref.path, mediaType, settings);
+    images.push(hadCopy || copied !== 0 || "image" in resolveImage(ref) ? ref : { ...ref, file: true });
     if (added + copied !== 0) noteCachedImages(cacheDir, added + copied);
   };
 
@@ -181,6 +173,11 @@ export async function ingestImages(
 }
 
 async function ingestUpload(attachmentsDir: string, upload: ImageUpload): Promise<Saved | undefined> {
+  if ("file" in upload) {
+    const { file } = upload;
+    const start = await Bun.file(file.path).slice(0, 12).bytes();
+    return await saveAttachment(attachmentsDir, upload, start, file.bytes, (extension) => moveIntoImageCache(attachmentsDir, file, extension));
+  }
   const rejection = base64Rejection(upload.data);
   if (rejection !== undefined) {
     shoreLog.warn(
@@ -188,14 +185,14 @@ async function ingestUpload(attachmentsDir: string, upload: ImageUpload): Promis
     );
     return undefined;
   }
-  return await saveAttachment(attachmentsDir, upload, decodeBase64(upload.data));
+  const bytes = decodeBase64(upload.data);
+  return await saveAttachment(attachmentsDir, upload, bytes, bytes.byteLength, (extension) => keepCachedImage(attachmentsDir, bytes, extension));
 }
 
-async function saveModelCopy(original: string, bytes: Uint8Array, settings: Readonly<ImageSettings>): Promise<number> {
-  const mediaType = sniffMediaType(bytes);
-  if (mediaType === undefined) return 0;
+async function saveModelCopy(original: string, mediaType: string, settings: Readonly<ImageSettings>): Promise<number> {
   try {
-    const reduced = await reduceImage({ type: "base64", media_type: mediaType, data: Buffer.from(bytes).toString("base64") }, settings);
+    await new Bun.Image(original).metadata();
+    const reduced = await reduceImage({ type: "base64", media_type: mediaType, data: (await readFile(original)).toString("base64") }, settings);
     const copy = Buffer.from(reduced.source.data, "base64");
     await atomicWrite(required(modelCopyPath(original, reduced.source.media_type)), copy);
     return copy.byteLength;

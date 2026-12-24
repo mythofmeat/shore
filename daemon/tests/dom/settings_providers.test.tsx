@@ -18,15 +18,15 @@ const key = (name: string, extra: Record<string, unknown> = {}) => ({
   limit: null, usage: null, windows: [], ...extra,
 });
 const login = (name: string, extra: Record<string, unknown> = {}) => key(name, { kind: "login", hint: name, plan: "pro", ...extra });
-const window = (label: string, used: number, extra: Record<string, unknown> = {}) => ({ window: label, label, percent_used: used, resets_at: null, limit: 1, limit_set: false, at_limit: false, ...extra });
+const window = (label: string, used: number, extra: Record<string, unknown> = {}) => ({ window: label, label, percent_used: used, resets_at: null, ...extra });
 const provider = (name: string, extra: Record<string, unknown> = {}) => ({
   name, enabled: true, sdk: "openai", base_url: null, discovery_enabled: false, keys: [], ignore_models: [], subscription: false, no_auth: false,
   selection: "order", pinned: null, credentials: [], cache: NO_CACHE, ...extra,
 });
 const agy = (name: string, credential: Record<string, unknown> = {}) => provider(name, {
-  sdk: "agy", no_auth: true, credential_kind: "none", discovery_enabled: true, credentials: [key("google", { kind: "none", hint: null, in_use: true, ...credential })],
+  sdk: "agy", no_auth: true, credential_kind: "none", selection: "manual", discovery_enabled: true, credentials: [key("google", { kind: "none", hint: null, in_use: true, ...credential })],
 });
-const claude = (credentials: unknown[], extra: Record<string, unknown> = {}) => provider("claude_agent", { sdk: "claude_agent", selection: "room", credential_kind: "login", credentials, ...extra });
+const claude = (credentials: unknown[], extra: Record<string, unknown> = {}) => provider("claude_agent", { sdk: "claude_agent", selection: "manual", credential_kind: "login", credentials, ...extra });
 
 let providers: unknown[] = [];
 const changed = (args: Record<string, unknown>, message: string) => ({ provider: providers.find((item) => (item as { name: string }).name === args["provider"]), message, file: "/srv/shore/config.toml" });
@@ -177,56 +177,56 @@ describe("the providers page", () => {
         base_url: "http://models.test/v1", discovery_enabled: true, ignore_models: ["vendor/*"], cache: { present: true, models: 3, visible: 2, hidden: 1, fetched_at: FETCHED },
         credentials: [key("default", { kind: "env", env: "FIXTURE_KEY", standing: "not_checked", in_use: true }), key("spare")],
       }),
-      claude([login("work", { pinned: true, in_use: true }), login("home", { standing: "over_quota", enabled: false })], { pinned: "work", selection_detail: "pinned to work", discovery_enabled: true }),
+      claude([login("work", { in_use: true }), login("home", { standing: "over_quota" })], { discovery_enabled: true }),
       provider("local", { no_auth: true, sdk: "anthropic", credential_kind: "none", credentials: [key("none", { kind: "none", hint: null, standing: "not_checked" })] }),
       provider("off", { enabled: false, discovery_enabled: true, credentials: [key("main")] }),
       provider("missing", { credentials: [key("ci", { kind: "env", env: "CI_KEY", hint: null, standing: "missing", detail: "CI_KEY is not set on the daemon" })] }),
       provider("rejected", { credentials: [key("bad", { standing: "invalid" }), key("old", { standing: "invalid" })] }),
       provider("idle", { credentials: [key("parked", { enabled: false })] }),
       provider("credit", { credentials: [key("spent", { standing: "over_quota" })] }),
-      claude([login("gone", { standing: "signed_out" })], { name: "lapsed" }),
+      claude([login("gone", { standing: "signed_out", in_use: true })], { name: "lapsed" }),
       provider("unchecked", { discovery_enabled: true, cache: { present: true, models: 4, visible: 4, hidden: 0, fetched_at: FETCHED }, credentials: [key("new", { standing: "not_checked" })] }),
-      claude([login("full", { standing: "over_quota" }), login("also", { standing: "over_quota" })], { name: "capped" }),
+      claude([login("full", { standing: "over_quota", in_use: true }), login("also", { standing: "over_quota" })], { name: "capped" }),
       provider("empty"),
       claude([], { name: "fresh" }),
-      claude([login("away", { enabled: false })], { name: "resting" }),
+      claude([login("away", { standing: "over_quota", in_use: true }), login("spare")], { name: "stuck" }),
       provider("parked", { enabled: false }),
     ];
     serve();
     const view = await page();
     expect([dialogTitle(view.host), empty(view.host)], "nothing is open yet, and the list isn't empty").toEqual([null, null]);
     expect(sections(view.host)).toEqual([
-      ["Needs attention", "These can’t make calls right now.", ["missing", "rejected", "idle", "credit", "lapsed", "capped", "empty", "fresh", "resting"]],
+      ["Needs attention", "Providers unable to handle requests.", ["missing", "rejected", "idle", "credit", "lapsed", "capped", "empty", "fresh", "stuck"]],
       ["Ready", null, ["fixture", "claude_agent", "local", "unchecked"]],
-      ["Turned off", "The daemon doesn’t use these until they’re turned on.", ["off", "parked"]],
+      ["Disabled", "Disabled providers are not used for model calls.", ["off", "parked"]],
     ]);
-    const names = ["fixture", "claude_agent", "local", "unchecked", "missing", "rejected", "idle", "credit", "lapsed", "capped", "empty", "fresh", "resting", "off"];
+    const names = ["fixture", "claude_agent", "local", "unchecked", "missing", "rejected", "idle", "credit", "lapsed", "capped", "empty", "fresh", "stuck", "off"];
     const cards = names.map((name) => card(view.host, name));
     expect(cards.map(head)).toEqual([
-      ["openai · http://models.test/v1", "Ready", "ok", false], ["claude_agent", "Ready", "ok", false], ["anthropic", "Ready", "ok", false], ["openai", "Not checked yet", "off", false],
-      ["openai", "No working key", "warn", false], ["openai", "No working key", "warn", false], ["openai", "No key turned on", "warn", false], ["openai", "Over quota", "warn", false],
-      ["claude_agent", "Not signed in", "warn", false], ["claude_agent", "At a limit", "warn", false], ["openai", "No key yet", "warn", false], ["claude_agent", "Not signed in", "warn", false],
-      ["claude_agent", "No login turned on", "warn", false], ["openai", undefined, null, true],
+      ["openai · http://models.test/v1", "Ready", "ok", false], ["claude_agent", "Ready", "ok", false], ["anthropic", "Ready", "ok", false], ["openai", "Unchecked", "off", false],
+      ["openai", "No valid key", "warn", false], ["openai", "No valid key", "warn", false], ["openai", "All keys disabled", "warn", false], ["openai", "Over quota", "warn", false],
+      ["claude_agent", "Not signed in", "warn", false], ["claude_agent", "At limit", "warn", false], ["openai", "No API key", "warn", false], ["claude_agent", "Not signed in", "warn", false],
+      ["claude_agent", "At limit", "warn", false], ["openai", undefined, null, true],
     ]);
     const byName = new Map(names.map((name, index) => [name, cards[index] as Element]));
     const at = (name: string) => byName.get(name) as Element;
     expect(["fixture", "claude_agent", "local", "unchecked", "missing", "rejected", "capped", "off"].map((name) => facts(at(name)))).toEqual([
-      [["Uses", "The first key that works, in this order"], ["Models", `2 from the provider’s list, 1 more ignored, fetched ${formatTime(FETCHED)}`], ["Ignored models", "vendor/*"]],
-      [["Uses", "Only work"], ["Right now", "pinned to work"], ["Models", "From the provider’s list, not fetched yet"]],
-      [["Key", "None needed"], ["Models", "Only those named in the configuration"]],
-      [["Models", `4 from the provider’s list, fetched ${formatTime(FETCHED)}`]],
-      [["Models", "Only those named in the configuration"]],
-      [["Uses", "The first key that works, in this order"], ["Models", "Only those named in the configuration"]],
-      [["Uses", "A login with room, preferring the week that resets soonest"], ["Models", "Only those named in the configuration"]],
+      [["Selection", "Automatic (first working key in order)"], ["Models", `2 discovered, 1 ignored, fetched ${formatTime(FETCHED)}`], ["Ignored models", "vendor/*"]],
+      [["Selection", "Manual (stays on the chosen login)"], ["Models", "Discovery enabled (not yet fetched)"]],
+      [["Auth", "None"], ["Models", "Static configuration only"]],
+      [["Models", `4 discovered, fetched ${formatTime(FETCHED)}`]],
+      [["Models", "Static configuration only"]],
+      [["Selection", "Automatic (first working key in order)"], ["Models", "Static configuration only"]],
+      [["Selection", "Manual (stays on the chosen login)"], ["Models", "Static configuration only"]],
       [],
     ]);
     expect(cards.map(listName)).toEqual([
-      "fixture keys", "claude_agent logins", null, "unchecked keys", "missing keys", "rejected keys", "idle keys", "credit keys", "lapsed logins", "capped logins", "empty keys", "fresh logins", "resting logins", null,
+      "fixture keys", "claude_agent logins", null, "unchecked keys", "missing keys", "rejected keys", "idle keys", "credit keys", "lapsed logins", "capped logins", "empty keys", "fresh logins", "stuck logins", null,
     ]);
     expect(["fixture", "claude_agent", "local", "unchecked", "lapsed", "off"].map((name) => footer(at(name)))).toEqual([
-      ["Add key", "Show models", "Fetch the model list"], ["Sign in a login", "Show models", "Fetch the model list"], ["Show models"], ["Add key", "Show models", "Fetch the model list"], ["Sign in a login", "Show models"], [],
+      ["Add key", "Show models", "Fetch model list"], ["Add login", "Show models", "Fetch model list"], ["Show models"], ["Add key", "Show models", "Fetch model list"], ["Add login", "Show models"], [],
     ]);
-    expect([...at("off").querySelectorAll(".provider-head button")].map((item) => item.getAttribute("aria-label") ?? item.textContent)).toEqual(["Turn on", "Actions for off"]);
+    expect([...at("off").querySelectorAll(".provider-head button")].map((item) => item.getAttribute("aria-label") ?? item.textContent)).toEqual(["Enable", "Actions for off"]);
     await view.unmount();
   });
 
@@ -241,9 +241,9 @@ describe("the providers page", () => {
         ],
       }),
       claude([
-        login("work", { pinned: true, in_use: true, windows: [window("session", 0.27, { resets_at: RESETS }), window("weekly", 0.84, { limit: 0.9, limit_set: true, at_limit: true })] }),
-        login("home", { standing: "over_quota", detail: "weekly limit reached", enabled: false, plan: undefined, hint: "home@example.com" }),
-      ], { pinned: "work" }),
+        login("work", { in_use: true, windows: [window("session", 0.27, { resets_at: RESETS }), window("weekly", 0.84)] }),
+        login("home", { standing: "over_quota", detail: "weekly limit reached", plan: undefined, hint: "home@example.com" }),
+      ]),
       provider("missing", { credentials: [
         key("ci", { kind: "env", env: "CI_KEY", hint: null, standing: "missing", detail: "CI_KEY is not set on the daemon" }),
         key("lost", { standing: "missing", detail: "no key saved on the daemon" }),
@@ -257,19 +257,19 @@ describe("the providers page", () => {
     serve();
     const view = await page();
     expect(["default", "spare", "once", "work", "home", "ci", "lost", "blank", "bad", "old", "parked", "spent", "gone"].map((name) => shown(row(view.host, name)))).toEqual([
-      [["In use"], ["$FIXTURE_KEY …-key", ""], "Not checked yet", "off", ["Test", "Actions for default"], false],
-      [[], ["Saved on the daemon …-key", `${formatCost(1.5)} in the last 30 days, ${formatNumber(1234)} calls · Limit ${formatCost(5)} a month: ${formatCost(1.5)} spent · Checked ${formatTime(CHECKED)}`], "Works", "ok", ["Test", "Actions for spare"], false],
-      [[], ["Saved on the daemon …-key", `${formatCost(0.25)} in the last 30 days, 1 call`], "Works", "ok", ["Test", "Actions for once"], false],
-      [["In use", "Only this key"], ["Claude login · pro", `Session 27%, resets ${formatTime(RESETS)}`, "Week 84%, limit 90%, reached", ""], "Works", "ok", ["Check", "Actions for work"], false],
-      [["Turned off"], ["Claude login · home@example.com", ""], "At a limit", "warn", ["Check", "Actions for home"], true],
+      [["In use"], ["$FIXTURE_KEY …-key", ""], "Unchecked", "off", ["Test", "Actions for default"], false],
+      [[], ["Stored on daemon …-key", `${formatCost(1.5)} in last 30 days (${formatNumber(1234)} calls) · Limit ${formatCost(5)}/month: ${formatCost(1.5)} spent · Checked ${formatTime(CHECKED)}`], "Valid", "ok", ["Test", "Actions for spare"], false],
+      [[], ["Stored on daemon …-key", `${formatCost(0.25)} in last 30 days (1 call)`], "Valid", "ok", ["Test", "Actions for once"], false],
+      [["In use"], ["Claude login · pro", `Session 27%, resets ${formatTime(RESETS)}`, "Week 84%", ""], "Valid", "ok", ["Check", "Actions for work"], false],
+      [[], ["Claude login · home@example.com", ""], "At limit", "warn", ["Check", "Use home", "Actions for home"], false],
       [[], ["CI_KEY is not set on the daemon", ""], "Missing", "warn", ["Test", "Actions for ci"], false],
       [[], ["no key saved on the daemon", ""], "Missing", "warn", ["Test", "Actions for lost"], false],
-      [[], ["Saved on the daemon …-key", ""], "Missing", "warn", ["Test", "Actions for blank"], false],
-      [[], ["Saved on the daemon …-key", "rejected: HTTP 401", ""], "Rejected", "warn", ["Test", "Actions for bad"], false],
-      [[], ["Saved on the daemon …-key", ""], "Rejected", "warn", ["Test", "Actions for old"], false],
-      [["Turned off"], ["Saved on the daemon …-key", ""], "Works", "ok", ["Test", "Actions for parked"], true],
-      [[], ["Saved on the daemon …-key", "out of credit", `Limit ${formatCost(5)} a day: ${formatCost(5)} spent, at the limit`], "Over quota", "warn", ["Test", "Actions for spent"], false],
-      [[], ["Claude login", "the saved sign-in expired", ""], "Signed out", "warn", ["Sign in", "Actions for gone"], false],
+      [[], ["Stored on daemon …-key", ""], "Missing", "warn", ["Test", "Actions for blank"], false],
+      [[], ["Stored on daemon …-key", "rejected: HTTP 401", ""], "Rejected", "warn", ["Test", "Actions for bad"], false],
+      [[], ["Stored on daemon …-key", ""], "Rejected", "warn", ["Test", "Actions for old"], false],
+      [["Disabled"], ["Stored on daemon …-key", ""], "Valid", "ok", ["Test", "Actions for parked"], true],
+      [[], ["Stored on daemon …-key", "out of credit", `Limit ${formatCost(5)}/day: ${formatCost(5)} spent (reached)`], "Over quota", "warn", ["Test", "Actions for spent"], false],
+      [[], ["Claude login", "the saved sign-in expired", ""], "Signed out", "warn", ["Check", "Sign in", "Actions for gone"], false],
     ]);
     await view.unmount();
   });
@@ -289,22 +289,22 @@ describe("the providers page", () => {
     const names = ["agy", "out", "spent", "unread", "local"];
     const cards = names.map((name) => card(view.host, name));
     expect(sections(view.host)).toEqual([
-      ["Needs attention", "These can’t make calls right now.", ["out", "spent"]],
+      ["Needs attention", "Providers unable to handle requests.", ["out", "spent"]],
       ["Ready", null, ["agy", "unread", "local"]],
     ]);
     expect(cards.map(head)).toEqual([
-      ["agy", "Ready", "ok", false], ["agy", "Not signed in", "warn", false], ["agy", "At a limit", "warn", false], ["agy", "Not checked yet", "off", false], ["openai", "Ready", "ok", false],
+      ["agy", "Ready", "ok", false], ["agy", "Not signed in", "warn", false], ["agy", "At limit", "warn", false], ["agy", "Unchecked", "off", false], ["openai", "Ready", "ok", false],
     ]);
-    const listed = [["Models", "From the provider’s list, not fetched yet"]];
-    expect(cards.map(facts)).toEqual([listed, listed, listed, listed, [["Key", "None needed"], ["Models", "Only those named in the configuration"]]]);
+    const listed = [["Models", "Discovery enabled (not yet fetched)"]];
+    expect(cards.map(facts)).toEqual([listed, listed, listed, listed, [["Auth", "None"], ["Models", "Static configuration only"]]]);
     expect(cards.map(listName)).toEqual(["agy sign-in", "out sign-in", "spent sign-in", "unread sign-in", null]);
-    const fetches = ["Show models", "Fetch the model list"];
+    const fetches = ["Show models", "Fetch model list"];
     expect(cards.map(footer)).toEqual([fetches, fetches, fetches, fetches, ["Show models"]]);
     expect(cards.slice(0, 4).map((part) => shown(row(part, "google")))).toEqual([
-      [["In use"], ["agy’s own sign-in to Google", `Gemini Models weekly limit 23%, resets ${formatTime(RESETS)}`, `Checked ${formatTime(CHECKED)}`], "Works", "ok", ["Check", "Sign in again"], false],
-      [["In use"], ["agy’s own sign-in to Google", "agy is not signed in to a Google account", ""], "Signed out", "warn", ["Check", "Sign in"], false],
-      [["In use"], ["agy’s own sign-in to Google", "Gemini Models weekly limit 100%", ""], "At a limit", "warn", ["Check", "Sign in again"], false],
-      [["In use"], ["agy’s own sign-in to Google", ""], "Not checked yet", "off", ["Check", "Sign in again"], false],
+      [["In use"], ["agy Google sign-in", `Gemini Models weekly limit 23%, resets ${formatTime(RESETS)}`, `Checked ${formatTime(CHECKED)}`], "Valid", "ok", ["Check", "Sign in again"], false],
+      [["In use"], ["agy Google sign-in", "agy is not signed in to a Google account", ""], "Signed out", "warn", ["Check", "Sign in"], false],
+      [["In use"], ["agy Google sign-in", "Gemini Models weekly limit 100%", ""], "At limit", "warn", ["Check", "Sign in again"], false],
+      [["In use"], ["agy Google sign-in", ""], "Unchecked", "off", ["Check", "Sign in again"], false],
     ]);
     const since = app.socket().sent.length;
     await click(button(row(card(view.host, "out"), "google"), "Check"));
@@ -318,7 +318,7 @@ describe("the providers page", () => {
     const toasts = await toastSpy();
     serve({ provider_presets: () => HOLD, refresh_all_provider_models: () => HOLD });
     const view = await page();
-    expect([empty(view.host), sections(view.host), pageActions(view.host), dialogTitle(view.host)]).toEqual(["No providers yet. Add one to start choosing its models.", [], [["Add provider", true]], null]);
+    expect([empty(view.host), sections(view.host), pageActions(view.host), dialogTitle(view.host)]).toEqual(["No providers configured. Add a provider to make its models available.", [], [["Add provider", true]], null]);
     await release("provider_presets", { presets: [{ name: "openrouter", sdk: "openai", base_url: "https://openrouter.ai/api/v1", api_key_env: "OPENROUTER_API_KEY", discover: true, configured: false, credential_kind: "api_key" }], sdks: ["openai"] });
     expect(pageActions(view.host)).toEqual([["Add provider", false]]);
     await click(button(view.host, "Add provider"));
@@ -341,8 +341,8 @@ describe("the providers page", () => {
     expect(pageActions(view2.host)).toEqual([["Add provider", false], ["Fetch all model lists", false]]);
     const ok = (name: string) => ({ provider: name, ok: true, model_count: 2, fetched_at: FETCHED, cache_path: "/srv/shore/models.json" });
     for (const [results, toast] of [
-      [[ok("fixture"), ok("broken")], ["Fetched the model lists from fixture, broken", "info"]],
-      [[ok("fixture"), { provider: "broken", ok: false, error: "HTTP 500" }], ["Couldn’t fetch the model list from broken (HTTP 500)", "error"]],
+      [[ok("fixture"), ok("broken")], ["Fetched model lists from fixture, broken", "info"]],
+      [[ok("fixture"), { provider: "broken", ok: false, error: "HTTP 500" }], ["Failed to fetch model lists from broken (HTTP 500)", "error"]],
     ] as const) {
       const listed = lists();
       await click(button(view2.host, "Fetch all model lists"));
@@ -366,19 +366,19 @@ describe("the providers page", () => {
     const fixture = card(view.host, "fixture");
     const [first, second, third] = ["first", "second", "third"].map((name) => row(fixture, name)) as [Element, Element, Element];
     expect([await menu(first, "first"), await menu(second, "second"), await menu(third, "third")]).toEqual([
-      [["Use only this key", null, false, false], ["Move up", null, true, false], ["Move down", null, false, false], "—", ["Turn off", null, false, false], ["Set a spending limit…", null, false, false], ["Rename…", null, false, false], "—", ["Remove…", null, false, true]],
-      [["Pick keys automatically", "First that works, in order", false, false], ["Move up", null, false, false], ["Move down", null, false, false], "—", ["Turn off", null, false, false], ["Change spending limit…", null, false, false], ["Rename…", null, false, false], ["Replace key…", null, false, false], "—", ["Remove…", null, false, true]],
-      [["Use only this key", null, true, false], ["Move up", null, false, false], ["Move down", null, true, false], "—", ["Turn on", null, false, false], ["Set a spending limit…", null, false, false], ["Rename…", null, false, false], ["Replace key…", null, false, false], "—", ["Remove…", null, false, true]],
+      [["Pin this key", null, false, false], ["Move up", null, true, false], ["Move down", null, false, false], "—", ["Disable", null, false, false], ["Set spending limit…", null, false, false], ["Rename…", null, false, false], "—", ["Remove…", null, false, true]],
+      [["Automatic selection", "First working key in order", false, false], ["Move up", null, false, false], ["Move down", null, false, false], "—", ["Disable", null, false, false], ["Edit spending limit…", null, false, false], ["Rename…", null, false, false], ["Replace key…", null, false, false], "—", ["Remove…", null, false, true]],
+      [["Pin this key", null, true, false], ["Move up", null, false, false], ["Move down", null, true, false], "—", ["Enable", null, false, false], ["Set spending limit…", null, false, false], ["Rename…", null, false, false], ["Replace key…", null, false, false], "—", ["Remove…", null, false, true]],
     ]);
 
     const since = app.socket().sent.length;
     const listed = lists();
-    await choose(first, "first", "Use only this key");
-    await choose(second, "second", "Pick keys automatically");
+    await choose(first, "first", "Pin this key");
+    await choose(second, "second", "Automatic selection");
     await choose(first, "first", "Move down");
     await choose(third, "third", "Move up");
-    await choose(second, "second", "Turn off");
-    await choose(third, "third", "Turn on");
+    await choose(second, "second", "Disable");
+    await choose(third, "third", "Enable");
     expect([named(since, "select_credential"), named(since, "order_credentials"), named(since, "update_credential")]).toEqual([
       [{ provider: "fixture", credential: "first" }, { provider: "fixture", credential: null }],
       [{ provider: "fixture", order: ["second", "first", "third"] }, { provider: "fixture", order: ["first", "third", "second"] }],
@@ -387,7 +387,7 @@ describe("the providers page", () => {
     expect([lists() - listed, toasts()]).toEqual([6, [["uses only first", "info"], ["picks automatically", "info"], ["order second,first,third", "info"], ["order first,third,second", "info"], ["second off", "info"], ["third on", "info"]]]);
 
     for (const [part, name, item, title] of [
-      [second, "second", "Change spending limit…", "Spending limit for second"], [first, "first", "Set a spending limit…", "Spending limit for first"], [second, "second", "Rename…", "Rename second"],
+      [second, "second", "Edit spending limit…", "Spending limit for second"], [first, "first", "Set spending limit…", "Spending limit for first"], [second, "second", "Rename…", "Rename second"],
       [second, "second", "Replace key…", "Replace fixture key second"],
     ] as const) {
       await choose(part, name, item);
@@ -397,7 +397,7 @@ describe("the providers page", () => {
     }
 
     for (const [part, name, action, text] of [
-      [first, "first", "Remove key", "fixture stops reading $FIRST_KEY; the variable itself stays set."], [second, "second", "Remove key", "fixture stops using this key and the daemon deletes its saved copy."],
+      [first, "first", "Remove key", "Stops fixture from reading $FIRST_KEY; the environment variable itself is not modified."], [second, "second", "Remove key", "Removes this API key from fixture and deletes the stored secret."],
     ] as const) {
       await choose(part, name, "Remove…");
       expect([dialogTitle(view.host), dialog(view.host)?.querySelector(".form-text")?.textContent, dialog(view.host)?.querySelector("button[type=submit]")?.textContent]).toEqual([`Remove ${name}?`, text, action]);
@@ -423,47 +423,37 @@ describe("the providers page", () => {
     await view.unmount();
   });
 
-  test("a login's menu makes it the only login and goes back to choosing, takes it out of use and back, and opens its limits, sign-in, rename and remove dialogs", async () => {
-    providers = [claude([
-      login("work", { pinned: true, in_use: true }), login("home"), login("spare", { enabled: false }), login("gone", { standing: "signed_out" }), login("subscription", { enabled: false }),
-    ], { pinned: "work" })];
+  test("a Claude login is used, checked, signed in again, renamed and removed, and the daemon's own login is only signed in again", async () => {
+    providers = [claude([login("work", { in_use: true }), login("home"), login("gone", { standing: "signed_out" })]), claude([login("subscription", { in_use: true })], { name: "own" })];
     const toasts = await toastSpy();
     serve({
-      select_credential: (args) => changed(args, args["credential"] === null ? "picks automatically" : `uses only ${(args["credential"] as string)}`),
-      update_credential: (args) => changed(args, `${(args["credential"] as string)} ${args["enabled"] === true ? "on" : "off"}`),
+      select_credential: (args) => changed(args, `now ${String(args["credential"])}`),
       test_credential: (args) => ({ provider: "claude_agent", credential: args["credential"], ok: true, standing: "works", detail: "signed in", model_count: null }),
       remove_credential: (args) => changed(args, `removed ${(args["credential"] as string)}`),
     });
     const view = await page();
     const agent = card(view.host, "claude_agent");
-    const [work, home, spare, gone, subscription] = ["work", "home", "spare", "gone", "subscription"].map((name) => row(agent, name)) as [Element, Element, Element, Element, Element];
-    const end = (enabled: boolean): MenuEntry[] => ["—", [enabled ? "Turn off" : "Turn on", null, false, false]];
-    const tail: MenuEntry[] = ["—", ["Remove…", null, false, true]];
-    expect([await menu(work, "work"), await menu(home, "home"), await menu(spare, "spare"), await menu(gone, "gone"), await menu(subscription, "subscription")]).toEqual([
-      [["Pick logins automatically", "One with room, whose week resets soonest", false, false], ["Set limits…", null, false, false], ["Sign in again…", null, false, false], ["Rename…", null, false, false], ...end(true), ...tail],
-      [["Use only this login", null, false, false], ["Set limits…", null, false, false], ["Sign in again…", null, false, false], ["Rename…", null, false, false], ...end(true), ...tail],
-      [["Use only this login", null, true, false], ["Set limits…", null, false, false], ["Sign in again…", null, false, false], ["Rename…", null, false, false], ...end(false), ...tail],
-      [["Use only this login", null, true, false], ["Set limits…", null, false, false], ["Sign in again…", null, false, false], ["Rename…", null, false, false], ...end(true), ...tail],
-      [["Use only this login", null, true, false], ["Set limits…", null, false, false], ["Sign in again…", null, false, false], ...end(false)],
+    const [work, home, gone] = ["work", "home", "gone"].map((name) => row(agent, name)) as [Element, Element, Element];
+    const own = row(card(view.host, "own"), "subscription");
+    expect([work, home, gone, own].map((part) => shown(part)[4])).toEqual([
+      ["Check", "Actions for work"], ["Check", "Use home", "Actions for home"], ["Check", "Sign in", "Actions for gone"], ["Check", "Actions for subscription"],
     ]);
+    const rest: MenuEntry[] = [["Rename…", null, false, false], "—", ["Remove…", null, false, true]];
+    const again: MenuEntry = ["Sign in again…", null, false, false];
+    expect([await menu(work, "work"), await menu(home, "home"), await menu(gone, "gone"), await menu(own, "subscription")]).toEqual([[again, ...rest], [again, ...rest], rest, [again]]);
 
     const since = app.socket().sent.length;
     const listed = lists();
-    await choose(work, "work", "Pick logins automatically");
-    await choose(home, "home", "Use only this login");
-    await choose(home, "home", "Turn off");
-    await choose(spare, "spare", "Turn on");
+    await click(button(home, "Use home"));
+    await settle();
     await click(button(home, "Check"));
     await settle();
-    expect([named(since, "select_credential"), named(since, "update_credential"), named(since, "test_credential"), lists() - listed, toasts()]).toEqual([
-      [{ provider: "claude_agent", credential: null }, { provider: "claude_agent", credential: "home" }],
-      [{ provider: "claude_agent", credential: "home", enabled: false }, { provider: "claude_agent", credential: "spare", enabled: true }],
-      [{ provider: "claude_agent", credential: "home" }], 5,
-      [["picks automatically", "info"], ["uses only home", "info"], ["home off", "info"], ["spare on", "info"], ["home: signed in", "info"]],
+    expect([named(since, "select_credential"), named(since, "test_credential"), lists() - listed, toasts()]).toEqual([
+      [{ provider: "claude_agent", credential: "home" }], [{ provider: "claude_agent", credential: "home" }], 2, [["now home", "info"], ["home: signed in", "info"]],
     ]);
 
-    for (const [part, name, item, title] of [[work, "work", "Set limits…", "Limits for work"], [home, "home", "Sign in again…", "Sign home in again"], [home, "home", "Rename…", "Rename home"]] as const) {
-      await choose(part, name, item);
+    for (const [item, title] of [["Sign in again…", "Sign home in again"], ["Rename…", "Rename home"]] as const) {
+      await choose(home, "home", item);
       expect(dialogTitle(view.host)).toBe(title);
       await click(button(dialog(view.host) ?? view.host, "Cancel"));
       expect(dialogTitle(view.host)).toBeNull();
@@ -474,7 +464,7 @@ describe("the providers page", () => {
 
     await choose(home, "home", "Remove…");
     expect([dialogTitle(view.host), dialog(view.host)?.querySelector(".form-text")?.textContent, dialog(view.host)?.querySelector("button[type=submit]")?.textContent]).toEqual([
-      "Remove home?", "claude_agent stops using this login. The daemon deletes its saved sign-in and moves the rest of its folder aside.", "Remove login",
+      "Remove home?", "Removes this login from claude_agent. The saved session is deleted and its directory is moved aside.", "Remove login",
     ]);
     await submit(view.host);
     expect([dialogTitle(view.host), named(since, "remove_credential"), toasts().at(-1)]).toEqual([null, [{ provider: "claude_agent", credential: "home" }], ["removed home", "info"]]);
@@ -510,23 +500,23 @@ describe("the providers page", () => {
 
     const since = app.socket().sent.length;
     let listed = lists();
-    await click(button(fixture, "Fetch the model list"));
+    await click(button(fixture, "Fetch model list"));
     await settle();
     expect([named(since, "refresh_provider_models"), lists() - listed, toasts().at(-1)]).toEqual([[{ provider: "fixture" }], 1, ["Found 7 models on fixture", "info"]]);
     refreshing = true;
-    await click(button(fixture, "Fetch the model list"));
+    await click(button(fixture, "Fetch model list"));
     expect(button(fixture, "Fetching…").disabled).toBe(true);
     await release("refresh_provider_models", { provider: "fixture", model_count: 8, fetched_at: FETCHED, cache_path: "/srv/shore/models.json" });
-    expect([button(fixture, "Fetch the model list").disabled, toasts().at(-1)]).toEqual([false, ["Found 8 models on fixture", "info"]]);
+    expect([button(fixture, "Fetch model list").disabled, toasts().at(-1)]).toEqual([false, ["Found 8 models on fixture", "info"]]);
 
     expect([await menu(fixture, "fixture"), await menu(off, "off")]).toEqual([
-      [["Settings…", null, false, false], ["Turn off", null, false, false], "—", ["Remove…", null, false, true]],
+      [["Settings…", null, false, false], ["Disable", null, false, false], "—", ["Remove…", null, false, true]],
       [["Settings…", null, false, false], "—", ["Remove…", null, false, true]],
     ]);
     await click(document.body);
     listed = lists();
-    await choose(agent, "claude_agent", "Turn off");
-    await click(button(off, "Turn on"));
+    await choose(agent, "claude_agent", "Disable");
+    await click(button(off, "Enable"));
     await settle();
     expect([named(since, "update_provider"), lists() - listed, toasts().slice(-2)]).toEqual([
       [{ provider: "claude_agent", enabled: false }, { provider: "off", enabled: true }], 2, [["claude_agent off", "info"], ["off on", "info"]],
@@ -536,7 +526,7 @@ describe("the providers page", () => {
     expect(dialogTitle(view.host)).toBe("claude_agent settings");
     await click(button(dialog(view.host) ?? view.host, "Cancel"));
     expect(dialogTitle(view.host)).toBeNull();
-    for (const [part, label, title] of [[agent, "Sign in a login", "Sign in a Claude login"], [fixture, "Add key", "Add a key to fixture"]] as const) {
+    for (const [part, label, title] of [[agent, "Add login", "Add Claude login"], [fixture, "Add key", "Add API key to fixture"]] as const) {
       await click(button(part, label));
       expect(dialogTitle(view.host)).toBe(title);
       await click(button(dialog(view.host) ?? view.host, "Cancel"));
@@ -591,7 +581,7 @@ describe("the providers page", () => {
     const bare = card(view.host, "bare");
     await click(button(bare, "Show models"));
     await settle();
-    expect([notes(bare), table(bare)]).toEqual([["No models listed. Refresh to discover models from this provider."], []]);
+    expect([notes(bare), table(bare)]).toEqual([["No models listed. Fetch the model list to discover models from this provider."], []]);
     await view.unmount();
   });
 
@@ -615,21 +605,21 @@ describe("the providers page", () => {
     const since = app.socket().sent.length;
     const open = async () => { await click(button(view.host, "Add provider")); };
     const radios = (source: string) => ["key", "env", "later"].map((each) => [
-      { key: "Paste it here; it’s saved on the daemon and never shown again", env: "Read it from an environment variable on the daemon’s machine", later: "Add it later" }[each], each === source,
+      { key: "Enter API key (stored on daemon, not shown again)", env: "Read from environment variable on daemon host", later: "Configure later" }[each], each === source,
     ]);
-    const unchecked = ["Save it without asking the provider whether it works", false];
+    const unchecked = ["Skip credential verification", false];
 
     await open();
     expect([
       dialogTitle(view.host), [...(field(view.host, "Provider") as HTMLSelectElement).options].map((item) => [item.textContent, item.disabled]), form(view.host), texts(view.host), typed(view.host), submitButton(view.host),
     ]).toEqual([
       "Add provider",
-      [["openrouter (added)", true], ["groq", false], ["anthropic", false], ["claude_agent", false], ["agy", false], ["Another provider or a server of your own…", false]],
-      [["Provider", "groq"], ["Discover its models", true], ...radios("key"), ["API key", ""], unchecked],
+      [["OpenRouter (added)", true], ["groq", false], ["Anthropic", false], ["Claude Subscription", false], ["Antigravity (agy)", false], ["Custom provider or local server…", false]],
+      [["Provider", "groq"], ["Discover models automatically", true], ...radios("key"), ["API key", ""], unchecked],
       ["openai · https://api.groq.com/openai/v1"], [[null, "false"]], ["Add", true, "button primary"],
     ]);
     await type(field(view.host, "API key"), "sk-groq");
-    await tick(view.host, "Save it without asking the provider whether it works");
+    await tick(view.host, "Skip credential verification");
     expect(submitButton(view.host)).toEqual(["Add", false, "button primary"]);
     let listed = lists();
     expect((await submit(view.host)).defaultPrevented).toBe(true);
@@ -641,18 +631,18 @@ describe("the providers page", () => {
 
     await open();
     await type(field(view.host, "Provider"), "anthropic");
-    await tick(view.host, "Read it from an environment variable on the daemon’s machine");
+    await tick(view.host, "Read from environment variable on daemon host");
     expect([form(view.host), texts(view.host), typed(view.host), submitButton(view.host)]).toEqual([
-      [["Provider", "anthropic"], ["Discover its models", true], ...radios("env"), ["Environment variable", ""], unchecked], ["anthropic"], [["LLM_API_KEY", "false"]], ["Add", true, "button primary"],
+      [["Provider", "anthropic"], ["Discover models automatically", true], ...radios("env"), ["Environment variable", ""], unchecked], ["anthropic"], [["LLM_API_KEY", "false"]], ["Add", true, "button primary"],
     ]);
     await type(field(view.host, "Environment variable"), "  ANTHROPIC_KEY ");
-    await tick(view.host, "Discover its models");
+    await tick(view.host, "Discover models automatically");
     keying = () => { throw new Error("ANTHROPIC_KEY is not set on the daemon"); };
     listed = lists();
     await submit(view.host);
     expect([named(since, "add_provider").at(-1), named(since, "add_credential").at(-1), lists() - listed, texts(view.host), submitButton(view.host)]).toEqual([
       { name: "anthropic", discover: false }, { provider: "anthropic", env: "ANTHROPIC_KEY" }, 1,
-      ["anthropic", "Added anthropic, but its key wasn’t saved: ANTHROPIC_KEY is not set on the daemon"], ["Add", false, "button primary"],
+      ["anthropic", "Added anthropic, but failed to save API key: ANTHROPIC_KEY is not set on the daemon"], ["Save API key", false, "button primary"],
     ]);
     keying = () => HOLD;
     await submit(view.host);
@@ -661,8 +651,8 @@ describe("the providers page", () => {
     expect([dialogTitle(view.host), toasts().at(-1)]).toEqual([null, ["anthropic key default saved", "info"]]);
 
     await open();
-    await tick(view.host, "Add it later");
-    expect([form(view.host), submitButton(view.host)]).toEqual([[["Provider", "groq"], ["Discover its models", true], ...radios("later")], ["Add", false, "button primary"]]);
+    await tick(view.host, "Configure later");
+    expect([form(view.host), submitButton(view.host)]).toEqual([[["Provider", "groq"], ["Discover models automatically", true], ...radios("later")], ["Add", false, "button primary"]]);
     const keys = named(since, "add_credential").length;
     listed = lists();
     await submit(view.host);
@@ -671,8 +661,8 @@ describe("the providers page", () => {
     await open();
     await type(field(view.host, "Provider"), "claude_agent");
     expect([form(view.host), texts(view.host), submitButton(view.host)]).toEqual([
-      [["Provider", "claude_agent"], ["Discover its models", true]],
-      ["claude_agent", "This provider signs in with Claude logins instead of keys. Once it’s added, sign one in from its card here."], ["Add", false, "button primary"],
+      [["Provider", "claude_agent"], ["Discover models automatically", true]],
+      ["claude_agent", "This provider uses Claude OAuth logins instead of API keys. Sign in from the provider card after adding it."], ["Add", false, "button primary"],
     ]);
     await submit(view.host);
     expect([dialogTitle(view.host), named(since, "add_provider").at(-1), named(since, "add_credential").length - keys, toasts().at(-1)]).toEqual([null, { name: "claude_agent" }, 0, ["Added claude_agent", "info"]]);
@@ -680,8 +670,8 @@ describe("the providers page", () => {
     await open();
     await type(field(view.host, "Provider"), "agy");
     expect([form(view.host), texts(view.host), submitButton(view.host)]).toEqual([
-      [["Provider", "agy"], ["Discover its models", true]],
-      ["agy", "This provider runs on agy, which keeps its own sign-in to Google. If it isn’t signed in yet, sign in from the provider’s card once it is added."], ["Add", false, "button primary"],
+      [["Provider", "agy"], ["Discover models automatically", true]],
+      ["agy", "This provider uses agy with its own Google sign-in. Sign in from the provider card after adding it."], ["Add", false, "button primary"],
     ]);
     await submit(view.host);
     expect([dialogTitle(view.host), named(since, "add_provider").at(-1), named(since, "add_credential").length - keys, toasts().at(-1)]).toEqual([null, { name: "agy" }, 0, ["Added agy", "info"]]);
@@ -689,7 +679,7 @@ describe("the providers page", () => {
     await open();
     await type(field(view.host, "Provider"), "custom");
     expect([form(view.host), texts(view.host), typed(view.host), submitButton(view.host)]).toEqual([
-      [["Provider", "custom"], ["Name", ""], ["SDK", "openai"], ["Base URL", ""], ["It takes no API key", false], ["Discover its models", true], ...radios("key"), ["API key", ""], unchecked],
+      [["Provider", "custom"], ["Name", ""], ["SDK", "openai"], ["Base URL", ""], ["No API key required", false], ["Discover models automatically", true], ...radios("key"), ["API key", ""], unchecked],
       [], [["local", "false"], ["http://localhost:11434/v1", "false"], [null, "false"]], ["Add", true, "button primary"],
     ]);
     const ready = () => submitButton(view.host)[1] === false;
@@ -699,7 +689,7 @@ describe("the providers page", () => {
     steps.push(ready());
     await type(field(view.host, "Base URL"), "  http://localhost:11434/v1 ");
     steps.push(ready());
-    await tick(view.host, "It takes no API key");
+    await tick(view.host, "No API key required");
     steps.push(ready());
     await type(field(view.host, "Name"), "");
     steps.push(ready());
@@ -710,7 +700,7 @@ describe("the providers page", () => {
     steps.push(ready());
     expect([steps, form(view.host)]).toEqual([
       [false, true, true, false, false, true],
-      [["Provider", "custom"], ["Name", "local"], ["SDK", "anthropic"], ["Base URL", ""], ["It takes no API key", true], ["Discover its models", true]],
+      [["Provider", "custom"], ["Name", "local"], ["SDK", "anthropic"], ["Base URL", ""], ["No API key required", true], ["Discover models automatically", true]],
     ]);
     await type(field(view.host, "Base URL"), "  http://localhost:11434/v1 ");
     await submit(view.host);
@@ -728,6 +718,19 @@ describe("the providers page", () => {
     expect([dialogTitle(view.host), named(since, "add_provider").at(-1), named(since, "add_credential").at(-1), toasts().at(-1)]).toEqual([
       null, { name: "box", sdk: "anthropic" }, { provider: "box", secret: "sk-box" }, ["box key default saved", "info"],
     ]);
+
+    await open();
+    await type(field(view.host, "Provider"), "custom");
+    const fixed = () => ["Provider", "Name", "SDK", "Base URL"].map((label) => (field(view.host, label) as HTMLInputElement).disabled);
+    const hint = () => dialog(view.host)?.querySelector(".form-hint")?.textContent ?? null;
+    expect([fixed(), hint()]).toEqual([[false, false, false, false], "Enter the OpenAI-compatible base URL for this custom server."]);
+    await type(field(view.host, "Name"), "den");
+    await type(field(view.host, "Base URL"), "http://den:1/v1");
+    await type(field(view.host, "API key"), "sk-den");
+    expect(hint()).toBe(null);
+    keying = () => { throw new Error("no room"); };
+    await submit(view.host);
+    expect([fixed(), submitButton(view.host)[0]], "the provider is in, so only its key is left to change").toEqual([[true, true, true, true], "Save API key"]);
     await view.unmount();
   });
 
@@ -740,13 +743,13 @@ describe("the providers page", () => {
     });
     const view = await page();
     const since = app.socket().sent.length;
-    const paste = ["Paste it here; it’s saved on the daemon and never shown again", true];
-    const variable = ["Read it from an environment variable on the daemon’s machine", false];
-    const unchecked = ["Save it without asking the provider whether it works", false];
+    const paste = ["Enter API key (stored on daemon, not shown again)", true];
+    const variable = ["Read from environment variable on daemon host", false];
+    const unchecked = ["Skip credential verification", false];
 
     await click(button(card(view.host, "empty"), "Add key"));
     expect([dialogTitle(view.host), form(view.host), typed(view.host), submitButton(view.host)]).toEqual([
-      "Add a key to empty", [["Name (optional)", ""], paste, variable, ["API key", ""], unchecked], [["default", "false"], [null, "false"]], ["Add key", true, "button primary"],
+      "Add API key to empty", [["Name (optional)", ""], paste, variable, ["API key", ""], unchecked], [["default", "false"], [null, "false"]], ["Add key", true, "button primary"],
     ]);
     await type(field(view.host, "Name"), "  work  ");
     await type(field(view.host, "API key"), "sk-2");
@@ -768,7 +771,7 @@ describe("the providers page", () => {
 
     const fixture = card(view.host, "fixture");
     await click(button(fixture, "Add key"));
-    expect([dialogTitle(view.host), typed(view.host)[0]]).toEqual(["Add a key to fixture", ["work", "false"]]);
+    expect([dialogTitle(view.host), typed(view.host)[0]]).toEqual(["Add API key to fixture", ["work", "false"]]);
     await click(button(dialog(view.host) ?? view.host, "Cancel"));
 
     await choose(row(fixture, "spare"), "spare", "Replace key…");
@@ -795,69 +798,49 @@ describe("the providers page", () => {
     const amounts = async (...values: string[]) => {
       const seen: unknown[] = [];
       for (const value of values) {
-        await type(field(view.host, "Up to (USD)"), value);
-        seen.push([(field(view.host, "Up to (USD)") as HTMLInputElement).value, submitButton(view.host)[1]]);
+        await type(field(view.host, "Maximum (USD)"), value);
+        seen.push([(field(view.host, "Maximum (USD)") as HTMLInputElement).value, submitButton(view.host)[1]]);
       }
       return seen;
     };
 
-    await choose(row(fixture, "capped"), "capped", "Change spending limit…");
-    expect([form(view.host), submitButton(view.host)]).toEqual([[["Up to (USD)", "5"], ["Each", "day"], ["Remove the limit instead", false]], ["Save limit", false, "button primary"]]);
+    await choose(row(fixture, "capped"), "capped", "Edit spending limit…");
+    expect([form(view.host), submitButton(view.host)]).toEqual([[["Maximum (USD)", "5"], ["Period", "day"], ["Remove spending limit", false]], ["Save limit", false, "button primary"]]);
     expect(await amounts("", "0", "1a", "0.5")).toEqual([["", true], ["0", true], ["1", false], ["0.5", false]]);
-    await type(field(view.host, "Each"), "week");
+    await type(field(view.host, "Period"), "week");
     let listed = lists();
     await submit(view.host);
     expect([dialogTitle(view.host), named(since, "set_credential_limit"), lists() - listed, toasts()]).toEqual([
       null, [{ provider: "fixture", credential: "capped", cost_usd: 0.5, period: "week" }], 1, [["limit saved", "info"]],
     ]);
 
-    await choose(row(fixture, "capped"), "capped", "Change spending limit…");
-    await tick(view.host, "Remove the limit instead");
+    await choose(row(fixture, "capped"), "capped", "Edit spending limit…");
+    await tick(view.host, "Remove spending limit");
     const disabled = () => [...dialog(view.host)?.querySelectorAll<HTMLInputElement>(".inline-form input, .inline-form select") ?? []].map((item) => item.disabled);
     expect([disabled(), submitButton(view.host)]).toEqual([[true, true], ["Remove limit", false, "button danger"]]);
     listed = lists();
     await submit(view.host);
     expect([dialogTitle(view.host), named(since, "set_credential_limit").at(-1), lists() - listed, toasts().at(-1)]).toEqual([null, { provider: "fixture", credential: "capped", cost_usd: null }, 1, ["limit removed", "info"]]);
 
-    await choose(row(fixture, "open"), "open", "Set a spending limit…");
-    expect([dialogTitle(view.host), form(view.host), disabled(), submitButton(view.host)]).toEqual(["Spending limit for open", [["Up to (USD)", ""], ["Each", "month"]], [false, false], ["Save limit", true, "button primary"]]);
+    await choose(row(fixture, "open"), "open", "Set spending limit…");
+    expect([dialogTitle(view.host), form(view.host), disabled(), submitButton(view.host)]).toEqual(["Spending limit for open", [["Maximum (USD)", ""], ["Period", "month"]], [false, false], ["Save limit", true, "button primary"]]);
     await view.unmount();
   });
 
-  test("a login's limits start from the ones it has, take percentages above zero up to a hundred, and an empty one leaves that window to shore", async () => {
-    providers = [claude([login("work", { windows: [window("session", 0.4, { limit: 0.9, limit_set: true }), window("weekly", 0.84)] }), login("home")])];
+  test("a login's new name is trimmed, and a blank one can't be saved", async () => {
+    providers = [claude([login("work", { in_use: true }), login("home")])];
     const toasts = await toastSpy();
-    serve({
-      set_credential_limit: (args) => changed(args, "limits saved"),
-      update_credential: (args) => changed(args, `${(args["credential"] as string)} renamed`),
-    });
+    serve({ update_credential: (args) => changed(args, `${(args["credential"] as string)} renamed`) });
     const view = await page();
     const agent = card(view.host, "claude_agent");
     const since = app.socket().sent.length;
-    const fill = async (session: string, weekly: string) => {
-      await type(field(view.host, "5-hour session"), session);
-      await type(field(view.host, "Week"), weekly);
-      return submitButton(view.host)[1] === false;
-    };
-
-    await choose(row(agent, "work"), "work", "Set limits…");
-    expect([form(view.host), submitButton(view.host)]).toEqual([[["5-hour session (%)", "90"], ["Week (%)", ""]], ["Save limits", false, "button primary"]]);
-    const accepted = [];
-    for (const [session, weekly] of [["90", "0"], ["90", "150"], ["90", "100"], ["90", "100.5"], ["90", "0.5"], ["0", "0.5"], ["0", "0"], ["", "50"]] as const) accepted.push(await fill(session, weekly));
-    expect(accepted).toEqual([false, false, true, false, true, false, false, true]);
-    let listed = lists();
-    await submit(view.host);
-    expect([dialogTitle(view.host), named(since, "set_credential_limit"), lists() - listed, toasts()]).toEqual([
-      null, [{ provider: "claude_agent", credential: "work", windows: [{ window: "session", limit: null }, { window: "weekly", limit: 0.5 }] }], 1, [["limits saved", "info"]],
-    ]);
-
     await choose(row(agent, "home"), "home", "Rename…");
     expect([form(view.host), typed(view.host), submitButton(view.host)]).toEqual([[["New name", "home"]], [[null, "false"]], ["Rename", true, "button primary"]]);
     await type(field(view.host, "New name"), "  ");
     expect(submitButton(view.host)[1]).toBe(true);
     await type(field(view.host, "New name"), " house ");
     expect(submitButton(view.host)[1]).toBe(false);
-    listed = lists();
+    const listed = lists();
     await submit(view.host);
     expect([dialogTitle(view.host), named(since, "update_credential"), lists() - listed, toasts().at(-1)]).toEqual([null, [{ provider: "claude_agent", credential: "home", rename: "house" }], 1, ["home renamed", "info"]]);
     await view.unmount();
@@ -874,7 +857,7 @@ describe("the providers page", () => {
 
     await settings();
     expect([form(view.host), typed(view.host), field(view.host, "Ignored models").getAttribute("rows"), submitButton(view.host)]).toEqual([
-      [["SDK", "openai"], ["Base URL (empty for the default)", "http://old.test/v1"], ["Discover models", true], ["Ignored models (one pattern a line; * matches anything, a leading ! shows a model again)", "vendor/*"], ["Billed as a subscription", false]],
+      [["SDK", "openai"], ["Base URL (leave empty for default)", "http://old.test/v1"], ["Discover models", true], ["Ignored models (one glob pattern per line; prefix with ! to un-ignore)", "vendor/*"], ["Subscription billing", false]],
       [[null, "false"], [null, null]], "3", ["Save", false, "button primary"],
     ]);
     let listed = lists();
@@ -886,7 +869,7 @@ describe("the providers page", () => {
     await type(field(view.host, "Base URL"), "  ");
     await click(button(dialog(view.host) ?? view.host, "Discover models"));
     await type(field(view.host, "Ignored models"), "vendor/*\n\n  !vendor/keep  \n");
-    await click(button(dialog(view.host) ?? view.host, "Billed as a subscription"));
+    await click(button(dialog(view.host) ?? view.host, "Subscription billing"));
     listed = lists();
     await submit(view.host);
     expect([dialogTitle(view.host), named(since, "update_provider"), lists() - listed, toasts()]).toEqual([
@@ -915,32 +898,32 @@ describe("the providers page", () => {
     const agent = card(view.host, "claude_agent");
     const since = app.socket().sent.length;
     const inside = () => dialog(view.host) ?? view.host;
-    const intro = "This opens Claude’s sign-in page in a new tab. Sign in there to the account you want, then paste back the code it shows. A private window helps if the page signs you straight in to another account.";
+    const intro = "Opens Claude’s sign-in page in a new tab. Sign in to the desired account, then paste the returned code below. Use a private window if your browser automatically signs into another account.";
     const { formatTime } = await formats();
-    const waits = `This sign-in waits until ${formatTime(RESETS)}.`;
-    const pasteIt = "Claude’s sign-in page should have opened in a new tab. If it didn’t, open it here. Once you’ve signed in, it shows a code to paste below.";
+    const waits = `Code expires at ${formatTime(RESETS)}.`;
+    const pasteIt = "Claude’s sign-in page opened in a new tab. If it did not open, open it manually. Paste the code shown after signing in below.";
     const buttons = () => [...inside().querySelectorAll(".form-actions button")].map((item) => item.textContent);
 
-    await click(button(agent, "Sign in a login"));
+    await click(button(agent, "Add login"));
     expect([dialogTitle(view.host), form(view.host), texts(view.host), typed(view.host), submitButton(view.host)]).toEqual([
-      "Sign in a Claude login", [["Name (optional; without one it goes by its email)", ""]], [intro], [["work", "false"]], ["Open the sign-in page", false, "button primary"],
+      "Add Claude login", [["Name (optional; defaults to account email)", ""]], [intro], [["work", "false"]], ["Open sign-in page", false, "button primary"],
     ]);
     await click(button(inside(), "Close"));
     expect([dialogTitle(view.host), named(since, "cancel_sign_in")]).toEqual([null, []]);
 
-    await click(button(agent, "Sign in a login"));
+    await click(button(agent, "Add login"));
     await type(field(view.host, "Name"), "  team  ");
     expect((await submit(view.host)).defaultPrevented).toBe(true);
     expect([named(since, "start_sign_in"), submitButton(view.host)]).toEqual([[{ provider: "claude_agent", add: true, credential: "team" }], ["Working…", true, "button primary"]]);
     await refuse("start_sign_in", "claude.test is unreachable");
-    expect([texts(view.host), submitButton(view.host)]).toEqual([[intro, "claude.test is unreachable"], ["Open the sign-in page", false, "button primary"]]);
+    expect([texts(view.host), submitButton(view.host)]).toEqual([[intro, "claude.test is unreachable"], ["Open sign-in page", false, "button primary"]]);
     await submit(view.host);
     expect([texts(view.host), submitButton(view.host)]).toEqual([[intro], ["Working…", true, "button primary"]]);
     await release("start_sign_in", flow("team", 1));
     expect([
       opened, dialogTitle(view.host), inside().querySelector(".form-text a")?.getAttribute("href"), form(view.host), texts(view.host), typed(view.host), submitButton(view.host), buttons(),
     ]).toEqual([
-      [["https://claude.test/sign-in?state=1", "_blank", "noopener,noreferrer"]], "Sign in a Claude login", "https://claude.test/sign-in?state=1", [["Code", ""]], [pasteIt, waits], [[null, "false"]],
+      [["https://claude.test/sign-in?state=1", "_blank", "noopener,noreferrer"]], "Add Claude login", "https://claude.test/sign-in?state=1", [["Code", ""]], [pasteIt, waits], [[null, "false"]],
       ["Finish", true, "button primary"], ["Cancel", "Finish"],
     ]);
 
@@ -968,7 +951,7 @@ describe("the providers page", () => {
     await release("finish_sign_in", saved("claude_agent", "team signed in"));
     expect([dialogTitle(view.host), named(since, "finish_sign_in").at(-1), lists() - listed, toasts()]).toEqual([null, { provider: "claude_agent", credential: "team", code: "xyz" }, 1, [["team signed in", "info"]]]);
 
-    await click(button(agent, "Sign in a login"));
+    await click(button(agent, "Add login"));
     await submit(view.host);
     await release("start_sign_in", flow("someone@example.com", 3));
     await click(button(inside(), "Cancel"));
@@ -977,7 +960,7 @@ describe("the providers page", () => {
     ]);
 
     await choose(row(agent, "work"), "work", "Sign in again…");
-    expect([dialogTitle(view.host), form(view.host), submitButton(view.host)]).toEqual(["Sign work in again", [], ["Open the sign-in page", false, "button primary"]]);
+    expect([dialogTitle(view.host), form(view.host), submitButton(view.host)]).toEqual(["Sign work in again", [], ["Open sign-in page", false, "button primary"]]);
     await submit(view.host);
     expect(named(since, "start_sign_in").at(-1)).toEqual({ provider: "claude_agent", credential: "work" });
     await view.unmount();
@@ -992,19 +975,19 @@ describe("the providers page", () => {
     const view = await page();
     const since = app.socket().sent.length;
     const inside = () => dialog(view.host) ?? view.host;
-    const intro = "This opens Google’s sign-in page in a new tab. Sign in there to the account agy should use, then paste back the code the page shows, or the address of the page you land on.";
+    const intro = "Opens Google’s sign-in page in a new tab. Sign in to the account agy should use, then paste the returned code or redirect URL below.";
     const { formatTime } = await formats();
 
     await click(button(row(card(view.host, "agy"), "google"), "Sign in"));
-    expect([dialogTitle(view.host), form(view.host), texts(view.host), submitButton(view.host)]).toEqual(["Sign agy in to Google", [], [intro], ["Open the sign-in page", false, "button primary"]]);
+    expect([dialogTitle(view.host), form(view.host), texts(view.host), submitButton(view.host)]).toEqual(["Sign agy in to Google", [], [intro], ["Open sign-in page", false, "button primary"]]);
     await submit(view.host);
     expect(named(since, "start_sign_in")).toEqual([{ provider: "agy" }]);
     await release("start_sign_in", { provider: "agy", credential: "google", url: "https://accounts.google.test/auth?state=1", expires_at: RESETS, message: "Sign in on the page" });
     expect([opened, dialogTitle(view.host), inside().querySelector(".form-text a")?.getAttribute("href"), form(view.host), texts(view.host)]).toEqual([
       [["https://accounts.google.test/auth?state=1", "_blank", "noopener,noreferrer"]], "Sign agy in to Google", "https://accounts.google.test/auth?state=1", [["Code", ""]],
       [
-        "Google’s sign-in page should have opened in a new tab. If it didn’t, open it here. Once you’ve signed in, paste the code the page shows, or the address of the page you land on, below.",
-        `This sign-in waits until ${formatTime(RESETS)}.`,
+        "Google’s sign-in page opened in a new tab. If it did not open, open it manually. Paste the code or redirect URL shown after signing in below.",
+        `Code expires at ${formatTime(RESETS)}.`,
       ],
     ]);
     await type(field(view.host, "Code"), " https://antigravity.google/oauth-callback?code=4/abc ");
@@ -1021,5 +1004,140 @@ describe("the providers page", () => {
     await click(button(inside(), "Cancel"));
     expect([dialogTitle(view.host), named(since, "start_sign_in").at(-1), named(since, "cancel_sign_in")]).toEqual([null, { provider: "google" }, [{ provider: "google", credential: "google" }]]);
     await view.unmount();
+  });
+});
+
+describe("several agy logins", () => {
+  const logins = (credentials: unknown[], name = "agy") => provider(name, { sdk: "agy", no_auth: true, credential_kind: "none", selection: "manual", credentials });
+  const ada = (extra: Record<string, unknown> = {}) => login("ada@example.com", { plan: null, in_use: true, ...extra });
+  const bea = (extra: Record<string, unknown> = {}) => login("home", { plan: null, hint: "bea@example.com", ...extra });
+
+  test("are listed with the one in use, which says how agy is, and the others offer to be used instead", async () => {
+    const { formatTime } = await formats();
+    providers = [
+      logins([ada({ checked_at: CHECKED, windows: [window("Gemini Models weekly limit", 0.5)] }), bea(), login("cy", { plan: null, hint: null, standing: "signed_out" })]),
+      logins([ada({ standing: "over_quota" }), bea({ standing: "not_checked", checking: true })], "spent"),
+      logins([ada(), bea({ next: true }), login("cy", { plan: null })], "moving"),
+      logins([login("cy", { plan: null, standing: "signed_out" }), login("di", { plan: null, standing: "signed_out" })], "out"),
+      logins([ada({ standing: "not_checked" })], "single"),
+    ];
+    serve();
+    const view = await page();
+    const [agent, spent, moving, out, single] = ["agy", "spent", "moving", "out", "single"].map((name) => card(view.host, name)) as [Element, Element, Element, Element, Element];
+    const cards = [agent, spent, moving, out, single];
+    expect(sections(view.host).map(([title, , names]) => [title, names])).toEqual([["Needs attention", ["spent", "out"]], ["Ready", ["agy", "moving", "single"]]]);
+    expect(cards.map((part) => head(part)[1])).toEqual(["Ready", "At limit", "Ready", "Not signed in", "Unchecked"]);
+    expect(cards.map(listName)).toEqual(["agy logins", "spent logins", "moving logins", "out logins", "single logins"]);
+    expect(cards.map((part) => facts(part).filter(([label]) => label !== "Models"))).toEqual([
+      [["Selection", "Manual (stays on the chosen login)"]], [["Selection", "Manual (stays on the chosen login)"]],
+      [["Selection", "Switches to home when replies in progress have finished"]], [["Selection", "Manual (stays on the chosen login)"]], [],
+    ]);
+    expect(cards.map((part) => footer(part)[0])).toEqual(["Add login", "Add login", "Add login", "Add login", "Add login"]);
+    expect([row(agent, "ada@example.com"), row(agent, "home"), row(agent, "cy")].map(shown)).toEqual([
+      [["In use"], ["agy Google sign-in", "Gemini Models weekly limit 50%", `Checked ${formatTime(CHECKED)}`], "Valid", "ok", ["Check", "Actions for ada@example.com"], false],
+      [[], ["agy Google sign-in · bea@example.com", ""], "Valid", "ok", ["Check", "Use home", "Actions for home"], false],
+      [[], ["agy Google sign-in", ""], "Signed out", "warn", ["Check", "Sign in", "Actions for cy"], false],
+    ]);
+    expect(pill(row(spent, "home"))).toEqual(["Checking…", "off"]);
+    expect([row(moving, "ada@example.com"), row(moving, "home"), row(moving, "cy")].map((part) => [shown(part)[0], shown(part)[4]])).toEqual([
+      [["In use"], ["Check", "Keep using ada@example.com", "Actions for ada@example.com"]], [["Next"], ["Check", "Actions for home"]], [[], ["Check", "Use cy", "Actions for cy"]],
+    ]);
+    const rest: MenuEntry[] = [["Rename…", null, false, false], "—", ["Remove…", null, false, true]];
+    expect([await menu(row(agent, "home"), "home"), await menu(row(agent, "cy"), "cy")]).toEqual([[["Sign in again…", null, false, false], ...rest], rest]);
+    await view.unmount();
+  });
+
+  test("are switched, kept, renamed and removed", async () => {
+    providers = [logins([ada(), bea()]), logins([ada(), bea({ next: true })], "moving")];
+    const toasts = await toastSpy();
+    serve({ select_credential: (args) => changed(args, `now ${String(args["credential"])}`), update_credential: (args) => changed(args, "renamed"), remove_credential: (args) => changed(args, "removed") });
+    const view = await page();
+    const agent = card(view.host, "agy");
+    const since = app.socket().sent.length;
+    const use = button(row(agent, "home"), "Use home");
+    const keep = button(row(card(view.host, "moving"), "ada@example.com"), "Keep using ada@example.com");
+    expect([use.textContent, keep.textContent]).toEqual(["Use", "Keep"]);
+    await click(use);
+    await settle();
+    await click(keep);
+    await settle();
+    expect([named(since, "select_credential"), toasts(), lists() > 1]).toEqual([
+      [{ provider: "agy", credential: "home" }, { provider: "moving", credential: "ada@example.com" }], [["now home", "info"], ["now ada@example.com", "info"]], true,
+    ]);
+
+    await choose(row(agent, "home"), "home", "Rename…");
+    expect([dialogTitle(view.host), texts(view.host)]).toEqual(["Rename home", []]);
+    await type(field(view.host, "New name"), " attic ");
+    await submit(view.host);
+    expect(named(since, "update_credential")).toEqual([{ provider: "agy", credential: "home", rename: "attic" }]);
+
+    await choose(row(agent, "home"), "home", "Remove…");
+    expect([dialogTitle(view.host), texts(view.host), submitButton(view.host)[0]]).toEqual([
+      "Remove home?", ["Removes this login from agy and deletes its saved sign-in. The Google account is not affected, and threads keep their conversations."], "Remove login",
+    ]);
+    await submit(view.host);
+    expect(named(since, "remove_credential")).toEqual([{ provider: "agy", credential: "home" }]);
+    await view.unmount();
+  });
+
+  test("are added under a name or their address, and signed in again", async () => {
+    providers = [logins([ada(), bea({ standing: "signed_out" })])];
+    serve({ start_sign_in: () => HOLD });
+    const view = await page();
+    const agent = card(view.host, "agy");
+    const since = app.socket().sent.length;
+    const intro = "Opens Google’s sign-in page in a new tab. Sign in to the account agy should use, then paste the returned code or redirect URL below.";
+    await click(button(agent, "Add login"));
+    expect([dialogTitle(view.host), form(view.host), texts(view.host)]).toEqual(["Add Google login", [["Name (optional; defaults to account email)", ""]], [intro]]);
+    await type(field(view.host, "Name"), " attic ");
+    await submit(view.host);
+    await refuse("start_sign_in", "agy did not start");
+    await click(button(dialog(view.host) ?? view.host, "Cancel"));
+    await click(button(row(agent, "home"), "Sign in"));
+    expect([dialogTitle(view.host), form(view.host), texts(view.host)]).toEqual(["Sign home in again", [], [intro]]);
+    await click(button(dialog(view.host) ?? view.host, "Cancel"));
+    await choose(row(agent, "ada@example.com"), "ada@example.com", "Sign in again…");
+    expect(dialogTitle(view.host)).toBe("Sign ada@example.com in again");
+    await submit(view.host);
+    expect(named(since, "start_sign_in")).toEqual([{ provider: "agy", add: true, credential: "attic" }, { provider: "agy", credential: "ada@example.com" }]);
+    await refuse("start_sign_in", "agy did not start");
+    await view.unmount();
+  });
+
+  test("are asked about again two seconds later while one is being checked or switched to, and not once the page is left", async () => {
+    const soon = new Map<number, () => void>();
+    const [start, stop] = [globalThis.setTimeout, globalThis.clearTimeout];
+    replace(app.restores, globalThis, "setTimeout", (work: () => void, ms?: number) => {
+      if (ms !== 2000) return start(work, ms);
+      const timer = -1 - soon.size;
+      soon.set(timer, work);
+      return timer;
+    });
+    replace(app.restores, globalThis, "clearTimeout", (timer: number) => { if (!soon.delete(timer)) stop(timer); });
+    serve();
+    const asks = async (credentials: unknown[]) => {
+      providers = [provider("fixture", { credentials: [key("main")] }), logins(credentials)];
+      const view = await page();
+      const asked = [soon.size];
+      for (const settled of [credentials, [ada(), bea()]]) {
+        providers = [logins(settled)];
+        const before = lists();
+        const due = [...soon.values()];
+        soon.clear();
+        await acting(() => { for (const work of due) work(); });
+        await settle();
+        asked.push(lists() - before, soon.size);
+      }
+      await view.unmount();
+      return asked;
+    };
+    expect([await asks([ada(), bea()]), await asks([ada(), bea({ checking: true })]), await asks([ada(), bea({ next: true })])]).toEqual([
+      [0, 0, 0, 0, 0], [1, 1, 1, 1, 0], [1, 1, 1, 1, 0],
+    ]);
+    providers = [logins([ada(), bea({ checking: true })])];
+    const left = await page();
+    expect(soon.size).toBe(1);
+    await left.unmount();
+    expect(soon.size).toBe(0);
   });
 });

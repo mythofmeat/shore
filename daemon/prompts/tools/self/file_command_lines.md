@@ -1,1 +1,1 @@
-the command {{pin}} in the project's files must be a single line
+command {{pin}} must be a single line

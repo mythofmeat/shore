@@ -1,1 +1,1 @@
-[{{label}} attached{{#if file}}; its file is {{file}}{{/if}}]
+[{{label}} attached{{#if file}}; saved at {{file}}{{/if}}]

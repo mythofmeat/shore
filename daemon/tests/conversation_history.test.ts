@@ -110,7 +110,7 @@ describe("updates sent as a conversation grows", () => {
 });
 
 describe("changes that resend the whole conversation", () => {
-  test("an edit, a deletion or a chosen alternative moves the revision on and sends everything, and the next update starts from the new last turn", async () => {
+  test("an edit, a deletion, a chosen alternative or messages put in place of others moves the revision on and sends everything, and the next update starts from the new last turn", async () => {
     const alternatives = [said("x", "assistant", "first"), said("y", "assistant", "second")].map(({ content, images, content_blocks, timestamp }) => ({ content, images, content_blocks, timestamp }));
     const { engine, histories } = await engineWith([
       said("u1", "user", "hello"),
@@ -134,8 +134,12 @@ describe("changes that resend the whole conversation", () => {
     expect(engine.currentRevision()).toBe(revision + 3);
     expect([histories[2]?.delta, ids(histories[2]?.messages ?? [])]).toEqual([undefined, ["u1", "a1"]]);
 
+    await engine.replaceMessages([said("u1", "user", "hi")]);
+    expect(engine.currentRevision()).toBe(revision + 4);
+    expect([histories[3]?.delta, histories[3]?.messages.map((message) => message.content)]).toEqual([undefined, ["hi", "second"]]);
+
     await engine.appendMessage(said("u3", "user", "and?"));
-    expect(deltas(histories.slice(3))).toEqual([[["a1", "u3"], { base_revision: revision + 3, after: "u1" }]]);
+    expect(deltas(histories.slice(4))).toEqual([[["a1", "u3"], { base_revision: revision + 4, after: "u1" }]]);
   });
 
   test("recovering an interrupted tool loop sends everything once something was recovered, and nothing otherwise", async () => {
@@ -269,5 +273,29 @@ describe("a page of an archived segment", () => {
     const empty = page(engine, 2, undefined, { kind: "count", value: 0 });
     expect([empty.messages, empty.cursor, empty.hasMoreBefore, empty.previousSegment?.idx, empty.nextSegment]).toEqual([[], 0, false, 1, undefined]);
     expect(engine.displayHistoryPage(7, undefined, { kind: "count", value: 10 })).toBeUndefined();
+  });
+});
+
+describe("the handover a conversation opens with", () => {
+  test("comes with the conversation going on now, on its pages and whenever it is sent whole, and each segment's page has the one before it", async () => {
+    const data = await dataDir();
+    const store = HistoryStore.open(join(data, HISTORY_DB_FILE));
+    const keep = { kind: "count", value: 10 } as const;
+    const { engine, histories } = await engineWith([said("u1", "user", "hello")], data);
+    try {
+      const pages = () => (["current", 0, 1] as const).map((scope) => engine.displayHistoryPage(scope, undefined, keep)?.handover);
+      expect([engine.displayHistoryPage("current", undefined, keep)?.handover, engine.displayHistoryPage("current", undefined, keep)?.messages.length]).toEqual([undefined, 1]);
+      store.putSegment("ada", 0, { file: "0", compacted_at: at(0), handover: "They lit the lamp." }, [said("o1", "user", "light it")]);
+      store.putSegment("ada", 1, { file: "1", compacted_at: at(1), handover: "They put it out." }, [said("o2", "user", "put it out")]);
+      expect(pages()).toEqual(["They put it out.", undefined, "They lit the lamp."]);
+      engine.broadcastHistory();
+      store.setHandover("ada", 1, null);
+      engine.broadcastHistory();
+      expect([histories.length, histories[0]?.handover, histories[1]]).toMatchObject([2, "They put it out.", { messages: [{ msg_id: "u1" }] }]);
+      expect(histories[1]).not.toHaveProperty("handover");
+    } finally {
+      engine.close();
+      store.close();
+    }
   });
 });

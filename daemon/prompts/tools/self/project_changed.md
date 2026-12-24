@@ -1,1 +1,1 @@
-Changed {{name}}: {{changes}}. Threads already open in it see this after a long pause or after they compact.
+Updated {{name}}: {{changes}}. Existing threads pick up changes on idle refresh or compaction.

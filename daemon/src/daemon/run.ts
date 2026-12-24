@@ -8,7 +8,8 @@ import { Diagnostics } from "../diagnostics.ts";
 import { emitNewMessageEvent } from "../handler/persistence.ts";
 import { createDefaultConfig } from "../config/loader.ts";
 import { ArchiveSpool } from "../commands/archive_spool.ts";
-import { rustJoin } from "../config/dirs.ts";
+import { AttachmentUploads } from "../handler/attachment_uploads.ts";
+import { archiveKey, rustJoin } from "../config/dirs.ts";
 import { buildMessageHandlerDeps, configReloader, labelNewSegments } from "../handler/deps.ts";
 import { MessageHandler } from "../handler/router.ts";
 import { ThreadUnreadTracker } from "../handler/thread_unread.ts";
@@ -31,14 +32,17 @@ import { localRfc3339 } from "../util/time.ts";
 import { startAutoDiscovery } from "./auto_discovery.ts";
 import { acquireDataDirectoryLease } from "./data_directory_lease.ts";
 import { startConfigWatcher } from "./hot_reload.ts";
-import { describeWork, runningReport, type ShutdownWindowState } from "./running.ts";
+import { describeWork, RunningCompactions, runningReport, type ShutdownWindowState } from "./running.ts";
 import { parseArgs, resolveStartup, StartupError } from "./startup.ts";
 import { OutdatedDatabaseError } from "../storage/database.ts";
 import { findSentPicture } from "../storage/sent_pictures.ts";
+import { imageBlobDir } from "../storage/image_blobs.ts";
+import { findLinkedPicture } from "../engine/linked_pictures.ts";
+import { characterMetadata } from "../commands/navigation.ts";
+import type { CharacterRegistry } from "../characters.ts";
 import { startCharacterInits } from "../tools/character_init.ts";
 import { sharePictureFolders } from "../tools/picture_access.ts";
-import { stopBackgroundCompactions } from "../memory/compaction/background.ts";
-import { adoptHomeThreadModels } from "../config/home_model.ts";
+import { settleBackgroundPushes } from "../memory/compaction/background.ts";
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -146,8 +150,10 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
   });
   const server = new Server(log === undefined ? {} : { log });
   const transfers = new ArchiveSpool(rustJoin(loaded.dirs.cache, "archive-transfers"));
+  const uploads = new AttachmentUploads(rustJoin(loaded.dirs.cache, "attachment-uploads"));
 
   let web: RunningWebServer | undefined;
+  let characters: CharacterRegistry | undefined;
   try {
     if (startup.web.enabled) {
       const { startWebServer } = await import("../web/server.ts");
@@ -156,8 +162,15 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
         server,
         recovery: { dataDir: dataLease.dataDir, cacheDir: loaded.dirs.cache },
         picture: (file) => findSentPicture(dataLease.dataDir, file),
+        threadPicture: async (character, thread, file) => {
+          if (characters?.listThreads(character).some((known) => known.id === thread) !== true) return undefined;
+          const engine = await characters.getOrCreate(character, thread);
+          return findLinkedPicture(engine.messages(), imageBlobDir(characters.globalConfig().dirs.cache, archiveKey(character, thread)), file);
+        },
+        avatar: (character) => characters?.hasCharacter(character) === true ? characterMetadata(characters.globalConfig().dirs.config, character).avatar ?? undefined : undefined,
         dataDir: dataLease.dataDir,
         transfers,
+        uploads,
       });
     }
   } catch (error) {
@@ -228,6 +241,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
       env,
       diagnostics,
       pushes: web?.pushes,
+      suppressPush: reads.seenAlready((character, thread) => server.sessionRouter.viewing(character, thread)),
       onHistory: (history) => server.broadcast({ type: "history", ...history }),
       emitEvent: broadcast,
       emit: (character, revision, msg, thread) =>
@@ -242,6 +256,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     });
     teardown.push(["runtime", async () => await runtime.shutdown()], ["autonomy", async () => await runtime.autonomy.shutdown()]);
 
+    characters = runtime.registry;
     const handshake = buildHandshakeProvider(runtime.registry);
     server.setHandshakeProvider(handshake);
 
@@ -249,8 +264,11 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     let shutdownWindow: ShutdownWindowState | undefined;
     const running = () => runningReport({
       generations: () => handler?.activeGenerations() ?? [],
+      compactions: () => compactions.list(),
       shutdown: () => shutdownWindow,
     });
+    const runningChanged = () => broadcast({ type: "running_changed", work: running().work });
+    const compactions = new RunningCompactions(runningChanged);
 
     const assembly = {
       runtime,
@@ -263,13 +281,14 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
       diagnostics,
       env,
       running,
+      runningChanged,
+      compacting: (character: string, thread: string) => compactions.begin(character, thread),
       transfers,
+      uploads,
       ...(log === undefined ? {} : { log }),
     };
-    await adoptHomeThreadModels(runtime.registry);
     await registerKnownCharacters(runtime, assembly.autonomy, log);
     const settling = performance.now();
-    const compactionHolds = runtime.registry.availableCharacters().map((character) => runtime.autonomy.beginForeground(character));
     const seeded = seedActivity(runtime, assembly.autonomy, log);
     await sharePictureFolders(runtime.config, runtime.registry.availableCharacters());
     startCharacterInits(runtime.config, runtime.registry.availableCharacters(), log);
@@ -278,7 +297,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
 
     handler = new MessageHandler(buildMessageHandlerDeps(assembly));
     const wakes = handler;
-    runtime.wakeWith(async (character, thread, text, limitMs) => { await wakes.startWake(character, thread, text, limitMs); });
+    runtime.wakeWith(async (character, thread, text, limitMs, again) => await wakes.startWake(character, thread, text, limitMs, again));
     runtime.halt.onChange((state) => {
       broadcast({ type: "halt_changed", ...state });
       if (state.halted) void handler?.cancelAllGenerations("Shore was stopped");
@@ -341,7 +360,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
         const requestedAt = Date.now();
         shutdownWindow = { requestedAt, deadline: requestedAt + graceMs };
         messages.close();
-        const idle = Promise.all([messages.drain(), runtime.autonomy.quiesce(), stopBackgroundCompactions(loaded.dirs.data)]);
+        const idle = Promise.all([messages.drain(), runtime.autonomy.quiesce()]).then(settleBackgroundPushes);
         const work = running().work;
         if (work.length > 0) {
           log?.info?.("Waiting for running work to finish before stopping", {
@@ -356,8 +375,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     };
 
     const settled = Promise.allSettled([seeded]).then(() => {
-      for (const release of compactionHolds) release();
-      log?.info?.("Startup settled, automatic compaction may run", { took_ms: Math.round(performance.now() - settling) });
+      log?.info?.("Startup settled", { took_ms: Math.round(performance.now() - settling) });
       if (!stopped) void runtime.autonomy.tick();
     });
 

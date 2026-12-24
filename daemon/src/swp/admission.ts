@@ -4,6 +4,8 @@ import { base64Bytes, base64Rejection } from "../util/base64.ts";
 import { MAX_CAPABILITIES, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, MAX_TOTAL_ATTACHMENT_BYTES, MAX_TEXT_BYTES, MAX_CAPABILITY_BYTES, MAX_FILENAME_BYTES, MAX_MIME_TYPE_BYTES, MAX_IMAGE_PATH_BYTES, MAX_MARK_TAGS, MAX_MARK_TAG_BYTES } from "./limits.ts";
 export { MAX_CAPABILITIES, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, MAX_TOTAL_ATTACHMENT_BYTES } from "./limits.ts";
 
+const UPLOAD_ID = /^[a-f0-9-]{36}$/;
+
 export class AdmissionError extends Error {
   override readonly name = "AdmissionError";
 }
@@ -103,7 +105,21 @@ function uploadArray(value: unknown): ImageUpload[] {
       throw new AdmissionError(`Attachment ${String(index + 1)} has an empty filename`);
     }
 
-    const data = stringField(upload, "data");
+    const mimeType = optionalStringValue(upload, "mime_type");
+    if (mimeType !== undefined) {
+      byteLimit(mimeType, `attachment ${JSON.stringify(filename)} MIME type`, MAX_MIME_TYPE_BYTES);
+    }
+    const about = { filename, ...(mimeType === undefined ? {} : { mime_type: mimeType }) };
+    const data = optionalStringValue(upload, "data");
+    const id = optionalStringValue(upload, "upload");
+    if ((data === undefined) === (id === undefined)) {
+      throw new AdmissionError(`Attachment ${JSON.stringify(filename)} needs either its data or an upload id`);
+    }
+    if (data === undefined) {
+      if (id === undefined || !UPLOAD_ID.test(id)) throw new AdmissionError(`Attachment ${JSON.stringify(filename)} has an invalid upload id`);
+      return { ...about, upload: id };
+    }
+
     const rejection = base64Rejection(data);
     if (rejection !== undefined) {
       throw new AdmissionError(`Attachment ${JSON.stringify(filename)} is not valid base64: ${rejection}`);
@@ -120,16 +136,7 @@ function uploadArray(value: unknown): ImageUpload[] {
         `Attachments total ${String(totalBytes)} bytes; the maximum is ${String(MAX_TOTAL_ATTACHMENT_BYTES)}`,
       );
     }
-
-    const mimeType = optionalStringValue(upload, "mime_type");
-    if (mimeType !== undefined) {
-      byteLimit(mimeType, `attachment ${JSON.stringify(filename)} MIME type`, MAX_MIME_TYPE_BYTES);
-    }
-    return {
-      filename,
-      data,
-      ...(mimeType === undefined ? {} : { mime_type: mimeType }),
-    };
+    return { ...about, data };
   });
 }
 

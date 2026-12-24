@@ -24,13 +24,31 @@ function nextCallId(ts: Date): string {
   return `${stamp}-${p(seq, 4)}`;
 }
 
-function requestBody(req: SidecarRequest): string {
+function requestSnapshot(req: SidecarRequest): Record<string, unknown> {
   const { context: _context, texts: _texts, ...rest } = redactRequest(req);
+  return {
+    ...rest,
+    ...(Array.isArray(rest.messages) ? {
+      messages: rest.messages.map((message) => ({
+        ...message,
+        ...(Array.isArray(message.content) ? { content: [...message.content] } : {}),
+      })),
+    } : {}),
+    ...(Array.isArray(rest.system) ? { system: [...rest.system] } : {}),
+    ...(Array.isArray(rest.tools) ? { tools: [...rest.tools] } : {}),
+  };
+}
+
+function serializeRequest(snapshot: Record<string, unknown>, req: Pick<SidecarRequest, "sdk" | "model">): string {
   try {
-    return JSON.stringify(rest);
+    return JSON.stringify(snapshot);
   } catch {
     return JSON.stringify({ error: "request not serializable", sdk: req.sdk, model: req.model });
   }
+}
+
+function requestBody(req: SidecarRequest): string {
+  return serializeRequest(requestSnapshot(req), req);
 }
 
 function storeUsage(usage: Usage | undefined): StoreUsage {
@@ -43,7 +61,7 @@ function storeUsage(usage: Usage | undefined): StoreUsage {
   };
 }
 
-function baseRecord(req: SidecarRequest, ts: Date): Omit<CallRecord, "usage"> {
+function baseMetadata(req: SidecarRequest, ts: Date): Omit<CallRecord, "usage" | "request_body"> {
   const ctx = req.context;
   return {
     call_id: nextCallId(ts),
@@ -56,6 +74,12 @@ function baseRecord(req: SidecarRequest, ts: Date): Omit<CallRecord, "usage"> {
     rid: ctx?.rid ?? null,
     thread: ctx?.thread ?? null,
     turn: turnOf(ctx) ?? null,
+  };
+}
+
+function baseRecord(req: SidecarRequest, ts: Date): Omit<CallRecord, "usage"> {
+  return {
+    ...baseMetadata(req, ts),
     request_body: requestBody(req),
   };
 }
@@ -77,7 +101,8 @@ async function* recordEvents(
 ): AsyncIterable<StreamEvent> {
   const ts = new Date();
   const startedAt = now();
-  const base = baseRecord(req, ts);
+  const base = baseMetadata(req, ts);
+  const snapshot = requestSnapshot(req);
   const lines: string[] = [];
   let usage: Usage | undefined;
   let finishReason: string | undefined;
@@ -114,6 +139,7 @@ async function* recordEvents(
     try {
       store.recordCall({
         ...base,
+        request_body: serializeRequest(snapshot, req),
         finish_reason: finishReason ?? null,
         usage: storeUsage(usage),
         duration_ms: now() - startedAt,

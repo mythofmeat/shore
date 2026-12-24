@@ -4,7 +4,7 @@ import type { ThreadView } from "../../src/protocol/operations.ts";
 import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
 import { HOLD, useApp } from "./app.ts";
 import { HISTORY, replace } from "./daemon.ts";
-import { acting, click, mount } from "./dom.ts";
+import { acting, click, mount, phoneBack, type } from "./dom.ts";
 
 const app = useApp();
 const present = (found: Element | null | undefined): boolean => found !== null && found !== undefined;
@@ -12,9 +12,9 @@ const present = (found: Element | null | undefined): boolean => found !== null &
 const settle = async () => { await acting(() => Bun.sleep(5)); };
 const frame = async () => { await acting(async () => { await new Promise<void>((resolve) => { requestAnimationFrame(() => { resolve(); }); }); }); };
 
-const HOME: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", compaction: true, home: true, current: true };
-const SIDE: ThreadView = { id: "side", created_at: "2026-11-02T00:00:00Z", compaction: false, home: false, current: false };
-const NOTES: ThreadView = { id: "notes", created_at: "2026-11-03T00:00:00Z", compaction: false, home: false, current: false };
+const HOME: ThreadView = { id: "story", created_at: "2026-11-01T00:00:00Z", current: true };
+const SIDE: ThreadView = { id: "side", created_at: "2026-11-02T00:00:00Z", current: false };
+const NOTES: ThreadView = { id: "notes", created_at: "2026-11-03T00:00:00Z", current: false };
 const MOD = { ctrlKey: true };
 const START = "/workspace/ada/story";
 
@@ -91,8 +91,26 @@ test("on a wide screen the sidebar shows until it is collapsed or hidden, and th
   expect(view.layout()).toEqual(["desktop", "closed", false, false]);
 });
 
+test("on a wide screen the sidebar is as wide as was chosen at its edge, kept for this browser, and the narrow screen's drawer has no edge to drag", async () => {
+  localStorage.setItem("shore.sidebar-width", "400");
+  const size = screen(false);
+  const view = await shell();
+  const root = () => view.host.querySelector<HTMLElement>(".shell");
+  const edge = () => view.host.querySelector<HTMLElement>("aside.sidebar > .sidebar-resizer");
+  expect([root()?.style.getPropertyValue("--sidebar-width"), edge()?.getAttribute("aria-valuenow")]).toEqual(["min(400px, max(240px, 100vw - 560px))", "400"]);
+  await acting(() => { edge()?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true })); });
+  expect([localStorage.getItem("shore.sidebar-width"), root()?.style.getPropertyValue("--sidebar-width")]).toEqual(["384", "min(384px, max(240px, 100vw - 560px))"]);
+  await acting(() => { edge()?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); });
+  expect([localStorage.getItem("shore.sidebar-width"), root()?.style.getPropertyValue("--sidebar-width")], "back to fitting the window").toEqual(["", ""]);
+  localStorage.setItem("shore.sidebar-width", "300");
+  await size.set(true);
+  await press("\\", MOD);
+  expect([view.layout(), root()?.style.getPropertyValue("--sidebar-width"), present(view.host.querySelector(".sidebar-resizer"))]).toEqual([["mobile", "open", true, true], "", false]);
+});
+
 test("on a narrow screen the sidebar is a drawer that the scrim, Escape, another thread or a wider screen closes", async () => {
   const size = screen(true);
+  const back = phoneBack(app.restores);
   const view = await shell();
   expect(view.layout(), "the sidebar isn't drawn").toEqual(["mobile", "closed", false, false]);
   await press("\\", MOD);
@@ -107,6 +125,9 @@ test("on a narrow screen the sidebar is a drawer that the scrim, Escape, another
   expect(view.layout()).toEqual(["mobile", "closed", false, false]);
   await press("Escape");
   expect(view.layout(), "Escape with the drawer shut leaves it shut").toEqual(["mobile", "closed", false, false]);
+  await press("\\", MOD);
+  await back();
+  expect(view.layout(), "the phone's Back closes it").toEqual(["mobile", "closed", false, false]);
   await press("\\", MOD);
   await view.rerender({ thread: "side" });
   expect(view.layout()).toEqual(["mobile", "closed", false, false]);
@@ -125,6 +146,8 @@ test("the shortcuts open the palette, a new thread, settings and the keyboard he
   expect([palette.dialog(), location.hash]).toEqual(["Command palette", "#settings/usage"]);
   await palette.unmount();
 
+  const edited: string[] = [];
+  replace(app.restores, globalThis, "__shoreEditText", async (id: string) => { await Promise.resolve(); edited.push(id); return null; });
   const focus = await shell();
   await acting(() => { navigate({ view: "settings", page: "usage" }); });
   await press("/", MOD);
@@ -132,10 +155,17 @@ test("the shortcuts open the palette, a new thread, settings and the keyboard he
   expect([location.hash, document.activeElement?.id, focus.dialog()]).toEqual(["", "message-composer", undefined]);
   const elsewhere = document.body.querySelector<HTMLElement>("[aria-label='Collapse sidebar']");
   elsewhere?.focus();
-  expect(document.activeElement).toBe(elsewhere);
+  expect(document.activeElement === elsewhere).toBe(true);
   await press("/", MOD, elsewhere ?? document.body);
   await frame();
   expect(document.activeElement?.id, "from the chat too").toBe("message-composer");
+  await acting(() => { navigate({ view: "new" }); });
+  await settle();
+  elsewhere?.focus();
+  await press("/", MOD, elsewhere ?? document.body);
+  await frame();
+  expect([location.hash, document.activeElement?.id], "the new thread's own").toEqual(["#new", "message-composer"]);
+  expect(edited, "the box is only given the focus").toEqual([]);
   await focus.unmount();
 
   const thread = await shell();
@@ -148,13 +178,13 @@ test("the shortcuts open the palette, a new thread, settings and the keyboard he
   const settings = await shell();
   localStorage.removeItem("shore.settings-page");
   await press(",", MOD);
-  expect([location.hash, settings.layout()[1]]).toEqual(["#settings/models", "open"]);
+  expect([location.hash, settings.layout()[1], settings.dialog()]).toEqual(["#settings/models", "open", undefined]);
   await settings.unmount();
 
   const since = app.socket().sent.length;
-  await shell();
+  const help = await shell();
   await press("?");
-  expect([location.hash, switched(since)]).toEqual(["#settings/keyboard", []]);
+  expect([help.dialog(), location.hash, switched(since)], "the keys show over whatever page is open").toEqual(["Keyboard shortcuts", "#settings/models", []]);
 });
 
 test("the shortcuts follow the keys the user chose, so a moved key works and the one it left does nothing", async () => {
@@ -179,6 +209,61 @@ test("the sidebar's search opens the switcher, where Enter goes back to the thre
   expect(switched(since)).toEqual([{ name: "side", resync: true }]);
 });
 
+test("the palette's commands for getting around do what their shortcuts do, once it has closed", async () => {
+  const threads = [HOME, { ...SIDE, unread: 2 }, NOTES];
+  const view = await shell({ threads });
+  const choose = async (query: string) => {
+    await press("k", MOD);
+    const box = document.body.querySelector("dialog input[type=search]");
+    await type(box, query);
+    await press("Enter", {}, box ?? document.body);
+    await frame();
+    expect(view.dialog()).toBeUndefined();
+  };
+  await choose("hide sidebar");
+  expect(view.layout()[1]).toBe("closed");
+  await choose("focus the message");
+  expect(document.activeElement?.id).toBe("message-composer");
+  const since = app.sent(0).length;
+  await choose("unread");
+  expect(switched(since)).toEqual([{ name: "side", resync: true }]);
+  await choose("new thread");
+  expect(location.hash).toBe("#new");
+  await press("k", MOD);
+  await type(document.body.querySelector("dialog input[type=search]"), "choose a model");
+  await press("Enter", {}, document.body.querySelector("dialog input[type=search]") ?? document.body);
+  expect([location.hash, view.dialog()], "the model asked for there is the new thread's").toEqual(["#new", "Model for new thread"]);
+});
+
+test("a file dropped where nothing takes it doesn't leave Shore for the file, while other drags are left alone", async () => {
+  const view = await shell();
+  const drag = async (name: string, types: string[], target: Element = view.host) => {
+    const event = new Event(name, { bubbles: true, cancelable: true });
+    const transfer = { types, files: [], dropEffect: "" };
+    Object.defineProperty(event, "dataTransfer", { value: transfer });
+    await acting(() => { target.dispatchEvent(event); });
+    return [event.defaultPrevented, transfer.dropEffect];
+  };
+  const { navigate } = await import("../../src/browser/app/route.ts");
+  await acting(() => { navigate({ view: "settings", page: "appearance" }); });
+  expect([await drag("dragover", ["Files"]), await drag("drop", ["Files"]), await drag("dragover", ["text/plain"]), await drag("drop", ["text/plain"])]).toEqual([[true, "none"], [true, ""], [false, ""], [false, ""]]);
+  const input = view.host.appendChild(document.createElement("input"));
+  input.type = "file";
+  expect(await drag("drop", ["Files"], input), "a file box takes its own").toEqual([false, ""]);
+  input.remove();
+});
+
+test("Escape in Settings goes back to the page it was opened from", async () => {
+  const { navigate } = await import("../../src/browser/app/route.ts");
+  await shell();
+  await acting(() => { navigate({ view: "projects" }); });
+  await acting(() => { navigate({ view: "settings", page: "usage" }); });
+  await press("Escape");
+  expect(location.hash).toBe("#projects");
+  await press("Escape");
+  expect(location.hash).toBe("");
+});
+
 test("a new thread needs a character, and opens from the sidebar's drawer, which it closes", async () => {
   const nobody = await shell({ character: null, thread: null });
   await press("O", { ...MOD, shiftKey: true });
@@ -193,39 +278,35 @@ test("a new thread needs a character, and opens from the sidebar's drawer, which
   expect([location.hash, narrow.layout()]).toEqual(["#new", ["mobile", "closed", false, false]]);
 });
 
-test("the new project dialog goes when there is no longer a character to make it for", async () => {
-  const view = await shell();
+test("New project beside the sidebar's projects opens its dialog, which goes when there is no longer a character to make it for", async () => {
+  localStorage.setItem("shore.sidebar.by-project", "true");
+  const stories = { id: "stories", name: "Stories", folder: "making", files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user" as const, history: [] };
+  const view = await shell({ projects: [stories] });
   await click(view.host.querySelector("[aria-label='New project']"));
-  expect(view.dialog()).toBe("New project");
+  expect([view.dialog(), [...document.body.querySelectorAll<HTMLInputElement>("dialog input")].map((input) => input.value), document.body.querySelector("dialog datalist option")?.getAttribute("value")], "in no folder, with the ones there are to choose from").toEqual(["New project", ["", ""], "making"]);
   await view.rerender({ character: null, thread: null });
   expect(view.dialog()).toBeUndefined();
 });
 
-test("a folder's New project here… opens the new project dialog with the folder filled in, and the plain New project with none", async () => {
-  const { openFolders } = app.state();
-  app.restores.push(() => { openFolders.set("ada", "rp", false); });
-  const project = { id: "saltmarsh", name: "Saltmarsh", folder: "rp", files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user" as const, history: [] };
-  const view = await shell({ projects: [project] });
-  const folderBox = () => [...document.body.querySelectorAll<HTMLInputElement>("dialog input")][1];
-  await click(view.host.querySelector("[aria-label='Options for the folder rp']"));
-  await click([...document.body.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].find((item) => item.textContent === "New project here…"));
-  expect([view.dialog(), folderBox()?.value, [...document.body.querySelectorAll("dialog datalist option")].map((option) => option.getAttribute("value"))]).toEqual(["New project", "rp", ["rp"]]);
-  await click([...document.body.querySelectorAll<HTMLButtonElement>("dialog button")].find((each) => each.textContent === "Cancel"));
-  await click(view.host.querySelector("[aria-label='New project']"));
-  expect([view.dialog(), folderBox()?.value]).toEqual(["New project", ""]);
-});
-
 test("the help key is a key typed into a box while typing, and other keys are left to the page", async () => {
-  await shell();
+  const view = await shell();
   const box = document.body.querySelector("#message-composer");
   if (box === null) throw new Error("no message box");
   expect((await press("?", {}, box)).defaultPrevented).toBe(false);
-  expect(location.hash).toBe("");
+  expect(view.dialog()).toBeUndefined();
   await press("?", {}, window);
-  expect(location.hash, "a key with no element behind it").toBe("#settings/keyboard");
-  await acting(() => { history.pushState(null, "", START); dispatchEvent(new HashChangeEvent("hashchange")); });
+  expect(view.dialog(), "a key with no element behind it").toBe("Keyboard shortcuts");
+  await press("?");
+  expect(view.dialog(), "the same key puts them away").toBeUndefined();
   await press("?", {}, document.body.querySelector("[aria-label='Collapse sidebar']") ?? document.body);
-  expect(location.hash).toBe("#settings/keyboard");
+  expect(view.dialog()).toBe("Keyboard shortcuts");
+  await press("F1", {}, document.body.querySelector("dialog") ?? document.body);
+  expect(view.dialog()).toBeUndefined();
+  await press("F1", {}, box);
+  expect(view.dialog(), "a function key types nothing, so it works while typing").toBe("Keyboard shortcuts");
+  await press("k", MOD);
+  expect(view.dialog(), "another dialog's key leaves this one open").toBe("Keyboard shortcuts");
+  await press("F1");
   expect((await press("x")).defaultPrevented).toBe(false);
 });
 
@@ -276,6 +357,24 @@ test("Alt and the arrows open the thread above or below, from the one opening, o
   expect(switched(since)).toEqual([]);
 });
 
+test("Alt and the arrows follow the sidebar's order, as one list or by project", async () => {
+  const stories = { id: "stories", name: "Stories", files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user" as const, history: [] };
+  const tales = { ...stories, id: "tales", name: "Tales" };
+  const { pinnedProjects } = app.state();
+  app.restores.push(() => { pinnedProjects.set("ada", "stories", false); });
+  await shell({ threads: [HOME, SIDE, { ...NOTES, project: "stories", last_active: "2026-11-01T12:00:00Z" }, { ...NOTES, id: "oldest", project: "tales", last_active: "2026-10-01T12:00:00Z" }], projects: [stories, tales] });
+  const beside = async () => {
+    const since = app.socket().sent.length;
+    for (const key of ["ArrowUp", "ArrowDown"]) await press(key, { altKey: true });
+    return switched(since).map((args) => (args as { name: string }).name);
+  };
+  expect(await beside(), "side, notes, story, oldest").toEqual(["notes", "oldest"]);
+  localStorage.setItem("shore.sidebar.by-project", "true");
+  expect(await beside(), "side and story in no project, then notes, then oldest").toEqual(["side", "notes"]);
+  await acting(() => { pinnedProjects.set("ada", "stories", true); });
+  expect(await beside(), "notes, then side and story, then oldest").toEqual(["side", "oldest"]);
+});
+
 test("Alt, Shift and Down open the next thread with unread messages, or say there is none", async () => {
   const { toasts } = await import("../../src/browser/ui/toast.tsx");
   app.restores.push(() => { for (const shown of toasts.getSnapshot()) toasts.dismiss(shown.id); });
@@ -304,10 +403,10 @@ test("a thread dialog asked for from elsewhere opens over the shell, and a shell
   const removed = spyOn(window, "removeEventListener");
   app.restores.push(() => { added.mockRestore(); removed.mockRestore(); });
   const threadView = await shell();
-  await acting(() => { openThreadDialog("settings", "side"); });
-  expect(threadView.dialog()).toBe("Thread settings");
+  await acting(() => { openThreadDialog("edit", "side"); });
+  expect(threadView.dialog()).toBe("Edit thread");
   await threadView.unmount();
-  const listening = (calls: readonly (readonly unknown[])[]) => calls.filter(([type]) => type === THREAD_DIALOG_EVENT).map(([, listener]) => listener);
+  const listening = (calls: readonly (readonly unknown[])[]) => calls.filter(([kind]) => kind === THREAD_DIALOG_EVENT).map(([, listener]) => listener);
   expect(listening(added.mock.calls)).not.toEqual([]);
   expect(listening(added.mock.calls).filter((listener) => !listening(removed.mock.calls).includes(listener))).toEqual([]);
 });
@@ -367,9 +466,9 @@ test("an address naming a thread or character that isn't there says so once, and
     await view.unmount();
     return [shown, after];
   };
-  expect(await said("/workspace/ada/gone")).toEqual([[["ada has no thread “gone”, so this is story", "error"]], 1]);
-  expect(await said("/workspace/bo/notes")).toEqual([[["There is no character “bo”, so this is ada", "error"]], 1]);
-  expect(await said("/workspace/ada/gone", { thread: null })).toEqual([[["ada has no thread “gone”, so this is main", "error"]], 1]);
+  expect(await said("/workspace/ada/gone")).toEqual([[["Thread “gone” not found for ada; opened story instead.", "error"]], 1]);
+  expect(await said("/workspace/bo/notes")).toEqual([[["Character “bo” not found; opened ada instead.", "error"]], 1]);
+  expect(await said("/workspace/ada/gone", { thread: null })).toEqual([[["Thread “gone” not found for ada; opened main instead.", "error"]], 1]);
   expect(await said("/workspace")).toEqual([[], 0]);
   expect(await said(START)).toEqual([[], 0]);
 });
@@ -472,15 +571,21 @@ test("the tab title names the thread and character, the new-thread page, Activit
   await view.rerender({ character: "ada", thread: "story" });
   await acting(() => { navigate({ view: "activity" }); });
   expect([document.title, location.hash, view.host.querySelector(".pg-title")?.textContent]).toEqual(["Activity · ada", "#activity", "Activity"]);
+  await acting(() => { navigate({ view: "activity", list: "quiet", project: "stories" }); });
+  expect([document.title, location.hash, view.host.querySelector(".pj-chip[aria-pressed=true]")?.textContent, view.host.querySelector(".pg-empty")?.textContent], "on the list and the project its address names").toEqual(["Activity · ada", "#activity/quiet/stories", "Quiet wakes 0", "No quiet wakes in stories."]);
   await acting(() => { navigate({ view: "archived" }); });
   expect([document.title, location.hash, view.host.querySelector(".pg-title")?.textContent]).toEqual(["Archived · ada", "#archived", "Archived"]);
+  await acting(() => { navigate({ view: "hidden" }); });
+  expect([document.title, location.hash, view.host.querySelector(".pg-title")?.textContent]).toEqual(["Hidden · ada", "#hidden", "Hidden"]);
   await view.rerender({ projects: [{ id: "stories", name: "Stories", files: [], created_at: "2026-11-01T00:00:00Z", created_by: "user", history: [] }] });
+  await acting(() => { navigate({ view: "projects" }); });
+  expect([document.title, location.hash, view.host.querySelector(".pg-title")?.textContent]).toEqual(["Projects · ada", "#projects", "Projects"]);
   await acting(() => { navigate({ view: "project", id: "stories" }); });
   expect([document.title, location.hash, view.host.querySelector(".pg-title")?.textContent]).toEqual(["Stories · ada", "#project/stories", "Stories"]);
   await acting(() => { navigate({ view: "project", id: "nowhere" }); });
   expect(document.title, "a project not in the list goes by Project").toBe("Project · ada");
   await acting(() => { navigate({ view: "new", project: "stories" }); });
-  expect([document.title, location.hash, view.host.querySelector(".empty-title")?.textContent, view.host.querySelector(".project-chip")?.textContent]).toEqual(["New thread in Stories · ada", "#new/stories", "New thread in Stories", "Stories"]);
+  expect([document.title, location.hash, view.host.querySelector(".empty-title")?.textContent, view.host.querySelector(".project-choice-name")?.textContent]).toEqual(["New thread in Stories · ada", "#new/stories", "New thread with ada", "Stories"]);
   await acting(() => { navigate({ view: "new", project: "nowhere" }); });
   expect(document.title).toBe("New thread in nowhere · ada");
   await acting(() => { navigate({ view: "new" }); });
@@ -509,4 +614,69 @@ test("the tab title names the thread and character, the new-thread page, Activit
   expect(document.title).toBe("story · ada");
   await view.unmount();
   expect(document.title).toBe("Shore");
+});
+
+const project = (id: string, name: string, over: Record<string, unknown> = {}) => ({ id, name, files: [], history: [], created_at: "2026-11-01T00:00:00Z", ...over }) as unknown as ChromeSnapshot["projects"][number];
+
+async function paletteFinds(query: string): Promise<(string | null | undefined)[][]> {
+  await press("k", MOD);
+  await type(document.body.querySelector("dialog input[type=search]"), query);
+  const found = [...document.body.querySelectorAll("dialog [role=option]")].map((item) => [item.querySelector(".palette-label")?.textContent, item.querySelector(".palette-detail")?.textContent]);
+  await press("k", MOD);
+  return found;
+}
+
+test("on a project's page the palette has what its menu has, for that project, and a new thread starts in it", async () => {
+  const { navigate } = await import("../../src/browser/app/route.ts");
+  const view = await shell({ projects: [project("garden", "Garden"), project("lamps", "Lamps"), project("old", "Old", { archived: "2026-11-05T00:00:00Z" })] });
+  const editing = async () => (await paletteFinds("edit project")).filter(([label]) => label === "Edit project…");
+  expect(await editing()).toEqual([]);
+  await acting(() => { navigate({ view: "project", id: "old" }); });
+  expect(await editing(), "an archived one has no such menu").toEqual([]);
+  await acting(() => { navigate({ view: "project", id: "lamps" }); });
+  expect(await editing()).toEqual([["Edit project…", "Lamps"]]);
+  await press("O", { ...MOD, shiftKey: true });
+  expect([location.hash, view.dialog()]).toEqual(["#new/lamps", undefined]);
+});
+
+test("a reminder made from the palette shows in the list it is in when Activity is open, and otherwise leaves the page as it is", async () => {
+  const { navigate } = await import("../../src/browser/app/route.ts");
+  const view = await shell({ projects: [project("garden", "Garden")] });
+  app.answer((request) => request["name"] === "add_reminder" || request["name"] === "list_reminders" ? { character: "ada", reminders: [] } : undefined);
+  const make = async () => {
+    await press("k", MOD);
+    const search = document.body.querySelector("dialog input[type=search]");
+    await type(search, "new reminder");
+    await press("Enter", {}, search ?? document.body);
+    await frame();
+    await type(document.body.querySelector("dialog textarea"), "Water it");
+    const form = document.body.querySelector("dialog form");
+    await acting(async () => { form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await Bun.sleep(5); });
+    expect(view.dialog()).toBeUndefined();
+    return location.hash;
+  };
+  await acting(() => { navigate({ view: "settings", page: "usage" }); });
+  expect(await make()).toBe("#settings/usage");
+  await acting(() => { navigate({ view: "activity", list: "wakes" }); });
+  expect(await make()).toBe("#activity");
+  await acting(() => { navigate({ view: "activity", list: "wakes", project: "garden" }); });
+  expect(await make(), "the project looked at stays").toBe("#activity/scheduled/garden");
+});
+
+test("a response that can't be generated again says why", async () => {
+  const { conversation } = app.state();
+  const again = spyOn(conversation, "regenerate").mockRejectedValue(new Error("There is no response to regenerate"));
+  app.restores.push(() => { again.mockRestore(); });
+  await shell();
+  const { currentBindings } = await import("../../src/browser/app/shortcuts.ts");
+  const { toasts } = await import("../../src/browser/ui/toast.tsx");
+  const chord = String(currentBindings().regenerate[0]);
+  const parts = chord.split("+");
+  await press(parts.at(-1) ?? "", { ctrlKey: parts.includes("Mod") || parts.includes("Ctrl"), altKey: parts.includes("Alt"), shiftKey: parts.includes("Shift") });
+  expect([again.mock.calls.length, toasts.getSnapshot().map(({ text, tone }) => [text, tone])]).toEqual([1, [["There is no response to regenerate", "error"]]]);
+});
+
+test("the address last open is kept for the next visit", async () => {
+  await shell({ thread: "side" });
+  expect(localStorage.getItem("shore.place")).toBe("/workspace/ada/side");
 });

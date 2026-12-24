@@ -6,6 +6,7 @@ import { ReadMarks } from "../chat/read_marks.ts";
 import { ReplyMarkStore } from "../chat/reply_marks.ts";
 import { conversationCharacter, droppedNotice } from "../chat/sending.ts";
 import { UnsentMessages } from "../chat/unsent.ts";
+import { uploadAttachment } from "../upload.ts";
 import { daemonSettings, KeptSettings } from "../kept_settings.ts";
 import { Notifier, NOTIFY_KEY, type NotifySnapshot } from "../notifications.ts";
 import { BrowserPush, browserPushPlatform, type PushSnapshot } from "../web_push.ts";
@@ -14,7 +15,10 @@ import { listRequests } from "../request_history.ts";
 import { followStoredWrites, readStored, storedChanged } from "../stored.ts";
 import { FontSizeStore, FONT_SIZE_STORAGE_KEY, type FontSizeId } from "../font_size.ts";
 import { ThemeStore, THEME_STORAGE_KEY, type ThemeId } from "../theme.ts";
-import { LAST_PAGE_KEY, navigate } from "./route.ts";
+import { LAST_PAGE_KEY, navigate, onChat } from "./route.ts";
+import { startingPlace } from "./routing.ts";
+import { threadLabel, threadsByCharacter } from "../sidebar/order.ts";
+import { SIDEBAR_WIDTH_KEY } from "../sidebar/width.tsx";
 import { KEY_BINDINGS_KEY } from "./shortcuts.ts";
 import { toasts } from "../ui/toast.tsx";
 import { Workspace, type ChromeSnapshot, type WorkspaceSnapshot } from "../workspace.ts";
@@ -22,7 +26,7 @@ import { Workspace, type ChromeSnapshot, type WorkspaceSnapshot } from "../works
 declare const SHORE_WEB_CONTRACT: string;
 declare const SHORE_WEB_PROTOCOL: number;
 
-const route = location.pathname.startsWith("/workspace/") ? location.pathname.slice("/workspace/".length).split("/").map(decodeURIComponent) : [];
+export const PLACE_KEY = "shore.place";
 
 function memoryStorage(): Pick<Storage, "getItem" | "setItem"> {
   const values = new Map<string, string>();
@@ -34,25 +38,37 @@ function browserStorage(): Pick<Storage, "getItem" | "setItem"> {
 }
 
 export const workspace = new Workspace(new BrowserConnection({
-  origin: location.origin, contract: SHORE_WEB_CONTRACT, protocol: SHORE_WEB_PROTOCOL, character: route[0] || null, thread: route[1] || null,
+  origin: location.origin, contract: SHORE_WEB_CONTRACT, protocol: SHORE_WEB_PROTOCOL, ...startingPlace(location.pathname, readStored(PLACE_KEY)),
 }), listRequests, (callback) => { requestAnimationFrame(callback); });
-export const conversation = new ConversationRequests(workspace.connection);
+
+function replyFailed({ character, thread }: ConversationScope, text: string): void {
+  const now = workspace.getSnapshot();
+  const headed = now.opening ?? now;
+  if (onChat() && headed.character === character && headed.thread === thread) return;
+  const failed = threadsByCharacter(now).find((each) => each.character === character)?.threads.find((each) => each.id === thread);
+  toasts.show(`“${failed === undefined ? thread ?? "main" : threadLabel(failed)}”: ${text}`, "error");
+}
+
+export const conversation = new ConversationRequests(workspace.connection, uploadAttachment, replyFailed);
 export const readMarks = new ReadMarks(workspace, () => document.hasFocus());
 export const replyMarks = new ReplyMarkStore(async (name, input) => await workspace.actions.run(name, input));
 export const unsent = new UnsentMessages(workspace.connection, listRequests, (message, dropped) => {
   const character = conversationCharacter(message.conversation);
-  toasts.show(`Your earlier message${character === undefined ? "" : ` to ${character}`} wasn’t saved, so it’s back in its message box.${droppedNotice(dropped)}`, "error");
+  toasts.show(`Your previous message${character === undefined ? "" : ` to ${character}`} was not saved and has been restored to the draft.${droppedNotice(dropped)}`, "error");
 });
 export const STREAM_KEY = "shore.stream";
 export const ENTER_SENDS_KEY = "shore.enter-sends";
 export const VIM_MODE_KEY = "shore.vim-mode";
 export const SIDEBAR_KEY = "shore.sidebar";
 const PINNED_CHARACTERS_KEY = "shore.characters.pinned";
-const OPEN_FOLDERS_KEY = "shore.projects.open-folders";
+const PINNED_PROJECTS_KEY = "shore.projects.pinned";
+const COLLAPSED_PROJECTS_KEY = "shore.projects.collapsed";
+export const GROUP_BY_PROJECT_KEY = "shore.sidebar.by-project";
+export const RECENT_COLLAPSED_KEY = "shore.sidebar.recent-collapsed";
 
 export const kept = new KeptSettings(browserStorage(), {
-  everywhere: [THEME_STORAGE_KEY, FONT_SIZE_STORAGE_KEY, STREAM_KEY, ENTER_SENDS_KEY, VIM_MODE_KEY, KEY_BINDINGS_KEY, PINNED_CHARACTERS_KEY, OPEN_FOLDERS_KEY, ...VIEW_KEYS.map((key) => `${PREFERENCE_STORAGE_KEY}.${key}`)],
-  perBrowser: [NOTIFY_KEY, SIDEBAR_KEY, LAST_PAGE_KEY],
+  everywhere: [THEME_STORAGE_KEY, FONT_SIZE_STORAGE_KEY, STREAM_KEY, ENTER_SENDS_KEY, VIM_MODE_KEY, KEY_BINDINGS_KEY, PINNED_CHARACTERS_KEY, PINNED_PROJECTS_KEY, COLLAPSED_PROJECTS_KEY, GROUP_BY_PROJECT_KEY, RECENT_COLLAPSED_KEY, ...VIEW_KEYS.map((key) => `${PREFERENCE_STORAGE_KEY}.${key}`)],
+  perBrowser: [NOTIFY_KEY, SIDEBAR_KEY, SIDEBAR_WIDTH_KEY, LAST_PAGE_KEY],
 }, daemonSettings, () => workspace.connection.status === "ready", reloadStored);
 followStoredWrites(kept.wrote);
 export const themes = new ThemeStore(kept);
@@ -62,7 +78,7 @@ export const browserPush = new BrowserPush(browserPushPlatform(), workspace.conn
 export const notifier = new Notifier({ storage: kept, quiet: browserPush.pushing, open: (character, thread) => { navigate({ view: "chat" }); perform(() => workspace.openThreadIn(character, thread)); } });
 
 function reloadStored(): void {
-  themes.reload(); fontSizes.reload(); display.reload(); notifier.reload(); pinnedCharacters.reload(); openFolders.reload();
+  themes.reload(); fontSizes.reload(); display.reload(); notifier.reload(); pinnedCharacters.reload(); pinnedProjects.reload(); collapsedProjects.reload();
   storedChanged();
 }
 
@@ -131,6 +147,14 @@ export function enterSends(): boolean {
   return readStored(ENTER_SENDS_KEY) !== "false";
 }
 
+export function vimMode(): boolean {
+  return readStored(VIM_MODE_KEY) === "true";
+}
+
+export function groupsByProject(): boolean {
+  return readStored(GROUP_BY_PROJECT_KEY) === "true";
+}
+
 class PinnedCharacters {
   readonly #listeners = new Set<() => void>();
   #raw: string | null = null;
@@ -165,45 +189,46 @@ export function usePinnedCharacters(): readonly string[] | null {
   return useSyncExternalStore(pinnedCharacters.subscribe, pinnedCharacters.names);
 }
 
-const NO_FOLDERS: readonly string[] = [];
+const NONE: readonly string[] = [];
 
-export class OpenFolders {
+export class NamesByCharacter {
   readonly #listeners = new Set<() => void>();
   #raw: string | null = null;
-  #open: Readonly<Record<string, readonly string[]>> = {};
-  constructor(readonly storage: Pick<Storage, "getItem" | "setItem">) { this.reload(); }
+  #names: Readonly<Record<string, readonly string[]>> = {};
+  constructor(readonly storage: Pick<Storage, "getItem" | "setItem">, readonly key: string) { this.reload(); }
   subscribe = (listener: () => void): (() => void) => { this.#listeners.add(listener); return () => { this.#listeners.delete(listener); }; };
   reload(): void {
-    const raw = this.storage.getItem(OPEN_FOLDERS_KEY);
+    const raw = this.storage.getItem(this.key);
     if (raw === this.#raw) return;
     this.#raw = raw;
     try {
       const parsed: unknown = JSON.parse(raw ?? "{}");
       const entries = typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? Object.entries(parsed) : [];
-      this.#open = Object.fromEntries(entries.map(([character, names]) => [character, Array.isArray(names) ? names.filter((name): name is string => typeof name === "string") : []]));
-    } catch { this.#open = {}; }
+      this.#names = Object.fromEntries(entries.map(([character, names]) => [character, Array.isArray(names) ? names.filter((name): name is string => typeof name === "string") : []]));
+    } catch { this.#names = {}; }
     for (const listener of this.#listeners) listener();
   }
-  of = (character: string): readonly string[] => this.#open[character] ?? NO_FOLDERS;
-  isOpen(character: string, folder: string): boolean {
-    return this.of(character).includes(folder.toLowerCase());
-  }
-  set(character: string, folder: string, open: boolean): void {
-    const key = folder.toLowerCase();
-    const rest = this.of(character).filter((name) => name !== key);
-    const next = open ? [...rest, key] : rest;
-    const { [character]: _was, ...others } = this.#open;
-    this.#open = next.length === 0 ? others : { ...others, [character]: next };
-    this.#raw = JSON.stringify(this.#open);
-    try { this.storage.setItem(OPEN_FOLDERS_KEY, this.#raw); } catch {}
+  of = (character: string): readonly string[] => this.#names[character] ?? NONE;
+  set(character: string, name: string, on: boolean): void {
+    const rest = this.of(character).filter((each) => each !== name);
+    const next = on ? [...rest, name] : rest;
+    const { [character]: _was, ...others } = this.#names;
+    this.#names = next.length === 0 ? others : { ...others, [character]: next };
+    this.#raw = JSON.stringify(this.#names);
+    try { this.storage.setItem(this.key, this.#raw); } catch {}
     for (const listener of this.#listeners) listener();
   }
 }
 
-export const openFolders = new OpenFolders(kept);
+export const pinnedProjects = new NamesByCharacter(kept, PINNED_PROJECTS_KEY);
+export const collapsedProjects = new NamesByCharacter(kept, COLLAPSED_PROJECTS_KEY);
 
-export function useOpenFolders(character: string): readonly string[] {
-  return useSyncExternalStore(openFolders.subscribe, () => openFolders.of(character));
+export function usePinnedProjects(character: string): readonly string[] {
+  return useSyncExternalStore(pinnedProjects.subscribe, () => pinnedProjects.of(character));
+}
+
+export function useCollapsedProjects(character: string): readonly string[] {
+  return useSyncExternalStore(collapsedProjects.subscribe, () => collapsedProjects.of(character));
 }
 
 export function errorText(error: unknown): string {

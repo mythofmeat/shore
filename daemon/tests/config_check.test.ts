@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { configCheck, type ConfigRuntime } from "../src/commands/config.ts";
-import { loadConfig } from "../src/config/loader.ts";
+import { loadCharacterConfig, loadConfig } from "../src/config/loader.ts";
 import { testTmp } from "./support/tmp.ts";
 
 const NO_MODELS = "No chat models configured. Add a [providers.*] entry and set chat.model to a provider:model_id.";
@@ -16,7 +16,7 @@ async function checked(toml: string, env: Record<string, string> = {}) {
   await writeFile(configPath, toml);
   const dirs = { XDG_CONFIG_HOME: root, XDG_DATA_HOME: join(root, "data"), XDG_CACHE_HOME: join(root, "cache"), XDG_RUNTIME_DIR: join(root, "run") };
   const config = loadConfig(configPath, { env: dirs, onWarn: () => {} });
-  const runtime: ConfigRuntime = { reloadRuntimeConfig: () => {}, adoptGlobalConfig: () => {}, notifyPromptSnapshotRefreshed: () => {} };
+  const runtime: ConfigRuntime = { adoptGlobalConfig: () => {}, notifyPromptSnapshotRefreshed: () => {} };
   const report = configCheck({ config, configPath, characterName: undefined, activeModel: undefined, runtime }, env);
   expect([report.config_dir, report.data_dir, report.cache_dir]).toEqual([config.dirs.config, config.dirs.data, config.dirs.cache]);
   return { valid: report.valid, warnings: report.warnings, info: report.info, chat_models: report.chat_models, providers: report.providers };
@@ -75,4 +75,20 @@ test("a default model the catalog lacks is found by the provider named before it
   const defaulted = async (model: string, providers = x) => (await checked(`[chat]\nmodel = "${model}"\n${providers}`)).info.at(-1);
   expect(await Promise.all([defaulted("x:claude-x"), defaulted("claude-x"), defaulted(":claude-x"), defaulted("x:"), defaulted("x:claude-x", "[providers.x]\nenabled = false\n")]))
     .toEqual(["Default model: x:claude-x", DISCOVERY, DISCOVERY, DISCOVERY, DISCOVERY]);
+});
+
+test("a character's config that sets what only the main config can is named, with each such setting", async () => {
+  const root = await mkdtemp(testTmp("shore-config-check-"));
+  const configPath = join(root, "config", "config.toml");
+  await mkdir(join(root, "config", "characters", "ada"), { recursive: true });
+  await writeFile(configPath, ANTHROPIC);
+  await writeFile(join(root, "config", "characters", "ada", "config.toml"), '[daemon.web]\nbind_addr = "127.0.0.1:1"\n[mcp.notes]\ncommand = "notes"\n');
+  const dirs = { XDG_CONFIG_HOME: root, XDG_DATA_HOME: join(root, "data"), XDG_CACHE_HOME: join(root, "cache"), XDG_RUNTIME_DIR: join(root, "run") };
+  const global = loadConfig(configPath, { env: dirs, onWarn: () => {} });
+  const config = loadCharacterConfig(global, "ada", () => {}) ?? global;
+  const runtime: ConfigRuntime = { adoptGlobalConfig: () => {}, notifyPromptSnapshotRefreshed: () => {} };
+  const report = configCheck({ config, configPath, characterName: "ada", activeModel: undefined, runtime }, {});
+  expect([report.valid, report.warnings]).toEqual([false, [
+    `${join(root, "config", "characters", "ada", "config.toml")} sets daemon.web.bind_addr, which only the main config.toml can set, so there it does nothing`,
+  ]]);
 });

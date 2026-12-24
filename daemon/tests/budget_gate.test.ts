@@ -27,6 +27,7 @@ import {
   runGeneration,
   type GenerationDeps,
 } from "../src/handler/generation.ts";
+import { testUploads } from "./support/uploads.ts";
 
 const costBlock = (request: SidecarRequest): BudgetBlock | undefined =>
   budgetBlockFor(request) as BudgetBlock | undefined;
@@ -279,20 +280,17 @@ async function chatTurn(
     registry: {
       getOrCreate: async () => engine,
       effectiveConfig: () => config,
-      listThreads: () => [{ id: "main", created_at: "2026-09-03T00:00:00.000Z", compaction: true }],
+      listThreads: () => [{ id: "main", created_at: "2026-09-03T00:00:00.000Z" }],
     },
     dataDir: config.dirs.data,
+    uploads: testUploads(),
     providers: { openai: counting.provider },
     autonomy: {
       ensureState: () => false,
         needsActivityBackfill: () => false,
       backfillActivity: noop,
       onUserMessage: noop,
-      shouldCompactNow: () => false,
-      onCompactionComplete: noop,
-      onCompactionFailed: noop,
       notifyLastRequest: noop,
-      notifyAssistantMessage: noop,
     },
     notifier: { notifyMessageComplete: noop } as unknown as GenerationDeps["notifier"],
     diagnostics: {
@@ -302,7 +300,6 @@ async function chatTurn(
     } as unknown as GenerationDeps["diagnostics"],
     emitEvent: noop,
     mcpRegistry: { toolDefsFiltered: () => [], call: async () => undefined },
-    compaction: { run: async () => ({ kind: "completed", retained: 0 }), applyDeferredEdits: async () => {} },
     newlyCrossedUsageBudgetWarnings: async () => [],
     newlyCrossedPlanLimitWarnings: async () => [],
     ledgerPath: ledger,

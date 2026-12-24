@@ -3,15 +3,14 @@ import { describe, expect, test } from "bun:test";
 import {
   anyToolEnabled,
   defaultAppConfig,
-  defaultCompactionConfig,
   mcpBearerToken,
   newUsageBudget,
   parseAppConfig,
   parseDayWindow,
   promptPartsFor,
+  resolveDisplayName,
   timeoutFor,
   toolPatternMatches,
-  validateCompaction,
   validateImages,
   type ImagesConfig,
 } from "../src/config/app.ts";
@@ -104,16 +103,6 @@ describe("a config.toml that cannot be honoured is refused, and says what is wro
     ]);
     expect(problem({ upload: { ...defaultAppConfig().images.upload, quality: 0 } })).toBe("images.upload.quality is 0; it must be from 1 to 100");
   });
-
-  test("compaction must keep fewer turns than it waits for, and may wait for the same number at least and at most", () => {
-    const problem = (change: Partial<ReturnType<typeof defaultCompactionConfig>>): string | undefined => validateCompaction({ ...defaultCompactionConfig(), ...change });
-    expect(problem({ min_turns: 10, max_turns: 5, keep_recent_turns: 5 })).toBe(
-      "compaction.min_turns (10) and max_turns (5) must both be greater than keep_recent_turns (5); raise the turn thresholds or lower keep_recent_turns",
-    );
-    expect(problem({ min_turns: 12, max_turns: 10, keep_recent_turns: 2 })).toBe("compaction.max_turns (10) must be >= min_turns (12)");
-    expect(problem({ min_turns: 12, max_turns: 12, keep_recent_turns: 2 })).toBeUndefined();
-  });
-
 });
 
 describe("a section that holds named tables beside its settings", () => {
@@ -199,9 +188,17 @@ describe("the prompt list", () => {
     const opus = { file: "opus.md", model: "claude-opus-5" };
     const agy = { file: "agy.md", model: "^agy:" };
     const all = { file: "all.md" };
-    expect(promptPartsFor([opus, agy, all], "claude_agent:claude-opus-5-5[1m]")).toStrictEqual([opus, all]);
-    expect(promptPartsFor([opus, agy, all], "agy:gemini-4-neon")).toStrictEqual([agy, all]);
-    expect(promptPartsFor([opus, agy, all], "gemini:agy:x")).toStrictEqual([all]);
+    expect(promptPartsFor([opus, agy, all], ["claude_agent:claude-opus-5-5"])).toStrictEqual([opus, all]);
+    expect(promptPartsFor([opus, agy, all], ["agy:gemini-4-neon"])).toStrictEqual([agy, all]);
+    expect(promptPartsFor([opus, agy, all], ["gemini:agy:x"])).toStrictEqual([all]);
+  });
+
+  test("a part goes to a model when its pattern matches any of the model's names, the shorthand it was chosen by or the model that stands for", () => {
+    const sonnet = { file: "sonnet.md", model: "claude-.*-5" };
+    const shorthand = { file: "shorthand.md", model: ":sonnet$" };
+    expect(promptPartsFor([sonnet, shorthand], ["claude_agent:sonnet", "claude_agent:claude-sonnet-5-5"])).toStrictEqual([sonnet, shorthand]);
+    expect(promptPartsFor([sonnet, shorthand], ["claude_agent:claude-sonnet-5-5", "claude_agent:sonnet"])).toStrictEqual([sonnet, shorthand]);
+    expect(promptPartsFor([sonnet, shorthand], [])).toStrictEqual([]);
   });
 
   test("refuses a part with none or two of file, workspace and shore, a workspace path that leaves the workspace or is empty, a model pattern that is no regular expression, and a wrong type", () => {
@@ -225,4 +222,10 @@ describe("the prompt list", () => {
     expect(refusal('[[prompt]]\nmodel = "gemini-4"\n')).toEqual(exactlyOne);
   });
 
+});
+
+test("the user goes by the display name, or by the name of the account Shore runs as, unless that is one for running programs", () => {
+  const named = (display_name: string | undefined, USER?: string) => resolveDisplayName({ display_name }, USER === undefined ? {} : { USER });
+  expect([named("Sam", "eve"), named(" ", " eve "), named(undefined, "eve")]).toEqual(["Sam", "eve", "eve"]);
+  expect([named(undefined), named(undefined, " "), named(undefined, "Root"), named("", "shore")]).toEqual(["User", "User", "User", "User"]);
 });

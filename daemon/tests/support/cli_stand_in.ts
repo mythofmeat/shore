@@ -15,6 +15,7 @@ export interface StandIn {
   readonly calls: Call[];
   readonly opened: string[];
   readonly uploads: Uint8Array[];
+  readonly attached: { readonly id: string; readonly text: string }[];
   run(argv: readonly string[], typing?: Typing, more?: Env): Promise<{ code: number; stdout: string; stderr: string }>;
   stop(): Promise<void>;
 }
@@ -31,6 +32,7 @@ export interface Serving {
   readonly hello?: (asked: Asked) => { readonly character: string | null; readonly thread: string | null };
   readonly transfers?: Readonly<Record<string, string | Uint8Array>>;
   readonly upload?: Response;
+  readonly attach?: (id: string, bytes: number) => Response | undefined;
 }
 
 export function output(call: Call, data: unknown): unknown[] {
@@ -50,6 +52,7 @@ export function standIn(answer: Answer, serving: Serving = {}): StandIn {
   const calls: Call[] = [];
   const opened: string[] = [];
   const uploads: Uint8Array[] = [];
+  const attached: { id: string; text: string }[] = [];
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -64,6 +67,12 @@ export function standIn(answer: Answer, serving: Serving = {}): StandIn {
         const content = new Uint8Array(await request.arrayBuffer());
         uploads.push(content);
         return serving.upload ?? Response.json({ transfer: "t-up", bytes: content.length });
+      }
+      const attachment = /^\/api\/attachments\/(.+)$/.exec(url.pathname)?.[1];
+      if (attachment !== undefined && request.method === "PUT") {
+        const content = await request.text();
+        attached.push({ id: attachment, text: content });
+        return serving.attach?.(attachment, content.length) ?? new Response(null, { status: 204 });
       }
       const transfer = /^\/api\/transfers\/(.+)$/.exec(url.pathname)?.[1];
       if (transfer !== undefined) {
@@ -85,7 +94,7 @@ export function standIn(answer: Answer, serving: Serving = {}): StandIn {
   const env = { ...cliHome(), SHORE_ADDR: origin };
   signInFile(env, origin, "tok");
   return {
-    env, calls, opened, uploads,
+    env, calls, opened, uploads, attached,
     run: (argv, typing = {}, more = {}) => shore(argv, { ...env, ...more }, typing),
     stop: async () => {
       await server.stop(true);

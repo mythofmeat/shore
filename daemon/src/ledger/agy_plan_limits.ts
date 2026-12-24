@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 
-import { AGY_ACCOUNT_REFRESH_MS, agyAccount, agyAccountReading, refreshAgyAccount } from "../llm/agy_account.ts";
+import { AGY_ACCOUNT_REFRESH_MS, agyAccount, agyAccountReading, agyLoginAmongSeveral, refreshAgyAccount } from "../llm/agy_account.ts";
 import type { AgyAccount } from "../llm/providers/agy_usage.ts";
 import type { SidecarRequest } from "../llm/types.ts";
 import type { AgyPlanGroup, AgyPlanLimitsReport, PlanWindow } from "../protocol/operations.ts";
@@ -61,7 +61,8 @@ export function agyPlanLimitsReport(config: UsageConfig | undefined, now: number
   const groups = groupsOf(reading.account, config, now);
   const covering = model === undefined ? [] : groups.filter((group) => agyGroupCovers(group.name, model));
   const shown = covering.length === 0 ? groups : covering;
-  return shown.length === 0 ? undefined : { updated_at: toRfc3339(reading.checkedAt), groups: shown };
+  const account = agyLoginAmongSeveral();
+  return shown.length === 0 ? undefined : { updated_at: toRfc3339(reading.checkedAt), ...(account === undefined ? {} : { account }), groups: shown };
 }
 
 export async function currentAgyPlanLimits(config: UsageConfig | undefined, now: number, model?: string): Promise<AgyPlanLimitsReport | undefined> {

@@ -4,13 +4,8 @@ import { join } from "node:path";
 
 import type { ClaudePlanReading } from "../ledger/plan_limits.ts";
 import { shoreLog } from "../log.ts";
-import { rankByRoom, roomLeft, type Standing, type UsageWindow } from "./credential_room.ts";
 
 export const DEFAULT_CLAUDE_ACCOUNT = "subscription";
-
-export const SESSION_CUTOFF = 0.95;
-
-export const WEEKLY_CUTOFF = 0.98;
 
 export interface ClaudeAccount {
   name: string;
@@ -25,20 +20,9 @@ export interface ClaudeLoginEntry {
   dir?: string;
 }
 
-export interface ClaudeLoginLimits {
-  session?: number;
-  weekly?: number;
-}
-
-export interface ClaudeLoginSetting extends ClaudeLoginEntry {
-  enabled: boolean;
-  limits: ClaudeLoginLimits;
-}
-
 export interface ClaudeLoginSettings {
   provider: string;
-  pin?: string;
-  logins: readonly ClaudeLoginSetting[];
+  logins: readonly ClaudeLoginEntry[];
 }
 
 export function claudeAccountsRoot(home: string = process.env.HOME ?? homedir()): string {
@@ -112,7 +96,7 @@ export function discoverClaudeAccounts(
   return accounts.sort(byName);
 }
 
-function shellWord(word: string): string {
+export function shellWord(word: string): string {
   return /^[A-Za-z0-9_.@+%=:,/-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`;
 }
 
@@ -129,66 +113,30 @@ export interface ClaudeAccountStanding {
   seven_day: ClaudePlanReading | null;
 }
 
-export interface Assessment {
-  account: ClaudeAccount;
-  name: string;
-  standing: Standing;
-}
-
-export function claudeUsageWindows(standing: Pick<ClaudeAccountStanding, "five_hour" | "seven_day">, limits: ClaudeLoginLimits = {}): UsageWindow[] {
-  return [
-    { window: "five_hour", label: "session", reading: standing.five_hour, cutoff: limits.session ?? SESSION_CUTOFF, own: limits.session !== undefined, longest: false },
-    { window: "seven_day", label: "weekly", reading: standing.seven_day, cutoff: limits.weekly ?? WEEKLY_CUTOFF, own: limits.weekly !== undefined, longest: true },
-  ];
-}
-
-export function assessClaudeAccount(standing: ClaudeAccountStanding, now: number, limits: ClaudeLoginLimits = {}): Assessment {
-  const { account, login } = standing;
-  const assessed = (result: Standing): Assessment => ({ account, name: account.name, standing: result });
-  if (account.missing === true) return assessed({ state: "out", reason: "not signed in yet" });
-  if (login === "logged_out") return assessed({ state: "out", reason: "not logged in" });
-  if (login === "unavailable") return assessed({ state: "out", reason: "its login has no Claude plan limits" });
-  return assessed(roomLeft(claudeUsageWindows(standing, limits), now, typeof login === "object" ? `couldn't check: ${login.error}` : "not checked yet"));
-}
-
-export function rankClaudeAccounts(assessments: readonly Assessment[], current: string | undefined): Assessment[] {
-  return rankByRoom(assessments, current);
-}
-
-export interface AccountDecision {
-  to?: ClaudeAccount;
+export interface Standing {
+  state: "ok" | "limited" | "unknown" | "out";
   reason: string;
 }
 
-function inWords(ms: number): string {
-  const minutes = Math.max(0, Math.round(ms / 60_000));
-  const days = Math.floor(minutes / 1440);
-  const hours = Math.floor((minutes % 1440) / 60);
-  const rest = minutes % 60;
-  if (days > 0) return `${String(days)}d ${String(hours)}h`;
-  if (hours > 0) return `${String(hours)}h ${String(rest)}m`;
-  return `${String(rest)}m`;
+export function usedFraction(reading: ClaudePlanReading, now: number): number {
+  if (reading.resets_at !== null && Date.parse(reading.resets_at) <= now) return 0;
+  return Math.min(Math.max(reading.percent_used, 0), 1);
 }
 
-export function decideClaudeAccount(assessments: readonly Assessment[], current: string | undefined, now: number): AccountDecision {
-  const ranked = rankClaudeAccounts(assessments, current);
-  const best = ranked[0]?.standing.state === "ok" ? ranked[0] : undefined;
-  const cur = assessments.find((a) => a.name === current)?.standing;
-  if (cur?.state === "unknown") return { reason: `"${String(current)}" ${cur.reason}` };
-  if (cur?.state === "ok") return { reason: `"${String(current)}" still has room (${cur.reason})` };
-  if (best?.standing.state !== "ok") {
-    const next = ranked.find((a) => a.standing.state === "limited" && a.standing.availableAt !== null);
-    if (next?.standing.state !== "limited" || next.standing.availableAt === null) return { reason: "no Claude account can be used right now" };
-    return { reason: `every Claude account is at a limit; "${next.name}" frees up first, in ${inWords(next.standing.availableAt - now)}` };
-  }
-  const leaving =
-    cur?.state === "limited"
-      ? `"${String(current)}" is at a limit (${cur.reason})`
-      : cur?.state === "out"
-        ? `"${String(current)}" can't be used: ${cur.reason}`
-        : "no Claude account was in use";
-  const why = best.standing.resetsAt === null
-    ? "no account with room has started its week yet"
-    : `its week resets soonest, in ${inWords(best.standing.resetsAt - now)}`;
-  return { to: best.account, reason: `${leaving}; "${best.name}" is next: ${why}` };
+const WINDOW_LABELS = [["five_hour", "session"], ["seven_day", "weekly"]] as const;
+
+export function claudeLoginStanding(standing: ClaudeAccountStanding, now: number): Standing {
+  const { account, login } = standing;
+  if (account.missing === true) return { state: "out", reason: "not signed in yet" };
+  if (login === "logged_out") return { state: "out", reason: "not logged in" };
+  if (login === "unavailable") return { state: "out", reason: "its login has no Claude plan limits" };
+  const read = WINDOW_LABELS.flatMap(([window, label]) => {
+    const reading = standing[window];
+    return reading === null ? [] : [{ label, used: usedFraction(reading, now) }];
+  });
+  if (read.length === 0) return { state: "unknown", reason: typeof login === "object" ? `couldn't check: ${login.error}` : "not checked yet" };
+  return {
+    state: read.some(({ used }) => used >= 1) ? "limited" : "ok",
+    reason: read.map(({ label, used }) => `${label} ${String(Math.round(used * 100))}%`).join(" · "),
+  };
 }

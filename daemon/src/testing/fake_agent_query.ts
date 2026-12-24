@@ -34,6 +34,7 @@ interface FakeRound {
   toolCalls?: FakeToolCall[];
   stopReason?: string | null;
   startUsage?: FakeUsage;
+  inputTransformations?: readonly unknown[];
   deltaUsage?: FakeUsage;
   nested?: boolean;
   unstreamed?: boolean;
@@ -83,7 +84,7 @@ export interface FakeAgent {
   toolOutcomes: FakeToolOutcome[];
 }
 
-function messageStart(id: string, usage: FakeUsage): unknown {
+function messageStart(id: string, usage: FakeUsage, transformations?: readonly unknown[]): unknown {
   return {
     type: "message_start",
     message: {
@@ -94,6 +95,7 @@ function messageStart(id: string, usage: FakeUsage): unknown {
       content: [],
       stop_reason: null,
       stop_sequence: null,
+      ...(transformations === undefined ? {} : { input_transformations: transformations }),
       usage: {
         input_tokens: usage.input_tokens ?? 0,
         output_tokens: usage.output_tokens ?? 0,
@@ -229,8 +231,9 @@ function* streamedBlocks(
   wrap: (event: unknown, uuid: string) => Record<string, unknown>,
   parent: string | null,
   sessionId: string,
+  transformations?: readonly unknown[],
 ): Generator<Record<string, unknown>> {
-  yield wrap(messageStart(messageId, usage), `${messageId}_start`);
+  yield wrap(messageStart(messageId, usage, transformations), `${messageId}_start`);
 
   for (const [at, block] of blocks.entries()) {
     yield wrap(blockStart(at, block), `${messageId}_bs_${String(at)}`);
@@ -302,7 +305,7 @@ function* roundFrames(
     return;
   }
 
-  yield* streamedBlocks(messageId, requestedBlocks(round, index, options), round.startUsage ?? {}, wrap, parent, sessionId);
+  yield* streamedBlocks(messageId, requestedBlocks(round, index, options), round.startUsage ?? {}, wrap, parent, sessionId, round.inputTransformations);
 
   yield wrap(
     {

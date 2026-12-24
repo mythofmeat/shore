@@ -44,7 +44,7 @@ function tree(dir: string): string[] {
   return readdirSync(dir, { recursive: true, encoding: "utf8" }).sort();
 }
 
-test("starting up writes nothing for a character nobody has talked to, and lists its home thread anyway", async () => {
+test("starting up writes nothing for a character nobody has talked to, and lists a thread to talk in anyway", async () => {
   const root = testTmp(`light-start-${crypto.randomUUID()}`);
   const configDir = join(root, "config");
   const dataDir = join(root, "data");
@@ -55,7 +55,7 @@ test("starting up writes nothing for a character nobody has talked to, and lists
   const registry = await CharacterRegistry.create(configDir, dataDir, loadConfig(join(configDir, "config.toml"), { onWarn: () => {} }));
   expect(registry.availableCharacters()).toEqual(["Ada"]);
   expect(registry.listThreads("Ada").map((thread) => thread.id)).toEqual(["main"]);
-  expect(registry.homeThread("Ada")).toBe("main");
+  expect(registry.latestThread("Ada")).toBe("main");
   expect(tree(configDir)).toEqual(before);
   expect(existsSync(join(dataDir, "Ada"))).toBe(false);
 });
@@ -128,11 +128,11 @@ test("bash makes a workspace that isn't there yet before running in it", async (
 test("a workspace that can't be made stops bash with where, as whom, and why", async () => {
   const refusing = <W extends CharacterWorkspace>(workspace: W): W => Object.assign(workspace, { call: async () => { throw new Error("EACCES: permission denied"); } });
   const own = refusing(new CharacterWorkspace(testTmp(`light-own-${crypto.randomUUID()}`)));
-  const ownWords = `ToolIoError: io: Could not make the workspace at ${own.dir}: EACCES: permission denied.`;
+  const ownWords = `ToolIoError: io: Could not create workspace at ${own.dir}: EACCES: permission denied.`;
   expect(String(await rejectionOf(handleBash({ command: "pwd" }, own, "Ada")))).toBe(ownWords);
   const root = testTmp(`light-isolated-${crypto.randomUUID()}`);
   const isolated = refusing(new StandInWorkspace(join(root, "Ada"), root));
-  const isolatedWords = `ToolIoError: io: Could not make the workspace at ${isolated.dir} as stand-in, the user the tools run as: EACCES: permission denied. Make that folder owned by stand-in first.`;
+  const isolatedWords = `ToolIoError: io: Could not create workspace at ${isolated.dir} as stand-in: EACCES: permission denied. Ensure stand-in owns that directory.`;
   expect(String(await rejectionOf(handleBash({ command: "pwd" }, isolated, "Ada")))).toBe(isolatedWords);
 });
 

@@ -1,1 +1,1 @@
-the file {{pin}} leaves the workspace
+{{pin}} is outside the workspace

@@ -1,11 +1,13 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { StrictMode } from "react";
 
 import type { Message, StreamMetadata } from "../../src/protocol/types.ts";
 import type { ThreadWakeView } from "../../src/protocol/operations.ts";
 import type { ViewValues } from "../../src/browser/preferences.ts";
 import { HOLD, useApp } from "./app.ts";
+import { replace } from "./daemon.ts";
 import { acting, button, click, mount, type } from "./dom.ts";
+import { iconsIn } from "./icons.tsx";
 import { INTERRUPTED_REPLY_NOTE } from "../../src/engine/interrupted_note.ts";
 
 const app = useApp();
@@ -34,7 +36,7 @@ test("a wake's opening note, and one from when Shore called it a heartbeat, are 
   const wake = await row(message({ origin: "autonomous", content: '[wake]\n\n[Your trigger "show" fired.]' }));
   expect(wake.querySelector("details.system-note.wake-note summary")?.textContent).toBe(`Wake · ${clock}`);
   expect(wake.querySelector("details")?.textContent).toBe(`Wake · ${clock}[Your trigger "show" fired.]`);
-  expect(wake.querySelector("article")).toBeNull();
+  expect(wake.querySelector("article") === null).toBe(true);
 
   const beat = await row(message({ origin: "autonomous", content: "[heartbeat]\n\nNothing new." }));
   expect(beat.querySelector("details")?.textContent).toBe(`Wake · ${clock}Nothing new.`);
@@ -54,9 +56,9 @@ test("in the wakes thread a wake's opening note says which thread it ran in", as
 
 test("the line saying where a wake's working went is shown as it is, with nothing folded under it", async () => {
   const line = await row(message({ role: "system", origin: "autonomous", content: 'This wake\'s working is in "Wakes": 4 tool calls.' }));
-  expect(line.querySelector("details")).toBeNull();
+  expect(line.querySelector("details") === null).toBe(true);
   expect(line.querySelector("div.system-note")?.textContent).toBe('This wake\'s working is in "Wakes": 4 tool calls.');
-  expect(line.querySelector("article")).toBeNull();
+  expect(line.querySelector("article") === null).toBe(true);
 });
 
 test("any other note Shore left in a thread is folded under its first line, cut at eighty characters, unless that line is all of it", async () => {
@@ -68,9 +70,9 @@ test("any other note Shore left in a thread is folded under its first line, cut 
   const over = await row(message({ origin: "autonomous", content: "d".repeat(81) }));
   expect(over.querySelector("summary")?.textContent).toBe(`${"d".repeat(79)}…`);
   const exact = await row(message({ origin: "autonomous", content: "b".repeat(80) }));
-  expect([exact.querySelector("details"), exact.querySelector("div.system-note")?.textContent]).toEqual([null, "b".repeat(80)]);
+  expect([exact.querySelector("details") === null, exact.querySelector("div.system-note")?.textContent]).toEqual([true, "b".repeat(80)]);
   const spaced = await row(message({ role: "system", origin: "autonomous", content: `  ${"c".repeat(78)}  ` }));
-  expect(spaced.querySelector("details")).toBeNull();
+  expect(spaced.querySelector("details") === null).toBe(true);
 });
 
 test("a message the character sent from a wake is tagged wake, and what the user and Shore say is shown as theirs", async () => {
@@ -78,12 +80,12 @@ test("a message the character sent from a wake is tagged wake, and what the user
   expect(sent.querySelector("article.message.assistant")?.getAttribute("aria-label")).toBe(`ada, ${clock}`);
   expect(sent.querySelector(".message-meta .tag")?.textContent).toBe("wake");
   expect(sent.querySelector(".message-name")?.textContent).toBe("ada");
-  expect(sent.querySelector("details")).toBeNull();
+  expect(sent.querySelector("details") === null).toBe(true);
 
   const reply = await row(message({ role: "assistant", content: "Hello.", content_blocks: [{ type: "text", text: "Hello." }] }), true);
-  expect(reply.querySelector(".message-meta .tag")).toBeNull();
+  expect(reply.querySelector(".message-meta .tag") === null).toBe(true);
   expect(reply.querySelector("article")?.className).toBe("message assistant  last");
-  expect([...reply.querySelectorAll(".message-actions button")].map((each) => each.getAttribute("aria-label"))).toEqual(["Copy", "Edit", "Another take…", "Delete"]);
+  expect([...reply.querySelectorAll(".message-actions button")].map((each) => each.getAttribute("aria-label"))).toEqual(["Copy", "Edit", "Regenerate", "Another take…", "Delete"]);
 
   const asked = await row(message({ content: "And then?", content_blocks: [{ type: "text", text: "And then?" }] }));
   expect(asked.querySelector("article.message.user")?.getAttribute("aria-label")).toBe(`You, ${clock}`);
@@ -93,16 +95,16 @@ test("a message the character sent from a wake is tagged wake, and what the user
 
   const system = await row(message({ role: "system", content: "Compacted." }));
   expect(system.querySelector("div.system-note")?.textContent).toBe("Compacted.");
-  expect(system.querySelector("details")).toBeNull();
+  expect(system.querySelector("details") === null).toBe(true);
 });
 
 test("a note that a reply was cut short offers to continue it while it is the newest thing here, and continuing sends no new words", async () => {
   const note = message({ role: "system", content: INTERRUPTED_REPLY_NOTE });
   const offer = (host: HTMLElement) => host.querySelector<HTMLButtonElement>("div.system-note button");
-  expect([offer(await row(note)), offer(await row(note, true, { readOnly: true })), offer(await row(message({ role: "system", content: "Something else." }), true))]).toEqual([null, null, null]);
+  expect([offer(await row(note)) === null, offer(await row(note, true, { readOnly: true })) === null, offer(await row(message({ role: "system", content: "Something else." }), true)) === null]).toEqual([true, true, true]);
   expect(offer(await row(note, true, { busy: true }))?.disabled).toBe(true);
   const newest = await row(note, true);
-  expect([newest.querySelector("div.system-note")?.textContent, offer(newest)?.disabled]).toEqual([`${INTERRUPTED_REPLY_NOTE}Continue the reply`, false]);
+  expect([newest.querySelector("div.system-note")?.textContent, offer(newest)?.disabled]).toEqual([`${INTERRUPTED_REPLY_NOTE}Continue response`, false]);
   const before = app.socket().sent.length;
   await click(offer(newest));
   expect(app.sent(before).find((request) => request["type"] === "message")).toMatchObject({ type: "message", text: "", images: [], stream: true });
@@ -113,24 +115,24 @@ const asked = (msg_id = "m1") => message({ msg_id, content: "And then?", content
 
 test("a row says when it was sent unless timestamps are off, and with metadata on, the reply's numbers or else the model it came from", async () => {
   const stamped = await row(reply());
-  expect([stamped.querySelector(".message-meta time")?.textContent, stamped.querySelector(".message-metadata")]).toEqual([clock, null]);
-  expect((await row(reply(), false, { display: { timestamps: "off" } })).querySelector("time")).toBeNull();
-  expect((await row({ ...reply(), timestamp: "never" })).querySelector("time")).toBeNull();
+  expect([stamped.querySelector(".message-meta time")?.textContent, stamped.querySelector(".message-metadata") === null]).toEqual([clock, true]);
+  expect((await row(reply(), false, { display: { timestamps: "off" } })).querySelector("time") === null).toBe(true);
+  expect((await row({ ...reply(), timestamp: "never" })).querySelector("time") === null).toBe(true);
   expect((await row(reply(), false, { display: { metadata: "on" } })).querySelector(".message-metadata")?.textContent).toBe("claude-fixture");
   const numbers: StreamMetadata = { model: "claude-counted", tokens: { input: 1, output: 2, cache_read: 3, cache_write: 4 }, timing: { total_ms: 5, ttft_ms: 6 } };
   expect((await row(reply(), false, { display: { metadata: "on" }, metadata: numbers })).querySelector(".message-metadata")?.textContent).toBe("claude-counted · in: 1 · out: 2 · cache: 3 read / 4 write · 5 ms · first token: 6 ms");
   const { model: _model, ...unnamed } = reply();
-  expect((await row(unnamed, false, { display: { metadata: "on" } })).querySelector(".message-metadata")).toBeNull();
+  expect((await row(unnamed, false, { display: { metadata: "on" } })).querySelector(".message-metadata") === null).toBe(true);
 });
 
 test("on a phone a row's actions are in its menu, where Delete is marked as dangerous, and its avatar is smaller", async () => {
   const width = (host: HTMLElement) => host.querySelector<HTMLElement>(".avatar")?.style.width;
   const desk = await row(reply());
-  expect([desk.querySelector(".message-actions") === null, desk.querySelector(".message-menu"), desk.querySelector(".avatar.user"), width(desk)]).toEqual([false, null, null, "36px"]);
+  expect([desk.querySelector(".message-actions") === null, desk.querySelector(".message-menu") === null, desk.querySelector(".avatar.user") === null, width(desk)]).toEqual([false, true, true, "36px"]);
   const deskUser = await row(asked());
   expect([deskUser.querySelector(".avatar.user") === null, width(deskUser)]).toEqual([false, "36px"]);
   const phone = await row(reply(), false, { mobile: true });
-  expect([phone.querySelector(".message-actions"), phone.querySelector(".message-menu") === null, width(phone)]).toEqual([null, false, "32px"]);
+  expect([phone.querySelector(".message-actions") === null, phone.querySelector(".message-menu") === null, width(phone)]).toEqual([true, false, "32px"]);
   expect(width(await row(asked(), false, { mobile: true }))).toBe("32px");
   await click(phone.querySelector(".message-menu button"));
   expect([...phone.querySelectorAll("[role=menuitem]")].map((item) => [item.textContent, item.className])).toEqual([["Copy", ""], ["Edit", ""], ["Delete", "danger"]]);
@@ -144,11 +146,11 @@ test("Delete asks before it removes a message, and Copy puts the message's words
     const shown = await row(asked());
     await click(shown.querySelector("button[aria-label=Copy]"));
     expect(written).toEqual(["And then?"]);
-    expect(shown.querySelector(".confirm-bar")).toBeNull();
+    expect(shown.querySelector(".confirm-bar") === null).toBe(true);
     await click(shown.querySelector("button[aria-label=Delete]"));
     expect(shown.querySelector(".confirm-bar")?.textContent).toBe("Delete this message?CancelPurge…Delete");
     await click([...shown.querySelectorAll(".confirm-bar button")].find((each) => each.textContent === "Cancel"));
-    expect(shown.querySelector(".confirm-bar")).toBeNull();
+    expect(shown.querySelector(".confirm-bar") === null).toBe(true);
   } finally {
     if (original === undefined) Reflect.deleteProperty(navigator, "clipboard"); else Object.defineProperty(navigator, "clipboard", original);
   }
@@ -182,12 +184,12 @@ test("what Shore put with a message for the model is shown word for word where t
   const noted = await row({ ...asked(), notes: NOTED });
   expect(notesOf(noted)).toEqual([
     [["before", "[earlier conversation not shown]"]],
-    [["start", '[Their status: "tired" for 2 hours]'], ["start", "[3 hours later · Monday 2026-11-23 · 9:41 PM]"], ["instead", "Read in its place[wake]\n\nRead this instead."]],
+    [["start", '[Their status: "tired" for 2 hours]'], ["start", "[3 hours later · Monday 2026-11-23 · 9:41 PM]"], ["instead", "Sent to model instead[wake]\n\nRead this instead."]],
     [["end", "[sent an image]"], ["after", "Write it again."]],
   ]);
   const main = [...(noted.querySelector(".message-main")?.children ?? [])].map((child) => child.className);
   expect(main.slice(0, 5)).toEqual(["message-notes", "message-meta", "message-notes", "message-body", "message-notes"]);
-  expect(noted.querySelector(".message-notes")?.getAttribute("aria-label")).toBe("Notes for the model");
+  expect(noted.querySelector(".message-notes")?.getAttribute("aria-label")).toBe("Model notes");
   expect(noted.querySelector(".message-body")?.textContent).toBe("And then?");
 
   expect(notesOf(await row({ ...asked(), notes: NOTED }, false, { display: { notes: "off" } }))).toEqual([]);
@@ -198,13 +200,13 @@ test("what Shore put with a message for the model is shown word for word where t
 test("a wake's opening, a line Shore left and a note in the thread show their notes under their own words, and none when notes are off", async () => {
   const read = [{ place: "start" as const, text: "[noon]" }, { place: "instead" as const, text: "[wake]\n\nThe whole opening." }];
   const wake = await row(message({ origin: "autonomous", content: '[wake]\n\n[Your trigger "show" fired.]', notes: read }));
-  expect(notesOf(wake)).toEqual([[["start", "[noon]"], ["instead", "Read in its place[wake]\n\nThe whole opening."]]]);
-  expect(wake.querySelector("details .message-notes")).not.toBeNull();
+  expect(notesOf(wake)).toEqual([[["start", "[noon]"], ["instead", "Sent to model instead[wake]\n\nThe whole opening."]]]);
+  expect(wake.querySelector("details .message-notes") !== null).toBe(true);
   expect(notesOf(await row(message({ origin: "autonomous", content: '[wake]\n\n[Your trigger "show" fired.]', notes: read }), false, { display: { notes: "off" } }))).toEqual([]);
 
   const kept = [{ place: "instead" as const, text: "[Your working in this wake isn't shown here: 2 tool calls.]" }];
   const line = await row(message({ role: "system", origin: "autonomous", content: 'This wake\'s working is in "Wakes": 2 tool calls.', notes: kept }));
-  expect(line.querySelector("div.system-note .message-notes .message-note")?.textContent).toBe("Read in its place[Your working in this wake isn't shown here: 2 tool calls.]");
+  expect(line.querySelector("div.system-note .message-notes .message-note")?.textContent).toBe("Sent to model instead[Your working in this wake isn't shown here: 2 tool calls.]");
 
   const left = await row(message({ role: "system", content: "Compacted.", notes: [{ place: "before", text: "[wake]" }] }));
   expect(notesOf(left)).toEqual([[["before", "[wake]"]]]);
@@ -260,8 +262,11 @@ test("Edit opens the message's words with the caret at their end, takes the newe
   document.addEventListener("focus", caretAtStart, true);
   app.restores.push(() => { document.removeEventListener("focus", caretAtStart, true); });
   const held = hold(["get"]);
+  const brought: unknown[] = [];
+  replace(app.restores, HTMLElement.prototype, "scrollIntoView", function (this: HTMLElement, options: unknown) { brought.push([this.className, options]); });
   const shown = await row(asked());
   await click(button(shown, "Edit"));
+  expect(brought.at(-1)).toEqual(["edit-box", { block: "nearest" }]);
   const area = box(shown);
   expect([area?.value, document.activeElement === area, area?.selectionStart, area?.selectionEnd, area?.disabled, area?.style.height, asks(held)]).toEqual(["And then?", true, 9, 9, false, "102px", [["get", { ref: "m1" }]]]);
   await held[0]?.finish({ ...asked(), content: "And then, later?" });
@@ -292,6 +297,7 @@ test("words typed into the edit box stay when the newest copy arrives, and Esc o
 
 test("an unchanged message just closes, a changed one is saved with Ctrl or Command and Enter or Save, and Save waits for words", async () => {
   const held = hold(["edit"]);
+  const start = app.socket().sent.length;
   const shown = await row(asked());
   await click(button(shown, "Edit"));
   await click(button(shown, "Save"));
@@ -305,7 +311,7 @@ test("an unchanged message just closes, a changed one is saved with Ctrl or Comm
   await acting(() => { entered = press(box(shown), "Enter", { ctrlKey: true }); });
   expect([entered?.defaultPrevented, asks(held), box(shown)?.disabled, button(shown, "Saving…").disabled]).toEqual([true, [["edit", { ref: "m1", content: "Changed." }]], true, true]);
   await held[0]?.finish({ ref: "m1", edited: true });
-  expect(box(shown)).toBeNull();
+  expect(box(shown) === null).toBe(true);
 
   await click(button(shown, "Edit"));
   await type(box(shown), "Changed again.");
@@ -320,6 +326,40 @@ test("an unchanged message just closes, a changed one is saved with Ctrl or Comm
   expect(button(shown, "Save").disabled).toBe(false);
   await click(button(shown, "Save"));
   expect(asks(held).at(-1)).toEqual(["edit", { ref: "m1", content: "Third." }]);
+  await held[2]?.finish({ ref: "m1", edited: true });
+  expect(app.sent(start).filter((request) => request["type"] === "regen"), "saving alone asks for no reply").toEqual([]);
+});
+
+test("the last message sent can be saved and answered afresh in one step once it has been answered, whether or not its words changed", async () => {
+  const held = hold(["edit"]);
+  const regens = (since: number) => app.sent(since).filter((request) => request["type"] === "regen").length;
+  const offered = async (last: boolean, options: RowOptions) => {
+    const shown = await row(asked(), last, options);
+    await click(button(shown, "Edit"));
+    return [...shown.querySelectorAll<HTMLButtonElement>(".edit-actions button")].map((each) => [each.textContent, each.disabled]);
+  };
+  expect(await offered(false, {}), "an earlier message").toEqual([["Cancel", false], ["Save", false]]);
+  expect(await offered(true, { lastUser: true }), "one without a reply").toEqual([["Cancel", false], ["Save", false]]);
+  expect(await offered(false, { lastUser: true, busy: true })).toEqual([["Cancel", false], ["Save and regenerate", true], ["Save", false]]);
+  const shown = await row(asked(), false, { lastUser: true });
+  await click(button(shown, "Edit"));
+  let since = app.socket().sent.length;
+  await click(button(shown, "Save and regenerate"));
+  await acting(() => Bun.sleep(5));
+  expect([held.length, regens(since), box(shown) === null]).toEqual([0, 1, true]);
+  await click(button(shown, "Edit"));
+  await type(box(shown), "Changed.");
+  since = app.socket().sent.length;
+  await click(button(shown, "Save and regenerate"));
+  expect([asks(held), regens(since)], "the words are saved first").toEqual([[["edit", { ref: "m1", content: "Changed." }]], 0]);
+  await held[0]?.finish({ ref: "m1", edited: true });
+  expect([regens(since), box(shown) === null]).toEqual([1, true]);
+  await click(button(shown, "Edit"));
+  await type(box(shown), "Again.");
+  since = app.socket().sent.length;
+  await click(button(shown, "Save and regenerate"));
+  await held[1]?.fail("the message is gone");
+  expect([regens(since), box(shown)?.value]).toEqual([0, "Again."]);
 });
 
 test("an edit the daemon refuses says why and leaves the box open to try again", async () => {
@@ -367,9 +407,9 @@ const opening = (msg_id = "m1") => message({ msg_id, origin: "autonomous", conte
 
 test("an old wake's opening is only there to be read: it has nothing to press, here or where the thread can only be read", async () => {
   expect([
-    (await row(opening())).querySelector("details button"), (await row(message({ origin: "autonomous", content: '[wake in "story"]\n\nKept.' }))).querySelector("details button"),
-    (await row(opening(), false, { readOnly: true })).querySelector("details button"), (await row(message({ role: "system", origin: "autonomous", content: "[wake] was the word.\nSecond line." }))).querySelector("details button"),
-  ]).toEqual([null, null, null, null]);
+    (await row(opening())).querySelector("details button") === null, (await row(message({ origin: "autonomous", content: '[wake in "story"]\n\nKept.' }))).querySelector("details button") === null,
+    (await row(opening(), false, { readOnly: true })).querySelector("details button") === null, (await row(message({ role: "system", origin: "autonomous", content: "[wake] was the word.\nSecond line." }))).querySelector("details button") === null,
+  ]).toEqual([true, true, true, true]);
 });
 
 const swiped = (alt_index: number | null, alt_count: number | null): Message => ({ ...reply(), alt_index, alt_count });
@@ -378,15 +418,19 @@ const swipe = (host: HTMLElement) => {
   return group === null ? null : [...group.querySelectorAll<HTMLButtonElement>("button")].map((each) => [each.getAttribute("aria-label"), each.textContent, each.disabled]);
 };
 
-test("a reply's responses can be stepped through, and the newest reply can always ask for another", async () => {
+test("a reply's responses can be stepped through when more than one exists", async () => {
   expect(swipe(await row(reply()))).toBeNull();
-  const newest = await row(reply(), true);
-  expect(swipe(newest)).toEqual([["Previous response", "", true], ["Response 1 / 1. Show all responses", "1 / 1", true], ["Regenerate", "", false]]);
-  expect([...newest.querySelectorAll(".swipe .icon-button svg")].map((icon) => icon.getAttribute("width"))).toEqual(["16", "16"]);
-  expect(swipe(await row(swiped(0, 2)))).toEqual([["Previous response", "", true], ["Response 1 / 2. Show all responses", "1 / 2", false], ["Next response", "", false]]);
-  expect(swipe(await row(swiped(1, 2)))).toEqual([["Previous response", "", false], ["Response 2 / 2. Show all responses", "2 / 2", false], ["Regenerate", "", true]]);
-  expect(swipe(await row(swiped(1, 2), true))).toEqual([["Previous response", "", false], ["Response 2 / 2. Show all responses", "2 / 2", false], ["Regenerate", "", false]]);
+  expect(swipe(await row(reply(), true))).toBeNull();
+  const multi = await row(swiped(0, 2));
+  expect(swipe(multi)).toEqual([["Previous response", "", true], ["Response 1 / 2. Show all responses", "1 / 2", false], ["Next response", "", false]]);
+  expect([...multi.querySelectorAll(".swipe .icon-button svg")].map((icon) => icon.getAttribute("width"))).toEqual(["16", "16"]);
+  expect(swipe(await row(swiped(1, 2)))).toEqual([["Previous response", "", false], ["Response 2 / 2. Show all responses", "2 / 2", false], ["Next response", "", true]]);
+  expect(swipe(await row(swiped(1, 2), true))).toEqual([["Previous response", "", false], ["Response 2 / 2. Show all responses", "2 / 2", false], ["Next response", "", true]]);
   expect(swipe(await row(swiped(1, 3), false, { busy: true }))).toEqual([["Previous response", "", true], ["Response 2 / 3. Show all responses", "2 / 3", false], ["Next response", "", true]]);
+});
+
+test("a reply's other responses can't be stepped through where the thread can only be read", async () => {
+  expect(swipe(await row(swiped(1, 3), false, { readOnly: true })) ?? null).toBeNull();
 });
 
 test("stepping to another response waits for the daemon before the next step, and says why when it fails", async () => {
@@ -411,15 +455,15 @@ test("the list of responses loads under a spinner, shows another when picked, an
   await click(button(shown, "Response 2 / 2. Show all responses"));
   expect([document.querySelector("dialog [role=status]")?.getAttribute("aria-label"), document.querySelector("dialog [role=alert]") === null, asks(held)]).toEqual(["Loading responses", true, [["list_alternatives", { ref: "m1" }]]]);
   await held[0]?.finish(LISTED("Try"));
-  expect([document.querySelector("dialog [role=status]") === null, picks()]).toEqual([true, [["Response 1. Show it", "Try 1", false], ["Response 2, shown", "Try 2", false]]]);
-  await click(button(document.body, "Response 1. Show it"));
+  expect([document.querySelector("dialog [role=status]") === null, picks()]).toEqual([true, [["Response 1. Select", "Try 1", false], ["Response 2, active", "Try 2", false]]]);
+  await click(button(document.body, "Response 1. Select"));
   expect([asks(held).at(-1), picks().map(([, , disabled]) => disabled)]).toEqual([["alt", { ref: "m1", position: 1 }], [true, true]]);
   await held[1]?.finish({ ref: "m1", alt_index: 0, position: 1, alt_count: 2, content: "Try 1" });
-  expect(document.querySelector("dialog")).toBeNull();
+  expect(document.querySelector("dialog") === null).toBe(true);
 
   await click(button(shown, "Response 2 / 2. Show all responses"));
   await held[2]?.finish(LISTED("Try"));
-  await click(button(document.body, "Response 1. Show it"));
+  await click(button(document.body, "Response 1. Select"));
   await held[3]?.fail("that response is gone");
   expect([document.querySelector("dialog [role=alert]")?.textContent, picks().map(([, , disabled]) => disabled)]).toEqual(["that response is gone", [false, false]]);
   await click(button(document.body, "Close"));
@@ -431,15 +475,45 @@ test("the list of responses loads under a spinner, shows another when picked, an
 
 test("a reply that failed partway says so, with why, and the list of responses tags each one that failed", async () => {
   const failed = await row(message({ role: "assistant", content: "Half of", content_blocks: [{ type: "text", text: "Half of" }], failed: "agy went silent" }), true);
-  expect(failed.querySelector(".reply-failed")?.textContent).toBe("This reply failed partway through: agy went silent");
-  expect((await row(message({ role: "assistant", content: "Whole." }), true)).querySelector(".reply-failed")).toBeNull();
+  expect(failed.querySelector(".reply-failed")?.textContent).toBe("Response failed partway through: agy went silent");
+  expect((await row(message({ role: "assistant", content: "Whole." }), true)).querySelector(".reply-failed") === null).toBe(true);
 
   const held = hold(["list_alternatives"]);
   const shown = await row(swiped(1, 2), true);
   await click(button(shown, "Response 2 / 2. Show all responses"));
   const listing = LISTED("Try");
   await held[0]?.finish({ ...listing, alternatives: listing.alternatives.map((alternative) => alternative.position === 1 ? { ...alternative, failed: "agy went silent" } : alternative) });
-  expect([...document.querySelectorAll("dialog .alternative-head")].map((head) => [...head.querySelectorAll(".tag")].map((tag) => tag.textContent))).toEqual([["failed"], ["shown"]]);
+  expect([...document.querySelectorAll("dialog .alternative-head")].map((head) => [...head.querySelectorAll(".tag")].map((tag) => tag.textContent))).toEqual([["failed"], ["active"]]);
+});
+
+test("a call that was cut off is shown open after the reply, before why it failed, and can be copied or folded away", async () => {
+  const cut = message({ role: "assistant", content: "Now.", content_blocks: [{ type: "text", text: "Now." }], failed: "refused", cut_off: [{ name: "bash", input: { command: "echo one\necho two" } }, { name: "read", input: {} }] });
+  const shown = await row(cut, true);
+  const calls = [...shown.querySelectorAll(".message-main > .tool.cut-off")];
+  expect(calls.map((call) => [call.className, call.querySelector(".tool-head")?.textContent, call.querySelector(".tool-head")?.getAttribute("aria-expanded"), call.querySelector(".tool-body pre")?.textContent])).toEqual([
+    ["tool cut-off open", "bashecho oneCut off before it ran", "true", "command: echo one\necho two"],
+    ["tool cut-off open", "readCut off before it ran", "true", undefined],
+  ]);
+  const head = calls[0]?.querySelector(".tool-head") ?? document.createElement("div");
+  expect(await iconsIn(head)).toEqual(["terminal 14", "alert 14", "chevronUp 14"]);
+  expect(calls[1]?.nextElementSibling?.className).toBe("reply-failed");
+  expect(calls[0]?.previousElementSibling?.className).toBe("message-body");
+  const copied = spyOn(navigator.clipboard, "writeText").mockImplementation(() => Promise.resolve());
+  try {
+    const copy = button(shown, "Copy code");
+    expect([copy.textContent, await iconsIn(copy)]).toEqual(["Copy", ["copy 13"]]);
+    await click(copy);
+    expect(copied.mock.calls).toEqual([["echo one\necho two"]]);
+    expect([copy.getAttribute("aria-label"), copy.textContent, await iconsIn(copy)]).toEqual(["Copied code", "Copied", ["check 13"]]);
+  } finally {
+    copied.mockRestore();
+  }
+  await click(head);
+  expect([calls[0]?.className, calls[0]?.querySelector(".tool-body") === null, (await iconsIn(head)).at(-1)]).toEqual(["tool cut-off ", true, "chevronDown 14"]);
+
+  const toolless = await row(cut, true, { display: { tools: "off" } });
+  expect([toolless.querySelector(".cut-off") === null, toolless.querySelector(".reply-failed") === null]).toEqual([true, false]);
+  expect((await row(message({ role: "assistant", content: "Whole." }), true)).querySelector(".cut-off") === null).toBe(true);
 });
 
 test("the list of responses moved to another message shows that message's, and a failure that arrives late for the one before says nothing", async () => {
@@ -464,12 +538,12 @@ function answerHeld(name: string, data: unknown): void {
 const swipeButtons = (host: HTMLElement) => [...host.querySelectorAll<HTMLButtonElement>(".swipe button")].map((item) => [item.getAttribute("aria-label"), item.disabled]);
 const takes = (alt_index: number, alt_count: number) => ({ ...reply(), alt_index, alt_count });
 
-test("the newest reply, and an older one with more than one response, can be stepped through, and the arrows wait while the reply is busy or a step is being taken", async () => {
-  expect((await row(reply())).querySelector(".swipe")).toBeNull();
-  expect(swipeButtons(await row(reply(), true))).toEqual([["Previous response", true], ["Response 1 / 1. Show all responses", true], ["Regenerate", false]]);
+test("a reply with more than one response can be stepped through, and the arrows wait while the reply is busy or a step is being taken", async () => {
+  expect((await row(reply())).querySelector(".swipe") === null).toBe(true);
+  expect((await row(reply(), true)).querySelector(".swipe") === null).toBe(true);
   expect(swipeButtons(await row(takes(0, 2)))).toEqual([["Previous response", true], ["Response 1 / 2. Show all responses", false], ["Next response", false]]);
   const older = await row(takes(1, 2));
-  expect(swipeButtons(older)).toEqual([["Previous response", false], ["Response 2 / 2. Show all responses", false], ["Regenerate", true]]);
+  expect(swipeButtons(older)).toEqual([["Previous response", false], ["Response 2 / 2. Show all responses", false], ["Next response", true]]);
   expect([...older.querySelectorAll(".swipe .icon-button svg")].map((icon) => icon.getAttribute("width"))).toEqual(["16", "16"]);
   expect(swipeButtons(await row(takes(1, 3), true, { busy: true }))).toEqual([["Previous response", true], ["Response 2 / 3. Show all responses", false], ["Next response", true]]);
 
@@ -478,10 +552,10 @@ test("the newest reply, and an older one with more than one response, can be ste
   const since = app.socket().sent.length;
   await click(newest.querySelector("button[aria-label='Previous response']"));
   expect(app.sent(since).filter((request) => request["name"] === "alt").map((request) => request["args"])).toEqual([{ ref: "m1", direction: "prev" }]);
-  expect(swipeButtons(newest)).toEqual([["Previous response", true], ["Response 2 / 2. Show all responses", false], ["Regenerate", true]]);
+  expect(swipeButtons(newest)).toEqual([["Previous response", true], ["Response 2 / 2. Show all responses", false], ["Next response", true]]);
   await acting(() => { answerHeld("alt", { ref: "m1", alt_index: 0, position: 1, alt_count: 2, content: "Hello." }); });
   await settle();
-  expect(swipeButtons(newest)).toEqual([["Previous response", false], ["Response 2 / 2. Show all responses", false], ["Regenerate", false]]);
+  expect(swipeButtons(newest)).toEqual([["Previous response", false], ["Response 2 / 2. Show all responses", false], ["Next response", true]]);
 });
 
 const FOUND_LINE = "▶ 2026-11-10 Tue 09:06  you: the match  m_7 (thread story)";
@@ -496,7 +570,7 @@ function searched(output: string): Message {
 
 const segment = (index: number) => ({
   index, first_message_at: "2026-11-01T00:00:00Z", last_message_at: "2026-11-02T00:00:00Z", compacted_at: "2026-11-03T00:00:00Z", turn_count: 12, excluded: true,
-  label: null, note: null, memory_before: null, memory_after: null,
+  label: null, note: null, memory_before: null, memory_after: null, handover: null,
 });
 const kept = (storyExcluded: boolean) => [{ thread: "story", segment: 3, excluded: storyExcluded }, { thread: "main", segment: null, excluded: false }, { thread: "side", segment: 1, excluded: true }];
 const copies = (host: HTMLElement) => [...host.querySelectorAll(".chat-log .message-copy")].map((copy) => {
@@ -579,7 +653,7 @@ test("Purge… in place of a delete closes the question and asks to purge the re
     const host = await row(shown);
     await click(button(host, opener));
     await click(button(host, "Purge…"));
-    expect(host.querySelector(".confirm-bar")).toBeNull();
+    expect(host.querySelector(".confirm-bar") === null).toBe(true);
   }
   expect(wanted).toEqual([{ kind: "message", ref: "m1" }, { kind: "reply", ref: "m2" }]);
   const busy = await row(asked("m4"));
@@ -588,44 +662,59 @@ test("Purge… in place of a delete closes the question and asks to purge the re
   expect([asks(held), button(busy, "Purge…").disabled]).toEqual([[["delete", { refs: "m4" }]], true]);
 });
 
-describe("in a thread an alarm opened", () => {
+describe("in a thread a reminder opened", () => {
   const SET = "2026-10-28T08:00:00.000Z";
   const day = (at: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(undefined, options).format(Date.parse(at));
   const rang = day(AT, { weekday: "long", hour: "numeric", minute: "2-digit" });
   const set = day(SET, { day: "numeric", month: "long" });
   const listing = (wake: ThreadWakeView, on = "story") => ({
-    character: "ada", home: "main", current: "story",
+    character: "ada", current: "story",
     threads: [
-      { id: "main", created_at: AT, compaction: true, home: true, current: false },
-      { id: "story", created_at: AT, compaction: true, home: false, current: true, ...(on === "story" ? { wake } : {}) },
-      { id: "garden", label: "Garden talk", created_at: AT, compaction: true, home: false, current: false, ...(on === "garden" ? { wake } : {}) },
+      { id: "main", created_at: AT, current: false },
+      { id: "story", created_at: AT, current: true, ...(on === "story" ? { wake } : {}) },
+      { id: "garden", label: "Garden talk", created_at: AT, current: false, ...(on === "garden" ? { wake } : {}) },
     ],
   });
   const opener = message({ origin: "autonomous", content: "Water the beans.\n\nIt's been dry." });
 
-  test("the note that opened it is a card that says whose alarm, when it rang, how often, and when and where it was set, folded over the note in full", async () => {
-    await acting(async () => { app.state().workspace.applyThreadListing(listing({ alarm: 1, note: "Water the beans", at: AT, set: SET, every: "1d", from: "garden" })); });
+  test("the note that opened it is a card that says whose reminder, when it rang, how often, and when and where it was set, folded over the note in full", async () => {
+    await acting(async () => { app.state().workspace.applyThreadListing(listing({ reminder: 1, note: "Water the beans", at: AT, set: SET, every: "1d", from: "garden" })); });
     const card = await row(opener);
     const summary = card.querySelector("details.wake-card summary");
-    expect(summary?.querySelector(".wake-card-head")?.textContent).toBe(`ada’s alarm · ${rang} · daily · set ${set} in Garden talk`);
+    expect(summary?.querySelector(".wake-card-head")?.textContent).toBe(`ada’s reminder · ${rang} · daily · set ${set} in Garden talk`);
     expect(summary?.querySelector(".wake-card-note")?.textContent).toBe("“Water the beans”");
     expect(summary?.querySelector("svg")?.getAttribute("width")).toBe("18");
     expect(card.querySelector(".wake-card-body")?.textContent).toBe("Water the beans.It's been dry.");
-    expect([card.querySelector("article"), card.querySelector(".system-note")]).toEqual([null, null]);
+    expect([card.querySelector("article") === null, card.querySelector(".system-note") === null]).toEqual([true, true]);
+  });
+
+  test("a reminder on a trigger says so in place of how often it is checked", async () => {
+    const { workspace } = app.state();
+    const reminder = (id: number, more = {}) => ({ id, at: AT, note: "Water the beans", created_at: SET, created_by: "character", every: "1d", ...more });
+    await acting(async () => { workspace.applyThreadListing(listing({ reminder: 1, note: "Water the beans", at: AT, every: "1d" })); });
+    const card = async (reminders: unknown[]) => {
+      app.answer((request) => request["name"] === "list_reminders" ? { character: "ada", reminders } : undefined);
+      await acting(() => workspace.refreshReminders());
+      const shown = await row(opener);
+      return [shown.querySelector(".wake-card-head")?.textContent, await iconsIn(shown)];
+    };
+    expect(await card([reminder(1, { check: "./dry" })])).toEqual([`ada’s reminder · ${rang} · on trigger`, ["trigger 18"]]);
+    expect(await card([reminder(1), reminder(2, { check: "./dry" })]), "only its own").toEqual([`ada’s reminder · ${rang} · daily`, ["reminder 18"]]);
+    await card([]);
   });
 
   test("names the thread it was set in by its id when that thread is gone, and leaves out what it doesn't know", async () => {
-    await acting(async () => { app.state().workspace.applyThreadListing(listing({ alarm: 1, note: "Water the beans", at: AT, set: SET, from: "gone" })); });
-    expect((await row(opener)).querySelector(".wake-card-head")?.textContent).toBe(`ada’s alarm · ${rang} · set ${set} in gone`);
-    await acting(async () => { app.state().workspace.applyThreadListing(listing({ alarm: 1, note: "Water the beans", at: AT, set: SET })); });
-    expect((await row(opener)).querySelector(".wake-card-head")?.textContent).toBe(`ada’s alarm · ${rang} · set ${set}`);
-    await acting(async () => { app.state().workspace.applyThreadListing(listing({ alarm: 1, note: "Water the beans", at: AT, from: "garden" })); });
-    expect((await row(opener)).querySelector(".wake-card-head")?.textContent).toBe(`ada’s alarm · ${rang}`);
+    await acting(async () => { app.state().workspace.applyThreadListing(listing({ reminder: 1, note: "Water the beans", at: AT, set: SET, from: "gone" })); });
+    expect((await row(opener)).querySelector(".wake-card-head")?.textContent).toBe(`ada’s reminder · ${rang} · set ${set} in gone`);
+    await acting(async () => { app.state().workspace.applyThreadListing(listing({ reminder: 1, note: "Water the beans", at: AT, set: SET })); });
+    expect((await row(opener)).querySelector(".wake-card-head")?.textContent).toBe(`ada’s reminder · ${rang} · set ${set}`);
+    await acting(async () => { app.state().workspace.applyThreadListing(listing({ reminder: 1, note: "Water the beans", at: AT, from: "garden" })); });
+    expect((await row(opener)).querySelector(".wake-card-head")?.textContent).toBe(`ada’s reminder · ${rang}`);
   });
 
   test("the thread it was set in opens, and the click doesn't also unfold the card", async () => {
     app.answer((request) => request["name"] === "switch_thread" ? { character: "ada", thread: "garden", changed: true } : undefined);
-    await acting(async () => { app.state().workspace.applyThreadListing(listing({ alarm: 1, note: "Water the beans", at: AT, set: SET, from: "garden" })); });
+    await acting(async () => { app.state().workspace.applyThreadListing(listing({ reminder: 1, note: "Water the beans", at: AT, set: SET, from: "garden" })); });
     const card = await row(opener);
     const since = app.socket().sent.length;
     const linkClick = new MouseEvent("click", { bubbles: true, cancelable: true });
@@ -633,11 +722,93 @@ describe("in a thread an alarm opened", () => {
     expect([linkClick.defaultPrevented, app.sent(since).filter((request) => request["name"] === "switch_thread").map((request) => request["args"])]).toEqual([true, [{ name: "garden", resync: true }]]);
   });
 
-  test("only the user's side of the opening is a card, and only in the thread the alarm opened", async () => {
-    await acting(async () => { app.state().workspace.applyThreadListing(listing({ alarm: 1, note: "Water the beans", at: AT })); });
-    expect((await row(message({ content: "Water the beans." }))).querySelector(".wake-card")).toBeNull();
-    expect((await row(message({ role: "system", origin: "autonomous", content: "Shore stopped this wake at its time limit." }))).querySelector(".wake-card")).toBeNull();
-    await acting(async () => { app.state().workspace.applyThreadListing(listing({ alarm: 1, note: "Water the beans", at: AT }, "garden")); });
-    expect((await row(opener)).querySelector(".wake-card")).toBeNull();
+  test("only the user's side of the opening is a card, and only in the thread the reminder opened", async () => {
+    await acting(async () => { app.state().workspace.applyThreadListing(listing({ reminder: 1, note: "Water the beans", at: AT })); });
+    expect((await row(message({ content: "Water the beans." }))).querySelector(".wake-card") === null).toBe(true);
+    expect((await row(message({ role: "system", origin: "autonomous", content: "Shore stopped this wake at its time limit." }))).querySelector(".wake-card") === null).toBe(true);
+    await acting(async () => { app.state().workspace.applyThreadListing(listing({ reminder: 1, note: "Water the beans", at: AT }, "garden")); });
+    expect((await row(opener)).querySelector(".wake-card") === null).toBe(true);
   });
+});
+
+test("a selected message's keys copy, quote, edit, delete, like, step through its responses and open its steps", async () => {
+  const written: string[] = [];
+  replace(app.restores, navigator, "clipboard", { writeText: async (text: string) => { written.push(text); return await Promise.resolve(); } });
+  const quoted: unknown[] = [];
+  const hear = (event: Event) => { quoted.push((event as CustomEvent).detail); };
+  addEventListener("shore:quote", hear);
+  app.restores.push(() => { removeEventListener("shore:quote", hear); localStorage.clear(); });
+  const { selectMessage } = await import("../../src/browser/ui/focus.ts");
+  const { replyMarks } = app.state();
+  const spoken = message({ role: "assistant", content: "Hello there.", content_blocks: [{ type: "thinking", thinking: "Hm." }, { type: "text", text: "Hello there." }], alt_count: 3, alt_index: 1 });
+  const marks: unknown[] = [];
+  const mark = spyOn(replyMarks, "mark").mockImplementation(async (_scope, shown, position, what) => { marks.push([shown.msg_id, position, what.kind]); return await Promise.resolve({ ref: shown.msg_id, position, attempt: "a1", phrase: null, changed: true, marks: [] }); });
+  app.restores.push(() => { mark.mockRestore(); });
+  const ready = async (shown: Message, options: RowOptions = {}) => {
+    const view = await mount(await rowElement(shown, false, options));
+    const article = view.host.querySelector("article");
+    if (article === null) throw new Error("no message");
+    const pressed = async (key: string, init: KeyboardEventInit = {}, target: Element = article) => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+      await acting(async () => { target.dispatchEvent(event); await Bun.sleep(5); });
+      return event.defaultPrevented;
+    };
+    await acting(() => { selectMessage(article); });
+    return { ...view, article, press: pressed, selected: () => document.activeElement === article };
+  };
+  const view = await ready(spoken);
+  expect([await view.press("c"), written]).toEqual([true, ["Hello there."]]);
+  expect([await view.press("q"), quoted]).toEqual([true, ["Hello there."]]);
+  expect([await view.press("e"), document.activeElement?.getAttribute("aria-label")]).toEqual([true, "Edit message"]);
+  expect(await view.press("c"), "a message being edited has no keys of its own").toBe(false);
+  await view.press("Escape", {}, document.activeElement ?? view.article);
+  expect([view.host.querySelector("textarea") === null, view.selected()]).toEqual([true, true]);
+  for (const key of ["Delete", "Backspace"]) {
+    expect([await view.press(key), document.activeElement?.textContent], key).toEqual([true, "Delete"]);
+    expect(await view.press("x", {}, document.activeElement ?? view.article)).toBe(false);
+    expect([await view.press("Escape", {}, document.activeElement ?? view.article), view.host.querySelector(".confirm-bar") === null, view.selected()]).toEqual([true, true, true]);
+  }
+  const steps = () => view.host.querySelector(".message-body button[aria-expanded]")?.getAttribute("aria-expanded");
+  const before = steps();
+  expect([await view.press("o"), steps() === before]).toEqual([true, false]);
+  let since = app.socket().sent.length;
+  const swipes = () => app.sent(since).filter((request) => request["name"] === "alt").map((request) => request["args"]);
+  expect([await view.press("l"), await view.press("d"), marks, swipes()]).toEqual([true, true, [["m1", 2, "like"], ["m1", 2, "dislike"]], []]);
+  const unfolded = steps();
+  await view.press("ArrowLeft");
+  expect([swipes(), steps() === unfolded], "its steps stay as they were").toEqual([[{ ref: "m1", direction: "prev" }], true]);
+  await view.unmount();
+  since = app.socket().sent.length;
+  const onward = await ready(spoken);
+  await onward.press("ArrowRight");
+  expect(swipes()).toEqual([{ ref: "m1", direction: "next" }]);
+  expect([await onward.press("j"), await onward.press("k"), await onward.press("z"), await onward.press("c", { ctrlKey: true })], "moving between messages is the thread's, and the rest is the page's").toEqual([false, false, false, false]);
+  expect([await onward.press("c", {}, onward.host.querySelector("button") ?? onward.article), written.length], "a button in it keeps its keys").toEqual([false, 1]);
+  await onward.unmount();
+  since = app.socket().sent.length;
+  const newest = await ready({ ...spoken, alt_index: 2 });
+  await newest.press("ArrowRight");
+  expect(app.sent(since).filter((request) => request["type"] === "regen" || request["name"] === "alt"), "past the last there is no other, and none is asked for").toEqual([]);
+  await newest.unmount();
+
+  since = app.socket().sent.length;
+  const busy = await ready(spoken, { busy: true });
+  await busy.press("ArrowLeft");
+  expect(swipes()).toEqual([]);
+  await busy.unmount();
+  const locked = await ready(spoken, { readOnly: true });
+  for (const key of ["q", "e", "Delete", "ArrowLeft", "c"]) await locked.press(key);
+  expect([quoted.length, locked.host.querySelector("[aria-label='Edit message'], .confirm-bar") === null, swipes(), written.length], "one that is only to be read can still be copied").toEqual([1, true, [], 2]);
+  await locked.unmount();
+  const question = await ready(message({ content: "And?", content_blocks: [{ type: "text", text: "And?" }], alt_count: 2 }));
+  for (const key of ["l", "d", "ArrowLeft", "o"]) await question.press(key);
+  expect([marks.length, swipes()], "only a response is liked or has others").toEqual([2, []]);
+  await question.unmount();
+  mark.mockImplementation(async () => await Promise.reject(new Error("the mark was lost")));
+  const { toasts } = await import("../../src/browser/ui/toast.tsx");
+  const lost = await ready(spoken);
+  await lost.press("l");
+  expect(toasts.getSnapshot().at(-1)?.text).toBe("the mark was lost");
+  localStorage.setItem("shore.key-bindings", JSON.stringify({ "copy-message": ["Y"] }));
+  expect([await lost.press("c"), await lost.press("y"), written.length]).toEqual([false, true, 3]);
 });

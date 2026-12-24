@@ -18,6 +18,7 @@ import type {
   MessageOrigin,
 } from "./types.ts";
 import { characterTexts } from "../texts/texts.ts";
+import { MAIN_THREAD } from "../config/dirs.ts";
 
 export const HISTORY_DB_FILE = "shore.db";
 
@@ -62,6 +63,7 @@ CREATE TABLE IF NOT EXISTS history_segments (
     excluded      INTEGER NOT NULL DEFAULT 0,
     label         TEXT,
     note          TEXT,
+    handover      TEXT,
     PRIMARY KEY (character, idx)
 );
 
@@ -118,6 +120,7 @@ CREATE TABLE IF NOT EXISTS history_thread_forks (
     source        TEXT    NOT NULL,
     created_at    TEXT    NOT NULL,
     turn_count    INTEGER NOT NULL,
+    handover      TEXT,
     PRIMARY KEY (character, fork_id)
 );
 
@@ -151,6 +154,7 @@ export interface SegmentEntry {
   excluded?: boolean;
   label?: string;
   note?: string;
+  handover?: string;
 }
 
 export interface SegmentRecord extends SegmentEntry {
@@ -173,6 +177,7 @@ export interface ThreadForkRecord {
   source: string;
   created_at: string;
   turn_count: number;
+  handover?: string;
 }
 
 export interface ArchivedThreadName {
@@ -181,6 +186,13 @@ export interface ArchivedThreadName {
 }
 
 export const CHARACTER_ARCHIVES_SQL = "(character = ?1 OR substr(character, 1, length(?1) + 1) = ?1 || '/')";
+
+const FORK_OF_ARCHIVE_SQL = "character = ?1 AND child = ?2";
+
+function forkOfArchive(archive: string): [character: string, thread: string] {
+  const [character = "", thread = MAIN_THREAD] = archive.split("/");
+  return [character, thread];
+}
 
 const ZSTD_LEVEL = 3;
 const BLOB_RAW_UNDER = 256;
@@ -229,6 +241,27 @@ const DISPLAY_ASSISTANT = 1;
 const DISPLAY_TOOL_ASSISTANT = 2;
 const DISPLAY_TOOL_RESULT = 3;
 
+export function queryLastTimes(db: Database, character: string): { user: string | null; latest: string | null } {
+  return db
+    .query(
+      `SELECT
+         (SELECT m.timestamp
+          FROM history_messages m
+          JOIN history_segments s ON s.character = m.character AND s.idx = m.segment
+          WHERE m.character = ?1 AND s.committed = 1 AND m.is_user_turn = 1
+            AND (m.origin IS NULL OR m.origin <> 'autonomous')
+          ORDER BY m.display_seq DESC
+          LIMIT 1) AS user,
+         (SELECT m.timestamp
+          FROM history_messages m
+          JOIN history_segments s ON s.character = m.character AND s.idx = m.segment
+          WHERE m.character = ?1 AND s.committed = 1
+          ORDER BY m.display_seq DESC
+          LIMIT 1) AS latest`,
+    )
+    .get(character) as { user: string | null; latest: string | null };
+}
+
 export class HistoryStore {
   readonly #db: Database;
   readonly #data: string | undefined;
@@ -243,6 +276,7 @@ export class HistoryStore {
     db.run(HISTORY_SCHEMA);
     addAttemptColumns(db);
     addNotesColumn(db);
+    addHandoverColumns(db);
     dropRowCounts(db);
   }
 
@@ -407,27 +441,6 @@ export class HistoryStore {
     return row?.display_seq ?? 0;
   }
 
-  lastTimes(character: string): { user: string | null; latest: string | null } {
-    return this.#db
-      .query(
-        `SELECT
-           (SELECT m.timestamp
-            FROM history_messages m
-            JOIN history_segments s ON s.character = m.character AND s.idx = m.segment
-            WHERE m.character = ?1 AND s.committed = 1 AND m.is_user_turn = 1
-              AND (m.origin IS NULL OR m.origin <> 'autonomous')
-            ORDER BY m.display_seq DESC
-            LIMIT 1) AS user,
-           (SELECT m.timestamp
-            FROM history_messages m
-            JOIN history_segments s ON s.character = m.character AND s.idx = m.segment
-            WHERE m.character = ?1 AND s.committed = 1
-            ORDER BY m.display_seq DESC
-            LIMIT 1) AS latest`,
-      )
-      .get(character) as { user: string | null; latest: string | null };
-  }
-
   userTurnTimes(character: string): string[] {
     const rows = this.#db
       .query(
@@ -489,7 +502,7 @@ export class HistoryStore {
   #segmentRecords(clause: string, character: string, idx?: number): SegmentRecord[] {
     const query = this.#db.query(
       `SELECT s.idx, s.file, s.compacted_at, s.compaction_id,
-              s.memory_before, s.memory_after, s.excluded, s.label, s.note,
+              s.memory_before, s.memory_after, s.excluded, s.label, s.note, s.handover,
               (SELECT COUNT(*) FROM history_messages m INDEXED BY idx_history_messages_slot
                WHERE m.character = s.character AND m.segment = s.idx AND m.is_user_turn = 1) AS turn_count,
               (SELECT m.timestamp FROM history_messages m
@@ -502,7 +515,7 @@ export class HistoryStore {
        WHERE s.character = ?1 AND s.committed = 1 ${clause}`,
     );
     const rows = (idx === undefined ? query.all(character) : query.all(character, idx)) as (Omit<SegmentRecord,
-      "compaction_id" | "memory_before" | "memory_after" | "excluded" | "label" | "note"
+      "compaction_id" | "memory_before" | "memory_after" | "excluded" | "label" | "note" | "handover"
     > & {
       compaction_id: string | null;
       memory_before: string | null;
@@ -510,6 +523,7 @@ export class HistoryStore {
       excluded: number;
       label: string | null;
       note: string | null;
+      handover: string | null;
     })[];
     return rows.map((row) => ({
       idx: row.idx,
@@ -524,6 +538,7 @@ export class HistoryStore {
       ...(row.excluded === 0 ? {} : { excluded: true }),
       ...(row.label === null ? {} : { label: row.label }),
       ...(row.note === null ? {} : { note: row.note }),
+      ...(row.handover === null ? {} : { handover: row.handover }),
     }));
   }
 
@@ -532,17 +547,28 @@ export class HistoryStore {
       const messages = this.readSegment(character, idx);
       const doomed = msgIds === undefined ? messages : messages.filter((message) => msgIds.includes(message.msg_id));
       if (doomed.length === 0) return [];
-      const { idx: _idx, turn_count: _turns, first_message_at: _first, last_message_at: _last, label, note, excluded, ...rest } = required(this.entry(character, idx));
+      const { idx: _idx, turn_count: _turns, first_message_at: _first, last_message_at: _last, label, note, handover, excluded, ...rest } = required(this.entry(character, idx));
       const whole = doomed.length === messages.length;
       const kept: SegmentEntry = whole ? { ...rest, excluded: true } : {
         ...rest,
         ...(excluded === true ? { excluded } : {}),
         ...(label === undefined ? {} : { label }),
         ...(note === undefined ? {} : { note }),
+        ...(handover === undefined ? {} : { handover }),
       };
       this.#replaceSegment(character, idx, kept, messages.filter((message) => !doomed.includes(message)), true);
       this.#collectGarbage();
       return doomed;
+    })();
+  }
+
+  replaceSegmentMessages(character: string, idx: number, replacements: readonly Message[]): void {
+    this.#db.transaction(() => {
+      const by = new Map(replacements.map((message) => [message.msg_id, message]));
+      const messages = this.readSegment(character, idx);
+      const { idx: _idx, turn_count: _turns, first_message_at: _first, last_message_at: _last, ...entry } = required(this.entry(character, idx));
+      this.#replaceSegment(character, idx, entry, messages.map((message) => by.get(message.msg_id) ?? message), true);
+      this.#collectGarbage();
     })();
   }
 
@@ -559,17 +585,22 @@ export class HistoryStore {
     ).run(character, idx, excluded).changes > 0;
   }
 
+  setAllExcluded(character: string): void {
+    this.#db.query("UPDATE history_segments SET excluded = 1 WHERE character = ?1 AND committed = 1").run(character);
+  }
+
   recordThreadFork(character: string, record: ThreadForkRecord): void {
     this.#db
       .query(
         `INSERT INTO history_thread_forks
-             (character, fork_id, child, source, created_at, turn_count)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             (character, fork_id, child, source, created_at, turn_count, handover)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
          ON CONFLICT (character, fork_id) DO UPDATE SET
            child = excluded.child,
            source = excluded.source,
            created_at = excluded.created_at,
-           turn_count = excluded.turn_count`,
+           turn_count = excluded.turn_count,
+           handover = excluded.handover`,
       )
       .run(
         character,
@@ -578,6 +609,7 @@ export class HistoryStore {
         record.source,
         record.created_at,
         record.turn_count,
+        record.handover ?? null,
       );
   }
 
@@ -650,6 +682,25 @@ export class HistoryStore {
          WHERE character = ?1 AND idx = ?2 AND committed = 1`,
       )
       .run(character, idx, note).changes > 0;
+  }
+
+  setHandover(character: string, idx: number, handover: string | null): boolean {
+    return this.#db
+      .query(
+        `UPDATE history_segments SET handover = ?3, excluded = excluded
+         WHERE character = ?1 AND idx = ?2 AND committed = 1`,
+      )
+      .run(character, idx, handover).changes > 0;
+  }
+
+  forkHandover(archive: string): string | undefined {
+    const row = this.#db.query(`SELECT handover FROM history_thread_forks WHERE ${FORK_OF_ARCHIVE_SQL} ORDER BY created_at DESC LIMIT 1`)
+      .get(...forkOfArchive(archive)) as { handover: string | null } | null;
+    return row?.handover ?? undefined;
+  }
+
+  setForkHandover(archive: string, handover: string | null): boolean {
+    return this.#db.query(`UPDATE history_thread_forks SET handover = ?3 WHERE ${FORK_OF_ARCHIVE_SQL}`).run(...forkOfArchive(archive), handover).changes > 0;
   }
 
   replyOrdinals(character: string, msgId: string): { segment: number; ordinals: number[] } | undefined {
@@ -852,8 +903,8 @@ export class HistoryStore {
       .query(
         `INSERT INTO history_segments
              (character, idx, file, compacted_at, compaction_id, committed,
-              memory_before, memory_after, excluded, label, note)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+              memory_before, memory_after, excluded, label, note, handover)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
          ON CONFLICT (character, idx) DO UPDATE SET
            file = excluded.file,
            compacted_at = excluded.compacted_at,
@@ -863,7 +914,8 @@ export class HistoryStore {
            memory_after = excluded.memory_after,
            excluded = excluded.excluded,
            label = excluded.label,
-           note = excluded.note`,
+           note = excluded.note,
+           handover = excluded.handover`,
       )
       .run(
         character,
@@ -877,6 +929,7 @@ export class HistoryStore {
         entry.excluded === true,
         entry.label ?? null,
         entry.note ?? null,
+        entry.handover ?? null,
       );
     const images = this.#imageColumnWriter(character);
     normalizedMessages.forEach((message, ordinal) => {
@@ -1052,6 +1105,13 @@ function addAttemptColumns(db: Database): void {
 function addNotesColumn(db: Database): void {
   const columns = db.query("PRAGMA table_info(history_messages)").all() as { name: string }[];
   if (!columns.some((column) => column.name === "notes")) db.run("ALTER TABLE history_messages ADD COLUMN notes TEXT");
+}
+
+function addHandoverColumns(db: Database): void {
+  for (const table of ["history_segments", "history_thread_forks"]) {
+    const columns = db.query(`PRAGMA table_info(${table})`).all() as { name: string }[];
+    if (!columns.some((column) => column.name === "handover")) db.run(`ALTER TABLE ${table} ADD COLUMN handover TEXT`);
+  }
 }
 
 function dropRowCounts(db: Database): void {

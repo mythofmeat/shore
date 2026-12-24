@@ -3,13 +3,13 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { basename, dirname } from "node:path";
 
-import { archiveKey, CHAT_LOGS_FILE, chatLogsPath, MAIN_THREAD } from "../config/dirs.ts";
+import { archiveKey, CHAT_LOGS_FILE, chatLogsPath, MAIN_THREAD, threadOfArchiveKey } from "../config/dirs.ts";
 import { CharacterHistoryReader, type CharacterHistoryRef } from "../engine/character_history.ts";
 import { replyOf } from "../engine/marks.ts";
 import { mergeToolLoopMessages, toolLoopGroups } from "../engine/merge.ts";
 import { deriveContentFromBlocks, isToolResultOnly, MessageStore } from "../engine/message_store.ts";
 import { readProjects, type ProjectsIndex } from "../engine/projects.ts";
-import { homeThread, isAutonomousNote, isWakeOpener, readThreadsIndex, type ThreadsIndex } from "../engine/threads.ts";
+import { isAutonomousNote, isWakeOpener, readThreadsIndex, type ThreadsIndex } from "../engine/threads.ts";
 import { pictureText } from "../engine/embeds.ts";
 import type { ContentBlock, Message } from "../engine/types.ts";
 import { ledgerFor } from "../ledger/record.ts";
@@ -22,7 +22,7 @@ import { letOthersRun } from "../util/let_others_run.ts";
 import { required } from "../util/required.ts";
 
 export const HISTORY_INDEX_FILE = CHAT_LOGS_FILE;
-const SCHEMA_VERSION = "13";
+const SCHEMA_VERSION = "14";
 const READABLE = 0o644;
 
 const PICTURE_TEXTS = ["picture", "embed_sent", "embed_not_sent"];
@@ -100,6 +100,7 @@ CREATE TABLE conversations (
   number     INTEGER NOT NULL,
   label      TEXT,
   note       TEXT,
+  handover   TEXT,
   started_at TEXT,
   ended_at   TEXT,
   turns      INTEGER NOT NULL,
@@ -213,10 +214,6 @@ const indexLocks = new KeyedMutex();
 
 export async function withHistoryIndexLock<T>(path: string, run: () => Promise<T>): Promise<T> {
   return await indexLocks.withKey(path, run);
-}
-
-function threadOf(character: string, key: string): string {
-  return key === character ? MAIN_THREAD : key.slice(character.length + 1);
 }
 
 function speakerOf(role: Message["role"]): Speaker {
@@ -408,8 +405,8 @@ async function takeInArchive(db: Database, reader: CharacterHistoryReader, threa
   }
   db.query("DELETE FROM conversations WHERE thread = ?1").run(thread);
   for (const segment of segments) {
-    db.query("INSERT INTO conversations (thread, number, label, note, started_at, ended_at, turns) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")
-      .run(thread, segment.idx, segment.label ?? null, segment.note ?? null, localTime(segment.first_message_at, zone), localTime(segment.last_message_at, zone), segment.turn_count);
+    db.query("INSERT INTO conversations (thread, number, label, note, handover, started_at, ended_at, turns) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")
+      .run(thread, segment.idx, segment.label ?? null, segment.note ?? null, segment.handover ?? null, localTime(segment.first_message_at, zone), localTime(segment.last_message_at, zone), segment.turn_count);
     if (before[String(segment.idx)] === now[String(segment.idx)]) continue;
     const writer = new ThreadWriter(db, thread, zone);
     for (const piece of piecesOf(await reader.readSegment(key, segment.idx), texts)) {
@@ -483,11 +480,9 @@ function setMetadata(db: Database, key: string, value: string): void {
 }
 
 function listThreads(db: Database, index: ThreadsIndex | undefined, projects: ProjectsIndex, zone: string): boolean {
-  const home = index === undefined ? undefined : homeThread(index);
-  const all = index?.threads ?? [];
-  const rows = [...all.filter((record) => record.id === home), ...all.filter((record) => record.id !== home)].map((record) => [
+  const rows = (index?.threads ?? []).map((record) => [
     record.id, record.label ?? null, record.project ?? null,
-    record.id === home ? "home" : record.wake === undefined ? null : "wake",
+    record.wake === undefined ? null : "wake",
     record.pinned === undefined ? 0 : 1, record.archived === undefined ? null : localTime(record.archived, zone),
     localTime(record.created_at, zone), record.created_by ?? null, record.wake?.note ?? null,
   ]);
@@ -570,6 +565,16 @@ function openIndex(path: string, version: string): Database {
   return db;
 }
 
+export function forgetLiveRows(path: string, threads: readonly string[]): void {
+  if (!existsSync(path)) return;
+  const db = new Database(path, { readwrite: true });
+  try {
+    db.query("DELETE FROM entries WHERE conversation IS NULL AND thread IN (SELECT value FROM json_each(?1))").run(JSON.stringify(threads));
+  } finally {
+    db.close();
+  }
+}
+
 export function scrubHistoryIndex(path: string): void {
   if (!existsSync(path)) return;
   const db = new Database(path, { readwrite: true });
@@ -594,7 +599,7 @@ export async function refreshHistoryIndex(ref: CharacterHistoryRef, path: string
       const data = dirname(ref.dbPath);
       const index = await readThreadsIndex(data, ref.character);
       const had = new Map((db.query("SELECT thread, archive, parts, live FROM sources").all() as Source[]).map((source) => [source.thread, source]));
-      const archived = reader.archiveKeys().map((key) => threadOf(ref.character, key));
+      const archived = reader.archiveKeys().map((key) => threadOfArchiveKey(ref.character, key));
       const held = index?.threads.map((record) => record.id) ?? [MAIN_THREAD];
       const listed = new Set([...archived, ...held]);
       let changed = listThreads(db, index, readProjects(data, ref.character), zone);

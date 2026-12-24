@@ -314,7 +314,7 @@ describe("reply pieces", () => {
     reply.chunk({ text: "cut", content_type: "text" });
     reply.streamEnd({ ...ended, metadata: { ...ended.metadata, tokens: { input: 1200, output: 34, cache_read: 1000, cache_write: 0 } }, finish_reason: "max_tokens" });
     expect(shown().endsWith("cut\n")).toBe(true);
-    expect(noted()).toEndWith("opus · in 1.2K · out 34 · cache read 1.0K · 0ms, first token 0ms\nwarning: the reply reached max_output_tokens and stops mid-sentence\n");
+    expect(noted()).toEndWith("opus · in 1.2K · out 34 · cache read 1.0K · 0ms, first token 0ms\nwarning: reply reached max_output_tokens and was truncated\n");
   });
 
   test("a round that ends mid-line closes the line, so the next round's tool is set off by one blank line", () => {

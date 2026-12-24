@@ -31,13 +31,13 @@ import { noisePng } from "./support/test_images.ts";
 import { required } from "../src/util/required.ts";
 import { testTmp } from "./support/tmp.ts";
 import { Texts } from "../src/texts/texts.ts";
-import { readConversation, writeConversation } from "../src/storage/conversations.ts";
+import { conversationMark, readConversation, writeConversation } from "../src/storage/conversations.ts";
 import { asConversation } from "./support/storage.ts";
 
 const MINUTE = 60_000;
 const T0 = Date.UTC(2026, 9, 30, 12);
 const at = (minutes: number): string => new Date(T0 + minutes * MINUTE).toISOString();
-const NOT_SENT = "[These pictures in your last message were not sent, so only their names were shown:\n- ![[gone]]: no picture matches\nSend a picture again in a new message if you meant to show it.]";
+const NOT_SENT = "[These images in your last message were not sent:\n- ![[gone]]: no picture matches]";
 const GONE: ImageRef = { path: "", embed: "![[gone]]", problem: "no picture matches" };
 
 function said(id: string, role: Message["role"], words: string | ContentBlock[], minutes: number, extra: Partial<Message> = {}): Message {
@@ -54,7 +54,7 @@ function said(id: string, role: Message["role"], words: string | ContentBlock[],
 }
 
 async function request(messages: Message[], over: Partial<PromptParams> = {}): Promise<{ wire: WireMessage[]; sent: SentMessage[] }> {
-  const prompt = assemblePrompt({ character_name: "ada", display_name: "eve", has_prior_context: false, user_timestamp_mode: "auto", sections: [], messages, texts: new Texts(), ...over }, "UTC");
+  const prompt = assemblePrompt({ has_bash: true, character_name: "ada", display_name: "eve", has_prior_context: false, user_timestamp_mode: "auto", sections: [], messages, texts: new Texts(), ...over }, "UTC");
   const { messages: wire, sent } = await buildLlmMessages(prompt, new Texts());
   return { wire, sent };
 }
@@ -79,7 +79,7 @@ test("each note Shore puts at the start of a user's message is recorded word for
 });
 
 test("a reply that failed partway ends with a note that it was cut short there, recorded on it, and has none once that note is turned off", async () => {
-  const cut = "[your reply failed partway through and was cut short here]";
+  const cut = "[reply failed partway through and was cut off here]";
   const history = [
     said("u1", "user", "hello", 0),
     said("a1", "assistant", [{ type: "thinking", thinking: "hm", signature: "s" }, { type: "text", text: "Half of" }], 1, { failed: "the model went away" }),
@@ -88,7 +88,7 @@ test("a reply that failed partway ends with a note that it was cut short there, 
   const { wire, sent } = await request(history);
   expect(texts(wire[1])).toEqual(["<thinking>", "Half of", cut]);
   expect(sent[1]).toEqual({ msg_id: "a1", notes: [{ place: "end", text: cut }] });
-  const prompt = assemblePrompt({ character_name: "ada", display_name: "eve", has_prior_context: false, user_timestamp_mode: "never", sections: [], messages: history, texts: new Texts() }, "UTC");
+  const prompt = assemblePrompt({ has_bash: true, character_name: "ada", display_name: "eve", has_prior_context: false, user_timestamp_mode: "never", sections: [], messages: history, texts: new Texts() }, "UTC");
   expect(prompt.messages[1]?.content).toBe(`Half of\n\n${cut}`);
 
   const off = await request(history, { texts: Texts.from({ reply_failed: null }) });
@@ -99,7 +99,7 @@ test("a reply that failed partway ends with a note that it was cut short there, 
 test("a time line is recorded on the message it went into, which is the next with words of its own when a tool's result or a picture sent alone came first", async () => {
   const call: ContentBlock = { type: "tool_use", id: "t1", name: "read", input: {} };
   const result: ContentBlock = { type: "tool_result", tool_use_id: "t1", content: "done" };
-  const omitted = "[image omitted: cat.png — no longer cached]";
+  const omitted = "[image omitted: cat.png, no longer cached]";
   const { wire, sent } = await request([
     said("u1", "user", "hello", 0),
     said("a1", "assistant", [{ type: "text", text: "Let me look." }, call], 1),
@@ -163,10 +163,10 @@ test("a picture's name is recorded ahead of the other notes, a missing one says 
   ];
 
   const words = await request(messages);
-  expect(texts(words.wire[0])).toEqual([`[picture: ${kept}]`, "<image>", "[image omitted: dog.png — no longer cached]", "look"]);
+  expect(texts(words.wire[0])).toEqual([`[picture: ${kept}]`, "<image>", "[image omitted: dog.png, no longer cached]", "look"]);
   expect(texts(words.wire[1])).toEqual(["Here is mine.", "[sent an image: a cat]", "[sent an image]"]);
   expect(words.sent).toEqual([
-    { msg_id: "u1", notes: [start(`[picture: ${kept}]`), start("[image omitted: dog.png — no longer cached]")] },
+    { msg_id: "u1", notes: [start(`[picture: ${kept}]`), start("[image omitted: dog.png, no longer cached]")] },
     { msg_id: "a1", notes: [{ place: "end", text: "[sent an image: a cat]" }, { place: "end", text: "[sent an image]" }] },
   ]);
 });
@@ -255,9 +255,9 @@ test("saved notes stay with their message across a reload, without counting as a
   const store = await MessageStore.load(asConversation(path));
 
   expect(await store.setNotes([{ msg_id: "u2", notes: [start("[later]")] }, { msg_id: "u1", notes: notedHello }, { msg_id: "gone", notes: notedHello }])).toBe(0);
-  const written = readConversation(asConversation(path));
+  const written = conversationMark(asConversation(path));
   expect(await store.setNotes([{ msg_id: "u1", notes: notedHello }, { msg_id: "a1", notes: [] }])).toBeUndefined();
-  expect(readConversation(asConversation(path))).toBe(written);
+  expect(conversationMark(asConversation(path))).toEqual(written);
 
   const reloaded = (await MessageStore.load(asConversation(path))).messages();
   expect(reloaded.map((message) => message.notes)).toEqual([notedHello, undefined, [start("[later]")]]);

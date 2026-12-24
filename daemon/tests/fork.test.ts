@@ -9,8 +9,10 @@ import { loadConfig } from "../src/config/loader.ts";
 import { FORK_MARKER_FILE, forkThread, recoverForks } from "../src/engine/fork.ts";
 import { HISTORY_DB_FILE, HistoryStore } from "../src/engine/history_store.ts";
 import { MessageStore } from "../src/engine/message_store.ts";
+import { NO_PRIOR_CONTEXT } from "../src/engine/segments.ts";
 import { createThread, ensureThreads, readThreadsIndex, writeThreadsIndex } from "../src/engine/threads.ts";
 import type { Message } from "../src/engine/types.ts";
+import { priorContext } from "../src/memory/compaction/archive.ts";
 import { loadActivePromptFile } from "../src/memory/deferred_edits.ts";
 import { writePromptSnapshotFile } from "./support/storage.ts";
 import { handlesUnder } from "./support/handles.ts";
@@ -102,7 +104,7 @@ describe("forking a thread", () => {
     expect(await threadIds(root)).toEqual(["main", "side"]);
   });
 
-  test("the child takes the source's prompt snapshot, chat model, reasoning effort and compaction setting, and records where it came from", async () => {
+  test("the child takes the source's prompt snapshot, chat model and reasoning effort, and records where it came from", async () => {
     const root = await character({ main: ["q", "a"] });
     snapshot(root, "the soul the source saw");
     const index = await readThreadsIndex(root, "ada");
@@ -113,7 +115,6 @@ describe("forking a thread", () => {
     expect(result.child).toStrictEqual({
       id: "spin",
       created_at: NOW,
-      compaction: true,
       chat_model: "anthropic:claude-x",
       reasoning_effort: "high",
       forked_from: { fork_id: "fk_test", source: "main", created_at: NOW, turns: 1 },
@@ -128,14 +129,13 @@ describe("forking a thread", () => {
     if (index === undefined) throw new Error("no threads");
     await writeThreadsIndex(root, "ada", {
       ...index,
-      threads: index.threads.map((thread) => thread.id === "side" ? { ...thread, label: "Side", project: "walk", pinned: NOW, wake: { alarm: 2, note: "Plan the walk.", at: NOW, set: NOW }, created_by: "character" as const } : thread),
+      threads: index.threads.map((thread) => thread.id === "side" ? { ...thread, label: "Side", project: "walk", pinned: NOW, wake: { reminder: 2, note: "Plan the walk.", at: NOW, set: NOW }, created_by: "character" as const } : thread),
     });
 
     const forked = await forkThread(root, "ada", "side", "spin", { now: () => NOW, newForkId: () => "fk_side" });
     expect(forked.child).toStrictEqual({
       id: "spin",
       created_at: NOW,
-      compaction: false,
       project: "walk",
       forked_from: { fork_id: "fk_side", source: "side", created_at: NOW, turns: 1 },
     });
@@ -144,11 +144,37 @@ describe("forking a thread", () => {
     expect(plain.child).toStrictEqual({
       id: "twig",
       created_at: NOW,
-      compaction: false,
       forked_from: { fork_id: "fk_bare", source: "bare", created_at: NOW, turns: 1 },
     });
   });
 
+  test("a fork of the whole conversation opens with the handover its source does, however many forks it is from where it was written, and one of fewer turns doesn't", async () => {
+    const root = await character({ main: ["q1", "a1", "q2", "a2"] });
+    const history = HistoryStore.open(join(root, HISTORY_DB_FILE));
+    try {
+      history.putSegment(archiveKey("ada", "main"), 0, { file: "0001.jsonl", compacted_at: NOW, handover: "They lit the lamp." }, [message("old", "user", "light it")]);
+      const opens = (thread: string) => priorContext(root, "ada", thread);
+      const fork = (from: string, to: string, turns?: number) => forkThread(root, "ada", from, to, { now: () => NOW, ...(turns === undefined ? {} : { turns }) });
+      await fork("main", "whole");
+      await fork("whole", "again");
+      await fork("main", "all", 2);
+      await fork("main", "short", 1);
+      expect(opens("whole")).toEqual({ archived: true, handover: "They lit the lamp." });
+      expect(["again", "all", "short"].map((thread) => opens(thread).handover)).toEqual(["They lit the lamp.", "They lit the lamp.", undefined]);
+      expect(opens("short")).toEqual(NO_PRIOR_CONTEXT);
+
+      expect(history.setForkHandover(archiveKey("ada", "whole"), "They put it out.")).toBe(true);
+      expect(["main", "whole", "again"].map((thread) => opens(thread).handover)).toEqual(["They lit the lamp.", "They put it out.", "They lit the lamp."]);
+      expect(history.setForkHandover(archiveKey("ada", "whole"), null)).toBe(true);
+      expect(opens("whole")).toEqual(NO_PRIOR_CONTEXT);
+      expect(history.setForkHandover(archiveKey("ada", "main"), "Nothing.")).toBe(false);
+
+      history.putSegment(archiveKey("ada", "again"), 0, { file: "0001.jsonl", compacted_at: NOW }, [message("again-old", "user", "light it")]);
+      expect(opens("again")).toEqual({ archived: true, lastAt: NOW, handover: undefined });
+    } finally {
+      history.close();
+    }
+  });
 
   test("a fork recorded with the stored row count of an earlier version reads back with its turns alone", async () => {
     const root = await character({ main: ["q", "a"] });
@@ -157,7 +183,7 @@ describe("forking a thread", () => {
     await writeThreadsIndex(root, "ada", { ...index, threads: earlier });
     const spin = (await readThreadsIndex(root, "ada"))?.threads.find((thread) => thread.id === "spin");
     expect(spin?.forked_from).toStrictEqual({ fork_id: "fk_test", source: "main", created_at: NOW, turns: 1 });
-    expect((await readThreadsIndex(root, "ada"))?.threads.find((thread) => thread.id === "main")).toStrictEqual({ id: "main", created_at: NOW, compaction: true });
+    expect((await readThreadsIndex(root, "ada"))?.threads.find((thread) => thread.id === "main")).toStrictEqual({ id: "main", created_at: NOW });
   });
 
   test("forks of different threads of one character run one at a time, so each lands in the index", async () => {

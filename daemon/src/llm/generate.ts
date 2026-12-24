@@ -20,9 +20,9 @@ import {
 import type { LoadedConfig } from "../config/loader.ts";
 import type { ResolvedModel } from "../config/models.ts";
 import { credentialEntry } from "../handler/tool_context.ts";
-import { describeCandidateSource, isKeylessSdk, keyCandidatesFor, readCandidateEnv, type KeyCandidate } from "./credentials.ts";
+import { describeCandidateSource, isKeylessSdk, KEYLESS_CANDIDATE, keyCandidatesFor, readCandidateEnv } from "./credentials.ts";
 import { noteCredentialStanding, standingForFailure } from "./credential_standing.ts";
-import { claudeAccountOrder, noClaudeLoginReason, useClaudeAccount } from "../ledger/plan_limits.ts";
+import { claudeLoginForCalls } from "../ledger/plan_limits.ts";
 import { MissingApiKey, thinkingEnabled } from "./request.ts";
 import {
   streamWithCredentialFallback,
@@ -187,7 +187,7 @@ export async function runGeneration(
   };
   const entry = deps.config.providers.get(resolved.providerKey);
   const candidates = isKeylessSdk(request.sdk)
-    ? claudeAccountCandidates()
+    ? [{ ...KEYLESS_CANDIDATE, name: claudeLoginForCalls().name }]
     : options.useRequestKey
       ? [{ name: "request", env: "", warn_on_fallback: false }]
       : keyCandidatesFor(
@@ -292,15 +292,7 @@ export async function runGeneration(
     noteRefusedThinkingLevel(deps.config.dirs.cache, request, error);
     throw error;
   });
-  const moved = isKeylessSdk(request.sdk) ? fallbacks.at(-1) : undefined;
-  if (moved?.to !== undefined) useClaudeAccount(moved.to.name, `"${moved.from.name}" refused a call: ${moved.kind.replaceAll("_", " ")}`);
   return { result, fallbacks };
-}
-
-function claudeAccountCandidates(): KeyCandidate[] {
-  const order = claudeAccountOrder();
-  if (order.length === 0) throw new Error(noClaudeLoginReason());
-  return order.map((account) => ({ name: account.name, env: "", warn_on_fallback: false }));
 }
 
 export async function generateViaStream(

@@ -27,8 +27,9 @@ function guardFor(key: string): CompactionRunGuard {
 export function tryBeginCompaction(
   dataDir: string,
   character: string,
+  thread?: string,
 ): CompactionRunGuard | undefined {
-  const key = characterDataDir(dataDir, character);
+  const key = JSON.stringify([characterDataDir(dataDir, character), thread]);
   if (inFlight.has(key)) return undefined;
   inFlight.add(key);
   return guardFor(key);
@@ -38,7 +39,7 @@ export async function beginCompaction(
   dataDir: string,
   character: string,
 ): Promise<CompactionRunGuard> {
-  const key = characterDataDir(dataDir, character);
+  const key = JSON.stringify([characterDataDir(dataDir, character), undefined]);
   if (!inFlight.has(key)) {
     inFlight.add(key);
     return guardFor(key);

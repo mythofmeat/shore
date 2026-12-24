@@ -25,7 +25,7 @@ interface Pending {
 
 export class InterruptedRequestError extends Error {
   constructor(readonly rid: string) {
-    super("Connection interrupted. This request may have completed. Refresh and inspect its outcome before trying again.");
+    super("Connection interrupted. This request may have completed. Refresh and inspect its outcome before retrying.");
     this.name = "InterruptedRequestError";
   }
 }
@@ -43,6 +43,7 @@ export interface BrowserConnectionOptions {
 }
 
 const TICK_MS = 30_000;
+const HISTORY_MS = 60_000;
 const ASLEEP_MS = 90_000;
 
 export class BrowserConnection {
@@ -107,7 +108,7 @@ export class BrowserConnection {
     });
     const body: unknown = await response.json();
     if (!response.ok) throw new Error(validWebProblem(body) ? body.message : "Could not reach the daemon");
-    if (!validWebSignInState(body)) throw new Error("The daemon sent an unexpected answer. Reload the page.");
+    if (!validWebSignInState(body)) throw new Error("Unexpected response from daemon. Reload the page.");
     return body;
   }
 
@@ -136,7 +137,7 @@ export class BrowserConnection {
     const response = await this.#post("/api/login-code", undefined, AbortSignal.timeout(this.#options.handshakeTimeoutMs ?? 10_000));
     const body: unknown = await response.json();
     if (!response.ok) throw new Error(validWebProblem(body) ? body.message : "Could not create a sign-in code");
-    if (!validWebLoginCode(body)) throw new Error("The daemon sent an unexpected sign-in code. Reload the page.");
+    if (!validWebLoginCode(body)) throw new Error("Unexpected sign-in code response from daemon. Reload the page.");
     return body;
   }
 
@@ -148,32 +149,32 @@ export class BrowserConnection {
   }
 
   async devices(): Promise<WebDeviceList> {
-    const body = await this.#answer("/api/devices/list", undefined, "Could not list the signed-in devices");
-    if (!validWebDeviceList(body)) throw new Error("The daemon sent an unexpected device list. Reload the page.");
+    const body = await this.#answer("/api/devices/list", undefined, "Could not list signed-in devices");
+    if (!validWebDeviceList(body)) throw new Error("Unexpected device list from daemon. Reload the page.");
     return body;
   }
 
   async pushKey(): Promise<string> {
-    const body = await this.#answer("/api/push/key", undefined, "Could not get the daemon’s push key");
-    if (!validWebPushKey(body)) throw new Error("The daemon sent an unexpected push key. Reload the page.");
+    const body = await this.#answer("/api/push/key", undefined, "Could not fetch push public key");
+    if (!validWebPushKey(body)) throw new Error("Unexpected push key from daemon. Reload the page.");
     return body.public_key;
   }
 
   async subscribePush(target: WebPushTarget): Promise<void> {
-    await this.#answer("/api/push/subscribe", target, "Could not give the daemon this browser’s push subscription");
+    await this.#answer("/api/push/subscribe", target, "Could not register push subscription");
   }
 
   async unsubscribePush(endpoint: string): Promise<void> {
-    await this.#answer("/api/push/unsubscribe", { endpoint }, "Could not tell the daemon to stop pushing to this browser");
+    await this.#answer("/api/push/unsubscribe", { endpoint }, "Could not unregister push subscription");
   }
 
   async revokeDevice(id: string): Promise<void> {
-    await this.#answer("/api/devices/revoke", { id }, "Could not sign that device out");
+    await this.#answer("/api/devices/revoke", { id }, "Could not revoke device");
   }
 
   async automationKey(name: string, operations: readonly string[]): Promise<WebNewDevice> {
-    const body = await this.#answer("/api/devices/automation", { name, operations }, "Could not make the key");
-    if (!validWebNewDevice(body)) throw new Error("The daemon sent an unexpected key. Reload the page.");
+    const body = await this.#answer("/api/devices/automation", { name, operations }, "Could not create automation key");
+    if (!validWebNewDevice(body)) throw new Error("Unexpected automation key response from daemon. Reload the page.");
     return body;
   }
 
@@ -182,7 +183,7 @@ export class BrowserConnection {
     const generation = this.#generation;
     const response = await this.#post("/api/logout", undefined, AbortSignal.timeout(this.#options.handshakeTimeoutMs ?? 10_000));
     if (generation !== this.#generation) return;
-    if (!response.ok) throw new Error("Could not end the server session. Try signing out again.");
+    if (!response.ok) throw new Error("Could not end server session. Try signing out again.");
     this.#setStatus("signed_out");
   }
 
@@ -301,6 +302,8 @@ export class BrowserConnection {
     if (message.type === "hello") {
       if (this.#hello || message.v !== 1) { this.#lost("error", "Unexpected Shore handshake"); return; }
       this.#hello = true;
+      clearTimeout(this.#handshake);
+      this.#handshake = setTimeout(() => { this.#lost("reconnecting", "Connection setup timed out"); }, HISTORY_MS);
     } else if (!this.#hello) { this.#lost("error", "Expected the daemon hello before events"); return; }
     if (this.#status !== "ready" && message.type === "history") {
       if (message.delta !== null && message.delta !== undefined) { this.#lost("error", "Expected a full conversation after connecting"); return; }
@@ -326,8 +329,10 @@ export class BrowserConnection {
     this.#emit({ kind: "frame", message });
   }
 
+  awaits(rid: string | null | undefined): boolean { return this.#pending.has(rid ?? ""); }
+
   live(): boolean {
-    if (this.#status === "ready" && Date.now() - this.#ran >= ASLEEP_MS) this.#lost("reconnecting", "This page was asleep; reconnecting", true);
+    if (this.#status === "ready" && Date.now() - this.#ran >= ASLEEP_MS) this.#lost("reconnecting", "Tab was suspended; reconnecting", true);
     return this.#status === "ready";
   }
 

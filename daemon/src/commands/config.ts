@@ -8,6 +8,7 @@ import {
   loadCharacterConfig,
   loadConfig,
   modelRefResolves,
+  mainOnlyWarning,
   type LoadedConfig,
 } from "../config/loader.ts";
 import { NO_CHAT_MODELS_MESSAGE } from "../config/models.ts";
@@ -38,7 +39,6 @@ export type { ConfigSetResult } from "../protocol/operations.ts";
 
 export interface ConfigRuntime {
   globalConfig?(): LoadedConfig;
-  reloadRuntimeConfig(fresh: LoadedConfig): void;
   adoptGlobalConfig(fresh: LoadedConfig): void;
   notifyPromptSnapshotRefreshed(character: string): void;
 }
@@ -138,6 +138,7 @@ export function configCheck(ctx: ConfigContext, env: NodeJS.ProcessEnv = process
     }
   }
 
+  if (ctx.config.mainOnly !== undefined) warnings.push(mainOnlyWarning(ctx.config.mainOnly));
   const checked: OperationResult<"config_check"> = {
     valid: warnings.length === 0,
     warnings,
@@ -273,7 +274,7 @@ function restoreConfigFile(file: string, before: string, existed: boolean): void
     else rmSync(file, { force: true });
   } catch (e) {
     throw internalError(
-      `${file} was left holding a rejected edit: restoring it failed: ${(e as Error).message}`,
+      `Failed to restore ${file} after rejecting invalid edit: ${(e as Error).message}`,
     );
   }
 }
@@ -505,6 +506,5 @@ export async function configReload(ctx: ConfigContext, args: OperationInput<"con
 function adopt(ctx: ConfigContext, fresh: LoadedConfig): void {
   fresh.adoptEnvironment?.();
   ctx.runtime.adoptGlobalConfig(fresh);
-  ctx.runtime.reloadRuntimeConfig(fresh);
   ctx.config = fresh;
 }

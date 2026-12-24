@@ -18,7 +18,7 @@ function stat(path: string, follow: boolean): Stats | undefined {
 export function archiveTarget(output: string | undefined, character: string): string {
   const target = resolve(output ?? `${character}.shore.tar`);
   if (stat(target, false) !== undefined) throw new Error(`refusing to overwrite ${target}`);
-  if (stat(dirname(target), true)?.isDirectory() !== true) throw new Error(`no directory to write ${target} into`);
+  if (stat(dirname(target), true)?.isDirectory() !== true) throw new Error(`parent directory does not exist for ${target}`);
   return target;
 }
 
@@ -43,7 +43,7 @@ export async function fetched(connection: Connection, terminal: Terminal, transf
         received += chunk.byteLength;
         progress(terminal, "Downloading", received, total);
       }
-      if (received !== total) throw new Error(`the daemon sent ${String(received)} of the export's ${String(total)} bytes`);
+      if (received !== total) throw new Error(`incomplete download: received ${String(received)} of ${String(total)} bytes`);
       fsyncSync(file);
     } finally {
       closeSync(file);
@@ -65,22 +65,26 @@ async function download(connection: Connection, terminal: Terminal, transfer: st
 }
 
 export async function exportTo(connection: Connection, terminal: Terminal, character: string, target: string): Promise<ExportCharacterResult> {
-  status(terminal, `Packing ${character} on the daemon...`);
+  status(terminal, `Preparing export for ${character}...`);
   const data = await connection.operation("export_character", { character }, terminal);
   const transfer = data.transfer ?? undefined;
-  if (transfer === undefined) throw new Error("the daemon kept the export instead of offering it for download");
+  if (transfer === undefined) throw new Error("daemon did not return a download transfer token");
   await download(connection, terminal, transfer, data.bytes, target);
   return data;
 }
 
-export async function uploaded(connection: Connection, terminal: Terminal, source: ReadableStream<Uint8Array>, total: number, verb: string): Promise<string> {
-  if (total === 0) throw new Error("there was nothing to upload");
-  let sent = 0;
-  return await connection.upload(source.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+export function withProgress(terminal: Terminal, source: ReadableStream<Uint8Array>, total: number, verb: string, before = 0): ReadableStream<Uint8Array> {
+  let sent = before;
+  return source.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
     transform: (chunk, controller) => {
       sent += chunk.byteLength;
       progress(terminal, verb, sent, total);
       controller.enqueue(chunk);
     },
-  })));
+  }));
+}
+
+export async function uploaded(connection: Connection, terminal: Terminal, source: ReadableStream<Uint8Array>, total: number, verb: string): Promise<string> {
+  if (total === 0) throw new Error("cannot upload empty payload");
+  return await connection.upload(withProgress(terminal, source, total, verb));
 }

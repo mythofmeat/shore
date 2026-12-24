@@ -71,7 +71,7 @@ describe("signing in another device", () => {
     expect(deviceOrigin("desktop.lan:8080")).toBe("http://desktop.lan:8080");
     expect(deviceOrigin("https://shore.example.org"), "an explicit scheme keeps its own port").toBe("https://shore.example.org");
     expect(deviceOrigin("HTTP://Desktop.LAN:7340/")).toBe("http://desktop.lan:7340");
-    for (const refused of ["ftp://desktop.lan", "http://user:pass@desktop.lan", "http://user@desktop.lan", "http://:pass@desktop.lan", "http://desktop.lan/path", "http://desktop.lan/?x=1", "http://desktop.lan/#x", "http://[bad", "ws://desktop.lan"]) {
+    for (const refused of ["ftp://desktop.lan", "http://user:pass@desktop.lan", "http://user@desktop.lan", "http://:pass@desktop.lan", "http://desktop.lan/path", "http://desktop.lan/?x=1", "http://desktop.lan/#x", "http://[bad", "ws://desktop.lan", "desktop lan", "http://desktop .lan", "desk\ttop.lan"]) {
       expect(deviceOrigin(refused), refused).toBeUndefined();
     }
   });

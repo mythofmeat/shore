@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { TurnAutonomyBridge } from "../src/autonomy/registration.ts";
 import { CharacterError, type CharacterRegistry } from "../src/characters.ts";
+import { compact } from "../src/commands/compact.ts";
 import { loadConfig, type LoadedConfig } from "../src/config/loader.ts";
 import { emptyCatalog } from "../src/config/models.ts";
 import { DEFAULT_SUBSCRIPTION_PROVIDERS, ProviderRegistry } from "../src/config/providers.ts";
@@ -25,7 +26,7 @@ import { configureClaudePlanLimits, refreshClaudePlanLimits, type PlanCall } fro
 import { configureAgyAccount } from "../src/llm/agy_account.ts";
 import { closeLedgers } from "../src/ledger/record.ts";
 import { isSubscriptionProvider, Ledger, setSubscriptionProviders } from "../src/ledger/store.ts";
-import type { SidecarRequest } from "../src/llm/types.ts";
+import type { GenerateResponse, SidecarRequest } from "../src/llm/types.ts";
 import { shoreLog } from "../src/log.ts";
 import { McpTransportError, type McpClient, type McpServerSpec, type McpTool } from "../src/mcp/client.ts";
 import type { Command } from "../src/protocol/client.ts";
@@ -35,12 +36,15 @@ import { DEFAULT_HANDSHAKE, type HandshakeProvider, type HistorySnapshot } from 
 import { SessionRouter } from "../src/swp/session.ts";
 import { characterWorkspace } from "../src/tools/character_workspace.ts";
 import { Texts } from "../src/texts/texts.ts";
+import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
 import { required } from "../src/util/required.ts";
 import { restoreTestEnv, setTestEnv, unsetTestEnv } from "./support/env.ts";
 import { outcomeOf } from "./support/outcome.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
+import { eventsForResponse } from "./support/stream.ts";
 import { testTmp } from "./support/tmp.ts";
 import { until } from "./support/until.ts";
+import { testUploads } from "./support/uploads.ts";
 
 const KEY_ENV = "SHORE_COMMAND_DEPS_KEY";
 
@@ -73,12 +77,12 @@ test("the commands' dependencies hand each command the runtime's parts, with the
     const emitted: ServerMessage[] = [];
     const reads = { lastRead: () => undefined } as never;
     const deps = buildCommandPathDeps({ runtime, autonomy, diagnostics: new Diagnostics(), router: new SessionRouter(), handshake: DEFAULT_HANDSHAKE, providers: runtime.providers, env, reads, emitEvent: (message) => emitted.push(message) }).commands;
-    expect([deps.reads, deps.compaction?.run.env, deps.keepalive?.rebuild.env]).toEqual([reads, env, env]);
+    expect([deps.reads, deps.compaction?.handover.env, deps.keepalive?.rebuild.env]).toEqual([reads, env, env]);
 
     const invalidated = spyOn(runtime.cache, "invalidate");
     const reprimed = spyOn(runtime.cache, "reprimeFromDisk").mockResolvedValue({ kind: "superseded" } as never);
-    await deps.compaction?.repoint?.("ada", config);
-    expect([invalidated.mock.calls, reprimed.mock.calls.map(([character, , , rebuild]) => [character, rebuild.env])]).toEqual([[["ada", "compaction"]], [["ada", env]]]);
+    await deps.compaction?.repoint?.("ada", config, "main");
+    expect([invalidated.mock.calls, reprimed.mock.calls.map(([character, , , rebuild]) => [character, rebuild.thread, rebuild.env])]).toEqual([[["ada", "compaction"]], [["ada", "main", env]]]);
 
     deps.threadsChanged?.("ada", "side");
     expect(emitted).toEqual([{ type: "threads_changed", character: "ada", thread: "side" }]);
@@ -107,9 +111,9 @@ test("without an environment, reads or a place to send events, the commands get 
   const runtime = await createRuntime({ config, providers: {}, env });
   try {
     const deps = buildCommandPathDeps({ runtime, autonomy: new TurnAutonomyBridge(runtime.autonomy), diagnostics: new Diagnostics(), router: new SessionRouter(), handshake: DEFAULT_HANDSHAKE, providers: runtime.providers }).commands;
-    expect(["reads" in deps, "threadsChanged" in deps, "env" in required(deps.compaction).run, "env" in required(deps.keepalive).rebuild]).toEqual([false, false, false, false]);
+    expect(["reads" in deps, "threadsChanged" in deps, "env" in required(deps.compaction).handover, "env" in required(deps.keepalive).rebuild]).toEqual([false, false, false, false]);
     const reprimed = spyOn(runtime.cache, "reprimeFromDisk").mockResolvedValue({ kind: "superseded" } as never);
-    await deps.compaction?.repoint?.("ada", config);
+    await deps.compaction?.repoint?.("ada", config, "main");
     expect(reprimed.mock.calls.map(([, , , rebuild]) => "env" in rebuild)).toEqual([false]);
   } finally {
     await runtime.shutdown();
@@ -129,20 +133,25 @@ test("an archive reads the character's workspace setup from disk, not from what 
   }
 });
 
-test("a chat turn's archive passes the daemon's environment to the rebuilt cached request, and runs as activity", async () => {
+test("the compact command writes its handover with the thread's own model, on the ledger as its character's compaction", async () => {
   const { config, env } = await world();
-  const runtime = await createRuntime({ config, providers: {}, env });
+  const asked: SidecarRequest[] = [];
+  const answer = (request: SidecarRequest): GenerateResponse => {
+    asked.push(request);
+    const text = "<handover>They said x four times.</handover>";
+    return { model: request.model, content: text, content_blocks: [{ type: "text", text }], finish_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1, cache_read_tokens: 0, cache_creation_tokens: 0 }, timing: { total_ms: 1, time_to_first_token_ms: 1 } };
+  };
+  const providers = { anthropic: { generate: async (request: SidecarRequest) => answer(request), stream: async function* (request: SidecarRequest) { yield* eventsForResponse(answer(request)); } } };
+  const runtime = await createRuntime({ config, providers, env });
   try {
-    const compaction = buildGenerationDeps({ runtime, providers: runtime.providers, autonomy: new TurnAutonomyBridge(runtime.autonomy), diagnostics: new Diagnostics(), env, emitEvent: () => {} }).compaction;
-    const activity = spyOn(runtime.snapshotGate, "withActivity");
-    const reprimed = spyOn(runtime.cache, "reprimeFromDisk").mockResolvedValue({ kind: "superseded" } as never);
+    const deps = required(buildCommandPathDeps({ runtime, autonomy: new TurnAutonomyBridge(runtime.autonomy), diagnostics: new Diagnostics(), router: new SessionRouter(), handshake: DEFAULT_HANDSHAKE, providers: runtime.providers, env }).commands.compaction);
+    spyOn(runtime.cache, "reprimeFromDisk").mockResolvedValue({ kind: "superseded" } as never);
     const engine = await runtime.registry.getOrCreate("ada", "main");
     for (const [index, role] of (["user", "assistant", "user", "assistant"] as const).entries()) {
       await engine.appendMessage({ msg_id: `m_${String(index)}`, role, content: "x", content_blocks: [{ type: "text", text: "x" }], images: [], timestamp: "2026-11-24T00:00:00Z" });
     }
-    config.app.compaction.keep_recent_turns = 1;
-    await compaction.run("ada", config, "main");
-    expect([activity.mock.calls.length, reprimed.mock.calls.map(([, , , rebuild]) => rebuild.env)]).toEqual([1, [env]]);
+    expect(await compact(engine, { config: runtime.config, ...deps }, { keep_turns: 1 })).toMatchObject({ compacted_turns: 1, handover: "They said x four times." });
+    expect(asked.map((request) => [request.model, request.context?.character, request.context?.thread, request.context?.call_type, request.context?.foreground])).toEqual([[required(config.models.chat.values().next().value).modelId, "ada", "main", "compaction", true]]);
   } finally {
     await runtime.shutdown();
   }
@@ -162,12 +171,12 @@ describe("the message handler's registry", () => {
     ]);
   });
 
-  test("keeps a thread the character has and sends a missing or unknown one home, unless the registry can't list threads", () => {
+  test("keeps a thread the character has and sends a missing or unknown one to the latest, unless the registry can't list threads", () => {
     const listThreads = () => [{ id: "main" }, { id: "side" }] as unknown as ReturnType<CharacterRegistry["listThreads"]>;
-    const homeThread = () => "main";
-    const full = handlerRegistry({ resolveCharacter: () => "ada", listThreads, homeThread });
+    const latestThread = () => "main";
+    const full = handlerRegistry({ resolveCharacter: () => "ada", listThreads, latestThread });
     expect(["side", "gone", null].map((thread) => full.resolveThread?.("ada", thread))).toEqual(["side", "main", "main"]);
-    for (const partial of [{}, { listThreads }, { homeThread }]) {
+    for (const partial of [{}, { listThreads }, { latestThread }]) {
       const registry = handlerRegistry({ resolveCharacter: () => "ada", ...partial });
       expect(["gone", null].map((thread) => registry.resolveThread?.("ada", thread))).toEqual(["gone", null]);
     }
@@ -351,7 +360,7 @@ const cachedRequest = { sdk: "anthropic", model: "claude-fixture", api_key: "", 
 test("a chat turn's tools work in that turn's thread, and stop with its signal", async () => {
   await withDaemon({}, async ({ runtime, env }) => {
     const turn = { thread: "side", send: () => {}, now: () => "", newMessageId: () => "m", signal: new AbortController().signal };
-    const tools = buildGenerationDeps({ runtime, providers: runtime.providers, autonomy: new TurnAutonomyBridge(runtime.autonomy), diagnostics: new Diagnostics(), env, emitEvent: () => {} }).tools?.("ada", turn);
+    const tools = buildGenerationDeps({ runtime, providers: runtime.providers, autonomy: new TurnAutonomyBridge(runtime.autonomy), diagnostics: new Diagnostics(), env, uploads: testUploads(), emitEvent: () => {} }).tools?.("ada", turn);
     expect([tools?.thread, tools?.signal === turn.signal]).toEqual(["side", true]);
   });
 });
@@ -372,27 +381,37 @@ test("releasing a deleted character forgets its keepalive, autonomy, cached requ
   });
 });
 
-test("reloading the runtime's config hands autonomy each character's config as it now stands", async () => {
-  await withDaemon({}, async ({ runtime, autonomy, assembly }) => {
-    const deps = buildCommandPathDeps(assembly);
-    autonomy.ensureState("ada", runtime.registry.effectiveConfig("ada"));
-    await autonomy.settled("ada");
-    const withMinTurns = (turns: number): LoadedConfig => {
-      const config = runtime.registry.globalConfig();
-      return { ...config, app: { ...config.app, compaction: { ...config.app.compaction, min_turns: turns } } };
+test("an archive rebuilds the cached request only when the thread is the one being kept warm, or about to be, or the latest when none is", async () => {
+  await withDaemon({}, async ({ runtime, assembly }) => {
+    const { config, registry, cache, cacheRefresh } = runtime;
+    await registry.createThread("ada", "side");
+    await registry.createThread("ada", "late");
+    const index = required(registry.threads("ada"));
+    for (const record of index.threads) writeConversation(conversationOf(config.dirs.data, "ada", record.id), `${JSON.stringify({ msg_id: record.id, role: "user", timestamp: record.id === "late" ? "2026-11-03T00:00:00Z" : "2026-11-02T00:00:00Z", content_blocks: [{ type: "text", text: "hello" }], images: [], alternatives: [] })}\n`);
+    const reprimed = spyOn(cache, "reprimeFromDisk").mockResolvedValue({ kind: "superseded" } as never);
+    const repoint = required(buildCommandPathDeps(assembly).commands.compaction?.repoint);
+    const rebuilt = async (): Promise<(string | undefined)[]> => {
+      reprimed.mockClear();
+      for (const { id } of index.threads) await repoint("ada", config, id);
+      return reprimed.mock.calls.map(([, , , rebuild]) => rebuild.thread);
     };
-    const handed = spyOn(runtime.autonomy, "setRunnerConfig");
-    const lastHanded = (): unknown => handed.mock.calls.filter(([character]) => character === "ada").at(-1)?.[1].minTurns;
-    deps.dispatchRuntime.setEffectiveConfig("ada", withMinTurns(7));
-    expect(runtime.registry.effectiveConfig("ada").app.compaction.min_turns).toBe(7);
-    deps.dispatchRuntime.reloadRuntimeConfig(withMinTurns(7));
-    await autonomy.settled("ada");
-    expect(lastHanded()).toBe(7);
-    runtime.registry.setRuntimeEffectiveConfig("ada", withMinTurns(9));
-    deps.runtime.reloadRuntimeConfig(withMinTurns(9));
-    await autonomy.settled("ada");
-    expect(lastHanded()).toBe(9);
-    handed.mockRestore();
+    expect(await rebuilt()).toEqual(["late"]);
+    cache.set("ada", cachedRequest, undefined, true, "side");
+    expect(await rebuilt()).toEqual(["side"]);
+    cacheRefresh.refresh("ada", "thread_change", "main");
+    expect(await rebuilt()).toEqual(["main"]);
+  });
+});
+
+test("a cached request refreshed with no thread named is rebuilt for the one it was for", async () => {
+  await withDaemon({}, async ({ runtime, assembly }) => {
+    const asked = spyOn(runtime.cacheRefresh, "refresh").mockImplementation(() => {});
+    const wired = buildCommandPathDeps(assembly).dispatchRuntime;
+    wired.refreshCachedRequest("ada");
+    runtime.cache.set("ada", cachedRequest, undefined, true, "side");
+    wired.refreshCachedRequest("ada", "model_setting_change");
+    wired.refreshCachedRequest("ada", "thread_change", "main");
+    expect(asked.mock.calls).toEqual([["ada", "model_change", undefined], ["ada", "model_setting_change", "side"], ["ada", "thread_change", "main"]]);
   });
 });
 
@@ -403,7 +422,7 @@ test("a refreshed prompt rebuilds the character's cached request, with the daemo
       const reprimed = spyOn(runtime.cache, "reprimeFromDisk").mockResolvedValue({ kind: "superseded" } as never);
       buildCommandPathDeps(assembly).runtime.notifyPromptSnapshotRefreshed("ada");
       await until(() => reprimed.mock.calls.length > 0, "the reprime");
-      expect([invalidated.mock.calls, reprimed.mock.calls.map(([character, , , rebuild]) => [character, rebuild.mcpRegistry === runtime.mcp.current, rebuild.env])]).toEqual([
+      expect([invalidated.mock.calls, reprimed.mock.calls.map(([character, , , rebuild]) => [character, rebuild.mcpRegistry === runtime.mcp, rebuild.env])]).toEqual([
         [["ada", "prompt_reload"]], [["ada", true, withEnv ? env : undefined]],
       ]);
       expect(reprimed.mock.calls.map(([, , , rebuild]) => "env" in rebuild)).toEqual([withEnv]);
@@ -432,7 +451,7 @@ test("the global config is read again from its file with the daemon's environmen
 });
 
 describe("applying a reloaded config", () => {
-  test("takes in its .env and subscription providers, indexes the characters there now, hands autonomy their config and says what changed", async () => {
+  test("takes in its .env and subscription providers, indexes the characters there now and says what changed", async () => {
     const PROBE = "SHORE_COMMAND_DEPS_APPLIED";
     unsetTestEnv(PROBE);
     await withDaemon({}, async ({ configDir, runtime, autonomy, assembly, load }) => {
@@ -442,14 +461,12 @@ describe("applying a reloaded config", () => {
       await writeFile(join(configDir, "characters", "bo", "workspace", "SOUL.md"), "Bo");
       await writeFile(join(configDir, ".env"), `${PROBE}=applied\n`);
       setSubscriptionProviders([]);
-      const handed = spyOn(runtime.autonomy, "setRunnerConfig");
-      const summary = await applyReloadedConfig(assembly, await load("[compaction]\nmin_turns = 7\n"));
+      const summary = await applyReloadedConfig(assembly, await load("[compaction]\nkeep_recent_turns = 7\n"));
       await autonomy.settled("ada");
       expect(summary).toEqual({ characterDiscoveryChanged: true, droppedEngines: 0 });
-      expect([process.env[PROBE], DEFAULT_SUBSCRIPTION_PROVIDERS.map((provider) => isSubscriptionProvider(provider)), runtime.historyIndex.registeredCharacters().sort(), handed.mock.calls.filter(([character]) => character === "ada").at(-1)?.[1].minTurns]).toEqual([
+      expect([process.env[PROBE], DEFAULT_SUBSCRIPTION_PROVIDERS.map((provider) => isSubscriptionProvider(provider)), runtime.historyIndex.registeredCharacters().sort(), runtime.registry.effectiveConfig("ada").app.compaction.keep_recent_turns]).toEqual([
         "applied", DEFAULT_SUBSCRIPTION_PROVIDERS.map(() => true), ["ada", "bo"], 7,
       ]);
-      handed.mockRestore();
       await runtime.registry.getOrCreate("bo", "main");
       await rm(join(configDir, "characters", "bo"), { recursive: true });
       expect(await applyReloadedConfig(assembly, await load(""))).toEqual({ characterDiscoveryChanged: true, droppedEngines: 1 });
@@ -463,7 +480,7 @@ describe("applying a reloaded config", () => {
       history: (character: string | null, thread?: string | null): Promise<HistorySnapshot> => {
         asked.push([character, thread]);
         if (thread === "broken") return Promise.reject(new Error("history unreadable"));
-        return Promise.resolve({ messages: [], previousSegment: null, config: {}, selectedCharacter: character, selectedThread: thread ?? null, revision: 1 });
+        return Promise.resolve({ messages: [], previousSegment: null, handover: null, config: {}, selectedCharacter: character, selectedThread: thread ?? null, revision: 1 });
       },
     };
     const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
@@ -487,16 +504,35 @@ describe("reloading MCP servers", () => {
   const NOTES = '[mcp.notes]\ncommand = "notes"\n';
   const SEARCH = '[mcp.search]\ncommand = "search"\n';
 
-  test("the same servers keep running as they are", async () => {
+  const held = (assembly: CommandAssembly) => [...assembly.runtime.mcp.registries.values()];
+  const statuses = (runtime: ShoreRuntime) => runtime.mcp.serverStatus(runtime.registry.globalConfig().app.mcp).map((server) => [server.name, server.state]);
+
+  const rebuilt = (runtime: ShoreRuntime) => {
+    runtime.cache.set("ada", cachedRequest, undefined, false);
+    spyOn(runtime.cache, "reprimeFromDisk").mockResolvedValue({ kind: "superseded" } as never);
+    const invalidated = spyOn(runtime.cache, "invalidate");
+    return () => invalidated.mock.calls.filter(([, reason]) => reason === "mcp_reload");
+  };
+
+  test("the same servers keep running as they are, and the cached requests are left alone", async () => {
     const mcp = mcpServers();
-    await withDaemon({ toml: NOTES, connectMcp: mcp.connectMcp }, async ({ assembly, load }) => {
-      const running = assembly.runtime.mcp.current;
+    await withDaemon({ toml: NOTES, connectMcp: mcp.connectMcp }, async ({ runtime, assembly, load }) => {
+      const running = held(assembly);
+      const reloads = rebuilt(runtime);
       await applyReloadedConfig(assembly, await load(NOTES));
-      expect([mcp.connected, mcp.shut, assembly.runtime.mcp.current === running]).toEqual([["notes"], [], true]);
+      expect([mcp.connected, mcp.shut, held(assembly), reloads()]).toEqual([["notes"], [], running, []]);
     });
   });
 
-  test("changed servers are connected, the old ones shut down, and every cached request rebuilt with the new tools, past one that fails", async () => {
+  test("a changed server is connected anew and the old one shut down, past the one that stays", async () => {
+    const mcp = mcpServers();
+    await withDaemon({ toml: NOTES + SEARCH, connectMcp: mcp.connectMcp }, async ({ runtime, assembly, load }) => {
+      await applyReloadedConfig(assembly, await load(NOTES + '[mcp.search]\ncommand = "search"\nargs = ["--deep"]\n'));
+      expect([mcp.connected, mcp.shut, statuses(runtime)]).toEqual([["notes", "search", "search"], ["search"], [["notes", "connected"], ["search", "connected"]]]);
+    });
+  });
+
+  test("new servers are connected, the running ones kept, and every cached request rebuilt with the new tools, past one that fails", async () => {
     for (const withEnv of [true, false]) {
       const mcp = mcpServers();
       await withDaemon({ toml: NOTES, connectMcp: mcp.connectMcp, env: withEnv }, async ({ runtime, env, assembly, load }) => {
@@ -507,11 +543,11 @@ describe("reloading MCP servers", () => {
         const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
         try {
           await applyReloadedConfig(assembly, await load(NOTES + SEARCH));
-          expect([mcp.connected, mcp.shut, runtime.mcp.current.serverStatus().map((server) => [server.name, server.state])]).toEqual([
-            ["notes", "notes", "search"], ["notes"], [["notes", "connected"], ["search", "connected"]],
+          expect([mcp.connected, mcp.shut, statuses(runtime)]).toEqual([
+            ["notes", "search"], [], [["notes", "connected"], ["search", "connected"]],
           ]);
           expect(invalidated.mock.calls).toEqual([["ada", "mcp_reload"], ["bo", "mcp_reload"]]);
-          expect(reprimed.mock.calls.map(([character, , , rebuild]) => [character, rebuild.mcpRegistry === runtime.mcp.current, "env" in rebuild, rebuild.env])).toEqual([
+          expect(reprimed.mock.calls.map(([character, , , rebuild]) => [character, rebuild.mcpRegistry === runtime.mcp, "env" in rebuild, rebuild.env])).toEqual([
             ["ada", true, withEnv, withEnv ? env : undefined], ["bo", true, withEnv, withEnv ? env : undefined],
           ]);
           expect(warned.mock.calls.map(([line]) => String(line))).toContain("shore: keepalive reprime failed for ada: Error: disk gone");
@@ -526,8 +562,9 @@ describe("reloading MCP servers", () => {
     const mcp = mcpServers();
     const quiet = [spyOn(shoreLog, "error").mockImplementation(() => {}), spyOn(shoreLog, "warn").mockImplementation(() => {})];
     try {
-      await withDaemon({ toml: NOTES, connectMcp: mcp.connectMcp }, async ({ assembly, load }) => {
-        const running = assembly.runtime.mcp.current;
+      await withDaemon({ toml: NOTES, connectMcp: mcp.connectMcp }, async ({ runtime, assembly, load }) => {
+        const running = held(assembly);
+        const reloads = rebuilt(runtime);
         mcp.refusing.add("search");
         const config = await load(SEARCH);
         jest.useFakeTimers();
@@ -538,7 +575,7 @@ describe("reloading MCP servers", () => {
           jest.useRealTimers();
         }
         await new Promise((resolve) => { setImmediate(resolve); });
-        expect([mcp.connected, mcp.shut, assembly.runtime.mcp.current === running]).toEqual([["notes", "search"], [], true]);
+        expect([mcp.connected, mcp.shut, held(assembly), reloads()]).toEqual([["notes", "search"], [], running, []]);
       });
     } finally {
       for (const spy of quiet) spy.mockRestore();
@@ -549,9 +586,16 @@ describe("reloading MCP servers", () => {
     const mcp = mcpServers();
     await withDaemon({ toml: NOTES, connectMcp: mcp.connectMcp }, async ({ assembly, load }) => {
       await applyReloadedConfig(assembly, await load(""));
-      expect([mcp.shut, assembly.runtime.mcp.current.serverStatus()]).toEqual([["notes"], []]);
+      expect([mcp.shut, held(assembly)]).toEqual([["notes"], []]);
     });
   });
+
+  const recoveries = (runtime: ShoreRuntime) => {
+    runtime.cache.set("ada", cachedRequest, undefined, false);
+    spyOn(runtime.cache, "reprimeFromDisk").mockResolvedValue({ kind: "superseded" } as never);
+    const invalidated = spyOn(runtime.cache, "invalidate");
+    return () => invalidated.mock.calls.filter(([, reason]) => reason === "mcp_recovery");
+  };
 
   const tool = (name: string): McpTool => ({ server: "search", name, description: name, input_schema: { type: "object", properties: {} }, repeatable: false });
 
@@ -561,9 +605,9 @@ describe("reloading MCP servers", () => {
     const quiet = [spyOn(shoreLog, "error").mockImplementation(() => {}), spyOn(shoreLog, "warn").mockImplementation(() => {})];
     try {
       await withDaemon({ toml: NOTES, connectMcp: mcp.connectMcp }, async ({ runtime, assembly, load }) => {
-        const refreshed = spyOn(runtime, "refreshMcpCaches").mockResolvedValue();
         await applyReloadedConfig(assembly, await load(NOTES + SEARCH));
-        const replaced = runtime.mcp.current;
+        const refreshed = recoveries(runtime);
+        const replaced = required(held(assembly).find((registry) => registry.serverStatus()[0]?.name === "search"));
         const back = await load(NOTES);
         tools.search = [tool("find"), tool("more")];
         let release = (): void => {};
@@ -575,12 +619,12 @@ describe("reloading MCP servers", () => {
         } finally {
           jest.useRealTimers();
         }
-        await until(() => mcp.connected.length === 4, "the search server coming back");
+        await until(() => mcp.connected.length === 3, "the search server coming back");
         const reloading = applyReloadedConfig(assembly, back);
-        await until(() => runtime.mcp.current !== replaced, "the registry being replaced");
+        await until(() => !runtime.mcp.holds(replaced), "the registry being replaced");
         release();
         await reloading;
-        expect(refreshed.mock.calls).toEqual([]);
+        expect(refreshed()).toEqual([]);
       });
     } finally {
       for (const spy of quiet) spy.mockRestore();
@@ -592,19 +636,20 @@ describe("reloading MCP servers", () => {
     const quiet = [spyOn(shoreLog, "error").mockImplementation(() => {}), spyOn(shoreLog, "warn").mockImplementation(() => {})];
     try {
       await withDaemon({ toml: NOTES, connectMcp: mcp.connectMcp }, async ({ runtime, assembly, load }) => {
-        const refreshed = spyOn(runtime, "refreshMcpCaches").mockResolvedValue();
         mcp.refusing.add("search");
         const both = await load(NOTES + SEARCH);
+        let refreshed = (): unknown[] => [];
         jest.useFakeTimers();
         try {
           await applyReloadedConfig(assembly, both);
+          refreshed = recoveries(runtime);
           mcp.refusing.delete("search");
           jest.advanceTimersByTime(5_000);
         } finally {
           jest.useRealTimers();
         }
-        await until(() => refreshed.mock.calls.length > 0, "the refresh");
-        expect([refreshed.mock.calls.map(([registry]) => registry === runtime.mcp.current), runtime.mcp.current.allTools().map((found) => found.full_name)]).toEqual([[true], ["mcp__search__find"]]);
+        await until(() => refreshed().length > 0, "the refresh");
+        expect([refreshed(), runtime.mcp.tools(runtime.registry.globalConfig().app.mcp).map((found) => found.full_name)]).toEqual([[["ada", "mcp_recovery"]], ["mcp__search__find"]]);
       });
     } finally {
       for (const spy of quiet) spy.mockRestore();

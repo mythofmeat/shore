@@ -1,13 +1,13 @@
 import type { BrowserConnection } from "../connection.ts";
 import type { WebRequestList } from "../../protocol/web.ts";
-import { browserDraft, forgetSending, unclaimedSending, withSendingLock, type SendingMessage } from "../drafts.ts";
+import { browserDraft, forgetSending, unclaimedSending, withSendingLock, type SentMessage } from "../drafts.ts";
 import { sentFate } from "./sending.ts";
 
 export class UnsentMessages {
   #waiting: ReadonlySet<string> = new Set();
   #busy = false;
   #again!: boolean;
-  constructor(connection: BrowserConnection, readonly list: () => Promise<WebRequestList>, readonly restored: (message: SendingMessage, dropped: number) => void) {
+  constructor(connection: BrowserConnection, readonly list: () => Promise<WebRequestList>, readonly restored: (message: SentMessage, dropped: number) => void) {
     connection.subscribe((update) => {
       if (update.kind === "status" && update.status === "ready") this.check();
       else if (update.kind === "frame" && update.message.type === "request_finished" && (this.#busy || this.#waiting.has(update.message.rid))) this.check();

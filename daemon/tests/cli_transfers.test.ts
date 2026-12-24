@@ -111,7 +111,7 @@ describe("shore export and import", () => {
   test("a download that comes up short is refused and leaves no file", async () => {
     const stand = transferring("short", ARCHIVE.length);
     const dir = home();
-    expect(await stand.run(["export", "ada", "--output", join(dir, "ada.shore.tar")])).toEqual({ code: 1, stdout: "", stderr: `error: the daemon sent 5 of the export's ${String(ARCHIVE.length)} bytes\n` });
+    expect(await stand.run(["export", "ada", "--output", join(dir, "ada.shore.tar")])).toEqual({ code: 1, stdout: "", stderr: `error: incomplete download: received 5 of ${String(ARCHIVE.length)} bytes\n` });
     expect(readdirSync(dir)).toEqual([]);
   });
 
@@ -120,19 +120,19 @@ describe("shore export and import", () => {
     const dir = home();
     const archive = join(dir, "ada.shore.tar");
     writeFileSync(archive, ARCHIVE);
-    expect(await stand.run(["import", archive])).toEqual({ code: 0, stderr: "", stdout: "Imported character ada\nLeft alone, already here: bo\n" });
+    expect(await stand.run(["import", archive])).toEqual({ code: 0, stderr: "", stdout: "Imported character ada\nSkipped (already exists): bo\n" });
     expect(stand.uploads.map((upload) => Buffer.from(upload).toString())).toEqual([ARCHIVE]);
     expect(sent(stand)).toEqual([["import_archive", { transfer: "t-up" }]]);
     expect(JSON.parse((await stand.run(["import", archive, "--json"])).stdout)).toEqual(IMPORTED);
 
     const empty = join(dir, "empty.tar");
     writeFileSync(empty, "");
-    expect(await stand.run(["import", empty])).toEqual({ code: 1, stdout: "", stderr: "error: there was nothing to upload\n" });
+    expect(await stand.run(["import", empty])).toEqual({ code: 1, stdout: "", stderr: "error: cannot upload empty payload\n" });
     expect(await stand.run(["import", join(dir, "missing.tar")])).toEqual({ code: 1, stdout: "", stderr: `error: ENOENT: no such file or directory, stat '${join(dir, "missing.tar")}'\n` });
     const photos = join(dir, "photos");
     mkdirSync(photos);
     writeFileSync(join(photos, "a.jpg"), "x");
-    expect(await stand.run(["import", photos])).toEqual({ code: 1, stdout: "", stderr: `error: ${photos} is not a Shore backup folder\n` });
+    expect(await stand.run(["import", photos])).toEqual({ code: 1, stdout: "", stderr: `error: ${photos} is not a Shore backup directory\n` });
     expect(stand.uploads).toHaveLength(2);
   });
 
@@ -141,7 +141,7 @@ describe("shore export and import", () => {
     writeFileSync(archive, ARCHIVE);
     for (const upload of [new Response("not json"), Response.json({ bytes: ARCHIVE.length })]) {
       const stand = answering(() => IMPORTED, { upload });
-      expect(await stand.run(["import", archive])).toEqual({ code: 1, stdout: "", stderr: "error: the daemon's answer to an upload could not be read\n" });
+      expect(await stand.run(["import", archive])).toEqual({ code: 1, stdout: "", stderr: "error: invalid upload response from daemon\n" });
       expect(sent(stand)).toEqual([]);
     }
   });
@@ -149,7 +149,7 @@ describe("shore export and import", () => {
   test("a backup whose download is damaged is refused before the folder changes", async () => {
     const stand = transferring(ARCHIVE, ARCHIVE.length);
     const folder = join(home(), "backup");
-    expect(await stand.run(["export", "--all", "--output", folder])).toEqual({ code: 1, stdout: "", stderr: "error: the archive has a damaged header\n" });
+    expect(await stand.run(["export", "--all", "--output", folder])).toEqual({ code: 1, stdout: "", stderr: "error: corrupt tar header\n" });
     expect(sent(stand)).toEqual([["export_backup", {}]]);
     expect(stand.opened).toEqual(["transfer t-down"]);
     expect(readdirSync(folder)).toEqual([]);
@@ -161,9 +161,9 @@ describe("shore export and import", () => {
     const first = firstBackup();
     expect(await first.run(["export", "--all", "--output", folder])).toEqual({
       code: 0, stderr: "",
-      stdout: `Backed up ada and the global configuration to ${folder}\n`
-        + "Downloaded everything (5.0 KB); exporting to this folder again only sends what changed\n"
-        + "The provider keys stored on the daemon were left out; --include-secrets backs them up too, in plain text\n",
+      stdout: `Backed up ada and global configuration to ${folder}\n`
+        + "Full backup downloaded (5.0 KB); subsequent exports to this directory are incremental\n"
+        + "Provider API keys were excluded; pass --include-secrets to include them in plaintext\n",
     });
     expect(sent(first)).toEqual([["export_backup", {}]]);
     expect(first.uploads).toEqual([]);
@@ -172,7 +172,7 @@ describe("shore export and import", () => {
     const later = laterBackup();
     expect(await later.run(["export", "--all", "--output", folder])).toEqual({
       code: 0, stderr: "",
-      stdout: `Backed up ada and the global configuration to ${folder}\nChanged since the last export: 1 of 2 files and 0 of 1 database blocks (3.0 KB downloaded)\n`,
+      stdout: `Backed up ada and global configuration to ${folder}\nIncremental update: 1/2 files and 0/1 database blocks (3.0 KB downloaded)\n`,
     });
     expect(sent(later)).toEqual([["export_backup", { base: "t-up" }]]);
     expect(JSON.parse(Buffer.from(later.uploads[0] ?? []).toString())).toEqual(listed(FIRST_FILES, false));
@@ -193,19 +193,19 @@ describe("shore export and import", () => {
     const stand = transferring(ARCHIVE, ARCHIVE.length);
     const dir = home();
     const down = await stand.run(["export", "ada", "--output", join(dir, "ada.shore.tar")], { errTerminal: true });
-    expect(down.stderr).toBe("Packing ada on the daemon...\n\r\u001B[2KDownloading 21 B of 21 B (100%)\n");
+    expect(down.stderr).toBe("Preparing export for ada...\n\r\u001B[2KDownloading 21 B of 21 B (100%)\n");
     const archive = join(dir, "up.tar");
     writeFileSync(archive, ARCHIVE);
     const up = await stand.run(["import", archive], { errTerminal: true });
-    expect(up).toEqual({ code: 0, stderr: "\r\u001B[2KUploading 21 B of 21 B (100%)\n", stdout: "Imported character ada\nLeft alone, already here: bo\n" });
+    expect(up).toEqual({ code: 0, stderr: "\r\u001B[2KUploading 21 B of 21 B (100%)\n", stdout: "Imported character ada\nSkipped (already exists): bo\n" });
 
     const folder = join(dir, "backup");
     const fresh = await firstBackup().run(["export", "--all", "-o", folder], { errTerminal: true });
-    expect(fresh.stderr).toBe(`Checking the backup in ${folder}...\nCollecting everything for the first export into this folder...\n\r\u001B[2KDownloading 5.0 KB of 5.0 KB (100%)\nUpdating the folder...\n`);
+    expect(fresh.stderr).toBe(`Checking backup directory ${folder}...\nCreating full backup...\n\r\u001B[2KDownloading 5.0 KB of 5.0 KB (100%)\nApplying backup update...\n`);
     const again = await laterBackup().run(["export", "--all", "-o", folder], { errTerminal: true });
-    expect(again.stderr).toBe(`Checking the backup in ${folder}...\n\r\u001B[2KSending what the folder holds 442 B of 442 B (100%)\nCollecting what changed since the last export...\n\r\u001B[2KDownloading 3.0 KB of 3.0 KB (100%)\nUpdating the folder...\n`);
+    expect(again.stderr).toBe(`Checking backup directory ${folder}...\n\r\u001B[2KUploading local manifest 442 B of 442 B (100%)\nCreating incremental backup...\n\r\u001B[2KDownloading 3.0 KB of 3.0 KB (100%)\nApplying backup update...\n`);
     const restored = await stand.run(["import", folder], { errTerminal: true });
-    expect(restored.stderr).toBe("Packing the backup...\n\r\u001B[2KUploading 5.0 KB of 5.0 KB (100%)\n");
+    expect(restored.stderr).toBe("Packing backup archive...\n\r\u001B[2KUploading 5.0 KB of 5.0 KB (100%)\n");
   });
 
   test("export takes a character or --all, not both, and --full and --include-secrets need --all", async () => {
@@ -226,10 +226,10 @@ describe("shore export and import", () => {
 
   test("an import names what arrived, what was left alone and what the backup lacked", () => {
     expect(importText({ characters: ["ada", "bo"], skipped: [], restored: ["config/shore.toml"], kept: ["config/prompts.toml"], secrets_left_out: true }, "b")).toBe(
-      "Imported character ada\nImported character bo\nRestored:\n  config/shore.toml\nKept the daemon's own copy of:\n  config/prompts.toml\n"
-        + "This backup left out the provider keys stored on the daemon; add them again with `shore provider auth add <provider>`\n",
+      "Imported character ada\nImported character bo\nRestored:\n  config/shore.toml\nKept existing daemon files:\n  config/prompts.toml\n"
+        + "Provider API keys were excluded from this backup; add them with `shore provider auth add <provider>`\n",
     );
-    expect(importText({ characters: [], skipped: ["ada", "bo"], restored: [], kept: [] }, "ada.tar")).toBe("Left alone, already here: ada, bo\nNothing to import: everything in ada.tar is already here\n");
+    expect(importText({ characters: [], skipped: ["ada", "bo"], restored: [], kept: [] }, "ada.tar")).toBe("Skipped (already exists): ada, bo\nNothing to import: all items in ada.tar already exist\n");
     expect(importText({ characters: [], skipped: [], restored: ["config/shore.toml"], kept: [] }, "b")).toBe("Restored:\n  config/shore.toml\n");
   });
 
@@ -256,7 +256,7 @@ describe("shore export and import", () => {
 
   test("a backup's summary says how much it downloaded", () => {
     const data = { characters: [], archive: "", bytes: 1_048_576, transfer: "", files: 3, files_sent: 1, blocks: 9, blocks_sent: 2 };
-    expect(backupSummary(data, true)).toBe("Changed since the last export: 1 of 3 files and 2 of 9 database blocks (1.0 MB downloaded)");
-    expect(backupSummary({ ...data, bytes: 1_536 }, false)).toBe("Downloaded everything (1.5 KB); exporting to this folder again only sends what changed");
+    expect(backupSummary(data, true)).toBe("Incremental update: 1/3 files and 2/9 database blocks (1.0 MB downloaded)");
+    expect(backupSummary({ ...data, bytes: 1_536 }, false)).toBe("Full backup downloaded (1.5 KB); subsequent exports to this directory are incremental");
   });
 });

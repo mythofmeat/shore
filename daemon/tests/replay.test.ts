@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 
 import { shoreLog } from "../src/log.ts";
-import { recordExtraThinkingDrops, replayableMessages, replayableMessagesWithDrops } from "../src/llm/replay.ts";
+import { recordExtraThinkingDrops, recordTurnThinkingDrops, replayableMessages, replayableMessagesWithDrops } from "../src/llm/replay.ts";
 import type { CallContext, SidecarRequest, WireMessage } from "../src/llm/types.ts";
 
 function req(over: Partial<SidecarRequest> = {}): SidecarRequest {
@@ -255,6 +255,26 @@ describe("what a call is told about thinking it could not send", () => {
     ]);
     expect(warningsFrom(() => replayableMessages(req({ reasoning_replay: "none", messages: [own] })))).toEqual([]);
     expect(warningsFrom(() => replayableMessages(req({ messages: [own] })))).toEqual([]);
+  });
+
+  test("thinking from another Claude model of the same provider travels when the active model can read it", () => {
+    const from = (provider_key: string, model: string) => ({ role: "assistant" as const, content: [{ type: "thinking" as const, thinking: "hm", signature: "sig" }], provider_key, model });
+    const unread = (active: string, provider: string, writer: string) => replayableMessagesWithDrops(req({ provider_key: "anthropic", model: active, messages: [from(provider, writer)] })).drops.unportable;
+    expect([
+      unread("claude-opus-5-6", "anthropic", "claude-opus-5-5"), unread("claude-opus-5-6", "anthropic", "claude-fable-5-2"), unread("claude-opus-5-5", "anthropic", "claude-sonnet-5"),
+      unread("claude-fable-5-1", "anthropic", "claude-opus-5-5"), unread("claude-haiku-5-5", "anthropic", "claude-haiku-4-5"),
+    ]).toEqual([0, 0, 0, 0, 0]);
+    expect([
+      unread("claude-opus-5-5", "anthropic", "claude-opus-5-6"), unread("claude-sonnet-5-6", "anthropic", "claude-opus-5-6"), unread("claude-opus-5-6", "anthropic", "claude-fable-5-1"),
+      unread("claude-haiku-5-5", "anthropic", "claude-opus-5"), unread("claude-opus-5-6", "claude_agent", "claude-opus-5-6"), unread("claude-opus-5-6", "anthropic", "gpt"), unread("claude-opus-5", "anthropic", "claude-opus-4-8"),
+    ]).toEqual([1, 1, 1, 1, 1, 1, 1]);
+  });
+
+  test("a turn of several rounds counts the most thinking any one of them lost", () => {
+    const counted = context();
+    for (const lost of [82, 80, 82]) recordTurnThinkingDrops(req({ context: counted }), lost);
+    expect(counted.thinking_dropped).toBe(82);
+    expect(() => { recordTurnThinkingDrops(req(), 2); }).not.toThrow();
   });
 
   test("thinking a provider drops later adds to the count, and dropping none leaves the count as it was", () => {

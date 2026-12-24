@@ -95,8 +95,9 @@ test("a user turn's anchor names its tool results, or else its last words, count
 });
 
 test("system messages go to the newest Opus, Fable, Mythos and Sonnet models under any date or long-context suffix, and to nothing else", () => {
-  for (const model of ["claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-fable-5-1", "claude-fable-5", "claude-mythos-5-1",
-    "claude-mythos-5", "claude-sonnet-5-5", "claude-opus-5[1m]", "claude-sonnet-5-5-20261001", "claude-opus-5-20261001[1m]"]) {
+  for (const model of ["claude-opus-5-6", "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-fable-5-2", "claude-fable-5-1", "claude-fable-5",
+    "claude-mythos-5-2", "claude-mythos-5-1", "claude-mythos-5", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-opus-5[1m]", "claude-sonnet-5-5-20261001",
+    "claude-opus-5-20261001[1m]"]) {
     expect(takesSystemMessages(model), model).toBe(true);
   }
   for (const model of ["claude-opus-4-1", "claude-sonnet-4-5", "opus", "claude-opus-5-1m", "", 5, undefined, null]) {
@@ -152,6 +153,15 @@ test("on an older model, a note is added to the end of the turn it belongs to", 
     ],
   });
   expect(notes.map(note => note.delivered)).toEqual([true, true]);
+});
+
+test("a model Shore doesn't know reads a note as a system message once the CLI has sent it one of its own", () => {
+  const first = user("first");
+  const control = { role: "system", content: [], output_config: { effort: "high" } };
+  expect(insertSystemNotes({ model: "claude-opus-9", messages: [first, control, said("ok")] }, [noteOn(first, "NOTE ONE")]).messages)
+    .toStrictEqual([first, { ...control, content: [text("NOTE ONE")] }, said("ok")]);
+  expect(insertSystemNotes({ model: "claude-opus-9", messages: [first, said("ok")] }, [noteOn(first, "NOTE ONE")]).messages)
+    .toStrictEqual([user([text("first"), text("NOTE ONE")]), said("ok")]);
 });
 
 test("a note waits while its turn is followed by another user turn, and a request with no notes or no messages is left as it was", () => {

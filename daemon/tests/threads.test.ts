@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { MAX_THREAD_ID_LENGTH, noteContextTokens, threadContextTokens, unarchiveThread, archiveThread, assertThreadId, isValidThreadId, createThread, ensureThreads, firstUnreadReply, markThreadRead, readThreadsIndex, setHomeThread, setThreadCompaction, setThreadEffort, setThreadPinned, threadActivityNow, threadChatChoice, threadChatModel, threadChoiceOf, threadModelOf, threadReadMark, writeThreadsIndex, type ThreadRecord, type ThreadsIndex } from "../src/engine/threads.ts";
+import { MAX_THREAD_ID_LENGTH, noteContextTokens, threadContextTokens, unarchiveThread, archiveThread, assertThreadId, isValidThreadId, createThread, ensureThreads, firstUnreadReply, markThreadRead, readThreadsIndex, latestThread, latestThreadOf, setThreadEffort, setThreadPinned, threadActivityNow, threadChatChoice, threadChatModel, threadChoiceOf, threadModelOf, projectModelOf, threadReadMark, writeThreadsIndex, type ThreadRecord, type ThreadsIndex } from "../src/engine/threads.ts";
 import { projectFiles } from "../src/engine/projects.ts";
 import { readFileSync, readFile } from "./support/stored_files.ts";
 import { mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
@@ -20,10 +20,11 @@ import { mkdir, rm } from "node:fs/promises";
 import { HISTORY_DB_FILE, HistoryStore } from "../src/engine/history_store.ts";
 import { FORK_MARKER_FILE, forkThread, recoverForks, selectForkContext } from "../src/engine/fork.ts";
 import { versionOf } from "../src/engine/versions.ts";
-import { MessageStore } from "../src/engine/message_store.ts";
+import { MessageStore, serializeMessages } from "../src/engine/message_store.ts";
 import { refreshConversation, withConversation } from "../src/engine/lifecycle.ts";
 import type { ConversationEngine } from "../src/engine/conversation.ts";
 import { type ContentBlock, type Message } from "../src/engine/types.ts";
+import { required } from "../src/util/required.ts";
 import { testTmp } from "./support/tmp.ts";
 import { handlesUnder } from "./support/handles.ts";
 import { outcomeOf, rejectionOf } from "./support/outcome.ts";
@@ -35,7 +36,7 @@ import { readPromptSnapshotFile, writePromptSnapshotFile } from "./support/stora
 describe("project file paths", () => {
   test("lose empty and dot parts, and one that names nothing is refused", () => {
     expect(projectFiles(["stories//lighthouse.md", "stories/./notes.md", "/workspace/./plan.md"])).toEqual(["stories/lighthouse.md", "stories/notes.md", "plan.md"]);
-    expect(() => projectFiles(["."])).toThrow("one of the project's files has an empty path");
+    expect(() => projectFiles(["."])).toThrow("empty file path");
   });
 });
 
@@ -101,9 +102,9 @@ describe("creating a thread", () => {
     const data = await freshDataDir();
     const plain = await createThread(data, "ada", "side", NOW);
     expect(existsSync(join(data, "ada", "threads", "side"))).toBe(true);
-    expect(plain.threads.find((thread) => thread.id === "side")).toStrictEqual({ id: "side", created_at: NOW, compaction: false });
+    expect(plain.threads.find((thread) => thread.id === "side")).toStrictEqual({ id: "side", created_at: NOW });
     const chosen = await createThread(data, "ada", "other", NOW, { chat_model: "anthropic:claude-one" });
-    expect(chosen.threads.find((thread) => thread.id === "other")).toStrictEqual({ id: "other", created_at: NOW, compaction: false, chat_model: "anthropic:claude-one" });
+    expect(chosen.threads.find((thread) => thread.id === "other")).toStrictEqual({ id: "other", created_at: NOW, chat_model: "anthropic:claude-one" });
     expect(await outcomeOf(createThread(data, "ada", "side", NOW))).toThrow('thread "side" already exists for ada');
   });
 
@@ -337,6 +338,15 @@ async function readMessages(path: string): Promise<Message[]> {
   return [...store.messages()];
 }
 
+describe("a thread a reminder woke", () => {
+  test("written when reminders were alarms reads its alarm's number as its reminder's", async () => {
+    const root = await freshDataDir();
+    const old = { alarm: 3, note: "Water", at: NOW } as unknown as NonNullable<ThreadRecord["wake"]>;
+    await writeThreadsIndex(root, "ada", { version: 1, threads: [{ id: "water", created_at: NOW, wake: old }, { id: "sky", created_at: NOW, wake: { reminder: 4, note: "Sky", at: NOW } }, { id: "both", created_at: NOW, wake: { ...old, reminder: 5 } }, { id: "main", created_at: NOW }] });
+    expect((await readThreadsIndex(root, "ada"))?.threads.map((thread) => thread.wake)).toEqual([{ reminder: 3, note: "Water", at: NOW }, { reminder: 4, note: "Sky", at: NOW }, { reminder: 5, note: "Water", at: NOW }, undefined]);
+  });
+});
+
 describe("choosing what a fork copies", () => {
 
   test("a tool exchange travels whole, results attached to the call that made them", () => {
@@ -514,13 +524,35 @@ describe("thread activity", () => {
     await run(data, join(data, "ada", "threads", "side", "active.jsonl"));
   }
 
+  test("a thread says which models wrote the signed thinking in it, each once, and nothing of thinking without a signature", async () => {
+    await scanned(async (data, file) => {
+      const thought = (provider_key: string, model: string, signature?: string) => serializeMessages([{
+        msg_id: crypto.randomUUID(), role: "assistant", content: "ok", images: [], timestamp: "2026-10-01T10:01:00.000Z", provider_key, model,
+        content_blocks: [{ type: "thinking", thinking: "hm", ...(signature === undefined ? {} : { signature }) }, { type: "text", text: "ok" }],
+      }]);
+      writeConversation(asConversation(file), asked("2026-10-01T10:00:00.000Z") + thought("agy", "gemini"));
+      expect(threadActivityNow(data, "ada", "side")).not.toHaveProperty("thinking");
+      writeConversation(asConversation(file), thought("anthropic", "opus", "a") + thought("claude_agent", "opus", "b") + thought("anthropic", "opus", "c"));
+      expect(threadActivityNow(data, "ada", "side").thinking).toEqual([{ provider: "anthropic", model: "opus" }, { provider: "claude_agent", model: "opus" }]);
+      const signed = [{ type: "thinking" as const, thinking: "hm", signature: "a" }];
+      const at = "2026-10-01T10:02:00.000Z";
+      writeConversation(asConversation(file), [
+        line({ role: "user", timestamp: at, provider_key: "anthropic", model: "opus", content_blocks: signed }),
+        line({ role: "assistant", timestamp: at, model: "opus", content_blocks: signed }),
+        line({ role: "assistant", timestamp: at, provider_key: "anthropic", content_blocks: signed }),
+        line({ role: "assistant", timestamp: at, provider_key: "anthropic", model: "opus" }),
+      ].join(""));
+      expect(threadActivityNow(data, "ada", "side"), "only a reply that says which model wrote it").not.toHaveProperty("thinking");
+    });
+  });
+
   test("every kind of write to a thread shows in its counts on the next read", async () => {
     await scanned(async (data, file) => {
       const activity = () => threadActivityNow(data, "ada", "side");
       expect(activity().turns).toBe(0);
 
       writeConversation(asConversation(file), asked("2026-10-01T10:00:00.000Z") + reply("2026-10-01T10:01:00.000Z"));
-      expect(activity()).toMatchObject({ turns: 1, last_active: "2026-10-01T10:01:00.000Z", last_user: "2026-10-01T10:00:00.000Z" });
+      expect(activity()).toMatchObject({ turns: 1, user_turns: 1, last_active: "2026-10-01T10:01:00.000Z", last_user: "2026-10-01T10:00:00.000Z" });
 
       startConversation(asConversation(file), () => (readConversation(asConversation(file)) ?? ""));
       appendConversationLine(asConversation(file), asked("2026-10-01T11:00:00.000Z"));
@@ -658,6 +690,8 @@ describe("thread activity", () => {
       expect(unread()).toBe(1);
       markThreadRead(data, "ada", "side", Date.parse(at(5)));
       expect(unread()).toBe(0);
+      markThreadRead(data, "ada", "side", Date.parse(at(3)));
+      expect(unread(), "read up to an earlier time doesn't undo a later one").toBe(0);
 
       startConversation(asConversation(file), () => (readConversation(asConversation(file)) ?? ""));
       appendConversationLine(asConversation(file), reply(at(6), "and another thing"));
@@ -706,97 +740,178 @@ describe("thread activity", () => {
 });
 
 describe("reading a character's thread index", () => {
-  test("takes only an index of this version that names its home and lists each thread by id, and reads anything else as no index", async () => {
+  test("takes only an index of this version that lists each thread by id, whatever home an older Shore wrote in it, and reads anything else as no index", async () => {
     const data = await freshDataDir();
-    const valid = { version: 1, home: "main", threads: [{ id: "main", created_at: NOW, compaction: true }] };
+    const valid = { version: 1, home: "main", threads: [{ id: "main", created_at: NOW }] };
     const read = async (raw: unknown): Promise<ThreadsIndex | undefined> => {
       writeDocument(characterThreadsIndex(data, "ada"), JSON.stringify(raw));
       return await readThreadsIndex(data, "ada");
     };
     expect(await read(valid)).toEqual(valid as ThreadsIndex);
-    const refused = [null, 5, { ...valid, version: 2 }, { ...valid, home: 5 }, { ...valid, threads: "main" }, { ...valid, threads: [null] }, { ...valid, threads: [5] }, { ...valid, threads: [{ id: 5 }] }, { ...valid, threads: [{ id: "main", created_at: NOW, forked_from: null }] }];
+    const refused = [null, 5, { ...valid, version: 2 }, { ...valid, threads: "main" }, { ...valid, threads: [null] }, { ...valid, threads: [5] }, { ...valid, threads: [{ id: 5 }] }, { ...valid, threads: [{ id: "main", created_at: NOW, forked_from: null }] }];
     for (const raw of refused) expect(await read(raw), JSON.stringify(raw)).toBeUndefined();
   });
 
   test("gives a thread's chosen model, not another thread's", () => {
-    const records: ThreadRecord[] = [{ id: "main", created_at: NOW, compaction: true, chat_model: "anthropic:one" }, { id: "side", created_at: NOW, compaction: false, chat_model: "anthropic:two" }];
-    expect([threadModelOf(records, "side"), threadModelOf(records, "gone")]).toEqual(["anthropic:two", undefined]);
+    const records: ThreadRecord[] = [{ id: "main", created_at: NOW, chat_model: "anthropic:one" }, { id: "side", created_at: NOW, chat_model: "anthropic:two" }];
+    expect([threadModelOf(records, "side", []), threadModelOf(records, "gone", [])]).toEqual(["anthropic:two", undefined]);
   });
 
   test("gives a thread's own model and effort, each only when it has one, and neither for a thread that isn't there", () => {
     const records: ThreadRecord[] = [
-      { id: "main", created_at: NOW, compaction: true, chat_model: "anthropic:one" },
-      { id: "side", created_at: NOW, compaction: false, reasoning_effort: "high" },
-      { id: "both", created_at: NOW, compaction: false, chat_model: "anthropic:two", reasoning_effort: "low" },
-      { id: "bare", created_at: NOW, compaction: false },
+      { id: "main", created_at: NOW, chat_model: "anthropic:one" },
+      { id: "side", created_at: NOW, reasoning_effort: "high" },
+      { id: "both", created_at: NOW, chat_model: "anthropic:two", reasoning_effort: "low" },
+      { id: "bare", created_at: NOW },
     ];
-    expect(["main", "side", "both", "bare", "gone"].map((id) => threadChoiceOf(records, id))).toStrictEqual([
+    expect(["main", "side", "both", "bare", "gone"].map((id) => threadChoiceOf(records, id, []))).toStrictEqual([
       { model: "anthropic:one" }, { effort: "high" }, { model: "anthropic:two", effort: "low" }, {}, {},
+    ]);
+  });
+
+  test("gives a thread without a model of its own its project's, and a thread with one or in a project without one keeps to its own or the character's", () => {
+    const projects = [{ id: "club", name: "Album club", chat_model: "anthropic:fable" }, { id: "plain", name: "Plain" }];
+    const records: ThreadRecord[] = [
+      { id: "in-club", created_at: NOW, project: "club", reasoning_effort: "high" },
+      { id: "own", created_at: NOW, project: "club", chat_model: "anthropic:one" },
+      { id: "in-plain", created_at: NOW, project: "plain" },
+      { id: "loose", created_at: NOW },
+      { id: "lost", created_at: NOW, project: "gone" },
+    ];
+    expect(["in-club", "own", "in-plain", "loose", "lost"].map((id) => threadChoiceOf(records, id, projects))).toStrictEqual([
+      { model: "anthropic:fable", effort: "high" }, { model: "anthropic:one" }, {}, {}, {},
+    ]);
+    expect(["in-club", "own", "in-plain"].map((id) => projectModelOf(records.find((record) => record.id === id), projects))).toStrictEqual([
+      { project: "Album club", model: "anthropic:fable" }, { project: "Album club", model: "anthropic:fable" }, undefined,
+    ]);
+    expect(projectModelOf(undefined, projects)).toBeUndefined();
+  });
+
+  test("gives a thread without an effort of its own its project's, whichever model the thread runs, and a thread with one keeps it", () => {
+    const projects = [{ id: "club", name: "Album club", reasoning_effort: "low" }, { id: "plain", name: "Plain" }];
+    const records: ThreadRecord[] = [
+      { id: "in-club", created_at: NOW, project: "club" },
+      { id: "own-model", created_at: NOW, project: "club", chat_model: "anthropic:one" },
+      { id: "own", created_at: NOW, project: "club", reasoning_effort: "high" },
+      { id: "in-plain", created_at: NOW, project: "plain" },
+      { id: "loose", created_at: NOW },
+    ];
+    expect(["in-club", "own-model", "own", "in-plain", "loose"].map((id) => threadChoiceOf(records, id, projects))).toStrictEqual([
+      { effort: "low" }, { model: "anthropic:one", effort: "low" }, { effort: "high" }, {}, {},
     ]);
   });
 });
 
 describe("thread reasoning effort", () => {
-  test("is kept until it is cleared and read back with the thread's model, the home thread's when no thread is named, and none for a character with no threads", async () => {
+  test("is kept until it is cleared and read back with the thread's model, and none for a character with no threads", async () => {
     const data = join(mkdtempSync(testTmp("shore-thread-effort-")), "data");
     await createThread(data, "ada", "side", NOW, { chat_model: "anthropic:one" });
     const set = await setThreadEffort(data, "ada", "side", "high", NOW);
-    expect(set.threads.find((thread) => thread.id === "side")).toStrictEqual({ id: "side", created_at: NOW, compaction: false, chat_model: "anthropic:one", reasoning_effort: "high" });
+    expect(set.threads.find((thread) => thread.id === "side")).toStrictEqual({ id: "side", created_at: NOW, chat_model: "anthropic:one", reasoning_effort: "high" });
     await setThreadEffort(data, "ada", "main", "low", NOW);
-    expect([await threadChatChoice(data, "ada", "side"), await threadChatChoice(data, "ada"), await threadChatModel(data, "ada", "side"), await threadChatModel(data, "ada")]).toStrictEqual([
+    expect([await threadChatChoice(data, "ada", "side"), await threadChatChoice(data, "ada", "main"), await threadChatModel(data, "ada", "side"), await threadChatModel(data, "ada", "main")]).toStrictEqual([
       { model: "anthropic:one", effort: "high" }, { effort: "low" }, "anthropic:one", undefined,
     ]);
     await setThreadEffort(data, "ada", "side", undefined, NOW);
-    expect([await threadChatChoice(data, "ada", "side"), await threadChatChoice(data, "bo"), await threadChatModel(data, "bo")]).toStrictEqual([{ model: "anthropic:one" }, {}, undefined]);
+    expect([await threadChatChoice(data, "ada", "side"), await threadChatChoice(data, "bo", "main"), await threadChatModel(data, "bo", "main")]).toStrictEqual([{ model: "anthropic:one" }, {}, undefined]);
     expect(Object.hasOwn((await readThreadsIndex(data, "ada"))?.threads.find((thread) => thread.id === "side") ?? {}, "reasoning_effort")).toBe(false);
   });
 });
 
-describe("thread compaction setting", () => {
-  test("a thread's choice can change after it was made", async () => {
-    const data = join(mkdtempSync(testTmp("shore-thread-compaction-")), "data");
+describe("a threads file from an older Shore", () => {
+  test("loads with the compaction switch its threads had, which is gone once the file is written again", async () => {
+    const data = join(mkdtempSync(testTmp("shore-old-compaction-")), "data");
     const now = "2026-11-03T00:00:00.000Z";
-    await createThread(data, "ada", "side", now);
-    const compacts = async (id: string): Promise<boolean | undefined> => (await readThreadsIndex(data, "ada"))?.threads.find((thread) => thread.id === id)?.compaction;
-    expect(await compacts("side")).toBe(false);
-    await setThreadCompaction(data, "ada", "side", true, now);
-    expect(await compacts("side")).toBe(true);
-    await setThreadCompaction(data, "ada", "side", false, now);
-    expect(await compacts("side")).toBe(false);
+    await writeThreadsIndex(data, "ada", { version: 1, threads: [{ id: "main", created_at: now, compaction: true }, { id: "side", created_at: now, compaction: false }] } as unknown as ThreadsIndex);
+    expect((await readThreadsIndex(data, "ada"))?.threads).toEqual([{ id: "main", created_at: now }, { id: "side", created_at: now }]);
+    await setThreadPinned(data, "ada", "side", true, now);
+    expect(JSON.stringify(await readThreadsIndex(data, "ada"))).not.toContain("compaction");
   });
 
-  test("an own-time thread kept from an older Shore is a thread like any other: it can compact, be made home and be archived", async () => {
+  test("loads a thread's model without a [1m] that changes nothing, and leaves one that asks for more", async () => {
+    const data = join(mkdtempSync(testTmp("shore-old-model-")), "data");
+    const now = "2026-11-03T00:00:00.000Z";
+    await writeThreadsIndex(data, "ada", { version: 1, threads: [
+      { id: "main", created_at: now, chat_model: "claude_agent:claude-fable-5-2[1m]" },
+      { id: "side", created_at: now, chat_model: "claude_agent:claude-opus-4-6[1m]" },
+      { id: "plain", created_at: now },
+    ] });
+    expect((await readThreadsIndex(data, "ada"))?.threads).toStrictEqual([
+      { id: "main", created_at: now, chat_model: "claude_agent:claude-fable-5-2" },
+      { id: "side", created_at: now, chat_model: "claude_agent:claude-opus-4-6[1m]" },
+      { id: "plain", created_at: now },
+    ]);
+  });
+
+  test("an own-time thread kept from an older Shore is a thread like any other, and can be archived", async () => {
     const data = join(mkdtempSync(testTmp("shore-old-own-thread-")), "data");
     const now = "2026-11-03T00:00:00.000Z";
     const old = {
       version: 1 as const, home: "main", heartbeat: "own-time",
-      threads: [{ id: "main", created_at: now, compaction: true }, { id: "own-time", label: "Own time", created_at: now, compaction: false }],
+      threads: [{ id: "main", created_at: now }, { id: "own-time", label: "Own time", created_at: now }],
     };
     await writeThreadsIndex(data, "ada", old);
     mkdirSync(threadDataDir(data, "ada", "own-time"), { recursive: true });
 
-    const compacting = await setThreadCompaction(data, "ada", "own-time", true, now);
-    expect(compacting.threads.find((thread) => thread.id === "own-time")).toEqual({ id: "own-time", label: "Own time", created_at: now, compaction: true });
-
-    expect((await setHomeThread(data, "ada", "own-time", now)).home).toBe("own-time");
-    await setHomeThread(data, "ada", "main", now);
     const without = await archiveThread(data, "ada", "own-time");
     expect(without.threads.map((thread) => [thread.id, thread.archived !== undefined])).toEqual([["main", false], ["own-time", true]]);
+  });
+});
+
+describe("the thread a character is found in when none is chosen", () => {
+  test("is the most recently active, by its messages or when it was made, passing over archived ones, and ones the character kept to itself unless only those are left", async () => {
+    const data = join(mkdtempSync(testTmp("shore-latest-thread-")), "data");
+    await createThread(data, "ada", "old", "2026-11-01T00:00:00.000Z");
+    await createThread(data, "ada", "recent", "2026-11-02T00:00:00.000Z");
+    await createThread(data, "ada", "kept", "2026-11-04T00:00:00.000Z");
+    await createThread(data, "ada", "gone", "2026-11-05T00:00:00.000Z");
+    const index = required(await readThreadsIndex(data, "ada"));
+    await writeThreadsIndex(data, "ada", { ...index, threads: index.threads.map((record) => record.id === "kept" ? { ...record, quiet: true } : record) });
+    const latest = async () => await latestThreadOf(data, "ada");
+    expect(await latest()).toBe("gone");
+    await archiveThread(data, "ada", "gone");
+    expect(await latest()).toBe("recent");
+    writeConversation(conversationOf(data, "ada", "old"), `${JSON.stringify({ msg_id: "m1", role: "user", timestamp: "2026-11-03T00:00:00.000Z", content_blocks: [{ type: "text", text: "hello" }], images: [], alternatives: [] })}\n`);
+    expect(await latest(), "a message there counts, not only when it was made").toBe("old");
+    for (const id of ["recent", "main"]) await archiveThread(data, "ada", id);
+    expect(await latest(), "one thread that isn't kept to itself is enough").toBe("old");
+    await archiveThread(data, "ada", "old");
+    expect(await latest()).toBe("kept");
+  });
+
+  test("is main for a character with no threads yet, the one made first at a tie, and no longer whichever an older Shore called home", async () => {
+    const data = join(mkdtempSync(testTmp("shore-latest-thread-")), "data");
+    expect([latestThread(data, "ada", undefined), await latestThreadOf(data, "ada")]).toEqual(["main", "main"]);
+    const threads: ThreadRecord[] = [
+      { id: "first", created_at: "2026-11-02T00:00:00.000Z" },
+      { id: "second", created_at: "2026-11-02T00:00:00.000Z" },
+      { id: "was-home", created_at: "2026-11-01T00:00:00.000Z" },
+    ];
+    const old = { version: 1 as const, home: "was-home", threads };
+    await writeThreadsIndex(data, "ada", old);
+    expect(await latestThreadOf(data, "ada")).toBe("first");
   });
 });
 
 describe("archiving a thread", () => {
   const now = "2026-11-03T00:00:00.000Z";
 
-  test("archiving drops what was kept beside the thread, its context count and Agent SDK sessions, and the home thread can't be archived", async () => {
+  test("archiving drops what was kept beside the thread, its context count and Agent SDK sessions, and leaves the others alone", async () => {
     const data = join(mkdtempSync(testTmp("shore-thread-archive-")), "data");
     await createThread(data, "ada", "side", now);
     noteContextTokens(data, "ada", "side", 1234);
     const session = (sessionId: string): SessionRecord => ({ version: SESSION_BOOK_VERSION, sessionId, entries: [] });
     writeBook(bookPathIn(data), { [sessionKey("ada", "", "side")]: session("side"), [sessionKey("ada", "", "main")]: session("main") });
-    await archiveThread(data, "ada", "side");
+    expect((await archiveThread(data, "ada", "side")).threads.map((thread) => [thread.id, thread.archived !== undefined])).toEqual([["main", false], ["side", true]]);
     expect([threadContextTokens(data, "ada", "side"), Object.keys(readBook(bookPathIn(data)))]).toEqual([undefined, [sessionKey("ada", "", "main")]]);
-    expect(await outcomeOf(archiveThread(data, "ada", "main"))).toThrow('thread "main" is the home thread for ada — point home at another thread first');
+  });
+
+  test("the last thread left can't be archived, whichever it is", async () => {
+    const data = join(mkdtempSync(testTmp("shore-thread-archive-last-")), "data");
+    await createThread(data, "ada", "side", now);
+    await archiveThread(data, "ada", "main");
+    expect(await outcomeOf(archiveThread(data, "ada", "side"))).toThrow(`thread "side" is the only thread ada has left, so it can't be archived; start another first`);
+    expect((await readThreadsIndex(data, "ada"))?.threads.map((thread) => [thread.id, thread.archived !== undefined])).toEqual([["main", true], ["side", false]]);
   });
 
   test("unpins it, and it comes back in its project but unpinned", async () => {
@@ -807,5 +922,103 @@ describe("archiving a thread", () => {
     expect(archived.threads.map((thread) => [thread.id, thread.project, thread.pinned, thread.archived])).toEqual([["main", undefined, undefined, undefined], ["side", "stories", undefined, now]]);
     const back = await unarchiveThread(data, "ada", "side", now);
     expect(back.threads.map((thread) => [thread.id, thread.project, thread.pinned, thread.archived])).toEqual([["main", undefined, undefined, undefined], ["side", "stories", undefined, undefined]]);
+  });
+
+  test("a wake that wrote nothing is still marked so while it is archived, and comes back on its own as a thread like any other", async () => {
+    const data = join(mkdtempSync(testTmp("shore-thread-archive-quiet-")), "data");
+    const quiet = async (index: Promise<ThreadsIndex>) => (await index).threads.map((thread) => [thread.id, thread.quiet, thread.archived !== undefined]);
+    await createThread(data, "ada", "sky", now, { wake: { reminder: 1, note: "Look at the sky", at: now } });
+    expect(await quiet(archiveThread(data, "ada", "sky"))).toEqual([["main", undefined, false], ["sky", true, true]]);
+    expect(await quiet(unarchiveThread(data, "ada", "sky", now))).toEqual([["main", undefined, false], ["sky", undefined, false]]);
+    await createThread(data, "ada", "tide", now, { wake: { reminder: 1, note: "Look at the tide", at: now } });
+    await archiveThread(data, "ada", "tide", { withProject: true });
+    expect((await quiet(unarchiveThread(data, "ada", "tide", now, true))).at(-1), "with its project it comes back as it was").toEqual(["tide", true, false]);
+  });
+
+  test("archiving with exclude marks newly archived and prior segments excluded, leaves other threads alone, and keeps them excluded on unarchive", async () => {
+    const data = join(mkdtempSync(testTmp("shore-thread-archive-exclude-")), "data");
+    const dbPath = join(data, HISTORY_DB_FILE);
+    const turn = (id: string, text: string, minute: number) => JSON.stringify({
+      msg_id: id, role: "user", content: text, images: [], content_blocks: [{ type: "text", text }], timestamp: `2026-11-03T00:0${String(minute)}:00.000Z`,
+    });
+    await createThread(data, "ada", "side", now);
+    await createThread(data, "ada", "other", now);
+    await archiveAndRetain(threadDataDir(data, "ada", "side"), { dbPath, archiveKey: archiveKey("ada", "side") }, 0, `${turn("m1", "earlier", 1)}\n`, () => now);
+    await archiveAndRetain(threadDataDir(data, "ada", "other"), { dbPath, archiveKey: archiveKey("ada", "other") }, 0, `${turn("o1", "keep me", 1)}\n`, () => now);
+    writeConversation(conversationOf(data, "ada", "side"), `${turn("m2", "later", 2)}\n`);
+
+    const opened = spyOn(HistoryStore, "open");
+    const closed = spyOn(HistoryStore.prototype, "close");
+    await archiveThread(data, "ada", "side", { now: () => now, exclude: true });
+    expect([opened.mock.calls.length > 0, closed.mock.calls.length]).toEqual([true, opened.mock.calls.length]);
+    opened.mockRestore();
+    closed.mockRestore();
+
+    const segmentsOf = (thread: string) => {
+      const store = HistoryStore.open(dbPath);
+      try {
+        return store.entries(archiveKey("ada", thread)).map((entry) => [entry.idx, entry.excluded === true]);
+      } finally {
+        store.close();
+      }
+    };
+    expect(segmentsOf("side")).toEqual([[0, true], [1, true]]);
+    expect(segmentsOf("other")).toEqual([[0, false]]);
+
+    await unarchiveThread(data, "ada", "side", now);
+    expect(segmentsOf("side")).toEqual([[0, true], [1, true]]);
+  });
+
+  test("a thread archived with exclude has its segment written as excluded, so it is never open to a search even when excluding the rest fails", async () => {
+    const data = join(mkdtempSync(testTmp("shore-thread-archive-excluded-")), "data");
+    await createThread(data, "ada", "side", now);
+    writeConversation(conversationOf(data, "ada", "side"), `${JSON.stringify({ msg_id: "m1", role: "user", content: "keep out", images: [], content_blocks: [{ type: "text", text: "keep out" }], timestamp: now })}\n`);
+    const failing = spyOn(HistoryStore.prototype, "setAllExcluded").mockImplementation(() => { throw new Error("the disk is gone"); });
+    try {
+      expect(await outcomeOf(archiveThread(data, "ada", "side", { now: () => now, exclude: true }))).toThrow("the disk is gone");
+    } finally {
+      failing.mockRestore();
+    }
+    const store = HistoryStore.open(join(data, HISTORY_DB_FILE));
+    try {
+      expect(store.entries(archiveKey("ada", "side")).map((entry) => entry.excluded)).toEqual([true]);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("a thread put back in its context after being archived with its project leaves no history database open", async () => {
+    const data = join(mkdtempSync(testTmp("shore-thread-back-handles-")), "data");
+    await createThread(data, "ada", "side", now);
+    writeConversation(conversationOf(data, "ada", "side"), `${JSON.stringify({ msg_id: "m1", role: "user", content: "hello", images: [], content_blocks: [{ type: "text", text: "hello" }], timestamp: now })}\n`);
+    await archiveThread(data, "ada", "side", { now: () => now, withProject: true });
+    const before = handlesUnder(data);
+    await unarchiveThread(data, "ada", "side", now);
+    expect([readConversation(conversationOf(data, "ada", "side"))?.includes("hello"), handlesUnder(data)]).toEqual([true, before]);
+  });
+
+  test("archiving an empty thread with exclude excludes its prior segments and leaves a thread with none empty", async () => {
+    const fresh = join(mkdtempSync(testTmp("shore-thread-archive-empty-fresh-")), "data");
+    await createThread(fresh, "ada", "empty", now);
+    await archiveThread(fresh, "ada", "empty", { now: () => now, exclude: true });
+    const freshStore = HistoryStore.open(join(fresh, HISTORY_DB_FILE));
+    try {
+      expect(freshStore.entries(archiveKey("ada", "empty"))).toEqual([]);
+    } finally {
+      freshStore.close();
+    }
+
+    const withPrior = join(mkdtempSync(testTmp("shore-thread-archive-empty-prior-")), "data");
+    const dbPath = join(withPrior, HISTORY_DB_FILE);
+    await createThread(withPrior, "ada", "side", now);
+    const line = JSON.stringify({ msg_id: "m1", role: "user", content: "old", images: [], content_blocks: [{ type: "text", text: "old" }], timestamp: now });
+    await archiveAndRetain(threadDataDir(withPrior, "ada", "side"), { dbPath, archiveKey: archiveKey("ada", "side") }, 0, `${line}\n`, () => now);
+    await archiveThread(withPrior, "ada", "side", { now: () => now, exclude: true });
+    const store = HistoryStore.open(dbPath);
+    try {
+      expect(store.entries(archiveKey("ada", "side")).map((entry) => [entry.idx, entry.excluded === true])).toEqual([[0, true]]);
+    } finally {
+      store.close();
+    }
   });
 });

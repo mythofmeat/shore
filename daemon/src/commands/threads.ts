@@ -4,7 +4,6 @@ export type { ThreadListing, ThreadForkResult };
 import type { Args } from "./navigation.ts";
 import { busy, internalError, invalidRequest, notFound } from "./errors.ts";
 import {
-  homeThread,
   threadActivities,
   ThreadError,
   type ArchiveThreadOptions,
@@ -14,6 +13,7 @@ import {
   type ThreadsIndex,
 } from "../engine/threads.ts";
 import { ForkBusy, type ForkResult, type ForkThreadOptions } from "../engine/fork.ts";
+import type { ProjectRecord } from "../engine/projects.ts";
 import type { ConversationEngine } from "../engine/conversation.ts";
 
 const asStr = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
@@ -33,20 +33,19 @@ function requiredFlag(args: Args, field: string): boolean {
 
 export interface ThreadRegistry {
   listThreads(character: string): readonly ThreadRecord[];
-  homeThread(character: string): string;
+  latestThread(character: string): string;
   createThread(
     character: string,
     id: string,
     options?: NewThread,
     signal?: AbortSignal,
   ): Promise<ThreadsIndex>;
-  archiveThread(
+  archiveThreads(
     character: string,
-    id: string,
+    ids: readonly string[],
     options?: ArchiveThreadOptions,
     signal?: AbortSignal,
-  ): Promise<ThreadsIndex>;
-  setHomeThread(character: string, id: string, signal?: AbortSignal): Promise<ThreadsIndex>;
+  ): Promise<void>;
   setThreadLabel(
     character: string,
     id: string,
@@ -58,6 +57,7 @@ export interface ThreadRegistry {
     id: string,
     model: string | undefined,
     signal?: AbortSignal,
+    effort?: string | null,
   ): Promise<ThreadsIndex>;
   setThreadEffort(
     character: string,
@@ -66,14 +66,11 @@ export interface ThreadRegistry {
     signal?: AbortSignal,
   ): Promise<ThreadsIndex>;
   setThreadPinned(character: string, id: string, pinned: boolean, signal?: AbortSignal): Promise<ThreadsIndex>;
+  setThreadHidden(character: string, id: string, hidden: boolean, signal?: AbortSignal): Promise<ThreadsIndex>;
   setThreadProject(character: string, id: string, project: string | undefined, signal?: AbortSignal): Promise<ThreadsIndex>;
   unarchiveThread(character: string, id: string, signal?: AbortSignal): Promise<ThreadsIndex>;
-  setThreadCompaction(
-    character: string,
-    id: string,
-    compaction: boolean,
-    signal?: AbortSignal,
-  ): Promise<ThreadsIndex>;
+  archiveProjectThreads(character: string, projects: readonly ProjectRecord[]): Promise<string[]>;
+  unarchiveProjectThreads(character: string, project: string, archived: string): Promise<string[]>;
   threads?(character: string): ThreadsIndex | undefined;
   resolveProjectFiles?(character: string, files: readonly string[], forCharacter: boolean): Promise<string[]>;
   forkThread(
@@ -86,11 +83,17 @@ export interface ThreadRegistry {
   getOrCreate(character: string, thread: string): Promise<ConversationEngine>;
 }
 
+export interface ThreadNamer {
+  rename(character: string, thread: string, signal?: AbortSignal): Promise<ThreadsIndex>;
+}
+
 export interface ThreadContext {
   registry: ThreadRegistry;
+  titles?: ThreadNamer;
   character: string;
   current: string;
   projects?: (character: string) => readonly string[];
+  unarchiveProject?: (project: string) => Promise<void>;
   activity?: ReadonlyMap<string, ThreadActivity>;
   warm?: string;
   signal?: AbortSignal;
@@ -103,15 +106,15 @@ function threadCommandError(e: unknown): unknown {
   return e.kind === "not_found" ? notFound(e.message) : invalidRequest(e.message);
 }
 
-function view(ctx: ThreadContext, record: ThreadRecord, home: string, current: string): ThreadView {
+function view(ctx: ThreadContext, record: ThreadRecord, current: string): ThreadView {
   const activity = ctx.activity?.get(record.id);
   return {
     ...record,
-    home: record.id === home,
     current: record.id === current,
     ...(ctx.activity === undefined ? {} : { turns: activity?.turns ?? 0, unread: activity?.unread ?? 0 }),
     ...(activity?.last_active === undefined ? {} : { last_active: activity.last_active }),
     ...(ctx.warm === record.id ? { warm: true } : {}),
+    ...(activity?.thinking === undefined ? {} : { thinking: activity.thinking }),
   };
 }
 
@@ -126,14 +129,11 @@ function listedOrder(ctx: ThreadContext, records: readonly ThreadRecord[]): Thre
 }
 
 function listing(ctx: ThreadContext, index?: ThreadsIndex): ThreadListing {
-  const known = index ?? ctx.registry.threads?.(ctx.character);
-  const home = known === undefined ? ctx.registry.homeThread(ctx.character) : homeThread(known);
-  const records = known?.threads ?? ctx.registry.listThreads(ctx.character);
-  const current = records.some((t) => t.id === ctx.current) ? ctx.current : home;
+  const records = (index ?? ctx.registry.threads?.(ctx.character))?.threads ?? ctx.registry.listThreads(ctx.character);
+  const current = records.some((t) => t.id === ctx.current) ? ctx.current : ctx.registry.latestThread(ctx.character);
   return {
     character: ctx.character,
-    threads: listedOrder(ctx, records).map((record) => view(ctx, record, home, current)),
-    home,
+    threads: listedOrder(ctx, records).map((record) => view(ctx, record, current)),
     current,
   };
 }
@@ -146,10 +146,10 @@ export async function allThreads(registry: ThreadRegistry, dataDir: string, char
   return {
     characters: await Promise.all(characters.map(async (character) => {
       const activity = await threadActivities(dataDir, character, registry.listThreads(character).map((record) => record.id)).catch((error: unknown) => {
-        shoreLog.warn(`shore: could not count ${character}'s unread replies for the thread list: ${String(error)}`);
+        shoreLog.warn(`shore: failed to count unread replies for ${character}: ${String(error)}`);
         return new Map<string, ThreadActivity>();
       });
-      return { character, threads: listing({ registry, character, current: registry.homeThread(character), activity }).threads };
+      return { character, threads: listing({ registry, character, current: registry.latestThread(character), activity }).threads };
     })),
   };
 }
@@ -160,10 +160,16 @@ function liveProject(ctx: ThreadContext, project: string | undefined): string | 
   return project;
 }
 
+const MISSING_NAME = "Missing required argument: name";
+
 function requiredId(args: Args): string {
   const id = asStr(args["name"]);
-  if (id === undefined) throw invalidRequest("Missing required argument: name");
+  if (id === undefined) throw invalidRequest(MISSING_NAME);
   return id;
+}
+
+export function threadsNamed({ name }: { readonly name?: unknown }): string[] {
+  return [...new Set([name].flat().filter((id) => typeof id === "string"))];
 }
 
 export type ThreadSwitch = ThreadSelection;
@@ -187,7 +193,6 @@ export async function newThread(ctx: ThreadContext, args: Args): Promise<ThreadL
     ...(args["auto_label"] === true && label === undefined ? { auto_label: true as const } : {}),
     ...(project === undefined ? {} : { project }),
     ...(model === undefined ? {} : { chat_model: model }),
-    ...(args["compaction"] === true ? { compaction: true } : {}),
   };
   try {
     return listing(ctx, await ctx.registry.createThread(ctx.character, id, options, ctx.signal));
@@ -197,10 +202,12 @@ export async function newThread(ctx: ThreadContext, args: Args): Promise<ThreadL
 }
 
 export async function archiveThread(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
-  const id = requiredId(args);
+  const ids = threadsNamed(args);
+  if (ids.length === 0) throw invalidRequest(MISSING_NAME);
+  const exclude = args["exclude"] === true;
   try {
-    const index = await ctx.registry.archiveThread(ctx.character, id, undefined, ctx.signal);
-    return listing(ctx.current === id ? { ...ctx, current: homeThread(index) } : ctx, index);
+    await ctx.registry.archiveThreads(ctx.character, ids, exclude ? { exclude: true } : undefined, ctx.signal);
+    return listing(ids.includes(ctx.current) ? { ...ctx, current: ctx.registry.latestThread(ctx.character) } : ctx);
   } catch (e) {
     throw threadCommandError(e);
   }
@@ -208,17 +215,10 @@ export async function archiveThread(ctx: ThreadContext, args: Args): Promise<Thr
 
 export async function unarchiveThread(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
   const id = requiredId(args);
+  const record = ctx.registry.listThreads(ctx.character).find((thread) => thread.id === id);
   try {
+    if (record?.archived !== undefined && record.project !== undefined) await ctx.unarchiveProject?.(record.project);
     return listing(ctx, await ctx.registry.unarchiveThread(ctx.character, id, ctx.signal));
-  } catch (e) {
-    throw threadCommandError(e);
-  }
-}
-
-export async function threadHome(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
-  const id = requiredId(args);
-  try {
-    return listing(ctx, await ctx.registry.setHomeThread(ctx.character, id, ctx.signal));
   } catch (e) {
     throw threadCommandError(e);
   }
@@ -227,8 +227,11 @@ export async function threadHome(ctx: ThreadContext, args: Args): Promise<Thread
 export async function threadLabel(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
   const id = requiredId(args);
   const label = optionalText(args["label"], "label");
+  const titles = args["auto"] === true ? ctx.titles : undefined;
+  if (args["auto"] === true && label !== undefined) throw invalidRequest("Specify either a label or auto, not both");
+  if (args["auto"] === true && titles === undefined) throw internalError("Auto-labeling is unavailable on this daemon");
   try {
-    return listing(ctx, await ctx.registry.setThreadLabel(ctx.character, id, label, ctx.signal));
+    return listing(ctx, titles === undefined ? await ctx.registry.setThreadLabel(ctx.character, id, label, ctx.signal) : await titles.rename(ctx.character, id, ctx.signal));
   } catch (e) {
     throw threadCommandError(e);
   }
@@ -243,22 +246,20 @@ export async function threadPin(ctx: ThreadContext, args: Args): Promise<ThreadL
   }
 }
 
-export async function threadProject(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
+export async function threadHide(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
   const id = requiredId(args);
-  const project = liveProject(ctx, optionalText(args["project"], "project"));
   try {
-    return listing(ctx, await ctx.registry.setThreadProject(ctx.character, id, project, ctx.signal));
+    return listing(ctx, await ctx.registry.setThreadHidden(ctx.character, id, requiredFlag(args, "hidden"), ctx.signal));
   } catch (e) {
     throw threadCommandError(e);
   }
 }
 
-export async function threadCompaction(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
+export async function threadProject(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
   const id = requiredId(args);
-  const compaction = args["compaction"];
-  if (typeof compaction !== "boolean") throw invalidRequest("compaction must be true or false");
+  const project = liveProject(ctx, optionalText(args["project"], "project"));
   try {
-    return listing(ctx, await ctx.registry.setThreadCompaction(ctx.character, id, compaction, ctx.signal));
+    return listing(ctx, await ctx.registry.setThreadProject(ctx.character, id, project, ctx.signal));
   } catch (e) {
     throw threadCommandError(e);
   }
@@ -277,8 +278,9 @@ export async function threadEffort(ctx: ThreadContext, args: Args): Promise<Thre
 export async function threadModel(ctx: ThreadContext, args: Args): Promise<ThreadListing> {
   const id = requiredId(args);
   const model = optionalText(args["model"], "model");
+  const effort = args["effort"] === undefined ? undefined : optionalText(args["effort"], "effort") ?? null;
   try {
-    return listing(ctx, await ctx.registry.setThreadModel(ctx.character, id, model, ctx.signal));
+    return listing(ctx, await ctx.registry.setThreadModel(ctx.character, id, model, ctx.signal, effort));
   } catch (e) {
     throw threadCommandError(e);
   }
@@ -295,15 +297,15 @@ export function markRead(ctx: ThreadContext, reads: ThreadReads | undefined, arg
   }
   const through = optionalText(args["through"], "through");
   const at = through === undefined ? Number.POSITIVE_INFINITY : Date.parse(through);
-  if (Number.isNaN(at)) throw invalidRequest("through must be a timestamp, like the one on the last message read");
-  if (reads === undefined) throw internalError("this daemon keeps no read state for threads");
+  if (Number.isNaN(at)) throw invalidRequest("Invalid through value: must be a valid timestamp");
+  if (reads === undefined) throw internalError("Thread read state is unavailable on this daemon");
   return reads.markRead(ctx.character, id, at);
 }
 
 function requestedTurns(value: unknown): number | undefined {
   if (value === undefined || value === null) return undefined;
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) {
-    throw invalidRequest("turns must be a positive whole number of turns");
+    throw invalidRequest("turns must be a positive integer");
   }
   return value;
 }

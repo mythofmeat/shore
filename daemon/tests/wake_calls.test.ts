@@ -43,15 +43,15 @@ test("a ledger from before calls recorded what woke them gains the column when i
   }
 });
 
-test("a wake's calls and its tool-loop calls share one Claude session of their own, apart from the conversation's", () => {
+test("a wake's calls, its tool-loop calls, a compaction and the replies after it all share the one Claude session of their thread", () => {
   const key = (callType: string | undefined, thread?: string): string => conversationKey({
     sdk: "claude_agent", model: "claude-x", api_key: "", messages: [], max_tokens: 1, reasoning_replay: "all",
     ...(callType === undefined ? {} : { context: { character: "ada", ledger: "/data/shore.db", call_type: callType, thinking_enabled: false, ...(thread === undefined ? {} : { thread }) } }),
   });
   const scope = (callType: string): string => key(callType).split("\u0000").slice(2).join("/");
   expect(["message", "tool_loop", "keepalive", "wake", "wake_tool_loop", "compaction"].map(scope))
-    .toEqual(["", "", "", "main/wake", "main/wake", "main/compaction"]);
-  expect([key("wake", "ring") === key("wake_tool_loop", "ring"), key("wake", "ring") === key("wake"), key("wake") === key("message")]).toEqual([true, false, false]);
+    .toEqual(["", "", "", "", "", ""]);
+  expect([key("wake", "ring") === key("message", "ring"), key("wake", "ring") === key("wake"), key("handover") === key("message")]).toEqual([true, false, false]);
 });
 
 test("a wake's first call may start cold, a follow-up that loses its cache is flagged, and so is a chat reply's", () => {

@@ -1,8 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
 import { inspectionPreview, recentItems, recentText } from "../src/browser/live_limits.ts";
-import { assertToolControlCoverage, toolControl, toolNames } from "../src/browser/tool_forms.ts";
-import type { ToolAccessResult } from "../src/protocol/operations.ts";
 
 describe("what a live view keeps of a long stream", () => {
   test("the most recent text, never starting in the middle of a character", () => {
@@ -46,49 +44,5 @@ describe("what a live view keeps of a long stream", () => {
     expect(preview["preview"]).toBe(JSON.stringify(large).slice(-64 * 1024));
     const text = inspectionPreview("b".repeat(64 * 1024 + 5)) as Record<string, unknown>;
     expect(Object.keys(text).sort()).toEqual(["preview", "previewLimited"]);
-  });
-});
-
-describe("running a tool by hand from the web", () => {
-  test("lists every tool by its call name, built in or from an MCP server, once each and in order", () => {
-    const access = {
-      tools: [{ tool: "read", main: true }, { tool: "bash", main: false }], mcp: ["mcp__notes__find", "read"], warnings: [],
-    } satisfies ToolAccessResult;
-    expect(toolNames(access)).toEqual(["bash", "mcp__notes__find", "read"]);
-  });
-
-  test("edits free text in a box of several lines, wherever it sits in the arguments, but keeps choices as choices", () => {
-    const control = toolControl({
-      type: "object",
-      properties: {
-        query: { type: "string" },
-        mode: { type: "string", enum: ["a", "b"] },
-        tags: { type: "array", items: { type: "string" } },
-        either: { anyOf: [{ type: "string" }, { type: "null" }] },
-        nested: { type: "object", properties: { note: { type: "string" } }, additionalProperties: { type: "string" } },
-        count: { type: "integer" },
-      },
-    });
-    expect(control.fields).toEqual({
-      query: { kind: "string", multiline: true },
-      mode: { kind: "string", choices: ["a", "b"] },
-      tags: { kind: "array", item: { kind: "string", multiline: true } },
-      either: { kind: "union", options: [{ kind: "string", multiline: true }, { kind: "null" }] },
-      nested: { kind: "object", fields: { note: { kind: "string", multiline: true } }, required: [], hints: { note: "" }, additional: { kind: "string", multiline: true } },
-      count: { kind: "integer" },
-    });
-    expect(control.additional).toEqual({ kind: "json" });
-    expect(() => toolControl({ type: "string" })).toThrow("Tool arguments require an object editor");
-  });
-
-  test("every tool's arguments must have a renderer for each control, however deep", () => {
-    const all = new Set(["object", "string", "array", "union", "null", "json", "integer"]);
-    const schemas = [{ name: "search", schema: { type: "object", properties: { tags: { type: "array", items: { anyOf: [{ type: "string" }, { type: "null" }] } } }, additionalProperties: { type: "integer" } } }];
-    expect(() => { assertToolControlCoverage(schemas, all); }).not.toThrow();
-    for (const missing of ["object", "array", "union", "null", "string", "integer"]) {
-      const renderers = new Set([...all].filter((kind) => kind !== missing));
-      expect(() => { assertToolControlCoverage(schemas, renderers); }, missing).toThrow(`Missing tool input renderer: search.${missing}`);
-    }
-    expect(() => { assertToolControlCoverage([{ name: "plain", schema: { type: "object", additionalProperties: false } }], new Set(["object"])); }).not.toThrow();
   });
 });

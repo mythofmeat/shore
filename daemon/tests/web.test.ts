@@ -1,6 +1,6 @@
 import { until, untilAsync } from "./support/until.ts";
 import { afterEach, describe, expect, jest, setSystemTime, spyOn, test } from "bun:test";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { hostname, tmpdir } from "node:os";
 import type { ServerMessage } from "../src/protocol/server.ts";
@@ -34,6 +34,7 @@ import { handlesUnder } from "./support/handles.ts";
 import { Browser, BROWSER_HELLO } from "./support/web_socket.ts";
 import { socketState } from "../src/web/socket.ts";
 import { browserAssets } from "../src/web/assets.generated.ts";
+import { testUploads } from "./support/uploads.ts";
 
 const cleanups: (() => Promise<unknown> | void)[] = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
@@ -54,7 +55,7 @@ async function fixture(options: Partial<Omit<WebServerOptions, "server">> = {}, 
       select: (character) => Promise.resolve({ character, thread: null }),
       history: async (selected, thread) => {
         histories += 1;
-        return { messages: [], previousSegment: null, config: {}, selectedCharacter: selected, selectedThread: thread ?? "main", revision: 0 };
+        return { messages: [], previousSegment: null, handover: null, config: {}, selectedCharacter: selected, selectedThread: thread ?? "main", revision: 0 };
       },
     },
   });
@@ -576,7 +577,7 @@ async function freePort(): Promise<number> {
 }
 
 function recoveringServer(recovery: WebRecoveryOptions, port: number, sessionLifetimeMs = 60_000, drainTimeoutMs?: number) {
-  const swp = new Server({ handshake: { hello: async () => ({ characters: [{ name: "ada" }] }), history: async (selectedCharacter) => ({ messages: [], previousSegment: null, config: {}, selectedCharacter, selectedThread: "main", revision: 0 }), select: async (character) => ({ character, thread: null }) } });
+  const swp = new Server({ handshake: { hello: async () => ({ characters: [{ name: "ada" }] }), history: async (selectedCharacter) => ({ messages: [], previousSegment: null, handover: null, config: {}, selectedCharacter, selectedThread: "main", revision: 0 }), select: async (character) => ({ character, thread: null }) } });
   const web = startWebServer({ server: swp, dataDir: signedInData(), config: { ...defaultWebConfig(), enabled: true, bind_addr: `127.0.0.1:${String(port)}` }, recovery, sessionLifetimeMs, ...(drainTimeoutMs === undefined ? {} : { drainTimeoutMs }) });
   web.activate();
   return { swp, web, post: (path: string, cookie: string, body: NonNullable<RequestInit["body"]> = "{}", headers: Record<string, string> = {}) => fetch(`${web.origin}/api${path}`, { method: "POST", body, headers: { cookie, origin: web.origin, "content-type": "application/json", ...headers } }) };
@@ -692,7 +693,7 @@ test("signed-in pages can load a sent picture without an Origin header, and nobo
   await mkdir(sentPicturesDir(data, "qifei"), { recursive: true });
   await writeFile(kept, bytes);
   const swp = new Server({
-    handshake: { hello: async () => ({ characters: [] }), history: async () => ({ messages: [], previousSegment: null, config: {}, selectedCharacter: null, selectedThread: "main", revision: 0 }), select: async (character) => ({ character, thread: null }) },
+    handshake: { hello: async () => ({ characters: [] }), history: async () => ({ messages: [], previousSegment: null, handover: null, config: {}, selectedCharacter: null, selectedThread: "main", revision: 0 }), select: async (character) => ({ character, thread: null }) },
   });
   const web = startWebServer({
     server: swp, dataDir: signedInData(),
@@ -794,6 +795,43 @@ describe("what the page itself is served", () => {
     expect([await served(link("icon")), await served(link("apple-touch-icon"))]).toEqual([{ status: 200, type: "image/svg+xml", size: "any" }, { status: 200, type: "image/png", size: "192x192" }]);
   });
 
+});
+
+describe("pictures and avatars a page links to", () => {
+  const FILE = `${"a".repeat(64)}.png`;
+  const avatar = { mime_type: "image/webp", data: Buffer.from("avatar bytes").toString("base64") };
+  const digest = createHash("sha256").update("avatar bytes").digest("hex");
+
+  test("are served to a signed-in browser, kept for good, and named by what they hold", async () => {
+    const asked: string[][] = [];
+    const f = await fixture({
+      threadPicture: async (character, thread, file) => { asked.push([character, thread, file]); return thread === "a thread" ? Buffer.from("picture bytes") : undefined; },
+      avatar: (character) => character === "ada b" ? avatar : undefined,
+    });
+    f.web.activate();
+    const { cookie } = await f.login();
+    const get = (path: string, headers?: Record<string, string>) => fetch(`${f.web.origin}${path}`, { headers: headers ?? { cookie } });
+    const shown = await get(`/api/threads/ada%20b/a%20thread/pictures/${FILE}`);
+    expect([shown.status, shown.headers.get("content-type"), shown.headers.get("cache-control"), await shown.text()]).toEqual([200, "image/png", "private, max-age=31536000, immutable", "picture bytes"]);
+    expect(asked).toEqual([["ada b", "a thread", FILE]]);
+    const face = await get(`/api/avatars/ada%20b/${digest}`);
+    expect([face.status, face.headers.get("content-type"), face.headers.get("cache-control"), await face.text()]).toEqual([200, "image/webp", "private, max-age=31536000, immutable", "avatar bytes"]);
+    expect((await get(`/api/threads/ada/other/pictures/${FILE}`)).status).toBe(404);
+    expect((await get(`/api/avatars/ada%20b/${"b".repeat(64)}`)).status, "an avatar changed since").toBe(404);
+    expect((await get(`/api/avatars/bo/${digest}`)).status).toBe(404);
+    expect((await get(`/api/threads/%E0%A4%A/main/pictures/${FILE}`)).status, "a name that can't be decoded").toBe(404);
+    for (const path of [`/api/threads/ada%20b/a%20thread/pictures/${FILE}`, `/api/avatars/ada%20b/${digest}`]) {
+      expect((await get(path, {})).status).toBe(401);
+      expect((await get(path, { cookie, "sec-fetch-site": "cross-site" })).status).toBe(403);
+    }
+    expect(asked).toHaveLength(2);
+  });
+
+  test("aren't found on a daemon that offers none", async () => {
+    const f = await fixture(); f.web.activate();
+    const { cookie } = await f.login();
+    for (const path of [`/api/threads/ada/main/pictures/${FILE}`, `/api/avatars/ada/${digest}`]) expect((await fetch(`${f.web.origin}${path}`, { headers: { cookie } })).status).toBe(404);
+  });
 });
 
 describe("the daemon's password", () => {
@@ -1092,7 +1130,7 @@ describe("a browser's socket, once it is in", () => {
     const f = await fixture({ config: { ...small, max_queued_bytes: 1024 } }, {
       hello: async () => ({ characters: [{ name: "ada" }] }),
       select: (character) => Promise.resolve({ character, thread: null }),
-      history: async (selected, thread) => ({ messages: [], previousSegment: null, config: { notes: "x".repeat(5000) }, selectedCharacter: selected, selectedThread: thread ?? "main", revision: 0 }),
+      history: async (selected, thread) => ({ messages: [], previousSegment: null, handover: null, config: { notes: "x".repeat(5000) }, selectedCharacter: selected, selectedThread: thread ?? "main", revision: 0 }),
     }); f.web.activate();
     const browser = connectBrowser(f.web.origin, (await f.login()).cookie);
     await browser.attach();
@@ -1132,15 +1170,13 @@ describe("a browser's socket, once it is in", () => {
     await until(() => f.routed.some((route) => route.kind === "command" && route.meta.rid === "exact"), "a request the size of the queue to be taken");
   });
 
-  test("takes 128 messages in its first second, its hello among them, and closes on the next", async () => {
+  test("takes any number of requests in a second, refusing only those past the 32 it may have pending", async () => {
     const f = await fixture(); f.web.activate();
     const browser = connectBrowser(f.web.origin, (await f.login()).cookie);
     await browser.attach();
-    for (let sent = 0; sent < 127; sent += 1) browser.send({ type: "command", rid: `r${String(sent)}`, name: "status", args: {} });
-    await until(() => browser.messages.filter((frame) => frame.type === "error").length === 95, "the burst past the 32 pending requests to be refused");
+    for (let sent = 0; sent < 500; sent += 1) browser.send({ type: "command", rid: `r${String(sent)}`, name: "status", args: {} });
+    await until(() => browser.messages.filter((frame) => frame.type === "error").length === 468, "the burst past the 32 pending requests to be refused");
     expect(browser.socket.readyState).toBe(WebSocket.OPEN);
-    browser.send({ type: "command", rid: "one-too-many", name: "status", args: {} });
-    expect([(await browser.closed).code, browser.closeDetail]).toEqual([1008, "1008 Request rate limit reached"]);
   });
 
   test("takes as many bytes in its first second, its hello among them, as one message may hold, and closes on the next byte", async () => {
@@ -1204,7 +1240,7 @@ describe("what a browser's socket takes and refuses", () => {
     const f = await fixture({}, {
       hello: async () => { asked += 1; await gate; return { characters: [{ name: "ada" }] }; },
       select: (character) => Promise.resolve({ character, thread: null }),
-      history: async (selected, thread) => ({ messages: [], previousSegment: null, config: {}, selectedCharacter: selected, selectedThread: thread ?? "main", revision: 0 }),
+      history: async (selected, thread) => ({ messages: [], previousSegment: null, handover: null, config: {}, selectedCharacter: selected, selectedThread: thread ?? "main", revision: 0 }),
     }); f.web.activate();
     const { cookie } = await f.login();
     let answer = (): void => {};
@@ -1225,7 +1261,7 @@ describe("what a browser's socket takes and refuses", () => {
     expect(taken(f, "too-soon")).toBe(false);
   });
 
-  test("starts its count and its bytes over exactly a second after its window opened, and again a second after that", async () => {
+  test("starts its bytes over exactly a second after its window opened, and again a second after that", async () => {
     const start = Date.now();
     setSystemTime(new Date(start));
     cleanups.push(() => { setSystemTime(); });
@@ -1233,19 +1269,15 @@ describe("what a browser's socket takes and refuses", () => {
     const browser = connectBrowser(f.web.origin, (await f.login()).cookie);
     await browser.attach();
     const errors = (): number => browser.messages.filter((frame) => frame.type === "error").length;
-    let next = 0;
-    const burst = (count: number): void => { for (let sent = 0; sent < count; sent += 1) { browser.send(command(`r${String(next)}`)); next += 1; } };
-    burst(127);
-    await until(() => errors() === 95, "the first second's requests past the 32 pending to be refused");
     setSystemTime(new Date(start + 1000));
-    browser.socket.send(sized("whole", WEB_LIMITS.messageBytes));
-    await until(() => errors() === 96, "a request as large as one may be, alone in its second, to be refused only for its queue");
+    browser.socket.send(sized("first", WEB_LIMITS.messageBytes));
+    await until(() => taken(f, "first"), "a request as large as one may be, alone in its second, to be taken");
     setSystemTime(new Date(start + 2000));
-    burst(128);
-    await until(() => errors() === 224, "the third second's requests to be refused as too many pending");
+    browser.socket.send(sized("second", WEB_LIMITS.messageBytes));
+    await until(() => errors() === 1, "another, alone in the next, to be refused only for its queue");
     expect(browser.socket.readyState).toBe(WebSocket.OPEN);
-    burst(1);
-    expect(await closing(browser)).toBe("1008 Request rate limit reached");
+    browser.send(command("one-too-many"));
+    expect(await closing(browser)).toBe("1009 Expected a bounded JSON text message");
   });
 
   test("needs a correlation ID of each request's own: there, ASCII, at most 128 bytes, and not one still pending", async () => {
@@ -1360,6 +1392,21 @@ describe("a request that fails inside the daemon", () => {
       await fetch(`${f.web.address}/api/transfers`, { method: "POST", body: "x", headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/octet-stream" } }),
     ];
     for (const answer of transfers) expect([answer.status, await answer.json()]).toEqual([503, { code: "unavailable", message: "This daemon keeps no export or import transfers" }]);
+    const attachment = await fetch(`${f.web.address}/api/attachments/${crypto.randomUUID()}`, { method: "PUT", body: "x", headers: { authorization: `Bearer ${TOKEN}` } });
+    expect([attachment.status, await attachment.json()]).toEqual([503, { code: "unavailable", message: "This daemon takes no attachments" }]);
+  });
+
+  test("a browser sends a file under its own session, from its own page only", async () => {
+    const uploads = testUploads();
+    const f = await fixture({ uploads }); f.web.activate();
+    const { cookie } = await f.login();
+    const id = crypto.randomUUID();
+    const send = (headers: Record<string, string>) => fetch(`${f.web.origin}/api/attachments/${id}`, { method: "PUT", body: "words", headers });
+    expect((await send({ cookie })).status).toBe(403);
+    expect((await send({ cookie, origin: "https://elsewhere.example" })).status).toBe(403);
+    expect((await send({ origin: f.web.origin })).status).toBe(401);
+    expect((await send({ cookie, origin: f.web.origin })).status).toBe(204);
+    expect(readdirSync(uploads.directory)).toHaveLength(1);
   });
 });
 
@@ -1379,11 +1426,11 @@ describe("what the listener asks of Bun", () => {
     return { given: () => required(given), held };
   }
 
-  test("idles HTTP out after ten seconds and sockets after a minute, pings sockets, doesn't compress them, closes one that won't drain, and resumes one that does", async () => {
+  test("idles HTTP out after ten seconds and sockets after a minute, pings and compresses sockets, closes one that won't drain, and resumes one that does", async () => {
     const recorded = recordingServe();
     const f = await fixture(); f.web.activate();
     const given = recorded.given() as { idleTimeout: number; websocket: { idleTimeout: number; sendPings: boolean; perMessageDeflate: boolean; closeOnBackpressureLimit: boolean; drain: (socket: unknown) => void } };
-    expect([given.idleTimeout, given.websocket.idleTimeout, given.websocket.sendPings, given.websocket.perMessageDeflate, given.websocket.closeOnBackpressureLimit]).toEqual([10, 60, true, false, true]);
+    expect([given.idleTimeout, given.websocket.idleTimeout, given.websocket.sendPings, given.websocket.perMessageDeflate, given.websocket.closeOnBackpressureLimit]).toEqual([10, 60, true, true, true]);
     let drained = 0;
     given.websocket.drain({ data: { drain: () => { drained += 1; } } });
     expect(drained).toBe(1);
@@ -1407,10 +1454,11 @@ describe("what the listener asks of Bun", () => {
     expect([silent.closes, behind.closes]).toEqual([["1008 Handshake timed out"], ["1013 Slow connection; reconnect to refresh history"]]);
   });
 
-  test("keeps the connection open, however long it is quiet, for every operation, follower, transfer and archive", async () => {
+  test("keeps the connection open, however long it is quiet, for every operation, follower, transfer, archive and attachment", async () => {
     const recorded = recordingServe();
     const spool = new ArchiveSpool(join(await mkdtemp(join(tmpdir(), "shore-held-")), "transfers"));
-    const f = await fixture({ transfers: spool }); f.web.activate();
+    const f = await fixture({ transfers: spool, uploads: testUploads() }); f.web.activate();
+    const attachment = `/api/attachments/${crypto.randomUUID()}`;
     const spooled = await spool.reserve("test-cli");
     await writeFile(spooled.file, "archive");
     spool.publish(spooled, "download", 7);
@@ -1421,10 +1469,11 @@ describe("what the listener asks of Bun", () => {
     await events.body?.cancel();
     await fetch(`${f.web.address}/api/transfers`, { method: "POST", body: "x", headers: { ...bearer, "content-type": "application/octet-stream" } });
     expect(await (await fetch(`${f.web.address}/api/transfers/${spooled.id}`, { headers: bearer })).text()).toBe("archive");
+    await fetch(`${f.web.address}${attachment}`, { method: "PUT", body: "x", headers: bearer });
     const { cookie } = await f.login();
     await f.api("/api/archives", cookie, "archive bytes", { "content-type": "application/octet-stream", "x-shore-filename": "a.tar.gz" });
     await f.api(`/api/archives/${crypto.randomUUID()}/download`, cookie);
-    expect(recorded.held).toEqual(["/api/op/status 0", "/api/events 0", "/api/transfers 0", `/api/transfers/${spooled.id} 0`, "/api/archives 0", expect.stringMatching(/^\/api\/archives\/[a-f0-9-]{36}\/download 0$/) as string]);
+    expect(recorded.held).toEqual(["/api/op/status 0", "/api/events 0", "/api/transfers 0", `/api/transfers/${spooled.id} 0`, `${attachment} 0`, "/api/archives 0", expect.stringMatching(/^\/api\/archives\/[a-f0-9-]{36}\/download 0$/) as string]);
   });
 });
 

@@ -1,1 +1,1 @@
-(Stopped at its time limit of {{limit}}.)
+(Timed out after {{limit}}.)

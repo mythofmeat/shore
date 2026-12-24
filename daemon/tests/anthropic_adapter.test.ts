@@ -284,9 +284,11 @@ test("maps thinking+signature+text+tool_use SSE to StreamEvents in order", async
   expect(out[1]).toEqual({ type: "thinking", text: "reason" });
   expect(out[2]).toEqual({ type: "thinking_signature", signature: "sig123" });
   expect(out[3]).toEqual({ type: "text", text: "answer" });
-  expect(out[4]).toEqual({ type: "tool_use", id: "tu_9", name: "search", input: { q: "x" } });
+  expect(out[4]).toEqual({ type: "tool_input", id: "tu_9", name: "search", text: "" });
+  expect(out[5]).toEqual({ type: "tool_input", id: "tu_9", name: "search", text: '{"q":"x"}' });
+  expect(out[6]).toEqual({ type: "tool_use", id: "tu_9", name: "search", input: { q: "x" } });
 
-  const done = out[5];
+  const done = out[7];
   expect(done?.type).toBe("done");
   if (done?.type === "done") {
     expect(done.content).toBe("answer");
@@ -294,7 +296,7 @@ test("maps thinking+signature+text+tool_use SSE to StreamEvents in order", async
     expect(done.usage.input_tokens).toBe(50);
     expect(done.usage.output_tokens).toBe(30);
   }
-  expect(out.length).toBe(6);
+  expect(out.length).toBe(8);
 });
 
 describe("where cache anchors go", () => {
@@ -442,9 +444,9 @@ describe("a thinking budget", () => {
   });
 });
 
-describe("streamed content", () => {
-  const stream = (events: unknown[]) => anthropicContentEvents((async function* () { for (const e of events) yield e as RawMessageStreamEvent; })(), newTurnAccumulator());
+const stream = (events: unknown[]) => anthropicContentEvents((async function* () { for (const e of events) yield e as RawMessageStreamEvent; })(), newTurnAccumulator());
 
+describe("streamed content", () => {
   test("redacted thinking is passed on, and a thinking block that never got a signature sends none", async () => {
     expect(await collect(stream([
       { type: "content_block_start", index: 0, content_block: { type: "redacted_thinking", data: "opaque" } },
@@ -474,9 +476,26 @@ describe("streamed content", () => {
       { type: "content_block_stop", index: 2 },
     ]))).toEqual([
       { type: "thinking_signature", signature: "sig" },
+      { type: "tool_input", id: "t", name: "n", text: "" },
+      { type: "tool_input", id: "t", name: "n", text: '{"a":1}' },
       { type: "tool_use", id: "t", name: "n", input: { a: 1 } },
       { type: "text", text: "yes" },
     ]);
+  });
+});
+
+describe("a tool call being written", () => {
+  const start = (id: string) => ({ type: "content_block_start", index: 0, content_block: { type: "tool_use", id, name: "bash" } });
+  const piece = (partial_json: string) => ({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json } });
+  const seen = async (events: unknown[]) => (await collect(stream(events))).map((event) => event.type === "tool_input" ? `${event.id}:${event.text}` : event.type);
+
+  test("is passed on piece by piece, leaving out empty pieces, even when it is never finished", async () => {
+    expect(await seen([start("t1"), piece('{"a'), piece(""), piece('":1')])).toEqual(["t1:", 't1:{"a', 't1:":1']);
+  });
+
+  test("isn't passed on again when the same call is sent whole after its pieces, while another call in its place is", async () => {
+    expect(await seen([start("t1"), piece('{"a":'), start("t1"), piece('{"a":1}'), { type: "content_block_stop", index: 0 }])).toEqual(["t1:", 't1:{"a":', "tool_use"]);
+    expect(await seen([start("t1"), piece("{}"), { type: "content_block_stop", index: 0 }, start("t2"), piece("{}")])).toEqual(["t1:", "t1:{}", "tool_use", "t2:", "t2:{}"]);
   });
 });
 

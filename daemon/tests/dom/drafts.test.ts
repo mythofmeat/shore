@@ -1,10 +1,11 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 
-import type { ImageUpload } from "../../src/protocol/client.ts";
-import { useDom } from "./dom.ts";
+import type { Attachment } from "../../src/browser/request_forms.ts";
+import { useDom, useStorableFiles } from "./dom.ts";
 
 useDom();
+useStorableFiles();
 
 type Drafts = typeof import("../../src/browser/drafts.ts");
 
@@ -73,7 +74,13 @@ async function tab(session: Storage = memory()) {
   };
 }
 
-const image = (name: string, data = "AAAA"): ImageUpload => ({ filename: name, mime_type: "image/png", data });
+const image = (name: string, words = name): Attachment => ({ filename: name, mime_type: "image/png", file: new Blob([words], { type: "image/png" }) });
+
+async function inside(images: readonly Attachment[] | undefined): Promise<string[]> {
+  return await Promise.all((images ?? []).map(async ({ filename, mime_type, file }) => `${filename} (${mime_type}, ${file.type}): ${await file.text()}`));
+}
+const holding = (name: string) => `${name} (image/png, image/png): ${name}`;
+const stored = async () => (await inside(await rows("attachments") as Attachment[])).sort((a, b) => a.localeCompare(b));
 
 async function rows(store: string): Promise<unknown[]> {
   return await new Promise((resolve, reject) => {
@@ -113,14 +120,14 @@ describe("a conversation's draft", () => {
       await draft.load();
       const images = [image("a.png")];
       await draft.save({ text: "one", images });
-      expect(await rows("attachments")).toEqual([images]);
+      expect(await stored()).toEqual([holding("a.png")]);
       await draft.save({ text: "two", images });
       expect(await rows("attachments")).toHaveLength(1);
       await draft.save({ text: "three", images: [image("b.png")] });
-      expect(await rows("attachments")).toEqual([[image("b.png")]]);
+      expect(await stored()).toEqual([holding("b.png")]);
       await draft.save({ text: "four", images: [] });
       expect(await rows("attachments")).toEqual([]);
-      expect(await rows("drafts")).toMatchObject([{ conversation: "ada/main", text: "four", attachment: null, imageCount: 0, revision: 4 }]);
+      expect(await rows("drafts")).toMatchObject([{ conversation: "ada/main", text: "four", files: [], revision: 4 }]);
     });
     const reloaded = await tab(page.session);
     expect(await reloaded.run(async ({ browserDraft }) => await browserDraft("ada/main").load())).toEqual({ text: "four", images: [] });
@@ -193,14 +200,16 @@ describe("a tab opened as a copy of another", () => {
     const copied = memory();
     for (const key of ["shore.draft.tab", "shore.draft.owner.v2.ada/main"]) copied.setItem(key, first.session.getItem(key) ?? "");
     const clone = await tab(copied);
-    expect(await clone.run(async ({ browserDraft }) => await browserDraft("ada/main").load())).toEqual({ text: "mine", images: [image("a.png")] });
+    const loaded = await clone.run(async ({ browserDraft }) => await browserDraft("ada/main").load());
+    expect([loaded.text, await inside(loaded.images)]).toEqual(["mine", [holding("a.png")]]);
     expect(copied.getItem("shore.draft.tab")).not.toBe(first.session.getItem("shore.draft.tab"));
     expect(copied.getItem("shore.draft.owner.v2.ada/main")).not.toBe(first.session.getItem("shore.draft.owner.v2.ada/main"));
     expect(await rows("drafts")).toHaveLength(2);
-    expect(await rows("attachments")).toHaveLength(2);
+    expect(await rows("attachments"), "one picture, kept once for both").toHaveLength(1);
     await clone.run(async ({ browserDraft }) => { await browserDraft("ada/main").save({ text: "the copy's", images: [] }); });
     const reloaded = await tab(first.session);
-    expect(await reloaded.run(async ({ browserDraft }) => await browserDraft("ada/main").load()), "the first tab's draft is untouched").toEqual({ text: "mine", images: [image("a.png")] });
+    const kept = await reloaded.run(async ({ browserDraft }) => await browserDraft("ada/main").load());
+    expect([kept.text, await inside(kept.images)], "the first tab's draft is untouched").toEqual(["mine", [holding("a.png")]]);
   });
 
   test("a tab that comes back after closing is the same tab again", async () => {
@@ -236,7 +245,8 @@ describe("a sent message", () => {
       expect(await unclaimedSending(), "a message this tab is still sending is its own").toEqual([]);
       return await rows("sending");
     });
-    expect(sent).toMatchObject([{ rid: "r_1", conversation: "ada/main", text: "hello", images: [image("a.png")] }]);
+    expect(sent).toMatchObject([{ rid: "r_1", conversation: "ada/main", text: "hello", files: [expect.any(String)] }]);
+    expect(await stored()).toEqual([holding("a.png")]);
     expect(typeof (sent[0] as { tab: unknown }).tab).toBe("string");
     expect(await rows("drafts")).toMatchObject([{ text: "", options: { model: "opus" } }]);
     await page.run(async ({ handOverSending, unclaimedSending }) => {
@@ -246,6 +256,7 @@ describe("a sent message", () => {
     await page.run(async ({ forgetSending, unclaimedSending }) => {
       await forgetSending("r_1");
       expect(await unclaimedSending()).toEqual([]);
+      expect(await rows("attachments"), "its picture goes with it").toEqual([]);
     });
   });
 
@@ -274,8 +285,8 @@ describe("a sent message", () => {
       await draft.send("r_1", { text: "hello", images: [image("a.png")] });
       await draft.save({ text: "next thought", images: [image("b.png")] });
       expect(await draft.restore("r_1")).toEqual({ restored: true, dropped: 0 });
-      expect(draft.current).toEqual({ text: "hello\n\nnext thought", images: [image("a.png"), image("b.png")] });
-      expect(await rows("sending")).toEqual([]);
+      expect([draft.current?.text, await inside(draft.current?.images)]).toEqual(["hello\n\nnext thought", [holding("a.png"), holding("b.png")]]);
+      expect([await rows("sending"), await stored()]).toEqual([[], [holding("a.png"), holding("b.png")]]);
       expect(await draft.restore("r_1")).toEqual({ restored: false, dropped: 0 });
       expect(draft.current?.text).toBe("hello\n\nnext thought");
     });
@@ -289,8 +300,11 @@ describe("a sent message", () => {
     await first.run(async ({ browserDraft }) => { expect(await browserDraft("ada/main").restore("r_1")).toEqual({ restored: true, dropped: 0 }); });
     await second.run(async ({ browserDraft }) => {
       const draft = browserDraft("ada/main");
-      expect(await draft.restore("r_1", { text: "hello", images: [] })).toEqual({ restored: true, dropped: 0 });
-      expect(draft.current?.text, "a copy kept in the page still comes back").toBe("hello\n\ntyped");
+      const held = { text: "hello", images: [] };
+      expect(await draft.restore("r_1", held)).toEqual({ restored: false, dropped: 0 });
+      expect(draft.current?.text, "whatever the page still holds").toBe("typed");
+      expect(await draft.restore("r_1", held, false)).toEqual({ restored: true, dropped: 0 });
+      expect(draft.current?.text, "one that was never stored can only be here").toBe("hello\n\ntyped");
     });
   });
 
@@ -357,7 +371,7 @@ async function seed(store: string, entries: [unknown, IDBValidKey | undefined][]
   });
 }
 
-const row = (id: string, extra: Record<string, unknown> = {}) => ({ id, conversation: "bo/main", revision: 1, text: id, attachment: null, imageCount: 0, bytes: 0, updated: 0, ...extra });
+const row = (id: string, extra: Record<string, unknown> = {}) => ({ id, conversation: "bo/main", revision: 1, text: id, files: [], updated: 0, ...extra });
 
 describe("draft storage limits", () => {
   test("holds 64 drafts, and asks for one to be discarded before a 65th", async () => {
@@ -375,39 +389,97 @@ describe("draft storage limits", () => {
     expect(await other.run(({ browserDraft }) => browserDraft("ada/side").current), "what was typed stays open").toEqual({ text: "65th", images: [] });
   });
 
-  test("holds 128 MiB of drafts in all, counting text, options and pictures at two bytes a character", async () => {
-    const max = 128 * 1024 * 1024;
-    const content = { text: "ab", images: [{ filename: "p.png", mime_type: "image/png", data: "AAAA" }], options: { m: 1 } };
-    const own = (2 + 5 + 9 + 4 + JSON.stringify({ m: 1 }).length) * 2;
-    await seed("drafts", [[row("big", { bytes: max - own }), undefined]]);
+  test("lets go of files in a draft untouched for 30 days, but keeps its words", async () => {
+    const now = Date.parse("2026-12-21T12:00:00Z");
+    const month = 30 * 24 * 60 * 60_000;
+    setSystemTime(now);
+    restores.push(() => { setSystemTime(); });
+    const inline = [{ filename: "old.png", mime_type: "image/png", data: btoa("old.png") }];
+    await seed("attachments", [[image("late.png"), "late"], [image("just.png"), "just"], [inline, "before"]]);
+    await seed("drafts", [
+      [row("late", { files: ["late"], updated: now - month - 1 }), undefined],
+      [row("just", { files: ["just"], updated: now - month }), undefined],
+      [row("before", { files: undefined, attachment: "before", imageCount: 1, updated: now - month - 1 }), undefined],
+      [row("words", { files: undefined, updated: now - month - 1 }), undefined],
+    ]);
     const page = await tab();
-    await page.run(async ({ browserDraft }) => {
-      const draft = browserDraft("ada/main");
-      await draft.load();
-      await draft.save(content);
-      expect(await rows("drafts")).toHaveLength(2);
-      expect(await draft.save({ ...content, text: "abc" }).then(() => "", (error: unknown) => (error as Error).message)).toMatch(/^Draft storage is full/);
-      expect(await draft.save({ ...content, images: [{ filename: "p.png", data: "AAAA" }], text: "abcdefghijk" }).then(() => "", (error: unknown) => (error as Error).message), "a picture with no type counts none").toBe("");
-    });
-  });
-
-  test("refuses a single draft over 128 MiB before touching storage", async () => {
-    const page = await tab();
-    await page.run(async ({ browserDraft }) => {
-      const draft = browserDraft("ada/main");
-      await draft.load();
-      const half = 64 * 1024 * 1024;
-      expect(await draft.save({ text: "x".repeat(half - 1), images: [] }).then(() => "", (error: unknown) => (error as Error).message)).toBe("This draft exceeds the 128 MiB browser storage limit");
-      expect(await draft.save({ text: "x".repeat(half - 2), images: [] }).then(() => "", (error: unknown) => (error as Error).message), "the empty options still count").toBe("");
-      await draft.save({ text: "", images: [] });
-    });
+    await page.run(async ({ browserDraft }) => { const draft = browserDraft("ada/main"); await draft.load(); await draft.save({ text: "x", images: [] }); });
+    expect(await stored()).toEqual([holding("just.png")]);
+    const left = await rows("drafts") as { id: string; text: string; files: string[] | undefined; updated: number }[];
+    expect(left.filter(({ id }) => ["late", "just", "before", "words"].includes(id)).map(({ id, text, files, updated }) => [id, text, files, now - updated]))
+      .toEqual([["before", "before", [], month + 1], ["just", "just", ["just"], month], ["late", "late", [], month + 1], ["words", "words", undefined, month + 1]]);
   });
 
   test("drops stored pictures no draft refers to, whatever their key", async () => {
-    await seed("attachments", [[[image("old.png")], "orphan"], [[image("odd.png")], 7]]);
+    await seed("attachments", [[image("old.png"), "orphan"], [image("odd.png"), 7]]);
     const page = await tab();
     await page.run(async ({ browserDraft }) => { const draft = browserDraft("ada/main"); await draft.load(); await draft.save({ text: "x", images: [image("a.png")] }); });
-    expect(await rows("attachments")).toEqual([[image("a.png")]]);
+    expect(await stored()).toEqual([holding("a.png")]);
+  });
+});
+
+describe("what an older Shore stored", () => {
+  const inline = [{ filename: "a.png", mime_type: "image/png", data: btoa("a.png") }, { filename: "b.bin", mime_type: null, data: btoa("\u00FF\u0000b") }];
+
+  test("a draft's pictures, kept as text in one piece, are read as files and kept one by one from then on", async () => {
+    await seed("attachments", [[inline, "both"]]);
+    await seed("drafts", [[row("old", { conversation: "ada/main", files: undefined, attachment: "both", imageCount: 2 }), undefined], [row("bare", { conversation: "ada/side", files: undefined, attachment: null, imageCount: 0 }), undefined]]);
+    const page = await tab();
+    page.session.setItem("shore.draft.owner.v2.ada/main", "old");
+    page.session.setItem("shore.draft.owner.v2.ada/side", "bare");
+    await page.run(async ({ browserDraft, unsentConversations }) => {
+      expect([...await unsentConversations()].sort((a, b) => a.localeCompare(b))).toEqual(["ada/main", "ada/side"]);
+      const draft = browserDraft("ada/main");
+      const loaded = await draft.load();
+      expect(loaded.images.map(({ filename, mime_type, file }) => [filename, mime_type, file.type, file.size])).toEqual([["a.png", "image/png", "image/png", 5], ["b.bin", "", "", 3]]);
+      expect([await loaded.images[0]?.file.text(), [...await loaded.images[1]?.file.bytes() ?? []]]).toEqual(["a.png", [0xff, 0, 0x62]]);
+      expect((await browserDraft("ada/side").load()).images).toEqual([]);
+      await draft.save({ ...loaded, text: "typed" });
+    });
+    const [saved] = (await rows("drafts") as { conversation: string; files: string[] }[]).filter(({ conversation }) => conversation === "ada/main");
+    expect([saved?.files.length, (await rows("attachments")).length]).toEqual([2, 2]);
+  });
+
+  test("a message it was still sending comes back with its pictures", async () => {
+    await seed("sending", [[{ rid: "r_old", conversation: "ada/main", tab: null, text: "hello", images: inline.slice(0, 1), sent: 0 }, undefined]]);
+    const page = await tab();
+    await page.run(async ({ browserDraft, unclaimedSending }) => {
+      expect((await unclaimedSending()).map(({ rid }) => rid)).toEqual(["r_old"]);
+      const draft = browserDraft("ada/main");
+      expect(await draft.restore("r_old")).toEqual({ restored: true, dropped: 0 });
+      expect([draft.current?.text, await inside(draft.current?.images)]).toEqual(["hello", [holding("a.png")]]);
+    });
+  });
+});
+
+describe("a file the browser has no room for", () => {
+  test("is said once and not tried again, while the words and the other files are kept, and the draft stays unsaved until it is gone", async () => {
+    const { IDBObjectStore } = await import("fake-indexeddb");
+    const page = await tab();
+    await page.run(async ({ browserDraft }) => {
+      const draft = browserDraft("ada/main");
+      await draft.load();
+      const [small, huge] = [image("small.png"), image("huge.mkv")];
+      await draft.save({ text: "", images: [small] });
+      const put: unknown = Reflect.get(IDBObjectStore.prototype, "put");
+      let tried = 0;
+      swap(IDBObjectStore.prototype, "put", function (this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+        if ((value as Partial<Attachment>).filename === "huge.mkv") { tried += 1; throw new DOMException("no room", "QuotaExceededError"); }
+        return Reflect.apply(put as (value: unknown, key?: IDBValidKey) => IDBRequest, this, [value, key]);
+      });
+      const images = [small, huge];
+      expect(await draft.save({ text: "", images }).then(() => "", failure)).toBe("QuotaExceededError: no room");
+      expect(draft.unsaved).toBe(true);
+      await draft.save({ text: "Look", images });
+      expect([tried, draft.unsaved, draft.current?.images.length]).toEqual([1, true, 2]);
+      expect([await rows("drafts"), await stored()]).toMatchObject([[{ text: "Look", files: [expect.any(String)] }], [holding("small.png")]]);
+      await draft.send("r_1", { text: "Look", images });
+      expect([draft.unsaved, await rows("sending")]).toMatchObject([false, [{ text: "Look", files: [expect.any(String)] }]]);
+      expect(await draft.restore("r_1", { text: "Look", images })).toEqual({ restored: true, dropped: 0 });
+      expect([draft.current?.images.map(({ filename }) => filename), draft.unsaved, tried], "the page still has the file, so it comes back").toEqual([["small.png", "huge.mkv"], true, 1]);
+      await draft.save({ text: "Look", images: [small] });
+      expect(draft.unsaved).toBe(false);
+    });
   });
 });
 
@@ -424,6 +496,7 @@ describe("a draft being saved", () => {
       const heard: string[] = [];
       const leave = draft.subscribe((content) => { heard.push(content.text); });
       const first = draft.save({ text: "one", images: [] });
+      await Promise.resolve();
       const second = draft.save({ text: "two", images: [] });
       expect([draft.saving, draft.unsaved]).toEqual([true, true]);
       expect(closing()).toBe(true);
@@ -440,13 +513,16 @@ describe("a draft being saved", () => {
   });
 
   test("a save that fails stays unsaved, but is no longer saving", async () => {
+    const { IDBObjectStore } = await import("fake-indexeddb");
     const page = await tab();
     await page.run(async ({ browserDraft }) => {
       const draft = browserDraft("ada/main");
       await draft.load();
       const heard: string[] = [];
       draft.subscribe((content) => { heard.push(content.text); });
-      expect(await draft.save({ text: "x".repeat(64 * 1024 * 1024 - 1), images: [] }).then(() => "", () => "failed")).toBe("failed");
+      swap(IDBObjectStore.prototype, "put", () => { throw new Error("quota"); });
+      expect(await draft.save({ text: "x", images: [] }).then(() => "", () => "failed")).toBe("failed");
+      restores.pop()?.();
       expect([draft.saving, draft.unsaved]).toEqual([false, true]);
       expect(heard).toHaveLength(2);
       await draft.save({ text: "fine", images: [] });
@@ -483,7 +559,7 @@ describe("a draft being saved", () => {
     const page = await tab();
     page.session.setItem("shore.draft.owner.v2.ada/main", "lost");
     page.session.setItem("shore.draft.owner.v2.ada/side", "other");
-    await seed("drafts", [[row("lost", { conversation: "ada/main", attachment: "gone", imageCount: 1 }), undefined], [row("other", { conversation: "bo/main" }), undefined]]);
+    await seed("drafts", [[row("lost", { conversation: "ada/main", files: ["gone"] }), undefined], [row("other", { conversation: "bo/main" }), undefined]]);
     await page.run(async ({ browserDraft }) => {
       expect(await browserDraft("ada/main").load().then(() => "", (error: unknown) => (error as Error).message)).toBe("Saved attachments are missing. The draft was kept for recovery.");
       expect(await browserDraft("ada/side").load()).toEqual({ text: "", images: [] });
@@ -569,7 +645,7 @@ describe("draft storage that cannot be used", () => {
       for (const [error, message] of [[new Error("disk read failed"), "Error: disk read failed"], [null, "Error: Could not read saved draft"]] as const) {
         swap(IDBObjectStore.prototype, "get", () => ({ result: undefined, error, set onsuccess(_handler: () => void) {}, set onerror(handler: () => void) { queueMicrotask(handler); } }));
         expect(await draft.restore("r_1").then(() => "", failure)).toBe(message);
-        expect(await draft.restore("r_1", { text: "kept here", images: [] })).toEqual({ restored: true, dropped: 0 });
+        expect(await draft.restore("r_1", { text: "kept here", images: [] }, false)).toEqual({ restored: true, dropped: 0 });
         restores.pop()?.();
       }
       expect(draft.current?.text).toBe("kept here\n\nkept here");
@@ -583,11 +659,11 @@ describe("draft storage that cannot be used", () => {
       const draft = browserDraft("ada/main");
       await draft.load();
       await draft.send("r_1", { text: "hello", images: [] });
-      swap(IDBObjectStore.prototype, "delete", function (this: IDBObjectStore) { this.transaction.abort(); });
-      expect(await forgetSending("r_1").then(() => "", failure)).toBe("Error: Could not update the sent message");
+      swap(IDBObjectStore.prototype, "delete", function (this: IDBObjectStore) { const tx = this.transaction; queueMicrotask(() => { tx.abort(); }); });
+      expect(await forgetSending("r_1").then(() => "", failure)).toBe("Error: Could not update sent message state");
       restores.pop()?.();
-      await seed("attachments", [[[image("orphan.png")], "orphan"]]);
-      swap(IDBObjectStore.prototype, "delete", function (this: IDBObjectStore) { this.transaction.abort(); });
+      await seed("attachments", [[image("orphan.png"), "orphan"]]);
+      swap(IDBObjectStore.prototype, "delete", function (this: IDBObjectStore) { const tx = this.transaction; queueMicrotask(() => { tx.abort(); }); });
       expect(await draft.save({ text: "x", images: [] }).then(() => "", failure), "abandoned while tidying pictures").toBe("Error: Could not save the draft");
       restores.pop()?.();
       swap(IDBObjectStore.prototype, "put", () => { throw "quota"; });
@@ -622,13 +698,13 @@ describe("what the GitHub pass found untested", () => {
   test("a draft of one picture alone is kept", async () => {
     const page = await tab();
     await page.run(async ({ browserDraft }) => { const draft = browserDraft("ada/main"); await draft.load(); await draft.save({ text: "", images: [image("a.png")] }); });
-    expect(await rows("drafts")).toMatchObject([{ text: "", imageCount: 1 }]);
+    expect(await rows("drafts")).toMatchObject([{ text: "", files: [expect.any(String)] }]);
   });
 
   test("a reloaded draft carries on as the same record with the same pictures", async () => {
     const first = await tab();
     await first.run(async ({ browserDraft }) => { const draft = browserDraft("ada/main"); await draft.load(); await draft.save({ text: "one", images: [image("a.png")] }); });
-    const [saved] = await rows("drafts") as { id: string; attachment: string }[];
+    const [saved] = await rows("drafts") as { id: string; files: string[] }[];
     locks?.held.delete(`shore.draft.tab.${first.session.getItem("shore.draft.tab") ?? ""}`);
     const again = await tab(first.session);
     await again.run(async ({ browserDraft }) => {
@@ -636,20 +712,24 @@ describe("what the GitHub pass found untested", () => {
       const loaded = await draft.load();
       await draft.save({ ...loaded, text: "two" });
     });
-    expect(await rows("drafts")).toMatchObject([{ id: saved?.id, attachment: saved?.attachment, revision: 2, text: "two" }]);
+    expect(saved?.files).toHaveLength(1);
+    expect(await rows("drafts")).toMatchObject([{ id: saved?.id, files: saved?.files, revision: 2, text: "two" }]);
   });
 
-  test("unchanged pictures keep their stored copy from save to save", async () => {
+  test("a picture keeps its stored copy from save to save, however the ones beside it change", async () => {
     const page = await tab();
     await page.run(async ({ browserDraft }) => {
       const draft = browserDraft("ada/main");
       await draft.load();
-      const images = [image("a.png")];
-      await draft.save({ text: "one", images });
-      const [first] = await rows("drafts") as { attachment: string }[];
-      await draft.save({ text: "two", images });
-      const [second] = await rows("drafts") as { attachment: string }[];
-      expect(second?.attachment).toBe(first?.attachment ?? "");
+      const picture = image("a.png");
+      const files = async () => (await rows("drafts") as { files: string[] }[])[0]?.files ?? [];
+      await draft.save({ text: "one", images: [picture] });
+      const [first] = await files();
+      await draft.save({ text: "two", images: [image("b.png"), picture] });
+      const [other, second] = await files();
+      expect([first, second, first === other]).toEqual([expect.any(String) as string, first, false]);
+      await draft.save({ text: "three", images: [picture] });
+      expect([await files(), await stored()]).toEqual([[first ?? ""], [holding("a.png")]]);
     });
   });
 
@@ -667,7 +747,8 @@ describe("what the GitHub pass found untested", () => {
     await first.run(async ({ browserDraft }) => { await browserDraft("ada/main").save({ text: "no pictures", images: [] }); });
     locks?.held.delete(`shore.draft.tab.${copy.getItem("shore.draft.tab") ?? ""}`);
     const reloaded = await tab(copy);
-    expect(await reloaded.run(async ({ browserDraft }) => await browserDraft("ada/main").load())).toEqual({ text: "second again", images });
+    const kept = await reloaded.run(async ({ browserDraft }) => await browserDraft("ada/main").load());
+    expect([kept.text, await inside(kept.images)]).toEqual(["second again", [holding("a.png")]]);
   });
 
   test("an old draft moves in even when other conversations have drafts", async () => {
@@ -747,10 +828,34 @@ describe("what the GitHub pass found untested", () => {
         return tx;
       });
       const first = draft.save({ text: "one", images: [] });
+      await Promise.resolve();
       const second = draft.save({ text: "two", images: [] });
       await first;
       await second;
     });
     expect(await rows("drafts")).toMatchObject([{ text: "two", revision: 2 }]);
+  });
+
+  test("while one save is being stored only the newest text waits, and a message being sent takes its place, so nothing typed holds it up", async () => {
+    const { IDBDatabase } = await import("fake-indexeddb");
+    const page = await tab();
+    await page.run(async ({ browserDraft }) => {
+      const draft = browserDraft("ada/main");
+      await draft.load();
+      const original: unknown = Reflect.get(IDBDatabase.prototype, "transaction");
+      let writes = 0;
+      swap(IDBDatabase.prototype, "transaction", function (this: IDBDatabase, ...args: unknown[]) {
+        if (args[1] === "readwrite") writes += 1;
+        return Reflect.apply(original as (...rest: unknown[]) => IDBTransaction, this, args);
+      });
+      const typed = [draft.save({ text: "h", images: [] })];
+      await Promise.resolve();
+      for (const text of ["he", "hel", "hell", "hello"]) typed.push(draft.save({ text, images: [] }));
+      const sent = draft.send("s_1", { text: "hello", images: [] });
+      const next = draft.save({ text: "and", images: [] });
+      await Promise.all([...typed, sent, next]);
+      expect(writes, "the first, the message, and what was typed after it").toBe(3);
+    });
+    expect([(await rows("drafts")).map((kept) => (kept as { text: string }).text), (await rows("sending")).map((kept) => (kept as { text: string }).text)]).toEqual([["and"], ["hello"]]);
   });
 });

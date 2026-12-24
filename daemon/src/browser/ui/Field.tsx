@@ -1,7 +1,8 @@
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { initialValue, acceptsKind, type Control, type ControlKind } from "../forms.ts";
 import { IconButton, Switch } from "./controls.tsx";
 import { fieldLabel } from "./labels.ts";
+import { radioKeys } from "./rows.ts";
 
 export { fieldLabel } from "./labels.ts";
 
@@ -21,14 +22,32 @@ function TextField({ control, value, change, label, id, secret = false }: FieldP
 
 function NumberField({ control, value, change, label, id }: FieldProps<"integer" | "number">) {
   const [text, setText] = useState(typeof value === "number" ? String(value) : "");
-  return <input id={id} className="input compact" aria-label={label} inputMode={control.kind === "integer" ? "numeric" : "decimal"} value={text}
-    onChange={(event) => {
-      setText(event.target.value);
-      const trimmed = event.target.value.trim();
-      if (trimmed === "") { change(undefined); return; }
-      const parsed = Number(trimmed);
-      if (Number.isFinite(parsed) && (control.kind !== "integer" || Number.isInteger(parsed))) change(parsed);
-    }} min={control.minimum} max={control.maximum} />;
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const next = typeof value === "number" ? String(value) : "";
+    setText((current) => {
+      const typed = current.trim();
+      if (typed === "" ? value === undefined : Number(typed) === value) return current;
+      setError("");
+      return next;
+    });
+  }, [value]);
+  return <div className="field-stack">
+    <input id={id} className="input compact" aria-label={label} inputMode={control.kind === "integer" ? "numeric" : "decimal"} value={text}
+      onChange={(event) => {
+        setText(event.target.value);
+        const trimmed = event.target.value.trim();
+        if (trimmed === "") { setError(""); change(undefined); return; }
+        const parsed = Number(trimmed);
+        if (Number.isFinite(parsed) && (control.kind !== "integer" || Number.isInteger(parsed))) {
+          setError("");
+          change(parsed);
+        } else {
+          setError(control.kind === "integer" ? "Enter a whole number" : "Enter a valid number");
+        }
+      }} min={control.minimum} max={control.maximum} />
+    {error === "" ? null : <span className="form-error">{error}</span>}
+  </div>;
 }
 
 function BooleanField({ value, change, label }: FieldProps<"boolean">) {
@@ -40,8 +59,20 @@ function NullField(_: FieldProps<"null">) {
 }
 
 function JsonField({ value, change, label, id }: FieldProps<"json">) {
-  const [text, setText] = useState(() => value === undefined ? "" : typeof value === "string" ? value : JSON.stringify(value, null, 2));
+  const formatted = value === undefined ? "" : typeof value === "string" ? value : JSON.stringify(value, null, 2);
+  const [text, setText] = useState(formatted);
   const [error, setError] = useState("");
+  useEffect(() => {
+    setText((current) => {
+      if (value === undefined && current.trim() === "") return current;
+      try {
+        if (JSON.stringify(JSON.parse(current)) === JSON.stringify(value)) return current;
+      } catch {
+      }
+      setError("");
+      return formatted;
+    });
+  }, [formatted, value]);
   return <div className="field-stack">
     <textarea id={id} className="input textarea mono" aria-label={label} rows={4} value={text} onChange={(event) => {
       setText(event.target.value);
@@ -59,7 +90,7 @@ function ArrayField({ control, value, change, label, id }: FieldProps<"array">) 
       <Field control={control.item} value={item} change={(next) => change(items.map((existing, position) => position === index ? next : existing))} label={`${label} ${String(index + 1)}`} id={`${id}-${String(index)}`} />
       <IconButton icon="close" label={`Remove ${label} ${String(index + 1)}`} onClick={() => change(items.filter((_, position) => position !== index))} />
     </div>)}
-    <button type="button" className="button ghost field-add" onClick={() => change([...items, initialValue(control.item)])}>Add {items.length === 0 ? "an item" : "another"}</button>
+    <button type="button" className="button ghost field-add" onClick={() => change([...items, initialValue(control.item)])}>Add {items.length === 0 ? "item" : "another"}</button>
   </div>;
 }
 
@@ -94,12 +125,12 @@ function AdditionalFields({ control, keys, value, change, id }: { control: Contr
 function unionLabel(control: Control): string {
   switch (control.kind) {
     case "string": return control.choices === undefined ? "Text" : "Choice";
-    case "integer": return "Whole number";
+    case "integer": return "Integer";
     case "number": return "Number";
-    case "boolean": return "Yes or no";
-    case "null": return "Nothing";
+    case "boolean": return "Boolean";
+    case "null": return "Null";
     case "array": return "List";
-    case "object": return "Group";
+    case "object": return "Object";
     case "json": return "JSON";
     case "union": return "Other";
   }
@@ -111,7 +142,7 @@ function UnionField({ control, value, change, label, id }: FieldProps<"union">) 
   const option = control.options[selected];
   if (option === undefined) return null;
   return <div className="field-stack">
-    {control.options.length > 1 ? <div className="segmented" role="radiogroup" aria-label={`${label} type`}>
+    {control.options.length > 1 ? <div className="segmented" role="radiogroup" aria-label={`${label} type`} onKeyDown={radioKeys}>
       {control.options.map((item, index) => <button key={index} type="button" role="radio" aria-checked={index === selected} onClick={() => { setSelected(index); change(item.kind === "null" ? null : undefined); }}>{unionLabel(item)}</button>)}
     </div> : null}
     <Field control={option} value={acceptsKind(option, value) ? value : undefined} change={change} label={label} id={id} />

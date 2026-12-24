@@ -1,4 +1,4 @@
-import { appendConversationLine, conversationPath, readConversation, replaceConversationSuffix, startConversation, updateConversationLine, writeConversation, conversationLines, type Conversation } from "../storage/conversations.ts";
+import { appendConversationLine, conversationPath, readConversation, replaceConversationSuffix, startConversation, updateConversationLine, updateConversationLines, writeConversation, conversationLines, type Conversation } from "../storage/conversations.ts";
 import { required } from "../util/required.ts";
 
 import { shoreLog } from "../log.ts";
@@ -145,6 +145,7 @@ function serializeForStorage(msg: Message): string {
         if (a.version !== undefined) out["version"] = a.version;
         if (a.attempt !== undefined) out["attempt"] = a.attempt;
         if (a.failed !== undefined) out["failed"] = a.failed;
+        if (a.cut_off !== undefined) out["cut_off"] = a.cut_off;
         return out;
       }),
     ]);
@@ -152,11 +153,13 @@ function serializeForStorage(msg: Message): string {
   if (msg.version !== undefined) ordered.push(["version", msg.version]);
   if (msg.attempt !== undefined) ordered.push(["attempt", msg.attempt]);
   if (msg.failed !== undefined) ordered.push(["failed", msg.failed]);
+  if (msg.cut_off !== undefined) ordered.push(["cut_off", msg.cut_off]);
   ordered.push(["timestamp", msg.timestamp]);
   if (msg.provider_key !== undefined) ordered.push(["provider_key", msg.provider_key]);
   if (msg.model !== undefined) ordered.push(["model", msg.model]);
   if (msg.origin !== undefined) ordered.push(["origin", msg.origin]);
   if (msg.last_elsewhere !== undefined) ordered.push(["last_elsewhere", msg.last_elsewhere]);
+  if (msg.prompt_changes !== undefined) ordered.push(["prompt_changes", msg.prompt_changes]);
   if (msg.shown_later !== undefined) ordered.push(["shown_later", msg.shown_later]);
   if (msg.notes !== undefined) ordered.push(["notes", msg.notes]);
   if (msg.wake !== undefined) ordered.push(["wake", msg.wake]);
@@ -258,6 +261,7 @@ function alternativeFromMessage(msg: Message): MessageAlternative {
     ...(versionOf(msg) === undefined ? {} : { version: msg.version }),
     ...(msg.attempt === undefined ? {} : { attempt: msg.attempt }),
     ...(msg.failed === undefined ? {} : { failed: msg.failed }),
+    ...(msg.cut_off === undefined ? {} : { cut_off: msg.cut_off }),
   };
 }
 
@@ -289,6 +293,7 @@ function messageFromAlternative(template: Message, index: number): Message | und
     ...(template.origin !== undefined ? { origin: template.origin } : {}),
     ...(alt.attempt === undefined ? {} : { attempt: alt.attempt }),
     ...(alt.failed === undefined ? {} : { failed: alt.failed }),
+    ...(alt.cut_off === undefined ? {} : { cut_off: alt.cut_off }),
     timestamp: alt.timestamp === "" ? template.timestamp : alt.timestamp,
   });
 }
@@ -428,17 +433,20 @@ export class MessageStore {
   async setNotes(sent: readonly { msg_id: string; notes: MessageNote[] }[]): Promise<number | undefined> {
     const at = new Map(this.#messages.map((message, index) => [message.msg_id, index]));
     let first: number | undefined;
+    const updates: [number, Message, string][] = [];
     for (const { msg_id, notes } of sent) {
       const index = at.get(msg_id);
       if (index === undefined) continue;
       const { notes: saved = [], ...msg } = required(this.#messages[index]);
       if (JSON.stringify(saved) === JSON.stringify(notes)) continue;
       const noted: Message = notes.length === 0 ? msg : { ...msg, notes: structuredClone(notes) };
-      this.#prepareRows();
-      updateConversationLine(this.#conversation, index, `${serializeForStorage(noted)}\n`);
-      this.#messages[index] = noted;
+      updates.push([index, noted, `${serializeForStorage(noted)}\n`]);
       first = Math.min(first ?? index, index);
     }
+    if (updates.length === 0) return undefined;
+    this.#prepareRows();
+    updateConversationLines(this.#conversation, updates.map(([index, _noted, line]) => [index, line]));
+    for (const [index, noted] of updates) this.#messages[index] = noted;
     return first;
   }
 
@@ -471,6 +479,20 @@ export class MessageStore {
     this.#messages.length = keep;
     this.#messages.push(...replacements);
     return removed;
+  }
+
+  async replace(replacements: readonly Message[]): Promise<void> {
+    const by = new Map(replacements.map((message) => [message.msg_id, message]));
+    this.#mutate((messages) => {
+      let replaced = false;
+      for (const [index, message] of messages.entries()) {
+        const next = by.get(message.msg_id);
+        if (next === undefined) continue;
+        messages[index] = { ...structuredClone(next), version: newMessageVersion() };
+        replaced = true;
+      }
+      return replaced ? changed(undefined) : unchanged(undefined);
+    });
   }
 
   async deleteAll(msgIds: readonly string[]): Promise<void> {

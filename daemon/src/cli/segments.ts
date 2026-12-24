@@ -2,18 +2,18 @@ import type { OperationInput } from "../operations/types.ts";
 import type { CompactionReport, FoundMessage, MessageCopy, SegmentsResult, SegmentSummary } from "../protocol/operations.ts";
 import { required } from "../util/required.ts";
 import { charCount, screenOf, type Screen } from "./drawing.ts";
-import { purgeSegment } from "./purge.ts";
+import { PURGE_OPTIONS, purgeSegment } from "./purge.ts";
 import { connect } from "./session.ts";
 import { clearable, cleared, flag, list, optional, switched, text, toggle, U32_MAX, wholeNumber, type ArgSpec, type CommandSpec, type Invocation } from "./spec.ts";
 import { printJson } from "./terminal.ts";
 import { drawnLog, parseTimestamp, plainLog, span, turns } from "./transcript.ts";
-import { empty, padEnd, padStart, section } from "./vocab.ts";
+import { empty, note, padEnd, padStart, section } from "./vocab.ts";
 
 const QUIET = { reasoning: false, tools: false } as const;
 
 function copyLabel(copy: MessageCopy): string {
-  if (copy.segment === null) return `${copy.thread}, not compacted`;
-  return copy.excluded ? `${copy.thread} segment ${String(copy.segment)}, excluded` : `${copy.thread} segment ${String(copy.segment)}`;
+  if (copy.segment === null) return `${copy.thread} (current context)`;
+  return copy.excluded ? `${copy.thread} segment ${String(copy.segment)} (excluded)` : `${copy.thread} segment ${String(copy.segment)}`;
 }
 
 export function foundLines(found: readonly FoundMessage[]): string {
@@ -48,31 +48,36 @@ export function segmentsText(screen: Screen, data: SegmentsResult, now: Date = n
   if ("found" in data) return foundLines(data.found);
   if ("segments" in data) {
     const heading = section(screen, "segments", data.thread);
-    if (data.segments.length === 0) return heading + empty(screen, "nothing compacted yet");
+    if (data.segments.length === 0) return heading + empty(screen, "no compacted segments");
     const width = Math.max(...data.segments.map((segment) => String(segment.index).length));
     return heading + data.segments.map((segment) => segmentRow(segment, now, width)).join("");
   }
   if ("messages" in data) {
-    if (data.messages.length === 0) return segmentRow(data.segment, now) + empty(screen, "no messages recorded");
+    if (data.messages.length === 0) return segmentRow(data.segment, now) + empty(screen, "no messages");
     const log = screen.decorated ? drawnLog(screen, data.messages, undefined, data.character, QUIET) : plainLog(data.messages, undefined, data.character, QUIET);
     return `${segmentRow(data.segment, now)}\n${log}`;
   }
-  if (data.skipped === true) return `Segment ${String(data.segment.index)} already has a label: ${data.segment.label ?? "?"}; add --replace to write a new one\n`;
+  if ("handover" in data) return data.handover === null ? "" : `${data.handover}\n`;
+  if (data.skipped === true) return `Segment ${String(data.segment.index)} already has label "${data.segment.label ?? "?"}"; pass --replace to overwrite\n`;
   return segmentRow(data.segment, now);
 }
 
-export function compactText(data: CompactionReport): string {
-  const kept = `the last ${turns(data.retained_turns)}`;
-  return data.dry_run ? `Would compact ${turns(data.compacted_turns)} and keep ${kept}\n` : `Compacted ${turns(data.compacted_turns)} and kept ${kept}\n`;
+export function compactText(screen: Screen, data: CompactionReport): string {
+  const kept = data.retained_turns === 0 ? "0 turns" : `last ${turns(data.retained_turns)}`;
+  if (data.dry_run) return `Would compact ${turns(data.compacted_turns)} and keep ${kept}\n`;
+  const compacted = `Compacted ${turns(data.compacted_turns)} and kept ${kept}\n`;
+  return data.handover === undefined ? compacted : `${compacted}\n${section(screen, "handover")}${data.handover}\n\n${note(screen, "Run `shore handover --edit` to edit")}`;
 }
 
 async function compact(invocation: Invocation): Promise<void> {
   const { terminal } = invocation;
-  const { connection } = await connect(invocation);
+  const { connection, character } = await connect(invocation);
   const keep = text(invocation, "keep_turns");
-  const data = await connection.operation("compact", optional("keep_turns", keep === undefined ? undefined : Number(keep)), terminal);
+  const dry = flag(invocation, "dry-run");
+  if (!dry && terminal.errIsTerminal) terminal.err(`Generating handover with ${character}...\n`);
+  const data = await connection.operation("compact", { ...optional("keep_turns", keep === undefined ? undefined : Number(keep)), ...optional("focus", text(invocation, "focus")), ...optional("dry_run", dry || undefined) }, terminal);
   if (flag(invocation, "json")) printJson(terminal, data);
-  else terminal.out(compactText(data));
+  else terminal.out(compactText(screenOf(terminal), data));
 }
 
 function segments(args: (invocation: Invocation) => OperationInput<"segments">): (invocation: Invocation) => Promise<void> {
@@ -104,7 +109,7 @@ function segmentChanges(invocation: Invocation): OperationInput<"segments">[] {
 
 async function setSegment(invocation: Invocation): Promise<void> {
   const changes = segmentChanges(invocation);
-  if (changes.length === 0) throw new Error("say what to change; `shore segments set --help` lists what can be");
+  if (changes.length === 0) throw new Error("no changes specified; see `shore segments set --help`");
   const { terminal } = invocation;
   const { connection } = await connect(invocation);
   const json = flag(invocation, "json");
@@ -119,57 +124,63 @@ async function setSegment(invocation: Invocation): Promise<void> {
   else terminal.out(segmentsText(screen, last));
 }
 
-const INDEX: ArgSpec = { name: "INDEX", help: "The segment's number, as `shore segments` lists it", check: wholeNumber(U32_MAX), completes: "segments" };
+const INDEX: ArgSpec = { name: "INDEX", help: "Segment index from `shore segments`", check: wholeNumber(U32_MAX), completes: "segments" };
 
 export const COMPACT: CommandSpec = {
   name: "compact",
-  about: "Compact the conversation now",
-  more: "Compacting moves the thread's older turns out of the model's context into a segment. The character can still search a segment, and `shore log --segment INDEX` shows one. A reply you haven't read yet stays, with everything after it.",
+  about: "Generate a handover and archive older turns",
+  more: "Uses the thread's chat model to generate a handover summary, moves older turns into an archived segment, and prepends the handover to the current context. View or edit the handover with `shore handover`, and inspect archived segments with `shore log --segment INDEX`. Unread replies and subsequent messages are retained. If handover generation fails, no turns are compacted.",
+  examples: ["shore compact", "shore compact 5 --focus 'the plan for the garden'", "shore compact 0"],
   readsThread: true,
-  args: [{ name: "KEEP_TURNS", optional: true, check: wholeNumber(U32_MAX), help: "How many of the latest turns to keep, 0 for none; defaults to compaction.keep_recent_turns" }],
-  options: [{ long: "json", help: "Output raw JSON" }],
+  args: [{ name: "KEEP_TURNS", optional: true, check: wholeNumber(U32_MAX), help: "Number of recent turns to keep, or 0 for none (default: compaction.keep_recent_turns)" }],
+  options: [
+    { long: "focus", value: "TEXT", help: "Topics or details to emphasize in the handover" },
+    { long: "dry-run", help: "Preview turn counts without compacting" },
+    { long: "json", help: "Output raw JSON" },
+  ],
   run: compact,
 };
 
 export const SEGMENTS: CommandSpec = {
   name: "segments",
-  about: "List compacted segments, find messages in them, or change one",
-  more: "A segment holds turns that compacting moved out of the model's context. `shore log --segment INDEX` shows one.",
+  about: "List, search, update, or purge archived segments",
+  more: "Archived segments hold turns moved out of active context by compaction. View a segment with `shore log --segment INDEX`.",
   readsThread: true,
   options: [{ long: "json", inherited: true, help: "Output raw JSON" }],
   run: segments(() => ({ action: "list" })),
   commands: [
     {
       name: "find",
-      about: "Find which thread and segment hold each message",
-      more: "Takes the message ids that the character's chat log searches show.",
+      about: "Locate threads and segments containing message IDs",
+      more: "Accepts message IDs returned by chat log search.",
       readsThread: true,
-      args: [{ name: "MSG_ID", help: "A message id, such as m_3f9a…", many: true }],
+      args: [{ name: "MSG_ID", help: "Message ID, e.g. m_3f9a...", many: true }],
       run: segments((invocation) => ({ action: "find", msg_ids: [...list(invocation, "msg_id")] })),
     },
     {
       name: "set",
-      about: "Label a segment, note it, or hide it from the character's searches",
-      more: "Give as many changes as you like.",
+      about: "Update a segment's label, note, or search exclusion",
+      more: "Multiple options can be combined.",
       examples: ["shore segments set 3 --label 'The storm'", "shore segments set 3 --auto-label --replace", "shore segments set 4 --note 'keep for later' --exclude"],
       readsThread: true,
       args: [INDEX],
       options: [
-        ...clearable({ long: "label", value: "LABEL", help: "The label `shore segments` shows" }, "Clear the label"),
-        { long: "auto-label", conflicts: ["label", "no-label"], help: "Ask a model to write the label; a segment that already has one is left alone" },
-        { long: "replace", requires: "auto-label", help: "With --auto-label, write a new label over the one the segment has" },
-        { long: "model", value: "MODEL", requires: "auto-label", completes: "models", help: "With --auto-label, the model to ask instead of the chat model" },
-        ...clearable({ long: "note", value: "NOTE", help: "A note shown under the segment" }, "Clear the note"),
-        ...toggle("exclude", "Hide the segment from the character's searches", "Let the character's searches find it again"),
+        ...clearable({ long: "label", value: "LABEL", help: "Label displayed in `shore segments`" }, "Clear label"),
+        { long: "auto-label", conflicts: ["label", "no-label"], help: "Generate a label using a model (skips segments that already have one)" },
+        { long: "replace", requires: "auto-label", help: "Overwrite existing label (requires --auto-label)" },
+        { long: "model", value: "MODEL", requires: "auto-label", completes: "models", help: "Model to use for label generation instead of the chat model (requires --auto-label)" },
+        ...clearable({ long: "note", value: "NOTE", help: "Note displayed under the segment" }, "Clear note"),
+        ...toggle("exclude", "Exclude segment from character search", "Include segment in character search"),
       ],
       run: setSegment,
     },
     {
       name: "purge",
-      about: "Purge every message in a segment and everything they left behind",
-      more: "Works as `shore msg purge` does. The segment stays in the list, empty and hidden from the character's searches.",
+      about: "Purge all messages in a segment and their associated artifacts",
+      more: "Behaves like `shore msg purge`. The segment remains listed as empty and excluded from search.",
       readsThread: true,
       args: [INDEX],
+      options: [...PURGE_OPTIONS],
       run: purgeSegment,
     },
   ],

@@ -364,7 +364,7 @@ test("a failed call records how long it ran and why it failed, or a stock reason
   recordGenerateError(ctx, req, 1000, () => 1250, beginCallAttempt(ctx, req));
   recordGenerateError(undefined, req, 0);
   expect(rows(path).map((row) => [row.finish_reason, row.total_ms, row.ttft_ms])).toEqual([["error", 250, 0], ["error", 250, 0]]);
-  expect(attemptRows(path).map((row) => [row.status, row.error])).toEqual([["error", "HTTP request failed: upstream said no"], ["error", "provider call failed"]]);
+  expect(attemptRows(path).map((row) => [row.status, row.error])).toEqual([["error", "Request failed: upstream said no"], ["error", "provider call failed"]]);
   expect(errors()).toEqual([]);
 });
 
@@ -434,6 +434,19 @@ test("each round of a tool loop is recorded against an attempt of its own, the l
   await collect(recordingStream(ctx, req, events(complete("tool_use", false), complete("end_turn", true))));
   expect(attemptRows(path)).toHaveLength(2);
   expect(rows(path)).toHaveLength(4);
+});
+
+test("a reply the model's safeguards refused is recorded as a refusal with what it said, and doesn't count as a call that landed", async () => {
+  const { path, ctx, req } = subscribedStream();
+  const heard: string[] = [];
+  setCallObserver((_ctx, model) => { heard.push(model); });
+  await collect(recordingStream(ctx, req, events({ ...failed(usage()), refused: true } as StreamEvent), beginCallAttempt(ctx, req)));
+  expect(rows(path).map((row) => row.finish_reason)).toEqual(["refusal"]);
+  expect(attemptRows(path).map((row) => [row.status, row.error])).toEqual([["error", "overloaded"]]);
+  expect(heard).toEqual([]);
+  await collect(recordingStream(ctx, req, events(done("refusal")), beginCallAttempt(ctx, req)));
+  expect(attemptRows(path).map((row) => row.status)).toEqual(["error", "completed"]);
+  expect(heard).toEqual(["m"]);
 });
 
 test("an error mid-stream is recorded with the usage it reports, or with an estimate from the text and thinking streamed so far", async () => {

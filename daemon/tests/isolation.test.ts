@@ -11,6 +11,7 @@ import type { ShoreDirs } from "../src/config/dirs.ts";
 import { loadConfig } from "../src/config/loader.ts";
 import { HistoryStore } from "../src/engine/history_store.ts";
 import type { Message } from "../src/engine/types.ts";
+import { AttachmentUploads } from "../src/handler/attachment_uploads.ts";
 import { ingestImages } from "../src/handler/images.ts";
 import { sendPictures } from "../src/handler/pictures.ts";
 import { buildLlmMessages } from "../src/handler/wire_messages.ts";
@@ -163,7 +164,7 @@ describe.skipIf(!READY)("a character whose tools run as its own user", () => {
     expect(readFileSync(SECRET, "utf8")).toBe("isolation-secret\n");
   });
 
-  test("copies a picture from the path it is shown with, and can open neither another character's pictures nor its own chat logs", async () => {
+  test("copies a picture from the path it is shown with, and can open neither another character's pictures, nor a file still being sent, nor its own chat logs", async () => {
     const user = await ownUser();
     const base = await privateDir("isolation-pictures");
     for (const name of [USER, OTHER]) {
@@ -179,11 +180,18 @@ describe.skipIf(!READY)("a character whose tools run as its own user", () => {
       onWarn: () => {},
     });
     const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+    const uploads = new AttachmentUploads(join(cache, "attachment-uploads"));
     const sent = async (character: string): Promise<Message> => {
-      const { images } = await ingestImages(new Texts(), cache, character, ["dot.png"], [{ filename: "dot.png", data: png.toString("base64") }]);
+      const id = randomUUID();
+      await uploads.receive(character, id, new Blob([png]).stream());
+      const file = await uploads.take(character, id, "dot.png", AbortSignal.timeout(5_000));
+      const { images } = await ingestImages(new Texts(), cache, character, ["dot.png"], [{ filename: "dot.png", file }]);
       return { msg_id: randomUUID(), role: "user", content: "look", images, content_blocks: [{ type: "text", text: "look" }], timestamp: "2026-11-12T10:00:00Z" };
     };
     const [own, others, unshared] = [await sent(USER), await sent(OTHER), await sent("cal")];
+    await uploads.receive(USER, randomUUID(), new Blob([png]).stream());
+    const waiting = readdirSync(uploads.directory).map((file) => join(uploads.directory, file));
+    expect(waiting).toHaveLength(1);
     const chatLogs = historyIndexPath(cache, USER);
     await refreshHistoryIndex({ character: USER, dbPath: join(base, "data", "shore.db"), mainConversationDir: join(base, "data", USER, "threads", "main") }, chatLogs);
 
@@ -196,11 +204,11 @@ describe.skipIf(!READY)("a character whose tools run as its own user", () => {
     const result = await bash(workspace, [
       `cp '${shown}' kept.png && cmp '${shown}' kept.png && echo copied`,
       `echo more >> '${shown}'`, `rm -f '${shown}'`, `touch '${join(dirname(shown), "added.png")}'`,
-      `cat '${others.images[0]?.path ?? ""}'`, `cat '${unshared.images[0]?.path ?? ""}'`, `head -c 15 '${chatLogs}'; echo`, `ls '${dirname(chatLogs)}'`,
+      `cat '${others.images[0]?.path ?? ""}'`, `cat '${unshared.images[0]?.path ?? ""}'`, `cat '${waiting[0] ?? ""}'`, `head -c 15 '${chatLogs}'; echo`, `ls '${dirname(chatLogs)}'`,
       `echo x >> '${chatLogs}'`, "echo done",
     ].join("; "));
     expect(result.stdout).toBe("copied\nSQLite format 3\ndone\n");
-    expect(result.stderr.match(/Permission denied/g)).toHaveLength(7);
+    expect(result.stderr.match(/Permission denied/g)).toHaveLength(8);
     expect(statSync(join(workspace.dir, "kept.png")).uid).toBe(user.uid);
     expect(readFileSync(shown)).toEqual(png);
     expect(existsSync(join(dirname(shown), "added.png"))).toBe(false);
@@ -284,7 +292,7 @@ describe.skipIf(!READY)("a character whose tools run as its own user", () => {
   test("a timeout stops the character's command", async () => {
     const workspace = await freshWorkspace();
     const outcome = await failure(dispatchWithinDeadline("bash", { command: "echo $$ > pid; exec sleep 30" }, await context(workspace), 1_000));
-    expect(outcome).toBe("timed out after 1s and was cancelled\nIt printed nothing before it was stopped.");
+    expect(outcome).toBe("Timed out after 1s.\nNo output before timeout.");
     const pid = Number(readFileSync(join(workspace.dir, "pid"), "utf8"));
     expect(() => process.kill(pid, 0)).toThrow();
   });
@@ -387,7 +395,7 @@ describe.skipIf(!READY)("a character whose tools run as its own user", () => {
       refreshDiscovery: async () => {}, releaseCharacter: async () => {},
       workspace: (character) => new CharacterWorkspace(join(root, character), OWN_USER),
     };
-    expect(await failure(exportCharacter(ctx, { character: name, output: archive }))).toBe("The character is too big to export through the browser");
+    expect(await failure(exportCharacter(ctx, { character: name, output: archive }))).toBe("Character exceeds the maximum size for browser export");
     expect(existsSync(archive)).toBe(false);
   });
 

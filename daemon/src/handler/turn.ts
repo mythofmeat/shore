@@ -1,4 +1,3 @@
-import { compactLater, type CompactionCompletion } from "../memory/compaction/background.ts";
 import { shoreLog } from "../log.ts";
 
 import type { LoadedConfig } from "../config/loader.ts";
@@ -8,17 +7,11 @@ import type { ServerMessage } from "../protocol/server.ts";
 import type { StreamResult } from "../llm/stream.ts";
 import { emitStreamEnd } from "../llm/stream.ts";
 import type { Usage } from "../llm/types.ts";
-import { firstUnreadReply, homeThread, homeThreadOf, isWakeOpener, noteContextTokens, readThreadsIndex } from "../engine/threads.ts";
+import { isWakeOpener, readThreadsIndex } from "../engine/threads.ts";
 import { isToolResultOnly, MessageStore } from "../engine/message_store.ts";
 import { threadArchive } from "../engine/segments.ts";
-import { conversationOf, readConversation } from "../storage/conversations.ts";
-import { archiveKey, characterDataDir, threadDataDir } from "../config/dirs.ts";
-import { HISTORY_DB_FILE } from "../engine/history_store.ts";
-import { archivalPlanInput, archiveSplitIndex } from "../memory/compaction/plan.ts";
-import { conversationManager } from "../memory/compaction/archive.ts";
-import { tryBeginCompaction } from "../memory/compaction/manager.ts";
-import { join } from "node:path";
-import type { CharacterWorkspace } from "../tools/character_workspace.ts";
+import { conversationOf } from "../storage/conversations.ts";
+import { MAIN_THREAD } from "../config/dirs.ts";
 import type { Texts } from "../texts/texts.ts";
 import { emitNewMessageEvent } from "./persistence.ts";
 import { ingestImages, type ImageUpload } from "./images.ts";
@@ -40,11 +33,7 @@ export interface TurnAutonomy {
   ensureState(character: string, config: LoadedConfig): boolean;
   needsActivityBackfill(character: string): boolean;
   backfillActivity(character: string, timestamps: readonly Date[]): void;
-  onUserMessage(character: string, turnCount: number): void;
-  onUserActivityElsewhere?(character: string): void;
-  shouldCompactNow(character: string, turnCount: number, contextTokens: number, crowded: boolean): boolean;
-  onCompactionComplete(character: string, retained: number): void;
-  onCompactionFailed(character: string): void;
+  onUserMessage(character: string): void;
 }
 
 export interface TurnContext {
@@ -76,7 +65,7 @@ export async function appendUserTurn(
   texts: Texts,
   rid: string | null = null,
   uploadSettings: Readonly<ImageSettings> = DEFAULT_IMAGE_SETTINGS,
-  annotations: Pick<Message, "last_elsewhere" | "origin"> = {},
+  annotations: Pick<Message, "last_elsewhere" | "prompt_changes" | "origin"> = {},
 ): Promise<PendingAlt | undefined> {
   if (regen) return engine.pendingRegenAlt() ?? { alternatives: [] };
   if (!bodyHasContent(body)) return undefined;
@@ -145,7 +134,7 @@ export async function ensureAndBackfillAutonomy(
   collect(engine.messages(), engine.segments().userTurnTimes());
   const dataDir = config.dirs.data;
   const index = await readThreadsIndex(dataDir, charName);
-  const current = engine.thread ?? homeThread(index);
+  const current = engine.thread ?? MAIN_THREAD;
   for (const thread of index?.threads ?? []) {
     if (thread.id === current) continue;
     try {
@@ -166,13 +155,12 @@ export async function ensureAndBackfillAutonomy(
 
 export function notifyUserMessageIfFresh(
   ctx: TurnContext,
-  engine: TurnEngine,
   charName: string,
   body: TurnBody,
   regen: boolean,
 ): void {
   if (regen || !bodyHasContent(body)) return;
-  ctx.autonomy.onUserMessage(charName, engine.userTurnCount());
+  ctx.autonomy.onUserMessage(charName);
 }
 
 const U64_MAX = 18_446_744_073_709_551_615n;
@@ -199,97 +187,4 @@ export function emitPostPersistStreamEnd(
     ...(last === undefined ? {} : { msgId: last.msg_id }),
     revision: engine.currentRevision(),
   });
-}
-
-export interface CompactionRunner {
-  run(charName: string, config: LoadedConfig, thread?: string): Promise<CompactionCompletion>;
-  applyDeferredEdits(
-    characterDataDir: string,
-    workspace: CharacterWorkspace,
-    thread?: string,
-  ): Promise<void>;
-}
-
-type CompactionAutonomy = Pick<TurnAutonomy, "shouldCompactNow" | "onCompactionComplete" | "onCompactionFailed">;
-
-export function threadShouldCompact(config: LoadedConfig, turns: number, tokens: number, crowded: boolean): boolean {
-  const c = config.app.compaction;
-  return c.enabled && (crowded || (turns >= c.min_turns &&
-    ((c.max_turns > 0 && turns >= c.max_turns) ||
-     (c.max_context_tokens > 0 && tokens >= c.max_context_tokens))));
-}
-
-export async function maybeCompact(
-  ctx: { autonomy: CompactionAutonomy },
-  engine: Pick<TurnEngine, "thread" | "userTurnCount">,
-  charName: string,
-  config: LoadedConfig,
-  dataDir: string,
-  contextTokens: number,
-  runner: CompactionRunner,
-  crowded: boolean,
-): Promise<void> {
-  const turnCount = engine.userTurnCount();
-  const thread = engine.thread ?? await homeThreadOf(dataDir, charName);
-  noteContextTokens(dataDir, charName, thread, contextTokens);
-  if (!ctx.autonomy.shouldCompactNow(charName, turnCount, contextTokens, crowded)) return;
-  compactLater(dataDir, charName, thread, async () => await compactAfterTurn(ctx, charName, config, thread, runner));
-}
-
-export async function compactAfterTurn(
-  ctx: { autonomy: CompactionAutonomy },
-  charName: string,
-  config: LoadedConfig,
-  thread: string,
-  runner: CompactionRunner,
-): Promise<void> {
-  let completion: CompactionCompletion;
-  try {
-    completion = await runner.run(charName, config, thread);
-  } catch (e) {
-    shoreLog.warn(`shore: compaction after a turn failed for ${charName}/${thread}: ${String(e)}`);
-    ctx.autonomy.onCompactionFailed(charName);
-    return;
-  }
-  if (completion.kind !== "completed") {
-    ctx.autonomy.onCompactionFailed(charName);
-    return;
-  }
-  ctx.autonomy.onCompactionComplete(charName, completion.retained);
-}
-
-export async function archiveTrimmedTurns(
-  dataDir: string,
-  engine: { readonly thread: string; reload(): Promise<void> },
-  charName: string,
-  workspace: CharacterWorkspace,
-  keepTurns: number,
-  now: () => string,
-  runner: Pick<CompactionRunner, "applyDeferredEdits">,
-): Promise<void> {
-  const guard = tryBeginCompaction(dataDir, charName);
-  if (guard === undefined) return;
-  try {
-    const raw = readConversation(conversationOf(dataDir, charName, engine.thread)) ?? "";
-    const input = archivalPlanInput(raw);
-    const splitAt = archiveSplitIndex([...input.messages], keepTurns, false, firstUnreadReply(dataDir, charName, engine.thread, input.store.messages()));
-    if (splitAt === 0) return;
-    await conversationManager(
-      threadDataDir(dataDir, charName, engine.thread),
-      { dbPath: join(dataDir, HISTORY_DB_FILE), archiveKey: archiveKey(charName, engine.thread) },
-      now,
-      () => crypto.randomUUID(),
-    ).archiveAndRetain("trim", { keepLastN: input.messages.length - splitAt, activeContent: raw });
-  } catch (e) {
-    shoreLog.warn(`shore: could not archive the turns ${charName}/${engine.thread} trimmed without compaction: ${String(e)}`);
-    return;
-  } finally {
-    guard.release();
-  }
-  await engine.reload();
-  try {
-    await runner.applyDeferredEdits(characterDataDir(dataDir, charName), workspace, engine.thread);
-  } catch (e) {
-    shoreLog.warn(`shore: could not refresh the prompt files of ${charName}/${engine.thread} after archiving: ${String(e)}`);
-  }
 }

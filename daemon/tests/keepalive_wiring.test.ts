@@ -114,11 +114,7 @@ async function turnPersisted(sampler: SamplerSettings, clock: ReturnType<typeof 
     register: () => Promise.resolve(),
     backfillActivity: () => {},
     onUserMessage: () => {},
-    shouldCompactNow: () => false,
-    onCompactionComplete: () => {},
-    onCompactionFailed: () => {},
-    onAssistantMessage: () => {},
-  } as never);
+  });
 
   const { request, intervalMs, pings } = turnFor(sampler);
   const { context: _perCall, ...sentBody } = request;
@@ -187,4 +183,11 @@ describe("the ping count bounds the schedule", () => {
     await service.tick();
     expect(sent).toHaveLength(1);
   });
+});
+
+test("a user's message is passed on for its character", () => {
+  const heard: unknown[] = [];
+  const bridge = { onUserMessage: (character: string) => { heard.push(character); } } as unknown as TurnAutonomyBridge;
+  turnAutonomy(bridge, { set: () => {} }).onUserMessage("ada");
+  expect(heard).toEqual(["ada"]);
 });

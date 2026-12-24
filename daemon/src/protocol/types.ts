@@ -8,18 +8,20 @@ export const ImageRef = Type.Object({
   path: Type.String(),
   caption: Type.Optional(Nullable(Type.String())),
   data: Type.Optional(Nullable(Type.String())),
+  digest: Type.Optional(Type.String()),
   embed: Type.Optional(Nullable(Type.String())),
   file: Type.Optional(Nullable(Type.Boolean())),
   name: Type.Optional(Nullable(Type.String())),
   problem: Type.Optional(Nullable(Type.String())),
   sha256: Type.Optional(Nullable(Type.String())),
+  url: Type.Optional(Type.String()),
 });
 export type ImageRef = Static<typeof ImageRef>;
 
 export type ToolResultContent = string | ContentBlock[];
 export const ToolResultContent: TUnsafe<ToolResultContent> = Type.Unsafe<ToolResultContent>(Type.Union([Type.String(), Type.Array(Ref(() => ContentBlock))]));
 
-export const ImageSource = OneOf([Type.Object({ type: Type.Literal("base64"), media_type: Type.String(), data: Type.String() })]);
+export const ImageSource = OneOf([Type.Object({ type: Type.Literal("base64"), media_type: Type.String(), data: Type.String(), url: Type.Optional(Type.String()) })]);
 export type ImageSource = Static<typeof ImageSource>;
 
 export const ContentBlock = OneOf([
@@ -57,6 +59,9 @@ export type NotePlace = Static<typeof NotePlace>;
 export const MessageNote = Type.Object({ place: Ref(NotePlace), text: Type.String() });
 export type MessageNote = Static<typeof MessageNote>;
 
+export const UnfinishedCall = Type.Object({ name: Type.String(), input: Type.Unknown() });
+export type UnfinishedCall = Static<typeof UnfinishedCall>;
+
 export const MessageAlternative = Type.Object({
   content: Type.String({ default: "" }),
   images: Type.Array(Ref(ImageRef), { default: [] }),
@@ -65,6 +70,7 @@ export const MessageAlternative = Type.Object({
   provider_key: Type.Optional(Nullable(Type.String())),
   model: Type.Optional(Nullable(Type.String())),
   failed: Type.Optional(Type.String()),
+  cut_off: Type.Optional(Type.Array(Ref(UnfinishedCall))),
 });
 export type MessageAlternative = Static<typeof MessageAlternative>;
 
@@ -91,6 +97,7 @@ export const Message = Type.Object({
   origin: Type.Optional(Nullable(Ref(MessageOrigin))),
   notes: Type.Optional(Type.Array(Ref(MessageNote))),
   failed: Type.Optional(Type.String()),
+  cut_off: Type.Optional(Type.Array(Ref(UnfinishedCall))),
   wake: Type.Optional(Ref(MessageWake)),
 });
 export type Message = Static<typeof Message>;
@@ -104,7 +111,7 @@ export type TimingInfo = Static<typeof TimingInfo>;
 export const StreamMetadata = Type.Object({ tokens: Ref(TokenCounts), timing: Ref(TimingInfo), model: Type.String() });
 export type StreamMetadata = Static<typeof StreamMetadata>;
 
-export const CharacterAvatar = Type.Object({ mime_type: Type.String(), data: Type.String() });
+export const CharacterAvatar = Type.Object({ mime_type: Type.String(), data: Type.String(), url: Type.Optional(Type.String()) });
 export type CharacterAvatar = Static<typeof CharacterAvatar>;
 
 export const CharacterInfo = Type.Object({ name: Type.String(), avatar: Type.Optional(Nullable(Ref(CharacterAvatar))) });

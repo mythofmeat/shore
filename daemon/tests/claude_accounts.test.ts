@@ -2,10 +2,9 @@ import { afterEach, expect, test } from "bun:test";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { TurnAutonomyBridge } from "../src/autonomy/registration.ts";
-import { KeepaliveService, type KeepaliveEvent } from "../src/cache/keepalive.ts";
 import { defaultAppConfig } from "../src/config/app.ts";
 import { emptyCatalog } from "../src/config/models.ts";
 import { loadConfig } from "../src/config/loader.ts";
@@ -14,24 +13,25 @@ import { Diagnostics } from "../src/diagnostics.ts";
 import { dispatchCommand } from "../src/handler/commands.ts";
 import { buildCommandPathDeps } from "../src/handler/deps.ts";
 import {
+  claudeAccountInUse,
   claudeAccountInUsePath,
-  claudeAccountOrder,
+  claudeLoginForCalls,
+  claudeLogins,
   claudePlanLimitsReport,
   configureClaudePlanLimits,
   observeClaudeRateLimit,
   refreshClaudePlanLimits,
+  useClaudeAccount,
   type ClaudePlanCheck,
 } from "../src/ledger/plan_limits.ts";
 import { claudeAccountsRoot } from "../src/llm/claude_accounts.ts";
-import { resetAtIn } from "../src/llm/errors.ts";
 import { runGeneration } from "../src/llm/generate.ts";
 import { ClaudeAgentProvider } from "../src/llm/providers/claude_agent.ts";
 import { createRuntime } from "../src/runtime.ts";
 import { DEFAULT_HANDSHAKE } from "../src/swp/handshake.ts";
 import { SessionRouter } from "../src/swp/session.ts";
-import type { SidecarRequest, WireMessage } from "../src/llm/types.ts";
+import type { WireMessage } from "../src/llm/types.ts";
 import { startMockAnthropic, type AnthropicRequestRecord, type MockAnthropic } from "../src/testing/mock_anthropic.ts";
-import { required } from "../src/util/required.ts";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -61,7 +61,7 @@ function sessionLimitFor(refusing: readonly string[]) {
           "anthropic-ratelimit-unified-reset": String(Math.floor(Date.now() / 1000) + 3600),
         },
       }
-    : { text: "Hello from the next account." };
+    : { text: "Hello from another account." };
 }
 
 function tokensSeen(mock: MockAnthropic): string[] {
@@ -94,7 +94,7 @@ function conversation(home: string, mock: MockAnthropic): (text: string) => Prom
   };
 }
 
-test("a reply one account refuses for its usage limit is answered by the next, which later replies keep using, each on its own login", async () => {
+test("a reply the login in use refuses for its usage limit fails with the refusal, and later replies stay on that login", async () => {
   const home = await mkdtemp(join(tmpdir(), "shore-accounts-"));
   await signIn(home, "qwfp", "first");
   await signIn(home, "arst", "second");
@@ -102,17 +102,19 @@ test("a reply one account refuses for its usage limit is answered by the next, w
   const mock = await startMockAnthropic({ fallback: sessionLimitFor(["first"]) });
   try {
     const say = conversation(home, mock);
-    expect(await say("Hello?")).toBe("Hello from the next account.");
-    expect(await say("Still there?")).toBe("Hello from the next account.");
-
-    expect(tokensSeen(mock)).toEqual(["Bearer token-first", "Bearer token-second", "Bearer token-second"]);
-    expect((await readFile(claudeAccountInUsePath(home), "utf8")).trim()).toBe("second@example.com");
+    for (const text of ["Hello?", "Still there?"]) {
+      const failure = await say(text).catch((e: unknown) => e);
+      expect(failure).toBeInstanceOf(Error);
+      expect((failure as Error).message).toMatch(/usage limit reached: You.ve hit your /);
+    }
+    expect(tokensSeen(mock)).toEqual(["Bearer token-first", "Bearer token-first"]);
+    expect(claudeAccountInUse().name).toBe("first@example.com");
   } finally {
     await mock.stop();
   }
 }, 60_000);
 
-test("a tool-using reply whose account hits its limit partway through carries on with the next account from the rounds already done", async () => {
+test("a tool-using reply whose login hits its limit partway through fails there, after the rounds already done, without trying another login", async () => {
   const home = await mkdtemp(join(tmpdir(), "shore-accounts-"));
   await signIn(home, "qwfp", "first");
   await signIn(home, "arst", "second");
@@ -120,19 +122,17 @@ test("a tool-using reply whose account hits its limit partway through carries on
   const toolResultsSent = (request: AnthropicRequestRecord): boolean => JSON.stringify(request.body.messages).includes("noted: groceries");
   const mock = await startMockAnthropic({
     fallback: (request) => {
-      if (request.headers["authorization"] === "Bearer token-second") return { text: "Done on the next account." };
       if (!toolResultsSent(request)) return { toolUses: [{ name: "note", input: { text: "groceries" } }], usage: { output_tokens: 40 } };
       return sessionLimitFor(["first"])(request);
     },
   });
   const ran: unknown[] = [];
-  const warnings: string[] = [];
   try {
     const provider = new ClaudeAgentProvider({
       bookPath: () => join(home, "sessions.json"),
       runQuery: (params) => query({ ...params, options: { ...params.options, env: { ...params.options.env, HOME: home } } }),
     });
-    const { result } = await runGeneration({
+    const failure = await runGeneration({
       sdk: "claude_agent", api_key: "", base_url: mock.url, model: "claude-opus-5-5",
       messages: [{ role: "user", content: [{ type: "text", text: "Note groceries, then tell me." }] }],
       max_tokens: 256, reasoning_replay: "all",
@@ -147,7 +147,7 @@ test("a tool-using reply whose account hits its limit partway through carries on
       retry: { maxRetries: 0, backoffBaseMs: 0 },
     }, {
       signal: AbortSignal.timeout(30_000),
-      sink: (frame) => { if (frame.type === "provider_warning") warnings.push(frame.message); },
+      sink: () => {},
       tools: {
         messages: [],
         runTool: (use) => {
@@ -156,87 +156,63 @@ test("a tool-using reply whose account hits its limit partway through carries on
         },
         recordTurn: () => {},
       },
-    });
+    }).catch((e: unknown) => e);
 
-    expect(result.content).toBe("Done on the next account.");
-    expect(ran).toEqual([{ text: "groceries" }]);
-    expect(tokensSeen(mock)).toEqual(["Bearer token-first", "Bearer token-first", "Bearer token-second"]);
-    expect(toolResultsSent(required(mock.requests[2]))).toBe(true);
-    expect(result.usage.output_tokens).toBeGreaterThanOrEqual(40);
-    expect(warnings.join("\n")).toContain("carrying on with second@example.com");
-    expect((await readFile(claudeAccountInUsePath(home), "utf8")).trim()).toBe("second@example.com");
-  } finally {
-    await mock.stop();
-  }
-}, 60_000);
-
-test("a reply every account refuses fails with the refusal, saying when the first account frees up", async () => {
-  const home = await mkdtemp(join(tmpdir(), "shore-accounts-"));
-  await signIn(home, "qwfp", "first");
-  await signIn(home, "arst", "second");
-  configureClaudePlanLimits({ home, cacheDir: home });
-  const mock = await startMockAnthropic({ fallback: sessionLimitFor(["first", "second"]) });
-  try {
-    const say = conversation(home, mock);
-    const failure = await say("Hello?").catch((e: unknown) => e);
-    expect(failure).toBeInstanceOf(Error);
     expect((failure as Error).message).toMatch(/usage limit reached: You.ve hit your /);
-    expect(tokensSeen(mock)).toEqual(["Bearer token-first", "Bearer token-second"]);
-    const freeAt = Date.parse(resetAtIn(failure) ?? "");
-    expect(freeAt).toBeGreaterThan(Date.now());
-    expect(freeAt).toBeLessThanOrEqual(Date.now() + HOUR);
+    expect(ran).toEqual([{ text: "groceries" }]);
+    expect(tokensSeen(mock)).toEqual(["Bearer token-first", "Bearer token-first"]);
+    expect(claudeAccountInUse().name).toBe("first@example.com");
   } finally {
     await mock.stop();
   }
 }, 60_000);
 
-test("shore stays on the account in use while it has room, then moves to the usable account whose week resets soonest, and takes in logins added later", async () => {
+test("calls stay on the login in use whatever its limits, move only when another is chosen, and logins added later are taken in", async () => {
   const home = await mkdtemp(join(tmpdir(), "shore-accounts-"));
   const now = Date.now();
   const reading = (used: number, resetsIn: number) => ({ percent_used: used, resets_at: new Date(now + resetsIn).toISOString() });
   const checks: Record<string, ClaudePlanCheck> = {
     "busy@example.com": { status: "ok", poll: { subscription_type: "pro", five_hour: reading(0.5, HOUR), seven_day: reading(0.6, 5 * DAY) } },
     "soon@example.com": { status: "ok", poll: { subscription_type: "pro", five_hour: reading(0, HOUR), seven_day: reading(0.1, 2 * DAY) } },
-    "later@example.com": { status: "ok", poll: { subscription_type: "pro", five_hour: reading(0, HOUR), seven_day: reading(0.2, 4 * DAY) } },
   };
   await signIn(home, "zzz", "busy");
   await signIn(home, "x1", "soon");
-  await signIn(home, "keysmash", "later");
   await mkdir(join(claudeAccountsRoot(home), "gone"));
   configureClaudePlanLimits({
     home, cacheDir: home,
     fetch: (account) => Promise.resolve(checks[account.name] ?? { status: "logged_out" }),
   });
   await refreshClaudePlanLimits(0, now);
+  expect(claudeLoginForCalls(now).name).toBe("busy@example.com");
 
-  expect(claudeAccountOrder(now).map((account) => account.name)).toEqual(["busy@example.com", "soon@example.com", "later@example.com"]);
-
-  observeClaudeRateLimit({ status: "allowed_warning", rateLimitType: "five_hour", utilization: 0.96 }, "busy@example.com", now);
-  expect(claudeAccountOrder(now).map((account) => account.name)).toEqual(["soon@example.com", "later@example.com"]);
-
-  const report = claudePlanLimitsReport(undefined, now);
-  expect(report?.account).toBe("soon@example.com");
-  expect(report?.accounts.map((account) => [account.name, account.state, account.in_use])).toEqual([
-    ["busy@example.com", "limited", false], ["gone", "out", false], ["later@example.com", "ok", false], ["soon@example.com", "ok", true],
+  observeClaudeRateLimit({ status: "rejected", rateLimitType: "five_hour", utilization: 1 }, "busy@example.com", now);
+  expect(claudeLoginForCalls(now).name).toBe("busy@example.com");
+  expect(claudePlanLimitsReport(undefined, now)?.account).toBe("busy@example.com");
+  expect(claudeLogins(now).map((login) => [login.account.name, login.state, login.in_use, login.login_command])).toEqual([
+    ["busy@example.com", "limited", true, undefined],
+    ["gone", "out", false, "shore provider auth login claude_agent gone"],
+    ["soon@example.com", "ok", false, undefined],
   ]);
-  expect(report?.accounts.find((account) => account.name === "gone")?.login_command).toBe("shore provider auth login claude_agent gone");
 
-  await writeFile(join(claudeAccountsRoot(home), "x1", ".claude.json"), "{");
+  useClaudeAccount("soon@example.com", "chosen by hand");
+  expect(claudeLoginForCalls(now).name).toBe("soon@example.com");
+  expect(claudePlanLimitsReport(undefined, now)?.account).toBe("soon@example.com");
+  expect((await readFile(claudeAccountInUsePath(home), "utf8")).trim()).toBe("soon@example.com");
+
   await signIn(home, "new", "fresh");
-  const rescanned = claudeAccountOrder(now + DAY).map((account) => account.name);
-  expect(rescanned[0]).toBe("soon@example.com");
-  expect(rescanned).toContain("fresh@example.com");
+  expect(claudeLoginForCalls(now + DAY).name).toBe("soon@example.com");
+  expect(claudeLogins(now + DAY).map((login) => login.account.name)).toContain("fresh@example.com");
 });
 
-test("with every login disabled a reply fails, naming why, without a call", async () => {
+test("a reply on a login that isn't signed in yet fails, saying how to sign it in, without a call", async () => {
   const home = await mkdtemp(join(tmpdir(), "shore-accounts-"));
-  await signIn(home, "qwfp", "first");
-  const logins = [{ name: "first@example.com", enabled: false, limits: {} }];
-  configureClaudePlanLimits({ home, cacheDir: home, settings: () => ({ provider: "claude_agent", logins }) });
+  await mkdir(dirname(claudeAccountInUsePath(home)), { recursive: true });
+  await writeFile(claudeAccountInUsePath(home), "work\n");
+  configureClaudePlanLimits({ home, cacheDir: home, settings: () => ({ provider: "claude_agent", logins: [{ name: "work" }] }) });
   const mock = await startMockAnthropic({ fallback: () => ({ text: "Hello." }) });
   try {
     const failure = await conversation(home, mock)("Hello?").catch((e: unknown) => e);
-    expect((failure as Error).message).toContain('"first@example.com": disabled');
+    expect((failure as Error).message).toBe('Claude login "work" is not signed in yet; sign it in with `shore provider auth login claude_agent work`');
     expect(tokensSeen(mock)).toEqual([]);
   } finally {
     await mock.stop();
@@ -247,124 +223,35 @@ function atWeek(account: string, used: number): void {
   observeClaudeRateLimit({ status: "allowed", rateLimitType: "seven_day", utilization: used, resetsAt: Math.floor((Date.now() + DAY) / 1000) }, account);
 }
 
-test("a login past its own limit hands the reply to one with room, and with none left the reply is refused, without a call, saying when it frees up", async () => {
-  const home = await mkdtemp(join(tmpdir(), "shore-accounts-"));
-  await signIn(home, "qwfp", "first");
-  await signIn(home, "arst", "second");
-  const logins = [
-    { name: "first@example.com", enabled: true, limits: { weekly: 0.5 } },
-    { name: "second@example.com", enabled: true, limits: { weekly: 0.5 } },
-  ];
-  configureClaudePlanLimits({ home, cacheDir: home, settings: () => ({ provider: "claude_agent", logins }) });
-  atWeek("first@example.com", 0.52);
-  const mock = await startMockAnthropic({ fallback: () => ({ text: "Hello from the next account." }) });
-  try {
-    const say = conversation(home, mock);
-    expect(await say("Hello?")).toBe("Hello from the next account.");
-    expect(tokensSeen(mock)).toEqual(["Bearer token-second"]);
-
-    atWeek("second@example.com", 0.5);
-    const failure = await say("Still there?").catch((e: unknown) => e);
-    expect(failure).toBeInstanceOf(Error);
-    expect((failure as Error).message).toContain("its limit is 50%");
-    expect(tokensSeen(mock)).toEqual(["Bearer token-second"]);
-    expect(Date.parse(resetAtIn(failure) ?? "")).toBeGreaterThan(Date.now());
-  } finally {
-    await mock.stop();
-  }
-}, 60_000);
-
-test("a pinned login takes every reply while others have more room, and at its own limit the reply is refused rather than moved", async () => {
-  const home = await mkdtemp(join(tmpdir(), "shore-accounts-"));
-  await signIn(home, "qwfp", "first");
-  await signIn(home, "arst", "second");
-  const logins = [{ name: "second@example.com", enabled: true, limits: { weekly: 0.5 } }];
-  configureClaudePlanLimits({ home, cacheDir: home, settings: () => ({ provider: "claude_agent", pin: "second@example.com", logins }) });
-  atWeek("second@example.com", 0.2);
-  atWeek("first@example.com", 0);
-  const mock = await startMockAnthropic({ fallback: () => ({ text: "Hello." }) });
-  try {
-    const say = conversation(home, mock);
-    expect(await say("Hello?")).toBe("Hello.");
-    expect(tokensSeen(mock)).toEqual(["Bearer token-second"]);
-
-    atWeek("second@example.com", 0.5);
-    const failure = await say("Still there?").catch((e: unknown) => e);
-    expect((failure as Error).message).toContain("its limit is 50%");
-    expect(tokensSeen(mock)).toEqual(["Bearer token-second"]);
-  } finally {
-    await mock.stop();
-  }
-}, 60_000);
-
-test("a keepalive ping on a login checks that login's usage first, and is skipped once the login is past its own limit, on schedule or on demand", async () => {
-  for (const how of ["tick", "now"] as const) {
-    const home = await mkdtemp(join(tmpdir(), "shore-accounts-"));
-    await signIn(home, "qwfp", "first");
-    const now = Date.now();
-    const reading = (used: number, resetsIn: number) => ({ percent_used: used, resets_at: new Date(now + resetsIn).toISOString() });
-    configureClaudePlanLimits({
-      home, cacheDir: home,
-      settings: () => ({ provider: "claude_agent", logins: [{ name: "first@example.com", enabled: true, limits: { weekly: 0.5 } }] }),
-      fetch: () => Promise.resolve({ status: "ok", poll: { subscription_type: "pro", five_hour: reading(0, HOUR), seven_day: reading(0.6, 2 * DAY) } }),
-    });
-    const sent: SidecarRequest[] = [];
-    let clock = now;
-    const keepalive = new KeepaliveService(async (request) => {
-      sent.push(request);
-      return { content: "", content_blocks: [], finish_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1, cache_read_tokens: 100, cache_creation_tokens: 0 }, timing: { total_ms: 1, time_to_first_token_ms: 1 }, model: "claude-opus-5-5" };
-    }, () => clock);
-    const events: KeepaliveEvent[] = [];
-    keepalive.onEvent((event) => events.push(event));
-    keepalive.arm({
-      sdk: "claude_agent", model: "claude-opus-5-5", api_key: "", max_tokens: 1, reasoning_replay: "all",
-      messages: [{ role: "user", content: [{ type: "text", text: "hello" }] }, { role: "assistant", content: [{ type: "text", text: "hi" }] }],
-      keepalive_interval_ms: 55 * 60_000, keepalive_pings: 3,
-      context: { character: "ada", call_type: "message", thinking_enabled: false, api_key_name: "first@example.com" },
-    }, true);
-    if (how === "tick") {
-      clock += 56 * 60_000;
-      await keepalive.tick();
-      expect(events.map((event) => event.outcome)).toEqual(["skipped"]);
-      expect(events[0]?.detail).toContain("first@example.com weekly limit");
-    } else {
-      const outcome = await keepalive.pingNow("ada");
-      expect([outcome.status, outcome.reason]).toEqual(["skipped", "budget"]);
-      expect(outcome.detail).toContain("first@example.com weekly limit");
-    }
-    expect(sent).toEqual([]);
-  }
-});
-
-test("a login with no limit of its own stays usable past the switch points when no other login has room", async () => {
+test("the login in use keeps taking replies near the end of its week while another login has room", async () => {
   const home = await mkdtemp(join(tmpdir(), "shore-accounts-"));
   await signIn(home, "qwfp", "first");
   await signIn(home, "arst", "second");
   configureClaudePlanLimits({ home, cacheDir: home });
   atWeek("first@example.com", 0.99);
-  atWeek("second@example.com", 0.99);
+  atWeek("second@example.com", 0);
   const mock = await startMockAnthropic({ fallback: () => ({ text: "Still going." }) });
   try {
     expect(await conversation(home, mock)("Hello?")).toBe("Still going.");
-    expect(tokensSeen(mock)).toHaveLength(1);
+    expect(tokensSeen(mock)).toEqual(["Bearer token-first"]);
   } finally {
     await mock.stop();
   }
 }, 60_000);
 
-test("a reply that crosses its login's own limit partway finishes on that login, with all its tool calls", async () => {
+test("a reply under way when another login is chosen finishes on its own login, with all its tool calls, and the next reply goes to the one chosen", async () => {
   const home = await mkdtemp(join(tmpdir(), "shore-accounts-"));
   await signIn(home, "qwfp", "first");
   await signIn(home, "arst", "second");
-  const logins = [{ name: "first@example.com", enabled: true, limits: { weekly: 0.5 } }];
-  configureClaudePlanLimits({ home, cacheDir: home, settings: () => ({ provider: "claude_agent", logins }) });
-  atWeek("first@example.com", 0.1);
-  atWeek("second@example.com", 0.1);
+  configureClaudePlanLimits({ home, cacheDir: home });
   const results = (request: AnthropicRequestRecord): number => (JSON.stringify(request.body.messages).match(/noted: /g) ?? []).length;
   const mock = await startMockAnthropic({
-    fallback: (request) => results(request) < 2
-      ? { toolUses: [{ id: `toolu_round_${String(results(request))}`, name: "note", input: { text: `round ${String(results(request))}` } }] }
-      : { text: "All noted." },
+    fallback: (request) => {
+      if (request.headers["authorization"] === "Bearer token-second") return { text: "Hello from the second login." };
+      return results(request) < 2
+        ? { toolUses: [{ id: `toolu_round_${String(results(request))}`, name: "note", input: { text: `round ${String(results(request))}` } }] }
+        : { text: "All noted." };
+    },
   });
   const ran: unknown[] = [];
   try {
@@ -392,7 +279,7 @@ test("a reply that crosses its login's own limit partway finishes on that login,
         messages: [],
         runTool: (use) => {
           ran.push(use.input);
-          atWeek("first@example.com", 0.9);
+          useClaudeAccount("second@example.com", "chosen by hand");
           return Promise.resolve({ type: "tool_result", tool_use_id: use.id, content: `noted: ${String(ran.length)}` });
         },
         recordTurn: () => {},
@@ -402,7 +289,8 @@ test("a reply that crosses its login's own limit partway finishes on that login,
     expect(result.content).toBe("All noted.");
     expect(ran).toHaveLength(2);
     expect(new Set(tokensSeen(mock))).toEqual(new Set(["Bearer token-first"]));
-    expect(claudeAccountOrder().map((account) => account.name)).toEqual(["second@example.com"]);
+    expect(await conversation(home, mock)("And now?")).toBe("Hello from the second login.");
+    expect(tokensSeen(mock).at(-1)).toBe("Bearer token-second");
   } finally {
     await mock.stop();
   }

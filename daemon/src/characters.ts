@@ -23,26 +23,28 @@ import {
   archiveThread,
   createThread,
   ensureThreads,
-  homeThread,
+  latestThread,
   noticeThread,
-  setHomeThread,
+  requireArchivable,
   setAutoLabel,
+  setModelLabel,
   setThreadLabel,
-  setThreadCompaction,
   setThreadModel,
   setThreadEffort,
+  setThreadHidden,
   setThreadPinned,
   setThreadProject,
   unarchiveThread,
   threadRecord,
   threadRefusal,
+  threadsTheCharacterSees,
   writeThreadsIndex,
   type ArchiveThreadOptions,
   type NewThread,
   type ThreadRecord,
   type ThreadsIndex,
 } from "./engine/threads.ts";
-import { refuseCommandFiles, resolveProjectFiles } from "./engine/projects.ts";
+import { readProjects, refuseCommandFiles, resolveProjectFiles, type ProjectRecord } from "./engine/projects.ts";
 import {
   resetActivePromptSnapshotIfEmpty,
 } from "./memory/deferred_edits.ts";
@@ -158,14 +160,17 @@ export class CharacterRegistry {
     for (const name of found) {
       try {
         await recoverForks(this.#dataDir, name);
-        const index = await this.#withThreadIndex(name, async () =>
+        await this.#withThreadIndex(name, async () =>
           this.#remember(name, await ensureThreads(this.#dataDir, name, new Date().toISOString(), true)),
         );
-        await resetActivePromptSnapshotIfEmpty(
-          characterDataDir(this.#dataDir, name),
-          threadDataDir(this.#dataDir, name, homeThread(index)),
-          homeThread(index),
-        );
+        await this.#archiveLeftThreads(name);
+        for (const { id } of threadsTheCharacterSees(this.listThreads(name))) {
+          await resetActivePromptSnapshotIfEmpty(
+            characterDataDir(this.#dataDir, name),
+            threadDataDir(this.#dataDir, name, id),
+            id,
+          );
+        }
       } catch (e) {
         shoreLog.warn(
           `shore: failed to prepare character ${name}: ${String(e)}`,
@@ -173,6 +178,14 @@ export class CharacterRegistry {
       }
     }
     return found;
+  }
+
+  async #archiveLeftThreads(name: string): Promise<void> {
+    try {
+      await this.archiveProjectThreads(name, readProjects(this.#dataDir, name).projects);
+    } catch (e) {
+      shoreLog.warn(`shore: failed to archive the threads left in ${name}'s archived projects: ${String(e)}`);
+    }
   }
 
   availableCharacters(): readonly string[] {
@@ -187,8 +200,8 @@ export class CharacterRegistry {
     return this.#threads.get(name);
   }
 
-  homeThread(name: string): string {
-    return homeThread(this.#threads.get(name));
+  latestThread(name: string): string {
+    return latestThread(this.#dataDir, name, this.#threads.get(name));
   }
 
   listThreads(name: string): readonly ThreadRecord[] {
@@ -198,7 +211,7 @@ export class CharacterRegistry {
   async getOrCreate(name: string, thread?: string): Promise<ConversationEngine> {
     if (!this.hasCharacter(name)) throw new EngineCharacterNotFound(name);
 
-    const id = thread ?? this.homeThread(name);
+    const id = thread ?? this.latestThread(name);
     const index = this.#threads.get(name);
     if (thread !== undefined && index !== undefined && threadRecord(index, thread) === undefined) {
       throw threadRefusal("not_found", "threads_not_found", { thread: JSON.stringify(thread), character: name });
@@ -280,8 +293,43 @@ export class CharacterRegistry {
     }, signal);
   }
 
+  async archiveThreads(name: string, ids: readonly string[], options: ArchiveThreadOptions = {}, signal?: AbortSignal): Promise<void> {
+    await this.#withThreadIndex(name, async () => { requireArchivable(await ensureThreads(this.#dataDir, name, new Date().toISOString()), name, ids); }, signal);
+    const at = new Date().toISOString();
+    for (const id of ids) await this.archiveThread(name, id, { now: () => at, ...options });
+  }
+
   async unarchiveThread(name: string, id: string, signal?: AbortSignal): Promise<ThreadsIndex> {
-    return await this.#withThreadIndex(name, async () => this.#remember(name, await unarchiveThread(this.#dataDir, name, id, new Date().toISOString())), signal);
+    return await this.#unarchive(name, id, false, signal);
+  }
+
+  async #unarchive(name: string, id: string, withProject: boolean, signal?: AbortSignal): Promise<ThreadsIndex> {
+    return await this.#withThreadIndex(name, async () => this.#remember(name, await unarchiveThread(this.#dataDir, name, id, new Date().toISOString(), withProject)), signal);
+  }
+
+  async archiveProjectThreads(name: string, projects: readonly ProjectRecord[]): Promise<string[]> {
+    const dates = new Map(projects.map((project) => [project.id, project.archived]));
+    const { threads } = await this.#withThreadIndex(name, async () => await ensureThreads(this.#dataDir, name, new Date().toISOString(), true));
+    const archived: string[] = [];
+    for (const { id, project } of threadsTheCharacterSees(threads)) {
+      const at = dates.get(project ?? "");
+      if (at === undefined) continue;
+      await this.archiveThread(name, id, { now: () => at, withProject: true });
+      shoreLog.info(`shore: archived ${name}/${id} with its project`);
+      archived.push(id);
+    }
+    return archived;
+  }
+
+  async unarchiveProjectThreads(name: string, project: string, archived: string): Promise<string[]> {
+    const back: string[] = [];
+    for (;;) {
+      const thread = this.listThreads(name).find((each) => each.project === project && each.archived === archived);
+      if (thread === undefined) return back;
+      const live = new Set(threadsTheCharacterSees(this.listThreads(name)).map((each) => each.id));
+      const { threads } = await this.#unarchive(name, thread.id, true);
+      back.push(...threadsTheCharacterSees(threads).flatMap((each) => each.project === project && !live.has(each.id) ? [each.id] : []));
+    }
   }
 
   async forkThread(
@@ -300,6 +348,7 @@ export class CharacterRegistry {
       return await this.#withThreadIndex(
         name,
         async () => {
+          await ensureThreads(this.#dataDir, name, new Date().toISOString());
           const result = await forkThread(this.#dataDir, name, source, child, {
             ...options,
             source: options.source ?? live,
@@ -312,18 +361,6 @@ export class CharacterRegistry {
     } finally {
       guard.release();
     }
-  }
-
-  async setHomeThread(name: string, id: string, signal?: AbortSignal): Promise<ThreadsIndex> {
-    return await this.#withThreadIndex(
-      name,
-      async () =>
-        this.#remember(
-          name,
-          await setHomeThread(this.#dataDir, name, id, new Date().toISOString()),
-        ),
-      signal,
-    );
   }
 
   async setThreadLabel(
@@ -339,6 +376,19 @@ export class CharacterRegistry {
           name,
           await setThreadLabel(this.#dataDir, name, id, label, new Date().toISOString()),
         ),
+      signal,
+    );
+  }
+
+  async setModelLabel(
+    name: string,
+    id: string,
+    label: string,
+    signal?: AbortSignal,
+  ): Promise<ThreadsIndex> {
+    return await this.#withThreadIndex(
+      name,
+      async () => this.#remember(name, await setModelLabel(this.#dataDir, name, id, label, new Date().toISOString())),
       signal,
     );
   }
@@ -359,13 +409,14 @@ export class CharacterRegistry {
     id: string,
     model: string | undefined,
     signal?: AbortSignal,
+    effort?: string | null,
   ): Promise<ThreadsIndex> {
     return await this.#withThreadIndex(
       name,
       async () =>
         this.#remember(
           name,
-          await setThreadModel(this.#dataDir, name, id, model, new Date().toISOString()),
+          await setThreadModel(this.#dataDir, name, id, model, new Date().toISOString(), effort),
         ),
       signal,
     );
@@ -392,6 +443,10 @@ export class CharacterRegistry {
     return await this.#withThreadIndex(name, async () => this.#remember(name, await setThreadPinned(this.#dataDir, name, id, pinned, new Date().toISOString())), signal);
   }
 
+  async setThreadHidden(name: string, id: string, hidden: boolean, signal?: AbortSignal): Promise<ThreadsIndex> {
+    return await this.#withThreadIndex(name, async () => this.#remember(name, await setThreadHidden(this.#dataDir, name, id, hidden, new Date().toISOString())), signal);
+  }
+
   async setThreadProject(name: string, id: string, project: string | undefined, signal?: AbortSignal): Promise<ThreadsIndex> {
     return await this.#withThreadIndex(name, async () => this.#remember(name, await setThreadProject(this.#dataDir, name, id, project, new Date().toISOString())), signal);
   }
@@ -401,23 +456,6 @@ export class CharacterRegistry {
       const next = await noticeThread(this.#dataDir, name, id, new Date().toISOString());
       if (next !== undefined) this.#remember(name, next);
     });
-  }
-
-  async setThreadCompaction(
-    name: string,
-    id: string,
-    compaction: boolean,
-    signal?: AbortSignal,
-  ): Promise<ThreadsIndex> {
-    return await this.#withThreadIndex(
-      name,
-      async () =>
-        this.#remember(
-          name,
-          await setThreadCompaction(this.#dataDir, name, id, compaction, new Date().toISOString()),
-        ),
-      signal,
-    );
   }
 
   async changeThreads(

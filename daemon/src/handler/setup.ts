@@ -20,7 +20,7 @@ import type { PriorContext } from "../engine/segments.ts";
 import type { Message } from "../engine/types.ts";
 import { withLearnedContextSize } from "../llm/context_sizes.ts";
 import { buildRequestWithResolvedKey, type BuiltRequest } from "../llm/request.ts";
-import type { McpRegistry } from "../tools/mcp_registry.ts";
+import type { McpTools } from "../tools/mcp_holder.ts";
 import { prepareChatContext } from "./context.ts";
 import type { SentMessage } from "./wire_messages.ts";
 import { Texts } from "../texts/texts.ts";
@@ -92,12 +92,11 @@ export interface BuildGenerationRequestParams {
   config: LoadedConfig;
   resolved: ResolvedModel;
   regen: boolean;
-  mcpRegistry: Pick<McpRegistry, "toolDefsFiltered">;
+  mcpRegistry: Pick<McpTools, "toolDefsFiltered">;
   timeZone?: string;
 }
 
 export interface GenerationRequest extends BuiltRequest {
-  messageBudget: number;
   sent: SentMessage[];
 }
 
@@ -110,7 +109,7 @@ export async function buildGenerationRequest(
     ? engine.messagesThroughLastUserTurn()
     : [...engine.messages()];
 
-  const mcpToolDefs = params.mcpRegistry.toolDefsFiltered(toolGrants(config.app.tools));
+  const mcpToolDefs = params.mcpRegistry.toolDefsFiltered(toolGrants(config.app.tools), config.app.mcp);
 
   const prepared = await prepareChatContext({
     ...(engine.thread === undefined ? {} : { thread: engine.thread }),
@@ -132,7 +131,6 @@ export async function buildGenerationRequest(
       ...(prepared.toolDefs === undefined ? {} : { tools: prepared.toolDefs }),
       replay: resolvedReasoningReplay(resolved, config.app.chat.reasoning_replay),
     }),
-    messageBudget: prepared.prompt.messageBudget,
     sent: prepared.sent,
   };
 }

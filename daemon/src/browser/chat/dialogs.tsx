@@ -7,6 +7,7 @@ import { useReplyMarks } from "./marks.tsx";
 import { threadLabel } from "../sidebar/order.ts";
 import { compactionSummary } from "./transcript.ts";
 import { ContextLimits } from "./context_use.tsx";
+import { useCompacting, whileCompacting } from "./compacting.ts";
 
 export type ConversationDialog = "compact" | "take" | "system";
 
@@ -39,16 +40,16 @@ function TakeForm({ close, busy, error }: { close: () => void; busy: boolean; er
   const [tags, setTags] = useState<readonly string[]>([]);
   useEffect(() => { void replyMarks.loadTags().catch(() => {}); }, []);
   const offered = replyMarks.tags("dislike");
-  return <Form title="Another take" close={close} busy={busy} error={error} action="Ask for another take" submit={() => {
+  return <Form title="Another take" close={close} busy={busy} error={error} action="Generate another take" submit={() => {
     close();
     void conversation.regenerate({ anotherTake: true, reason: text, tags }, streamReplies()).catch((failure: unknown) => toasts.show(errorText(failure), "error"));
   }}>
-    <p className="form-text">The new response sees the earlier ones and is asked for something different. If you say why the shown one missed, it’s marked as disliked.</p>
-    <p className="form-hint">To regenerate without the earlier ones, use the arrow after the last response.</p>
+    <p className="form-text">Generates a new response while showing previous attempts so the model avoids repeating them. Providing feedback marks the current response as disliked.</p>
+    <p className="form-hint">To regenerate from scratch without previous attempts, use the Regenerate button on the last response.</p>
     {offered.length === 0 ? null : <div className="mark-tags" role="group" aria-label="Reasons">
       {offered.map((tag) => <button key={tag} type="button" className={`mark-tag ${tags.includes(tag) ? "on" : ""}`} aria-pressed={tags.includes(tag)} onClick={() => setTags(tags.includes(tag) ? tags.filter((item) => item !== tag) : [...tags, tag])}>{tag}</button>)}
     </div>}
-    <label className="field"><span>Why the shown response missed <span className="muted">(optional)</span></span><textarea className="input textarea" data-autofocus rows={4} value={text} onChange={(event) => setText(event.target.value)} /></label>
+    <label className="field"><span>Feedback on current response <span className="muted">(optional)</span></span><textarea className="input textarea" data-autofocus rows={4} value={text} onChange={(event) => setText(event.target.value)} /></label>
   </Form>;
 }
 
@@ -64,7 +65,7 @@ function viewing(state: ChromeSnapshot): boolean {
 
 async function compactInBackground(state: ChromeSnapshot, label: string, work: () => Promise<string>): Promise<void> {
   try {
-    const message = await work();
+    const message = await whileCompacting({ character: state.character, thread: state.thread }, work);
     toasts.show(viewing(state) ? message : `“${label}”: ${message}`);
   } catch (failure) { toasts.show(errorText(failure), "error"); }
 }
@@ -75,18 +76,21 @@ export function ConversationDialogs({ dialog, state, close }: { dialog: Conversa
   const replying = useConversationActive({ character: state.character, thread: state.thread });
   const [text, setText] = useState("");
   const [turns, setTurns] = useState("");
+  const compacting = useCompacting(state);
   const label = thread === undefined ? state.thread ?? "" : threadLabel(thread);
   switch (dialog) {
-    case "compact": return <Form title="Compact context" close={close} busy={busy} error={error} action="Compact" disabled={replying || state.status !== "ready"} submit={() => {
+    case "compact": return <Form title="Compact thread" close={close} busy={busy} error={error} action="Compact" disabled={replying || compacting || state.status !== "ready"} submit={() => {
       close();
       void compactInBackground(state, label, async () => {
-        const report = await workspace.actions.run("compact", turns === "" ? {} : { keep_turns: Number(turns) });
+        const focus = text.trim();
+        const report = await workspace.actions.run("compact", { ...(turns === "" ? {} : { keep_turns: Number(turns) }), ...(focus === "" ? {} : { focus }) });
         if (viewing(state)) await resync(state);
         return compactionSummary(report);
       });
     }}>
       <ContextLimits state={state} />
-      <p className="form-text">Compacting now moves the older turns into a segment you can open from the top of the thread. A reply you haven’t read stays, with everything after it.</p>
+      <p className="form-text">{state.character} will summarize the thread into a handover (this may take a minute). Older turns move into a segment accessible at the top of the thread, replaced in context by an editable handover. Unread replies and subsequent turns are preserved.</p>
+      <label className="field"><span>Focus <span className="muted">(optional)</span></span><textarea className="input textarea" rows={2} placeholder="Topics or details the handover should emphasize" value={text} onChange={(event) => setText(event.target.value)} /></label>
       <label className="field"><span>Turns to keep <span className="muted">(optional)</span></span><input className="input" inputMode="numeric" placeholder="Configured default" value={turns} onChange={(event) => setTurns(event.target.value.replace(/\D/g, ""))} /></label>
     </Form>;
     case "take": return <TakeForm close={close} busy={busy} error={error} />;
@@ -94,7 +98,7 @@ export function ConversationDialogs({ dialog, state, close }: { dialog: Conversa
       await workspace.actions.run("inject_system", { text: text.trim() }); return undefined;
     })}>
       <label className="field"><span>Message</span><textarea className="input textarea" data-autofocus rows={4} value={text} onChange={(event) => setText(event.target.value)} /></label>
-      <p className="form-hint">Added to the thread as a system instruction without asking for a reply.</p>
+      <p className="form-hint">Appends a system message to the thread without triggering a reply.</p>
     </Form>;
   }
 }

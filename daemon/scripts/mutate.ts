@@ -1,6 +1,5 @@
-import * as ts from "typescript/unstable/ast";
-import { API } from "typescript/unstable/async";
-import { createVirtualFileSystem } from "typescript/unstable/fs";
+import * as ts from "typescript/ast";
+import { API } from "typescript/async";
 import { closeSync, cpSync, mkdtempSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { availableParallelism, freemem, setPriority, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,10 +16,11 @@ const MIN_TIMEOUT_MS = 60_000;
 const TIMEOUT_FACTOR = 5;
 const TEST_TIMEOUT = "--timeout=20000";
 const MEMORY_CAP_BYTES = 2 * 1024 ** 3;
+const MEMORY_SLOW_BYTES = (MEMORY_CAP_BYTES / 16) * 15;
 const MEMORY_KILL_BYTES = (MEMORY_CAP_BYTES / 8) * 7;
-const MEMORY_POLL_MS = 100;
+const MEMORY_POLL_MS = 20;
 const capped = Bun.spawnSync(["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=64M", "true"], { stdout: "ignore", stderr: "ignore" }).exitCode === 0;
-const cap = ["systemd-run", "--user", "--scope", "-q", "-p", `MemoryMax=${String(MEMORY_CAP_BYTES)}`, "-p", "MemorySwapMax=0"];
+const cap = ["systemd-run", "--user", "--scope", "-q", "-p", `MemoryHigh=${String(MEMORY_SLOW_BYTES)}`, "-p", `MemoryMax=${String(MEMORY_CAP_BYTES)}`, "-p", "MemorySwapMax=0"];
 const running = new Map<number, string | undefined>();
 let scopes = 0;
 const scratch = new Set<string>();
@@ -213,27 +213,15 @@ export function mutatedFiles(): string[] {
   return [...new Bun.Glob("src/**/*.{ts,tsx}").scanSync(ROOT)].filter((file) => !UNMUTATED.some((re) => re.test(file))).sort();
 }
 
-async function parseSources(texts: readonly string[], extension: "ts" | "tsx" = "ts"): Promise<ts.SourceFile[]> {
-  const base = "/__shore_mutate__";
-  const paths = texts.map((_text, index) => `${base}/${String(index)}.${extension}`);
-  const files = Object.fromEntries(paths.map((path, index) => [path, texts[index] ?? ""]));
-  files[`${base}/tsconfig.json`] = JSON.stringify({ files: paths, compilerOptions: { noLib: true, noResolve: true } });
-  const api = new API({ cwd: base, fs: createVirtualFileSystem(files) });
+async function parseSources(texts: readonly string[], extension: "ts" | "tsx"): Promise<ts.SourceFile[]> {
+  const api = new API();
   try {
-    const snapshot = await api.updateSnapshot({ openProjects: [`${base}/tsconfig.json`] });
-    try {
-      const project = snapshot.getProject(`${base}/tsconfig.json`);
-      if (project === undefined) throw new Error("TypeScript did not load the mutated sources");
-      const sources: ts.SourceFile[] = [];
-      for (const path of paths) {
-        const source = await project.program.getSourceFile(path);
-        if (source === undefined) throw new Error(`TypeScript did not parse ${path}`);
-        sources.push(source);
-      }
-      return sources;
-    } finally {
-      await snapshot.dispose();
+    const sources: ts.SourceFile[] = [];
+    for (const [index, text] of texts.entries()) {
+      const { sourceFile } = await api.createSourceFile(`/__shore_mutate__/${String(index)}.${extension}`, text);
+      sources.push(sourceFile);
     }
+    return sources;
   } finally {
     await api.close();
   }

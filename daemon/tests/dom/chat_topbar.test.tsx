@@ -10,9 +10,10 @@ const app = useApp();
 
 const settle = async () => { await acting(() => Bun.sleep(5)); };
 
-const HOME: ThreadView = { id: "story", label: "Our story", created_at: "2026-11-01T00:00:00Z", compaction: true, home: true, current: true };
-const SIDE: ThreadView = { id: "side", label: "By the lamp", created_at: "2026-11-02T00:00:00Z", compaction: true, home: false, current: false };
+const HOME: ThreadView = { id: "story", label: "Our story", created_at: "2026-11-01T00:00:00Z", current: true };
+const SIDE: ThreadView = { id: "side", label: "By the lamp", created_at: "2026-11-02T00:00:00Z", current: false };
 const PICTURE = { mime_type: "image/png", data: "YWRh" };
+let revision = Date.now();
 
 async function chrome(over: Partial<ChromeSnapshot> = {}): Promise<ChromeSnapshot> {
   const { chromeOf } = await import("../../src/browser/chrome.ts");
@@ -52,30 +53,30 @@ test("the topbar shows the character's own picture and the open thread's label, 
   const view = await chat(await chrome());
   const avatar = view.host.querySelector<HTMLImageElement>(".topbar img.avatar");
   expect([avatar?.getAttribute("src"), avatar?.style.width]).toEqual(["data:image/png;base64,YWRh", "30px"]);
-  expect([view.name(), view.thread()]).toEqual(["ada", ["Our story", "Our story. Thread settings", false]]);
+  expect([view.name(), view.thread()]).toEqual(["ada", ["Our story", "Our story. Edit thread", false]]);
 
   await view.rerender(await chrome({ opening: { character: "ada", thread: "side" } }));
-  expect(view.thread()).toEqual(["By the lamp", "By the lamp. Thread settings", true]);
+  expect(view.thread()).toEqual(["By the lamp", "By the lamp. Edit thread", true]);
 
   await view.rerender(await chrome({ opening: { character: "bo", thread: null } }));
   expect([view.name(), view.thread()]).toEqual(["bo", null]);
 
   await view.rerender(await chrome({ thread: "gone" }));
-  expect(view.thread()).toEqual(["gone", "gone. Thread settings", false]);
+  expect(view.thread()).toEqual(["gone", "gone. Edit thread", false]);
 
   await view.rerender(await chrome({ thread: null }));
   expect(view.thread()).toBeNull();
 
   await view.rerender(await chrome({ status: "reconnecting" }));
-  expect(view.thread()).toEqual(["Our story", "Our story. Thread settings", true]);
+  expect(view.thread()).toEqual(["Our story", "Our story. Edit thread", true]);
 });
 
 test("opening the chat on a thread with unread replies marks them read at once while the window has focus", async () => {
   replace(app.restores, document, "hasFocus", () => true);
   const { workspace } = app.state();
   await acting(() => {
-    workspace.applyThreadListing({ character: "ada", threads: [{ ...HOME, unread: 1 }, SIDE], home: "story", current: "story" });
-    app.socket().receive({ type: "history", messages: [{ msg_id: "m_new", role: "assistant", content: "hi", content_blocks: [], timestamp: "2026-11-27T10:00:00.000Z", images: [] }], config: {}, revision: 45, selected_character: "ada", selected_thread: "story" });
+    workspace.applyThreadListing({ character: "ada", threads: [{ ...HOME, unread: 1 }, SIDE], current: "story" });
+    app.socket().receive({ type: "history", messages: [{ msg_id: "m_new", role: "assistant", content: "hi", content_blocks: [], timestamp: "2026-11-27T10:00:00.000Z", images: [] }], config: {}, revision: (revision += 1), selected_character: "ada", selected_thread: "story" });
   });
   const { Chat } = await import("../../src/browser/chat/Chat.tsx");
   const state = await chrome();
@@ -86,23 +87,22 @@ test("opening the chat on a thread with unread replies marks them read at once w
 });
 
 test("the thread menu leaves redoing a reply to the reply itself, with a reply there or not", async () => {
-  const said = (id: string, role: string, revision: number) => ({ type: "history", messages: [{ msg_id: id, role, content: "hi", content_blocks: [], timestamp: "2026-11-27T10:00:00.000Z", images: [] }], config: {}, revision, selected_character: "ada", selected_thread: "side" });
+  const said = (id: string, role: string) => ({ type: "history", messages: [{ msg_id: id, role, content: "hi", content_blocks: [], timestamp: "2026-11-27T10:00:00.000Z", images: [] }], config: {}, revision: (revision += 1), selected_character: "ada", selected_thread: "side" });
   const labels = async (view: Awaited<ReturnType<typeof chat>>) => (await view.menu()).map(([label]) => label);
   const view = await chat(await chrome({ thread: "side" }));
-  const offered = ["Thread settings…", "Images…", "Compact context…", "Fork…", "Roll back…", "Pin", "Rename…", "Move to project…", "Make home", "Archive…"];
+  const offered = ["Images…", "Compact…", "Roll back…", "Edit thread…", "Fork…", "Pin", "Move to project…", "Hide from sidebar", "Archive…"];
   expect(await labels(view)).toEqual(offered);
-  await acting(() => { app.socket().receive(said("m_reply", "assistant", 51)); });
+  await acting(() => { app.socket().receive(said("m_reply", "assistant")); });
   expect(await labels(view)).toEqual(offered);
 });
 
-test("an archived thread opens to read, with a notice that unarchives it, a note where the message box was, and a menu that unarchives it instead of offering to redo or move it", async () => {
+test("an archived thread opens to read, with one bar that unarchives it, and a menu that unarchives it instead of offering to redo or move it", async () => {
   const archived: ThreadView = { ...SIDE, archived: "2026-11-27T10:00:00Z" };
   const view = await chat(await chrome({ thread: "side", threads: [HOME, archived] }));
-  const notice = () => view.host.querySelector(".banner[role=status]");
-  expect([notice()?.textContent, view.host.querySelector(".composer-note")?.textContent, view.host.querySelector("textarea, .cm-editor")]).toEqual([
-    "Archived. ada doesn't see this thread, and nothing more can be written here until it is unarchived.Unarchive",
-    "This thread is archived, to read. Unarchive it to write to ada here.",
-    null,
+  const notice = () => view.host.querySelector(".archived-bar[role=status]");
+  expect([notice()?.textContent, view.host.querySelector("textarea, .cm-editor") === null]).toEqual([
+    "This thread is archived and read-only. Unarchive it to send messages to ada.Unarchive",
+    true,
   ]);
   const labels = (await view.menu()).map(([label, disabled, danger]) => [label, disabled, danger]);
   expect(labels.filter(([label]) => ["Another take", "Regenerate with a reason…", "Make home", "Archive…", "Unarchive"].includes(String(label)))).toEqual([["Unarchive", false, false]]);
@@ -115,23 +115,34 @@ test("an archived thread opens to read, with a notice that unarchives it, a note
   await view.rerender(await chrome({ thread: "side", threads: [HOME, archived], status: "reconnecting" }));
   expect([button(view.host, "Unarchive").disabled, (await view.menu()).find(([label]) => label === "Unarchive")?.[1]]).toEqual([true, true]);
   await view.rerender(await chrome({ thread: "side" }));
-  expect([notice(), view.host.querySelector(".composer-note")]).toEqual([null, null]);
+  expect([notice() === null, view.host.querySelector(".composer-note") === null]).toEqual([true, true]);
 });
 
-test("the thread menu pins the open thread or unpins it, renames it and moves it to a project, and offers none of these for an archived thread or one not in the list", async () => {
-  const listed = (shown: unknown[][]) => shown.filter(([label]) => /^(Pin|Unpin|Rename…|Move to project…)$/.test(String(label))).map(([label, disabled]) => [label, disabled]);
+test("a full thread asks to be compacted, unless it is archived and nothing can be written in it", async () => {
+  app.answer((request) => request["name"] === "context_use" ? { thread: "side", turns: 12, message_tokens: 120_000, message_budget: 108_000, room: "none" } : undefined);
   const view = await chat(await chrome({ thread: "side" }));
-  expect(listed(await view.menu())).toEqual([["Pin", false], ["Rename…", false], ["Move to project…", false]]);
-  await view.rerender(await chrome({ thread: "side", threads: [HOME, { ...SIDE, pinned: "2026-11-27T10:00:00Z" }], status: "reconnecting" }));
-  expect(listed(await view.menu())).toEqual([["Unpin", true], ["Rename…", true], ["Move to project…", true]]);
+  const asks = () => [...view.host.querySelectorAll(".banner")].filter((banner) => /Context is full/.test(banner.textContent ?? "")).length;
+  expect(asks()).toBe(1);
   await view.rerender(await chrome({ thread: "side", threads: [HOME, { ...SIDE, archived: "2026-11-27T10:00:00Z" }] }));
-  expect(listed(await view.menu())).toEqual([]);
+  expect(asks()).toBe(0);
+});
+
+test("the thread menu pins the open thread or unpins it, edits it, moves it to a project and hides it from the sidebar, only edits an archived thread, and offers none of these for one not in the list", async () => {
+  const listed = (shown: unknown[][]) => shown.filter(([label]) => /^(Pin|Unpin|Edit thread…|Move to project…|Hide from sidebar|Show in sidebar|Archive…)$/.test(String(label))).map(([label, disabled]) => [label, disabled]);
+  const view = await chat(await chrome({ thread: "side" }));
+  expect(listed(await view.menu())).toEqual([["Edit thread…", false], ["Pin", false], ["Move to project…", false], ["Hide from sidebar", false], ["Archive…", false]]);
+  await view.rerender(await chrome({ thread: "side", threads: [HOME, { ...SIDE, pinned: "2026-11-27T10:00:00Z" }], status: "reconnecting" }));
+  expect(listed(await view.menu())).toEqual([["Edit thread…", true], ["Unpin", true], ["Move to project…", true], ["Hide from sidebar", true], ["Archive…", true]]);
+  await view.rerender(await chrome({ thread: "side", threads: [HOME, { ...SIDE, archived: "2026-11-27T10:00:00Z" }] }));
+  expect(listed(await view.menu())).toEqual([["Edit thread…", false]]);
+  await view.rerender(await chrome({ thread: "side", threads: [HOME, { ...SIDE, hidden: "2026-11-27T10:00:00Z" }] }));
+  expect(listed(await view.menu())).toEqual([["Edit thread…", false], ["Pin", false], ["Move to project…", false], ["Show in sidebar", false], ["Archive…", false]]);
   await view.rerender(await chrome({ thread: "gone" }));
   expect(listed(await view.menu())).toEqual([]);
 });
 
 test("Pin in the thread menu pins the open thread, and Unpin unpins it", async () => {
-  app.answer((request) => request["name"] === "thread_pin" ? { character: "ada", threads: [HOME, SIDE], home: "story", current: "side" } : undefined);
+  app.answer((request) => request["name"] === "thread_pin" ? { character: "ada", threads: [HOME, SIDE], current: "side" } : undefined);
   const pick = async (view: Awaited<ReturnType<typeof chat>>, label: string) => {
     await click(button(view.host, "Thread options"));
     await click([...view.host.querySelectorAll<HTMLButtonElement>(".topbar [role=menuitem]")].find((item) => item.textContent === label));
@@ -162,14 +173,14 @@ test("the new thread page shows the character's own picture, large", async () =>
   expect([picture?.getAttribute("src"), picture?.style.width]).toEqual(["data:image/png;base64,YWRh", "56px"]);
 });
 
-test("the thread menu waits for the connection, and the home thread can't be archived", async () => {
-  const pick = (shown: unknown[][]) => shown.filter(([label]) => ["Thread settings…", "Compact context…", "Fork…", "Roll back…", "Archive…"].includes(String(label)));
+test("the thread menu waits for the connection, and whichever thread is open can be archived", async () => {
+  const pick = (shown: unknown[][]) => shown.filter(([label]) => ["Edit thread…", "Compact…", "Fork…", "Roll back…", "Archive…"].includes(String(label)));
   const view = await chat(await chrome({ thread: "side" }));
-  expect(pick(await view.menu())).toEqual([["Thread settings…", false, false], ["Compact context…", false, false], ["Fork…", false, false], ["Roll back…", false, true], ["Archive…", false, true]]);
+  expect(pick(await view.menu())).toEqual([["Compact…", false, false], ["Roll back…", false, true], ["Edit thread…", false, false], ["Fork…", false, false], ["Archive…", false, true]]);
   await view.rerender(await chrome());
-  expect(pick(await view.menu()).at(-1)).toEqual(["Archive…", true, true]);
+  expect(pick(await view.menu()).at(-1)).toEqual(["Archive…", false, true]);
   await view.rerender(await chrome({ thread: "side", status: "reconnecting" }));
-  expect(pick(await view.menu())).toEqual([["Thread settings…", true, false], ["Compact context…", true, false], ["Fork…", true, false], ["Roll back…", true, true], ["Archive…", true, true]]);
+  expect(pick(await view.menu())).toEqual([["Compact…", true, false], ["Roll back…", true, true], ["Edit thread…", true, false], ["Fork…", true, false], ["Archive…", true, true]]);
 });
 
 test("Roll back… in the thread menu asks for the time to roll back to", async () => {
@@ -196,7 +207,7 @@ test("a dialog asked for from elsewhere opens over the chat, closes when the thr
   await view.rerender(await chrome({ thread: "side" }));
   expect(title()).toBeUndefined();
   await acting(() => { openConversationDialog("compact"); });
-  expect(title()).toBe("Compact context");
+  expect(title()).toBe("Compact thread");
   await view.rerender(await chrome({ character: "bo", thread: "side" }));
   expect(title()).toBeUndefined();
 
@@ -216,23 +227,24 @@ test("on a phone the topbar leaves the context and usage chips out", async () =>
     await view.unmount();
     return app.sent(since).filter((request) => ["usage", "context_use"].includes(String(request["name"]))).map((request) => [request["name"], request["args"]]);
   };
-  expect(await asked(false)).toEqual([["context_use", {}], ["usage", { budget: true }]]);
-  expect(await asked(true)).toEqual([]);
+  expect(await asked(false)).toEqual([["usage", { budget: true }], ["context_use", {}]]);
+  expect(await asked(true), "how full the thread is still matters, for the notice that it wants compacting").toEqual([["context_use", {}]]);
 });
 
-test("the context chip sits in the topbar, not over the message box, and opens the compact dialog with the thread's limits", async () => {
-  app.answer((request) => request["name"] === "context_use" ? { thread: "side", mode: "trim", turns: 3, min_turns: 4, max_turns: 40, max_context_tokens: 150_000, message_tokens: 150, trim_at: 773_000 } : undefined);
+test("the context chip sits in the topbar, not over the message box, and opens the compact dialog with how full the thread is", async () => {
+  app.answer((request) => request["name"] === "context_use" ? { thread: "side", turns: 3, message_tokens: 150, message_budget: 773_000, room: "enough" } : undefined);
   const view = await chat(await chrome({ thread: "side" }));
-  const chip = view.host.querySelector<HTMLButtonElement>(".topbar button[title$='compacting older turns']");
-  expect([chip?.textContent, view.host.querySelectorAll("button[title$='compacting older turns']").length]).toEqual(["Context 0%", 1]);
+  const chip = view.host.querySelector<HTMLButtonElement>(".topbar button[title$='Compact thread…']");
+  expect([chip?.textContent, view.host.querySelectorAll("button[title$='Compact thread…']").length]).toEqual(["Context 0%", 1]);
   await click(chip);
   await settle();
   const dialog = document.body.querySelector("dialog");
-  expect([dialog?.querySelector("h2")?.textContent, dialog?.querySelector(".context-limit")?.textContent]).toEqual(["Compact context", "Messages150 of 773k tokens"]);
+  expect([dialog?.querySelector("h2")?.textContent, dialog?.querySelector(".context-limit")?.textContent]).toEqual(["Compact thread", "Messages150 of 773k tokens"]);
 });
 
 test("with the sidebar closed the topbar offers to open it, as a menu on a phone, and marks unread messages in another thread only", async () => {
-  const { Chat, unreadElsewhere } = await import("../../src/browser/chat/Chat.tsx");
+  const { Chat } = await import("../../src/browser/chat/Chat.tsx");
+  const { unreadElsewhere } = await import("../../src/browser/sidebar/SidebarToggle.tsx");
   const { Icon } = await import("../../src/browser/ui/icons.tsx");
   const drawn = async (name: "menu" | "panel") => {
     const icon = await mount(<Icon name={name} />);
@@ -256,17 +268,32 @@ test("with the sidebar closed the topbar offers to open it, as a menu on a phone
   expect(await toggle([HOME, SIDE], { mobile: true })).toEqual([["Open sidebar", await drawn("menu"), false], 1]);
   expect(await toggle([HOME, { ...SIDE, unread: 1 }])).toEqual([["Expand sidebar (unread messages in another thread)", PANEL, true], 1]);
   expect(await toggle([{ ...HOME, unread: 3 }, SIDE]), "the open thread's own unread messages don't count").toEqual([["Expand sidebar", PANEL, false], 1]);
-  expect([unreadElsewhere({ thread: "story", threads: [HOME, { ...SIDE, unread: 0 }] }), unreadElsewhere({ thread: "story", threads: [HOME, { ...SIDE, unread: 2 }] }), unreadElsewhere({ thread: "story", threads: [HOME] })]).toEqual([false, true, false]);
+  const elsewhere = (threads: ThreadView[], bo: ThreadView[] = []) => unreadElsewhere({ character: "ada", characters: [{ name: "ada" }, { name: "bo" }], thread: "story", threads, allThreads: [{ character: "ada", threads }, { character: "bo", threads: bo }] });
+  expect([elsewhere([HOME, { ...SIDE, unread: 0 }]), elsewhere([HOME, { ...SIDE, unread: 2 }]), elsewhere([HOME]), elsewhere([{ ...HOME, unread: 1 }], [SIDE])]).toEqual([false, true, false, false]);
+  expect(elsewhere([HOME], [{ ...HOME, unread: 1 }]), "another character's count, one message or more").toBe(true);
 });
 
 test("with no character open the chat asks for one to be chosen, or to be made when there are none", async () => {
   const { Chat } = await import("../../src/browser/chat/Chat.tsx");
   const empty = async (characters: ChromeSnapshot["characters"]) => {
     const view = await mount(<Chat state={await chrome({ character: null, thread: null, characters })} sidebarOpen toggleSidebar={() => {}} mobile={false} />);
-    const shown = [view.host.querySelector(".topbar-name")?.textContent, view.host.querySelector(".empty-title")?.textContent, view.host.querySelector(".empty-text")?.textContent];
+    const shown = [view.host.querySelector(".topbar-name")?.textContent, view.host.querySelector(".empty-title")?.textContent, view.host.querySelector(".empty-text")?.textContent, [...view.host.querySelectorAll(".character-choices button")].map((each) => each.textContent)];
     await view.unmount();
     return shown;
   };
-  expect(await empty([])).toEqual(["Shore", "No characters yet", "Make one with New character in the sidebar."]);
-  expect(await empty([{ name: "ada" }])).toEqual(["Shore", "Choose a character", "Pick a character from the menu at the top of the sidebar to open their threads."]);
+  let made = 0;
+  const offers = async (status: ChromeSnapshot["status"], newCharacter?: () => void) => {
+    const view = await mount(<Chat state={await chrome({ status, character: null, thread: null, characters: [] })} sidebarOpen toggleSidebar={() => {}} mobile={false} newCharacter={newCharacter} />);
+    const shown = [...view.host.querySelectorAll<HTMLButtonElement>(".empty-actions button")].map((each) => [each.textContent, each.disabled]);
+    if (newCharacter !== undefined) await click(button(view.host, "New character"));
+    await view.unmount();
+    return shown;
+  };
+  const make = () => { made += 1; };
+  expect([await offers("ready", make), await offers("reconnecting", make), await offers("ready")]).toEqual([
+    [["New character", false], ["Configure providers", false]], [["New character", true], ["Configure providers", false]], [["Configure providers", false]],
+  ]);
+  expect(made).toBe(1);
+  expect(await empty([])).toEqual(["Shore", "Welcome to Shore", "Connect a model provider and create your first character to start chatting.", []]);
+  expect(await empty([{ name: "ada" }])).toEqual(["Shore", "Choose a character", undefined, ["Aada"]]);
 });

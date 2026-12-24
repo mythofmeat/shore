@@ -22,6 +22,7 @@ async function fixture(characters: string[] = ["ada", "bee"]) {
         Promise.resolve({
           messages: [],
           previousSegment: null,
+          handover: null,
           config: { active_model: "test:model" },
           selectedCharacter: selected,
           selectedThread: null,
@@ -175,6 +176,24 @@ describe("which events a session receives", () => {
     expect(eventMatchesSession(unread("bea"), "ada", false)).toBe(false);
   });
 
+  test("what is running reaches every registered session, whatever character it is on", () => {
+    const running = { type: "running_changed", work: [] } as ServerMessage;
+    expect(eventMatchesSession(running, "ada", true, false, "main")).toBe(true);
+    expect(eventMatchesSession(running, null, true)).toBe(true);
+    expect(eventMatchesSession(running, "ada", false)).toBe(false);
+  });
+
+  test("a thread is being viewed while a session is on it, and a session on no thread is on the main one", () => {
+    const router = new SessionRouter();
+    const on = (id: number, character: string | null, thread: string | null) => router.registerSession({ id, character, thread, capabilities: new Set() } as unknown as Parameters<SessionRouter["registerSession"]>[0], async () => {});
+    expect(router.viewing("ada", "main")).toBe(false);
+    on(1, "ada", "garden");
+    on(2, "bea", null);
+    expect([router.viewing("ada", "garden"), router.viewing("ada", "main"), router.viewing("bea", "main"), router.viewing("bea", "garden")]).toEqual([true, false, true, false]);
+    router.unregisterSession(1);
+    expect(router.viewing("ada", "garden")).toBe(false);
+  });
+
   test("an unregistered or characterless session hears only what everyone hears", () => {
     expect(eventMatchesSession({ type: "ping" }, null, false)).toBe(true);
     expect(eventMatchesSession(newMessage("ada"), "ada", false)).toBe(false);
@@ -204,6 +223,19 @@ describe("client request admission", () => {
     expect(() => admitClientMessage({ ...message(), image_data: "x.png" })).toThrow(AdmissionError);
     expect(() => admitClientMessage(message([upload("", "AQIDBA==")]))).toThrow(/empty filename/);
     expect(() => admitClientMessage(message([upload("x", "AQIDBA==")]))).not.toThrow();
+  });
+
+  test("an attachment sent apart is named by its upload instead of its data, never both and never neither, and has no size to check", () => {
+    const id = crypto.randomUUID();
+    const apart = { filename: "film.mkv", upload: id, mime_type: "video/x-matroska" };
+    expect(admitClientMessage(message<unknown>([apart, { filename: "a.txt", upload: id, data: null }]))).toStrictEqual(message<unknown>([apart, { filename: "a.txt", upload: id }]) as ClientMessage);
+    for (const wrong of [{ filename: "a.txt" }, { filename: "a.txt", data: null, upload: null }, { filename: "a.txt", data: "", upload: id }]) {
+      expect(() => admitClientMessage(message<unknown>([wrong]))).toThrow(new AdmissionError('Attachment "a.txt" needs either its data or an upload id'));
+    }
+    for (const wrong of ["", "../../etc/passwd", id.toUpperCase().replace(/[0-9]/g, "A"), `${id}0`, id.slice(1), ` ${id.slice(1)}`]) {
+      expect(() => admitClientMessage(message<unknown>([{ filename: "a.txt", upload: wrong }]))).toThrow(new AdmissionError('Attachment "a.txt" has an invalid upload id'));
+    }
+    expect(() => admitClientMessage(message<unknown>([{ filename: "a.txt", upload: 5 }]))).toThrow(/upload.*is not a string/);
   });
 
   test("a refused attachment is named by its place in the list, counting from one", () => {
@@ -263,7 +295,8 @@ describe("wire array decoding", () => {
     ["upload that is null", message([shot, null]), "Frame attachment 2 is not an object"],
     ["upload that is a list", message([shot, []]), "Frame attachment 2 is not an object"],
     ["upload without a filename", message([shot, { data: "AAAA" }]), "Frame attachment 2 filename is not a string"],
-    ["missing upload data", message([shot, { filename: "shot.png" }]), "Frame attachment 2 data is not a string"],
+    ["non-string upload data", message([shot, { filename: "shot.png", data: 42 }]), "Frame attachment 2 data is not a string"],
+    ["non-string upload id", message([shot, { filename: "shot.png", upload: 42 }]), "Frame attachment 2 upload is not a string"],
     ["non-string MIME type", message([shot, { ...shot, mime_type: 42 }]), "Frame attachment 2 mime_type is not a string"],
     ["non-string capability", { type: "hello", client_type: "tui", client_name: "t", capabilities: ["a", 42] }, 'Frame field "capabilities" element 2 is not a string'],
     ["hello without a client type", { type: "hello", client_name: "t" }, 'Frame is missing required field "client_type"'],
@@ -281,6 +314,11 @@ describe("wire array decoding", () => {
     expect(decode({ type: "hello", client_type: "web", client_name: "tab" })).toEqual({ type: "hello", client_type: "web", client_name: "tab", capabilities: [] });
     expect(decode(message([{ ...shot, mime_type: "image/png" }, { ...shot, mime_type: null }])))
       .toStrictEqual(message([{ ...shot, mime_type: "image/png" }, shot]));
+  });
+
+  test("an attachment sent apart is named by its upload, without data", () => {
+    const apart = { filename: "film.mkv", upload: crypto.randomUUID() };
+    expect(decode(message([{ ...apart, data: null }, { ...shot, upload: null }]))).toStrictEqual(message<unknown>([apart, shot]) as ClientMessage);
   });
 
   test("a stream flag sent as null is off", () => {

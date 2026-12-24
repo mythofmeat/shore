@@ -1,1 +1,1 @@
-You have no projects.
+No projects.

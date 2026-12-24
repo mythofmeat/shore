@@ -1,7 +1,6 @@
 export interface ConversationMessage {
   role: string;
   isToolResultOnly: boolean;
-  isAutonomous: boolean;
 }
 
 export interface CompactionOutcome {
@@ -9,12 +8,17 @@ export interface CompactionOutcome {
   dryRun: boolean;
   compactedTurns: number;
   retainedTurns: number;
+  handover?: string;
 }
 
 export type CompactionErrorKind =
   | "insufficient_messages"
   | "conversation"
-  | "busy";
+  | "busy"
+  | "changed"
+  | "no_handover";
+
+const countedTurns = (count: number): string => `${String(count)} turn${count === 1 ? "" : "s"}`;
 
 export class CompactionError extends Error {
   readonly kind: CompactionErrorKind;
@@ -25,16 +29,28 @@ export class CompactionError extends Error {
     this.name = "CompactionError";
   }
 
-  static insufficientMessages(): CompactionError {
-    return new CompactionError("insufficient_messages", "insufficient messages");
+  static insufficientMessages(turns: number, keepTurns: number): CompactionError {
+    return new CompactionError("insufficient_messages", turns === 0
+      ? "Thread is empty; nothing to compact."
+      : turns <= keepTurns
+        ? `Nothing to archive: thread has ${countedTurns(turns)} and keep_turns is ${String(keepTurns)}. Use a smaller keep_turns value.`
+        : "Nothing to archive before the first unread message.");
+  }
+
+  static changed(): CompactionError {
+    return new CompactionError("changed", "Older messages changed during compaction (nothing archived). Try compacting again.");
+  }
+
+  static noHandover(reason: string, cause?: unknown): CompactionError {
+    return new CompactionError("no_handover", `Failed to generate handover (nothing archived): ${reason}`, { cause });
   }
 
   static conversationManager(detail: string): CompactionError {
     return new CompactionError("conversation", `conversation: ${detail}`);
   }
 
-  static busy(character: string): CompactionError {
-    return new CompactionError("busy", `Compaction already running for ${character}`);
+  static busy(thread: string): CompactionError {
+    return new CompactionError("busy", `Thread ${thread} is already being compacted`);
   }
 }
 
@@ -46,6 +62,8 @@ export interface ConversationManager {
       activeContent: string;
       excluded?: boolean;
       note?: string;
+      handover?: string;
+      label?: string;
     },
   ): Promise<string>;
 }

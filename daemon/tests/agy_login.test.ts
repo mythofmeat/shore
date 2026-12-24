@@ -1,13 +1,11 @@
 import { expect, jest, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import type { AcpCommand } from "../src/llm/acp/types.ts";
-import { AgyProvider } from "../src/llm/providers/agy.ts";
 import { AgyConnection, AgyUnavailable, type AgyConnectionDeps } from "../src/llm/providers/agy_connection.ts";
 import { AGY_LOGIN_FINISH_WITHIN_MS, agyLogin } from "../src/llm/providers/agy_login.ts";
 import { agyLoginCommand, agyPaths } from "../src/llm/providers/agy_profile.ts";
-import { fakeAcp } from "../src/testing/fake_acp_agent.ts";
 import { required } from "../src/util/required.ts";
 import { agyOnPath, fakeLogin, noAgyRuns, type FakeLogin } from "./support/agy.ts";
 import { rejectionOf } from "./support/outcome.ts";
@@ -125,59 +123,39 @@ function connected(login: FakeLogin | Error | FakeLogin[], limits: Pick<AgyConne
   folders += 1;
   const root = testTmp(`agy-login-${String(folders)}`);
   const paths = agyPaths(root);
-  const agent = fakeAcp({});
   const started: unknown[] = [];
   const connection = new AgyConnection({
     agy: agyOnPath,
     run: noAgyRuns, root: () => root, env: () => ({ PATH: "/usr/bin", HOME: "/home/ada" }), ...limits,
     start: (spec: AcpCommand) => {
-      if (!spec.command.includes("--login")) return agent.start(spec);
-      started.push([spec, existsSync(paths.profile), existsSync(paths.cwd)]);
+      started.push([spec, existsSync(join(String(spec.env["HOME"]), ".gemini")), existsSync(paths.cwd)]);
       if (login instanceof Error) throw login;
       return required(Array.isArray(login) ? login.shift() : login).wire;
     },
   });
-  return { connection, agent, started, paths };
+  return { connection, started, paths, waiting: () => readdirSync(join(root, "accounts")) };
 }
 
-test("Shore starts agy's terminal sign-in on its own profile, in the environment agy runs in, with the profile and working folders in place", async () => {
+test("Shore starts agy's terminal sign-in in a folder of its own, which is there by then and is agy's home while it signs in, so the login agy has is left alone", async () => {
   const fake = asking();
   const { connection, started, paths } = connected([fake, asking()]);
-  const login = await connection.login();
+  const login = await connection.signIn();
   expect(login.url).toBe(LINK);
-  expect(started).toStrictEqual([[{ command: ["agy", "acp", "--login", "--gemini-dir", paths.profile], cwd: paths.cwd, env: { PATH: "/usr/bin", HOME: "/home/ada" } }, true, true]]);
-  expect(agyLoginCommand("/opt/agy/bin/agy", agyPaths("/c/agy"))).toStrictEqual(["/opt/agy/bin/agy", "acp", "--login", "--gemini-dir", "/c/agy/home/.gemini"]);
+  expect(login.staging).toStartWith(join(dirname(paths.home), "accounts", ".signing-in-"));
+  expect(started).toStrictEqual([[{ command: ["agy", "acp", "--login", "--gemini-dir", join(login.staging, ".gemini")], cwd: paths.cwd, env: { PATH: "/usr/bin", HOME: login.staging } }, true, true]]);
+  expect(existsSync(paths.profile)).toBe(false);
+  expect(agyLoginCommand("/opt/agy/bin/agy", "/c/agy/home/.gemini")).toStrictEqual(["/opt/agy/bin/agy", "acp", "--login", "--gemini-dir", "/c/agy/home/.gemini"]);
   login.close();
   expect(fake.kills).toBe(1);
-  expect((await connection.login()).url).toBe(LINK);
-  expect(started.length).toBe(2);
-});
-
-test("a sign-in that agy finishes stops the agy that was running, so the next turn starts one that is signed in, and a refused code leaves it running", async () => {
-  const refused = asking();
-  const first = connected(refused);
-  await first.connection.session({ systemPrompt: "x" });
-  const failing = (await first.connection.login()).submit("wrong");
-  refused.say("login failed: invalid_grant");
-  refused.exit(1);
-  expect(await messageOf(failing)).toBe("login failed: invalid_grant");
-  expect(first.agent.kills).toBe(0);
-
-  const taken = asking();
-  const second = connected(taken);
-  await second.connection.session({ systemPrompt: "x" });
-  const finishing = (await second.connection.login()).submit("right");
-  taken.exit(0);
-  await finishing;
-  await turn();
-  expect([taken.wrote, second.agent.kills]).toStrictEqual([["right"], 1]);
+  const another = await connection.signIn();
+  expect([another.url, another.staging === login.staging, started.length]).toStrictEqual([LINK, false, 2]);
 });
 
 test("the connection's own limits apply to the sign-in: how long agy may take to print the link, and to finish with the code", async () => {
-  const silent = fakeLogin();
-  expect(await messageOf(connected(silent, { answerWithinMs: 20 }).connection.login())).toBe("`agy acp --login` printed no sign-in link within 0.02 seconds, so Shore stopped it");
-  const slow = asking();
-  const login = await connected(slow, { signInWithinMs: 30 }).connection.login();
+  const silent = connected(fakeLogin(), { answerWithinMs: 20 });
+  expect(await messageOf(silent.connection.signIn())).toBe("`agy acp --login` printed no sign-in link within 0.02 seconds, so Shore stopped it");
+  expect(silent.waiting()).toStrictEqual([]);
+  const login = await connected(asking(), { signInWithinMs: 30 }).connection.signIn();
   expect(await messageOf(login.submit("code"))).toBe("agy did not finish signing in within 0.03 seconds, so Shore stopped it");
 });
 
@@ -187,29 +165,19 @@ test("when the daemon has capabilities to pass on, agy's sign-in is started with
   const setpriv = join(tools, "setpriv");
   writeFileSync(setpriv, "#!/bin/sh\n");
   chmodSync(setpriv, 0o755);
-  const fake = asking();
-  const { connection, started, paths } = connected(fake, { ambient: () => true, env: () => ({ PATH: tools }) });
-  const login = await connection.login();
-  expect(started).toStrictEqual([[{ command: [setpriv, "--inh-caps=-all", "--ambient-caps=-all", "--", "agy", "acp", "--login", "--gemini-dir", paths.profile], cwd: paths.cwd, env: { PATH: tools } }, true, true]]);
+  const { connection, started, paths } = connected(asking(), { ambient: () => true, env: () => ({ PATH: tools }) });
+  const login = await connection.signIn();
+  expect(started).toStrictEqual([[
+    { command: [setpriv, "--inh-caps=-all", "--ambient-caps=-all", "--", "agy", "acp", "--login", "--gemini-dir", join(login.staging, ".gemini")], cwd: paths.cwd, env: { PATH: tools, HOME: login.staging } }, true, true,
+  ]]);
   login.close();
 });
 
-test("an agy that cannot be started fails the sign-in as unavailable, saying which agy it was and how to name another", async () => {
-  const error = await rejectionOf(connected(new Error("spawn agy ENOENT")).connection.login());
+test("an agy that cannot be started fails the sign-in as unavailable, saying which agy it was and how to name another, and leaves nothing behind", async () => {
+  const tools = testTmp("agy-login-tools");
+  const { connection, waiting } = connected(new Error("spawn agy ENOENT"), { ambient: () => true, env: () => ({ PATH: tools }) });
+  const error = await rejectionOf(connection.signIn());
   expect(error).toBeInstanceOf(AgyUnavailable);
   expect((error as Error).message).toBe("agy could not be started from agy (spawn agy ENOENT). Set SHORE_AGY_PATH to run an agy you installed yourself");
-});
-
-test("the agy provider offers the sign-in as a flow: the link, a code that is taken as it is, and a way to stop", async () => {
-  const fake = asking();
-  const provider = new AgyProvider({ connection: connected(fake).connection });
-  const flow = await provider.signIn();
-  expect([flow.url, flow.state]).toStrictEqual([LINK, ""]);
-  const done = flow.submit("4/code", "ignored");
-  fake.exit(0);
-  expect(await done).toStrictEqual({});
-  expect(fake.wrote).toStrictEqual(["4/code"]);
-  const stopped = asking();
-  (await new AgyProvider({ connection: connected(stopped).connection }).signIn()).close();
-  expect(stopped.kills).toBe(1);
+  expect(waiting()).toStrictEqual([]);
 });

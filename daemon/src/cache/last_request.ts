@@ -4,14 +4,13 @@ import type { LoadedConfig } from "../config/loader.ts";
 import type { BuiltRequest } from "../llm/request.ts";
 import type { CallContext, SidecarRequest } from "../llm/types.ts";
 import type { KeepalivePrefix, KeepaliveService } from "./keepalive.ts";
-import { homeThreadOf } from "../engine/threads.ts";
+import { latestThreadOf } from "../engine/threads.ts";
 import { keepaliveWindowSecs } from "../config/keepalive.ts";
 import { rebuildRequestFromDisk, type RebuildDeps } from "./rebuild.ts";
 
 export type InvalidationReason =
   | "compaction"
-  | "idle_compaction"
-  | "deep_idle_archive"
+  | "handover_edit"
   | "model_change"
   | "model_setting_change"
   | "thread_change"
@@ -99,7 +98,7 @@ export class LastRequestCache {
     deps: RebuildDeps,
   ): Promise<KeepaliveReprime> {
     const started = this.changesTo(character);
-    const thread = deps.thread ?? (await homeThreadOf(dataDir, character));
+    const thread = deps.thread ?? this.#keepalive?.warmThread(character) ?? (await latestThreadOf(dataDir, character));
     const decision = reprimeDecision(
       await rebuildRequestFromDisk(character, dataDir, config, { ...deps, thread }),
     );

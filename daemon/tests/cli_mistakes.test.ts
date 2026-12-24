@@ -21,14 +21,14 @@ async function refused(argv: readonly string[]): Promise<string[]> {
 
 describe("command line mistakes", () => {
   test("a name given straight after a command that lists says to select it with use", async () => {
-    expect(await refused(["thread", "garden"])).toEqual(["error: select a name with `shore thread use`", "", "  shore thread use garden", ""]);
-    expect(await refused(["character", "bo"])).toEqual(["error: select a name with `shore character use`", "", "  shore character use bo", ""]);
+    expect(await refused(["thread", "garden"])).toEqual(["error: use `shore thread use` to select one", "", "  shore thread use garden", ""]);
+    expect(await refused(["character", "bo"])).toEqual(["error: use `shore character use` to select one", "", "  shore character use bo", ""]);
   });
 
   test("a listing verb after a command that already lists says the bare command is the listing", async () => {
-    expect(await refused(["character", "ls"])).toEqual(["error: `shore character` has no `ls`; on its own, it lists them", "", "  shore character", ""]);
-    expect(await refused(["model", "ls"])).toEqual(["error: `shore model` has no `ls`; on its own, it lists them", "", "  shore model", ""]);
-    for (const verb of ["list", "all", "show"]) expect((await refused(["thread", verb]))[0]).toBe(`error: \`shore thread\` has no \`${verb}\`; on its own, it lists them`);
+    expect(await refused(["character", "ls"])).toEqual(["error: `shore character` has no `ls` subcommand; run `shore character` to list", "", "  shore character", ""]);
+    expect(await refused(["model", "ls"])).toEqual(["error: `shore model` has no `ls` subcommand; run `shore model` to list", "", "  shore model", ""]);
+    for (const verb of ["list", "all", "show"]) expect((await refused(["thread", verb]))[0]).toBe(`error: \`shore thread\` has no \`${verb}\` subcommand; run \`shore thread\` to list`);
   });
 
   test("a subcommand, an option or a command that takes no name is never taken for a name", () => {
@@ -49,7 +49,7 @@ describe("command line mistakes", () => {
   });
 
   test("the options that come before the command are passed over, with their values", () => {
-    const garden = { message: "select a name with `shore thread use`", lines: ["  shore thread use garden"] };
+    const garden = { message: "use `shore thread use` to select one", lines: ["  shore thread use garden"] };
     for (const leading of [["--thread", "main"], ["-t", "main"], ["--thread=main"], ["-c", "ada"], ["--character", "ada"], ["--addr", "x"], ["--addr=x", "-t", "main"]]) {
       expect([leading, flagProblem(ROOT, [...leading, "thread", "garden"])]).toEqual([leading, garden]);
     }

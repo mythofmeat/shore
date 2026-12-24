@@ -2,7 +2,7 @@ import { isValidThreadId, readThreadsIndex } from "../engine/threads.ts";
 import { conversationOf, readConversation } from "../storage/conversations.ts";
 import { join } from "node:path";
 
-import { MAIN_THREAD, archiveKey } from "../config/dirs.ts";
+import { MAIN_THREAD, archiveKey, threadOfArchiveKey } from "../config/dirs.ts";
 
 import { HISTORY_DB_FILE, HistoryStore, type ArchivedCopy } from "../engine/history_store.ts";
 import { presentSegment } from "../engine/segments.ts";
@@ -41,8 +41,8 @@ export async function segments(
   const target = targetThread(args["thread"], thread);
   if (args.auto === true) {
     if (action !== "label") throw invalidRequest("auto only applies to the label action");
-    if (args["value"] !== undefined) throw invalidRequest("give a label or auto, not both");
-    if (labelling === undefined) throw invalidRequest("this daemon has no model to ask for a label");
+    if (args["value"] !== undefined) throw invalidRequest("Specify either a label value or auto, not both");
+    if (labelling === undefined) throw invalidRequest("Auto-labeling is unavailable on this daemon");
     return await autoLabel(dataDir, character, target, segmentIndex(args["index"]), args, labelling);
   }
   if (args.replace === true || typeof args.model === "string") throw invalidRequest("replace and model only apply with auto");
@@ -85,10 +85,10 @@ async function autoLabel(
       typeof args.model === "string" ? { model: args.model } : {});
     label = await ask?.();
   } catch (error) {
-    throw internalError(`could not label segment ${String(idx)}: ${describeError(error)}`);
+    throw internalError(`Failed to label segment ${String(idx)}: ${describeError(error)}`);
   }
-  if (ask === undefined) throw invalidRequest(`segment ${String(idx)} has nothing said in it to label`);
-  if (label === undefined) throw internalError(`the model gave no label for segment ${String(idx)}`);
+  if (ask === undefined) throw invalidRequest(`Segment ${String(idx)} has no messages to label`);
+  if (label === undefined) throw internalError(`Model did not return a label for segment ${String(idx)}`);
   return present(!labelIfUnlabelled(dataDir, character, thread, idx, label, replace));
 }
 
@@ -106,6 +106,17 @@ function runSegments(
     if (action === "list") {
       const records = store.entries(key).map(presentSegment);
       return { character, thread, segments: records, count: records.length };
+    }
+
+    if (action === "handover") {
+      const given = args["index"];
+      const index = given === undefined || given === null ? store.latestEntry(key)?.idx ?? null : segmentIndex(given);
+      const handover = nullableText(args["value"], "handover");
+      if (index === null ? !store.setForkHandover(key, handover) : !store.setHandover(key, index, handover)) {
+        throw index === null ? invalidRequest("Thread has not been compacted and has no handover.") : notFound(missing(index, character, thread));
+      }
+      historyIndex?.noteMutation?.(character);
+      return { character, thread, action, index, handover };
     }
 
     const idx = segmentIndex(args["index"]);
@@ -158,7 +169,7 @@ async function findMessages(dataDir: string, character: string, value: unknown):
   }
   const copies = new Map<string, MessageCopy[]>(ids.map((id) => [id, []]));
   for (const copy of archived) {
-    const thread = copy.archiveKey === character ? MAIN_THREAD : copy.archiveKey.slice(character.length + 1);
+    const thread = threadOfArchiveKey(character, copy.archiveKey);
     copies.get(copy.msg_id)?.push({ thread, segment: copy.segment, excluded: copy.excluded });
   }
   const index = await readThreadsIndex(dataDir, character);
@@ -194,7 +205,7 @@ function byThread(copies: readonly MessageCopy[]): MessageCopy[] {
 
 function messageIds(value: unknown): string[] {
   if (!Array.isArray(value) || value.length === 0 || !value.every((id): id is string => typeof id === "string" && id.trim() !== "")) {
-    throw invalidRequest("find needs msg_ids, one or more message ids");
+    throw invalidRequest("find requires msg_ids (one or more message IDs)");
   }
   return [...new Set(value.map((id) => id.trim()))];
 }

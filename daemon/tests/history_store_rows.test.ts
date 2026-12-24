@@ -250,7 +250,7 @@ describe("pictures in archived messages", () => {
     expect(store.readSegment("ada", 0)[0]?.content_blocks).toEqual(look);
     expect(statSync(cached).mtimeMs).toBe(long_ago.getTime());
     await rm(cached);
-    expect(store.readSegment("ada", 0)[0]?.content_blocks).toEqual([text("look"), text(`[image omitted: ${sha256Hex(bytes).slice(0, 12)}.png — no longer cached]`)]);
+    expect(store.readSegment("ada", 0)[0]?.content_blocks).toEqual([text("look"), text(`[image omitted: ${sha256Hex(bytes).slice(0, 12)}.png, no longer cached]`)]);
     store.close();
   });
 
@@ -283,7 +283,7 @@ describe("pictures in archived messages", () => {
     const reply = (): Message | undefined => store.readSegment("ada", 0)[1];
     expect([reply()?.content_blocks, reply()?.alternatives?.[1]?.content_blocks]).toEqual([look, look]);
     await rm(join(imageBlobDir(cache, "ada"), `${sha256Hex(bytes)}.png`));
-    const gone = [text("look"), text(`[image omitted: ${sha256Hex(bytes).slice(0, 12)}.png — no longer cached]`)];
+    const gone = [text("look"), text(`[image omitted: ${sha256Hex(bytes).slice(0, 12)}.png, no longer cached]`)];
     expect([reply()?.content_blocks, reply()?.alternatives?.[1]?.content_blocks]).toEqual([gone, gone]);
     store.close();
   });

@@ -51,11 +51,12 @@ function harness(
   }
 
   const started: GenerationParams[] = [];
+  const notified: string[][] = [];
 
   const handler = new MessageHandler({
     router,
     registry: registryOf(characters),
-    notifier: { notify: () => {} },
+    notifier: { notify: (...told) => { notified.push(told); } },
     dispatchCommand:
       dispatchCommand ??
       (() =>
@@ -72,7 +73,7 @@ function harness(
     ...(halted === undefined ? {} : { halted }),
   });
 
-  return { handler, router, frames, started };
+  return { handler, router, frames, started, notified };
 }
 
 function registerTestSession(
@@ -129,7 +130,7 @@ const message = (rid: string | null, text: string, stream: boolean): ClientMessa
 });
 
 describe("archiving the thread a session is on", () => {
-  test("a session that leaves for another thread while home loads stays where it went", async () => {
+  test("a session that leaves for another thread while the one it was moved to loads stays where it went", async () => {
     const router = new SessionRouter();
     const frames = new Map<number, ServerMessage[]>();
     for (const id of [1, 2]) {
@@ -139,11 +140,11 @@ describe("archiving the thread a session is on", () => {
     }
     const context = {
       character: "ada", sessionId: 1, rid: "archive", router,
-      runtime: { homeThread: () => "main", warmThread: () => undefined, threadsChanged: () => {} },
+      runtime: { latestThread: () => "main", warmThread: () => undefined, threadsChanged: () => {} },
       handshake: {
         history: () => {
           router.setSelectedThread(2, "other");
-          return Promise.resolve({ messages: [], previousSegment: null, config: {}, selectedCharacter: "ada", selectedThread: "main", revision: 1 });
+          return Promise.resolve({ messages: [], previousSegment: null, handover: null, config: {}, selectedCharacter: "ada", selectedThread: "main", revision: 1 });
         },
       },
     } as unknown as DispatchContext;
@@ -158,7 +159,7 @@ describe("archiving the thread a session is on", () => {
 });
 
 describe("switching character", () => {
-  test("answers with the character's model, opens no thread without a selection, and opens its home thread when no thread is asked for", async () => {
+  test("answers with the character's model, opens no thread without a selection, and opens the one it is shown when no thread is asked for", async () => {
     const router = new SessionRouter();
     const frames = new Map<number, ServerMessage[]>();
     registerTestSession(router, frames, 1);
@@ -168,11 +169,11 @@ describe("switching character", () => {
     const refreshed: unknown[][] = [];
     const context = {
       character: "ada", sessionId: 1, rid: "switch", router,
-      runtime: { homeThread: () => "main", refreshCachedRequest: (...args: unknown[]) => { refreshed.push(args); } },
+      runtime: { latestThread: () => "main", warmThread: () => undefined, refreshCachedRequest: (...args: unknown[]) => { refreshed.push(args); } },
       handshake: {
         history: (character: string, thread?: string) => {
           asked.push([character, thread]);
-          return Promise.resolve({ messages: [], previousSegment: null, config: { active_model: "pinned" }, selectedCharacter: character, selectedThread: thread ?? null, revision: 1 });
+          return Promise.resolve({ messages: [], previousSegment: null, handover: null, config: { active_model: "pinned" }, selectedCharacter: character, selectedThread: thread ?? "main", revision: 1 });
         },
       },
     } as unknown as DispatchContext;
@@ -180,9 +181,9 @@ describe("switching character", () => {
     expect(await afterCommand("switch_character", { name: "ada" }, { changed: true }, context), "a result with no character selects nothing").toEqual({ changed: true });
     expect([router.characterFor(1), router.threadFor(1), asked]).toEqual(["bo", "notes", []]);
     expect(await afterCommand("switch_character", undefined, { character: "ada", changed: true }, context)).toEqual({ character: "ada", changed: true, selected_character: "ada", active_model: "pinned" });
-    expect([router.characterFor(1), router.threadFor(1), asked]).toEqual(["ada", null, [["ada", undefined]]]);
+    expect([router.characterFor(1), router.threadFor(1), asked]).toEqual(["ada", "main", [["ada", undefined]]]);
     await afterCommand("switch_character", { name: "ada", thread: "main" }, { character: "ada", changed: false }, context);
-    expect(refreshed, "opening a character's home thread keeps its cached request").toEqual([]);
+    expect(refreshed, "opening a character's most recently active thread keeps its cached request").toEqual([]);
     await afterCommand("switch_character", { name: "ada", thread: "side" }, { character: "ada", changed: false }, context);
     expect([router.threadFor(1), refreshed], "another of its threads has its request built afresh, as a thread switch would").toEqual(["side", [["ada", "thread_change", "side"]]]);
   });
@@ -195,7 +196,7 @@ describe("what runs after a thread command", () => {
     const context = {
       character: "ada", sessionId: 1, rid: "after", router: new SessionRouter(),
       runtime: {
-        homeThread: () => "main", warmThread: () => warm,
+        latestThread: () => "main", warmThread: () => warm,
         refreshCachedRequest: (...args: unknown[]) => { calls.push(args); },
         threadsChanged: (...args: unknown[]) => { changed.push(args); },
       },
@@ -215,7 +216,7 @@ describe("what runs after a thread command", () => {
     expect([calls, changed]).toEqual([[], []]);
   });
 
-  test("archiving the thread the keepalive warms moves the cached request home, and nothing else", async () => {
+  test("archiving the thread the keepalive warms moves the cached request to the latest of the others, and nothing else", async () => {
     const { context, calls, changed } = dispatched("side");
     expect(await afterCommand("archive_thread", { name: "side" }, { character: "ada" }, context)).toEqual({ character: "ada" });
     expect([calls, changed]).toEqual([[["ada", "thread_change", "main"]], [["ada", "side"]]]);
@@ -593,10 +594,12 @@ function world(options: WorldOptions) {
   const notified: string[] = [];
   const logged: string[] = [];
   const started: GenerationParams[] = [];
-  const handler = new MessageHandler({
+  const changes: string[][] = [];
+  const handler: MessageHandler = new MessageHandler({
     router,
+    generationsChanged: () => { changes.push(handler.activeGenerations().map((each) => `${each.character}/${each.thread ?? ""}`)); },
     registry: { ...registryOf(options.characters ?? ["ada"]), ...(options.resolveThread === undefined ? {} : { resolveThread: options.resolveThread }) },
-    notifier: { notify: (_event, title, body) => { notified.push(`${title}: ${body}`); } },
+    notifier: { notify: (character, _event, title, body) => { notified.push(`${character} ${title}: ${body}`); } },
     dispatchCommand: options.dispatchCommand ?? ((cmd) => Promise.resolve(commandOutput(cmd.name))),
     runGeneration: (params) => {
       started.push(params);
@@ -626,7 +629,7 @@ function world(options: WorldOptions) {
     handler.handleRouted({ kind: "engine", msg: message(rid, "hi", stream), meta: metaOf(sessionId, rid) });
   const stop = (sessionId: number, rid: string | null = null): Promise<void> =>
     handler.handleRouted({ kind: "engine", msg: { type: "cancel" }, meta: metaOf(sessionId, rid, "cancel") });
-  return { router, handler, frames, reported, notified, logged, started, join, metaOf, say, stop };
+  return { router, handler, frames, reported, notified, logged, started, changes, join, metaOf, say, stop };
 }
 
 const start = (rid: string | null, regen = false): ServerMessage => ({ type: "stream_start", rid, regen });
@@ -661,10 +664,10 @@ describe("replies", () => {
       [new UnknownTagError("rude", [], "dislike_tags"), "invalid_request", "\"rude\" isn't one of your dislike tags: marks.dislike_tags in your config is empty. Add it to marks.dislike_tags to use it.", undefined],
       [new CharacterConfigError("ada", new Error("bad toml")), "invalid_request", `invalid config for character "ada": bad toml`, undefined],
       [new DOMException("too slow", "TimeoutError"), "timeout", "too slow", undefined],
-      [{ kind: "stream_errored", message: "cut off", usage, timing, timeout: true }, "timeout", "stream errored after partial usage: cut off", undefined],
-      [{ kind: "stream_errored", message: "cut off", usage, timing }, "provider_error", "stream errored after partial usage: cut off", undefined],
+      [{ kind: "stream_errored", message: "cut off", usage, timing, timeout: true }, "timeout", "Stream interrupted: cut off", undefined],
+      [{ kind: "stream_errored", message: "cut off", usage, timing }, "provider_error", "Stream interrupted: cut off", undefined],
       [{ kind: "http_status", status: 429, body: "slow down", retry_after_ms: 1500 }, "provider_error", "HTTP 429: slow down", 1500],
-      [{ kind: "provider", message: "overloaded" }, "provider_error", "provider error: overloaded", undefined],
+      [{ kind: "provider", message: "overloaded" }, "provider_error", "Provider error: overloaded", undefined],
       [{ kind: "launch_failed", message: "no claude binary" }, "provider_error", "no claude binary", undefined],
       [new Error("boom"), "internal_error", "boom", undefined],
     ];
@@ -675,7 +678,7 @@ describe("replies", () => {
       const failure = { code, message: text, ...(retry === undefined ? {} : { retry_after_ms: retry }) };
       expect(h.frames.get(1)).toEqual([{ type: "error", rid: "r1", ...failure }, { type: "request_finished", rid: "r1", outcome: "failed", error: failure }]);
       expect(h.frames.get(2)).toEqual([{ type: "error", rid: "r1", ...failure }]);
-      expect(h.notified).toEqual([`Shore - ada: ${text}`]);
+      expect(h.notified).toEqual([`ada Shore - ada: ${text}`]);
       expect(h.handler.generationCount).toBe(0);
     }
   });
@@ -761,6 +764,33 @@ describe("replies", () => {
     await h.handler.drain();
     expect(h.frames.get(2)?.at(-1)).toEqual(late);
     expect(h.frames.get(3)).toEqual([]);
+  });
+
+  test("a call being written is replayed in one piece until it runs, and never sent to a client that asked not to stream", async () => {
+    const input = (id: string, text: string): ServerMessage => ({ type: "tool_input", rid: "r1", tool_id: id, tool_name: "bash", text });
+    const ran: ServerMessage = { type: "tool_call", rid: "r1", tool_id: "t1", tool_name: "bash", input: { a: 1 } };
+    const frames = [chunk("Now."), input("t1", '{"a"'), input("t1", ":1}"), input("t2", "{"), input("t2", '"b'), ran];
+    const seenAfter = async (count: number, sent = frames) => {
+      const parked = deferred();
+      const h = world({
+        sessions: [{ id: 1 }, { id: 2, thread: "side" }],
+        runGeneration: async (params) => { for (const frame of sent.slice(0, count)) await params.send(frame); await parked.promise; },
+      });
+      await h.say(1, "r1", false);
+      await settle();
+      h.router.setSelectedThread(2, null);
+      h.router.reportMove(2);
+      await settle();
+      parked.resolve();
+      await h.handler.drain();
+      return { asker: h.frames.get(1), joined: h.frames.get(2) };
+    };
+    expect(await seenAfter(5)).toEqual({ asker: [], joined: [chunk("Now."), input("t1", '{"a":1}'), input("t2", '{"b')] });
+    expect(await seenAfter(6)).toEqual({ asker: [ran], joined: [chunk("Now."), input("t2", '{"b'), ran] });
+    const second: ServerMessage = { type: "tool_call", rid: "r1", tool_id: "t2", tool_name: "bash", input: {} };
+    const pair = [input("t1", '{"a":1}'), input("t2", "{}"), second, ran];
+    expect((await seenAfter(3, pair)).joined).toEqual([input("t1", '{"a":1}'), second]);
+    expect((await seenAfter(4, pair)).joined).toEqual([second, ran]);
   });
 
   test("a session only gets the reply again by joining: moving away and back quietly isn't enough", async () => {
@@ -1013,6 +1043,33 @@ describe("replies", () => {
     await h.handler.drain();
   });
 
+  test("each reply that starts, ends, is stopped or is replaced is announced once, with what is left running", async () => {
+    let finish: () => void = () => {};
+    const h = world({
+      characters: ["ada", "bob"], sessions: [{ id: 1, thread: "side" }, { id: 2, character: "bob" }],
+      runGeneration: (params) => params.rid === "ends" ? new Promise((resolve) => { finish = resolve; }) : untilStopped(params),
+    });
+    await h.say(2, "ends");
+    await h.say(1, "r1");
+    expect(h.changes.splice(0)).toEqual([["bob/"], ["bob/", "ada/side"]]);
+    await h.say(1, "r2");
+    await Bun.sleep(1);
+    expect(h.changes.splice(0), "the reply it replaced is not announced as ended").toEqual([["bob/", "ada/side"]]);
+    finish();
+    await Bun.sleep(1);
+    expect(h.changes.splice(0)).toEqual([["ada/side"]]);
+    await h.stop(1);
+    await Bun.sleep(1);
+    expect(h.changes.splice(0)).toEqual([[]]);
+    await h.say(1, "r3");
+    await h.say(2, "r4");
+    h.changes.length = 0;
+    await h.handler.cancelAllGenerations("stopped");
+    await h.handler.cancelAllGenerations("stopped");
+    await h.handler.drain();
+    expect(h.changes).toEqual([[]]);
+  });
+
   test("a frame that carries no request id is passed on as it is", () => {
     const history: ServerMessage = { type: "threads_changed", character: "ada", thread: "main" };
     expect(withRid(history, "r1")).toBe(history);
@@ -1247,7 +1304,7 @@ describe("wakes", () => {
     const { promise: replied, resolve: reply } = Promise.withResolvers<void>();
     const h = harness(["ada"], 1, async () => { await replied; });
     let ended = false;
-    const waking = h.handler.startWake("ada", "garden", "It's time to water the beans", 60_000).then(() => { ended = true; });
+    const waking = h.handler.startWake("ada", "garden", "It's time to water the beans", 60_000).then((outcome) => { ended = true; return outcome; });
     await Bun.sleep(5);
     const [params] = h.started;
     expect([params?.body, params?.regen, params?.charName, params?.meta.session.selectedThread, params?.meta.session.clientType]).toEqual([
@@ -1256,14 +1313,48 @@ describe("wakes", () => {
     expect(h.handler.activeGenerations()).toEqual([{ character: "ada", thread: "garden", startedAt: expect.any(Number) as number, wake: true }]);
     expect(ended).toBe(false);
     reply();
-    await waking;
+    expect(await waking).toEqual({ kind: "over" });
     expect(h.handler.activeGenerations()).toEqual([]);
+  });
+
+  test("a wake says why it failed, and the user is told about the first try only", async () => {
+    const h = harness(["ada"], 1, async () => { throw new Error("no internet"); });
+    expect(await h.handler.startWake("ada", "garden", "It's time", 60_000)).toEqual({ kind: "failed", problem: "no internet" });
+    expect(h.notified).toEqual([["ada", "error", "Shore - ada", "no internet"]]);
+    expect(await h.handler.startWake("ada", "garden", "", 60_000, true)).toEqual({ kind: "failed", problem: "no internet" });
+    expect(h.notified.length).toBe(1);
+  });
+
+  test("a wake cut off because Shore was stopped failed, and one the user stopped or wrote over is over", async () => {
+    const stopped = harness(["ada"], 1);
+    const cut = stopped.handler.startWake("ada", "garden", "It's time", 60_000);
+    await Bun.sleep(5);
+    await stopped.handler.cancelAllGenerations("Shore was stopped");
+    expect(await cut).toEqual({ kind: "failed", problem: "Shore was stopped" });
+
+    const written = harness(["ada"], 1);
+    const over = written.handler.startWake("ada", "garden", "It's time", 60_000);
+    await Bun.sleep(5);
+    const next = written.handler.startWake("ada", "garden", "Something else", 60_000);
+    expect(await over).toEqual({ kind: "over" });
+    await written.handler.cancelAllGenerations("done");
+    await next;
+  });
+
+  test("another try at a wake leaves a reply already being written in its thread alone", async () => {
+    const h = harness(["ada"], 1);
+    const first = h.handler.startWake("ada", "garden", "It's time", 60_000);
+    await Bun.sleep(5);
+    expect(await h.handler.startWake("ada", "garden", "", 60_000, true)).toEqual({ kind: "failed", problem: "a reply was already being written there" });
+    expect([h.started.length, h.started[0]?.signal.aborted]).toEqual([1, false]);
+    await h.handler.cancelAllGenerations("done");
+    await first;
   });
 
   test("a wake that runs past its time limit is stopped", async () => {
     const h = harness(["ada"], 1);
     const started = performance.now();
-    await h.handler.startWake("ada", "garden", "It's time", 30);
+    expect(await h.handler.startWake("ada", "garden", "It's time", 30)).toEqual({ kind: "out_of_time" });
     expect(performance.now() - started).toBeGreaterThanOrEqual(25);
     expect(h.started[0]?.signal.aborted).toBe(true);
   });

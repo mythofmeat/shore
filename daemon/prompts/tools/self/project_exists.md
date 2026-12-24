@@ -1,1 +1,1 @@
-There is already a project called {{project}}.
+Project already exists: {{project}}.

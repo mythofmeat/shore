@@ -21,27 +21,32 @@ function unanswered(url: URL, why: string): string {
   const port = url.port === "" ? (url.protocol === "https:" ? 443 : 80) : Number(url.port);
   const scheme = url.protocol.slice(0, -1);
   const next = port === DEFAULT_WEB_PORT
-    ? "Check that the daemon is running there, or give its address with --addr"
-    : `The daemon listens on port ${String(DEFAULT_WEB_PORT)} unless changed: try ${scheme}://${url.hostname}:${String(DEFAULT_WEB_PORT)}, or check that it is running`;
-  return `nothing answered at ${scheme}://${url.hostname}:${String(port)} (${why}). ${next}`;
+    ? "Verify that the daemon is running, or specify its address with --addr"
+    : `The default daemon port is ${String(DEFAULT_WEB_PORT)}: try ${scheme}://${url.hostname}:${String(DEFAULT_WEB_PORT)}, or verify that the daemon is running`;
+  return `could not connect to ${scheme}://${url.hostname}:${String(port)} (${why}). ${next}`;
 }
 
 function timedOut(error: unknown): boolean {
   return error instanceof DOMException && error.name === "TimeoutError";
 }
 
+function aborted(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
+}
+
 export async function reach(fetcher: Fetch, url: string, init: RequestInit): Promise<Response> {
   try {
     return await fetcher(url, init);
   } catch (error) {
-    if (timedOut(error)) throw new DaemonError("timeout", "the daemon did not answer in time");
+    if (timedOut(error)) throw new DaemonError("timeout", "daemon did not respond in time");
+    if (init.signal?.aborted === true && aborted(error)) throw error;
     const why = (error as Error).message;
     throw new DaemonError("connect", URL.canParse(url) ? unanswered(new URL(url), why) : why);
   }
 }
 
 export function answeredStatus(status: number): string {
-  return `the daemon answered HTTP ${`${String(status)} ${STATUS_CODES[status] ?? ""}`.trim()}`;
+  return `daemon returned HTTP ${`${String(status)} ${STATUS_CODES[status] ?? ""}`.trim()}`;
 }
 
 async function refusal(response: Response, origin: string): Promise<DaemonError> {
@@ -64,7 +69,7 @@ function decoded(bytes: Uint8Array): string {
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch (error) {
-    throw new DaemonError("protocol", `the daemon sent text that isn't UTF-8: ${String(error)}`);
+    throw new DaemonError("protocol", `daemon returned invalid UTF-8: ${String(error)}`);
   }
 }
 
@@ -78,7 +83,7 @@ function joined(pending: Uint8Array, chunk: Uint8Array): Uint8Array {
 export async function* lines(body: ReadableStream<Uint8Array> | null, limit: number = MAX_FRAME_BYTES): AsyncGenerator<string> {
   let pending: Uint8Array = new Uint8Array(0);
   for await (const chunk of body ?? []) {
-    if (pending.length + chunk.length > limit) throw new DaemonError("protocol", `the daemon sent a message over ${String(limit)} bytes`);
+    if (pending.length + chunk.length > limit) throw new DaemonError("protocol", `daemon message exceeded maximum size of ${String(limit)} bytes`);
     pending = joined(pending, chunk);
     let end = pending.indexOf(10);
     while (end !== -1) {
@@ -97,9 +102,9 @@ function frame(line: string): ServerMessage {
   try {
     parsed = JSON.parse(line);
   } catch (error) {
-    throw new DaemonError("protocol", `the daemon sent a line that isn't JSON: ${String(error)}`);
+    throw new DaemonError("protocol", `daemon returned invalid JSON: ${String(error)}`);
   }
-  if (typeof parsed !== "object" || parsed === null || typeof (parsed as { type?: unknown }).type !== "string") throw new DaemonError("protocol", "the daemon sent a message without a type");
+  if (typeof parsed !== "object" || parsed === null || typeof (parsed as { type?: unknown }).type !== "string") throw new DaemonError("protocol", "daemon message missing required 'type' field");
   return parsed as ServerMessage;
 }
 
@@ -113,7 +118,7 @@ function selection(character: string | undefined, thread: string | undefined): s
 
 export function helloFrom(value: unknown): Promise<WebHello> {
   return import("../browser/validators.generated.js").then(({ validWebHello }) => {
-    if (!validWebHello(value)) throw new DaemonError("protocol", "the daemon's hello could not be read");
+    if (!validWebHello(value)) throw new DaemonError("protocol", "invalid daemon handshake response");
     return value;
   });
 }
@@ -156,13 +161,26 @@ export class Connection {
     return await helloFrom(await (await checked(response, this.origin)).json());
   }
 
-  async *request(name: string, body: unknown): AsyncGenerator<ServerMessage> {
+  async *request(name: string, body: unknown, signal?: AbortSignal): AsyncGenerator<ServerMessage> {
     const response = await reach(this.#fetch, `${this.base}/api/op/${name}${selection(this.character, this.thread)}`, {
       method: "POST",
       headers: this.#headers({ accept: STREAM_TYPE, "content-type": "application/json" }),
       body: JSON.stringify(body),
+      signal: signal ?? null,
     });
     for await (const line of lines((await checked(response, this.origin)).body)) yield frame(line);
+  }
+
+  async cancel(): Promise<void> {
+    try {
+      const response = await this.#fetch(`${this.base}/api/op/cancel${selection(this.character, this.thread)}`, {
+        method: "POST",
+        headers: this.#headers({ "content-type": "application/json" }),
+        body: "{}",
+        signal: AbortSignal.timeout(3000),
+      });
+      await response.body?.cancel();
+    } catch {}
   }
 
   async follow(): Promise<AsyncGenerator<ServerMessage>> {
@@ -181,7 +199,7 @@ export class Connection {
       }
       if (message.type === "config_warning") printConfigWarning(terminal, message);
     }
-    throw new DaemonError("disconnected", "lost the connection to the daemon");
+    throw new DaemonError("disconnected", "connection to daemon lost");
   }
 
   async operation<N extends OperationName>(name: N, args: OperationInput<N>, terminal: Terminal): Promise<OperationResult<N>> {
@@ -203,8 +221,18 @@ export class Connection {
       body,
     }), this.origin);
     const transfer = field(await response.json().catch(() => undefined), "transfer");
-    if (typeof transfer !== "string") throw new Error("the daemon's answer to an upload could not be read");
+    if (typeof transfer !== "string") throw new Error("invalid upload response from daemon");
     return transfer;
+  }
+
+  async attach(id: string, body: ReadableStream<Uint8Array>): Promise<void> {
+    const response = await reach(this.#fetch, `${this.base}/api/attachments/${id}`, {
+      method: "PUT",
+      headers: this.#headers({ "content-type": "application/octet-stream" }),
+      body,
+    });
+    if (response.status === 404) throw new UnreadableResult("message", this.daemonVersion);
+    await checked(response, this.origin);
   }
 
   async postWeb(path: string, body: unknown): Promise<unknown> {
@@ -217,7 +245,7 @@ export class Connection {
     try {
       return await response.json();
     } catch (error) {
-      throw new DaemonError("protocol", `the daemon's answer to ${path} could not be read: ${String(error)}`);
+      throw new DaemonError("protocol", `invalid response from ${path}: ${String(error)}`);
     }
   }
 }
@@ -227,6 +255,6 @@ export async function probe(addr: string, deadlineMs: number, fetcher: Fetch = f
   const response = await reach(fetcher, `${base}/api/hello`, { signal: AbortSignal.timeout(deadlineMs) });
   const version = response.headers.get("shore-version");
   await response.body?.cancel();
-  if (version === null) throw new DaemonError("protocol", `something answered at ${base}, but it isn't a Shore daemon`);
+  if (version === null) throw new DaemonError("protocol", `endpoint at ${base} is not a Shore daemon`);
   return version;
 }

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdtempSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
@@ -9,15 +9,14 @@ import { archiveKey, threadDataDir } from "../src/config/dirs.ts";
 import type { LoadedConfig } from "../src/config/loader.ts";
 import { emptyCatalog } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
-import { ConversationEngine } from "../src/engine/conversation.ts";
 import { HISTORY_DB_FILE } from "../src/engine/history_store.ts";
 import { serializeMessages } from "../src/engine/message_store.ts";
 import { assemblePrompt } from "../src/engine/prompt.ts";
 import { readProjects, withNewProject, withProjectEdit, writeProjects } from "../src/engine/projects.ts";
 import { archiveThread, createThread, noticeThread, readThreadsIndex, setAutoLabel, setThreadLabel, setThreadPinned, writeThreadsIndex, type ThreadsIndex } from "../src/engine/threads.ts";
 import type { Message } from "../src/engine/types.ts";
-import { generationEngine } from "../src/handler/generation.ts";
 import { archiveAndRetain } from "../src/memory/compaction/archive.ts";
+import * as deferred from "../src/memory/deferred_edits.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { HISTORY_INDEX_FILE, refreshHistoryIndex } from "../src/memory/history_index.ts";
 import { chatLogRows } from "./support/chat_logs.ts";
@@ -58,17 +57,17 @@ async function setup(): Promise<LoadedConfig> {
 }
 
 describe("listing threads", () => {
-  test("shows every thread, which is home, its project, whether it is pinned or archived, and when the user last wrote there", async () => {
+  test("shows every thread, its project, whether it is pinned or archived, and when the user last wrote there", async () => {
     const config = await setup();
     const data = config.dirs.data;
     writeProjects(data, "frank", withNewProject(readProjects(data, "frank"), { name: "Lighthouse", by: "user" }, NOW).index);
-    await createThread(data, "frank", "lighthouse", NOW, { label: "The lighthouse", project: "lighthouse", compaction: true, created_by: "character" });
+    await createThread(data, "frank", "lighthouse", NOW, { label: "The lighthouse", project: "lighthouse", created_by: "character" });
     await createThread(data, "frank", "pier", NOW);
     await setThreadPinned(data, "frank", "lighthouse", true, NOW);
     await archiveThread(data, "frank", "pier", { now: () => NOW });
     writeConversation(conversationOf(data, "frank", "lighthouse"), serializeMessages([message("u1", "chapter two?", "2026-11-01T09:57:00Z")]));
     expect(await chatLogRows(data, "frank", "SELECT id, label, project, pinned, archived, kind, created_at, created_by, last_user_message_at FROM threads")).toEqual([
-      { id: "main", label: null, project: null, pinned: 0, archived: null, kind: "home", created_at: "2026-11-01 10:00:00", created_by: null, last_user_message_at: null },
+      { id: "main", label: null, project: null, pinned: 0, archived: null, kind: null, created_at: "2026-11-01 10:00:00", created_by: null, last_user_message_at: null },
       {
         id: "lighthouse", label: "The lighthouse", project: "lighthouse", pinned: 1, archived: null, kind: null,
         created_at: "2026-11-01 10:00:00", created_by: "character", last_user_message_at: "2026-11-01 09:57:00",
@@ -111,7 +110,7 @@ describe("a thread's name and quiet", () => {
 
   test("a wake's thread is quiet until it is noticed, once", async () => {
     const data = (await setup()).dirs.data;
-    await createThread(data, "frank", "sky", NOW, { created_by: "character", wake: { alarm: 1, note: "Look at the sky", at: NOW, set: NOW } });
+    await createThread(data, "frank", "sky", NOW, { created_by: "character", wake: { reminder: 1, note: "Look at the sky", at: NOW, set: NOW } });
     expect((await stored(data, "sky"))?.quiet).toBe(true);
     expect(await noticeThread(data, "frank", "main", NOW)).toBeUndefined();
     expect((await noticeThread(data, "frank", "sky", NOW))?.threads.find((each) => each.id === "sky")?.quiet).toBeUndefined();
@@ -125,26 +124,26 @@ describe("an own-time thread kept from an older Shore, in the character's list o
     const config = await setup();
     const data = config.dirs.data;
     await writeThreadsIndex(data, "frank", {
-      version: 1 as const, home: "main", heartbeat: "own-time",
-      threads: [{ id: "main", created_at: NOW, compaction: true }, { id: "own-time", label: "Own time", created_at: NOW, compaction: false }],
+      version: 1 as const, heartbeat: "own-time",
+      threads: [{ id: "main", created_at: NOW }, { id: "own-time", label: "Own time", created_at: NOW }],
     } as ThreadsIndex);
     expect(await chatLogRows(data, "frank", "SELECT id, label, kind FROM threads")).toEqual([
-      { id: "main", label: null, kind: "home" },
+      { id: "main", label: null, kind: null },
       { id: "own-time", label: "Own time", kind: null },
     ]);
   });
 
-  test("lists the home thread first wherever it sits in the index, the others in the index's order", async () => {
+  test("lists the threads in the index's order, whichever one an older Shore called home", async () => {
     const config = await setup();
     const data = config.dirs.data;
     await writeThreadsIndex(data, "frank", {
-      version: 1, home: "harbor",
-      threads: [{ id: "main", created_at: NOW, compaction: true }, { id: "pier", created_at: NOW, compaction: true, pinned: NOW }, { id: "harbor", created_at: NOW, compaction: true }],
-    });
+      version: 1 as const, home: "harbor",
+      threads: [{ id: "main", created_at: NOW }, { id: "pier", created_at: NOW, pinned: NOW }, { id: "harbor", created_at: NOW }],
+    } as ThreadsIndex);
     expect(await chatLogRows(data, "frank", "SELECT id, kind, pinned FROM threads")).toEqual([
-      { id: "harbor", kind: "home", pinned: 0 },
       { id: "main", kind: null, pinned: 0 },
       { id: "pier", kind: null, pinned: 1 },
+      { id: "harbor", kind: null, pinned: 0 },
     ]);
   });
 });
@@ -171,8 +170,8 @@ describe("a thread whose messages were archived", () => {
   });
 });
 
-describe("coming back to the home thread", () => {
-  test("after a long side-thread session, the gap marker says where the user was, from what the message recorded", async () => {
+describe("coming back to a thread", () => {
+  test("after a long session in another one, the gap marker says where the user was, from what the message recorded", async () => {
     let sent: SidecarRequest | undefined;
     const h = await reliabilityGeneration({
       generate: async () => { throw new Error("stream only"); },
@@ -193,7 +192,7 @@ describe("coming back to the home thread", () => {
       message("u3", "last chapter tonight", at("23:37")),
       message("a3", "the light goes out", at("23:38")),
     ]));
-    h.deps.registry.listThreads = () => ["main", "harbor", "lighthouse"].map((id) => ({ id, created_at: NOW, compaction: true }));
+    h.deps.registry.listThreads = () => ["main", "harbor", "lighthouse"].map((id) => ({ id, created_at: NOW }));
     h.deps.now = () => at("23:40");
 
     await h.run(undefined, "back");
@@ -201,16 +200,14 @@ describe("coming back to the home thread", () => {
     expect(h.engine.messages().find((m) => m.content === "back")?.last_elsewhere).toEqual({ thread: "lighthouse", at: "2026-11-02T23:37:00.000Z" });
     expect(JSON.stringify(sent?.messages.at(-1))).toMatch(/5 hours later · [^\]]* · last in lighthouse 3 minutes ago\]/);
   });
-});
 
-describe("coming back to a side thread", () => {
-  test("the time marker says when the user was last in the home thread, from what the message recorded", () => {
+  test("the time marker says when the user was last in another thread, from what the message recorded", () => {
     const messages = [
       message("u1", "one more chapter", "2026-10-11T09:00:00Z"),
       message("a1", "done", "2026-10-11T09:01:00Z"),
       message("u2", "back", "2026-11-01T09:00:00Z", { last_elsewhere: { thread: "main", at: "2026-11-01T07:00:00Z" } }),
     ];
-    const prompt = assemblePrompt({ texts: new Texts(),
+    const prompt = assemblePrompt({ texts: new Texts(), has_bash: true,
       character_name: "frank",
       display_name: "sam",
       sections: [],
@@ -263,7 +260,7 @@ describe("coming back after a compaction that kept nothing", () => {
       message("u3", "last chapter tonight", at("23:37")),
       message("a3", "the light goes out", at("23:38")),
     ]));
-    h.deps.registry.listThreads = () => ["main", "lighthouse"].map((id) => ({ id, created_at: NOW, compaction: true }));
+    h.deps.registry.listThreads = () => ["main", "lighthouse"].map((id) => ({ id, created_at: NOW }));
     h.deps.now = () => at("23:40");
 
     await h.run(undefined, "back");
@@ -285,24 +282,42 @@ describe("coming back after a compaction that kept nothing", () => {
     expect(textOf(sent[0], 0)).toMatch(/^\[[A-Z][a-z]+day 2026-11-02 · \d+:50 [AP]M\]\n\nnever mind$/);
   });
 
-  test("in a side thread, a pause longer than the cache lasts refreshes the thread's files and says when the user was last home", async () => {
-    const { provider, sent } = replying();
-    const h = await reliabilityGeneration(provider, "story");
-    const home = await ConversationEngine.load("ada", h.config.dirs.data);
-    await home.appendMessage(message("u0", "going to write", at("09:30")));
-    h.deps.registry.getOrCreate = async (_name, thread) => generationEngine(thread === "main" ? home : h.engine);
-    h.deps.registry.listThreads = () => ["main", "story"].map((id) => ({ id, created_at: NOW, compaction: true }));
-    const refreshed: (string | undefined)[] = [];
-    h.deps.compaction.applyDeferredEdits = async (_dir, _workspace, thread) => { refreshed.push(thread); };
-    await h.engine.appendMessage(message("u1", "chapter one", at("08:00")));
-    await h.engine.appendMessage(message("a1", "the keeper wakes", at("08:01")));
-    await compactEverything(h);
-    h.deps.now = () => at("10:00");
+  test("a pause longer than the cache lasts refreshes the thread's files, whichever thread it is, and says when the user last wrote in another", async () => {
+    for (const [here, elsewhere] of [["story", "main"], ["main", "story"]] as const) {
+      const { provider, sent } = replying();
+      const h = await reliabilityGeneration(provider, here);
+      writeConversation(conversationOf(h.config.dirs.data, "ada", elsewhere), serializeMessages([message("u0", "going to write", at("09:30"))]));
+      h.deps.registry.listThreads = () => ["main", "story"].map((id) => ({ id, created_at: NOW }));
+      const refreshed = spyOn(deferred, "applyDeferredEdits");
+      await h.engine.appendMessage(message("u1", "chapter one", at("08:00")));
+      await h.engine.appendMessage(message("a1", "the keeper wakes", at("08:01")));
+      await compactEverything(h);
+      h.deps.now = () => at("10:00");
 
-    await h.run(undefined, "chapter two");
+      await h.run(undefined, "chapter two");
 
-    expect(refreshed).toEqual(["story"]);
-    expect(textOf(sent[0], 0)).toMatch(/^\[2 hours later · [^\]]* · last in main 30 minutes ago\]\n\nchapter two$/);
+      expect(refreshed.mock.calls.map(([, , thread]) => thread)).toEqual([here]);
+      refreshed.mockRestore();
+      expect(textOf(sent[0], 0)).toMatch(new RegExp(`^\\[2 hours later · [^\\]]* · last in ${elsewhere} 30 minutes ago\\]\n\nchapter two$`));
+    }
+  });
+
+  test("a thread whose cache keepalive has kept warm through the pause keeps its files until the cache lapses", async () => {
+    const refreshedWhenWarmedAt = async (warmed: string | undefined): Promise<(string | undefined)[]> => {
+      const h = await reliabilityGeneration(replying().provider, "story");
+      const refreshed = spyOn(deferred, "applyDeferredEdits");
+      const asked: string[][] = [];
+      h.deps.warmedAt = (character, thread) => { asked.push([character, thread]); return warmed === undefined ? undefined : Date.parse(at(warmed)); };
+      await h.engine.appendMessage(message("u1", "chapter one", at("08:00")));
+      await h.engine.appendMessage(message("a1", "the keeper wakes", at("08:01")));
+      h.deps.now = () => at("10:00");
+      await h.run(undefined, "chapter two");
+      expect(asked).toEqual([["ada", "story"]]);
+      const threads = refreshed.mock.calls.map(([, , thread]) => thread);
+      refreshed.mockRestore();
+      return threads;
+    };
+    expect([await refreshedWhenWarmedAt("09:57"), await refreshedWhenWarmedAt("08:30"), await refreshedWhenWarmedAt(undefined)]).toEqual([[], ["story"], ["story"]]);
   });
 
   test("a message within half an hour of the last reply notes nowhere else the user wrote, however long ago their own last message was", async () => {
@@ -311,7 +326,7 @@ describe("coming back after a compaction that kept nothing", () => {
     await h.engine.appendMessage(message("u1", "tell me everything", at("18:00")));
     await h.engine.appendMessage(message("a1", "a long answer", at("18:50")));
     writeConversation(conversationOf(h.config.dirs.data, "ada", "lighthouse"), serializeMessages([message("u3", "quick note", at("19:00"))]));
-    h.deps.registry.listThreads = () => ["main", "lighthouse"].map((id) => ({ id, created_at: NOW, compaction: true }));
+    h.deps.registry.listThreads = () => ["main", "lighthouse"].map((id) => ({ id, created_at: NOW }));
     h.deps.now = () => at("19:10");
 
     await h.run(undefined, "thanks");
@@ -325,7 +340,7 @@ describe("coming back after a compaction that kept nothing", () => {
     await h.engine.appendMessage(message("u1", "tell me everything", at("18:00")));
     await h.engine.appendMessage(message("a1", "a long answer", at("18:50")));
     writeConversation(conversationOf(h.config.dirs.data, "ada", "lighthouse"), serializeMessages([message("u3", "quick note", at("19:00"))]));
-    h.deps.registry.listThreads = () => ["main", "lighthouse"].map((id) => ({ id, created_at: NOW, compaction: true }));
+    h.deps.registry.listThreads = () => ["main", "lighthouse"].map((id) => ({ id, created_at: NOW }));
     h.deps.now = () => at("19:20");
 
     await h.run(undefined, "thanks");
@@ -333,43 +348,36 @@ describe("coming back after a compaction that kept nothing", () => {
     expect(h.engine.messages().find((m) => m.content === "thanks")?.last_elsewhere).toEqual({ thread: "lighthouse", at: "2026-11-02T19:00:00.000Z" });
   });
 
-  test("in a side thread, when the user was last home is looked for in the newest three of the home thread's archived conversations", async () => {
+  test("where else the user wrote is found in archived conversations too, the latest of them, and only since the last message here", async () => {
     const { provider } = replying();
     const h = await reliabilityGeneration(provider, "story");
     const data = h.config.dirs.data;
-    const home = await ConversationEngine.load("ada", data);
-    h.deps.registry.getOrCreate = async (_name, thread) => generationEngine(thread === "main" ? home : h.engine);
-    h.deps.registry.listThreads = () => ["main", "story"].map((id) => ({ id, created_at: NOW, compaction: true }));
-    const archiveHome = async (messages: Message[]): Promise<void> => {
-      await archiveAndRetain(threadDataDir(data, "ada", "main"), { dbPath: join(data, HISTORY_DB_FILE), archiveKey: archiveKey("ada", "main") }, 0, serializeMessages(messages));
-      await home.reload();
+    h.deps.registry.listThreads = () => [...["main", "harbor", "story"].map((id) => ({ id, created_at: NOW })), { id: "pier", created_at: NOW, archived: NOW }];
+    const wroteIn = async (thread: string, time: string): Promise<void> => {
+      await archiveAndRetain(threadDataDir(data, "ada", thread), { dbPath: join(data, HISTORY_DB_FILE), archiveKey: archiveKey("ada", thread) }, 0, serializeMessages([message(`u-${thread}`, "off again", at(time)), message(`a-${thread}`, "see you", at(time))]));
     };
-    const lastHome: Message["last_elsewhere"][] = [];
+    const elsewhere: Message["last_elsewhere"][] = [];
     const comeBack = async (time: string): Promise<void> => {
       h.deps.now = () => at(time);
       await h.run(undefined, `back at ${time}`);
-      lastHome.push(h.engine.messages().find((m) => m.content === `back at ${time}`)?.last_elsewhere);
+      elsewhere.push(h.engine.messages().find((m) => m.content === `back at ${time}`)?.last_elsewhere);
     };
     await h.engine.appendMessage(message("u0", "chapter one", at("05:00")));
     await h.engine.appendMessage(message("a0", "the keeper wakes", at("05:01")));
 
-    await archiveHome([message("u1", "going to write", at("06:00")), message("a1", "good luck", at("06:01"))]);
+    await wroteIn("harbor", "05:30");
+    await wroteIn("main", "06:00");
+    await wroteIn("pier", "07:00");
     await comeBack("08:00");
-    await archiveHome([message("a2", "still here", at("08:30"))]);
     await comeBack("09:00");
-    await archiveHome([message("a3", "and here", at("09:30"))]);
-    await comeBack("10:00");
-    await archiveHome([message("a4", "and still here", at("10:30"))]);
-    await comeBack("11:00");
 
-    const wrote = { thread: "main", at: at("06:00") };
-    expect(lastHome).toEqual([wrote, wrote, wrote, undefined]);
+    expect(elsewhere, "an archived thread isn't one the user can go back to, and what came before the last message here was said already").toEqual([{ thread: "main", at: at("06:00").replace("Z", ".000Z") }, undefined]);
   });
 });
 
 describe("a history trimmed to fit", () => {
   test("measures the first message kept from the one dropped just before it, and says the time even when that was minutes earlier", () => {
-    const keptAfter = (dropped: Message) => assemblePrompt({ texts: new Texts(),
+    const keptAfter = (dropped: Message) => assemblePrompt({ texts: new Texts(), has_bash: true,
       character_name: "frank",
       display_name: "sam",
       sections: [],
@@ -386,7 +394,7 @@ describe("a history trimmed to fit", () => {
   });
 
   test("with nothing dropped, measures the first message from the newest archived one", () => {
-    const prompt = assemblePrompt({ texts: new Texts(),
+    const prompt = assemblePrompt({ texts: new Texts(), has_bash: true,
       character_name: "frank",
       display_name: "sam",
       sections: [],
@@ -400,7 +408,7 @@ describe("a history trimmed to fit", () => {
 });
 
 describe("chat logs across threads", () => {
-  test("hold every thread's messages, a side thread's before they're archived too", async () => {
+  test("hold every thread's messages, before they're archived too", async () => {
     const config = await setup();
     const data = config.dirs.data;
     await createThread(data, "frank", "story", NOW, { label: "The lighthouse" });

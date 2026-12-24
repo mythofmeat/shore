@@ -12,7 +12,7 @@ const report = {
   pending_deferred_edit_count: 0, pending_deferred_edits: [],
   tokens: { input: 0, output: 0, cache_read: 0, cache_write: 0 },
   activity: null, history_index: null,
-  sections: ["tokens", "alarms", "activity", "history_index"],
+  sections: ["tokens", "reminders", "activity", "history_index"],
 };
 
 const STARTED = "2026-11-18T12:00:00+00:00";
@@ -51,27 +51,32 @@ describe("the diagnostics page's answers", () => {
     expect([0, 999, 1000, 2450, 59_940, 60_000, 61_500, 125_400].map(seconds)).toEqual(["0 ms", "999 ms", "1.0 s", "2.5 s", "59.9 s", "1 min 0 s", "1 min 2 s", "2 min 5 s"]);
   });
 
-  test("right now says what the character is running here and how long for, whether the daemon is stopping, and when its next alarm rings", async () => {
-    const alarm = (id: number, rings: string, note: string) => ({ id, at: rings, note, created_at: STARTED, created_by: "character" });
+  test("right now says what the character is running here and how long for, whether the daemon is stopping, and when its next reminder rings", async () => {
+    const reminder = (id: number, rings: string, note: string) => ({ id, at: rings, note, created_at: STARTED, created_by: "character" });
     const view = await diagnose({ ...report, running: { work: [
       { kind: "message", character: "ada", thread: "story", started_at: STARTED, running_secs: 12 },
       { kind: "wake", character: "ada", thread: null, started_at: STARTED, running_secs: 75 },
       { kind: "message", character: "ada", thread: "aside", started_at: STARTED, running_secs: 59 },
+      { kind: "compaction", character: "ada", thread: "lamp", started_at: STARTED, running_secs: 4 },
       { kind: "message", character: "bo", thread: "else", started_at: STARTED, running_secs: 3 },
-    ], shutdown: { requested_at: STARTED, deadline: "2026-11-18T12:05:00+00:00" } }, alarms: [alarm(2, "2026-11-18T13:00:00+00:00", "Trim the lamp."), alarm(1, "2026-11-19T09:00:00+00:00", "Later.")] });
-    expect(view.lines("Right now")).toEqual([
+    ], shutdown: { requested_at: STARTED, deadline: "2026-11-18T12:05:00+00:00" } }, reminders: [reminder(2, "2026-11-18T13:00:00+00:00", "Trim the lamp."), reminder(1, "2026-11-19T09:00:00+00:00", "Later.")] });
+    expect(view.lines("Current status")).toEqual([
       [`Replying in “story” for 12.0 s, since ${at(STARTED)}.`, ""],
-      [`In a wake for 1 min 15 s, since ${at(STARTED)}.`, ""],
+      [`Running wake for 1 min 15 s, since ${at(STARTED)}.`, ""],
       [`Replying in “aside” for 59.0 s, since ${at(STARTED)}.`, ""],
-      [`The daemon is stopping. Work already running has until ${at("2026-11-18T12:05:00+00:00")} to finish.`, "status-text wait"],
-      [`2 alarms set. The next rings ${at("2026-11-18T13:00:00+00:00")}: “Trim the lamp.”`, ""],
+      [`Compacting “lamp” for 4.0 s, since ${at(STARTED)}.`, ""],
+      [`Daemon is shutting down. In-flight work has until ${at("2026-11-18T12:05:00+00:00")} to finish.`, "status-text wait"],
+      [`2 reminders scheduled. Next at ${at("2026-11-18T13:00:00+00:00")}: “Trim the lamp.”`, ""],
     ]);
-    const one = await diagnose({ ...report, running: { work: [], shutdown: null }, alarms: [alarm(1, "2026-11-19T09:00:00+00:00", "Later.")] });
-    expect(one.lines("Right now")).toEqual([["Not replying or in a wake.", ""], [`One alarm set. The next rings ${at("2026-11-19T09:00:00+00:00")}: “Later.”`, ""]]);
-    const none = await diagnose({ ...report, alarms: [] });
-    expect(none.lines("Right now")).toEqual([["Not replying or in a wake.", ""], ["No alarms set: ada only works while you’re both here.", ""]]);
+    const one = await diagnose({ ...report, running: { work: [], shutdown: null }, reminders: [reminder(1, "2026-11-19T09:00:00+00:00", "Later.")] });
+    expect(one.lines("Current status")).toEqual([["Idle (no active replies, wakes, or compactions).", ""], [`1 reminder scheduled. Next at ${at("2026-11-19T09:00:00+00:00")}: “Later.”`, ""]]);
+    const checked = { ...reminder(3, "2026-11-18T12:10:00+00:00", "New mail."), check: "./mail", every: "10m" };
+    const triggered = await diagnose({ ...report, reminders: [checked, reminder(1, "2026-11-19T09:00:00+00:00", "Later.")] });
+    expect(triggered.lines("Current status").slice(1), "a trigger isn't due at any time").toEqual([[`1 reminder scheduled. Next at ${at("2026-11-19T09:00:00+00:00")}: “Later.”`, ""], ["1 reminder on a trigger.", ""]]);
+    const none = await diagnose({ ...report, reminders: [] });
+    expect(none.lines("Current status")).toEqual([["Idle (no active replies, wakes, or compactions).", ""], ["No reminders scheduled.", ""]]);
     const unknown = await diagnose({ ...report });
-    expect(unknown.lines("Right now")).toEqual([["Not replying or in a wake.", ""], ["No alarms set: ada only works while you’re both here.", ""]]);
+    expect(unknown.lines("Current status")).toEqual([["Idle (no active replies, wakes, or compactions).", ""], ["No reminders scheduled.", ""]]);
   });
 
   test("the recent calls say what each was for, how long it took and how it ended, with failures and problems marked", async () => {
@@ -83,27 +88,27 @@ describe("the diagnostics page's answers", () => {
       ] },
       errors: { errors: { count: 1, recent: [{ timestamp: STARTED, error_type: "provider", message: "The provider was down", context: "x" }] }, key_fallbacks: { count: 1, recent: [{ timestamp: STARTED, provider: "anthropic", model: "opus", character: "ada", from_key: "main", kind: "quota", reason: "it was over its limit" }] } },
     });
-    expect(view.table("Recent calls to the model")).toEqual([
+    expect(view.table("Recent model calls")).toEqual([
       ["", at(STARTED), "Reply", "opus", "2.4 s", "Finished"],
-      ["", at(STARTED), "Reply, after a tool", "opus", "1 min 1 s", "Asked for a tool"],
-      ["", at(STARTED), "Wake", "opus", "—", "Stopped at the length limit"],
+      ["", at(STARTED), "Reply (tool loop)", "opus", "1 min 1 s", "Tool call"],
+      ["", at(STARTED), "Wake", "opus", "—", "Max tokens reached"],
       ["bad-row", at(STARTED), "Cache keepalive", "—", "2.4 s", "Rate limited"],
       ["", at(STARTED), "mystery", "opus", "2.4 s", "odd"],
       ["", at(STARTED), "—", "opus", "2.4 s", "—"],
       ["", at(STARTED), "Compaction", "opus", "2.4 s", "Finished"],
-      ["", at(STARTED), "Subagent", "opus", "2.4 s", "Stopped at the length limit"],
-      ["", at(STARTED), "Reply", "opus", "2.4 s", "Asked for a tool"],
+      ["", at(STARTED), "Subagent", "opus", "2.4 s", "Max tokens reached"],
+      ["", at(STARTED), "Reply", "opus", "2.4 s", "Tool call"],
     ]);
-    expect(view.section("Recent calls to the model")?.querySelector("tr.bad-row td:last-child")?.className).toBe("form-error");
-    expect(view.lines("Recent calls to the model")).toEqual([[`${at(STARTED)}: The provider was down`, "status-text bad"], [`${at(STARTED)}: anthropic couldn’t use its key “main” for opus, because it was over its limit. It had no other key to try.`, ""]]);
+    expect(view.section("Recent model calls")?.querySelector("tr.bad-row td:last-child")?.className).toBe("form-error");
+    expect(view.lines("Recent model calls")).toEqual([[`${at(STARTED)}: The provider was down`, "status-text bad"], [`${at(STARTED)}: anthropic key “main” failed for opus (it was over its limit). No fallback key available.`, ""]]);
     const empty = await diagnose({ ...report });
-    expect([empty.section("Recent calls to the model")?.querySelector(".settings-empty")?.textContent, empty.lines("Recent calls to the model")]).toEqual(["No calls yet.", []]);
+    expect([empty.section("Recent model calls")?.querySelector(".settings-empty")?.textContent, empty.lines("Recent model calls")]).toEqual(["No calls yet.", []]);
     const off = await diagnose({ ...report }, { calls: { enabled: false, entries: [] }, errors: { errors: { count: 0, recent: [] }, key_fallbacks: { count: 1, recent: [{ timestamp: STARTED, provider: "openai", model: "gpt", character: "ada", from_key: "a", to_key: "b", kind: "quota", reason: "full" }] } } });
-    expect([[...(off.section("Recent calls to the model")?.querySelectorAll(".settings-empty") ?? [])].map((note) => note.textContent), off.lines("Recent calls to the model")]).toEqual([["Calls aren’t being kept.", "No calls yet."], [[`${at(STARTED)}: openai couldn’t use its key “a” for gpt, because full. It used “b” instead.`, ""]]]);
+    expect([[...(off.section("Recent model calls")?.querySelectorAll(".settings-empty") ?? [])].map((note) => note.textContent), off.lines("Recent model calls")]).toEqual([["Call logging is disabled.", "No calls yet."], [[`${at(STARTED)}: openai key “a” failed for gpt (full). Fell back to “b”.`, ""]]]);
     const one = await diagnose({ ...report }, { calls: { enabled: true, entries: [call(1)] }, errors: HOLD });
-    expect([one.table("Recent calls to the model"), one.section("Recent calls to the model")?.querySelector(".diagnosis")]).toEqual([[["", at(STARTED), "Reply", "opus", "2.4 s", "Finished"]], null]);
+    expect([one.table("Recent model calls"), one.section("Recent model calls")?.querySelector(".diagnosis") === null]).toEqual([[["", at(STARTED), "Reply", "opus", "2.4 s", "Finished"]], true]);
     const inspected = await diagnose({ ...report }, { calls: { enabled: true, call: { ...call(1), request: { messages: [] }, response: "text" }, wire: [] } });
-    expect([inspected.section("Recent calls to the model")?.querySelector("table"), inspected.section("Recent calls to the model")?.querySelector(".settings-empty")]).toEqual([null, null]);
+    expect([inspected.section("Recent model calls")?.querySelector("table") === null, inspected.section("Recent model calls")?.querySelector(".settings-empty") === null]).toEqual([true, true]);
   });
 
   test("tools and connections say how each MCP server is, which cache keepalives stopped, and which edits wait", async () => {
@@ -112,22 +117,22 @@ describe("the diagnostics page's answers", () => {
       server("files", "connected"), server("web", "unavailable", { last_error: "no such command" }), server("mail", "retrying", { last_error: "refused", next_retry_at: STARTED }), server("odd", "invalid"),
     ] } });
     expect(view.lines("Tools and connections")).toEqual([
-      ["files is connected, with 4 tools.", ""],
+      ["files is connected (4 tools).", ""],
       ["web is unavailable: no such command.", "status-text bad"],
-      [`mail is trying again: refused. It tries again at ${at(STARTED)}.`, "status-text bad"],
-      ["odd is set up wrongly.", "status-text bad"],
-      [`Keeping opus’s cache warm stopped at ${at(STARTED)}: the cache went cold`, "status-text bad"],
-      ["2 edits wait for the reply that’s running to finish: notes.md, plan.md.", ""],
+      [`mail is retrying: refused. Retrying at ${at(STARTED)}.`, "status-text bad"],
+      ["odd is misconfigured.", "status-text bad"],
+      [`Cache keepalive for opus halted at ${at(STARTED)}: the cache went cold`, "status-text bad"],
+      ["2 deferred edits waiting for the active reply to finish: notes.md, plan.md.", ""],
     ]);
     const one = await diagnose({ ...report, pending_deferred_edit_count: 1 });
-    expect(one.lines("Tools and connections")).toEqual([["No MCP servers are set up.", ""], ["1 edit waits for the reply that’s running to finish.", ""]]);
+    expect(one.lines("Tools and connections")).toEqual([["No MCP servers configured.", ""], ["1 deferred edit waiting for the active reply to finish.", ""]]);
   });
 
   test("the page asks for the status, the last ten calls and the last five problems, refreshes them together, and asks again for the status when the thread changes", async () => {
     const view = await diagnose({ ...report });
-    expect(view.titles()).toEqual(["Right now", "Recent calls to the model", "Tools and connections", "Recent requests", "Details"]);
+    expect(view.titles()).toEqual(["Current status", "Recent model calls", "Tools and connections", "Recent requests", "Details"]);
     expect(view.asked).toEqual([["status", {}], ["call_log", { count: 10 }], ["error_log", { count: 5 }]]);
-    await click(view.host.querySelector(":scope > .settings-section-head button"));
+    await click(view.host.querySelector(":scope > .settings-section-head > button"));
     await settle();
     expect(view.asked.length).toBe(6);
     await view.thread("side");
@@ -146,25 +151,25 @@ describe("the diagnostics page's answers", () => {
     });
     expect([...(view.section("Details")?.querySelectorAll(".stat") ?? [])].map((stat) => stat.textContent)).toEqual(["Turns3", "Context tokens1,200", "Modelanthropic:opus"]);
     expect(details(view)).toEqual([
-      ["Tokens", "1,000 in · 20 out · 900 read from the cache · 5 written to it"],
-      ["When you write", "Busiest 09:00–11:00, 20:00–23:00. Quietest 23:00–03:00. About 1.3 conversations a day, from 340 messages, in the daemon’s time zone."],
-      ["Search", "4,200 messages can be searched. Adding to it has failed 2 times: disk full. It tries again in 30.0 s."],
+      ["Tokens", "1,000 in · 20 out · 900 cache read · 5 cache write"],
+      ["Active hours", "Busiest 09:00–11:00, 20:00–23:00. Quietest 23:00–03:00. Average 1.3 sessions/day across 340 messages (daemon timezone)."],
+      ["Search index", "4,200 messages indexed. Indexing failed 2 times: disk full. Retrying in 30.0 s."],
       ["Configuration folder", "/config"], ["Data folder", "/data"], ["Cache folder", "/cache"],
     ]);
     expect(view.host.textContent).not.toContain("Engagement");
-    expect(view.host.querySelector("select[aria-label='Status section']")).toBeNull();
+    expect(view.host.querySelector("select[aria-label='Status section']") === null).toBe(true);
     const sparse = await diagnose({
       ...report,
       activity: { hour_histogram: [], hour_classifications: hours([], []), has_sufficient_heatmap: true, engagement_score: 0, sessions_per_day: 2, message_count: 1 },
       history_index: { path: "/cache/index.db", messages: 1, background: { failures: 1 } },
     });
-    expect(details(sparse).slice(1, 3)).toEqual([["When you write", "About 2.0 conversations a day, from 1 message, in the daemon’s time zone."], ["Search", "1 message can be searched. Adding to it has failed 1 time."]]);
+    expect(details(sparse).slice(1, 3)).toEqual([["Active hours", "Average 2.0 sessions/day across 1 message (daemon timezone)."], ["Search index", "1 message indexed. Indexing failed 1 time."]]);
     const later = await diagnose({ ...report, history_index: { path: "/cache/index.db", messages: 2, background: { failures: 3, retry_in_secs: 600 } } });
-    expect(details(later)[2]).toEqual(["Search", "2 messages can be searched. Adding to it has failed 3 times. It tries again in 10 min 0 s."]);
+    expect(details(later)[2]).toEqual(["Search index", "2 messages indexed. Indexing failed 3 times. Retrying in 10 min 0 s."]);
     const early = await diagnose({ ...report, activity: { hour_histogram: [], hour_classifications: hours([], []), has_sufficient_heatmap: false, engagement_score: 0, sessions_per_day: 0, message_count: 12 }, history_index: { error: "the index is locked" } });
-    expect(details(early).slice(1, 3)).toEqual([["When you write", "Not enough messages yet to tell when you usually write (12 so far)."], ["Search", "the index is locked"]]);
+    expect(details(early).slice(1, 3)).toEqual([["Active hours", "Not enough messages to determine activity hours (12 so far)."], ["Search index", "the index is locked"]]);
     const none = await diagnose({ ...report });
-    expect(details(none).slice(1, 3)).toEqual([["When you write", "Not known"], ["Search", "Not set up"]]);
+    expect(details(none).slice(1, 3)).toEqual([["Active hours", "Unknown"], ["Search index", "Not configured"]]);
   });
 
   test("hours read as ranges of the clock, across midnight too", async () => {
@@ -177,8 +182,8 @@ describe("the diagnostics page's answers", () => {
 
   test("a call's purpose and a price's source read as words, and an unknown one as it is", async () => {
     const { callTypeLabel, costSourceLabel } = await import("../../src/browser/settings/format.ts");
-    expect(["message", "wake_tool_loop", "label", "message_no_tools", "new_kind"].map(callTypeLabel)).toEqual(["Reply", "Wake, after a tool", "Segment label", "Reply without tools", "new_kind"]);
-    expect(["provider_reported", "pricing_catalog", "unknown", "other"].map(costSourceLabel)).toEqual(["Reported by the provider", "Price list", "Unknown", "other"]);
+    expect(["message", "wake_tool_loop", "label", "message_no_tools", "new_kind"].map(callTypeLabel)).toEqual(["Reply", "Wake (tool loop)", "Segment label", "Reply (no tools)", "new_kind"]);
+    expect(["provider_reported", "pricing_catalog", "unknown", "other"].map(costSourceLabel)).toEqual(["Provider-reported", "Pricing catalog", "Unknown", "other"]);
   });
 
   test("a status or call log that can't be read says why where it would be", async () => {
@@ -209,12 +214,42 @@ describe("the recent requests", () => {
     const answer = async (index: number, response: Response) => { await acting(async () => { answers[index]?.(response); await Bun.sleep(5); }); };
     expect([answers.length, seen()]).toEqual([1, [null, null, []]]);
     await answer(0, new Response("", { status: 500 }));
-    expect(seen()).toEqual(["Couldn’t load request history. Try again after reconnecting.", null, []]);
+    expect(seen()).toEqual(["Could not load request history. Try again after reconnecting.", null, []]);
     await click(button(view.host, "Refresh"));
     await click(button(view.host, "Refresh"));
     await answer(2, listing("Send a message"));
     expect([answers.length, seen()]).toEqual([3, [null, null, ["Send a message"]]]);
     await answer(1, listing());
     expect(seen()).toEqual([null, null, ["Send a message"]]);
+  });
+
+  test("say who and where each was for and what became of it, and one that is over can be put away", async () => {
+    const { formatTime } = await import("../../src/browser/settings/shared.tsx");
+    const started = Date.UTC(2026, 10, 10);
+    const requests = [
+      { id: "1", rid: "r_1", phase: "running" }, { id: "2", rid: "r_2", phase: "uncertain", thread: null }, { id: "3", rid: "r_3", phase: "completed", character: null, thread: null, result_omitted: true },
+    ].map((request) => ({ operation: "message", label: "Send a message", character: "ada", thread: "story", started_at: started, expires_at: 0, result_omitted: false, ...request }));
+    const asked: string[] = [];
+    let left = requests;
+    const fetches = spyOn(globalThis, "fetch").mockImplementation((async (input: string, init?: RequestInit) => {
+      await Promise.resolve();
+      asked.push(`${init?.method ?? "GET"} ${input}`);
+      const put = /\/(\d)\/acknowledge$/.exec(input)?.[1];
+      if (put === undefined) return Response.json({ max_records: 50, max_result_bytes: 1024, requests: left });
+      left = left.filter((request) => request.id !== put);
+      return new Response(null, { status: 204 });
+    }) as unknown as typeof fetch);
+    const acknowledged = spyOn(app.state().workspace, "acknowledge");
+    app.restores.push(() => { fetches.mockRestore(); acknowledged.mockRestore(); });
+    const { DiagnosticsPage } = await import("../../src/browser/settings/Diagnostics.tsx");
+    const view = await mount(<DiagnosticsPage state={{ ...app.state().workspace.getSnapshot(), character: null, status: "ready" }} />);
+    await settle();
+    const seen = () => [...view.host.querySelectorAll(".archive")].map((each) => [each.querySelector(".setting-description")?.textContent, each.querySelector("button")?.textContent ?? null]);
+    const when = formatTime(new Date(started).toISOString());
+    expect(seen()).toEqual([[`ada / story · ${when}`, null], [`ada · ${when}`, "Acknowledge"], [`Daemon · ${when} · result too large to store`, "Dismiss"]]);
+    const before = asked.length;
+    await click(button(view.host, "Dismiss"));
+    await settle();
+    expect([seen().length, acknowledged.mock.calls, asked.slice(before).map((each) => each.includes("/3/acknowledge"))]).toEqual([2, [["r_3"]], [true, false]]);
   });
 });

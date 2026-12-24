@@ -5,7 +5,7 @@ import { createServer } from "node:net";
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { existsSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { exitIfStillRunning, startDaemon, type DaemonOptions, type RunningDaemon } from "../src/daemon/run.ts";
 import { StartupError } from "../src/daemon/startup.ts";
 import { Database } from "bun:sqlite";
@@ -20,7 +20,7 @@ import { decodeClientMessage } from "../src/swp/framing.ts";
 import { DATA_DIRECTORY_LEASE_FILE } from "../src/daemon/data_directory_lease.ts";
 import type { InstanceInfo } from "../src/daemon/instances.ts";
 import type { SidecarProvider, SidecarRequest } from "../src/llm/types.ts";
-import { writeAlarms } from "../src/engine/alarms.ts";
+import { writeReminders } from "../src/engine/reminders.ts";
 import { threadActivityNow } from "../src/engine/threads.ts";
 import { shoreLog } from "../src/log.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
@@ -28,8 +28,6 @@ import { resolveShoreDirs } from "../src/config/dirs.ts";
 import { OutdatedDatabaseError } from "../src/storage/database.ts";
 import * as runtimeModule from "../src/runtime.ts";
 import * as turnModule from "../src/handler/turn.ts";
-import { loadForCharacter } from "../src/config/preferences.ts";
-import { threadChatModel } from "../src/engine/threads.ts";
 import { outcomeOf } from "./support/outcome.ts";
 import { handlesUnder } from "./support/handles.ts";
 import { until, untilAsync } from "./support/until.ts";
@@ -37,6 +35,12 @@ import { BrowserSocket } from "./support/browser.ts";
 import { PROMPT_LIST_TOML } from "./support/prompt_list.ts";
 import { signedInCli } from "./support/signed_in.ts";
 import { HALTED_MESSAGE } from "../src/halt.ts";
+import { testUploads } from "./support/uploads.ts";
+import { sizedImage } from "./support/sized_image.ts";
+import { MULTIMODAL_TOOL_RESULTS } from "../src/swp/content_projection.ts";
+import { sha256Hex } from "../src/engine/picture_files.ts";
+import { imageBlobDir } from "../src/storage/image_blobs.ts";
+import type { ServerMessage } from "../src/protocol/server.ts";
 
 const running: RunningDaemon[] = [];
 
@@ -410,12 +414,12 @@ describe("what a client gets", () => {
     }
   });
 
-  test("an alarm going off wakes the character in a new thread of its own, and its reply lands there", async () => {
+  test("a reminder going off wakes the character in a new thread of its own, and its reply lands there", async () => {
     const place = await layout(`${MODEL_CONFIG}\n[wakes]\nenabled = true\n`);
     const daemon = await start(place, [], { anthropic: scriptedProvider("The sky is clear.") });
     const now = Date.now();
-    writeAlarms(daemon.runtime.config.dirs.data, "ada", { version: 1, next_id: 2, alarms: [{ id: 1, at: new Date(now - 60_000).toISOString(), note: "Look at the sky", created_at: new Date(now - 3_600_000).toISOString(), created_by: "character" }] });
-    await daemon.runtime.alarms.ring("ada", now);
+    writeReminders(daemon.runtime.config.dirs.data, "ada", { version: 1, next_id: 2, reminders: [{ id: 1, at: new Date(now - 60_000).toISOString(), note: "Look at the sky", created_at: new Date(now - 3_600_000).toISOString(), created_by: "character" }] });
+    await daemon.runtime.reminders.ring("ada", now);
     const engine = await daemon.runtime.registry.getOrCreate("ada", "look-at-the-sky");
     expect(engine.messages().map((message) => [message.role, message.origin ?? null, message.role === "assistant" ? message.content : null])).toEqual([["user", "autonomous", null], ["assistant", null, "The sky is clear."]]);
   });
@@ -460,6 +464,55 @@ describe("what a client gets", () => {
     } finally {
       client.close();
     }
+  });
+});
+
+describe("a browser opening a thread", () => {
+  test("is given links for its pictures and avatars, which the daemon answers from the thread, its compacted segments and the character", async () => {
+    const place = await layout();
+    const [face, open, kept] = await Promise.all([8, 9, 10].map((size) => sizedImage(size, size))) as [Buffer, Buffer, Buffer];
+    await writeFile(join(place.root, "config", "characters", "ada", "avatar.png"), face);
+    const daemon = await start(place);
+    const origin = required(daemon.web).origin;
+    const { code } = await (await fetch(`${origin}/api/login-code`, { method: "POST", headers: { authorization: `Bearer ${await signedInCli(origin)}` } })).json() as { code: string };
+    const cookie = (await fetch(`${origin}/api/login`, { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify({ code }) }))
+      .headers.get("set-cookie")?.split(";", 1)[0] ?? "";
+    const { registry } = daemon.runtime;
+    const thread = "soup";
+    await registry.createThread("ada", thread);
+    await (await registry.getOrCreate("ada", thread)).appendMessage({
+      msg_id: "m_test", role: "user", content: "", images: [], timestamp: new Date().toISOString(),
+      content_blocks: [{ type: "text", text: "look" }, { type: "image", source: { type: "base64", media_type: "image/png", data: open.toString("base64") } }],
+    });
+    const blobs = imageBlobDir(registry.globalConfig().dirs.cache, `ada/${thread}`);
+    await mkdir(blobs, { recursive: true });
+    const keptFile = `${sha256Hex(kept)}.png`;
+    await writeFile(join(blobs, keptFile), kept);
+
+    const browser = new BrowserSocket(origin, cookie);
+    try {
+      await browser.attach("ada", thread, [MULTIMODAL_TOOL_RESULTS]);
+      const hello = await browser.frame("hello") as Extract<ServerMessage, { type: "hello" }>;
+      const history = await browser.frame("history") as Extract<ServerMessage, { type: "history" }>;
+      const block = history.messages[0]?.content_blocks[1];
+      const get = async (path: string | undefined) => {
+        const answer = await fetch(`${origin}${required(path)}`, { headers: { cookie } });
+        return answer.ok ? sha256Hex(new Uint8Array(await answer.arrayBuffer())) : answer.status;
+      };
+      const link = block?.type === "image" ? required(block.source.url) : "";
+      expect(await get(link)).toBe(sha256Hex(open));
+      expect(await get(hello.characters.find((character) => character.name === "ada")?.avatar?.url)).toBe(sha256Hex(face));
+      const folder = dirname(link);
+      expect(await get(`${folder}/${keptFile}`)).toBe(sha256Hex(kept));
+      expect(await get(`${folder}/${"0".repeat(64)}.png`)).toBe(404);
+      const opened = spyOn(registry, "getOrCreate");
+      try {
+        expect(await get(`/api/threads/ada/nowhere/pictures/${basename(link)}`)).toBe(404);
+        expect(await get(`/api/threads/nobody/${thread}/pictures/${basename(link)}`)).toBe(404);
+        expect(opened, "a thread that isn't there is never opened").not.toHaveBeenCalled();
+      } finally { opened.mockRestore(); }
+      expect(await get(`/api/avatars/nobody/${sha256Hex(face)}`)).toBe(404);
+    } finally { await browser.close(); }
   });
 });
 
@@ -696,9 +749,6 @@ describe("going down", () => {
   });
 });
 
-const IDLE_CONFIG = `${MODEL_CONFIG}[tools]\nenabled = ["bash"]\n[wakes]\nenabled = true\n[compaction]\nidle_after = "1s"\nmin_turns = 2\nkeep_recent_turns = 0\n`;
-const PAST_IDLE_MS = 1_100;
-
 async function talk(client: Client, texts: readonly string[]): Promise<void> {
   for (const text of texts) {
     client.frames.length = 0;
@@ -718,21 +768,18 @@ describe("a daemon that stays up", () => {
   const session = { sessionId: 1, clientId: 1, clientType: "test", clientName: "test", capabilities: [], selectedCharacter: "ada", selectedThread: "main" };
   const handlerFor = (daemon: RunningDaemon, log?: MessageHandlerDeps["log"]): MessageHandlerDeps => buildMessageHandlerDeps({
     runtime: daemon.runtime, providers: daemon.runtime.providers, autonomy: new TurnAutonomyBridge(daemon.runtime.autonomy), diagnostics: new Diagnostics(),
-    router: new SessionRouter(), handshake: DEFAULT_HANDSHAKE, emitEvent: () => {}, ...(log === undefined ? {} : { log }),
+    router: new SessionRouter(), handshake: DEFAULT_HANDSHAKE, uploads: testUploads(), emitEvent: () => {}, ...(log === undefined ? {} : { log }),
   });
 
-  test("a conversation left idle after a command and its last reply compacts without a restart, and the chat log index takes in what was archived", async () => {
-    const place = await layout(IDLE_CONFIG);
+  test("a conversation compacted while the daemon runs is archived, and the chat log index takes in what was archived", async () => {
+    const place = await layout(MODEL_CONFIG);
     const daemon = await start(place, [], { anthropic: scriptedProvider("noted") });
     const client = await Client.open(daemon, "ada");
-    await command(client, "list_threads", {});
     await talk(client, ["the lamp is lit", "two", "three"]);
+    await command(client, "compact", { keep_turns: 0 });
     client.close();
-    await Bun.sleep(PAST_IDLE_MS);
 
-    await daemon.runtime.autonomy.runDue();
-
-    await until(() => threadActivityNow(daemon.runtime.config.dirs.data, "ada", "main").turns === 0, "the idle conversation compacting");
+    expect(threadActivityNow(daemon.runtime.config.dirs.data, "ada", "main").turns).toBe(0);
     expect(threadActivityNow(daemon.runtime.config.dirs.data, "ada", "main").last_active, "the thread still sorts by when it was last used").toBeDefined();
     const index = daemon.runtime.historyIndex;
     await untilAsync(async () => {
@@ -769,30 +816,6 @@ describe("a daemon that stays up", () => {
     const log = { error: () => {} };
     expect(handlerFor(daemon, log).log).toBe(log);
     expect("log" in handler).toBe(false);
-  });
-});
-
-describe("coming back up", () => {
-  async function shutDown(daemon: RunningDaemon): Promise<void> {
-    await daemon.shutdown();
-    await daemon.done;
-    running.length = 0;
-  }
-
-  test("a conversation left idle compacts once the daemon is back, without anyone saying anything", async () => {
-    const place = await layout(IDLE_CONFIG);
-    const provider = scriptedProvider("noted");
-    const first = await start(place, [], { anthropic: provider });
-    const client = await Client.open(first, "ada");
-    await talk(client, ["one", "two", "three"]);
-    client.close();
-    const data = first.runtime.config.dirs.data;
-    await shutDown(first);
-    await Bun.sleep(PAST_IDLE_MS);
-
-    await start(place, [], { anthropic: provider });
-
-    await until(() => threadActivityNow(data, "ada", "main").turns === 0, "the idle conversation compacting");
   });
 });
 
@@ -1169,18 +1192,6 @@ describe("a daemon coming up with characters", () => {
       seeding.mockRestore();
     }
   });
-
-  test("hands a home thread's pinned model to the character", async () => {
-    const place = await layout(MODEL_CONFIG);
-    const first = await start(place);
-    await first.runtime.registry.setThreadModel("ada", "main", "anthropic:claude-opus-4-8");
-    first.stop();
-    await first.done;
-    running.length = 0;
-    const data = (await start(place)).runtime.config.dirs.data;
-    expect(await threadChatModel(data, "ada", "main")).toBeUndefined();
-    expect(loadForCharacter(data, "ada")[1].selected).toEqual({ provider: "anthropic", modelId: "claude-opus-4-8" });
-  });
 });
 
 describe("the web UI while a long reply runs", () => {
@@ -1247,6 +1258,50 @@ describe("the web UI while a long reply runs", () => {
   });
 });
 
+test("a compaction is running work that every client hears of as it starts and ends, and status says so", async () => {
+  const written = Promise.withResolvers<void>();
+  const provider = {
+    async *stream(req: SidecarRequest) {
+      yield { type: "start", model: req.model };
+      const compacting = req.context?.call_type === "compaction";
+      if (compacting) await written.promise;
+      const content = compacting ? "<label>The lamp</label>\n<handover>\nThey lit the lamp.\n</handover>" : "lit";
+      yield { type: "text", text: content };
+      yield {
+        type: "done", content, finish_reason: "end_turn",
+        usage: { input_tokens: 4, output_tokens: 2, cache_read_tokens: 0, cache_creation_tokens: 0 },
+        timing: { total_ms: 1, time_to_first_token_ms: 1 },
+      };
+    },
+    generate: () => { throw new Error("this test never calls generate"); },
+  } as unknown as SidecarProvider;
+  const daemon = await start(await layout(MODEL_CONFIG), [], { anthropic: provider });
+  const writer = await Client.open(daemon, "ada", ["request-lifecycle"]);
+  const elsewhere = await Client.open(daemon, null);
+  const kinds = () => elsewhere.frames.filter((frame) => frame["type"] === "running_changed").map((frame) => (frame["work"] as { kind: string; thread: string }[]).map((item) => `${item.kind} ${item.thread}`));
+  try {
+    await writer.awaitFrame("history");
+    writer.send({ type: "message", rid: "hi", text: "light the lamp", stream: true, images: [] });
+    await writer.awaitFrame("request_finished");
+    await until(() => kinds().length === 2, "the reply starting and ending");
+    elsewhere.frames.length = 0;
+    writer.frames.length = 0;
+    writer.send({ type: "command", rid: "compact", name: "compact", args: { keep_turns: 0 } });
+    await until(() => kinds().length === 1, "the compaction starting");
+    expect(kinds()).toEqual([["compaction main"]]);
+    elsewhere.send({ type: "command", name: "running", args: {} });
+    expect(await elsewhere.awaitFrame("command_output")).toMatchObject({ data: { work: [{ kind: "compaction", character: "ada", thread: "main" }] } });
+    written.resolve();
+    expect(await writer.awaitFrame("request_finished")).toMatchObject({ rid: "compact", outcome: "completed" });
+    await until(() => kinds().length === 2, "the compaction ending");
+    expect(kinds()).toEqual([["compaction main"], []]);
+  } finally {
+    written.resolve();
+    writer.close();
+    elsewhere.close();
+  }
+});
+
 describe("stopping everything", () => {
   function cutOffFirst(calls: (AbortSignal | undefined)[]): SidecarProvider {
     return {
@@ -1285,8 +1340,12 @@ describe("stopping everything", () => {
       await writer.awaitFrame("history");
       writer.send({ type: "message", rid: "hi", text: "hi", stream: true, images: [] });
       await writer.awaitFrame("stream_start");
+      const replying = { kind: "message", character: "ada", thread: "main", started_at: expect.any(String) as string, running_secs: expect.any(Number) as number };
+      expect(await elsewhere.awaitFrame("running_changed"), "a client on no character hears of the reply").toEqual({ type: "running_changed", work: [replying] });
+      expect(await answer(elsewhere, "running", {})).toMatchObject({ type: "command_output", data: { work: [replying] } });
 
       const stopped = await answer(elsewhere, "halt", { on: true });
+      expect(await elsewhere.awaitFrame("running_changed")).toEqual({ type: "running_changed", work: [] });
       since = (stopped["data"] as { since: string }).since;
       expect(stopped["data"]).toEqual({ halted: true, since });
       expect(await writer.awaitFrame("request_finished")).toMatchObject({ rid: "hi", outcome: "cancelled" });

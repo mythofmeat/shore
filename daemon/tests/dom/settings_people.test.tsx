@@ -47,9 +47,9 @@ describe("the devices page", () => {
     await acting(() => Promise.resolve());
     const rows = [...view.host.querySelectorAll(".setting-row")].map((row) => [row.querySelector(".setting-label")?.textContent, row.querySelector(".setting-description")?.textContent]);
     expect(rows).toEqual([
-      ["Firefox on Linux · this one", "Browser · used just now"],
-      ["desktop", "Command line · used 3 h ago"],
-      ["Phone", "Automation key for halt, status · not used yet"],
+      ["Firefox on Linux · current", "Browser · used just now"],
+      ["desktop", "CLI · used 3 h ago"],
+      ["Phone", "Automation key for halt, status · never used"],
     ]);
     await click(view.host.querySelectorAll(".setting-row button")[1]);
     await acting(() => Promise.resolve());
@@ -69,15 +69,15 @@ describe("the devices page", () => {
     const view = await mount(<DevicesPage state={app.state().workspace.getSnapshot()} />);
     await acting(() => Promise.resolve());
     const section = passwordSection(view.host);
-    expect(section.querySelector(".setting-description, p")?.textContent).toBe("Every browser and command line signs in with this password. Changing it leaves everything below signed in; sign out any you don’t trust.");
+    expect(section.querySelector(".setting-description, p")?.textContent).toBe("Used by all browsers and CLI clients to sign in. Existing sessions remain active after a password change; revoke any untrusted devices below.");
     expect([...section.querySelectorAll("input")].map((input) => [input.type, input.autocomplete])).toEqual([["password", "current-password"], ["password", "new-password"], ["password", "new-password"]]);
     const change = button(section, "Change password");
     expect(change.disabled).toBe(true);
     await type(field(view.host, "New password"), "battery staple");
-    await type(field(view.host, "Type it again"), "battery stapler");
-    expect([section.querySelector("[role=alert]")?.textContent, change.disabled]).toEqual(["The two passwords differ.", true]);
-    await type(field(view.host, "Type it again"), "battery staple");
-    expect([section.querySelector("[role=alert]"), change.disabled], "the current one is still missing").toEqual([null, true]);
+    await type(field(view.host, "Confirm password"), "battery stapler");
+    expect([section.querySelector("[role=alert]")?.textContent, change.disabled]).toEqual(["Passwords do not match.", true]);
+    await type(field(view.host, "Confirm password"), "battery staple");
+    expect([section.querySelector("[role=alert]") === null, change.disabled], "the current one is still missing").toEqual([true, true]);
     await type(field(view.host, "Current password"), "correct horse");
     await click(change);
     await acting(() => Promise.resolve());
@@ -95,14 +95,14 @@ describe("the devices page", () => {
     const view = await mount(<DevicesPage state={app.state().workspace.getSnapshot()} />);
     await acting(() => Promise.resolve());
     const section = passwordSection(view.host);
-    expect(section.textContent).toContain("This daemon has no password yet. Choose one, and any browser or command line can sign in with it.");
-    expect(field(view.host, "Current password")).toBeNull();
+    expect(section.textContent).toContain("No password is set on this daemon yet. Set one to allow browsers and CLI clients to sign in.");
+    expect(field(view.host, "Current password") === null).toBe(true);
     await type(field(view.host, "New password"), "first pass");
-    await type(field(view.host, "Type it again"), "first pass");
+    await type(field(view.host, "Confirm password"), "first pass");
     await click(button(section, "Set password"));
     await acting(() => Promise.resolve());
     expect([stub.chosen.mock.calls, stub.changed.mock.calls, shown.mock.calls.at(-1)]).toEqual([[["first pass"]], [], ["Password set"]]);
-    expect(field(view.host, "Current password"), "now there is one to give").not.toBeNull();
+    expect(field(view.host, "Current password") !== null, "now there is one to give").toBe(true);
     expect(button(section, "Change password").disabled).toBe(true);
     await type(field(view.host, "Current password"), "first pass");
     expect(button(section, "Change password").disabled, "a current one alone changes nothing").toBe(true);
@@ -117,7 +117,7 @@ describe("the devices page", () => {
     const view = await mount(<DevicesPage state={app.state().workspace.getSnapshot()} />);
     await acting(() => Promise.resolve());
     await type(field(view.host, "New password"), "first pass");
-    await type(field(view.host, "Type it again"), "first pass");
+    await type(field(view.host, "Confirm password"), "first pass");
     await click(button(passwordSection(view.host), "Set password"));
     expect(button(passwordSection(view.host), "Set password").disabled, "busy while it is saved").toBe(true);
     release();
@@ -136,7 +136,7 @@ describe("the devices page", () => {
     const view = await mount(<DevicesPage state={app.state().workspace.getSnapshot()} />);
     await acting(() => Promise.resolve());
     await type(field(view.host, "New password"), "first pass");
-    await type(field(view.host, "Type it again"), "first pass");
+    await type(field(view.host, "Confirm password"), "first pass");
     expect(button(passwordSection(view.host), "Set password").disabled).toBe(true);
     await view.unmount();
     stub.asked.mockImplementation(async () => await Promise.resolve({ password_set: true }));
@@ -145,7 +145,7 @@ describe("the devices page", () => {
     await acting(() => Promise.resolve());
     await type(field(again.host, "Current password"), "not it");
     await type(field(again.host, "New password"), "battery staple");
-    await type(field(again.host, "Type it again"), "battery staple");
+    await type(field(again.host, "Confirm password"), "battery staple");
     await click(button(passwordSection(again.host), "Change password"));
     await acting(() => Promise.resolve());
     expect(shown.mock.calls.at(-1)).toEqual(["That password isn’t right", "error"]);
@@ -161,22 +161,22 @@ describe("the devices page", () => {
       { name: "error_log", label: "Errors and key fallbacks", category: "Diagnostics" },
     ] as never, requests: [{ name: "message", label: "Send message", category: "Conversation" }] as never };
     const view = await mount(<DevicesPage state={snapshot} />);
-    const make = button(view.host, "Make key");
+    const make = button(view.host, "Create key");
     expect(make.disabled).toBe(true);
     const groups = [...view.host.querySelectorAll(".key-operations [role=group]")].map((group) => [group.getAttribute("aria-label"), group.querySelector(".key-operation-heading")?.textContent, [...group.querySelectorAll("label")].map((label) => label.textContent)]);
     expect(groups, "labels by what they're for, without the operations' own names").toEqual([
       ["Conversation", "Conversation", ["Send message"]], ["Application", "Application", ["Stop or resume everything"]], ["Diagnostics", "Diagnostics", ["Status", "Errors and key fallbacks"]],
     ]);
-    expect(view.host.querySelector(".key-operations code")).toBeNull();
+    expect(view.host.querySelector(".key-operations code") === null).toBe(true);
     await type(view.host.querySelector("input[placeholder='Phone shortcuts']"), "Phone");
     expect(make.disabled, "a key needs an operation").toBe(true);
     await click(view.host.querySelectorAll(".key-operations input")[1]);
-    await click(button(view.host, "Make key"));
+    await click(button(view.host, "Create key"));
     await acting(() => Promise.resolve());
     expect(stub.made.mock.calls).toEqual([["Phone", ["halt"]]]);
     expect(view.host.querySelector(".key-example")?.textContent).toBe("curl -X POST http://shore.test:7340/api/op/halt \\\n  -H \"Authorization: Bearer shore_secret-key\" \\\n  -H \"Content-Type: application/json\" -d '{}'");
     await click(button(view.host, "Done"));
-    expect(view.host.querySelector(".key-example")).toBeNull();
+    expect(view.host.querySelector(".key-example") === null).toBe(true);
     await view.unmount();
   });
 
@@ -185,17 +185,17 @@ describe("the devices page", () => {
     stubDevices({ devices: [] });
     const view = await mount(<DevicesPage state={app.state().workspace.getSnapshot()} />);
     const input = view.host.querySelector<HTMLInputElement>("input.mono");
-    const show = button(view.host, "Show sign-in code");
+    const show = button(view.host, "Generate sign-in code");
     expect([input?.value, input?.placeholder, show.disabled]).toEqual(["http://shore.test:7340", "my-computer:7340", false]);
     await type(input, "not a place/with/path");
     expect([view.host.querySelector("[role=alert]")?.textContent, show.disabled]).toEqual(["Enter an address such as my-computer:7340 or https://my-computer.example.", true]);
     await type(input, "   ");
-    expect(view.host.querySelector("[role=alert]"), "nothing typed is not wrong").toBeNull();
+    expect(view.host.querySelector("[role=alert]") === null, "nothing typed is not wrong").toBe(true);
     await type(input, "localhost:7340");
-    expect(view.host.querySelector(".rows.padded .setting-description")?.textContent).toBe("http://localhost:7340 only reaches this computer. Enter an address the other device can reach, such as this computer’s network or tailnet name.");
+    expect(view.host.querySelector(".rows.padded .setting-description")?.textContent).toBe("http://localhost:7340 is only reachable on this machine. Enter a network or tailnet address the other device can reach.");
     expect(localStorage.getItem("shore.device-address")).toBe("localhost:7340");
     await type(input, "desktop.lan");
-    expect(view.host.textContent).not.toContain("only reaches this computer");
+    expect(view.host.textContent).not.toContain("only reachable on this machine");
     await view.unmount();
     const again = await mount(<DevicesPage state={app.state().workspace.getSnapshot()} />);
     expect(again.host.querySelector<HTMLInputElement>("input.mono")?.value).toBe("desktop.lan");
@@ -217,18 +217,18 @@ describe("the devices page", () => {
     app.restores.push(() => { codes.mockRestore(); shown.mockRestore(); Reflect.deleteProperty(navigator, "clipboard"); });
     const view = await mount(<DevicesPage state={app.state().workspace.getSnapshot()} />);
     await type(view.host.querySelector<HTMLInputElement>("input.mono"), "desktop.lan");
-    await click(button(view.host, "Show sign-in code"));
+    await click(button(view.host, "Generate sign-in code"));
     await acting(() => Promise.resolve());
     expect([view.host.querySelector(".login-code-link")?.textContent, view.host.querySelector("svg.qr-code")?.getAttribute("aria-label")]).toEqual(["http://desktop.lan:7340/#login=c0de", "Sign-in code"]);
     expect(view.host.textContent).toContain("Expires in 1:05");
-    expect(button(view.host, "New code").disabled).toBe(false);
+    expect(button(view.host, "Generate new code").disabled).toBe(false);
     await acting(() => { jest.advanceTimersByTime(1000); });
     expect(view.host.textContent).toContain("Expires in 1:04");
     await click(button(view.host, "Copy link"));
     await acting(() => Promise.resolve());
     expect([written, shown.mock.calls.at(-1)]).toEqual([["http://desktop.lan:7340/#login=c0de"], ["Link copied"]]);
     await acting(() => { jest.advanceTimersByTime(64_000); });
-    expect([view.host.querySelector(".login-code-link"), view.host.textContent?.includes("That code expired. Show a new one.")]).toEqual([null, true]);
+    expect([view.host.querySelector(".login-code-link") === null, view.host.textContent?.includes("Sign-in code expired. Generate a new one.")]).toEqual([true, true]);
     await view.unmount();
     localStorage.clear();
   });
@@ -236,11 +236,22 @@ describe("the devices page", () => {
   test("says when a device was last used in minutes, hours or as a date, and counts down to the second", async () => {
     const { countdown, lastUsed } = await import("../../src/browser/settings/Devices.tsx");
     const at = NOW - 1;
-    expect([undefined, 0].map((when) => lastUsed(when, NOW))).toEqual(["not used yet", "not used yet"]);
+    expect([undefined, 0].map((when) => lastUsed(when, NOW))).toEqual(["never used", "never used"]);
     expect([59_999, 60_000, 3_599_999, 3_600_000, 86_399_999, 86_400_000].map((ago) => lastUsed(at, at + ago))).toEqual([
       "used just now", "used 1 min ago", "used 59 min ago", "used 1 h ago", "used 23 h ago", `used ${new Date(at).toLocaleDateString()}`,
     ]);
     expect([-1_000, 0, 59_000, 60_000, 60_001, 65_000].map(countdown)).toEqual(["0:00", "0:00", "0:59", "1:00", "1:01", "1:05"]);
+  });
+
+  test("signing this browser out is confirmed first, and the question goes once it is done", async () => {
+    const { DevicesPage } = await import("../../src/browser/settings/Devices.tsx");
+    const stub = stubDevices(devices());
+    const view = await mount(<DevicesPage state={app.state().workspace.getSnapshot()} />);
+    await acting(() => Promise.resolve());
+    await click(view.host.querySelector(".setting-row button"));
+    expect([view.host.querySelector("dialog h2")?.textContent, stub.revoked.mock.calls]).toEqual(["Sign out this device?", []]);
+    await acting(async () => { view.host.querySelector("dialog form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await Bun.sleep(5); });
+    expect([view.host.querySelector("dialog") === null, stub.revoked.mock.calls]).toEqual([true, [["b1"]]]);
   });
 
   test("looks again at once after signing a device out, and says it did", async () => {
@@ -251,12 +262,12 @@ describe("the devices page", () => {
     app.restores.push(() => { shown.mockRestore(); });
     const view = await mount(<DevicesPage state={app.state().workspace.getSnapshot()} />);
     await acting(() => Promise.resolve());
-    expect([...view.host.querySelectorAll("h2")].map((title) => title.textContent)).toEqual(["Password", "Signed in", "Sign in a browser", "New automation key"]);
+    expect([...view.host.querySelectorAll("h2")].map((title) => title.textContent)).toEqual(["Password", "Signed in", "Sign in another browser", "New automation key"]);
     const before = stub.listed.mock.calls.length;
     const rows = [...view.host.querySelectorAll(".setting-row")].filter((row) => row.querySelector(".setting-label")?.textContent === "desktop");
     await click(button(rows[0] ?? view.host, "Sign out"));
     await acting(() => Promise.resolve());
-    expect([stub.listed.mock.calls.length, shown.mock.calls.at(-1)]).toEqual([before + 1, ["desktop is signed out"]]);
+    expect([stub.listed.mock.calls.length, shown.mock.calls.at(-1)]).toEqual([before + 1, ["Signed out desktop"]]);
     await view.unmount();
   });
 
@@ -278,7 +289,7 @@ describe("the devices page", () => {
     jest.setSystemTime(NOW + 2 * 3_600_000);
     await acting(() => { jest.advanceTimersByTime(5_000); });
     await acting(() => Promise.resolve());
-    expect([view.host.querySelector("[role=alert]"), view.host.querySelector(".setting-row .setting-description")?.textContent]).toEqual([null, "Command line · used 2 h ago"]);
+    expect([view.host.querySelector("[role=alert]") === null, view.host.querySelector(".setting-row .setting-description")?.textContent]).toEqual([true, "CLI · used 2 h ago"]);
     await view.unmount();
     const after = listed.mock.calls.length;
     await acting(() => { jest.advanceTimersByTime(20_000); });
@@ -304,14 +315,14 @@ describe("the devices page", () => {
     const nameField = () => view.host.querySelector<HTMLInputElement>("input[placeholder='Phone shortcuts']");
     await type(nameField(), "   ");
     await click(boxes()[0]);
-    expect(button(view.host, "Make key").disabled, "a blank name is no name").toBe(true);
+    expect(button(view.host, "Create key").disabled, "a blank name is no name").toBe(true);
     await type(nameField(), "Phone");
     await click(boxes()[1]);
     await click(boxes()[2]);
     await click(boxes()[2]);
     const listedBefore = stub.listed.mock.calls.length;
-    await click(button(view.host, "Make key"));
-    expect(button(view.host, "Make key").disabled, "busy while the key is made").toBe(true);
+    await click(button(view.host, "Create key"));
+    expect(button(view.host, "Create key").disabled, "busy while the key is made").toBe(true);
     release();
     await acting(() => Promise.resolve());
     await acting(() => Promise.resolve());
@@ -336,21 +347,21 @@ describe("the devices page", () => {
     app.restores.push(() => { codes.mockRestore(); set.mockRestore(); cleared.mockRestore(); });
     const view = await mount(<DevicesPage state={app.state().workspace.getSnapshot()} />);
     const input = view.host.querySelector<HTMLInputElement>("input.mono");
-    expect([input?.getAttribute("spellcheck"), view.host.textContent?.includes("That code expired")]).toEqual(["false", false]);
+    expect([input?.getAttribute("spellcheck"), view.host.textContent?.includes("Sign-in code expired")]).toEqual(["false", false]);
     await type(input, "desktop.lan");
     expect(set.mock.calls.filter((call) => call[1] === 1000)).toEqual([]);
     jest.setSystemTime(NOW + 600_000);
-    await click(button(view.host, "Show sign-in code"));
+    await click(button(view.host, "Generate sign-in code"));
     await acting(() => Promise.resolve());
     expect(view.host.textContent).toContain("Expires in 5:00");
     const tickers = set.mock.calls.flatMap((call, at) => call[1] === 1000 ? [set.mock.results[at]?.value as ReturnType<typeof setInterval>] : []);
     expect(tickers.length).toBeGreaterThan(0);
     await type(input, "not a place/with/path");
-    expect([view.host.querySelector(".login-code-link"), view.host.textContent?.includes("That code expired")]).toEqual([null, false]);
+    expect([view.host.querySelector(".login-code-link") === null, view.host.textContent?.includes("Sign-in code expired")]).toEqual([true, false]);
     await type(input, "desktop.lan");
     jest.setSystemTime(NOW + 900_000);
     await acting(() => { jest.advanceTimersByTime(1000); });
-    expect([view.host.querySelector(".login-code-link"), view.host.textContent?.includes("That code expired. Show a new one.")]).toEqual([null, true]);
+    expect([view.host.querySelector(".login-code-link") === null, view.host.textContent?.includes("Sign-in code expired. Generate a new one.")]).toEqual([true, true]);
     const shown = set.mock.calls.flatMap((call, at) => call[1] === 1000 ? [set.mock.results[at]?.value as ReturnType<typeof setInterval>] : []);
     await view.unmount();
     for (const ticker of [...tickers, ...shown]) expect(cleared.mock.calls.some(([handle]) => handle === ticker), "the ticker is the one stopped").toBe(true);
@@ -367,14 +378,14 @@ describe("the characters page", () => {
     const options = () => [...view.host.querySelectorAll("[role=option]")].map((option) => [option.textContent, option.getAttribute("aria-selected"), option.className]);
     expect(options()).toEqual([["Aada", "false", "character-card "], ["Bboactive", "true", "character-card on"]]);
     expect([...view.host.querySelectorAll<HTMLElement>(".character-card .avatar")].map((avatar) => [avatar.style.width, avatar.style.height])).toEqual([["40px", "40px"], ["40px", "40px"]]);
-    expect(view.host.querySelector("dialog"), "nothing is being made or deleted yet").toBeNull();
+    expect(view.host.querySelector("dialog") === null, "nothing is being made or deleted yet").toBe(true);
     await acting(() => Bun.sleep(5));
     const facts = () => [...view.host.querySelectorAll(".kv-row")].map((row) => `${row.querySelector("dt")?.textContent ?? ""}: ${row.querySelector("dd")?.textContent ?? ""}`);
-    expect(facts()).toEqual(["Configuration: Has its own overrides", "Workspace: /ws/ada", "Config folder: /cfg/ada", "Data folder: /data/ada", "Prompt files: A.md, B.md", "Pending edits: C.md"]);
+    expect(facts()).toEqual(["Configuration: Custom overrides", "Workspace: /ws/ada", "Config folder: /cfg/ada", "Data folder: /data/ada", "Prompt files: A.md, B.md", "Pending edits: C.md"]);
     expect([...view.host.querySelectorAll(".kv-row dd")].map((dd) => dd.className)).toEqual(["", "mono", "mono", "mono", "mono", "mono"]);
-    expect(view.host.querySelector(".settings-description")?.textContent).toBe("Every character on this daemon. Choose one to see where its files are, or to delete it.");
+    expect(view.host.querySelector(".settings-description")?.textContent).toBe("Create characters, edit their system prompts, or remove them.");
     expect(view.host.querySelector(".settings-section:nth-of-type(2) h2")?.textContent).toBe("bo");
-    expect(() => button(view.host, "Open threads"), "the active character is already open").toThrow();
+    expect(() => { button(view.host, "Open threads"); }, "the active character is already open").toThrow();
     await click(view.host.querySelector("[role=option]"));
     await acting(() => Bun.sleep(5));
     expect(options()[0]?.[1]).toBe("true");
@@ -388,21 +399,67 @@ describe("the characters page", () => {
     const snapshot = { ...app.state().workspace.getSnapshot(), character: null, characters: [{ name: "ada" }, { name: "bo" }] };
     app.answer((request) => request["name"] === "character_info" ? HOLD : undefined);
     const waiting = await mount(<CharactersPage state={snapshot} />);
-    expect(waiting.host.querySelector("[aria-label='Loading character']")).not.toBeNull();
+    expect(waiting.host.querySelector("[aria-label='Loading character']") !== null).toBe(true);
     await waiting.unmount();
     app.answer((request) => request["name"] === "character_info" ? details({ has_config_override: false, has_data: false, prompt_files: [], pending_deferred_edits: [] }) : undefined);
     const view = await mount(<CharactersPage state={snapshot} />);
     await acting(() => Bun.sleep(5));
     expect([...view.host.querySelectorAll("[role=option]")].map((option) => option.getAttribute("aria-selected")), "with none active, the first is chosen").toEqual(["true", "false"]);
-    expect([...view.host.querySelectorAll(".kv-row dd")].map((dd) => dd.textContent)).toEqual(["Uses the shared configuration", "/ws/ada", "/cfg/ada", "No data yet", "None in the workspace"]);
+    expect([...view.host.querySelectorAll(".kv-row dd")].map((dd) => dd.textContent)).toEqual(["Shared configuration", "/ws/ada", "/cfg/ada", "No data yet", "None in workspace"]);
     expect(view.host.querySelectorAll(".kv-row dd")[4]?.className).toBe("");
-    expect(view.host.querySelector(".tag")).toBeNull();
+    expect(view.host.querySelector(".tag") === null).toBe(true);
     app.answer((request) => { if (request["name"] === "character_info") throw new Error("no such character"); return undefined; });
     const failing = await mount(<CharactersPage state={snapshot} />);
     await acting(() => Bun.sleep(5));
-    expect([failing.host.querySelector("[role=alert]")?.textContent, failing.host.querySelector("[aria-label='Loading character']")]).toEqual(["no such character", null]);
+    expect([failing.host.querySelector("[role=alert]")?.textContent, failing.host.querySelector("[aria-label='Loading character']") === null]).toEqual(["no such character", true]);
     const empty = await mount(<CharactersPage state={{ ...snapshot, characters: [] }} />);
     expect([empty.host.querySelector(".settings-empty")?.textContent, empty.host.querySelectorAll(".settings-section").length]).toEqual(["No characters yet.", 1]);
+  });
+
+  test("edits the shown character's system prompt, keeping what is typed until it is saved or discarded, and takes none in while it saves", async () => {
+    const { CharactersPage } = await import("../../src/browser/settings/Characters.tsx");
+    const { toasts } = await import("../../src/browser/ui/toast.tsx");
+    const shown = spyOn(toasts, "show");
+    app.restores.push(() => { shown.mockRestore(); });
+    let prompt: (args: Record<string, unknown>) => unknown = () => HOLD;
+    app.answer((request) => request["name"] === "character_info" ? details() : request["name"] === "character_prompt" ? prompt(request["args"] as Record<string, unknown>) : undefined);
+    const settle = async () => { await acting(() => Bun.sleep(5)); };
+    const asked = (since: number) => app.sent(since).filter((request) => request["name"] === "character_prompt");
+    const answer = async (since: number, content: string) => {
+      const held = asked(since).at(-1);
+      await acting(async () => {
+        app.socket().receive({ type: "command_output", rid: held?.["rid"], name: "character_prompt", data: { character: "ada", file: "SOUL.md", exists: true, content } });
+        app.socket().receive({ type: "request_finished", rid: held?.["rid"], outcome: "completed" });
+        await Bun.sleep(5);
+      });
+    };
+    let since = app.socket().sent.length;
+    const view = await mount(<CharactersPage state={{ ...app.state().workspace.getSnapshot(), character: "ada", characters: [{ name: "ada" }] }} />);
+    await settle();
+    const box = () => view.host.querySelector("textarea");
+    const now = () => [box()?.value, box()?.disabled, [...view.host.querySelectorAll<HTMLButtonElement>(".actions-row.tight button")].map((each) => [each.textContent, each.disabled]), view.host.querySelector("label.field > span")?.textContent];
+    expect([now(), box()?.getAttribute("rows")]).toEqual([["", true, [["Save prompt", true]], "System prompt "], "6"]);
+    await answer(since, "Ada keeps the light.");
+    expect(now()).toEqual(["Ada keeps the light.", false, [["Save prompt", true]], "System prompt (SOUL.md)"]);
+    await type(box(), "Ada keeps the lamp.");
+    expect(now().slice(0, 3)).toEqual(["Ada keeps the lamp.", false, [["Save prompt", false], ["Discard", false]]]);
+    await click(button(view.host, "Discard"));
+    expect(now().slice(0, 3)).toEqual(["Ada keeps the light.", false, [["Save prompt", true]]]);
+    await type(box(), "Ada keeps the lamp.");
+    await type(box(), "Ada keeps the light.");
+    expect(now()[2], "typed back to what is saved").toEqual([["Save prompt", true]]);
+    await type(box(), "Ada keeps the lamp.");
+    since = app.socket().sent.length;
+    await click(button(view.host, "Save prompt"));
+    expect([asked(since).map((request) => request["args"]), now().slice(0, 3)]).toEqual([[{ name: "ada", content: "Ada keeps the lamp." }], ["Ada keeps the lamp.", true, [["Saving…", true], ["Discard", true]]]]);
+    prompt = () => ({ character: "ada", file: "SOUL.md", exists: true, content: "Ada keeps the lamp.\n" });
+    await answer(since, "Ada keeps the lamp.");
+    expect([now().slice(0, 3), asked(since).length, shown.mock.calls]).toEqual([["Ada keeps the lamp.\n", false, [["Save prompt", true]]], 2, [["Saved prompt for ada"]]]);
+    await view.unmount();
+    prompt = () => { throw new Error("the prompt can't be read"); };
+    const failing = await mount(<CharactersPage state={{ ...app.state().workspace.getSnapshot(), character: "ada", characters: [{ name: "ada" }] }} />);
+    await settle();
+    expect([failing.host.querySelector("textarea") === null, failing.host.querySelectorAll(".kv-row").length]).toEqual([true, 6]);
   });
 
   test("opens another character's threads, and offers a new character", async () => {
@@ -420,7 +477,7 @@ describe("the characters page", () => {
     await click(button(view.host, "New character"));
     expect(view.host.querySelector("dialog")?.open).toBe(true);
     await click(button(view.host, "Cancel"));
-    expect(view.host.querySelector("dialog")).toBeNull();
+    expect(view.host.querySelector("dialog") === null).toBe(true);
   });
 
   test("deletes a character only once its name is typed, exporting it first when asked, says so, and lists the characters again without reloading the page", async () => {
@@ -457,8 +514,8 @@ describe("the characters page", () => {
       expect(submit.disabled).toBe(false);
       const since = app.socket().sent.length;
       await acting(async () => { dialog?.querySelector("form")?.requestSubmit(); await Bun.sleep(5); });
-      expect(view.host.querySelector("dialog")).toBeNull();
-      expect(app.sent(since).map((request) => request["name"]), "the characters and threads are listed again").toEqual(["delete_character", "list_threads", "list_projects", "list_alarms", "discover_operations", "list_characters", "all_threads"]);
+      expect(view.host.querySelector("dialog") === null).toBe(true);
+      expect(app.sent(since).map((request) => request["name"]), "the characters and threads are listed again").toEqual(["delete_character", "list_threads", "list_projects", "list_reminders", "discover_operations", "list_characters", "all_threads"]);
       await view.unmount();
     }
     expect(reloads, "deleting never reloads the page").toEqual([false, false]);
@@ -468,6 +525,6 @@ describe("the characters page", () => {
     await acting(() => Bun.sleep(5));
     await click(button(view.host, "Delete…"));
     await click(button(view.host.querySelector("dialog") ?? view.host, "Cancel"));
-    expect(view.host.querySelector("dialog")).toBeNull();
+    expect(view.host.querySelector("dialog") === null).toBe(true);
   });
 });

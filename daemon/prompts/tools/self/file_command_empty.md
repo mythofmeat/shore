@@ -1,1 +1,1 @@
-a command in the project's files has nothing after its !
+empty command after !

@@ -28,7 +28,7 @@ test("a new character is created under its trimmed name and chosen, the chat com
   const alert = () => view.host.querySelector("[role=alert]")?.textContent ?? null;
   const asked = (since: number) => app.sent(since).filter((request) => request["type"] === "command").map((request) => [request["name"], request["args"]]);
 
-  expect([create(), alert()]).toEqual([["Create", true], null]);
+  expect([create(), alert(), view.host.querySelector("textarea")?.getAttribute("rows")]).toEqual([["Create", true], null, "4"]);
   await type(view.host.querySelector("input"), "   ");
   expect(create()).toEqual(["Create", true]);
   await type(view.host.querySelector("input"), "  bo  ");
@@ -48,7 +48,7 @@ test("a new character is created under its trimmed name and chosen, the chat com
     await Bun.sleep(5);
   });
   expect([asked(since).map(([name]) => name), asked(since).at(-1), location.hash, shown.mock.calls, closed]).toEqual([
-    ["create_character", "list_threads", "list_projects", "list_alarms", "discover_operations", "list_characters", "all_threads", "switch_character"], ["switch_character", { name: "bo" }], "", [["Created bo"]], 1,
+    ["create_character", "list_threads", "list_projects", "list_reminders", "discover_operations", "list_characters", "all_threads", "switch_character"], ["switch_character", { name: "bo" }], "", [["Created bo"]], 1,
   ]);
   await view.unmount();
 });

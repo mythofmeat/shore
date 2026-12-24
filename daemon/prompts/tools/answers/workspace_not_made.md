@@ -1,1 +1,1 @@
-Could not make the workspace at {{dir}}{{#if user}} as {{user}}, the user the tools run as{{/if}}: {{error}}.{{#if user}} Make that folder owned by {{user}} first.{{/if}}
+Could not create workspace at {{dir}}{{#if user}} as {{user}}{{/if}}: {{error}}.{{#if user}} Ensure {{user}} owns that directory.{{/if}}

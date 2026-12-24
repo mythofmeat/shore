@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { chmod, mkdir, mkdtemp, readFile, truncate, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { sha256Hex } from "../src/engine/picture_files.ts";
@@ -163,6 +164,77 @@ describe("a file a client sends that isn't a picture", () => {
     const data = Buffer.from("plain words");
     const { images } = await ingestImages(new Texts(), dir, "ada", [], [{ filename: "README", data: data.toString("base64") }]);
     expect(images).toEqual([{ path: join(imageCache.attachmentCacheDir(dir, "ada"), sha256Hex(data)), name: "README", sha256: sha256Hex(data), file: true }]);
+  });
+});
+
+describe("a file sent apart from its message", () => {
+  const arrived = async (dir: string, content: Uint8Array): Promise<{ path: string; bytes: number; sha256: string }> => {
+    const path = join(dir, `arrived-${crypto.randomUUID()}`);
+    await writeFile(path, content);
+    return { path, bytes: content.byteLength, sha256: sha256Hex(content) };
+  };
+
+  test("a picture is moved into the cache under its hash, named by its first bytes when its name doesn't say, with a copy for the model, and counted once", async () => {
+    const dir = await mkdtemp(testTmp("handler-images-"));
+    const webp = await new Bun.Image(await sizedImage(40, 30)).webp().bytes();
+    const counted = spyOn(imageCache, "noteCachedImages");
+    const told = spyOn(shoreLog, "info").mockImplementation(() => {});
+    try {
+      const first = await arrived(dir, webp);
+      const taken = await ingestImages(new Texts(), dir, "ada", [], [{ filename: "holiday", file: first }]);
+      const path = join(imageCache.attachmentCacheDir(dir, "ada"), `${sha256Hex(webp)}.webp`);
+      expect(taken).toEqual({ images: [{ path, name: "holiday", sha256: sha256Hex(webp) }], blocks: [] });
+      expect([existsSync(first.path), sha256Hex(await readFile(path))]).toEqual([false, sha256Hex(webp)]);
+      const copy = Bun.file(findModelCopy(path)?.path ?? "").size;
+      expect([copy > 0, counted.mock.calls.map(([, added]) => added)]).toEqual([true, [webp.byteLength + copy]]);
+
+      const again = await arrived(dir, webp);
+      expect(await ingestImages(new Texts(), dir, "ada", [], [{ filename: "holiday", file: again }])).toEqual(taken);
+      expect([counted.mock.calls.length, told.mock.calls.length], "the one already kept is used").toEqual([1, 1]);
+    } finally {
+      counted.mockRestore();
+      told.mockRestore();
+    }
+  });
+
+  test("anything else is moved whole as a file, whatever its size", async () => {
+    const dir = await mkdtemp(testTmp("handler-images-"));
+    const film = Buffer.alloc(21 * 1024 * 1024, "film ");
+    const taken = await ingestImages(new Texts(), dir, "ada", ["film.mkv"], [{ filename: "film.mkv", mime_type: "video/x-matroska", file: await arrived(dir, film) }]);
+    const path = join(imageCache.attachmentCacheDir(dir, "ada"), `${sha256Hex(film)}.mkv`);
+    expect(taken).toEqual({ images: [{ path, name: "film.mkv", sha256: sha256Hex(film), file: true }], blocks: [] });
+    expect(Bun.file(path).size).toBe(film.byteLength);
+    const { images } = await ingestImages(new Texts(), dir, "ada", [], [{ filename: "notes.apng", file: await arrived(dir, Buffer.from("words")) }]);
+    expect(images.map(({ name, file }) => [name, file])).toEqual([["notes.apng", true]]);
+  });
+
+  test("a picture too large to open at all isn't read to find that out, and goes as a file", async () => {
+    const dir = await mkdtemp(testTmp("handler-images-"));
+    const path = join(dir, "arrived");
+    await writeFile(path, await sizedImage(4, 4));
+    await truncate(path, 256 * 1024 * 1024 + 1);
+    const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+    try {
+      const { images } = await ingestImages(new Texts(), dir, "ada", [], [{ filename: "scan.png", file: { path, bytes: 256 * 1024 * 1024 + 1, sha256: "f".repeat(64) } }]);
+      expect(images.map(({ name, file }) => [name, file])).toEqual([["scan.png", true]]);
+      expect(warned.mock.calls.map(([line]) => String(line).split(": ").at(-1))).toEqual(["input exceeds maxPixels limit"]);
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
+  test("one that can't be kept is noted, and what arrived stays for its message to let go of", async () => {
+    const dir = await mkdtemp(testTmp("handler-images-"));
+    await writeFile(join(dir, "characters"), "a file where the folder should be");
+    const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+    try {
+      const file = await arrived(dir, Buffer.from("words"));
+      const taken = await ingestImages(new Texts(), dir, "ada", [], [{ filename: "notes.txt", file }]);
+      expect([taken.images, taken.blocks.length, existsSync(file.path)]).toEqual([[], 1, true]);
+      expect(String(warned.mock.calls[0]?.[0])).toStartWith("shore: failed to save notes.txt to attachments: Error: ENOTDIR");
+    } finally {
+      warned.mockRestore();
+    }
   });
 });
 

@@ -48,6 +48,7 @@ export class SyncState {
       case "stream_chunk":
       case "stream_end":
       case "phase":
+      case "tool_input":
       case "tool_call":
       case "tool_result":
       case "send_image":
@@ -56,9 +57,10 @@ export class SyncState {
       case "provider_fallback_warning":
       case "threads_changed":
       case "projects_changed":
-      case "alarms_changed":
+      case "reminders_changed":
       case "thread_unread":
       case "halt_changed":
+      case "running_changed":
       case "usage_warning":
       case "plan_limit_warning":
       case "config_warning":

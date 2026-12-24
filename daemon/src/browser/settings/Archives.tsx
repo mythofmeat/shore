@@ -14,13 +14,13 @@ async function transfer(path: string, body?: BodyInit, headers?: HeadersInit, si
   const response = await fetch(`/api/archives${path}`, { method: "POST", credentials: "same-origin", ...(body === undefined ? {} : { body }), ...(headers === undefined ? {} : { headers }), signal: signal ?? AbortSignal.timeout(60_000) });
   if (!response.ok) {
     const problem: unknown = await response.json().catch(() => null);
-    throw new Error(problem !== null && typeof problem === "object" && "message" in problem && typeof problem.message === "string" ? problem.message : "The transfer failed");
+    throw new Error(problem !== null && typeof problem === "object" && "message" in problem && typeof problem.message === "string" ? problem.message : "Transfer failed");
   }
   return response;
 }
 
 async function expectArchive(response: Response): Promise<void> {
-  if (!validWebArchiveInfo(await response.json())) throw new Error("The daemon sent an unexpected answer. Reload the page.");
+  if (!validWebArchiveInfo(await response.json())) throw new Error("Unexpected response from daemon. Reload the page.");
 }
 
 
@@ -34,7 +34,7 @@ function PathTools({ state }: { state: ChromeSnapshot }) {
       const result = await workspace.actions.run("export_character", { character, output: output.trim() });
       return `Exported ${character} to ${result.archive}`;
     }); }}>
-      <select className="select" aria-label="Character to export to a path" value={character} onChange={(event) => setCharacter(event.target.value)}>{state.characters.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}</select>
+      <select className="select" aria-label="Character to export to path" value={character} onChange={(event) => setCharacter(event.target.value)}>{state.characters.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}</select>
       <input className="input mono" aria-label="Export path" placeholder="/path/to/folder or file.tar" value={output} onChange={(event) => setOutput(event.target.value)} />
       <button type="submit" className="button" disabled={busy || character === "" || output.trim() === ""}>Export to path</button>
     </form>
@@ -43,7 +43,7 @@ function PathTools({ state }: { state: ChromeSnapshot }) {
       await workspace.refreshNavigation();
       return `Imported ${result.character}`;
     }); }}>
-      <input className="input mono" aria-label="Path of the export to import" placeholder="/path/to/character.tar" value={archive} onChange={(event) => setArchive(event.target.value)} />
+      <input className="input mono" aria-label="Archive path to import" placeholder="/path/to/character.tar" value={archive} onChange={(event) => setArchive(event.target.value)} />
       <button type="submit" className="button" disabled={busy || archive.trim() === ""}>Import from path</button>
     </form>
   </div>;
@@ -55,6 +55,7 @@ export function ArchivesPage({ state }: { state: ChromeSnapshot }) {
   const [confirm, setConfirm] = useState<WebArchiveInfo>();
   const [error, setError] = useState("");
   const [version, setVersion] = useState({});
+  const [uploading, setUploading] = useState(false);
   const upload = useRef<AbortController | null>(null);
   const { busy, run } = useAction();
   const ready = state.status === "ready";
@@ -63,28 +64,33 @@ export function ArchivesPage({ state }: { state: ChromeSnapshot }) {
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const poll = async () => {
+      let active = false;
       try {
         const value: unknown = await (await transfer("/list")).json();
-        if (!validWebArchiveList(value)) throw new Error("The daemon sent an unexpected list of transfers. Reload the page.");
-        if (alive) { setListing(value); setError(""); }
+        if (!validWebArchiveList(value)) throw new Error("Unexpected transfer list from daemon. Reload the page.");
+        if (alive) {
+          setListing(value);
+          setError("");
+          active = value.archives.some((item) => ["uploading", "exporting", "importing"].includes(item.phase));
+        }
       } catch (failure) { if (alive) setError(errorText(failure)); }
-      finally { if (alive) timer = setTimeout(() => { void poll(); }, 1500); }
+      finally { if (alive && active) timer = setTimeout(() => { void poll(); }, 1500); }
     };
     void poll();
     return () => { alive = false; clearTimeout(timer); };
   }, [ready, version]);
   const refresh = () => { setVersion({}); };
   const receive = (file: File) => void run(async () => {
-    if (listing !== undefined && file.size > listing.max_upload_bytes) throw new Error(`Choose a file no larger than ${mib(listing.max_upload_bytes)}`);
-    const controller = new AbortController(); upload.current = controller;
+    if (listing !== undefined && file.size > listing.max_upload_bytes) throw new Error(`File exceeds the ${mib(listing.max_upload_bytes)} upload limit`);
+    const controller = new AbortController(); upload.current = controller; setUploading(true);
     try { await expectArchive(await transfer("", file, { "content-type": "application/octet-stream", "x-shore-filename": encodeURIComponent(file.name) }, controller.signal)); }
-    finally { upload.current = null; refresh(); }
-    return "Uploaded. Import it from the list below.";
+    finally { setUploading(false); refresh(); }
+    return "Upload complete. Click Import below to finish.";
   });
   const download = (archive: WebArchiveInfo) => void run(async () => {
     const response = await transfer(`/${archive.id}/download`);
     const blob = await response.blob();
-    if (blob.size !== archive.bytes) throw new Error("The download was incomplete. Prepare the export again.");
+    if (blob.size !== archive.bytes) throw new Error("Download incomplete. Please re-export and try again.");
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a"); link.href = url; link.download = archive.filename; link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -92,19 +98,19 @@ export function ArchivesPage({ state }: { state: ChromeSnapshot }) {
     return `Downloaded ${archive.filename}`;
   });
   return <>
-    <p className="settings-description">Move a character between Shore installations. An export holds the character’s configuration, workspace, threads, media, usage and diagnostics.</p>
-    <SettingsSection title="From this computer" description={listing === undefined ? undefined : `Up to ${mib(listing.max_upload_bytes)} per file.`}>
+    <p className="settings-description">Transfer a character between Shore installations. Archives include configuration, workspace, threads, media, usage, and diagnostics.</p>
+    <SettingsSection title="From this computer" description={listing === undefined ? undefined : `Maximum ${mib(listing.max_upload_bytes)} per file.`}>
       <div className="rows padded">
         <div className="inline-form wrap">
-          <select className="select" aria-label="Character to export" value={selected} onChange={(event) => setSelected(event.target.value)}><option value="">Choose a character</option>{state.characters.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}</select>
-          <button type="button" className="button primary" disabled={!ready || busy || selected === ""} onClick={() => void run(async () => { await expectArchive(await transfer("/export", JSON.stringify({ character: selected }), { "content-type": "application/json" })); refresh(); return undefined; })}>Export and download</button>
+          <select className="select" aria-label="Character to export" value={selected} onChange={(event) => setSelected(event.target.value)}><option value="">Select a character</option>{state.characters.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}</select>
+          <button type="button" className="button primary" disabled={!ready || busy || selected === ""} onClick={() => void run(async () => { await expectArchive(await transfer("/export", JSON.stringify({ character: selected }), { "content-type": "application/json" })); refresh(); return undefined; })}>Create export</button>
         </div>
-        <label className="button file-button">Upload an export to import<input type="file" accept=".tar,.tar.gz,.tgz,application/x-tar,application/gzip" disabled={!ready || busy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file !== undefined) receive(file); }} /></label>
-        {upload.current === null ? null : <button type="button" className="button ghost" onClick={() => upload.current?.abort()}>Stop upload</button>}
+        <label className="button file-button">Upload archive<input type="file" accept=".tar,.tar.gz,.tgz,application/x-tar,application/gzip" disabled={!ready || busy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file !== undefined) receive(file); }} /></label>
+        {uploading ? <button type="button" className="button ghost" onClick={() => upload.current?.abort()}>Cancel upload</button> : null}
       </div>
       {error === "" ? null : <p className="form-error" role="alert">{error}</p>}
       <div className="archive-list">
-        {listing?.archives.length === 0 ? <p className="settings-empty">No transfers. Exports and uploads appear here until they expire or you remove them.</p> : null}
+        {listing?.archives.length === 0 ? <p className="settings-empty">No active transfers. Exports and uploads remain listed here until they expire or are removed.</p> : null}
         {listing?.archives.map((archive) => { const status = archiveStatus(archive); return <div key={archive.id} className="archive" aria-label={archive.filename}>
           <div className="archive-main"><span className="setting-label mono">{archive.filename}</span><span className={`status-text ${status.tone}`}>{status.text}</span><span className="setting-description">{mib(archive.bytes)} · expires {formatTime(new Date(archive.expires_at).toISOString())}</span></div>
           <div className="actions-row tight">
@@ -114,11 +120,11 @@ export function ArchivesPage({ state }: { state: ChromeSnapshot }) {
         </div>; })}
       </div>
     </SettingsSection>
-    <SettingsSection title="Using paths on the daemon’s machine" description="For exports that are already on the machine running the daemon.">
+    <SettingsSection title="Daemon filesystem paths" description="Export to or import from paths directly on the daemon host.">
       <PathTools state={state} />
     </SettingsSection>
     {confirm === undefined ? null : <Dialog title={`Import ${confirm.filename}?`} close={() => setConfirm(undefined)}>
-      <p className="form-text">Existing characters are kept. If a character with the same name exists, the import is rejected.</p>
+      <p className="form-text">Existing characters are preserved. Imports are rejected if a character with the same name already exists.</p>
       <div className="form-actions"><button type="button" className="button" onClick={() => setConfirm(undefined)}>Cancel</button><button type="button" className="button primary" disabled={busy} onClick={() => { const archive = confirm; setConfirm(undefined); void run(async () => { await expectArchive(await transfer(`/${archive.id}/import`)); refresh(); await workspace.refreshNavigation(); return undefined; }); }}>Import</button></div>
     </Dialog>}
   </>;

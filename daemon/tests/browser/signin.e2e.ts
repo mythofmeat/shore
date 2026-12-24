@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures.ts";
-import { PASSWORD, signIn, watchPage } from "./helpers.ts";
+import { PASSWORD, connected, signIn, watchPage } from "./helpers.ts";
 
 test("a wrong password is refused with a readable error, and the right one connects", async ({ page }) => {
   const errors: string[] = [];
@@ -27,12 +27,12 @@ test("a sign-in code from Settings › Devices signs in another browser once, an
   await signIn(page);
   await page.goto(`${new URL(page.url()).pathname}#settings/devices`);
   await expect(page.locator(".settings-page h1")).toHaveText("Devices");
-  const address = page.getByLabel("Address the other device opens");
+  const address = page.getByLabel("Server address for other device");
   await expect(address).toHaveValue("");
-  const show = page.getByRole("button", { name: "Show sign-in code" });
+  const show = page.getByRole("button", { name: "Generate sign-in code" });
   await expect(show).toBeDisabled();
   await address.fill(baseURL ?? "");
-  await expect(page.getByText("only reaches this computer")).toBeVisible();
+  await expect(page.getByText("is only reachable on this machine")).toBeVisible();
   await show.click();
   await expect(page.getByRole("img", { name: "Sign-in code" })).toBeVisible();
   await expect(page.getByText(/^Expires in [45]:\d\d$/)).toBeVisible();
@@ -41,7 +41,7 @@ test("a sign-in code from Settings › Devices signs in another browser once, an
   const phone = await (await browser.newContext()).newPage();
   const phoneCheck = await watchPage(phone);
   await phone.goto(link);
-  await expect(phone.getByText("Connected", { exact: true })).toBeVisible();
+  await connected(phone);
   expect(new URL(phone.url()).hash).toBe("");
   await phoneCheck();
   const late = await (await browser.newContext()).newPage();

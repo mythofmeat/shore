@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { AutonomyService } from "../src/autonomy/service.ts";
 import { errorLog, status, untilSecs, type StatusContext } from "../src/commands/status.ts";
 import { Diagnostics } from "../src/diagnostics.ts";
-import { changeAlarms, withNewAlarm } from "../src/engine/alarms.ts";
+import { changeReminders, withNewReminder } from "../src/engine/reminders.ts";
 import { testTmp } from "./support/tmp.ts";
 
 const NOW = Date.UTC(2026, 10, 18, 12);
@@ -29,24 +29,24 @@ async function context(known: boolean, mcpServers?: StatusContext["mcpServers"])
   };
 }
 
-test("status leaves out what it doesn't know: no activity, no MCP servers, no alarms", async () => {
+test("status leaves out what it doesn't know: no activity, no MCP servers, no reminders", async () => {
   const report = await status(await context(false));
-  expect([report.activity, report.alarms, "mcp" in report, report.sections.includes("mcp")]).toEqual([null, [], false, false]);
+  expect([report.activity, report.reminders, "mcp" in report, report.sections.includes("mcp")]).toEqual([null, [], false, false]);
 });
 
 test("status reports the activity and the MCP servers it has", async () => {
   const report = await status(await context(true, []));
   expect(report.activity).toMatchObject({ message_count: 3, engagement_score: 0.5, sessions_per_day: 1 });
   expect(report.mcp).toEqual({ configured: 0, connected: 0, unavailable: 0, servers: [] });
-  expect(report.sections).toEqual(["tokens", "alarms", "activity", "history_index", "mcp"]);
+  expect(report.sections).toEqual(["tokens", "reminders", "activity", "history_index", "mcp"]);
 });
 
-test("status lists the character's alarms soonest first", async () => {
+test("status lists the character's reminders soonest first", async () => {
   const ctx = await context(true);
   for (const [at, note] of [[NOW + 2 * HOUR, "later"], [NOW + HOUR, "sooner"]] as const) {
-    await changeAlarms(ctx.dataDir, "ada", (index) => ({ index: withNewAlarm(index, { at, note, by: "character" }, NOW).index, value: undefined }));
+    await changeReminders(ctx.dataDir, "ada", (index) => ({ index: withNewReminder(index, { at, note, by: "character" }, NOW).index, value: undefined }));
   }
-  expect((await status(ctx)).alarms?.map((alarm) => [alarm.id, alarm.note])).toEqual([[2, "sooner"], [1, "later"]]);
+  expect((await status(ctx)).reminders?.map((reminder) => [reminder.id, reminder.note])).toEqual([[2, "sooner"], [1, "later"]]);
 });
 
 test("untilSecs counts whole seconds either way", () => {

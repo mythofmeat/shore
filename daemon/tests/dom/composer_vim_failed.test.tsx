@@ -19,7 +19,7 @@ test("a Vim editor that can't load says so once and leaves the plain box to type
   const state = { ...chromeOf(undefined, app.state().workspace.getSnapshot()), status: "ready" as const, character: "ada", thread: "story", requests: [], opening: null };
   const view = await mount(<Composer state={state} character="ada" mobile={false} />);
   await acting(() => Bun.sleep(30));
-  expect([view.host.querySelector("textarea")?.disabled, shown.mock.calls]).toEqual([false, [["Vim mode couldn’t load: its code didn’t arrive", "error"]]]);
+  expect([view.host.querySelector("textarea")?.disabled, shown.mock.calls]).toEqual([false, [["Failed to load Vim mode: its code didn’t arrive", "error"]]]);
   await view.update(<Composer state={{ ...state }} character="ada" mobile={false} />);
   await acting(() => Bun.sleep(30));
   expect(shown.mock.calls.length, "it doesn't try again while open").toBe(1);

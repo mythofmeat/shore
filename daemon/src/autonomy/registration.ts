@@ -1,58 +1,22 @@
 import { shoreLog } from "../log.ts";
 
 import { localWallClock } from "./activity.ts";
-import { homeThreadOf, threadActivityNow } from "../engine/threads.ts";
 import { hostZone } from "../ledger/zoned.ts";
 import type { LoadedConfig } from "../config/loader.ts";
-import type { AutonomyRunnerConfig, RestoredIdle } from "./runner.ts";
 import type { AutonomyService, RegisterCharacter } from "./service.ts";
-
-export function runnerConfigFor(config: LoadedConfig): AutonomyRunnerConfig {
-  const compaction = config.app.compaction;
-  return {
-    compactionEnabled: compaction.enabled,
-    minTurns: compaction.min_turns,
-    maxTurns: compaction.max_turns,
-    idleTriggerSecs: Number(compaction.idle_after.asSecs()),
-    archiveAfterSecs: Number(compaction.archive_after.asSecs()),
-    maxContextTokens: compaction.max_context_tokens,
-  };
-}
-
-async function restoredIdle(dataDir: string, character: string): Promise<RestoredIdle | undefined> {
-  try {
-    const thread = await homeThreadOf(dataDir, character);
-    const { user_turns: turns, last_active: lastActive } = threadActivityNow(dataDir, character, thread);
-    return {
-      turnCount: turns,
-      ...(lastActive === undefined ? {} : { lastActivityAt: Date.parse(lastActive) }),
-    };
-  } catch (e) {
-    shoreLog.warn(`shore: could not restore ${character}'s idle state: ${String(e)}`);
-    return undefined;
-  }
-}
 
 export function registrationFor(character: string, config: LoadedConfig): RegisterCharacter {
   return {
     character,
     data_dir: `${config.dirs.data}/${character}`,
-    config: runnerConfigFor(config),
-    restoreIdle: async () => await restoredIdle(config.dirs.data, character),
   };
 }
 
 type ServiceSlice = Pick<
   AutonomyService,
   | "register"
-  | "setRunnerConfig"
   | "backfillActivity"
   | "onUserMessage"
-  | "onUserActivityElsewhere"
-  | "onAssistantMessage"
-  | "shouldCompactNow"
-  | "onCompactionComplete"
-  | "onCompactionFailed"
 >;
 
 export class TurnAutonomyBridge {
@@ -94,54 +58,16 @@ export class TurnAutonomyBridge {
     });
   }
 
-  onUserMessage(character: string, turnCount: number): void {
+  onUserMessage(character: string): void {
     const localAt = localWallClock(this.#now(), this.#zone);
     this.#after(character, () => {
-      this.#service.onUserMessage(character, turnCount, localAt);
-    });
-  }
-
-  onUserActivityElsewhere(character: string): void {
-    const localAt = localWallClock(this.#now(), this.#zone);
-    this.#after(character, () => {
-      this.#service.onUserActivityElsewhere(character, localAt);
+      this.#service.onUserMessage(character, localAt);
     });
   }
 
   forget(character: string): void {
     this.#registered.delete(character);
     this.#activityBackfilled.delete(character);
-  }
-
-  reloadConfig(effectiveConfig: (character: string) => LoadedConfig): void {
-    for (const character of Array.from(this.#registered.keys())) {
-      this.#after(character, () => {
-        const config = effectiveConfig(character);
-        this.#service.setRunnerConfig(character, runnerConfigFor(config));
-      });
-    }
-  }
-
-  onAssistantMessage(character: string, turnCount: number): void {
-    this.#after(character, () => {
-      this.#service.onAssistantMessage(character, turnCount);
-    });
-  }
-
-  shouldCompactNow(character: string, turnCount: number, contextTokens: number, crowded: boolean): boolean {
-    return this.#service.shouldCompactNow(character, turnCount, contextTokens, crowded) ?? false;
-  }
-
-  onCompactionComplete(character: string, retained: number): void {
-    this.#after(character, () => {
-      this.#service.onCompactionComplete(character, retained);
-    });
-  }
-
-  onCompactionFailed(character: string): void {
-    this.#after(character, () => {
-      this.#service.onCompactionFailed(character);
-    });
   }
 
   #after(character: string, fn: () => void): void {

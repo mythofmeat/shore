@@ -1,0 +1,1 @@
+Set reminder #{{id}} for {{when}}{{#if every}}, repeating every {{every}}{{/if}}{{#if project}}, in project {{project}}{{/if}}.{{#if check}} Runs `{{check}}` first and wakes only on output{{#if every}}{{else}} or failure{{/if}}.{{/if}}

@@ -197,10 +197,10 @@ describe("messages", () => {
   test("a picture that can't be sent leaves a notice, as the error of a tool result", () => {
     const tiff = { type: "base64" as const, media_type: "image/tiff", data: ONE_PIXEL_GIF };
     expect(translateMessages(looked([{ type: "text", text: "here" }, { type: "image", source: tiff }]), true)[1]?.parts).toStrictEqual([
-      { functionResponse: { id: "call_1", name: "look", response: { error: "here\n[image omitted: a tool result image — image/tiff is not a supported format]" } } },
+      { functionResponse: { id: "call_1", name: "look", response: { error: "here\n[image omitted: a tool result image: image/tiff is not a supported format]" } } },
     ]);
     expect(translateMessages([{ role: "user", content: [{ type: "image", source: tiff }] }])).toStrictEqual([
-      { role: "user", parts: [{ text: "[image omitted: an attached image — image/tiff is not a supported format]" }] },
+      { role: "user", parts: [{ text: "[image omitted: an attached image: image/tiff is not a supported format]" }] },
     ]);
   });
 
@@ -209,7 +209,7 @@ describe("messages", () => {
     const clip = { type: "media" as const, source: { type: "base64" as const, media_type: "video/webm", data: "GkXf" } };
     expect(translateMessages(looked([{ type: "text", text: "here" }, sound, clip]), true)[1]?.parts).toStrictEqual([
       { functionResponse: { id: "call_1", name: "look", response: { result: "here" } } },
-      { text: "Sound from tool look (tool_call_id: call_1):" },
+      { text: "Audio from tool look (tool_call_id: call_1):" },
       { inlineData: { mimeType: "audio/mp3", data: "SUQz" } },
       { text: "Video from tool look (tool_call_id: call_1):" },
       { inlineData: { mimeType: "video/webm", data: "GkXf" } },

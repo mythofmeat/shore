@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Server } from "bun";
 import { shoreLog } from "../../log.ts";
+import { shippedText } from "../../texts/registry.ts";
 import { outsideWireScope, recordWireNote, withWireScope, type WireScope } from "../wire_capture.ts";
 import { restoredToolNames, restoringToolNames, withBareToolNames, type WireNames } from "./claude_agent_wire_names.ts";
 
@@ -8,7 +9,7 @@ const ANTHROPIC_API = "https://api.anthropic.com";
 const REMINDER = "<system-reminder>";
 const IMAGE_SOURCE = /^\[Image:? source: [^\]\n]*\]$/;
 const CLI_PLACEHOLDERS = new Set(["No response requested.", "(no content)"]);
-export const RESUME_PROMPT = "[Carry on from the tool results above.]";
+export const RESUME_PROMPT = shippedText("claude_agent_resume");
 const CLI_INTERRUPTIONS = new Set(["[Request interrupted by user]", "[Request interrupted by user for tool use]"]);
 const SAFETY_STOP = "Your response above was stopped by a safety classifier \u2014 this is not a tool or API error. " +
   "The rest of it was withheld, and tool calls in it that had not finished did not run. Do not produce that content again, even reworded.";
@@ -29,12 +30,12 @@ const CLI_NUDGES = new Set([
 const CLI_IDENTITY = "You are a Claude agent, built on Anthropic's Claude Agent SDK.";
 
 export const CLI_TEXTS: readonly { name: string; place: string; wording: string }[] = [
-  { name: "cli_identity", place: "The first line of the system prompt on claude_agent. The CLI writes it and Shore leaves it in, because subscription turns are refused without it.", wording: CLI_IDENTITY },
-  { name: "cli_reminders", place: "Blocks the CLI adds to a user's turn, with the account's email, MEMORY.md or CLAUDE.md, and system messages about the machine it runs on. Shore takes them out before the model reads them.", wording: `${REMINDER} …` },
-  { name: "cli_image_sources", place: "A note the CLI adds after a picture, naming its file. Shore takes it out before the model reads it.", wording: "[Image: source: <path>]" },
-  { name: "cli_placeholders", place: "Replies the CLI puts in where a turn had none. Shore takes them out before the model reads them.", wording: [...CLI_PLACEHOLDERS].join("\n") },
-  { name: "cli_interruptions", place: "Turns the CLI adds where a reply was stopped. Shore takes them out before the model reads them.", wording: [...CLI_INTERRUPTIONS].join("\n") },
-  { name: "cli_nudges", place: "Notes the CLI adds when a reply failed, was cut off or was stopped. Shore takes them out before the model reads them.", wording: [...CLI_NUDGES].join("\n\n") },
+  { name: "cli_identity", place: "First line of the system prompt on claude_agent. Added by the Claude CLI and preserved by Shore because subscription requests require it.", wording: CLI_IDENTITY },
+  { name: "cli_reminders", place: "System reminders injected by the Claude CLI (account email, MEMORY.md/CLAUDE.md, host info). Stripped by Shore before reaching the model.", wording: `${REMINDER} …` },
+  { name: "cli_image_sources", place: "File-path note injected by the Claude CLI after an image. Stripped by Shore before reaching the model.", wording: "[Image: source: <path>]" },
+  { name: "cli_placeholders", place: "Placeholder assistant replies injected by the Claude CLI for empty turns. Stripped by Shore before reaching the model.", wording: [...CLI_PLACEHOLDERS].join("\n") },
+  { name: "cli_interruptions", place: "Interruption markers injected by the Claude CLI when a turn is cancelled. Stripped by Shore before reaching the model.", wording: [...CLI_INTERRUPTIONS].join("\n") },
+  { name: "cli_nudges", place: "Retry and safety nudges injected by the Claude CLI after failures or cut-offs. Stripped by Shore before reaching the model.", wording: [...CLI_NUDGES].join("\n\n") },
 ];
 
 const ROUTE_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -47,8 +48,8 @@ const WARNED_LIMIT = 500;
 const PREVIEW_CHARS = 300;
 const warned = new Set<string>();
 const SYSTEM_MESSAGE_MODELS = new Set([
-  "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-fable-5-1", "claude-fable-5",
-  "claude-mythos-5-1", "claude-mythos-5", "claude-sonnet-5-5",
+  "claude-opus-5-6", "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-fable-5-2", "claude-fable-5-1", "claude-fable-5",
+  "claude-mythos-5-2", "claude-mythos-5-1", "claude-mythos-5", "claude-sonnet-5-6", "claude-sonnet-5-5",
 ]);
 
 type Block = Record<string, unknown>;
@@ -108,7 +109,7 @@ export function insertSystemNotes(body: Record<string, unknown>, notes: readonly
   if (notes.length === 0 || !Array.isArray(body.messages)) return body;
   const messages = body.messages as Message[];
   const keys = anchorKeys(messages);
-  const native = takesSystemMessages(body.model);
+  const native = takesSystemMessages(body.model) || messages.some(message => message.role === "system");
   const out: Message[] = [];
   for (let index = 0; index < messages.length; index += 1) {
     const message = messages[index] as Message;

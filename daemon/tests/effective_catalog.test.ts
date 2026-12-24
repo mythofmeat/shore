@@ -294,3 +294,22 @@ test("a Claude model's window guessed from its names, the [1m] it is offered und
   expect(windows(provider)).toStrictEqual([[300_000, undefined], [300_000, undefined], [300_000, undefined], [300_000, undefined], [150_000, undefined]]);
   expect("contextWindowGuessed" in own.model("claude_agent:claude-nova-2")).toBe(false);
 });
+
+test("a Claude Code shorthand is found as the model it stands for and keeps its shorthand, and a name with a [1m] that changes nothing is the model's plain name", async () => {
+  const sonnet = { model_id: "claude-sonnet-5-5", sdk: "claude_agent", raw_provider_metadata: { value: "sonnet", resolvedModel: "claude-sonnet-5-5" }, support: { effort: { supported: true, levels: ["low", "max"] } } };
+  const lookalike = { model_id: "look-alike", raw_provider_metadata: { value: "sonnet" } };
+  const found = await catalog(
+    ["[providers.claude_agent]", "discover = true", "[providers.openrouter]", 'api_key_env = "K"', "discover = true"],
+    { claude_agent: [sonnet], openrouter: [lookalike] },
+  );
+  const shown = (name: string) => {
+    const model = found.model(name);
+    return [model.qualifiedName, model.modelId, "upstreamModelId" in model, model.upstreamModelId, model.support?.effort?.levels];
+  };
+  const full = ["claude_agent:claude-sonnet-5-5", "claude-sonnet-5-5", false, undefined, ["low", "max"]];
+  expect(shown("claude_agent:sonnet")).toEqual(["claude_agent:sonnet", "sonnet", true, "claude-sonnet-5-5", ["low", "max"]]);
+  expect(shown("sonnet")).toEqual(["claude_agent:sonnet", "sonnet", true, "claude-sonnet-5-5", ["low", "max"]]);
+  expect([shown("claude_agent:claude-sonnet-5-5"), shown("claude_agent:claude-sonnet-5-5[1m]"), shown("claude-sonnet-5-5[1m]")]).toEqual([full, full, full]);
+  expect(shown("openrouter:sonnet")).toEqual(["openrouter:sonnet", "sonnet", false, undefined, undefined]);
+  expect(shown("claude_agent:opus")).toEqual(["claude_agent:opus", "opus", false, undefined, undefined]);
+});

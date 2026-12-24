@@ -1,7 +1,7 @@
 import { shoreLog } from "../log.ts";
 
 import type { ServerMessage } from "../protocol/server.ts";
-import type { ContentBlock, Message, MessageOrigin, Role } from "../engine/types.ts";
+import type { ContentBlock, Message, MessageOrigin, Role, UnfinishedCall } from "../engine/types.ts";
 import { pictureText } from "../engine/embeds.ts";
 import { deriveContentFromBlocks, MessageStore } from "../engine/message_store.ts";
 import type { PendingAlt } from "../engine/message_store.ts";
@@ -19,6 +19,7 @@ import { firstSentPicture, sendPictures, textsOf, type PictureSender } from "./p
 export interface CompletedResponseMessage {
   role: Role;
   content_blocks: ContentBlock[];
+  cut_off?: UnfinishedCall[];
 }
 
 export interface PersistEngine {
@@ -26,12 +27,10 @@ export interface PersistEngine {
   appendMessage(msg: Message): Promise<void>;
   replaceAfterLastUserTurn(newMessages: Message[]): Promise<number>;
   currentRevision(): number;
-  userTurnCount(): number;
 }
 
 interface PersistAutonomy {
   notifyLastRequest(character: string, request: WireRequest, keepalive: KeepaliveArming, thread?: string): void;
-  notifyAssistantMessage(character: string, turnCount: number): void;
 }
 
 export interface WireRequest {
@@ -109,14 +108,14 @@ export async function persistAndNotify(
     charName,
     replaceGeneratedTail: params.replaceGeneratedTail === true,
   });
-  ctx.autonomy.notifyLastRequest(charName, lastRequestWithResponse({ ...request, messages: request.messages.filter((message) => message.attempt_only !== true) }, completedMessages), {
-    intervalMs: params.keepaliveIntervalMs,
-    pings: params.keepalivePings,
-    cachedTokens: cachedPrefixTokens(result.context_usage ?? result.usage),
-  }, engine.thread);
-  ctx.autonomy.notifyAssistantMessage(charName, engine.userTurnCount());
-
-  if (params.wake !== true) ctx.notifier.notifyMessageComplete(`Shore - ${charName}`, notifyContent, params.wallClockMs, firstSentPicture(sentImages));
+  if (params.wake !== true) {
+    ctx.autonomy.notifyLastRequest(charName, lastRequestWithResponse({ ...request, messages: request.messages.filter((message) => message.attempt_only !== true) }, completedMessages), {
+      intervalMs: params.keepaliveIntervalMs,
+      pings: params.keepalivePings,
+      cachedTokens: cachedPrefixTokens(result.context_usage ?? result.usage),
+    }, engine.thread);
+    ctx.notifier.notifyMessageComplete(charName, `Shore - ${charName}`, notifyContent, params.wallClockMs, firstSentPicture(sentImages), engine.thread);
+  }
   await emitUsageBudgetWarnings(ctx, charName, request.rid);
   if (params.plan !== undefined) {
     const warned = emitPlanLimitWarnings(ctx, charName, params.plan, request.rid);
@@ -207,7 +206,7 @@ async function emitUsageBudgetWarnings(
       reset_at_display: warning.reset_at_display,
       scope: warning.scope === "budget" ? null : warning.scope,
     });
-    ctx.notifier.notify("usage_warning", "Shore usage warning", warning.message);
+    ctx.notifier.notify(charName, "usage_warning", "Shore usage warning", warning.message);
   }
 }
 
@@ -227,7 +226,7 @@ async function emitPlanLimitWarnings(
 
   for (const warning of warnings) {
     ctx.sendDirect({ type: "plan_limit_warning", rid: rid ?? null, ...warning });
-    ctx.notifier.notify("usage_warning", "Shore usage warning", warning.message);
+    ctx.notifier.notify(charName, "usage_warning", "Shore usage warning", warning.message);
   }
 }
 
@@ -277,13 +276,14 @@ export function messageFromResponse(
     timestamp: ctx.now(),
     provider_key: providerKey,
     ...(model === "" ? {} : { model }),
+    ...(responseMsg.cut_off === undefined ? {} : { cut_off: responseMsg.cut_off }),
   };
 }
 
 export function completedResponseMessages(result: StreamResult): CompletedResponseMessage[] {
   const contentBlocks = contentBlocksForResult(result);
-  if (contentBlocks.length === 0) return [];
-  return [{ role: "assistant", content_blocks: contentBlocks }];
+  if (contentBlocks.length === 0 && result.cut_off === undefined) return [];
+  return [{ role: "assistant", content_blocks: contentBlocks, ...(result.cut_off === undefined ? {} : { cut_off: result.cut_off }) }];
 }
 
 export function contentBlocksForResult(result: StreamResult): ContentBlock[] {
@@ -298,6 +298,7 @@ export function appendResponseMessagesToRequest(
   responseMessages: CompletedResponseMessage[],
 ): void {
   for (const message of responseMessages) {
+    if (message.content_blocks.length === 0) continue;
     const turn: WireMessage = {
       role: message.role,
       content: message.content_blocks,

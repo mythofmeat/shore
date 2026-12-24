@@ -5,7 +5,7 @@ import { mediaSource } from "./media.ts";
 
 export const NOTIFY_KEY = "shore.notify";
 export const NOTIFY_BODY_LIMIT = 200;
-const UNSAVED = "This browser couldn’t save the notification setting, so it will reset on reload.";
+const UNSAVED = "Could not save notification setting in this browser; it will reset on reload.";
 
 type GrantState = "default" | "granted" | "denied";
 export type NotifyPermission = GrantState | "unavailable";

@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { CommandError } from "../src/commands/errors.ts";
-import { characterInfo, characterMetadata, listCharacters, switchCharacter } from "../src/commands/navigation.ts";
+import { characterInfo, characterPrompt, characterMetadata, listCharacters, switchCharacter } from "../src/commands/navigation.ts";
 import { queueDeferredEdit } from "../src/memory/deferred_edits.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
@@ -50,9 +50,36 @@ describe("character info", () => {
   test("refuses a name that isn't usable or a character, but describes the active one even without its folder", async () => {
     const { config, data, workspaces } = await place();
     const ctx = { configDir: config, dataDir: data, active: "cy", workspaceFor: (name: string) => new CharacterWorkspace(join(workspaces, name)) };
-    expect(await outcomeOf(characterInfo(ctx, { name: "../ada" }))).toThrow("Not a usable character name: ../ada");
+    expect(await outcomeOf(characterInfo(ctx, { name: "../ada" }))).toThrow("Invalid character name: ../ada");
     expect(await outcomeOf(characterInfo(ctx, { name: "dee" }))).toThrow("Character not found: dee");
     expect((await characterInfo(ctx, {})).name).toBe("cy");
+  });
+});
+
+describe("a character's prompt", () => {
+  const over = async (active: string, files: string[] = ["SOUL.md", "notes/MAP.md"]) => {
+    const { config, data, workspaces } = await place();
+    return { workspaces, ctx: { configDir: config, dataDir: data, active, workspaceFor: (name: string) => new CharacterWorkspace(join(workspaces, name), undefined, files) } };
+  };
+
+  test("is the first of its prompt files, the active character's when none is named, and empty until there is one", async () => {
+    const { ctx, workspaces } = await over("ada");
+    expect(await characterPrompt(ctx, { name: "bo" })).toEqual({ character: "bo", file: "SOUL.md", content: "", exists: false });
+    for (const [args, name] of [[{}, "ada"], [{ name: "" }, "ada"], [{ name: "bo" }, "bo"]] as const) {
+      const written = { character: name, file: "SOUL.md", content: `You are ${name}.`, exists: true };
+      expect(await characterPrompt(ctx, { ...args, content: written.content })).toEqual(written);
+      expect(await Bun.file(join(workspaces, name, "SOUL.md")).text()).toBe(written.content);
+      expect(await characterPrompt(ctx, args)).toEqual(written);
+    }
+    expect(await characterPrompt(ctx, { content: "" })).toEqual({ character: "ada", file: "SOUL.md", content: "", exists: true });
+    expect(await characterPrompt((await over("ada", ["WHO.md"])).ctx, {})).toMatchObject({ file: "WHO.md" });
+  });
+
+  test("is refused for a name that isn't usable or a character, but not for the active one without a folder", async () => {
+    const { ctx } = await over("cy");
+    expect(await outcomeOf(characterPrompt(ctx, { name: "../ada" }))).toThrow("Invalid character name: ../ada");
+    expect(await outcomeOf(characterPrompt(ctx, { name: "dee" }))).toThrow("Character not found: dee");
+    expect(await characterPrompt(ctx, { content: "You are Cy." })).toMatchObject({ character: "cy", exists: true });
   });
 });
 
@@ -63,7 +90,7 @@ describe("switching character", () => {
     expect(switchCharacter(config, "ada", { name: "bo" })).toEqual({ character: "bo", changed: true });
     expect(switchCharacter(config, undefined, { name: "bo" })).toEqual({ character: "bo", changed: true });
     expect(() => switchCharacter(config, "ada", {})).toThrow("Missing required argument: name");
-    expect(() => switchCharacter(config, "..", { name: ".." })).toThrow("Not a usable character name: ..");
+    expect(() => switchCharacter(config, "..", { name: ".." })).toThrow("Invalid character name: ..");
     expect(() => switchCharacter(config, "ada", { name: "dee" })).toThrow(CommandError);
     expect(() => switchCharacter(config, "ada", { name: "dee" })).toThrow("Character not found: dee");
   });

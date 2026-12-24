@@ -4,16 +4,17 @@ import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ConversationEngine } from "../src/engine/conversation.ts";
-import { MAIN_THREAD } from "../src/config/dirs.ts";
+import { MAIN_THREAD, threadDataDir } from "../src/config/dirs.ts";
 import type { ContentBlock, Message } from "../src/engine/types.ts";
 import type { ServerMessage } from "../src/protocol/server.ts";
 
 import { emptyCatalog, NO_CHAT_MODELS_MESSAGE } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
+import { ConfigDuration } from "../src/config/duration.ts";
 import type { LoadedConfig } from "../src/config/loader.ts";
 import type { SidecarProvider, SidecarRequest, StreamEvent } from "../src/llm/types.ts";
 import { applyIntermediateMessages, generationEngine, OrderedDelivery, runGeneration, type GenerationDeps } from "../src/handler/generation.ts";
-import type { ImageUpload } from "../src/handler/images.ts";
+import type { ImageUpload } from "../src/protocol/client.ts";
 import { imageSupportFor } from "../src/llm/image_support.ts";
 import { sentPicturesDir } from "../src/storage/sent_pictures.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
@@ -21,13 +22,19 @@ import { sizedImage } from "./support/sized_image.ts";
 import { testTmp } from "./support/tmp.ts";
 import { createThread } from "../src/engine/threads.ts";
 import { recordedTurns, WorkspaceRecorder, workspaceTurnsFor, type WorkspaceTurns } from "../src/tools/workspace_turns.ts";
-import { outcomeOf } from "./support/outcome.ts";
+import { outcomeOf, rejectionOf } from "./support/outcome.ts";
+import { withConversation } from "../src/engine/lifecycle.ts";
+import { sha256Hex } from "../src/engine/picture_files.ts";
+import type { AttachmentUploads } from "../src/handler/attachment_uploads.ts";
 import { until } from "./support/until.ts";
+import * as context from "../src/handler/context.ts";
+import * as deferred from "../src/memory/deferred_edits.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
 import { conversationOf, readConversation, writeConversation } from "../src/storage/conversations.ts";
 import { askedFor } from "../src/engine/marks.ts";
 import { required } from "../src/util/required.ts";
 import type { SelfActions } from "../src/tools/self_actions.ts";
+import { testUploads } from "./support/uploads.ts";
 
 afterAll(restoreTestEnv);
 
@@ -64,26 +71,22 @@ function deps(config: LoadedConfig, engine: ReturnType<typeof generationEngine>,
     registry: {
       getOrCreate: async () => engine,
       effectiveConfig: () => config,
-      listThreads: () => [{ id: "main", created_at: "2026-09-03T00:00:00.000Z", compaction: true }],
+      listThreads: () => [{ id: "main", created_at: "2026-09-03T00:00:00.000Z" }],
     },
     dataDir: config.dirs.data,
+    uploads: testUploads(),
     providers: { anthropic: provider },
     autonomy: {
       ensureState: () => false,
       needsActivityBackfill: () => false,
       backfillActivity: () => {},
       onUserMessage: () => {},
-      shouldCompactNow: () => false,
-      onCompactionComplete: () => {},
-      onCompactionFailed: () => {},
       notifyLastRequest: () => {},
-      notifyAssistantMessage: () => {},
     },
     notifier: { notifyMessageComplete: () => {} } as unknown as GenerationDeps["notifier"],
     diagnostics: { key_fallbacks: { push: () => {} } },
     emitEvent: (m) => emitted.push(m),
     mcpRegistry: { toolDefsFiltered: () => [], call: async () => undefined },
-    compaction: { run: async () => ({ kind: "completed", retained: 0 }), applyDeferredEdits: async () => {} },
     newlyCrossedUsageBudgetWarnings: async () => [],
     newlyCrossedPlanLimitWarnings: async () => [],
     now: () => "2026-01-01T00:00:00-05:00",
@@ -102,7 +105,6 @@ interface Turn {
   seed?: (turns: WorkspaceTurns) => Promise<void>;
   sideThreads?: string[];
   during?: (turns: WorkspaceTurns) => Promise<void>;
-  compaction?: GenerationDeps["compaction"];
   thread?: string;
   rid?: string;
   sent?: ServerMessage[];
@@ -172,10 +174,6 @@ async function runTurn(turn: Turn): Promise<{ error?: string; dataDir: string }>
   try {
     const generation = deps(config, engine, turn.provider ?? provider, []);
     turn.adjust?.(generation);
-    if (turn.compaction !== undefined) {
-      generation.compaction = turn.compaction;
-      generation.autonomy = { ...generation.autonomy, shouldCompactNow: () => true };
-    }
     await runGeneration(generation, {
       meta: { session: { clientId: 1, sessionId: 1, clientType: "test-client", clientName: "test-1", capabilities: ["streaming"], selectedCharacter: "ada" }, rid: turn.rid ?? null, kind: "message" } as never,
       body: { rid: turn.rid ?? null, text: turn.regen ? "" : turn.text ?? "Leave me a note", stream: true, images: [], image_data: turn.pictures ?? [] },
@@ -402,6 +400,25 @@ describe("a reply that fails partway", () => {
     expect(told).toStrictEqual([["user_input", "Leave me a note", undefined], ["assistant_reply", "Half of", "the model went away"]]);
   });
 
+  test("is kept with the call it was still writing, which the next message never carries, even when that call is all there was", async () => {
+    const writing: StreamEvent[] = [{ type: "tool_input", id: "t1", name: "bash", text: '{"command":"echo MARKER' }];
+    const events: ServerMessage[] = [];
+    const run = await runTurn({ history: [], regen: false, events: [{ type: "start", model: "claude-fixture" }, { type: "text", text: "Now." }, ...writing, failure("the model went away")], adjust: emitted(events) });
+    const [, kept] = await readBack(run.dataDir);
+    const cut_off = [{ name: "bash", input: { command: "echo MARKER" } }];
+    expect(kept).toMatchObject({ content: "Now.", content_blocks: [{ type: "text", text: "Now." }], failed: "the model went away", cut_off });
+    expect(events.flatMap((event) => event.type === "new_message" && event.origin === "assistant_reply" ? [event.cut_off] : [])).toEqual([cut_off]);
+
+    const only = await runTurn({ history: [], regen: false, events: [{ type: "start", model: "claude-fixture" }, ...writing, failure("the model went away")] });
+    const history = await readBack(only.dataDir);
+    expect(history[1]).toMatchObject({ content: "", content_blocks: [], failed: "the model went away", cut_off });
+    const seen: SidecarRequest[] = [];
+    await runTurn({ history: [...history], regen: false, seen, events: [{ type: "start", model: "claude-fixture" }, { type: "done", content: "Again.", finish_reason: "end_turn", usage, timing }] });
+    expect(seen).toHaveLength(1);
+    expect(JSON.stringify(seen)).toContain("Leave me a note");
+    expect(JSON.stringify(seen)).not.toContain("MARKER");
+  });
+
   test("that had streamed nothing, or was stopped, keeps nothing of itself", async () => {
     const nothing = await runTurn({ history: [], regen: false, events: [{ type: "start", model: "claude-fixture" }, failure("refused")] });
     expect(nothing.error).toContain("refused");
@@ -541,33 +558,6 @@ test("a turn with no model configured leaves the conversation untouched", async 
   expect(sent).toEqual([]);
 });
 
-test("a reply finishes without waiting for the compaction it starts", async () => {
-  const pass = Promise.withResolvers<void>();
-  const started: string[] = [];
-  const run = await runTurn({
-    history: [],
-    regen: false,
-    events: [
-      { type: "start", model: "claude-fixture" },
-      { type: "text", text: "Here you go." },
-      { type: "done", content: "Here you go.", finish_reason: "end_turn", usage, timing },
-    ],
-    compaction: {
-      run: async (_character, _config, thread) => {
-        started.push(thread ?? "");
-        await pass.promise;
-        return { kind: "completed", retained: 1 };
-      },
-      applyDeferredEdits: async () => {},
-    },
-  });
-  expect(run.error).toBeUndefined();
-  await until(() => started.length === 1, "the compaction to start");
-  expect(started).toEqual(["main"]);
-  expect((await readBack(run.dataDir)).map((message) => message.role)).toEqual(["user", "assistant"]);
-  pass.resolve();
-});
-
 test("a reply is offered Shore's tools that are on and the MCP tools the registry hands over, held to the model's max_tool_rounds, and with neither the request carries no tools and nothing is set up for them", async () => {
   const offered = async (tools: string[], mcp: { name: string; description: string; input_schema: Record<string, unknown> }[], capped = true): Promise<{ tools: string[] | undefined; setUps: number; rounds: number | undefined }> => {
     const config = await loadedConfig(true, tools);
@@ -659,17 +649,45 @@ describe("a reply's turn", () => {
     expect([calls, waits.length]).toEqual([2, 1]);
   });
 
+  test("while it waits the user is told why and for how many seconds, never less than one", async () => {
+    const exact = spyOn(Math, "random").mockReturnValue(0);
+    try {
+      const told = async (backoffMs: number, rid?: string) => {
+        const sent: ServerMessage[] = [];
+        let calls = 0;
+        await runTurn({
+          history: [], regen: false, events: [], maxRetries: 1, sent, ...(rid === undefined ? {} : { rid }),
+          configure: (config) => { config.app.chat.retry_backoff = ConfigDuration.fromMillis(backoffMs); },
+          provider: {
+            async *stream() {
+              calls += 1;
+              if (calls === 1) throw new Error("overloaded_error");
+              yield* answered;
+            },
+            generate: () => { throw new Error("no turn here generates"); },
+          },
+        });
+        return sent.filter((frame) => frame.type === "provider_warning");
+      };
+      const warning = (seconds: number) => ({ type: "provider_warning" as const, message: `Temporary error (overloaded_error). Retrying in ${String(seconds)}s…` });
+      expect(await told(1_500, "r-1")).toEqual([{ ...warning(2), rid: "r-1" }]);
+      expect(await told(20)).toStrictEqual([warning(1)]);
+    } finally {
+      exact.mockRestore();
+    }
+  });
+
   test("its tools work in the thread the reply is in", async () => {
     const handed: (string | undefined)[] = [];
     const from: string[] = [];
     const run = await runTurn({
       history: [], regen: false, thread: "ring", events: answered, sideThreads: ["ring", "garden"],
       tools: ["bash"],
-      toolRound: [{ type: "tool_use", id: "tool_hand", name: "bash", input: { command: "shore self alarm list" } }],
+      toolRound: [{ type: "tool_use", id: "tool_hand", name: "bash", input: { command: "shore self reminder list" } }],
       adjust: (generation) => {
         generation.tools = (_character, turn) => {
           handed.push(turn.thread);
-          return { self: (_name, thread) => { from.push(thread); return { alarms: () => [] } as unknown as SelfActions; } };
+          return { self: (_name, thread) => { from.push(thread); return { reminders: () => [] } as unknown as SelfActions; } };
         };
       },
     });
@@ -863,6 +881,54 @@ describe("what a reply checks before it runs and leaves behind after", () => {
     expect((await readBack(taken.dataDir)).map((message) => [message.role, message.images.length])).toEqual([["user", 1], ["assistant", 0]]);
   });
 
+  test("a message waits for the files sent apart from it before its reply begins, so meanwhile its thread is free, and lets go of them afterwards", async () => {
+    const root = await mkdtemp(testTmp("shore-gen-"));
+    const thread = join(root, "data", "ada", "threads", "main");
+    const uploads = testUploads();
+    const [picture, notes] = [crypto.randomUUID(), crypto.randomUUID()];
+    const taken: string[] = [];
+    const run = runTurn({
+      root, history: [], regen: false, events: answered, takesPictures: true,
+      pictures: [{ filename: "lamp.png", upload: picture }, { filename: "notes.txt", upload: notes }],
+      adjust: (generation) => { generation.uploads = { take: async (...from) => { taken.push(from[2]); return await uploads.take(...from); }, discard: async (...from) => { await uploads.discard(...from); } }; },
+    });
+    const lampPng = await sizedImage(8, 8);
+    await uploads.receive("session-1", picture, new Blob([lampPng]).stream());
+    await until(() => taken.length === 2, "the message to wait for its second file");
+    expect(await withConversation(threadDataDir(join(root, "data"), "ada", "main"), "update", () => Promise.resolve("edited"))).toBe("edited");
+    expect(existsSync(join(thread, "reply_running.json"))).toBe(false);
+    await uploads.receive("session-1", notes, new Blob(["words"]).stream());
+    expect((await run).error).toBeUndefined();
+    const [sent] = await readBack(join(root, "data"));
+    expect(sent?.images.map(({ name, sha256, file }) => [name, sha256, file])).toEqual([["lamp.png", sha256Hex(lampPng), undefined], ["notes.txt", sha256Hex(Buffer.from("words")), true]]);
+    expect(readdirSync(uploads.directory)).toEqual([]);
+  });
+
+  test("a message whose file doesn't arrive, or that is stopped or whose thread is archived meanwhile, isn't kept, and lets go of what did arrive", async () => {
+    const [here, missing] = [crypto.randomUUID(), crypto.randomUUID()];
+    const pictures = [{ filename: "here.txt", upload: here }, { filename: "missing.txt", upload: missing }];
+    const attempt = async (meanwhile: (uploads: AttachmentUploads, turn: { archived: boolean; stop: AbortController }) => unknown) => {
+      const uploads = testUploads();
+      const turn = { archived: false, stop: new AbortController() };
+      const run = runTurn({
+        history: [], regen: false, events: answered, pictures, signal: turn.stop.signal,
+        adjust: (generation) => {
+          generation.uploads = uploads;
+          generation.registry.listThreads = () => [{ id: "main", created_at: "2026-09-03T00:00:00.000Z", ...(turn.archived ? { archived: "2026-09-04T00:00:00.000Z" } : {}) }];
+        },
+      });
+      await uploads.receive("session-1", here, new Blob(["words"]).stream());
+      await meanwhile(uploads, turn);
+      const { error, dataDir } = await run;
+      expect([await readBack(dataDir), readdirSync(uploads.directory)]).toEqual([[], []]);
+      return error;
+    };
+    const cut = new ReadableStream<Uint8Array>({ pull: (controller) => { controller.error(Object.assign(new Error("closed"), { name: "AbortError" })); } });
+    expect(await attempt(async (uploads) => { await rejectionOf(uploads.receive("session-1", missing, cut)); })).toBe("Upload of missing.txt failed: connection lost");
+    expect(await attempt((_uploads, { stop }) => { stop.abort(); })).toBe("The operation was aborted.");
+    expect(await attempt(async (uploads, turn) => { turn.archived = true; await uploads.receive("session-1", missing, new Blob(["late"]).stream()); })).toContain("archived");
+  });
+
   test("a model that turns pictures down when sent one is remembered as taking none, whatever it was said to take, and the sender is told the picture wasn't sent", async () => {
     const turnsDown = (): SidecarProvider => ({
       async *stream() {
@@ -932,48 +998,59 @@ describe("what a reply checks before it runs and leaves behind after", () => {
 
   test("a reply asked for again says which messages it takes the place of, and isn't taken for the user arriving after a pause", async () => {
     const sent: ServerMessage[] = [];
-    let refreshed = 0;
-    const run = await runTurn({
-      history: [question, answer], regen: true, events: answered, sent,
-      adjust: (generation) => { generation.compaction = { ...generation.compaction, applyDeferredEdits: async () => { refreshed += 1; } }; },
-    });
+    const refreshed = spyOn(deferred, "applyDeferredEdits");
+    const run = await runTurn({ history: [question, answer], regen: true, events: answered, sent });
     expect(run.error).toBeUndefined();
     expect(sent.flatMap((frame) => frame.type === "stream_start" ? [[frame.regen, frame.replaces]] : [])).toEqual([[true, ["m_answer"]]]);
-    expect(refreshed).toBe(0);
+    expect(refreshed).not.toHaveBeenCalled();
+    refreshed.mockRestore();
+  });
+
+  test("a new message is told to the character's keepalive as the user's, and one asked for again isn't", async () => {
+    const heard: string[] = [];
+    const adjust = (generation: GenerationDeps): void => { generation.autonomy.onUserMessage = (character) => { heard.push(character); }; };
+    await runTurn({ history: [], regen: false, events: answered, adjust });
+    expect(heard).toEqual(["ada"]);
+    await runTurn({ history: [question, answer], regen: true, events: answered, adjust });
+    expect(heard).toEqual(["ada"]);
   });
 
   test("a side thread's files are read afresh for a message after a long pause there, and not for a reply asked for to what is already there", async () => {
     const pause = async (history: Message[], text?: string): Promise<number> => {
-      let refreshed = 0;
-      const run = await runTurn({
-        history, regen: false, thread: "ring", events: answered, ...(text === undefined ? {} : { text }),
-        adjust: (generation) => { generation.compaction = { ...generation.compaction, applyDeferredEdits: async () => { refreshed += 1; } }; },
-      });
+      const refreshed = spyOn(deferred, "applyDeferredEdits");
+      const run = await runTurn({ history, regen: false, thread: "ring", events: answered, ...(text === undefined ? {} : { text }) });
+      const times = refreshed.mock.calls.length;
+      refreshed.mockRestore();
       expect(run.error).toBeUndefined();
-      return refreshed;
+      return times;
     };
     expect(await pause([question, answer])).toBe(1);
     expect(await pause([question], "")).toBe(0);
+    const failed = spyOn(context, "tellPromptChanges").mockRejectedValue(new Error("disk gone"));
+    try {
+      expect(await pause([question, answer]), "nor when what changed can't be told").toBe(0);
+    } finally {
+      failed.mockRestore();
+    }
   });
 
-  test("a side thread's files are read afresh once the pause there is as long as the cache lasts, and not for its first message or for a pause in the home thread", async () => {
+  test("a thread's files are read afresh once the pause there is as long as the cache lasts, whichever thread it is, and not for its first message", async () => {
     const refreshes = async (history: Message[], thread: string, now: string): Promise<number> => {
-      let refreshed = 0;
+      const refreshed = spyOn(deferred, "applyDeferredEdits");
       const run = await runTurn({
         history, regen: false, thread, events: answered, sideThreads: ["ring"],
-        adjust: (generation) => {
-          generation.now = () => now;
-          generation.compaction = { ...generation.compaction, applyDeferredEdits: async () => { refreshed += 1; } };
-        },
+        adjust: (generation) => { generation.now = () => now; },
       });
+      const times = refreshed.mock.calls.length;
+      refreshed.mockRestore();
       expect(run.error).toBeUndefined();
-      return refreshed;
+      return times;
     };
     const hourAfterAnswer = "2025-12-31T11:00:01-05:00";
     expect(await refreshes([question, answer], "ring", hourAfterAnswer)).toBe(1);
     expect(await refreshes([question, answer], "ring", "2025-12-31T11:00:00-05:00")).toBe(0);
     expect(await refreshes([], "ring", hourAfterAnswer)).toBe(0);
-    expect(await refreshes([question, answer], "main", hourAfterAnswer)).toBe(0);
+    expect(await refreshes([question, answer], "main", hourAfterAnswer)).toBe(1);
   });
 
   test("a reply stopped while it was using a tool keeps none of the round it was on", async () => {
@@ -1040,45 +1117,18 @@ describe("what a reply checks before it runs and leaves behind after", () => {
       ["assistant", ["tool_use"]],
       ["assistant", ["text"]],
     ]);
-    expect(told.map((args) => args[2])).toEqual([700]);
+    expect(told.map((args) => [args[0], args[3]])).toEqual([["ada", 700]]);
   });
 
-  test("a reply whose last frame can't be delivered fails there, kept as it is, before Shore asks whether to compact the thread", async () => {
-    let asked = 0;
+  test("a reply whose last frame can't be delivered fails there, kept as it is", async () => {
     const run = await runTurn({
       history: [], regen: false, events: answered,
       send: async (frame) => {
         if (frame.type === "stream_end") throw new Error("the client went away");
       },
-      adjust: (generation) => {
-        generation.autonomy = { ...generation.autonomy, shouldCompactNow: () => {
-          asked += 1;
-          return false;
-        } };
-      },
     });
     expect(run.error).toBe("failed to deliver one or more generation frames");
-    expect(asked).toBe(0);
     expect((await readBack(run.dataDir)).map((message) => message.role)).toEqual(["user", "assistant"]);
-  });
-
-  test("after a reply Shore asks whether to compact its thread, unless that thread's compaction is off", async () => {
-    const asks = async (compaction: boolean): Promise<number> => {
-      let asked = 0;
-      const run = await runTurn({
-        history: [], regen: false, events: answered,
-        adjust: (generation) => {
-          generation.autonomy = { ...generation.autonomy, shouldCompactNow: () => {
-            asked += 1;
-            return false;
-          } };
-          generation.registry = { ...generation.registry, listThreads: () => [{ id: "main", created_at: "2026-09-03T00:00:00.000Z", compaction }] };
-        },
-      });
-      expect(run.error).toBeUndefined();
-      return asked;
-    };
-    expect([await asks(true), await asks(false)]).toEqual([1, 0]);
   });
 
   test("a reply that fails with nothing of it kept, after a tool had already changed a file, is over only once Shore has finished looking at what the tool changed", async () => {

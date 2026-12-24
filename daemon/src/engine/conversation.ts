@@ -15,7 +15,9 @@ import { toolLoopGroups, mergeToolLoopMessages } from "./merge";
 import { MessageNotFound, MessageStore, type AltSelection, type PendingAlt } from "./message_store";
 import { attemptsIn, forgetAttempts, newAttemptId, replyIn, type Reply } from "./marks.ts";
 import { SegmentReader, presentSegment, type SegmentRecord } from "./segments";
+import { isWakeOpener } from "./threads.ts";
 import type { Message, MessageNote } from "./types";
+import { wakeStanding, type WakeStanding } from "./wake_standing.ts";
 import type { SegmentSummary } from "../protocol/operations.ts";
 import { imageDataFor, embedMessagesImageData } from "./wire_images";
 
@@ -24,6 +26,7 @@ export interface History {
   rid?: string;
   messages: Message[];
   previous_segment?: SegmentSummary;
+  handover?: string;
   config: unknown;
   selected_character?: string;
   selected_thread?: string;
@@ -54,6 +57,7 @@ export interface DisplayHistoryPage {
   segment: SegmentRecord | undefined;
   previousSegment: SegmentRecord | undefined;
   nextSegment: SegmentRecord | undefined;
+  handover: string | undefined;
   metrics: HistoryPageMetrics;
 }
 
@@ -197,6 +201,7 @@ export class ConversationEngine {
       segment: undefined,
       previousSegment: this.#segments.latestEntry(),
       nextSegment: undefined,
+      handover: this.#segments.priorContext().handover,
       metrics: {
         segments_read: 0,
         rows_read: 0,
@@ -229,6 +234,7 @@ export class ConversationEngine {
       segment,
       previousSegment: this.#segments.entryBefore(index),
       nextSegment: this.#segments.entryAfter(index),
+      handover: this.#segments.handoverBefore(index),
       metrics: {
         ...slice.metrics,
         page_bytes: encodedMessageBytes(messages),
@@ -285,6 +291,16 @@ export class ConversationEngine {
     });
   }
 
+  async readyForAnotherWake(opener: string): Promise<WakeStanding> {
+    return await withConversation(this.#conversationDir, "update", async () => {
+      const messages = this.#messages.messages();
+      const standing = wakeStanding(messages);
+      const first = messages.find(isWakeOpener);
+      if (standing === "unanswered" && first !== undefined) await this.editMessage(first.msg_id, opener);
+      return standing;
+    });
+  }
+
   async deleteMessages(msgIds: readonly string[]): Promise<void> {
     return await withConversation(this.#conversationDir, "rewrite", async () => {
       const doomed = new Set(msgIds);
@@ -295,6 +311,14 @@ export class ConversationEngine {
         { data: dirname(this.#historyDbPath), character: this.#characterName, thread: this.#thread },
         attempts.filter((attempt) => !kept.has(attempt)),
       );
+      this.#advanceRevision();
+      this.broadcastHistory();
+    });
+  }
+
+  async replaceMessages(replacements: readonly Message[]): Promise<void> {
+    return await withConversation(this.#conversationDir, "rewrite", async () => {
+      await this.#messages.replace(replacements);
       this.#advanceRevision();
       this.broadcastHistory();
     });
@@ -375,9 +399,11 @@ export class ConversationEngine {
     const messages = structuredClone(mergeToolLoopMessages([...this.#messages.messages()]));
     embedMessagesImageData(messages);
     const previous = this.#segments.latestEntry();
+    const { handover } = this.#segments.priorContext();
     const history: History = {
       messages,
       ...(previous === undefined ? {} : { previous_segment: presentSegment(previous) }),
+      ...(handover === undefined ? {} : { handover }),
       config,
       selected_character: this.#characterName,
       selected_thread: this.#thread,

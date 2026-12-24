@@ -53,7 +53,7 @@ describe("the provider registry", () => {
     );
     expect(refusalOf({ x: { keys: [{ name: "work", bogus: 1 }] } })).toBe(
       "ProviderRegistryError: providers.x.keys[0]: unknown field `bogus`, expected one of `name`, `api_key_env`, `enabled`, " +
-        "`warn_on_fallback`, `spend_limit_usd`, `spend_period`, `dir`, `session_limit`, `weekly_limit`",
+        "`warn_on_fallback`, `spend_limit_usd`, `spend_period`, `dir`",
     );
   });
 });
@@ -72,12 +72,11 @@ describe("Claude logins", () => {
     const settings = (section: Record<string, unknown>) => claudeLoginSettingsOf(ProviderRegistry.fromSection(section));
     expect(settings({ aaa: { sdk: "claude_agent" }, claude_agent: { keys: [{ name: "home" }] } })).toEqual({
       provider: "claude_agent",
-      logins: [{ name: "home", enabled: true, limits: {} }],
+      logins: [{ name: "home" }],
     });
-    expect(settings({ openai: {}, work: { sdk: "claude_agent", pin: "me", keys: [{ name: "me", dir: "me-2", session_limit: 0.5 }] } })).toEqual({
+    expect(settings({ openai: {}, work: { sdk: "claude_agent", keys: [{ name: "me", dir: "me-2" }] } })).toEqual({
       provider: "work",
-      pin: "me",
-      logins: [{ name: "me", dir: "me-2", enabled: true, limits: { session: 0.5 } }],
+      logins: [{ name: "me", dir: "me-2" }],
     });
     expect(settings({ openai: {} })).toEqual({ provider: "claude_agent", logins: [] });
   });

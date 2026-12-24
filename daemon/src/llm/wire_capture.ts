@@ -99,7 +99,8 @@ export function installWireCapture(sink: WireSink, now: () => number = Date.now)
     const ts = new Date();
     const startedAt = now();
     const seq = scope.seq++;
-    const requestBody = await readRequestBody(request);
+    const cloned = request.body === null ? undefined : cloneRequest(request);
+    const pendingRequestBody = cloned === undefined ? undefined : readRequestBody(cloned);
 
     const base = {
       call_id: scope.call_id,
@@ -111,7 +112,6 @@ export function installWireCapture(sink: WireSink, now: () => number = Date.now)
       method: request.method,
       url: request.url,
       request_headers: headerPairs(request.headers),
-      request_body: requestBody,
     };
 
     let response: Response;
@@ -120,6 +120,7 @@ export function installWireCapture(sink: WireSink, now: () => number = Date.now)
     } catch (e) {
       emit(sink, {
         ...base,
+        request_body: pendingRequestBody === undefined ? null : await pendingRequestBody,
         status: null,
         status_text: null,
         response_headers: null,
@@ -131,9 +132,10 @@ export function installWireCapture(sink: WireSink, now: () => number = Date.now)
     }
 
     const responseHeaders = headerPairs(response.headers);
-    const finish = (body: Uint8Array | null, error: string | null): void => {
+    const finish = (requestBody: Uint8Array | null, body: Uint8Array | null, error: string | null): void => {
       emit(sink, {
         ...base,
+        request_body: requestBody,
         status: response.status,
         status_text: response.statusText,
         response_headers: responseHeaders,
@@ -144,14 +146,18 @@ export function installWireCapture(sink: WireSink, now: () => number = Date.now)
     };
 
     if (response.body === null || !bodyAllowed(response.status)) {
-      finish(null, null);
+      finish(pendingRequestBody === undefined ? null : await pendingRequestBody, null, null);
       return response;
     }
 
     const [downstream, recorded] = response.body.tee();
     void drain(recorded).then(
-      (body) => finish(body, null),
-      (e: unknown) => finish(null, e instanceof Error ? e.message : String(e)),
+      async (body) => finish(pendingRequestBody === undefined ? null : await pendingRequestBody, body, null),
+      async (e: unknown) => finish(
+        pendingRequestBody === undefined ? null : await pendingRequestBody,
+        null,
+        e instanceof Error ? e.message : String(e),
+      ),
     );
 
     return new Response(downstream, {
@@ -207,9 +213,17 @@ function headerPairs(headers: Headers): [string, string][] {
   return redactHeaders([...headers.entries()].map(([name, value]) => [name, value]));
 }
 
-async function readRequestBody(request: Request): Promise<Uint8Array | null> {
+function cloneRequest(request: Request): { arrayBuffer(): Promise<ArrayBuffer> } | undefined {
   try {
-    const buffer = await request.clone().arrayBuffer();
+    return request.clone();
+  } catch {
+    return undefined;
+  }
+}
+
+async function readRequestBody(request: { arrayBuffer(): Promise<ArrayBuffer> }): Promise<Uint8Array | null> {
+  try {
+    const buffer = await request.arrayBuffer();
     return buffer.byteLength === 0 ? null : new Uint8Array(buffer);
   } catch {
     return null;

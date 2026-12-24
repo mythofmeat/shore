@@ -2,11 +2,14 @@ import { describe, expect, spyOn, test } from "bun:test";
 
 import { placed } from "../src/config/failure.ts";
 import {
+  canonicalModelId,
+  canonicalModelName,
   catalogFromSections,
   defaultSdk,
   findModel,
   hardcodedProviderDefaults,
   knownContextWindow,
+  modelNames,
   readModelConfigFields,
   resolvedModelFromParts,
   type ModelConfigFields,
@@ -103,6 +106,41 @@ describe("a chat model's settings", () => {
         "`reasoning_budget_tokens`, `cache_ttl`, `reasoning_replay`, `max_tool_rounds`, `openrouter_routing`, `gemini_thinking_mode`, " +
         "`zai_clear_reasoning`, `supports_images`, `sdk`, `api_key_env`, `base_url`",
     );
+  });
+});
+
+describe("a model's name", () => {
+  test("drops [1m] from a model Claude Code already runs with a million tokens, and keeps it where it asks for more or names no model shore knows", () => {
+    const dropped = [
+      "claude-fable-5", "claude-fable-5-2", "claude-mythos-5-1", "claude-opus-5", "claude-opus-5-5", "claude-sonnet-5-5",
+      "claude-opus-4-7", "claude-opus-4-9", "claude-haiku-5-5", "claude-haiku-5-9", "claude-fable-5-2-20261201",
+    ];
+    const kept = [
+      "claude-opus-4-6", "claude-sonnet-4-6", "claude-opus-4-5", "claude-haiku-4-5", "claude-haiku-5-4", "claude-opus-6", "x-claude-opus-5-5",
+      "claude-opus-5-5-extra", "claude-fable-5-2-2026", "opus", "sonnet",
+    ];
+    expect(dropped.map((id) => canonicalModelId(`${id}[1m]`))).toEqual(dropped);
+    expect(kept.map((id) => canonicalModelId(`${id}[1m]`))).toEqual(kept.map((id) => `${id}[1m]`));
+    expect(["claude-opus-5-5", "claude-opus-5-5[2m]", "claude-opus-5-5[1m]x", ""].map(canonicalModelId)).toEqual(["claude-opus-5-5", "claude-opus-5-5[2m]", "claude-opus-5-5[1m]x", ""]);
+  });
+
+  test("with a provider drops [1m] only from the id after the first colon, and without one drops it from the whole", () => {
+    expect([
+      "claude_agent:claude-opus-5-5[1m]", "a:b:claude-opus-5-5[1m]", "claude-opus-5-5[1m]", "claude_agent:claude-opus-4-6[1m]", ":claude-opus-5-5[1m]",
+    ].map(canonicalModelName)).toEqual([
+      "claude_agent:claude-opus-5-5", "a:b:claude-opus-5-5[1m]", "claude-opus-5-5", "claude_agent:claude-opus-4-6[1m]", ":claude-opus-5-5",
+    ]);
+  });
+
+  test("names a model by its provider and id, and by the model a shorthand stands for when it has one", () => {
+    expect(modelNames({ qualifiedName: "claude_agent:sonnet", providerKey: "claude_agent", upstreamModelId: "claude-sonnet-5-5" })).toEqual(["claude_agent:sonnet", "claude_agent:claude-sonnet-5-5"]);
+    expect(modelNames({ qualifiedName: "agy:claude-opus-5-5", providerKey: "agy" })).toEqual(["agy:claude-opus-5-5"]);
+  });
+
+  test("made under a name with [1m] that changes nothing is the model under its plain name", () => {
+    const made = resolvedModelFromParts("claude-opus-5-5[1m]", "claude_agent:claude-opus-5-5[1m]", "chat", "claude_agent", "claude-opus-5-5[1m]", "claude_agent", {});
+    expect([made.name, made.qualifiedName, made.modelId]).toEqual(["claude-opus-5-5", "claude_agent:claude-opus-5-5", "claude-opus-5-5"]);
+    expect(findModel(catalogFromSections({ "claude_agent:claude-fable-5-2[1m]": {} }), "claude_agent:claude-fable-5-2").modelId).toBe("claude-fable-5-2");
   });
 });
 

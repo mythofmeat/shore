@@ -1,1 +1,1 @@
-[Read {{folder}}/ to list the folder.]
+[Read {{folder}}/ for the directory listing.]

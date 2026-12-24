@@ -1,1 +1,1 @@
-Give the project a name.
+Project name is required.

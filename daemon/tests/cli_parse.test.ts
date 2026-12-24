@@ -110,9 +110,9 @@ describe("parsing a command line", () => {
     expect(() => parse(FIXTURE, ["say", "bo"], unreadable)).toThrow("the environment can't be read");
   });
 
-  test("the real table takes devices' --json only before its subcommand", () => {
+  test("the real table inherits devices' --json to its subcommands", () => {
     expect(ran(parse(ROOT, ["devices", "--json", "link"], {})).values).toEqual({ json: true });
-    expect(mistake(parse(ROOT, ["devices", "link", "--json"], {})).message).toBe("unexpected argument '--json' found");
+    expect(ran(parse(ROOT, ["devices", "link", "--json"], {})).values).toEqual({ json: true });
     expect(mistake(parse(ROOT, ["completions", "elvish"], {})).message).toBe("invalid value 'elvish' for '<SHELL>'\n  [possible values: bash, fish, zsh]");
   });
 });

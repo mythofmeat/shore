@@ -6,3 +6,14 @@ export function randomUUID(): string {
   const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
+
+export type TextEditor = (id: string, text: string) => Promise<string | null>;
+
+export function textEditor(): TextEditor | undefined {
+  return (globalThis as { __shoreEditText?: TextEditor }).__shoreEditText;
+}
+
+export function isDesktopApp(): boolean {
+  if ((globalThis as { __shoreDesktop?: unknown }).__shoreDesktop === true) return true;
+  return typeof navigator !== "undefined" && /\bElectron\b/i.test(navigator.userAgent);
+}

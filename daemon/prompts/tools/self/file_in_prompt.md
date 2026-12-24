@@ -1,1 +1,1 @@
-{{path}} is already in every thread's prompt
+{{path}} is already in the system prompt

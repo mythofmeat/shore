@@ -16,20 +16,20 @@ import type { Message } from "../src/engine/types.ts";
 import { dispatchCommand } from "../src/handler/commands.ts";
 import { buildCommandPathDeps } from "../src/handler/deps.ts";
 import type { GenerateResponse, SidecarProvider, SidecarRequest } from "../src/llm/types.ts";
-import { stopBackgroundCompactions } from "../src/memory/compaction/background.ts";
-import { runCompaction, runCompactionPass, type ArchiveDeps } from "../src/memory/compaction/run.ts";
+import { settleBackgroundPushes } from "../src/memory/compaction/background.ts";
+import { runCompactionPass, type CompactionRunDeps } from "../src/memory/compaction/run.ts";
 import { DEFAULT_HANDSHAKE } from "../src/swp/handshake.ts";
 import { SessionRouter } from "../src/swp/session.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
 import { afterFirstChat } from "./support/chat_world.ts";
 import { eventsForResponse } from "./support/stream.ts";
+import { writes } from "./support/handover.ts";
 import { testTmp } from "./support/tmp.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
 import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
 
 const NOW = "2026-11-12T10:00:00.000Z";
 const SAVED = "save: changes left uncommitted when a conversation was compacted";
-const ROTATED = "Conversation compacted (2 turns)";
 const KEY_ENV = "SHORE_TEST_ARCHIVE_SAVES_KEY";
 
 function said(id: string, role: Message["role"], text: string): Message {
@@ -53,11 +53,10 @@ function startRepo(workspace: string, remote: string): string {
 }
 
 interface Kept {
-  data: string;
   workspace: string;
   start: string;
-  deps: ArchiveDeps;
-  notices: string[];
+  deps: CompactionRunDeps;
+  compacted: number[];
   git: (...args: string[]) => string;
   head: () => string;
   remoteHead: () => string;
@@ -84,15 +83,12 @@ async function kept(push: boolean): Promise<Kept> {
     app, models: emptyCatalog(), providers: ProviderRegistry.empty(), rawTable: undefined,
     dirs: { config: join(root, "config"), data, cache: join(root, "cache"), runtime: join(root, "runtime") },
   };
-  const notices: string[] = [];
-  const deps: ArchiveDeps = {
-    config,
-    notify: (_title, body) => notices.push(body),
-  };
+  const compacted: number[] = [];
+  const deps: CompactionRunDeps = { config, handover: writes() };
   const git = gitAt(workspace);
   const write = (path: string, text: string): void => { writeFileSync(join(workspace, path), text); };
   return {
-    data, workspace, start, deps, notices, git, write,
+    workspace, start, deps, compacted, git, write,
     head: () => git("rev-parse", "HEAD"),
     remoteHead: () => execFileSync("git", ["--git-dir", remote, "rev-parse", "refs/heads/main"], { encoding: "utf8" }).trim(),
     commit: (path, text, message) => {
@@ -102,8 +98,8 @@ async function kept(push: boolean): Promise<Kept> {
       return git("rev-parse", "HEAD");
     },
     archive: async () => {
-      await runCompaction("ada", deps);
-      await stopBackgroundCompactions(data);
+      compacted.push((await runCompactionPass("ada", deps)).compactedTurns);
+      await settleBackgroundPushes();
     },
     segments: () => {
       const store = HistoryStore.open(join(data, HISTORY_DB_FILE));
@@ -122,7 +118,7 @@ describe("an archive", () => {
     world.write("SOUL.md", "soul, a little older\n");
     world.write("lamp.md", "lit\n");
     await world.archive();
-    expect(world.notices).toEqual([ROTATED]);
+    expect(world.compacted).toEqual([2]);
     expect(world.git("log", "-1", "--format=%an|%ae|%s")).toBe(`ada|ada@shore.local|${SAVED}`);
     expect(world.git("show", "--name-only", "--format=", "HEAD").split("\n").sort()).toEqual(["SOUL.md", "lamp.md"]);
     expect(world.git("status", "--porcelain")).toBe("");
@@ -132,7 +128,7 @@ describe("an archive", () => {
   test("makes no commit when nothing was left uncommitted", async () => {
     const world = await kept(false);
     await world.archive();
-    expect(world.notices).toEqual([ROTATED]);
+    expect(world.compacted).toEqual([2]);
     expect(world.head()).toBe(world.start);
   });
 
@@ -170,7 +166,7 @@ describe("an archive", () => {
     } finally {
       warn.mockRestore();
     }
-    expect(world.notices).toEqual([ROTATED]);
+    expect(world.compacted).toEqual([2]);
     expect(world.segments()).toBe(1);
     expect(existsSync(world.workspace)).toBe(false);
   });
@@ -197,7 +193,7 @@ describe("an archive", () => {
     world.write("door.md", "shut\n");
     writeFileSync(join(world.workspace, ".git", "index.lock"), "");
     await world.archive();
-    expect(world.notices).toEqual([ROTATED]);
+    expect(world.compacted).toEqual([2]);
     expect(world.segments()).toBe(1);
     expect(world.head()).toBe(own);
     expect(world.remoteHead()).toBe(own);
@@ -215,8 +211,8 @@ describe("an archive", () => {
     const world = await kept(true);
     world.write("lamp.md", "lit\n");
     const outcome = await runCompactionPass("ada", world.deps, { dryRun: true });
-    await stopBackgroundCompactions(world.data);
-    expect(outcome?.dryRun).toBe(true);
+    await settleBackgroundPushes();
+    expect(outcome.dryRun).toBe(true);
     expect(world.segments()).toBe(0);
     expect(world.head()).toBe(world.start);
     expect(world.git("status", "--porcelain")).toBe("?? lamp.md");
@@ -236,9 +232,9 @@ describe("an archive", () => {
       return await realRun(command, args, options);
     });
     try {
-      await runCompaction("ada", world.deps);
+      await runCompactionPass("ada", world.deps);
       let stopped = false;
-      const stopping = stopBackgroundCompactions(world.data).then(() => { stopped = true; });
+      const stopping = settleBackgroundPushes().then(() => { stopped = true; });
       await reached.promise;
       expect(stopped).toBe(false);
       expect(world.remoteHead()).toBe(world.start);
@@ -289,7 +285,7 @@ describe("an archive leaves the workspace's git alone in the middle of", () => {
       const status = world.git("status", "--porcelain");
       expect(status).not.toBe("");
       await world.archive();
-      expect(world.notices).toEqual([ROTATED]);
+      expect(world.compacted).toEqual([2]);
       expect(world.head()).toBe(head);
       expect(world.git("status", "--porcelain")).toBe(status);
       expect(world.remoteHead()).toBe(world.start);
@@ -338,7 +334,7 @@ test("compacting a conversation from a command commits and pushes the workspace,
       kind: "command",
     });
     await autonomy.settled("ada");
-    await stopBackgroundCompactions(config.dirs.data);
+    await settleBackgroundPushes();
     const git = gitAt(workspace);
     expect(result).toMatchObject({ data: { status: "rotated", character: "ada", compacted_turns: 1 } });
     expect(saidIn(runtime.cache.get("ada")).join("\n")).not.toContain("hello");

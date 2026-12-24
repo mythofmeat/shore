@@ -228,6 +228,17 @@ describe("driving a tool loop for a non-Anthropic dialect", () => {
   });
 });
 
+test("a call that fails while a tool call is still being written is tried again, and one that had said something isn't", async () => {
+  const attempts = async (...before: StreamEvent[]) => {
+    const failing = replying(...before, { type: "error", message: "overloaded", usage: FIRST, timing: TIMING });
+    const provider = new ScriptedProvider([failing, replying({ type: "text", text: "done" }, done("end_turn"))]);
+    const events = await collect(genericToolLoopEvents(provider, request({ tools: [] }), fakePhase(() => "").phase, undefined, Date.now, { settings: { maxRetries: 1, backoffBaseMs: 1 }, sleep: async () => {} }));
+    return events.at(-1)?.type;
+  };
+  expect(await attempts({ type: "tool_input", id: "t1", name: "read", text: "{" })).toBe("done");
+  expect(await attempts({ type: "text", text: "Now" }, { type: "tool_input", id: "t1", name: "read", text: "{" })).toBe("error");
+});
+
 describe("what a turn is made of", () => {
   test("everything a turn carries is kept, whatever order the provider sends it in, and each call reaches its tool as the provider gave it", async () => {
     const details = [{ type: "reasoning.text", text: "r" }];
@@ -237,8 +248,8 @@ describe("what a turn is made of", () => {
       replying(
         { type: "reasoning_content", reasoning: "rc" },
         { type: "reasoning_details", details },
-        { type: "thinking_signature", signature: "sig" },
         { type: "thinking", text: "a" },
+        { type: "thinking_signature", signature: "sig" },
         { type: "text", text: "t" },
         { type: "redacted_thinking", data: "xx" },
         first,
@@ -269,6 +280,18 @@ describe("what a turn is made of", () => {
     expect(await blocksOf({ type: "thinking_signature", signature: "sig" }, done("end_turn"))).toStrictEqual([{ type: "thinking", thinking: "", signature: "sig" }]);
     expect(await blocksOf({ type: "reasoning_details", details: [] }, done("end_turn"))).toStrictEqual([{ type: "thinking", thinking: "", reasoning_details: [] }]);
     expect(await blocksOf({ type: "reasoning_content", reasoning: "rc" }, done("end_turn"))).toStrictEqual([{ type: "thinking", thinking: "", reasoning_content: "rc" }]);
+  });
+
+  test("a signature ends its thought, so a second thought is a block of its own, even after one with no text", async () => {
+    const second = [{ type: "thinking", text: "b" }, { type: "thinking_signature", signature: "sig-2" }] as const;
+    expect(await blocksOf({ type: "thinking", text: "a" }, { type: "thinking_signature", signature: "sig-1" }, ...second, done("end_turn"))).toStrictEqual([
+      { type: "thinking", thinking: "a", signature: "sig-1" },
+      { type: "thinking", thinking: "b", signature: "sig-2" },
+    ]);
+    expect(await blocksOf({ type: "thinking_signature", signature: "sig-1" }, ...second, done("end_turn"))).toStrictEqual([
+      { type: "thinking", thinking: "", signature: "sig-1" },
+      { type: "thinking", thinking: "b", signature: "sig-2" },
+    ]);
   });
 
   test("a turn that only calls a tool has no text block", async () => {
@@ -383,7 +406,7 @@ describe("how a loop fails", () => {
     expect(last).toMatchObject({ type: "error", message: "stopped", usage: SECOND, aborted: true });
     const step = new StreamAccumulator().handle(last, false, () => {});
     expect(step).toStrictEqual({ kind: "error", error: { kind: "aborted", message: "stopped" } });
-    if (step.kind === "error") expect(describeLlmError(step.error)).toBe("request was cancelled: stopped");
+    if (step.kind === "error") expect(describeLlmError(step.error)).toBe("Request cancelled: stopped");
   });
 
   test("an error that follows the caller's cancellation ends the loop as aborted", async () => {

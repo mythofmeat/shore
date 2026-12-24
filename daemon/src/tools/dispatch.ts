@@ -89,11 +89,13 @@ export function shellReadingEnv(ctx: Pick<ToolContext, "historyIndexPath">): Rec
   return chatLogsEnvironment(ctx.historyIndexPath);
 }
 
-export async function openShell(ctx: ToolContext): Promise<ShellSetting> {
-  try {
-    await ctx.historyUpToDate?.();
-  } catch (error) {
-    shoreLog.warn(`shore: could not bring ${ctx.characterName}'s chat logs up to date before a command: ${String(error)}`);
+export async function openShell(ctx: ToolContext, options: { syncHistory?: boolean } = {}): Promise<ShellSetting> {
+  if (options.syncHistory !== false) {
+    try {
+      await ctx.historyUpToDate?.();
+    } catch (error) {
+      shoreLog.warn(`shore: could not bring ${ctx.characterName}'s chat logs up to date before a command: ${String(error)}`);
+    }
   }
   const turn: OpenSelfTurn = selfDesk().open(selfRunner(ctx));
   return { env: { ...shellReadingEnv(ctx), ...turn.env }, pathFirst: launcherDir(ctx.cacheDir), close: turn.close };

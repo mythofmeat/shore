@@ -74,6 +74,31 @@
   border-radius: 10px;
   background: var(--surface-3);
   box-shadow: 0 10px 28px var(--shadow);
+  animation: appear 110ms var(--ease);
+}
+
+@keyframes appear {
+  from {
+    transform: translateY(-4px);
+    opacity: 0;
+  }
+}
+
+.menu-list.above {
+  animation-name: appear-up;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+@keyframes appear-up {
+  from {
+    transform: translateY(4px);
+    opacity: 0;
+  }
 }
 
 .menu-list.align-end {
@@ -82,6 +107,11 @@
 
 .menu-list.align-start {
   left: 0;
+}
+
+.menu-list.align-center {
+  left: 50%;
+  translate: -50%;
 }
 
 .menu-list.above {
@@ -127,6 +157,17 @@
   color: var(--text-3);
 }
 
+.menu-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--text-3);
+  border-radius: 4px;
+}
+
 .menu-label {
   flex: 1;
   min-width: 0;
@@ -146,6 +187,18 @@
   font-size: var(--text-sm);
 }
 
+.menu-keys::after {
+  content: attr(data-keys);
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.shell[data-layout="mobile"] .menu-keys,
+.shell[data-layout="mobile"] ~ .menu-list .menu-keys {
+  display: none;
+}
+
 .menu-separator {
   height: 1px;
   margin: 4px 6px;
@@ -161,9 +214,27 @@
   background: var(--surface-2);
   color: var(--text);
   box-shadow: 0 24px 60px var(--shadow);
+  overflow: hidden;
 }
 
-.dialog:focus {
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+  animation: appear-up 140ms var(--ease);
+}
+
+.dialog[open]::backdrop {
+  animation: fade 140ms var(--ease);
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.dialog:focus,
+.dialog-body:focus {
   outline: none;
 }
 
@@ -179,6 +250,8 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
+  min-height: 0;
+  overflow-y: auto;
   padding: 18px 20px 20px;
 }
 

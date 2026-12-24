@@ -58,13 +58,13 @@ function conversation(): Record<string, unknown>[] {
 }
 
 function page(messages: unknown[], moreBefore: boolean, more: Record<string, unknown> = {}): Record<string, unknown> {
-  return { messages, cursor: 0, next_before: 0, has_more_before: moreBefore, total_turns: 30, segment: null, previous_segment: null, next_segment: null, ...more };
+  return { messages, cursor: 0, next_before: 0, has_more_before: moreBefore, total_turns: 30, handover: null, segment: null, previous_segment: null, next_segment: null, ...more };
 }
 
 const rule = (head: string): string => `${head}${"─".repeat(Math.max(80 - Array.from(head).length, 0))}`;
 
 function segment(index: number, label: string | null, first: string | null, last: string | null, turns = 30, excluded = true): SegmentSummary {
-  return { index, first_message_at: first, last_message_at: last, compacted_at: "2019-11-04T00:00:00Z", turn_count: turns, excluded, label, note: null, memory_before: null, memory_after: null };
+  return { index, first_message_at: first, last_message_at: last, compacted_at: "2019-11-04T00:00:00Z", turn_count: turns, excluded, label, note: null, memory_before: null, memory_after: null, handover: null };
 }
 
 describe("the log", () => {
@@ -228,15 +228,83 @@ describe("the log", () => {
       rule("── ada · 09:59 "),
       " │ ◌ Thinking",
       " │   Check the log.",
-      "  This reply failed partway through: agy went silent",
+      "  Reply failed partway through: agy went silent",
       "",
       "",
     ].join("\n"));
   });
 
+  test("a call that was cut off is drawn on a terminal with the tools, and never in plain text, which a character's own shell reads", async () => {
+    const cut = [
+      message("m_1", "user", "2026-11-23T09:58:00Z", "Go.", [{ type: "text", text: "Go." }]),
+      { ...message("m_2", "assistant", "2026-11-23T09:59:00Z", "", []), cut_off: [{ name: "bash", input: { command: "echo MARKER" } }, { name: "read", input: {} }] },
+    ];
+    expect((await asked(page(cut, false), ["log", "--tools"], DRAWN)).stdout).toEndWith([
+      rule("── ada · 09:59 "),
+      " │ ✗ bash · echo MARKER · Cut off before it ran",
+      " │   command: echo MARKER",
+      " │ ✗ read · Cut off before it ran",
+      "",
+      "",
+    ].join("\n"));
+    const alone = [{ ...message("m_2", "assistant", "2026-11-23T09:59:00Z", "", []), cut_off: [{ name: "bash", input: { command: "echo MARKER" } }] }];
+    expect((await asked(page(alone, false), ["log", "--tools"], DRAWN)).stdout).toContain(" │ ✗ bash · echo MARKER · Cut off before it ran");
+    expect((await asked(page(cut, false), ["log"], DRAWN)).stdout).not.toContain("MARKER");
+    expect((await asked(page(cut, false), ["log", "--tools"])).stdout).not.toContain("MARKER");
+  });
+
   test("cut short counts the turns it shows and drops the since", async () => {
     expect((await asked(page(conversation(), true), ["log"])).stdout).toStartWith("--- current context · 30 turns · last 2 turns shown ---\n");
     expect((await asked(page(conversation().slice(0, 1), true), ["log"])).stdout).toStartWith("--- current context · 30 turns · last 1 turn shown ---\n");
+  });
+
+  test("of every thread, names the thread each message is in", async () => {
+    const recent = { turns: 2, messages: conversation().slice(0, 4).map((each, index) => ({ ...each, thread: index < 3 ? "garden" : "main" })) };
+    const plain = await asked(recent, ["log", "--all", "--tools"]);
+    expect(plain.stdout).toBe([
+      "--- all threads · last 2 turns · since Nov 23 09:58 ---",
+      "",
+      "you in garden [09:58]:",
+      "Is the lamp lit?",
+      "",
+      "ada in garden [09:59]:",
+      "[tool: read]",
+      "  path: lamp.log",
+      "",
+      "you in garden [09:59]:",
+      "[result]",
+      "  lit at dusk",
+      "",
+      "ada in main [10:00]:",
+      "It is lit.",
+      "[tool: note]",
+      "",
+      "",
+    ].join("\n"));
+    expect(plain.sent).toEqual([["recent_messages", { turns: 64 }]]);
+    const drawn = await asked(recent, ["log", "-a", "-n", "2", "--role", "character"], DRAWN);
+    expect(drawn.stdout).toBe([
+      rule("── all threads · last 2 turns · since Nov 23 09:58 "),
+      "",
+      rule("── You · garden · 09:58 "),
+      "Is the lamp lit?",
+      "",
+      rule("── ada · main · Nov 24 · 10:00 "),
+      "It is lit.",
+      "",
+      "",
+    ].join("\n"));
+    expect(drawn.sent).toEqual([["recent_messages", { turns: 2, role: "assistant" }]]);
+    expect((await asked(recent, ["log", "--all", "--content"])).stdout).toBe("Is the lamp lit?\n\n\nIt is lit.\n");
+    expect(JSON.parse((await asked(recent, ["log", "--all", "--json"])).stdout)).toEqual(recent);
+    expect((await asked({ turns: 0, messages: [] }, ["log", "--all"])).stdout).toBe("--- all threads · last 0 turns ---\n\n(no messages in any thread)\n\n");
+  });
+
+  test("of every thread can't be asked for along with one message, one segment or what comes next", async () => {
+    for (const [args, other] of [[["-1"], "[MSG_REF]"], [["--segment", "3"], "--segment <INDEX>"], [["--follow"], "--follow"]] as const) {
+      const ran = await answering(() => null).run(["log", "--all", ...args]);
+      expect([ran.code, ran.stderr.split("\n")[0]]).toEqual([2, `error: the argument '--all' cannot be used with '${other}'`]);
+    }
   });
 
   test("shows one message drawn, plain, or as its words alone", async () => {
@@ -278,11 +346,11 @@ describe("the log", () => {
     }), ["log", "--segment", "3"], DRAWN);
     expect(stdout).toBe([
       rule("── segment 3 \"storm\" · Nov 1 2019 – Nov 3 2019 · 30 turns · excluded from search "),
-      "before this: segment 2 · shore log --segment 2",
+      "previous: segment 2 · shore log --segment 2",
       "",
       "(no messages in this segment)",
       "",
-      "after this: segment 4 \"calm\" · shore log --segment 4",
+      "next: segment 4 \"calm\" · shore log --segment 4",
       "",
     ].join("\n"));
     expect(sent).toEqual([["log", { turns: 64, segment: 3 }]]);
@@ -294,7 +362,7 @@ describe("the log", () => {
       "",
       "(no messages in this segment)",
       "",
-      "--- after this: the current context · shore log ---",
+      "--- next: current context · shore log ---",
       "",
     ].join("\n"));
   });
@@ -302,12 +370,36 @@ describe("the log", () => {
   test("an empty current context says so and names the segment before it with its day", async () => {
     expect((await asked(page([], false, { total_turns: 0, previous_segment: segment(2, null, "2019-10-01T08:00:00Z", "2019-10-01T09:00:00Z") }), ["log"])).stdout).toBe([
       "--- current context · 0 turns ---",
-      "--- before this: segment 2 · Oct 1 2019 · 30 turns · shore log --segment 2 ---",
+      "--- previous: segment 2 · Oct 1 2019 · 30 turns · shore log --segment 2 ---",
       "",
-      "(no messages in the current context yet)",
+      "(no messages in current context)",
       "",
       "",
     ].join("\n"));
+  });
+
+  test("the handover a conversation opens with comes before its first message, not on a later page, and the one a segment was closed with after its last", async () => {
+    const lines = async (data: unknown, args: string[], env = {}) => (await asked(data, ["log", ...args], env)).stdout.split("\n").filter((line) => line !== "");
+    const first = conversation().slice(0, 1);
+    const opened = { handover: "The lamp is lit." };
+    expect(await lines(page(first, false, opened), [])).toEqual([
+      "--- current context · 30 turns · since Nov 23 09:58 ---", "--- Opening handover ---", "The lamp is lit.", "you [09:58]:", "Is the lamp lit?",
+    ]);
+    expect((await lines(page(first, true, opened), [])).filter((line) => line.includes("lamp is lit"))).toEqual([]);
+    const closed = { ...opened, segment: { ...segment(4, null, null, null, 1, false), handover: "The lamp went out." } };
+    expect(await lines(page(first, false, closed), ["-s", "4"])).toEqual([
+      "--- segment 4 · 1 turn ---", "--- Opening handover ---", "The lamp is lit.", "you [09:58]:", "Is the lamp lit?",
+      "--- Compaction handover ---", "The lamp went out.", "--- next: current context · shore log ---",
+    ]);
+    const drawn = (await asked(page(first, false, closed), ["log", "-s", "4"], DRAWN)).stdout;
+    expect(drawn).toContain(`${rule("── Opening handover ")}\nThe lamp is lit.\n\n`);
+    expect(drawn).toContain(`${rule("── Compaction handover ")}\nThe lamp went out.\n\nnext: `);
+  });
+
+  test("following along shows the handover when the thread is compacted", async () => {
+    const shown = await followedWith([], [{ ...compacted(5, null), handover: "The lamp is lit." }, { ...compacted(6, null) }, { type: "shutdown" }]);
+    expect(shown.match(/--- handover ---\nThe lamp is lit\.\n\n/g)).toHaveLength(1);
+    expect(shown.match(/handover/g)).toHaveLength(1);
   });
 
   test("a segment is titled with its turns like the current context", async () => {
@@ -315,7 +407,7 @@ describe("the log", () => {
     expect(archived.stdout).toContain("segment 3 · 30 turns");
     const current = await asked(page([], false, { previous_segment: segment(2, null, null, null, 1, false) }), ["log"]);
     expect(current.stdout).toContain("current context · 30 turns");
-    expect(current.stdout).toContain("before this: segment 2 · 1 turn · shore log --segment 2");
+    expect(current.stdout).toContain("previous: segment 2 · 1 turn · shore log --segment 2");
   });
 
   test("takes its length in turns, and no longer by a count", async () => {
@@ -372,7 +464,7 @@ async function followedWith(args: readonly string[], events: readonly unknown[] 
   const ran = await daemon.run(["log", "--follow", ...args]);
   expect(ran.code).toBe(0);
   expect(ran.stderr.split("\n").filter((line) => line !== "" && !line.startsWith("opus · in "))).toEqual([]);
-  return ran.stdout.split("(no messages in the current context yet)\n\n")[1] ?? "";
+  return ran.stdout.split("(no messages in current context)\n\n")[1] ?? "";
 }
 
 describe("the log's command line", () => {
@@ -433,7 +525,7 @@ describe("following the log", () => {
       " │ → read · lamp.log\n │   path: lamp.log\n │\n │ ✓ result\n │   lit\n",
       "ada [10:00]:\nAfter the reply.\n",
       "ada [10:00]:\nA wake note.\n",
-      "--- earlier messages are now segment 4 · new context starts here ---\n",
+      "--- earlier messages archived as segment 4 · new context starts here ---\n",
     ]) expect(shown).toContain(part);
     for (const leftOut of ["pondering", "The reply, whole.", "Between rounds.", "segment 3", "segment 5"]) expect(shown).not.toContain(leftOut);
   });
@@ -446,11 +538,11 @@ describe("following the log", () => {
   });
 
   test("one role shows only its messages, and only the character's role shows the stream", async () => {
-    expect(await followedWith(["--tools", "--role", "user"])).toBe("you [10:00]:\nFrom you.\n\n--- earlier messages are now segment 4 · new context starts here ---\n\n");
+    expect(await followedWith(["--tools", "--role", "user"])).toBe("you [10:00]:\nFrom you.\n\n--- earlier messages archived as segment 4 · new context starts here ---\n\n");
     const theirs = await followedWith(["--role", "character"]);
     for (const part of ["After the reply.", "Streamed words."]) expect(theirs).toContain(part);
     for (const part of ["From you.", "Quiet hours."]) expect(theirs).not.toContain(part);
-    expect(await followedWith(["--role", "system"])).toBe("system [10:00]:\nQuiet hours.\n\n--- earlier messages are now segment 4 · new context starts here ---\n\n");
+    expect(await followedWith(["--role", "system"])).toBe("system [10:00]:\nQuiet hours.\n\n--- earlier messages archived as segment 4 · new context starts here ---\n\n");
   });
 
   test("a reply's rounds run on, and only its last round is followed by a blank line", async () => {
@@ -476,13 +568,24 @@ describe("following the log", () => {
     const gone = answering(() => page([], false, { total_turns: 0 }), [said("user", "hi")]);
     const dropped = await gone.run(["log", "-f"]);
     expect(dropped.code).toBe(1);
-    expect(dropped.stderr).toContain("lost the connection to the daemon");
+    expect(dropped.stderr).toContain("connection to daemon lost");
   });
 
   test("a followed message from another character is named for it, drawn when the terminal is", async () => {
     const shown = await answering(() => page([], false, { total_turns: 0 }), [{ ...said("assistant", "Hello."), character: "bo" }, said("user", "Hi."), said("system", "Note."), { type: "stream_start", regen: true }, { type: "shutdown" }]).run(["log", "-f"], {}, DRAWN);
     expect(shown.stdout).toContain(`${rule("── bo · 10:00 ")}\nHello.\n\n${rule("── You · 10:00 ")}\nHi.\n\n${rule("── system · 10:00 ")}\nNote.\n\n── ada · `);
-    expect(shown.stdout).toMatch(/── ada · \d\d:\d\d · new response ─+\n$/);
+    expect(shown.stdout).toMatch(/── ada · \d\d:\d\d · regenerated ─+\n$/);
+  });
+
+  test("following with --json emits valid NDJSON lines and filters new messages by role", async () => {
+    const daemon = answering(() => page([], false, { total_turns: 0 }), [{ type: "ping" }, said("user", "Hi."), said("assistant", "Hello."), { type: "shutdown" }]);
+    const ran = await daemon.run(["log", "--follow", "--json", "--role", "character"]);
+    expect([ran.code, ran.stderr]).toEqual([0, ""]);
+    const parsed = ran.stdout.trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(parsed).toHaveLength(2);
+    expect(parsed[0]?.["messages"]).toEqual([]);
+    expect(parsed[1]?.["type"]).toBe("new_message");
+    expect(parsed[1]?.["content"]).toBe("Hello.");
   });
 });
 
@@ -539,12 +642,12 @@ describe("transcript pieces", () => {
   });
 
   test("a segment boundary is centred across the terminal, or plain where nothing is drawn", () => {
-    const label = " earlier messages are now segment 7 · new context starts here ";
+    const label = " earlier messages archived as segment 7 · new context starts here ";
     expect(segmentBoundary(screenOf(captured({})), 7)).toBe(`---${label}---\n\n`);
     const drawn = (columns: number): string => segmentBoundary(screenOf({ ...captured(DRAWN), columns }), 7);
-    expect(drawn(80)).toBe(`${"─".repeat(9)}${label}${"─".repeat(9)}\n\n`);
-    expect(drawn(81)).toBe(`${"─".repeat(9)}${label}${"─".repeat(10)}\n\n`);
-    expect(drawn(62)).toBe(`${label.trim()}\n\n`);
-    expect(drawn(63)).toBe(`${label}─\n\n`);
+    expect(drawn(80)).toBe(`${"─".repeat(7)}${label}${"─".repeat(7)}\n\n`);
+    expect(drawn(81)).toBe(`${"─".repeat(7)}${label}${"─".repeat(8)}\n\n`);
+    expect(drawn(66)).toBe(`${label.trim()}\n\n`);
+    expect(drawn(67)).toBe(`${label}─\n\n`);
   });
 });

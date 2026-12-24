@@ -30,12 +30,15 @@ export function isCompiledDaemon(modulePath: string = import.meta.path): boolean
   return modulePath.startsWith("/$bunfs/") || /^[A-Za-z]:\\~BUN\\/.test(modulePath);
 }
 
-export function claudeCodePlatform(
-  platform: string = process.platform,
-  arch: string = process.arch,
-  glibc: string | null = (process.report.getReport() as { header?: { glibcVersionRuntime?: string } }).header?.glibcVersionRuntime ?? null,
-): string {
-  return `${platform}-${arch}${platform === "linux" && glibc === null ? "-musl" : ""}`;
+export function claudeCodePlatform(os: string, cpu: string, glibc: string | undefined): string {
+  return `${os}-${cpu}${os === "linux" && glibc === undefined ? "-musl" : ""}`;
+}
+
+let host: string | undefined;
+
+export function hostPlatform(): string {
+  host ??= claudeCodePlatform(process.platform, process.arch, (process.report.getReport() as { header?: { glibcVersionRuntime?: string } }).header?.glibcVersionRuntime);
+  return host;
 }
 
 export interface ClaudeCodeDownload {
@@ -48,7 +51,7 @@ const downloads = new Map<string, Promise<string>>();
 
 export function downloadedClaudeCode(
   cache: string,
-  { pin = CLAUDE_CODE_PIN, platform = claudeCodePlatform(), registry = NPM_REGISTRY }: ClaudeCodeDownload = {},
+  { pin = CLAUDE_CODE_PIN, platform = hostPlatform(), registry = NPM_REGISTRY }: ClaudeCodeDownload = {},
 ): Promise<string> {
   const path = join(cache, "claude-code", pin.version, platform.startsWith("win32-") ? "claude.exe" : "claude");
   if (existsSync(path)) return Promise.resolve(path);

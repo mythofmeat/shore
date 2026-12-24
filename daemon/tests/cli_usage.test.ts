@@ -67,24 +67,6 @@ function nanoGpt(state: string): Record<string, unknown> {
   return { nanogpt_subscription: { state, weeklyInputTokens: { remaining: 60_000_000, limit: 60_000_000 } } };
 }
 
-function account(name: string, state: string, more: Record<string, unknown> = {}): Record<string, unknown> {
-  return { name, in_use: false, state, detail: "", email: null, subscription_type: null, windows: [], login_command: "", ...more };
-}
-
-const ACCOUNTS = {
-  summary: [],
-  claude_plan_limits: {
-    account: "max",
-    accounts: [
-      account("max", "ok", { in_use: true, email: "ada@example.com", subscription_type: "max", windows: [{ window: "five_hour", percent_used: 0.5, resets_at: "soon" }] }),
-      account("pro", "limited", { detail: "weekly window", subscription_type: "pro", login_command: "claude login --pro" }),
-      account("old", "out", { detail: "signed out" }),
-      account("new", "unknown", { detail: "not checked" }),
-    ],
-    windows: [{ window: "seven_day", over_limit: true, limit_at: 0.9, action: "block" }],
-  },
-};
-
 const CACHE = {
   period: "7d",
   cache_coverage: [{ state: "hit", reason: "warm_cache", calls: 4, cache_read_tokens: 12_000, cache_write_tokens: 0 }],
@@ -162,31 +144,28 @@ describe("the usage summary", () => {
     expect(state("lapsed")).toContain(toned("muted", "lapsed"));
   });
 
-  test("each Claude account says whether it has room, with its windows and how to sign in", () => {
-    expect(shown(summaryView(PLAIN, ACCOUNTS)).slice(2)).toEqual([
+  test("with Claude logins of its own the plan names the login in use, then its windows and the limits it is over", () => {
+    const data = {
+      summary: [],
+      claude_plan_limits: {
+        account: "work",
+        subscription_type: "max",
+        windows: [
+          { window: "five_hour", percent_used: 0.5, resets_at: "soon", over_limit: false },
+          { window: "seven_day", percent_used: 0.95, resets_at: null, over_limit: true, limit_at: 0.9, action: "block" },
+        ],
+      },
+    };
+    expect(shown(summaryView(PLAIN, data)).slice(2)).toEqual([
       "",
-      "Claude accounts using max",
-      "* max has room ada@example.com",
+      "Claude plan using work · max",
       `5-hour ${bar(10)} resets soon 50%`,
-      "pro at a limit: weekly window",
-      "sign in with: claude login --pro",
-      "old signed out",
-      "new not checked",
-      "weekly is past its 90% limit and blocks Claude calls",
+      `weekly ${bar(19)} 95%`,
+      "weekly exceeded 90% limit (blocks Claude calls)",
     ]);
   });
 
-  test("a single Claude account is still listed as an account", () => {
-    const single = { summary: [], claude_plan_limits: { account: "max", accounts: [account("max", "ok")], windows: [] } };
-    expect(shown(summaryView(PLAIN, single)).slice(2)).toEqual(["", "Claude accounts using max", "max has room"]);
-  });
-
-  test("a Claude account is coloured by whether it has room", () => {
-    const printed = summaryView(COLOURED, ACCOUNTS);
-    for (const [tone, standing] of [["good", "has room"], ["warn", "at a limit: weekly window"], ["bad", "signed out"], ["muted", "not checked"]] as const) expect(printed).toContain(toned(tone, standing));
-  });
-
-  test("a Claude plan without accounts shows its windows", () => {
+  test("a Claude plan without logins of its own shows its windows", () => {
     const data = {
       summary: [],
       claude_plan_limits: {
@@ -220,6 +199,7 @@ describe("the usage summary", () => {
       `Gemini Models weekly ${bar(10)} 50%`,
       `Claude and GPT models weekly ${bar(0)} 0%`,
     ]);
+    expect(shown(summaryView(PLAIN, { summary: [], agy_plan_limits: { updated_at: "noon", account: "ada@example.com", groups: [] } })).slice(2)).toEqual(["", "agy plan using ada@example.com · checked noon"]);
   });
 });
 
@@ -245,19 +225,19 @@ describe("the budgets view", () => {
   });
 
   test("a Claude plan window past its limit says what that stops", () => {
-    expect(planNote("pause_wakes").at(-1)).toBe("5-hour is past its 80% limit and pauses wakes");
-    expect(planNote("block").at(-1)).toBe("5-hour is past its 80% limit and blocks Claude calls");
-    expect(planNote("warn").at(-1)).toBe("5-hour is past its 80% limit and only warns");
-    expect(planNote("pause_background").at(-1)).toBe("5-hour is past its 80% limit and pauses background work");
-    expect(planNote("stop_all").at(-1)).toBe("5-hour is past its 80% limit and stop all");
+    expect(planNote("pause_wakes").at(-1)).toBe("5-hour exceeded 80% limit (pauses wakes)");
+    expect(planNote("block").at(-1)).toBe("5-hour exceeded 80% limit (blocks Claude calls)");
+    expect(planNote("warn").at(-1)).toBe("5-hour exceeded 80% limit (warns)");
+    expect(planNote("pause_background").at(-1)).toBe("5-hour exceeded 80% limit (pauses background work)");
+    expect(planNote("stop_all").at(-1)).toBe("5-hour exceeded 80% limit (stop all)");
     expect(planNote("warn")).not.toContain("(no budgets configured)");
   });
 
   test("an agy plan window past its limit names its models and says what that stops, and stands in for budgets", () => {
     const agy = { updated_at: "noon", groups: [{ name: "Gemini Models", windows: [{ window: "seven_day", percent_used: 1, limit_at: 1, over_limit: true, action: "block" }, { window: "five_hour", percent_used: 0.9, limit_at: 0.8, over_limit: true, action: "pause_wakes" }] }] };
     expect(budgetsShown({ budgets: [], agy_plan_limits: agy }).slice(-2)).toEqual([
-      "Gemini Models weekly is past its 100% limit and blocks agy calls",
-      "Gemini Models 5-hour is past its 80% limit and pauses wakes",
+      "Gemini Models weekly exceeded 100% limit (blocks agy calls)",
+      "Gemini Models 5-hour exceeded 80% limit (pauses wakes)",
     ]);
     expect(budgetsShown({ budgets: [], agy_plan_limits: agy })).not.toContain("(no budgets configured)");
   });
@@ -290,16 +270,16 @@ describe("the cache view", () => {
       "SERVED WHY CALLS READ WRITE",
       "hit warm cache 4 12.0K —",
       "",
-      "keepalive, per character",
-      "ada warm · 3 in a row",
+      "keepalive status by character",
+      "ada warm · 3 consecutive",
       "bo cold",
       "",
       "2 anomalies in the last 7d",
     ]);
     expect(shown(cacheView(PLAIN, { cache_coverage: [], cache_health: [], anomaly_count_7d: 0 }))).toEqual(["── cache", "(no calls in this period)"]);
-    expect(shown(cacheView(PLAIN, { cache_coverage: [], cache_health: [{ character: "ada", state: "warm", streak: 1 }], anomaly_count_7d: 1 })).slice(2)).toEqual(["", "keepalive, per character", "ada warm · 1 in a row", "", "1 anomalies in the last 7d"]);
+    expect(shown(cacheView(PLAIN, { cache_coverage: [], cache_health: [{ character: "ada", state: "warm", streak: 1 }], anomaly_count_7d: 1 })).slice(2)).toEqual(["", "keepalive status by character", "ada warm · 1 consecutive", "", "1 anomalies in the last 7d"]);
     const tones = cacheView(COLOURED, CACHE);
-    expect(tones).toContain(toned("good", "warm · 3 in a row"));
+    expect(tones).toContain(toned("good", "warm · 3 consecutive"));
     expect(tones).toContain(toned("warn", "cold"));
   });
 });
@@ -315,7 +295,7 @@ describe("the anomalies view", () => {
 describe("the provider limits view", () => {
   test("shows what is left of each limit the provider reported", () => {
     expect(shown(limitsView(PLAIN, LIMITS))).toEqual(["── provider limits", "api.anthropic.com resets soon", "requests 40 left of 50", "output 1.0K left of 8.0K", "", "api.openai.com resets later", "input 5.0K left of 10.0K"]);
-    expect(shown(limitsView(PLAIN, { rate_limits: [] }))).toEqual(["── provider limits", "(no provider has reported a rate limit yet)"]);
+    expect(shown(limitsView(PLAIN, { rate_limits: [] }))).toEqual(["── provider limits", "(no provider rate limits reported yet)"]);
     const tones = limitsView(COLOURED, LIMITS);
     expect(tones).toContain(toned("good", "40 left of 50"));
     expect(tones).toContain(toned("warn", "1.0K left of 8.0K"));

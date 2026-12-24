@@ -49,8 +49,8 @@ const messages: Message[] = [{
   timestamp: NOW,
 }];
 
-const FILES = "The project's files follow: workspace files, and the output of commands. Changes show up here after a long pause in this thread, or after it compacts; commands run again then.";
-const HEADER = `This thread is in the project Story.\n\n${FILES}`;
+const FILES = "Pinned project files and command outputs are included below. Edits and fresh command output reach you after an idle refresh or thread compaction.";
+const HEADER = `This thread belongs to project "Story".\n\n${FILES}`;
 
 async function setup(files: Record<string, string> = {}, cacheTtl?: string) {
   const root = testTmp(`thread-prompt-${crypto.randomUUID()}`);
@@ -76,9 +76,10 @@ async function setup(files: Record<string, string> = {}, cacheTtl?: string) {
     await writeFile(join(workspace, path), content);
   }
   const clock = { now: Date.parse(NOW) + 60_000 };
+  const warmed: Record<string, number> = {};
   const context = async () => {
     const index = required(await readThreadsIndex(dirs.data, "frank"));
-    return { config, dataDir: dirs.data, character: "frank", home: index.home, threads: index.threads, now: () => clock.now };
+    return { config, dataDir: dirs.data, character: "frank", threads: index.threads, warmedAt: (thread: string) => warmed[thread], now: () => clock.now };
   };
   const view = async (name = "story") => await threadPrompt(await context(), { name });
   const refresh = async (name = "story") => await refreshThreadPrompt(await context(), { name });
@@ -97,7 +98,7 @@ async function setup(files: Record<string, string> = {}, cacheTtl?: string) {
     writeProjects(dirs.data, "frank", withNewProject(readProjects(dirs.data, "frank"), { name: "Story", instructions: options.instructions, files: pinned, by: "user" }, NOW).index);
     await createThread(dirs.data, "frank", "story", NOW, { project: "story", ...(options.label === undefined ? {} : { label: options.label }) });
   };
-  return { dirs, workspace, view, refresh, sent, talking, stored, clock, story };
+  return { dirs, workspace, view, refresh, sent, talking, stored, clock, warmed, story };
 }
 
 const shownParts = (view: Awaited<ReturnType<typeof threadPrompt>>) => view.parts.map(({ label, text }) => ({ label, text }));
@@ -111,7 +112,7 @@ describe("a thread's prompt", () => {
     expect(before.thread).toBe("story");
     expect(before.parts.map(({ label }) => label)).toEqual(["system.md", "SOUL.md", "overview", "project"]);
     expect(before.parts[0]?.text).toBe("frank talks with Sam.");
-    expect(before.parts[3]?.text).toBe(`This thread is in the project Story.\n\nMara's winter.\n\n${FILES}\n\n## notes/plan.md\n\nChapter three next.`);
+    expect(before.parts[3]?.text).toBe(`This thread belongs to project "Story".\n\nMara's winter.\n\n${FILES}\n\n## notes/plan.md\n\nChapter three next.`);
     expect(before.pins).toEqual([{ pin: "notes/plan.md", bytes: 19, shown: "whole", changed: false }]);
     talking();
     expect(shownParts(before)).toEqual(required(await sent()));
@@ -129,7 +130,7 @@ describe("a thread's prompt", () => {
 
     const fresh = await view();
     expect(fresh.pins).toEqual([{ pin: "!echo run >> runs.log; wc -l < runs.log", bytes: 0, shown: "nothing", changed: false }]);
-    expect(fresh.parts.at(-1)?.text).toBe(`${HEADER}\n\n## $ echo run >> runs.log; wc -l < runs.log\n\n(This command hasn't run yet.)`);
+    expect(fresh.parts.at(-1)?.text).toBe(`${HEADER}\n\n## $ echo run >> runs.log; wc -l < runs.log\n\n(Command has not run yet.)`);
     expect(await Bun.file(join(workspace, "runs.log")).exists()).toBe(false);
     expect(stored()).toEqual(untouched);
 
@@ -184,7 +185,7 @@ describe("a thread's prompt", () => {
     ]);
   });
 
-  test("once a side thread has been quiet for the model's cache time, an hour unless the model says otherwise, shows what the next message refreshes it to", async () => {
+  test("once a thread has been quiet for the model's cache time, an hour unless the model says otherwise, shows what the next message refreshes it to", async () => {
     for (const [cacheTtl, quiet] of [[undefined, 60], ["5m", 5]] as const) {
       const { workspace, view, sent, talking, clock , story } = await setup({ "notes/plan.md": "Chapter three next." }, cacheTtl);
       await story(["notes/plan.md", "!echo printed"]);
@@ -201,7 +202,7 @@ describe("a thread's prompt", () => {
       const refreshing = await view();
       expect(refreshing.pins.map(({ bytes, shown, changed }) => [bytes, shown, changed])).toEqual([[13, "whole", false], [0, "nothing", false]]);
       expect(refreshing.parts.find(({ label }) => label === "SOUL.md")).toEqual({ label: "SOUL.md", text: "Frank sails.", changed: false });
-      expect(refreshing.parts.at(-1)?.text).toBe(`${HEADER}\n\n## notes/plan.md\n\nChapter four.\n\n## $ echo printed\n\n(This command hasn't run yet.)`);
+      expect(refreshing.parts.at(-1)?.text).toBe(`${HEADER}\n\n## notes/plan.md\n\nChapter four.\n\n## $ echo printed\n\n(Command has not run yet.)`);
     }
   });
 
@@ -221,13 +222,13 @@ describe("a thread's prompt", () => {
     const { dirs, view } = await setup();
     await createThread(dirs.data, "frank", "story", NOW);
     expect(await outcomeOf(view("nowhere"))).toThrow("Thread not found: nowhere");
-    expect(await outcomeOf(threadPrompt({ config: {} as LoadedConfig, dataDir: "", character: "frank", home: "main", threads: [], now: Date.now }, {}))).toThrow("Missing required argument: name");
+    expect(await outcomeOf(threadPrompt({ config: {} as LoadedConfig, dataDir: "", character: "frank", threads: [], now: Date.now }, {}))).toThrow("Missing required argument: name");
   });
 });
 
-describe("the home thread's prompt", () => {
-  test("in a project has the project's part, and isn't refreshed by a long pause, so a file changed since stays marked changed", async () => {
-    const { dirs, workspace, view, sent, talking, clock } = await setup({ "notes/plan.md": "Chapter three next." });
+describe("the main thread's prompt", () => {
+  test("is refreshed by a long pause like any other's, but not while keepalive holds its cache warm, when a file changed since stays marked changed", async () => {
+    const { dirs, workspace, view, sent, talking, clock, warmed } = await setup({ "notes/plan.md": "Chapter three next." });
     writeProjects(dirs.data, "frank", withNewProject(readProjects(dirs.data, "frank"), { name: "Story", files: ["notes/plan.md"], by: "user" }, NOW).index);
     await setThreadProject(dirs.data, "frank", "main", "story", NOW);
     talking("main");
@@ -236,10 +237,17 @@ describe("the home thread's prompt", () => {
     expect(request.map(({ label }) => label)).toEqual(["system.md", "SOUL.md", "overview", "project"]);
     expect(request.at(-1)?.text).toBe(`${HEADER}\n\n## notes/plan.md\n\nChapter three next.`);
     expect(shownParts(await view("main"))).toEqual(request);
+    await createThread(dirs.data, "frank", "aside", NOW, { label: "Lamp oil" });
+    expect(shownParts(await view("main")), "a thread made since isn't in the overview it sends").toEqual(request);
 
     await writeFile(join(workspace, "notes", "plan.md"), "Chapter four.");
     clock.now = Date.parse(NOW) + 2 * 60 * 60_000;
+    warmed["main"] = clock.now - 50 * 60_000;
     expect((await view("main")).pins).toEqual([{ pin: "notes/plan.md", bytes: 19, shown: "whole", changed: true }]);
+    warmed["main"] = clock.now - 60 * 60_000;
+    const refreshed = await view("main");
+    expect(refreshed.pins).toEqual([{ pin: "notes/plan.md", bytes: 13, shown: "whole", changed: false }]);
+    expect(refreshed.parts.find(({ label }) => label === "overview")?.text).toContain("Lamp oil");
   });
 });
 
@@ -303,5 +311,19 @@ describe("through the daemon", () => {
     await afterCommand("thread_prompt_refresh", "story", {}, context("story"));
 
     expect(refreshed).toEqual([["ada", "prompt_reload", "story"]]);
+  });
+
+  test("so does changing its handover, and no other change to a segment does", async () => {
+    const refreshed: unknown[][] = [];
+    const changed = async (data: unknown) => await afterCommand("segments", {}, data, {
+      character: "ada", runtime: { warmThread: () => "story", refreshCachedRequest: (...args: unknown[]) => { refreshed.push(args); } },
+    } as unknown as DispatchContext);
+    await changed({ character: "ada", thread: "story", action: "handover", index: 0, handover: "x" });
+    await changed({ character: "ada", thread: "side", action: "handover", index: 0, handover: "x" });
+    await changed({ character: "ada", thread: "story", action: "label" });
+    await changed({ character: "ada", thread: "story", action: "note" });
+    await changed({ action: "handover" });
+    await changed(undefined);
+    expect(refreshed).toEqual([["ada", "handover_edit", "story"]]);
   });
 });

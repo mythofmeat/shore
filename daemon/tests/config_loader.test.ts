@@ -87,13 +87,13 @@ describe("the files a config is read from", () => {
       "config.toml": "",
       "conf.d/b.toml": '[chat]\ndisplay_name = "B"\n',
       "conf.d/a.toml": '[chat]\ndisplay_name = "A"\nuser_timestamps = "never"\n',
-      "conf.d/.hidden.toml": "[compaction]\nmin_turns = 5\n",
+      "conf.d/.hidden.toml": "[compaction]\nkeep_recent_turns = 5\n",
       "conf.d/.toml": "[chat\n",
       "conf.d/toml": "[chat\n",
       "conf.d/notes.txt": "[chat\n",
     });
     const loaded = load(root);
-    expect([loaded.app.chat.display_name, loaded.app.chat.user_timestamps, loaded.app.compaction.min_turns, loaded.files]).toEqual([
+    expect([loaded.app.chat.display_name, loaded.app.chat.user_timestamps, loaded.app.compaction.keep_recent_turns, loaded.files]).toEqual([
       "B", "never", 5, ["config.toml", "conf.d/.hidden.toml", "conf.d/a.toml", "conf.d/b.toml"].map((path) => join(root, path)),
     ]);
   });
@@ -110,6 +110,29 @@ describe("the files a config is read from", () => {
     expect(configError(() => loadCharacterConfig(load(root), "ada", () => {})).message).toBe(
       `${join(root, "characters", "ada", "config.toml")}: tools.max_result_chars: invalid type: string "lots", expected integer`,
     );
+  });
+
+  test("a character's own config that sets what only the main config can is loaded, with a warning that names each such setting and says it does nothing there", async () => {
+    const root = await configDir({
+      "config.toml": '[providers.claude_agent]\ndiscover = true\n[providers.x]\nsdk = "openai"\napi_key_env = "X_KEY"\n',
+      "characters/ada/config.toml": '[daemon]\ncache_forensics = true\n[daemon.web]\nbind_addr = "127.0.0.1:1"\n[providers.claude_agent]\n[[providers.claude_agent.keys]]\nname = "work"\n[mcp.notes]\ncommand = "notes"\n[notifications]\nvia = "ntfy"\n',
+      "characters/bo/config.toml": '[mcp.notes]\ncommand = "notes"\n[notifications]\nvia = "ntfy"\n[providers.x]\napi_key_env = "BO_KEY"\n',
+      "characters/cy/config.toml": '[daemon.web]\nenabled = false\n',
+    });
+    const warned: string[] = [];
+    const loaded = (name: string) => loadCharacterConfig(load(root), name, (message) => { warned.push(message); });
+    const file = (name: string) => join(root, "characters", name, "config.toml");
+    const [ada, bo, cy] = [loaded("ada"), loaded("bo"), loaded("cy")];
+    expect([ada?.mainOnly, bo?.mainOnly, cy?.mainOnly]).toEqual([
+      { file: file("ada"), keys: ["daemon.cache_forensics", "daemon.web.bind_addr", "providers.claude_agent.keys"] },
+      undefined,
+      { file: file("cy"), keys: ["daemon.web.enabled"] },
+    ]);
+    expect(warned).toEqual([
+      `${file("ada")} sets daemon.cache_forensics, daemon.web.bind_addr, providers.claude_agent.keys, which only the main config.toml can set, so there they do nothing`,
+      `${file("cy")} sets daemon.web.enabled, which only the main config.toml can set, so there it does nothing`,
+    ]);
+    expect([ada?.app.mcp.has("notes"), ada?.app.notifications.via, bo?.app.mcp.has("notes")]).toEqual([true, "ntfy", true]);
   });
 
   test("the folder a config file is in is the path up to its last slash, past any slashes at the end", () => {

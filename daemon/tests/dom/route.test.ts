@@ -1,14 +1,16 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { acting, blockStorage, renderHook, useDom } from "./dom.ts";
 
-useDom("http://shore.test:7340/workspace/ada?x=1#settings/usage");
+const START = "/workspace/ada?x=1#settings/usage";
+useDom(`http://shore.test:7340${START}`);
 
 const restores: (() => void)[] = [];
+let copy = 0;
+beforeEach(() => { copy += 1; history.replaceState(null, "", START); localStorage.clear(); });
 afterEach(() => { for (const restore of restores.splice(0)) restore(); });
 
-const COPY = "own";
-async function routes() { return await import(`../../src/browser/app/route.ts?${COPY}`) as typeof import("../../src/browser/app/route.ts"); }
+async function routes() { return await import(`../../src/browser/app/route.ts?own-${String(copy)}`) as typeof import("../../src/browser/app/route.ts"); }
 
 async function drain(): Promise<void> {
   await new Promise((resolve) => { setTimeout(resolve, 5); });
@@ -47,6 +49,31 @@ describe("the page's route", () => {
     expect(heard).toEqual([]);
     expect(hook.current()).toEqual({ view: "settings", page: "usage" });
     await hook.unmount();
+  });
+
+  test("Back and Forward show the page they lead to, whichever way the browser says so", async () => {
+    const { useRoute } = await routes();
+    const hook = await renderHook(() => useRoute(), undefined);
+    for (const [event, hash, view] of [["popstate", "#new", "new"], ["hashchange", "#activity", "activity"]] as const) {
+      history.replaceState(null, "", `/workspace/ada${hash}`);
+      await acting(() => { dispatchEvent(new Event(event)); });
+      expect(hook.current().view, event).toBe(view);
+    }
+    await hook.unmount();
+  });
+
+  test("leaving Settings goes back to the page it was opened from, or to the chat once another character is open", async () => {
+    const { navigate, leaveSettings } = await routes();
+    navigate({ view: "project", id: "garden" }, "/workspace/ada");
+    navigate({ view: "settings", page: "models" });
+    navigate({ view: "settings", page: "usage" });
+    leaveSettings();
+    expect(location.hash).toBe("#project/garden");
+    navigate({ view: "settings", page: "models" });
+    history.replaceState(null, "", "/workspace/bo#settings/models");
+    leaveSettings();
+    expect(location.hash).toBe("");
+    history.replaceState(null, "", "/workspace/ada?x=1");
   });
 
   test("knows the new route as soon as it navigates, before the page says the address changed", async () => {

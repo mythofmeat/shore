@@ -44,9 +44,9 @@ async function refusedAsync(run: () => Promise<unknown>): Promise<{ kind: string
 describe("a project's name", () => {
   test("is trimmed with its runs of space made one, and refused when empty, too long or holding a control character", () => {
     expect([cleanProjectName("  Garden \t  plans\n "), cleanProjectName("x".repeat(MAX_PROJECT_NAME_LENGTH)).length]).toEqual(["Garden plans", 80]);
-    expect(refusal(() => cleanProjectName(" \n\t "))).toEqual({ kind: "invalid_name", name: "projects_name_empty", message: "Give the project a name." });
-    expect(refusal(() => cleanProjectName("x".repeat(MAX_PROJECT_NAME_LENGTH + 1)))).toEqual({ kind: "invalid_name", name: "projects_name_long", message: "A project's name can be at most 80 characters." });
-    expect(refusal(() => cleanProjectName("a\u0007b"))).toEqual({ kind: "invalid_name", name: "projects_name_control", message: "A project's name can't have control characters in it." });
+    expect(refusal(() => cleanProjectName(" \n\t "))).toEqual({ kind: "invalid_name", name: "projects_name_empty", message: "Project name is required." });
+    expect(refusal(() => cleanProjectName("x".repeat(MAX_PROJECT_NAME_LENGTH + 1)))).toEqual({ kind: "invalid_name", name: "projects_name_long", message: "Project name exceeds 80 characters." });
+    expect(refusal(() => cleanProjectName("a\u0007b"))).toEqual({ kind: "invalid_name", name: "projects_name_control", message: "Project name cannot contain control characters." });
     expect(cleanProjectName(`  ${"x".repeat(MAX_PROJECT_NAME_LENGTH)}  `).length).toBe(MAX_PROJECT_NAME_LENGTH);
   });
 
@@ -71,7 +71,7 @@ describe("finding a project", () => {
 
   test("refuses one there isn't, and an archived one where a live one is needed, naming it", () => {
     expect(requireProject(kept, "old").id).toBe("old");
-    expect(refusal(() => requireProject(kept, " nope "))).toEqual({ kind: "not_found", name: "projects_not_found", message: "You have no project \"nope\"." });
+    expect(refusal(() => requireProject(kept, " nope "))).toEqual({ kind: "not_found", name: "projects_not_found", message: "Project not found: \"nope\"." });
     expect(requireLiveProject(kept, "Lawn").id).toBe("garden");
     expect(refusal(() => requireLiveProject(kept, "old"))).toMatchObject({ kind: "archived", name: "projects_archived" });
     let thrown: unknown;
@@ -84,7 +84,7 @@ describe("finding a project", () => {
     try {
       requireLiveProject(kept, "old");
     } catch (error) {
-      expect(projectErrorText(new Texts(), error as ProjectError, { user: "Mara", project: "ignored" })).toBe("\"Old things\" is archived, so it can't be changed or used. Only Mara can bring it back.");
+      expect(projectErrorText(new Texts(), error as ProjectError, { user: "Mara", project: "ignored" })).toBe("Project \"Old things\" is archived (only Mara can unarchive it).");
     }
     expect(projectErrorText(new Texts(), new ProjectError("invalid_files", "plain words"))).toBe("plain words");
   });
@@ -101,14 +101,14 @@ describe("a project's files", () => {
       refusal(() => projectFiles(["!   "])), refusal(() => projectFiles(["!ls\nrm x"])), refusal(() => projectFiles(["!ls\0"])), refusal(() => projectFiles(["!ls\rx"])),
       refusal(() => projectFiles(["./"])), refusal(() => projectFiles(["notes/../../etc"])), refusal(() => projectFiles(["notes/!x"])), refusal(() => projectFiles(["/!x"])),
     ].map((each) => each?.message)).toEqual([
-      "a command in the project's files has nothing after its !",
-      "the command \"!ls\\nrm x\" in the project's files must be a single line",
-      "the command \"!ls\\u0000\" in the project's files must be a single line",
-      "the command \"!ls\\rx\" in the project's files must be a single line",
-      "one of the project's files has an empty path",
-      "the file \"notes/../../etc\" leaves the workspace",
+      "empty command after !",
+      "command \"!ls\\nrm x\" must be a single line",
+      "command \"!ls\\u0000\" must be a single line",
+      "command \"!ls\\rx\" must be a single line",
+      "empty file path",
+      "\"notes/../../etc\" is outside the workspace",
       undefined,
-      "!x can't be one of a project's files, because one that starts with ! is a command",
+      "!x starts with !, which is reserved for commands",
     ]);
     expect(projectFiles(["notes/!x"])).toEqual(["notes/!x"]);
   });
@@ -116,7 +116,7 @@ describe("a project's files", () => {
   test("are at most twenty, counted after repeats are dropped", () => {
     const twenty = Array.from({ length: MAX_PROJECT_FILES }, (_, n) => `f${String(n)}.md`);
     expect(projectFiles([...twenty, "f0.md"])).toEqual(twenty);
-    expect(refusal(() => projectFiles([...twenty, "!date"]))).toEqual({ kind: "invalid_files", name: "projects_files_too_many", message: "a project can have at most 20 files" });
+    expect(refusal(() => projectFiles([...twenty, "!date"]))).toEqual({ kind: "invalid_files", name: "projects_files_too_many", message: "project can have at most 20 files" });
   });
 
   test("a command that wasn't there before is refused to a character without bash, naming each one", () => {
@@ -124,7 +124,7 @@ describe("a project's files", () => {
     expect(refuseCommandFiles(["a.md"], [])).toBeUndefined();
     expect(refusal(() => refuseCommandFiles(["!date", "!ls", "a.md", "!pwd"], ["!date"]))).toEqual({
       kind: "invalid_files", name: "projects_files_no_bash",
-      message: "nothing changed, because a command in the project's files runs in a shell and you have no bash tool: !ls, !pwd",
+      message: "unchanged: project commands require bash (!ls, !pwd)",
     });
   });
 
@@ -143,14 +143,14 @@ describe("a project's files", () => {
   test("that can't be loaded are all named together, one alone said as a file, and nothing changes", async () => {
     const locate: LocateFiles = async (files) => ({ paths: files.filter((file) => file !== "gone.md"), problems: files.includes("gone.md") ? ["gone.md doesn't exist"] : [] });
     const one = await refusedAsync(() => resolveProjectFiles(new Texts(), ["gone.md", "a.md"], locate, []));
-    expect(one).toEqual({ kind: "invalid_files", name: "projects_files_unloadable", message: "nothing changed, because a file can't be loaded:\n- gone.md doesn't exist" });
+    expect(one).toEqual({ kind: "invalid_files", name: "projects_files_unloadable", message: "unchanged: failed to load file:\n- gone.md doesn't exist" });
     const many = await refusedAsync(() => resolveProjectFiles(new Texts(), ["../out", "gone.md", "SOUL.md", "a.md", "workspace/SOUL.md"], locate, ["SOUL.md"]));
     expect(many?.message).toBe([
-      "nothing changed, because these files can't be loaded:",
-      "- the file \"../out\" leaves the workspace",
+      "unchanged: failed to load files:",
+      "- \"../out\" is outside the workspace",
       "- gone.md doesn't exist",
-      "- SOUL.md is already in every thread's prompt",
-      "- SOUL.md is already in every thread's prompt",
+      "- SOUL.md is already in the system prompt",
+      "- SOUL.md is already in the system prompt",
     ].join("\n"));
   });
 });
@@ -173,7 +173,7 @@ describe("making a project", () => {
 
   test("refuses a name another project has, in any case", () => {
     expect(refusal(() => withNewProject(index(project("lawn", "Garden")), { name: "GARDEN", by: "user" }, NOW))).toEqual({
-      kind: "exists", name: "projects_exists", message: "There is already a project called \"Garden\".",
+      kind: "exists", name: "projects_exists", message: "Project already exists: \"Garden\".",
     });
   });
 });
@@ -216,7 +216,7 @@ describe("editing a project", () => {
   });
 
   test("refuses a name another project has, but not its own in another case", () => {
-    expect(refusal(() => withProjectEdit(kept, "garden", { name: "lawn" }, "user", LATER))?.message).toBe("There is already a project called \"Lawn\".");
+    expect(refusal(() => withProjectEdit(kept, "garden", { name: "lawn" }, "user", LATER))?.message).toBe("Project already exists: \"Lawn\".");
     expect(withProjectEdit(kept, "garden", { name: "GARDEN" }, "user", LATER).changes).toEqual([{ at: LATER, by: "user", renamed: "GARDEN" }]);
   });
 
@@ -232,11 +232,55 @@ describe("editing a project", () => {
   });
 });
 
+describe("a project's model", () => {
+  test("is kept when the project is made with one, after its files, and left out when it isn't", () => {
+    const made = withNewProject(index(), { name: "Club", files: ["a.md"], chat_model: "anthropic:fable", by: "user" }, NOW).project;
+    expect([Object.keys(made), made.chat_model]).toEqual([["id", "name", "files", "chat_model", "created_at", "created_by", "history"], "anthropic:fable"]);
+    expect(withNewProject(index(), { name: "Club", by: "user" }, NOW).project).not.toHaveProperty("chat_model");
+  });
+
+  test("is set, changed and cleared by an edit, each recorded with the model it went to, and the same model again changes nothing", () => {
+    const bare = index(project("club", "Club"));
+    const set = withProjectEdit(bare, "club", { chat_model: "anthropic:fable" }, "user", LATER);
+    expect([set.project.chat_model, set.changes]).toEqual(["anthropic:fable", [{ at: LATER, by: "user", model: "anthropic:fable" }]]);
+    expect(withProjectEdit(set.index, "club", { chat_model: "anthropic:opus" }, "character", LATER)).toMatchObject({ project: { chat_model: "anthropic:opus" }, changes: [{ by: "character", model: "anthropic:opus" }] });
+    const cleared = withProjectEdit(set.index, "club", { chat_model: null }, "user", LATER);
+    expect([Object.keys(cleared.project), cleared.changes]).toEqual([["id", "name", "created_at", "created_by", "history"], [{ at: LATER, by: "user", model: "" }]]);
+    expect([
+      withProjectEdit(set.index, "club", { chat_model: "anthropic:fable" }, "user", LATER).changes,
+      withProjectEdit(bare, "club", { chat_model: null }, "user", LATER).changes,
+      withProjectEdit(set.index, "club", {}, "user", LATER).project.chat_model,
+    ]).toEqual([[], [], "anthropic:fable"]);
+  });
+});
+
+describe("a project's reasoning effort", () => {
+  test("is kept when the project is made with one, after its model, and left out when it isn't", () => {
+    const made = withNewProject(index(), { name: "Club", chat_model: "anthropic:fable", reasoning_effort: "high", by: "user" }, NOW).project;
+    expect([Object.keys(made), made.reasoning_effort]).toEqual([["id", "name", "chat_model", "reasoning_effort", "created_at", "created_by", "history"], "high"]);
+    expect(withNewProject(index(), { name: "Club", by: "user" }, NOW).project).not.toHaveProperty("reasoning_effort");
+  });
+
+  test("is set, changed and cleared by an edit, each recorded with the effort it went to, and the same effort again changes nothing", () => {
+    const bare = index(project("club", "Club"));
+    const set = withProjectEdit(bare, "club", { reasoning_effort: "high" }, "user", LATER);
+    expect([set.project.reasoning_effort, set.changes]).toEqual(["high", [{ at: LATER, by: "user", effort: "high" }]]);
+    expect(withProjectEdit(set.index, "club", { reasoning_effort: "low" }, "character", LATER)).toMatchObject({ project: { reasoning_effort: "low" }, changes: [{ by: "character", effort: "low" }] });
+    const cleared = withProjectEdit(set.index, "club", { reasoning_effort: null }, "user", LATER);
+    expect([Object.keys(cleared.project), cleared.changes]).toEqual([["id", "name", "created_at", "created_by", "history"], [{ at: LATER, by: "user", effort: "" }]]);
+    expect([
+      withProjectEdit(set.index, "club", { reasoning_effort: "high" }, "user", LATER).changes,
+      withProjectEdit(bare, "club", { reasoning_effort: null }, "user", LATER).changes,
+      withProjectEdit(set.index, "club", {}, "user", LATER).project.reasoning_effort,
+    ]).toEqual([[], [], "high"]);
+  });
+});
+
 describe("a project's folder", () => {
   test("is a name trimmed with its runs of space made one, none when empty, and refused when too long or holding a control character", () => {
     expect([cleanFolderName("  rp \t stuff\n "), cleanFolderName(" \n "), cleanFolderName(null), cleanFolderName(undefined), cleanFolderName("x".repeat(MAX_FOLDER_NAME_LENGTH))?.length]).toEqual(["rp stuff", undefined, undefined, undefined, 40]);
-    expect(refusal(() => cleanFolderName("x".repeat(MAX_FOLDER_NAME_LENGTH + 1)))).toEqual({ kind: "invalid_folder", name: "projects_folder_long", message: "A folder's name can be at most 40 characters." });
-    expect(refusal(() => cleanFolderName("a\u0007b"))).toEqual({ kind: "invalid_folder", name: "projects_folder_control", message: "A folder's name can't have control characters in it." });
+    expect(refusal(() => cleanFolderName("x".repeat(MAX_FOLDER_NAME_LENGTH + 1)))).toEqual({ kind: "invalid_folder", name: "projects_folder_long", message: "Folder name exceeds 40 characters." });
+    expect(refusal(() => cleanFolderName("a\u0007b"))).toEqual({ kind: "invalid_folder", name: "projects_folder_control", message: "Folder name cannot contain control characters." });
   });
 
   test("is given when the project is made, spelled as a folder already there in any case", () => {
@@ -283,7 +327,7 @@ describe("renaming a folder", () => {
   });
 
   test("refuses a folder no project is in, and a new name that isn't one", () => {
-    expect(refusal(() => withFolderRenamed(start(), "lewd", "x", "user", LATER))).toEqual({ kind: "not_found", name: "projects_folder_not_found", message: "There is no folder \"lewd\"." });
+    expect(refusal(() => withFolderRenamed(start(), "lewd", "x", "user", LATER))).toEqual({ kind: "not_found", name: "projects_folder_not_found", message: "Folder not found: \"lewd\"." });
     expect(refusal(() => withFolderRenamed(start(), "rp", "a\u0001", "user", LATER))?.name).toBe("projects_folder_control");
   });
 });
@@ -305,6 +349,12 @@ describe("the projects file", () => {
     const good = project("garden", "Garden");
     writeProjects(data, "ada", { version: 1, projects: [good, { id: 3, name: "x", history: [] }, { id: "x", name: 3, history: [] }, { id: "x", name: "x" }, null, "x"] as unknown as ProjectRecord[] });
     expect(readProjects(data, "ada")).toEqual(index(good));
+  });
+
+  test("reads a project's model without a [1m] that changes nothing", async () => {
+    const data = await mkdtemp(testTmp("projects-"));
+    writeProjects(data, "ada", index(project("garden", "Garden", { chat_model: "claude_agent:claude-opus-5-5[1m]" }), project("shed", "Shed")));
+    expect(readProjects(data, "ada")).toStrictEqual(index(project("garden", "Garden", { chat_model: "claude_agent:claude-opus-5-5" }), project("shed", "Shed")));
   });
 
   test("is written as indented JSON ending in a newline, and changes made at once are each kept", async () => {

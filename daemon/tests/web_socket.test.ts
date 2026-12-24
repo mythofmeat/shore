@@ -44,7 +44,7 @@ function fixture(options: { maxBytes?: number; provider?: HandshakeProvider; hol
     handshake: options.provider ?? {
       hello: async () => ({ characters: [{ name: "ada" }] }),
       select: async (character) => ({ character, thread: null }),
-      history: async (selected, thread) => ({ messages: [], previousSegment: null, config: {}, selectedCharacter: selected, selectedThread: thread ?? "main", revision: 0 }),
+      history: async (selected, thread) => ({ messages: [], previousSegment: null, handover: null, config: {}, selectedCharacter: selected, selectedThread: thread ?? "main", revision: 0 }),
     },
   }, options.hold);
   const routed: RoutedMessage[] = [];
@@ -116,7 +116,7 @@ test("a socket closed while it is still attaching is never attached and is sent 
   const f = fixture({ provider: {
     hello: async () => { asked.resolve(); await gate.promise; return { characters: [{ name: "ada" }] }; },
     select: async (character) => ({ character, thread: null }),
-    history: async (selected) => ({ messages: [], previousSegment: null, config: {}, selectedCharacter: selected, selectedThread: "main", revision: 0 }),
+    history: async (selected) => ({ messages: [], previousSegment: null, handover: null, config: {}, selectedCharacter: selected, selectedThread: "main", revision: 0 }),
   } });
   const browser = f.open();
   f.say(browser, hello);
@@ -367,4 +367,30 @@ test("stopping waits for a closed socket's session to be let go of, and ends onc
   f.server.release();
   await stopping;
   expect([before, stopped, f.server.sessionRouter.sessions()]).toEqual([false, true, []]);
+});
+
+test("a browser gets links instead of avatars and pictures, and only messages big enough to gain from it are compressed", async () => {
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const digest = new Bun.CryptoHasher("sha256").update(png).digest("hex");
+  const picture = { type: "image" as const, source: { type: "base64" as const, media_type: "image/png", data: png.toString("base64") } };
+  const message = (text: string) => ({ msg_id: "m_1", role: "assistant" as const, content: text, images: [], content_blocks: [picture], timestamp: "2026-12-24T00:00:00Z" });
+  const f = fixture({ provider: {
+    hello: async () => ({ characters: [{ name: "ada", avatar: { mime_type: "image/png", data: png.toString("base64") } }] }),
+    select: async (character) => ({ character, thread: null }),
+    history: async (selected) => ({ messages: [message("x".repeat(1024))], previousSegment: null, handover: null, config: {}, selectedCharacter: selected, selectedThread: "main", revision: 0 }),
+  } });
+  const browser = f.open();
+  f.say(browser, { ...hello, capabilities: ["multimodal-tool-results"] });
+  await browser.until(() => browser.of("history").length > 0);
+  const linked = { type: "image", source: { type: "base64", media_type: "image/png", data: "", url: `/api/threads/ada/main/pictures/${digest}.png` } };
+  expect(browser.of("hello")[0]?.characters).toEqual([{ name: "ada", avatar: { mime_type: "image/png", data: "", url: `/api/avatars/ada/${digest}` } }]);
+  expect(browser.of("history")[0]?.messages[0]?.content_blocks).toEqual([linked] as never);
+  expect(browser.compressed).toEqual([required(browser.offered[1])]);
+  const [session] = required(f.server.sessionRouter.sessions()[0]);
+  const page = (length: number) => ({ type: "command_output" as const, name: "history_page", data: { messages: [message("")], pad: "x".repeat(length) } });
+  const empty = Buffer.byteLength(JSON.stringify({ ...page(0), data: { messages: [{ ...message(""), content_blocks: [linked] }], pad: "" } }));
+  for (const length of [1023 - empty, 1024 - empty]) await f.server.sessionRouter.sendToSession(session, page(length));
+  await browser.until(() => browser.of("command_output").length === 2);
+  expect(browser.of("command_output").map((output) => (output.data as { messages: unknown[] }).messages)).toEqual([[{ ...message(""), content_blocks: [linked] }], [{ ...message(""), content_blocks: [linked] }]]);
+  expect(browser.offered.slice(-2).map((text) => [Buffer.byteLength(text), browser.compressed.includes(text)])).toEqual([[1023, false], [1024, true]]);
 });

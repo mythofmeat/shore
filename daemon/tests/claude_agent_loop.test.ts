@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { claudeAccountBusy, claudeAccountInUse, claudeAccountNamed, configureClaudePlanLimits, observeClaudeRateLimit } from "../src/ledger/plan_limits.ts";
+import { claudeAccountBusy, claudeAccountInUse, claudeAccountNamed, configureClaudePlanLimits } from "../src/ledger/plan_limits.ts";
 import { claudeAccountsRoot } from "../src/llm/claude_accounts.ts";
 import { readBook } from "../src/llm/providers/agent_sessions.ts";
 import { claudeAgentToolLoopEvents, conversationKey, nativeOutcome } from "../src/llm/providers/claude_agent.ts";
@@ -12,7 +12,6 @@ import { shoreLog } from "../src/log.ts";
 import { footprintsOf } from "../src/storage/footprints.ts";
 import * as footprints from "../src/storage/footprints.ts";
 import { closeStorageConnections } from "../src/storage/store.ts";
-import { RESUME_PROMPT } from "../src/llm/providers/claude_agent_injections.ts";
 import { ToolLoopStop } from "../src/llm/tool_loop_control.ts";
 import { fakeAgent, type FakeScript } from "../src/testing/fake_agent_query.ts";
 import { startMockAnthropic } from "../src/testing/mock_anthropic.ts";
@@ -151,7 +150,7 @@ describe("the tool budget", () => {
     );
     expect(tools.dispatched).toHaveLength(1);
     expect(agent.toolOutcomes[1]?.allowed).toBe(false);
-    expect(agent.toolOutcomes[1]?.denial).toContain("tool budget");
+    expect(agent.toolOutcomes[1]?.denial).toContain("Tool call limit reached");
     expect(done(events)).toMatchObject({ content: "what I have is enough", finish_reason: "end_turn" });
     expect(tools.recorded.map((entry) => entry.role)).toEqual(["assistant", "user", "assistant"]);
     expect(tools.finishedTurns).toHaveLength(3);
@@ -259,7 +258,7 @@ describe("Claude Code's own Bash and Read", () => {
       { blocks: [{ kind: "text", text: "Enough." }] },
     ] }, tools, request({ tools: SHELL_TOOLS, max_tool_rounds: 1 }));
     expect(tools.began.map((use) => use.name)).toEqual(["bash"]);
-    expect(agent.toolOutcomes[1]).toMatchObject({ name: "Read", allowed: false, denial: expect.stringContaining("tool budget") as string });
+    expect(agent.toolOutcomes[1]).toMatchObject({ name: "Read", allowed: false, denial: expect.stringContaining("Tool call limit reached") as string });
   });
 
   test("are left to Shore's server for a tool phase that can't hand them over", async () => {
@@ -488,6 +487,24 @@ describe("a turn that runs tools", () => {
     expect(tools.dispatched).toEqual([{ id: "toolu_0_0", name: "read", input: { path: "a" } }]);
     expect(tools.recorded.map((entry) => entry.role)).toEqual(["assistant", "user"]);
     expect(done(events).content).toBe("Read it.");
+  });
+
+  test("a call Claude Code couldn't read is answered with its error, even when that comes after the round has ended", async () => {
+    const answers: [unknown, string][] = [["not valid JSON", "not valid JSON"], [[{ type: "text", text: "not valid JSON" }], '[{"type":"text","text":"not valid JSON"}]']];
+    for (const [content, kept] of answers) {
+      const tools = phase();
+      await drive({
+        rounds: [
+          {
+            blocks: [{ kind: "tool_use", id: "toolu_bad", name: "mcp__shore__read", input: { __unparsedToolInput: { raw: "{", len: 1 } } }], stopReason: "tool_use",
+            frames: [{ type: "user", message: { role: "user", content: [{ type: "text", text: "aside" }, { type: "tool_result", tool_use_id: "toolu_bad", content, is_error: true }] }, parent_tool_use_id: null, uuid: "answered", session_id: "session-fake" }],
+          },
+          { blocks: [{ kind: "text", text: "Trying again." }] },
+        ],
+      }, tools);
+      expect(tools.dispatched).toEqual([]);
+      expect(tools.recorded[1]).toEqual({ role: "user", blocks: [{ type: "tool_result", tool_use_id: "toolu_bad", content: kept, is_error: true }] });
+    }
   });
 
   test("with no tools to offer, the turn is an ordinary reply", async () => {
@@ -913,19 +930,17 @@ describe("an account that refuses partway through a tool turn", () => {
     configureClaudePlanLimits();
   });
 
-  async function signIn(home: string, folder: string, name: string): Promise<string> {
+  async function signIn(home: string, folder: string, name: string): Promise<void> {
     const dir = join(claudeAccountsRoot(home), folder);
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, ".claude.json"), JSON.stringify({ oauthAccount: { emailAddress: `${name}@example.com` } }));
-    return dir;
   }
 
-  async function twoAccounts(): Promise<{ first: string; second: string; home: string }> {
+  async function twoAccounts(): Promise<void> {
     const home = await mkdtemp(join(tmpdir(), "shore-agent-accounts-"));
-    const first = await signIn(home, "a", "first");
-    const second = await signIn(home, "b", "second");
+    await signIn(home, "a", "first");
+    await signIn(home, "b", "second");
     configureClaudePlanLimits({ home, cacheDir: home });
-    return { first, second, home };
   }
 
   function held(name: string): boolean {
@@ -935,116 +950,50 @@ describe("an account that refuses partway through a tool turn", () => {
 
   const REFUSED = { blocks: [{ kind: "text" as const, text: "You've hit your limit." }], apiError: "rate_limit" };
 
-  test("before any round, hands the turn to the next account, letting the first go and stopping its run", async () => {
-    const { second } = await twoAccounts();
-    const legs: Options[] = [];
-    const seen: unknown[] = [];
-    const { events } = await drive([
-      { rounds: [{ ...REFUSED, before: (options) => { legs.push(options); } }], resultUsage: { input_tokens: 10, output_tokens: 1 } },
-      { rounds: [{ blocks: [{ kind: "text", text: "Hello from the next account." }], before: (options) => {
-        seen.push(legs[0]?.abortController?.signal.aborted, held("first@example.com"), held("second@example.com"), options.env?.CLAUDE_CONFIG_DIR);
-      } }], resultUsage: { input_tokens: 20, output_tokens: 2 } },
-    ], phase(), request({ context: { character: "ada", call_type: "message", thinking_enabled: false } }));
-    expect(done(events).usage).toEqual({ input_tokens: 30, output_tokens: 3, cache_read_tokens: 0, cache_creation_tokens: 0 });
-    expect(claudeAccountInUse().name).toBe("second@example.com");
-    expect(seen).toEqual([true, false, true, second]);
-    expect(events.filter((event) => event.type === "provider_warning")).toEqual([{
-      type: "provider_warning",
-      message: "Claude account first@example.com refused to go on (usage limit reached: You've hit your limit.); carrying on with second@example.com",
-    }]);
-    expect(done(events).content).toBe("Hello from the next account.");
+  test.each([
+    ["before any round", [REFUSED]],
+    ["after a round of calls", [{ blocks: [], toolCalls: [{ name: "read" }] }, REFUSED]],
+    ["in the middle of a round", [{ blocks: [], toolCalls: [{ name: "rm" }] }, REFUSED]],
+  ] satisfies [string, FakeScript["rounds"]][])("%s, ends the turn with the refusal and lets the login go, without trying another", async (_name, rounds) => {
+    await twoAccounts();
+    const { events, agent } = await drive([{ rounds }, { rounds: [{ blocks: [{ kind: "text", text: "Never said." }] }] }], phase(), request({ context: { character: "ada", call_type: "message", thinking_enabled: false } }));
+    expect(failure(events).message).toBe("claude_agent: usage limit reached: You've hit your limit.");
+    expect(failure(events).cause).toMatchObject({ name: "ClaudeAccountRefusal", status: 429 });
+    expect(events.filter((event) => event.type === "provider_warning")).toEqual([]);
+    expect(agent.calls).toHaveLength(1);
+    expect(claudeAccountInUse().name).toBe("first@example.com");
     expect([held("first@example.com"), held("second@example.com")]).toEqual([false, false]);
   });
 
-  test("a tool turn hands on the window Claude Code reported, on the account it began on, the one that refused and the one it moved to", async () => {
+  test("a tool turn counts the earlier thinking the model couldn't read, and says when the model refused it", async () => {
+    const context = { character: "ada", call_type: "message", thinking_enabled: true };
+    const dropped = request({ context: { ...context } });
+    const inputTransformations = ["messages.1.content.0", "messages.3.content.0"].map((path) => ({ type: "thinking_dropped", path, reason: "end_user_binding_mismatch" }));
+    await drive({ rounds: [{ blocks: [{ kind: "text", text: "Done." }], inputTransformations }] }, phase(), dropped);
+    expect(dropped.context?.thinking_dropped).toBe(2);
+    const refused = async (stopReason: string) =>
+      failure((await drive({ rounds: [{ blocks: [{ kind: "text", text: "" }], stopReason }], throwOn: new Error("API Error: flagged") }, phase())).events);
+    expect((await refused("refusal")).refused).toBe(true);
+    expect(await refused("end_turn")).not.toHaveProperty("refused");
+  });
+
+  test("a tool turn hands on the window Claude Code reported, also when the login refused it", async () => {
     await twoAccounts();
     const sizes: unknown[][] = [];
     const usage = (contextWindow: number) => ({ "claude-opus-5": { inputTokens: 1, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, webSearchRequests: 0, costUSD: 0, contextWindow, maxOutputTokens: 1 } });
-    const turn = async (scripts: FakeScript[]): Promise<void> => {
-      const agent = fakeAgent(scripts);
+    const turn = async (script: FakeScript): Promise<StreamEvent[]> => {
+      const agent = fakeAgent([script]);
       const path = join(await mkdtemp(join(tmpdir(), "shore-agent-loop-")), "sessions.json");
       const stream = claudeAgentToolLoopEvents(request({ context: { character: "ada", call_type: "message", thinking_enabled: false } }), phase(), undefined, {
         runQuery: agent.query, bookPath: () => path, contextSize: (...reported) => { sizes.push(reported); },
       });
       const events: StreamEvent[] = [];
       for await (const event of stream) events.push(event);
-      expect(done(events).content).toBe("Done.");
+      return events;
     };
-    await turn([{ rounds: [{ blocks: [], toolCalls: [{ name: "read" }] }, { blocks: [{ kind: "text", text: "Done." }] }], modelUsage: usage(1_000_000) }]);
-    await turn([{ rounds: [REFUSED], modelUsage: usage(300_000) }, { rounds: [{ blocks: [{ kind: "text", text: "Done." }] }], modelUsage: usage(500_000) }]);
-    expect(sizes).toStrictEqual([["claude_agent", "claude-opus-5", 1_000_000], ["claude_agent", "claude-opus-5", 300_000], ["claude_agent", "claude-opus-5", 500_000]]);
-  });
-
-  test.each([
-    ["more calls", [{ blocks: [], toolCalls: [{ name: "search_web" }] }, { blocks: [{ kind: "text" as const, text: "Done." }] }], [undefined, "seeded", undefined, "msg_0_asst_0", undefined], ["msg_1_asst_0"]],
-    ["just an answer", [{ blocks: [{ kind: "text" as const, text: "Done." }] }], [undefined, "seeded", undefined], ["msg_0_asst_0"]],
-  ])("after a round of calls, hands the rounds done so far to the next account, which goes on with %s", async (_name, rounds, uuids, pending) => {
-    await twoAccounts();
-    const tools = phase();
-    const { events, agent, record } = await drive([
-      { rounds: [{ blocks: [], toolCalls: [{ name: "read" }] }, REFUSED] },
-      { rounds },
-    ], tools, request({ context: { character: "ada", call_type: "message", thinking_enabled: false } }));
-    expect(done(events).content).toBe("Done.");
-    expect(agent.calls[1]?.options.resume).toBeDefined();
-    for await (const message of agent.calls[1]?.prompt ?? []) expect(message.message.content).toEqual([{ type: "text", text: RESUME_PROMPT }]);
-    const stored = record();
-    expect(stored?.entries.map((entry, index) => uuids[index] === "seeded" ? typeof entry.uuid : entry.uuid)).toEqual(uuids.map((uuid) => uuid === "seeded" ? "string" : uuid));
-    expect(stored?.pendingAssistantUuids).toEqual(pending);
-  });
-
-  test("whose next account's run ends without a reply, does not pass off the refused account's round as the answer", async () => {
-    await twoAccounts();
-    const { events } = await drive([
-      { rounds: [{ blocks: [{ kind: "text", text: "Let me check." }], toolCalls: [{ name: "read" }], startUsage: { input_tokens: 5 } }, REFUSED] },
-      { rounds: [] },
-    ], phase(), request({ context: { character: "ada", call_type: "message", thinking_enabled: false } }));
-    expect(done(events).content).toBe("");
-    expect(done(events)).not.toHaveProperty("context_usage");
-  });
-
-  test.each([
-    ["an ordinary failure", [{ rounds: [], throwOn: new Error("the CLI fell over") }], "the CLI fell over"],
-    ["a refusal in the middle of a round", [{ rounds: [{ blocks: [], toolCalls: [{ name: "rm" }] }, REFUSED] }], "claude_agent: usage limit reached: You've hit your limit."],
-  ] satisfies [string, FakeScript[], string][])("is not handed on for %s", async (_name, scripts, message) => {
-    await twoAccounts();
-    const { events, agent } = await drive([...scripts, { rounds: [{ blocks: [{ kind: "text", text: "Never said." }] }] }], phase(), request({ context: { character: "ada", call_type: "message", thinking_enabled: false } }));
-    expect(failure(events).message).toBe(message);
-    expect(events.filter((event) => event.type === "provider_warning")).toEqual([]);
-    expect(agent.calls).toHaveLength(1);
-  });
-
-  test("is not handed to an account Shore's own plan limit has stopped", async () => {
-    await twoAccounts();
-    observeClaudeRateLimit({ status: "allowed", rateLimitType: "five_hour", utilization: 0.6 }, "second@example.com");
-    const { events, agent } = await drive([
-      { rounds: [REFUSED] },
-      { rounds: [{ blocks: [{ kind: "text", text: "Never said." }] }] },
-    ], phase(), request({ context: {
-      character: "ada", call_type: "message", thinking_enabled: false,
-      usage: { plan_limits: { five_hour: { warn_fractions: [], limit_fraction: 0.5, limit_action: "block" }, seven_day: { warn_fractions: [], limit_fraction: 1, limit_action: "block" } } },
-    } }));
-    expect(failure(events).message).toBe("claude_agent: usage limit reached: You've hit your limit.");
-    expect(agent.calls).toHaveLength(1);
-  });
-
-  test("with no other account, ends the turn with the refusal", async () => {
-    const home = await mkdtemp(join(tmpdir(), "shore-agent-accounts-"));
-    configureClaudePlanLimits({ home, cacheDir: home });
-    const { events } = await drive({ rounds: [REFUSED] }, phase());
-    expect(failure(events).message).toBe("claude_agent: usage limit reached: You've hit your limit.");
-    expect(failure(events).cause).toMatchObject({ name: "ClaudeAccountRefusal", status: 429 });
-  });
-
-  test("when every account is out, the refusal says when the first is free again, and an ordinary failure doesn't", async () => {
-    const home = await mkdtemp(join(tmpdir(), "shore-agent-accounts-"));
-    configureClaudePlanLimits({ home, cacheDir: home });
-    const resetsAt = Math.floor(Date.now() / 1000) + 3600;
-    const limited = { type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "five_hour", resetsAt }, uuid: "r-1", session_id: "session-fake" };
-    const refused = await drive({ rounds: [{ blocks: [], frames: [limited] }, REFUSED] }, phase());
-    expect(Date.parse((failure(refused.events).cause as { resetAt?: string }).resetAt ?? "")).toBe(resetsAt * 1000);
-    const fell = await drive({ rounds: [{ blocks: [], frames: [limited] }], throwOn: new Error("the CLI fell over") }, phase());
-    expect(failure(fell.events).cause).not.toHaveProperty("resetAt");
+    expect(done(await turn({ rounds: [{ blocks: [], toolCalls: [{ name: "read" }] }, { blocks: [{ kind: "text", text: "Done." }] }], modelUsage: usage(1_000_000) })).content).toBe("Done.");
+    expect(failure(await turn({ rounds: [REFUSED], modelUsage: usage(300_000) })).message).toBe("claude_agent: usage limit reached: You've hit your limit.");
+    expect(sizes).toStrictEqual([["claude_agent", "claude-opus-5", 1_000_000], ["claude_agent", "claude-opus-5", 300_000]]);
   });
 });
 

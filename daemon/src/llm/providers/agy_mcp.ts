@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 
 import { shoreLog } from "../../log.ts";
+import { shippedText } from "../../texts/registry.ts";
+import { Texts } from "../../texts/texts.ts";
 import type { SessionUpdate } from "../acp/types.ts";
 import type { ContentBlock } from "../../engine/types.ts";
 import type { ToolDefinition } from "../types.ts";
@@ -21,31 +23,29 @@ const LISTED = [{
   inputSchema: { type: "object", properties: {} },
 }];
 
-export const AGY_NO_TURN = "Shore is not running a turn in this conversation, so it has no tools for it here.";
-export const AGY_NO_RESULT = "Shore has no result for this call. It answers a call here only once it has run it.";
+export const AGY_NO_TURN = shippedText("agy_no_turn");
+export const AGY_NO_RESULT = shippedText("agy_no_result");
 
 function described(tool: ToolDefinition): string {
-  return [`## ${tool.name}`, "", tool.description, "", `Arguments, as a JSON Schema: ${JSON.stringify(tool.input_schema)}`].join("\n");
+  return [`## ${tool.name}`, "", tool.description, "", `Arguments (JSON Schema): ${JSON.stringify(tool.input_schema)}`].join("\n");
 }
 
-export function agyToolGuide(offered: readonly ToolDefinition[]): string {
-  return [
-    "# Tools",
-    "",
-    `You have the tools below. To use one, call \`${AGY_MCP_TOOL}\` with \`ServerName\` set to \`${AGY_MCP_SERVER}\`, \`ToolName\` set to the tool's name as it is written here, and \`Arguments\` set to a JSON object of its arguments, \`{}\` when it takes none. \`${AGY_MCP_SERVER}\` has no resources, so \`list_resources\` and \`read_resource\` find nothing there.`,
-    "",
-    offered.map(described).join("\n\n"),
-  ].join("\n");
+export function agyToolGuide(offered: readonly ToolDefinition[], texts: Texts = new Texts()): string {
+  return texts.always("agy_tool_guide", {
+    mcp_tool: AGY_MCP_TOOL,
+    server: AGY_MCP_SERVER,
+    tools: offered.map(described).join("\n\n"),
+  });
 }
 
-function listing(offered: readonly ToolDefinition[]): string {
-  const guide = agyToolGuide(offered);
+function listing(offered: readonly ToolDefinition[], texts: Texts): string {
+  const guide = agyToolGuide(offered, texts);
   if (Buffer.byteLength(guide) <= AGY_RESULT_CEILING_BYTES) return guide;
-  return `The tools Shore gives this conversation are: ${offered.map((tool) => tool.name).join(", ")}. Each one is described, with the arguments it takes, under "# Tools" in your instructions.`;
+  return texts.always("agy_tool_list_short", { names: offered.map((tool) => tool.name).join(", ") });
 }
 
-export function agyPromptWith(systemPrompt: string, offered: readonly ToolDefinition[], note?: string): string {
-  return [systemPrompt, ...(note === undefined ? [] : [note]), ...(offered.length === 0 ? [] : [agyToolGuide(offered)])].join("\n\n");
+export function agyPromptWith(systemPrompt: string, offered: readonly ToolDefinition[], note?: string, texts: Texts = new Texts()): string {
+  return [systemPrompt, ...(note === undefined ? [] : [note]), ...(offered.length === 0 ? [] : [agyToolGuide(offered, texts)])].join("\n\n");
 }
 
 export interface ShoreCall {
@@ -95,17 +95,20 @@ interface Slot {
 interface OpenTurn {
   offered: readonly ToolDefinition[];
   slots: Slot[];
+  texts: Texts;
 }
 
 export class AgyToolDesk {
   readonly #turns = new Map<string, OpenTurn>();
 
-  open(sessionId: string, offered: readonly ToolDefinition[]): void {
-    this.#turns.set(sessionId, { offered, slots: [] });
+  open(sessionId: string, offered: readonly ToolDefinition[], texts: Texts = new Texts()): void {
+    this.#turns.set(sessionId, { offered, slots: [], texts });
   }
 
   close(sessionId: string): void {
-    for (const slot of this.#turns.get(sessionId)?.slots ?? []) slot.take?.(saying(AGY_NO_RESULT, true));
+    const turn = this.#turns.get(sessionId);
+    const noResult = turn === undefined ? AGY_NO_RESULT : turn.texts.always("agy_no_result");
+    for (const slot of turn?.slots ?? []) slot.take?.(saying(noResult, true));
     this.#turns.delete(sessionId);
   }
 
@@ -127,12 +130,13 @@ export class AgyToolDesk {
   }
 
   drop(sessionId: string, id: string): void {
-    const slots = this.#turns.get(sessionId)?.slots ?? [];
-    const at = slots.findIndex((slot) => slot.id === id);
-    const slot = slots[at];
+    const turn = this.#turns.get(sessionId);
+    if (turn === undefined) return;
+    const at = turn.slots.findIndex((slot) => slot.id === id);
+    const slot = turn.slots[at];
     if (slot === undefined) return;
-    slots.splice(at, 1);
-    if (slot.take !== undefined) slot.take(saying(AGY_NO_RESULT, true));
+    turn.slots.splice(at, 1);
+    if (slot.take !== undefined) slot.take(saying(turn.texts.always("agy_no_result"), true));
     else if (slot.answer !== undefined) shoreLog.warn(`agy: agy did not collect what ${slot.name} returned, so the model did not see it`);
   }
 
@@ -150,10 +154,10 @@ export class AgyToolDesk {
       turn.slots.splice(at, 1);
       return slot.answer;
     }
-    if (name === AGY_LIST_TOOL) return saying(listing(turn.offered), false);
-    if (turn.offered.some((tool) => tool.name === name)) return saying(AGY_NO_RESULT, true);
+    if (name === AGY_LIST_TOOL) return saying(listing(turn.offered, turn.texts), false);
+    if (turn.offered.some((tool) => tool.name === name)) return saying(turn.texts.always("agy_no_result"), true);
     const names = turn.offered.map((tool) => tool.name);
-    return saying(`${name} is not a tool Shore gives this conversation. The tools it gives are: ${names.join(", ")}`, true);
+    return saying(turn.texts.always("agy_unknown_tool", { tool: name, names: names.join(", ") }), true);
   }
 }
 

@@ -1,1 +1,1 @@
-You have no project {{project}}.
+Project not found: {{project}}.

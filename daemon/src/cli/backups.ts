@@ -64,21 +64,21 @@ export function parseManifest(bytes: Uint8Array): Manifest {
   let manifest: Manifest | undefined;
   try {
     value = JSON.parse(Buffer.from(bytes).toString("utf8"));
-    if (!isRecord(value)) throw new Error("it is not a JSON object");
+    if (!isRecord(value)) throw new Error("expected a JSON object");
     manifest = treeManifest(value);
   } catch (error) {
-    throw new Error(`not a Shore backup manifest: ${message(error)}`, { cause: error });
+    throw new Error(`invalid Shore backup manifest: ${message(error)}`, { cause: error });
   }
-  if (manifest === undefined) throw new Error(`this is a ${String(field(value, "format"))} version ${String(field(value, "version"))} manifest; this shore reads ${FORMAT} version ${String(VERSION)}`);
+  if (manifest === undefined) throw new Error(`unsupported backup manifest (${String(field(value, "format"))} v${String(field(value, "version"))}); expected ${FORMAT} v${String(VERSION)}`);
   for (const entry of manifest.entries) treePath("", entry.path);
-  if (Number.isNaN(Date.parse(manifest.created_at))) throw new Error(`the manifest's time cannot be read: ${manifest.created_at}`);
-  if (manifest.database.block_bytes === 0) throw new Error("the manifest's database has no block size");
+  if (Number.isNaN(Date.parse(manifest.created_at))) throw new Error(`invalid manifest timestamp: ${manifest.created_at}`);
+  if (manifest.database.block_bytes === 0) throw new Error("manifest database block_bytes must be greater than 0");
   return manifest;
 }
 
 export function treePath(root: string, path: string): string {
   const [top = "", ...rest] = path.split("/");
-  if (!TOP_LEVEL.includes(top) || path.includes("\0") || rest.includes("..")) throw new Error(`the backup names an unsafe path: ${path}`);
+  if (!TOP_LEVEL.includes(top) || path.includes("\0") || rest.includes("..")) throw new Error(`unsafe path in backup: ${path}`);
   return join(root, path);
 }
 
@@ -90,13 +90,13 @@ function blockLength(database: Manifest["database"], index: number): number {
   const last = database.blocks.length - 1;
   if (index < last) return database.block_bytes;
   const bytes = database.bytes - database.block_bytes * last;
-  if (bytes < 1 || bytes > database.block_bytes) throw new Error("the manifest's database size does not match its blocks");
+  if (bytes < 1 || bytes > database.block_bytes) throw new Error("manifest database size does not match block list");
   return bytes;
 }
 
 function blockIndex(database: Manifest["database"], offset: number): number {
   const index = Math.floor(offset / database.block_bytes);
-  if (offset % database.block_bytes !== 0 || index >= database.blocks.length) throw new Error(`the backup sent a database block at ${String(offset)} it does not list`);
+  if (offset % database.block_bytes !== 0 || index >= database.blocks.length) throw new Error(`unexpected database block offset ${String(offset)}`);
   return index;
 }
 
@@ -162,7 +162,7 @@ export function openBackup(root: string): Backup | undefined {
 
 export function prepareFolder(root: string, full: boolean): Backup | undefined {
   mkdirSync(root, { recursive: true });
-  if (!isBackup(root) && readdirSync(root).length > 0) throw new Error(`${root} holds other files and no Shore backup; choose a new or empty folder`);
+  if (!isBackup(root) && readdirSync(root).length > 0) throw new Error(`${root} is not empty and is not a Shore backup directory; choose a new or empty directory`);
   if (!full) return openBackup(root);
   rmSync(join(root, PENDING), { force: true });
   return undefined;
@@ -173,7 +173,7 @@ function partOf(name: string): Part {
   if (name === DATABASE) return { kind: "database" };
   if (name.startsWith(`${BLOCKS}/`)) {
     const offset = name.slice(BLOCKS.length + 1);
-    if (!/^\d+$/.test(offset)) throw new Error(`the backup names a database block it cannot place: ${name}`);
+    if (!/^\d+$/.test(offset)) throw new Error(`invalid database block entry name: ${name}`);
     return { kind: "block", offset: Number(offset) };
   }
   treePath("", name);
@@ -183,7 +183,7 @@ function partOf(name: string): Part {
 function* parts(fd: number): Generator<{ readonly entry: TarEntry; readonly part: Part }> {
   for (const entry of tarEntries(fd)) {
     if (entry.type === "5" || entry.type === "2") continue;
-    if (entry.type !== "0" && entry.type !== "7") throw new Error("the backup holds something other than files, folders and links");
+    if (entry.type !== "0" && entry.type !== "7") throw new Error("unsupported tar entry type in backup (only files, directories, and symlinks are allowed)");
     yield { entry, part: partOf(entry.name) };
   }
 }
@@ -204,7 +204,7 @@ function deltaManifest(path: string): { readonly manifest: Manifest; readonly by
       const bytes = readAt(fd, entry.offset, entry.size);
       return { manifest: parseManifest(bytes), bytes };
     }
-    throw new Error("the backup has no manifest.json");
+    throw new Error("backup archive is missing manifest.json");
   });
 }
 
@@ -215,12 +215,12 @@ function verifyDelta(path: string, manifest: Manifest): void {
     for (const { entry, part } of parts(fd)) {
       if (part.kind === "database") {
         const hashes = hashesOf(fd, entry.offset, entry.size, database.block_bytes);
-        if (entry.size !== database.bytes || hashes.join() !== database.blocks.join()) throw new Error("the database arrived damaged");
+        if (entry.size !== database.bytes || hashes.join() !== database.blocks.join()) throw new Error("database checksum mismatch");
       } else if (part.kind === "block") {
         const index = blockIndex(database, part.offset);
-        if (entry.size !== blockLength(database, index) || database.blocks[index] !== blockHash(readAt(fd, entry.offset, entry.size))) throw new Error(`database block ${String(index)} arrived damaged`);
+        if (entry.size !== blockLength(database, index) || database.blocks[index] !== blockHash(readAt(fd, entry.offset, entry.size))) throw new Error(`database block ${String(index)} checksum mismatch`);
       } else if (part.kind === "file" && files.get(part.path) !== entry.size) {
-        throw new Error(`the backup sent ${part.path}, which its manifest does not list at that size`);
+        throw new Error(`unexpected size for ${part.path} in backup archive`);
       }
     }
   });
@@ -298,7 +298,7 @@ function receive(root: string, pending: string, databasePath: string, manifest: 
           place(root, copy, treePath(root, part.path));
           received.add(part.path);
         } else if (part.kind === "block") {
-          if (database === undefined && !isFile(databasePath)) throw new Error("the backup folder lost data/shore.db; run the export again with --full");
+          if (database === undefined && !isFile(databasePath)) throw new Error("missing data/shore.db in backup directory; re-run export with --full");
           database ??= openSync(databasePath, "r+");
           copyRange(fd, entry, database, part.offset, manifest.database.block_bytes);
         }
@@ -356,8 +356,8 @@ function settle(root: string, manifest: Manifest, received: ReadonlySet<string>)
       }
     } else {
       const info = lstat(target);
-      if (info === undefined) throw new Error(`the backup folder lost ${entry.path}; run the export again with --full`);
-      if (!info.isFile() || info.size !== entry.size) throw new Error(`${entry.path} in the backup folder is not what the backup says; run the export again with --full`);
+      if (info === undefined) throw new Error(`missing ${entry.path} in backup directory; re-run export with --full`);
+      if (!info.isFile() || info.size !== entry.size) throw new Error(`${entry.path} does not match backup manifest; re-run export with --full`);
       if (received.has(entry.path)) {
         setTime(target, BigInt(entry.mtime));
         chmodSync(target, entry.mode);
@@ -373,7 +373,7 @@ function applyPending(root: string): Manifest {
   const previous = previousManifest(root);
   const databasePath = treePath(root, DATABASE);
   const received = receive(root, pending, databasePath, manifest);
-  if (lstatSync(databasePath).size !== manifest.database.bytes) throw new Error("data/shore.db in the backup folder is the wrong size; run the export again with --full");
+  if (lstatSync(databasePath).size !== manifest.database.bytes) throw new Error("data/shore.db size does not match manifest; re-run export with --full");
   setTime(databasePath, stampNs(manifest));
   removeGone(root, previous, manifest);
   settle(root, manifest, received);
@@ -398,7 +398,7 @@ export async function writeRestoreArchive(backup: Backup, out: string): Promise<
     }
     const database = treePath(root, DATABASE);
     const info = lstatSync(database);
-    if (info.size !== manifest.database.bytes) throw new Error("data/shore.db in the backup folder is not what the backup says");
+    if (info.size !== manifest.database.bytes) throw new Error("data/shore.db size does not match backup manifest");
     await writer.add({ path: DATABASE, size: info.size, mode: info.mode, mtime: info.mtime }, Bun.file(database).stream());
     await writer.add({ path: MANIFEST, size: backup.manifestBytes.length, mode: 0o600, mtime: new Date(manifest.created_at) }, [backup.manifestBytes]);
     await writer.close();

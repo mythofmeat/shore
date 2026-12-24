@@ -26,7 +26,7 @@ afterEach(() => {
   restoreTestEnv();
 });
 
-const RUNS = "#!/bin/sh\necho 1.5.23\n";
+const RUNS = "#!/bin/sh\necho 1.5.32\n";
 const ADVICE = "Set SHORE_AGY_PATH to run an agy you installed yourself.";
 const STRIPPED = ["--inh-caps=-all", "--ambient-caps=-all", "--"];
 
@@ -94,7 +94,7 @@ async function release(packed: Record<string, string> | string, changes: Record<
   const bytes = typeof packed === "string" ? new TextEncoder().encode(packed) : await new Bun.Archive(packed, { compress: "gzip" }).bytes();
   const url = `${RELEASES}${payload}`;
   const listing = `/manifests/${platform}.json`;
-  served.set(listing, () => Response.json({ version: "1.5.23", url, sha512: sha512(bytes), ...changes }));
+  served.set(listing, () => Response.json({ version: "1.5.32", url, sha512: sha512(bytes), ...changes }));
   served.set(payload, () => new Response(bytes));
   return { platform, listing: `${RELEASES}${listing}`, url, payload };
 }
@@ -133,10 +133,10 @@ test("a command is started through setpriv with no capabilities to inherit only 
 test("agy's version is read by running it with --version in the environment given, and is the number it prints when it ends well", async () => {
   const seen: unknown[] = [];
   const answers: (AgyOutput | Error)[] = [
-    { code: 0, out: "1.5.23\n", err: "" },
+    { code: 0, out: "1.5.32\n", err: "" },
     { code: 0, out: "agy version 1.6.0 (build 7)\n", err: "" },
-    { code: 1, out: "1.5.23\n", err: "" },
-    { code: 0, out: "no number here\n", err: "1.5.23" },
+    { code: 1, out: "1.5.32\n", err: "" },
+    { code: 0, out: "no number here\n", err: "1.5.32" },
     new Error("spawn ENOENT"),
   ];
   const read: AgyRead = (command, env) => {
@@ -145,7 +145,7 @@ test("agy's version is read by running it with --version in the environment give
     return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
   };
   const version = agyVersionReader({ PATH: "/usr/bin", HOME: "/home/ada" }, read, () => false);
-  expect(await version("/opt/agy")).toBe("1.5.23");
+  expect(await version("/opt/agy")).toBe("1.5.32");
   expect(await version("/opt/agy")).toBe("1.6.0");
   expect(await version("/opt/agy")).toBeUndefined();
   expect(await version("/opt/agy")).toBeUndefined();
@@ -159,9 +159,9 @@ test("agy's version is read without the daemon's capabilities when it has some, 
   const seen: string[][] = [];
   const version = agyVersionReader({ PATH: tools }, (command) => {
     seen.push(command);
-    return Promise.resolve({ code: 0, out: "1.5.23\n", err: "" });
+    return Promise.resolve({ code: 0, out: "1.5.32\n", err: "" });
   }, () => true);
-  expect(await version("/opt/agy")).toBe("1.5.23");
+  expect(await version("/opt/agy")).toBe("1.5.32");
   expect(seen).toStrictEqual([[setpriv, ...STRIPPED, "/opt/agy", "--version"]]);
   const real = program(folder(), "agy", '#!/bin/sh\necho "agy $1 1.7.3"\n');
   expect(await agyVersionReader({ PATH: join(tools, "nothing") })(real)).toBe("1.7.3");
@@ -211,7 +211,7 @@ test("Shore downloads the agy its release server lists for the platform, checks 
   expect(statSync(path).mode & 0o777).toBe(0o755);
   expect(kept(root)).toStrictEqual(["agy"]);
   expect([asked(new URL(listing).pathname), asked(payload)]).toStrictEqual([1, 1]);
-  expect(await runs(path)).toBe("1.5.23");
+  expect(await runs(path)).toBe("1.5.32");
 });
 
 test("however many ask for agy at the same moment it is downloaded once, and asking again later downloads it afresh", async () => {
@@ -324,15 +324,15 @@ test("Shore runs an agy that is already there and downloads one only when there 
   expect(asked(payload)).toBe(1);
 });
 
-const NEWER = "#!/bin/sh\necho 1.5.25\n";
+const NEWER = "#!/bin/sh\necho 1.5.34\n";
 
 test("Shore fetches a newer agy for the copy it downloaded itself when the release server lists a later version than that copy's, and nothing once it has it", async () => {
   const root = folder();
   const path = program(join(root, "bin"), "agy");
-  const { platform, listing, payload } = await release({ antigravity: NEWER }, { version: "1.5.25" });
+  const { platform, listing, payload } = await release({ antigravity: NEWER }, { version: "1.5.34" });
   const where = { root, version: runs, platform, releases: RELEASES, env: { PATH: "" } };
   expect(path).toBe(downloadedAgyPath(root));
-  expect(await updatedAgy(where)).toBe("1.5.25");
+  expect(await updatedAgy(where)).toBe("1.5.34");
   expect(readFileSync(path, "utf8")).toBe(NEWER);
   expect(statSync(path).mode & 0o777).toBe(0o755);
   expect(kept(root)).toStrictEqual(["agy"]);
@@ -346,7 +346,7 @@ test("no newer agy is looked for when Shore runs the one SHORE_AGY_PATH names or
   program(join(root, "bin"), "agy");
   const bin = folder();
   program(bin, "agy");
-  const { platform, listing, payload } = await release({ antigravity: NEWER }, { version: "1.5.25" });
+  const { platform, listing, payload } = await release({ antigravity: NEWER }, { version: "1.5.34" });
   const where = { root, version: runs, platform, releases: RELEASES };
   expect(await updatedAgy({ ...where, env: { SHORE_AGY_PATH: "/opt/agy/bin/agy", PATH: "" } })).toBeUndefined();
   expect(await updatedAgy({ ...where, env: { PATH: bin } })).toBeUndefined();
@@ -357,7 +357,7 @@ test("no newer agy is looked for when Shore runs the one SHORE_AGY_PATH names or
 test("the copy Shore has is kept when the release server lists the same version, an older one, or none it can read", async () => {
   const root = folder();
   const path = program(join(root, "bin"), "agy");
-  for (const version of ["1.5.23", "1.5.21", "1.4.99", 7, null]) {
+  for (const version of ["1.5.32", "1.5.21", "1.4.99", 7, null]) {
     const { platform, listing, payload } = await release({ antigravity: NEWER }, { version });
     expect(await updatedAgy({ root, version: runs, platform, releases: RELEASES, env: { PATH: "" } })).toBeUndefined();
     expect([version, asked(new URL(listing).pathname), asked(payload)]).toStrictEqual([version, 1, 0]);
@@ -374,11 +374,11 @@ test("a newer agy that can't be listed or fetched, or a look that is stopped, fa
   const path = program(join(root, "bin"), "agy");
   const where = { root, version: runs, releases: RELEASES, env: { PATH: "" } };
   expect((await rejectionOf(updatedAgy({ ...where, platform: "shore_test_none" })) as Error).message).toBe(`${RELEASES}/manifests/shore_test_none.json answered 404`);
-  const wrong = await release({ antigravity: NEWER }, { version: "1.5.25", sha512: sha512(new TextEncoder().encode("something else")) });
+  const wrong = await release({ antigravity: NEWER }, { version: "1.5.34", sha512: sha512(new TextEncoder().encode("something else")) });
   expect((await rejectionOf(updatedAgy({ ...where, platform: wrong.platform })) as Error).message).toBe(`${wrong.url} doesn't match its checksum in ${wrong.listing}`);
-  const old = await release({ antigravity: "#!/bin/sh\necho 1.5.21\n" }, { version: "1.5.25" });
+  const old = await release({ antigravity: "#!/bin/sh\necho 1.5.21\n" }, { version: "1.5.34" });
   expect((await rejectionOf(updatedAgy({ ...where, platform: old.platform })) as Error).message).toBe(`${old.url} holds agy 1.5.21, older than ${AGY_MIN_VERSION}, the oldest version Shore works with`);
-  const stopped = await release({ antigravity: NEWER }, { version: "1.5.25" });
+  const stopped = await release({ antigravity: NEWER }, { version: "1.5.34" });
   const before = new AbortController();
   before.abort();
   expect((await rejectionOf(updatedAgy({ ...where, platform: stopped.platform }, before.signal)) as Error).name).toBe("AbortError");

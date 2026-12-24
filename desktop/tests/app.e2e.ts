@@ -1,7 +1,10 @@
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer } from "node:http";
 import { createServer as createTcpServer, type AddressInfo } from "node:net";
-import { electronCommand, exited, expect, signIn, test } from "./fixtures.ts";
+import type { Page } from "@playwright/test";
+import { connected, electronCommand, exited, expect, signIn, test } from "./fixtures.ts";
 
 async function closedPort(): Promise<number> {
   const server = createTcpServer();
@@ -9,6 +12,15 @@ async function closedPort(): Promise<number> {
   const port = (server.address() as AddressInfo).port;
   await new Promise<void>((resolve) => { server.close(() => { resolve(); }); });
   return port;
+}
+
+async function createCharacter(page: Page, name: string): Promise<void> {
+  await page.locator(".sidebar-character").click();
+  await page.getByRole("menuitem", { name: "New character…" }).click();
+  const dialog = page.getByRole("dialog", { name: "New character" });
+  await dialog.getByLabel("Name").fill(name);
+  await dialog.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(dialog).toBeHidden();
 }
 
 test("first run asks for the daemon's address, then stays signed in", async ({ daemon, launch }) => {
@@ -28,17 +40,14 @@ test("first run asks for the daemon's address, then stays signed in", async ({ d
   await first.app.close();
 
   const second = await launch();
-  await expect(second.page.getByText("Connected", { exact: true })).toBeVisible();
+  await connected(second.page);
   expect(new URL(second.page.url()).origin).toBe(daemon.origin);
 });
 
 test("chats through the app, and the window title follows the conversation", async ({ daemon, launch }) => {
   const { app, page } = await launch({ address: daemon.origin });
   await signIn(page);
-  await page.getByRole("button", { name: "New character", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "New character" });
-  await dialog.getByLabel("Name").fill("Nova");
-  await dialog.getByRole("button", { name: "Create", exact: true }).click();
+  await createCharacter(page, "Nova");
   const box = page.getByLabel("Message", { exact: true });
   await box.fill("hello from the desktop app");
   await box.press("Enter");
@@ -49,11 +58,7 @@ test("chats through the app, and the window title follows the conversation", asy
 test("right-clicking selected reply text offers Quote, which puts it in the message box", async ({ daemon, launch }) => {
   const { app, page } = await launch({ address: daemon.origin });
   await signIn(page);
-  await page.getByRole("button", { name: "New character", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "New character" });
-  await dialog.getByLabel("Name").fill("Quill");
-  await dialog.getByRole("button", { name: "Create", exact: true }).click();
-  await expect(dialog).toBeHidden();
+  await createCharacter(page, "Quill");
   const box = page.getByLabel("Message", { exact: true });
   await box.fill("quote me please");
   await box.press("Enter");
@@ -71,14 +76,52 @@ test("right-clicking selected reply text offers Quote, which puts it in the mess
   await expect(box).toBeFocused();
 });
 
+test("Ctrl+G opens the message box in the system's text editor, and each save there comes back to the box, or to the message being edited", async ({ daemon, launch }) => {
+  const { app, page } = await launch({ address: daemon.origin });
+  await signIn(page);
+  await createCharacter(page, "Inkwell");
+  await app.evaluate(({ shell }) => {
+    const opened: string[] = [];
+    Object.assign(globalThis, { opened });
+    shell.openPath = async (path: string) => { opened.push(path); return ""; };
+  });
+  const opened = async (count: number): Promise<string> => {
+    const paths = () => app.evaluate(() => (globalThis as unknown as { opened: string[] }).opened);
+    await expect.poll(async () => (await paths()).length).toBe(count);
+    return (await paths()).at(-1) ?? "";
+  };
+  const box = page.getByLabel("Message", { exact: true });
+  await box.fill("a first thought");
+  await box.press("Control+g");
+  const draft = await opened(1);
+  expect(await readFile(draft, "utf8")).toBe("a first thought\n");
+  await writeFile(draft, "a first thought\n\nand a second\n");
+  await expect(box).toHaveValue("a first thought\n\nand a second");
+  await page.reload();
+  await expect(box).toHaveValue("a first thought\n\nand a second");
+  await writeFile(draft, "after a reload\n");
+  await expect(box).toHaveValue("after a reload");
+  await box.press("Enter");
+  await expect(page.locator("article.message.assistant").last()).toContainText("after a reload");
+  await expect(box).toHaveValue("");
+
+  await box.press("ArrowUp");
+  const editing = page.getByLabel("Edit message", { exact: true });
+  await expect(editing).toBeFocused();
+  await editing.press("Control+g");
+  const message = await opened(2);
+  expect(await readFile(message, "utf8")).toBe("after a reload\n");
+  await writeFile(message, "after an edit\n");
+  await expect(editing).toHaveValue("after an edit");
+  await expect(box).toHaveValue("");
+  await app.close();
+  expect([existsSync(draft), existsSync(message)]).toEqual([false, false]);
+});
+
 test("right-clicking a thread opens the page's own menu, with no native menu on top of it", async ({ daemon, launch }) => {
   const { app, page } = await launch({ address: daemon.origin });
   await signIn(page);
-  await page.getByRole("button", { name: "New character", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "New character" });
-  await dialog.getByLabel("Name").fill("Sable");
-  await dialog.getByRole("button", { name: "Create", exact: true }).click();
-  await expect(dialog).toBeHidden();
+  await createCharacter(page, "Sable");
   const box = page.getByLabel("Message", { exact: true });
   await box.fill("hello");
   await box.press("Enter");
@@ -90,7 +133,7 @@ test("right-clicking a thread opens the page's own menu, with no native menu on 
   });
   const nativeMenus = async () => await app.evaluate(() => (globalThis as unknown as { nativeMenus: { count: number } }).nativeMenus.count);
 
-  await page.getByRole("group", { name: "Sable threads" }).getByRole("button", { name: "main", exact: true }).click({ button: "right" });
+  await page.getByRole("navigation", { name: "Sable threads" }).locator(".thread-row .sidebar-item").click({ button: "right" });
   await expect(page.getByRole("menu", { name: "Options for main" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu", { name: "Options for main" })).toBeHidden();
@@ -129,10 +172,10 @@ test("links open in the system browser and the window stays on the daemon", asyn
 test("an unreachable daemon explains itself, retries, and the address can change", async ({ daemon, launch }) => {
   const port = await closedPort();
   const { page, settings } = await launch({ address: `127.0.0.1:${String(port)}` });
-  await expect(page.getByRole("heading", { name: "Nothing is listening at this address" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Connection refused" })).toBeVisible();
   await expect(page.getByText(`http://127.0.0.1:${String(port)}`, { exact: true })).toBeVisible();
-  await expect(page.getByText(/^Trying again in [12] s$/)).toBeVisible();
-  await expect(page.getByText(/^Trying again in [345] s$/)).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText(/^Retrying in [12]s$/)).toBeVisible();
+  await expect(page.getByText(/^Retrying in [345]s$/)).toBeVisible({ timeout: 10_000 });
   await page.getByRole("button", { name: "Change address" }).click();
   await expect(page.getByLabel("Address")).toHaveValue(`http://127.0.0.1:${String(port)}`);
   await page.getByLabel("Address").fill(daemon.origin);
@@ -146,7 +189,7 @@ test("a port that answers without speaking HTTP is recognized as not being Shore
   await new Promise<void>((resolve) => { server.listen(0, "127.0.0.1", resolve); });
   try {
     const { page } = await launch({ address: `127.0.0.1:${String((server.address() as AddressInfo).port)}` });
-    await expect(page.getByRole("heading", { name: "Something answered, but not Shore's browser listener" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Not a Shore server" })).toBeVisible();
   } finally {
     server.close();
   }
@@ -161,10 +204,10 @@ test("a starting daemon and a redirect elsewhere are explained", async ({ launch
   await new Promise<void>((resolve) => { server.listen(0, "127.0.0.1", resolve); });
   try {
     const { page } = await launch({ address: `127.0.0.1:${String((server.address() as AddressInfo).port)}` });
-    await expect(page.getByRole("heading", { name: "The daemon isn't ready yet" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Shore is starting up" })).toBeVisible();
     redirect = true;
     await page.getByRole("button", { name: "Try again" }).click();
-    await expect(page.getByRole("heading", { name: "This address redirects somewhere else" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Server redirects to another address" })).toBeVisible();
     await expect(page.getByText("https://example.com/elsewhere", { exact: false })).toBeVisible();
     await page.getByRole("button", { name: "Change address" }).click();
     await expect(page.getByLabel("Address")).toBeFocused();
@@ -186,7 +229,7 @@ test("KWin draws the frame, closing keeps Shore running, and a notification clic
   const close = () => app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0]?.close(); });
   await close();
   await expect.poll(visible).toEqual([false]);
-  expect((await settings()).window).toEqual({ width: 900, height: 700, maximized: false });
+  expect((await settings()).window).toMatchObject({ width: 900, height: 700, maximized: false });
 
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.webContents.executeJavaScript("window.focus()", true));
   await expect.poll(visible).toEqual([true]);

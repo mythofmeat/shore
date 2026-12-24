@@ -10,6 +10,7 @@ import { generationEngine, runGeneration, type GenerationDeps } from "../../src/
 import type { SidecarProvider } from "../../src/llm/types.ts";
 import type { ServerMessage } from "../../src/protocol/server.ts";
 import { promptedAppConfig } from "./prompt_list.ts";
+import { testUploads } from "./uploads.ts";
 
 export async function reliabilityGeneration(provider: SidecarProvider, thread = "main") {
   const root = await mkdtemp(testTmp("reliability-"));
@@ -32,18 +33,16 @@ export async function reliabilityGeneration(provider: SidecarProvider, thread = 
   const deps: GenerationDeps = {
     registry: {
       getOrCreate: async () => generationEngine(engine), effectiveConfig: () => config,
-      listThreads: () => [{ id: thread, created_at: new Date().toISOString(), compaction: true }],
+      listThreads: () => [{ id: thread, created_at: new Date().toISOString() }],
     },
-    dataDir: config.dirs.data, providers: { anthropic: provider },
+    dataDir: config.dirs.data, uploads: testUploads(), providers: { anthropic: provider },
     autonomy: {
       ensureState: () => false, needsActivityBackfill: () => false, backfillActivity: () => {},
-      onUserMessage: () => {}, shouldCompactNow: () => false, onCompactionComplete: () => {},
-      onCompactionFailed: () => {}, notifyLastRequest: () => {}, notifyAssistantMessage: () => {},
+      onUserMessage: () => {}, notifyLastRequest: () => {},
     },
     notifier: { notifyMessageComplete: () => {} } as unknown as GenerationDeps["notifier"],
     diagnostics: { key_fallbacks: { push: () => {} } }, emitEvent: (frame) => { frames.push(frame); },
     mcpRegistry: { toolDefsFiltered: () => [], call: async () => undefined },
-    compaction: { run: async () => ({ kind: "completed", retained: 0 }), applyDeferredEdits: async () => {} },
     newlyCrossedUsageBudgetWarnings: async () => [], newlyCrossedPlanLimitWarnings: async () => [], env: { SHORE_RELIABILITY_KEY: "fixture" },
     sleep: async () => {},
   };

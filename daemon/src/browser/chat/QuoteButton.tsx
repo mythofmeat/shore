@@ -25,10 +25,6 @@ function markPhrase(reply: Shown, kind: MarkKind, phrase: string): void {
   }).catch((error: unknown) => toasts.show(errorText(error), "error"));
 }
 
-function requestQuote(text: string): void {
-  dispatchEvent(new CustomEvent<string>(QUOTE_EVENT, { detail: text }));
-}
-
 function messageBody(node: Node | null): Element | null {
   const element = node instanceof Element ? node : node?.parentElement ?? null;
   return element?.closest(".message-body") ?? null;
@@ -76,6 +72,10 @@ function onButton(event: Event): boolean {
   return event.target instanceof Element && event.target.closest(".quote-selection") !== null;
 }
 
+export function requestQuote(text: string): void {
+  dispatchEvent(new CustomEvent<string>(QUOTE_EVENT, { detail: text }));
+}
+
 export function QuoteButton() {
   const [spot, setSpot] = useState<Spot | null>(null);
   const toolbar = useRef<HTMLDivElement>(null);
@@ -115,10 +115,11 @@ export function QuoteButton() {
   if (reply === undefined) return quoteButton;
   const mark = (kind: MarkKind) => {
     const selection = getSelection();
+    setSpot(null);
     if (selection !== null) markPhrase(reply, kind, renderedText(selection, spot.range));
   };
   const half = (width ?? 0) / 2;
-  return <div ref={toolbar} className="quote-selection selection-actions" role="toolbar" aria-label="Selected words" style={{ top: spot.top, left: Math.min(Math.max(spot.left, half + GAP), innerWidth - half - GAP) }}>
+  return <div ref={toolbar} className="quote-selection selection-actions" role="toolbar" aria-label="Selected text actions" style={{ top: spot.top, left: Math.min(Math.max(spot.left, half + GAP), innerWidth - half - GAP) }}>
     {quoteButton}
     {(["like", "dislike"] as const).map((kind) => <button key={kind} type="button" className="quote-selection"
       onPointerDown={(event) => { event.preventDefault(); mark(kind); }} onClick={() => mark(kind)}>

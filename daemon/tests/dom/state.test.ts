@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { connect, forgetKeptSettings, keptSettings, replace, type Answer } from "./daemon.ts";
 import { acting, blockStorage, renderHook, useDom } from "./dom.ts";
 
@@ -8,6 +8,7 @@ type State = typeof import("../../src/browser/app/state.ts");
 
 const restores: (() => void)[] = [];
 const loaded: State[] = [];
+beforeEach(forgetKeptSettings);
 afterEach(() => {
   for (const state of loaded.splice(0)) state.workspace.connection.stop();
   for (const restore of restores.splice(0).reverse()) restore();
@@ -132,11 +133,11 @@ describe("the app's state", () => {
     const { toasts } = await import("../../src/browser/ui/toast.tsx");
     const shown = spyOn(toasts, "show");
     restores.push(() => { shown.mockRestore(); });
-    state.unsent.restored({ rid: "r_1", conversation: JSON.stringify(["ada", "story"]), tab: null, text: "hi", images: [], sent: 0 }, 0);
-    state.unsent.restored({ rid: "r_2", conversation: "not json", tab: null, text: "hi", images: [], sent: 0 }, 2);
+    state.unsent.restored({ rid: "r_1", conversation: JSON.stringify(["ada", "story"]), tab: null, text: "hi", sent: 0 }, 0);
+    state.unsent.restored({ rid: "r_2", conversation: "not json", tab: null, text: "hi", sent: 0 }, 2);
     expect(shown.mock.calls).toEqual([
-      ["Your earlier message to ada wasn’t saved, so it’s back in its message box.", "error"],
-      ["Your earlier message wasn’t saved, so it’s back in its message box. 2 images attached while it was sending didn’t fit and were removed.", "error"],
+      ["Your previous message to ada was not saved and has been restored to the draft.", "error"],
+      ["Your previous message was not saved and has been restored to the draft. 2 attachments added while sending exceeded the limit and were removed.", "error"],
     ]);
   });
 
@@ -187,62 +188,66 @@ describe("the app's state", () => {
 
 const EVERYWHERE = {
   "shore.theme": "fog", "shore.font-size": "large", "shore.stream": "false", "shore.enter-sends": "false", "shore.vim-mode": "true",
-  "shore.characters.pinned": JSON.stringify(["bo"]), "shore.projects.open-folders": JSON.stringify({ ada: ["rp"] }),
+  "shore.characters.pinned": JSON.stringify(["bo"]), "shore.projects.pinned": JSON.stringify({ ada: ["rp"] }), "shore.projects.collapsed": JSON.stringify({ ada: ["stories"] }), "shore.sidebar.by-project": "true", "shore.sidebar.recent-collapsed": "true",
   "shore.view.v1.timestamps": "off", "shore.view.v1.thinking": "off", "shore.view.v1.tools": "off",
   "shore.view.v1.images": "off", "shore.view.v1.metadata": "on", "shore.view.v1.usage": "always", "shore.view.v1.budget": "pace", "shore.view.v1.notes": "off",
 };
-const PER_BROWSER = { "shore.notify": "true", "shore.sidebar": "false", "shore.settings-page": "usage" };
+const PER_BROWSER = { "shore.notify": "true", "shore.sidebar": "false", "shore.sidebar-width": "320", "shore.settings-page": "usage" };
 
-describe("which project folders are open", () => {
-  const storage = (raw: string | null) => {
-    const values = new Map<string, string>(raw === null ? [] : [["shore.projects.open-folders", raw]]);
-    return { values, getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); } };
+describe("the projects marked for each character", () => {
+  const KEY = "shore.projects.pinned";
+  const marked = async (raw: string | null) => {
+    const { NamesByCharacter } = await load();
+    const values = new Map<string, string>(raw === null ? [] : [[KEY, raw]]);
+    const projects = new NamesByCharacter({ getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); } }, KEY);
+    return { values, projects };
   };
 
-  test("are read from storage when made, kept per character by the folder's name in lower case, and written back", async () => {
-    const { OpenFolders } = await load();
-    const kept = storage(JSON.stringify({ ada: ["rp"], bo: ["games"] }));
-    const folders = new OpenFolders(kept);
-    expect([folders.of("ada"), folders.of("bo"), folders.of("cy"), folders.isOpen("ada", "RP"), folders.isOpen("ada", "games")]).toEqual([["rp"], ["games"], [], true, false]);
-    folders.set("ada", "Games", true);
-    folders.set("bo", "games", false);
-    expect(kept.values.get("shore.projects.open-folders")).toBe(JSON.stringify({ ada: ["rp", "games"] }));
+  test("are read from storage when made, kept per character, and written back, with a character that has none left out", async () => {
+    const { values, projects } = await marked(JSON.stringify({ ada: ["rowing"], bo: ["baking"] }));
+    expect([projects.of("ada"), projects.of("bo"), projects.of("cy")]).toEqual([["rowing"], ["baking"], []]);
+    projects.set("ada", "sailing", true);
+    projects.set("bo", "baking", false);
+    expect(values.get(KEY)).toBe(JSON.stringify({ ada: ["rowing", "sailing"] }));
   });
 
   test("are read again only when storage changed, telling each listener until it stops listening", async () => {
-    const { OpenFolders } = await load();
-    const kept = storage(null);
-    const folders = new OpenFolders(kept);
+    const { values, projects } = await marked(null);
     let told = 0;
-    const stop = folders.subscribe(() => { told += 1; });
-    folders.reload();
+    const stop = projects.subscribe(() => { told += 1; });
+    projects.reload();
     expect(told, "nothing changed").toBe(0);
-    kept.values.set("shore.projects.open-folders", JSON.stringify({ ada: ["rp"] }));
-    folders.reload();
-    folders.reload();
-    expect([told, folders.of("ada")]).toEqual([1, ["rp"]]);
+    values.set(KEY, JSON.stringify({ ada: ["rowing"] }));
+    projects.reload();
+    projects.reload();
+    expect([told, projects.of("ada")]).toEqual([1, ["rowing"]]);
     stop();
-    kept.values.set("shore.projects.open-folders", JSON.stringify({ ada: [] }));
-    folders.reload();
-    expect([told, folders.of("ada")]).toEqual([1, []]);
+    values.set(KEY, JSON.stringify({ ada: [] }));
+    projects.reload();
+    expect([told, projects.of("ada")]).toEqual([1, []]);
   });
 
-  test("leave out what isn't a list of names under a character, and anything unreadable opens nothing", async () => {
-    const { OpenFolders } = await load();
-    const read = (raw: string) => {
-      const kept = storage(raw);
-      const folders = new OpenFolders(kept);
-      folders.set("cy", "x", true);
-      return kept.values.get("shore.projects.open-folders");
+  test("leave out what isn't a list of ids under a character, and anything unreadable marks nothing", async () => {
+    const read = async (raw: string) => {
+      const { values, projects } = await marked(raw);
+      projects.set("cy", "x", true);
+      return values.get(KEY);
     };
-    expect([read(JSON.stringify({ ada: ["rp", 3, null], bo: "games" })), read(JSON.stringify(["rp"])), read(JSON.stringify("rp")), read("null"), read("{")]).toEqual([
-      JSON.stringify({ ada: ["rp"], bo: [], cy: ["x"] }), JSON.stringify({ cy: ["x"] }), JSON.stringify({ cy: ["x"] }), JSON.stringify({ cy: ["x"] }), JSON.stringify({ cy: ["x"] }),
+    const only = JSON.stringify({ cy: ["x"] });
+    expect([await read(JSON.stringify({ ada: ["rowing", 3, null], bo: "baking" })), await read(JSON.stringify(["rowing"])), await read(JSON.stringify("rowing")), await read("null"), await read("{")]).toEqual([
+      JSON.stringify({ ada: ["rowing"], bo: [], cy: ["x"] }), only, only, only, only,
     ]);
-    const kept = storage(JSON.stringify({ ada: ["rp"] }));
-    const folders = new OpenFolders(kept);
-    kept.values.set("shore.projects.open-folders", "{");
-    folders.reload();
-    expect(folders.of("ada"), "storage that can no longer be read opens nothing").toEqual([]);
+    const { values, projects } = await marked(JSON.stringify({ ada: ["rowing"] }));
+    values.set(KEY, "{");
+    projects.reload();
+    expect(projects.of("ada"), "storage that can no longer be read marks nothing").toEqual([]);
+  });
+
+  test("threads are listed by project only once that is chosen", async () => {
+    const state = await load();
+    expect(state.groupsByProject()).toBe(false);
+    localStorage.setItem(state.GROUP_BY_PROJECT_KEY, "true");
+    expect(state.groupsByProject()).toBe(true);
   });
 });
 
@@ -261,7 +266,7 @@ describe("settings the daemon keeps", () => {
     expect(Object.fromEntries(Object.keys({ ...EVERYWHERE, ...PER_BROWSER }).map((key) => [key, localStorage.getItem(key)]))).toEqual({ ...EVERYWHERE, ...PER_BROWSER });
     expect([state.themes.getSnapshot(), document.documentElement.dataset["theme"], state.fontSizes.getSnapshot(), vim.current()[0]]).toEqual(["fog", "fog", "large", true]);
     expect(state.display.getSnapshot().values).toEqual({ timestamps: "off", thinking: "off", tools: "off", images: "off", metadata: "on", usage: "always", budget: "pace", notes: "off" });
-    expect([state.streamReplies(), state.enterSends(), state.notifier.getSnapshot().enabled, state.pinnedCharacters.names(), state.openFolders.of("ada")]).toEqual([false, false, true, ["bo"], ["rp"]]);
+    expect([state.streamReplies(), state.enterSends(), state.notifier.getSnapshot().enabled, state.pinnedCharacters.names(), state.pinnedProjects.of("ada"), state.collapsedProjects.of("ada"), state.groupsByProject()]).toEqual([false, false, true, ["bo"], ["rp"], ["stories"], true]);
     expect(keptSettings.saves).toEqual([]);
     await vim.unmount();
   });

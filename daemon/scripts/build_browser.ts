@@ -99,7 +99,7 @@ export async function buildBrowserAssets(cacheFile?: string): Promise<string> {
   const jsPath = name(javascript, "app", "js");
   const bootPath = name(boot, "theme", "js");
   const cssPath = name(css, "app", "css");
-  const html = `<!doctype html><html lang="en" data-theme="default"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="dark"><meta name="theme-color" content="${APP_BACKGROUND}"><title>Shore</title><link rel="manifest" href="${manifestPath}"><link rel="icon" href="${svgIcon}" type="image/svg+xml"><link rel="apple-touch-icon" href="${smallIcon}"><script src="${bootPath}"></script><link rel="stylesheet" href="${cssPath}"><script type="module" src="${jsPath}"></script></head><body><div id="root"></div><noscript>Enable JavaScript to use Shore.</noscript></body></html>`;
+  const html = `<!doctype html><html lang="en" data-theme="default"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"><meta name="color-scheme" content="dark"><meta name="theme-color" content="${APP_BACKGROUND}"><title>Shore</title><link rel="manifest" href="${manifestPath}"><link rel="icon" href="${svgIcon}" type="image/svg+xml"><link rel="apple-touch-icon" href="${smallIcon}"><script src="${bootPath}"></script><link rel="stylesheet" href="${cssPath}"><script type="module" src="${jsPath}"></script></head><body><div id="root"></div><noscript>Enable JavaScript to use Shore.</noscript></body></html>`;
   const assets: Record<string, Asset> = {
     "/": { type: "text/html; charset=utf-8", body: html },
     [jsPath]: { type: "text/javascript; charset=utf-8", body: javascript },

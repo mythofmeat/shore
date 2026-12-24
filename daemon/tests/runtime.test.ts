@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 import { capturesPath, ZERO_USAGE } from "../src/call_store.ts";
 import { characterCacheDir, characterThreadsIndex, characterWorkspaceDir, pluginsDir } from "../src/config/dirs.ts";
-import { writeAlarms } from "../src/engine/alarms.ts";
+import { readReminders, writeReminders } from "../src/engine/reminders.ts";
 import { readProjects } from "../src/engine/projects.ts";
 import { writeDocument } from "../src/storage/documents.ts";
 import { historyIndexPath } from "../src/memory/history_index.ts";
@@ -15,7 +15,7 @@ import { HistoryStore } from "../src/engine/history_store.ts";
 import { sha256Hex } from "../src/engine/picture_files.ts";
 import type { ImageRef, Message } from "../src/engine/types.ts";
 import type { PlanLimitsConfig } from "../src/config/app.ts";
-import { agyAccount, configureAgyAccount, refreshAgyAccount, startAgySignIn } from "../src/llm/agy_account.ts";
+import { agyAccount, agyLogins, configureAgyAccount, refreshAgyAccount } from "../src/llm/agy_account.ts";
 import { CACHE_VERSION, cachePath, writeCache } from "../src/llm/discovery.ts";
 import { claudeLoginSettings, claudePlanBlockFor, configureClaudePlanLimits, refreshClaudePlanLimits } from "../src/ledger/plan_limits.ts";
 import { prepareCallAccounting } from "../src/ledger/record.ts";
@@ -28,13 +28,13 @@ import { newWireScope, withWireScope } from "../src/llm/wire_capture.ts";
 import { beginSignIn, pendingSignIn } from "../src/llm/sign_in.ts";
 import type { GenerateResponse, SidecarProvider, SidecarRequest } from "../src/llm/types.ts";
 import type { McpClient, McpServerSpec } from "../src/mcp/client.ts";
-import type { McpRegistry } from "../src/tools/mcp_registry.ts";
 import { shoreLog } from "../src/log.ts";
 import { createRuntime, mcpConfigView, startRuntimeClocks, type RuntimeOptions, type ShoreRuntime } from "../src/runtime.ts";
 import { OutdatedDatabaseError } from "../src/storage/database.ts";
-import { characterTexts } from "../src/texts/texts.ts";
+import { characterTexts, Texts } from "../src/texts/texts.ts";
 import * as characterWorkspaceModule from "../src/tools/character_workspace.ts";
 import * as agyConnectionModule from "../src/llm/providers/agy_connection.ts";
+import type { AgyLogins } from "../src/llm/providers/agy_connection.ts";
 import type { AgyAccount } from "../src/llm/providers/agy_usage.ts";
 import { attachmentCacheDir } from "../src/storage/image_cache.ts";
 import { providerCacheDir } from "../src/storage/provider_cache.ts";
@@ -157,15 +157,15 @@ function cachedPrefix(character: string, sdk: SidecarRequest["sdk"], intervalMs 
 }
 
 describe("a runtime coming up", () => {
-  test("moves each character's old threads to projects and alarms once, saying so, and leaves a character with nothing old alone", async () => {
+  test("moves each character's old threads to projects and reminders once, saying so, and leaves a character with nothing old alone", async () => {
     const config = await install("", ["ada", "bo"]);
     const made = "2026-10-01T00:00:00.000Z";
-    writeDocument(characterThreadsIndex(config.dirs.data, "ada"), JSON.stringify({ version: 1, home: "main", threads: [{ id: "main", created_at: made, compaction: true }, { id: "story", created_at: made, compaction: true, purpose: "Write it." }] }));
+    writeDocument(characterThreadsIndex(config.dirs.data, "ada"), JSON.stringify({ version: 1, home: "main", threads: [{ id: "main", created_at: made }, { id: "story", created_at: made, purpose: "Write it." }] }));
     const said = spyOn(shoreLog, "info").mockImplementation(() => {});
     const failed = spyOn(shoreLog, "error").mockImplementation(() => {});
     try {
       await start(config);
-      expect(said.mock.calls.map(([line]) => String(line)).filter((line) => line.includes("to projects"))).toEqual(["shore: moved ada to projects and alarms: 1 projects, 0 alarms, 0 threads archived"]);
+      expect(said.mock.calls.map(([line]) => String(line)).filter((line) => line.includes("to projects"))).toEqual(["shore: moved ada to projects and reminders: 1 projects, 0 reminders, 0 threads archived"]);
       expect(failed.mock.calls.map(([line]) => String(line)).filter((line) => line.includes("to projects"))).toEqual([]);
     } finally {
       said.mockRestore();
@@ -174,14 +174,30 @@ describe("a runtime coming up", () => {
     expect(readProjects(config.dirs.data, "ada").projects.map((project) => [project.id, project.instructions])).toEqual([["story", "Write it."]]);
   });
 
-  test("an alarm that goes off before the runtime takes messages fails, saying why", async () => {
+  test("moves a character's alarms to reminders once, keeping their numbers, and says so", async () => {
+    const config = await install("", ["ada", "bo"]);
+    const alarm = { id: 7, at: "2026-12-21T05:21:00.000Z", note: "Write to Ren.", created_at: "2026-12-13T09:42:43.637Z", created_by: "character" as const };
+    writeDocument(join(config.dirs.data, "ada", "alarms.json"), JSON.stringify({ version: 1, next_id: 9, alarms: [alarm] }));
+    const said = spyOn(shoreLog, "info").mockImplementation(() => {});
+    try {
+      await start(config);
+      expect(said.mock.calls.map(([line]) => String(line)).filter((line) => line.includes("alarms"))).toEqual(["shore: moved ada's 1 alarms to reminders.json; alarms.json is kept under retired/"]);
+    } finally {
+      said.mockRestore();
+    }
+    expect(readReminders(config.dirs.data, "ada")).toEqual({ version: 1, next_id: 9, reminders: [alarm] });
+  });
+
+  test("a reminder that goes off before the runtime takes messages fails, saying why, and is kept to be tried again", async () => {
     const config = await install("[wakes]\nenabled = true\n");
     const runtime = await start(config);
-    writeAlarms(config.dirs.data, "ada", { version: 1, next_id: 2, alarms: [{ id: 1, at: "2026-01-01T00:00:00.000Z", note: "Water the beans", created_at: "2025-12-31T00:00:00.000Z", created_by: "character" }] });
+    writeReminders(config.dirs.data, "ada", { version: 1, next_id: 2, reminders: [{ id: 1, at: "2026-01-01T00:00:00.000Z", note: "Water the beans", created_at: "2025-12-31T00:00:00.000Z", created_by: "character" }] });
     const failed = spyOn(shoreLog, "error").mockImplementation(() => {});
     try {
-      await runtime.alarms.ring("ada", Date.parse("2026-01-01T00:01:00.000Z"));
-      expect(failed.mock.calls.map(([line]) => String(line))).toEqual(["shore: alarm 1 for ada failed: Error: Shore can't start a wake before it takes messages"]);
+      await runtime.reminders.ring("ada", Date.parse("2026-01-01T00:01:00.000Z"));
+      const [kept] = readReminders(config.dirs.data, "ada").reminders;
+      expect(kept?.waking?.failed?.text).toBe("Shore can't start a wake before it takes messages");
+      expect(failed.mock.calls.map(([line]) => String(line))).toEqual([`shore: reminder 1 for ada failed: Shore can't start a wake before it takes messages; retrying at ${kept?.at ?? ""}`]);
     } finally {
       failed.mockRestore();
     }
@@ -283,9 +299,9 @@ describe("a runtime coming up", () => {
   });
 
   test("takes the Claude logins' settings from its config", async () => {
-    const config = await install('[providers.claude_agent]\npin = "work"\n\n[[providers.claude_agent.keys]]\nname = "work"\nweekly_limit = 0.5\n');
+    const config = await install('[providers.claude_agent]\n\n[[providers.claude_agent.keys]]\nname = "work"\ndir = "w"\n');
     await start(config);
-    expect(claudeLoginSettings()).toEqual({ provider: "claude_agent", pin: "work", logins: [{ name: "work", enabled: true, limits: { weekly: 0.5 } }] });
+    expect(claudeLoginSettings()).toEqual({ provider: "claude_agent", logins: [{ name: "work", dir: "w" }] });
   });
 
   test("reads the provider keys saved in its data folder", async () => {
@@ -326,9 +342,9 @@ describe("a runtime coming up", () => {
     await writeFile(join(config.dirs.config, "gone.md"), "(ada's picture {{name}} is gone)\n");
     const runtime = await start(config);
     expect(characterTexts("ada").render("picture_gone", { name: "x.png" })).toBe("(ada's picture x.png is gone)");
-    expect(characterTexts("bea").render("picture_gone", { name: "x.png" })).toBe("[image omitted: x.png — no longer cached]");
+    expect(characterTexts("bea").render("picture_gone", { name: "x.png" })).toBe("[image omitted: x.png, no longer cached]");
     await stopped(runtime);
-    expect(characterTexts("ada").render("picture_gone", { name: "x.png" })).toBe("[image omitted: x.png — no longer cached]");
+    expect(characterTexts("ada").render("picture_gone", { name: "x.png" })).toBe("[image omitted: x.png, no longer cached]");
   });
 
   test("stops the agy it started when it stops, so the daemon is not kept running by it", async () => {
@@ -359,8 +375,70 @@ describe("a runtime's MCP servers", () => {
     const runtime = await start(await install('[chat]\nmodel = "anthropic:claude-x"\n[providers.anthropic]\napi_key_env = "SHORE_RUNTIME_KEY"\n[tools]\nenabled = ["notes__*"]\n' + PROMPT_LIST_TOML), { env: { SHORE_RUNTIME_KEY: "sk-from-env" } });
     const stale = cachedPrefix("ada", "anthropic");
     runtime.cache.set("ada", stale);
-    await runtime.refreshMcpCaches({ toolDefsFiltered: () => [{ name: "notes__search", description: "Search the notes", input_schema: {} }] } as unknown as McpRegistry);
+    spyOn(runtime.mcp, "toolDefsFiltered").mockReturnValue([{ name: "notes__search", description: "Search the notes", input_schema: {} }]);
+    await runtime.refreshMcpCaches();
     expect(runtime.cache.get("ada")?.tools?.map((tool) => tool.name)).toEqual(["notes__search"]);
+  });
+
+  test("a server that can't be reached at start is still held, and is tried again", async () => {
+    const config = await install('[mcp.notes]\ncommand = "notes"\n');
+    const tried: string[] = [];
+    const quiet = [spyOn(shoreLog, "error").mockImplementation(() => {}), spyOn(shoreLog, "warn").mockImplementation(() => {})];
+    try {
+      const runtime = await start(config, { connectMcp: (spec) => { tried.push(spec.name); return Promise.reject(new Error("refused")); }, mcpRegistryOptions: { recoveryWait: () => new Promise((resolve) => { setTimeout(resolve, 5); }), random: () => 0 } });
+      expect(runtime.mcp.serverStatus(config.app.mcp).map((status) => [status.name, status.state])[0]).toEqual(["notes", "unavailable"]);
+      await until(() => tried.length > 1, "the server being tried again");
+      await stopped(runtime);
+    } finally {
+      for (const spy of quiet) spy.mockRestore();
+    }
+  });
+
+  test("a server's bearer token is read from the runtime's own environment", async () => {
+    const config = await install('[mcp.keyed]\nurl = "http://keyed.test"\nbearer_token_env = "SHORE_RUNTIME_MCP_TOKEN"\n');
+    const headers: Record<string, string>[] = [];
+    const connectMcp = (spec: McpServerSpec): Promise<McpClient> => {
+      if (spec.transport.kind === "http") headers.push(spec.transport.headers);
+      return Promise.resolve({ server: spec.name, listTools: () => Promise.resolve([]), call: () => Promise.resolve(null), shutdown: () => Promise.resolve() } as unknown as McpClient);
+    };
+    await start(config, { connectMcp, env: { SHORE_RUNTIME_MCP_TOKEN: "tk-runtime" } });
+    expect(headers).toEqual([{ Authorization: "Bearer tk-runtime" }]);
+  });
+
+  test("a server in a character's own config is connected, once for every character that defines it alike, and only those characters get its tools", async () => {
+    const shared = '[mcp.notes]\ncommand = "notes"\n';
+    const config = await install('[mcp.web]\nurl = "http://web.test"\n', ["ada", "bea", "cy", "dee"]);
+    await writeFile(join(config.dirs.config, "characters", "ada", "config.toml"), shared);
+    await writeFile(join(config.dirs.config, "characters", "bea", "config.toml"), shared);
+    await writeFile(join(config.dirs.config, "characters", "cy", "config.toml"), '[mcp.notes]\ncommand = "notes"\nargs = ["--cy"]\n');
+    const connected: string[] = [];
+    const connectMcp = (spec: McpServerSpec): Promise<McpClient> => {
+      connected.push(spec.transport.kind === "stdio" ? [spec.name, ...spec.transport.args].join(" ") : spec.name);
+      return Promise.resolve({
+        server: spec.name,
+        listTools: () => Promise.resolve([{ server: spec.name, name: "find", description: "find", input_schema: { type: "object" }, repeatable: false }]),
+        call: () => Promise.resolve(spec.transport.kind === "stdio" ? spec.transport.args.join(" ") || "shared" : "web"),
+        shutdown: () => Promise.resolve(),
+      } as unknown as McpClient);
+    };
+    const runtime = await start(config, { connectMcp });
+    expect(connected.sort()).toEqual(["notes", "notes --cy", "web"]);
+    const seen = (character: string) => runtime.mcp.toolDefsFiltered(["mcp__*"], runtime.registry.effectiveConfig(character).app.mcp).map((tool) => tool.name);
+    expect(["ada", "bea", "cy", "dee"].map(seen)).toEqual([
+      ["mcp__notes__find", "mcp__web__find"], ["mcp__notes__find", "mcp__web__find"], ["mcp__notes__find", "mcp__web__find"], ["mcp__web__find"],
+    ]);
+    const answer = async (character: string) => await runtime.mcp.call("mcp__notes__find", {}, new Texts(), runtime.registry.effectiveConfig(character).app.mcp);
+    expect([await answer("ada"), await answer("cy")]).toEqual(["shared", "--cy"]);
+    expect(await outcomeOf(answer("dee"))).toThrow("mcp__notes__find");
+  });
+});
+
+describe("a runtime's notifications", () => {
+  test("follow each character's own config, and the main config for a character without one", async () => {
+    const config = await install('[notifications]\nmin_generation_duration = "20s"\n', ["ada", "bea"]);
+    await writeFile(join(config.dirs.config, "characters", "ada", "config.toml"), '[notifications]\nmin_generation_duration = "5s"\n');
+    const runtime = await start(config);
+    expect([runtime.notifier.meetsGenerationThreshold("ada", 6_000), runtime.notifier.meetsGenerationThreshold("bea", 6_000), runtime.notifier.meetsGenerationThreshold("bea", 20_000)]).toEqual([true, false, true]);
   });
 });
 
@@ -377,6 +455,20 @@ describe("a runtime's keepalive", () => {
     expect(sent.map((request) => [request.model, request.api_key])).toEqual([["claude-x", "sk-from-env"]]);
     expect(unsupported.status).toBe("failed");
     expect(unsupported.detail).toContain("unsupported sdk: openai");
+  });
+});
+
+describe("a runtime's keepalive for a character with its own provider key", () => {
+  test("pings with the key the character's own config names, and the main config's for the others", async () => {
+    const config = await install('[providers.anthropic]\napi_key_env = "SHORE_MAIN_KEY"\n', ["ada", "bea"]);
+    await writeFile(join(config.dirs.config, "characters", "ada", "config.toml"), '[providers.anthropic]\napi_key_env = "SHORE_ADA_KEY"\n');
+    const sent: SidecarRequest[] = [];
+    const runtime = await start(config, { providers: { anthropic: recording(sent) }, env: { SHORE_MAIN_KEY: "sk-main", SHORE_ADA_KEY: "sk-ada" } });
+    runtime.keepalive.arm(cachedPrefix("ada", "anthropic"), true);
+    runtime.keepalive.arm(cachedPrefix("bea", "anthropic"), true);
+    await runtime.keepalive.pingNow("ada");
+    await runtime.keepalive.pingNow("bea");
+    expect(sent.map((request) => request.api_key)).toEqual(["sk-ada", "sk-main"]);
   });
 });
 
@@ -467,7 +559,8 @@ describe("a runtime's MCP server settings", () => {
     runtime.cache.set("ada", cachedPrefix("ada", "anthropic"));
     const said = spyOn(shoreLog, "warn").mockImplementation(() => {});
     try {
-      await runtime.refreshMcpCaches({ toolDefsFiltered: () => { throw new Error("the notes server is down"); } } as unknown as McpRegistry);
+      spyOn(runtime.mcp, "toolDefsFiltered").mockImplementation(() => { throw new Error("the notes server is down"); });
+      await runtime.refreshMcpCaches();
     } finally {
       said.mockRestore();
     }
@@ -515,30 +608,25 @@ describe("a runtime's Claude plan", () => {
 });
 
 describe("a runtime's agy account", () => {
-  test("is read, and signed in, through the agy provider, and not at all without one", async () => {
+  test("is read, and its logins are kept, by the agy provider, and not at all without one", async () => {
     const account: AgyAccount = { signedIn: true, detail: "", limits: [{ group: "Gemini Models", label: "Weekly Limit Remaining", percentLeft: 77, resetsAt: undefined }] };
     const asked: unknown[] = [];
-    const flow: SignInFlow = { url: "https://accounts.google.test/1", state: "", submit: () => Promise.resolve({}), close: () => {} };
+    const logins = { logins: [{ id: "login-1", name: "ada@example.com", inUse: true, next: false, signedIn: true }] } as unknown as AgyLogins;
     const signedIn: SidecarProvider = {
       ...recording([]),
-      agyAccount(this: SidecarProvider) {
-        asked.push(this === signedIn);
+      agyAccount(this: SidecarProvider, login) {
+        asked.push([this === signedIn, login]);
         return Promise.resolve(account);
       },
-      signIn(this: SidecarProvider, configDir) {
-        asked.push([this === signedIn, configDir]);
-        return Promise.resolve(flow);
-      },
+      agyLogins: logins,
     };
     try {
       await stopped(await start(await install(), { providers: { agy: signedIn } }));
       await refreshAgyAccount(0, 5);
-      expect([asked, agyAccount()]).toStrictEqual([[true], { account, checkedAt: 5 }]);
-      expect([await startAgySignIn(), asked]).toStrictEqual([flow, [true, [true, undefined]]]);
+      expect([asked, agyAccount(), agyLogins()]).toStrictEqual([[[true, "login-1"]], { account, checkedAt: 5 }, logins]);
       await stopped(await start(await install(), { providers: { claude_agent: signedIn } }));
       await refreshAgyAccount(0, 6);
-      expect([asked.length, agyAccount()]).toStrictEqual([2, undefined]);
-      expect(await outcomeOf(startAgySignIn())).toThrow("this daemon has no agy to sign in");
+      expect([asked.length, agyAccount(), agyLogins()]).toStrictEqual([1, undefined, undefined]);
     } finally {
       configureAgyAccount();
     }

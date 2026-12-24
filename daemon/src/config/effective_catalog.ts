@@ -1,4 +1,5 @@
 import {
+  canonicalModelName,
   defaultSdk,
   findModel,
   hardcodedProviderDefaults,
@@ -69,7 +70,7 @@ export function findEffectiveModel(
   name: string,
   includeHidden: boolean,
 ): ResolvedModel {
-  return withLearnedContextSize(cacheDir, findConfiguredOrDiscovered(config, cacheDir, name, includeHidden));
+  return withLearnedContextSize(cacheDir, findConfiguredOrDiscovered(config, cacheDir, canonicalModelName(name), includeHidden));
 }
 
 function findConfiguredOrDiscovered(
@@ -117,7 +118,7 @@ function findConfiguredOrDiscovered(
     if (disc === undefined) continue;
     hits.push({
       provider: providerKey,
-      resolved: buildResolvedFromProvider(providerKey, entry, disc.model_id, disc, refusedLevels(cacheDir, providerKey, disc.model_id)),
+      resolved: buildResolvedFromProvider(providerKey, entry, name, disc, refusedLevels(cacheDir, providerKey, name)),
       hidden: !isVisible(entry.ignoreModels, disc.model_id),
     });
   }
@@ -194,7 +195,11 @@ function readProviderDiscovery(
   modelId: string,
 ): DiscoveredModel | undefined {
   const cache = readCacheSync(cachePath(cacheDir, providerKey));
-  return cache?.models.find((m) => m.model_id === modelId);
+  return cache?.models.find((m) => m.model_id === modelId) ?? cache?.models.find((m) => claudeCodeAlias(m) === modelId);
+}
+
+function claudeCodeAlias(model: DiscoveredModel): unknown {
+  return model.sdk === "claude_agent" ? (model.raw_provider_metadata as { value?: unknown } | undefined)?.value : undefined;
 }
 
 function resolveProviderPrefixed(
@@ -217,7 +222,7 @@ function resolveProviderPrefixed(
       if (!isVisible(entry.ignoreModels, disc.model_id) && !includeHidden) {
         return EffectiveCatalogError.hidden(name, provider);
       }
-      return buildResolvedFromProvider(provider, entry, disc.model_id, disc, refusedLevels(cacheDir, provider, disc.model_id));
+      return buildResolvedFromProvider(provider, entry, modelId, disc, refusedLevels(cacheDir, provider, modelId));
     }
     if (!isVisible(entry.ignoreModels, modelId) && !includeHidden) {
       return EffectiveCatalogError.hidden(name, provider);
@@ -257,7 +262,8 @@ function buildResolvedFromProvider(
 
   const baseUrl = entry.baseUrl ?? disc?.base_url ?? providerDefaults.baseUrl;
   const reported = asU32(disc?.context_length);
-  const known = reported === undefined ? knownContextWindow(sdk, modelId, upstreamModelId(modelId, disc)) : undefined;
+  const upstream = upstreamModelId(modelId, disc);
+  const known = reported === undefined ? knownContextWindow(sdk, modelId, upstream) : undefined;
   const maxContextTokens = reported ?? known ?? providerDefaults.maxContextTokens;
   const maxOutputTokens = asU32(disc?.max_output_tokens) ?? providerDefaults.maxOutputTokens;
 
@@ -285,8 +291,9 @@ function buildResolvedFromProvider(
     disc?.supports_images,
     discoveredMediaInputs(disc?.raw_provider_metadata),
   );
+  const named = upstream === resolved.modelId ? resolved : { ...resolved, upstreamModelId: upstream };
   const guessed = known !== undefined && entry.defaults.maxContextTokens === undefined;
-  return guessed ? { ...resolved, contextWindowGuessed: true } : resolved;
+  return guessed ? { ...named, contextWindowGuessed: true } : named;
 }
 
 function upstreamModelId(modelId: string, disc: DiscoveredModel | undefined): string {

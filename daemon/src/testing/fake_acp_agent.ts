@@ -285,7 +285,7 @@ export class FakeAcpAgent {
             sessionCapabilities: { resume: {}, close: {}, load: {}, list: {}, additionalDirectories: {}, fork: {} },
             _meta: { antigravity: { systemPrompt: { append: true } } },
           },
-          agentInfo: { name: "Antigravity ACP Server", version: this.#script.version ?? "1.5.26" },
+          agentInfo: { name: "Antigravity ACP Server", version: this.#script.version ?? "1.5.32" },
           authMethods: [{ id: "oauth-personal", name: "Log in with Google", description: "Log in with your Google account" }],
           ...(this.#where === undefined ? {} : { _meta: { fake: this.#where } }),
         });

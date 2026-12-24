@@ -2,23 +2,18 @@ name: package
 
 on:
   pull_request:
+    branches-ignore: [main]
     paths:
       - .github/workflows/package.yml
       - contrib/**
       - desktop/scripts/linux-app.ts
   workflow_call:
-    inputs:
-      ref:
-        description: Tag to build
-        required: true
-        type: string
 
 permissions:
   contents: read
 
 jobs:
   arch:
-    if: ${{ !startsWith(github.head_ref, 'release/') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     container: archlinux:base-devel
@@ -26,7 +21,6 @@ jobs:
       - run: pacman -Syu --noconfirm git
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref }}
           fetch-depth: 0
       - run: |
           useradd --create-home builder
@@ -51,15 +45,12 @@ jobs:
           path: /build/*.pkg.tar.zst
 
   fedora:
-    if: ${{ !startsWith(github.head_ref, 'release/') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     container: fedora:43
     steps:
       - run: dnf install -y --setopt=install_weak_deps=False git rpm-build unzip systemd-rpm-macros
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.ref }}
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: daemon/.bun-version
@@ -77,7 +68,6 @@ jobs:
           path: rpms/*.rpm
 
   debian:
-    if: ${{ !startsWith(github.head_ref, 'release/') }}
     strategy:
       matrix:
         include:
@@ -93,8 +83,6 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates curl git unzip build-essential
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.ref }}
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: daemon/.bun-version

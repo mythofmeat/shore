@@ -51,7 +51,7 @@ describe("changing messages", () => {
       expect([ran.code, ran.stderr]).toEqual([1, `error: ${emptyEditRefusal("-2")}\n`]);
       expect(daemon.calls).toEqual([]);
     }
-    expect(emptyEditRefusal("-2")).toBe("an empty message can't replace -2; to remove it, run `shore msg delete -2`");
+    expect(emptyEditRefusal("-2")).toBe("cannot replace -2 with empty text; use `shore msg delete -2` to delete it");
   });
 
   test("deleting messages names the one or counts the many", async () => {
@@ -70,8 +70,9 @@ describe("changing messages", () => {
 
   test("a system instruction says it was injected", async () => {
     const { shown, sent } = await asked({ injected: true }, ["msg", "send", "--system", "be", "brief"]);
-    expect(shown).toEqual(["Added a system instruction"]);
+    expect(shown).toEqual(["Added system instruction"]);
     expect(sent).toEqual([["inject_system", { text: "be brief" }]]);
+    expect(JSON.parse((await asked({ injected: true }, ["msg", "send", "--system", "--json", "be", "brief"])).stdout)).toEqual({ injected: true });
   });
 
   test("nothing typed and nothing attached sends nothing", async () => {
@@ -79,19 +80,66 @@ describe("changing messages", () => {
     expect([shown, sent]).toEqual([[], []]);
   });
 
-  test("an attached file is sent as its name and bytes, and one that can't be read is an error", async () => {
+  test("attached files are uploaded one after another, each by its own id, and the message names them by it", async () => {
     const folder = mkdtempSync(join(testRunRoot(), "attach-"));
-    const path = join(folder, "sea.png");
-    writeFileSync(path, "png-bytes");
+    const [sea, empty] = [join(folder, "sea.png"), join(folder, "empty.txt")];
+    writeFileSync(sea, "png-bytes");
+    writeFileSync(empty, "");
     const daemon = standIn(() => []);
     running.push(daemon);
-    const ran = await daemon.run(["msg", "send", "look", "-a", path]);
-    expect(ran.stderr).toContain("lost the connection to the daemon");
-    expect(daemon.calls.map(({ body }) => body)).toEqual([{ text: "look", stream: true, images: [path], image_data: [{ filename: "sea.png", data: "cG5nLWJ5dGVz" }] }]);
-    const missing = await daemon.run(["msg", "send", "--attach", join(folder, "gone.png")]);
-    expect(missing.code).toBe(1);
-    expect(missing.stderr).toStartWith(`error: failed to read attachment ${join(folder, "gone.png")}: `);
-    expect(daemon.calls).toHaveLength(1);
+    const ran = await daemon.run(["msg", "send", "look", "-a", sea, "-a", empty]);
+    expect(ran.stderr).toBe("error: connection to daemon lost\n");
+    const ids = daemon.attached.map(({ id }) => id);
+    expect([daemon.attached.map(({ text }) => text), new Set(ids).size, ids.every((id) => /^[a-f0-9-]{36}$/.test(id))]).toEqual([["png-bytes", ""], 2, true]);
+    expect(daemon.calls.map(({ body }) => body)).toEqual([{ text: "look", stream: true, images: [sea, empty], image_data: [{ filename: "sea.png", upload: ids[0] }, { filename: "empty.txt", upload: ids[1] }] }]);
+  });
+
+  test("on a terminal the files' progress counts through all of them, unless it is to be quiet", async () => {
+    const folder = mkdtempSync(join(testRunRoot(), "attach-"));
+    const paths = ["one.txt", "two.txt"].map((name) => join(folder, name));
+    writeFileSync(paths[0] ?? "", "x".repeat(300));
+    writeFileSync(paths[1] ?? "", "y".repeat(100));
+    const daemon = standIn(() => []);
+    running.push(daemon);
+    const said = async (more: readonly string[]) => (await daemon.run(["msg", "send", "look", ...paths.flatMap((path) => ["-a", path]), ...more], { errTerminal: true })).stderr;
+    expect(await said([])).toBe("\r\u001B[2KUploading 300 B of 400 B (75%)\r\u001B[2KUploading 400 B of 400 B (100%)\n\u001B[38;5;9merror\u001B[0m: connection to daemon lost\n");
+    expect(await said(["--quiet"])).toBe("\u001B[38;5;9merror\u001B[0m: connection to daemon lost\n");
+    expect(daemon.attached.map(({ text }) => text.length)).toEqual([300, 100, 300, 100]);
+  });
+
+  test("a file that can't be read, or one too many, is an error before anything is sent", async () => {
+    const folder = mkdtempSync(join(testRunRoot(), "attach-"));
+    const good = join(folder, "good.txt");
+    writeFileSync(good, "good");
+    const daemon = standIn(() => []);
+    running.push(daemon);
+    const gone = join(folder, "gone.png");
+    const missing = await daemon.run(["msg", "send", "-a", good, "--attach", gone]);
+    expect([missing.code, missing.stderr.startsWith(`error: failed to read attachment ${gone}: ENOENT`)]).toEqual([1, true]);
+    const locked = join(folder, "locked.txt");
+    writeFileSync(locked, "locked", { mode: 0o000 });
+    const denied = await daemon.run(["msg", "send", "-a", good, "-a", locked]);
+    expect([denied.code, denied.stderr.startsWith(`error: failed to read attachment ${locked}: EACCES`)]).toEqual([1, true]);
+    expect(await daemon.run(["msg", "send", "-a", folder])).toMatchObject({ code: 1, stderr: `error: failed to read attachment ${folder}: is a directory\n` });
+    expect(await daemon.run(["msg", "send", ...Array.from({ length: 17 }, () => ["-a", good]).flat()])).toMatchObject({ code: 1, stderr: "error: maximum 16 attachments allowed\n" });
+    expect([daemon.attached, daemon.calls]).toEqual([[], []]);
+    await daemon.run(["msg", "send", ...Array.from({ length: 16 }, () => ["-a", good]).flat()]);
+    expect([daemon.attached.length, daemon.calls.length]).toEqual([16, 1]);
+  });
+
+  test("a file the daemon refuses stops the message and says why, and so does a daemon too old to take any", async () => {
+    const path = join(mkdtempSync(join(testRunRoot(), "attach-")), "film.mkv");
+    writeFileSync(path, "film");
+    const refusals: [Response, string][] = [
+      [Response.json({ code: "invalid_request", message: "larger than the image cache can hold" }, { status: 400 }), "larger than the image cache can hold"],
+      [Response.json({ code: "not_found", message: "Unknown endpoint" }, { status: 404 }), "invalid response for `message`: incompatible with this CLI version"],
+    ];
+    for (const [response, reason] of refusals) {
+      const daemon = standIn(() => [], { attach: () => response });
+      running.push(daemon);
+      expect(await daemon.run(["msg", "send", "look", "-a", path])).toMatchObject({ code: 1, stdout: "", stderr: `error: failed to upload attachment ${path}: ${reason}\n` });
+      expect([daemon.attached.length, daemon.calls]).toEqual([1, []]);
+    }
   });
 
   test("regenerating sends the reason and tags it was given, or asks for another take", async () => {
@@ -119,11 +167,11 @@ function alternative(position: number, active: boolean, content: string): Record
 describe("alternates", () => {
   test("choosing one says which and previews its first line", async () => {
     const chosen = await asked(selected("\n   \n  The lamp is lit.  \nMore."), ["msg", "alt", "2"]);
-    expect(chosen.shown).toEqual(["Showing response 2 of 3 to the latest reply", "The lamp is lit."]);
+    expect(chosen.shown).toEqual(["Showing response 2 of 3 to latest reply", "The lamp is lit."]);
     expect(chosen.sent).toEqual([["alt", { position: 2 }]]);
     expect((await asked(selected("word ".repeat(40)), ["msg", "alt", "2"])).shown[1]).toBe(`${Array.from({ length: 32 }, () => "word").join(" ")} …`);
     expect((await asked(selected("é".repeat(160)), ["msg", "alt", "2"])).shown[1]).toBe("é".repeat(160));
-    expect((await asked(selected(" \n "), ["msg", "alt", "2"])).shown).toEqual(["Showing response 2 of 3 to the latest reply"]);
+    expect((await asked(selected(" \n "), ["msg", "alt", "2"])).shown).toEqual(["Showing response 2 of 3 to latest reply"]);
   });
 
   test("a direction or a reference is sent as given", async () => {
@@ -138,14 +186,14 @@ describe("alternates", () => {
   test("are listed with the chosen one marked and long ones cut short", async () => {
     const long = "word ".repeat(200);
     const { shown, sent, stdout } = await asked({ ref: "m_42", alt_index: 0, position: 1, alt_count: 2, alternatives: [alternative(1, true, "The lamp\n  is lit."), alternative(2, false, long)] }, ["msg", "alt"]);
-    expect(shown[0]).toStartWith("── responses · the latest reply ─");
+    expect(shown[0]).toStartWith("── responses · latest reply ─");
     expect(shown[1]).toBe("* 1/2 The lamp is lit.");
     expect(shown[2]).toStartWith("2/2 word word word");
     expect(stdout.split("\n")[2]).toBe(`    2/2  ${"word ".repeat(12)}word...`);
     expect(shown.slice(3)).toEqual([]);
     expect(sent).toEqual([["list_alternatives", {}]]);
     const none = await asked({ ref: "m_42", alt_index: null, position: null, alt_count: 0, alternatives: [] }, ["msg", "alt"]);
-    expect(none.shown).toEqual(["No responses to the latest reply"]);
+    expect(none.shown).toEqual(["No responses to latest reply"]);
   });
 
   test("a short one fits whole, and a wide terminal gives the previews more room", async () => {
@@ -184,18 +232,18 @@ describe("marks", () => {
 
   test("a dislike, an unmark and the listing print what the daemon holds or its raw answer", async () => {
     const disliked = await asked(changed([]), ["msg", "dislike"]);
-    expect(disliked.stdout).toBe("Response 2 to the latest reply has no marks now\n");
+    expect(disliked.stdout).toBe("Response 2 to latest reply: no marks\n");
     expect(disliked.sent).toEqual([["mark", { kind: "dislike" }]]);
     const raw = await asked(changed([]), ["msg", "unmark", "m_1", "--phrase", "the sea", "--json"]);
     expect(JSON.parse(raw.stdout)).toEqual(changed([]));
     expect(raw.sent).toEqual([["unmark", { ref: "m_1", phrase: "the sea" }]]);
     const unmarked = await asked(changed([]), ["msg", "unmark"]);
-    expect([unmarked.stdout, unmarked.sent]).toEqual(["Response 2 to the latest reply has no marks now\n", [["unmark", {}]]]);
+    expect([unmarked.stdout, unmarked.sent]).toEqual(["Response 2 to latest reply: no marks\n", [["unmark", {}]]]);
     const liked = await asked(changed([]), ["msg", "like", "--json"]);
     expect(liked.stdout).toBe(`${JSON.stringify(changed([]), null, 2)}\n`);
     const listing = { like_tags: [], dislike_tags: ["too long"], replies: [{ ref: "m_1", attempts: [{ position: 1, shown: true, attempt: "at_1", asked: "with_reason", marks: [] }] }] };
     const listed = await asked(listing, ["msg", "marks", "last"]);
-    expect(listed.stdout).toBe("reply m_1\n  response 1 (shown, another take, with a reason): no marks\nNo like tags; set them in marks.like_tags\nDislike tags: too long\n");
+    expect(listed.stdout).toBe("reply m_1\n  response 1 (active, another take with reason): no marks\nNo like tags configured (set marks.like_tags)\nDislike tags: too long\n");
     expect(listed.sent).toEqual([["marks", { refs: ["last"] }]]);
   });
 
@@ -216,15 +264,15 @@ describe("marks", () => {
       "  response 1:",
       "    disliked",
       "    liked \"the sea\": warm; vivid",
-      "  response 2 (first): no marks",
-      "  response 3 (shown, regenerated): no marks",
+      "  response 2 (initial): no marks",
+      "  response 3 (active, regenerated): no marks",
       "  response 4 (another take): no marks",
       "reply m_2",
       "Like tags: warm",
-      "No dislike tags; set them in marks.dislike_tags",
+      "No dislike tags configured (set marks.dislike_tags)",
       "",
     ].join("\n"));
-    expect((await asked(changed([mark("like", null, "kind", []), mark("dislike", "x", null, [])]), ["msg", "like", "--response", "2", "-p", "x"])).stdout).toBe("Response 2 to the latest reply: liked: kind; disliked \"x\"\n");
+    expect((await asked(changed([mark("like", null, "kind", []), mark("dislike", "x", null, [])]), ["msg", "like", "--response", "2", "-p", "x"])).stdout).toBe("Response 2 to latest reply: liked: kind; disliked \"x\"\n");
   });
 });
 
@@ -241,7 +289,7 @@ describe("editing in a terminal", () => {
   test("saving it unchanged leaves the message alone", async () => {
     const daemon = answering(() => message);
     const ran = await daemon.run(["msg", "edit", "-1"], { inTerminal: true }, { VISUAL: "true" });
-    expect([ran.code, ran.stdout]).toEqual([0, "Left -1 as it was\n"]);
+    expect([ran.code, ran.stdout]).toEqual([0, "Message -1 unchanged\n"]);
     expect(daemon.calls.map(({ name }) => name)).toEqual(["get"]);
   });
 
@@ -290,7 +338,7 @@ describe("the editor", () => {
 
   test("that is not installed is an error and not an empty text", async () => {
     const where = folder();
-    expect(await editText("no-such-editor-for-shore", "the original", where).then(() => "ran", (error: unknown) => (error as Error).message)).toBe("could not run the editor `no-such-editor-for-shore`: Executable not found in $PATH: \"no-such-editor-for-shore\"");
+    expect(await editText("no-such-editor-for-shore", "the original", where).then(() => "ran", (error: unknown) => (error as Error).message)).toBe("failed to launch editor `no-such-editor-for-shore`: Executable not found in $PATH: \"no-such-editor-for-shore\"");
     expect(readdirSync(where)).toEqual([]);
   });
 
@@ -324,8 +372,31 @@ describe("commands that read the chosen thread", () => {
     for (const argv of [["msg", "send", "hi"], ["msg", "regen"], ["msg", "like"], ["msg", "dislike"], ["msg", "unmark"], ["msg", "marks"], ["msg", "alt"], ["msg", "edit", "-1", "x"], ["msg", "delete", "-1"], ["msg", "purge", "-1"], ["segments", "purge", "1"], ["log"]]) {
       const daemon = answering(() => ({}));
       const ran = await daemon.run(["--thread", "nowhere", ...argv]);
-      expect([argv, ran.code, ran.stderr.split("\n")[0]]).toEqual([argv, 1, "error: no thread named \"nowhere\" for ada"]);
+      expect([argv, ran.code, ran.stderr.split("\n")[0]]).toEqual([argv, 1, "error: thread \"nowhere\" not found for ada"]);
       expect(daemon.calls).toEqual([]);
     }
+  });
+});
+
+describe("streamed reply output flags", () => {
+  const META = { model: "opus", tokens: { input: 10, output: 5, cache_read: 0, cache_write: 0 }, timing: { total_ms: 100, ttft_ms: 20 } };
+  const replyFrames = (rid: string) => [
+    { type: "stream_chunk", rid, content_type: "thinking", text: "pondering" },
+    { type: "tool_call", rid, tool_id: "t1", tool_name: "read", input: { path: "notes.md" } },
+    { type: "tool_result", rid, tool_id: "t1", tool_name: "read", output: "ok", is_error: false },
+    { type: "stream_chunk", rid, content_type: "text", text: "Hello there." },
+    { type: "stream_end", rid, content: "Hello there.", finish_reason: "end_turn", is_final: true, msg_id: "m_1", metadata: META },
+    { type: "request_finished", rid, outcome: "completed" },
+  ];
+
+  test("msg send supports --content, --no-thinking, --no-tools, --quiet, and --json", async () => {
+    const daemon = standIn(() => replyFrames("r_1"));
+    running.push(daemon);
+    const content = await daemon.run(["msg", "send", "--content", "hi"]);
+    expect([content.code, content.stdout, content.stderr]).toEqual([0, "Hello there.\n", ""]);
+    const noNoise = await daemon.run(["msg", "send", "--quiet", "--no-thinking", "--no-tools", "hi"]);
+    expect([noNoise.code, noNoise.stdout, noNoise.stderr]).toEqual([0, "Hello there.\n", ""]);
+    const json = await daemon.run(["msg", "send", "--json", "hi"]);
+    expect([json.code, json.stderr, JSON.parse(json.stdout)]).toEqual([0, "", { content: "Hello there.", thinking: "pondering", metadata: META, finish_reason: "end_turn", msg_id: "m_1" }]);
   });
 });

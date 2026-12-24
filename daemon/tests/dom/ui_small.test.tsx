@@ -16,7 +16,7 @@ describe("icons", () => {
     const [plus, close] = [...view.host.querySelectorAll("svg")];
     expect([plus?.getAttribute("width"), plus?.getAttribute("height"), plus?.getAttribute("viewBox"), plus?.getAttribute("aria-hidden"), plus?.getAttribute("focusable"), plus?.hasAttribute("class")]).toEqual(["18", "18", "0 0 24 24", "true", "false", false]);
     expect([close?.getAttribute("width"), close?.getAttribute("class")]).toEqual(["12", "mine"]);
-    const weights = { chevronDown: "2", chevronUp: "2", chevronLeft: "2", chevronRight: "2", check: "2", send: "2.2", more: "0", stop: "0", dot: "0", plus: "1.75", trash: "1.75" } as const;
+    const weights = { chevronDown: "2", chevronUp: "2", chevronLeft: "2", chevronRight: "2", check: "2", some: "2", send: "2.2", more: "0", stop: "0", dot: "0", plus: "1.75", trash: "1.75" } as const;
     for (const [name, weight] of Object.entries(weights)) {
       const one = await mount(<Icon name={name as keyof typeof weights} />);
       const svg = one.host.querySelector("svg");
@@ -44,8 +44,9 @@ describe("avatars", () => {
       <Avatar name="eve" avatar={null} />
       <UserAvatar />
       <UserAvatar size={20} />
+      <Avatar name="flo" avatar={{ mime_type: "image/png", data: "", url: "/api/avatars/flo/ab" }} />
     </>);
-    const [ada, bo, cy, dee, eve, user, small] = [...view.host.children] as HTMLElement[];
+    const [ada, bo, cy, dee, eve, user, small, flo] = [...view.host.children] as HTMLElement[];
     expect([ada?.tagName, ada?.className, ada?.dataset["tone"], ada?.textContent, ada?.getAttribute("aria-hidden"), ada?.style.width, ada?.style.height, ada?.style.fontSize]).toEqual(["SPAN", "avatar ", "0", "A", "true", "36px", "36px", "15px"]);
     expect([bo?.className, bo?.style.width, bo?.style.fontSize]).toEqual(["avatar selected", "50px", "21px"]);
     expect([cy?.tagName, cy?.className, cy?.getAttribute("src"), cy?.getAttribute("alt"), cy?.style.width]).toEqual(["IMG", "avatar ", "data:image/png;base64,iVBOR", "", "36px"]);
@@ -53,6 +54,7 @@ describe("avatars", () => {
     expect([eve?.tagName, eve?.textContent]).toEqual(["SPAN", "E"]);
     expect([user?.className, user?.style.width, user?.style.height, user?.getAttribute("aria-hidden"), user?.querySelector("svg")?.getAttribute("width")]).toEqual(["avatar user", "36px", "36px", "true", "18"]);
     expect([small?.style.width, small?.querySelector("svg")?.getAttribute("width")]).toEqual(["20px", "10"]);
+    expect(flo?.getAttribute("src")).toBe("/api/avatars/flo/ab");
   });
 });
 

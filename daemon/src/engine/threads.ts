@@ -1,6 +1,7 @@
-import { withConversation } from "./lifecycle.ts";
-import { conversationLinesAfter, conversationMark, conversationOf, forgetThreadState, readConversation, type ConversationMark } from "../storage/conversations.ts";
+import { refreshConversation, withConversation } from "./lifecycle.ts";
+import { conversationLinesAfter, conversationMark, conversationOf, forgetThreadState, readConversation, writeConversation, type ConversationMark } from "../storage/conversations.ts";
 import { readDocument, writeDocument } from "../storage/documents.ts";
+import { existsSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -13,20 +14,26 @@ import {
   threadDocument,
   threadsIndexIn,
 } from "../config/dirs.ts";
-import { HISTORY_DB_FILE, HistoryStore } from "./history_store.ts";
-import { deriveContentFromBlocks, isToolResultOnly } from "./message_store.ts";
+import { withStorage } from "../storage/store.ts";
+import { HISTORY_DB_FILE, HistoryStore, queryLastTimes } from "./history_store.ts";
+import { deriveContentFromBlocks, isToolResultOnly, serializeMessages } from "./message_store.ts";
 import type { Message } from "./types.ts";
 import { forgetThreadSessions } from "../llm/providers/agent_sessions.ts";
 import { archiveAndRetain } from "../memory/compaction/archive.ts";
 import { moveThreadStorage } from "./thread_rename.ts";
 import { Texts, type TextValues } from "../texts/texts.ts";
 import type { ThreadChoice } from "../config/preferences.ts";
+import { canonicalModelName } from "../config/models.ts";
+import { readProjects, type ProjectRecord } from "./projects.ts";
+import { shoreLog } from "../log.ts";
+import { isBoundThinking } from "../llm/replay.ts";
+import type { ThinkingModel } from "../llm/thinking_readers.ts";
 
 export const MAX_THREAD_ID_LENGTH = 64;
 
 const THREAD_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
-export type ThreadErrorKind = "invalid_id" | "exists" | "not_found" | "is_home" | "archived" | "not_archived";
+export type ThreadErrorKind = "invalid_id" | "exists" | "not_found" | "last_thread" | "archived" | "not_archived";
 
 export interface ThreadErrorText {
   name: string;
@@ -74,7 +81,7 @@ interface ThreadForkOrigin {
 }
 
 export interface ThreadWake {
-  alarm: number;
+  reminder: number;
   note: string;
   at: string;
   set?: string;
@@ -91,8 +98,8 @@ export interface ThreadRecord {
   created_by?: "character";
   chat_model?: string;
   reasoning_effort?: string;
-  compaction: boolean;
   pinned?: string;
+  hidden?: string;
   wake?: ThreadWake;
   quiet?: true;
   archived?: string;
@@ -102,15 +109,13 @@ export interface ThreadRecord {
 
 export interface ThreadsIndex {
   version: 1;
-  home: string;
   threads: ThreadRecord[];
 }
 
 export function defaultThreadsIndex(now: string): ThreadsIndex {
   return {
     version: 1,
-    home: MAIN_THREAD,
-    threads: [{ id: MAIN_THREAD, created_at: now, compaction: true }],
+    threads: [{ id: MAIN_THREAD, created_at: now }],
   };
 }
 
@@ -127,24 +132,40 @@ export function requireNameFree(index: ThreadsIndex, character: string, id: stri
   if (taken !== undefined && taken.archived === undefined) throw threadRefusal("exists", "threads_exists", { thread: JSON.stringify(id), character });
 }
 
+export type ProjectModels = readonly Pick<ProjectRecord, "id" | "name" | "chat_model" | "reasoning_effort">[];
+
+function projectOf(record: Pick<ThreadRecord, "project"> | undefined, projects: ProjectModels): ProjectModels[number] | undefined {
+  return record?.project === undefined ? undefined : projects.find((each) => each.id === record.project);
+}
+
+export function projectModelOf(record: Pick<ThreadRecord, "project"> | undefined, projects: ProjectModels): { project: string; model: string } | undefined {
+  const project = projectOf(record, projects);
+  return project?.chat_model === undefined ? undefined : { project: project.name, model: project.chat_model };
+}
+
 export function threadModelOf(
   records: readonly ThreadRecord[],
   thread: string,
+  projects: ProjectModels,
 ): string | undefined {
-  return records.find((t) => t.id === thread)?.chat_model;
+  return threadChoiceOf(records, thread, projects).model;
 }
 
 export function threadChoiceOf(
   records: readonly ThreadRecord[],
   thread: string,
+  projects: ProjectModels,
 ): ThreadChoice {
-  return threadChoice(records.find((t) => t.id === thread));
+  return threadChoice(records.find((t) => t.id === thread), projects);
 }
 
-export function threadChoice(record: ThreadRecord | undefined): ThreadChoice {
+export function threadChoice(record: ThreadRecord | undefined, projects: ProjectModels): ThreadChoice {
+  const project = projectOf(record, projects);
+  const model = record?.chat_model ?? project?.chat_model;
+  const effort = record?.reasoning_effort ?? project?.reasoning_effort;
   return {
-    ...(record?.chat_model === undefined ? {} : { model: record.chat_model }),
-    ...(record?.reasoning_effort === undefined ? {} : { effort: record.reasoning_effort }),
+    ...(model === undefined ? {} : { model }),
+    ...(effort === undefined ? {} : { effort }),
   };
 }
 
@@ -169,6 +190,7 @@ export interface ThreadActivity {
   last_active?: string;
   last_user?: string;
   unread: number;
+  thinking?: ThinkingModel[];
 }
 
 function messageTime(raw: unknown): number {
@@ -183,20 +205,20 @@ function isReplyLine(raw: unknown): boolean {
   return msg.role === "assistant" && Array.isArray(msg.content_blocks) && deriveContentFromBlocks(msg.content_blocks, false) !== "";
 }
 
-function isUnpromptedLine(raw: unknown): boolean {
-  return (raw as Partial<Message>).origin === "autonomous";
-}
-
 const READ_MARK_FILE = "read.json";
+
+function markTime(value: unknown): number | undefined {
+  const time = typeof value === "string" ? Date.parse(value) : Number.NaN;
+  return Number.isNaN(time) ? undefined : time;
+}
 
 export function threadReadMark(data: string, character: string, id: string): number | undefined {
   let parsed: unknown;
   try {
     parsed = JSON.parse(readDocument(threadDocument(data, character, id, READ_MARK_FILE)) ?? "");
   } catch {}
-  const through = typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>)["through"] : undefined;
-  const time = typeof through === "string" ? Date.parse(through) : Number.NaN;
-  return Number.isNaN(time) ? undefined : time;
+  const fields = typeof parsed === "object" && parsed !== null ? parsed as Record<string, unknown> : {};
+  return markTime(fields["through"]);
 }
 
 function writeReadMark(data: string, character: string, id: string, through: number): void {
@@ -233,12 +255,11 @@ interface LastTimes {
 }
 
 function archivedTimes(data: string, character: string, id: string): LastTimes {
-  const store = HistoryStore.open(join(data, HISTORY_DB_FILE));
   try {
-    const times = store.lastTimes(archiveKey(character, id));
+    const times = withStorage(data, (db) => queryLastTimes(db, archiveKey(character, id)));
     return { user: Date.parse(times.user ?? ""), latest: Date.parse(times.latest ?? "") };
-  } finally {
-    store.close();
+  } catch {
+    return { user: Number.NaN, latest: Number.NaN };
   }
 }
 
@@ -253,14 +274,21 @@ interface ActiveScan {
   latest: number;
   latestUser: number;
   replies: Reply[];
-  wakeTurn: boolean;
   seen: number;
   toolLoop: "none" | "tool_use" | "tool_result";
   reply: Reply | undefined;
+  thinking: Map<string, ThinkingModel>;
 }
 
 function emptyScan(): ActiveScan {
-  return { turns: 0, userTurns: 0, latest: -Infinity, latestUser: -Infinity, replies: [], wakeTurn: false, seen: 0, toolLoop: "none", reply: undefined };
+  return { turns: 0, userTurns: 0, latest: -Infinity, latestUser: -Infinity, replies: [], seen: 0, toolLoop: "none", reply: undefined, thinking: new Map() };
+}
+
+function noteThinking(scan: ActiveScan, line: unknown): void {
+  if (typeof line !== "object" || line === null) return;
+  const { role, provider_key: provider, model, content_blocks: blocks } = line as Partial<Message>;
+  if (role !== "assistant" || provider === undefined || model === undefined || !Array.isArray(blocks) || !blocks.some(isBoundThinking)) return;
+  scan.thinking.set(JSON.stringify([provider, model]), { provider, model });
 }
 
 function followToolLoop(scan: ActiveScan, line: unknown, at: number): void {
@@ -285,12 +313,14 @@ function scanInto(scan: ActiveScan, lines: readonly unknown[]): ActiveScan {
     const time = messageTime(line);
     if (isUserTurnLine(line)) {
       scan.turns += 1;
-      scan.wakeTurn = isWakeOpener(line as Message);
-      if (!scan.wakeTurn) scan.userTurns += 1;
-      if (time > scan.latestUser && !scan.wakeTurn) scan.latestUser = time;
+      if (!isWakeOpener(line as Message)) {
+        scan.userTurns += 1;
+        if (time > scan.latestUser) scan.latestUser = time;
+      }
     }
     followToolLoop(scan, line, at);
-    if (isReplyLine(line) && (!scan.wakeTurn || isUnpromptedLine(line)) && scan.reply !== undefined) scan.reply.time = time;
+    noteThinking(scan, line);
+    if (isReplyLine(line) && scan.reply !== undefined) scan.reply.time = time;
     if (time > scan.latest) scan.latest = time;
   }
   return scan;
@@ -300,8 +330,8 @@ function scanActive(lines: readonly unknown[]): ActiveScan {
   return scanInto(emptyScan(), lines);
 }
 
-function unreadReplies(scan: ActiveScan, mark: number | undefined): Reply[] {
-  const seen = Math.max(mark ?? Infinity, scan.latestUser);
+function unreadReplies(scan: ActiveScan, through: number | undefined): Reply[] {
+  const seen = through === undefined ? Infinity : Math.max(through, scan.latestUser);
   return scan.replies.filter((reply) => reply.time > seen);
 }
 
@@ -361,6 +391,7 @@ export function threadActivityNow(data: string, character: string, id: string): 
     ...(Number.isNaN(lastActive) ? {} : { last_active: new Date(lastActive).toISOString() }),
     ...(Number.isNaN(last.user) ? {} : { last_user: new Date(last.user).toISOString() }),
     unread: unreadReplies(scan, threadReadMark(data, character, id)).length,
+    ...(scan.thinking.size === 0 ? {} : { thinking: [...scan.thinking.values()] }),
   };
 }
 
@@ -383,9 +414,15 @@ export async function threadActivities(
   return new Map(read);
 }
 
-export function homeThread(index: ThreadsIndex | undefined): string {
-  if (index === undefined) return MAIN_THREAD;
-  return threadRecord(index, index.home) === undefined ? MAIN_THREAD : index.home;
+export function latestThread(data: string, character: string, index: ThreadsIndex | undefined): string {
+  const live = threadsTheCharacterSees(index?.threads ?? []);
+  const heard = live.filter((record) => record.quiet !== true);
+  let latest: { id: string; at: number } | undefined;
+  for (const { id, created_at } of heard.length > 0 ? heard : live) {
+    const at = Date.parse(threadActivityNow(data, character, id).last_active ?? created_at);
+    if (latest === undefined || at > latest.at) latest = { id, at };
+  }
+  return latest?.id ?? MAIN_THREAD;
 }
 
 function isThreadRecord(raw: unknown): raw is ThreadRecord {
@@ -398,13 +435,20 @@ function isThreadsIndex(raw: unknown): raw is ThreadsIndex {
   if (typeof raw !== "object" || raw === null) return false;
   const v = raw as Record<string, unknown>;
   if (v["version"] !== 1) return false;
-  if (typeof v["home"] !== "string") return false;
   const threads = v["threads"];
   if (!Array.isArray(threads)) return false;
   return threads.every(isThreadRecord);
 }
 
-function withForkTurnsOnly(record: ThreadRecord): ThreadRecord {
+function wakeOf(stored: ThreadWake & { alarm?: number }): ThreadWake {
+  const { alarm, ...wake } = stored;
+  return alarm === undefined || typeof wake.reminder === "number" ? wake : { ...wake, reminder: alarm };
+}
+
+function withoutRetiredFields(stored: ThreadRecord & { compaction?: unknown }): ThreadRecord {
+  const { compaction: _retired, ...kept } = stored;
+  const modelled = kept.chat_model === undefined ? kept : { ...kept, chat_model: canonicalModelName(kept.chat_model) };
+  const record = modelled.wake === undefined ? modelled : { ...modelled, wake: wakeOf(modelled.wake) };
   if (record.forked_from === undefined) return record;
   const { fork_id, source, created_at, turns } = record.forked_from;
   return { ...record, forked_from: { fork_id, source, created_at, turns } };
@@ -418,7 +462,7 @@ export async function readThreadsIndexIn(
     raw = JSON.parse(readDocument(threadsIndexIn(characterDir)) ?? "");
   } catch {}
   if (!isThreadsIndex(raw)) return undefined;
-  return { ...raw, threads: raw.threads.map(withForkTurnsOnly) };
+  return { ...raw, threads: raw.threads.map(withoutRetiredFields) };
 }
 
 export async function readThreadsIndex(
@@ -428,12 +472,8 @@ export async function readThreadsIndex(
   return await readThreadsIndexIn(characterDataDir(data, character));
 }
 
-export async function homeThreadIn(characterDir: string): Promise<string> {
-  return homeThread(await readThreadsIndexIn(characterDir));
-}
-
-export async function homeThreadOf(data: string, character: string): Promise<string> {
-  return homeThread(await readThreadsIndex(data, character));
+export async function latestThreadOf(data: string, character: string): Promise<string> {
+  return latestThread(data, character, await readThreadsIndex(data, character));
 }
 
 export async function writeThreadsIndex(
@@ -466,7 +506,6 @@ export interface NewThread {
   project?: string;
   chat_model?: string;
   reasoning_effort?: string;
-  compaction?: boolean;
   created_by?: "character";
   wake?: ThreadWake;
 }
@@ -481,13 +520,13 @@ export async function createThread(
   assertThreadId(id);
   const listed = await ensureThreads(data, character, now);
   requireNameFree(listed, character, id);
+  requireOpenProject(data, character, id, options.project);
   const index = await moveArchivedAside(data, character, listed, id);
   await mkdir(threadDataDir(data, character, id), { recursive: true });
   const record: ThreadRecord = {
     id,
     created_at: now,
     ...(options.created_by === undefined ? {} : { created_by: options.created_by }),
-    compaction: options.compaction ?? false,
     ...(options.label === undefined ? {} : { label: options.label }),
     ...(options.auto_label === true && options.label === undefined ? { auto_label: true as const } : {}),
     ...(options.project === undefined ? {} : { project: options.project }),
@@ -512,23 +551,18 @@ function replaceThread(index: ThreadsIndex, record: ThreadRecord): ThreadsIndex 
   return { ...index, threads: index.threads.map((t) => (t.id === record.id ? record : t)) };
 }
 
-export async function setHomeThread(
-  data: string,
-  character: string,
-  id: string,
-  now: string,
-): Promise<ThreadsIndex> {
-  const index = await ensureThreads(data, character, now);
-  requireNotArchived(requireThread(index, character, id), character, "be home");
-  const next: ThreadsIndex = { ...index, home: id };
-  await writeThreadsIndex(data, character, next);
-  return next;
-}
-
-type ThreadSetting = "label" | "auto_label" | "project" | "chat_model" | "reasoning_effort" | "pinned" | "quiet" | "archived";
+type ThreadSetting = "label" | "auto_label" | "project" | "chat_model" | "reasoning_effort" | "pinned" | "hidden" | "quiet" | "archived";
 
 function requireNotArchived(record: ThreadRecord, character: string, doing: string): void {
   if (record.archived !== undefined) throw new ThreadError("archived", `thread ${JSON.stringify(record.id)} for ${character} is archived, so it can't ${doing}; unarchive it first`);
+}
+
+export function isArchivedProject(data: string, character: string, project: string | undefined): boolean {
+  return project !== undefined && readProjects(data, character).projects.some((each) => each.id === project && each.archived !== undefined);
+}
+
+function requireOpenProject(data: string, character: string, id: string, project: string | undefined): void {
+  if (isArchivedProject(data, character, project)) throw new ThreadError("archived", `project ${JSON.stringify(project)} for ${character} is archived, so it can't hold thread ${JSON.stringify(id)}; unarchive it first`);
 }
 
 function withSetting<K extends ThreadSetting>(record: ThreadRecord, key: K, value: ThreadRecord[K] | undefined): ThreadRecord {
@@ -586,14 +620,32 @@ export async function setAutoLabel(
   return next;
 }
 
+export async function setModelLabel(
+  data: string,
+  character: string,
+  id: string,
+  label: string,
+  now: string,
+): Promise<ThreadsIndex> {
+  const index = await ensureThreads(data, character, now);
+  const next = replaceThread(index, { ...requireThread(index, character, id), label, auto_label: true });
+  await writeThreadsIndex(data, character, next);
+  return next;
+}
+
 export async function setThreadModel(
   data: string,
   character: string,
   id: string,
   model: string | undefined,
   now: string,
+  effort?: string | null,
 ): Promise<ThreadsIndex> {
-  return await setThreadField(data, character, id, "chat_model", model, now);
+  const index = await ensureThreads(data, character, now);
+  const chosen = withSetting(requireThread(index, character, id), "chat_model", model);
+  const next = replaceThread(index, effort === undefined ? chosen : withSetting(chosen, "reasoning_effort", effort ?? undefined));
+  await writeThreadsIndex(data, character, next);
+  return next;
 }
 
 export async function setThreadEffort(
@@ -616,7 +668,22 @@ export async function setThreadPinned(
   const index = await ensureThreads(data, character, now);
   const record = requireThread(index, character, id);
   if (pinned) requireNotArchived(record, character, "be pinned");
-  const next = replaceThread(index, withSetting(record, "pinned", pinned ? record.pinned ?? now : undefined));
+  const next = replaceThread(index, pinned ? withSetting(withSetting(record, "hidden", undefined), "pinned", record.pinned ?? now) : withSetting(record, "pinned", undefined));
+  await writeThreadsIndex(data, character, next);
+  return next;
+}
+
+export async function setThreadHidden(
+  data: string,
+  character: string,
+  id: string,
+  hidden: boolean,
+  now: string,
+): Promise<ThreadsIndex> {
+  const index = await ensureThreads(data, character, now);
+  const record = requireThread(index, character, id);
+  if (hidden) requireNotArchived(record, character, "be hidden");
+  const next = replaceThread(index, hidden ? withSetting(withSetting(record, "pinned", undefined), "hidden", record.hidden ?? now) : withSetting(record, "hidden", undefined));
   await writeThreadsIndex(data, character, next);
   return next;
 }
@@ -628,6 +695,7 @@ export async function setThreadProject(
   project: string | undefined,
   now: string,
 ): Promise<ThreadsIndex> {
+  requireOpenProject(data, character, id, project);
   return await setThreadField(data, character, id, "project", project, now);
 }
 
@@ -640,23 +708,10 @@ export async function noticeThread(data: string, character: string, id: string, 
   return next;
 }
 
-export async function setThreadCompaction(
-  data: string,
-  character: string,
-  id: string,
-  compaction: boolean,
-  now: string,
-): Promise<ThreadsIndex> {
-  const index = await ensureThreads(data, character, now);
-  const next = replaceThread(index, { ...requireThread(index, character, id), compaction });
-  await writeThreadsIndex(data, character, next);
-  return next;
-}
-
 export async function threadChatModel(
   data: string,
   character: string,
-  thread?: string,
+  thread: string,
 ): Promise<string | undefined> {
   return (await threadChatChoice(data, character, thread)).model;
 }
@@ -664,16 +719,28 @@ export async function threadChatModel(
 export async function threadChatChoice(
   data: string,
   character: string,
-  thread?: string,
+  thread: string,
 ): Promise<ThreadChoice> {
   const index = await readThreadsIndex(data, character);
   if (index === undefined) return {};
-  return threadChoice(threadRecord(index, thread ?? homeThread(index)));
+  return threadChoice(threadRecord(index, thread), readProjects(data, character).projects);
 }
 
 export interface ArchiveThreadOptions {
   now?: () => string;
   newId?: () => string;
+  exclude?: boolean;
+  withProject?: boolean;
+}
+
+const WITH_PROJECT = "project-archive-";
+
+export function requireArchivable(index: ThreadsIndex, character: string, ids: readonly string[]): void {
+  for (const id of ids) requireNotArchived(requireThread(index, character, id), character, "be archived again");
+  if (threadsTheCharacterSees(index.threads).some((record) => !ids.includes(record.id))) return;
+  throw new ThreadError("last_thread", ids.length === 1
+    ? `thread ${JSON.stringify(ids[0])} is the only thread ${character} has left, so it can't be archived; start another first`
+    : `those are all the threads ${character} has left, so they can't be archived together; start another first`);
 }
 
 export async function archiveThread(
@@ -685,31 +752,38 @@ export async function archiveThread(
   return await withConversation(threadDataDir(data, character, id), "rewrite", async () => {
     const now = options.now ?? (() => new Date().toISOString());
     const index = await ensureThreads(data, character, now());
-    requireNotArchived(requireThread(index, character, id), character, "be archived again");
-    if (index.home === id) {
-      throw new ThreadError(
-        "is_home",
-        `thread ${JSON.stringify(id)} is the home thread for ${character} — ` +
-          "point home at another thread first",
-      );
-    }
+    const record = requireThread(index, character, id);
+    requireArchivable(index, character, [id]);
 
     const dir = threadDataDir(data, character, id);
     const active = readConversation(conversationOf(data, character, id)) ?? "";
+    const exclude = options.exclude === true;
+    const dbPath = join(data, HISTORY_DB_FILE);
+    const key = archiveKey(character, id);
 
     if (active.trim() !== "") {
       await archiveAndRetain(
         dir,
         {
-          dbPath: join(data, HISTORY_DB_FILE),
-          archiveKey: archiveKey(character, id),
+          dbPath,
+          archiveKey: key,
         },
         0,
         active,
         now,
         options.newId ?? (() => crypto.randomUUID()),
-        `thread-archive-${crypto.randomUUID()}`,
+        `${options.withProject === true ? WITH_PROJECT : "thread-archive-"}${crypto.randomUUID()}`,
+        { ...(exclude ? { excluded: true } : {}), ...(options.withProject === true ? { label: record.label ?? id } : {}) },
       );
+    }
+
+    if (exclude && existsSync(dbPath)) {
+      const store = HistoryStore.open(dbPath);
+      try {
+        store.setAllExcluded(key);
+      } finally {
+        store.close();
+      }
     }
 
     await rm(dir, { recursive: true, force: true });
@@ -717,7 +791,7 @@ export async function archiveThread(
     forgetThreadSessions(data, character, id);
     const next: ThreadsIndex = {
       ...index,
-      threads: index.threads.map((t) => t.id === id ? { ...withSetting(withSetting(t, "quiet", undefined), "pinned", undefined), archived: now() } : t),
+      threads: index.threads.map((t) => t.id === id ? { ...(options.withProject === true ? t : withSetting(withSetting(t, "pinned", undefined), "hidden", undefined)), archived: now() } : t),
     };
     await writeThreadsIndex(data, character, next);
     return next;
@@ -751,18 +825,43 @@ export async function moveArchivedAside(data: string, character: string, index: 
   return next;
 }
 
-export async function unarchiveThread(data: string, character: string, id: string, now: string): Promise<ThreadsIndex> {
+async function reopenAsItWas(data: string, character: string, id: string): Promise<void> {
+  const dir = threadDataDir(data, character, id);
+  await withConversation(dir, "rewrite", async () => {
+    const conversation = conversationOf(data, character, id);
+    if ((readConversation(conversation) ?? "") !== "") return;
+    const key = archiveKey(character, id);
+    const store = HistoryStore.open(join(data, HISTORY_DB_FILE));
+    try {
+      const last = store.latestEntry(key);
+      if (last?.compaction_id?.startsWith(WITH_PROJECT) !== true || last.excluded === true) return;
+      writeConversation(conversation, serializeMessages(store.readSegment(key, last.idx)));
+      store.abortCompaction(key, last.idx);
+    } finally {
+      store.close();
+    }
+    await refreshConversation(dir);
+  });
+}
+
+export async function unarchiveThread(data: string, character: string, id: string, now: string, withProject = false): Promise<ThreadsIndex> {
   const listed = await ensureThreads(data, character, now);
   const wanted = requireThread(listed, character, id);
   if (wanted.archived === undefined) throw new ThreadError("not_archived", `thread ${JSON.stringify(id)} for ${character} isn't archived`);
+  requireOpenProject(data, character, id, wanted.project);
   const index = wanted.archived_name === undefined ? listed : await moveArchivedAside(data, character, listed, wanted.archived_name);
-  const { archived: _archived, archived_name: name, ...record } = requireThread(index, character, id);
+  const { archived: _archived, archived_name: name, ...kept } = requireThread(index, character, id);
+  const record = withProject ? kept : withSetting(kept, "quiet", undefined);
+  const back = name !== undefined && threadRecord(index, name) === undefined ? name : id;
   let next = replaceThread(index, record);
-  if (name !== undefined && threadRecord(index, name) === undefined) {
-    moveThreadStorage(data, character, id, name);
+  if (back !== id) {
+    moveThreadStorage(data, character, id, back);
     const { label, ...rest } = record;
-    next = renamed(index, id, { ...rest, id: name, ...(label === undefined || label === name ? {} : { label }) });
+    next = renamed(index, id, { ...rest, id: back, ...(label === undefined || label === back ? {} : { label }) });
   }
   await writeThreadsIndex(data, character, next);
+  await reopenAsItWas(data, character, back).catch((error: unknown) => {
+    shoreLog.warn(`shore: could not put the messages of ${character}/${back} back in its context, so they stay in its last segment: ${String(error)}`);
+  });
   return next;
 }

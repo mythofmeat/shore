@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { ContentBlock } from "../src/engine/types.ts";
-import { MAX_REQUEST_IMAGES } from "../src/llm/image_support.ts";
+import { MAX_REQUEST_IMAGES, REQUEST_IMAGE_DROP_STEP } from "../src/llm/image_support.ts";
 import { withToolImages, type ImagePolicy } from "../src/llm/tool_images.ts";
 import { mediaSupportFor } from "../src/llm/media_support.ts";
 import type { GenerateResponse, SidecarProvider, SidecarRequest, StreamEvent, WireMessage } from "../src/llm/types.ts";
@@ -67,11 +67,20 @@ async function* failing(before: StreamEvent[], error: unknown): AsyncIterable<St
   throw error;
 }
 
+test("Claude's own API is sent more pictures than other routes are", async () => {
+  const { wrapped, seen } = world([]);
+  const many = request([pictured(MAX_REQUEST_IMAGES + 1)]);
+  await wrapped.generate({ ...many, sdk: "anthropic", model: "claude-opus-5-6" });
+  await wrapped.generate(many);
+  expect(seen.calls.map(images)).toEqual([MAX_REQUEST_IMAGES + 1, MAX_REQUEST_IMAGES + 1 - REQUEST_IMAGE_DROP_STEP]);
+  expect(seen.warnings).toHaveLength(1);
+});
+
 test("sound and video the model doesn't take are told in their place before a request goes, and a request the model takes whole goes as it is", async () => {
   const { wrapped, seen } = world([]);
   const heard = request([{ role: "user", content: [{ type: "media", source: { type: "base64", media_type: "audio/wav", data: "UklG" } }] }]);
   await wrapped.generate(heard);
-  expect(seen.calls[0]?.messages).toEqual([{ role: "user", content: [{ type: "text", text: "[sound omitted: audio/wav — local/m does not accept it]" }] }]);
+  expect(seen.calls[0]?.messages).toEqual([{ role: "user", content: [{ type: "text", text: "[audio omitted: audio/wav, local/m does not accept it]" }] }]);
   const taken = { ...heard, media: mediaSupportFor("gemini", "gemini-3-flash") };
   await wrapped.generate(taken);
   expect(seen.calls[1]).toBe(taken);

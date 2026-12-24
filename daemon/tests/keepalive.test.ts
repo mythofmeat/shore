@@ -326,6 +326,19 @@ describe("a ping a budget would stop", () => {
 
 describe("what counts as a warm", () => {
 
+  test("says when it last warmed the thread it holds, moving on with each ping, and nothing for any other thread or once it lets go", async () => {
+    const h = harness();
+    expect(h.service.warmedAt(CHARACTER, "main")).toBeUndefined();
+    const armed = h.clock.now();
+    armWarm(h, { context: { character: CHARACTER, call_type: "message", thinking_enabled: true, thread: "side" } });
+    expect([h.service.warmedAt(CHARACTER, "side"), h.service.warmedAt(CHARACTER, "main")]).toEqual([armed, undefined]);
+    h.clock.advance(INTERVAL_MS);
+    await h.service.tick();
+    expect(h.service.warmedAt(CHARACTER, "side")).toBe(armed + INTERVAL_MS);
+    h.service.disarm(CHARACTER);
+    expect(h.service.warmedAt(CHARACTER, "side")).toBeUndefined();
+  });
+
   test("a keepalive ping does not count as activity", async () => {
     const h = harness();
     armWarm(h);

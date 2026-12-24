@@ -132,7 +132,7 @@ export class Rows {
       let line = indentTo(this.#depth);
       if (marked) line += `${tinted(screen, mark.tone, mark.glyph)}${spaces(MARK_COLUMN - 1)}`;
       line += tinted(screen, entry.mark === "none" ? "muted" : entry.tone, entry.label);
-      if (entry.value === "") return `${line}\n`;
+      if (entry.value === "" && entry.note === "") return `${line}\n`;
       line += `${spaces(width - charCount(entry.label) + COLUMN_GAP)}${tinted(screen, entry.tone, entry.value)}`;
       if (entry.note !== "") line += `${spaces(notes - charCount(entry.value) + COLUMN_GAP)}${tinted(screen, "muted", entry.note)}`;
       return `${line}\n`;

@@ -12,7 +12,7 @@ import { testTmp } from "./support/tmp.ts";
 test("a thread command's context marks the thread whose cache is kept warm and runs its work as a snapshot, when there are both", async () => {
   const session = { dataDir: await mkdtemp(testTmp("shore-thread-context-")) } as unknown as CommandSession;
   const engine = { characterName: "ada", thread: "main" } as unknown as ConversationEngine;
-  const threads = { listThreads: () => [{ id: "main", created_at: "2026-11-18T00:00:00Z", compaction: true }] };
+  const threads = { listThreads: () => [{ id: "main", created_at: "2026-11-18T00:00:00Z" }] };
   const ran: string[] = [];
   const full = await threadListingContext({
     threads,
@@ -28,11 +28,13 @@ test("a thread command's context marks the thread whose cache is kept warm and r
 
 test("a thread command without a character registry is refused, and one with a request's signal carries it", () => {
   const engine = { characterName: "ada", thread: "main" } as unknown as ConversationEngine;
-  expect(() => threadContext({} as CommandDeps, engine)).toThrow(new CommandError("internal_error", "thread commands need a character registry, and this one has none"));
+  expect(() => threadContext({} as CommandDeps, engine)).toThrow(new CommandError("internal_error", "Thread commands require a character registry"));
   const deps = { threads: { listThreads: () => [] } } as unknown as CommandDeps;
   const request = new AbortController();
   expect(threadContext(deps, engine, request.signal).signal).toBe(request.signal);
   expect("signal" in threadContext(deps, engine)).toBe(false);
+  const titles = { rename: () => Promise.reject(new Error("unused")) };
+  expect([threadContext({ ...deps, titles }, engine).titles, "titles" in threadContext(deps, engine)], "a namer goes with the context only when the daemon has one").toEqual([titles, false]);
 });
 
 test("work that waits for a snapshot is not started once its request is cancelled, and otherwise runs through the snapshot", async () => {

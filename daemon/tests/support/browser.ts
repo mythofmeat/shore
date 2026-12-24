@@ -31,9 +31,9 @@ export class BrowserSocket {
 
   async close(): Promise<void> { this.socket.close(); await this.closed; }
 
-  async attach(character = "ada", thread = "main"): Promise<void> {
+  async attach(character = "ada", thread = "main", capabilities: readonly string[] = ["history-deltas"]): Promise<void> {
     await this.opened;
-    this.send({ type: "hello", client_type: "web", client_name: "test-tab", capabilities: ["history-deltas"], character, thread });
+    this.send({ type: "hello", client_type: "web", client_name: "test-tab", capabilities, character, thread });
     await this.frame("history");
   }
 

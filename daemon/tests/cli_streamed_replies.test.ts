@@ -2,8 +2,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { runCli } from "../src/cli/main.ts";
 import type { Env } from "../src/cli/terminal.ts";
-import { captured, type Typing } from "./support/cli.ts";
+import { streamReply } from "../src/cli/reply.ts";
+import { CLIENT_VERSION } from "../src/cli/skew.ts";
+import { captured, cliHome, signInFile, type Typing } from "./support/cli.ts";
 import { ENDED, output, standIn, type StandIn } from "./support/cli_stand_in.ts";
+import { rejectionOf } from "./support/outcome.ts";
+import { until } from "./support/until.ts";
 
 const running: StandIn[] = [];
 
@@ -17,7 +21,7 @@ function started(...args: Parameters<typeof standIn>): StandIn {
   return daemon;
 }
 
-const EMPTY_PAGE = { messages: [], cursor: 0, next_before: 0, has_more_before: false, total_turns: 0, segment: null, previous_segment: null, next_segment: null };
+const EMPTY_PAGE = { messages: [], cursor: 0, next_before: 0, has_more_before: false, total_turns: 0, handover: null, segment: null, previous_segment: null, next_segment: null };
 
 function end(finish: string): Record<string, unknown> {
   return {
@@ -32,7 +36,7 @@ const toolResult = (id: string, name: string, out: string, is_error: boolean): R
 const lines = (...shown: string[]): string => shown.map((line) => `${line}\n`).join("");
 
 const SUMMARY = "claude-opus-4 · in 1.2K · out 34 · cache read 1.0K · cache write 5 · 2.5s, first token 400ms\n";
-const TRUNCATED = "warning: the reply reached max_output_tokens and stops mid-sentence\n";
+const TRUNCATED = "warning: reply reached max_output_tokens and was truncated\n";
 
 async function replying(args: readonly string[], frames: readonly unknown[], typing: Typing = {}, env: Env = {}): Promise<{ code: number; stdout: string; stderr: string }> {
   return await started(() => frames).run(args, typing, env);
@@ -148,6 +152,16 @@ describe("a streamed reply", () => {
     ));
   });
 
+  test("still says it was cut off at the limit when it is to be quiet", async () => {
+    expect(await printed(["msg", "send", "--quiet", "hi"], [chunk("Noon.", "text"), end("max_tokens")], TRUNCATED)).toBe("Noon.\n");
+  });
+
+  test("leaves pictures out of the words alone and out of JSON", async () => {
+    const frames = [chunk("Look.", "text"), { type: "send_image", path: "/tmp/sea.png", caption: "The sea" }, end("end_turn")];
+    expect(await printed(["msg", "send", "--content", "hi"], frames, "")).toBe("Look.\n");
+    expect(JSON.parse(await printed(["msg", "send", "--json", "hi"], [...frames, { type: "request_finished", rid: "r1", outcome: "completed" }], ""))).toMatchObject({ content: "Look." });
+  });
+
   test("sends its warnings to stderr, and an error ends it as a failure", async () => {
     const ran = await replying(["msg", "send", "hi"], [
       { type: "provider_warning", message: "slow provider" },
@@ -166,8 +180,8 @@ describe("a streamed reply", () => {
       "warning: main is rate limited; using spare",
       "warning: 80% of the daily budget is spent",
       "warning: the session window is 90% used",
-      "warning: chat.model for ada wasn't applied: unknown model; the daemon keeps the last config that loaded",
-      "warning: ui.theme wasn't applied: unknown theme; the daemon keeps the last config that loaded",
+      "warning: chat.model for ada not applied: unknown model; keeping previous configuration",
+      "warning: ui.theme not applied: unknown theme; keeping previous configuration",
       "error: the provider hung up",
     ));
   });
@@ -176,7 +190,7 @@ describe("a streamed reply", () => {
     const refused = await replying(["msg", "send", "hi"], [chunk("Half", "text"), { type: "request_finished", rid: "r1", outcome: "failed", error: { code: "provider_error", message: "gone quiet" } }]);
     expect([refused.code, refused.stdout, refused.stderr]).toEqual([1, "Half", "error: gone quiet\n"]);
     const cancelled = await replying(["msg", "send", "hi"], [chunk("Half", "text"), { type: "request_finished", rid: "r1", outcome: "cancelled" }]);
-    expect([cancelled.code, cancelled.stderr]).toEqual([1, "error: the reply was cancelled before it finished\n"]);
+    expect([cancelled.code, cancelled.stderr]).toEqual([1, "error: reply cancelled before completion\n"]);
     expect(await printed(["msg", "send", "hi"], [chunk("All.", "text"), ENDED, chunk("late", "text"), { type: "request_finished", rid: "r1", outcome: "superseded" }, chunk("later", "text")], "opus · in 1 · out 2 · 0ms, first token 0ms\n")).toBe("All.\n");
     expect(await printed(["msg", "send", "hi"], [{ type: "request_finished", rid: "r1", outcome: "completed" }], "")).toBe("");
     expect(await printed(["msg", "send", "hi"], [{ type: "request_finished", rid: "r1", outcome: "completed", error: null }], "")).toBe("");
@@ -185,11 +199,81 @@ describe("a streamed reply", () => {
   test("whose stream stops before it ends has lost the daemon", async () => {
     const ran = await replying(["msg", "send", "hi"], [chunk("Half", "text")]);
     expect([ran.code, ran.stdout]).toEqual([1, "Half"]);
-    expect(ran.stderr).toContain("lost the connection to the daemon");
+    expect(ran.stderr).toContain("connection to daemon lost");
+  });
+});
+
+describe("a reply cut short from this side", () => {
+  const frames = async function* (shown: string, failure: unknown) { await Promise.resolve(); if (shown !== "") yield chunk(shown, "text") as never; throw failure; };
+  const cut = async (shown: string, failure: unknown, options: Parameters<typeof streamReply>[3] = {}, typing: Typing = {}) => {
+    const terminal = captured({}, typing);
+    await streamReply(frames(shown, failure), terminal, undefined, options);
+    return [terminal.stdout, terminal.stderr];
+  };
+  const stopped = (): AbortSignal => { const stop = new AbortController(); stop.abort(); return stop.signal; };
+
+  test("says so on a line of its own and is no failure, however the stopping shows", async () => {
+    expect(await cut("Half", new Error("socket closed"), { signal: stopped() })).toEqual(["Half\n", "Cancelled\n"]);
+    expect(await cut("Half", new DOMException("stop", "AbortError"))).toEqual(["Half\n", "Cancelled\n"]);
+    expect(await cut("A line.\n", new DOMException("stop", "AbortError"))).toEqual(["A line.\n", "Cancelled\n"]);
+    expect(await cut("", new DOMException("stop", "AbortError"))).toEqual(["", "Cancelled\n"]);
+  });
+
+  test("any other end is a failure", async () => {
+    for (const failure of [new Error("socket closed"), new DOMException("late", "TimeoutError"), Object.assign(new Error("not ours"), { name: "AbortError" })]) {
+      expect(await rejectionOf(cut("Half", failure, { signal: new AbortController().signal }))).toBe(failure);
+    }
+  });
+
+  test("clears the spinner before it says so", async () => {
+    let shown = "";
+    const terminal = { ...captured({}, { outTerminal: true }), out: (text: string) => { shown += text; }, err: (text: string) => { shown += `[err]${text}`; } };
+    await streamReply(frames("", new DOMException("stop", "AbortError")), terminal);
+    expect(shown).toEndWith("\r\u001B[2K[err]Cancelled\n");
+  });
+
+  test("by Ctrl+C is stopped at the daemon too, and Ctrl+C is let go of once a reply is over", async () => {
+    let cancels = 0;
+    const server = Bun.serve({
+      hostname: "127.0.0.1", port: 0,
+      fetch: (request) => {
+        const { pathname } = new URL(request.url);
+        if (pathname === "/api/hello") return Response.json({ server_name: "shore", server_version: CLIENT_VERSION, characters: [], selected_character: "ada", selected_thread: "main" });
+        if (pathname === "/api/op/cancel") { cancels += 1; return new Response(null, { status: 204 }); }
+        return new Response(new ReadableStream({ start: (controller) => { controller.enqueue(new TextEncoder().encode(`${JSON.stringify(chunk("Half", "text"))}\n`)); } }));
+      },
+    });
+    const origin = `http://127.0.0.1:${String(server.port)}`;
+    const env = { ...cliHome(), SHORE_ADDR: origin };
+    signInFile(env, origin, "tok");
+    const before = process.listenerCount("SIGINT");
+    const terminal = captured(env);
+    const sending = runCli(["msg", "send", "hi"], terminal);
+    await until(() => terminal.stdout === "Half", "the first words");
+    expect(process.listenerCount("SIGINT")).toBe(before + 1);
+    process.emit("SIGINT");
+    expect([await sending, terminal.stdout, terminal.stderr]).toEqual([0, "Half\n", "Cancelled\n"]);
+    await until(() => cancels === 1, "the cancel");
+    await server.stop(true);
+    await printed(["msg", "send", "hi"], [chunk("All.", "text"), end("end_turn")]);
+    expect(process.listenerCount("SIGINT")).toBe(before);
   });
 });
 
 describe("following the conversation", () => {
+  test("as JSON prints each event but pings, ends when the daemon stops, and fails when another reader has it or the daemon is lost", async () => {
+    const follow = async (...events: unknown[]) => {
+      const daemon = started((call) => output(call, EMPTY_PAGE), { events });
+      const ran = await daemon.run(["log", "--follow", "--json"]);
+      return [ran.code, ran.stdout.split("\n").filter((line) => line !== "").slice(1).map((line) => (JSON.parse(line) as { type: string }).type), ran.stderr];
+    };
+    const problem = { type: "error", code: "internal_error", message: "odd" };
+    expect(await follow({ type: "ping" }, problem, { type: "shutdown" })).toEqual([0, ["error"], ""]);
+    expect(await follow(problem, { type: "error", code: "busy", message: "someone else is following" }, problem)).toEqual([1, ["error"], "error: someone else is following\n"]);
+    const lost = await follow(problem);
+    expect([lost[0], lost[1], String(lost[2]).includes("connection to daemon lost")]).toEqual([1, ["error"], true]);
+  });
+
   const speakers = (text: string): string[] => {
     const shown = text.split("\n");
     return shown.slice(shown.findIndex((line) => line.startsWith("ada ["))).map((line) => (line.startsWith("ada [") ? "ada" : line));
@@ -253,7 +337,7 @@ describe("sending", () => {
 describe("on the screen", () => {
   const logging = (): StandIn => started((call) => output(call, {
     messages: [{ msg_id: "m_1", role: "assistant", content: "Hi.", content_blocks: [{ type: "text", text: "Hi." }], timestamp: "2026-11-23T10:00:00Z", images: [] }],
-    cursor: 0, next_before: 0, has_more_before: false, total_turns: 1, segment: null, previous_segment: null, next_segment: null,
+    cursor: 0, next_before: 0, has_more_before: false, total_turns: 1, handover: null, segment: null, previous_segment: null, next_segment: null,
   }));
 
   test("piped output is plain unless colour is forced, and NO_COLOR still wins", async () => {
@@ -270,7 +354,7 @@ describe("on the screen", () => {
 
   test("forced colour paints errors on stderr too", async () => {
     const refused = await logging().run(["msg", "edit", "-2", " "], {}, { FORCE_COLOR: "1" });
-    expect(refused.stderr).toBe("\u001B[38;5;9merror\u001B[0m: an empty message can't replace -2; to remove it, run `shore msg delete -2`\n");
+    expect(refused.stderr).toBe("\u001B[38;5;9merror\u001B[0m: cannot replace -2 with empty text; use `shore msg delete -2` to delete it\n");
   });
 
   test("a warning, the reply and its summary reach the screen in the order they came", async () => {

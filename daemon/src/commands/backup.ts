@@ -174,7 +174,7 @@ function modified(file: FileEntry): Date {
 }
 
 function changedWhileReading(path: string): CommandError {
-  return invalidRequest(`${path} changed while it was being backed up; run the backup again`);
+  return invalidRequest(`${path} changed during backup; retry the backup`);
 }
 
 async function addLocalFile(writer: TarWriter, absolute: string, file: FileEntry): Promise<void> {
@@ -257,15 +257,15 @@ function blockHash(data: Uint8Array): string {
 }
 
 export async function readTreeManifest(path: string): Promise<TreeManifest> {
-  if ((await stat(path)).size > MAX_MANIFEST_BYTES) throw invalidRequest("The previous backup's manifest is too large");
+  if ((await stat(path)).size > MAX_MANIFEST_BYTES) throw invalidRequest("Base backup manifest exceeds maximum size");
   let value: unknown;
   try {
     value = JSON.parse(await readFile(path, "utf8"));
   } catch {
-    throw invalidRequest("The previous backup's manifest is not JSON");
+    throw invalidRequest("Base backup manifest is not valid JSON");
   }
   const manifest = treeManifest(value);
-  if (manifest === undefined) throw invalidRequest("The previous backup's manifest is not a Shore backup manifest");
+  if (manifest === undefined) throw invalidRequest("Base backup manifest is not a valid Shore backup manifest");
   return manifest;
 }
 

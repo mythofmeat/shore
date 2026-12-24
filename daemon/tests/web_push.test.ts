@@ -204,12 +204,12 @@ const quietSink: NotificationSink = { notifySend: async () => {}, ntfy: async ()
 test("a notification the config's events include is pushed to subscribed browsers whatever the delivery is set to, and long words are cut as they are for the rest", async () => {
   const pushed: [string, string][] = [];
   const pushes = { push: async (title: string, body: string) => { pushed.push([title, body]); } };
-  const off = new NotificationService({ ...defaultNotificationsConfig(), via: "off" }, quietSink, pushes);
-  const ntfy = new NotificationService({ ...defaultNotificationsConfig(), via: "ntfy", topic: "t" }, quietSink, pushes);
+  const off = new NotificationService(() => ({ ...defaultNotificationsConfig(), via: "off" }), quietSink, pushes);
+  const ntfy = new NotificationService(() => ({ ...defaultNotificationsConfig(), via: "ntfy", topic: "t" }), quietSink, pushes);
 
-  off.notify("autonomous_message", "Shore - ada", "x".repeat(300));
-  off.notify("usage_warning", "Shore usage warning", "near the limit");
-  ntfy.notify("message_complete", "Shore - bo", "done");
+  off.notify("ada", "autonomous_message", "Shore - ada", "x".repeat(300));
+  off.notify("ada", "usage_warning", "Shore usage warning", "near the limit");
+  ntfy.notify("bo", "message_complete", "Shore - bo", "done");
   await Bun.sleep(0);
 
   expect(pushed).toEqual([["Shore - ada", `${"x".repeat(200)}…`], ["Shore - bo", "done"]]);
@@ -219,13 +219,13 @@ test("a finished reply is pushed only once it took as long as the config asks, a
   const pushed: string[] = [];
   let failing = false;
   const pushes = { push: async (title: string) => { if (failing) throw new Error("closed"); pushed.push(title); } };
-  const notifier = new NotificationService({ ...defaultNotificationsConfig(), min_generation_duration: ConfigDuration.fromSecs(10) }, quietSink, pushes);
-  notifier.notifyMessageComplete("quick", "body", 5_000);
-  notifier.notifyMessageComplete("slow", "body", 20_000);
+  const notifier = new NotificationService(() => ({ ...defaultNotificationsConfig(), min_generation_duration: ConfigDuration.fromSecs(10) }), quietSink, pushes);
+  notifier.notifyMessageComplete("ada", "quick", "body", 5_000);
+  notifier.notifyMessageComplete("ada", "slow", "body", 20_000);
   failing = true;
   const log = logged();
   try {
-    notifier.notifyMessageComplete("broken", "body", 20_000);
+    notifier.notifyMessageComplete("ada", "broken", "body", 20_000);
     await Bun.sleep(0);
   } finally { log.restore(); }
   expect(pushed).toEqual(["slow"]);
@@ -239,7 +239,7 @@ async function daemon(recovery = true) {
   const dataDir = join(root, "data");
   await mkdir(dataDir);
   writeFileSync(join(dataDir, DEVICES_FILE), JSON.stringify({ version: 1, devices: [{ id: "test-cli", kind: "cli", name: "Test CLI", created_at: 0, digest: sessionDigest(TOKEN) }] }));
-  const swp = new Server({ handshake: { hello: async () => ({ characters: [{ name: "ada" }] }), history: async (selectedCharacter) => ({ messages: [], previousSegment: null, config: {}, selectedCharacter, selectedThread: "main", revision: 0 }), select: async (character) => ({ character, thread: null }) } });
+  const swp = new Server({ handshake: { hello: async () => ({ characters: [{ name: "ada" }] }), history: async (selectedCharacter) => ({ messages: [], previousSegment: null, handover: null, config: {}, selectedCharacter, selectedThread: "main", revision: 0 }), select: async (character) => ({ character, thread: null }) } });
   const web = startWebServer({ server: swp, dataDir, config: { ...defaultWebConfig(), enabled: true, bind_addr: "127.0.0.1:0" }, ...(recovery ? { recovery: { dataDir, cacheDir: join(root, "cache") } } : {}) });
   web.activate();
   cleanups.push(async () => { await web.stop(); swp.stop(); });

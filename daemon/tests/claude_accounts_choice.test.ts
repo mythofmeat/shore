@@ -4,34 +4,19 @@ import { join } from "node:path";
 
 import { shoreLog } from "../src/log.ts";
 import {
-  assessClaudeAccount,
   claudeAccountsRoot,
-  claudeUsageWindows,
-  decideClaudeAccount,
+  claudeLoginStanding,
   discoverClaudeAccounts,
-  type Assessment,
+  usedFraction,
   type ClaudeAccountStanding,
 } from "../src/llm/claude_accounts.ts";
-import type { Standing } from "../src/llm/credential_room.ts";
 import { testTmp } from "./support/tmp.ts";
 
 const NOW = Date.parse("2026-05-04T10:00:00Z");
-const MINUTE = 60_000;
+const HOUR = 60 * 60_000;
 
-function assessment(name: string, standing: Standing): Assessment {
-  return { account: { name, configDir: `/logins/${name}` }, name, standing };
-}
-
-function limited(availableAt: number | null, reason = "session 96% ≥ 95%"): Standing {
-  return { state: "limited", reason, availableAt, own: false };
-}
-
-function ok(resetsAt: number | null, reason = "session 10% · weekly 20%"): Standing {
-  return { state: "ok", resetsAt, room: 0.5, reason };
-}
-
-function freesUpIn(minutes: number): string {
-  return decideClaudeAccount([assessment("a", limited(NOW + minutes * MINUTE))], undefined, NOW).reason;
+function at(ms: number): string {
+  return new Date(ms).toISOString();
 }
 
 function home(name: string): string {
@@ -100,77 +85,37 @@ test("a configured login whose folder is gone shows as missing beside the daemon
   rmSync(dir, { recursive: true, force: true });
 });
 
-test("a login's windows use its own limits where it has them and the switch points otherwise, and only the week is the longest", () => {
-  const five_hour = { percent_used: 0.1, resets_at: null };
-  const seven_day = { percent_used: 0.2, resets_at: null };
-  expect(claudeUsageWindows({ five_hour, seven_day })).toEqual([
-    { window: "five_hour", label: "session", reading: five_hour, cutoff: 0.95, own: false, longest: false },
-    { window: "seven_day", label: "weekly", reading: seven_day, cutoff: 0.98, own: false, longest: true },
-  ]);
-  expect(claudeUsageWindows({ five_hour, seven_day }, { session: 0.5, weekly: 0.6 })).toEqual([
-    { window: "five_hour", label: "session", reading: five_hour, cutoff: 0.5, own: true, longest: false },
-    { window: "seven_day", label: "weekly", reading: seven_day, cutoff: 0.6, own: true, longest: true },
-  ]);
+test("a window counts as unused once its reset time has come, and its use is read as a share between none and all", () => {
+  const reading = (percent_used: number, resets_at: string | null = null) => ({ percent_used, resets_at });
+  expect(usedFraction(reading(0.7, at(NOW - 1)), NOW)).toBe(0);
+  expect(usedFraction(reading(0.7, at(NOW)), NOW)).toBe(0);
+  expect(usedFraction(reading(0.7, at(NOW + 1)), NOW)).toBe(0.7);
+  expect(usedFraction(reading(0.7), NOW)).toBe(0.7);
+  expect(usedFraction(reading(1.5), NOW)).toBe(1);
+  expect(usedFraction(reading(-0.2), NOW)).toBe(0);
 });
 
 test("a login is out when it isn't signed in, is logged out or has no plan limits, and unknown until it's checked", () => {
   const reading = { percent_used: 0.1, resets_at: null };
-  const standing = (login: ClaudeAccountStanding["login"], missing = false): Standing => assessClaudeAccount({
+  const standing = (login: ClaudeAccountStanding["login"], missing = false) => claudeLoginStanding({
     account: { name: "kim", ...(missing ? { missing: true } : {}) }, login, five_hour: reading, seven_day: reading,
-  }, NOW).standing;
+  }, NOW);
   expect(standing("ok", true)).toEqual({ state: "out", reason: "not signed in yet" });
   expect(standing("logged_out")).toEqual({ state: "out", reason: "not logged in" });
   expect(standing("unavailable")).toEqual({ state: "out", reason: "its login has no Claude plan limits" });
-  expect(standing("ok")).toEqual({ state: "ok", resetsAt: null, room: 0.95 - 0.1, reason: "session 10% · weekly 10%" });
-  const unread = (login: ClaudeAccountStanding["login"]) => assessClaudeAccount({ account: { name: "kim" }, login, five_hour: null, seven_day: null }, NOW);
-  expect(unread({ error: "timed out" })).toEqual({ account: { name: "kim" }, name: "kim", standing: { state: "unknown", reason: "couldn't check: timed out" } });
-  expect(unread("unchecked").standing).toEqual({ state: "unknown", reason: "not checked yet" });
-  expect(assessClaudeAccount({ account: { name: "kim" }, login: "ok", five_hour: { percent_used: 0.6, resets_at: null }, seven_day: null }, NOW, { session: 0.5 }).standing)
-    .toEqual({ state: "limited", reason: "session 60% ≥ 50%", availableAt: null, own: true });
+  expect(standing("ok")).toEqual({ state: "ok", reason: "session 10% · weekly 10%" });
+  const unread = (login: ClaudeAccountStanding["login"]) => claudeLoginStanding({ account: { name: "kim" }, login, five_hour: null, seven_day: null }, NOW);
+  expect(unread({ error: "timed out" })).toEqual({ state: "unknown", reason: "couldn't check: timed out" });
+  expect(unread("unchecked")).toEqual({ state: "unknown", reason: "not checked yet" });
 });
 
-test("the login in use keeps the calls while it has room or hasn't been checked", () => {
-  const others = [assessment("spare", ok(NOW + MINUTE))];
-  expect(decideClaudeAccount([assessment("kim", ok(null, "session 40%")), ...others], "kim", NOW)).toEqual({ reason: "\"kim\" still has room (session 40%)" });
-  expect(decideClaudeAccount([assessment("kim", { state: "unknown", reason: "not checked yet" }), ...others], "kim", NOW)).toEqual({ reason: "\"kim\" not checked yet" });
-});
-
-test("calls move to the login with room whose week resets soonest, saying why they left the one in use", () => {
-  const next = [assessment("later", ok(NOW + 9 * 60 * MINUTE)), assessment("sooner", ok(NOW + 185 * MINUTE))];
-  expect(decideClaudeAccount([assessment("kim", limited(NOW + MINUTE)), ...next], "kim", NOW)).toEqual({
-    to: { name: "sooner", configDir: "/logins/sooner" },
-    reason: "\"kim\" is at a limit (session 96% ≥ 95%); \"sooner\" is next: its week resets soonest, in 3h 5m",
-  });
-  expect(decideClaudeAccount([assessment("kim", { state: "out", reason: "not logged in" }), assessment("fresh", ok(null))], "kim", NOW)).toEqual({
-    to: { name: "fresh", configDir: "/logins/fresh" },
-    reason: "\"kim\" can't be used: not logged in; \"fresh\" is next: no account with room has started its week yet",
-  });
-  expect(decideClaudeAccount(next, undefined, NOW).reason).toBe("no Claude account was in use; \"sooner\" is next: its week resets soonest, in 3h 5m");
-  expect(decideClaudeAccount(next, "gone", NOW).reason).toBe("no Claude account was in use; \"sooner\" is next: its week resets soonest, in 3h 5m");
-});
-
-test("with no login that has room, the reason names the one that frees up first, or says none can be used", () => {
-  expect(decideClaudeAccount([
-    assessment("never", limited(null)),
-    assessment("out", { state: "out", reason: "not logged in" }),
-    assessment("later", limited(NOW + 3 * 60 * MINUTE)),
-    assessment("first", limited(NOW + 65 * MINUTE)),
-  ], "never", NOW)).toEqual({ reason: "every Claude account is at a limit; \"first\" frees up first, in 1h 5m" });
-  expect(decideClaudeAccount([assessment("never", limited(null)), assessment("out", { state: "out", reason: "not logged in" })], undefined, NOW))
-    .toEqual({ reason: "no Claude account can be used right now" });
-  expect(decideClaudeAccount([assessment("unknown", { state: "unknown", reason: "not checked yet" })], undefined, NOW))
-    .toEqual({ reason: "no Claude account can be used right now" });
-  expect(decideClaudeAccount([], undefined, NOW)).toEqual({ reason: "no Claude account can be used right now" });
-});
-
-test("how long until a login frees up is said in days and hours, hours and minutes, or minutes, rounded to the minute", () => {
-  expect(freesUpIn(2 * 1440 + 3 * 60 + 10)).toEndWith("in 2d 3h");
-  expect(freesUpIn(1440 + 3 * 60)).toEndWith("in 1d 3h");
-  expect(freesUpIn(1440)).toEndWith("in 1d 0h");
-  expect(freesUpIn(185)).toEndWith("in 3h 5m");
-  expect(freesUpIn(65)).toEndWith("in 1h 5m");
-  expect(freesUpIn(60)).toEndWith("in 1h 0m");
-  expect(freesUpIn(7.5)).toEndWith("in 8m");
-  expect(freesUpIn(7.4)).toEndWith("in 7m");
-  expect(freesUpIn(-5)).toEndWith("in 0m");
+test("a login is at its limit only once a window is used up, and a window that has reset counts as unused", () => {
+  const standing = (five_hour: ClaudeAccountStanding["five_hour"], seven_day: ClaudeAccountStanding["seven_day"]) =>
+    claudeLoginStanding({ account: { name: "kim" }, login: "ok", five_hour, seven_day }, NOW);
+  expect(standing({ percent_used: 0.99, resets_at: at(NOW + HOUR) }, { percent_used: 0.98, resets_at: null }))
+    .toEqual({ state: "ok", reason: "session 99% · weekly 98%" });
+  expect(standing({ percent_used: 1, resets_at: at(NOW + HOUR) }, { percent_used: 0.5, resets_at: null }))
+    .toEqual({ state: "limited", reason: "session 100% · weekly 50%" });
+  expect(standing(null, { percent_used: 1.2, resets_at: null })).toEqual({ state: "limited", reason: "weekly 100%" });
+  expect(standing({ percent_used: 1, resets_at: at(NOW) }, null)).toEqual({ state: "ok", reason: "session 0%" });
 });

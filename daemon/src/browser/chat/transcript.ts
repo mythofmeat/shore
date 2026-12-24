@@ -1,5 +1,8 @@
 import type { CompactionReport, MessageCopy, SegmentSummary } from "../../protocol/operations.ts";
-import type { ContentBlock, Message, ToolResultContent } from "../../protocol/types.ts";
+import type { ContentBlock, ImageSource, Message, ToolResultContent } from "../../protocol/types.ts";
+import { isWholeJson, partialJson } from "../../util/partial_json.ts";
+import type { WrittenCall } from "../workspace.ts";
+import type { Outgoing } from "./requests.ts";
 
 export type TranscriptItem =
   | { kind: "day"; key: string; label: string }
@@ -65,6 +68,11 @@ export function lastTurnIndex(messages: readonly Message[]): number {
   return messages.findLastIndex((message) => message.role !== "system");
 }
 
+export function landed(sent: Outgoing, messages: readonly Message[]): boolean {
+  const before = messages.findIndex((message) => message.msg_id === sent.after);
+  return messages.slice(before + 1).some((message) => message.role === "user" && message.content === sent.text);
+}
+
 export function transcriptItems(messages: readonly Message[], now = new Date()): TranscriptItem[] {
   const items: TranscriptItem[] = [];
   const lastTurn = lastTurnIndex(messages);
@@ -83,7 +91,7 @@ export function transcriptItems(messages: readonly Message[], now = new Date()):
 export type BlockView =
   | { kind: "text"; key: string; text: string }
   | { kind: "thinking"; key: string; text: string; redacted: boolean }
-  | { kind: "tool"; key: string; id: string; name: string; input: unknown; output: string | null; error: boolean; images: string[] }
+  | { kind: "tool"; key: string; id: string; name: string; input: unknown; output: string | null; error: boolean; images: string[]; writing?: boolean }
   | { kind: "image"; key: string; source: string };
 
 function toolResultText(content: ToolResultContent): string {
@@ -91,12 +99,16 @@ function toolResultText(content: ToolResultContent): string {
   return content.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n");
 }
 
-function toolResultImages(content: ToolResultContent): string[] {
-  if (typeof content === "string") return [];
-  return content.flatMap((block) => block.type === "image" ? [`data:${block.source.media_type};base64,${block.source.data}`] : []);
+function inlineSource(source: ImageSource): string {
+  return source.url ?? `data:${source.media_type};base64,${source.data}`;
 }
 
-export function blockViews(blocks: readonly ContentBlock[]): BlockView[] {
+function toolResultImages(content: ToolResultContent): string[] {
+  if (typeof content === "string") return [];
+  return content.flatMap((block) => block.type === "image" ? [inlineSource(block.source)] : []);
+}
+
+export function blockViews(blocks: readonly ContentBlock[], writing?: string): BlockView[] {
   const views: BlockView[] = [];
   const tools = new Map<string, Extract<BlockView, { kind: "tool" }>>();
   blocks.forEach((block, index) => {
@@ -105,9 +117,9 @@ export function blockViews(blocks: readonly ContentBlock[]): BlockView[] {
       case "text": if (block.text.trim() !== "") views.push({ kind: "text", key, text: block.text }); break;
       case "thinking": if (block.thinking.trim() !== "") views.push({ kind: "thinking", key, text: block.thinking, redacted: false }); break;
       case "redacted_thinking": views.push({ kind: "thinking", key, text: "", redacted: true }); break;
-      case "image": views.push({ kind: "image", key, source: `data:${block.source.media_type};base64,${block.source.data}` }); break;
+      case "image": views.push({ kind: "image", key, source: inlineSource(block.source) }); break;
       case "tool_use": {
-        const view = { kind: "tool" as const, key: `tool:${block.id}`, id: block.id, name: block.name, input: block.input, output: null, error: false, images: [] };
+        const view = { kind: "tool" as const, key: `tool:${block.id}`, id: block.id, name: block.name, input: block.input, output: null, error: false, images: [], ...(block.id === writing ? { writing: true } : {}) };
         tools.set(block.id, view); views.push(view); break;
       }
       case "tool_result": {
@@ -150,7 +162,7 @@ export function activityHeadline(steps: readonly StepView[], live: boolean): { l
   return { label, detail };
 }
 
-export interface LiveReply { reasoning: string; text: string; blocks: readonly ContentBlock[]; tools: readonly string[]; round: { reasoning: string; text: string; tools: readonly string[] } }
+export interface LiveReply { reasoning: string; text: string; blocks: readonly ContentBlock[]; written: readonly WrittenCall[]; tools: readonly string[]; round: { reasoning: string; text: string; tools: readonly string[] } }
 
 const toolUseIds = (blocks: readonly ContentBlock[]): string[] => blocks.flatMap((block) => block.type === "tool_use" ? [block.id] : []);
 
@@ -175,7 +187,18 @@ export function replyBlocks(stream: LiveReply, saved: Message | undefined): Cont
     ...(unsaved.reasoning === "" ? [] : [{ type: "thinking" as const, thinking: unsaved.reasoning }]),
     ...(unsaved.text === "" ? [] : [{ type: "text" as const, text: unsaved.text }]),
     ...tools,
+    ...stream.written.flatMap((call) => ids.includes(call.id) ? [] : [{ type: "tool_use" as const, id: call.id, name: call.name, input: call.text === "" ? {} : partialJson(call.text) }]),
   ];
+}
+
+export function beingWritten(stream: Pick<LiveReply, "written">): string | undefined {
+  const latest = stream.written.at(-1);
+  return latest === undefined || isWholeJson(latest.text) ? undefined : latest.id;
+}
+
+export function cutOffText(input: unknown): string {
+  const values = typeof input === "object" && input !== null ? Object.values(input) : [];
+  return values.length === 1 && typeof values[0] === "string" ? values[0] : formatToolInput(input);
 }
 
 function scalar(value: unknown): string | undefined {
@@ -214,9 +237,21 @@ const awaitsTools = (message: Message): boolean => {
   return last === "tool_use" || last === "tool_result";
 };
 
-export function replySaved(stream: StreamReply, messages: readonly Message[]): boolean {
+function savedReply(stream: StreamReply, messages: readonly Message[]): Message | undefined {
   const newest = messages.at(-1);
-  return messages.some((message) => message.msg_id === stream.msgId) || (newest?.role === "assistant" && newest.msg_id !== stream.after && !awaitsTools(newest));
+  return messages.find((message) => message.msg_id === stream.msgId) ?? (newest?.role === "assistant" && newest.msg_id !== stream.after && !awaitsTools(newest) ? newest : undefined);
+}
+
+export function replySaved(stream: StreamReply, messages: readonly Message[]): boolean {
+  return savedReply(stream, messages) !== undefined;
+}
+
+export function replyKeys(known: ReadonlyMap<string, string>, streams: readonly (StreamReply & { key: string })[], messages: readonly Message[]): ReadonlyMap<string, string> {
+  const placed = new Map([...known].map(([id, key]) => [key, id]));
+  return new Map([...known, ...streams.flatMap((stream): [string, string][] => {
+    const id = savedReply(stream, messages)?.msg_id;
+    return id === undefined || (placed.get(stream.key) ?? id) !== id ? [] : [[id, stream.key]];
+  })]);
 }
 
 export function visibleStreams<T extends StreamReply & { final: boolean; rid: string | null }>(streams: readonly T[], messages: readonly Message[], active: ReadonlySet<string>): T[] {
@@ -235,5 +270,5 @@ export function regenReplaces(messages: readonly Message[], visible: readonly { 
 }
 
 export function compactionSummary(report: CompactionReport): string {
-  return `Compacted ${String(report.compacted_turns)} turns and kept the last ${String(report.retained_turns)}.`;
+  return `Compacted ${turnCount(report.compacted_turns)}, keeping ${report.retained_turns === 0 ? "none" : `the last ${String(report.retained_turns)}`}. Handover added at the top of the thread.`;
 }

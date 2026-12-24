@@ -10,7 +10,7 @@ import type { ServerMessage } from "../src/protocol/server.ts";
 import { chatLogRows } from "./support/chat_logs.ts";
 import { restoreTestEnv } from "./support/env.ts";
 import { rejectionOf } from "./support/outcome.ts";
-import { MINUTE, T0, at, repliedAt, withCharacter } from "./support/character_world.ts";
+import { MINUTE, T0, at, compactByHand, keepNothing, repliedAt, withCharacter } from "./support/character_world.ts";
 
 afterAll(restoreTestEnv);
 afterEach(() => setSystemTime());
@@ -34,10 +34,10 @@ test("every character's threads come in one listing, each with its unread replie
     await runtime.registry.setThreadProject("bo", "shelf", "p1");
     expect(await command("archive_thread", { name: "garden" })).toMatchObject({ type: "command_output" });
     const all = (await command("all_threads", {}, "main") as unknown as { data: AllThreads }).data;
-    const shown = all.characters.map(({ character, threads }) => [character, threads.map(({ id, home, unread, pinned, project, archived }) => [id, home, unread ?? null, pinned === undefined ? project ?? null : "pinned", archived === undefined ? null : "archived"])]);
+    const shown = all.characters.map(({ character, threads }) => [character, threads.map(({ id, unread, pinned, project, archived }) => [id, unread ?? null, pinned === undefined ? project ?? null : "pinned", archived === undefined ? null : "archived"])]);
     expect(shown, "pinned threads first, then the rest by when they were last active, and archived ones last").toEqual([
-      ["ada", [["side", false, 1, null, null], ["main", true, 0, null, null], ["garden", false, 0, null, "archived"]]],
-      ["bo", [["rowing", false, 0, "pinned", null], ["main", true, 0, null, null], ["shelf", false, 0, "p1", null]]],
+      ["ada", [["side", 1, null, null], ["main", 0, null, null], ["garden", 0, null, "archived"]]],
+      ["bo", [["rowing", 0, "pinned", null], ["main", 0, null, null], ["shelf", 0, "p1", null]]],
     ]);
 
     const real = engineThreads.threadActivities;
@@ -56,46 +56,40 @@ test("every character's threads come in one listing, each with its unread replie
 });
 
 
-test("the open thread's context use says how far it is from its next compaction or trim, in the trigger's own terms", async () => {
+test("the open thread's context use says how full it is, of the room its own prompt leaves, and whether it wants compacting", async () => {
   await withCharacter(async ({ runtime, command, say, workspace, data }) => {
     const use = async (thread = "main") => (await command("context_use", {}, thread) as unknown as { data: ThreadContextUse }).data;
     const fresh = await use();
-    expect(fresh).toMatchObject({ thread: "main", mode: "compaction", turns: 0, min_turns: 2, max_turns: 6, max_context_tokens: 9000, message_tokens: 0 });
-    expect(fresh).not.toHaveProperty("context_tokens");
-    expect(fresh.trim_at, "90% of the room the model leaves for messages").toBeLessThanOrEqual(Math.floor(0.9 * (200_000 - 4096)));
-    expect(fresh.trim_at).toBeGreaterThan(0.8 * 0.9 * (200_000 - 4096));
+    expect(fresh).toEqual({ thread: "main", turns: 0, message_tokens: 0, message_budget: fresh.message_budget, room: "enough" });
+    expect(fresh.message_budget, "90% of the room the model leaves for messages").toBeLessThanOrEqual(Math.floor(0.9 * (200_000 - 4096)));
+    expect(fresh.message_budget).toBeGreaterThan(0.8 * 0.9 * (200_000 - 4096));
     await say("hello");
     await say("and again");
     const used = await use();
-    expect(used).toMatchObject({ turns: 2, context_tokens: 1 });
+    expect(used).toMatchObject({ turns: 2, context_tokens: 1, room: "enough" });
     expect(used.message_tokens).toBe(estimateHistoryTokens(await runtime.registry.getOrCreate("ada", "main").then((engine) => engine.messages())));
-    expect(threadContextTokens(data, "ada", "main"), "what the compaction trigger was given is kept").toBe(1);
+    expect(threadContextTokens(data, "ada", "main"), "what the last turn took up is kept").toBe(1);
 
     await runtime.registry.createThread("ada", "garden");
-    expect(await use("garden")).toMatchObject({ thread: "garden", mode: "trim", turns: 0 });
+    expect(await use("garden")).toMatchObject({ thread: "garden", turns: 0 });
     await mkdir(join(workspace, "notes"), { recursive: true });
     await writeFile(join(workspace, "notes", "beds.md"), "Sow the beans along the south fence. ".repeat(400));
-    const before = (await use("garden")).trim_at;
+    const before = (await use("garden")).message_budget;
     const made = (await command("create_project", { name: "Beds", files: ["notes/beds.md"] }) as unknown as { data: { projects: { id: string }[] } }).data.projects[0]?.id ?? "";
     await command("thread_project", { name: "garden", project: made });
-    const pinned = (await use("garden")).trim_at;
+    const pinned = (await use("garden")).message_budget;
     expect(pinned, "a project's file in the prompt leaves less room for messages").toBeLessThan(before);
     await say("water the beans", "garden");
     await writeFile(join(workspace, "notes", "beds.md"), "Sow the beans along the south fence. ".repeat(800));
-    expect((await use("garden")).trim_at, "the prompt the next request sends is measured, not the file as it is now").toBe(pinned);
-  }, (app) => {
-    app.compaction.enabled = true;
-    app.compaction.min_turns = 2;
-    app.compaction.max_turns = 6;
-    app.compaction.max_context_tokens = 9000;
-  });
-  await withCharacter(async ({ command }) => {
-    expect((await command("context_use", {}) as unknown as { data: ThreadContextUse }).data.mode).toBe("off");
-  });
+    expect((await use("garden")).message_budget, "the prompt the next request sends is measured, not the file as it is now").toBe(pinned);
+
+    await compactByHand(runtime, "garden");
+    expect((await use("garden")).message_budget, "the handover takes its room too").toBeLessThan(pinned);
+  }, keepNothing);
 });
 
 
-test("an archived thread is kept to read: the character finds it marked archived in its chat logs, the user can't write, pin or make it home, and unarchiving brings it back for every client", async () => {
+test("an archived thread is kept to read: the character finds it marked archived in its chat logs, the user can't write in it or pin it, and unarchiving brings it back for every client", async () => {
   await withCharacter(async ({ runtime, data, say, thread, command, events }) => {
     await runtime.registry.createThread("ada", "garden", { label: "Beans" });
     await say("the beans are up", "garden");
@@ -106,7 +100,6 @@ test("an archived thread is kept to read: the character finds it marked archived
     expect(await listed()).toEqual(["main null", "garden Beans archived"]);
 
     expect(String(await rejectionOf(say("let me in", "garden")))).toBe('ArchivedThreadError: "garden" is archived, so you can read it but not write there. Unarchive it to write to ada there again.');
-    expect(await command("thread_home", { name: "garden" })).toMatchObject({ type: "error", message: 'thread "garden" for ada is archived, so it can\'t be home; unarchive it first' });
     expect(await command("thread_pin", { name: "garden", pinned: true })).toMatchObject({ type: "error", message: 'thread "garden" for ada is archived, so it can\'t be pinned; unarchive it first' });
     expect(await command("archive_thread", { name: "garden" })).toMatchObject({ type: "error", message: 'thread "garden" for ada is archived, so it can\'t be archived again; unarchive it first' });
 
@@ -123,8 +116,29 @@ test("an archived thread is kept to read: the character finds it marked archived
   });
 });
 
+test("archiving a thread with exclude hides its compacted and active turns from chat logs and keeps them excluded after unarchiving", async () => {
+  await withCharacter(async ({ runtime, data, say, command }) => {
+    await runtime.registry.createThread("ada", "garden", { label: "Beans" });
+    await say("first sowing", "garden");
+    await compactByHand(runtime, "garden");
+    await say("second sowing", "garden");
+    await say("hello on main");
+    expect((await chatLogRows<{ text: string }>(data, "ada", "SELECT text FROM messages WHERE thread = 'garden' AND speaker = 'user' ORDER BY id")).map((row) => row.text)).toEqual(["first sowing", "second sowing"]);
 
-test("coming back home, the note on where the user was counts side-thread messages after home's last one and up to this one, passes over a thread they never wrote in, and at a tie names the thread made first", async () => {
+    expect(await command("archive_thread", { name: "garden", exclude: true })).toMatchObject({ type: "command_output" });
+    expect(await chatLogRows(data, "ada", "SELECT text FROM messages WHERE thread = 'garden'")).toEqual([]);
+    expect(await chatLogRows(data, "ada", "SELECT number FROM conversations WHERE thread = 'garden'")).toEqual([]);
+    expect((await chatLogRows<{ text: string }>(data, "ada", "SELECT text FROM messages WHERE thread = 'main' AND speaker = 'user'")).map((row) => row.text)).toEqual(["hello on main"]);
+
+    expect(await command("unarchive_thread", { name: "garden" })).toMatchObject({ type: "command_output" });
+    expect(await chatLogRows(data, "ada", "SELECT text FROM messages WHERE thread = 'garden'")).toEqual([]);
+    await say("fresh start", "garden");
+    expect((await chatLogRows<{ text: string }>(data, "ada", "SELECT text FROM messages WHERE thread = 'garden' AND speaker = 'user'")).map((row) => row.text)).toEqual(["fresh start"]);
+  }, keepNothing);
+});
+
+
+test("coming back to a thread, the note on where the user was counts messages in the others after this one's last and up to now, passes over a thread they never wrote in, and at a tie names the thread made first", async () => {
   await withCharacter(async ({ runtime, say, thread }) => {
     await runtime.registry.createThread("ada", "garden");
     await runtime.registry.createThread("ada", "study");

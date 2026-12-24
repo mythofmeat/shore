@@ -12,7 +12,6 @@ import { setTestEnv } from "./support/env.ts";
 import { testTmp } from "./support/tmp.ts";
 
 const runtime = (): ConfigRuntime => ({
-  reloadRuntimeConfig: () => {},
   adoptGlobalConfig: () => {},
   notifyPromptSnapshotRefreshed: () => {},
 });
@@ -134,9 +133,9 @@ enabled_tools = [
 
 describe("config set on disk", () => {
   test("rolls the file back when the result would not load", async () => {
-    const ctx = await world('[compaction]\nkeep_recent_turns = 2\nmin_turns = 12\n');
+    const ctx = await world('[images]\nmax_bytes = 2000000\n');
     const before = await readFile(ctx.configPath, "utf8");
-    expect(() => config(ctx, { key: "compaction.min_turns", value: "1" })).toThrow(
+    expect(() => config(ctx, { key: "images.max_bytes", value: "0" })).toThrow(
       /was rejected/,
     );
     expect(await readFile(ctx.configPath, "utf8")).toBe(before);
@@ -158,13 +157,11 @@ describe("config set on disk", () => {
   test("an accepted change is adopted by the running daemon, environment file included", async () => {
     const ctx = await world("[compaction]\nkeep_recent_turns = 2\n");
     const adopted: LoadedConfig[] = [];
-    const reloaded: LoadedConfig[] = [];
-    ctx.runtime = { ...runtime(), adoptGlobalConfig: (fresh) => { adopted.push(fresh); }, reloadRuntimeConfig: (fresh) => { reloaded.push(fresh); } };
+    ctx.runtime = { ...runtime(), adoptGlobalConfig: (fresh) => { adopted.push(fresh); } };
     setTestEnv("SHORE_ADOPTED_BY_SET", "before");
     await writeFile(join(dirname(ctx.configPath), ".env"), "SHORE_ADOPTED_BY_SET=from-dotenv\n");
     config(ctx, { key: "compaction.keep_recent_turns", value: "3" });
     expect(adopted).toHaveLength(1);
-    expect(reloaded).toEqual(adopted);
     expect(ctx.config).toBe(adopted[0] as LoadedConfig);
     expect(config(ctx, { key: "compaction.keep_recent_turns" })).toMatchObject({ config: 3 });
     expect(process.env["SHORE_ADOPTED_BY_SET"]).toBe("from-dotenv");
@@ -177,8 +174,8 @@ describe("config set on disk", () => {
     const secret = refusalOf(() => config(ctx, { key: "mcp.search.env.REGION", value: "my-private-region" }));
     expect(secret.message.startsWith("mcp.search.env.REGION = <redacted> was rejected: ")).toBe(true);
     expect(secret.message).not.toContain("my-private-region");
-    const plain = refusalOf(() => config(ctx, { key: "compaction.idle_after", value: "6h" }));
-    expect(plain.message.startsWith('compaction.idle_after = "6h" was rejected: ')).toBe(true);
+    const plain = refusalOf(() => config(ctx, { key: "wakes.check_time_limit", value: "6h" }));
+    expect(plain.message.startsWith('wakes.check_time_limit = "6h" was rejected: ')).toBe(true);
     expect(await readFile(ctx.configPath, "utf8")).toBe(before);
   });
 
@@ -186,7 +183,7 @@ describe("config set on disk", () => {
     const ctx = await world("", [["conf.d/10-local.toml", "[tools]\nmax_result_chars = 10\n"]]);
     await writeFile(join(ctx.config.dirs.config, "conf.d", "10-local.toml"), "[tools\n");
     await rm(ctx.configPath);
-    expect(refusalOf(() => config(ctx, { key: "compaction.idle_after", value: "6h" })).message).toContain("was rejected");
+    expect(refusalOf(() => config(ctx, { key: "wakes.check_time_limit", value: "6h" })).message).toContain("was rejected");
     expect(await Bun.file(ctx.configPath).exists()).toBe(false);
   });
 
@@ -205,20 +202,20 @@ describe("config set on disk", () => {
     ctx.activeModel = undefined;
     expect(config(ctx, { key: "chat.model", value: "anthropic:claude-one" })).toMatchObject({ masked_by_preference: null });
     ctx.activeModel = "anthropic:claude-two";
-    expect(config(ctx, { key: "compaction.idle_after", value: "6h" })).toMatchObject({ masked_by_preference: null });
+    expect(config(ctx, { key: "wakes.check_time_limit", value: "6h" })).toMatchObject({ masked_by_preference: null });
   });
 
   test("clearing a key removes it from the file that holds it and says when there was nothing to clear", async () => {
-    const ctx = await world("[compaction]\nidle_after = \"6h\"\n");
-    expect(clearConfigKey(ctx, "compaction.idle_after")).toMatchObject({ set: "compaction.idle_after", action: "removed" });
-    expect(await readFile(ctx.configPath, "utf8")).toBe("[compaction]\n");
-    expect(clearConfigKey(ctx, " compaction . idle_after ")).toMatchObject({ set: "compaction.idle_after", action: "absent" });
+    const ctx = await world("[wakes]\ncheck_time_limit = \"6h\"\n");
+    expect(clearConfigKey(ctx, "wakes.check_time_limit")).toMatchObject({ set: "wakes.check_time_limit", action: "removed" });
+    expect(await readFile(ctx.configPath, "utf8")).toBe("[wakes]\n");
+    expect(clearConfigKey(ctx, " wakes . check_time_limit ")).toMatchObject({ set: "wakes.check_time_limit", action: "absent" });
   });
 
   test("reading a key walks into tables and reports a key that isn't there", async () => {
-    const ctx = await world("[compaction]\nidle_after = \"6h\"\n");
-    expect(config(ctx, { key: "compaction.idle_after" })).toMatchObject({ key: "compaction.idle_after", config: "6h" });
-    for (const key of ["compaction.nope", "compaction.idle_after.deeper", "compaction.idle_after.deeper.still"]) {
+    const ctx = await world("[wakes]\ncheck_time_limit = \"6h\"\n");
+    expect(config(ctx, { key: "wakes.check_time_limit" })).toMatchObject({ key: "wakes.check_time_limit", config: "6h" });
+    for (const key of ["compaction.nope", "wakes.check_time_limit.deeper", "wakes.check_time_limit.deeper.still"]) {
       expect(refusalOf(() => config(ctx, { key })).message).toBe(`Config section not found: ${key}`);
     }
   });
@@ -344,30 +341,30 @@ describe("config set on disk", () => {
     } finally {
       removal.mockRestore();
     }
-    expect(refused).toMatchObject({ code: "internal_error", message: `${fresh} was left holding a rejected edit: restoring it failed: the disk went away` });
+    expect(refused).toMatchObject({ code: "internal_error", message: `Failed to restore ${fresh} after rejecting invalid edit: the disk went away` });
   });
 
   test("a key no file defines yet lands in the main config", async () => {
     const ctx = await world("[wakes]\nenabled = true\n", [
       ["conf.d/10-local.toml", "[tools]\nmax_result_chars = 10\n"],
     ]);
-    const result = config(ctx, { key: "compaction.idle_after", value: "6h" }) as { file: string };
+    const result = config(ctx, { key: "wakes.check_time_limit", value: "6h" }) as { file: string };
     expect(result.file).toBe(ctx.configPath);
-    expect(await readFile(ctx.configPath, "utf8")).toContain('idle_after = "6h"');
+    expect(await readFile(ctx.configPath, "utf8")).toContain('check_time_limit = "6h"');
   });
 });
 
 test("a setting is described by what its section says of it, a user by the section it runs things for, and one nothing describes by its name and section", () => {
   const entries = configSchema({ instancesAt: (path) => path === "mcp" ? ["weather"] : [] });
   const described = (key: string): string | undefined => entries.find((entry) => entry.key === key)?.description;
-  expect(described("plan_limits.five_hour.limit_fraction")).toBe("Share of a Claude or agy plan window at which limit_action applies; 1.0 is the whole window.");
-  expect(described("tools.user")).toStartWith("Unix user the character's tools run as: a name, uid or uid:gid. ");
-  expect(described("mcp.weather.user")).toBe("Unix user this stdio server runs as: a name, uid or uid:gid. Unset runs it as the daemon's user. The daemon needs CAP_SETUID and CAP_SETGID.");
-  expect(described("images.read.tell_model")).toBe("Tell the model when a workspace image it reads was reduced, with the original and sent size, format and token cost.");
-  expect(described("chat.model")).toBe("Fallback model as provider:model_id. A model chosen for the character, or a thread's own model, comes first.");
-  expect(described("notifications.topic")).toBe("ntfy topic notifications go to when via is ntfy, on the server in notifications.url. ntfy needs one.");
-  expect(described("notifications.min_generation_duration")).toBe("Shortest time a reply must take to send a message_complete notification. 0, the default, notifies for every reply.");
-  expect(described("usage.timezone")).toBe("Time zone that usage counts days, weeks and months in: local or utc. Defaults to local.");
+  expect(described("plan_limits.five_hour.limit_fraction")).toBe("Claude or agy plan usage fraction at which limit_action triggers (1.0 = 100%).");
+  expect(described("tools.user")).toStartWith("Unix user for running character tools (`name`, `uid`, or `uid:gid`). ");
+  expect(described("mcp.weather.user")).toBe("Unix user for running this stdio MCP server (`name`, `uid`, or `uid:gid`). Requires CAP_SETUID and CAP_SETGID. Defaults to the daemon user.");
+  expect(described("images.read.tell_model")).toBe("Include a note with original/resized dimensions, format, and token cost when a workspace image is resized.");
+  expect(described("chat.model")).toBe("Fallback chat model (`provider:model_id`), overridden by character, project, or thread selections.");
+  expect(described("notifications.topic")).toBe("ntfy topic name on `notifications.url` (required when `via` is `ntfy`).");
+  expect(described("notifications.min_generation_duration")).toBe("Minimum reply duration required to trigger a `message_complete` notification. Defaults to 0 (notify on all replies).");
+  expect(described("usage.timezone")).toBe("Timezone used to bucket daily, weekly, and monthly usage (`local` or `utc`). Defaults to `local`.");
   expect(described('budgets."<index>".period')).toBe("period for budgets.");
   expect([described("notifications.push_every"), described("wakes.wake_cooldown")]).toEqual([undefined, undefined]);
 });
@@ -380,34 +377,34 @@ test("every setting the configuration page lists says what it does, and a server
   const byName = (entry: { key: string }): string => { const path = parseConfigPath(entry.key); return `${(path.at(-1) ?? "").replaceAll("_", " ")} for ${path[0] ?? ""}.`; };
   expect(listed.length).toBeGreaterThan(350);
   expect(listed.filter((entry) => entry.description === byName(entry)).map((entry) => entry.key)).toEqual([]);
-  expect(described("daemon.web.bind_addr")).toStartWith("Address and port the web server listens on, as host:port.");
-  expect([described("compaction.max_context_tokens"), described('chat."local:llama".max_context_tokens'), described("providers.local.max_context_tokens")]).toEqual([
-    "Context size after which a conversation is compacted. 0 turns this off. Defaults to 200,000.",
-    "Context window, in tokens.",
-    "Context window, in tokens. Set here, it applies to each of the provider's models that doesn't set its own.",
+  expect(described("daemon.web.bind_addr")).toStartWith("Host and port for the HTTP/WebSocket server");
+  expect([described("compaction.keep_recent_turns"), described('chat."local:llama".max_context_tokens'), described("providers.local.max_context_tokens")]).toEqual([
+    "Default number of recent turns retained in context when compacting a thread; older turns move into an archived segment. Defaults to 2.",
+    "Context window size in tokens.",
+    "Context window size in tokens. Applies as the default for models under this provider.",
   ]);
   expect([described('chat."local:llama".sdk'), described("providers.local.sdk")]).toEqual([
-    "API the model is called through: anthropic, openai, openrouter, gemini, zai, deepseek, moonshot, claude_agent, nanogpt or agy.",
-    "API the provider speaks: anthropic, openai, openrouter, gemini, zai, deepseek, moonshot, claude_agent, nanogpt or agy.",
+    "Provider SDK: `anthropic`, `openai`, `openrouter`, `gemini`, `zai`, `deepseek`, `moonshot`, `claude_agent`, `nanogpt`, or `agy`.",
+    "Provider SDK: `anthropic`, `openai`, `openrouter`, `gemini`, `zai`, `deepseek`, `moonshot`, `claude_agent`, `nanogpt`, or `agy`.",
   ]);
   expect([described("tools.timeout"), described("tools.read.timeout")]).toEqual([
-    "Longest a tool call may run before it is stopped. 0 means no limit. Defaults to 5m.",
-    "Overrides tools.timeout for this tool.",
+    "Maximum runtime per tool call before termination (0 = unlimited). Defaults to 5m.",
+    "Overrides `tools.timeout` for this tool.",
   ]);
   expect([described("mcp.weather.command"), described("mcp.weather.env.TOKEN")]).toEqual([
-    "Program that starts this server, for a server spoken to over stdio.",
-    "An environment variable set for this stdio server.",
+    "Executable to launch for a stdio MCP server.",
+    "Environment variable passed to this stdio MCP server.",
   ]);
 });
 
 test("the prompt list and each kind of part are described as parts of the prompt", () => {
   const entries = configSchema({ instancesAt: () => [] });
   const described = (key: string): string | undefined => entries.find((entry) => entry.key === key)?.description;
-  expect(described("prompt")).toStartWith("The parts of the system prompt, in the order they are sent.");
-  expect(described('prompt."<index>".file')).toStartWith("File in the config directory, relative to it; the character can't read it.");
-  expect(described('prompt."<index>".workspace')).toStartWith("File in the character's workspace, relative to its root;");
-  expect(described('prompt."<index>".shore')).toStartWith("A part Shore writes: overview names the thread this is and lists the character's pinned threads, projects and alarms");
-  expect(described('prompt."<index>".model')).toStartWith("Regular expression for the models this part is sent to, searched for in their provider:model_id");
+  expect(described("prompt")).toStartWith("Ordered list of system prompt sections");
+  expect(described('prompt."<index>".file')).toStartWith("Config-directory template file");
+  expect(described('prompt."<index>".workspace')).toStartWith("Workspace-relative file readable and editable by the character");
+  expect(described('prompt."<index>".shore')).toStartWith("Built-in Shore section: `overview`");
+  expect(described('prompt."<index>".model')).toStartWith("Regex matched against `provider:model_id`");
 });
 
 test("the schema lists each key once, in key order, with a table above each group of keys, and says which keys can be set, which may be left out and what unit a number is in", () => {
@@ -423,10 +420,10 @@ test("the schema lists each key once, in key order, with a table above each grou
     ["table", false, false, "none"], ["table", false, false, "none"], ["list", false, false, "none"], ["table", false, false, "none"],
     ["list", false, false, "none"], ["table", false, false, "none"], ["table", false, false, "none"],
   ]);
-  expect(['providers."<name>".enabled', 'providers."<name>".keys."<index>".name', 'budgets."<index>".cost_usd', "chat.model", "tools.max_result_chars", "compaction.max_context_tokens"].map(row)).toEqual([
+  expect(['providers."<name>".enabled', 'providers."<name>".keys."<index>".name', 'budgets."<index>".cost_usd', "chat.model", "tools.max_result_chars", "images.max_tokens"].map(row)).toEqual([
     ["boolean", true, false, "none"], ["string", false, false, "none"], ["float", false, false, "USD"], ["string", true, true, "none"],
     ["integer", true, false, "characters"], ["integer", true, false, "tokens"],
   ]);
-  const optional = ["api_key_env", "spend_limit_usd", "spend_period", "dir", "session_limit", "weekly_limit", "name", "enabled"].map((field) => row(`providers."<name>".keys."<index>".${field}`)?.[2]);
-  expect(optional).toEqual([true, true, true, true, true, true, false, false]);
+  const optional = ["api_key_env", "spend_limit_usd", "spend_period", "dir", "name", "enabled"].map((field) => row(`providers."<name>".keys."<index>".${field}`)?.[2]);
+  expect(optional).toEqual([true, true, true, true, false, false]);
 });

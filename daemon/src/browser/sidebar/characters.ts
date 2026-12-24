@@ -11,12 +11,12 @@ export function pinnedAmong(characters: readonly Character[], pinned: readonly s
   return kept.length === 0 ? null : new Set(kept);
 }
 
-export function sidebarCharacters(characters: readonly Character[], pinned: ReadonlySet<string> | null, open: string | null): { shown: Character[]; hidden: Character[] } {
-  if (pinned === null) return { shown: [...characters], hidden: [] };
-  const shown: Character[] = [];
-  const hidden: Character[] = [];
-  for (const character of characters) (pinned.has(character.name) || character.name === open ? shown : hidden).push(character);
-  return { shown, hidden };
+export function sidebarCharacters(characters: readonly Character[], pinned: ReadonlySet<string> | null): { pinned: Character[]; others: Character[] } {
+  if (pinned === null) return { pinned: [], others: [...characters] };
+  const first: Character[] = [];
+  const rest: Character[] = [];
+  for (const character of characters) (pinned.has(character.name) ? first : rest).push(character);
+  return { pinned: first, others: rest };
 }
 
 export function lastActive(threads: readonly ThreadView[]): string | undefined {

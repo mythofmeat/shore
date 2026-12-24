@@ -84,7 +84,7 @@ describe("finding the daemon", () => {
     expect(thrown(() => liveInstances(corrupt)).message).toStartWith(`discovery error: corrupt instances registry ${corrupt}: SyntaxError: `);
     for (const shape of ["{}", "[1]", "[null]", "[{\"id\":\"x\"}]", "[{\"addr\":1}]", "[{\"addr\":\"a\",\"id\":2}]", "[{\"addr\":\"a\",\"pid\":-1}]", "[{\"addr\":\"a\",\"pid\":1.5}]", "[{\"addr\":\"a\",\"pid\":\"1\"}]"]) {
       const path = registry(shape);
-      expect(thrown(() => liveInstances(path)).message).toBe(`discovery error: corrupt instances registry ${path}: it isn't a list of daemons with their addresses`);
+      expect(thrown(() => liveInstances(path)).message).toBe(`discovery error: corrupt instances registry ${path}: expected a JSON array of daemon instances`);
     }
   });
 
@@ -101,7 +101,7 @@ describe("finding the daemon", () => {
     expect(discoverAddress(captured(home))).toBe("http://127.0.0.1:7341");
     writeFileSync(instancesPath(home), JSON.stringify([{ id: "work", addr: "http://127.0.0.1:7340" }, { addr: "http://127.0.0.1:7341" }]));
     const two = thrown(() => discoverAddress(captured(home)));
-    expect([two.kind, two.message]).toEqual(["discovery", "discovery error: 2 daemons are running (work at http://127.0.0.1:7340, http://127.0.0.1:7341); name one with --addr or SHORE_ADDR, or set default_address in client.toml"]);
+    expect([two.kind, two.message]).toEqual(["discovery", "discovery error: 2 daemons running (work at http://127.0.0.1:7340, http://127.0.0.1:7341); specify one with --addr, SHORE_ADDR, or default_address in client.toml"]);
     expect(chosenAddress("http://given", captured(home))).toBe("http://given");
   });
 
@@ -155,13 +155,13 @@ describe("sign-ins", () => {
     const home = cliHome();
     const path = signInsPath(home);
     const missing = thrown(() => credentialFor(path, ORIGIN));
-    expect([missing.kind, missing.message]).toEqual(["unauthorized", "this CLI isn't signed in to https://shore.example; run `shore sign-in https://shore.example`"]);
+    expect([missing.kind, missing.message]).toEqual(["unauthorized", "not signed in to https://shore.example; run `shore sign-in https://shore.example`"]);
     saveSignIn(path, ORIGIN, "   ");
-    expect(() => credentialFor(path, ORIGIN)).toThrow("isn't signed in");
+    expect(() => credentialFor(path, ORIGIN)).toThrow("not signed in");
     writeFileSync(path, "not = [toml");
-    expect(() => credentialFor(path, ORIGIN)).toThrow("isn't signed in");
+    expect(() => credentialFor(path, ORIGIN)).toThrow("not signed in");
     writeFileSync(path, `"${ORIGIN}" = "t"\nother = 1\n`);
-    expect(() => credentialFor(path, ORIGIN)).toThrow("isn't signed in");
+    expect(() => credentialFor(path, ORIGIN)).toThrow("not signed in");
     saveSignIn(path, "http://b", "fresh");
     expect(readFileSync(path, "utf8")).toBe("\"http://b\" = \"fresh\"\n");
   });

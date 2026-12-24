@@ -6,9 +6,10 @@ import { CharacterRegistry } from "../src/characters.ts";
 import type { LoadedConfig } from "../src/config/loader.ts";
 import { emptyCatalog } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
-import { readAlarms, writeAlarms } from "../src/engine/alarms.ts";
+import { readReminders, writeReminders } from "../src/engine/reminders.ts";
 import { readProjects, withNewProject, writeProjects } from "../src/engine/projects.ts";
 import { selfActions } from "../src/handler/self_actions.ts";
+import type { Message } from "../src/engine/types.ts";
 import type { ServerMessage } from "../src/protocol/server.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { closeStorageConnections } from "../src/storage/store.ts";
@@ -42,7 +43,7 @@ async function world(options: { named?: boolean; emits?: boolean } = {}) {
     registry,
     dataDir: dirs.data,
     ...(options.emits === false ? {} : { emitEvent: (message: ServerMessage) => { events.push(message); } }),
-    ...(options.named === false ? {} : { nameThread: (character: string, thread: string, text: string) => { named.push([character, thread, text]); } }),
+    ...(options.named === false ? {} : { nameThread: (character: string, thread: string, messages: readonly Message[]) => { named.push([character, thread, messages.map((message) => `${message.role}: ${message.content}`).join("\n")]); } }),
     now: () => NOW,
     zone: () => "UTC",
   }, "ada", "main");
@@ -58,10 +59,10 @@ describe("a thread the character starts", () => {
   test("is named from its first words, opens with the character's message, made by the character, and is named again from its text by the titler", async () => {
     const w = await world();
     const started = await w.self.newThread({ text: "The lamp is lit tonight, finally." });
-    expect(started).toEqual({ thread: { id: "the-lamp-is-lit-tonight", created_at: expect.any(String) as string, created_by: "character", compaction: true, auto_label: true }, project: undefined });
+    expect(started).toEqual({ thread: { id: "the-lamp-is-lit-tonight", created_at: expect.any(String) as string, created_by: "character", auto_label: true }, project: undefined });
     const engine = await w.registry.getOrCreate("ada", "the-lamp-is-lit-tonight");
     expect(engine.messages().map((message) => [message.role, message.content, message.timestamp, message.images])).toEqual([["assistant", "The lamp is lit tonight, finally.", ISO, []]]);
-    expect(w.named).toEqual([["ada", "the-lamp-is-lit-tonight", "The lamp is lit tonight, finally."]]);
+    expect(w.named, "the titler reads the character's opening message").toEqual([["ada", "the-lamp-is-lit-tonight", "assistant: The lamp is lit tonight, finally."]]);
     expect(w.types()).toEqual(["new_message", "threads_changed"]);
     expect(w.events.at(-1)).toEqual({ type: "threads_changed", character: "ada", thread: "the-lamp-is-lit-tonight" });
   });
@@ -70,7 +71,7 @@ describe("a thread the character starts", () => {
     const w = await world();
     w.project("Lighthouse");
     const started = await w.self.newThread({ text: "Hello.", label: "  The Lamp  ", project: "lighthouse" });
-    expect(started).toEqual({ thread: { id: "the-lamp", label: "The Lamp", created_at: expect.any(String) as string, created_by: "character", compaction: true, project: "lighthouse" }, project: "Lighthouse" });
+    expect(started).toEqual({ thread: { id: "the-lamp", label: "The Lamp", created_at: expect.any(String) as string, created_by: "character", project: "lighthouse" }, project: "Lighthouse" });
     const blank = await w.self.newThread({ text: "Again.", label: "   ", project: "  " });
     expect([blank.thread.id, blank.thread.label, blank.thread.auto_label, blank.project]).toEqual(["again", undefined, true, undefined]);
     expect(w.named.map(([, thread]) => thread)).toEqual(["again"]);
@@ -80,7 +81,7 @@ describe("a thread the character starts", () => {
     const w = await world();
     w.project("Old", { archived: ISO });
     expect(await outcomeOf(w.self.newThread({ text: "Hi.", project: "old" }))).toThrow();
-    expect(await outcomeOf(w.self.newThread({ text: "Look: ![x](missing.png)" }))).toThrow("not started: these pictures in the opening could not be sent:\n- ![x](missing.png): no file matches\nStart it again with the names fixed.");
+    expect(await outcomeOf(w.self.newThread({ text: "Look: ![x](missing.png)" }))).toThrow("Not started, images could not be sent:\n- ![x](missing.png): no file matches");
     expect([w.registry.listThreads("ada").map((record) => record.id), w.events]).toEqual([["main"], []]);
   });
 
@@ -90,37 +91,52 @@ describe("a thread the character starts", () => {
   });
 });
 
-describe("the character's alarms", () => {
+describe("the character's reminders", () => {
   test("are set from when, how often, where and what to check, made in this thread, and said to have changed", async () => {
     const w = await world();
     w.project("Garden");
-    const set = await w.self.addAlarm({ when: "in 2h", every: "1d", project: "garden", note: "Water.", check: "test -f dry", cwd: "notes" });
-    expect(set).toEqual({ alarm: { id: 1, at: "2026-11-21T12:00:00.000Z", every: "1d", project: "garden", note: "Water.", check: "test -f dry", cwd: "notes", created_at: ISO, created_by: "character", created_in: "main" }, project: "Garden" });
-    const once = await w.self.addAlarm({ when: "tomorrow 9:00", every: "  ", note: "Once." });
-    expect([once.alarm.at, once.alarm.every, once.project]).toEqual(["2026-11-22T09:00:00.000Z", undefined, undefined]);
-    expect(w.events).toEqual([{ type: "alarms_changed", character: "ada" }, { type: "alarms_changed", character: "ada" }]);
-    expect(readAlarms(w.dirs.data, "ada").alarms.map((alarm) => alarm.id)).toEqual([1, 2]);
+    const set = await w.self.addReminder({ when: "in 2h", every: "1d", project: "garden", note: "Water.", check: "test -f dry", cwd: "notes" });
+    expect(set).toEqual({ reminder: { id: 1, at: "2026-11-21T12:00:00.000Z", every: "1d", project: "garden", note: "Water.", check: "test -f dry", cwd: "notes", created_at: ISO, created_by: "character", created_in: "main" }, project: "Garden" });
+    const once = await w.self.addReminder({ when: "tomorrow 9:00", every: "  ", note: "Once." });
+    expect([once.reminder.at, once.reminder.every, once.project]).toEqual(["2026-11-22T09:00:00.000Z", undefined, undefined]);
+    expect(w.events).toEqual([{ type: "reminders_changed", character: "ada" }, { type: "reminders_changed", character: "ada" }]);
+    expect(readReminders(w.dirs.data, "ada").reminders.map((reminder) => reminder.id)).toEqual([1, 2]);
   });
 
   test("aren't set at a time that can't be read, at an interval that can't, or in an archived project", async () => {
     const w = await world();
     w.project("Old", { archived: ISO });
-    for (const request of [{ when: "someday", note: "x" }, { when: "in 1h", every: "often", note: "x" }, { when: "in 1h", project: "old", note: "x" }]) expect(await outcomeOf(w.self.addAlarm(request))).toThrow();
-    expect([readAlarms(w.dirs.data, "ada").alarms, w.events]).toEqual([[], []]);
+    for (const request of [{ when: "someday", note: "x" }, { when: "in 1h", every: "often", note: "x" }, { when: "in 1h", project: "old", note: "x" }]) expect(await outcomeOf(w.self.addReminder(request))).toThrow();
+    expect([readReminders(w.dirs.data, "ada").reminders, w.events]).toEqual([[], []]);
   });
 
   test("are listed soonest first with their project's name, or its id once it's gone, and cancelled by number", async () => {
     const w = await world();
     w.project("Garden");
-    writeAlarms(w.dirs.data, "ada", { version: 1, next_id: 4, alarms: [
+    writeReminders(w.dirs.data, "ada", { version: 1, next_id: 4, reminders: [
       { id: 1, at: "2026-11-23T00:00:00.000Z", note: "Late", project: "garden", created_at: ISO, created_by: "character" },
       { id: 2, at: "2026-11-22T00:00:00.000Z", note: "Soon", project: "ghost", created_at: ISO, created_by: "character" },
       { id: 3, at: "2026-11-24T00:00:00.000Z", note: "Last", created_at: ISO, created_by: "user" },
     ] });
-    expect(w.self.alarms().map(({ alarm, project }) => [alarm.id, project])).toEqual([[2, "ghost"], [1, "Garden"], [3, undefined]]);
-    expect((await w.self.cancelAlarm(2)).note).toBe("Soon");
-    expect(await outcomeOf(w.self.cancelAlarm(9))).toThrow();
-    expect([readAlarms(w.dirs.data, "ada").alarms.map((alarm) => alarm.id), w.types()]).toEqual([[1, 3], ["alarms_changed"]]);
+    expect(w.self.reminders().map(({ reminder, project }) => [reminder.id, project])).toEqual([[2, "ghost"], [1, "Garden"], [3, undefined]]);
+    expect((await w.self.cancelReminder(2)).note).toBe("Soon");
+    expect(await outcomeOf(w.self.cancelReminder(9))).toThrow();
+    expect([readReminders(w.dirs.data, "ada").reminders.map((reminder) => reminder.id), w.types()]).toEqual([[1, 3], ["reminders_changed"]]);
+  });
+});
+
+describe("a reminder the character changes", () => {
+  test("is read on its clock, stamped as changed by the character, said to have changed only when it did, and refused when it isn't there or can't be read", async () => {
+    const w = await world();
+    w.project("Garden");
+    writeReminders(w.dirs.data, "ada", { version: 1, next_id: 2, reminders: [{ id: 1, at: "2026-11-23T00:00:00.000Z", note: "Water", project: "garden", every: "1d", created_at: ISO, created_by: "character" }] });
+    const edited = await w.self.editReminder(1, { when: "tomorrow 9:00", note: "Water the roses", every: null });
+    expect([edited.changed, edited.project, edited.reminder]).toEqual([true, "Garden", { id: 1, at: "2026-11-22T09:00:00.000Z", note: "Water the roses", project: "garden", created_at: ISO, created_by: "character", changed_at: ISO, changed_by: "character" }]);
+    expect(w.types()).toEqual(["reminders_changed"]);
+    expect((await w.self.editReminder(1, { note: "Water the roses" })).changed).toBe(false);
+    for (const change of [{ when: "someday" }, { every: "often" }, { note: "" }]) expect(await outcomeOf(w.self.editReminder(1, change))).toThrow();
+    expect(await outcomeOf(w.self.editReminder(9, { note: "x" }))).toThrow();
+    expect([readReminders(w.dirs.data, "ada").reminders, w.types()]).toEqual([[edited.reminder], ["reminders_changed"]]);
   });
 });
 

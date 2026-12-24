@@ -15,6 +15,7 @@ import { NO_PRIOR_CONTEXT } from "../src/engine/segments.ts";
 import type { Message } from "../src/engine/types.ts";
 import { buildChatShapeRequestFromDisk } from "../src/handler/context.ts";
 import { hostZone } from "../src/ledger/zoned.ts";
+import { KEPT_PROMPTS, readPromptSnapshot } from "../src/memory/deferred_edits.ts";
 import type { SidecarRequest } from "../src/llm/types.ts";
 import { ConfigDuration } from "../src/config/duration.ts";
 import { outcomeOf } from "./support/outcome.ts";
@@ -86,6 +87,17 @@ test("a conversation under way keeps the workspace files it started with, and on
   expect(await sent([hello], { activeConversation: false })).toContain("Ada, third draft.");
 });
 
+test("a thread on a Claude model with nothing in it yet has no prompt kept for it", async () => {
+  const { configDir, workspace, sent } = await world(undefined, (_app, model) => { model["modelId"] = "claude-opus-5-5"; });
+  await mkdir(workspace, { recursive: true });
+  await writeFile(join(workspace, "SOUL.md"), "Ada.");
+  const names = () => [...readPromptSnapshot(join(configDir, "..", "data", "ada")).keys()].filter((name) => name.startsWith(KEPT_PROMPTS));
+  await sent([], { activeConversation: false });
+  expect(names()).toEqual([]);
+  await sent([said("hello")]);
+  expect(names()).toEqual([`${KEPT_PROMPTS}anthropic`]);
+});
+
 test("the system prompt is the listed parts in the listed order: config files as templates, and workspace files under any name as written", async () => {
   const { configDir, workspace, system } = await world([
     { workspace: "notes/MAP.md" },
@@ -115,7 +127,7 @@ test("a config with no prompt list stops the request rather than sending no syst
   expect(await outcomeOf(system())).toThrow("the config has no [[prompt]] list");
 });
 
-test("a part with a model pattern is sent only to models whose provider:model_id it matches somewhere, and its file is not read for the others", async () => {
+test("a part with a model pattern is sent only to models whose provider:model_id it matches somewhere, or that of the model a shorthand stands for, and its file is not read for the others", async () => {
   const parts: PromptPart[] = [
     { file: "prompts/opus.md", model: "claude-opus-5" },
     { file: "prompts/gemini.md", model: "gemini-4" },
@@ -124,9 +136,11 @@ test("a part with a model pattern is sent only to models whose provider:model_id
     { workspace: "SOUL.md", model: "carbon$" },
     { file: "prompts/all.md" },
   ];
-  const as = async (qualifiedName: string): Promise<string[]> => {
+  const as = async (qualifiedName: string, upstreamModelId?: string): Promise<string[]> => {
     const { configDir, workspace, system } = await world(parts, (_, model) => {
       model["qualifiedName"] = qualifiedName;
+      model["providerKey"] = qualifiedName.split(":")[0];
+      if (upstreamModelId !== undefined) model["upstreamModelId"] = upstreamModelId;
     });
     await mkdir(join(configDir, "prompts"), { recursive: true });
     await mkdir(workspace, { recursive: true });
@@ -139,6 +153,8 @@ test("a part with a model pattern is sent only to models whose provider:model_id
   expect(await as("agy:gemini-4-neon")).toEqual(["gemini for ada", "agy for ada", "all for ada"]);
   expect(await as("gemini:gemini-4-carbon")).toEqual(["gemini for ada", "soul", "all for ada"]);
   expect(await as("anthropic:claude-fable-5-2")).toEqual(["all for ada"]);
+  expect(await as("claude_agent:opus", "claude-opus-5-5")).toEqual(["opus for ada", "all for ada"]);
+  expect(await as("agy:opus", "claude-opus-5-5")).toEqual(["opus for ada", "agy for ada", "all for ada"]);
 });
 
 test("the times on the user's messages are given in the zone asked for", async () => {
@@ -189,4 +205,26 @@ test("a provider that is no harness runs Shore's own bash, so its system prompt 
   const sent = await elsewhere.request([said("hello")]);
   expect(sent.system?.map((block) => block.label)).not.toContain("shell");
   expect(sent.tools?.find((tool) => tool.name === "bash")).not.toHaveProperty("shell");
+});
+
+test("a character with tools, on a model that only summarizes text written before a tool call, is told last of all to put what the user should read after its last one", async () => {
+  const note = { label: "text_before_tools", text: required(new Texts().render("text_before_tools", { user: "eve" })) };
+  const labels = async (modelId: string, enabled: string[], tune: (app: AppConfig, model: Record<string, unknown>) => void = () => {}) => {
+    const { request } = await world(undefined, (app, model) => {
+      model["modelId"] = modelId;
+      app.tools.enabled = enabled;
+      tune(app, model);
+    });
+    return (await request([said("hello")])).system ?? [];
+  };
+  expect(note.text).toContain("summarized or hidden from eve");
+  expect((await labels("claude-fable-5-2", ["read"])).at(-1)).toEqual(note);
+  const harness = await labels("claude-opus-5-5", ["bash"], (_, model) => { model["sdk"] = "claude_agent"; });
+  expect(harness.slice(-2).map((block) => block.label)).toEqual(["shell", "text_before_tools"]);
+  expect(harness.at(-1)).toEqual(note);
+
+  expect(await labels("claude-opus-5", ["read"])).not.toContainEqual(note);
+  expect(await labels("claude-fable-5-2", [])).not.toContainEqual(note);
+  const off = await labels("claude-fable-5-2", ["read"], (app) => { app.texts = { text_before_tools: false }; });
+  expect(off.map((block) => block.label)).not.toContain("text_before_tools");
 });

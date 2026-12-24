@@ -1,6 +1,7 @@
 import { join } from "node:path";
 
 import { characterDataDir } from "../config/dirs.ts";
+import { canonicalModelName } from "../config/models.ts";
 import { readDocument, writeDocument } from "../storage/documents.ts";
 import { Texts, type TextValues } from "../texts/texts.ts";
 import { normalizeWorkspacePath, pathComponents, WORKSPACE_LINK } from "../tools/workspace_path.ts";
@@ -25,7 +26,9 @@ export type ProjectChange =
   | { at: string; by: ProjectAuthor; instructions: "set" | "changed" | "cleared" }
   | { at: string; by: ProjectAuthor; added: string[]; removed: string[] }
   | { at: string; by: ProjectAuthor; archived: boolean }
-  | { at: string; by: ProjectAuthor; folder: string };
+  | { at: string; by: ProjectAuthor; folder: string }
+  | { at: string; by: ProjectAuthor; model: string }
+  | { at: string; by: ProjectAuthor; effort: string };
 
 export interface ProjectRecord {
   id: string;
@@ -33,6 +36,8 @@ export interface ProjectRecord {
   folder?: string;
   instructions?: string;
   files?: string[];
+  chat_model?: string;
+  reasoning_effort?: string;
   created_at: string;
   created_by: ProjectAuthor;
   archived?: string;
@@ -81,7 +86,11 @@ export function readProjects(data: string, character: string): ProjectsIndex {
     raw = JSON.parse(readDocument(projectsFile(data, character)) ?? "");
   } catch {}
   const projects = (raw as { projects?: unknown } | null)?.projects;
-  return { version: 1, projects: Array.isArray(projects) ? projects.filter(isProject) : [] };
+  return { version: 1, projects: Array.isArray(projects) ? projects.filter(isProject).map(withCanonicalModel) : [] };
+}
+
+function withCanonicalModel(project: ProjectRecord): ProjectRecord {
+  return project.chat_model === undefined ? project : { ...project, chat_model: canonicalModelName(project.chat_model) };
 }
 
 export function writeProjects(data: string, character: string, index: ProjectsIndex): void {
@@ -243,6 +252,8 @@ export interface NewProject {
   folder?: string | undefined;
   instructions?: string | undefined;
   files?: readonly string[] | undefined;
+  chat_model?: string | undefined;
+  reasoning_effort?: string | undefined;
   by: ProjectAuthor;
   archived?: string | undefined;
 }
@@ -259,6 +270,8 @@ export function withNewProject(index: ProjectsIndex, project: NewProject, now: s
     ...(folder === undefined ? {} : { folder }),
     ...(instructions === "" ? {} : { instructions }),
     ...(files.length === 0 ? {} : { files }),
+    ...(project.chat_model === undefined ? {} : { chat_model: project.chat_model }),
+    ...(project.reasoning_effort === undefined ? {} : { reasoning_effort: project.reasoning_effort }),
     created_at: now,
     created_by: project.by,
     ...(project.archived === undefined ? {} : { archived: project.archived }),
@@ -272,6 +285,8 @@ export interface ProjectEdit {
   folder?: string | null | undefined;
   instructions?: string | null | undefined;
   files?: readonly string[] | undefined;
+  chat_model?: string | null | undefined;
+  reasoning_effort?: string | null | undefined;
   archived?: boolean | undefined;
 }
 
@@ -326,6 +341,16 @@ export function withProjectEdit(index: ProjectsIndex, ref: string, edit: Project
       next = files.length === 0 ? rest : { ...rest, files };
       changes.push({ at: now, by, added, removed });
     }
+  }
+  if (edit.chat_model !== undefined && (edit.chat_model ?? undefined) !== record.chat_model) {
+    const { chat_model: _was, ...rest } = next;
+    next = edit.chat_model === null ? rest : { ...rest, chat_model: edit.chat_model };
+    changes.push({ at: now, by, model: edit.chat_model ?? "" });
+  }
+  if (edit.reasoning_effort !== undefined && (edit.reasoning_effort ?? undefined) !== record.reasoning_effort) {
+    const { reasoning_effort: _was, ...rest } = next;
+    next = edit.reasoning_effort === null ? rest : { ...rest, reasoning_effort: edit.reasoning_effort };
+    changes.push({ at: now, by, effort: edit.reasoning_effort ?? "" });
   }
   if (edit.archived !== undefined && edit.archived !== (record.archived !== undefined)) {
     const { archived: _was, ...rest } = next;

@@ -88,6 +88,7 @@
   min-height: 48px;
   padding: 0 var(--gutter);
   color: var(--text);
+  font-weight: 600;
   list-style: none;
 }
 
@@ -109,6 +110,7 @@
   flex: 1;
   min-width: 0;
   overflow-y: auto;
+  outline: none;
 }
 
 .settings-page {
@@ -132,9 +134,13 @@
   margin-top: 30px;
 }
 
+.settings-page > .sr-only + .settings-section {
+  margin-top: 0;
+}
+
 .settings-section-head {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 10px;
@@ -163,6 +169,10 @@
   align-items: center;
   gap: 24px;
   padding: 14px 18px;
+}
+
+.rows.padded > .setting-label {
+  margin: 0 0 10px;
 }
 
 .setting-row + .setting-row {
@@ -375,6 +385,10 @@
   font-weight: 500;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+
+.data-table td.moment {
+  white-space: nowrap;
 }
 
 .data-table td.number,

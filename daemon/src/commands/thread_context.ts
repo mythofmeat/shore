@@ -1,6 +1,6 @@
 import type { ConversationEngine } from "../engine/conversation.ts";
-import { threadActivities } from "../engine/threads.ts";
-import { readProjects } from "../engine/projects.ts";
+import { isArchivedProject, threadActivities } from "../engine/threads.ts";
+import { changeProjects, readProjects, withProjectEdit } from "../engine/projects.ts";
 import { internalError } from "./errors.ts";
 import type { CommandDeps, CommandSession } from "./dispatch.ts";
 import type { ThreadContext } from "./threads.ts";
@@ -27,14 +27,22 @@ export function threadContext(
 ): ThreadContext {
   const registry = deps.threads;
   if (registry === undefined) {
-    throw internalError("thread commands need a character registry, and this one has none");
+    throw internalError("Thread commands require a character registry");
   }
   return {
     registry,
+    ...(deps.titles === undefined ? {} : { titles: deps.titles }),
     character: engine.characterName,
     current: engine.thread,
     ...(signal === undefined ? {} : { signal }),
   };
+}
+
+async function unarchiveProject(deps: CommandDeps, data: string, character: string, project: string): Promise<void> {
+  if (!isArchivedProject(data, character, project)) return;
+  const now = new Date((deps.now ?? Date.now)()).toISOString();
+  await changeProjects(data, character, (index) => ({ index: withProjectEdit(index, project, { archived: false }, "user", now).index, value: undefined }));
+  deps.characterChanged?.(character, "projects");
 }
 
 export async function threadListingContext(
@@ -45,6 +53,7 @@ export async function threadListingContext(
   const base = {
     ...threadContext(deps, engine, session.signal),
     projects: (character: string) => readProjects(session.dataDir, character).projects.filter((project) => project.archived === undefined).map((project) => project.id),
+    unarchiveProject: async (project: string) => { await unarchiveProject(deps, session.dataDir, engine.characterName, project); },
   };
   const warm = deps.keepalive?.keepalive.warmThread(base.character);
   const archive = deps.archive;

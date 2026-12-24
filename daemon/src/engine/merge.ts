@@ -138,6 +138,7 @@ function mergeGroup(group: Message[]): Message {
     ...(lastAssistant.version !== undefined ? { version: lastAssistant.version } : {}),
     ...(lastAssistant.attempt !== undefined ? { attempt: lastAssistant.attempt } : {}),
     ...(lastAssistant.failed !== undefined ? { failed: lastAssistant.failed } : {}),
+    ...(lastAssistant.cut_off !== undefined ? { cut_off: lastAssistant.cut_off } : {}),
   };
 }
 

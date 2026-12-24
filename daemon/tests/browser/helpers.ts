@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect } from "./fixtures.ts";
 
 export async function watchPage(page: Page): Promise<() => Promise<void>> {
@@ -13,11 +13,15 @@ export async function watchPage(page: Page): Promise<() => Promise<void>> {
 
 export const PASSWORD = "browser test password";
 
+export async function connected(page: Page): Promise<void> {
+  await expect(page.getByRole("complementary", { name: "Characters and threads" }).getByRole("button", { name: /^New (thread|character)$/ })).toBeEnabled();
+}
+
 export async function signIn(page: Page, path = "/workspace"): Promise<void> {
   await page.goto(path);
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByText("Connected", { exact: true })).toBeVisible();
+  await connected(page);
 }
 
 export async function createCharacter(page: Page, name: string): Promise<void> {
@@ -37,7 +41,17 @@ export async function createThread(page: Page, character: string, name: string):
   await expect(page.locator(".topbar-thread")).toHaveText(name);
 }
 
+export function threadIn(list: Locator, name: string): Locator {
+  return list.locator(".thread-row .sidebar-item", { has: list.page().getByText(name, { exact: true }) });
+}
+
+export async function openProjects(page: Page): Promise<void> {
+  await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Projects", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Projects", level: 1 })).toBeVisible();
+}
+
 export async function createProject(page: Page, name: string): Promise<void> {
+  await openProjects(page);
   await page.getByRole("button", { name: "New project", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "New project" });
   await dialog.getByLabel("Name", { exact: true }).fill(name);

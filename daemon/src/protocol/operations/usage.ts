@@ -182,37 +182,18 @@ export const PlanLimit = Type.Object({
 });
 export type PlanLimit = Static<typeof PlanLimit>;
 
-export const ClaudeAccountWindow = Type.Object({ window: Ref(PlanWindow), percent_used: F64(), resets_at: Nullable(Type.String()) });
-export type ClaudeAccountWindow = Static<typeof ClaudeAccountWindow>;
-
-export const ClaudeAccountState = Enum(["ok", "limited", "out", "unknown"]);
-export type ClaudeAccountState = Static<typeof ClaudeAccountState>;
-
-export const ClaudeAccountReport = Type.Object({
-  name: Type.String(),
-  in_use: Type.Boolean(),
-  state: Ref(ClaudeAccountState),
-  detail: Type.String(),
-  email: Nullable(Type.String()),
-  subscription_type: Nullable(Type.String()),
-  windows: Type.Array(Ref(ClaudeAccountWindow)),
-  login_command: Type.Optional(Type.String()),
-});
-export type ClaudeAccountReport = Static<typeof ClaudeAccountReport>;
-
 export const ClaudePlanLimitsReport = Type.Object({
   updated_at: Type.String(),
   subscription_type: Nullable(Type.String()),
   windows: Type.Array(Ref(PlanLimit)),
   account: Type.Optional(Type.String()),
-  accounts: Type.Array(Ref(ClaudeAccountReport), { default: [] }),
 });
 export type ClaudePlanLimitsReport = Static<typeof ClaudePlanLimitsReport>;
 
 export const AgyPlanGroup = Type.Object({ name: Type.String(), windows: Type.Array(Ref(PlanLimit)) });
 export type AgyPlanGroup = Static<typeof AgyPlanGroup>;
 
-export const AgyPlanLimitsReport = Type.Object({ updated_at: Type.String(), groups: Type.Array(Ref(AgyPlanGroup)) });
+export const AgyPlanLimitsReport = Type.Object({ updated_at: Type.String(), account: Type.Optional(Type.String()), groups: Type.Array(Ref(AgyPlanGroup)) });
 export type AgyPlanLimitsReport = Static<typeof AgyPlanLimitsReport>;
 
 export const UsageSummaryReport = Type.Object({

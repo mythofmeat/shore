@@ -33,13 +33,13 @@ test("shore agy-hook posts what agy wrote to its input to the daemon as JSON, an
 
 test("a daemon that refuses a hook's question and one that can't be reached each fail the command and say which, and no answer is printed", async () => {
   const refusing = daemon(() => new Response("not here", { status: 404 }));
-  expect(await shore([AGY_HOOK_COMMAND, refusing.url], {}, { input: "{}" })).toEqual({ code: 1, stdout: "", stderr: "error: shore refused the question (404)\n" });
+  expect(await shore([AGY_HOOK_COMMAND, refusing.url], {}, { input: "{}" })).toEqual({ code: 1, stdout: "", stderr: "error: shore rejected hook request (HTTP 404)\n" });
   const gone = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response(null) });
   const port = gone.port;
   await gone.stop(true);
   const unreachable = await shore([AGY_HOOK_COMMAND, `http://127.0.0.1:${String(port)}/token/hook`], {}, { input: "{}" });
   expect([unreachable.code, unreachable.stdout]).toEqual([1, ""]);
-  expect(unreachable.stderr).toStartWith("error: could not reach Shore: ");
+  expect(unreachable.stderr).toStartWith("error: failed to reach Shore: ");
   expect(unreachable.stderr.slice("error: ".length)).not.toContain("Error");
 });
 
@@ -48,6 +48,6 @@ test("shore agy-hook is no part of the help, and says what it is for when asked"
   expect(top.stdout).not.toContain(AGY_HOOK_COMMAND);
   const own = await shore([AGY_HOOK_COMMAND, "--help"], {});
   expect(own.code).toBe(0);
-  expect(own.stdout).toContain("Pass a question from one of agy's hooks to the daemon");
+  expect(own.stdout).toContain("Forward an agy hook request to the daemon");
   expect(own.stdout).toContain("URL");
 });

@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 import {
   characterConfigDir,
@@ -10,7 +10,7 @@ import {
   rustJoin,
 } from "../config/dirs.ts";
 import { pendingDeferredEditPaths } from "../memory/deferred_edits.ts";
-import type { CharacterCreated, CharacterDetails, CharacterListing, CharacterSelection } from "../protocol/operations.ts";
+import type { CharacterCreated, CharacterDetails, CharacterListing, CharacterPromptView, CharacterSelection } from "../protocol/operations.ts";
 import type { CharacterInfo } from "../protocol/types.ts";
 import type { CharacterWorkspace } from "../tools/character_workspace.ts";
 import { invalidRequest, notFound } from "./errors.ts";
@@ -21,7 +21,7 @@ const asStr = (v: unknown): string | undefined => (typeof v === "string" ? v : u
 
 function requireUsableCharacterName(name: string): void {
   if (isUsableCharacterName(name)) return;
-  throw invalidRequest(`Not a usable character name: ${name}`);
+  throw invalidRequest(`Invalid character name: ${name}`);
 }
 
 const AVATARS: readonly (readonly [file: string, mimeType: string])[] = [
@@ -101,6 +101,26 @@ function requestedCharacterName(args: Args): string {
   return name;
 }
 
+export async function characterPrompt(ctx: CharacterInfoContext, args: Args): Promise<CharacterPromptView> {
+  const requested = asStr(args["name"]);
+  const name = requested === undefined || requested === "" ? ctx.active : requested;
+  requireUsableCharacterName(name);
+  const charDir = characterConfigDir(ctx.configDir, name);
+  if (!pathExists(charDir) && name !== ctx.active) {
+    throw notFound(`Character not found: ${name}`);
+  }
+  const workspace = ctx.workspaceFor(name);
+  const file = workspace.promptFiles[0] ?? "SOUL.md";
+  const path = rustJoin(workspace.dir, file);
+  const next = asStr(args["content"]);
+  if (next !== undefined) {
+    mkdirSync(workspace.dir, { recursive: true });
+    writeFileSync(path, next, "utf8");
+  }
+  if (!isFile(path)) return { character: name, file, content: "", exists: false };
+  return { character: name, file, content: readFileSync(path, "utf8"), exists: true };
+}
+
 export async function createCharacter(
   configDir: string,
   args: Args,
@@ -110,7 +130,14 @@ export async function createCharacter(
   const charDir = characterConfigDir(configDir, name);
   if (pathExists(charDir)) throw invalidRequest(`Character '${name}' already exists at ${charDir}`);
   mkdirSync(charDir, { recursive: true });
-  return { character: name, workspace_dir: workspaceFor(name).dir, config_dir: charDir };
+  const workspace = workspaceFor(name);
+  mkdirSync(workspace.dir, { recursive: true });
+  const prompt = asStr(args["prompt"]);
+  if (prompt !== undefined && prompt.trim() !== "") {
+    const file = workspace.promptFiles[0] ?? "SOUL.md";
+    writeFileSync(rustJoin(workspace.dir, file), prompt, "utf8");
+  }
+  return { character: name, workspace_dir: workspace.dir, config_dir: charDir };
 }
 
 export type CharacterSwitch = CharacterSelection;

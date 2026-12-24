@@ -27,7 +27,7 @@ async function world(selected?: () => string | undefined) {
   const failures: Record<string, unknown> = { broken: new Error("the archive is unreadable"), locked: { toString: () => "the lock is held" } };
   const engine = (thread: string) => ({
     thread,
-    historySnapshot: () => ({ messages: [said], revision: 4, selected_character: "ada", ...(thread === "garden" ? { previous_segment: segment } : {}) }),
+    historySnapshot: () => ({ messages: [said], revision: 4, selected_character: "ada", ...(thread === "garden" ? { previous_segment: segment, handover: "the lamp is lit" } : {}) }),
   }) as unknown as ConversationEngine;
   const registry: HandshakeRegistry = {
     availableCharacters: () => ["ada", "bo"],
@@ -57,7 +57,7 @@ test("a hello lists every available character, and names the one selected only w
 test("a history for no character holds nothing, names the configured model, and opens no conversation", async () => {
   const w = await world();
   expect(await w.provider.history(null, null)).toStrictEqual({
-    messages: [], previousSegment: null, config: { active_model: "anthropic:claude-x" }, selectedCharacter: null, selectedThread: null, revision: 0,
+    messages: [], previousSegment: null, handover: null, config: { active_model: "anthropic:claude-x" }, selectedCharacter: null, selectedThread: null, revision: 0,
   });
   expect(w.opened).toEqual([]);
 });
@@ -65,7 +65,7 @@ test("a history for no character holds nothing, names the configured model, and 
 test("a history for a character that doesn't exist holds nothing, though it names the model that character would use", async () => {
   const w = await world();
   expect(await w.provider.history("ghost", null)).toStrictEqual({
-    messages: [], previousSegment: null, config: { active_model: "anthropic:claude-y" }, selectedCharacter: null, selectedThread: null, revision: 0,
+    messages: [], previousSegment: null, handover: null, config: { active_model: "anthropic:claude-y" }, selectedCharacter: null, selectedThread: null, revision: 0,
   });
   expect(w.opened).toEqual([["ghost", undefined]]);
 });
@@ -73,10 +73,10 @@ test("a history for a character that doesn't exist holds nothing, though it name
 test("a history for a character opens the thread asked for when it has one, else its usual one, and names the model that thread uses", async () => {
   const w = await world();
   expect(await w.provider.history("ada", "garden")).toStrictEqual({
-    messages: [said], previousSegment: segment, config: { active_model: "anthropic:claude-z" }, selectedCharacter: "ada", selectedThread: "garden", revision: 4,
+    messages: [said], previousSegment: segment, handover: "the lamp is lit", config: { active_model: "anthropic:claude-z" }, selectedCharacter: "ada", selectedThread: "garden", revision: 4,
   });
   expect(await w.provider.history("ada", "nowhere")).toStrictEqual({
-    messages: [said], previousSegment: null, config: { active_model: "anthropic:claude-y" }, selectedCharacter: "ada", selectedThread: "main", revision: 4,
+    messages: [said], previousSegment: null, handover: null, config: { active_model: "anthropic:claude-y" }, selectedCharacter: "ada", selectedThread: "main", revision: 4,
   });
   await w.provider.history("ada", null);
   await w.provider.history("ada");

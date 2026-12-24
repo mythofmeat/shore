@@ -191,6 +191,10 @@ export function cacheTtlSecs(model: { readonly cacheTtl?: string | undefined }):
   return ms === undefined ? DEFAULT_CACHE_TTL_SECS : ms / 1000;
 }
 
+export function cacheHasLapsed(model: { readonly cacheTtl?: string | undefined }, lastAt: number, warmedAt: number | undefined, now: number): boolean {
+  return now - Math.max(lastAt, warmedAt ?? lastAt) >= cacheTtlSecs(model) * 1000;
+}
+
 export function buildRequest(
   model: ResolvedModel,
   inputs: BuildInputs,

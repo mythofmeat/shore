@@ -9,7 +9,7 @@ const app = useApp();
 
 const settle = async () => { await acting(() => Bun.sleep(5)); };
 
-const thread = (id: string, over: Partial<ThreadView> = {}): ThreadView => ({ id, created_at: "2026-11-01T00:00:00Z", compaction: true, home: id === "main", current: false, ...over });
+const thread = (id: string, over: Partial<ThreadView> = {}): ThreadView => ({ id, created_at: "2026-11-01T00:00:00Z", current: false, ...over });
 const NAMES = ["ada", "bo", "cy", "dee", "eli"];
 
 async function chrome(): Promise<ChromeSnapshot> {
@@ -95,19 +95,19 @@ test("with nothing pinned the sidebar lists everyone as before, and the picker s
   const side = await sidebar(state);
   expect(await side.names()).toEqual(NAMES);
   const more = await side.more();
-  expect(more?.querySelector(".menu-detail")).toBeNull();
+  expect(more?.querySelector(".menu-detail") === null).toBe(true);
   await click(more);
   expect(side.steps).toEqual(["characters"]);
   await side.unmount();
 
   const view = await picker(state);
-  expect(view.note()).toBe("Nothing is pinned, so the character menu in the sidebar lists everyone. Pin the ones to keep there.");
+  expect(view.note()).toBe("Pin characters to keep them at the top of the sidebar menu.");
   expect(view.sections().map(([title, rows]) => [title, (rows as string[][]).map(([name]) => name)])).toEqual([["Recent", ["cy", "bo", "ada", "eli", "dee"]]]);
   expect((view.sections()[0]?.[1] as (string | null)[][] | undefined)?.map(([name, unread]) => [name, unread])).toEqual([["cy", "(1 unread message)"], ["bo", "(2 unread messages)"], ["ada", null], ["eli", null], ["dee", "(4 unread messages)"]]);
   expect(view.lit()).toEqual(["cy"]);
 });
 
-test("pinning keeps the pinned and the open character in the sidebar, and the rest are one row away with their unread added up", async () => {
+test("pinning puts pinned characters at the top of the sidebar menu without hiding the rest", async () => {
   const pins = pinning();
   const state = await chrome();
   const view = await picker(state);
@@ -119,16 +119,15 @@ test("pinning keeps the pinned and the open character in the sidebar, and the re
   await view.unmount();
 
   const side = await sidebar(state, true);
-  expect(await side.names()).toEqual(["ada", "bo", "cy"]);
+  expect(await side.names()).toEqual(["bo", "cy", "ada", "dee", "eli"]);
   const more = await side.more();
-  expect(more?.querySelector(".menu-detail")?.textContent, "the unread of everyone left out").toBe("4 unread");
+  expect(more?.querySelector(".menu-detail") === null).toBe(true);
   await click(more);
   expect(side.steps, "on a phone the drawer closes first").toEqual(["close", "characters"]);
   await side.unmount();
 
   const elsewhere = await sidebar({ ...state, character: "eli" });
-  expect(await elsewhere.names(), "the open character shows where it sorts, pinned or not").toEqual(["bo", "cy", "eli"]);
-  expect((await elsewhere.more())?.querySelector(".menu-detail")?.textContent).toBe("4 unread");
+  expect(await elsewhere.names()).toEqual(["bo", "cy", "ada", "dee", "eli"]);
 });
 
 test("unpinning the last pinned character, or pinning only ones that are gone, shows everyone again", async () => {
@@ -163,7 +162,7 @@ test("the picker finds a character by name, moves with the arrow keys, and opens
   expect(closed).toEqual(["closed"]);
   expect(app.sent(since).filter((request) => request["name"] === "switch_character").map((request) => request["args"])).toEqual([{ name: "dee" }]);
   await view.search("zzz");
-  expect([view.sections(), view.host.querySelector(".picker-empty")?.textContent]).toEqual([[], "Nothing matches."]);
+  expect([view.sections(), view.host.querySelector(".picker-empty")?.textContent]).toEqual([[], "No characters match."]);
 });
 
 test("choosing the character already open only closes the picker", async () => {
@@ -180,7 +179,7 @@ test("choosing the character already open only closes the picker", async () => {
 test("the palette offers all characters, and choosing it closes the palette and opens the picker", async () => {
   const { Palette } = await import("../../src/browser/app/Palette.tsx");
   const steps: string[] = [];
-  const view = await mount(<Palette state={await chrome()} close={() => steps.push("closed")} newThread={() => {}} newProject={() => {}} newCharacter={() => {}} openCharacters={() => steps.push("characters")} />);
+  const view = await mount(<Palette state={await chrome()} close={() => steps.push("closed")} act={() => {}} newReminder={() => {}} newProject={() => {}} newCharacter={() => {}} openCharacters={() => steps.push("characters")} />);
   await type(view.host.querySelector("input[type=search]"), "all characters");
   await click([...view.host.querySelectorAll("[role=option]")].find((item) => item.querySelector(".palette-label")?.textContent === "All characters"));
   expect(steps).toEqual(["closed", "characters"]);
@@ -270,7 +269,7 @@ test("the picker starts on the first pinned character, and Enter opens it in the
   expect(app.sent(since).filter((request) => request["name"] === "switch_character").map((request) => request["args"])).toEqual([{ name: "eli" }]);
 });
 
-test("the character menu's All characters shows the people icon, and the unread of everyone left out only when there is some", async () => {
+test("the character menu's All characters shows the people icon and separates pinned characters from the rest", async () => {
   const pins = pinning();
   const state = await chrome();
   pins.toggle("bo");
@@ -281,9 +280,7 @@ test("the character menu's All characters shows the people icon, and the unread 
   const drawn = people.host.innerHTML;
   await people.unmount();
   const more = await some.more();
-  expect([more?.querySelector("svg")?.outerHTML, more?.querySelector(".menu-detail")?.textContent]).toEqual([drawn, "1 unread"]);
+  expect([more?.querySelector("svg")?.outerHTML, more?.querySelector(".menu-detail") === null]).toEqual([drawn, true]);
+  expect(document.body.querySelectorAll("[role=menu][aria-label='Characters'] [role=separator]").length).toBe(2);
   await some.unmount();
-  pins.toggle("cy");
-  const none = await sidebar(state);
-  expect((await none.more())?.querySelector(".menu-detail") ?? null).toBeNull();
 });

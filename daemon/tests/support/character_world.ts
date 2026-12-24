@@ -25,6 +25,8 @@ import { eventsForResponse } from "./stream.ts";
 import { setTestEnv } from "./env.ts";
 import { testTmp } from "./tmp.ts";
 import { promptedAppConfig } from "./prompt_list.ts";
+import { writes } from "./handover.ts";
+import { testUploads } from "./uploads.ts";
 
 export const MINUTE = 60_000;
 
@@ -44,6 +46,8 @@ export interface Script {
   wakes: SidecarRequest[];
   replies: SidecarRequest[];
   calls: string[];
+  titles: SidecarRequest[];
+  title?: string | Error | undefined;
   held: { started: PromiseWithResolvers<void>; release: PromiseWithResolvers<void> } | undefined;
   closing: string;
   finishes?: (string | undefined)[];
@@ -87,6 +91,12 @@ export function scriptedProvider(script: Script): SidecarProvider {
       script.calls.push(request.context?.call_type ?? "");
       if (request.context?.call_type.startsWith("wake") !== true) {
         if (request.context?.call_type === "message") script.replies.push(structuredClone(request));
+        if (request.context?.call_type === "label") script.titles.push(structuredClone(request));
+        if (request.context?.call_type === "label" && script.title !== undefined) {
+          if (script.title instanceof Error) throw script.title;
+          yield* eventsForResponse(respond(request, [{ type: "text", text: script.title }]));
+          return;
+        }
         const after = script.replyHeldAfterTool;
         if (after !== undefined && request.messages.at(-1)?.content.some((block) => block.type === "tool_result") === true) {
           script.replyHeldAfterTool = undefined;
@@ -163,7 +173,6 @@ export interface Harness {
   say: (text: string, thread?: string) => Promise<void>;
   regenerate: (thread: string) => Promise<void>;
   ring: (minutes: number) => Promise<void>;
-  reload: () => Promise<void>;
   thread: (id: string) => Promise<readonly Message[]>;
   shown: (thread: string, match: (message: Message) => boolean) => Promise<void>;
   heard: (thread: string) => boolean;
@@ -179,7 +188,6 @@ export async function withCharacter(run: (h: Harness) => Promise<void>, configur
   const app = promptedAppConfig();
   app.chat.model = "fixture";
   app.chat.max_retries = 0;
-  app.compaction.enabled = false;
   app.tools.enabled = ["read", "bash"];
   app.wakes.enabled = true;
   configure?.(app);
@@ -198,7 +206,7 @@ export async function withCharacter(run: (h: Harness) => Promise<void>, configur
   const workspace = join(config.dirs.config, "characters", "ada", "workspace");
   await mkdir(workspace, { recursive: true });
   await writeFile(join(workspace, "SOUL.md"), "Ada");
-  const script: Script = { wakes: [], replies: [], calls: [], held: undefined, closing: "Done." };
+  const script: Script = { wakes: [], replies: [], calls: [], titles: [], held: undefined, closing: "Done." };
   const emitted: Emitted[] = [];
   const histories: History[] = [];
   const events: ServerMessage[] = [];
@@ -217,7 +225,7 @@ export async function withCharacter(run: (h: Harness) => Promise<void>, configur
   try {
     const autonomy = new TurnAutonomyBridge(runtime.autonomy);
     const reply = buildRunGeneration({
-      runtime, providers: runtime.providers, autonomy, diagnostics: new Diagnostics(), env, emitEvent: (event) => { fromReplies.push(event); },
+      runtime, providers: runtime.providers, autonomy, diagnostics: new Diagnostics(), env, uploads: testUploads(), emitEvent: (event) => { fromReplies.push(event); },
     });
     runtime.wakeWith(async (character, thread, text) => {
       await reply({
@@ -228,6 +236,7 @@ export async function withCharacter(run: (h: Harness) => Promise<void>, configur
         body: { rid: null, text, stream: true, images: [], image_data: [], autonomous: true },
         charName: character, regen: false, rid: null, signal: new AbortController().signal, send: async () => {},
       });
+      return { kind: "over" };
     });
     await run({
       runtime,
@@ -245,19 +254,14 @@ export async function withCharacter(run: (h: Harness) => Promise<void>, configur
         await promise;
       },
       say: async (text, thread = "main") => {
-        const end = runtime.autonomy.beginForeground("ada");
-        try {
-          await reply({
-            meta: {
-              session: { sessionId: 1, clientId: 1, clientType: "test", clientName: "test", capabilities: [], selectedCharacter: "ada", selectedThread: thread },
-              rid: text, kind: "message",
-            },
-            body: { rid: text, text, stream: true, images: [], image_data: [] },
-            charName: "ada", regen: false, rid: text, signal: new AbortController().signal, send: async () => {},
-          });
-        } finally {
-          end();
-        }
+        await reply({
+          meta: {
+            session: { sessionId: 1, clientId: 1, clientType: "test", clientName: "test", capabilities: [], selectedCharacter: "ada", selectedThread: thread },
+            rid: text, kind: "message",
+          },
+          body: { rid: text, text, stream: true, images: [], image_data: [] },
+          charName: "ada", regen: false, rid: text, signal: new AbortController().signal, send: async () => {},
+        });
         await autonomy.settled("ada");
       },
       regenerate: async (thread) => {
@@ -274,10 +278,6 @@ export async function withCharacter(run: (h: Harness) => Promise<void>, configur
       ring: async (minutes) => {
         at(minutes);
         await runtime.autonomy.runDue();
-      },
-      reload: async () => {
-        autonomy.reloadConfig((name) => runtime.registry.effectiveConfig(name));
-        await autonomy.settled("ada");
       },
       thread: async (id) => (await runtime.registry.getOrCreate("ada", id)).messages(),
       command: async (name, args, thread = "main") => await dispatchCommand(buildCommandPathDeps({
@@ -339,9 +339,8 @@ export function stored(messages: readonly Message[]): [role: string, origin: str
 
 export function keepNothing(app: AppConfig): void {
   app.compaction.keep_recent_turns = 0;
-  app.compaction.min_turns = 1;
 }
 
 export async function compactByHand(runtime: ShoreRuntime, thread: string): Promise<void> {
-  await runCompactionPass("ada", { config: runtime.config }, { thread });
+  await runCompactionPass("ada", { config: runtime.config, handover: writes() }, { thread });
 }

@@ -8,9 +8,10 @@ import { CommandError } from "../src/commands/errors.ts";
 import { MAIN_THREAD, archiveKey, threadDataDir } from "../src/config/dirs.ts";
 import { HISTORY_DB_FILE } from "../src/engine/history_store.ts";
 import { serializeMessages } from "../src/engine/message_store.ts";
+import { forkThread } from "../src/engine/fork.ts";
 import { createThread } from "../src/engine/threads.ts";
 import type { Message } from "../src/engine/types.ts";
-import { archiveAndRetain } from "../src/memory/compaction/archive.ts";
+import { archiveAndRetain, priorContext } from "../src/memory/compaction/archive.ts";
 import { historyIndexPath, withHistoryIndexLock } from "../src/memory/history_index.ts";
 import { HistoryIndexService } from "../src/memory/history_index_service.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
@@ -76,7 +77,29 @@ describe("a thread's segments", () => {
     expect(await refusal(() => segments(data, "frank", MAIN_THREAD, { action: "bogus" as "note", index: 0 }))).toEqual(["invalid_request", "unknown segment action: bogus"]);
   });
 
-  test("excluding or including one has the chat log index rebuilt, and labelling, noting or a change to one that isn't there doesn't", async () => {
+  test("a thread's handover is the newest segment's unless one is named, can be changed or cleared, and is refused where there is none to have", async () => {
+    const { data } = await frank();
+    const on = (thread: string, args: Parameters<typeof segments>[3]) => segments(data, "frank", thread, { action: "handover", ...args });
+    expect(await refusal(() => on(MAIN_THREAD, { value: "The lamp is lit." }))).toEqual(["invalid_request", "Thread has not been compacted and has no handover."]);
+    await archive(data, MAIN_THREAD, [message("u1", "the lamp"), message("a1", "lit")]);
+    await archive(data, MAIN_THREAD, [message("u2", "the boat"), message("a2", "leaks")]);
+    expect(await on(MAIN_THREAD, { value: " The boat leaks. " })).toEqual({ character: "frank", thread: MAIN_THREAD, action: "handover", index: 1, handover: "The boat leaks." });
+    expect(await on(MAIN_THREAD, { index: 0, value: "The lamp is lit." })).toMatchObject({ index: 0, handover: "The lamp is lit." });
+    const written = async () => ((await segments(data, "frank", MAIN_THREAD, { action: "list" })) as { segments: { handover: string | null }[] }).segments.map((each) => each.handover);
+    expect(await written()).toEqual(["The lamp is lit.", "The boat leaks."]);
+    expect(priorContext(data, "frank", MAIN_THREAD).handover).toBe("The boat leaks.");
+    expect(await on(MAIN_THREAD, { value: null })).toMatchObject({ index: 1, handover: null });
+    expect(await written()).toEqual(["The lamp is lit.", null]);
+    expect(await refusal(() => on(MAIN_THREAD, { index: 7, value: "x" }))).toEqual(["not_found", "segment 7 not found for frank"]);
+    expect(await refusal(() => on(MAIN_THREAD, { index: 0 }))).toEqual(["invalid_request", "handover must be a string or null"]);
+
+    await createThread(data, "frank", "story", NOW);
+    await forkThread(data, "frank", "story", "branch", { now: () => NOW });
+    expect(await on("branch", { value: "They told a story." })).toEqual({ character: "frank", thread: "branch", action: "handover", index: null, handover: "They told a story." });
+    expect(priorContext(data, "frank", "branch")).toEqual({ archived: true, handover: "They told a story." });
+  });
+
+  test("excluding or including one, or changing its handover, has the chat log index rebuilt, and labelling, noting or a change to one that isn't there doesn't", async () => {
     const { data, cache } = await frank();
     await archive(data, MAIN_THREAD, [message("u1", "the lamp"), message("a1", "lit")]);
     const service = new HistoryIndexService();
@@ -94,6 +117,7 @@ describe("a thread's segments", () => {
     };
     expect(await rebuiltAfter({ action: "exclude", index: 0 })).toBe(true);
     expect(await rebuiltAfter({ action: "include", index: 0 })).toBe(true);
+    expect(await rebuiltAfter({ action: "handover", value: "The lamp is lit." })).toBe(true);
     expect(await rebuiltAfter({ action: "label", index: 0, value: "Lamp" })).toBe(false);
     expect(await rebuiltAfter({ action: "note", index: 0, value: "Lit" })).toBe(false);
     expect(await rebuiltAfter({ action: "exclude", index: 4 })).toBe(false);
@@ -158,7 +182,7 @@ describe("finding a message's copies", () => {
   test("needs one or more message ids, each of them text", async () => {
     const { data } = await frank();
     for (const ids of [undefined, "u1", [], [5], [" "], ["u1", ""]]) {
-      expect(await refusal(() => segments(data, "frank", MAIN_THREAD, { action: "find", msg_ids: ids as string[] }))).toEqual(["invalid_request", "find needs msg_ids, one or more message ids"]);
+      expect(await refusal(() => segments(data, "frank", MAIN_THREAD, { action: "find", msg_ids: ids as string[] }))).toEqual(["invalid_request", "find requires msg_ids (one or more message IDs)"]);
     }
   });
 });

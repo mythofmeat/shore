@@ -9,7 +9,9 @@ import type {
   HistoryPageLimit,
   HistoryScope,
 } from "../engine/conversation.ts";
+import { latestTurns } from "../engine/latest_turns.ts";
 import { presentSegment, type SegmentRecord } from "../engine/segments.ts";
+import type { ThreadRecord } from "../engine/threads.ts";
 import { MAIN_THREAD } from "../config/dirs.ts";
 import type { SegmentSummary, WorkspaceRewind } from "../protocol/operations.ts";
 import type { ImageRef, Message, Role } from "../engine/types.ts";
@@ -161,6 +163,7 @@ function historyPagePayload(
     segment: presentOptionalSegment(history.segment),
     previous_segment: presentOptionalSegment(history.previousSegment),
     next_segment: presentOptionalSegment(history.nextSegment),
+    handover: history.handover ?? null,
   };
 }
 
@@ -188,6 +191,12 @@ export function log(engine: ConversationEngine, args: Args): OperationResult<"lo
 
 export function historyPage(engine: ConversationEngine, args: Args): OperationResult<"history_page"> {
   return readHistoryPage(engine, args, resolveHistoryBefore(args));
+}
+
+export async function recentMessages(dataDir: string, character: string, threads: readonly ThreadRecord[], args: Args): Promise<OperationResult<"recent_messages">> {
+  const role = roleFilter(args);
+  const { turns, messages } = await latestTurns(dataDir, character, threads, asU64(args["turns"]) ?? DEFAULT_LOG_TURNS);
+  return { turns, messages: messages.filter((message) => matchesRole(message, role)) };
 }
 
 export async function edit(engine: ConversationEngine, args: Args, turns?: WorkspaceTurns): Promise<OperationResult<"edit">> {

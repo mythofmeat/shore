@@ -46,7 +46,7 @@ async function bare(): Promise<Bare> {
   const frames: ServerMessage[] = [];
   const session: CommandSession = {
     config, configPath, dataDir: config.dirs.data, characterName: "ada", activeModel: undefined, env,
-    runtime: { reloadRuntimeConfig: () => {}, adoptGlobalConfig: () => {}, notifyPromptSnapshotRefreshed: () => {} },
+    runtime: { adoptGlobalConfig: () => {}, notifyPromptSnapshotRefreshed: () => {} },
     emit: (frame) => { frames.push(frame); },
   };
   const autonomy = { status: () => undefined } as unknown as AutonomyService;
@@ -65,8 +65,9 @@ describe("the operations offered", () => {
     const field = (name: string, key: string): Record<string, unknown> => (operations.get(name)?.fields as Record<string, Record<string, unknown>> | undefined)?.[key] ?? {};
     expect([
       field("segments", "value")["multiline"], field("config", "value")["multiline"], field("edit", "content")["multiline"], field("inject_system", "text")["multiline"],
-      field("create_project", "instructions")["multiline"], field("edit_project", "instructions")["multiline"],
-    ]).toEqual([true, true, true, true, true, true]);
+      field("create_project", "instructions")["multiline"], field("edit_project", "instructions")["multiline"], field("compact", "focus")["multiline"],
+      field("add_reminder", "note")["multiline"], field("edit_reminder", "note")["multiline"], field("create_character", "prompt")["multiline"], field("character_prompt", "content")["multiline"],
+    ]).toEqual([true, true, true, true, true, true, true, true, true, true, true]);
     expect([field("add_credential", "secret")["secret"], field("update_credential", "secret")["secret"], field("finish_sign_in", "code")["secret"]]).toEqual([true, true, true]);
     expect([operations.get("run_tool")?.policies, operations.get("add_credential")?.policies]).toEqual([
       [{ condition: { kind: "equals", field: "describe", value: true }, effects: ["read"], confirmation: "none" }],
@@ -104,11 +105,12 @@ describe("running an operation", () => {
     const b = await bare();
     expect(await refusal(() => runRegisteredOperation("list_threads", { session: b.session, deps: b.deps }, {}))).toEqual(["invalid_request", "This operation requires a character"]);
     expect(await refusal(() => runRegisteredOperation("usage", { session: b.session, deps: b.deps }, {})))
-      .toEqual(["internal_error", "provider error: usage reports need a ledger on disk; this client has none configured"]);
+      .toEqual(["internal_error", "Usage reports require a configured usage ledger"]);
     expect(await refusal(() => runRegisteredOperation("all_threads", { session: b.session, deps: b.deps }, {})))
-      .toEqual(["internal_error", "thread commands need a character registry, and this one has none"]);
+      .toEqual(["internal_error", "Thread commands require a character registry"]);
     expect(await refusal(() => runRegisteredOperation("export_character", { session: b.session, deps: b.deps }, { character: "ada" })))
       .toEqual(["internal_error", "export_character is not available in this build"]);
+    expect(await refusal(() => runRegisteredOperation("running", { session: b.session, deps: b.deps }, {}))).toEqual(["internal_error", "running work is not tracked by this daemon"]);
   });
 
   test("a tool run passes on the tool's frames and the request's cancellation, and describes the tool when asked to", async () => {
@@ -216,7 +218,9 @@ describe("operations on a character's threads", () => {
       await run("thread_label", { name: "side", label: "Side" });
       await run("thread_pin", { name: "side", pinned: true }, "main");
       await run("thread_project", { name: "side" }, "main");
+      await run("thread_hide", { name: "side", hidden: true }, "main");
       expect(events.filter((event) => event.type === "threads_changed")).toEqual([
+        { type: "threads_changed", character: "ada", thread: "side" },
         { type: "threads_changed", character: "ada", thread: "side" },
         { type: "threads_changed", character: "ada", thread: "side" },
         { type: "threads_changed", character: "ada", thread: "side" },

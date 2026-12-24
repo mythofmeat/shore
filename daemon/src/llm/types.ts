@@ -168,6 +168,7 @@ export type StreamEvent =
   | { type: "reasoning_details"; details: unknown[] }
   | { type: "reasoning_content"; reasoning: string }
   | { type: "redacted_thinking"; data: string }
+  | { type: "tool_input"; id: string; name: string; text: string }
   | { type: "tool_use"; id: string; name: string; input: unknown; thought_signature?: string; input_error?: string; input_length?: number }
   | {
       type: "done";
@@ -195,6 +196,7 @@ export type StreamEvent =
       aborted?: boolean;
       retry_after_ms?: number;
       timeout?: boolean;
+      refused?: boolean;
     };
 
 export function streamErrorEvent(
@@ -244,7 +246,8 @@ export interface SidecarProvider {
   generate(req: SidecarRequest, signal?: AbortSignal): Promise<GenerateResponse>;
   planLimits?(account: import("./claude_accounts.ts").ClaudeAccount): Promise<import("../ledger/plan_limits.ts").ClaudePlanCheck>;
   signIn?(configDir: string | undefined): Promise<import("./claude_sign_in.ts").SignInFlow>;
-  agyAccount?(): Promise<import("./providers/agy_usage.ts").AgyAccount>;
+  agyAccount?(login?: string): Promise<import("./providers/agy_usage.ts").AgyAccount>;
+  readonly agyLogins?: import("./providers/agy_connection.ts").AgyLogins;
 }
 
 export interface TurnMessage {

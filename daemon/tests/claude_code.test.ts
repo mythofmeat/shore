@@ -1,4 +1,4 @@
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -11,6 +11,7 @@ import {
   claudeCodeLaunchFailure,
   claudeCodeOptions,
   claudeCodePlatform,
+  hostPlatform,
   downloadedClaudeCode,
   isCompiledDaemon,
 } from "../src/llm/providers/claude_code.ts";
@@ -83,16 +84,20 @@ test("a compiled daemon is one whose code lives in Bun's own file system, on Uni
 
 test("Claude Code's platform is the OS and CPU, with -musl on a Linux without glibc", () => {
   expect(claudeCodePlatform("linux", "x64", "2.39")).toBe("linux-x64");
-  expect(claudeCodePlatform("linux", "arm64", null)).toBe("linux-arm64-musl");
-  expect(claudeCodePlatform("darwin", "arm64", null)).toBe("darwin-arm64");
-  expect(claudeCodePlatform("win32", "x64", null)).toBe("win32-x64");
-  expect(claudeCodePlatform()).toBe(`${process.platform}-${process.arch}`);
+  expect(claudeCodePlatform("linux", "arm64", undefined)).toBe("linux-arm64-musl");
+  expect(claudeCodePlatform("darwin", "arm64", undefined)).toBe("darwin-arm64");
+  expect(claudeCodePlatform("win32", "x64", undefined)).toBe("win32-x64");
+  expect(hostPlatform()).toBe(`${process.platform}-${process.arch}`);
+  const looked = spyOn(process.report, "getReport");
+  expect(hostPlatform(), "looked up once").toBe(`${process.platform}-${process.arch}`);
+  expect(looked).not.toHaveBeenCalled();
+  looked.mockRestore();
 });
 
 test("Claude Code comes from npm at the version bun.lock pins, with a checksum for every platform Anthropic publishes", () => {
   expect(NPM_REGISTRY).toBe("https://registry.npmjs.org");
   expect(CLAUDE_CODE_PIN.version).toMatch(/^\d+\.\d+\.\d+$/);
-  expect(CLAUDE_CODE_PIN.integrity[claudeCodePlatform()]).toMatch(/^sha512-[A-Za-z0-9+/]+=*$/);
+  expect(CLAUDE_CODE_PIN.integrity[hostPlatform()]).toMatch(/^sha512-[A-Za-z0-9+/]+=*$/);
 });
 
 test("Claude Code runs from SHORE_CLAUDE_PATH when it is set, else from the cache of a compiled daemon, else from the SDK's own copy", async () => {

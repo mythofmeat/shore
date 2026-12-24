@@ -17,7 +17,7 @@ import { REASONING_OFF, type GenerateResponse, type SidecarRequest } from "../..
 import { shoreLog } from "../../log.ts";
 import { required } from "../../util/required.ts";
 import type { SegmentArchiveHook } from "./archive.ts";
-import { effectiveConfig, type CompactionRunDeps } from "./run.ts";
+import { effectiveConfig } from "./run.ts";
 import { Texts } from "../../texts/texts.ts";
 
 export const SEGMENT_LABEL_CHARS = 160;
@@ -32,9 +32,11 @@ const CUT = "…";
 
 const bytes = (text: string): number => Buffer.byteLength(text, "utf8");
 
-export type SegmentLabelDeps = Pick<CompactionRunDeps, "config" | "env"> & {
+export interface SegmentLabelDeps {
+  config: LoadedConfig;
+  env?: NodeJS.ProcessEnv | undefined;
   generate: (request: SidecarRequest, model: ResolvedModel, character: string) => Promise<GenerateResponse>;
-};
+}
 
 export function labelFromReply(reply: string): string | undefined {
   const line = reply.split("\n").map((each) => each.trim()).find((each) => each !== "");
@@ -49,25 +51,33 @@ function shortenLabel(chars: readonly string[]): string {
   return `${words.join("").trimEnd()}${CUT}`;
 }
 
-export function labelConversation(messages: readonly Message[], names: { char: string; user: string }): { text: string; cut: boolean } {
+export function spokenText(message: Message): string {
+  return message.role === "system" || (message.role === "user" && message.origin === "autonomous") ? "" : deriveContentFromBlocks(message.content_blocks, false);
+}
+
+export function conversationLines(messages: readonly Message[], names: { char: string; user: string }, messageBytes: number): { lines: string[]; cut: boolean } {
   let cut = false;
   const lines = messages.flatMap((message) => {
-    if (message.role === "system" || (message.role === "user" && message.origin === "autonomous")) return [];
-    const text = deriveContentFromBlocks(message.content_blocks, false);
+    const text = spokenText(message);
     if (text === "") return [];
-    const shown = cutMessage(text);
+    const shown = cutMessage(text, messageBytes);
     if (shown !== text) cut = true;
     return [`${message.role === "user" ? names.user : names.char}: ${shown}`];
   });
+  return { lines, cut };
+}
+
+export function labelConversation(messages: readonly Message[], names: { char: string; user: string }): { text: string; cut: boolean } {
+  const { lines, cut } = conversationLines(messages, names, LABEL_MESSAGE_BYTES);
   if (lines.reduce((total, line) => total + lineSize(line), 0) <= LABEL_CONVERSATION_BYTES) return { text: lines.join("\n"), cut };
   return { text: cutMiddle(lines).join("\n"), cut: true };
 }
 
-const lineSize = (line: string): number => bytes(line) + 1;
+export const lineSize = (line: string): number => bytes(line) + 1;
 
-function cutMessage(text: string): string {
-  if (bytes(text) <= LABEL_MESSAGE_BYTES) return text;
-  let room = LABEL_MESSAGE_BYTES;
+function cutMessage(text: string, most: number): string {
+  if (bytes(text) <= most) return text;
+  let room = most;
   const kept: string[] = [];
   for (const char of text) {
     room -= bytes(char);
@@ -106,7 +116,7 @@ export async function shortReplyCall(
 ): Promise<ShortReplyCall> {
   const view = configView(effective);
   const find: FindEffectiveModel = (v, c, n, h) => findEffectiveModel(v, c, n, h);
-  if (options.model !== undefined && pinnedModel(view, options.model, find) === undefined) throw new Error(`no model named ${JSON.stringify(options.model)}`);
+  if (options.model !== undefined && pinnedModel(view, options.model, find) === undefined) throw new Error(`unknown model: ${JSON.stringify(options.model)}`);
   const pinned = options.model ?? await threadChatModel(effective.dirs.data, character, thread);
   const resolved = required(resolveChatModelForCharacter(view, character, find, pinned === undefined ? {} : { model: pinned }));
   const model = toRequestModel(resolved);
@@ -174,12 +184,12 @@ export class SegmentLabels {
         const labelling = ask().then((label) => {
           if (label !== undefined) labelIfUnlabelled(effective.dirs.data, character, thread, segment, label);
         }).catch((error: unknown) => {
-          shoreLog.warn(`shore: segment ${String(segment)} of ${key} was left unlabelled: ${String(error)}`);
+          shoreLog.warn(`shore: failed to label segment ${String(segment)} of ${key}: ${String(error)}`);
         });
         this.#pending = Promise.all([this.#pending, labelling]);
       };
     } catch (error) {
-      shoreLog.warn(`shore: the newest segment of ${key} will be left unlabelled: ${String(error)}`);
+      shoreLog.warn(`shore: failed to prepare label for newest segment of ${key}: ${String(error)}`);
       return undefined;
     }
   };

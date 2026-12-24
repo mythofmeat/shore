@@ -176,6 +176,9 @@ export const characterThreadsIndex = (data: string, name: string): string =>
 export const archiveKey = (character: string, thread: string): string =>
   thread === MAIN_THREAD ? character : `${character}/${thread}`;
 
+export const threadOfArchiveKey = (character: string, key: string): string =>
+  key === character ? MAIN_THREAD : key.slice(character.length + 1);
+
 export const threadDataDir = (data: string, name: string, thread: string): string =>
   rustJoin(characterThreadsDir(data, name), thread);
 

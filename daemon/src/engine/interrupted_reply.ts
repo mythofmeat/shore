@@ -1,5 +1,8 @@
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+
 import { threadDocument } from "../config/dirs.ts";
-import { deleteDocument, readDocument, writeDocument } from "../storage/documents.ts";
+import { deleteDocument, readDocument } from "../storage/documents.ts";
 import { INTERRUPTED_REPLY_NOTE } from "./interrupted_note.ts";
 import type { Message } from "./types.ts";
 
@@ -9,7 +12,10 @@ const markerOf = (data: string, character: string, thread: string) => threadDocu
 
 export function markReplyRunning(data: string, character: string, thread: string): () => void {
   const marker = markerOf(data, character, thread);
-  writeDocument(marker, JSON.stringify({ instance: INSTANCE }));
+  mkdirSync(dirname(marker), { recursive: true });
+  const partial = `${marker}.partial`;
+  writeFileSync(partial, JSON.stringify({ instance: INSTANCE }), { mode: 0o600 });
+  renameSync(partial, marker);
   return () => { deleteDocument(marker); };
 }
 

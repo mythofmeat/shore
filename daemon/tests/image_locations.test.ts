@@ -60,6 +60,17 @@ test("a moved picture with a known hash is found by that hash among pictures of 
   expect(locator.locate({ path: "/gone/cat.png" })).toEqual({ image: { path: "/gone/cat.png" }, location: "missing" });
 });
 
+test("a file named by its hash is taken at its word, without being read", () => {
+  const data = join(freshRoot(), "data");
+  const kept = put(join(data, "media", "ada", `${"a".repeat(64)}.png`), "not what the name says");
+  const bare = put(join(data, "media", "ada", "b".repeat(64)), "nor this");
+  const near = put(join(data, "media", "ada", `${"c".repeat(63)}.png`), "a name one short of a hash");
+  const locator = new ImageLocator({ data, cache: undefined });
+  const found = (sha256: string) => locator.locate({ path: "/gone/cat.png", sha256 }).image.path;
+  expect([found("a".repeat(64)), found("b".repeat(64)), found(sha256Hex(Buffer.from("a name one short of a hash")))]).toEqual([kept, bare, near]);
+  expect(found(sha256Hex(Buffer.from("not what the name says")))).toBe("/gone/cat.png");
+});
+
 test("a locator reads the folders and each picture's hash once, so what changes during its sweep does not move what it finds", () => {
   const root = freshRoot();
   const data = join(root, "data");

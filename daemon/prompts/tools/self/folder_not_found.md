@@ -1,1 +1,1 @@
-There is no folder {{folder}}.
+Folder not found: {{folder}}.

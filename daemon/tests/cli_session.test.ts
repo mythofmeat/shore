@@ -89,7 +89,7 @@ describe("connecting for a command", () => {
 
   test("a character asked for on the line that the daemon doesn't serve is refused", async () => {
     const run = invoked(home(), { character: "zed" });
-    expect((await rejectionOf(connect(run, standIn().fetcher)) as Error).message).toBe("no character named \"zed\"; `shore character` lists them");
+    expect((await rejectionOf(connect(run, standIn().fetcher)) as Error).message).toBe("character \"zed\" not found; run `shore character` to list available characters");
     expect((await connect(invoked(home(), { character: "" }), standIn().fetcher)).character).toBe("ada");
     expect((await connect(invoked(home({ character: "zed" }), {}), standIn().fetcher)).character).toBe("ada");
   });
@@ -101,7 +101,7 @@ describe("connecting for a command", () => {
     const session = await connect(run, daemon.fetcher);
     expect(daemon.hellos).toEqual(["ada/gone"]);
     expect(session.connection.thread).toBe("home");
-    expect(run.terminal.stderr).toBe("thread \"gone\" is unavailable for ada; using \"home\"\n");
+    expect(run.terminal.stderr).toBe("thread \"gone\" not found for ada; falling back to \"home\"\n");
     expect(savedThread(env)).toBe("home");
   });
 
@@ -111,7 +111,7 @@ describe("connecting for a command", () => {
     const run = invoked(env, { character: "ada", thread: "eval", threadFromEnv: true });
     await connect(run, daemon.fetcher);
     expect(daemon.hellos).toEqual(["ada/eval", "ada/work"]);
-    expect(run.terminal.stderr).toBe("thread \"eval\" is unavailable for ada; using \"home\"\n");
+    expect(run.terminal.stderr).toBe("thread \"eval\" not found for ada; falling back to \"home\"\n");
     expect(savedThread(env)).toBe("home");
   });
 
@@ -122,7 +122,7 @@ describe("connecting for a command", () => {
     const session = await connect(run, daemon.fetcher);
     expect(daemon.hellos).toEqual(["ada/eval", "ada/porch"]);
     expect(session.connection.thread).toBe("porch");
-    expect(run.terminal.stderr).toBe("thread \"eval\" is unavailable for ada; using \"porch\"\n");
+    expect(run.terminal.stderr).toBe("thread \"eval\" not found for ada; falling back to \"porch\"\n");
   });
 
   test("a saved thread tried after a stale one from the environment, answered with no thread, changes nothing", async () => {
@@ -157,18 +157,18 @@ describe("connecting for a command", () => {
     const run = invoked(env, { character: "ada", thread: "eval" });
     const refused = await connect(run, daemon.fetcher).then(() => undefined, (error: unknown) => error);
     expect(refused).toBeInstanceOf(Reported);
-    expect((refused as Error).message).toBe("no thread named \"eval\" for ada");
+    expect((refused as Error).message).toBe("thread \"eval\" not found for ada");
     expect(daemon.hellos).toEqual(["ada/eval"]);
     expect(savedThread(env)).toBe("work");
     expect(run.terminal.stderr).toBe([
-      "error: no thread named \"eval\" for ada",
+      "error: thread \"eval\" not found for ada",
       "",
-      "  you asked for it with --thread",
-      "  the daemon is serving \"home\"",
+      "  requested via --thread",
+      "  daemon default: \"home\"",
       "",
-      "  shore thread             list the threads that do exist",
-      "  shore thread new eval   create it",
-      "  shore thread use eval   make it the saved choice",
+      "  shore thread             list available threads",
+      "  shore thread new eval   create thread",
+      "  shore thread use eval   set as active thread",
       "",
     ].join("\n"));
   });
@@ -189,7 +189,7 @@ describe("connecting for a command", () => {
     writeFileSync(folder, "gone");
     const session = await connect(run, standIn().fetcher);
     expect(session.connection.thread).toBe("home");
-    expect(run.terminal.stderr).toStartWith("thread \"gone\" is unavailable for ada; using \"home\"\ncould not save thread \"home\": Error: ");
+    expect(run.terminal.stderr).toStartWith("thread \"gone\" not found for ada; falling back to \"home\"\nfailed to save active thread \"home\": Error: ");
   });
 
   test("a daemon that serves no thread leaves the thread as asked", async () => {
