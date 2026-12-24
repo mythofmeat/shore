@@ -251,7 +251,7 @@ test("a file of 48 MiB uploads apart from its message, which shows how far it ha
   await expect(attached).toHaveCount(2);
 
   await box.press("Enter");
-  await expect(uploading).toBeVisible();
+  await expect(uploading, "it has been put aside to send, not only shown").toContainText(/uploading… [1-9]\d?%/);
   await page.reload();
   await expect(page.getByText("Your previous message to wren was not saved and has been restored to the draft.")).toBeVisible();
   await expect(box).toHaveValue("Here is the film");
