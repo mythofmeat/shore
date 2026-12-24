@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ChromeSnapshot } from "../workspace.ts";
+import { textEditor } from "../platform.ts";
 import { Dialog, type MenuItem } from "../ui/controls.tsx";
 import { Icon, type IconName } from "../ui/icons.tsx";
 import { pickStep } from "../ui/rows.ts";
@@ -95,6 +96,7 @@ export function Palette({ state, view = "chat", page: about, close, act, newRemi
     const others = switcherThreads(threadsByCharacter(state), { character: state.character, thread: current }, previous);
     const here = openThread === undefined || readOnly || state.character === null ? [] : [threadCommand({ character: state.character, thread: openThread }, "current")];
     const shown = ({ shortcut, ...command }: Pick<Command, "label" | "icon" | "keywords"> & { shortcut?: ShortcutId }) => ({ ...command, keys: shortcut === undefined ? undefined : keysFor(shortcut) });
+    const shortcut = (id: GlobalAction, command: Pick<Command, "icon" | "keywords">, group: string): Command => ({ ...command, id, label: ACTIONS.find((action) => action.id === id)?.description ?? id, keys: keysFor(id), group, run: run(() => act(id)) });
     const threadDialog = (kind: ThreadDialogKind, thread: string): Command => ({ ...shown(THREAD_DIALOGS[kind]), id: `thread-dialog:${kind}`, group: "Thread", run: run(() => openThreadDialog(kind, thread)) });
     const dialog = (name: keyof typeof DIALOGS): Command => ({ ...shown(DIALOGS[name]), id: `dialog:${name}`, group: "Thread", run: run(() => openConversationDialog(name)) });
     const filing: Command[] = openThread === undefined ? [] : readOnly
@@ -105,13 +107,15 @@ export function Palette({ state, view = "chat", page: about, close, act, newRemi
         { id: "hide", label: openThread.hidden === undefined ? "Hide thread" : "Unhide thread", keywords: "hidden show", icon: openThread.hidden === undefined ? "hide" : "show", group: "Thread", run: run(() => void hideThread(openThread, openThread.hidden === undefined)) },
         threadDialog("archive", openThread.id),
       ];
+    const writing = !readOnly && (inChat || view === "new");
     const conversation: Command[] = state.character === null ? [] : [
       { id: "new-thread", label: "New thread", keywords: "start create chat", keys: keysFor("new-thread"), icon: "plus", group: "Thread", run: run(() => act("new-thread")) },
       ...(readOnly || !inChat ? [] : [
         { id: "regenerate", label: "Regenerate response", keywords: "retry redo reroll", keys: keysFor("regenerate"), icon: "regenerate" as const, group: "Thread", run: run(() => { void chat.regenerate({}, streamReplies()).catch((failure: unknown) => toasts.show(errorText(failure), "error")); }) },
         dialog("take"),
       ]),
-      ...(!readOnly && (inChat || view === "new") ? [dialog("model")] : []),
+      ...(writing ? [dialog("model")] : []),
+      ...(writing && textEditor() !== undefined ? [shortcut("text-editor", { icon: "edit", keywords: "external text draft write compose" }, "Thread")] : []),
       ...filing,
       ...(inChat ? [dialog("compact")] : []),
       ...(current === null ? [] : [threadDialog("fork", current), threadDialog("edit", current)]),
@@ -129,7 +133,7 @@ export function Palette({ state, view = "chat", page: about, close, act, newRemi
       { id: "new-project", label: "New project…", keywords: "start create", icon: "plus", group: "Pages and projects", run: run(newProject) },
       ...state.projects.filter((project) => project.archived === undefined).map((project) => ({ id: `project:${project.id}`, label: project.name, detail: project.folder === undefined ? "Project" : `Project in ${project.folder}`, keywords: "open", icon: "folder" as const, group: "Pages and projects", run: run(() => navigate({ view: "project", id: project.id })) })),
     ];
-    const moves = MOVES.filter((move) => state.character !== null || ALWAYS.has(move.id)).map((move): Command => ({ ...move, label: ACTIONS.find((action) => action.id === move.id)?.description ?? move.id, keys: keysFor(move.id), group: "Navigation", run: run(() => act(move.id)) }));
+    const moves = MOVES.filter((move) => state.character !== null || ALWAYS.has(move.id)).map(({ id, ...move }) => shortcut(id, move, "Navigation"));
     const characters: Command[] = [
       ...state.characters.map((character) => ({ id: `character:${character.name}`, label: `Go to ${character.name}`, keywords: "open switch", icon: "person" as const, group: "Characters", run: run(() => { navigate({ view: "chat" }); perform(() => workspace.openCharacter(character.name)); }) })),
       { id: "all-characters", label: "All characters", detail: "Characters · pin and search", keys: keysFor("characters"), icon: "people", group: "Characters", run: run(openCharacters) },

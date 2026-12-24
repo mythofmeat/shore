@@ -1,4 +1,6 @@
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer } from "node:http";
 import { createServer as createTcpServer, type AddressInfo } from "node:net";
 import type { Page } from "@playwright/test";
@@ -72,6 +74,48 @@ test("right-clicking selected reply text offers Quote, which puts it in the mess
   await app.evaluate(() => { (globalThis as { shown?: Electron.Menu }).shown?.items.find((item) => item.label === "Quote")?.click(); });
   await expect(box).toHaveValue(/^> Answer \d+: quote me please\n\n$/);
   await expect(box).toBeFocused();
+});
+
+test("Ctrl+G opens the message box in the system's text editor, and each save there comes back to the box, or to the message being edited", async ({ daemon, launch }) => {
+  const { app, page } = await launch({ address: daemon.origin });
+  await signIn(page);
+  await createCharacter(page, "Inkwell");
+  await app.evaluate(({ shell }) => {
+    const opened: string[] = [];
+    Object.assign(globalThis, { opened });
+    shell.openPath = async (path: string) => { opened.push(path); return ""; };
+  });
+  const opened = async (count: number): Promise<string> => {
+    const paths = () => app.evaluate(() => (globalThis as unknown as { opened: string[] }).opened);
+    await expect.poll(async () => (await paths()).length).toBe(count);
+    return (await paths()).at(-1) ?? "";
+  };
+  const box = page.getByLabel("Message", { exact: true });
+  await box.fill("a first thought");
+  await box.press("Control+g");
+  const draft = await opened(1);
+  expect(await readFile(draft, "utf8")).toBe("a first thought\n");
+  await writeFile(draft, "a first thought\n\nand a second\n");
+  await expect(box).toHaveValue("a first thought\n\nand a second");
+  await page.reload();
+  await expect(box).toHaveValue("a first thought\n\nand a second");
+  await writeFile(draft, "after a reload\n");
+  await expect(box).toHaveValue("after a reload");
+  await box.press("Enter");
+  await expect(page.locator("article.message.assistant").last()).toContainText("after a reload");
+  await expect(box).toHaveValue("");
+
+  await box.press("ArrowUp");
+  const editing = page.getByLabel("Edit message", { exact: true });
+  await expect(editing).toBeFocused();
+  await editing.press("Control+g");
+  const message = await opened(2);
+  expect(await readFile(message, "utf8")).toBe("after a reload\n");
+  await writeFile(message, "after an edit\n");
+  await expect(editing).toHaveValue("after an edit");
+  await expect(box).toHaveValue("");
+  await app.close();
+  expect([existsSync(draft), existsSync(message)]).toEqual([false, false]);
 });
 
 test("right-clicking a thread opens the page's own menu, with no native menu on top of it", async ({ daemon, launch }) => {

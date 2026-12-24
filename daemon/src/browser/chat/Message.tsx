@@ -20,6 +20,7 @@ import { openMessage } from "./focus.ts";
 import { markScope, MarkChips, MarkEditor, MarkToggles, RowMarkEditor, toggleMark, usePhraseHighlights, useReplyMarks } from "./marks.tsx";
 import { requestQuote } from "./QuoteButton.tsx";
 import { shownAttempt } from "./reply_marks.ts";
+import { editsIn, messageText } from "./text_editor.ts";
 import { INTERRUPTED_REPLY_NOTE } from "../../engine/interrupted_note.ts";
 import { EndFollower } from "./end_follower.ts";
 import { activityHeadline, blockViews, bodyItems, chatLogMessageId, cutOffText, formatToolInput, isChatLogTool, messageCopyLabel, swipeState, timeLabel, toolSummary, type BlockView, type StepView } from "./transcript.ts";
@@ -197,6 +198,7 @@ function EditBox({ message, answered, busy: replying, done }: { message: Message
   const [busy, setBusy] = useState(false);
   const typed = useRef(false);
   const area = useRef<HTMLTextAreaElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   useReturnedFocus();
   useEffect(() => { const node = area.current; if (node !== null) { node.focus(); node.setSelectionRange(node.value.length, node.value.length); } }, []);
   useEffect(() => {
@@ -208,6 +210,7 @@ function EditBox({ message, answered, busy: replying, done }: { message: Message
     }).catch(() => {});
     return () => { alive = false; };
   }, [message.msg_id]);
+  useEffect(() => box.current === null ? undefined : editsIn(box.current, messageText(message.msg_id), () => area.current?.value ?? "", (words) => { typed.current = true; setText(words); }), [message.msg_id]);
   useEffect(() => { const node = area.current; if (node !== null) { node.style.height = "auto"; node.style.height = `${String(Math.min(node.scrollHeight + 2, 480))}px`; node.parentElement?.scrollIntoView({ block: "nearest" }); } }, [text]);
   const save = async (regenerate = false) => {
     if (text === original && !regenerate) { done(); return; }
@@ -220,7 +223,7 @@ function EditBox({ message, answered, busy: replying, done }: { message: Message
     catch (error) { toasts.show(errorText(error), "error"); }
     finally { setBusy(false); }
   };
-  return <div className="edit-box">
+  return <div ref={box} className="edit-box">
     <textarea ref={area} aria-label="Edit message" value={text} disabled={busy} onChange={(event) => { typed.current = true; setText(event.target.value); }} onKeyDown={(event) => {
       if (event.key === "Escape") { event.preventDefault(); done(); }
       if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void save(); }

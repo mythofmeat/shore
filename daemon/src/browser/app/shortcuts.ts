@@ -1,6 +1,7 @@
+import { textEditor } from "../platform.ts";
 import { readStored } from "../stored.ts";
 
-export type GlobalAction = "palette" | "characters" | "focus" | "threads" | "new-thread" | "previous-thread" | "next-thread" | "next-unread-thread" | "sidebar" | "settings" | "help" | ThreadAction;
+export type GlobalAction = "palette" | "characters" | "focus" | "text-editor" | "threads" | "new-thread" | "previous-thread" | "next-thread" | "next-unread-thread" | "sidebar" | "settings" | "help" | ThreadAction;
 export type ThreadAction = "edit-thread" | "pin" | "archive" | "model" | "regenerate" | "take";
 export type BoxAction = "edit-last" | "previous-response" | "next-response" | "stop";
 export type MessageStep = "previous-message" | "next-message";
@@ -24,6 +25,7 @@ export const ACTIONS: readonly ShortcutAction[] = [
   { id: "palette", description: "Open the command palette", where: "Anywhere", keys: ["Mod+K"] },
   { id: "characters", description: "Switch character", where: "Anywhere", keys: ["Mod+Shift+K"] },
   { id: "focus", description: "Focus the message box", where: "Anywhere", keys: ["Mod+/"] },
+  { id: "text-editor", description: "Open the message box in your editor", where: "Anywhere", keys: ["Mod+G"] },
   { id: "threads", description: "Go to the sidebar, or back", where: "Anywhere", keys: ["Alt+T"] },
   { id: "new-thread", description: "New thread", where: "Anywhere", keys: ["Mod+Shift+O"] },
   { id: "previous-thread", description: "Previous thread", where: "Anywhere", keys: ["Alt+ArrowUp"] },
@@ -54,6 +56,10 @@ export const ACTIONS: readonly ShortcutAction[] = [
   { id: "message-next-response", description: "Show its next response", where: "Thread", keys: ["ArrowRight"] },
   { id: "message-steps", description: "Open or close its reasoning and tools", where: "Thread", keys: ["O"] },
 ];
+
+function offered(action: ShortcutAction): boolean {
+  return action.id !== "text-editor" || textEditor() !== undefined;
+}
 
 function byAction(keys: (action: ShortcutAction) => readonly string[]): Bindings {
   return Object.fromEntries(ACTIONS.map((action) => [action.id, keys(action)])) as Record<ShortcutId, readonly string[]>;
@@ -152,7 +158,7 @@ export function assign(bindings: Bindings, id: ShortcutId, keys: readonly string
 
 function bound(event: KeyInput, bindings: Bindings, where: ShortcutAction["where"], mac: boolean): ShortcutId | undefined {
   const chord = chordOf(event, mac);
-  return ACTIONS.find((action) => action.where === where && bindings[action.id].some((key) => key === chord))?.id;
+  return ACTIONS.find((action) => action.where === where && offered(action) && bindings[action.id].some((key) => key === chord))?.id;
 }
 
 function plain(event: KeyInput): boolean {
@@ -195,7 +201,7 @@ export function shortcutRows(bindings: Bindings, enterSends: boolean, vim = fals
   const send: ShortcutRow = enterSends
     ? { description: vim ? "Send in insert mode (Shift+Enter for a newline)" : "Send (Shift+Enter for a newline)", where: "Message box", keys: ["Enter"], fixed: "Controlled by Enter sends" }
     : { description: vim ? "Send from any mode (Enter inserts a newline in insert mode)" : "Send (Enter for a newline)", where: "Message box", keys: ["Mod+Enter"], fixed: "Controlled by Enter sends" };
-  const actions = ACTIONS.map((action): ShortcutRow => ({ id: action.id, description: vim ? VIM[action.id] ?? action.description : action.description, where: action.where, keys: bindings[action.id] }));
+  const actions = ACTIONS.filter(offered).map((action): ShortcutRow => ({ id: action.id, description: vim ? VIM[action.id] ?? action.description : action.description, where: action.where, keys: bindings[action.id] }));
   return [
     ...actions.filter((row) => row.where === "Anywhere"),
     send,

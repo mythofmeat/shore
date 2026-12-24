@@ -7,6 +7,7 @@ import { pinThread, unarchiveThread } from "../chat/actions.ts";
 import { Chat } from "../chat/Chat.tsx";
 import { WRITE_EVENT } from "../chat/quote.ts";
 import { PurgeDialogs } from "../chat/purge.tsx";
+import { editFocusedText } from "../chat/text_editor.ts";
 import { Settings } from "../settings/Settings.tsx";
 import { ActivityPage, showReminders } from "../pages/ActivityPage.tsx";
 import { ArchivedPage } from "../pages/ArchivedPage.tsx";
@@ -161,6 +162,11 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
       case "edit-thread": case "pin": case "archive": case "model": case "regenerate": case "take": actOnThread(action); break;
       case "palette": setDialog("palette"); break;
       case "focus": if (!inChat) flushSync(() => { navigate({ view: "chat" }); }); whenNoDialogOpen(() => { focusOn("#message-composer"); }); break;
+      case "text-editor":
+        if (!inChat || state.character === null) toasts.show("Open a thread first");
+        else if (route.view === "chat" && readOnlyThread(shownThread)) toasts.show("This thread is archived");
+        else editFocusedText();
+        break;
       case "new-thread": if (state.character !== null) newThread(); break;
       case "sidebar": toggle(); break;
       case "settings": openSettings(state.character !== null); break;

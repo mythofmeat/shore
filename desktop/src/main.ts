@@ -7,6 +7,7 @@ import { describeHttpFailure, describeLoadFailure, retryDelay, type Failure } fr
 import { applicationMenuTemplate, contextMenuTemplate, trayMenuTemplate, type MenuActions } from "./menus.ts";
 import { dockBadge, notificationArgs, OSASCRIPT } from "./notify.ts";
 import { readSettings, writeSettings, ZOOM_LIMIT, type Settings } from "./settings.ts";
+import { textFile, type TextFile } from "./text_file.ts";
 import { unreadCount } from "./title.ts";
 
 const MAC = process.platform === "darwin";
@@ -20,6 +21,11 @@ const TRAY_UNREAD_TEMPLATE = join(ROOT, "assets", "tray-unread-template.png");
 const ADDRESS_FLAG = "--address=";
 const PERMISSIONS = new Set(["notifications", "clipboard-sanitized-write", "fullscreen"]);
 const ERR_ABORTED = -3;
+
+async function openTextEditor(path: string): Promise<string> {
+  if (!MAC) return await shell.openPath(path);
+  return await new Promise((resolve) => { execFile("/usr/bin/open", ["-t", path], (error) => { resolve(error?.message ?? ""); }); });
+}
 
 function trayImage(unread: boolean): NativeImage {
   if (!MAC) return nativeImage.createFromPath(unread ? TRAY_UNREAD_ICON : TRAY_ICON);
@@ -38,6 +44,7 @@ class Desktop {
   #attempt = 0;
   #unread = false;
   #quotable = false;
+  readonly #textFiles = new Set<TextFile>();
   readonly #secureOrigin: string | null;
 
   constructor(readonly settingsPath: string) {
@@ -58,6 +65,7 @@ class Desktop {
     app.on("second-instance", () => { this.#show(); });
     app.on("activate", () => { this.#show(); });
     app.on("before-quit", () => { this.#quitting = true; });
+    app.on("will-quit", () => { for (const file of this.#textFiles) file.close(); });
     ipcMain.handle("shell:connect", (event, input: unknown) => this.#connect(event, input));
     ipcMain.on("shell:cancel", (event) => { if (this.#fromShell(event) && this.#address !== null) this.#showDaemon(); });
     ipcMain.on("shell:retry", (event) => { if (this.#fromShell(event)) this.#showDaemon(); });
@@ -65,6 +73,7 @@ class Desktop {
     ipcMain.on("page:focus", (event) => { if (this.#onDaemon(event.senderFrame?.url ?? "")) this.#show(); });
     ipcMain.on("page:quote-ready", (event) => { if (this.#onDaemon(event.senderFrame?.url ?? "")) this.#quotable = true; });
     ipcMain.on("page:quote-unready", (event) => { if (this.#onDaemon(event.senderFrame?.url ?? "")) this.#quotable = false; });
+    ipcMain.handle("page:edit-text", (event, id: unknown, text: unknown) => this.#editText(event, id, text));
     ipcMain.on("page:notify", (event, title: unknown, body: unknown) => {
       if (this.#onDaemon(event.senderFrame?.url ?? "")) this.#notify(title, body);
     });
@@ -283,6 +292,20 @@ class Desktop {
       this.#showDaemon();
     }
     return null;
+  }
+
+  async #editText(event: IpcMainInvokeEvent, id: unknown, text: unknown): Promise<string | null> {
+    if (!this.#onDaemon(event.senderFrame?.url ?? "") || typeof id !== "string" || typeof text !== "string") return "Text can only be edited from Shore.";
+    const file = textFile(text, (edited) => {
+      const contents = this.#window?.webContents;
+      if (contents !== undefined && this.#onDaemon(contents.getURL())) contents.send("page:text-edited", id, edited);
+    });
+    this.#textFiles.add(file);
+    const failure = await openTextEditor(file.path);
+    if (failure === "") return null;
+    this.#textFiles.delete(file);
+    file.close();
+    return failure;
   }
 
   #openExternal(url: string): void {

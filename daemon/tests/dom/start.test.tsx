@@ -16,6 +16,11 @@ test("the app refuses to start without the page's root element, and otherwise dr
   await acting(() => { root = startApp(); });
   await acting(() => Bun.sleep(5));
   const drawn = element.querySelector("aside.sidebar")?.getAttribute("aria-label");
+  const { browserDraft } = await import("../../src/browser/drafts.ts");
+  const draft = browserDraft("edited");
+  await acting(async () => { dispatchEvent(new CustomEvent("shore:text-edited", { detail: { id: "draft:edited", text: "From the editor" } })); await Bun.sleep(10); });
+  expect(draft.current?.text, "what is saved in an editor is kept").toBe("From the editor");
+  await draft.save({ text: "", images: [] });
   await acting(() => { root?.unmount(); });
   expect([drawn, element.childElementCount]).toEqual(["Characters and threads", 0]);
 });

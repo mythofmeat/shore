@@ -86,7 +86,7 @@ describe("a chord as written", () => {
 describe("the bindings kept for the user", () => {
   test("start as each shortcut's first keys, and nothing kept, or nothing readable, leaves them so", () => {
     expect(ACTIONS.map((action) => [action.id, DEFAULT_BINDINGS[action.id]])).toEqual([
-      ["palette", ["Mod+K"]], ["characters", ["Mod+Shift+K"]], ["focus", ["Mod+/"]], ["threads", ["Alt+T"]], ["new-thread", ["Mod+Shift+O"]], ["previous-thread", ["Alt+ArrowUp"]], ["next-thread", ["Alt+ArrowDown"]],
+      ["palette", ["Mod+K"]], ["characters", ["Mod+Shift+K"]], ["focus", ["Mod+/"]], ["text-editor", ["Mod+G"]], ["threads", ["Alt+T"]], ["new-thread", ["Mod+Shift+O"]], ["previous-thread", ["Alt+ArrowUp"]], ["next-thread", ["Alt+ArrowDown"]],
       ["next-unread-thread", ["Alt+Shift+ArrowDown"]], ["edit-thread", ["F2"]], ["pin", ["Alt+P"]], ["archive", ["Alt+A"]], ["model", ["Alt+M"]], ["regenerate", ["Alt+R"]], ["take", ["Alt+Shift+R"]],
       ["sidebar", ["Mod+\\"]], ["settings", ["Mod+,"]], ["help", ["F1", "?"]],
       ["edit-last", ["ArrowUp"]], ["previous-response", ["Alt+ArrowLeft"]], ["next-response", ["Alt+ArrowRight"]], ["stop", ["Escape"]],
@@ -255,7 +255,7 @@ describe("keys for a message in the thread", () => {
 describe("the shortcut list", () => {
   test("has the shortcuts anywhere, then the message box's with how to send, then a message's, then what moves around lists", () => {
     const expected: ShortcutRow[] = [
-      ...ACTIONS.filter((action) => action.where === "Anywhere").map((action): ShortcutRow => ({ id: action.id, description: action.description, where: "Anywhere", keys: action.keys })),
+      ...ACTIONS.filter((action) => action.where === "Anywhere" && action.id !== "text-editor").map((action): ShortcutRow => ({ id: action.id, description: action.description, where: "Anywhere", keys: action.keys })),
       { description: "Send (Shift+Enter for a newline)", where: "Message box", keys: ["Enter"], fixed: "Controlled by Enter sends" },
       { id: "edit-last", description: "Edit last message (when input is empty)", where: "Message box", keys: ["ArrowUp"] },
       { id: "previous-response", description: "Previous response (when input is empty)", where: "Message box", keys: ["Alt+ArrowLeft"] },

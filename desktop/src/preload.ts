@@ -22,6 +22,16 @@ if (location.protocol === "file:") {
     },
     args: [() => { ipcRenderer.send("page:focus"); }],
   });
+  contextBridge.executeInMainWorld({
+    func: (edit: (id: string, text: string) => Promise<string | null>, listen: (edited: (id: string, text: string) => void) => void) => {
+      (globalThis as { __shoreEditText?: typeof edit }).__shoreEditText = edit;
+      listen((id, text) => { dispatchEvent(new CustomEvent("shore:text-edited", { detail: { id, text } })); });
+    },
+    args: [
+      (id: string, text: string) => ipcRenderer.invoke("page:edit-text", id, text) as Promise<string | null>,
+      (edited: (id: string, text: string) => void) => { ipcRenderer.on("page:text-edited", (_event, id: string, text: string) => { edited(id, text); }); },
+    ],
+  });
   if (process.platform === "darwin") {
     contextBridge.executeInMainWorld({
       func: (notify: (title: string, body: string) => void) => {

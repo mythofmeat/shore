@@ -19,6 +19,7 @@ import { MessageHints } from "./hints.tsx";
 import { ModelChip } from "./models.tsx";
 import { QUOTE_EVENT, QUOTE_READY_EVENT, withQuote, WRITE_EVENT } from "./quote.ts";
 import { droppedNotice } from "./sending.ts";
+import { draftText, editsIn } from "./text_editor.ts";
 import { hasFirstMessage, newThreadChoices, newThreadDraft, startThread, takeFirstMessage } from "./new_thread.ts";
 import { NewThreadChips } from "./new_thread_chips.tsx";
 import type { default as VimEditorView, VimInput } from "./VimEditor.tsx";
@@ -83,7 +84,7 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
     addEventListener(WRITE_EVENT, write);
     return () => removeEventListener(WRITE_EVENT, write);
   }, []);
-  const quoted = useRef(false);
+  const caretToEnd = useRef(false);
   useEffect(() => {
     if (!loaded) return;
     const onQuote = (event: Event) => {
@@ -91,7 +92,7 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
       const value = store.current ?? current.current;
       const text = withQuote(value.text, event.detail);
       if (text === value.text) return;
-      quoted.current = true;
+      caretToEnd.current = true;
       void change({ ...value, text });
     };
     addEventListener(QUOTE_EVENT, onQuote);
@@ -102,16 +103,20 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
     dispatchEvent(new Event(QUOTE_READY_EVENT));
     return () => { dispatchEvent(new Event("shore:quote-unready")); };
   }, [loaded]);
+  useEffect(() => {
+    if (!loaded) return;
+    return editsIn(globalThis, draftText(key), () => current.current.text, (text) => { if (text !== current.current.text) caretToEnd.current = true; });
+  }, [loaded, key]);
   useLayoutEffect(() => {
     const node = area.current;
-    if (!quoted.current) return;
+    if (!caretToEnd.current) return;
     if (vimInput.current !== null) vimInput.current.toEnd();
     else if (node !== null) {
       node.focus();
       node.setSelectionRange(node.value.length, node.value.length);
       node.scrollTop = node.scrollHeight;
     }
-    quoted.current = false;
+    caretToEnd.current = false;
   }, [draft.text]);
 
   const reading = useRef<Promise<unknown>>(Promise.resolve());
