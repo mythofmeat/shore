@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { createServer as createHttpServer } from "node:http";
 import { createServer as createTcpServer, type AddressInfo } from "node:net";
 import type { Page } from "@playwright/test";
-import { electronCommand, exited, expect, signIn, test } from "./fixtures.ts";
+import { connected, electronCommand, exited, expect, signIn, test } from "./fixtures.ts";
 
 async function closedPort(): Promise<number> {
   const server = createTcpServer();
@@ -38,7 +38,7 @@ test("first run asks for the daemon's address, then stays signed in", async ({ d
   await first.app.close();
 
   const second = await launch();
-  await expect(second.page.getByText("Connected", { exact: true })).toBeVisible();
+  await connected(second.page);
   expect(new URL(second.page.url()).origin).toBe(daemon.origin);
 });
 
