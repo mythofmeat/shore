@@ -39,6 +39,24 @@ test("a new install delivers nothing, and turning delivery on sends only the eve
   expect(chosen.sent).toEqual([["notify_send", "Ada", "it broke", undefined]]);
 });
 
+test("a browser push is left out when it isn't wanted, while the other delivery still goes", () => {
+  const pushed: unknown[][] = [];
+  const asked: unknown[][] = [];
+  const { sent } = service({});
+  const sink: NotificationSink = { notifySend: async (...args) => { sent.push(args); }, ntfy: async () => {}, command: async () => {} };
+  let unwanted = true;
+  const notifier = new NotificationService(
+    () => ({ ...defaultNotificationsConfig(), via: "notify_send" }), sink,
+    { push: async (...args: unknown[]) => { pushed.push(args); } },
+    (...args) => { asked.push(args); return unwanted; },
+  );
+  notifier.notify("ada", "message_complete", "Ada", "hello", undefined, "garden", 900);
+  expect([pushed, sent.length, asked]).toEqual([[], 1, [["ada", "garden", "message_complete", 900]]]);
+  unwanted = false;
+  notifier.notify("ada", "message_complete", "Ada", "hello", undefined, "garden", 900);
+  expect([pushed, sent.length]).toEqual([[["Ada", "hello"]], 2]);
+});
+
 test("ntfy delivery goes to the configured server and topic with the token from the named variable, and command delivery runs the configured command", () => {
   setTestEnv("SHORE_TEST_NTFY_TOKEN", "tk-1");
   const withToken = service({ via: "ntfy", url: "https://ntfy.example", topic: "shore", token_env: "SHORE_TEST_NTFY_TOKEN" });

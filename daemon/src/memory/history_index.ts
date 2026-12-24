@@ -566,7 +566,7 @@ function openIndex(path: string, version: string): Database {
 }
 
 export function forgetLiveRows(path: string, threads: readonly string[]): void {
-  if (threads.length === 0 || !existsSync(path)) return;
+  if (!existsSync(path)) return;
   const db = new Database(path, { readwrite: true });
   try {
     db.query("DELETE FROM entries WHERE conversation IS NULL AND thread IN (SELECT value FROM json_each(?1))").run(JSON.stringify(threads));

@@ -94,6 +94,15 @@ describe("reaching the daemon", () => {
     expect(aborted.kind).toBe("connect");
   });
 
+  test("a request its caller stopped fails with the stopping itself, and with why it couldn't connect when that came first", async () => {
+    const signal = AbortSignal.abort();
+    const stop = new DOMException("stop", "AbortError");
+    expect(await rejectionOf(reach(() => Promise.reject(stop), ORIGIN, { signal }))).toBe(stop);
+    for (const why of [new TypeError("refused"), new DOMException("odd", "SyntaxError"), Object.assign(new Error("not ours"), { name: "AbortError" })]) {
+      expect((await failure(() => reach(() => Promise.reject(why), ORIGIN, { signal }))).kind).toBe("connect");
+    }
+  });
+
   test("a refusal becomes the error its code names", async () => {
     const refused = (status: number, body: string): Promise<DaemonError> => failure(() => checked(new Response(body, { status }), "https://shore.example"));
     const unauthorized = await refused(401, JSON.stringify({ code: "unauthorized", message: "Not signed in." }));
@@ -193,6 +202,26 @@ describe("a connection", () => {
     expect([unread.kind, unread.message]).toEqual(["protocol", "protocol error: invalid daemon handshake response"]);
     const refused = fake(() => Response.json({ code: "unauthorized", message: "Signed out." }, { status: 401 }));
     expect((await failure(() => Connection.open("desk", captured(signedIn()), undefined, undefined, refused.fetcher))).message).toBe(`signed out; run \`shore sign-in ${ORIGIN}\``);
+  });
+
+  test("a request can be stopped by its caller, and a cancel waits three seconds at most and lets go of the answer", async () => {
+    const signals: unknown[] = [];
+    let dropped = 0;
+    const terminal = captured(signedIn());
+    const { connection } = await Connection.open("desk", terminal, "ada", "garden", async (url, init) => {
+      await Promise.resolve();
+      if (url.includes("/api/hello")) return Response.json(HELLO);
+      signals.push(init.signal);
+      return url.includes("/op/cancel") ? new Response(new ReadableStream({ cancel: () => { dropped += 1; } })) : ndjson();
+    });
+    const { signal } = new AbortController();
+    await connection.request("message", {}, signal).next();
+    await connection.request("message", {}).next();
+    const waits = spyOn(AbortSignal, "timeout");
+    await connection.cancel();
+    expect(waits.mock.calls).toEqual([[3000]]);
+    waits.mockRestore();
+    expect([signals[0] === signal, signals[1], dropped]).toEqual([true, null, 1]);
   });
 
   test("an operation is posted for streamed lines in the chosen character and thread, and its own output is its answer", async () => {

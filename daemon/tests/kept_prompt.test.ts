@@ -1,12 +1,15 @@
-import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { TurnAutonomyBridge } from "../src/autonomy/registration.ts";
+import { characterDataDir } from "../src/config/dirs.ts";
 import { Diagnostics } from "../src/diagnostics.ts";
 import { dispatchCommand } from "../src/handler/commands.ts";
 import { buildCommandPathDeps } from "../src/handler/deps.ts";
 import type { GenerateResponse, SidecarProvider, SidecarRequest } from "../src/llm/types.ts";
+import { shoreLog } from "../src/log.ts";
+import { KEPT_PROMPTS, readPromptSnapshot } from "../src/memory/deferred_edits.ts";
 import type { ThreadPromptView } from "../src/protocol/operations.ts";
 import { DEFAULT_HANDSHAKE } from "../src/swp/handshake.ts";
 import { SessionRouter } from "../src/swp/session.ts";
@@ -81,7 +84,33 @@ async function onClaude(run: (world: Claude) => Promise<void>, first = "claude-o
 const continues = (earlier: SidecarRequest | undefined, later: SidecarRequest | undefined): boolean =>
   JSON.stringify(later?.messages.slice(0, earlier?.messages.length)) === JSON.stringify(earlier?.messages) && JSON.stringify(later?.system) === JSON.stringify(earlier?.system);
 
+const keptIn = (world: ChatWorld): string[] => [...readPromptSnapshot(characterDataDir(world.config.dirs.data, "ada"), "main").keys()].filter((name) => name.startsWith(KEPT_PROMPTS));
+
 describe("a thread on a Claude model", () => {
+  test("has its prompt kept once, with its first message, and is told what changed after a pause from that first one on", async () => {
+    const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+    try {
+      await onClaude(async (world) => {
+        expect(keptIn(world)).toEqual([`${KEPT_PROMPTS}anthropic`]);
+        const engine = await world.runtime.registry.getOrCreate("ada", "main");
+        await engine.deleteMessages(engine.messages().slice(1).map((message) => message.msg_id));
+        expect(engine.messages()).toHaveLength(1);
+        await world.remember("# Beans\nPicked today.\n# Lamp\nTrimmed.");
+        await world.runtime.registry.createThread("ada", "aside", { label: "Lamp oil" });
+        setSystemTime(new Date(NOW + 2 * HOUR));
+        await world.say("back");
+        expect(world.last()).toContain("overview:\n");
+        expect(world.last()).toContain("Lamp oil");
+        expect(world.last(), "the time the overview was written isn't a change").not.toContain("Overview generated");
+        expect(world.last()).toContain("- Sown on the 20th.\n+ Picked today.");
+        expect(keptIn(world)).toHaveLength(1);
+      });
+      expect(warned.mock.calls.map(([line]) => String(line)).filter((line) => line.includes("could not keep"))).toEqual([]);
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
   test("keeps the prompt it started with when it moves to another Claude model, while a new thread gets that model's own", async () => {
     await onClaude(async ({ runtime, say, sent, system }) => {
       expect(system()).toContain("Written for the older model.");
@@ -160,12 +189,13 @@ describe("a thread on a Claude model", () => {
 });
 
 test("a thread on any other model still has its prompt refreshed by a long pause, with nothing added to the message", async () => {
-  await onClaude(async ({ say, system, last, remember, shown }) => {
+  await onClaude(async (world) => {
+    const { say, system, last, remember, shown } = world;
     await remember("# Beans\nPicked today.");
     setSystemTime(new Date(NOW + 2 * HOUR));
     await say("back");
     expect(system()).toContain("Picked today.");
     expect(last()).toMatch(/^\[2 hours later · [^\]]*\]\n\nback$/);
-    expect((await shown()).kept).toBeUndefined();
+    expect([(await shown()).kept, keptIn(world)]).toEqual([undefined, []]);
   }, "fixture");
 });

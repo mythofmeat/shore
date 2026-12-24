@@ -183,6 +183,17 @@ describe("which events a session receives", () => {
     expect(eventMatchesSession(running, "ada", false)).toBe(false);
   });
 
+  test("a thread is being viewed while a session is on it, and a session on no thread is on the main one", () => {
+    const router = new SessionRouter();
+    const on = (id: number, character: string | null, thread: string | null) => router.registerSession({ id, character, thread, capabilities: new Set() } as unknown as Parameters<SessionRouter["registerSession"]>[0], async () => {});
+    expect(router.viewing("ada", "main")).toBe(false);
+    on(1, "ada", "garden");
+    on(2, "bea", null);
+    expect([router.viewing("ada", "garden"), router.viewing("ada", "main"), router.viewing("bea", "main"), router.viewing("bea", "garden")]).toEqual([true, false, true, false]);
+    router.unregisterSession(1);
+    expect(router.viewing("ada", "garden")).toBe(false);
+  });
+
   test("an unregistered or characterless session hears only what everyone hears", () => {
     expect(eventMatchesSession({ type: "ping" }, null, false)).toBe(true);
     expect(eventMatchesSession(newMessage("ada"), "ada", false)).toBe(false);

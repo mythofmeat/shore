@@ -66,7 +66,7 @@ export class ConversationRequests {
     this.#failures.delete(scopeKey(scope));
     this.#set(new Set([...this.#active, rid]));
     const over = new AbortController();
-    if (uploads.length > 0) void this.#upload(rid, uploads, over.signal).catch(() => {});
+    void this.#upload(rid, uploads, over.signal).catch(() => {});
     try {
       const result = await finished;
       over.abort();

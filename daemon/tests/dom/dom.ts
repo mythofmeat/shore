@@ -76,6 +76,18 @@ export function blockStorage(): () => void {
   return () => { if (original === undefined) Reflect.deleteProperty(globalThis, "localStorage"); else Object.defineProperty(globalThis, "localStorage", original); };
 }
 
+export function phoneBack(restores: (() => void)[]): () => Promise<void> {
+  const watching = new Set<Watcher>();
+  class Watcher {
+    onclose: (() => void) | null = null;
+    constructor() { watching.add(this); }
+    destroy(): void { watching.delete(this); }
+  }
+  Reflect.set(globalThis, "CloseWatcher", Watcher);
+  restores.push(() => { Reflect.deleteProperty(globalThis, "CloseWatcher"); });
+  return async () => { await acting(() => { [...watching].at(-1)?.onclose?.(); }); };
+}
+
 export async function type(element: Element | null | undefined, value: string): Promise<void> {
   if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement)) throw new Error("nothing to type into");
   await acting(() => {

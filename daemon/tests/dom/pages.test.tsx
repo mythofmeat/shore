@@ -625,6 +625,14 @@ describe("the activity page", () => {
     expect((await render("activity", {})).text(".pg-empty")).toEqual(["No reminders on a trigger."]);
   });
 
+  test("a reminder's project is a way to it only when it is a project there is, and each word of its check can wrap on its own", async () => {
+    const view = await render("activity", { projects: [project("garden", "Garden")], reminders: [reminder(1, { project: "garden", check: "test  -f dry" }), reminder(2, { project: "ghost" }), reminder(3)] });
+    expect(view.rows("Reminders").map((row) => row.querySelector(".act-where button")?.textContent ?? null)).toEqual(["Garden", null, null]);
+    expect(view.rows("Reminders")[0]?.querySelector("code")?.innerHTML).toBe("<span>test</span>  <span>-f</span> <span>dry</span>");
+    await click(button(view.host, "Garden"));
+    expect(location.hash).toBe("#project/garden");
+  });
+
   test("asks before deleting a reminder, then lists them again, or says why it couldn't", async () => {
     let listed: ReminderView[] = [reminder(1), reminder(2)];
     let refuse = false;
@@ -886,6 +894,66 @@ describe("changing a reminder", () => {
     expect(asked(since, "edit_reminder")).toEqual([{ id: 1, project: "boat" }, { id: 1, project: null }, { id: 2, project: "garden" }]);
   });
 
+  test("names no project twice, and has none to choose when there are none", async () => {
+    const projects = [project("garden", "Garden"), project("boat", "Boat")];
+    const options = () => [...document.querySelectorAll("dialog option")].map((option) => option.textContent);
+    const reminders = [reminder(1, { project: "garden" }), reminder(2), reminder(3, { project: "gone" })];
+    const view = await render("activity", { projects, reminders });
+    const seen: string[][] = [];
+    for (const row of view.rows("Reminders")) {
+      await click(button(row, "Edit"));
+      seen.push(options());
+      await acting(() => { document.querySelector("dialog")?.dispatchEvent(new Event("cancel", { cancelable: true })); });
+    }
+    expect(seen).toEqual([["No project", "Boat", "Garden"], ["No project", "Boat", "Garden"], ["No project", "gone", "Boat", "Garden"]]);
+    await view.unmount();
+    const bare = await render("activity", { reminders: [reminder(2), reminder(3, { project: "gone" })] });
+    await click(button(bare.rows("Reminders")[0] ?? bare.host, "Edit"));
+    expect([field("Project") === undefined, document.querySelector("dialog textarea")?.getAttribute("rows"), document.querySelector("dialog .form-hint")?.textContent]).toEqual([true, "6", "What ada is told when the reminder comes due. When it wakes, ada also sees that you changed it."]);
+    await acting(() => { document.querySelector("dialog")?.dispatchEvent(new Event("cancel", { cancelable: true })); });
+    await click(button(bare.rows("Reminders")[1] ?? bare.host, "Edit"));
+    expect(options()).toEqual(["No project", "gone"]);
+  });
+
+  test("a new one starts an hour from now, needs a note and a time, sends a folder only with a check, and says it is scheduled", async () => {
+    answer((request) => request["name"] === "add_reminder" || request["name"] === "list_reminders" ? { character: "ada", reminders: [] } : undefined);
+    const now = Date.parse(AT) + 59_000;
+    const clocked = spyOn(Date, "now").mockReturnValue(now);
+    app.restores.push(() => { clocked.mockRestore(); });
+    const view = await render("activity");
+    const save = () => document.querySelector<HTMLButtonElement>("dialog button[type=submit]")?.disabled;
+    const text = () => document.querySelector("dialog textarea");
+    const sent = [];
+    for (const [check, folder] of [["", undefined], ["./mail", ""], ["./mail", " inbox "]] as const) {
+      const since = app.socket().sent.length;
+      await click(button(view.host, "New reminder"));
+      expect([new Date(field("When")?.value ?? "").getTime() - now, text()?.getAttribute("rows"), document.querySelector("dialog .form-hint")?.textContent, save()]).toEqual([HOUR - 59_000, "4", "What ada is told when the reminder comes due.", true]);
+      await type(text(), "Look");
+      expect(save()).toBe(false);
+      await type(field("When"), "");
+      expect(save(), "it has to have a time").toBe(true);
+      await type(field("When"), "2030-05-06T07:08");
+      if (folder !== undefined) {
+        await type(field("Check"), check);
+        await type(field("Check folder"), folder);
+      }
+      await submit();
+      sent.push(asked(since, "add_reminder"));
+      expect([asked(since, "list_reminders").length, view.toasts().at(-1)]).toEqual([1, "Reminder scheduled"]);
+    }
+    const when = new Date("2030-05-06T07:08").toISOString();
+    expect(sent).toEqual([[{ when, note: "Look" }], [{ when, note: "Look", check: "./mail" }], [{ when, note: "Look", check: "./mail", cwd: "inbox" }]]);
+  });
+
+  test("a check's folder is sent when it changes, and not once there is no check", async () => {
+    const { reminderChanges } = await import("../../src/browser/pages/ReminderDialog.tsx");
+    const set = reminder(1, { check: "./dry", cwd: "garden" });
+    const two = (value: number) => String(value).padStart(2, "0");
+    const at = new Date(AT);
+    const form = { when: `${String(at.getFullYear())}-${two(at.getMonth() + 1)}-${two(at.getDate())}T${two(at.getHours())}:${two(at.getMinutes())}`, note: set.note, every: "", project: "", check: "./dry", cwd: "shed" };
+    expect([reminderChanges(set, form), reminderChanges(set, { ...form, cwd: "" }), reminderChanges(set, { ...form, check: " " })]).toEqual([{ cwd: "shed" }, { cwd: null }, { check: null }]);
+  });
+
   test("says when it is next checked rather than when it comes due once it runs on a trigger", async () => {
     const view = await render("activity", { reminders: [reminder(1, { every: "10m" })] });
     await click(button(view.host, "Edit"));
@@ -910,6 +978,11 @@ describe("changing a reminder", () => {
     }
   });
 
+  test("a project's page lists those on a trigger after the scheduled ones", async () => {
+    const view = await render("project", { projects: [project("garden", "Garden")], reminders: [reminder(1, { project: "garden", every: "1d", check: "./dry" }), reminder(2, { project: "garden" }), reminder(3, { project: "garden", every: "1h", check: "./wet" })] });
+    expect(view.rows("Reminders").map((row) => row.getAttribute("data-reminder"))).toEqual(["2", "1", "3"]);
+  });
+
   test("a project's page makes one in that project, unless it is archived", async () => {
     answer((request) => request["name"] === "add_reminder" || request["name"] === "list_reminders" ? { character: "ada", reminders: [] } : undefined);
     const view = await render("project", { projects: [project("garden", "Garden")] });
@@ -920,6 +993,19 @@ describe("changing a reminder", () => {
     expect(asked(since, "add_reminder")).toEqual([{ when: expect.any(String) as string, note: "Look", project: "garden" }]);
     await view.rerender({ projects: [project("garden", "Garden", { archived: AT })] });
     expect([...view.host.querySelectorAll("button")].some((each) => each.textContent === "New reminder")).toBe(false);
+  });
+});
+
+describe("how often a trigger wakes the character", () => {
+  test("counts the last seven days, over as many days as the trigger has been there", async () => {
+    const { wakeRate, wakesOf } = await import("../../src/browser/pages/wakes.ts");
+    const now = Date.parse(AT);
+    const rate = (age: number, ...before: number[]) => wakeRate([reminder(1, { created_at: new Date(now - age).toISOString() })], wakesOf({
+      threads: before.map((ms) => thread(String(ms), { wake: { reminder: 1, note: "n", at: new Date(now - ms).toISOString() } })), reminders: [], running: [], character: "ada",
+    }), now);
+    expect([rate(DAY), rate(9 * DAY, 7 * DAY), rate(9 * DAY, 7 * DAY - 1), rate(9 * DAY, 1, 2, 3, 4), rate(DAY / 2, 1, 2, 3), rate(2 * DAY, 1, 2, 3, 4)]).toEqual([
+      "no wakes yet", "no wakes in the last week", "about 1 wake a week", "about 4 wakes a week", "about 3 wakes a day", "about 2 wakes a day",
+    ]);
   });
 });
 
@@ -1039,6 +1125,12 @@ describe("every page's icons", () => {
     expect(await iconsIn(activity.host)).toEqual(["activity 22", "reminder 15", "chat 13", "terminal 13", "alert 13"]);
     await visit("#activity/wakes");
     expect(await iconsIn(activity.host)).toEqual(["activity 22", "chat 13", "quiet 13"]);
+    await visit("#activity/triggers");
+    const triggers = await render("activity", {
+      threads: [thread("one", { wake: { reminder: 1, note: "n", at: ago(1000), set: AT } })],
+      reminders: [reminder(1, { every: "10m", check: "./mail", changed_at: AT, changed_by: "user", wake_failed: { at: AT, text: "no", thread: "gone" } })],
+    });
+    expect(await iconsIn(triggers.host)).toEqual(["activity 22", "trigger 15", "clock 13", "chat 13", "person 13", "terminal 13", "alert 13", "chat 13"]);
     const archived = await render("archived", { projects: [project("garden", "Garden", { archived: AT })], threads: [thread("b", { archived: AT })] });
     expect(await iconsIn(archived.host)).toEqual(["archive 22", "folder 16", "unarchive 14", "search 15", "chat 16", "unarchive 14"]);
     await archived.rerender({}, false, true);
@@ -1076,6 +1168,22 @@ describe("every page", () => {
     expect([shortDay(AT, now).includes(String(YEAR)), shortDay(before, now).includes(String(YEAR - 1))]).toEqual([false, true]);
     const inYear = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
     expect([dayAndTime(AT, now), dayAndTime(before, now)]).toEqual([{ day: weekday(AT), time: clock(AT) }, { day: inYear.format(Date.parse(before)), time: clock(before) }]);
+  });
+
+  test("opens a thread at its own address, or at the one it is on while no character is chosen", async () => {
+    const { openThreadNamed } = await import("../../src/browser/pages/Page.tsx");
+    const { workspace } = app.state();
+    const opened = spyOn(workspace, "openThread").mockImplementation(async () => { await Promise.resolve(); });
+    app.restores.push(() => { opened.mockRestore(); });
+    const { threadPath } = await import("../../src/browser/app/thread_url.ts");
+    await acting(() => { openThreadNamed("lamp"); });
+    const path = threadPath("ada", "lamp");
+    expect([location.pathname, opened.mock.calls]).toEqual([path, [["lamp"]]]);
+    const known = workspace.getSnapshot();
+    const seen = spyOn(workspace, "getSnapshot").mockReturnValue({ ...known, character: null });
+    app.restores.push(() => { seen.mockRestore(); });
+    await acting(() => { openThreadNamed("sky"); });
+    expect(location.pathname).toBe(path);
   });
 
   test("whose trail has a step before the last goes back to it", async () => {

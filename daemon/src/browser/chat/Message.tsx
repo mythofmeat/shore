@@ -213,7 +213,6 @@ function EditBox({ message, answered, busy: replying, done }: { message: Message
   useEffect(() => box.current === null ? undefined : editsIn(box.current, messageText(message.msg_id), () => area.current?.value ?? "", (words) => { typed.current = true; setText(words); }), [message.msg_id]);
   useEffect(() => { const node = area.current; if (node !== null) { node.style.height = "auto"; node.style.height = `${String(Math.min(node.scrollHeight + 2, 480))}px`; node.parentElement?.scrollIntoView({ block: "nearest" }); } }, [text]);
   const save = async (regenerate = false) => {
-    if (text === original && !regenerate) { done(); return; }
     setBusy(true);
     try {
       if (text !== original) await workspace.actions.run("edit", { ref: message.msg_id, content: text });
@@ -301,7 +300,7 @@ function Swipe({ message, busy, scope }: { message: Message; busy: boolean; scop
   const [moving, setMoving] = useState(false);
   const move = (direction: "prev" | "next") => {
     setMoving(true);
-    void swipeTo(message, direction, false).catch((error: unknown) => toasts.show(errorText(error), "error")).finally(() => setMoving(false));
+    void swipeTo(message, direction).catch((error: unknown) => toasts.show(errorText(error), "error")).finally(() => setMoving(false));
   };
   if (swipe.count <= 1) return null;
   return <div className="swipe" role="group" aria-label="Alternative responses">
@@ -365,7 +364,7 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
   const woken = useWorkspaceValue((state) => state.threads.find((thread) => thread.id === state.thread)?.wake);
   useReplyMarks();
   const body = useRef<HTMLDivElement>(null);
-  const shown = message.role === "assistant" && live === undefined ? shownAttempt(replyMarks.attempts(message)) : undefined;
+  const shown = shownAttempt(replyMarks.attempts(message));
   const position = shown?.position ?? (message.alt_index ?? 0) + 1;
   usePhraseHighlights(message.msg_id, body, shown?.marks ?? []);
   useEffect(() => {
@@ -386,7 +385,7 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
       case "edit-message": if (!readOnly) setMode("edit"); break;
       case "delete-message": if (!readOnly) setMode("delete"); break;
       case "like-message": case "dislike-message": if (assistant) say(toggleMark(scope, message, shown, position, action === "like-message" ? "like" : "dislike")); break;
-      case "message-previous-response": case "message-next-response": if (assistant && !readOnly && !busy) say(swipeTo(message, action === "message-next-response" ? "next" : "prev", false)); break;
+      case "message-previous-response": case "message-next-response": if (assistant && !readOnly && !busy) say(swipeTo(message, action === "message-next-response" ? "next" : "prev")); break;
       case "message-steps": body.current?.querySelector<HTMLElement>("button[aria-expanded]")?.click(); break;
     }
   };
@@ -458,7 +457,7 @@ export const MessageRow = memo(function MessageRow({ message, character, avatar,
         {live === undefined ? <MarkChips message={message} attempt={shown} position={position} /> : null}
         <div className="reply-footer">
           {live === undefined ? <MarkToggles message={message} scope={scope} attempt={shown} position={position} /> : null}
-          {readOnly || live !== undefined ? null : <Swipe message={message} busy={busy} scope={scope} />}
+          {readOnly ? null : <Swipe message={message} busy={busy} scope={scope} />}
         </div>
         {live === undefined ? <RowMarkEditor message={message} scope={scope} attempt={shown} position={position} /> : null}
       </> : null}

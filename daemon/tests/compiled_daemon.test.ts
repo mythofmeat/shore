@@ -1,7 +1,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { CLAUDE_CODE_PIN, claudeCodePlatform } from "../src/llm/providers/claude_code.ts";
+import { CLAUDE_CODE_PIN, hostPlatform } from "../src/llm/providers/claude_code.ts";
 import { startMockAnthropic } from "../src/testing/mock_anthropic.ts";
 import { testTmp } from "./support/tmp.ts";
 import { until } from "./support/until.ts";
@@ -47,7 +47,7 @@ test("a compiled daemon started away from daemon/ answers through the Claude Cod
   }));
   await mkdir(join(dirs.cache, "claude-code", CLAUDE_CODE_PIN.version), { recursive: true });
   await symlink(
-    join(DAEMON_DIR, "node_modules", "@anthropic-ai", `claude-agent-sdk-${claudeCodePlatform()}`, "claude"),
+    join(DAEMON_DIR, "node_modules", "@anthropic-ai", `claude-agent-sdk-${hostPlatform()}`, "claude"),
     join(dirs.cache, "claude-code", CLAUDE_CODE_PIN.version, "claude"),
   );
   const mock = await startMockAnthropic({ fallback: { text: "answered by the cached Claude Code" } });

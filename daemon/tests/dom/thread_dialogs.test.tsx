@@ -187,6 +187,7 @@ test("moving a thread offers the live projects, and the archived one it is in, w
   const options = () => [...document.body.querySelectorAll("dialog option")].map((option) => [option.getAttribute("value"), option.textContent]);
   const moved = await threadDialog("move", "side", await chrome());
   expect([moved.title(), options(), (field("Project") as HTMLSelectElement | undefined)?.value, submit()?.disabled]).toEqual(["Move “By the lamp”", [["", "No project"], ["stories", "Stories"], ["work", "Work"]], "", true]);
+  expect(document.body.querySelectorAll("dialog").length).toBe(1);
   await type(field("Project"), "stories");
   expect(submit()?.disabled).toBe(false);
   let since = app.socket().sent.length;

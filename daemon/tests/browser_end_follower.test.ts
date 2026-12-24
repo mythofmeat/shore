@@ -40,6 +40,47 @@ describe("following the end of a thread", () => {
     expect(missed.following).toBe(false);
   });
 
+  test("a pixel up is not a scroll up, two are, and a bounce past the end is over once the end is back", () => {
+    const [nudged, scrolled] = [atEnd(), atEnd()];
+    nudged.keep(at(599, 1100));
+    scrolled.keep(at(598, 1100));
+    expect([nudged.following, scrolled.following]).toEqual([true, false]);
+    const over = (top: number) => ({ scrollTop: top, scrollHeight: 1000, clientHeight: 400 });
+    const bounced = atEnd();
+    bounced.noted(over(650));
+    bounced.scrolled(over(600));
+    expect(bounced.following, "back at the end").toBe(true);
+    bounced.noted(over(650));
+    bounced.scrolled(over(599));
+    expect(bounced.following, "a pixel short of it").toBe(false);
+  });
+
+  test("let go, it takes hold again at the very end, or on a scroll down to under 80 pixels from it, and not by staying put", () => {
+    const after = (from: number, to: number) => {
+      const end = atEnd();
+      end.release();
+      end.noted(at(from));
+      end.scrolled(at(to));
+      return end.following;
+    };
+    expect([after(600, 600), after(599, 599), after(560, 560), after(500, 520), after(500, 521)]).toEqual([true, false, false, false, true]);
+    const fresh = new EndFollower();
+    fresh.release();
+    fresh.scrolled(at(1, 470));
+    expect(fresh.following, "the first scroll counts from the top").toBe(true);
+    const still = new EndFollower();
+    still.release();
+    still.scrolled(at(0, 470));
+    expect(still.following).toBe(false);
+  });
+
+  test("a scroll up is measured from how the thread last was", () => {
+    const end = atEnd();
+    end.keep(at(300, 700));
+    end.scrolled(at(280, 700));
+    expect(end.following).toBe(false);
+  });
+
   test("the thread or the room for it changing size isn't the user scrolling", () => {
     const shrunk = atEnd();
     shrunk.scrolled(at(500, 900));

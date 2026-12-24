@@ -231,10 +231,12 @@ test("on a computer the box takes the focus once its draft is there, after any o
 
 test("a quote is added under what is written, with the caret after it, once the draft is there, and anything else sent that way is left alone", async () => {
   const { QUOTE_EVENT, QUOTE_READY_EVENT } = await import("../../src/browser/chat/quote.ts");
-  let ready = 0;
+  let [ready, over] = [0, 0];
   const hear = () => { ready += 1; };
+  const lose = () => { over += 1; };
   addEventListener(QUOTE_READY_EVENT, hear);
-  app.restores.push(() => { removeEventListener(QUOTE_READY_EVENT, hear); });
+  addEventListener("shore:quote-unready", lose);
+  app.restores.push(() => { removeEventListener(QUOTE_READY_EVENT, hear); removeEventListener("shore:quote-unready", lose); });
   const selected: unknown[] = [];
   const selectRange = spyOn(HTMLTextAreaElement.prototype, "setSelectionRange").mockImplementation(function (this: HTMLTextAreaElement, start: number | null, end: number | null) { selected.push([this.id, start, end]); });
   app.restores.push(() => { selectRange.mockRestore(); });
@@ -258,7 +260,9 @@ test("a quote is added under what is written, with the caret after it, once the 
   expect([box?.value, selected.length]).toEqual(["Mine", 1]);
   await view.type("Mine, still");
   expect(selected.length, "a quote that added nothing leaves the next typing alone").toBe(1);
+  expect(over).toBe(0);
   await view.unmount();
+  expect([ready, over], "the desktop app hears when there is no box to quote into").toEqual([1, 1]);
   await acting(() => { dispatchEvent(new CustomEvent(QUOTE_EVENT, { detail: "After" })); });
   expect((await draftStore()).current?.text, "a box that is gone stops listening").toBe("Mine, still");
 });
@@ -693,14 +697,31 @@ test("a message is sent once however fast the keys come, and the next one after 
   await acting(() => {
     for (let count = 0; count < 2; count += 1) view.box()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
   });
+  const button = () => [view.send()?.getAttribute("aria-label"), view.send()?.disabled, view.send()?.querySelector(".spinner") !== null];
+  await settle();
+  expect(button()).toEqual(["Sending", true, true]);
   await acting(async () => { for (const release of waiting.splice(0)) release(); await Bun.sleep(10); });
   const sent = await outgoing(since);
   expect(sent.map((request) => request["text"])).toEqual(["Once"]);
   await finish(sent[0]?.["rid"], "completed");
   Reflect.deleteProperty(store, "send");
   await view.type("Twice");
+  expect(button()).toEqual(["Send", false, false]);
   await view.press("Enter");
   expect((await outgoing(since, 2)).map((request) => request["text"])).toEqual(["Once", "Twice"]);
+});
+
+test("a message on its way is shown after the newest message there was when it was sent", async () => {
+  await history([asked("m_1"), reply("m_2")]);
+  const view = await composer();
+  const shown = spyOn(app.state().conversation, "show");
+  app.restores.push(() => { shown.mockRestore(); });
+  await view.type("And then?");
+  const since = app.socket().sent.length;
+  await view.press("Enter");
+  const [sent] = await outgoing(since);
+  expect(shown.mock.calls).toEqual([[sent?.["rid"] as string, "And then?", [], "m_2"]]);
+  await finish(sent?.["rid"], "completed");
 });
 
 test("a picture whose name is too long is refused before anything goes", async () => {

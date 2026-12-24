@@ -265,6 +265,21 @@ describe("the workspace", () => {
     asked(overtaken).at(-1)?.fail("the daemon is busy");
     await settle();
     expect(overtaken.state().error).toBe("the daemon is busy");
+
+    const late = rig({ running: null });
+    late.setStatus("ready");
+    await settle();
+    late.frame({ type: "running_changed", work: [work("bo", "side")] });
+    expect(late.state().activity.filter((item) => item.type === "running_changed")).toHaveLength(1);
+    asked(late).at(-1)?.fail("too late");
+    await settle();
+    expect(late.state().error, "a failure from before a change says nothing").toBe("");
+    late.setStatus("ready");
+    await settle();
+    late.setStatus("reconnecting");
+    asked(late).at(-1)?.reply({ work: [work("ada", "main")] });
+    await settle();
+    expect(late.state().running, "nor is an answer that comes once the connection is gone").toEqual([]);
   });
 
   test("a catalogue or thread list that arrives after a newer request, or after the connection dropped, is not used, and its failure is reported only while connected", async () => {

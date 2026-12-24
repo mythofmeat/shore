@@ -222,4 +222,34 @@ describe("the recent requests", () => {
     await answer(1, listing());
     expect(seen()).toEqual([null, null, ["Send a message"]]);
   });
+
+  test("say who and where each was for and what became of it, and one that is over can be put away", async () => {
+    const { formatTime } = await import("../../src/browser/settings/shared.tsx");
+    const started = Date.UTC(2026, 10, 10);
+    const requests = [
+      { id: "1", rid: "r_1", phase: "running" }, { id: "2", rid: "r_2", phase: "uncertain", thread: null }, { id: "3", rid: "r_3", phase: "completed", character: null, thread: null, result_omitted: true },
+    ].map((request) => ({ operation: "message", label: "Send a message", character: "ada", thread: "story", started_at: started, expires_at: 0, result_omitted: false, ...request }));
+    const asked: string[] = [];
+    let left = requests;
+    const fetches = spyOn(globalThis, "fetch").mockImplementation((async (input: string, init?: RequestInit) => {
+      await Promise.resolve();
+      asked.push(`${init?.method ?? "GET"} ${input}`);
+      const put = /\/(\d)\/acknowledge$/.exec(input)?.[1];
+      if (put === undefined) return Response.json({ max_records: 50, max_result_bytes: 1024, requests: left });
+      left = left.filter((request) => request.id !== put);
+      return new Response(null, { status: 204 });
+    }) as unknown as typeof fetch);
+    const acknowledged = spyOn(app.state().workspace, "acknowledge");
+    app.restores.push(() => { fetches.mockRestore(); acknowledged.mockRestore(); });
+    const { DiagnosticsPage } = await import("../../src/browser/settings/Diagnostics.tsx");
+    const view = await mount(<DiagnosticsPage state={{ ...app.state().workspace.getSnapshot(), character: null, status: "ready" }} />);
+    await settle();
+    const seen = () => [...view.host.querySelectorAll(".archive")].map((each) => [each.querySelector(".setting-description")?.textContent, each.querySelector("button")?.textContent ?? null]);
+    const when = formatTime(new Date(started).toISOString());
+    expect(seen()).toEqual([[`ada / story · ${when}`, null], [`ada · ${when}`, "Acknowledge"], [`Daemon · ${when} · result too large to store`, "Dismiss"]]);
+    const before = asked.length;
+    await click(button(view.host, "Dismiss"));
+    await settle();
+    expect([seen().length, acknowledged.mock.calls, asked.slice(before).map((each) => each.includes("/3/acknowledge"))]).toEqual([2, [["r_3"]], [true, false]]);
+  });
 });

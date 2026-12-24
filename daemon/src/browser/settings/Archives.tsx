@@ -84,7 +84,7 @@ export function ArchivesPage({ state }: { state: ChromeSnapshot }) {
     if (listing !== undefined && file.size > listing.max_upload_bytes) throw new Error(`File exceeds the ${mib(listing.max_upload_bytes)} upload limit`);
     const controller = new AbortController(); upload.current = controller; setUploading(true);
     try { await expectArchive(await transfer("", file, { "content-type": "application/octet-stream", "x-shore-filename": encodeURIComponent(file.name) }, controller.signal)); }
-    finally { upload.current = null; setUploading(false); refresh(); }
+    finally { setUploading(false); refresh(); }
     return "Upload complete. Click Import below to finish.";
   });
   const download = (archive: WebArchiveInfo) => void run(async () => {

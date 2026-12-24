@@ -2,6 +2,7 @@ import { shoreLog } from "../log.ts";
 import { MAIN_THREAD } from "../config/dirs.ts";
 import { isUnreadReply, markThreadRead, readThreadsIndex, startReadMarkBefore, threadActivityNow, threadRecord } from "../engine/threads.ts";
 import type { ThreadReads } from "../commands/threads.ts";
+import type { SuppressPush } from "../notifications.ts";
 import type { ThreadUnread } from "../protocol/operations.ts";
 import type { ServerMessage } from "../protocol/server.ts";
 
@@ -43,6 +44,12 @@ export class ThreadUnreadTracker implements ThreadReads {
   recentlyRead(character: string, thread: string, withinMs: number): boolean {
     const seen = this.#readAt.get(`${character}\0${thread}`);
     return seen !== undefined && this.#now() - seen <= withinMs;
+  }
+
+  seenAlready(viewing: (character: string, thread: string) => boolean): SuppressPush {
+    return (character, thread, event, totalMs = 0) => event === "message_complete" && thread !== undefined && (
+      (totalMs < 30_000 && this.recentlyRead(character, thread, 120_000)) || (totalMs < 15_000 && viewing(character, thread))
+    );
   }
 
   async #follow(character: string, thread: string, at: number, reply: string | undefined): Promise<void> {

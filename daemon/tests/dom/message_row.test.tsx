@@ -5,6 +5,7 @@ import type { Message, StreamMetadata } from "../../src/protocol/types.ts";
 import type { ThreadWakeView } from "../../src/protocol/operations.ts";
 import type { ViewValues } from "../../src/browser/preferences.ts";
 import { HOLD, useApp } from "./app.ts";
+import { replace } from "./daemon.ts";
 import { acting, button, click, mount, type } from "./dom.ts";
 import { iconsIn } from "./icons.tsx";
 import { INTERRUPTED_REPLY_NOTE } from "../../src/engine/interrupted_note.ts";
@@ -261,8 +262,11 @@ test("Edit opens the message's words with the caret at their end, takes the newe
   document.addEventListener("focus", caretAtStart, true);
   app.restores.push(() => { document.removeEventListener("focus", caretAtStart, true); });
   const held = hold(["get"]);
+  const brought: unknown[] = [];
+  replace(app.restores, HTMLElement.prototype, "scrollIntoView", function (this: HTMLElement, options: unknown) { brought.push([this.className, options]); });
   const shown = await row(asked());
   await click(button(shown, "Edit"));
+  expect(brought.at(-1)).toEqual(["edit-box", { block: "nearest" }]);
   const area = box(shown);
   expect([area?.value, document.activeElement === area, area?.selectionStart, area?.selectionEnd, area?.disabled, area?.style.height, asks(held)]).toEqual(["And then?", true, 9, 9, false, "102px", [["get", { ref: "m1" }]]]);
   await held[0]?.finish({ ...asked(), content: "And then, later?" });
@@ -293,6 +297,7 @@ test("words typed into the edit box stay when the newest copy arrives, and Esc o
 
 test("an unchanged message just closes, a changed one is saved with Ctrl or Command and Enter or Save, and Save waits for words", async () => {
   const held = hold(["edit"]);
+  const start = app.socket().sent.length;
   const shown = await row(asked());
   await click(button(shown, "Edit"));
   await click(button(shown, "Save"));
@@ -321,6 +326,8 @@ test("an unchanged message just closes, a changed one is saved with Ctrl or Comm
   expect(button(shown, "Save").disabled).toBe(false);
   await click(button(shown, "Save"));
   expect(asks(held).at(-1)).toEqual(["edit", { ref: "m1", content: "Third." }]);
+  await held[2]?.finish({ ref: "m1", edited: true });
+  expect(app.sent(start).filter((request) => request["type"] === "regen"), "saving alone asks for no reply").toEqual([]);
 });
 
 test("the last message sent can be saved and answered afresh in one step once it has been answered, whether or not its words changed", async () => {
@@ -420,6 +427,10 @@ test("a reply's responses can be stepped through when more than one exists", asy
   expect(swipe(await row(swiped(1, 2)))).toEqual([["Previous response", "", false], ["Response 2 / 2. Show all responses", "2 / 2", false], ["Next response", "", true]]);
   expect(swipe(await row(swiped(1, 2), true))).toEqual([["Previous response", "", false], ["Response 2 / 2. Show all responses", "2 / 2", false], ["Next response", "", true]]);
   expect(swipe(await row(swiped(1, 3), false, { busy: true }))).toEqual([["Previous response", "", true], ["Response 2 / 3. Show all responses", "2 / 3", false], ["Next response", "", true]]);
+});
+
+test("a reply's other responses can't be stepped through where the thread can only be read", async () => {
+  expect(swipe(await row(swiped(1, 3), false, { readOnly: true })) ?? null).toBeNull();
 });
 
 test("stepping to another response waits for the daemon before the next step, and says why when it fails", async () => {
@@ -677,6 +688,21 @@ describe("in a thread a reminder opened", () => {
     expect([card.querySelector("article") === null, card.querySelector(".system-note") === null]).toEqual([true, true]);
   });
 
+  test("a reminder on a trigger says so in place of how often it is checked", async () => {
+    const { workspace } = app.state();
+    const reminder = (id: number, more = {}) => ({ id, at: AT, note: "Water the beans", created_at: SET, created_by: "character", every: "1d", ...more });
+    await acting(async () => { workspace.applyThreadListing(listing({ reminder: 1, note: "Water the beans", at: AT, every: "1d" })); });
+    const card = async (reminders: unknown[]) => {
+      app.answer((request) => request["name"] === "list_reminders" ? { character: "ada", reminders } : undefined);
+      await acting(() => workspace.refreshReminders());
+      const shown = await row(opener);
+      return [shown.querySelector(".wake-card-head")?.textContent, await iconsIn(shown)];
+    };
+    expect(await card([reminder(1, { check: "./dry" })])).toEqual([`ada’s reminder · ${rang} · on trigger`, ["trigger 18"]]);
+    expect(await card([reminder(1), reminder(2, { check: "./dry" })]), "only its own").toEqual([`ada’s reminder · ${rang} · daily`, ["reminder 18"]]);
+    await card([]);
+  });
+
   test("names the thread it was set in by its id when that thread is gone, and leaves out what it doesn't know", async () => {
     await acting(async () => { app.state().workspace.applyThreadListing(listing({ reminder: 1, note: "Water the beans", at: AT, set: SET, from: "gone" })); });
     expect((await row(opener)).querySelector(".wake-card-head")?.textContent).toBe(`ada’s reminder · ${rang} · set ${set} in gone`);
@@ -707,7 +733,6 @@ describe("in a thread a reminder opened", () => {
 
 test("a selected message's keys copy, quote, edit, delete, like, step through its responses and open its steps", async () => {
   const written: string[] = [];
-  const { replace } = await import("./daemon.ts");
   replace(app.restores, navigator, "clipboard", { writeText: async (text: string) => { written.push(text); return await Promise.resolve(); } });
   const quoted: unknown[] = [];
   const hear = (event: Event) => { quoted.push((event as CustomEvent).detail); };

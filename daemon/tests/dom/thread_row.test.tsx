@@ -54,6 +54,12 @@ test("in the one list a row has its thread's name on one line and its age and pr
   await click(items[0]);
   expect([opened, filed.selected]).toEqual([["project", "project"], []]);
   await filed.unmount();
+  const inIt = await row({ thread: long, project: { name: "Stories", folder: "rp" }, twoLines: true });
+  expect(lines(inIt), "on the project's own page there is nothing to open").toEqual(["The lamp", "2h"]);
+  await inIt.unmount();
+  const alone = await row({ thread: long, openProject: () => {}, twoLines: true });
+  expect(lines(alone)).toEqual(["The lamp", "2h"]);
+  await alone.unmount();
   const loose = await row({ thread: { ...SIDE, pinned: "2026-11-27T10:00:00Z" }, twoLines: true });
   expect([lines(loose), loose.item()?.querySelector(".row-line")?.lastElementChild?.className.trim()], "one in no project has only its age there, and a pin goes beside the name").toEqual([["side", "2h"], "sidebar-icon"]);
 });

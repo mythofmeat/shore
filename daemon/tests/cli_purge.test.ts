@@ -79,6 +79,15 @@ test("purge requires confirmation or --yes unless --dry-run is used", async () =
   expect(daemon.calls).toEqual([]);
   const cancelled = await daemon.run(["msg", "purge", "-1"], { inTerminal: true, input: "n\n" });
   expect([cancelled.code, cancelled.stderr.includes("Cancelled; nothing purged"), daemon.calls]).toEqual([0, true, []]);
+  expect(cancelled.stderr).toStartWith("Permanently purge -1 and all associated artifacts? [y/N]\n");
+  for (const [command, prompt] of [
+    [["msg", "rollback", "2026-12-09 14:30"], "Permanently roll back and purge all turns across all threads since 2026-12-09 14:30? [y/N]\n"],
+    [["segments", "purge", "3"], "Permanently purge all messages in segment 3 and all associated artifacts? [y/N]\n"],
+  ] as const) {
+    expect((await daemon.run(command, { inTerminal: true, input: "\n" })).stderr).toStartWith(prompt);
+    expect(daemon.calls).toEqual([]);
+    for (const input of ["y\n", " YES \n"]) expect([(await daemon.run(command, { inTerminal: true, input })).stderr, daemon.calls.splice(0).length]).toEqual([prompt, 1]);
+  }
   const dry = await daemon.run(["msg", "purge", "--dry-run", "-1"], {});
   expect([dry.code, dry.stdout, daemon.calls.map(({ body }) => body)]).toEqual([0, 'Would purge 1 message from "main"\n', [{ refs: ["-1"], dry_run: true }]]);
 });

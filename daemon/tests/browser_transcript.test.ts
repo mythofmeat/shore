@@ -13,6 +13,7 @@ import {
   dayLabel,
   formatToolInput,
   isChatLogTool,
+  landed,
   lastTurnIndex,
   messageCopyLabel,
   optimisticRegenReplaces,
@@ -186,6 +187,13 @@ describe("what a reply shows", () => {
     expect(formatToolInput(null)).toBe("");
     expect(formatToolInput("ls")).toBe("ls");
     expect(formatToolInput({ path: "a.md", limit: 5, recursive: false, filter: { kind: "md" } })).toBe('path: a.md\nlimit: 5\nrecursive: false\nfilter: {\n  "kind": "md"\n}');
+  });
+
+  test("a sent message has landed once its words are there after the message it was sent after", () => {
+    const said = (msg_id: string, role: "user" | "assistant", content: string): Message => ({ msg_id, role, content, content_blocks: [], images: [], timestamp: "" });
+    const before = [said("m_0", "user", "Hello"), said("m_1", "user", "Again"), said("m_2", "assistant", "Again")];
+    const sent = { text: "Again", files: [], after: "m_2", at: "", percent: 0 };
+    expect([landed(sent, before), landed(sent, [...before, said("m_3", "assistant", "Again")]), landed(sent, [...before, said("m_3", "user", "Again")])]).toEqual([false, false, true]);
   });
 
   test("swipes count from one and say whether there is one before or after", () => {

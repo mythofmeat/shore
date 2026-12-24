@@ -72,6 +72,7 @@ describe("changing messages", () => {
     const { shown, sent } = await asked({ injected: true }, ["msg", "send", "--system", "be", "brief"]);
     expect(shown).toEqual(["Added system instruction"]);
     expect(sent).toEqual([["inject_system", { text: "be brief" }]]);
+    expect(JSON.parse((await asked({ injected: true }, ["msg", "send", "--system", "--json", "be", "brief"])).stdout)).toEqual({ injected: true });
   });
 
   test("nothing typed and nothing attached sends nothing", async () => {

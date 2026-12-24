@@ -40,7 +40,7 @@ export function agyToolNote(own: readonly string[], limitMs: number | undefined,
       tool: AGY_READ_TOOL,
       limit: megabytes(AGY_TURN_MEDIA_BYTES),
     })] : []),
-  ].filter((part): part is string => part !== undefined && part !== "");
+  ].filter((part): part is string => part !== undefined);
   return notes.length === 0 ? undefined : notes.join("\n\n");
 }
 

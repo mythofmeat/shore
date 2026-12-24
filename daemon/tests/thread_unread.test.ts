@@ -130,3 +130,21 @@ test("a thread a reminder started is unread once the character writes in it, and
   expect(await counts(told)).toEqual([0, 0, 0, 1]);
   expect(await counts(silent)).toEqual([0, 0, 0, 0]);
 });
+
+test("a finished reply needs no push when it came quickly in a thread read within two minutes, or more quickly in one being viewed", async () => {
+  const { data } = await tracked([], 0);
+  let now = Date.parse(at(10));
+  const tracker = new ThreadUnreadTracker({ dataDir: data, broadcast: () => {}, now: () => now });
+  const viewed: string[] = [];
+  const seen = tracker.seenAlready((character, thread) => viewed.includes(`${character}/${thread}`));
+  const finished = (ms?: number, thread: string | undefined = "garden") => seen("ada", thread, "message_complete", ms);
+  expect(finished()).toBe(false);
+  tracker.markRead("ada", "garden", now);
+  expect([finished(), finished(29_999), finished(30_000), finished(0, "main"), seen("ada", undefined, "message_complete", 0), seen("ada", "garden", "error", 0)]).toEqual([true, true, false, false, false, false]);
+  now += 120_000;
+  expect(finished()).toBe(true);
+  now += 1;
+  expect(finished()).toBe(false);
+  viewed.push("ada/garden");
+  expect([finished(), finished(14_999), finished(15_000)]).toEqual([true, true, false]);
+});

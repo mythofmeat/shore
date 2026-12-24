@@ -367,6 +367,10 @@ test("purging messages from a segment keeps the rest with its label and note, a 
   expect([store.readSegment("ada", 2), emptied?.excluded, emptied?.label, emptied?.note, emptied?.compacted_at]).toEqual([[], true, undefined, undefined, entry.compacted_at]);
   expect([store.purgeSegmentMessages("ada", 3), store.entry("ada", 3)?.label, store.entry("ada", 3)?.excluded]).toEqual([[], "Storm", undefined]);
   expect([store.purgeSegmentMessages("ada", 0, ["gone"]), store.purgeSegmentMessages("ada", 9)]).toEqual([[], []]);
+  const left = blobs();
+  store.replaceSegmentMessages("ada", 0, [message("a2", "4")]);
+  expect([store.readSegment("ada", 0).map((each) => each.content), store.entry("ada", 0)], "a replaced message's old body goes too").toMatchObject([["one", "4"], { label: "Storm", note: "keep", turn_count: 1 }]);
+  expect(blobs()).toBe(left);
   store.close();
 });
 

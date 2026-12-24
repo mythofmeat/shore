@@ -15,6 +15,7 @@ import { NO_PRIOR_CONTEXT } from "../src/engine/segments.ts";
 import type { Message } from "../src/engine/types.ts";
 import { buildChatShapeRequestFromDisk } from "../src/handler/context.ts";
 import { hostZone } from "../src/ledger/zoned.ts";
+import { KEPT_PROMPTS, readPromptSnapshot } from "../src/memory/deferred_edits.ts";
 import type { SidecarRequest } from "../src/llm/types.ts";
 import { ConfigDuration } from "../src/config/duration.ts";
 import { outcomeOf } from "./support/outcome.ts";
@@ -84,6 +85,17 @@ test("a conversation under way keeps the workspace files it started with, and on
 
   await writeFile(join(workspace, "SOUL.md"), "Ada, third draft.");
   expect(await sent([hello], { activeConversation: false })).toContain("Ada, third draft.");
+});
+
+test("a thread on a Claude model with nothing in it yet has no prompt kept for it", async () => {
+  const { configDir, workspace, sent } = await world(undefined, (_app, model) => { model["modelId"] = "claude-opus-5-5"; });
+  await mkdir(workspace, { recursive: true });
+  await writeFile(join(workspace, "SOUL.md"), "Ada.");
+  const names = () => [...readPromptSnapshot(join(configDir, "..", "data", "ada")).keys()].filter((name) => name.startsWith(KEPT_PROMPTS));
+  await sent([], { activeConversation: false });
+  expect(names()).toEqual([]);
+  await sent([said("hello")]);
+  expect(names()).toEqual([`${KEPT_PROMPTS}anthropic`]);
 });
 
 test("the system prompt is the listed parts in the listed order: config files as templates, and workspace files under any name as written", async () => {

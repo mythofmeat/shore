@@ -322,6 +322,10 @@ function scrubStorage(data: string): void {
   }
 }
 
+function removedFrom(threads: readonly PurgedThread[]): PurgeRemoved {
+  return { messages: threads.reduce((sum, each) => sum + each.deleted.length, 0), sessions: 0, transcript_entries: 0, claude_code_files: 0, captures: 0, pictures: 0, commits: 0, outputs: 0 };
+}
+
 async function liveThreads(ctx: PurgeContext): Promise<ThreadMessages[]> {
   const found: ThreadMessages[] = [];
   for (const thread of ctx.threads) {
@@ -365,14 +369,12 @@ export async function purge(ctx: PurgeContext, args: Args): Promise<OperationRes
         deleted: each.messages.map((message) => message.msg_id),
         segment: "segment" in each ? each.segment : null,
       }));
-      const removed: PurgeRemoved = { messages: threads.reduce((sum, each) => sum + each.deleted.length, 0), sessions: 0, transcript_entries: 0, claude_code_files: 0, captures: 0, pictures: 0, commits: 0, outputs: 0 };
       const readers = findReaders(await liveThreads(here), taken.map(spanOf), ctx.zone);
-      return { dry_run: true, threads, removed, pushed: [], moved: [], readers, handovers: handoversSince(store, ctx.character, taken) };
+      return { dry_run: true, threads, removed: removedFrom(threads), pushed: [], moved: [], readers, handovers: handoversSince(store, ctx.character, taken) };
     }
     const threads: PurgedThread[] = [];
     for (const each of taken) threads.push(await removeTaken(here, store, each));
-    const removed: PurgeRemoved = { messages: threads.reduce((sum, each) => sum + each.deleted.length, 0), sessions: 0, transcript_entries: 0, claude_code_files: 0, captures: 0, pictures: 0, commits: 0, outputs: 0 };
-    const swept = await sweep(here, store, taken, removed);
+    const swept = await sweep(here, store, taken, removedFrom(threads));
     const readers = findReaders(await liveThreads(here), taken.map(spanOf), ctx.zone);
     const outputs = await clearOutputs(here, store, taken.map(spanOf));
     swept.removed.outputs = outputs.cleared;

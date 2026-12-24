@@ -88,7 +88,6 @@ export function updateConversationLine(conversation: Conversation, index: number
 }
 
 export function updateConversationLines(conversation: Conversation, updates: readonly (readonly [number, string])[]): void {
-  if (updates.length === 0) return;
   stored(conversation, (db, character, thread) => db.transaction(() => {
     const update = db.query("UPDATE conversation_lines SET content = ?1 WHERE character = ?2 AND thread = ?3 AND seq = ?4");
     for (const [index, line] of updates) {

@@ -965,6 +965,18 @@ describe("an account that refuses partway through a tool turn", () => {
     expect([held("first@example.com"), held("second@example.com")]).toEqual([false, false]);
   });
 
+  test("a tool turn counts the earlier thinking the model couldn't read, and says when the model refused it", async () => {
+    const context = { character: "ada", call_type: "message", thinking_enabled: true };
+    const dropped = request({ context: { ...context } });
+    const inputTransformations = ["messages.1.content.0", "messages.3.content.0"].map((path) => ({ type: "thinking_dropped", path, reason: "end_user_binding_mismatch" }));
+    await drive({ rounds: [{ blocks: [{ kind: "text", text: "Done." }], inputTransformations }] }, phase(), dropped);
+    expect(dropped.context?.thinking_dropped).toBe(2);
+    const refused = async (stopReason: string) =>
+      failure((await drive({ rounds: [{ blocks: [{ kind: "text", text: "" }], stopReason }], throwOn: new Error("API Error: flagged") }, phase())).events);
+    expect((await refused("refusal")).refused).toBe(true);
+    expect(await refused("end_turn")).not.toHaveProperty("refused");
+  });
+
   test("a tool turn hands on the window Claude Code reported, also when the login refused it", async () => {
     await twoAccounts();
     const sizes: unknown[][] = [];

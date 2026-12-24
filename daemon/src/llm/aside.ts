@@ -3,8 +3,6 @@ import type { SidecarRequest } from "./types.ts";
 
 export const ASIDE_CALL_TYPE = "compaction";
 
-export const ASIDE_TOOL_ROUNDS = 2;
-
 export function isAside(request: Pick<SidecarRequest, "context">): boolean {
   return request.context?.call_type === ASIDE_CALL_TYPE;
 }

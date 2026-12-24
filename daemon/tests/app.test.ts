@@ -8,6 +8,7 @@ import {
   parseAppConfig,
   parseDayWindow,
   promptPartsFor,
+  resolveDisplayName,
   timeoutFor,
   toolPatternMatches,
   validateImages,
@@ -221,4 +222,10 @@ describe("the prompt list", () => {
     expect(refusal('[[prompt]]\nmodel = "gemini-4"\n')).toEqual(exactlyOne);
   });
 
+});
+
+test("the user goes by the display name, or by the name of the account Shore runs as, unless that is one for running programs", () => {
+  const named = (display_name: string | undefined, USER?: string) => resolveDisplayName({ display_name }, USER === undefined ? {} : { USER });
+  expect([named("Sam", "eve"), named(" ", " eve "), named(undefined, "eve")]).toEqual(["Sam", "eve", "eve"]);
+  expect([named(undefined), named(undefined, " "), named(undefined, "Root"), named("", "shore")]).toEqual(["User", "User", "User", "User"]);
 });

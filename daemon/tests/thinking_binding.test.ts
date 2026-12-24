@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 
 import type { ContentBlock } from "../src/engine/types.ts";
@@ -21,6 +21,8 @@ interface Body {
 
 const servers: Array<{ stop: (force: boolean) => unknown }> = [];
 const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+
+afterAll(() => { warned.mockRestore(); });
 afterEach(() => {
   for (const server of servers.splice(0)) void server.stop(true);
   warned.mockClear();
@@ -138,6 +140,9 @@ describe("a conversation whose past changed under Claude's thinking", () => {
     expect(warned.mock.calls).toHaveLength(1);
     expect(String(warned.mock.calls[0]?.[0])).toStartWith("shore: the conversation before some earlier thinking changed, so claude-opus-5-6 no longer accepts that thinking; sending again without it: 400 ");
     expect(String(warned.mock.calls[0]?.[0])).toContain("messages.1.content.0");
+    const streamed = context();
+    await collect(new AnthropicProvider().stream({ ...changed, context: streamed }));
+    expect(streamed.thinking_dropped).toBe(1);
   });
 
   test("keeps its own thinking settings, and thinks as the model does by default when it has none", async () => {

@@ -4,7 +4,7 @@ import { conversationCharacter, droppedNotice, sentFate } from "../src/browser/c
 import { QUOTE_EVENT, quoteText, withQuote } from "../src/browser/chat/quote.ts";
 import { ReadMarks } from "../src/browser/chat/read_marks.ts";
 import { workspaceNote } from "../src/browser/chat/workspace_note.ts";
-import { SETTINGS_PAGES, parseRoute, routeHash } from "../src/browser/app/routing.ts";
+import { SETTINGS_PAGES, parseRoute, routeHash, startingPlace } from "../src/browser/app/routing.ts";
 import { DEFAULT_FONT_SIZE, FONT_SIZE_STORAGE_KEY, FontSizeStore, isFontSizeId, storedFontSize } from "../src/browser/font_size.ts";
 import { accumulateMetadata, metadataLabel } from "../src/browser/metadata.ts";
 import { assertModelSettingsCoverage, modelSettingControl } from "../src/browser/model_forms.ts";
@@ -334,4 +334,13 @@ describe("read marks", () => {
       expect(view.marked, JSON.stringify(state)).toEqual([]);
     }
   });
+});
+
+test("an address that names no thread starts where this browser last was, and one that names a thread or another page is kept to", () => {
+  const last = "/workspace/bo/old%20road";
+  const nowhere = { character: null, thread: null };
+  expect(["/", "/workspace", "/workspace/ada/story", "/workspace/ada", "/workspace/", "/settings"].map((path) => startingPlace(path, last))).toEqual([
+    { character: "bo", thread: "old road" }, { character: "bo", thread: "old road" }, { character: "ada", thread: "story" }, { character: "ada", thread: null }, nowhere, nowhere,
+  ]);
+  expect([startingPlace("/", null), startingPlace("/", "elsewhere")]).toEqual([nowhere, nowhere]);
 });

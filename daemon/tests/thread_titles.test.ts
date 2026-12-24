@@ -68,9 +68,12 @@ test("a title reads who said what, without notes or the character's own wake pro
   expect(titleConversation([said("user", "é".repeat(500))], NAMES, "start")).toEqual({ text: `Mara: ${"é".repeat(500)}`, cut: false });
   expect(titleConversation([said("user", "é".repeat(501))], NAMES, "start")).toEqual({ text: `Mara: ${"é".repeat(500)}…`, cut: true });
 
+  expect(titleConversation([said("user", "a".repeat(1_001))], NAMES, "start")).toEqual({ text: `Mara: ${"a".repeat(1_000)}…`, cut: true });
+
   const full = ["1", "2", "3"].map((n, index) => said(index === 1 ? "assistant" : "user", `${n}${"a".repeat(index === 1 ? 993 : 992)}`));
   const lines = ["Mara: 1", "ada: 2", "Mara: 3"].map((lead, index) => `${lead}${"a".repeat(index === 1 ? 993 : 992)}`);
   expect(titleConversation(full, NAMES, "start"), "three lines of exactly 3,000 bytes with their breaks fit").toEqual({ text: lines.join("\n"), cut: false });
+  expect(titleConversation([...full.slice(0, 2), said("user", `3${"a".repeat(993)}`)], NAMES, "start"), "and one byte more doesn't").toEqual({ text: lines.slice(0, 2).join("\n"), cut: true });
   const more = [...full, said("assistant", "x")];
   expect(titleConversation(more, NAMES, "start")).toEqual({ text: lines.join("\n"), cut: true });
   expect(titleConversation(more, NAMES, "latest")).toEqual({ text: [...lines.slice(1), "ada: x"].join("\n"), cut: true });

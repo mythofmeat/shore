@@ -2,8 +2,9 @@ import { expect, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 
 import { CommandError } from "../src/commands/errors.ts";
-import { cancelReminder, createProject, editProject, editReminder, listReminders, listProjects, renameProjectFolder, type ProjectsContext } from "../src/commands/projects.ts";
+import { addReminder, cancelReminder, createProject, editProject, editReminder, listReminders, listProjects, renameProjectFolder, type ProjectsContext } from "../src/commands/projects.ts";
 import { changeReminders, withNewReminder } from "../src/engine/reminders.ts";
+import { required } from "../src/util/required.ts";
 import { testTmp } from "./support/tmp.ts";
 
 const NOW = "2026-11-18T14:30:00.000Z";
@@ -132,6 +133,28 @@ test("reminders are listed soonest first, and cancelling one takes it out and sa
   expect([left.character, left.reminders.map((reminder) => reminder.id), told]).toEqual(["ada", [1], ["reminders"]]);
   expect(await refusal(() => cancelReminder(ctx, { id: 9 }))).toEqual(["not_found", expect.stringContaining("9")]);
   expect(told).toEqual(["reminders"]);
+});
+
+test("the user adds a reminder with a repeat, a project and a check when given, its folder only beside a check, and is stamped as having made it", async () => {
+  const { ctx, told } = await context();
+  ctx.zone = () => "America/New_York";
+  const { projects: [garden] } = await createProject(ctx, { name: "Garden" });
+  told.length = 0;
+  const made = { created_at: NOW, created_by: "user" as const };
+  const listing = await addReminder(ctx, { when: "tomorrow 9:00", note: " Water the roses ", every: " 1d ", project: "Garden", check: " ./dry ", cwd: " beds " });
+  expect(listing).toEqual({ character: "ada", reminders: [{ id: 1, at: "2026-11-19T14:00:00.000Z", note: "Water the roses", every: "1d", project: required(garden).id, check: "./dry", cwd: "beds", ...made }] });
+  expect(told).toEqual(["reminders"]);
+  const plain = { at: "2026-11-18T15:30:00.000Z", note: "Sweep", ...made };
+  await addReminder(ctx, { when: "in 1h", note: "Sweep" });
+  await addReminder(ctx, { when: "in 1h", note: "Sweep", every: null, project: null, check: null, cwd: "beds" });
+  await addReminder(ctx, { when: "in 1h", note: "Sweep", every: " ", project: " ", check: " ", cwd: "beds" });
+  await addReminder(ctx, { when: "in 1h", note: "Sweep", check: "./dry", cwd: " " });
+  expect(listReminders(ctx).reminders.slice(0, 4)).toEqual([{ id: 2, ...plain }, { id: 3, ...plain }, { id: 4, ...plain }, { id: 5, ...plain, check: "./dry" }]);
+  told.length = 0;
+  for (const bad of [{ when: "whenever" }, { every: "monthly" }, { note: " " }]) {
+    expect(await refusal(() => addReminder(ctx, { when: "in 1h", note: "Sweep", ...bad }))).toEqual(["invalid_request", expect.any(String)]);
+  }
+  expect([told, listReminders(ctx).reminders.length]).toEqual([[], 5]);
 });
 
 test("the user changes a reminder by its number, read on the clock of the zone given, and is stamped as having changed it; nothing new says nothing changed, and a bad change is refused or not found", async () => {

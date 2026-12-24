@@ -223,6 +223,8 @@ test("steps taken one after another are folded together under what was done, how
   await click(head());
   expect(view.host.querySelector(".activity-steps") === null).toBe(true);
 
+  const alone = await body([thought("One.")]);
+  expect([alone.host.querySelector(".activity")?.classList.contains("single"), view.host.querySelector(".activity")?.classList.contains("single"), has(alone.host, ".activity-head")]).toEqual([true, false, false]);
   const pondering = await body([thought("One."), thought("Two.")], { expanded: true });
   expect([pondering.host.querySelector(".activity-label")?.textContent, has(pondering.host, ".activity-detail"), has(pondering.host, ".activity-head .tool-status"), has(pondering.host, ".activity-head .spinner"), texts(pondering.host, ".activity-steps .chip")]).toEqual(["Reasoning", false, false, false, ["Reasoning", "Reasoning"]]);
   const working = await body([thought("One."), thought("Two.")], { live: true, expanded: true });

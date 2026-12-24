@@ -135,6 +135,13 @@ describe("compacting from a command", () => {
     expect(asked.map(([text, stop]) => [/focus on: ([^\\]*)/.exec(text)?.[1], stop === signal])).toEqual([["the oil", true], [undefined, false], [undefined, false]]);
   });
 
+  test("tries again with nothing kept when there is too little to keep, and says why that try failed in the same words", async () => {
+    const w = await world({ main: TALK, side: TALK });
+    expect(await compact(engine("main"), command(w.config), {})).toMatchObject({ compacted_turns: 2, retained_turns: 0 });
+    const error = await rejectionOf(compact(engine("side"), command(w.config, () => Promise.reject(new Error("overloaded"))), {})) as CommandError;
+    expect([error.code, error.message, w.archived("side")]).toEqual(["provider_error", "Failed to generate handover (nothing archived): overloaded", 0]);
+  });
+
   test("is under way from when the handover is asked for until the pass ends, however it ends, and never for a preview or a refusal", async () => {
     const w = await world({ main: TALK, side: TALK, empty: [] });
     const steps: string[] = [];

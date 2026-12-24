@@ -202,8 +202,9 @@ describe("an HTTP exchange made during a call is recorded", () => {
     const wire = capture(() => {
       throw new Error("connect ECONNREFUSED");
     });
-    expect(await outcomeOf(inCall(() => fetch(ENDPOINT)))).toThrow("connect ECONNREFUSED");
+    expect(await outcomeOf(inCall(() => fetch(ENDPOINT, { method: "POST", body: "x" })))).toThrow("connect ECONNREFUSED");
     const [exchange] = await recorded(wire);
+    expect(text(exchange?.request_body ?? null)).toBe("x");
     expect([exchange?.status, exchange?.status_text, exchange?.response_headers, exchange?.response_body, exchange?.duration_ms, exchange?.error]).toEqual([
       null, null, null, null, 250, "connect ECONNREFUSED",
     ]);
@@ -220,17 +221,18 @@ describe("an HTTP exchange made during a call is recorded", () => {
         }),
       ),
     );
-    const response = await inCall(() => fetch(ENDPOINT));
+    const response = await inCall(() => fetch(ENDPOINT, { method: "POST", body: "x" }));
     expect(await outcomeOf(response.text())).toThrow("connection reset");
     const [exchange] = await recorded(wire);
+    expect(text(exchange?.request_body ?? null)).toBe("x");
     expect([exchange?.status, exchange?.response_body, exchange?.error, exchange?.duration_ms]).toEqual([200, null, "connection reset", 250]);
   });
 
   test("a response with no body is recorded at once, without one", async () => {
     const wire = capture(() => new Response(null, { status: 200 }));
-    const response = await inCall(() => fetch(ENDPOINT, { method: "HEAD" }));
+    const response = await inCall(() => fetch(ENDPOINT, { method: "PUT", body: "x" }));
     expect(response.body).toBeNull();
-    expect(wire.exchanges.map((exchange) => [exchange.status, exchange.response_body, exchange.duration_ms])).toEqual([[200, null, 250]]);
+    expect(wire.exchanges.map((exchange) => [text(exchange.request_body), exchange.status, exchange.response_body, exchange.duration_ms])).toEqual([["x", 200, null, 250]]);
   });
 
   test("statuses that can't carry a body record none, whatever the server sent", async () => {

@@ -31,7 +31,7 @@ import { noisePng } from "./support/test_images.ts";
 import { required } from "../src/util/required.ts";
 import { testTmp } from "./support/tmp.ts";
 import { Texts } from "../src/texts/texts.ts";
-import { readConversation, writeConversation } from "../src/storage/conversations.ts";
+import { conversationMark, readConversation, writeConversation } from "../src/storage/conversations.ts";
 import { asConversation } from "./support/storage.ts";
 
 const MINUTE = 60_000;
@@ -54,7 +54,7 @@ function said(id: string, role: Message["role"], words: string | ContentBlock[],
 }
 
 async function request(messages: Message[], over: Partial<PromptParams> = {}): Promise<{ wire: WireMessage[]; sent: SentMessage[] }> {
-  const prompt = assemblePrompt({ character_name: "ada", display_name: "eve", has_prior_context: false, user_timestamp_mode: "auto", sections: [], messages, texts: new Texts(), ...over }, "UTC");
+  const prompt = assemblePrompt({ has_bash: true, character_name: "ada", display_name: "eve", has_prior_context: false, user_timestamp_mode: "auto", sections: [], messages, texts: new Texts(), ...over }, "UTC");
   const { messages: wire, sent } = await buildLlmMessages(prompt, new Texts());
   return { wire, sent };
 }
@@ -88,7 +88,7 @@ test("a reply that failed partway ends with a note that it was cut short there, 
   const { wire, sent } = await request(history);
   expect(texts(wire[1])).toEqual(["<thinking>", "Half of", cut]);
   expect(sent[1]).toEqual({ msg_id: "a1", notes: [{ place: "end", text: cut }] });
-  const prompt = assemblePrompt({ character_name: "ada", display_name: "eve", has_prior_context: false, user_timestamp_mode: "never", sections: [], messages: history, texts: new Texts() }, "UTC");
+  const prompt = assemblePrompt({ has_bash: true, character_name: "ada", display_name: "eve", has_prior_context: false, user_timestamp_mode: "never", sections: [], messages: history, texts: new Texts() }, "UTC");
   expect(prompt.messages[1]?.content).toBe(`Half of\n\n${cut}`);
 
   const off = await request(history, { texts: Texts.from({ reply_failed: null }) });
@@ -255,9 +255,9 @@ test("saved notes stay with their message across a reload, without counting as a
   const store = await MessageStore.load(asConversation(path));
 
   expect(await store.setNotes([{ msg_id: "u2", notes: [start("[later]")] }, { msg_id: "u1", notes: notedHello }, { msg_id: "gone", notes: notedHello }])).toBe(0);
-  const written = readConversation(asConversation(path));
+  const written = conversationMark(asConversation(path));
   expect(await store.setNotes([{ msg_id: "u1", notes: notedHello }, { msg_id: "a1", notes: [] }])).toBeUndefined();
-  expect(readConversation(asConversation(path))).toBe(written);
+  expect(conversationMark(asConversation(path))).toEqual(written);
 
   const reloaded = (await MessageStore.load(asConversation(path))).messages();
   expect(reloaded.map((message) => message.notes)).toEqual([notedHello, undefined, [start("[later]")]]);

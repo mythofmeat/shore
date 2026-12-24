@@ -237,13 +237,17 @@ describe("the main thread's prompt", () => {
     expect(request.map(({ label }) => label)).toEqual(["system.md", "SOUL.md", "overview", "project"]);
     expect(request.at(-1)?.text).toBe(`${HEADER}\n\n## notes/plan.md\n\nChapter three next.`);
     expect(shownParts(await view("main"))).toEqual(request);
+    await createThread(dirs.data, "frank", "aside", NOW, { label: "Lamp oil" });
+    expect(shownParts(await view("main")), "a thread made since isn't in the overview it sends").toEqual(request);
 
     await writeFile(join(workspace, "notes", "plan.md"), "Chapter four.");
     clock.now = Date.parse(NOW) + 2 * 60 * 60_000;
     warmed["main"] = clock.now - 50 * 60_000;
     expect((await view("main")).pins).toEqual([{ pin: "notes/plan.md", bytes: 19, shown: "whole", changed: true }]);
     warmed["main"] = clock.now - 60 * 60_000;
-    expect((await view("main")).pins).toEqual([{ pin: "notes/plan.md", bytes: 13, shown: "whole", changed: false }]);
+    const refreshed = await view("main");
+    expect(refreshed.pins).toEqual([{ pin: "notes/plan.md", bytes: 13, shown: "whole", changed: false }]);
+    expect(refreshed.parts.find(({ label }) => label === "overview")?.text).toContain("Lamp oil");
   });
 });
 

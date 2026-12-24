@@ -26,10 +26,8 @@ function NumberField({ control, value, change, label, id }: FieldProps<"integer"
   useEffect(() => {
     const next = typeof value === "number" ? String(value) : "";
     setText((current) => {
-      const trimmed = current.trim();
-      if (trimmed === "" && value === undefined) return current;
-      const parsed = Number(trimmed);
-      if (typeof value === "number" && Number.isFinite(parsed) && parsed === value) return current;
+      const typed = current.trim();
+      if (typed === "" ? value === undefined : Number(typed) === value) return current;
       setError("");
       return next;
     });
@@ -68,7 +66,7 @@ function JsonField({ value, change, label, id }: FieldProps<"json">) {
     setText((current) => {
       if (value === undefined && current.trim() === "") return current;
       try {
-        if (current.trim() !== "" && JSON.stringify(JSON.parse(current)) === JSON.stringify(value)) return current;
+        if (JSON.stringify(JSON.parse(current)) === JSON.stringify(value)) return current;
       } catch {
       }
       setError("");

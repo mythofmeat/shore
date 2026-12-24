@@ -45,35 +45,21 @@ describe("swiping between a reply's versions", () => {
     const { actions, toasts } = await load();
     answer = (request) => request["name"] === "alt" ? { ...choice, workspace: { restored: ["notes.md"], skipped: [] } } : catalogue(request);
     const before = socket.sent.length;
-    await actions.swipe(message(0, 2), "next", true);
+    await actions.swipe(message(0, 2), "next");
     expect(sentSince(before)).toMatchObject([{ type: "command", name: "alt", args: { ref: "m_1", direction: "next" } }]);
     expect(toasts()).toEqual([["Restored 1 workspace file", "info"]]);
     answer = (request) => request["name"] === "alt" ? choice : catalogue(request);
-    await actions.swipe(message(1, 2), "prev", false);
+    await actions.swipe(message(1, 2), "prev");
     expect(sentSince(before).at(-1)).toMatchObject({ name: "alt", args: { direction: "prev" } });
     expect(toasts()).toHaveLength(1);
   });
 
-  test("goes nowhere before the first version or past the last of an older reply", async () => {
+  test("goes nowhere before the first version or past the last", async () => {
     const { actions } = await load();
     const before = socket.sent.length;
-    await actions.swipe(message(0, 2), "prev", true);
-    await actions.swipe(message(1, 2), "next", false);
+    await actions.swipe(message(0, 2), "prev");
+    await actions.swipe(message(1, 2), "next");
     expect(sentSince(before)).toEqual([]);
-  });
-
-  test("past the last version of the newest reply asks for a new one, streamed unless streaming is off", async () => {
-    const { actions, state } = await load();
-    for (const [stored, stream] of [[null, true], ["false", false]] as const) {
-      if (stored !== null) localStorage.setItem(state.STREAM_KEY, stored);
-      const before = socket.sent.length;
-      const swiping = actions.swipe(message(1, 2), "next", true);
-      await Bun.sleep(1);
-      const regen = sentSince(before).find((request) => request["type"] === "regen");
-      expect(regen).toMatchObject({ type: "regen", stream });
-      socket.receive({ type: "request_finished", rid: regen?.["rid"], outcome: "completed" });
-      await swiping;
-    }
   });
 
   test("a note about the workspace shows only when there is one", async () => {

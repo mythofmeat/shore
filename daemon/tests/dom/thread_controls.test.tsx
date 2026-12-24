@@ -99,6 +99,8 @@ test("a fork's id is made from its name, which becomes its label, copies the tur
       default: return undefined;
     }
   });
+  const { navigate } = await import("../../src/browser/app/route.ts");
+  app.restores.push(() => { navigate({ view: "chat" }); });
   const fork = async (name: string, turns: string) => {
     await acting(() => { for (const toast of toasts.getSnapshot()) toasts.dismiss(toast.id); });
     let closed = 0;
@@ -113,8 +115,10 @@ test("a fork's id is made from its name, which becomes its label, copies the tur
     expect([none, submit()?.disabled], "no turns can't be copied, one can").toEqual([true, false]);
     await type(field(document.body, "Keep only the last N turns"), turns);
     const ready = submit()?.disabled;
+    navigate({ view: "projects" });
     await click(submit());
     await settle();
+    expect(location.hash, "the fork is shown").toBe("");
     const sent = app.sent(since).filter((request) => request["type"] === "command" && request["name"] !== "list_threads").map((request) => [request["name"], request["args"]]);
     const shown = toasts.getSnapshot().map((toast) => toast.text);
     await acting(() => { for (const toast of toasts.getSnapshot()) toasts.dismiss(toast.id); });

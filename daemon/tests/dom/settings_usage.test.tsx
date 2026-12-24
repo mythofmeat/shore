@@ -161,13 +161,80 @@ describe("the usage page", () => {
     expect([bars(view.section("Limits")).map(({ says }) => says[0]), [...view.host.querySelectorAll("li.login > .limit-past")].map((each) => each.textContent), logins(view.section("Limits"))[1]]).toEqual([["Gemini weekly"], ["agy Gemini Models weekly limit exceeded 90% threshold (blocks agy calls)"], ["bo", ["Valid"], ["Use bo"]]]);
   });
 
-  test("a reset within a day is a time, and a later one has its day", async () => {
+  test("a reset within a day is a time, and one a day off or more has its day", async () => {
     const { resetWords } = await import("../../src/browser/settings/logins.tsx");
     const now = Date.parse(DAY);
-    const at = (hours: number) => new Date(now + hours * 60 * 60_000);
-    expect([resetWords(at(3).toISOString(), now), resetWords(at(50).toISOString(), now), resetWords(null, now)]).toEqual([
-      `resets ${new Intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(at(3))}`, `resets ${new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" }).format(at(50))}`, "no reset reported",
+    const at = (ms: number) => new Date(now + ms);
+    const [clock, dayAndClock] = [new Intl.DateTimeFormat(undefined, { timeStyle: "short" }), new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })];
+    const day = 86_400_000;
+    expect([day / 8, day - 1, day, day * 2].map((ms) => resetWords(at(ms).toISOString(), now))).toEqual([
+      `resets ${clock.format(at(day / 8))}`, `resets ${clock.format(at(day - 1))}`, `resets ${dayAndClock.format(at(day))}`, `resets ${dayAndClock.format(at(day * 2))}`,
     ]);
+    expect(resetWords(null, now)).toBe("no reset reported");
+  });
+
+  test("a limit's bar runs from nothing to all of it, and its reset has the full date when there is one", async () => {
+    const { LimitLine } = await import("../../src/browser/settings/logins.tsx");
+    const format = await formats();
+    const view = await mount(<><LimitLine name="a" used={0.5} resets={DAY} status="ok" /><LimitLine name="b" used={0.5} resets={null} status="ok" /></>);
+    expect([...view.host.querySelectorAll("[role=progressbar]")].map((bar) => [bar.getAttribute("aria-label"), bar.getAttribute("aria-valuemin"), bar.getAttribute("aria-valuemax")])).toEqual([["a", "0", "100"], ["b", "0", "100"]]);
+    expect([...view.host.querySelectorAll(".limit-resets")].map((resets) => resets.getAttribute("title"))).toEqual([format.time(DAY), null]);
+  });
+
+  test("what is said of a provider's choice of key or login", async () => {
+    const { selectionLine } = await import("../../src/browser/settings/logins.tsx");
+    const line = (credentials: unknown[], extra: Record<string, unknown>) => selectionLine(provider("x", credentials, extra) as never);
+    expect([line([], { selection: "order", pinned: "spare" }), line([], { selection: "order" }), line([login("a")], {}), line([login("a"), login("b", { next: true })], {})]).toEqual([
+      "Pinned to spare", "Automatic (first working key in order)", "Manual (stays on the chosen login)", "Switches to b when replies in progress have finished",
+    ]);
+  });
+
+  const windowed = [used("five_hour", 0.5)];
+  async function limitsOf(providers: unknown[], { claude = null, agy = null }: { claude?: unknown; agy?: unknown } = {}) {
+    const { LoginLimits } = await import("../../src/browser/settings/logins.tsx");
+    const view = await mount(<LoginLimits providers={providers as never} claude={claude as never} agy={agy as never} changed={() => {}} none="nothing" />);
+    const shown = {
+      groups: [...view.host.querySelectorAll(".login-group")].map((group) => [group.querySelector("h3")?.textContent, group.querySelector("ul")?.getAttribute("aria-label")]),
+      loose: [...view.host.querySelectorAll(":scope > .rows.login .limit-name")].map((name) => name.textContent),
+      past: [...view.host.querySelectorAll("li.login > .limit-past")].map((line) => line.textContent),
+      tracks: [...view.host.querySelectorAll("li.login .budget-track")].map((track) => track.className),
+      text: view.host.textContent,
+    };
+    await view.unmount();
+    return shown;
+  }
+
+  test("a provider's logins are listed when there is a choice of them or one has limits to show", async () => {
+    const heads = async (credentials: unknown[]) => (await limitsOf([provider("claude_agent", credentials)])).groups.length;
+    expect([await heads([login("a")]), await heads([login("a", { windows: windowed })]), await heads([login("a"), login("b")])]).toEqual([0, 1, 1]);
+    expect((await limitsOf([provider("claude_agent", [login("a")])])).text).toBe("nothing");
+  });
+
+  test("providers of the same kind go by their own names, and one of a kind by its plan's", async () => {
+    const claude = (name: string) => provider(name, [login("a"), login("b")], { sdk: "claude_agent" });
+    const agy = provider("google", [login("c"), login("d")], { sdk: "agy" });
+    expect((await limitsOf([claude("home"), claude("work"), agy])).groups).toEqual([["home", "home logins"], ["work", "work logins"], ["agy", "agy logins"]]);
+    expect((await limitsOf([claude("home"), agy])).groups).toEqual([["Claude", "Claude logins"], ["agy", "agy logins"]]);
+  });
+
+  test("a plan's limits stand on their own unless the login in use for it shows them", async () => {
+    const claude = plans([limit("seven_day")]);
+    const agy = { updated_at: DAY, groups: [{ name: "Gemini Models", windows: [limit("seven_day")] }] };
+    const using = provider("claude_agent", [login("a", { in_use: true, windows: windowed }), login("b")]);
+    expect((await limitsOf([using], { claude, agy })).loose).toEqual(["Agy Gemini Models weekly limit"]);
+    const unread = provider("claude_agent", [login("a", { in_use: true }), login("b", { windows: windowed })]);
+    expect((await limitsOf([unread], { claude })), "one login's limits and one of its plan's").toMatchObject({ groups: [["Claude", "Claude logins"]], loose: ["Claude weekly limit"] });
+  });
+
+  test("a login used up is marked so, the one in use says which limits with no reading of their own are past, and one waiting its turn can be kept from it", async () => {
+    const over = { over_limit: true, action: "block", status: "over_limit" };
+    const claude = plans([limit("five_hour"), limit("seven_day", over)]);
+    const shown = await limitsOf([provider("claude_agent", [login("a", { in_use: true, windows: [used("five_hour", 0.99)] }), login("b", { next: true, windows: [used("five_hour", 1), used("seven_day", 0.999)] })])], { claude });
+    expect([shown.tracks, shown.past]).toEqual([["budget-track ok", "budget-track over_limit", "budget-track ok"], ["Claude weekly limit exceeded 90% threshold (blocks Claude calls)"]]);
+    expect(shown.text).toContain("In useKeep");
+    const calm = provider("claude_agent", [login("a", { in_use: true, windows: windowed }), login("b")]);
+    expect((await limitsOf([calm], { claude: plans([limit("five_hour", over), limit("seven_day")]) })).past, "a reading of its own says it, and a limit not reached needs no saying").toEqual([]);
+    expect((await limitsOf([provider("claude_agent", [login("a", { in_use: true }), login("b")])])).text).toContain("bValidUse");
   });
 
   test("with no limits set the page says how to set one, a plan limit or a budget alone shows on its own, and logins that can't be listed say why with the limits still there", async () => {
@@ -212,9 +279,9 @@ describe("the usage page", () => {
 
   test("the period starts at the budget window when there is one, and otherwise at today, without saying today twice", async () => {
     serve({ summary: () => summary({ period: "budget" }) });
-    const windowed = await page();
-    expect(windowed.options("Period")).toEqual([["", "This budget window"], ["today", "Today"], ["week", "This week"], ["month", "This month"], ["7d", "Last 7 days"], ["30d", "Last 30 days"], ["all", "All time"]]);
-    await windowed.unmount();
+    const inBudget = await page();
+    expect(inBudget.options("Period")).toEqual([["", "This budget window"], ["today", "Today"], ["week", "This week"], ["month", "This month"], ["7d", "Last 7 days"], ["30d", "Last 30 days"], ["all", "All time"]]);
+    await inBudget.unmount();
     serve({ summary: () => summary({ period: "today" }) });
     const daily = await page();
     expect(daily.options("Period")).toEqual([["", "Today"], ["week", "This week"], ["month", "This month"], ["7d", "Last 7 days"], ["30d", "Last 30 days"], ["all", "All time"]]);
@@ -356,6 +423,27 @@ describe("the usage page", () => {
       ],
       empty: null,
     });
+  });
+
+  test("as many rate limits as warnings, or as calls out of the ordinary, are still shown", async () => {
+    const rate = { host: "api.example", observed_at: DAY, requests_limit: 10, requests_remaining: 5 };
+    for (const [extra, lines] of [[{ rate_limits: [rate], call_attempts: attempts(1, 0) }, 2], [{ rate_limits: [rate], anomaly_count_7d: 1 }, 1]] as const) {
+      serve({ summary: () => summary(extra) });
+      const view = await page();
+      expect(view.lines()).toHaveLength(lines);
+      await view.unmount();
+    }
+  });
+
+  test("the limits say they are loading until the logins are in, and the page's tables name each cell's column for narrow screens", async () => {
+    app.answer((request) => request["name"] === "list_providers" ? HOLD : request["name"] !== "usage" ? undefined
+      : (request["args"] as Record<string, unknown>)["group_by"] === undefined ? summary({ summary: [{ provider: "anthropic", model: "opus", ...totals }] }) : { mode: "summary_by", dimension: "model", period: "day", summary: [{ group: "opus", ...totals }] });
+    const view = await page();
+    expect(view.section("Limits")?.querySelectorAll(".spinner").length).toBe(1);
+    const cells = [...view.host.querySelectorAll(".data-table tbody tr")][0]?.querySelectorAll("td") ?? [];
+    const heads = [...view.host.querySelectorAll(".data-table thead th")].map((head) => head.textContent);
+    expect([[...cells].map((cell) => cell.getAttribute("data-label")), heads.length > 6]).toEqual([heads, true]);
+    expect(view.host.querySelector(".usage-filters summary svg")?.getAttribute("width")).toBe("14");
   });
 
   test("with nothing unusual there are no warnings, and the costly calls are left out when there were none", async () => {

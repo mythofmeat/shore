@@ -16,6 +16,7 @@ import { followStoredWrites, readStored, storedChanged } from "../stored.ts";
 import { FontSizeStore, FONT_SIZE_STORAGE_KEY, type FontSizeId } from "../font_size.ts";
 import { ThemeStore, THEME_STORAGE_KEY, type ThemeId } from "../theme.ts";
 import { LAST_PAGE_KEY, navigate, onChat } from "./route.ts";
+import { startingPlace } from "./routing.ts";
 import { threadLabel, threadsByCharacter } from "../sidebar/order.ts";
 import { SIDEBAR_WIDTH_KEY } from "../sidebar/width.tsx";
 import { KEY_BINDINGS_KEY } from "./shortcuts.ts";
@@ -26,8 +27,6 @@ declare const SHORE_WEB_CONTRACT: string;
 declare const SHORE_WEB_PROTOCOL: number;
 
 export const PLACE_KEY = "shore.place";
-const address = location.pathname === "/" || location.pathname === "/workspace" ? readStored(PLACE_KEY) ?? "" : location.pathname;
-const route = address.startsWith("/workspace/") ? address.slice("/workspace/".length).split("/").map(decodeURIComponent) : [];
 
 function memoryStorage(): Pick<Storage, "getItem" | "setItem"> {
   const values = new Map<string, string>();
@@ -39,7 +38,7 @@ function browserStorage(): Pick<Storage, "getItem" | "setItem"> {
 }
 
 export const workspace = new Workspace(new BrowserConnection({
-  origin: location.origin, contract: SHORE_WEB_CONTRACT, protocol: SHORE_WEB_PROTOCOL, character: route[0] || null, thread: route[1] || null,
+  origin: location.origin, contract: SHORE_WEB_CONTRACT, protocol: SHORE_WEB_PROTOCOL, ...startingPlace(location.pathname, readStored(PLACE_KEY)),
 }), listRequests, (callback) => { requestAnimationFrame(callback); });
 
 function replyFailed({ character, thread }: ConversationScope, text: string): void {

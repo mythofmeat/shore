@@ -212,7 +212,7 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
     if (streaming) return false;
     const last = workspace.getSnapshot().messages.findLast((message) => message.role === "assistant");
     if (last === undefined) return false;
-    void swipe(last, action === "previous-response" ? "prev" : "next", false).catch((error: unknown) => toasts.show(errorText(error), "error"));
+    void swipe(last, action === "previous-response" ? "prev" : "next").catch((error: unknown) => toasts.show(errorText(error), "error"));
     return true;
   };
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {

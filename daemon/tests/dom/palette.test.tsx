@@ -306,6 +306,16 @@ test("Settings opens the page last looked at", async () => {
   expect(view.picked()).toEqual(["Settings"]);
   await view.press("Enter");
   expect(location.hash).toBe("#settings/usage");
+  await view.unmount();
+  localStorage.clear();
+  for (const [character, page] of [["ada", "models"], [null, "providers"]] as const) {
+    navigate({ view: "chat" });
+    localStorage.clear();
+    const fresh = await palette(await chrome({ character }));
+    await fresh.choose("Settings");
+    expect(location.hash, "or one to begin with").toBe(`#settings/${page}`);
+    await fresh.unmount();
+  }
 });
 
 test("the open thread can be pinned, unpinned and unarchived, and an archived one offers nothing that writes to it or files it", async () => {

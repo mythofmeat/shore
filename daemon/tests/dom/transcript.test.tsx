@@ -152,7 +152,7 @@ test("a message with only words or only a file shows no empty row for the rest, 
   await acting(() => { sending("s_1", "", [{ filename: "a.txt", mime_type: "", file: new Blob(["a"]) }]); });
   await settle();
   const row = () => view.host.querySelector("article.message.user[aria-busy]");
-  expect([row()?.querySelectorAll(".images").length, row()?.querySelectorAll(".attached-files").length]).toEqual([0, 1]);
+  expect([row()?.querySelectorAll(".images").length, row()?.querySelectorAll(".attached-files").length, row()?.getAttribute("aria-label")]).toEqual([0, 1, "You, uploading"]);
   await acting(() => workspace.openSegment(1));
   await settle();
   expect([view.ids(), present(row())]).toEqual([["old_1"], false]);
@@ -330,6 +330,129 @@ test("a small scroll up during a reply is enough to stop following it, and a mes
   expect([node.size.top, present(view.host.querySelector(".jump"))]).toEqual([1200, false]);
 });
 
+const rowsHigh = (view: { host: HTMLElement }, top: number) => ({ get height() { return view.host.querySelectorAll("article.message[data-msg-id]").length * 40; }, client: 400, top });
+
+test("rows filling in above leave the reader where they were, however near the end that is, and follow the end otherwise", async () => {
+  await history(talk(60));
+  const timers = heldTimers();
+  const { Transcript } = await import("../../src/browser/chat/Transcript.tsx");
+  const view = await mount(<Transcript character="ada" mobile={false} readOnly={false} />);
+  const node = measure(view.host.querySelector<HTMLElement>(".transcript"), rowsHigh(view, 560));
+  await node.scroll(560);
+  await node.scroll(530);
+  await timers.run();
+  expect([node.size.height, node.size.top]).toEqual([2240, 1810]);
+  await node.scroll(1810);
+  await history(talk(61));
+  expect(node.size.top, "the page moving it is not the reader scrolling down").toBe(1810);
+  await view.unmount();
+
+  await history(talk(60));
+  const end = await mount(<Transcript character="ada" mobile={false} readOnly={false} />);
+  const at = measure(end.host.querySelector<HTMLElement>(".transcript"), rowsHigh(end, 560));
+  await at.scroll(560);
+  await timers.run();
+  expect(at.size.top).toBe(2240);
+});
+
+test("a page of earlier messages goes in above what is being read, also when a reply is written while it loads", async () => {
+  const served = pages({ first: { messages: [message("g_3", "user")], segment: segment(10), more: true }, 7: { messages: [message("g_1", "user")], segment: segment(10) } }, true);
+  await history([message("m_1", "user")]);
+  const view = await transcript();
+  await acting(async () => { await app.state().workspace.openSegment(10); });
+  await settle();
+  const node = measure(view.log(), { height: 1000, client: 400, top: 600 });
+  await node.scroll(600);
+  await node.scroll(119);
+  expect(served.asked.length).toBe(2);
+  await frame({ type: "stream_start", rid: "r_1", regen: false });
+  await frame({ type: "stream_chunk", rid: "r_1", text: "One.", content_type: "text" });
+  await settle(20);
+  node.size.height = 1500;
+  await acting(() => { served.release(); });
+  await settle();
+  expect([view.ids(), node.size.top]).toEqual([["g_1", "g_3"], 619]);
+});
+
+test("a reply ending doesn't bring back someone who scrolled up while it was written", async () => {
+  await history([message("m_1", "user")]);
+  const view = await transcript();
+  const node = measure(view.log(), { height: 1000, client: 400, top: 600 });
+  const since = app.socket().sent.length;
+  await acting(() => { void app.state().conversation.submit("message", { text: "Why?" }).catch(() => undefined); });
+  await settle();
+  const rid = app.sent(since).find((request) => request["type"] === "message")?.["rid"];
+  node.size.top = 600;
+  await node.scroll(600);
+  await node.scroll(300);
+  await frame({ type: "request_finished", rid, outcome: "completed" });
+  await settle();
+  expect(node.size.top).toBe(300);
+});
+
+test("the end stays in view as the room for the thread changes, until the reader scrolls up, and the page stops watching for it once gone", async () => {
+  const watchers: { tell: () => void; watched: Element[]; stopped: boolean }[] = [];
+  replace(app.restores, globalThis, "ResizeObserver", class {
+    readonly #mine: (typeof watchers)[number];
+    constructor(tell: () => void) { this.#mine = { tell, watched: [], stopped: false }; watchers.push(this.#mine); }
+    observe(target: Element): void { this.#mine.watched.push(target); }
+    disconnect(): void { this.#mine.stopped = true; }
+  });
+  await history([message("m_1", "user")]);
+  const view = await transcript();
+  const log = view.log();
+  const mine = watchers.find(({ watched }) => watched[0] === log);
+  const node = measure(log, { height: 1000, client: 400, top: 600 });
+  await node.scroll(600);
+  node.size.client = 200;
+  await acting(() => { mine?.tell(); });
+  expect(node.size.top).toBe(1000);
+  await node.scroll(800);
+  await node.scroll(500);
+  await acting(() => { mine?.tell(); });
+  expect([node.size.top, mine?.stopped]).toEqual([500, false]);
+  await view.unmount();
+  expect(mine?.stopped).toBe(true);
+});
+
+test("opening something tall at the end lets go of the end, so what was opened stays in view", async () => {
+  await history([message("m_1", "user")]);
+  const view = await transcript();
+  const node = measure(view.log(), { height: 1000, client: 400, top: 600 });
+  await node.scroll(600);
+  node.size.height = 1079;
+  await click(view.log());
+  await settle(30);
+  expect(present(view.host.querySelector(".jump"))).toBe(false);
+  node.size.height = 1080;
+  await click(view.log());
+  await settle(30);
+  expect(view.host.querySelector(".jump")?.textContent).toBe("Latest");
+  node.size.height = 1300;
+  await history([message("m_1", "user"), message("m_2")]);
+  expect(node.size.top).toBe(600);
+});
+
+test.each([["and doesn't say which message it became", {}], ["and says which message it became", { msg_id: "m_2" }]])("a reply that ends as the next one starts %s keeps its row", async (_name, saved) => {
+  await history([message("m_1", "user")]);
+  const view = await transcript();
+  await frame({ type: "stream_start", rid: "r_1", regen: false });
+  await frame({ type: "stream_chunk", rid: "r_1", text: "One.", content_type: "text" });
+  await settle(20);
+  const row = view.host.querySelector("article.message.assistant");
+  revision += 1;
+  await acting(() => {
+    const socket = app.socket();
+    socket.receive({ type: "stream_end", metadata: META, rid: "r_1", content: "One.", is_final: true, ...saved });
+    socket.receive({ type: "history", messages: [message("m_1", "user"), message("m_2", "assistant", { content: "One.", content_blocks: [{ type: "text", text: "One." }] })], config: {}, revision, selected_character: "ada", selected_thread: "story" });
+    socket.receive({ type: "request_finished", rid: "r_1", outcome: "completed" });
+    socket.receive({ type: "stream_start", rid: "r_2", regen: false });
+  });
+  await settle(20);
+  const rows = [...view.host.querySelectorAll("article.message.assistant")];
+  expect([rows.length, rows[0]?.getAttribute("data-msg-id"), rows[0] === row]).toEqual([2, "m_2", true]);
+});
+
 test("a reply keeps its row from the first dots to the saved message, with what was opened in it", async () => {
   await history([message("m_1", "user")]);
   const view = await transcript();
@@ -344,7 +467,7 @@ test("a reply keeps its row from the first dots to the saved message, with what 
   await frame({ type: "stream_chunk", rid, text: "Weighing it.", content_type: "thinking" });
   await settle(20);
   const chip = () => row()?.querySelector(".reasoning button");
-  expect([row() === first, chip()?.getAttribute("aria-expanded")], "reasoning is open while it is being written").toEqual([true, "true"]);
+  expect([row() === first, chip()?.getAttribute("aria-expanded"), row()?.classList.contains("last")], "reasoning is open while it is being written").toEqual([true, "true", false]);
   await frame({ type: "stream_chunk", rid, text: "Because.", content_type: "text" });
   await settle(20);
   expect(chip()?.getAttribute("aria-expanded"), "and folds once the answer starts").toBe("false");

@@ -29,6 +29,33 @@ describe("describing a failure", () => {
     ];
     for (const [error, text] of cases) expect(describeLlmError(error), error.kind).toBe(text);
   });
+
+  test("a web page in place of an answer reads as what its status means", () => {
+    const page = (status: number) => describeLlmError({ kind: "http_status", status, body: "\n<html><body>nginx</body></html>" });
+    expect([403, 499, 500, 502, 503, 504, 529, 530].map(page)).toEqual([
+      "HTTP 403: HTTP error", "HTTP 499: HTTP error", "HTTP 500: Upstream server error", "HTTP 502: Bad gateway", "HTTP 503: Service unavailable",
+      "HTTP 504: Gateway timeout", "HTTP 529: Provider overloaded", "HTTP 530: Upstream server error",
+    ]);
+  });
+
+  test("an HTTP failure's body reads as the first message in it, else as it came, on one line of up to 300 characters", () => {
+    const said = (body: unknown) => describeLlmError({ kind: "http_status", status: 400, body: typeof body === "string" ? body : JSON.stringify(body) });
+    const cases: [unknown, string][] = [
+      [{ error: { message: " Invalid model " }, message: "second" }, "Invalid model"],
+      [{ error: { message: 7 }, message: "second" }, "second"],
+      [{ error: null, message: "second" }, "second"],
+      [{ message: "second", detail: "third" }, "second"],
+      [{ message: 7, detail: "third" }, "third"],
+      [{ error: "invalid_grant", detail: "third" }, "third"],
+      [{ error: "invalid_grant" }, "invalid_grant"],
+      [{ error: { message: " " }, detail: "third" }, "third"],
+      [{ error: { code: 7 } }, '{"error":{"code":7}}'],
+      ["null", "null"], ['"busy"', '"busy"'], ["not\n  JSON", "not JSON"],
+      ["a".repeat(300), "a".repeat(300)], [`b${"a".repeat(300)}`, `b${"a".repeat(296)}…`],
+    ];
+    for (const [body, text] of cases) expect(said(body), JSON.stringify(body)).toBe(`HTTP 400: ${text}`);
+    expect(said(" \n")).toBe("HTTP 400");
+  });
 });
 
 describe("turning anything thrown into a failure", () => {

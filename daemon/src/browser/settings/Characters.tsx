@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { Avatar } from "../ui/avatar.tsx";
 import { Dialog, Spinner } from "../ui/controls.tsx";
@@ -31,7 +31,6 @@ function PromptEditor({ state, name }: { state: ChromeSnapshot; name: string }) 
   const loaded = useOperation(state, "character_prompt", { name }, [name]);
   const [draft, setDraft] = useState<string>();
   const { busy, run } = useAction();
-  useEffect(() => { setDraft(undefined); }, [name]);
   if (loaded.error !== "") return null;
   const saved = loaded.data?.content ?? "";
   const value = draft ?? saved;

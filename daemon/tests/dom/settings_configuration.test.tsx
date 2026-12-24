@@ -20,6 +20,9 @@ const SCHEMA = { sources: SOURCES, schema: [
   entry("api.token", { secret: true }),
   entry("lists.names", { kind: "list", item_kind: "string" }),
   entry("lists.empty", { kind: "list", item_kind: "string" }),
+  entry("lists.favorites", { kind: "list", item_kind: "string", source: "chat_models" }),
+  entry("lists.sizes", { kind: "list", item_kind: "integer", source: "chat_models" }),
+  entry("lists.levels", { kind: "list", item_kind: "enum", values: ["low", "high"], source: "chat_models" }),
   entry("misc.object", { kind: "map" }),
   entry("misc.missing"),
   entry("misc.blank"),
@@ -30,7 +33,7 @@ const SCHEMA = { sources: SOURCES, schema: [
 ] };
 const CONFIG = {
   model: "opus", chat: { temperature: 0.7, max_tokens: 1000, stream: true }, api: { key: "sk-1", spare: "" },
-  lists: { names: ["a", { b: 1 }], empty: [] }, misc: { object: { a: 1 }, blank: "", level: "low" },
+  lists: { names: ["a", { b: 1 }], empty: [], favorites: ["opus"], sizes: [1], levels: ["low"] }, misc: { object: { a: 1 }, blank: "", level: "low" },
 };
 const DEFAULTS = { model: "haiku", chat: { temperature: 0.7, max_tokens: 4096, stream: false }, api: { key: "other" }, lists: { names: [] }, misc: { object: null } };
 const ACCESS = {
@@ -83,7 +86,7 @@ describe("the configuration page", () => {
     serve();
     const view = await page();
     expect(view.host.querySelector(":scope > .settings-description")?.textContent).toBe("Configuration applied to ada. Providers can be managed under Settings › Providers; table sections such as budgets are edited in config.toml.");
-    expect(groups(view.host)).toEqual([["model1", false], ["chat3", false], ["api3", false], ["lists2", false], ["misc7", false]]);
+    expect(groups(view.host)).toEqual([["model1", false], ["chat3", false], ["api3", false], ["lists5", false], ["misc7", false]]);
     expect(view.host.querySelector(".config-group summary .mono")?.textContent).toBe("model");
     expect(rows(view.host)).toEqual([
       ["model", "opus · default haiku"],
@@ -95,6 +98,9 @@ describe("the configuration page", () => {
       ["api.token" + "secret", "Not set"],
       ["lists.names", "a, {\"b\":1} · default None"],
       ["lists.empty", "None"],
+      ["lists.favorites", "opus"],
+      ["lists.sizes", "1"],
+      ["lists.levels", "low"],
       ["misc.object", "{\"a\":1}"],
       ["misc.missing", "Not set"],
       ["misc.blank", "Empty"],
@@ -201,6 +207,13 @@ describe("the configuration page", () => {
     expect(await choices("misc.who")).toEqual(["SELECT", ["", "ada"], ""]);
     expect(await choices("misc.provider")).toEqual(["SELECT", ["", "anthropic", "local"], ""]);
     expect(await choices("misc.level")).toEqual(["SELECT", ["low", "high"], "low"]);
+    const each = async (key: string) => {
+      const found = row(view.host, key);
+      await click(button(found, "Edit"));
+      const field = found.querySelector(`[aria-label='${key} 1']`);
+      return [field?.tagName, [...field?.querySelectorAll("option") ?? []].map((option) => option.getAttribute("value"))];
+    };
+    expect([await each("lists.favorites"), await each("lists.sizes"), await each("lists.levels")]).toEqual([["SELECT", ["", "opus", "haiku"]], ["INPUT", []], ["SELECT", ["low", "high"]]]);
   });
 
   test("checks the configuration and reloads it from disk, applying it when asked", async () => {

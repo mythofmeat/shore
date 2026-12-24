@@ -636,6 +636,7 @@ test("agy running out of quota after some tool calls fails the turn with the tok
   }));
   const failed = await events(w.provider, request([user("go")]), watched().phase);
   expect(failed.at(-1)).toMatchObject({ type: "error", message: `agy could not finish the turn: ${quota}`, usage: { input_tokens: 711_627, output_tokens: 60_335 } });
+  expect(failed.filter((event) => event.type === "error" || event.type === "done")).toHaveLength(1);
   expect(failed.filter((event) => event.type === "text"), "the warning is not the character's words").toEqual([]);
   const went = await events(w.provider, request([user("go")]), watched().phase);
   expect(went.flatMap((event) => event.type === "text" || event.type === "thinking" ? [event.text] : event.type === "tool_use" ? ["(tool)"] : [])).toEqual(["⚠ careful, ", "hm", "⚠ again", "(tool)", "done"]);
@@ -1310,8 +1311,10 @@ test("calls that are over at the same moment are all recorded then, each followe
 test("a turn agy ends without having said or reported anything ends the way agy ended it: with agy's reason, or as aborted when agy calls it cancelled", async () => {
   const short = world({ turns: [{ noSize: true, stopReason: "max_tokens" }] });
   expect((await events(short.provider, request([user("go")]), watched().phase)).at(-1)).toMatchObject({ type: "done", content: "", finish_reason: "max_tokens" });
-  const told = world({ turns: [{ noSize: true, stopReason: "cancelled" }] });
-  expect((await events(told.provider, request([user("go")]), watched().phase)).at(-1)).toMatchObject({ type: "error", aborted: true });
+  for (const steps of [[], [{ text: "⚠ agent not found" }]]) {
+    const told = world({ turns: [{ steps, noSize: true, noUsage: true, stopReason: "cancelled" }] });
+    expect((await events(told.provider, request([user("go")]), watched().phase)).at(-1)).toMatchObject({ type: "error", aborted: true });
+  }
 });
 
 async function settle(holds: () => boolean): Promise<void> {

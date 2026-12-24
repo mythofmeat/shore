@@ -57,22 +57,10 @@ function humanizeHttpBody(status: number, raw: string): string {
     return `HTTP ${String(status)}: ${label}`;
   }
   try {
-    const parsed: unknown = JSON.parse(trimmed);
-    if (typeof parsed === "object" && parsed !== null) {
-      const record = parsed as Record<string, unknown>;
-      const nested = record["error"];
-      const message =
-        typeof nested === "object" && nested !== null && typeof (nested as Record<string, unknown>)["message"] === "string"
-          ? (nested as Record<string, unknown>)["message"] as string
-          : typeof record["message"] === "string"
-            ? record["message"]
-            : typeof record["detail"] === "string"
-              ? record["detail"]
-              : typeof nested === "string"
-                ? nested
-                : undefined;
-      if (message !== undefined && message.trim() !== "") return `HTTP ${String(status)}: ${message.trim()}`;
-    }
+    const { error, message, detail } = JSON.parse(trimmed) as Record<string, unknown>;
+    const nested = (error as { message?: unknown } | null | undefined)?.message;
+    const said = [nested, message, detail, error].find((each): each is string => typeof each === "string" && each.trim() !== "");
+    if (said !== undefined) return `HTTP ${String(status)}: ${said.trim()}`;
   } catch {
   }
   const compact = trimmed.replace(/\s+/g, " ");

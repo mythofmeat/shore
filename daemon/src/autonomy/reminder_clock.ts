@@ -40,8 +40,7 @@ export interface WakeOpening {
 }
 
 function wallClockOf(texts: Texts, iso: string | undefined, zone: string): string | undefined {
-  if (iso === undefined) return undefined;
-  const at = Date.parse(iso);
+  const at = Date.parse(iso ?? "");
   return Number.isNaN(at) ? iso : formatWallClock(texts, at, zone);
 }
 

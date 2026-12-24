@@ -166,7 +166,7 @@ export class Connection {
       method: "POST",
       headers: this.#headers({ accept: STREAM_TYPE, "content-type": "application/json" }),
       body: JSON.stringify(body),
-      ...(signal === undefined ? {} : { signal }),
+      signal: signal ?? null,
     });
     for await (const line of lines((await checked(response, this.origin)).body)) yield frame(line);
   }

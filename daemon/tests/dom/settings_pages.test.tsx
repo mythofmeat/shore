@@ -258,6 +258,11 @@ describe("the settings screen", () => {
     const narrow = await mount(<Settings state={state.workspace.getSnapshot()} page="keyboard" sidebarOpen toggleSidebar={() => { toggled += 1; }} />);
     expect([narrow.host.querySelector(".topbar-title")?.textContent, narrow.host.querySelector(".settings-nav-mobile summary")?.textContent]).toEqual(["Settings", "Keyboard shortcuts"]);
     expect(narrow.host.querySelector(".settings-nav-mobile summary svg")?.getAttribute("width")).toBe("14");
+    expect([view, narrow].map((each) => each.host.querySelector("h1")?.className), "the name is in the menu there already").toEqual(["", "sr-only"]);
+    const menu = narrow.host.querySelector<HTMLDetailsElement>(".settings-nav-mobile");
+    if (menu !== null) menu.open = true;
+    await click(button(narrow.host, "Usage & limits"));
+    expect([menu?.open, location.hash]).toEqual([false, "#settings/usage"]);
     expect(narrow.host.querySelector("[aria-label='Open sidebar']") === null, "the sidebar is open").toBe(true);
     const closed = await mount(<Settings state={state.workspace.getSnapshot()} page="keyboard" sidebarOpen={false} toggleSidebar={() => { toggled += 1; }} />);
     await click(button(closed.host, "Open sidebar"));

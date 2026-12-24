@@ -2,17 +2,14 @@ import type { ThreadView, WorkspaceRewind } from "../../protocol/operations.ts";
 import type { Message } from "../../protocol/types.ts";
 import { workspaceNote } from "./workspace_note.ts";
 import { toasts } from "../ui/toast.tsx";
-import { conversation, errorText, streamReplies, workspace } from "../app/state.ts";
+import { errorText, workspace } from "../app/state.ts";
 import { threadLabel } from "../sidebar/order.ts";
 import { swipeState } from "./transcript.ts";
 
-export async function swipe(message: Message, direction: "prev" | "next", last: boolean): Promise<void> {
+export async function swipe(message: Message, direction: "prev" | "next"): Promise<void> {
   const state = swipeState(message);
   if (direction === "prev" && !state.canPrevious) return;
-  if (direction === "next" && state.atLast) {
-    if (last) await conversation.regenerate({}, streamReplies());
-    return;
-  }
+  if (direction === "next" && state.atLast) return;
   showWorkspaceNote((await workspace.actions.run("alt", { ref: message.msg_id, direction })).workspace);
 }
 

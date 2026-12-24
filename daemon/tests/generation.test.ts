@@ -10,6 +10,7 @@ import type { ServerMessage } from "../src/protocol/server.ts";
 
 import { emptyCatalog, NO_CHAT_MODELS_MESSAGE } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
+import { ConfigDuration } from "../src/config/duration.ts";
 import type { LoadedConfig } from "../src/config/loader.ts";
 import type { SidecarProvider, SidecarRequest, StreamEvent } from "../src/llm/types.ts";
 import { applyIntermediateMessages, generationEngine, OrderedDelivery, runGeneration, type GenerationDeps } from "../src/handler/generation.ts";
@@ -26,6 +27,7 @@ import { withConversation } from "../src/engine/lifecycle.ts";
 import { sha256Hex } from "../src/engine/picture_files.ts";
 import type { AttachmentUploads } from "../src/handler/attachment_uploads.ts";
 import { until } from "./support/until.ts";
+import * as context from "../src/handler/context.ts";
 import * as deferred from "../src/memory/deferred_edits.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
 import { conversationOf, readConversation, writeConversation } from "../src/storage/conversations.ts";
@@ -647,6 +649,34 @@ describe("a reply's turn", () => {
     expect([calls, waits.length]).toEqual([2, 1]);
   });
 
+  test("while it waits the user is told why and for how many seconds, never less than one", async () => {
+    const exact = spyOn(Math, "random").mockReturnValue(0);
+    try {
+      const told = async (backoffMs: number, rid?: string) => {
+        const sent: ServerMessage[] = [];
+        let calls = 0;
+        await runTurn({
+          history: [], regen: false, events: [], maxRetries: 1, sent, ...(rid === undefined ? {} : { rid }),
+          configure: (config) => { config.app.chat.retry_backoff = ConfigDuration.fromMillis(backoffMs); },
+          provider: {
+            async *stream() {
+              calls += 1;
+              if (calls === 1) throw new Error("overloaded_error");
+              yield* answered;
+            },
+            generate: () => { throw new Error("no turn here generates"); },
+          },
+        });
+        return sent.filter((frame) => frame.type === "provider_warning");
+      };
+      const warning = (seconds: number) => ({ type: "provider_warning" as const, message: `Temporary error (overloaded_error). Retrying in ${String(seconds)}s…` });
+      expect(await told(1_500, "r-1")).toEqual([{ ...warning(2), rid: "r-1" }]);
+      expect(await told(20)).toStrictEqual([warning(1)]);
+    } finally {
+      exact.mockRestore();
+    }
+  });
+
   test("its tools work in the thread the reply is in", async () => {
     const handed: (string | undefined)[] = [];
     const from: string[] = [];
@@ -976,6 +1006,15 @@ describe("what a reply checks before it runs and leaves behind after", () => {
     refreshed.mockRestore();
   });
 
+  test("a new message is told to the character's keepalive as the user's, and one asked for again isn't", async () => {
+    const heard: string[] = [];
+    const adjust = (generation: GenerationDeps): void => { generation.autonomy.onUserMessage = (character) => { heard.push(character); }; };
+    await runTurn({ history: [], regen: false, events: answered, adjust });
+    expect(heard).toEqual(["ada"]);
+    await runTurn({ history: [question, answer], regen: true, events: answered, adjust });
+    expect(heard).toEqual(["ada"]);
+  });
+
   test("a side thread's files are read afresh for a message after a long pause there, and not for a reply asked for to what is already there", async () => {
     const pause = async (history: Message[], text?: string): Promise<number> => {
       const refreshed = spyOn(deferred, "applyDeferredEdits");
@@ -987,6 +1026,12 @@ describe("what a reply checks before it runs and leaves behind after", () => {
     };
     expect(await pause([question, answer])).toBe(1);
     expect(await pause([question], "")).toBe(0);
+    const failed = spyOn(context, "tellPromptChanges").mockRejectedValue(new Error("disk gone"));
+    try {
+      expect(await pause([question, answer]), "nor when what changed can't be told").toBe(0);
+    } finally {
+      failed.mockRestore();
+    }
   });
 
   test("a thread's files are read afresh once the pause there is as long as the cache lasts, whichever thread it is, and not for its first message", async () => {

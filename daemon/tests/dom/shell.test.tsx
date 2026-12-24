@@ -4,7 +4,7 @@ import type { ThreadView } from "../../src/protocol/operations.ts";
 import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
 import { HOLD, useApp } from "./app.ts";
 import { HISTORY, replace } from "./daemon.ts";
-import { acting, click, mount, type } from "./dom.ts";
+import { acting, click, mount, phoneBack, type } from "./dom.ts";
 
 const app = useApp();
 const present = (found: Element | null | undefined): boolean => found !== null && found !== undefined;
@@ -110,6 +110,7 @@ test("on a wide screen the sidebar is as wide as was chosen at its edge, kept fo
 
 test("on a narrow screen the sidebar is a drawer that the scrim, Escape, another thread or a wider screen closes", async () => {
   const size = screen(true);
+  const back = phoneBack(app.restores);
   const view = await shell();
   expect(view.layout(), "the sidebar isn't drawn").toEqual(["mobile", "closed", false, false]);
   await press("\\", MOD);
@@ -124,6 +125,9 @@ test("on a narrow screen the sidebar is a drawer that the scrim, Escape, another
   expect(view.layout()).toEqual(["mobile", "closed", false, false]);
   await press("Escape");
   expect(view.layout(), "Escape with the drawer shut leaves it shut").toEqual(["mobile", "closed", false, false]);
+  await press("\\", MOD);
+  await back();
+  expect(view.layout(), "the phone's Back closes it").toEqual(["mobile", "closed", false, false]);
   await press("\\", MOD);
   await view.rerender({ thread: "side" });
   expect(view.layout()).toEqual(["mobile", "closed", false, false]);
@@ -142,6 +146,8 @@ test("the shortcuts open the palette, a new thread, settings and the keyboard he
   expect([palette.dialog(), location.hash]).toEqual(["Command palette", "#settings/usage"]);
   await palette.unmount();
 
+  const edited: string[] = [];
+  replace(app.restores, globalThis, "__shoreEditText", async (id: string) => { await Promise.resolve(); edited.push(id); return null; });
   const focus = await shell();
   await acting(() => { navigate({ view: "settings", page: "usage" }); });
   await press("/", MOD);
@@ -159,6 +165,7 @@ test("the shortcuts open the palette, a new thread, settings and the keyboard he
   await press("/", MOD, elsewhere ?? document.body);
   await frame();
   expect([location.hash, document.activeElement?.id], "the new thread's own").toEqual(["#new", "message-composer"]);
+  expect(edited, "the box is only given the focus").toEqual([]);
   await focus.unmount();
 
   const thread = await shell();
@@ -171,7 +178,7 @@ test("the shortcuts open the palette, a new thread, settings and the keyboard he
   const settings = await shell();
   localStorage.removeItem("shore.settings-page");
   await press(",", MOD);
-  expect([location.hash, settings.layout()[1]]).toEqual(["#settings/models", "open"]);
+  expect([location.hash, settings.layout()[1], settings.dialog()]).toEqual(["#settings/models", "open", undefined]);
   await settings.unmount();
 
   const since = app.socket().sent.length;
@@ -607,4 +614,69 @@ test("the tab title names the thread and character, the new-thread page, Activit
   expect(document.title).toBe("story · ada");
   await view.unmount();
   expect(document.title).toBe("Shore");
+});
+
+const project = (id: string, name: string, over: Record<string, unknown> = {}) => ({ id, name, files: [], history: [], created_at: "2026-11-01T00:00:00Z", ...over }) as unknown as ChromeSnapshot["projects"][number];
+
+async function paletteFinds(query: string): Promise<(string | null | undefined)[][]> {
+  await press("k", MOD);
+  await type(document.body.querySelector("dialog input[type=search]"), query);
+  const found = [...document.body.querySelectorAll("dialog [role=option]")].map((item) => [item.querySelector(".palette-label")?.textContent, item.querySelector(".palette-detail")?.textContent]);
+  await press("k", MOD);
+  return found;
+}
+
+test("on a project's page the palette has what its menu has, for that project, and a new thread starts in it", async () => {
+  const { navigate } = await import("../../src/browser/app/route.ts");
+  const view = await shell({ projects: [project("garden", "Garden"), project("lamps", "Lamps"), project("old", "Old", { archived: "2026-11-05T00:00:00Z" })] });
+  const editing = async () => (await paletteFinds("edit project")).filter(([label]) => label === "Edit project…");
+  expect(await editing()).toEqual([]);
+  await acting(() => { navigate({ view: "project", id: "old" }); });
+  expect(await editing(), "an archived one has no such menu").toEqual([]);
+  await acting(() => { navigate({ view: "project", id: "lamps" }); });
+  expect(await editing()).toEqual([["Edit project…", "Lamps"]]);
+  await press("O", { ...MOD, shiftKey: true });
+  expect([location.hash, view.dialog()]).toEqual(["#new/lamps", undefined]);
+});
+
+test("a reminder made from the palette shows in the list it is in when Activity is open, and otherwise leaves the page as it is", async () => {
+  const { navigate } = await import("../../src/browser/app/route.ts");
+  const view = await shell({ projects: [project("garden", "Garden")] });
+  app.answer((request) => request["name"] === "add_reminder" || request["name"] === "list_reminders" ? { character: "ada", reminders: [] } : undefined);
+  const make = async () => {
+    await press("k", MOD);
+    const search = document.body.querySelector("dialog input[type=search]");
+    await type(search, "new reminder");
+    await press("Enter", {}, search ?? document.body);
+    await frame();
+    await type(document.body.querySelector("dialog textarea"), "Water it");
+    const form = document.body.querySelector("dialog form");
+    await acting(async () => { form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await Bun.sleep(5); });
+    expect(view.dialog()).toBeUndefined();
+    return location.hash;
+  };
+  await acting(() => { navigate({ view: "settings", page: "usage" }); });
+  expect(await make()).toBe("#settings/usage");
+  await acting(() => { navigate({ view: "activity", list: "wakes" }); });
+  expect(await make()).toBe("#activity");
+  await acting(() => { navigate({ view: "activity", list: "wakes", project: "garden" }); });
+  expect(await make(), "the project looked at stays").toBe("#activity/scheduled/garden");
+});
+
+test("a response that can't be generated again says why", async () => {
+  const { conversation } = app.state();
+  const again = spyOn(conversation, "regenerate").mockRejectedValue(new Error("There is no response to regenerate"));
+  app.restores.push(() => { again.mockRestore(); });
+  await shell();
+  const { currentBindings } = await import("../../src/browser/app/shortcuts.ts");
+  const { toasts } = await import("../../src/browser/ui/toast.tsx");
+  const chord = String(currentBindings().regenerate[0]);
+  const parts = chord.split("+");
+  await press(parts.at(-1) ?? "", { ctrlKey: parts.includes("Mod") || parts.includes("Ctrl"), altKey: parts.includes("Alt"), shiftKey: parts.includes("Shift") });
+  expect([again.mock.calls.length, toasts.getSnapshot().map(({ text, tone }) => [text, tone])]).toEqual([1, [["There is no response to regenerate", "error"]]]);
+});
+
+test("the address last open is kept for the next visit", async () => {
+  await shell({ thread: "side" });
+  expect(localStorage.getItem("shore.place")).toBe("/workspace/ada/side");
 });

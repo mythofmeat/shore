@@ -342,8 +342,8 @@ describe("a thread a reminder woke", () => {
   test("written when reminders were alarms reads its alarm's number as its reminder's", async () => {
     const root = await freshDataDir();
     const old = { alarm: 3, note: "Water", at: NOW } as unknown as NonNullable<ThreadRecord["wake"]>;
-    await writeThreadsIndex(root, "ada", { version: 1, threads: [{ id: "water", created_at: NOW, wake: old }, { id: "sky", created_at: NOW, wake: { reminder: 4, note: "Sky", at: NOW } }, { id: "main", created_at: NOW }] });
-    expect((await readThreadsIndex(root, "ada"))?.threads.map((thread) => thread.wake)).toEqual([{ reminder: 3, note: "Water", at: NOW }, { reminder: 4, note: "Sky", at: NOW }, undefined]);
+    await writeThreadsIndex(root, "ada", { version: 1, threads: [{ id: "water", created_at: NOW, wake: old }, { id: "sky", created_at: NOW, wake: { reminder: 4, note: "Sky", at: NOW } }, { id: "both", created_at: NOW, wake: { ...old, reminder: 5 } }, { id: "main", created_at: NOW }] });
+    expect((await readThreadsIndex(root, "ada"))?.threads.map((thread) => thread.wake)).toEqual([{ reminder: 3, note: "Water", at: NOW }, { reminder: 4, note: "Sky", at: NOW }, { reminder: 5, note: "Water", at: NOW }, undefined]);
   });
 });
 
@@ -534,6 +534,15 @@ describe("thread activity", () => {
       expect(threadActivityNow(data, "ada", "side")).not.toHaveProperty("thinking");
       writeConversation(asConversation(file), thought("anthropic", "opus", "a") + thought("claude_agent", "opus", "b") + thought("anthropic", "opus", "c"));
       expect(threadActivityNow(data, "ada", "side").thinking).toEqual([{ provider: "anthropic", model: "opus" }, { provider: "claude_agent", model: "opus" }]);
+      const signed = [{ type: "thinking" as const, thinking: "hm", signature: "a" }];
+      const at = "2026-10-01T10:02:00.000Z";
+      writeConversation(asConversation(file), [
+        line({ role: "user", timestamp: at, provider_key: "anthropic", model: "opus", content_blocks: signed }),
+        line({ role: "assistant", timestamp: at, model: "opus", content_blocks: signed }),
+        line({ role: "assistant", timestamp: at, provider_key: "anthropic", content_blocks: signed }),
+        line({ role: "assistant", timestamp: at, provider_key: "anthropic", model: "opus" }),
+      ].join(""));
+      expect(threadActivityNow(data, "ada", "side"), "only a reply that says which model wrote it").not.toHaveProperty("thinking");
     });
   });
 
@@ -543,7 +552,7 @@ describe("thread activity", () => {
       expect(activity().turns).toBe(0);
 
       writeConversation(asConversation(file), asked("2026-10-01T10:00:00.000Z") + reply("2026-10-01T10:01:00.000Z"));
-      expect(activity()).toMatchObject({ turns: 1, last_active: "2026-10-01T10:01:00.000Z", last_user: "2026-10-01T10:00:00.000Z" });
+      expect(activity()).toMatchObject({ turns: 1, user_turns: 1, last_active: "2026-10-01T10:01:00.000Z", last_user: "2026-10-01T10:00:00.000Z" });
 
       startConversation(asConversation(file), () => (readConversation(asConversation(file)) ?? ""));
       appendConversationLine(asConversation(file), asked("2026-10-01T11:00:00.000Z"));
@@ -938,7 +947,12 @@ describe("archiving a thread", () => {
     await archiveAndRetain(threadDataDir(data, "ada", "other"), { dbPath, archiveKey: archiveKey("ada", "other") }, 0, `${turn("o1", "keep me", 1)}\n`, () => now);
     writeConversation(conversationOf(data, "ada", "side"), `${turn("m2", "later", 2)}\n`);
 
+    const opened = spyOn(HistoryStore, "open");
+    const closed = spyOn(HistoryStore.prototype, "close");
     await archiveThread(data, "ada", "side", { now: () => now, exclude: true });
+    expect([opened.mock.calls.length > 0, closed.mock.calls.length]).toEqual([true, opened.mock.calls.length]);
+    opened.mockRestore();
+    closed.mockRestore();
 
     const segmentsOf = (thread: string) => {
       const store = HistoryStore.open(dbPath);

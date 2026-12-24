@@ -1,4 +1,5 @@
-import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type UIEvent } from "react";
+import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type UIEvent } from "react";
+import { required } from "../../util/required.ts";
 import type { SegmentSummary } from "../../protocol/operations.ts";
 import type { Message } from "../../protocol/types.ts";
 import { liveKey, liveTurn, type LiveTurn, type SegmentView, type WorkspaceSnapshot } from "../workspace.ts";
@@ -201,10 +202,8 @@ export function Transcript({ character, mobile, readOnly }: { character: string;
     keepAtEnd();
   }, [asking]);
   useEffect(() => {
-    const node = scroller.current;
-    if (node === null) return;
     const watcher = new ResizeObserver(keepAtEnd);
-    watcher.observe(node);
+    watcher.observe(required(scroller.current));
     return () => { watcher.disconnect(); };
   }, []);
   useEffect(() => {
@@ -227,10 +226,8 @@ export function Transcript({ character, mobile, readOnly }: { character: string;
     setAway(end.away(node));
     if (node.scrollTop < 120 && view !== null && view.hasEarlier && rowLimit === Infinity) loadEarlier(view);
   };
-  const clicked = () => {
+  const clicked = ({ currentTarget: node }: MouseEvent<HTMLDivElement>) => {
     requestAnimationFrame(() => {
-      const node = scroller.current;
-      if (node === null) return;
       end.opened(node);
       setAway(end.away(node));
     });

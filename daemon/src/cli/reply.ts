@@ -236,12 +236,9 @@ export async function streamReply(
   const showThinking = !contentOnly && options.thinking !== false;
   const showTools = !contentOnly && options.tools !== false;
   const screen = screenOf(terminal);
-  let wroteOut = false;
-  let endedWithNewline = true;
+  let midLine = false;
   const write = (text: string): void => {
-    if (text === "") return;
-    wroteOut = true;
-    endedWithNewline = text.endsWith("\n");
+    midLine = !text.endsWith("\n");
     terminal.out(text);
   };
   const notes: ReplyNotes = quiet
@@ -312,7 +309,7 @@ export async function streamReply(
   } catch (error) {
     if (aborted(error, options.signal)) {
       spinner.clear();
-      if (wroteOut && !endedWithNewline) terminal.out("\n");
+      if (midLine) terminal.out("\n");
       terminal.err("Cancelled\n");
       return;
     }

@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { CharacterRegistry } from "../src/characters.ts";
 
@@ -86,6 +86,7 @@ describe("a reply Shore was making when it stopped", () => {
     const data = join(mkdtempSync(testTmp("shore-interrupted-")), "data");
     mkdirSync(data, { recursive: true });
     const finished = markReplyRunning(data, "ada", "main");
+    expect(statSync(threadDocument(data, "ada", "main", "reply_running.json")).mode & 0o777).toBe(0o600);
     const engine = await (await registryFor(data)).getOrCreate("ada");
     expect([engine.messages(), running(data)]).toEqual([[], true]);
     finished();

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { StrictMode, type ReactElement } from "react";
 
-import { acting, mount, useDom } from "./dom.ts";
+import { acting, mount, phoneBack, useDom } from "./dom.ts";
 
 useDom();
 
@@ -42,6 +42,27 @@ describe("an icon button", () => {
 });
 
 describe("a menu", () => {
+  test("closes on the phone's Back, whether it opens from a button or at a point", async () => {
+    const { Menu, PointMenu } = await controls();
+    const undo: (() => void)[] = [];
+    const back = phoneBack(undo);
+    try {
+      const items = [{ label: "Rename", onSelect: () => {} }];
+      const view = await mount(<Menu label="Actions" items={items} />);
+      const open = () => view.host.querySelector("[role=menu]") !== null;
+      await back();
+      expect(open()).toBe(false);
+      await acting(() => { view.host.querySelector("button")?.click(); });
+      expect(open()).toBe(true);
+      await back();
+      expect(open()).toBe(false);
+      let closes = 0;
+      await mount(<PointMenu label="Message" items={items} at={{ x: 10, y: 10 }} close={() => { closes += 1; }} />);
+      await back();
+      expect(closes).toBe(1);
+    } finally { for (const restore of undo) restore(); }
+  });
+
   test("opens from its button on the first enabled item, and closes with a choice, outside, or Escape back on its button", async () => {
     const { Menu } = await controls();
     const chosen: string[] = [];
@@ -391,6 +412,8 @@ describe("a dialog", () => {
     expect([closes, cancel.defaultPrevented]).toEqual([1, true]);
     const press = async (from: Element | null, to: Element | null) => { await acting(() => { from?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); to?.dispatchEvent(new MouseEvent("click", { bubbles: true })); }); };
     const inside = dialog.querySelector("p");
+    await press(null, dialog);
+    expect(closes, "a click with no press before it").toBe(1);
     await press(dialog, dialog);
     await press(inside, inside);
     expect(closes).toBe(2);

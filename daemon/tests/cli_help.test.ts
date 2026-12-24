@@ -192,6 +192,16 @@ Global Options:
     expect(renderHelp(at(parent, "only"), {})).toContain("Only\n\nUsage: top only <COMMAND>\n\nCommands:\n  shown  Shown\n\nOptions:\n  -h, --help  Print help\n");
   });
 
+  test("a command's help ends with the options every command takes, unless they are hidden or the command never asks a daemon", () => {
+    const root = (...options: NonNullable<CommandSpec["options"]>): CommandSpec => ({ name: "shore", about: "", options, commands: [{ name: "go", about: "Go" }, { name: "daemon", about: "Serve" }] });
+    const addr = { long: "addr", value: "ADDR", help: "Where", global: true };
+    const secret = { long: "secret", help: "Unseen", global: true, hidden: true };
+    const own = { long: "version", help: "Version" };
+    const globals = (spec: CommandSpec, name: string) => renderHelp(at(spec, name), {}).split("Global Options:\n")[1];
+    expect(globals(root(addr, secret, own), "go")).toBe("      --addr <ADDR>  Where\n");
+    expect([globals(root(secret, own), "go"), globals(root(addr), "daemon")]).toEqual([undefined, undefined]);
+  });
+
   test("usage names the options only when there are some besides help, global ones count only at the top, and a group with nothing of its own to do needs a command", () => {
     expect(usage([ROOT])).toBe("shore [OPTIONS] <COMMAND>");
     expect(usage(at(ROOT, "msg"))).toBe("shore msg <COMMAND>");

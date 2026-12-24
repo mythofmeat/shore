@@ -41,6 +41,8 @@ describe("where a new character lands", () => {
     expect((await stat(out.workspace_dir)).isDirectory()).toBe(true);
     expect(await Bun.file(join(out.workspace_dir, "SOUL.md")).text()).toBe("You are Ada.");
     expect(discoverCharacters(config)).toEqual(["ada"]);
+    await createCharacter(config, { name: "bo", prompt: "You are Bo." }, (name) => new CharacterWorkspace(join(workspaces, name), undefined, ["WHO.md", "NOTES.md"]));
+    expect(await readdir(join(workspaces, "bo"))).toEqual(["WHO.md"]);
   });
 });
 

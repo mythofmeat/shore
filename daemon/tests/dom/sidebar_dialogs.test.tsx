@@ -28,7 +28,7 @@ test("a new character is created under its trimmed name and chosen, the chat com
   const alert = () => view.host.querySelector("[role=alert]")?.textContent ?? null;
   const asked = (since: number) => app.sent(since).filter((request) => request["type"] === "command").map((request) => [request["name"], request["args"]]);
 
-  expect([create(), alert()]).toEqual([["Create", true], null]);
+  expect([create(), alert(), view.host.querySelector("textarea")?.getAttribute("rows")]).toEqual([["Create", true], null, "4"]);
   await type(view.host.querySelector("input"), "   ");
   expect(create()).toEqual(["Create", true]);
   await type(view.host.querySelector("input"), "  bo  ");

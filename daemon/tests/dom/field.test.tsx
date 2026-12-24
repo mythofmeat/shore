@@ -192,3 +192,62 @@ describe("a field of several kinds", () => {
     expect([...view.host.querySelectorAll(":scope > .field-object > .field-row")].map((row) => row.className)).toEqual(["field-row block", "field-row block", "field-row block", "field-row block", "field-row "]);
   });
 });
+
+describe("a value changed from outside the field", () => {
+  async function shown(control: Control, value: unknown) {
+    const { Field } = await import("../../src/browser/ui/Field.tsx");
+    const drawn = (next: unknown) => <Field control={control} value={next} change={() => {}} label="Thing" id="thing" />;
+    const view = await mount(drawn(value));
+    const box = () => view.host.querySelector<HTMLInputElement | HTMLTextAreaElement>("#thing");
+    return {
+      typed: async (text: string) => { await type(box(), text); },
+      given: async (next: unknown) => { await view.update(drawn(next)); },
+      says: () => [box()?.value, view.host.querySelector(".form-error")?.textContent ?? null],
+    };
+  }
+
+  test("replaces the number shown and any complaint about it, and leaves alone text that already says it", async () => {
+    const whole = await shown({ kind: "integer" }, 3);
+    await whole.typed("1.5");
+    expect(whole.says()).toEqual(["1.5", "Enter a whole number"]);
+    await whole.typed("4");
+    expect(whole.says()).toEqual(["4", null]);
+    await whole.typed("x");
+    await whole.typed(" ");
+    expect(whole.says()).toEqual([" ", null]);
+    await whole.given(undefined);
+    expect(whole.says()).toEqual([" ", null]);
+    await whole.typed("x");
+    await whole.given(5);
+    expect(whole.says()).toEqual(["5", null]);
+    await whole.typed("7.0");
+    await whole.given(7);
+    expect(whole.says()).toEqual(["7.0", null]);
+    await whole.given(undefined);
+    expect(whole.says()).toEqual(["", null]);
+    await whole.given(0);
+    expect(whole.says()).toEqual(["0", null]);
+    const decimal = await shown({ kind: "number" }, 1);
+    await decimal.typed("one");
+    expect(decimal.says()).toEqual(["one", "Enter a valid number"]);
+  });
+
+  test("replaces the JSON shown and any complaint about it, and leaves alone text that already says it", async () => {
+    const json = await shown({ kind: "json" }, { a: 1 });
+    await json.typed("{");
+    await json.given({ b: 2 });
+    expect(json.says()).toEqual(['{\n  "b": 2\n}', null]);
+    await json.typed("[1]");
+    await json.given([1]);
+    expect(json.says()).toEqual(["[1]", null]);
+    await json.given(undefined);
+    expect(json.says()).toEqual(["", null]);
+    await json.given(3);
+    expect(json.says()).toEqual(["3", null]);
+    await json.typed("  ");
+    await json.given(undefined);
+    expect(json.says()).toEqual(["  ", null]);
+    await json.given(4);
+    expect(json.says()).toEqual(["4", null]);
+  });
+});

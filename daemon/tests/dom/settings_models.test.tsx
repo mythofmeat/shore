@@ -69,6 +69,10 @@ describe("the models page", () => {
     serve();
     const none = await page({ character: null });
     expect([none.host.querySelector(".settings-description")?.textContent, none.host.querySelectorAll(".character-choices button").length]).toEqual(["Choose a character", app.state().workspace.getSnapshot().characters.length]);
+    const choice = none.host.querySelector<HTMLButtonElement>(".character-choices button");
+    expect([choice?.disabled, choice?.querySelector<HTMLElement>(".avatar")?.style.width]).toEqual([false, "24px"]);
+    const away = await page({ character: null, status: "reconnecting" });
+    expect(away.host.querySelector<HTMLButtonElement>(".character-choices button")?.disabled).toBe(true);
     const view = await page();
     expect(view.host.querySelector(":scope > .settings-description")?.textContent).toBe("Model selection for ada. Changes apply on the next response.");
     expect(choices(section(view.host, "Chat"))).toEqual([["ada’s default", "anthropic:opus · max", "Character default (ada)"], ["This thread", "anthropic:haiku", "Thread override (story)"]]);

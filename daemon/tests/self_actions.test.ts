@@ -132,6 +132,7 @@ describe("a reminder the character changes", () => {
     writeReminders(w.dirs.data, "ada", { version: 1, next_id: 2, reminders: [{ id: 1, at: "2026-11-23T00:00:00.000Z", note: "Water", project: "garden", every: "1d", created_at: ISO, created_by: "character" }] });
     const edited = await w.self.editReminder(1, { when: "tomorrow 9:00", note: "Water the roses", every: null });
     expect([edited.changed, edited.project, edited.reminder]).toEqual([true, "Garden", { id: 1, at: "2026-11-22T09:00:00.000Z", note: "Water the roses", project: "garden", created_at: ISO, created_by: "character", changed_at: ISO, changed_by: "character" }]);
+    expect(w.types()).toEqual(["reminders_changed"]);
     expect((await w.self.editReminder(1, { note: "Water the roses" })).changed).toBe(false);
     for (const change of [{ when: "someday" }, { every: "often" }, { note: "" }]) expect(await outcomeOf(w.self.editReminder(1, change))).toThrow();
     expect(await outcomeOf(w.self.editReminder(9, { note: "x" }))).toThrow();

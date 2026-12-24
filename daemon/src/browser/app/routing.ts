@@ -55,3 +55,9 @@ export function parseRoute(hash: string): Route {
   const page = SETTINGS_PAGES.find((item) => item.id === match[1])?.id ?? "models";
   return { view: "settings", page };
 }
+
+export function startingPlace(path: string, kept: string | null): { character: string | null; thread: string | null } {
+  const address = path === "/" || path === "/workspace" ? kept ?? "" : path;
+  const [character, thread] = address.startsWith("/workspace/") ? address.slice("/workspace/".length).split("/").map(decodeURIComponent) : [];
+  return { character: character || null, thread: thread || null };
+}

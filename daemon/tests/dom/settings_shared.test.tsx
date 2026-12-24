@@ -198,23 +198,28 @@ describe("a value tree", () => {
 });
 
 describe("pages and banners", () => {
-  test("the connection banner keeps out of the way while the page first connects, unless that takes more than a second", async () => {
+  test("the connection banner keeps out of the way while the page first connects, unless that takes a second", async () => {
     const { ConnectionBanner } = await import("../../src/browser/app/banner.tsx");
     const { chromeOf } = await import("../../src/browser/chrome.ts");
     const snapshot = chromeOf(undefined, app.state().workspace.getSnapshot());
-    const view = await mount(<ConnectionBanner state={{ ...snapshot, status: "idle" }} />);
+    const drawn = (status: typeof snapshot.status) => <ConnectionBanner state={{ ...snapshot, status }} />;
+    jest.useFakeTimers();
+    app.restores.push(() => { jest.useRealTimers(); });
+    const view = await mount(drawn("idle"));
     const says = () => view.host.querySelector(".banner")?.textContent ?? null;
-    await view.update(<ConnectionBanner state={{ ...snapshot, status: "connecting" }} />);
-    await acting(() => Bun.sleep(300));
+    const pass = async (ms: number) => { await acting(() => { jest.advanceTimersByTime(ms); }); return says(); };
+    await view.update(drawn("connecting"));
+    expect([await pass(999), await pass(1)]).toEqual([null, "Reconnecting…Retry now"]);
+    await view.update(drawn("ready"));
     expect(says()).toBeNull();
-    await view.update(<ConnectionBanner state={{ ...snapshot, status: "reconnecting" }} />);
+    await view.update(drawn("connecting"));
+    expect(await pass(500), "the next connection has its own second").toBeNull();
+    await view.update(drawn("reconnecting"));
     expect(says(), "a lost connection is said at once").toBe("Reconnecting…Retry now");
-    await view.update(<ConnectionBanner state={{ ...snapshot, status: "connecting" }} />);
-    expect(says()).toBeNull();
-    await acting(() => Bun.sleep(1100));
-    expect(says()).toBe("Reconnecting…Retry now");
-    await view.update(<ConnectionBanner state={{ ...snapshot, status: "ready" }} />);
-    expect(says()).toBeNull();
+    await view.update(drawn("connecting"));
+    const waiting = jest.getTimerCount();
+    await view.unmount();
+    expect(waiting - jest.getTimerCount()).toBe(1);
   });
 
   test("the connection banner offers a reload after an upgrade, and a retry otherwise", async () => {
@@ -304,11 +309,27 @@ describe("pages and banners", () => {
     const fields = [...view.host.querySelectorAll("input")];
     expect([view.host.querySelector("h1")?.textContent, fields.map((input) => [input.autocomplete, input.value]), view.host.querySelector("[role=alert]")?.textContent])
       .toEqual(["Sign in", [["current-password", "first pass"]], "Could not reach the daemon"]);
+    expect([...view.host.querySelectorAll("button")].map((each) => each.textContent), "signing in again is the way to try again").toEqual(["Sign in"]);
     outcome = undefined;
     await click(button(view.host, "Sign in"));
     await acting(() => Promise.resolve());
     expect([order, fields[0]?.value]).toEqual([["choose first pass", 'sign in {"password":"first pass"}', 'sign in {"password":"first pass"}'], ""]);
     await view.unmount();
+  });
+
+  test("when the daemon can't be asked how to sign in, the page says why and offers to try again until it can", async () => {
+    const { SignIn } = await import("../../src/browser/app/SignIn.tsx");
+    let reachable = false;
+    const asked = spyOn(app.state().workspace.connection, "signInState").mockImplementation(async () => { await Promise.resolve(); if (!reachable) throw new Error("Can’t reach Shore"); return { password_set: true }; });
+    app.restores.push(() => { asked.mockRestore(); });
+    const view = await mount(<SignIn detail="Connection stopped" />);
+    const shown = () => [view.host.querySelector("[role=alert]")?.textContent ?? null, [...view.host.querySelectorAll("button")].map((each) => each.textContent)];
+    await acting(() => Promise.resolve());
+    expect(shown()).toEqual(["Can’t reach Shore", ["Sign in", "Retry connection"]]);
+    reachable = true;
+    await click(button(view.host, "Retry connection"));
+    await acting(() => Promise.resolve());
+    expect([shown(), asked.mock.calls.length]).toEqual([[null, ["Sign in"]], 2]);
   });
 
   test("the sign-in page waits for the daemon's answer, says if there was none, and waits while it signs in", async () => {
@@ -320,6 +341,8 @@ describe("pages and banners", () => {
     const signIn = spyOn(connection, "signIn").mockImplementation(async () => { await new Promise<void>((resolve) => { release = resolve; }); });
     app.restores.push(() => { asked.mockRestore(); signIn.mockRestore(); });
     const view = await mount(<SignIn detail="Connection stopped" />);
+    const buttons = () => [...view.host.querySelectorAll("button")].map((each) => each.textContent);
+    expect(buttons(), "there is nothing to try again yet").toEqual(["Sign in"]);
     await type(view.host.querySelector("input"), "correct horse");
     expect(button(view.host, "Sign in").disabled, "not before the daemon says").toBe(true);
     answer();

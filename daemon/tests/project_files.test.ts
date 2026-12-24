@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { chatLogsPath } from "../src/config/dirs.ts";
 import { join } from "node:path";
@@ -17,6 +18,7 @@ import { NO_PRIOR_CONTEXT } from "../src/engine/segments.ts";
 import { projectFiles, readProjects, withNewProject, writeProjects } from "../src/engine/projects.ts";
 import { createThread } from "../src/engine/threads.ts";
 import type { Message } from "../src/engine/types.ts";
+import { buildChatShapeRequestFromDisk, loadThreadSystem } from "../src/handler/context.ts";
 import { selfActions } from "../src/handler/self_actions.ts";
 import { buildGenerationRequest } from "../src/handler/setup.ts";
 import { buildToolContext } from "../src/handler/tool_context.ts";
@@ -106,6 +108,17 @@ describe("a command in a project's files", () => {
     expect(await system()).toContain(`## $ echo "$SHORE_CHAT_LOGS"\n\n${chatLogsPath(config.dirs.cache, "frank")}`);
   });
 
+  test("runs for a thread with nothing in it yet, but not just to measure its prompt", async () => {
+    const { config, dirs, workspace } = await setup();
+    await story(dirs.data, ["!echo run | tee -a runs.log", "notes.md"]);
+    await writeFile(join(workspace, "notes.md"), "Chapter three next.");
+    const place = { character: "frank", characterDataDir: characterDataDir(dirs.data, "frank"), config, resolved, thread: "story" };
+    const measured = (await loadThreadSystem(place)).find((block) => block.label === "project")?.content;
+    expect([measured, existsSync(join(workspace, "runs.log"))]).toEqual([`${HEADER}\n\n## $ echo run | tee -a runs.log\n\n(Command has not run yet.)\n\n## notes.md\n\nChapter three next.`, false]);
+    const { request } = await buildChatShapeRequestFromDisk("frank", place.characterDataDir, config, resolved, [], NO_PRIOR_CONTEXT, { thread: "story", env: { SHORE_THREAD_PINS_KEY: "key" } });
+    expect(systemToText(request.system)).toContain("## $ echo run | tee -a runs.log\n\nrun\n\n");
+  });
+
   test("keeps what it printed until the thread's prompt is refreshed, and then runs again", async () => {
     const { dirs, system, talking, refresh } = await setup();
     await story(dirs.data, ["!echo run >> runs.log; wc -l < runs.log"]);
@@ -181,7 +194,7 @@ describe("a command in a project's files", () => {
 
   test("that hasn't run yet says so rather than calling itself a missing file", () => {
     const { system } = assemblePrompt({
-      texts: new Texts(),
+      texts: new Texts(), has_bash: true,
       thread: {
         overview: { written: NOW, here: { id: "story", project: { id: "story", name: "Story", files: ["!date", "notes.md"] } }, pinned: [], projects: [], threads: [], more_threads: 0, reminders: [], more_reminders: 0 },
         pins: [{ pin: "!date", content: undefined }, { pin: "notes.md", content: undefined }],

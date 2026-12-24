@@ -11,7 +11,7 @@ import { recordAttempt, removeMark, setMark, type AttemptAsked, type MarkInput }
 import { serializeMessages } from "../src/engine/message_store.ts";
 import type { Message } from "../src/engine/types.ts";
 import { ledgerFor } from "../src/ledger/record.ts";
-import { indexedMessages, messageText, refreshHistoryIndex, scrubHistoryIndex, withHistoryIndexLock } from "../src/memory/history_index.ts";
+import { forgetLiveRows, indexedMessages, messageText, refreshHistoryIndex, scrubHistoryIndex, withHistoryIndexLock } from "../src/memory/history_index.ts";
 import { HistoryIndexService, type HistoryIndexRegistration } from "../src/memory/history_index_service.ts";
 import { shoreLog } from "../src/log.ts";
 import { conversationOf, forgetThreadState, writeConversation } from "../src/storage/conversations.ts";
@@ -871,4 +871,23 @@ describe("wiping what leaves the chat log", () => {
     scrubHistoryIndex(w.indexPath);
     expect(existsSync(w.indexPath)).toBe(false);
   });
+});
+
+test("the live rows of the threads named are forgotten while archived ones and other threads' stay, and an index not made yet is left unmade", async () => {
+  const a = await archive();
+  await createThread(a.data, "frank", "side", "2026-11-01T09:00:00Z");
+  a.live("main", [message("u1", "the lamp", 1)]);
+  a.live("side", [message("u2", "the oil", 2)]);
+  a.put("main", 0, [message("u0", "the wick", 0)]);
+  forgetLiveRows(a.indexPath, ["main"]);
+  expect(existsSync(a.indexPath)).toBe(false);
+  await a.refresh();
+  const left = () => a.rows<{ text: string }>("SELECT text FROM messages ORDER BY text").map((row) => row.text);
+  expect(left()).toEqual(["the lamp", "the oil", "the wick"]);
+  const closed = spyOn(Database.prototype, "close");
+  forgetLiveRows(a.indexPath, []);
+  forgetLiveRows(a.indexPath, ["main"]);
+  expect(closed).toHaveBeenCalledTimes(2);
+  closed.mockRestore();
+  expect(left()).toEqual(["the oil", "the wick"]);
 });

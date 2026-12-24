@@ -61,6 +61,7 @@ describe("what is offered", () => {
     expect(await offered(["devices", "link"], "")).toEqual(["--address", "--json", "--help"]);
     expect(await offered([], "-")).toEqual(["-c", "-t", "--addr", "-V", "-h"]);
     expect(await offered(["sign-in"], "")).toEqual(["--name", "--stdin", "--help"]);
+    expect([await offered(["completions"], "--"), (await offered(["daemon"], "--")).includes("--character")], "commands that never ask a daemon take no daemon's options").toEqual([["--help"], false]);
     const withHidden: CommandSpec = { name: "x", about: "", options: [{ long: "seen", help: "" }, { long: "unseen", help: "", hidden: true }] };
     expect(await offered([], "-", withHidden)).toEqual(["--seen", "-h"]);
   });

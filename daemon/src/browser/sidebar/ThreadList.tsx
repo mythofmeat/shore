@@ -39,8 +39,8 @@ interface Place {
   openPage: (route: Route) => void;
 }
 
-function NavItem({ icon, name, title, current = false, page = true, working, open }: {
-  icon: IconName; name: string; title?: string; current?: boolean; page?: boolean; working?: string | undefined; open: () => void;
+function NavItem({ icon, name, title, current, page = true, working, open }: {
+  icon: IconName; name: string; title?: string; current: boolean; page?: boolean; working?: string | undefined; open: () => void;
 }) {
   return <button type="button" data-row className={`sidebar-item sidebar-nav-item ${current ? "on" : ""}`} aria-current={current ? page ? "page" : "true" : undefined} title={title} onClick={open}>
     <Icon name={icon} size={16} /><span className="sidebar-name">{name}</span><Working says={working} />

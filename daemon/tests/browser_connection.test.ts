@@ -613,7 +613,7 @@ describe("sending requests", () => {
     const sent = link.connection.submit(MESSAGE, "r_1");
     expect(sent.rid).toBe("r_1");
     expect(link.socket.frames().at(-1)).toEqual({ ...MESSAGE, rid: "r_1" });
-    expect(link.connection.pendingCount).toBe(1);
+    expect([link.connection.pendingCount, link.connection.awaits("r_1"), link.connection.awaits("r_2"), link.connection.awaits(null)]).toEqual([1, true, false, false]);
     link.socket.receive({ type: "request_finished", rid: "r_1", outcome: "completed" });
     const finished: unknown = await sent.finished;
     expect(finished).toEqual({ type: "request_finished", rid: "r_1", outcome: "completed" });

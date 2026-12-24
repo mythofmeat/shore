@@ -131,12 +131,12 @@ export class AgyToolDesk {
 
   drop(sessionId: string, id: string): void {
     const turn = this.#turns.get(sessionId);
-    const slots = turn?.slots ?? [];
-    const at = slots.findIndex((slot) => slot.id === id);
-    const slot = slots[at];
+    if (turn === undefined) return;
+    const at = turn.slots.findIndex((slot) => slot.id === id);
+    const slot = turn.slots[at];
     if (slot === undefined) return;
-    slots.splice(at, 1);
-    if (slot.take !== undefined) slot.take(saying(turn === undefined ? AGY_NO_RESULT : turn.texts.always("agy_no_result"), true));
+    turn.slots.splice(at, 1);
+    if (slot.take !== undefined) slot.take(saying(turn.texts.always("agy_no_result"), true));
     else if (slot.answer !== undefined) shoreLog.warn(`agy: agy did not collect what ${slot.name} returned, so the model did not see it`);
   }
 

@@ -241,11 +241,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
       env,
       diagnostics,
       pushes: web?.pushes,
-      suppressPush: (character, thread, event, totalMs) =>
-        event === "message_complete" && thread !== undefined && (
-          (reads.recentlyRead(character, thread, 120_000) && (totalMs ?? 0) < 30_000) ||
-          (server.sessionRouter.viewing(character, thread) && (totalMs ?? 0) < 15_000)
-        ),
+      suppressPush: reads.seenAlready((character, thread) => server.sessionRouter.viewing(character, thread)),
       onHistory: (history) => server.broadcast({ type: "history", ...history }),
       emitEvent: broadcast,
       emit: (character, revision, msg, thread) =>

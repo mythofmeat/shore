@@ -441,10 +441,6 @@ export class HistoryStore {
     return row?.display_seq ?? 0;
   }
 
-  lastTimes(character: string): { user: string | null; latest: string | null } {
-    return queryLastTimes(this.#db, character);
-  }
-
   userTurnTimes(character: string): string[] {
     const rows = this.#db
       .query(
@@ -566,16 +562,13 @@ export class HistoryStore {
     })();
   }
 
-  replaceSegmentMessages(character: string, idx: number, replacements: readonly Message[]): number {
-    return this.#db.transaction(() => {
+  replaceSegmentMessages(character: string, idx: number, replacements: readonly Message[]): void {
+    this.#db.transaction(() => {
       const by = new Map(replacements.map((message) => [message.msg_id, message]));
       const messages = this.readSegment(character, idx);
-      const replaced = messages.filter((message) => by.has(message.msg_id)).length;
-      if (replaced === 0) return 0;
       const { idx: _idx, turn_count: _turns, first_message_at: _first, last_message_at: _last, ...entry } = required(this.entry(character, idx));
       this.#replaceSegment(character, idx, entry, messages.map((message) => by.get(message.msg_id) ?? message), true);
       this.#collectGarbage();
-      return replaced;
     })();
   }
 
@@ -592,11 +585,8 @@ export class HistoryStore {
     ).run(character, idx, excluded).changes > 0;
   }
 
-  setAllExcluded(character: string, excluded: boolean): number {
-    return this.#db.query(
-      `UPDATE history_segments SET excluded = ?2
-       WHERE character = ?1 AND committed = 1 AND excluded != ?2`,
-    ).run(character, excluded ? 1 : 0).changes;
+  setAllExcluded(character: string): void {
+    this.#db.query("UPDATE history_segments SET excluded = 1 WHERE character = ?1 AND committed = 1").run(character);
   }
 
   recordThreadFork(character: string, record: ThreadForkRecord): void {

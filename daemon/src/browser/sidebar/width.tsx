@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { required } from "../../util/required.ts";
 
 export const SIDEBAR_WIDTH_KEY = "shore.sidebar-width";
 export const NARROWEST = 240;
@@ -37,14 +38,11 @@ export function SidebarResizer({ chosen, choose }: { chosen: number | undefined;
   const handle = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; from: number; to: number | undefined } | null>(null);
   const [shown, setShown] = useState<number | undefined>(undefined);
-  const measured = () => Math.round(handle.current?.parentElement?.getBoundingClientRect().width ?? 0);
+  const sidebar = () => required(handle.current?.parentElement);
+  const measured = () => Math.round(sidebar().getBoundingClientRect().width);
   useEffect(() => {
-    const sidebar = handle.current?.parentElement;
-    if (sidebar === null || sidebar === undefined) return;
-    const measure = () => { setShown(measured()); };
-    measure();
-    const watcher = new ResizeObserver(measure);
-    watcher.observe(sidebar);
+    const watcher = new ResizeObserver(() => { setShown(measured()); });
+    watcher.observe(sidebar());
     return () => { watcher.disconnect(); };
   }, []);
   const shell = () => handle.current?.closest<HTMLElement>(".shell");

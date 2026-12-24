@@ -33,15 +33,15 @@ export function showReminders({ trigger, project }: AddedReminder, inProject: bo
   replaceRoute({ view: "activity", list: trigger ? "triggers" : "scheduled", project: !inProject ? undefined : project === "" ? NO_PROJECT : project });
 }
 
-export function ReminderRow({ reminder, state, ready, now, inProject = false }: { reminder: ReminderView; state: Frame["state"]; ready: boolean; now: number; inProject?: boolean }) {
+export function ReminderRow({ reminder, state, ready, now, inProject }: { reminder: ReminderView; state: Frame["state"]; ready: boolean; now: number; inProject: boolean }) {
   const [dialog, setDialog] = useState<"edit" | "delete" | null>(null);
   const close = () => setDialog(null);
   const character = state.character ?? "The character";
   const when = dayAndTime(reminder.at, now);
   const every = everyWords(reminder.every);
   const trigger = onTrigger(reminder);
-  const woken = reminder.every === undefined ? undefined : lastWoken(state.threads, reminder);
-  const wokenAt = woken?.wake === undefined ? undefined : dayAndTime(woken.wake.at, now);
+  const last = reminder.every === undefined ? undefined : lastWoken(state.threads, reminder);
+  const woken = last?.wake === undefined ? undefined : { thread: last.id, ...dayAndTime(last.wake.at, now) };
   const from = reminder.created_in === undefined ? undefined : state.threads.find((thread) => thread.id === reminder.created_in);
   const wakeFailed = reminder.wake_failed;
   const tried = wakeFailed === undefined ? undefined : state.threads.find((thread) => thread.id === wakeFailed.thread);
@@ -51,7 +51,7 @@ export function ReminderRow({ reminder, state, ready, now, inProject = false }: 
       {inProject ? null : <div className="act-head"><Icon name={trigger ? "trigger" : "reminder"} size={15} /><span className="act-where"><InProject projects={state.projects} id={reminder.project} /></span></div>}
       <p className="act-note">“{reminder.note}”</p>
       <div className="act-out">
-        {woken === undefined || wokenAt === undefined ? null : <span><Icon name="clock" size={13} />Last woke {character} <button type="button" className="link-button" onClick={() => openThreadNamed(woken.id)}>{wokenAt.day}, {wokenAt.time}</button></span>}
+        {woken === undefined ? null : <span><Icon name="clock" size={13} />Last woke {character} <button type="button" className="link-button" onClick={() => openThreadNamed(woken.thread)}>{woken.day}, {woken.time}</button></span>}
         <span><Icon name="chat" size={13} />Set {shortDay(reminder.created_at, now)}{reminder.created_in === undefined ? "" : " in "}{from === undefined ? reminder.created_in ?? "" : <button type="button" className="link-button" onClick={() => openThreadNamed(from.id)}>{threadLabel(from)}</button>}</span>
         {reminder.changed_at === undefined ? null : <span><Icon name="person" size={13} />Changed {shortDay(reminder.changed_at, now)} by {reminder.changed_by === "user" ? "you" : character}</span>}
         {reminder.check === undefined ? null : <span><Icon name="terminal" size={13} />Checks <code>{reminder.check.split(/(\s+)/).map((part, index) => part.trim() === "" ? part : <span key={index}>{part}</span>)}</code></span>}

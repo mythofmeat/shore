@@ -25,7 +25,7 @@ function said(role: Message["role"], words: string | ContentBlock[], minutes: nu
 }
 
 function prompt(messages: Message[], over: Partial<PromptParams> = {}): ReturnType<typeof assemblePrompt> {
-  return assemblePrompt({ character_name: "ada", display_name: "eve", has_prior_context: false, user_timestamp_mode: "never", sections: [], messages, texts: new Texts(), ...over }, "UTC");
+  return assemblePrompt({ has_bash: true, character_name: "ada", display_name: "eve", has_prior_context: false, user_timestamp_mode: "never", sections: [], messages, texts: new Texts(), ...over }, "UTC");
 }
 
 function shown(messages: Message[], over: Partial<PromptParams> = {}): [role: string, text: string][] {

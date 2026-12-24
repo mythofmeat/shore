@@ -110,7 +110,7 @@ describe("updates sent as a conversation grows", () => {
 });
 
 describe("changes that resend the whole conversation", () => {
-  test("an edit, a deletion or a chosen alternative moves the revision on and sends everything, and the next update starts from the new last turn", async () => {
+  test("an edit, a deletion, a chosen alternative or messages put in place of others moves the revision on and sends everything, and the next update starts from the new last turn", async () => {
     const alternatives = [said("x", "assistant", "first"), said("y", "assistant", "second")].map(({ content, images, content_blocks, timestamp }) => ({ content, images, content_blocks, timestamp }));
     const { engine, histories } = await engineWith([
       said("u1", "user", "hello"),
@@ -134,8 +134,12 @@ describe("changes that resend the whole conversation", () => {
     expect(engine.currentRevision()).toBe(revision + 3);
     expect([histories[2]?.delta, ids(histories[2]?.messages ?? [])]).toEqual([undefined, ["u1", "a1"]]);
 
+    await engine.replaceMessages([said("u1", "user", "hi")]);
+    expect(engine.currentRevision()).toBe(revision + 4);
+    expect([histories[3]?.delta, histories[3]?.messages.map((message) => message.content)]).toEqual([undefined, ["hi", "second"]]);
+
     await engine.appendMessage(said("u3", "user", "and?"));
-    expect(deltas(histories.slice(3))).toEqual([[["a1", "u3"], { base_revision: revision + 3, after: "u1" }]]);
+    expect(deltas(histories.slice(4))).toEqual([[["a1", "u3"], { base_revision: revision + 4, after: "u1" }]]);
   });
 
   test("recovering an interrupted tool loop sends everything once something was recovered, and nothing otherwise", async () => {

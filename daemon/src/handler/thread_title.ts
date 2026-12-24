@@ -46,10 +46,8 @@ function shortened(text: string, room: number): string {
 }
 
 function jsonTitle(reply: string): string | undefined {
-  const quoted = QUOTED_TITLE.exec(reply)?.[1];
-  if (quoted === undefined) return undefined;
   try {
-    return JSON.parse(quoted) as string;
+    return JSON.parse(QUOTED_TITLE.exec(reply)?.[1] ?? "") as string;
   } catch {
     return undefined;
   }

@@ -268,7 +268,9 @@ test("with the sidebar closed the topbar offers to open it, as a menu on a phone
   expect(await toggle([HOME, SIDE], { mobile: true })).toEqual([["Open sidebar", await drawn("menu"), false], 1]);
   expect(await toggle([HOME, { ...SIDE, unread: 1 }])).toEqual([["Expand sidebar (unread messages in another thread)", PANEL, true], 1]);
   expect(await toggle([{ ...HOME, unread: 3 }, SIDE]), "the open thread's own unread messages don't count").toEqual([["Expand sidebar", PANEL, false], 1]);
-  expect([unreadElsewhere({ thread: "story", threads: [HOME, { ...SIDE, unread: 0 }] }), unreadElsewhere({ thread: "story", threads: [HOME, { ...SIDE, unread: 2 }] }), unreadElsewhere({ thread: "story", threads: [HOME] })]).toEqual([false, true, false]);
+  const elsewhere = (threads: ThreadView[], bo: ThreadView[] = []) => unreadElsewhere({ character: "ada", characters: [{ name: "ada" }, { name: "bo" }], thread: "story", threads, allThreads: [{ character: "ada", threads }, { character: "bo", threads: bo }] });
+  expect([elsewhere([HOME, { ...SIDE, unread: 0 }]), elsewhere([HOME, { ...SIDE, unread: 2 }]), elsewhere([HOME]), elsewhere([{ ...HOME, unread: 1 }], [SIDE])]).toEqual([false, true, false, false]);
+  expect(elsewhere([HOME], [{ ...HOME, unread: 1 }]), "another character's count, one message or more").toBe(true);
 });
 
 test("with no character open the chat asks for one to be chosen, or to be made when there are none", async () => {
@@ -279,6 +281,19 @@ test("with no character open the chat asks for one to be chosen, or to be made w
     await view.unmount();
     return shown;
   };
+  let made = 0;
+  const offers = async (status: ChromeSnapshot["status"], newCharacter?: () => void) => {
+    const view = await mount(<Chat state={await chrome({ status, character: null, thread: null, characters: [] })} sidebarOpen toggleSidebar={() => {}} mobile={false} newCharacter={newCharacter} />);
+    const shown = [...view.host.querySelectorAll<HTMLButtonElement>(".empty-actions button")].map((each) => [each.textContent, each.disabled]);
+    if (newCharacter !== undefined) await click(button(view.host, "New character"));
+    await view.unmount();
+    return shown;
+  };
+  const make = () => { made += 1; };
+  expect([await offers("ready", make), await offers("reconnecting", make), await offers("ready")]).toEqual([
+    [["New character", false], ["Configure providers", false]], [["New character", true], ["Configure providers", false]], [["Configure providers", false]],
+  ]);
+  expect(made).toBe(1);
   expect(await empty([])).toEqual(["Shore", "Welcome to Shore", "Connect a model provider and create your first character to start chatting.", []]);
   expect(await empty([{ name: "ada" }])).toEqual(["Shore", "Choose a character", undefined, ["Aada"]]);
 });

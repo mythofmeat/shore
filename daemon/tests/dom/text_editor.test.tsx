@@ -109,15 +109,15 @@ test("Ctrl+G opens what is in the message box in the editor, and a save there re
 
 test("the key waits for the draft to load", async () => {
   install();
-  const unloaded = JSON.stringify(["ada", "unloaded"]);
-  const store = await draftOf(unloaded);
+  const slow = JSON.stringify(["ada", "slow to load"]);
+  const store = await draftOf(slow);
   let release: (value: DraftContent) => void = () => {};
   replace(app.restores, store, "load", () => new Promise<DraftContent>((resolve) => { release = resolve; }));
-  await shell({ over: { thread: "unloaded" } });
+  await shell({ over: { thread: "slow to load" } });
   expect([await press(), opened]).toEqual([true, []]);
   await acting(async () => { release({ text: "Loaded late", images: [] }); await Bun.sleep(5); });
   await press();
-  expect(opened).toEqual([[`draft:${unloaded}`, "Loaded late"]]);
+  expect(opened).toEqual([[`draft:${slow}`, "Loaded late"]]);
 });
 
 test("a save goes to the draft it was opened from, whichever thread is shown, and keeps its pictures", async () => {

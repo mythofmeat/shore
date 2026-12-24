@@ -6,7 +6,7 @@ type Step = readonly [" " | "-" | "+", string];
 
 function middleSteps(before: readonly string[], after: readonly string[]): Step[] {
   const replaced = (): Step[] => [...before.map((line): Step => ["-", line]), ...after.map((line): Step => ["+", line])];
-  if (before.length === 0 || after.length === 0 || before.length * after.length > COMPARED_CELLS) return replaced();
+  if (before.length * after.length > COMPARED_CELLS) return replaced();
   const width = after.length + 1;
   const common = new Uint32Array((before.length + 1) * width);
   const at = (row: number, column: number): number => required(common[row * width + column]);
@@ -34,9 +34,10 @@ export function lineChanges(before: string, after: string): string | undefined {
   const old = before === "" ? [] : before.split("\n");
   const now = after === "" ? [] : after.split("\n");
   let start = 0;
-  while (start < old.length && start < now.length && old[start] === now[start]) start += 1;
+  while (old[start] === now[start]) start += 1;
+  const room = Math.min(old.length, now.length) - start;
   let end = 0;
-  while (end < old.length - start && end < now.length - start && old[old.length - 1 - end] === now[now.length - 1 - end]) end += 1;
+  while (end < room && old.at(-1 - end) === now.at(-1 - end)) end += 1;
   const steps: Step[] = [
     ...(start === 0 ? [] : [[" ", required(old[start - 1])] as const]),
     ...middleSteps(old.slice(start, old.length - end), now.slice(start, now.length - end)),

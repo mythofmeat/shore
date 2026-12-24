@@ -517,7 +517,7 @@ test("the selection's buttons sit under it and stay on screen, the toolbar keeps
   expect(placed()).toBe("108px");
   const press = new PointerEvent("pointerdown", { bubbles: true, cancelable: true });
   await acting(async () => { button(view.host, "Like").dispatchEvent(press); await Bun.sleep(10); });
-  expect(press.defaultPrevented).toBe(true);
+  expect([press.defaultPrevented, view.host.querySelector(".quote-selection") === null]).toEqual([true, true]);
   expect(state.sent.at(-1)).toEqual(["mark", { ref: "m_reply", position: 2, kind: "like", phrase: "The" }]);
   await choose("[data-msg-id=m_unknown] p", middle);
   await click(button(view.host, "Dislike"));

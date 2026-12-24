@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
+import { join } from "node:path";
 
 import { deviceLines, signIn, thisComputer, usedAt } from "../src/cli/access.ts";
 import { ROOT } from "../src/cli/commands.ts";
 import type { Fetch } from "../src/cli/connection.ts";
-import { clientConfigPath } from "../src/cli/address.ts";
+import { clientConfigPath, DEFAULT_ADDR, saveClientDefaultIfUnset } from "../src/cli/address.ts";
 import { signInsPath } from "../src/cli/sign_ins.ts";
 import { subcommand } from "../src/cli/spec.ts";
 import type { WebDeviceList } from "../src/protocol/web.ts";
@@ -257,4 +258,15 @@ describe("describing devices", () => {
     expect(thisComputer()).toBe(hostname().trim() === "" ? "CLI" : hostname().trim());
     expect([thisComputer(" desk \n"), thisComputer("  "), thisComputer("")]).toEqual(["desk", "CLI", "CLI"]);
   });
+});
+
+test("the first daemon signed in to becomes the default, unless there is one or it is the usual address", () => {
+  const env = cliHome();
+  const path = clientConfigPath(env);
+  expect([saveClientDefaultIfUnset(env, DEFAULT_ADDR), existsSync(path)]).toEqual([false, false]);
+  expect([saveClientDefaultIfUnset(env, "http://desk:7340"), readFileSync(path, "utf8")]).toEqual([true, 'default_address = "http://desk:7340"\n']);
+  expect([saveClientDefaultIfUnset(env, "http://den:7340"), readFileSync(path, "utf8")]).toEqual([false, 'default_address = "http://desk:7340"\n']);
+  const blocked = cliHome();
+  writeFileSync(join(required(blocked["HOME"]), "config"), "a file where the folder should be");
+  expect(saveClientDefaultIfUnset(blocked, "http://desk:7340"), "signing in works all the same").toBe(false);
 });

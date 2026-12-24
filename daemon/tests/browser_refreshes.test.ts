@@ -26,3 +26,20 @@ test("work that fails doesn't stop the next", async () => {
   await Promise.all([first, refresh()]);
   expect([await first, runs]).toEqual(["Error: no", 2]);
 });
+
+test("asked for while the run it was waiting for is going, the work runs once more after that too", async () => {
+  const runs: PromiseWithResolvers<void>[] = [];
+  const refresh = oneAtATime(() => { const run = Promise.withResolvers<void>(); runs.push(run); return run.promise; });
+  void refresh();
+  const second = refresh();
+  runs[0]?.resolve();
+  await Bun.sleep(0);
+  let done = false;
+  const third = refresh().then(() => { done = true; });
+  runs[1]?.resolve();
+  await second;
+  await Bun.sleep(0);
+  expect([runs.length, done]).toEqual([3, false]);
+  runs[2]?.resolve();
+  await third;
+});

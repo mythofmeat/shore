@@ -6,19 +6,16 @@ const below = (box: ScrollBox): number => box.scrollHeight - box.scrollTop - box
 
 export class EndFollower {
   #following = true;
-  #top = 0;
-  #height = 0;
-  #view = 0;
+  #seen: Readonly<ScrollBox> | undefined;
   get following(): boolean { return this.#following; }
   away(box: ScrollBox): boolean { return !this.#following && below(box) >= NEAR; }
-  #movedUp(box: ScrollBox): boolean { return box.scrollTop < this.#top - 1 && box.scrollHeight >= this.#height && box.clientHeight <= this.#view; }
-  noted(box: ScrollBox): void {
-    this.#top = box.scrollTop;
-    this.#height = box.scrollHeight;
-    this.#view = box.clientHeight;
+  #movedUp(box: ScrollBox): boolean {
+    const seen = this.#seen;
+    return seen !== undefined && box.scrollTop < seen.scrollTop - 1 && box.scrollHeight >= seen.scrollHeight && box.clientHeight <= seen.clientHeight;
   }
+  noted({ scrollTop, scrollHeight, clientHeight }: ScrollBox): void { this.#seen = { scrollTop, scrollHeight, clientHeight }; }
   scrolled(box: ScrollBox): void {
-    const down = box.scrollTop > this.#top;
+    const down = box.scrollTop > (this.#seen?.scrollTop ?? 0);
     if (this.#movedUp(box)) this.#following = below(box) < 1;
     else if (below(box) < 1 || (down && below(box) < NEAR)) this.#following = true;
     this.noted(box);

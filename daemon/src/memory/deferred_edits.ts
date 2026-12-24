@@ -39,18 +39,13 @@ function applySnapshotChanges(
   keep: readonly (readonly [string, string])[],
   drop: readonly string[],
 ): void {
-  if (keep.length === 0 && drop.length === 0) return;
   const { data, character } = characterScope(characterDir);
   withStorage(data, (db) => db.transaction(() => {
-    if (keep.length > 0) {
-      const upsert = db.query(`INSERT INTO prompt_snapshots(character, thread, name, content) VALUES (?1, ?2, ?3, ?4)
-        ON CONFLICT(character, thread, name) DO UPDATE SET content = excluded.content`);
-      for (const [name, content] of keep) upsert.run(character, thread, name, pack(content));
-    }
-    if (drop.length > 0) {
-      const remove = db.query("DELETE FROM prompt_snapshots WHERE character = ?1 AND thread = ?2 AND name = ?3");
-      for (const name of drop) remove.run(character, thread, name);
-    }
+    const upsert = db.query(`INSERT INTO prompt_snapshots(character, thread, name, content) VALUES (?1, ?2, ?3, ?4)
+      ON CONFLICT(character, thread, name) DO UPDATE SET content = excluded.content`);
+    for (const [name, content] of keep) upsert.run(character, thread, name, pack(content));
+    const remove = db.query("DELETE FROM prompt_snapshots WHERE character = ?1 AND thread = ?2 AND name = ?3");
+    for (const name of drop) remove.run(character, thread, name);
   })());
 }
 
@@ -184,24 +179,9 @@ function keptOverview(characterDataDir: string, thread: string): Overview | unde
   return parseOverview(snapshotFile(characterDataDir, thread, OVERVIEW));
 }
 
-export async function loadOverview(
-  characterDataDir: string,
-  thread: string,
-  refreshing: boolean,
-  snapshot?: ReadonlyMap<string, string>,
-): Promise<Overview> {
-  if (!refreshing) {
-    if (snapshot !== undefined) {
-      if (snapshot.has(SNAPSHOT_MARK)) {
-        const kept = parseOverview(snapshot.get(OVERVIEW));
-        if (kept !== undefined) return kept;
-      }
-    } else if (await activePromptSnapshotExists(characterDataDir, thread)) {
-      const kept = keptOverview(characterDataDir, thread);
-      if (kept !== undefined) return kept;
-    }
-  }
-  return await liveOverview(characterDataDir, thread);
+export async function loadOverview(characterDataDir: string, thread: string, snapshot: ReadonlyMap<string, string>): Promise<Overview> {
+  const kept = snapshot.has(SNAPSHOT_MARK) ? parseOverview(snapshot.get(OVERVIEW)) : undefined;
+  return kept ?? await liveOverview(characterDataDir, thread);
 }
 
 async function copySnapshot(
@@ -232,7 +212,7 @@ async function copySnapshot(
 
   for (const [name, content] of [...fileContents, ...pinContents]) {
     if (content !== undefined) keep.push([name, content]);
-    else if (!seedOnly && existing.has(name)) drop.push(name);
+    else drop.push(name);
   }
   if (!existing.has(SNAPSHOT_MARK)) keep.push([SNAPSHOT_MARK, "1"]);
 
@@ -250,8 +230,8 @@ export async function ensureActivePromptSnapshot(
 export async function refreshActivePromptSnapshot(
   characterDataDir: string,
   workspace: CharacterWorkspace,
-  thread = MAIN_THREAD,
-  keepsPrompts = false,
+  thread: string,
+  keepsPrompts: boolean,
 ): Promise<void> {
   await copySnapshot(characterDataDir, workspace, thread, false, keepsPrompts);
 }
@@ -282,14 +262,12 @@ export async function loadThreadPins(
   texts: Texts,
   characterDataDir: string,
   workspace: CharacterWorkspace,
-  thread: string,
   pins: readonly string[],
-  snapshot?: ReadonlyMap<string, string>,
-  runCommands = true,
+  snapshot: ReadonlyMap<string, string>,
+  runCommands: boolean,
 ): Promise<FittedPin[]> {
-  const hasSnapshot = snapshot !== undefined ? snapshot.has(SNAPSHOT_MARK) : await activePromptSnapshotExists(characterDataDir, thread);
   const contents = await Promise.all(pins.map(async (pin) => {
-    if (hasSnapshot) return snapshot !== undefined ? snapshot.get(`${THREAD_PINS_DIR}/${pin}`) : pinCopy(characterDataDir, thread, pin);
+    if (snapshot.has(SNAPSHOT_MARK)) return snapshot.get(`${THREAD_PINS_DIR}/${pin}`);
     if (!runCommands && pinnedCommand(pin) !== undefined) return undefined;
     return await pinContent(characterDataDir, workspace, pin);
   }));

@@ -9,7 +9,7 @@ import type { ContentBlock, ImageRef, Message, MessageAlternative, Role } from "
 import { databasePath } from "../src/storage/store.ts";
 import { required } from "../src/util/required.ts";
 import { rejectionOf } from "./support/outcome.ts";
-import { appendConversationLine, readConversation } from "../src/storage/conversations.ts";
+import { appendConversationLine, conversationMark, readConversation } from "../src/storage/conversations.ts";
 import { asConversation, filesIn } from "./support/storage.ts";
 import { readDocument } from "../src/storage/documents.ts";
 
@@ -126,6 +126,7 @@ describe("writing a message to its file", () => {
       alternatives: [{ content: "The lamp is lit.", images: [{ path: "/pictures/lamp.png", data: "aGVsbG8=" }], content_blocks: said, timestamp: AT, provider_key: "anthropic", model: "claude-lamp", version: "v1", attempt: "a1" }],
       version: "v1", attempt: "a1", timestamp: AT, provider_key: "anthropic", model: "claude-lamp", origin: "autonomous",
       last_elsewhere: { thread: "garden", at: "2026-10-30T11:00:00.000Z" },
+      prompt_changes: { kept: true } as unknown as NonNullable<Message["prompt_changes"]>,
       shown_later: "[wake]",
       wake: { at: AT, thread: "ring" },
     };
@@ -135,6 +136,7 @@ describe("writing a message to its file", () => {
       alternatives: [{ content: "The lamp is lit.", images: [{ path: "/pictures/lamp.png" }], content_blocks: said, timestamp: AT, provider_key: "anthropic", model: "claude-lamp", version: "v1", attempt: "a1" }],
       version: "v1", attempt: "a1", timestamp: AT, provider_key: "anthropic", model: "claude-lamp", origin: "autonomous",
       last_elsewhere: { thread: "garden", at: "2026-10-30T11:00:00.000Z" },
+      prompt_changes: { kept: true },
       shown_later: "[wake]",
     })}\n`);
   });
@@ -318,6 +320,16 @@ describe("when a conversation started", () => {
 });
 
 describe("replacing the reply in progress", () => {
+  test("messages given again by their ids take the place of the ones there, each with a new version, and with none of them there nothing is written", async () => {
+    const { store, path } = await storeWith([message("u1", "user", [text("one")]), message("a1", "assistant", [text("two")], { version: "v1" })]);
+    await store.replace([message("a1", "assistant", [text("other")], { version: "v1" })]);
+    const [kept, changed] = store.messages();
+    expect([kept?.content, changed?.content, changed?.version === "v1"]).toEqual(["one", "other", false]);
+    const written = conversationMark(asConversation(path));
+    await store.replace([message("gone", "user", [text("x")])]);
+    expect(conversationMark(asConversation(path))).toEqual(written);
+  });
+
   test("everything after the last user turn is replaced, and how many messages went is returned", async () => {
     const { store, path } = await storeWith([
       message("q1", "user", [text("go")]),

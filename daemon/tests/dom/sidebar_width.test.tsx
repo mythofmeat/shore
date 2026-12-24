@@ -36,7 +36,11 @@ async function resizer(chosen: number | undefined, wide = 300) {
     await acting(() => { handle.dispatchEvent(event); });
     return event.defaultPrevented;
   };
-  const pointer = async (type: string, x: number, button = 0) => { await acting(() => { handle.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, button, pointerId: 1 })); }); };
+  const pointer = async (type: string, x: number, button = 0) => {
+    const event = new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, button, pointerId: 1 });
+    await acting(() => { handle.dispatchEvent(event); });
+    return event.defaultPrevented;
+  };
   return {
     ...view, shell, handle, chose, key, pointer,
     resize: async (next: number) => { width = next; await acting(() => { for (const watcher of Watcher.made) watcher.tell(); }); },
@@ -92,12 +96,14 @@ test("the arrow keys widen and narrow the sidebar a step at a time, from the wid
 test("dragging the edge resizes the sidebar as it moves and keeps the width where it is let go, and a double-click lets it fit the window again", async () => {
   const view = await resizer(undefined);
   try {
-    await view.pointer("pointerdown", 300, 2);
-    expect([view.shell.hasAttribute("data-resizing"), view.chose], "only the main button drags").toEqual([false, []]);
+    const captured: number[] = [];
+    view.handle.setPointerCapture = (id) => { captured.push(id); };
+    expect(await view.pointer("pointerdown", 300, 2), "only the main button drags").toBe(false);
+    expect([view.shell.hasAttribute("data-resizing"), view.chose, captured]).toEqual([false, [], []]);
     await view.pointer("pointermove", 400);
     expect(view.shell.style.getPropertyValue("--sidebar-width")).toBe("");
-    await view.pointer("pointerdown", 300);
-    expect(view.shell.hasAttribute("data-resizing")).toBe(true);
+    expect(await view.pointer("pointerdown", 300), "a drag selects no text").toBe(true);
+    expect([view.shell.hasAttribute("data-resizing"), captured], "and goes on past the edge itself").toEqual([true, [1]]);
     await view.pointer("pointerup", 300);
     expect([view.shell.hasAttribute("data-resizing"), view.chose], "a press that doesn't move changes nothing").toEqual([false, []]);
     await view.pointer("pointerdown", 300);

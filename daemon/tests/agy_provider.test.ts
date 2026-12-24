@@ -246,7 +246,9 @@ test("a reply that is agy's own warning with no usage fails the turn as unavaila
   const error = await rejectionOf(events(provider.stream(request())));
   expect(error).toBeInstanceOf(AgyUnavailable);
   expect((error as Error).message).toBe(`agy could not run the turn: ${warning}`);
-  expect((await events(provider.stream(request()))).at(-1)).toMatchObject({ type: "done", content: warning });
+  const shown = await events(provider.stream(request()));
+  expect(shown.at(-1)).toMatchObject({ type: "done", content: warning });
+  expect(shown.filter((event) => event.type === "text")).toEqual([{ type: "text", text: warning }]);
   expect((await events(provider.stream(request()))).at(-1)).toMatchObject({ type: "done", content: "no warning" });
 });
 

@@ -718,6 +718,19 @@ describe("the providers page", () => {
     expect([dialogTitle(view.host), named(since, "add_provider").at(-1), named(since, "add_credential").at(-1), toasts().at(-1)]).toEqual([
       null, { name: "box", sdk: "anthropic" }, { provider: "box", secret: "sk-box" }, ["box key default saved", "info"],
     ]);
+
+    await open();
+    await type(field(view.host, "Provider"), "custom");
+    const fixed = () => ["Provider", "Name", "SDK", "Base URL"].map((label) => (field(view.host, label) as HTMLInputElement).disabled);
+    const hint = () => dialog(view.host)?.querySelector(".form-hint")?.textContent ?? null;
+    expect([fixed(), hint()]).toEqual([[false, false, false, false], "Enter the OpenAI-compatible base URL for this custom server."]);
+    await type(field(view.host, "Name"), "den");
+    await type(field(view.host, "Base URL"), "http://den:1/v1");
+    await type(field(view.host, "API key"), "sk-den");
+    expect(hint()).toBe(null);
+    keying = () => { throw new Error("no room"); };
+    await submit(view.host);
+    expect([fixed(), submitButton(view.host)[0]], "the provider is in, so only its key is left to change").toEqual([[true, true, true, true], "Save API key"]);
     await view.unmount();
   });
 

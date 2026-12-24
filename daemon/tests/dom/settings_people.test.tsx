@@ -243,6 +243,17 @@ describe("the devices page", () => {
     expect([-1_000, 0, 59_000, 60_000, 60_001, 65_000].map(countdown)).toEqual(["0:00", "0:00", "0:59", "1:00", "1:01", "1:05"]);
   });
 
+  test("signing this browser out is confirmed first, and the question goes once it is done", async () => {
+    const { DevicesPage } = await import("../../src/browser/settings/Devices.tsx");
+    const stub = stubDevices(devices());
+    const view = await mount(<DevicesPage state={app.state().workspace.getSnapshot()} />);
+    await acting(() => Promise.resolve());
+    await click(view.host.querySelector(".setting-row button"));
+    expect([view.host.querySelector("dialog h2")?.textContent, stub.revoked.mock.calls]).toEqual(["Sign out this device?", []]);
+    await acting(async () => { view.host.querySelector("dialog form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await Bun.sleep(5); });
+    expect([view.host.querySelector("dialog") === null, stub.revoked.mock.calls]).toEqual([true, [["b1"]]]);
+  });
+
   test("looks again at once after signing a device out, and says it did", async () => {
     const { DevicesPage } = await import("../../src/browser/settings/Devices.tsx");
     const { toasts } = await import("../../src/browser/ui/toast.tsx");
@@ -403,6 +414,52 @@ describe("the characters page", () => {
     expect([failing.host.querySelector("[role=alert]")?.textContent, failing.host.querySelector("[aria-label='Loading character']") === null]).toEqual(["no such character", true]);
     const empty = await mount(<CharactersPage state={{ ...snapshot, characters: [] }} />);
     expect([empty.host.querySelector(".settings-empty")?.textContent, empty.host.querySelectorAll(".settings-section").length]).toEqual(["No characters yet.", 1]);
+  });
+
+  test("edits the shown character's system prompt, keeping what is typed until it is saved or discarded, and takes none in while it saves", async () => {
+    const { CharactersPage } = await import("../../src/browser/settings/Characters.tsx");
+    const { toasts } = await import("../../src/browser/ui/toast.tsx");
+    const shown = spyOn(toasts, "show");
+    app.restores.push(() => { shown.mockRestore(); });
+    let prompt: (args: Record<string, unknown>) => unknown = () => HOLD;
+    app.answer((request) => request["name"] === "character_info" ? details() : request["name"] === "character_prompt" ? prompt(request["args"] as Record<string, unknown>) : undefined);
+    const settle = async () => { await acting(() => Bun.sleep(5)); };
+    const asked = (since: number) => app.sent(since).filter((request) => request["name"] === "character_prompt");
+    const answer = async (since: number, content: string) => {
+      const held = asked(since).at(-1);
+      await acting(async () => {
+        app.socket().receive({ type: "command_output", rid: held?.["rid"], name: "character_prompt", data: { character: "ada", file: "SOUL.md", exists: true, content } });
+        app.socket().receive({ type: "request_finished", rid: held?.["rid"], outcome: "completed" });
+        await Bun.sleep(5);
+      });
+    };
+    let since = app.socket().sent.length;
+    const view = await mount(<CharactersPage state={{ ...app.state().workspace.getSnapshot(), character: "ada", characters: [{ name: "ada" }] }} />);
+    await settle();
+    const box = () => view.host.querySelector("textarea");
+    const now = () => [box()?.value, box()?.disabled, [...view.host.querySelectorAll<HTMLButtonElement>(".actions-row.tight button")].map((each) => [each.textContent, each.disabled]), view.host.querySelector("label.field > span")?.textContent];
+    expect([now(), box()?.getAttribute("rows")]).toEqual([["", true, [["Save prompt", true]], "System prompt "], "6"]);
+    await answer(since, "Ada keeps the light.");
+    expect(now()).toEqual(["Ada keeps the light.", false, [["Save prompt", true]], "System prompt (SOUL.md)"]);
+    await type(box(), "Ada keeps the lamp.");
+    expect(now().slice(0, 3)).toEqual(["Ada keeps the lamp.", false, [["Save prompt", false], ["Discard", false]]]);
+    await click(button(view.host, "Discard"));
+    expect(now().slice(0, 3)).toEqual(["Ada keeps the light.", false, [["Save prompt", true]]]);
+    await type(box(), "Ada keeps the lamp.");
+    await type(box(), "Ada keeps the light.");
+    expect(now()[2], "typed back to what is saved").toEqual([["Save prompt", true]]);
+    await type(box(), "Ada keeps the lamp.");
+    since = app.socket().sent.length;
+    await click(button(view.host, "Save prompt"));
+    expect([asked(since).map((request) => request["args"]), now().slice(0, 3)]).toEqual([[{ name: "ada", content: "Ada keeps the lamp." }], ["Ada keeps the lamp.", true, [["Saving…", true], ["Discard", true]]]]);
+    prompt = () => ({ character: "ada", file: "SOUL.md", exists: true, content: "Ada keeps the lamp.\n" });
+    await answer(since, "Ada keeps the lamp.");
+    expect([now().slice(0, 3), asked(since).length, shown.mock.calls]).toEqual([["Ada keeps the lamp.\n", false, [["Save prompt", true]]], 2, [["Saved prompt for ada"]]]);
+    await view.unmount();
+    prompt = () => { throw new Error("the prompt can't be read"); };
+    const failing = await mount(<CharactersPage state={{ ...app.state().workspace.getSnapshot(), character: "ada", characters: [{ name: "ada" }] }} />);
+    await settle();
+    expect([failing.host.querySelector("textarea") === null, failing.host.querySelectorAll(".kv-row").length]).toEqual([true, 6]);
   });
 
   test("opens another character's threads, and offers a new character", async () => {

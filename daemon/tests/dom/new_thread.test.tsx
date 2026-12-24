@@ -3,7 +3,7 @@ import { expect, spyOn, test } from "bun:test";
 import type { ThreadView } from "../../src/protocol/operations.ts";
 import type { ChromeSnapshot } from "../../src/browser/workspace.ts";
 import { useApp } from "./app.ts";
-import { HISTORY, HOLD, LISTING } from "./daemon.ts";
+import { HISTORY, HOLD, LISTING, replace } from "./daemon.ts";
 import { acting, button, click, mount, type, useStorableFiles } from "./dom.ts";
 import { outcomeOf } from "../support/outcome.ts";
 
@@ -140,6 +140,46 @@ test("a new thread's first message waits while another thread is on its way", as
   await view.unmount();
 });
 
+test("a new thread's first message waits for Shore to take messages, and goes once the page has its thread, whatever told it so", async () => {
+  const { hasFirstMessage, startThread } = await import("../../src/browser/chat/new_thread.ts");
+  const { Composer } = await import("../../src/browser/chat/Composer.tsx");
+  const { workspace } = app.state();
+  app.answer((request) => request["name"] === "create_thread" ? LISTING : request["name"] === "switch_thread" ? { character: "ada", thread: ID, changed: true } : undefined);
+  const { navigate } = await import("../../src/browser/app/route.ts");
+  const { browserDraft } = await import("../../src/browser/drafts.ts");
+  app.restores.push(async () => { navigate({ view: "chat" }); await browserDraft(JSON.stringify(["ada", ID])).save({ text: "", images: [] }); });
+  const told = async (thread: string) => { revision += 1; await acting(async () => { app.socket().receive({ ...HISTORY, selected_thread: thread, revision }); await Bun.sleep(5); }); };
+  const begin = async () => {
+    await acting(async () => { const started = startThread("ada", { text: FIRST, images: [] }, []); await Bun.sleep(5); revision += 1; app.socket().receive({ ...HISTORY, selected_thread: ID, revision }); await started; });
+    return app.socket().sent.length;
+  };
+  const end = async (since: number) => { for (const request of messages(since)) await acting(async () => { app.socket().receive({ type: "request_finished", rid: request["rid"], outcome: "completed" }); await Bun.sleep(5); }); };
+  const box = async (over: Partial<ChromeSnapshot>) => <Composer state={await chrome({ thread: ID, threads: [HOME, FRESH], ...over })} character="ada" mobile={false} />;
+
+  let since = await begin();
+  const away = await mount(await box({ status: "reconnecting" }));
+  await settle(20);
+  expect(messages(since)).toEqual([]);
+  await away.update(await box({}));
+  await until(() => messages(since).length === 1, "the first message going out");
+  expect(hasFirstMessage(JSON.stringify(["ada", ID])), "what is typed next doesn't go by itself").toBe(false);
+  await end(since);
+  await away.unmount();
+
+  since = await begin();
+  const snapshot = workspace.getSnapshot.bind(workspace);
+  replace(app.restores, workspace, "getSnapshot", () => ({ ...snapshot(), opening: { character: "ada", thread: "side" } }));
+  const view = await mount(await box({}));
+  await settle(20);
+  expect(messages(since)).toEqual([]);
+  app.restores.pop()?.();
+  await told(ID);
+  await until(() => messages(since).length === 1, "the first message going out");
+  await end(since);
+  await view.unmount();
+  await told("story");
+});
+
 const option = (id: string) => [...document.body.querySelectorAll<HTMLButtonElement>("[role=option]")].find((each) => each.textContent.includes(id));
 const effortLevel = (level: string) => [...document.body.querySelectorAll<HTMLButtonElement>("[role=radiogroup][aria-label='Reasoning effort'] [role=radio]")].find((each) => each.textContent === level);
 const chipOf = (host: HTMLElement) => [host.querySelector(".model-chip .mono")?.textContent, host.querySelector(".model-chip .chip-effort")?.textContent];
@@ -250,6 +290,9 @@ test("a new thread in a project starts from the project's model and effort, an e
   expect(await back(view.host)).toBe("Use Garden’s modelhaiku");
   await until(() => chipOf(view.host)[1] === "high", "the chosen model's own effort");
   expect(chipOf(view.host)).toEqual(["opus", "high"]);
+  await acting(() => { newThreadChoices.set("ada", { model: "anthropic:opus" }); });
+  await settle(20);
+  expect(chipOf(view.host), "the project's effort is not one of its").toEqual(["opus", "high"]);
   await acting(() => { newThreadChoices.set("ada", { effort: "low" }); });
   await until(() => chipOf(view.host)[1] === "low", "the effort chosen for the thread");
   expect(chipOf(view.host)).toEqual(["haiku", "low"]);
@@ -463,8 +506,11 @@ test("the first message starts one thread however often it is sent, and none whe
   await view.rerender({ status: "ready" });
   await enter();
   await until(() => view.toasts().length === 2, "the refusal");
+  const sending = () => [view.send()?.getAttribute("aria-label"), view.send()?.disabled];
+  expect(sending()).toEqual(["Send", false]);
   refuse = false;
   await enter();
+  expect(sending()).toEqual(["Sending", true]);
   await enter();
   await settle(20);
   expect(asked(since, "create_thread")).toEqual([{ name: "lighthouse", auto_label: true }, { name: "lighthouse", auto_label: true }]);
@@ -522,6 +568,11 @@ test("what is chosen for a new thread is kept per character, an effort on its ow
   leave();
   newThreadChoices.set("bo", { model: "anthropic:opus" });
   expect([newThreadChoices.of("ada"), newThreadChoices.of("bo"), heard]).toEqual([{ effort: "high" }, { model: "anthropic:opus" }, ["first", "second", "second"]]);
+  const starting: boolean[] = [];
+  const done = newThreadChoices.subscribe(() => { starting.push(newThreadChoices.starting); });
+  await newThreadChoices.whileStarting(async () => { await Promise.resolve(); });
+  done();
+  expect(starting).toEqual([true, false]);
 });
 
 test("a message half written on the new thread page is still there when the page comes back, and is gone once it has started a thread", async () => {

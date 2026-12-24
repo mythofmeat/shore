@@ -66,7 +66,8 @@ describe("the operations offered", () => {
     expect([
       field("segments", "value")["multiline"], field("config", "value")["multiline"], field("edit", "content")["multiline"], field("inject_system", "text")["multiline"],
       field("create_project", "instructions")["multiline"], field("edit_project", "instructions")["multiline"], field("compact", "focus")["multiline"],
-    ]).toEqual([true, true, true, true, true, true, true]);
+      field("add_reminder", "note")["multiline"], field("edit_reminder", "note")["multiline"], field("create_character", "prompt")["multiline"], field("character_prompt", "content")["multiline"],
+    ]).toEqual([true, true, true, true, true, true, true, true, true, true, true]);
     expect([field("add_credential", "secret")["secret"], field("update_credential", "secret")["secret"], field("finish_sign_in", "code")["secret"]]).toEqual([true, true, true]);
     expect([operations.get("run_tool")?.policies, operations.get("add_credential")?.policies]).toEqual([
       [{ condition: { kind: "equals", field: "describe", value: true }, effects: ["read"], confirmation: "none" }],
@@ -109,6 +110,7 @@ describe("running an operation", () => {
       .toEqual(["internal_error", "Thread commands require a character registry"]);
     expect(await refusal(() => runRegisteredOperation("export_character", { session: b.session, deps: b.deps }, { character: "ada" })))
       .toEqual(["internal_error", "export_character is not available in this build"]);
+    expect(await refusal(() => runRegisteredOperation("running", { session: b.session, deps: b.deps }, {}))).toEqual(["internal_error", "running work is not tracked by this daemon"]);
   });
 
   test("a tool run passes on the tool's frames and the request's cancellation, and describes the tool when asked to", async () => {

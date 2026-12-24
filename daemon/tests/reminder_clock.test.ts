@@ -103,6 +103,13 @@ describe("a reminder going off", () => {
     expect(w.left().map((each) => each.id)).toEqual([2]);
   });
 
+  test("says its times on the clock of the zone given", async () => {
+    const w = await world();
+    w.reminders([reminder(1, "2026-11-18T14:00:00.000Z", "Water")]);
+    await new ReminderClock({ ...w.deps, zone: () => "America/New_York" }).ring("ada", NOW);
+    expect(w.seen.woken[0]?.[1]).toStartWith("[Reminder #1 for Wednesday 2026-11-18 · 9:30 AM (set Tuesday 2026-11-17 · 4:00 AM)");
+  });
+
   test("that was changed says when, and that the user changed it when they did", async () => {
     const w = await world();
     w.reminders([
@@ -159,6 +166,7 @@ describe("a reminder going off", () => {
       await w.clock.ring("ada", NOW);
       expect([w.seen.woken.map(([thread]) => thread), w.seen.notices, w.left()]).toEqual([["first", "second"], [["first", "Half a thought."]], [reminder(1, "2026-11-19T09:00:00.000Z", "First", { every: "1d" })]]);
       expect(logged.mock.calls.map(([line]) => String(line))).toEqual(["shore: reminder 1 for ada failed: Error: the model fell over"]);
+      expect(w.seen.agains, "each is a first try").toEqual([false, false]);
     } finally {
       logged.mockRestore();
     }
@@ -240,6 +248,21 @@ describe("a reminder that goes off once", () => {
     });
   });
 
+  test("whose thread no longer starts with what was passed on has all of it passed on again, and nothing when it is empty", async () => {
+    await quietly(async () => {
+      for (const [now, notices] of [["Watered.", [["water", "Looking."], ["water", "Watered."]]], [undefined, [["water", "Looking."]]]] as const) {
+        const w = await world();
+        w.reminders([reminder(1, ISO, "Water")]);
+        w.endWith("water", FAILED);
+        w.wrote["water"] = "Looking.";
+        await w.clock.ring("ada", NOW);
+        w.whileWaking(() => { if (now === undefined) delete w.wrote["water"]; else w.wrote["water"] = now; });
+        await w.clock.ring("ada", later(2));
+        expect(w.seen.notices).toEqual(notices.map((each) => [...each]));
+      }
+    });
+  });
+
   test("already answered in its thread isn't woken for again, and what was written there is passed on if it hadn't been", async () => {
     for (const untold of [true, false]) {
       const w = await world();
@@ -273,7 +296,7 @@ describe("a reminder that goes off once", () => {
   });
 
   test("waits longer after each failure and stops retrying after 5 failures", async () => {
-    await quietly(async () => {
+    await quietly(async (logged) => {
       const w = await world();
       w.reminders([reminder(1, ISO, "Water")]);
       w.endWith("water", ...Array.from({ length: 6 }, () => FAILED));
@@ -283,8 +306,11 @@ describe("a reminder that goes off once", () => {
         waits.push((Date.parse(w.left()[0]?.at ?? "") - NOW - 30_000) / 60_000);
       }
       expect(waits).toEqual([1, 2, 4, 8]);
+      w.seen.changed.length = 0;
       await w.clock.ring("ada", later(400));
       expect(w.left()).toEqual([]);
+      expect(w.seen.changed, "the list is said to have changed when it starts and when it gives up").toEqual([undefined, undefined]);
+      expect(logged().slice(4)).toEqual(["shore: reminder 1 for ada failed 5 times (no internet); stopping retries"]);
     });
   });
 

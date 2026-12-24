@@ -2,8 +2,9 @@ import { expect, test } from "bun:test";
 
 import type { Message } from "../../src/protocol/types.ts";
 import { HOLD, useApp } from "./app.ts";
-import { HISTORY } from "./daemon.ts";
+import { HISTORY, LISTING } from "./daemon.ts";
 import { acting, button, click, mount } from "./dom.ts";
+import { iconsIn } from "./icons.tsx";
 
 const app = useApp();
 const settle = async (ms = 5) => { await acting(() => Bun.sleep(ms)); };
@@ -129,7 +130,10 @@ test("a failed reply can be tried again with another login of the model's provid
     : request["name"] === "list_providers" ? { providers: [provider("claude", logins("work"))] } : undefined);
   const items = () => [...document.body.querySelectorAll<HTMLElement>("[role=menuitem]")];
   const since = app.socket().sent.length;
-  await click(button(view.card() ?? view.host, "Try again with…"));
+  const opener = () => button(view.card() ?? view.host, "Try again with…");
+  expect(opener().getAttribute("aria-expanded")).toBe("false");
+  await click(opener());
+  expect(opener().getAttribute("aria-expanded")).toBe("true");
   expect(items().map((item) => [item.querySelector(".menu-label")?.textContent, item.textContent.includes("5h 12% · 7d 50%")]), "not the one in use, one signed out, or another provider's").toEqual([["home", true]]);
   await click(items()[0]);
   await settle(10);
@@ -152,6 +156,16 @@ test("a reply that fails in a thread no longer on screen says which one, and wai
   expect(view.says()).toBe("HTTP 429: usage limit reached");
 });
 
+test("a reply that fails in a thread with a name is told by its name", async () => {
+  const view = await transcript();
+  app.answer((request) => request["name"] === "list_threads" ? { ...LISTING, threads: [{ id: "side", created_at: "2026-11-02T00:00:00Z", current: false, label: "The side road" }, { id: "story", created_at: "2026-11-01T00:00:00Z", current: true, label: "The lamp" }] } : undefined);
+  await acting(async () => { await app.state().workspace.refreshThreads(); });
+  const since = await send();
+  await history([], "side");
+  await fail(since);
+  expect(view.toasts()).toEqual([["“The lamp”: HTTP 429: usage limit reached", "error"]]);
+});
+
 test("a reply that fails while another thread is opening says so as well", async () => {
   const view = await transcript();
   app.answer((request) => request["name"] === "switch_thread" ? HOLD : undefined);
@@ -160,4 +174,20 @@ test("a reply that fails while another thread is opening says so as well", async
   expect([app.state().workspace.getSnapshot().thread, app.state().workspace.getSnapshot().opening?.thread]).toEqual(["story", "side"]);
   await fail(since);
   expect(view.toasts()).toEqual([["“story”: HTTP 429: usage limit reached", "error"]]);
+});
+
+test("no reply can be asked for while Shore is away or paused", async () => {
+  await transcript();
+  const { NoReply } = await import("../../src/browser/chat/no_reply.tsx");
+  const { chromeOf } = await import("../../src/browser/chrome.ts");
+  const halted = { halted: true, since: AT, by: "user" } as never;
+  const offered = async (failure: string | undefined, over: Record<string, unknown>) => {
+    const view = await mount(<NoReply state={{ ...chromeOf(undefined, app.state().workspace.getSnapshot()), status: "ready", halt: null, ...over }} failure={failure} />);
+    const shown = [button(view.host, failure === undefined ? "Generate reply" : "Try again").disabled, await iconsIn(view.host)];
+    await view.unmount();
+    return shown;
+  };
+  for (const [failure, icons] of [[undefined, ["send 14"]], ["HTTP 429", ["alert 16"]]] as const) {
+    expect([await offered(failure, {}), await offered(failure, { status: "reconnecting" }), await offered(failure, { halt: halted })]).toEqual([[false, [...icons]], [true, [...icons]], [true, [...icons]]]);
+  }
 });

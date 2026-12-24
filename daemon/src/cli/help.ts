@@ -47,7 +47,7 @@ export function usage(path: Path): string {
 const LOCAL_ONLY_COMMANDS = new Set(["daemon", "completions"]);
 
 function globalOptionsIn(path: Path): OptionSpec[] {
-  if (path.length <= 1 || LOCAL_ONLY_COMMANDS.has(path[1]?.name ?? "")) return [];
+  if (LOCAL_ONLY_COMMANDS.has(path[1]?.name ?? "")) return [];
   return (path[0].options ?? []).filter((option) => option.global === true && option.hidden !== true);
 }
 

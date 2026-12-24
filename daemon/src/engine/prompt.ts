@@ -83,7 +83,7 @@ export interface PromptParams {
   max_output_tokens?: number | undefined;
   user_timestamp_mode: UserTimestampMode;
   image_tier?: ImageTier | undefined;
-  has_bash?: boolean | undefined;
+  has_bash: boolean;
   texts: Texts;
 }
 
@@ -150,7 +150,7 @@ export function buildSystemBlocks(params: SystemParams, timeZone: string = hostZ
     const thread = params.thread;
     if (thread === undefined) return [];
     const content = section.shore === "overview"
-      ? renderOverview(params.texts, thread.overview, params.display_name, timeZone, params.has_bash ?? true)
+      ? renderOverview(params.texts, thread.overview, params.display_name, timeZone, params.has_bash)
       : projectBlock(params.texts, thread);
     return content === undefined || content === "" ? [] : [{ label: section.shore, content }];
   });

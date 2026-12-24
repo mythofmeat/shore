@@ -94,6 +94,7 @@ test("choosing a character or thread shows the chat, closes the phone drawer, an
   const { navigate } = await import("../../src/browser/app/route.ts");
   app.restores.push(() => { navigate({ view: "chat" }); });
   const asked = (since: number) => app.sent(since).filter((request) => String(request["name"]).startsWith("switch_")).map((request) => [request["name"], request["args"]]);
+  const { threadPath } = await import("../../src/browser/app/thread_url.ts");
   const closed: string[] = [];
   for (const mobile of [false, true]) {
     const view = await sideBar({}, mobile, () => closed.push(mobile ? "phone" : "desk"));
@@ -105,7 +106,7 @@ test("choosing a character or thread shows the chat, closes the phone drawer, an
     await acting(() => { navigate({ view: "settings", page: "usage" }); });
     since = app.socket().sent.length;
     await acting(() => { view.thread("side")?.click(); });
-    expect([location.hash, asked(since)]).toEqual(["", [["switch_thread", { name: "side", resync: true }]]]);
+    expect([location.hash, location.pathname, asked(since)], "at its own address from the start").toEqual(["", threadPath("ada", "side"), [["switch_thread", { name: "side", resync: true }]]]);
     since = app.socket().sent.length;
     const ada = await view.character("ada");
     await acting(() => { ada?.click(); view.thread("story")?.click(); });
@@ -130,6 +131,16 @@ test("the header names the shown character, or the one being opened with a spinn
   await pictured.shown();
   expect([...document.body.querySelectorAll<HTMLElement>("[role=menu][aria-label='Characters'] > *")].map((item) => item.getAttribute("role") === "separator" ? "—" : `${String(item.querySelector(".menu-label")?.textContent)} ${item.querySelector<HTMLElement>(".avatar")?.style.width ?? ""}`), "each character with its picture, then a line").toEqual(["ada 22px", "bo 22px", "—", "All characters… ", "New character… "]);
   await pictured.unmount();
+  const { pinnedCharacters } = app.state();
+  app.restores.push(() => { for (const name of pinnedCharacters.names() ?? []) pinnedCharacters.toggle(name); });
+  for (const [name, lines] of [["ada", ["ada", "—", "bo", "—"]], ["bo", ["ada", "bo", "—"]]] as const) {
+    await acting(() => { pinnedCharacters.toggle(name); });
+    const some = await sideBar({});
+    await some.shown();
+    expect([...document.body.querySelectorAll<HTMLElement>("[role=menu][aria-label='Characters'] > *")].map((item) => item.getAttribute("role") === "separator" ? "—" : item.querySelector(".menu-label")?.textContent).slice(0, -2), "a line under those pinned, if there are others").toEqual([...lines]);
+    await some.unmount();
+  }
+  await acting(() => { for (const name of ["ada", "bo"]) pinnedCharacters.toggle(name); });
   const settled = await sideBar({ opening: { character: "ada", thread: "side" } });
   expect([settled.header()?.querySelector(".sidebar-character-name")?.textContent, settled.header()?.querySelector(".sidebar-replying") === null], "the open character opening another thread isn't busy").toEqual(["ada", true]);
   await settled.unmount();

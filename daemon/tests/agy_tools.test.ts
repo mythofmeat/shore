@@ -5,6 +5,7 @@ import type { PermissionOutcome, PermissionRequest } from "../src/llm/acp/types.
 import {
   AGY_CALL_ABANDONED, AGY_CALL_REFUSED, AGY_COMMAND_TOOL, AGY_READ_TOOL, AGY_READS_ONLY_ITS_OWN, AGY_TOOLS, AGY_TURN_MEDIA_BYTES, AgyCall, agyAsk, agyMediaRefusal, agyOutcome, agyOutcomeOf, agyReadsItsOwn, agyResult, agyToolNote,
 } from "../src/llm/providers/agy_tools.ts";
+import { Texts } from "../src/texts/texts.ts";
 
 const ASK: PermissionRequest = {
   sessionId: "s",
@@ -130,6 +131,8 @@ test("Shore's note on agy's own tools explains the hook line on each command's r
   expect(agyToolNote(["run_command"], 1_001)).toContain("after 2s");
   expect(agyToolNote(["read_file"], 20_000)).toBe(read);
   expect(agyToolNote([], 20_000)).toBeUndefined();
+  expect(agyToolNote(OWN, undefined, Texts.from({ agy_command_note: "" }))).toBe(read);
+  expect(agyToolNote(OWN, undefined, Texts.from({ agy_command_note: null, agy_read_note: null }))).toBeUndefined();
 });
 
 test("a turn on agy may open 10 MB of media, and a read past that is refused with the file's size, what the turn has opened already, and what to do instead", () => {

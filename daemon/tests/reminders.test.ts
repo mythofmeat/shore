@@ -340,6 +340,7 @@ describe("the reminders file", () => {
     await mkdir(join(data, "ada"), { recursive: true });
     const alarms = [reminder(4, "2026-11-19T09:00:00.000Z"), reminder(11, "2026-11-19T19:30:00.000Z", { every: "1d", check: "./wad", waking: { thread: "wad", rang: "2026-11-18T19:30:00.000Z", tries: 2 } })];
     const old = { version: 1, next_id: 36, alarms };
+    await mkdir(join(data, "ada", "retired"));
     await writeFile(join(data, "ada", "alarms.json"), JSON.stringify(old));
     expect(adoptAlarms(data, "ada")).toBe(2);
     expect(readReminders(data, "ada")).toEqual({ version: 1, next_id: 36, reminders: alarms });

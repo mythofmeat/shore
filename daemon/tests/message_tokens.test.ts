@@ -75,7 +75,7 @@ test("the room left for messages is what the system prompt, the reply and a hand
 });
 
 test("a time that isn't RFC 3339 gets no time marker, even one Date can read", () => {
-  const opened = (timestamp: string) => assemblePrompt({ texts: new Texts(), character_name: "ada", display_name: "sam", sections: [], has_prior_context: false, messages: [said({ timestamp })], user_timestamp_mode: "always" }, "UTC").messages[0]?.content;
+  const opened = (timestamp: string) => assemblePrompt({ has_bash: true, texts: new Texts(), character_name: "ada", display_name: "sam", sections: [], has_prior_context: false, messages: [said({ timestamp })], user_timestamp_mode: "always" }, "UTC").messages[0]?.content;
   expect([opened("2026-11-01T09:00:00"), opened("2026-11-01T09:00:00Z")]).toEqual(["hello there", "[Sunday 2026-11-01 · 9:00 AM]\n\nhello there"]);
 });
 
@@ -84,6 +84,6 @@ test("a message from before content blocks starts the prompt like any message th
     said({ msg_id: "u", content: "from before blocks", content_blocks: [] }),
     said({ msg_id: "a", role: "assistant", content: "hello again", content_blocks: [{ type: "text", text: "hello again" }], timestamp: "2026-10-30T12:01:00.000Z" }),
   ];
-  const prompt = assemblePrompt({ texts: new Texts(), character_name: "ada", display_name: "sam", sections: [], has_prior_context: false, messages, user_timestamp_mode: "never" }, "UTC");
+  const prompt = assemblePrompt({ has_bash: true, texts: new Texts(), character_name: "ada", display_name: "sam", sections: [], has_prior_context: false, messages, user_timestamp_mode: "never" }, "UTC");
   expect(prompt.messages.map((message) => [message.role, message.content])).toEqual([["user", "from before blocks"], ["assistant", "hello again"]]);
 });

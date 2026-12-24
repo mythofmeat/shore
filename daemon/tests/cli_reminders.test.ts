@@ -38,6 +38,8 @@ describe("each reminder and project command line sends the daemon exactly this c
   const cases: [readonly string[], string, unknown][] = [
     [["reminder"], "list_reminders", {}],
     [["reminder", "cancel", "3"], "cancel_reminder", { id: 3 }],
+    [["reminder", "add", "in 2h", "Water", "the", "roses."], "add_reminder", { when: "in 2h", note: "Water the roses." }],
+    [["reminder", "add", "in 2h", "--every", "1d", "--project", "garden", "--check", "./dry", "--in", "beds", "Look."], "add_reminder", { when: "in 2h", note: "Look.", every: "1d", project: "garden", check: "./dry", cwd: "beds" }],
     [["reminder", "set", "3"], "edit_reminder", { id: 3 }],
     [["reminder", "set", "3", "--when", "fri 18:00", "--note", "Water the roses.", "--every", "2d", "--check", "./dry", "--in", "beds"], "edit_reminder", { id: 3, when: "fri 18:00", note: "Water the roses.", every: "2d", check: "./dry", cwd: "beds" }],
     [["reminder", "set", "3", "--no-every", "--no-check", "--no-in"], "edit_reminder", { id: 3, every: null, check: null, cwd: null }],

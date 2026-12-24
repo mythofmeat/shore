@@ -71,6 +71,21 @@ describe("the export and import page", () => {
     await view.unmount();
   });
 
+  test("a list that can't be read says why, is not asked for again by itself, and the reason goes once one can be", async () => {
+    const net = transfers(() => Response.json({ archives: "none" }));
+    jest.useFakeTimers();
+    const view = await page({}, drain);
+    expect([alert(view.host), view.host.querySelector(".archive-list .archive") === null, [...view.host.querySelectorAll("button")].some((each) => each.textContent === "Cancel upload")]).toEqual(["Unexpected transfer list from daemon. Reload the page.", true, false]);
+    await acting(() => { jest.advanceTimersByTime(5000); });
+    await drain();
+    expect(net.paths()).toEqual(["/list"]);
+    net.serve((path) => Response.json(path === "/list" ? list([]) : archive("a", { phase: "exporting" })));
+    await click(button(view.host, "Create export"));
+    await drain();
+    expect([net.paths().at(-1), alert(view.host)]).toEqual(["/list", null]);
+    await view.unmount();
+  });
+
   test("shows each transfer with its state, size and expiry, and only the actions that fit it", async () => {
     const { formatTime } = await import("../../src/browser/settings/shared.tsx");
     const imported = { name: "import_character", data: { character: "bo", archive: "/x.tar", imported: true, external_memory: "none" } };

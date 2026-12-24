@@ -12,6 +12,7 @@ import type { GenerationOptions, KeySource } from "../src/llm/generate.ts";
 import type { GenerateResponse, SidecarRequest, WireMessage } from "../src/llm/types.ts";
 import { handoverFromReply, handoverInstruction, withInstruction, writeHandover } from "../src/memory/compaction/handover.ts";
 import { CompactionError } from "../src/memory/compaction/types.ts";
+import { required } from "../src/util/required.ts";
 import { rejectionOf } from "./support/outcome.ts";
 import { promptedAppConfig } from "./support/prompt_list.ts";
 import { NO_MCP } from "./support/rebuild.ts";
@@ -128,6 +129,21 @@ test("a handover runs as an aside with the thread's own prompt, model, messages,
   const result = typeof tools === "object" ? await tools.runTool({ id: "t", name: "read", input: { file_path: "note.txt" } }) : undefined;
   expect(result?.type === "tool_result" && !result.is_error && typeof result.content === "string" && result.content.includes("lamp oil")).toBe(true);
   expect(Object.keys(second?.options ?? {})).toEqual(["tools"]);
+});
+
+test("a thread with no tools on is asked for its handover without any, nor how many rounds of them it may take", async () => {
+  const config = await world();
+  config.app.tools.enabled = [];
+  required(config.models.chat.get("chat.fixture")).maxToolRounds = 6;
+  const asked: [boolean, boolean][] = [];
+  await writeHandover(config, {
+    ...NO_MCP, env: { [KEY_ENV]: "key" }, timeZone: "UTC",
+    generate: async (request: SidecarRequest, _model: KeySource, _character: string, options: Pick<GenerationOptions, "signal" | "tools">) => {
+      asked.push(["max_tool_rounds" in request, options.tools !== undefined]);
+      return replying([text("Ada lit it.")]);
+    },
+  }, ASK);
+  expect(asked).toEqual([[false, false]]);
 });
 
 test("a handover is asked for under the prompt its thread has, not the workspace's files as they are now", async () => {

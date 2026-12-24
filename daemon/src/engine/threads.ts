@@ -255,7 +255,6 @@ interface LastTimes {
 }
 
 function archivedTimes(data: string, character: string, id: string): LastTimes {
-  if (!existsSync(join(data, HISTORY_DB_FILE))) return { user: Number.NaN, latest: Number.NaN };
   try {
     const times = withStorage(data, (db) => queryLastTimes(db, archiveKey(character, id)));
     return { user: Date.parse(times.user ?? ""), latest: Date.parse(times.latest ?? "") };
@@ -781,7 +780,7 @@ export async function archiveThread(
     if (exclude && existsSync(dbPath)) {
       const store = HistoryStore.open(dbPath);
       try {
-        store.setAllExcluded(key, true);
+        store.setAllExcluded(key);
       } finally {
         store.close();
       }
