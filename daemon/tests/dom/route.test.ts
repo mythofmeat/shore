@@ -51,6 +51,17 @@ describe("the page's route", () => {
     await hook.unmount();
   });
 
+  test("Back and Forward show the page they lead to, whichever way the browser says so", async () => {
+    const { useRoute } = await routes();
+    const hook = await renderHook(() => useRoute(), undefined);
+    for (const [event, hash, view] of [["popstate", "#new", "new"], ["hashchange", "#activity", "activity"]] as const) {
+      history.replaceState(null, "", `/workspace/ada${hash}`);
+      await acting(() => { dispatchEvent(new Event(event)); });
+      expect(hook.current().view, event).toBe(view);
+    }
+    await hook.unmount();
+  });
+
   test("leaving Settings goes back to the page it was opened from, or to the chat once another character is open", async () => {
     const { navigate, leaveSettings } = await routes();
     navigate({ view: "project", id: "garden" }, "/workspace/ada");

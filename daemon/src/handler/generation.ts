@@ -332,7 +332,14 @@ async function runGenerationCore(
       ? { cold: false, annotations: {} }
       : await threadArrival(deps, engine, charName, resolved, now());
     await ensureAndBackfillAutonomy(turnCtx, engine, charName, config);
-    const told = arrival.cold ? await promptChangesFor(deps, engine, charName, config, resolved) : undefined;
+    let told: Awaited<ReturnType<typeof tellPromptChanges>> | undefined;
+    if (arrival.cold) {
+      try {
+        told = await tellPromptChanges({ character: charName, characterDataDir: characterDataDir(deps.dataDir, charName), config, resolved, thread: engine.thread, messages: engine.messages() });
+      } catch (e) {
+        deps.log?.warn?.("could not tell what changed in a thread's prompt files after a pause", { error: String(e) });
+      }
+    }
     const regenAlt = await appendUserTurn(turnCtx, engine, config.dirs.cache, charName, body, regen, Texts.of(config), params.rid, imageSettingsFor(config.app.images, "upload"), {
       ...arrival.annotations,
       ...(told?.note === undefined ? {} : { prompt_changes: told.note }),
@@ -532,28 +539,6 @@ async function threadArrival(
     cold: cacheHasLapsed(resolved, lastAt, deps.warmedAt?.(charName, engine.thread), now),
     annotations: elsewhere === undefined ? {} : { last_elsewhere: elsewhere },
   };
-}
-
-async function promptChangesFor(
-  deps: GenerationDeps,
-  engine: GenerationEngine,
-  charName: string,
-  config: LoadedConfig,
-  resolved: ResolvedModel,
-): Promise<{ kept: boolean; note?: string }> {
-  try {
-    return await tellPromptChanges({
-      character: charName,
-      characterDataDir: characterDataDir(deps.dataDir, charName),
-      config,
-      resolved,
-      thread: engine.thread,
-      messages: engine.messages(),
-    });
-  } catch (e) {
-    deps.log?.warn?.("could not tell what changed in a thread's prompt files after a pause", { error: String(e) });
-    return { kept: true };
-  }
 }
 
 export interface ToolTurn {

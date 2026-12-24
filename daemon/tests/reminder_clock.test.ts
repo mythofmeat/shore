@@ -40,7 +40,7 @@ async function world(options: { enabled?: boolean; checkLimitMs?: number } = {})
   const workspace = characterWorkspace(config, "ada").dir;
   await mkdir(join(workspace, "garden"), { recursive: true });
   const taken: string[] = ["main"];
-  const seen = { made: [] as [string, NewThread][], woken: [] as [string, string, number][], agains: [] as boolean[], readied: [] as [string, string][], notices: [] as [string, string][], changed: [] as (string | undefined)[], asked: [] as string[] };
+  const seen = { made: [] as [string, NewThread][], woken: [] as [string, string, number][], agains: [] as boolean[], readied: [] as [string, string][], notices: [] as [string, string][], changed: [] as string[], asked: [] as string[] };
   const wrote: Record<string, string> = {};
   const archived = new Set<string>();
   const quiet = new Set<string>();
@@ -63,7 +63,7 @@ async function world(options: { enabled?: boolean; checkLimitMs?: number } = {})
     standing: async (_character, thread) => standings[thread] ?? "unanswered",
     wrote: async (_character, thread) => { seen.asked.push(thread); return wrote[thread]; },
     notice: async (_character, thread, text) => { quiet.delete(thread); seen.notices.push([thread, text]); },
-    changed: (_character, thread) => { seen.changed.push(thread); },
+    changed: (_character, thread) => { seen.changed.push(thread ?? "the list"); },
     env: {},
     zone: () => "UTC",
     now: () => NOW + 30_000,
@@ -99,7 +99,7 @@ describe("a reminder going off", () => {
       auto_label: true, created_by: "character", wake: { reminder: 1, note: "Water the plants on the balcony please", at: ISO, set: "2026-11-17T09:00:00.000Z" },
     }]]);
     expect(w.seen.woken).toEqual([["water-the-plants-on-the", opening({ id: 1, note: "Water the plants on the balcony please" }), 90_000]]);
-    expect([w.seen.asked, w.seen.notices, w.seen.changed]).toEqual([["water-the-plants-on-the"], [["water-the-plants-on-the", "Watered."]], [undefined, "water-the-plants-on-the", "water-the-plants-on-the"]]);
+    expect([w.seen.asked, w.seen.notices, w.seen.changed]).toEqual([["water-the-plants-on-the"], [["water-the-plants-on-the", "Watered."]], ["the list", "water-the-plants-on-the", "water-the-plants-on-the"]]);
     expect(w.left().map((each) => each.id)).toEqual([2]);
   });
 
@@ -153,7 +153,7 @@ describe("a reminder going off", () => {
     w.taken.push("water");
     w.reminders([reminder(1, ISO, "Water")]);
     await w.clock.ring("ada", NOW);
-    expect([w.seen.made.map(([id]) => id), w.seen.asked, w.seen.notices, w.seen.changed]).toEqual([["water-2"], ["water-2"], [], [undefined, "water-2"]]);
+    expect([w.seen.made.map(([id]) => id), w.seen.asked, w.seen.notices, w.seen.changed]).toEqual([["water-2"], ["water-2"], [], ["the list", "water-2"]]);
   });
 
   test("again and again, whose wake fails, still looks for what was written, logs why, goes off next at its usual time, and doesn't stop the next reminder", async () => {
@@ -204,7 +204,7 @@ describe("a reminder that goes off once", () => {
       expect(during, "kept on disk the whole time, so a crash doesn't lose it").toEqual([[2], [1, 2]]);
       expect(w.shown()).toEqual([1, 2]);
       expect(w.left()[0]).toEqual(reminder(1, iso(NOW + 90_000), "Water", { waking: { thread: "water", rang: ISO, tries: 1, failed: { at: iso(NOW + 30_000), text: "no internet" } } }));
-      expect([w.seen.changed, w.seen.agains, logged()]).toEqual([[undefined, "water", undefined], [false], [`shore: reminder 1 for ada failed: no internet; retrying at ${iso(NOW + 90_000)}`]]);
+      expect([w.seen.changed, w.seen.agains, logged()]).toEqual([["the list", "water", "the list"], [false], [`shore: reminder 1 for ada failed: no internet; retrying at ${iso(NOW + 90_000)}`]]);
     });
   });
 
@@ -309,7 +309,7 @@ describe("a reminder that goes off once", () => {
       w.seen.changed.length = 0;
       await w.clock.ring("ada", later(400));
       expect(w.left()).toEqual([]);
-      expect(w.seen.changed, "the list is said to have changed when it starts and when it gives up").toEqual([undefined, undefined]);
+      expect(w.seen.changed, "the list is said to have changed when it starts and when it gives up").toEqual(["the list", "the list"]);
       expect(logged().slice(4)).toEqual(["shore: reminder 1 for ada failed 5 times (no internet); stopping retries"]);
     });
   });
@@ -379,7 +379,7 @@ describe("a reminder with a check", () => {
       reminder(1, "2026-11-18T15:00:00.000Z", "Water if dry", { check: "cat dry", cwd: "garden", every: "1h" }),
       reminder(2, "2026-11-19T10:00:00.000Z", "Quiet", { check: "true", every: "1d" }),
     ]);
-    expect(w.seen.changed).toEqual([undefined, "water-if-dry", undefined, undefined, "says-reminder"]);
+    expect(w.seen.changed).toEqual(["the list", "water-if-dry", "the list", "the list", "says-reminder"]);
   });
 
   test("that fails on a reminder that goes off once wakes the character, with the failure before the note, on every try", async () => {
@@ -404,14 +404,14 @@ describe("a reminder with a check", () => {
     const w = await world();
     w.reminders([reminder(1, ISO, "Water", { check: "true" })]);
     await w.clock.ring("ada", NOW);
-    expect([w.seen.made, w.seen.woken, w.seen.changed, w.left()]).toEqual([[], [], [undefined], []]);
+    expect([w.seen.made, w.seen.woken, w.seen.changed, w.left()]).toEqual([[], [], ["the list"], []]);
   });
 
   test("that fails on one that goes off again keeps why on the reminder and wakes no one", async () => {
     const w = await world();
     w.reminders([reminder(1, "2026-11-18T09:00:00.000Z", "Water", { check: "echo dry soil >&2; exit 3", every: "1d" })]);
     await w.clock.ring("ada", NOW);
-    expect([w.seen.made, w.seen.changed, w.left()]).toEqual([[], [undefined], [
+    expect([w.seen.made, w.seen.changed, w.left()]).toEqual([[], ["the list"], [
       reminder(1, "2026-11-19T09:00:00.000Z", "Water", { check: "echo dry soil >&2; exit 3", every: "1d", failed: { at: ISO, text: "exited with status 3: dry soil" } }),
     ]]);
   });

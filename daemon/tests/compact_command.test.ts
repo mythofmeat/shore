@@ -103,6 +103,13 @@ describe("compacting from a command", () => {
     expect([w.archived("main"), repointed.length]).toEqual([0, 1]);
   });
 
+  test("a thread with no more turns than are normally kept is archived whole, unless how many to keep was said", async () => {
+    const w = await world();
+    w.config.app.compaction.keep_recent_turns = 2;
+    expect(await compact(engine("main"), command(w.config), {})).toMatchObject({ compacted_turns: 2, retained_turns: 0 });
+    expect(w.archived("main")).toBe(1);
+  });
+
   test("says why when there is nothing to archive, the thread is already being compacted or the handover can't be written, and archives nothing", async () => {
     const w = await world({ main: TALK, empty: [] });
     const refusal = async (thread: string, args: Parameters<typeof compact>[2], ctx = command(w.config)) => {

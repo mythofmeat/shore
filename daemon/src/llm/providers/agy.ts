@@ -260,7 +260,7 @@ export class AgyProvider implements SidecarProvider {
     return retryToolStream((tools, inner) => this.#withTools(req, tools, inner, options), phase, signal, options.retry);
   }
 
-  async *#withTools(req: SidecarRequest, phase: ToolPhase, signal: AbortSignal, options: ToolLoopOptions): AsyncGenerator<StreamEvent> {
+  async *#withTools(req: SidecarRequest, phase: ToolPhase, signal: AbortSignal, options: ToolLoopOptions): AsyncGenerator<StreamEvent, void, void> {
     const startedAt = this.#now();
     let firstTokenAt = 0;
     yield { type: "start", model: req.model };
@@ -523,10 +523,7 @@ export class AgyProvider implements SidecarProvider {
         });
         usage = addUsage(usage, usageOf(result.usage));
         const failure = cut || result.stopReason === "cancelled" ? undefined : hold.failure(result.usage);
-        if (failure !== undefined) {
-          yield { ...streamErrorEvent(failure, usage, startedAt, firstTokenAt, this.#now), cause: failure };
-          return;
-        }
+        if (failure !== undefined) return yield { ...streamErrorEvent(failure, usage, startedAt, firstTokenAt, this.#now), cause: failure };
         yield* say("text", hold.release());
         if (cut) continue;
         if (result.stopReason === "cancelled") throw stall.stalled ? this.#stalled() : new AbortError();

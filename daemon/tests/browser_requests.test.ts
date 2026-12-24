@@ -310,6 +310,23 @@ describe("a conversation's requests in flight", () => {
     }
   });
 
+  test("a reply starting in a thread puts away why the one before it failed, and only there", async () => {
+    const link = connection();
+    const { requests } = link;
+    const scope = { character: "ada", thread: "main" };
+    const regenerating = requests.regenerate();
+    await link.finish("r_1", "failed", "the provider is down");
+    await regenerating;
+    link.selection.thread = "side";
+    link.frame({ type: "stream_start", rid: "r_2" });
+    expect(requests.failure(scope)).toBe("the provider is down");
+    link.selection.thread = "main";
+    link.frame({ type: "stream_chunk", rid: "r_3" });
+    expect(requests.failure(scope)).toBe("the provider is down");
+    link.frame({ type: "stream_start", rid: "r_3" });
+    expect(requests.failure(scope)).toBeUndefined();
+  });
+
   test("Stop cancels the reply, and while Shore is reconnecting says the reply wasn't stopped", () => {
     for (const shown of toasts.getSnapshot()) toasts.dismiss(shown.id);
     const link = connection();

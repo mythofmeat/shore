@@ -290,7 +290,11 @@ test("selected words in a reply can be liked or disliked as well as quoted, and 
   await choose("[data-msg-id=m_reply] p", 4, 7);
   expect(view.host.querySelector("[role=toolbar]")?.getAttribute("aria-label")).toBe("Selected text actions");
   expect([...view.host.querySelectorAll("button")].map((item) => item.textContent)).toEqual(["Quote", "Like", "Dislike"]);
+  const unheard = new AbortController();
+  addEventListener("selectionchange", (event) => { event.stopImmediatePropagation(); }, { capture: true, signal: unheard.signal });
   await click(button(view.host, "Dislike"));
+  expect(view.host.querySelector("[role=toolbar]") === null, "closed at once, before the page hears that the selection is gone").toBe(true);
+  unheard.abort();
   await settle();
   expect(state.sent.at(-1)).toEqual(["mark", { ref: "m_reply", position: 1, kind: "dislike", phrase: "sea" }]);
   expect(app.state().replyMarks.editing()).toEqual({ ref: "m_reply", position: 1, phrase: "sea", place: "row" });

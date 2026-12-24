@@ -641,6 +641,7 @@ test("a message isn't sent once the thread it was written in is no longer the op
   replace(app.restores, app.state().workspace.connection, "status", "reconnecting");
   const since = app.socket().sent.length;
   await view.press("Enter");
+  await acting(() => Bun.sleep(20));
   expect([messages(since), view.toasts(), view.box()?.value]).toEqual([[], [["Thread changed before sending. Your draft was preserved.", "error"]], "For the story"]);
   app.restores.pop()?.();
 

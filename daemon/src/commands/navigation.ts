@@ -116,7 +116,6 @@ export async function characterPrompt(ctx: CharacterInfoContext, args: Args): Pr
   if (next !== undefined) {
     mkdirSync(workspace.dir, { recursive: true });
     writeFileSync(path, next, "utf8");
-    return { character: name, file, content: next, exists: true };
   }
   if (!isFile(path)) return { character: name, file, content: "", exists: false };
   return { character: name, file, content: readFileSync(path, "utf8"), exists: true };

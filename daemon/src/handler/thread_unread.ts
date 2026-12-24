@@ -47,9 +47,11 @@ export class ThreadUnreadTracker implements ThreadReads {
   }
 
   seenAlready(viewing: (character: string, thread: string) => boolean): SuppressPush {
-    return (character, thread, event, totalMs = 0) => event === "message_complete" && thread !== undefined && (
-      (totalMs < 30_000 && this.recentlyRead(character, thread, 120_000)) || (totalMs < 15_000 && viewing(character, thread))
-    );
+    return (character, thread, event, totalMs) => {
+      const quickerThan = (ms: number) => totalMs === undefined || totalMs < ms;
+      return event === "message_complete" && thread !== undefined
+        && ((quickerThan(30_000) && this.recentlyRead(character, thread, 120_000)) || (quickerThan(15_000) && viewing(character, thread)));
+    };
   }
 
   async #follow(character: string, thread: string, at: number, reply: string | undefined): Promise<void> {
