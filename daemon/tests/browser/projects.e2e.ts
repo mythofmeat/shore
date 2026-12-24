@@ -194,6 +194,34 @@ test.describe("a project with many wakes", () => {
   });
 });
 
+test("projects are sorted by a click on a column's heading, and on a phone, which has no headings, from a menu, kept in both", async ({ page, browser, baseURL }) => {
+  const finish = await watchPage(page);
+  await signIn(page);
+  await createCharacter(page, "wren");
+  for (const name of ["Homepage", "Saltmarsh", "Cyrodiil"]) await createProject(page, name);
+  await startThreadIn(page, "Homepage", "the front page");
+  await openProjects(page);
+  const names = page.locator(".pj-name");
+  await expect(names).toHaveText(["Homepage", "Cyrodiil", "Saltmarsh"]);
+  await expect(page.locator(".pj-sort")).toBeHidden();
+  const heading = page.getByRole("columnheader", { name: "Project", exact: true });
+  await saved(page, async () => { await heading.getByRole("button").click(); });
+  await expect(names).toHaveText(["Cyrodiil", "Homepage", "Saltmarsh"]);
+  await expect(heading).toHaveAttribute("aria-sort", "ascending");
+  const phone = await browser.newContext({ baseURL: baseURL ?? "", viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const held = await phone.newPage();
+  await held.goto("/workspace/wren/main#projects");
+  await held.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await held.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(held.locator(".pj-name"), "the order comes along").toHaveText(["Cyrodiil", "Homepage", "Saltmarsh"]);
+  await expect(held.locator(".pj-head")).toBeHidden();
+  await held.getByRole("button", { name: "Sorted by Project, ascending" }).tap();
+  await saved(held, async () => { await held.getByRole("menuitem", { name: "Project", exact: true }).tap(); });
+  await expect(held.locator(".pj-name")).toHaveText(["Saltmarsh", "Homepage", "Cyrodiil"]);
+  await phone.close();
+  await finish();
+});
+
 test("on a phone a tap on the project's name in a thread's row opens the thread, whose top bar opens the project and the folder, and the folder can be pinned", async ({ page, browser, baseURL }) => {
   const finish = await watchPage(page);
   await signIn(page);

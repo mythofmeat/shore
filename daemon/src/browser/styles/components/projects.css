@@ -431,6 +431,44 @@ button.pg-row:hover,
   padding-left: 16px;
 }
 
+.pj-sort {
+  display: none;
+}
+
+.pj-sort-by {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 -8px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+}
+
+.pj-sort-mark {
+  display: inline-flex;
+  flex-shrink: 0;
+  justify-content: center;
+  width: 16px;
+}
+
+.pj-sort-by:is(:hover, [aria-expanded="true"]) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+[aria-sort="none"] > .pj-sort-by:not(:hover, :focus-visible) > svg {
+  visibility: hidden;
+}
+
+:is([aria-sort="ascending"], [aria-sort="descending"]) > .pj-sort-by {
+  color: var(--text);
+}
+
 .pj-row {
   position: relative;
   min-height: 54px;
@@ -563,6 +601,14 @@ button.pg-row:hover,
   .pj-words > .pj-folder,
   .pj-actions > .pj-pin {
     display: none;
+  }
+
+  .pj-sort {
+    display: flex;
+    justify-content: flex-end;
+    padding: 0 12px 6px;
+    color: var(--text-2);
+    font-size: var(--text-sm);
   }
 
   .pj-row {
@@ -810,6 +856,15 @@ button.pg-row:hover,
 
 .shell[data-layout="mobile"] .pj-folders > .pj-chips:not(:last-child) {
   margin-right: 0;
+}
+
+.shell[data-layout="mobile"] .pj-sort {
+  margin-top: -10px;
+  padding-bottom: 0;
+}
+
+.shell[data-layout="mobile"] .pj-sort-by {
+  min-height: var(--touch);
 }
 
 .shell[data-layout="mobile"] .pj-chip {

@@ -64,12 +64,13 @@ export const SIDEBAR_KEY = "shore.sidebar";
 const PINNED_CHARACTERS_KEY = "shore.characters.pinned";
 const PINNED_PROJECTS_KEY = "shore.projects.pinned";
 const PINNED_FOLDERS_KEY = "shore.folders.pinned";
+export const PROJECT_SORT_KEY = "shore.projects.sort";
 const COLLAPSED_PROJECTS_KEY = "shore.projects.collapsed";
 export const GROUP_BY_PROJECT_KEY = "shore.sidebar.by-project";
 export const RECENT_COLLAPSED_KEY = "shore.sidebar.recent-collapsed";
 
 export const kept = new KeptSettings(browserStorage(), {
-  everywhere: [THEME_STORAGE_KEY, FONT_SIZE_STORAGE_KEY, STREAM_KEY, ENTER_SENDS_KEY, VIM_MODE_KEY, KEY_BINDINGS_KEY, PINNED_CHARACTERS_KEY, PINNED_PROJECTS_KEY, PINNED_FOLDERS_KEY, COLLAPSED_PROJECTS_KEY, GROUP_BY_PROJECT_KEY, RECENT_COLLAPSED_KEY, ...VIEW_KEYS.map((key) => `${PREFERENCE_STORAGE_KEY}.${key}`)],
+  everywhere: [THEME_STORAGE_KEY, FONT_SIZE_STORAGE_KEY, STREAM_KEY, ENTER_SENDS_KEY, VIM_MODE_KEY, KEY_BINDINGS_KEY, PINNED_CHARACTERS_KEY, PINNED_PROJECTS_KEY, PINNED_FOLDERS_KEY, PROJECT_SORT_KEY, COLLAPSED_PROJECTS_KEY, GROUP_BY_PROJECT_KEY, RECENT_COLLAPSED_KEY, ...VIEW_KEYS.map((key) => `${PREFERENCE_STORAGE_KEY}.${key}`)],
   perBrowser: [NOTIFY_KEY, SIDEBAR_KEY, SIDEBAR_WIDTH_KEY, LAST_PAGE_KEY],
 }, daemonSettings, () => workspace.connection.status === "ready", reloadStored);
 followStoredWrites(kept.wrote);

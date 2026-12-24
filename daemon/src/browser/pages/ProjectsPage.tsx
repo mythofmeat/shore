@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ProjectView, ReminderView, ThreadView } from "../../protocol/operations.ts";
 import { navigate, replaceRoute } from "../app/route.ts";
-import { pinnedFolders, pinnedProjects, usePinnedFolders, usePinnedProjects } from "../app/state.ts";
+import { pinnedFolders, pinnedProjects, PROJECT_SORT_KEY, usePinnedFolders, usePinnedProjects } from "../app/state.ts";
 import { useFolderMenu } from "../sidebar/folder_menu.tsx";
 import { folderKey, folderNames, foremost, liveProjects, runningIn, threadsInProject, type Doing } from "../sidebar/order.ts";
 import { useProjectMenu } from "../sidebar/project_menu.tsx";
@@ -9,11 +9,13 @@ import { useRowMenu } from "../sidebar/row_menu.ts";
 import { rowTime, useNow } from "../sidebar/row_time.ts";
 import { Working } from "../sidebar/ThreadRow.tsx";
 import { IconButton, Menu, PointMenu, type MenuItem } from "../ui/controls.tsx";
+import { useStoredText } from "../ui/hooks.ts";
 import { Icon } from "../ui/icons.tsx";
 import { counted, listed, sentenceCase } from "../ui/words.ts";
 import { everyWords } from "./ActivityPage.tsx";
 import { Page, PageTitle, shortDay, type Frame } from "./Page.tsx";
 import { ProjectDialog } from "./ProjectPage.tsx";
+import { COLUMNS, parseSort, sortedBy, sortLines, sortText, type Column, type Sort } from "./project_sort.ts";
 import { NEVER_WOKE, onTrigger, wakeRate, wakesOf, type Wake } from "./wakes.ts";
 
 export interface ProjectLine { project: ProjectView; heard: ThreadView[]; quiet: ThreadView[]; reminders: ReminderView[]; last: string | undefined }
@@ -80,6 +82,25 @@ function Row({ line: { project, heard, reminders, last }, wakes, now, doing, pin
   </div>;
 }
 
+function Arrow({ sort: { order } }: { sort: Sort }) {
+  return <Icon name={order === "ascending" ? "chevronUp" : "chevronDown"} size={12} />;
+}
+
+function Heads({ sort, choose }: { sort: Sort; choose: (by: Column) => void }) {
+  return <div role="row" className="pj-head">
+    {COLUMNS.map(({ by, label }) => <span key={by} role="columnheader" aria-sort={sort.by === by ? sort.order : "none"}>
+      <button type="button" className="pj-sort-by" onClick={() => choose(by)}>{label}<Arrow sort={sort.by === by ? sort : sortedBy(sort, by)} /></button>
+    </span>)}
+    <span role="columnheader"><span className="sr-only">Options</span></span>
+  </div>;
+}
+
+function SortMenu({ sort, choose }: { sort: Sort; choose: (by: Column) => void }) {
+  const label = COLUMNS.find(({ by }) => by === sort.by)?.label ?? "";
+  return <div className="pj-sort"><Menu label="Sort by" triggerLabel={`Sorted by ${label}, ${sort.order}`} triggerClassName="pj-sort-by" trigger={<>{label}<Arrow sort={sort} /></>}
+    items={COLUMNS.map((column) => ({ label: column.label, current: column.by === sort.by, lead: <span className="pj-sort-mark">{column.by === sort.by ? <Arrow sort={sort} /> : null}</span>, onSelect: () => choose(column.by) }))} /></div>;
+}
+
 export function ProjectsPage({ frame, folder: asked }: { frame: Frame; folder?: string | undefined }) {
   const { state } = frame;
   const now = useNow();
@@ -90,10 +111,13 @@ export function ProjectsPage({ frame, folder: asked }: { frame: Frame; folder?: 
   const foldersKept = usePinnedFolders(character);
   const [adding, setAdding] = useState(false);
   const ready = state.status === "ready";
-  const lines = projectLines(state.projects, state.threads, state.reminders);
   const wakes = wakesOf(state);
+  const [storedSort, storeSort] = useStoredText(PROJECT_SORT_KEY, () => "");
+  const sort = parseSort(storedSort);
+  const sortBy = (by: Column) => storeSort(sortText(sortedBy(sort, by)));
+  const lines = sortLines(projectLines(state.projects, state.threads, state.reminders), sort, wakes, now);
   const inFolder = (name: string) => lines.filter(({ project }) => project.folder !== undefined && folderKey(project.folder) === folderKey(name));
-  const folders = folderNames(lines.map(({ project }) => project));
+  const folders = folderNames(liveProjects(state.projects));
   const folder = asked === undefined ? undefined : folders.find((name) => folderKey(name) === folderKey(asked));
   const kept = folder !== undefined && foldersKept.includes(folderKey(folder));
   const shown = folder === undefined ? lines : inFolder(folder);
@@ -117,17 +141,18 @@ export function ProjectsPage({ frame, folder: asked }: { frame: Frame; folder?: 
         <Menu label={`Options for folder ${folder}`} items={folderMenu.items(folder)} />
       </div>}
     </div>}
-    {shown.length === 0 ? <p className="pg-card pg-empty">{lines.length === 0 && !ready ? "Loading…" : "No projects yet."}</p> : <div role="table" aria-label="Projects" className="pj-table">
-      <div role="row" className="pj-head">
-        <span role="columnheader">Project</span><span role="columnheader">Threads</span><span role="columnheader">In the background</span><span role="columnheader">Last active</span><span role="columnheader"><span className="sr-only">Options</span></span>
-      </div>
-      <div role="rowgroup" className="pg-card pj-rows">
-        {shown.map((line) => {
-          const { id } = line.project;
-          const on = pinned.includes(id);
-          return <Row key={id} line={line} wakes={wakes} now={now} doing={foremost([...line.heard, ...line.quiet].map((thread) => running.get(thread.id)))}
-            pinned={on} items={menu.items(line.project)} pin={() => pinnedProjects.set(character, id, !on)} />;
-        })}
+    {shown.length === 0 ? <p className="pg-card pg-empty">{lines.length === 0 && !ready ? "Loading…" : "No projects yet."}</p> : <div className="pj-table">
+      {shown.length === 1 ? null : <SortMenu sort={sort} choose={sortBy} />}
+      <div role="table" aria-label="Projects">
+        <Heads sort={sort} choose={sortBy} />
+        <div role="rowgroup" className="pg-card pj-rows">
+          {shown.map((line) => {
+            const { id } = line.project;
+            const on = pinned.includes(id);
+            return <Row key={id} line={line} wakes={wakes} now={now} doing={foremost([...line.heard, ...line.quiet].map((thread) => running.get(thread.id)))}
+              pinned={on} items={menu.items(line.project)} pin={() => pinnedProjects.set(character, id, !on)} />;
+          })}
+        </div>
       </div>
     </div>}
     {archived === 0 ? null : <p className="pg-aside"><button type="button" className="link-button" onClick={() => navigate({ view: "archived" })}>{counted(archived, "archived project")}</button></p>}

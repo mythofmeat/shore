@@ -91,6 +91,45 @@ describe("the Projects page", () => {
     expect([view.host.querySelector("[role=table]")?.getAttribute("aria-label"), view.text("[role=columnheader]"), view.rows()[1]?.querySelector(".pj-open")?.getAttribute("title")?.startsWith("Last message "), view.rows()[4]?.querySelector(".pj-open")?.getAttribute("title")]).toEqual(["Projects", ["Project", "Threads", "In the background", "Last active", "Options"], true, "No messages yet"]);
   });
 
+  test("a click on a column's heading sorts by it and another turns it round, in a folder too, and the order is kept", async () => {
+    app.restores.push(() => { localStorage.removeItem("shore.projects.sort"); });
+    const over = {
+      projects: [project("Boat", { folder: "making" }), project("apse"), project("Comic", { folder: "making" }), project("dene")],
+      threads: [thread("hull", { project: "Boat", last_active: ago(1) }), thread("ink", { project: "Comic", last_active: ago(5) }), thread("pens", { project: "Comic", last_active: ago(6) }), thread("arch", { project: "apse", last_active: ago(3) })],
+      reminders: [reminder(1, { project: "apse", every: "1w" }), reminder(2, { project: "Comic", every: "10m" }), reminder(3, { project: "dene" })],
+    };
+    const view = await page(over);
+    const heads = () => [...view.host.querySelectorAll("[role=columnheader][aria-sort]")].map((head) => head.getAttribute("aria-sort"));
+    const sort = async (label: string) => { await click([...view.host.querySelectorAll<HTMLElement>("[role=columnheader] button")].find((each) => each.textContent === label)); return view.names(); };
+    expect([view.names(), heads()], "last active first until one is chosen").toEqual([["Boat", "apse", "Comic", "dene"], ["none", "none", "none", "descending"]]);
+    expect([await sort("Last active"), heads()], "one never active stays last").toEqual([["Comic", "apse", "Boat", "dene"], ["none", "none", "none", "ascending"]]);
+    expect([await sort("Project"), heads(), await sort("Project")]).toEqual([["apse", "Boat", "Comic", "dene"], ["ascending", "none", "none", "none"], ["dene", "Comic", "Boat", "apse"]]);
+    expect([await sort("Threads"), heads(), await sort("Threads")], "as many threads leaves them last active first").toEqual([["Comic", "Boat", "apse", "dene"], ["none", "descending", "none", "none"], ["dene", "Boat", "apse", "Comic"]]);
+    expect([await sort("In the background"), heads(), await sort("In the background")], "by how often, and one with nothing set stays last").toEqual([["Comic", "apse", "dene", "Boat"], ["none", "none", "descending", "none"], ["dene", "apse", "Comic", "Boat"]]);
+    await sort("Project");
+    await click(button(view.host, "making 2"));
+    expect([view.names(), await sort("Project")]).toEqual([["Boat", "Comic"], ["Comic", "Boat"]]);
+    await view.unmount();
+    expect((await page(over)).names(), "it is kept").toEqual(["dene", "Comic", "Boat", "apse"]);
+  });
+
+  test("where there is no room for headings a menu sorts by the same columns, marks the one chosen and its way, and isn't there for one project", async () => {
+    app.restores.push(() => { localStorage.removeItem("shore.projects.sort"); });
+    const over = { projects: [project("boat"), project("apse")], threads: [thread("hull", { project: "boat", last_active: ago(1) })] };
+    const view = await page(over);
+    const chosen = () => view.host.querySelector<HTMLElement>(".pj-sort > .menu > button");
+    const items = async () => { await click(chosen()); return [...view.host.querySelectorAll<HTMLElement>("[role=menu][aria-label='Sort by'] [role=menuitem]")]; };
+    const says = async () => await Promise.all((await items()).map(async (item) => [item.textContent, item.getAttribute("aria-current"), await iconsIn(item)]));
+    const choose = async (at: number) => { await click(chosen()); await click((await items())[at]); };
+    expect([chosen()?.textContent, chosen()?.getAttribute("aria-label"), await says()]).toEqual(["Last active", "Sorted by Last active, descending", [["Project", null, []], ["Threads", null, []], ["In the background", null, []], ["Last active", "true", ["chevronDown 12"]]]]);
+    await choose(0);
+    expect([chosen()?.textContent, view.names(), await says()]).toEqual(["Project", ["apse", "boat"], [["Project", "true", ["chevronUp 12"]], ["Threads", null, []], ["In the background", null, []], ["Last active", null, []]]]);
+    await choose(0);
+    expect([chosen()?.getAttribute("aria-label"), view.names()]).toEqual(["Sorted by Project, descending", ["boat", "apse"]]);
+    await view.rerender({ projects: [project("boat")] });
+    expect(chosen() === null).toBe(true);
+  });
+
   test("opens a project from its row, and the archived ones from their count", async () => {
     const { parseRoute } = await import("../../src/browser/app/routing.ts");
     const view = await page({ projects: [project("boat"), project("attic", { archived: ARCHIVED }), project("cellar", { archived: ARCHIVED })] });
@@ -295,7 +334,7 @@ describe("the Projects page", () => {
   test("its icons are a folder for each project, its pin and its options, and the folder's options beside the chips", async () => {
     const view = await page({ projects: [project("boat", { folder: "making" })] });
     await click(button(view.host, "making 1"));
-    expect(await iconsIn(view.host)).toEqual(["folder 22", "pin 16", "more 18", "folder 16", "pin 16", "more 16"]);
+    expect(await iconsIn(view.host)).toEqual(["folder 22", "pin 16", "more 18", "chevronUp 12", "chevronDown 12", "chevronDown 12", "chevronDown 12", "folder 16", "pin 16", "more 16"]);
   });
 });
 
@@ -346,6 +385,24 @@ describe("the words about projects", () => {
     expect(backgroundWords([mail(), build], [], now), "checked at different times").toBe("No wakes yet");
     expect([backgroundWords([mail(2)], wakes(1, 0.1, 0.2, 1, 1.5), now), backgroundWords([mail(0.1)], wakes(1, 0.05), now)], "a new one by the days it has had, at least one").toEqual(["About 2 wakes a day", "About 1 wake a day"]);
     expect(backgroundWords([mail(), build, reminder(3, { every: "1d" })], [...wakes(1, 1, 2), ...wakes(2, 1)], now)).toBe("Daily · about 3 wakes a week");
+  });
+
+  test("how often a project wakes the character is what its schedules come to and what its triggers really did, not how often those are checked", async () => {
+    const { wakesADay } = await import("../../src/browser/pages/wakes.ts");
+    const now = Date.now();
+    const at = (days: number) => new Date(now - days * 24 * 60 * 60_000).toISOString();
+    const every = (interval: string, id = 1) => reminder(id, { every: interval });
+    const mail = reminder(9, { every: "1m", check: "./mail", created_at: at(30) });
+    const wakes = [1, 2, 8].map((days) => ({ thread: thread(`w${String(days)}`), wake: { reminder: 9, note: "n", at: at(days) }, ended: "quiet" as const }));
+    expect([wakesADay([], [], now), wakesADay([reminder(1)], [], now), ...["1m", "10m", "1h", "12h", "1d", "2w", "now and then"].map((interval) => wakesADay([every(interval)], [], now))]).toEqual([0, 0, 1440, 144, 24, 2, 1, 1 / 14, 0]);
+    expect([wakesADay([mail], [], now), wakesADay([mail], wakes, now), wakesADay([mail, every("1d"), every("12h", 2)], wakes, now)]).toEqual([0, 2 / 7, 3 + 2 / 7]);
+  });
+
+  test("an order kept that can't be read is last active first", async () => {
+    const { parseSort, sortText } = await import("../../src/browser/pages/project_sort.ts");
+    const newest = { by: "last", order: "descending" } as const;
+    expect(["", "name", "name sideways", "size ascending", "last descending"].map(parseSort)).toEqual([newest, newest, newest, newest, newest]);
+    expect(parseSort(sortText({ by: "threads", order: "ascending" }))).toEqual({ by: "threads", order: "ascending" });
   });
 
   test("numbers, lists and sentences are written as people write them", async () => {

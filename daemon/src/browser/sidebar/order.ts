@@ -124,7 +124,7 @@ export function threadsInProject(threads: readonly ThreadView[], project: Pick<P
   return { heard: inside.filter((thread) => thread.quiet !== true), quiet: inside.filter((thread) => thread.quiet === true) };
 }
 
-function byName(a: string, b: string): number {
+export function byName(a: string, b: string): number {
   return a.localeCompare(b, undefined, { sensitivity: "base" });
 }
 
