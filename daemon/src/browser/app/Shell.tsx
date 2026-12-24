@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { Sidebar } from "../sidebar/Sidebar.tsx";
-import { everyThread, folderNames, projectHere, readOnlyThread, threadLabel, threadsInProject, threadsOnScreen, unreadEverywhere } from "../sidebar/order.ts";
+import { everyThread, folderNames, projectHere, projectsIn, readOnlyThread, threadLabel, threadsInProject, threadsOnScreen, unreadEverywhere } from "../sidebar/order.ts";
 import { pinThread, unarchiveThread } from "../chat/actions.ts";
 import { Chat } from "../chat/Chat.tsx";
 import { WRITE_EVENT } from "../chat/quote.ts";
@@ -17,6 +17,7 @@ import { ProjectsPage } from "../pages/ProjectsPage.tsx";
 import { ReminderDialog } from "../pages/ReminderDialog.tsx";
 import { CharacterPicker } from "../sidebar/CharacterPicker.tsx";
 import { NewCharacterDialog } from "../sidebar/dialogs.tsx";
+import { useFolderMenu } from "../sidebar/folder_menu.tsx";
 import { useProjectMenu } from "../sidebar/project_menu.tsx";
 import { whenNoDialogOpen } from "../ui/controls.tsx";
 import { focusHome, selectedMessage, stepMessage } from "../ui/focus.ts";
@@ -77,7 +78,11 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
   const [threadDialog, setThreadDialog] = useState<ThreadDialogRequest | null>(null);
   const newProject = () => setDialog("project");
   const projectMenu = useProjectMenu(state, navigate);
+  const folderMenu = useFolderMenu(state);
   const shownProject = route.view === "project" ? state.projects.find((project) => project.id === route.id && project.archived === undefined) : undefined;
+  const shownFolder = route.view === "projects" && route.folder !== undefined ? projectsIn(state.projects, route.folder)[0]?.folder : undefined;
+  const shownPage = shownProject !== undefined ? { kind: "Project", name: shownProject.name, items: projectMenu.items(shownProject) }
+    : shownFolder !== undefined ? { kind: "Folder", name: shownFolder, items: folderMenu.items(shownFolder) } : undefined;
   const inProject = projectHere(route, state.opening?.thread ?? state.thread, state);
   const focused = useWindowFocused();
   const unread = unreadEverywhere(state, focused);
@@ -240,7 +245,8 @@ export function Shell({ state }: { state: ChromeSnapshot }) {
     {dialog === "project" && state.character !== null ? <ProjectDialog state={state} folders={folderNames(state.projects)} close={() => setDialog(null)} /> : null}
     {dialog === "reminder" && state.character !== null ? <ReminderDialog state={state} project={inProject} close={() => setDialog(null)} added={(made) => { if (route.view === "activity") showReminders(made, route.project !== undefined); }} /> : null}
     {projectMenu.dialog}
-    {dialog === "palette" ? <Palette state={state} view={route.view} page={shownProject === undefined ? undefined : { name: shownProject.name, items: projectMenu.items(shownProject) }} newReminder={() => setDialog("reminder")} close={() => setDialog(null)} act={act} newProject={newProject} newCharacter={() => setDialog("character")} openCharacters={() => setDialog("characters")} /> : null}
+    {folderMenu.dialog}
+    {dialog === "palette" ? <Palette state={state} view={route.view} page={shownPage} newReminder={() => setDialog("reminder")} close={() => setDialog(null)} act={act} newProject={newProject} newCharacter={() => setDialog("character")} openCharacters={() => setDialog("characters")} /> : null}
     {dialog === "help" ? <ShortcutSheet close={() => setDialog(null)} /> : null}
     {threadDialog === null ? null : <ThreadDialogs state={state} request={threadDialog} close={() => setThreadDialog(null)} />}
     <PurgeDialogs />

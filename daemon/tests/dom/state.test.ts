@@ -188,7 +188,7 @@ describe("the app's state", () => {
 
 const EVERYWHERE = {
   "shore.theme": "fog", "shore.font-size": "large", "shore.stream": "false", "shore.enter-sends": "false", "shore.vim-mode": "true",
-  "shore.characters.pinned": JSON.stringify(["bo"]), "shore.projects.pinned": JSON.stringify({ ada: ["rp"] }), "shore.projects.collapsed": JSON.stringify({ ada: ["stories"] }), "shore.sidebar.by-project": "true", "shore.sidebar.recent-collapsed": "true",
+  "shore.characters.pinned": JSON.stringify(["bo"]), "shore.projects.pinned": JSON.stringify({ ada: ["rp"] }), "shore.folders.pinned": JSON.stringify({ ada: ["making"] }), "shore.projects.collapsed": JSON.stringify({ ada: ["stories"] }), "shore.sidebar.by-project": "true", "shore.sidebar.recent-collapsed": "true",
   "shore.view.v1.timestamps": "off", "shore.view.v1.thinking": "off", "shore.view.v1.tools": "off",
   "shore.view.v1.images": "off", "shore.view.v1.metadata": "on", "shore.view.v1.usage": "always", "shore.view.v1.budget": "pace", "shore.view.v1.notes": "off",
 };
@@ -209,6 +209,19 @@ describe("the projects marked for each character", () => {
     projects.set("ada", "sailing", true);
     projects.set("bo", "baking", false);
     expect(values.get(KEY)).toBe(JSON.stringify({ ada: ["rowing", "sailing"] }));
+  });
+
+  test("keep their place when renamed, once if the new name is there already, and only under that character", async () => {
+    const { values, projects } = await marked(JSON.stringify({ ada: ["rowing", "sailing", "knots"], bo: ["rowing"] }));
+    let told = 0;
+    projects.subscribe(() => { told += 1; });
+    projects.rename("ada", "rowing", "oars");
+    expect([projects.of("ada"), projects.of("bo"), told]).toEqual([["oars", "sailing", "knots"], ["rowing"], 1]);
+    projects.rename("ada", "knots", "oars");
+    expect(values.get(KEY)).toBe(JSON.stringify({ bo: ["rowing"], ada: ["oars", "sailing"] }));
+    projects.rename("ada", "nothing", "else");
+    projects.rename("ada", "oars", "oars");
+    expect([projects.of("ada"), told], "nothing to rename").toEqual([["oars", "sailing"], 2]);
   });
 
   test("are read again only when storage changed, telling each listener until it stops listening", async () => {
@@ -266,7 +279,7 @@ describe("settings the daemon keeps", () => {
     expect(Object.fromEntries(Object.keys({ ...EVERYWHERE, ...PER_BROWSER }).map((key) => [key, localStorage.getItem(key)]))).toEqual({ ...EVERYWHERE, ...PER_BROWSER });
     expect([state.themes.getSnapshot(), document.documentElement.dataset["theme"], state.fontSizes.getSnapshot(), vim.current()[0]]).toEqual(["fog", "fog", "large", true]);
     expect(state.display.getSnapshot().values).toEqual({ timestamps: "off", thinking: "off", tools: "off", images: "off", metadata: "on", usage: "always", budget: "pace", notes: "off" });
-    expect([state.streamReplies(), state.enterSends(), state.notifier.getSnapshot().enabled, state.pinnedCharacters.names(), state.pinnedProjects.of("ada"), state.collapsedProjects.of("ada"), state.groupsByProject()]).toEqual([false, false, true, ["bo"], ["rp"], ["stories"], true]);
+    expect([state.streamReplies(), state.enterSends(), state.notifier.getSnapshot().enabled, state.pinnedCharacters.names(), state.pinnedProjects.of("ada"), state.pinnedFolders.of("ada"), state.collapsedProjects.of("ada"), state.groupsByProject()]).toEqual([false, false, true, ["bo"], ["rp"], ["making"], ["stories"], true]);
     expect(keptSettings.saves).toEqual([]);
     await vim.unmount();
   });

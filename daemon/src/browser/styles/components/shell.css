@@ -268,15 +268,6 @@
   flex-shrink: 0;
 }
 
-.row-project:hover {
-  color: var(--text);
-}
-
-.row-project:hover .row-project-name {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
 .project-path {
   display: flex;
   flex: 1;
@@ -767,14 +758,20 @@ button.sidebar-search:hover {
   white-space: nowrap;
 }
 
+.topbar-path {
+  display: contents;
+}
+
 .topbar-crumb {
-  flex-shrink: 0;
+  min-width: 0;
+  overflow: hidden;
   padding: 0;
   border: 0;
   background: none;
   color: var(--text-3);
   font: inherit;
   font-size: var(--text-base);
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -784,8 +781,7 @@ button.sidebar-search:hover {
   text-underline-offset: 3px;
 }
 
-.shell[data-layout="mobile"] .topbar-crumb,
-.shell[data-layout="mobile"] .topbar-crumb + .topbar-separator {
+.shell[data-layout="mobile"] .pg .topbar-crumb {
   display: none;
 }
 
@@ -817,8 +813,23 @@ button.sidebar-search:hover {
   line-height: 1.2;
 }
 
-.shell[data-layout="mobile"] .topbar-separator {
+.shell[data-layout="mobile"] .topbar-title > .topbar-separator {
   display: none;
+}
+
+.shell[data-layout="mobile"] .topbar-path {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  max-width: 100%;
+}
+
+.shell[data-layout="mobile"] .topbar-path .topbar-crumb {
+  position: relative;
+  z-index: 1;
+  margin: -12px 0 -3px;
+  padding: 12px 0 3px;
+  font-size: var(--text-sm);
 }
 
 .shell[data-layout="mobile"] .pg .topbar-thread:not(:last-child) {

@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ProjectView, ReminderView, ThreadView } from "../../protocol/operations.ts";
 import { navigate, replaceRoute } from "../app/route.ts";
-import { pinnedProjects, usePinnedProjects } from "../app/state.ts";
-import { useAction } from "../settings/shared.tsx";
-import { folderNames, foremost, liveProjects, runningIn, threadsInProject, type Doing } from "../sidebar/order.ts";
+import { pinnedFolders, pinnedProjects, usePinnedFolders, usePinnedProjects } from "../app/state.ts";
+import { useFolderMenu } from "../sidebar/folder_menu.tsx";
+import { folderKey, folderNames, foremost, liveProjects, runningIn, threadsInProject, type Doing } from "../sidebar/order.ts";
 import { useProjectMenu } from "../sidebar/project_menu.tsx";
 import { useRowMenu } from "../sidebar/row_menu.ts";
 import { rowTime, useNow } from "../sidebar/row_time.ts";
@@ -14,7 +14,6 @@ import { counted, listed, sentenceCase } from "../ui/words.ts";
 import { everyWords } from "./ActivityPage.tsx";
 import { Page, PageTitle, shortDay, type Frame } from "./Page.tsx";
 import { ProjectDialog } from "./ProjectPage.tsx";
-import { removeFolder, RenameFolderDialog } from "./project_dialogs.tsx";
 import { NEVER_WOKE, onTrigger, wakeRate, wakesOf, type Wake } from "./wakes.ts";
 
 export interface ProjectLine { project: ProjectView; heard: ThreadView[]; quiet: ThreadView[]; reminders: ReminderView[]; last: string | undefined }
@@ -87,32 +86,36 @@ export function ProjectsPage({ frame, folder: asked }: { frame: Frame; folder?: 
   const character = state.character ?? "";
   const pinned = usePinnedProjects(character);
   const menu = useProjectMenu(state, navigate);
-  const { busy, run } = useAction();
-  const [dialog, setDialog] = useState<"new" | "rename" | null>(null);
+  const folderMenu = useFolderMenu(state);
+  const foldersKept = usePinnedFolders(character);
+  const [adding, setAdding] = useState(false);
   const ready = state.status === "ready";
   const lines = projectLines(state.projects, state.threads, state.reminders);
   const wakes = wakesOf(state);
-  const inFolder = (name: string) => lines.filter(({ project }) => project.folder?.toLowerCase() === name.toLowerCase());
+  const inFolder = (name: string) => lines.filter(({ project }) => project.folder !== undefined && folderKey(project.folder) === folderKey(name));
   const folders = folderNames(lines.map(({ project }) => project));
-  const folder = folders.find((name) => name.toLowerCase() === asked?.toLowerCase());
+  const folder = asked === undefined ? undefined : folders.find((name) => folderKey(name) === folderKey(asked));
+  const kept = folder !== undefined && foldersKept.includes(folderKey(folder));
   const shown = folder === undefined ? lines : inFolder(folder);
+  const chips = useRef<HTMLDivElement>(null);
+  useEffect(() => { chips.current?.querySelector("[aria-pressed='true']")?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [folder]);
   const running = runningIn(state.running, state.character);
   const archived = state.projects.filter((project) => project.archived !== undefined).length;
   const choose = (name?: string) => replaceRoute(name === undefined ? { view: "projects" } : { view: "projects", folder: name });
   const chip = (name: string | undefined, count: number) => <button key={name ?? ""} type="button" className="pj-chip" aria-pressed={folder === name} onClick={() => choose(name)}>{name ?? "All"} <span className="pj-count">{String(count)}</span></button>;
   return <Page frame={frame} label="Projects" crumbs={[{ label: "Projects" }]}>
-    <PageTitle icon="folder" title="Projects" action={<button type="button" className="button primary" disabled={!ready} onClick={() => setDialog("new")}>New project</button>}>
+    <PageTitle icon="folder" title="Projects" action={<button type="button" className="button primary" disabled={!ready} onClick={() => setAdding(true)}>New project</button>}>
       {shown.length === 0 ? "Threads in a project share its instructions, files and model." : projectsSummary(shown)}
     </PageTitle>
-    {folders.length === 0 ? null : <div className="pj-chips" role="group" aria-label="Folders">
-      {chip(undefined, lines.length)}
-      {folders.map((name) => chip(name, inFolder(name).length))}
-      {folder === undefined ? null : <Menu label={`Options for folder ${folder}`} items={[
-        { label: "New project here…", icon: "plus", onSelect: () => setDialog("new"), disabled: !ready },
-        { label: "Rename folder…", icon: "edit", onSelect: () => setDialog("rename"), disabled: !ready },
-        "separator",
-        { label: "Remove folder", icon: "close", onSelect: () => void run(async () => { const said = await removeFolder(folder, shown.length); choose(); return said; }), disabled: !ready || busy },
-      ]} />}
+    {folders.length === 0 ? null : <div className="pj-folders">
+      <div className="pj-chips" role="group" aria-label="Folders" ref={chips}>
+        {chip(undefined, lines.length)}
+        {folders.map((name) => chip(name, inFolder(name).length))}
+      </div>
+      {folder === undefined ? null : <div className="pj-chip-actions">
+        <IconButton icon="pin" size={16} className="pj-pin" label={kept ? `Unpin folder ${folder}` : `Pin folder ${folder} to the sidebar`} aria-pressed={kept} onClick={() => pinnedFolders.set(character, folderKey(folder), !kept)} />
+        <Menu label={`Options for folder ${folder}`} items={folderMenu.items(folder)} />
+      </div>}
     </div>}
     {shown.length === 0 ? <p className="pg-card pg-empty">{lines.length === 0 && !ready ? "Loading…" : "No projects yet."}</p> : <div role="table" aria-label="Projects" className="pj-table">
       <div role="row" className="pj-head">
@@ -129,7 +132,7 @@ export function ProjectsPage({ frame, folder: asked }: { frame: Frame; folder?: 
     </div>}
     {archived === 0 ? null : <p className="pg-aside"><button type="button" className="link-button" onClick={() => navigate({ view: "archived" })}>{counted(archived, "archived project")}</button></p>}
     {menu.dialog}
-    {dialog === "new" ? <ProjectDialog state={state} folder={folder} folders={folderNames(state.projects)} close={() => setDialog(null)} /> : null}
-    {dialog === "rename" && folder !== undefined ? <RenameFolderDialog folder={folder} renamed={choose} close={() => setDialog(null)} /> : null}
+    {folderMenu.dialog}
+    {adding ? <ProjectDialog state={state} folder={folder} folders={folderNames(state.projects)} close={() => setAdding(false)} /> : null}
   </Page>;
 }

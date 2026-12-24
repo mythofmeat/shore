@@ -63,12 +63,13 @@ export const VIM_MODE_KEY = "shore.vim-mode";
 export const SIDEBAR_KEY = "shore.sidebar";
 const PINNED_CHARACTERS_KEY = "shore.characters.pinned";
 const PINNED_PROJECTS_KEY = "shore.projects.pinned";
+const PINNED_FOLDERS_KEY = "shore.folders.pinned";
 const COLLAPSED_PROJECTS_KEY = "shore.projects.collapsed";
 export const GROUP_BY_PROJECT_KEY = "shore.sidebar.by-project";
 export const RECENT_COLLAPSED_KEY = "shore.sidebar.recent-collapsed";
 
 export const kept = new KeptSettings(browserStorage(), {
-  everywhere: [THEME_STORAGE_KEY, FONT_SIZE_STORAGE_KEY, STREAM_KEY, ENTER_SENDS_KEY, VIM_MODE_KEY, KEY_BINDINGS_KEY, PINNED_CHARACTERS_KEY, PINNED_PROJECTS_KEY, COLLAPSED_PROJECTS_KEY, GROUP_BY_PROJECT_KEY, RECENT_COLLAPSED_KEY, ...VIEW_KEYS.map((key) => `${PREFERENCE_STORAGE_KEY}.${key}`)],
+  everywhere: [THEME_STORAGE_KEY, FONT_SIZE_STORAGE_KEY, STREAM_KEY, ENTER_SENDS_KEY, VIM_MODE_KEY, KEY_BINDINGS_KEY, PINNED_CHARACTERS_KEY, PINNED_PROJECTS_KEY, PINNED_FOLDERS_KEY, COLLAPSED_PROJECTS_KEY, GROUP_BY_PROJECT_KEY, RECENT_COLLAPSED_KEY, ...VIEW_KEYS.map((key) => `${PREFERENCE_STORAGE_KEY}.${key}`)],
   perBrowser: [NOTIFY_KEY, SIDEBAR_KEY, SIDEBAR_WIDTH_KEY, LAST_PAGE_KEY],
 }, daemonSettings, () => workspace.connection.status === "ready", reloadStored);
 followStoredWrites(kept.wrote);
@@ -79,7 +80,7 @@ export const browserPush = new BrowserPush(browserPushPlatform(), workspace.conn
 export const notifier = new Notifier({ storage: kept, quiet: browserPush.pushing, open: (character, thread) => { navigate({ view: "chat" }); perform(() => workspace.openThreadIn(character, thread)); } });
 
 function reloadStored(): void {
-  themes.reload(); fontSizes.reload(); display.reload(); notifier.reload(); pinnedCharacters.reload(); pinnedProjects.reload(); collapsedProjects.reload();
+  themes.reload(); fontSizes.reload(); display.reload(); notifier.reload(); pinnedCharacters.reload(); pinnedProjects.reload(); pinnedFolders.reload(); collapsedProjects.reload();
   storedChanged();
 }
 
@@ -212,7 +213,13 @@ export class NamesByCharacter {
   of = (character: string): readonly string[] => this.#names[character] ?? NONE;
   set(character: string, name: string, on: boolean): void {
     const rest = this.of(character).filter((each) => each !== name);
-    const next = on ? [...rest, name] : rest;
+    this.#keep(character, on ? [...rest, name] : rest);
+  }
+  rename(character: string, from: string, to: string): void {
+    const names = this.of(character);
+    if (from !== to && names.includes(from)) this.#keep(character, [...new Set(names.map((each) => each === from ? to : each))]);
+  }
+  #keep(character: string, next: readonly string[]): void {
     const { [character]: _was, ...others } = this.#names;
     this.#names = next.length === 0 ? others : { ...others, [character]: next };
     this.#raw = JSON.stringify(this.#names);
@@ -222,10 +229,15 @@ export class NamesByCharacter {
 }
 
 export const pinnedProjects = new NamesByCharacter(kept, PINNED_PROJECTS_KEY);
+export const pinnedFolders = new NamesByCharacter(kept, PINNED_FOLDERS_KEY);
 export const collapsedProjects = new NamesByCharacter(kept, COLLAPSED_PROJECTS_KEY);
 
 export function usePinnedProjects(character: string): readonly string[] {
   return useSyncExternalStore(pinnedProjects.subscribe, () => pinnedProjects.of(character));
+}
+
+export function usePinnedFolders(character: string): readonly string[] {
+  return useSyncExternalStore(pinnedFolders.subscribe, () => pinnedFolders.of(character));
 }
 
 export function useCollapsedProjects(character: string): readonly string[] {

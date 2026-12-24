@@ -7,6 +7,7 @@ export const NO_PROJECT = "";
 
 export interface Looking { open: string | null; shown: string | null; focused: boolean }
 export interface OneList { pinned: ThreadView[]; recent: ThreadView[] }
+export interface Folder { name: string; projects: ProjectView[] }
 export interface ProjectGroup { id: string; project: ProjectView | undefined; threads: ThreadView[] }
 
 const NOTE_LABEL = 60;
@@ -138,8 +139,25 @@ export function projectHere(route: Route, thread: string | null, { threads, proj
 
 export function folderNames(projects: readonly ProjectView[]): string[] {
   const names = new Map<string, string>();
-  for (const { folder } of projects) if (folder !== undefined && !names.has(folder.toLowerCase())) names.set(folder.toLowerCase(), folder);
+  for (const { folder } of projects) if (folder !== undefined && !names.has(folderKey(folder))) names.set(folderKey(folder), folder);
   return [...names.values()].sort(byName);
+}
+
+export function folderKey(name: string): string {
+  return name.toLowerCase();
+}
+
+export function projectsIn(projects: readonly ProjectView[], folder: string): ProjectView[] {
+  return liveProjects(projects).filter((project) => project.folder !== undefined && folderKey(project.folder) === folderKey(folder));
+}
+
+export function foldersPinned(projects: readonly ProjectView[], pinned: readonly string[]): Folder[] {
+  const names = folderNames(liveProjects(projects));
+  return pinned.flatMap((key) => names.filter((name) => folderKey(name) === key)).map((name) => ({ name, projects: projectsIn(projects, name) }));
+}
+
+export function isFolderRoute(route: Route, folder: string): boolean {
+  return route.view === "projects" && route.folder !== undefined && folderKey(route.folder) === folderKey(folder);
 }
 
 export function archivedOf(threads: readonly ThreadView[]): ThreadView[] {

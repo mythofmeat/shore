@@ -394,6 +394,16 @@ button.pg-row:hover,
   color: var(--text);
 }
 
+.pj-folders {
+  display: flex;
+  gap: 8px;
+}
+
+.pj-chip-actions {
+  display: flex;
+  flex-shrink: 0;
+}
+
 .pj-count {
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
@@ -791,6 +801,15 @@ button.pg-row:hover,
   padding-inline: var(--gutter);
   overflow-x: auto;
   scrollbar-width: none;
+}
+
+.shell[data-layout="mobile"] .pj-folders > .pj-chips {
+  min-width: 0;
+  scroll-padding-inline: var(--gutter);
+}
+
+.shell[data-layout="mobile"] .pj-folders > .pj-chips:not(:last-child) {
+  margin-right: 0;
 }
 
 .shell[data-layout="mobile"] .pj-chip {

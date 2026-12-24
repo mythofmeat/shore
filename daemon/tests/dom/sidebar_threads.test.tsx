@@ -72,6 +72,11 @@ async function byProject(over: Partial<ChromeSnapshot> = {}, mobile = false) {
 const sent = (since: number, name: string) => app.sent(since).filter((request) => request["name"] === name).map((request) => request["args"]);
 const current = (item: Element | null | undefined) => [item?.classList.contains("on"), item?.getAttribute("aria-current") ?? null];
 const work = (id: string | null, kind: "message" | "wake" | "compaction" = "message", character = "ada") => ({ kind, character, thread: id, started_at: hoursAgo(0), running_secs: 0 });
+const pinFolder = (key: string) => {
+  const { pinnedFolders } = app.state();
+  pinnedFolders.set("ada", key, true);
+  app.restores.push(() => { pinnedFolders.set("ada", key, false); });
+};
 const pinProject = (id: string) => {
   const { pinnedProjects } = app.state();
   pinnedProjects.set("ada", id, true);
@@ -175,6 +180,61 @@ test("a pinned project's row opens its page, says when something in it is being 
   expect([row()?.disabled, await items()], "only pinning works without the daemon").toEqual([true, [["New thread", true, false], ["Edit project…", true, false], ["Unpin", false, false], ["Move to folder…", true, false], ["Archive…", true, true]]]);
   await choose("Unpin");
   expect([view.layout().includes("▸ Stories"), app.state().pinnedProjects.of("ada")]).toEqual([false, []]);
+});
+
+test("a pinned folder leads the pinned projects with how many are in it, opens on the Projects page as the place shown, and has the menu it has there", async () => {
+  const { pinnedFolders, workspace } = app.state();
+  for (const key of ["rp", "gone", "home"]) pinFolder(key);
+  app.restores.push(() => { pinnedFolders.set("ada", "roleplay", false); });
+  pinProject("tales");
+  const stories = project("stories", "Stories", { folder: "RP" });
+  const tales = project("tales", "Tales", { folder: "rp" });
+  const recipes = project("recipes", "Recipes", { folder: "Home" });
+  const attic = project("attic", "Attic", { folder: "gone", archived: "2026-11-03T00:00:00Z" });
+  const view = await sidebar({ threads: [HOME, thread("lamp", { project: "stories", quiet: true })], projects: [stories, tales, recipes, attic], running: [work("lamp", "wake")] });
+  expect([view.layout().slice(0, 6), view.details().slice(0, 3), view.spinning()], "one with no live project left isn't there").toEqual([
+    ["# Pinned", "▸ RP", "▸ Home", "▸ Tales", "# Recent", "story"], [["RP", null, "2 projects"], ["Home", null, "1 project"], ["Tales", null, "0 threads"]], ["Activity", "RP"],
+  ]);
+  const shown = () => [view.projectRow("RP"), view.projectRow("Home"), view.nav("Projects")].map(current);
+  await click(view.projectRow("RP"));
+  expect([location.hash, shown()]).toEqual(["#projects/RP", [[true, "page"], [false, null], [false, null]]]);
+  await click(view.nav("Projects"));
+  expect([location.hash, shown()]).toEqual(["#projects", [[false, null], [false, null], [true, "page"]]]);
+  const choose = async (label: string) => { await click((await view.menu("Options for folder RP")).find((item) => item.textContent === label)); await settle(); };
+  expect((await view.menu("Options for folder RP")).map((item) => item.textContent)).toEqual(["New project here…", "Rename folder…", "Unpin", "Remove folder"]);
+  await click(view.host.querySelector("[aria-label='Options for folder RP']"));
+  await choose("New project here…");
+  expect([document.querySelector("dialog h2")?.textContent, [...document.querySelectorAll<HTMLInputElement>("dialog input")][1]?.value]).toEqual(["New project", "RP"]);
+  await acting(() => { document.querySelector("dialog")?.dispatchEvent(new Event("cancel", { cancelable: true })); });
+  await click(view.projectRow("RP"));
+  app.answer((request) => request["name"] === "rename_project_folder" ? { character: "ada", projects: [{ ...stories, folder: "Roleplay" }, { ...tales, folder: "Roleplay" }, recipes] } : undefined);
+  await choose("Rename folder…");
+  const name = document.querySelector<HTMLInputElement>("dialog input");
+  await acting(() => {
+    if (name === null) return;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(name, "Roleplay");
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await click([...document.querySelectorAll<HTMLButtonElement>("dialog button")].find((each) => each.textContent === "Rename"));
+  await settle();
+  await view.rerender({ projects: workspace.getSnapshot().projects });
+  expect([pinnedFolders.of("ada"), view.layout().slice(0, 3), location.hash], "renamed it stays pinned where it was, and its page follows").toEqual([["roleplay", "gone", "home"], ["# Pinned", "▸ Roleplay", "▸ Home"], "#projects/Roleplay"]);
+  await click((await view.menu("Options for folder Home")).find((item) => item.textContent === "Unpin"));
+  expect([pinnedFolders.of("ada"), view.layout().slice(0, 3)]).toEqual([["roleplay", "gone"], ["# Pinned", "▸ Roleplay", "▸ Tales"]]);
+  await view.unmount();
+  const alone = await sidebar({ threads: [], projects: [recipes] });
+  pinFolder("home");
+  await alone.rerender({});
+  expect(alone.layout()).toEqual(["# Pinned", "▸ Home"]);
+});
+
+test("by project, a pinned folder is a row above the projects, with its pin and how many are in it, and All projects isn't the place shown while it is", async () => {
+  pinFolder("rp");
+  const view = await byProject({ threads: [HOME, thread("lighthouse", { project: "stories" })], projects: [project("stories", "Stories", { folder: "rp" })] });
+  const row = () => view.projectRow("rp");
+  expect([view.layout(), row()?.textContent, row()?.querySelectorAll(".sidebar-icon").length, present(row()?.closest(".menu-row")?.querySelector(".project-toggle"))]).toEqual([["# Projects", "▸ rp", "▸ No project", "  story", "▸ Stories", "  lighthouse", "All projects"], "rp1 project", 2, false]);
+  await click(row());
+  expect([location.hash, current(row()), current(view.host.querySelector("button.system"))]).toEqual(["#projects/rp", [true, "page"], [false, null]]);
 });
 
 test("of two pinned projects only the one whose page is open is the place shown", async () => {
@@ -300,9 +360,9 @@ test("by project, the pinned projects lead, then the rest by last message; a pro
   expect(phone.steps).toEqual(["close", "new project"]);
 });
 
-test("clicking a project in the sidebar always opens its page, from its own row with one thread or many and from beside a thread's name, and on a phone closes the drawer", async () => {
+test("a project in the sidebar opens its page from its own row with one thread or many, and from the menu of a thread in it, as its folder does, and on a phone closes the drawer; a click on a thread's row is always for the thread", async () => {
   pinProject("recipes");
-  const over = { threads: [HOME, thread("bean", { label: "A pot of beans", project: "recipes", unread: 1, last_active: hoursAgo(3) }), thread("soak", { project: "recipes", quiet: true })], projects: [project("recipes", "Recipes")], running: [work("soak", "wake")] };
+  const over = { threads: [HOME, thread("bean", { label: "A pot of beans", project: "recipes", unread: 1, last_active: hoursAgo(3) }), thread("soak", { project: "recipes", quiet: true })], projects: [project("recipes", "Recipes", { folder: "home" })], running: [work("soak", "wake")] };
   const { navigate } = await import("../../src/browser/app/route.ts");
   const since = app.socket().sent.length;
   const grouped = await byProject(over);
@@ -316,14 +376,21 @@ test("clicking a project in the sidebar always opens its page, from its own row 
   for (const mobile of [false, true]) {
     await acting(() => { navigate({ view: "chat" }); });
     const flat = await sidebar(over, mobile);
-    await click(flat.named("A pot of beans")?.querySelector(".row-project"));
+    const places = async () => (await flat.menu("Options for A pot of beans")).slice(0, 2);
+    expect((await places()).map((item) => item.textContent)).toEqual(["Open project", "Open folder"]);
+    await click(flat.host.querySelector("[aria-label='Options for A pot of beans']"));
+    await click((await places())[0]);
     expect([location.hash, flat.steps]).toEqual(["#project/recipes", mobile ? ["close"] : []]);
+    await click((await places())[1]);
+    expect(location.hash).toBe("#projects/home");
+    expect(sent(since, "switch_thread"), "none of it opens a thread").toEqual([]);
     await acting(() => { navigate({ view: "chat" }); });
-    await click((await flat.menu("Options for A pot of beans"))[0]);
-    expect(location.hash).toBe("#project/recipes");
+    if (!mobile) { await flat.unmount(); continue; }
+    app.answer((request) => request["name"] === "switch_thread" ? { character: "ada", thread: "bean", changed: true } : undefined);
+    await click(flat.named("A pot of beans")?.querySelector(".row-project-name"));
+    expect([location.hash, sent(since, "switch_thread")]).toEqual(["", [{ name: "bean", resync: true }]]);
     await flat.unmount();
   }
-  expect(sent(since, "switch_thread"), "none of it opens a thread").toEqual([]);
 });
 
 test("a project's arrow folds its threads away even while one of them is open, with their marks and count on its row, and the fold is kept for that character", async () => {

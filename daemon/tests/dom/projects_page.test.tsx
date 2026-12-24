@@ -141,7 +141,7 @@ describe("the Projects page", () => {
     const choose = async (label: string, item: string) => { await press((await view.menu(label)).find((each) => each.textContent === item)); };
     const follow = async () => { await view.rerender({ projects: workspace.getSnapshot().projects }); };
     await click(button(view.host, "making 2"));
-    expect((await view.menu("Options for folder making")).map((item) => item.textContent)).toEqual(["New project here…", "Rename folder…", "Remove folder"]);
+    expect((await view.menu("Options for folder making")).map((item) => item.textContent)).toEqual(["New project here…", "Rename folder…", "Pin to sidebar", "Remove folder"]);
     await click(view.host.querySelector("[aria-label='Options for folder making']"));
     await choose("Options for folder making", "New project here…");
     const fields = () => [...(dialog()?.querySelectorAll("input") ?? [])];
@@ -172,7 +172,7 @@ describe("the Projects page", () => {
     const view = await page({ projects: [project("boat", { folder: "making" })] });
     app.answer((request) => request["name"] === "rename_project_folder" ? { character: "ada", projects: [project("boat")] } : undefined);
     await click(button(view.host, "making 1"));
-    await press((await view.menu("Options for folder making"))[2]);
+    await press((await view.menu("Options for folder making"))[3]);
     expect(view.toasts()).toEqual(["Removed folder making and kept its project"]);
   });
 
@@ -186,9 +186,29 @@ describe("the Projects page", () => {
     await until(() => words("[role=alert]").length > 0, "the refusal");
     expect([words("[role=alert]"), location.hash]).toEqual([["not now"], "#projects/making"]);
     await click(button(dialog() ?? document, "Cancel"));
-    await click((await view.menu("Options for folder making"))[2]);
+    await click((await view.menu("Options for folder making"))[3]);
     await until(() => view.toasts().length > 0, "the second refusal");
     expect([view.toasts(), location.hash]).toEqual([[["not now", "error"]], "#projects/making"]);
+  });
+
+  test("a folder is pinned to the sidebar from beside its chip or from its menu, whatever its letters, and removing it takes its pin", async () => {
+    const { pinnedFolders } = app.state();
+    app.restores.push(() => { pinnedFolders.set("ada", "making", false); });
+    const view = await page({ projects: [project("boat", { folder: "Making" })] });
+    expect(view.host.querySelector(".pj-chip-actions") === null, "there is no folder to pin while all are shown").toBe(true);
+    await click(button(view.host, "Making 1"));
+    const pin = () => view.host.querySelector(".pj-folders .pj-pin");
+    const says = () => [pin()?.getAttribute("aria-label"), pin()?.getAttribute("aria-pressed"), pinnedFolders.of("ada")];
+    expect(says()).toEqual(["Pin folder Making to the sidebar", "false", []]);
+    await click(pin());
+    expect(says()).toEqual(["Unpin folder Making", "true", ["making"]]);
+    await click(pin());
+    expect(says()[1]).toBe("false");
+    await click((await view.menu("Options for folder Making"))[2]);
+    expect([says(), (await view.menu("Options for folder Making"))[2]?.textContent]).toEqual([["Unpin folder Making", "true", ["making"]], "Unpin"]);
+    app.answer((request) => request["name"] === "rename_project_folder" ? { character: "ada", projects: [project("boat")] } : undefined);
+    await press([...document.body.querySelectorAll<HTMLButtonElement>("[role=menu] [role=menuitem]")][3]);
+    expect([pinnedFolders.of("ada"), location.hash]).toEqual([[], "#projects"]);
   });
 
   test("a project is pinned to the sidebar from its row, and its menu, from its button or a right click, has what the sidebar's has", async () => {
@@ -201,7 +221,10 @@ describe("the Projects page", () => {
     await click(button(view.host, "Pin boat to the sidebar"));
     expect([pins()[0], pinnedProjects.of("ada")]).toEqual([["Unpin boat", "true"], ["boat"]]);
     const listed = async (label: string) => (await view.menu(label)).map((item) => item.textContent);
-    expect(await listed("Options for boat")).toEqual(["New thread", "Edit project…", "Unpin", "Move to another folder…", "Archive…"]);
+    expect(await listed("Options for boat")).toEqual(["New thread", "Open folder", "Edit project…", "Unpin", "Move to another folder…", "Archive…"]);
+    await click((await view.menu("Options for boat")).find((item) => item.textContent === "Open folder"));
+    expect([location.hash, await listed("Options for boat")], "in the folder there is nowhere to open").toEqual(["#projects/making", ["New thread", "Edit project…", "Unpin", "Move to another folder…", "Archive…"]]);
+    await click(button(view.host, "All 2"));
     await click((await view.menu("Options for boat")).find((item) => item.textContent === "Unpin"));
     expect(pinnedProjects.of("ada")).toEqual([]);
     const row = view.rows()[1];
@@ -234,7 +257,7 @@ describe("the Projects page", () => {
     const ask = async (id: string, label: string) => { await click((await view.menu(`Options for ${id}`)).find((item) => item.textContent === label)); };
     const field = () => dialog()?.querySelector("input");
     await ask("loose", "Move to folder…");
-    expect([words("h2"), field()?.value, field()?.getAttribute("data-autofocus"), button(dialog() ?? document, "Move").disabled, words(".form-hint")], "moving nowhere new can't be sent").toEqual([["Move loose"], "", "true", true, ["Select an existing folder or enter a new name. Leave empty to take the project out of its folder. Folders only sort the Projects page."]]);
+    expect([words("h2"), field()?.value, field()?.getAttribute("data-autofocus"), button(dialog() ?? document, "Move").disabled, words(".form-hint")], "moving nowhere new can't be sent").toEqual([["Move loose"], "", "true", true, ["Select an existing folder or enter a new name. Leave empty to take the project out of its folder."]]);
     await type(field(), "  MAKING ");
     await click(button(dialog() ?? document, "Move"));
     await until(() => dialog() === null, "the move");
@@ -265,14 +288,14 @@ describe("the Projects page", () => {
     await click(button(view.host, "making 1"));
     const dead = async (label: string) => (await view.menu(label)).map((item) => [item.textContent, item.disabled]);
     expect([button(view.host, "New project").disabled, button(view.host, "Pin boat to the sidebar").disabled, await dead("Options for folder making"), await dead("Options for boat")]).toEqual([
-      true, false, [["New project here…", true], ["Rename folder…", true], ["Remove folder", true]], [["New thread", true], ["Edit project…", true], ["Pin to sidebar", false], ["Move to another folder…", true], ["Archive…", true]],
+      true, false, [["New project here…", true], ["Rename folder…", true], ["Pin to sidebar", false], ["Remove folder", true]], [["New thread", true], ["Edit project…", true], ["Pin to sidebar", false], ["Move to another folder…", true], ["Archive…", true]],
     ]);
   });
 
   test("its icons are a folder for each project, its pin and its options, and the folder's options beside the chips", async () => {
     const view = await page({ projects: [project("boat", { folder: "making" })] });
     await click(button(view.host, "making 1"));
-    expect(await iconsIn(view.host)).toEqual(["folder 22", "more 18", "folder 16", "pin 16", "more 16"]);
+    expect(await iconsIn(view.host)).toEqual(["folder 22", "pin 16", "more 18", "folder 16", "pin 16", "more 16"]);
   });
 });
 
