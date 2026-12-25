@@ -108,7 +108,7 @@ Feature: The Projects page and a project's page
       Given the project "House" has 3 threads and a reminder, and one of the threads is open
       When the user chooses to archive "House"
       Then the user is told that the threads are archived with the project and come back with it
-      And that ada no longer sees them in its overview, though they can still be searched
+      And that all messages can still be searched
       And that the reminder still goes off, in a thread outside the project
       And that Shore will switch to another thread
       And nothing is archived until the user confirms

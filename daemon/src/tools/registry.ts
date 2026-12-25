@@ -83,20 +83,10 @@ export function renderToolSchema(texts: Texts, tool: string, parameters: Record<
   return { ...parameters, properties: Object.fromEntries(rendered) };
 }
 
-export function shellText(texts: Texts, values: TextValues): string | undefined {
-  return texts.render("shell", { user: values["user"], char: values["char"] });
-}
-
-function description(texts: Texts, tool: string, values: TextValues): string {
-  const own = texts.render(toolText(tool), values) ?? "";
-  const shell = tool === "bash" ? shellText(texts, values) : undefined;
-  return shell === undefined ? own : `${own}\n\n${shell}`;
-}
-
 export function renderedTools(texts: Texts, tools: readonly ToolDef[], values: TextValues): ToolDefinition[] {
   return tools.map((t) => ({
     name: t.name,
-    description: description(texts, t.name, values),
+    description: texts.render(toolText(t.name), values) ?? "",
     input_schema: renderToolSchema(texts, t.name, t.parameters, values),
   }));
 }

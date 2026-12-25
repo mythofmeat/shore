@@ -14,10 +14,36 @@ Feature: The system prompt
         | part                       |
         | the config file "house.md" |
         | the workspace file SOUL.md |
-        | the overview               |
-        | the project                |
+        | Shore's "reminders"        |
+        | Shore's "project"          |
       When the user sends the first message in a thread
-      Then the system prompt is the text of "house.md", that of SOUL.md, an overview and the thread's project
+      Then the system prompt is the text of "house.md", that of SOUL.md, ada's reminders and the thread's project
+
+    Scenario Outline: The parts Shore writes
+      Given the config lists Shore's part "<part>"
+      When the user sends the first message in a thread
+      Then the prompt has <what>
+
+      Examples:
+        | part              | what                                                                |
+        | current_thread    | the thread's name and the project it is in                          |
+        | pinned_threads    | the pinned threads, if there are any                                |
+        | recent_threads    | the newest threads that are in no project                           |
+        | project_list      | the projects, if there are any                                      |
+        | reminders         | the reminders that come first, and what happens when one comes due  |
+        | project           | the instructions and files of the thread's project, if it is in one |
+        | shell             | how to use the chat logs and "shore self", if ada has bash          |
+        | text_before_tools | where to put what the user is to read, as told below                |
+
+    Scenario: A part that isn't listed
+      Given the config lists no "shell"
+      When the user sends a message
+      Then nothing of that part is sent, on any provider
+
+    Scenario: A config from before the parts were separate
+      Given the config lists Shore's part "overview"
+      When the user sends a message
+      Then it stands for every part Shore writes but the project
 
     Scenario Outline: Names are only filled in where the user wrote the file
       Given the text "You are {{char}}, and you talk with {{user}}." is in <a file>
@@ -51,22 +77,23 @@ Feature: The system prompt
         | a listed config file can't be read | which file, and why                   |
 
     Scenario: A model that shows only what comes after its last tool call
-      Given ada has tools, and a model that may shorten what it writes before a tool call
+      Given the config lists Shore's part "text_before_tools"
+      And ada has tools, and a model that may shorten what it writes before a tool call
       When the user sends a message
-      Then the prompt ends by telling ada to put what the user is to read after the last tool call
+      Then the prompt tells ada to put what the user is to read after the last tool call
 
-  Rule: The overview tells the character what else it has going on
+  Rule: The lists tell the character what else it has going on
 
-    Scenario: What the overview lists
+    Scenario: What the lists have
       Given ada has pinned threads, projects, other threads and reminders
       When the user sends the first message in a new thread "Garden"
-      Then the overview says that ada is in "Garden", and when it was written
-      And it lists the pinned threads, the projects, the recent threads and the reminders
+      Then the prompt says that ada is in "Garden", and when the lists were written
+      And it lists the pinned threads, the recent threads, the projects and the reminders
 
-    Scenario Outline: What the overview leaves out
+    Scenario Outline: What the lists leave out
       Given ada has <something>
       When the user sends the first message in a new thread
-      Then the overview does not mention it
+      Then no list mentions it
 
       Examples:
         | something                                   |
@@ -77,18 +104,18 @@ Feature: The system prompt
     Scenario: There is more than fits
       Given ada has 20 recent threads and 15 reminders
       When the user sends the first message in a new thread
-      Then the overview lists the 15 newest threads and the 12 reminders that come first
+      Then the lists have the 15 newest threads and the 12 reminders that come first
       And it says how many more there are of each
 
     Scenario: A reminder that has trouble
       Given the check of one of ada's reminders has failed
       When the user sends the first message in a new thread
-      Then the overview says under that reminder when the check failed and why
+      Then the list says under that reminder when the check failed and why
 
     Scenario: The character has no bash
       Given ada does not have bash
       When the user sends the first message in a new thread
-      Then the overview does not give the commands for starting threads and setting reminders
+      Then the prompt has no "shell"
 
   Rule: A thread in use keeps the prompt it started with, except for config files on models other than Claude's
 
@@ -129,12 +156,12 @@ Feature: The system prompt
       Then the message is sent with the prompt that the thread started with
       And before the user's words it has a note of the lines removed from MEMORY.md and those added
 
-    Scenario: Only the overview is different
+    Scenario: Only the lists are different
       Given "Garden" is answered by a Claude model
       And the user started another thread since "Garden" was started
       And "Garden" has been quiet for longer than the model's provider keeps its cache, an hour by default
       When the user sends a message in "Garden"
-      Then the message has no note of the other thread, and the overview stays as it was
+      Then the message has no note of the other thread, and the lists stay as they were
 
     Scenario: The same change is not told twice
       Given ada was told in "Garden" that MEMORY.md changed
@@ -175,5 +202,6 @@ Feature: The system prompt
       And a file in ada's prompt was changed since "Garden" was started
       When the user runs "shore thread prompt garden"
       Then the command shows each part as the next message sends it
+      And it shows every part of the system prompt, Shore's own included
       And it marks the part whose file has changed
       And no pinned command is run and nothing is refreshed

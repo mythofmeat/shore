@@ -194,7 +194,7 @@ describe("a command in a project's files", () => {
 
   test("that hasn't run yet says so rather than calling itself a missing file", () => {
     const { system } = assemblePrompt({
-      texts: new Texts(), has_bash: true,
+      texts: new Texts(),
       thread: {
         overview: { written: NOW, here: { id: "story", project: { id: "story", name: "Story", files: ["!date", "notes.md"] } }, pinned: [], projects: [], threads: [], more_threads: 0, reminders: [], more_reminders: 0 },
         pins: [{ pin: "!date", content: undefined }, { pin: "notes.md", content: undefined }],

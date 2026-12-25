@@ -25,7 +25,7 @@ function said(role: Message["role"], words: string | ContentBlock[], minutes: nu
 }
 
 function prompt(messages: Message[], over: Partial<PromptParams> = {}): ReturnType<typeof assemblePrompt> {
-  return assemblePrompt({ has_bash: true, character_name: "ada", display_name: "eve", has_prior_context: false, user_timestamp_mode: "never", sections: [], messages, texts: new Texts(), ...over }, "UTC");
+  return assemblePrompt({ character_name: "ada", display_name: "eve", has_prior_context: false, user_timestamp_mode: "never", sections: [], messages, texts: new Texts(), ...over }, "UTC");
 }
 
 function shown(messages: Message[], over: Partial<PromptParams> = {}): [role: string, text: string][] {
@@ -264,18 +264,20 @@ test("the system prompt has a block for each listed part that has something in i
     { label: "opening.md", text: "You are {{char}}, talking with {{user}}.", template: true },
     { label: "SOUL.md", text: undefined, template: false },
     { label: "USER.md", text: " \n", template: false },
-    { shore: "overview" },
+    { shore: "current_thread" },
+    { shore: "pinned_threads" },
+    { shore: "shell" },
   ];
   const full = prompt([said("user", "hi", 0)], { sections, thread }).system;
-  expect(full.map((block) => block.label)).toEqual(["project", "MAP.md", "opening.md", "overview"]);
+  expect(full.map((block) => block.label)).toEqual(["project", "MAP.md", "opening.md", "current_thread", "shell"]);
   expect(full[0]?.content).toContain("This thread belongs to project \"Story\".");
   expect(full[1]?.content).toBe("- {{char}}'s notes");
   expect(full[2]?.content).toBe("You are ada, talking with eve.");
   expect(full[3]?.content).toContain(`Current thread: "story" in project "Story".`);
 
-  expect(prompt([said("user", "hi", 0)], { sections }).system.map((block) => block.label)).toEqual(["MAP.md", "opening.md"]);
+  expect(prompt([said("user", "hi", 0)], { sections }).system.map((block) => block.label)).toEqual(["MAP.md", "opening.md", "shell"]);
   const loose = { ...thread, overview: { ...overview, here: { id: "story" } } };
-  expect(prompt([said("user", "hi", 0)], { sections, thread: loose }).system.map((block) => block.label)).toEqual(["MAP.md", "opening.md", "overview"]);
+  expect(prompt([said("user", "hi", 0)], { sections, thread: loose }).system.map((block) => block.label)).toEqual(["MAP.md", "opening.md", "current_thread", "shell"]);
 });
 
 test("the time line after a gap says how long in rough words, turning over at an hour and a half, eighteen hours and a day and a half", () => {

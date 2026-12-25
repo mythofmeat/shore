@@ -16,7 +16,7 @@ const VIEW: ThreadPromptView = {
   thread: "side",
   parts: [
     { label: "SOUL.md", text: "Ada keeps the lighthouse.", changed: true },
-    { label: "overview", text: "This is the thread \"side\".", changed: false },
+    { label: "current_thread", text: "This is the thread \"side\".", changed: false },
     { label: "project", text: "The story.\n\n## notes/plan.md\n\nChapter three.", changed: false },
   ],
   pins: [
@@ -66,7 +66,7 @@ test("What the character sees waits for the thread's prompt, and asks for none u
   await failed.unmount();
 });
 
-test("the prompt shows each part with its size, opens the overview and the project, marks a part changed since, gives the handover the conversation opens with, and lists the project's files as the next message sends them", async () => {
+test("the prompt shows each part with its size, opens the ones Shore writes, marks a part changed since, gives the handover the conversation opens with, and lists the project's files as the next message sends them", async () => {
   app.answer((request) => request["name"] === "thread_prompt" ? VIEW : undefined);
   const view = await settings(SIDE);
   await click(button(document.body, "System prompt…"));
@@ -74,7 +74,7 @@ test("the prompt shows each part with its size, opens the overview and the proje
   const parts = [...(shown?.querySelectorAll("details.prompt-part") ?? [])].map((part) => [part.querySelector("summary")?.textContent, part.hasAttribute("open"), part.querySelector("pre")?.textContent]);
   expect(parts).toEqual([
     ["SOUL.md 25 Bmodified (refresh to update)", false, "Ada keeps the lighthouse."],
-    ["overview 26 B", true, "This is the thread \"side\"."],
+    ["current_thread 26 B", true, "This is the thread \"side\"."],
     ["project 44 B", true, "The story.\n\n## notes/plan.md\n\nChapter three."],
     ["handover 16 B", false, "The lamp is lit."],
   ]);

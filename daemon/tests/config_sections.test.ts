@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { resultCharsFor, timeoutFor, toolGrants } from "../src/config/app.ts";
+import { resultCharsFor, THREAD_PROMPT_PARTS, timeoutFor, toolGrants, type PromptPart } from "../src/config/app.ts";
 import { loadCharacterConfig, loadConfig } from "../src/config/loader.ts";
 import { resolvedReasoningReplay } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
@@ -553,7 +553,7 @@ test("a config written for the wakes Shore had still loads: the old prompt parts
     "[wakes]", "enabled = true", "max_idle_wakes = 256", 'model = "anthropic:claude-x"', 'wake_cooldown = "10m"',
     "[notifications]", 'push_topic = "ada"', 'push_every = "3h"', "",
   ].join("\n"));
-  expect([loaded.app.prompt, loaded.app.wakes.enabled, warned]).toEqual([[{ workspace: "SOUL.md" }, { shore: "overview" }, { shore: "project" }], true, []]);
-  expect(await outcomeOf(load('[[prompt]]\nshore = "memory"\n'))).toThrow("prompt[0].shore must be overview, project");
+  expect([loaded.app.prompt, loaded.app.wakes.enabled, warned]).toEqual([[{ workspace: "SOUL.md" }, ...[...THREAD_PROMPT_PARTS, "shell", "text_before_tools", "project"].map((shore) => ({ shore } as PromptPart))], true, []]);
+  expect(await outcomeOf(load('[[prompt]]\nshore = "memory"\n'))).toThrow("prompt[0].shore must be current_thread, pinned_threads, recent_threads, project_list, reminders, project, shell, text_before_tools");
   expect(await outcomeOf(load("[wakes]\nmax_idle = 4\n"))).toThrow("unknown field `wakes.max_idle`");
 });

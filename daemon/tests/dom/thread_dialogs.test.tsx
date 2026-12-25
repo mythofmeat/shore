@@ -50,10 +50,10 @@ test("archiving a thread says that Shore switches to the most recently active of
   const toasts = await toastSpy();
   app.answer((request) => request["name"] === "archive_thread" ? LISTING : undefined);
   const elsewhere = await threadDialog("archive", "side", await chrome());
-  expect(elsewhere.text()).toBe("This thread will move to Archived. ada will no longer see it in its overview, though its messages remain searchable.");
+  expect(elsewhere.text()).toBe("This thread will move to Archived. Its messages remain searchable.");
   await elsewhere.unmount();
   const here = await threadDialog("archive", "side", await chrome({ thread: "side" }));
-  expect([here.title(), here.text(), submit()?.className]).toEqual(["Archive “By the lamp”?", "This thread will move to Archived and Shore will switch to your most recently active thread. ada will no longer see it in its overview, though its messages remain searchable.", "button danger"]);
+  expect([here.title(), here.text(), submit()?.className]).toEqual(["Archive “By the lamp”?", "This thread will move to Archived and Shore will switch to your most recently active thread. Its messages remain searchable.", "button danger"]);
   const since = app.socket().sent.length;
   await click(submit());
   await settle();
@@ -69,7 +69,7 @@ test("archiving a thread can also exclude it from character search, changing the
   expect([ask()?.checked, submit()?.textContent, view.text()]).toEqual([
     true,
     "Archive and exclude",
-    "This thread will move to Archived. ada will no longer see it in its overview, and its segments will be excluded from search.",
+    "This thread will move to Archived. Its segments will be excluded from search.",
   ]);
   const since = app.socket().sent.length;
   const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
@@ -89,7 +89,7 @@ test("archiving several threads names them, or the first few of many, sends them
   const toasts = await toastSpy();
   app.answer((request) => request["name"] === "archive_thread" ? LISTING : undefined);
   const two = await threadDialog("archive", ["side", "gone", "nowhere", "lamp"], await chrome());
-  expect([two.title(), two.text(), submit()?.textContent], "one already archived, or no longer there, is left out").toEqual(["Archive 2 threads?", "“By the lamp” and “lamp” will move to Archived. ada will no longer see them in its overview, though their messages remain searchable.", "Archive"]);
+  expect([two.title(), two.text(), submit()?.textContent], "one already archived, or no longer there, is left out").toEqual(["Archive 2 threads?", "“By the lamp” and “lamp” will move to Archived. Their messages remain searchable.", "Archive"]);
   selectIn("ada", "old", ["side", "lamp", "story"]);
   let since = app.socket().sent.length;
   await click(submit());
@@ -99,11 +99,11 @@ test("archiving several threads names them, or the first few of many, sends them
 
   const many = ["a", "b", "c", "d", "e", "f"].map((id): ThreadView => ({ ...SIDE, id, label: id.toUpperCase() }));
   const five = await threadDialog("archive", ["a", "b", "c", "d", "e"], await chrome({ threads: many, thread: "c" }));
-  expect(five.text()).toBe("“A”, “B”, “C”, “D” and “E” will move to Archived and Shore will switch to your most recently active thread. ada will no longer see them in its overview, though their messages remain searchable.");
+  expect(five.text()).toBe("“A”, “B”, “C”, “D” and “E” will move to Archived and Shore will switch to your most recently active thread. Their messages remain searchable.");
   await five.unmount();
   const six = await threadDialog("archive", many.map(({ id }) => id), await chrome({ threads: many }));
   await click(ask());
-  expect([six.title(), six.text(), submit()?.textContent]).toEqual(["Archive 6 threads?", "“A”, “B”, “C”, “D” and 2 more will move to Archived. ada will no longer see them in its overview, and their segments will be excluded from search.", "Archive and exclude"]);
+  expect([six.title(), six.text(), submit()?.textContent]).toEqual(["Archive 6 threads?", "“A”, “B”, “C”, “D” and 2 more will move to Archived. Their segments will be excluded from search.", "Archive and exclude"]);
   since = app.socket().sent.length;
   await click(submit());
   await settle();

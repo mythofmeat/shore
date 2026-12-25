@@ -106,7 +106,7 @@ describe("the files a config is read from", () => {
   });
 
   test("a prompt file or a text's file is found from the folder of the config that names it, and one named by its full path is left alone", async () => {
-    const parts = 'prompt = [{ file = "prompts/a.md", model = "opus" }, { file = "../b.md" }, { file = "/srv/c.md" }, { workspace = "SOUL.md" }, { shore = "overview" }]\n';
+    const parts = 'prompt = [{ file = "prompts/a.md", model = "opus" }, { file = "../b.md" }, { file = "/srv/c.md" }, { workspace = "SOUL.md" }, { shore = "reminders" }]\n';
     const texts = '[texts]\nprompt_changes = "changes.md"\ntool_read = "/srv/read.md"\nregenerate = false\n';
     const root = await configDir({
       "main/config.toml": parts + texts,
@@ -120,7 +120,7 @@ describe("the files a config is read from", () => {
       "own/characters/bo/config.toml": '[chat]\ndisplay_name = "Mara"\n',
     });
     const paths = (loaded: LoadedConfig | undefined): unknown[] => [loaded?.app.prompt, loaded?.app.texts];
-    const rest = [{ file: "/srv/c.md" }, { workspace: "SOUL.md" }, { shore: "overview" }];
+    const rest = [{ file: "/srv/c.md" }, { workspace: "SOUL.md" }, { shore: "reminders" }];
     const own = load(join(root, "own"));
 
     expect(paths(load(join(root, "main")))).toEqual([

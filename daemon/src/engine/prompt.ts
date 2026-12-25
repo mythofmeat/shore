@@ -12,7 +12,7 @@ import { MEDIA_BYTES_PER_TOKEN } from "../llm/media_support.ts";
 import { base64Bytes } from "../util/base64.ts";
 import { isToolResultOnly } from "./message_store.ts";
 import { pinnedCommand } from "./projects.ts";
-import { renderOverview, type Overview } from "./overview.ts";
+import { renderOverviewPart, type Overview } from "./overview.ts";
 import type { ShorePromptPart } from "../config/app.ts";
 import { DEFAULT_MAX_CONTEXT_TOKENS, DEFAULT_MAX_OUTPUT_TOKENS } from "../config/model_defaults.ts";
 import { renderTemplate } from "../texts/template.ts";
@@ -83,7 +83,6 @@ export interface PromptParams {
   max_output_tokens?: number | undefined;
   user_timestamp_mode: UserTimestampMode;
   image_tier?: ImageTier | undefined;
-  has_bash: boolean;
   texts: Texts;
 }
 
@@ -131,7 +130,7 @@ function projectBlock(texts: Texts, thread: ThreadPrompt): string | undefined {
   return [heading, ...thread.pins.map(({ pin, content }) => pinSection(texts, pin, content))].filter((part) => part !== undefined).join("\n\n");
 }
 
-export type SystemParams = Pick<PromptParams, "thread" | "character_name" | "display_name" | "sections" | "has_bash" | "texts">;
+export type SystemParams = Pick<PromptParams, "thread" | "character_name" | "display_name" | "sections" | "texts">;
 
 export function buildSystemBlocks(params: SystemParams, timeZone: string = hostZone()): SystemBlock[] {
   const vars = new Map<string, string>([
@@ -147,13 +146,15 @@ export function buildSystemBlocks(params: SystemParams, timeZone: string = hostZ
       const content = section.template ? renderTemplate(section.text ?? "", vars) : section.text ?? "";
       return content.trim() === "" ? [] : [{ label: section.label, content }];
     }
-    const thread = params.thread;
-    if (thread === undefined) return [];
-    const content = section.shore === "overview"
-      ? renderOverview(params.texts, thread.overview, params.display_name, timeZone, params.has_bash)
-      : projectBlock(params.texts, thread);
+    const content = shoreBlock(params, section.shore, timeZone);
     return content === undefined || content === "" ? [] : [{ label: section.shore, content }];
   });
+}
+
+function shoreBlock({ texts, thread, character_name, display_name }: SystemParams, part: ShorePromptPart, timeZone: string): string | undefined {
+  if (part === "shell" || part === "text_before_tools") return texts.render(part, { user: display_name, char: character_name });
+  if (thread === undefined) return undefined;
+  return part === "project" ? projectBlock(texts, thread) : renderOverviewPart(texts, part, thread.overview, display_name, timeZone);
 }
 
 export function threadOpening(texts: Texts, handover: string | undefined): string | undefined {

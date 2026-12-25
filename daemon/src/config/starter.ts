@@ -24,10 +24,28 @@ enabled = ["bash", "read"]
 workspace = "SOUL.md"
 
 [[prompt]]
-shore = "overview"
+shore = "current_thread"
+
+[[prompt]]
+shore = "pinned_threads"
+
+[[prompt]]
+shore = "recent_threads"
+
+[[prompt]]
+shore = "project_list"
+
+[[prompt]]
+shore = "reminders"
 
 [[prompt]]
 shore = "project"
+
+[[prompt]]
+shore = "shell"
+
+[[prompt]]
+shore = "text_before_tools"
 
 # An image costs one token per 28×28-pixel patch. A 4:3 photo costs 1,036 tokens
 # at 1024×768, 2,352 at 1568×1176 and 3,888 at 2000×1500 (the default size);

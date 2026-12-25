@@ -1056,7 +1056,7 @@ describe("the archived page", () => {
         thread("h", { label: "Frogs", archived: FEBRUARY, project: "pond" }),
       ],
     });
-    expect([view.crumbs(), view.text(".pg-sub")]).toEqual([["ada", "/", "Archived"], ["Archived threads are out of the sidebar and excluded from ada’s context overview, but remain searchable in chat history. A project’s threads are archived with it, and come back with it."]]);
+    expect([view.crumbs(), view.text(".pg-sub")]).toEqual([["ada", "/", "Archived"], ["Archived threads are out of the sidebar, but remain searchable in chat history. A project’s threads are archived with it, and come back with it."]]);
     expect(view.text(".pg-h2")).toEqual(["Projects3", "Threads3"]);
     const shown = (list: string) => view.rows(list).map((row) => [row.querySelector(".pg-row-name")?.textContent, row.querySelector(".pg-row-meta")?.textContent]);
     expect(shown("Archived projects")).toEqual([["Garden", `1 thread · ${day(AT)}`], ["Pond", `1 thread · ${day(FEBRUARY)}`], ["Shed", day(JANUARY)]]);

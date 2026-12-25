@@ -403,7 +403,7 @@ test("the prompt list and each kind of part are described as parts of the prompt
   expect(described("prompt")).toStartWith("Ordered list of system prompt sections");
   expect(described('prompt."<index>".file')).toStartWith("Template file (`{{char}}`, `{{user}}`), relative to the config file that names it,");
   expect(described('prompt."<index>".workspace')).toStartWith("Workspace-relative file readable and editable by the character");
-  expect(described('prompt."<index>".shore')).toStartWith("Built-in Shore section: `overview`");
+  expect(described('prompt."<index>".shore')).toStartWith("Built-in Shore section: `current_thread`");
   expect(described('prompt."<index>".model')).toStartWith("Regex matched against `provider:model_id`");
 });
 

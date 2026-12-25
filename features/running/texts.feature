@@ -1,6 +1,6 @@
 Feature: The wording of Shore's own texts
   Shore writes texts of its own into what a model is sent, such as the time
-  before a message, the overview in the system prompt and what each tool does.
+  before a message, its own parts of the system prompt and what each tool does.
   Each text has a name. The user can put their own wording in its place, or
   switch it off.
 
@@ -20,10 +20,10 @@ Feature: The wording of Shore's own texts
       Given the config has:
         """
         [texts]
-        overview = false
+        reminders = false
         """
       When Shore makes the system prompt of a new thread
-      Then the prompt has no overview
+      Then the prompt has no reminders
 
     Scenario: Each character can have wording of its own
       Given the characters "ada" and "bea"
@@ -112,8 +112,8 @@ Feature: The wording of Shore's own texts
       Then it shows the wording in use, the values that it can hold and Shore's own wording
 
     Scenario: An update that reworded a text
-      Given an update of Shore gave the text "overview" other wording
+      Given an update of Shore gave the text "reminders" other wording
       And the user hasn't replaced that text
       When the user runs "shore config texts"
-      Then "overview" is listed first, as changed
+      Then "reminders" is listed first, as changed
       And it stays so until the user runs "shore config texts --seen"

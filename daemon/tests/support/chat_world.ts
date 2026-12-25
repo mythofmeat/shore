@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { TurnAutonomyBridge } from "../../src/autonomy/registration.ts";
-import { type AppConfig } from "../../src/config/app.ts";
+import { SHORE_PROMPT_PARTS, type AppConfig } from "../../src/config/app.ts";
 import type { LoadedConfig } from "../../src/config/loader.ts";
 import { emptyCatalog, type ModelCatalog, type ResolvedModel } from "../../src/config/models.ts";
 import { ProviderRegistry } from "../../src/config/providers.ts";
@@ -69,7 +69,7 @@ export async function afterFirstChat(options: ChatWorldOptions, run: (world: Cha
   if (options.light === true) {
     await mkdir(join(config.dirs.config, "characters", "ada"), { recursive: true });
     await writeFile(join(config.dirs.config, "characters", "ada", "prompt.md"), "Ada");
-    app.prompt = [{ file: "characters/ada/prompt.md" }, { shore: "overview" }];
+    app.prompt = [{ file: "characters/ada/prompt.md" }, ...SHORE_PROMPT_PARTS.filter((shore) => shore !== "project").map((shore) => ({ shore }))];
   } else {
     await mkdir(workspace, { recursive: true });
     await writeFile(join(workspace, "SOUL.md"), "Ada");

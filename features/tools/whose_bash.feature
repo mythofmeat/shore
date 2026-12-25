@@ -59,6 +59,6 @@ Feature: Whose bash runs a character's commands
       When ada runs a command that takes 5 minutes
       Then the command is stopped after 90 seconds
 
-    Scenario: The model learns of the chat logs and shore self from whichever bash it has
+    Scenario: The model learns of the chat logs and shore self the same way whoever runs its bash
       When the user turns on "Use Shore's bash" for the provider
-      Then the model is told of them in the description of Shore's bash, and no longer in the system prompt
+      Then the model is still told of them in the "shell" part of the system prompt

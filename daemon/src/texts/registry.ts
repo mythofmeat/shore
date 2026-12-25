@@ -4,11 +4,16 @@ import engine__pin_left_out from "../../prompts/engine/pin_left_out.md" with { t
 import engine__pinned_command from "../../prompts/engine/pinned_command.md" with { type: "text" };
 import engine__pinned_file from "../../prompts/engine/pinned_file.md" with { type: "text" };
 import engine__regenerate from "../../prompts/engine/regenerate.md" with { type: "text" };
-import engine__overview from "../../prompts/engine/overview.md" with { type: "text" };
-import engine__overview_thread from "../../prompts/engine/overview_thread.md" with { type: "text" };
-import engine__overview_project from "../../prompts/engine/overview_project.md" with { type: "text" };
-import engine__overview_reminder from "../../prompts/engine/overview_reminder.md" with { type: "text" };
-import engine__overview_more from "../../prompts/engine/overview_more.md" with { type: "text" };
+import engine__current_thread from "../../prompts/engine/current_thread.md" with { type: "text" };
+import engine__pinned_threads from "../../prompts/engine/pinned_threads.md" with { type: "text" };
+import engine__recent_threads from "../../prompts/engine/recent_threads.md" with { type: "text" };
+import engine__project_list from "../../prompts/engine/project_list.md" with { type: "text" };
+import engine__reminders from "../../prompts/engine/reminders.md" with { type: "text" };
+import engine__shell from "../../prompts/engine/shell.md" with { type: "text" };
+import engine__thread_row from "../../prompts/engine/thread_row.md" with { type: "text" };
+import engine__project_row from "../../prompts/engine/project_row.md" with { type: "text" };
+import engine__reminder_row from "../../prompts/engine/reminder_row.md" with { type: "text" };
+import engine__rows_left_out from "../../prompts/engine/rows_left_out.md" with { type: "text" };
 import engine__thread_title from "../../prompts/engine/thread_title.md" with { type: "text" };
 import engine__text_before_tools from "../../prompts/engine/text_before_tools.md" with { type: "text" };
 import engine__project from "../../prompts/engine/project.md" with { type: "text" };
@@ -214,7 +219,6 @@ import messages__time_later from "../../prompts/messages/time_later.md" with { t
 import messages__time from "../../prompts/messages/time.md" with { type: "text" };
 import messages__wake_turn from "../../prompts/messages/wake_turn.md" with { type: "text" };
 import tools__bash__bash from "../../prompts/tools/bash/bash.md" with { type: "text" };
-import tools__bash__shell from "../../prompts/tools/bash/shell.md" with { type: "text" };
 import tools__bash__command from "../../prompts/tools/bash/command.md" with { type: "text" };
 import tools__bash__workdir from "../../prompts/tools/bash/workdir.md" with { type: "text" };
 import tools__results__output_cut from "../../prompts/tools/results/output_cut.md" with { type: "text" };
@@ -349,22 +353,21 @@ export const VALUE_TEXTS: readonly TextSpec[] = [
 ];
 
 export const SYSTEM_TEXTS: readonly TextSpec[] = [
-  text("overview", engine__overview, "System prompt overview section listing the active thread, pinned threads, projects, recent threads, and reminders.", {
-    user: "user display name",
+  text("current_thread", engine__current_thread, "System prompt part `current_thread`: the active thread and its project.", {
     thread: "current thread ID",
     label: "current thread label, if set",
     project: "current project name, if in a project",
-    written: `when the overview was generated: ${WHEN}`,
-    pinned: "pinned threads list (overview_thread lines), if any",
-    projects: "projects list (overview_project lines), if any",
-    threads: "recent non-project threads (overview_thread lines), if any",
-    reminders: "upcoming reminders (overview_reminder lines), if any",
-    has_bash: "set when the bash tool is enabled for this character",
+    written: `when the lists of threads, projects and reminders were read: ${WHEN}`,
   }),
-  text("overview_thread", engine__overview_thread, "Single thread entry in the overview.", { thread: "thread ID", label: "thread label, if set", project: "project name, if in a project", when: `last activity time: ${WHEN}` }),
-  text("overview_project", engine__overview_project, "Single project entry in the overview.", { name: "project name", folder: "folder name, if set", count: "thread count", one: "set when count is 1", newest: "label of the newest thread", when: `last activity time of the newest thread: ${WHEN}` }),
-  text("overview_reminder", engine__overview_reminder, "Single reminder entry in the overview.", { id: "reminder ID", when: `next due time: ${WHEN}`, every: "recurrence interval (e.g. 1d, 2h), if recurring", project: "project name, if set", note: "reminder note (single line, truncated)", failed: "last check failure message (single line, truncated), if any", failed_at: `time of last check failure: ${WHEN}`, wake_failed: "last wake failure message (single line, truncated), if a retry is pending", wake_failed_at: `time of last wake failure: ${WHEN}` }),
-  text("overview_more", engine__overview_more, "Overflow line shown when more threads or reminders exist than are listed in the overview.", { count: "number of omitted items" }),
+  text("pinned_threads", engine__pinned_threads, "System prompt part `pinned_threads`: the pinned threads.", { threads: "pinned threads list (thread_row lines), if any" }),
+  text("recent_threads", engine__recent_threads, "System prompt part `recent_threads`: the latest threads outside projects.", { user: "user display name", threads: "recent non-project threads (thread_row lines), if any" }),
+  text("project_list", engine__project_list, "System prompt part `project_list`: every project that isn't archived.", { projects: "projects list (project_row lines), if any" }),
+  text("reminders", engine__reminders, "System prompt part `reminders`: the upcoming reminders.", { user: "user display name", reminders: "upcoming reminders (reminder_row lines), if any" }),
+  text("shell", engine__shell, "System prompt part `shell`: reference for $SHORE_CHAT_LOGS and shore self commands. Only for characters with bash.", { user: "user display name", char: "character name" }),
+  text("thread_row", engine__thread_row, "Single thread entry in `pinned_threads` and `recent_threads`.", { thread: "thread ID", label: "thread label, if set", project: "project name, if in a project", when: `last activity time: ${WHEN}` }),
+  text("project_row", engine__project_row, "Single project entry in `project_list`.", { name: "project name", folder: "folder name, if set", count: "thread count", one: "set when count is 1", newest: "label of the newest thread", when: `last activity time of the newest thread: ${WHEN}` }),
+  text("reminder_row", engine__reminder_row, "Single reminder entry in `reminders`.", { id: "reminder ID", when: `next due time: ${WHEN}`, every: "recurrence interval (e.g. 1d, 2h), if recurring", project: "project name, if set", note: "reminder note (single line, truncated)", failed: "last check failure message (single line, truncated), if any", failed_at: `time of last check failure: ${WHEN}`, wake_failed: "last wake failure message (single line, truncated), if a retry is pending", wake_failed_at: `time of last wake failure: ${WHEN}` }),
+  text("rows_left_out", engine__rows_left_out, "Overflow line shown when more threads or reminders exist than are listed.", { count: "number of omitted items" }),
   must("reminder_wake", engine__reminder_wake, "Opening message delivered when a reminder wakes the character in a new thread.", {
     id: "reminder ID",
     now: `time the reminder came due: ${WHEN}`,
@@ -392,7 +395,7 @@ export const SYSTEM_TEXTS: readonly TextSpec[] = [
   text("pinned_command", engine__pinned_command, "Pinned command output block inside the project section.", { command: "shell command", output: "command output once executed" }),
   text("pin_left_out", engine__pin_left_out, "Placeholder when a pinned project file or command output is omitted due to the total size limit.", { limit: "total project files size limit (e.g. 128 KB)", path: "file path (unset for commands)" }),
   text("pin_cut", engine__pin_cut, "Truncation notice when a pinned project file or command output is cut off by the total size limit.", { limit: "total project files size limit (e.g. 128 KB)", path: "file path (unset for commands)" }),
-  text("text_before_tools", engine__text_before_tools, "Appended to the system prompt for tool-enabled characters on Claude models that summarize pre-tool text (Fable 5+, Mythos 5.1+, Opus/Sonnet 5.5+).", { user: "user display name" }),
+  text("text_before_tools", engine__text_before_tools, "System prompt part `text_before_tools`. Only for tool-enabled characters on Claude models that summarize pre-tool text (Fable 5+, Mythos 5.1+, Opus/Sonnet 5.5+).", { user: "user display name" }),
 ];
 
 export const OTHER_TEXTS: readonly TextSpec[] = [
@@ -595,7 +598,6 @@ export const PIN_TEXTS: readonly TextSpec[] = [
 ];
 
 export const MISC_TOOL_TEXTS: readonly TextSpec[] = [
-  must("shell", tools__bash__shell, "Reference for $SHORE_CHAT_LOGS and shore self commands. Appended to the bash tool description (or the system prompt on claude_agent and agy).", { user: "user display name", char: "character name" }),
   must("bash_command_form", t__tools__answers__bash_command_form, "Error when bash receives an empty command or NUL byte."),
   must("bash_workdir_form", t__tools__answers__bash_workdir_form, "Error when bash receives a workdir containing a NUL byte."),
   must("bash_not_run", t__tools__answers__bash_not_run, "Error when the bash process cannot be spawned.", { workdir: "working directory", error: "error message" }),

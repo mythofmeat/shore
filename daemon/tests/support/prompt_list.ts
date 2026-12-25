@@ -1,12 +1,14 @@
-import { defaultAppConfig, type AppConfig, type PromptPart } from "../../src/config/app.ts";
+import { defaultAppConfig, THREAD_PROMPT_PARTS, type AppConfig, type PromptPart } from "../../src/config/app.ts";
 
 export const PROMPT_LIST: readonly PromptPart[] = [
   { workspace: "TOOLS.md" },
   { workspace: "SOUL.md" },
   { workspace: "USER.md" },
-  { shore: "overview" },
+  ...THREAD_PROMPT_PARTS.map((shore) => ({ shore })),
   { workspace: "MEMORY.md" },
   { shore: "project" },
+  { shore: "shell" },
+  { shore: "text_before_tools" },
 ];
 
 export const PROMPT_LIST_TOML = PROMPT_LIST.map((part) => {

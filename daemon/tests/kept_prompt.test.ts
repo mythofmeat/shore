@@ -9,7 +9,7 @@ import { dispatchCommand } from "../src/handler/commands.ts";
 import { buildCommandPathDeps } from "../src/handler/deps.ts";
 import type { GenerateResponse, SidecarProvider, SidecarRequest } from "../src/llm/types.ts";
 import { shoreLog } from "../src/log.ts";
-import { KEPT_PROMPTS, readPromptSnapshot } from "../src/memory/deferred_edits.ts";
+import { keepSnapshotFile, KEPT_PROMPTS, readPromptSnapshot } from "../src/memory/deferred_edits.ts";
 import type { ThreadPromptView } from "../src/protocol/operations.ts";
 import { DEFAULT_HANDSHAKE } from "../src/swp/handshake.ts";
 import { SessionRouter } from "../src/swp/session.ts";
@@ -38,7 +38,7 @@ interface Claude extends ChatWorld {
 
 const textsOf = (request: SidecarRequest): string[] => request.messages.map((message) => message.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n\n"));
 
-async function onClaude(run: (world: Claude) => Promise<void>, first = "claude-opus-5-5"): Promise<void> {
+async function onClaude(run: (world: Claude) => Promise<void>, first = "claude-opus-5-5", tools: string[] = []): Promise<void> {
   const sent: SidecarRequest[] = [];
   const respond = (request: SidecarRequest): GenerateResponse => {
     sent.push(structuredClone(request));
@@ -50,7 +50,7 @@ async function onClaude(run: (world: Claude) => Promise<void>, first = "claude-o
   const provider: SidecarProvider = { generate: async (request) => respond(request), stream: async function* (request) { yield* eventsForResponse(respond(request)); } };
   setSystemTime(new Date(NOW));
   await afterFirstChat({
-    name: "kept-prompt", keyEnv: KEY, provider, tools: [], models: ["fixture", "opus-5-6"], model: { modelId: first },
+    name: "kept-prompt", keyEnv: KEY, provider, tools, models: ["fixture", "opus-5-6"], model: { modelId: first },
     tune: (app) => { app.prompt.unshift({ file: "older.md", model: "opus-5-5|fixture" }, { file: "newer.md", model: "opus-5-6" }); },
     prepare: async (workspace) => {
       const config = join(workspace, "..", "..", "..");
@@ -84,6 +84,8 @@ async function onClaude(run: (world: Claude) => Promise<void>, first = "claude-o
 const continues = (earlier: SidecarRequest | undefined, later: SidecarRequest | undefined): boolean =>
   JSON.stringify(later?.messages.slice(0, earlier?.messages.length)) === JSON.stringify(earlier?.messages) && JSON.stringify(later?.system) === JSON.stringify(earlier?.system);
 
+const partsOf = (view: ThreadPromptView) => view.parts.map(({ label, text }) => ({ label, text }));
+
 const keptIn = (world: ChatWorld): string[] => [...readPromptSnapshot(characterDataDir(world.config.dirs.data, "ada"), "main").keys()].filter((name) => name.startsWith(KEPT_PROMPTS));
 
 describe("a thread on a Claude model", () => {
@@ -99,7 +101,7 @@ describe("a thread on a Claude model", () => {
         await world.runtime.registry.createThread("ada", "aside", { label: "Lamp oil" });
         setSystemTime(new Date(NOW + 2 * HOUR));
         await world.say("back");
-        expect(world.last(), "a thread made since isn't told of").not.toContain("overview:");
+        expect(world.last(), "a thread made since isn't told of").not.toContain("recent_threads:");
         expect(world.last()).not.toContain("Lamp oil");
         expect(world.last()).toContain("- Sown on the 20th.\n+ Picked today.");
         expect(keptIn(world)).toHaveLength(1);
@@ -163,6 +165,25 @@ describe("a thread on a Claude model", () => {
       await say("back, once more");
       expect(last()).toContain("- Sown on the 20th.\n+ Picked today.]\n\nback, once more");
     });
+  });
+
+  test("is sent nothing that its prompt doesn't show, with tools and without, in a new thread and in one whose prompt was kept while Shore still added blocks of its own at the end", async () => {
+    for (const tools of [[], ["bash", "read"]]) {
+      await onClaude(async ({ config, say, sent, shown }) => {
+        const shell = tools.length > 0 ? ["shell", "text_before_tools"] : [];
+        const system = () => (sent.at(-1)?.system ?? []).map(({ label, text }) => ({ label, text }));
+        expect(partsOf(await shown())).toEqual(system());
+        expect(system().map(({ label }) => label).slice(-2).filter((label) => shell.includes(label ?? ""))).toEqual(shell);
+
+        const data = characterDataDir(config.dirs.data, "ada");
+        const name = `${KEPT_PROMPTS}anthropic`;
+        const kept = JSON.parse(required(readPromptSnapshot(data, "main").get(name))) as { parts: unknown[] };
+        keepSnapshotFile(data, "main", name, JSON.stringify({ ...kept, parts: kept.parts.slice(0, 1), extra: [{ label: "shell", text: "The shell as it was." }] }));
+        await say("still there?");
+        expect(system().map(({ label }) => label)).toEqual(["older.md", "shell"]);
+        expect(partsOf(await shown())).toEqual(system());
+      }, "claude-opus-5-5", tools);
+    }
   });
 
   test("shows the prompt it really sends, marks what has changed since, and gets a new one when it is refreshed", async () => {

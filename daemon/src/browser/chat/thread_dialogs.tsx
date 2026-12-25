@@ -96,18 +96,17 @@ function ForkDialog({ thread, taken, close }: { thread: ThreadView; taken: reado
 
 const MOST_NAMED = 5;
 
-function archiving(threads: readonly ThreadView[]): { what: string; subject: string; it: string; its: string } {
+function archiving(threads: readonly ThreadView[]): { what: string; subject: string; its: string } {
   const names = threads.map((thread) => `“${threadLabel(thread)}”`);
-  if (names.length === 1) return { what: names.join(""), subject: "This thread", it: "it", its: "its" };
+  if (names.length === 1) return { what: names.join(""), subject: "This thread", its: "Its" };
   const named = names.length <= MOST_NAMED ? names : [...names.slice(0, MOST_NAMED - 1), `${String(names.length - MOST_NAMED + 1)} more`];
-  return { what: counted(names.length, "thread"), subject: listed(named), it: "them", its: "their" };
+  return { what: counted(names.length, "thread"), subject: listed(named), its: "Their" };
 }
 
 function ArchiveDialog({ state, threads, close }: { state: ChromeSnapshot; threads: readonly ThreadView[]; close: () => void }) {
   const { busy, error, run } = useSubmit(close);
   const [exclude, setExclude] = useState(false);
-  const { what, subject, it, its } = archiving(threads);
-  const character = state.character ?? "The character";
+  const { what, subject, its } = archiving(threads);
   return <Form title={`Archive ${what}?`} close={close} busy={busy} error={error} action={exclude ? "Archive and exclude" : "Archive"} danger submit={() => run(async () => {
     const name = threads.map((thread) => thread.id);
     try {
@@ -120,7 +119,7 @@ function ArchiveDialog({ state, threads, close }: { state: ChromeSnapshot; threa
   })}>
     <p className="form-text">
       {`${subject} will move to Archived${threads.some((thread) => thread.id === state.thread) ? " and Shore will switch to your most recently active thread" : ""}. `}
-      {`${character} will no longer see ${it} in its overview, ${exclude ? `and ${its} segments will be excluded from search` : `though ${its} messages remain searchable`}.`}
+      {exclude ? `${its} segments will be excluded from search.` : `${its} messages remain searchable.`}
     </p>
     <label className="check"><input type="checkbox" checked={exclude} onChange={(event) => setExclude(event.target.checked)}
       onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />Exclude from character search</label>

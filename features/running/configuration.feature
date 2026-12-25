@@ -27,7 +27,7 @@ Feature: Configuration files
 
     Scenario: A list is taken whole from the later file
       Given the character "ada"
-      And "config.toml" lists the "[[prompt]]" parts "SOUL.md" and "overview"
+      And "config.toml" lists the "[[prompt]]" part "SOUL.md" and each part Shore writes
       And ada's own config lists only the part "SOUL.md"
       When Shore starts
       Then ada's prompt has only the part "SOUL.md"

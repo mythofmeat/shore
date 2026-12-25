@@ -50,7 +50,7 @@ Feature: Reminders with a check
     Scenario: The next thread the character opens says that the check is failing
       Given the last run of a reminder's check failed
       When the user sends the first message in a new thread
-      Then ada's overview shows the reminder with the check's failure
+      Then the reminders in ada's prompt show the check's failure
 
     Scenario: A check that works again clears the failure
       Given the last run of a reminder's check failed

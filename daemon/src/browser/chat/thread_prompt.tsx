@@ -88,7 +88,7 @@ export function PinsField({ label, value, change, note, hint, children }: { labe
   </>;
 }
 
-const OPEN_PARTS = new Set(["overview", "project"]);
+const OPEN_PARTS = new Set(["current_thread", "pinned_threads", "recent_threads", "project_list", "reminders", "project", "shell", "text_before_tools"]);
 
 export function ThreadPromptDialog({ label, view, replying, refresh, close }: {
   label: string; view: ThreadPromptView; replying: boolean; refresh: () => Promise<void>; close: () => void;

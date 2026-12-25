@@ -54,7 +54,7 @@ function said(id: string, role: Message["role"], words: string | ContentBlock[],
 }
 
 async function request(messages: Message[], over: Partial<PromptParams> = {}): Promise<{ wire: WireMessage[]; sent: SentMessage[] }> {
-  const prompt = assemblePrompt({ has_bash: true, character_name: "ada", display_name: "eve", has_prior_context: false, user_timestamp_mode: "auto", sections: [], messages, texts: new Texts(), ...over }, "UTC");
+  const prompt = assemblePrompt({ character_name: "ada", display_name: "eve", has_prior_context: false, user_timestamp_mode: "auto", sections: [], messages, texts: new Texts(), ...over }, "UTC");
   const { messages: wire, sent } = await buildLlmMessages(prompt, new Texts());
   return { wire, sent };
 }
@@ -88,7 +88,7 @@ test("a reply that failed partway ends with a note that it was cut short there, 
   const { wire, sent } = await request(history);
   expect(texts(wire[1])).toEqual(["<thinking>", "Half of", cut]);
   expect(sent[1]).toEqual({ msg_id: "a1", notes: [{ place: "end", text: cut }] });
-  const prompt = assemblePrompt({ has_bash: true, character_name: "ada", display_name: "eve", has_prior_context: false, user_timestamp_mode: "never", sections: [], messages: history, texts: new Texts() }, "UTC");
+  const prompt = assemblePrompt({ character_name: "ada", display_name: "eve", has_prior_context: false, user_timestamp_mode: "never", sections: [], messages: history, texts: new Texts() }, "UTC");
   expect(prompt.messages[1]?.content).toBe(`Half of\n\n${cut}`);
 
   const off = await request(history, { texts: Texts.from({ reply_failed: null }) });

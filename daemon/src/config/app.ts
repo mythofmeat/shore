@@ -937,18 +937,25 @@ export function mcpBearerToken(
   return typeof token === "string" && token !== "" ? token : undefined;
 }
 
-export const SHORE_PROMPT_PARTS = ["overview", "project"] as const;
+export const THREAD_PROMPT_PARTS = ["current_thread", "pinned_threads", "recent_threads", "project_list", "reminders"] as const;
+
+export type ThreadPromptPart = (typeof THREAD_PROMPT_PARTS)[number];
+
+export const SHORE_PROMPT_PARTS = [...THREAD_PROMPT_PARTS, "project", "shell", "text_before_tools"] as const;
 
 export type ShorePromptPart = (typeof SHORE_PROMPT_PARTS)[number];
 
-const OLD_PROMPT_PARTS: Readonly<Record<string, ShorePromptPart>> = { thread: "overview", thread_pins: "project" };
+const OVERVIEW_PARTS: readonly ShorePromptPart[] = [...THREAD_PROMPT_PARTS, "shell", "text_before_tools"];
 
-const readShorePart: Reader<ShorePromptPart> = typed(
+const OLD_PROMPT_PARTS: Readonly<Record<string, readonly ShorePromptPart[]>> = { overview: OVERVIEW_PARTS, thread: OVERVIEW_PARTS, thread_pins: ["project"] };
+
+const readShorePart: Reader<readonly ShorePromptPart[]> = typed(
   (v) => {
-    const part = typeof v === "string" ? OLD_PROMPT_PARTS[v] ?? v : v;
-    if (typeof part !== "string") return { err: invalidType(v, typeWords({ kind: "enum", variants: SHORE_PROMPT_PARTS })) };
-    if (!(SHORE_PROMPT_PARTS as readonly string[]).includes(part)) return { err: `unknown variant \`${part}\`, expected ${expectedList(SHORE_PROMPT_PARTS)}` };
-    return { ok: part as ShorePromptPart };
+    if (typeof v !== "string") return { err: invalidType(v, typeWords({ kind: "enum", variants: SHORE_PROMPT_PARTS })) };
+    const old = OLD_PROMPT_PARTS[v];
+    if (old !== undefined) return { ok: old };
+    if (!(SHORE_PROMPT_PARTS as readonly string[]).includes(v)) return { err: `unknown variant \`${v}\`, expected ${expectedList(SHORE_PROMPT_PARTS)}` };
+    return { ok: [v as ShorePromptPart] };
   },
   { kind: "enum", variants: SHORE_PROMPT_PARTS, retiredVariants: Object.keys(OLD_PROMPT_PARTS) },
 );
@@ -956,7 +963,7 @@ const readShorePart: Reader<ShorePromptPart> = typed(
 interface PromptPartFields {
   file: string | undefined;
   workspace: string | undefined;
-  shore: ShorePromptPart | undefined;
+  shore: readonly ShorePromptPart[] | undefined;
   model: string | undefined;
 }
 
@@ -1002,17 +1009,27 @@ const PROMPT_PART: StructSpec<PromptPartFields> = {
   },
 };
 
-const readPromptPart: Reader<PromptPart> = typed(
+const readPromptPart: Reader<PromptPart[]> = typed(
   (v) => {
     const parsed = readStruct(PROMPT_PART, v);
     if ("err" in parsed) return parsed;
     const { file, workspace, shore, model } = parsed.ok;
     const given = [file, workspace, shore].filter((value) => value !== undefined).length;
     if (given !== 1) return { err: "a prompt part takes exactly one of `file`, `workspace` or `shore`" };
-    const part: PromptPart = file !== undefined ? { file } : workspace !== undefined ? { workspace } : { shore: required(shore) };
-    return { ok: model === undefined ? part : { ...part, model } };
+    const parts: PromptPart[] = file !== undefined ? [{ file }] : workspace !== undefined ? [{ workspace }] : required(shore).map((name) => ({ shore: name }));
+    return { ok: model === undefined ? parts : parts.map((part) => ({ ...part, model })) };
   },
   { kind: "table", table: () => shapeOf(PROMPT_PART) },
+);
+
+const readPromptParts = readSeq(readPromptPart);
+
+const readPrompt: Reader<PromptPart[]> = typed(
+  (v) => {
+    const parsed = readPromptParts(v);
+    return "err" in parsed ? parsed : { ok: parsed.ok.flat() };
+  },
+  typeOf(readPromptParts),
 );
 
 export function promptWorkspacePath(raw: string): string | undefined {
@@ -1082,7 +1099,7 @@ const APP: StructSpec<AppConfig> = {
   fields: {
     daemon: struct(DAEMON),
     chat: struct(CHAT),
-    prompt: readSeq(readPromptPart),
+    prompt: readPrompt,
     texts: struct(TEXTS),
     images: struct(IMAGES),
     wakes: struct(WAKES),

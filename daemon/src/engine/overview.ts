@@ -1,5 +1,6 @@
 import { characterDataDir } from "../config/dirs.ts";
-import type { Texts } from "../texts/texts.ts";
+import type { ThreadPromptPart } from "../config/app.ts";
+import type { Texts, TextValues } from "../texts/texts.ts";
 import { readReminders, upcoming, type ReminderFailure } from "./reminders.ts";
 import { formatWallClock } from "./wall_clock.ts";
 import { readProjects, type ProjectRecord } from "./projects.ts";
@@ -144,7 +145,7 @@ function oneLine(text: string): string {
 }
 
 function threadRow(texts: Texts, thread: OverviewThread, timeZone: string): string | undefined {
-  return texts.render("overview_thread", { thread: thread.id, label: thread.label, project: thread.project, when: when(texts, thread.at, timeZone) });
+  return texts.render("thread_row", { thread: thread.id, label: thread.label, project: thread.project, when: when(texts, thread.at, timeZone) });
 }
 
 function rows(parts: readonly (string | undefined)[]): string | undefined {
@@ -152,26 +153,21 @@ function rows(parts: readonly (string | undefined)[]): string | undefined {
   return kept.length === 0 ? undefined : kept.join("\n");
 }
 
-export function renderOverview(texts: Texts, overview: Overview, user: string, timeZone: string, hasBash = true): string | undefined {
-  const more = (count: number) => count === 0 ? undefined : texts.render("overview_more", { count: String(count) });
-  return texts.render("overview", {
-    user,
-    has_bash: hasBash ? "yes" : undefined,
-    thread: overview.here.id,
-    label: overview.here.label,
-    project: overview.here.project?.name,
-    written: when(texts, overview.written, timeZone),
-    pinned: rows(overview.pinned.map((thread) => threadRow(texts, thread, timeZone))),
-    projects: rows(overview.projects.map((project) => texts.render("overview_project", {
+function overviewValues(texts: Texts, part: ThreadPromptPart, overview: Overview, user: string, timeZone: string): TextValues {
+  const more = (count: number) => count === 0 ? undefined : texts.render("rows_left_out", { count: String(count) });
+  switch (part) {
+    case "current_thread": return { thread: overview.here.id, label: overview.here.label, project: overview.here.project?.name, written: when(texts, overview.written, timeZone) };
+    case "pinned_threads": return { threads: rows(overview.pinned.map((thread) => threadRow(texts, thread, timeZone))) };
+    case "recent_threads": return { user, threads: rows([...overview.threads.map((thread) => threadRow(texts, thread, timeZone)), more(overview.more_threads)]) };
+    case "project_list": return { projects: rows(overview.projects.map((project) => texts.render("project_row", {
       name: project.name,
       folder: project.folder,
       count: String(project.threads),
       one: project.threads === 1 ? "yes" : undefined,
       newest: project.newest === undefined ? undefined : project.newest.label ?? project.newest.id,
       when: when(texts, project.newest?.at, timeZone),
-    }))),
-    threads: rows([...overview.threads.map((thread) => threadRow(texts, thread, timeZone)), more(overview.more_threads)]),
-    reminders: rows([...overview.reminders.map((reminder) => texts.render("overview_reminder", {
+    }))) };
+    case "reminders": return { user, reminders: rows([...overview.reminders.map((reminder) => texts.render("reminder_row", {
       id: String(reminder.id),
       when: when(texts, reminder.at, timeZone),
       every: reminder.every,
@@ -181,6 +177,10 @@ export function renderOverview(texts: Texts, overview: Overview, user: string, t
       failed_at: when(texts, reminder.failed?.at, timeZone),
       wake_failed: reminder.wake_failed === undefined ? undefined : oneLine(reminder.wake_failed.text),
       wake_failed_at: when(texts, reminder.wake_failed?.at, timeZone),
-    })), more(overview.more_reminders)]),
-  })?.trim();
+    })), more(overview.more_reminders)]) };
+  }
+}
+
+export function renderOverviewPart(texts: Texts, part: ThreadPromptPart, overview: Overview, user: string, timeZone: string): string | undefined {
+  return texts.render(part, overviewValues(texts, part, overview, user, timeZone))?.trim();
 }

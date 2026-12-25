@@ -133,7 +133,7 @@ test.describe("a project with many wakes", () => {
     await expect.poll(async () => await top(bar), "what archives them stays in sight as the list goes by").toBe(await top(page.locator(".pg-scroll")));
     await page.getByRole("button", { name: "Archive 2 threads", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Archive 2 threads?" });
-    await expect(dialog).toContainText("“The compost heap” and “Slugs” will move to Archived. willow will no longer see them in its overview, though their messages remain searchable.");
+    await expect(dialog).toContainText("“The compost heap” and “Slugs” will move to Archived. Their messages remain searchable.");
     await dialog.getByRole("button", { name: "Archive", exact: true }).click();
     await expect(page.getByText("Archived 2 threads", { exact: true })).toBeVisible();
     await page.setViewportSize({ width: 1440, height: 1000 });

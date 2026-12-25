@@ -101,6 +101,8 @@ async function setup(files: Record<string, string> = {}, cacheTtl?: string) {
   return { dirs, workspace, view, refresh, sent, talking, stored, clock, warmed, story };
 }
 
+const LISTS = ["current_thread", "recent_threads", "project_list", "reminders"];
+
 const shownParts = (view: Awaited<ReturnType<typeof threadPrompt>>) => view.parts.map(({ label, text }) => ({ label, text }));
 
 describe("a thread's prompt", () => {
@@ -110,9 +112,9 @@ describe("a thread's prompt", () => {
 
     const before = await view();
     expect(before.thread).toBe("story");
-    expect(before.parts.map(({ label }) => label)).toEqual(["system.md", "SOUL.md", "overview", "project"]);
+    expect(before.parts.map(({ label }) => label)).toEqual(["system.md", "SOUL.md", ...LISTS, "project"]);
     expect(before.parts[0]?.text).toBe("frank talks with Sam.");
-    expect(before.parts[3]?.text).toBe(`This thread belongs to project "Story".\n\nMara's winter.\n\n${FILES}\n\n## notes/plan.md\n\nChapter three next.`);
+    expect(before.parts.at(-1)?.text).toBe(`This thread belongs to project "Story".\n\nMara's winter.\n\n${FILES}\n\n## notes/plan.md\n\nChapter three next.`);
     expect(before.pins).toEqual([{ pin: "notes/plan.md", bytes: 19, shown: "whole", changed: false }]);
     talking();
     expect(shownParts(before)).toEqual(required(await sent()));
@@ -150,13 +152,13 @@ describe("a thread's prompt", () => {
     await writeFile(join(workspace, "SOUL.md"), "Frank sails.");
 
     const waiting = await view();
-    expect(waiting.parts.map(({ label, changed }) => [label, changed])).toEqual([["system.md", false], ["SOUL.md", true], ["overview", false], ["project", false]]);
+    expect(waiting.parts.map(({ label, changed }) => [label, changed])).toEqual([["system.md", false], ["SOUL.md", true], ...LISTS.map((label) => [label, false]), ["project", false]]);
     expect(waiting.parts[1]?.text).toBe("Frank keeps the lighthouse.");
-    expect(waiting.parts[3]?.text).toContain("## notes/plan.md\n\nChapter three next.");
+    expect(waiting.parts.at(-1)?.text).toContain("## notes/plan.md\n\nChapter three next.");
     expect(waiting.pins).toEqual([{ pin: "notes/plan.md", bytes: 19, shown: "whole", changed: true }, { pin: "!echo printed", bytes: 7, shown: "whole", changed: false }]);
 
     const fresh = await refresh();
-    expect(fresh.parts.map(({ changed }) => changed)).toEqual([false, false, false, false]);
+    expect(fresh.parts.filter(({ changed }) => changed)).toEqual([]);
     expect(fresh.parts[1]?.text).toBe("Frank sails.");
     expect(fresh.pins[0]).toEqual({ pin: "notes/plan.md", bytes: 13, shown: "whole", changed: false });
     expect(shownParts(fresh)).toEqual(required(await sent()));
@@ -210,11 +212,11 @@ describe("a thread's prompt", () => {
     const { dirs, workspace, view, sent, talking } = await setup({ "SOUL.md": "  \n" });
     await createThread(dirs.data, "frank", "story", NOW);
     talking();
-    expect(required(await sent()).map(({ label }) => label)).toEqual(["system.md", "overview"]);
+    expect(required(await sent()).map(({ label }) => label)).toEqual(["system.md", "current_thread", "recent_threads", "reminders"]);
     await writeFile(join(workspace, "SOUL.md"), "Frank.");
 
     const shown = await view();
-    expect(shown.parts.map(({ label }) => label)).toEqual(["system.md", "overview"]);
+    expect(shown.parts.map(({ label }) => label)).toEqual(["system.md", "current_thread", "recent_threads", "reminders"]);
     expect(shownParts(shown)).toEqual(required(await sent()));
   });
 
@@ -234,7 +236,7 @@ describe("the main thread's prompt", () => {
     talking("main");
 
     const request = required(await sent("main"));
-    expect(request.map(({ label }) => label)).toEqual(["system.md", "SOUL.md", "overview", "project"]);
+    expect(request.map(({ label }) => label)).toEqual(["system.md", "SOUL.md", ...LISTS, "project"]);
     expect(request.at(-1)?.text).toBe(`${HEADER}\n\n## notes/plan.md\n\nChapter three next.`);
     expect(shownParts(await view("main"))).toEqual(request);
     await createThread(dirs.data, "frank", "aside", NOW, { label: "Lamp oil" });
@@ -247,7 +249,7 @@ describe("the main thread's prompt", () => {
     warmed["main"] = clock.now - 60 * 60_000;
     const refreshed = await view("main");
     expect(refreshed.pins).toEqual([{ pin: "notes/plan.md", bytes: 13, shown: "whole", changed: false }]);
-    expect(refreshed.parts.find(({ label }) => label === "overview")?.text).toContain("Lamp oil");
+    expect(refreshed.parts.find(({ label }) => label === "recent_threads")?.text).toContain("Lamp oil");
   });
 });
 

@@ -3,7 +3,7 @@ export const RETIRED_TEXTS: readonly string[] = [
   "digest_nothing_yet", "digest_since", "digest_user", "digest_you", "digest_you_wake", "feed_replies", "feed_reply", "fired_added", "fired_asked",
   "fired_by_hand", "fired_schedule", "fired_seal", "guide_index", "guide_messages", "guide_no_topic", "guide_schedules", "guide_threads",
   "guide_unavailable", "guide_wakes", "last_wake_failed", "last_wake_interrupted", "last_wake_rounds", "last_wake_time", "last_wake_user",
-  "last_wrote_here", "last_wrote_home", "last_wrote_side", "responds_to", "schedule_does_at", "schedule_does_between", "schedule_does_cooldown",
+  "last_wrote_here", "last_wrote_home", "last_wrote_side", "overview", "overview_more", "overview_project", "overview_reminder", "overview_thread", "responds_to", "schedule_does_at", "schedule_does_between", "schedule_does_cooldown",
   "schedule_does_event", "schedule_does_every", "schedule_does_follows", "schedule_does_if_prints", "schedule_does_limit",
   "schedule_does_never_wakes", "schedule_does_posts", "schedule_does_runs", "schedule_file_after_alone", "schedule_file_at", "schedule_file_between",
   "schedule_file_cant_look", "schedule_file_check", "schedule_file_denied", "schedule_file_event", "schedule_file_every_short",

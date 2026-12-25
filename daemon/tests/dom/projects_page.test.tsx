@@ -429,11 +429,11 @@ describe("archiving a project", () => {
   test("says which threads go with it, that they come back with it, and what the character loses sight of, with no word of its quiet wakes", async () => {
     const said = async (over: Partial<ChromeSnapshot>) => { const opened = await ask(over); await opened.unmount(); return opened.said; };
     expect(await said({ threads: [hull, thread("gone", { project: "boat", archived: ARCHIVED }), thread("elsewhere")] })).toEqual([
-      "This project and its thread will move to Archived. Unarchiving the project brings them back.", "ada will no longer see them in its overview, though all messages remain searchable.",
+      "This project and its thread will move to Archived. Unarchiving the project brings them back.", "All messages remain searchable.",
     ]);
     expect((await said({ threads: [swept] }))[0]).toBe("This project will move to Archived.");
     expect((await said({ threads: [hull, { ...hull, id: "sail" }, swept] }))[0]).toBe("This project and its 2 threads will move to Archived. Unarchiving the project brings them back.");
-    expect(await said({})).toEqual(["This project will move to Archived.", "ada will no longer see it in its overview, though all messages remain searchable."]);
+    expect(await said({})).toEqual(["This project will move to Archived.", "All messages remain searchable."]);
     expect((await said({ thread: "hull", threads: [hull] }))[0], "the open thread goes too").toBe("This project and its thread will move to Archived. Unarchiving the project brings them back. Shore will switch to your most recently active thread.");
     expect((await said({ thread: "swept", threads: [swept] }))[0], "even when it is a quiet wake").toBe("This project will move to Archived. Shore will switch to your most recently active thread.");
   });

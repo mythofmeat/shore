@@ -61,7 +61,6 @@ export function ArchiveProjectDialog({ state, project, close }: { state: ChromeS
   const { heard, quiet } = threadsInProject(state.threads, project);
   const its = heard.length === 0 ? "" : heard.length === 1 ? "thread" : counted(heard.length, "thread");
   const reminders = state.reminders.filter((reminder) => reminder.project === project.id).length;
-  const character = state.character ?? "The character";
   return <Form title={`Archive ${project.name}?`} close={close} busy={busy} error={error} action="Archive" danger submit={() => run(async () => {
     workspace.noteProjects((await workspace.actions.run("edit_project", { id: project.id, archived: true })).projects);
     if (selectedIn(state.character, project.id) !== undefined) stopSelecting();
@@ -72,7 +71,7 @@ export function ArchiveProjectDialog({ state, project, close }: { state: ChromeS
       {its === "" ? "This project will move to Archived." : `This project and its ${its} will move to Archived. Unarchiving the project brings them back.`}
       {[...heard, ...quiet].some((thread) => thread.id === state.thread) ? " Shore will switch to your most recently active thread." : ""}
     </p>
-    <p className="form-text">{character} will no longer see {its === "" ? "it" : "them"} in its overview, though all messages remain searchable.</p>
+    <p className="form-text">All messages remain searchable.</p>
     {reminders === 0 ? null : <p className="form-text">{reminders === 1 ? "Its reminder still goes off, in a thread outside the project." : `Its ${String(reminders)} reminders still go off, in threads outside the project.`} Delete {reminders === 1 ? "it" : "them"} on the project’s page first if you don’t want that.</p>}
   </Form>;
 }

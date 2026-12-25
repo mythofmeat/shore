@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 
+import { THREAD_PROMPT_PARTS } from "../src/config/app.ts";
 import { writeReminders, type ReminderRecord } from "../src/engine/reminders.ts";
 import { serializeMessages } from "../src/engine/message_store.ts";
-import { isOverview, OVERVIEW_REMINDERS, OVERVIEW_THREADS, overviewOf, renderOverview, type Overview } from "../src/engine/overview.ts";
+import { isOverview, OVERVIEW_REMINDERS, OVERVIEW_THREADS, overviewOf, renderOverviewPart, type Overview } from "../src/engine/overview.ts";
 import { writeProjects, type ProjectRecord } from "../src/engine/projects.ts";
 import { writeThreadsIndex, type ThreadRecord } from "../src/engine/threads.ts";
 import type { Message } from "../src/engine/types.ts";
@@ -118,9 +119,9 @@ describe("the overview of a character's threads, projects and reminders", () => 
 
 describe("the overview as the character reads it", () => {
   const empty: Overview = { written: "2026-11-18T14:30:00.000Z", here: { id: "lamp" }, pinned: [], projects: [], threads: [], more_threads: 0, reminders: [], more_reminders: 0 };
-  const render = (overview: Overview) => renderOverview(new Texts(), overview, "Mara", "UTC") ?? "";
+  const render = (overview: Overview) => THREAD_PROMPT_PARTS.flatMap((part) => renderOverviewPart(new Texts(), part, overview, "Mara", "UTC") ?? []).join("\n\n");
 
-  test("says where the character is, when it was written, each section that has something in it, and how to change them", async () => {
+  test("says where the character is, when it was written, each section that has something in it, and what a reminder does", async () => {
     const data = await world(garden(), projects(), reminders());
     writeConversation(conversationOf(data, "ada", "a"), serializeMessages([said]));
     expect(render(await overviewOf(data, "ada", "main", NOW))).toBe(`Current thread: "Main" (main) in project "Garden".
@@ -130,31 +131,23 @@ Pinned threads:
 - "d", last Friday 2026-10-02 · 12:00 AM
 - "c", in Garden, last Monday 2026-10-05 · 12:00 AM
 
+Recent threads:
+- "a", last Thursday 2026-10-08 · 12:00 PM
+- "Bee" (b), last Saturday 2026-10-03 · 12:00 AM
+
+Project threads appear on the project page; other threads appear in Mara's main thread list.
+
 Projects:
 - Empty: 0 threads
 - Lawn (folder Outside): 1 thread, newest "Mow", Tuesday 2026-10-06 · 12:00 AM
 - Garden: 3 threads, newest "c", Monday 2026-10-05 · 12:00 AM
 - Bare: 0 threads
 
-Recent threads:
-- "a", last Thursday 2026-10-08 · 12:00 PM
-- "Bee" (b), last Saturday 2026-10-03 · 12:00 AM
-
 Reminders:
 - #1 Thursday 2026-11-19 · 9:00 AM: ${"x".repeat(89)}…
 - #3 Thursday 2026-11-19 · 9:00 AM: Same time
 - #2 Friday 2026-11-20 · 9:00 AM, every 1d, Garden: Water the plants
 
-All message history across threads is in the SQLite database at \`$SHORE_CHAT_LOGS\`.
-
-Commands:
-  shore self thread new [--project P] "message"
-  shore self reminder add WHEN [--project P] [--every E] [--check CMD] "note"
-  shore self reminder edit ID [--when W] [--note N] [--every E | --no-every] [--check CMD | --no-check]
-  shore self reminder list | shore self reminder cancel ID
-  shore self project new NAME [--folder F] | shore self project edit NAME | shore self project list
-
-Project threads appear on the project page; other threads appear in Mara's main thread list.
 When a reminder comes due, you wake in a new thread (in its project, if it has one). Replies mark it unread for Mara; an empty wake stays hidden unless Mara looks for it.`);
   });
 
@@ -212,8 +205,9 @@ When a reminder comes due, you wake in a new thread (in its project, if it has o
     expect(render(overview)).toContain("- #1 Thursday 2026-11-19 · 9:00 AM: Beans\n  Came due, but waking you failed Wednesday 2026-11-18 · 2:10 PM, and is tried again at the time above: no internet\n");
   });
 
-  test("is nothing when its text is switched off", () => {
-    expect(renderOverview(Texts.from({ overview: null }), empty, "Mara", "UTC")).toBeUndefined();
+  test("is nothing for a list with nothing in it, or a part whose text is switched off", () => {
+    const part = (name: (typeof THREAD_PROMPT_PARTS)[number], texts = new Texts()) => renderOverviewPart(texts, name, empty, "Mara", "UTC");
+    expect([part("pinned_threads"), part("project_list"), part("reminders", Texts.from({ reminders: null }))]).toEqual([undefined, undefined, undefined]);
   });
 });
 
