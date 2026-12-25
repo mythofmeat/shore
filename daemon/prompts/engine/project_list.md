@@ -1,2 +1,2 @@
-{{#if projects}}Projects:
+{{#if projects}}Projects, as of {{written}}:
 {{projects}}{{/if}}

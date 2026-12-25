@@ -179,12 +179,12 @@ test("a thread made to be named is named once its first reply is saved, from the
     await chat.regenerate("lamp");
     expect(asked(script).length, "a later message or a regeneration names nothing").toBe(1);
     const prompt = systemToText(chats(script).at(-1)?.system);
-    expect([prompt.includes("Current thread: \"lamp\"."), prompt.includes("Lamp trip plans")]).toEqual([true, false]);
+    expect([prompt.includes("This thread is \"lamp\"."), prompt.includes("Lamp trip plans")]).toEqual([true, false]);
 
     await chat.runtime.registry.setThreadLabel("ada", "lamp", "Saturday");
     expect(record(chat, "lamp")?.auto_label).toBeUndefined();
     await chat.say("Or Monday?", "lamp");
-    expect(systemToText(chats(script).at(-1)?.system)).toContain("Current thread: \"lamp\".");
+    expect(systemToText(chats(script).at(-1)?.system)).toContain("This thread is \"lamp\".");
   });
 });
 

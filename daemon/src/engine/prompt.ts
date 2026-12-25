@@ -151,8 +151,8 @@ export function buildSystemBlocks(params: SystemParams, timeZone: string = hostZ
   });
 }
 
-function shoreBlock({ texts, thread, character_name, display_name }: SystemParams, part: ShorePromptPart, timeZone: string): string | undefined {
-  if (part === "shell" || part === "text_before_tools") return texts.render(part, { user: display_name, char: character_name });
+function shoreBlock({ texts, thread, display_name }: SystemParams, part: ShorePromptPart, timeZone: string): string | undefined {
+  if (part === "shell" || part === "text_before_tools") return texts.render(part, { user: display_name });
   if (thread === undefined) return undefined;
   return part === "project" ? projectBlock(texts, thread) : renderOverviewPart(texts, part, thread.overview, display_name, timeZone);
 }

@@ -49,7 +49,7 @@ const messages: Message[] = [{
   timestamp: NOW,
 }];
 
-const FILES = "Pinned project files and command outputs are included below. Edits and fresh command output reach you after an idle refresh or thread compaction.";
+const FILES = "The project's files and command output follow. Later changes reach you after a long pause, or when this thread is compacted.";
 const HEADER = `This thread belongs to project "Story".\n\n${FILES}`;
 
 async function setup(files: Record<string, string> = {}, cacheTtl?: string) {
@@ -101,7 +101,7 @@ async function setup(files: Record<string, string> = {}, cacheTtl?: string) {
   return { dirs, workspace, view, refresh, sent, talking, stored, clock, warmed, story };
 }
 
-const LISTS = ["current_thread", "recent_threads", "project_list", "reminders"];
+const LISTS = ["current_thread", "recent_threads", "project_list"];
 
 const shownParts = (view: Awaited<ReturnType<typeof threadPrompt>>) => view.parts.map(({ label, text }) => ({ label, text }));
 
@@ -212,11 +212,11 @@ describe("a thread's prompt", () => {
     const { dirs, workspace, view, sent, talking } = await setup({ "SOUL.md": "  \n" });
     await createThread(dirs.data, "frank", "story", NOW);
     talking();
-    expect(required(await sent()).map(({ label }) => label)).toEqual(["system.md", "current_thread", "recent_threads", "reminders"]);
+    expect(required(await sent()).map(({ label }) => label)).toEqual(["system.md", "current_thread", "recent_threads"]);
     await writeFile(join(workspace, "SOUL.md"), "Frank.");
 
     const shown = await view();
-    expect(shown.parts.map(({ label }) => label)).toEqual(["system.md", "current_thread", "recent_threads", "reminders"]);
+    expect(shown.parts.map(({ label }) => label)).toEqual(["system.md", "current_thread", "recent_threads"]);
     expect(shownParts(shown)).toEqual(required(await sent()));
   });
 
@@ -236,7 +236,7 @@ describe("the main thread's prompt", () => {
     talking("main");
 
     const request = required(await sent("main"));
-    expect(request.map(({ label }) => label)).toEqual(["system.md", "SOUL.md", ...LISTS, "project"]);
+    expect(request.map(({ label }) => label)).toEqual(["system.md", "SOUL.md", "current_thread", "project_list", "project"]);
     expect(request.at(-1)?.text).toBe(`${HEADER}\n\n## notes/plan.md\n\nChapter three next.`);
     expect(shownParts(await view("main"))).toEqual(request);
     await createThread(dirs.data, "frank", "aside", NOW, { label: "Lamp oil" });

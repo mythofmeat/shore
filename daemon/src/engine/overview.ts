@@ -155,11 +155,12 @@ function rows(parts: readonly (string | undefined)[]): string | undefined {
 
 function overviewValues(texts: Texts, part: ThreadPromptPart, overview: Overview, user: string, timeZone: string): TextValues {
   const more = (count: number) => count === 0 ? undefined : texts.render("rows_left_out", { count: String(count) });
+  const written = when(texts, overview.written, timeZone);
   switch (part) {
-    case "current_thread": return { thread: overview.here.id, label: overview.here.label, project: overview.here.project?.name, written: when(texts, overview.written, timeZone) };
-    case "pinned_threads": return { threads: rows(overview.pinned.map((thread) => threadRow(texts, thread, timeZone))) };
-    case "recent_threads": return { user, threads: rows([...overview.threads.map((thread) => threadRow(texts, thread, timeZone)), more(overview.more_threads)]) };
-    case "project_list": return { projects: rows(overview.projects.map((project) => texts.render("project_row", {
+    case "current_thread": return { thread: overview.here.id, label: overview.here.label, project: overview.here.project?.name };
+    case "pinned_threads": return { user, written, threads: rows(overview.pinned.map((thread) => threadRow(texts, thread, timeZone))) };
+    case "recent_threads": return { written, threads: rows([...overview.threads.map((thread) => threadRow(texts, thread, timeZone)), more(overview.more_threads)]) };
+    case "project_list": return { written, projects: rows(overview.projects.map((project) => texts.render("project_row", {
       name: project.name,
       folder: project.folder,
       count: String(project.threads),
@@ -167,7 +168,7 @@ function overviewValues(texts: Texts, part: ThreadPromptPart, overview: Overview
       newest: project.newest === undefined ? undefined : project.newest.label ?? project.newest.id,
       when: when(texts, project.newest?.at, timeZone),
     }))) };
-    case "reminders": return { user, reminders: rows([...overview.reminders.map((reminder) => texts.render("reminder_row", {
+    case "reminders": return { written, reminders: rows([...overview.reminders.map((reminder) => texts.render("reminder_row", {
       id: String(reminder.id),
       when: when(texts, reminder.at, timeZone),
       every: reminder.every,

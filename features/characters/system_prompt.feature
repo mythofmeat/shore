@@ -28,9 +28,9 @@ Feature: The system prompt
         | part              | what                                                                |
         | current_thread    | the thread's name and the project it is in                          |
         | pinned_threads    | the pinned threads, if there are any                                |
-        | recent_threads    | the newest threads that are in no project                           |
+        | recent_threads    | the newest threads that are in no project, if there are any         |
         | project_list      | the projects, if there are any                                      |
-        | reminders         | the reminders that come first, and what happens when one comes due  |
+        | reminders         | the reminders that come first, if there are any                     |
         | project           | the instructions and files of the thread's project, if it is in one |
         | shell             | how to use the chat logs and "shore self", if ada has bash          |
         | text_before_tools | where to put what the user is to read, as told below                |

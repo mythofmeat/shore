@@ -273,7 +273,7 @@ test("the system prompt has a block for each listed part that has something in i
   expect(full[0]?.content).toContain("This thread belongs to project \"Story\".");
   expect(full[1]?.content).toBe("- {{char}}'s notes");
   expect(full[2]?.content).toBe("You are ada, talking with eve.");
-  expect(full[3]?.content).toContain(`Current thread: "story" in project "Story".`);
+  expect(full[3]?.content).toContain(`This thread is "story", in the project "Story".`);
 
   expect(prompt([said("user", "hi", 0)], { sections }).system.map((block) => block.label)).toEqual(["MAP.md", "opening.md", "shell"]);
   const loose = { ...thread, overview: { ...overview, here: { id: "story" } } };
