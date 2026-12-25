@@ -1,5 +1,5 @@
 Current thread: "{{#if label}}{{label}}{{else}}{{thread}}{{/if}}"{{#if label}} ({{thread}}){{/if}}{{#if project}} in project "{{project}}"{{/if}}.
-Overview generated {{written}} (refreshed on thread start, after an idle period, and after compaction).{{#if pinned}}
+Overview generated {{written}}.{{#if pinned}}
 
 Pinned threads:
 {{pinned}}{{/if}}{{#if projects}}

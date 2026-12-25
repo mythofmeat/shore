@@ -124,7 +124,7 @@ describe("the overview as the character reads it", () => {
     const data = await world(garden(), projects(), reminders());
     writeConversation(conversationOf(data, "ada", "a"), serializeMessages([said]));
     expect(render(await overviewOf(data, "ada", "main", NOW))).toBe(`Current thread: "Main" (main) in project "Garden".
-Overview generated Wednesday 2026-11-18 · 2:30 PM (refreshed on thread start, after an idle period, and after compaction).
+Overview generated Wednesday 2026-11-18 · 2:30 PM.
 
 Pinned threads:
 - "d", last Friday 2026-10-02 · 12:00 AM
@@ -162,7 +162,7 @@ When a reminder comes due, you wake in a new thread (in its project, if it has o
     const text = render(empty);
     expect(text.split("\n").slice(0, 2)).toEqual([
       "Current thread: \"lamp\".",
-      "Overview generated Wednesday 2026-11-18 · 2:30 PM (refreshed on thread start, after an idle period, and after compaction).",
+      "Overview generated Wednesday 2026-11-18 · 2:30 PM.",
     ]);
     expect(["Pinned threads:", "Projects:", "Recent threads:", "Reminders:"].map((heading) => text.includes(`\n${heading}\n`))).toEqual([false, false, false, false]);
     expect(render({ ...empty, here: { id: "lamp", project: { id: "garden", name: "Garden", files: [] } } }).split("\n")[0]).toBe("Current thread: \"lamp\" in project \"Garden\".");

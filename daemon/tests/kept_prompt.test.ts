@@ -99,9 +99,8 @@ describe("a thread on a Claude model", () => {
         await world.runtime.registry.createThread("ada", "aside", { label: "Lamp oil" });
         setSystemTime(new Date(NOW + 2 * HOUR));
         await world.say("back");
-        expect(world.last()).toContain("overview:\n");
-        expect(world.last()).toContain("Lamp oil");
-        expect(world.last(), "the time the overview was written isn't a change").not.toContain("Overview generated");
+        expect(world.last(), "a thread made since isn't told of").not.toContain("overview:");
+        expect(world.last()).not.toContain("Lamp oil");
         expect(world.last()).toContain("- Sown on the 20th.\n+ Picked today.");
         expect(keptIn(world)).toHaveLength(1);
       });

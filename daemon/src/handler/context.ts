@@ -118,7 +118,7 @@ export async function loadThreadSystem(params: ThreadSystemParams): Promise<Asse
   return keptPromptIn(snapshot, params.resolved)?.parts ?? await snapshotSystem(params, snapshot);
 }
 
-async function snapshotSystem(params: ThreadSystemParams, snapshot: ReadonlyMap<string, string>, written?: string): Promise<AssembledPrompt["system"]> {
+async function snapshotSystem(params: ThreadSystemParams, snapshot: ReadonlyMap<string, string>): Promise<AssembledPrompt["system"]> {
   const { character, characterDataDir, config, resolved, thread } = params;
   const workspace = characterWorkspace(config, character);
   const texts = Texts.of(config);
@@ -126,7 +126,7 @@ async function snapshotSystem(params: ThreadSystemParams, snapshot: ReadonlyMap<
   const sections = await promptSections(config, resolved, async (path) => hasSnapshot
     ? nonBlank(snapshot.get(path))
     : await loadPromptFile(characterDataDir, workspace, path, thread));
-  const prompt = await threadPrompt(characterDataDir, thread, snapshot, async (pins) => await loadThreadPins(texts, characterDataDir, workspace, pins, snapshot, false), written);
+  const prompt = await threadPrompt(characterDataDir, thread, snapshot, async (pins) => await loadThreadPins(texts, characterDataDir, workspace, pins, snapshot, false));
   return buildSystemBlocks({ thread: prompt, character_name: character, display_name: resolveDisplayName(config.app.chat), sections, has_bash: toolEnabled(config.app.tools, "bash"), texts });
 }
 
@@ -146,9 +146,9 @@ export async function tellPromptChanges(params: ThreadSystemParams & { messages:
   const lastNote = messages.findLast((message) => message.prompt_changes !== undefined)?.prompt_changes;
   const before = kept.told !== undefined && kept.told.note === lastNote ? kept.told.parts : kept.parts;
   await applyDeferredEdits(characterDataDir, characterWorkspace(config, character), thread, true);
-  const parts = await snapshotSystem(params, readPromptSnapshot(characterDataDir, thread), kept.written);
-  const refreshed = new Set(config.app.prompt.flatMap((part) => "file" in part ? [] : ["workspace" in part ? part.workspace : part.shore]));
-  const changes = changesBetween(before, parts, refreshed);
+  const parts = await snapshotSystem(params, readPromptSnapshot(characterDataDir, thread));
+  const told = new Set(config.app.prompt.flatMap((part) => "workspace" in part ? [part.workspace] : "shore" in part && part.shore === "project" ? [part.shore] : []));
+  const changes = changesBetween(before, parts, told);
   const note = changes === "" ? undefined : Texts.of(config).render("prompt_changes", { changes });
   if (note === undefined) return { kept: true };
   keepPrompt(characterDataDir, thread, resolved, { ...kept, told: { note, parts } });

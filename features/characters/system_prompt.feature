@@ -129,6 +129,13 @@ Feature: The system prompt
       Then the message is sent with the prompt that the thread started with
       And before the user's words it has a note of the lines removed from MEMORY.md and those added
 
+    Scenario: Only the overview is different
+      Given "Garden" is answered by a Claude model
+      And the user started another thread since "Garden" was started
+      And "Garden" has been quiet for longer than the model's provider keeps its cache, an hour by default
+      When the user sends a message in "Garden"
+      Then the message has no note of the other thread, and the overview stays as it was
+
     Scenario: The same change is not told twice
       Given ada was told in "Garden" that MEMORY.md changed
       When the user sends a message in "Garden" after another long pause
