@@ -1,0 +1,489 @@
+{
+  "archived_segments.feature": {
+    "The segments of a thread are listed": [
+      "daemon/tests/cli_segments.test.ts: segments are listed by how many turns they hold",
+      "daemon/tests/cli_segments.test.ts: an excluded segment says so, and a note goes under it"
+    ],
+    "A segment is read": [
+      "daemon/tests/segment_commands.test.ts: one is shown with its messages, and one that isn't there is refused, naming the thread when it isn't main",
+      "daemon/tests/cli_segments.test.ts: show prints the segment, then its messages as the log does"
+    ],
+    "A message is looked up by its ID": [
+      "daemon/tests/segment_commands.test.ts: lists main's first, then the other threads by name, each by segment with the copy not archived yet last",
+      "daemon/tests/cli_segments.test.ts: lists every copy of each message, and says when there is none"
+    ],
+    "The label is written along with the handover": [
+      "daemon/tests/compact_command.test.ts: asks for a handover of the whole conversation, with the turns it keeps and what to focus on, and stores it and its label with the segment it closed"
+    ],
+    "A segment made without a handover is labelled after it is archived": [
+      "daemon/tests/segment_labels.test.ts: archiving a side thread labels the segment it makes",
+      "daemon/tests/daemon_run.test.ts: a running daemon labels the segment a compaction makes"
+    ],
+    "A thread is archived with its project": [
+      "daemon/tests/archived_projects.test.ts: archives every live thread in it, dated as the project is and kept under its own name, and leaves the rest alone"
+    ],
+    "A new segment is left without a label": [
+      "daemon/tests/segment_labels.test.ts: with compaction.label_segments off no label is asked for",
+      "daemon/tests/segment_labels.test.ts: a segment with nothing either of them said in it is archived with no label asked for, and label --auto refuses it",
+      "daemon/tests/segment_labels.test.ts: a label call that fails, is refused or answers with nothing leaves the segment unlabelled and the archive done"
+    ],
+    "A label is short": [
+      "daemon/tests/segment_labels.test.ts: a label is the first line the model wrote, trimmed, and one over 160 characters ends at the last whole word that fits, then an ellipsis"
+    ],
+    "The user is faster than the model": [
+      "daemon/tests/segment_labels.test.ts: a label set by hand while the model is still answering is kept"
+    ],
+    "A segment gets a label and a note": [
+      "daemon/tests/segment_commands.test.ts: one excluded can be included again, its label and note are each set alone, cleared with null, and must be text"
+    ],
+    "The model is asked to label an older segment": [
+      "daemon/tests/segment_labels.test.ts: label --auto asks for a label for an archived segment, leaves a labelled one alone, and replaces it or uses another model when told to"
+    ],
+    "A segment that has a label is passed over": [
+      "daemon/tests/cli_segments.test.ts: a segment that already has a label is reported as skipped, and is not a failure",
+      "daemon/tests/segment_labels.test.ts: label --auto asks for a label for an archived segment, leaves a labelled one alone, and replaces it or uses another model when told to"
+    ],
+    "The user excludes a segment": [
+      "daemon/tests/segment_commands.test.ts: excluding or including one, or changing its handover, has the chat log index rebuilt, and labelling, noting or a change to one that isn't there doesn't"
+    ],
+    "The user includes the segment again": [
+      "daemon/tests/segment_commands.test.ts: one excluded can be included again, its label and note are each set alone, cleared with null, and must be text"
+    ]
+  },
+  "archiving_threads.feature": {
+    "The user archives a thread": [
+      "daemon/tests/thread_listing.test.ts: an archived thread is kept to read: the character finds it marked archived in its chat logs, the user can't write in it or pin it, and unarchiving brings it back for every client"
+    ],
+    "The user writes in an archived thread": [
+      "daemon/tests/thread_listing.test.ts: an archived thread is kept to read: the character finds it marked archived in its chat logs, the user can't write in it or pin it, and unarchiving brings it back for every client"
+    ],
+    "A reply is being written in the thread": [],
+    "The thread is open when it is archived": [
+      "daemon/tests/daemon_run.test.ts: moves everyone viewing it home, where they see the reply running and their next message lands in sight",
+      "daemon/tests/thread_commands.test.ts: archives each of them once, at one time and as asked, leaves the others, and moves on from the open one to the most recently active left"
+    ],
+    "An archived thread loses its place in the sidebar": [
+      "daemon/tests/threads.test.ts: unpins it, and it comes back in its project but unpinned",
+      "daemon/tests/thread_commands.test.ts: ends when it is archived, and is refused for an archived thread, one that isn't there, and without saying which way"
+    ],
+    "The thread is excluded from search as it is archived": [
+      "daemon/tests/thread_listing.test.ts: archiving a thread with exclude hides its compacted and active turns from chat logs and keeps them excluded after unarchiving",
+      "daemon/tests/dom/thread_dialogs.test.tsx: archiving a thread can also exclude it from character search, changing the wording, button, command args and toast"
+    ],
+    "The last live thread": [
+      "daemon/tests/threads.test.ts: the last thread left can't be archived, whichever it is"
+    ],
+    "Several threads are archived together or not at all": [
+      "daemon/tests/thread_commands.test.ts: is refused whole when one of them isn't there, is archived already, or nothing would be left, or when it is cancelled first"
+    ],
+    "The user unarchives a thread": [
+      "daemon/tests/thread_listing.test.ts: an archived thread is kept to read: the character finds it marked archived in its chat logs, the user can't write in it or pin it, and unarchiving brings it back for every client",
+      "daemon/tests/threads.test.ts: archiving a thread takes its conversation and prompt snapshot with it"
+    ],
+    "A new thread takes the ID": [
+      "daemon/tests/archived_names.test.ts: is free: a new thread of that name moves the archived one aside under its archive date, with its history, forks, marks and pictures"
+    ],
+    "The thread gets its ID back": [
+      "daemon/tests/archived_names.test.ts: comes back when the thread is unarchived, unless a thread the user still has holds it; an archived holder moves aside instead"
+    ],
+    "The ID is still in use": [
+      "daemon/tests/archived_names.test.ts: comes back when the thread is unarchived, unless a thread the user still has holds it; an archived holder moves aside instead"
+    ]
+  },
+  "compaction.feature": {
+    "A thread that is nearly full is left as it is": [
+      "daemon/tests/config_sections.test.ts: [compaction] is read under the names in the file, a new install pushes nothing, and the limits an older config may still hold are passed over, whatever they say"
+    ],
+    "The user can say how many turns to keep": [
+      "daemon/tests/cli_segments.test.ts: sends how many turns to keep, what the handover should focus on, whether to only look and that no handover is wanted, when given, and refuses a focus for no handover",
+      "daemon/tests/archival_plan.test.ts: before the turns to keep, counted from the end by what the user said, not by tool results"
+    ],
+    "A thread with no more turns than are normally kept is archived whole": [
+      "daemon/tests/compact_command.test.ts: a thread with no more turns than are normally kept is archived whole, unless how many to keep was said"
+    ],
+    "There is nothing to archive": [
+      "daemon/tests/compact_command.test.ts: says why when there is nothing to archive, the thread is already being compacted or the handover can't be written, and archives nothing"
+    ],
+    "A reply the user has not read stays in the thread": [
+      "daemon/tests/archival_plan.test.ts: before the first reply the user hasn't read, when that comes before the turns to keep"
+    ],
+    "A trial run changes nothing": [
+      "daemon/tests/compact_command.test.ts: a dry run only reads and asks nothing first, while compacting for real asks for the archive to be confirmed",
+      "daemon/tests/compact_command.test.ts: archives the thread it is asked in, says what it archived and kept, and has the cached request looked at for that thread only when it archived"
+    ],
+    "Shore goes down while the turns are being moved": [
+      "daemon/tests/segments.test.ts: finishes a compaction that was cut short once the conversation already holds what it left behind",
+      "daemon/tests/history_store.test.ts: pending compactions are hidden and recover from either side of the active-file write"
+    ],
+    "The handover can't be written": [
+      "daemon/tests/compact_command.test.ts: says why when there is nothing to archive, the thread is already being compacted or the handover can't be written, and archives nothing",
+      "daemon/tests/handover.test.ts: a handover that can't be used says why: no model, a refusal, a reply cut off at either kind of limit, and an empty one",
+      "daemon/tests/halt.test.ts: stopping cuts off a call already under way through the signal its provider was handed, and calls after a resume get a signal of their own"
+    ],
+    "The user writes in the thread meanwhile": [
+      "daemon/tests/compact_command.test.ts: of older messages that changed while the handover was being written isn't made, and what the user wrote meanwhile stays when they didn't"
+    ],
+    "An older message changes meanwhile": [
+      "daemon/tests/compact_command.test.ts: of older messages that changed while the handover was being written isn't made, and what the user wrote meanwhile stays when they didn't"
+    ],
+    "The thread is already being compacted": [
+      "daemon/tests/compact_command.test.ts: asks for the handover without holding the thread or the character, so another thread can be compacted meanwhile and the same one can't"
+    ],
+    "The older turns are archived at once": [
+      "daemon/tests/compact_command.test.ts: without a handover asks no model, isn't announced as under way, and starts the thread with neither a new handover nor the one it had"
+    ],
+    "The handover the thread had goes with the turns": [
+      "daemon/tests/compact_command.test.ts: without a handover asks no model, isn't announced as under way, and starts the thread with neither a new handover nor the one it had"
+    ],
+    "It works while Shore is stopped": [
+      "daemon/tests/halt.test.ts: a command calls a model as its arguments make it, an unknown one calls none, and arguments that aren't an object count as none given"
+    ],
+    "A prompt file changed since the thread began": [
+      "daemon/tests/compact_command.test.ts: applies the prompt-file edits the conversation put off, so the next turn's prompt has them"
+    ],
+    "A message is sent to a full thread": [
+      "daemon/tests/compaction_in_threads.test.ts: a message too long for an empty thread is sent all the same, and the next one is refused with nothing of it kept until the thread is compacted"
+    ],
+    "The first message in a thread is sent however long it is": [
+      "daemon/tests/compaction_in_threads.test.ts: a message too long for an empty thread is sent all the same, and the next one is refused with nothing of it kept until the thread is compacted",
+      "daemon/tests/thread_room.test.ts: a thread with nothing to compact is never refused: an empty one, and another reply to the only turn"
+    ],
+    "Another reply is asked for in a thread that is past its room": [
+      "daemon/tests/thread_room.test.ts: a message is refused once it wouldn't fit, pictures counted at their most, and so is another reply to a thread already past its room"
+    ]
+  },
+  "forking_threads.feature": {
+    "The whole thread is copied": [
+      "daemon/tests/thread_commands.test.ts: copies the whole thread it was asked for, or else the current one, and says what it made",
+      "daemon/tests/threads.test.ts: the child holds a copy the parent can no longer change"
+    ],
+    "Only the last turns are copied": [
+      "daemon/tests/thread_commands.test.ts: with a number of turns copies only that many of the last turns",
+      "daemon/tests/threads.test.ts: a tool exchange travels whole, results attached to the call that made them"
+    ],
+    "More turns are asked for than there are": [
+      "daemon/tests/threads.test.ts: as many turns as there are, or more, copies everything, even what the character said before the first turn"
+    ],
+    "The two go on independently": [
+      "daemon/tests/threads.test.ts: the child holds a copy the parent can no longer change"
+    ],
+    "A fork says where it came from": [
+      "daemon/tests/fork.test.ts: the child takes the source's prompt snapshot, chat model and reasoning effort, and records where it came from"
+    ],
+    "The settings of the thread are copied": [
+      "daemon/tests/fork.test.ts: the child takes the source's prompt snapshot, chat model and reasoning effort, and records where it came from",
+      "daemon/tests/fork.test.ts: a fork of a side thread stays in its project, but doesn't keep its label, pin, archive or what woke it"
+    ],
+    "The system prompt is copied as it was": [
+      "daemon/tests/project_files.test.ts: is in the source's project, with its files as the source last showed them, a missing file included, until the fork's own prompt is refreshed",
+      "daemon/tests/fork.test.ts: the child takes the source's prompt snapshot, chat model and reasoning effort, and records where it came from"
+    ],
+    "The fork of a compacted thread opens with the same handover": [
+      "daemon/tests/fork.test.ts: a fork of the whole conversation opens with the handover its source does, however many forks it is from where it was written, and one of fewer turns doesn't"
+    ],
+    "A fork of the last turns has no handover": [
+      "daemon/tests/fork.test.ts: a fork of the whole conversation opens with the handover its source does, however many forks it is from where it was written, and one of fewer turns doesn't"
+    ],
+    "What marks the thread itself is not copied": [
+      "daemon/tests/fork.test.ts: a fork of a side thread stays in its project, but doesn't keep its label, pin, archive or what woke it"
+    ],
+    "The fork can't be made": [
+      "daemon/tests/threads.test.ts: a path-shaped thread id is refused before anything is written",
+      "daemon/tests/fork.test.ts: a fork needs the character's threads and its source, and a name no thread has",
+      "daemon/tests/fork.test.ts: --turns must be a positive whole number of turns"
+    ],
+    "The character's threads are being compacted": [
+      "daemon/tests/fork.test.ts: a compaction in flight in any of the character's threads holds a fork back",
+      "daemon/tests/thread_commands.test.ts: from a thread that isn't there is refused as not found, and while a compaction holds the character as busy",
+      "daemon/tests/compaction_manager.test.ts: only one compaction of a character runs at a time: trying while one runs gets nothing, while another character's may run"
+    ],
+    "Shore stops partway through a fork": [
+      "daemon/tests/fork.test.ts: a fork left half done is finished when the daemon next starts",
+      "daemon/tests/fork.test.ts: rolling back an unfinished fork removes its prompt snapshot, stored messages and provenance, and leaves the source alone"
+    ]
+  },
+  "handover.feature": {
+    "The handover is asked for as a reply in the thread would be": [
+      "daemon/tests/handover.test.ts: a handover runs as an aside with the thread's own prompt, model, messages, and real tools, and can be stopped",
+      "daemon/tests/command_deps.test.ts: the compact command writes its handover with the thread's own model, on the ledger as its character's compaction"
+    ],
+    "The character is told what stays": [
+      "daemon/tests/handover.test.ts: the instruction names who it is for and from, says which turns leave, and carries a focus and a line for the label only when there is one to carry"
+    ],
+    "The user says what to write about": [
+      "daemon/tests/compact_command.test.ts: asks with what the handover should focus on when there is something, and hands on the signal that stops it"
+    ],
+    "A thread is compacted for the second time": [
+      "daemon/tests/compact_command.test.ts: asks for a handover of the whole conversation, with the turns it keeps and what to focus on, and stores it and its label with the segment it closed"
+    ],
+    "The next message after a compaction": [
+      "daemon/tests/prompt_messages.test.ts: a compacted thread opens with its handover, which takes its room from the messages, says so when some are left out besides, and needs no other opening",
+      "daemon/tests/compaction_in_threads.test.ts: after a compaction that kept nothing, the next reply and the request rebuilt from disk open with the handover, then how long it had been"
+    ],
+    "The handover counts toward what fits in the thread": [
+      "daemon/tests/thread_room.test.ts: a thread's handover takes its room from the messages"
+    ],
+    "The handover is printed": [
+      "daemon/tests/cli_handover.test.ts: prints what the thread opens with, or what a segment was closed with, and --json says which"
+    ],
+    "The user corrects the handover": [
+      "daemon/tests/compaction_in_threads.test.ts: changing a handover sends the thread again to whoever has it open, and changing a segment's label doesn't",
+      "daemon/tests/dom/handover.test.tsx: the handover can be edited in place, cleared by leaving it empty, and is kept on screen with why when saving it fails"
+    ],
+    "The handover is replaced from a file": [
+      "daemon/tests/cli_handover.test.ts: --edit takes piped text without reading the old one, and refuses to save nothing; --clear removes it"
+    ],
+    "The handover is taken away": [
+      "daemon/tests/cli_handover.test.ts: --edit takes piped text without reading the old one, and refuses to save nothing; --clear removes it"
+    ],
+    "A handover is added to a thread that was compacted without one": [
+      "daemon/tests/dom/handover.test.tsx: a compacted thread without a handover offers to add one, unless nothing can be written in it, and neither works while away",
+      "daemon/tests/segment_commands.test.ts: a thread's handover is the newest segment's unless one is named, can be changed or cleared, and is refused where there is none to have"
+    ],
+    "A thread that was never compacted has no handover to change": [
+      "daemon/tests/cli_handover.test.ts: says why there is none: never compacted, compacted with none, or a segment without one",
+      "daemon/tests/segment_commands.test.ts: a thread's handover is the newest segment's unless one is named, can be changed or cleared, and is refused where there is none to have"
+    ],
+    "An older segment's handover is changed": [
+      "daemon/tests/segment_commands.test.ts: a thread's handover is the newest segment's unless one is named, can be changed or cleared, and is refused where there is none to have"
+    ]
+  },
+  "project_files.feature": {
+    "A project has a file and a command": [
+      "daemon/tests/project_files.test.ts: runs in the workspace as the thread's prompt is made, and what it printed is shown under the command, after the files before it"
+    ],
+    "What can be listed": [
+      "daemon/tests/project_files.test.ts: commands keep their places among files whose links are resolved",
+      "daemon/tests/project_files.test.ts: a command is stored without the space after its !, a repeat counts once, and commands count toward the 20"
+    ],
+    "The same file is listed twice": [
+      "daemon/tests/projects.test.ts: are paths in the workspace, made plain, or commands after a !, each kept once"
+    ],
+    "One file can't be used": [
+      "daemon/tests/projects.test.ts: refuse a command with nothing in it or over more than one line, an empty path, one leaving the workspace, and a file whose name starts with !"
+    ],
+    "Several files can't be used": [
+      "daemon/tests/projects.test.ts: that can't be loaded are all named together, one alone said as a file, and nothing changes",
+      "daemon/tests/project_files.test.ts: refuse files that can't be loaded, and change nothing"
+    ],
+    "There is a limit to what a project can hold": [
+      "daemon/tests/projects.test.ts: are at most twenty, counted after repeats are dropped"
+    ],
+    "The command reads the character's own files": [
+      "daemon/tests/project_files.test.ts: can read the character's chat logs",
+      "daemon/tests/project_files.test.ts: runs in the workspace as the thread's prompt is made, and what it printed is shown under the command, after the files before it"
+    ],
+    "The command prints nothing useful": [
+      "daemon/tests/project_files.test.ts: says how it ended when it fails, is killed, prints nothing, or runs past the time limit"
+    ],
+    "A character without bash adds a command": [
+      "daemon/tests/project_files.test.ts: a character without the bash tool can't add a command, but keeps the ones the user added"
+    ],
+    "A file changes while the thread is in use": [
+      "daemon/tests/project_files.test.ts: keeps what it printed until the thread's prompt is refreshed, and then runs again",
+      "daemon/tests/thread_prompt.test.ts: keeps showing what a changed file said until it is refreshed, and says which files changed"
+    ],
+    "A refresh reads the files and runs the commands again": [
+      "daemon/tests/project_files.test.ts: keeps what it printed until the thread's prompt is refreshed, and then runs again"
+    ],
+    "The file is gone by then": [
+      "daemon/tests/project_files.test.ts: a file gone from the workspace when the prompt is refreshed is shown as missing, and a thread in no project shows none at all"
+    ],
+    "The files have grown": [
+      "daemon/tests/project_files.test.ts: printing more than a file holds is cut, and files past the thread's total are cut or left out, without pointing at a file to read",
+      "daemon/tests/thread_file_text.test.ts: text that fits is kept whole, and text that doesn't is cut at its last line break within the limit"
+    ]
+  },
+  "projects.feature": {
+    "The user makes a project": [
+      "daemon/tests/projects.test.ts: keeps its cleaned name, its id, and only the instructions and files it was given, and records who made it",
+      "daemon/tests/project_commands.test.ts: a project the user makes has its files found, is stamped as theirs, says the projects changed and comes back in the listing, with instructions and archived only when it has them"
+    ],
+    "A thread is started in the project": [
+      "daemon/tests/project_files.test.ts: runs in the workspace as the thread's prompt is made, and what it printed is shown under the command, after the files before it"
+    ],
+    "A thread in use gets the changes when its prompt is refreshed": [
+      "daemon/tests/thread_prompt.test.ts: a thread's prompt is what its next message sends, and after a long pause it is the prompt that message refreshes to"
+    ],
+    "A project name that can't be used is refused": [
+      "daemon/tests/projects.test.ts: is trimmed with its runs of space made one, and refused when empty, too long or holding a control character",
+      "daemon/tests/projects.test.ts: refuses a name another project has, in any case"
+    ],
+    "A project keeps its ID under a new name": [
+      "daemon/tests/projects.test.ts: records each change by who made it, and changes nothing else"
+    ],
+    "The project's model is changed": [
+      "daemon/tests/character_threads.test.ts: a project's model is used by every thread in it without a model of its own, wakes included, and is named as where the chat model comes from"
+    ],
+    "The new model doesn't offer the project's effort": [
+      "daemon/tests/model_selection.test.ts: a project's reasoning effort is what its threads run with unless they have their own, is checked against the project's model, and is reset by a new model that doesn't offer it"
+    ],
+    "A folder is spelled one way": [
+      "daemon/tests/projects.test.ts: is given when the project is made, spelled as a folder already there in any case"
+    ],
+    "A folder is renamed": [
+      "daemon/tests/projects.test.ts: moves every project in it, archived ones too, and records the move in each"
+    ],
+    "A folder gets the name of another one": [
+      "daemon/tests/projects.test.ts: into the name of another folder puts the two together under that one's spelling, and a new case of its own name respells it"
+    ],
+    "A folder is removed": [
+      "daemon/tests/projects.test.ts: to nothing takes its projects out of it"
+    ],
+    "The user and the character change a project": [
+      "daemon/tests/projects.test.ts: records each change by who made it, and changes nothing else"
+    ],
+    "Nothing is different": [
+      "daemon/tests/projects.test.ts: records nothing for a name, instructions or files the same as before, and a new order of the same files is a change of its own"
+    ],
+    "The user archives a project": [
+      "daemon/tests/archived_projects.test.ts: archives every live thread in it, dated as the project is and kept under its own name, and leaves the rest alone",
+      "daemon/tests/archived_projects.test.ts: stops a reply being written in one of its threads"
+    ],
+    "The user unarchives a project": [
+      "daemon/tests/archived_projects.test.ts: and unarchiving it brings back the threads that went with it, with what was said in them, with nothing unread; one archived on its own stays archived"
+    ],
+    "The user unarchives one of its threads": [
+      "daemon/tests/archived_projects.test.ts: brings its project back when it is unarchived, and the project's other threads stay archived"
+    ],
+    "All of the character's live threads are in the project": [
+      "daemon/tests/archived_projects.test.ts: is refused when every thread the character has is in it, and nothing is archived"
+    ],
+    "The user changes an archived project": [
+      "daemon/tests/projects.test.ts: archives and brings back, and an archived project can only be brought back",
+      "daemon/tests/archived_projects.test.ts: can't be made, moved there or unarchived while the project is archived, and a fork of one is in no project"
+    ],
+    "A thread of an archived project is forked": [
+      "daemon/tests/archived_projects.test.ts: can't be made, moved there or unarchived while the project is archived, and a fork of one is in no project"
+    ]
+  },
+  "thread_titles.feature": {
+    "The user starts a thread in the web client": [
+      "daemon/tests/dom/new_thread.test.tsx: a thread waiting for its name is shown as New thread, and the new thread page marks no thread in the sidebar",
+      "daemon/tests/thread_titles.test.ts: a thread made to be named is named once its first reply is saved, from the message and the reply, by its chat model without thinking, and later messages and regenerations leave the name alone"
+    ],
+    "Threads that Shore or the character starts": [
+      "daemon/tests/character_threads.test.ts: a thread the character starts with only its first message is named by the model, and every client hears when it is"
+    ],
+    "A thread made on the command line": [
+      "daemon/tests/thread_titles.test.ts: a thread waits for its name only while it was made to be named and has no label",
+      "daemon/tests/thread_titles.test.ts: when the title can't be had the first words name the thread, and a thread given a label, or not made to be named, is never sent for one"
+    ],
+    "The title stays as it is": [
+      "daemon/tests/thread_titles.test.ts: a thread made to be named is named once its first reply is saved, from the message and the reply, by its chat model without thinking, and later messages and regenerations leave the name alone"
+    ],
+    "The first reply fails": [
+      "daemon/tests/thread_titles.test.ts: a first reply that fails leaves the thread waiting, and the next reply saved names it from everything so far, long messages cut and the model told so"
+    ],
+    "A title is short": [
+      "daemon/tests/thread_titles.test.ts: a title is the model's JSON title, or else the first line it wrote, without quotes, a Title: lead or a full stop, and one over 60 characters ends at the last whole word that fits, then an ellipsis"
+    ],
+    "The model gives no title": [
+      "daemon/tests/thread_titles.test.ts: when the title can't be had the first words name the thread, and a thread given a label, or not made to be named, is never sent for one",
+      "daemon/tests/thread_titles.test.ts: without the model, a title is the first six words, with an ellipsis when there were more"
+    ],
+    "A wake that said nothing is named after its reminder": [
+      "daemon/tests/thread_titles.test.ts: a thread is named once at a time, from its first words when the model can't be asked, or from a wake's note when nothing was written in it, and nothing names a thread with no words"
+    ],
+    "The user names the thread": [
+      "daemon/tests/cli_threads.test.ts: each thread command line sends the daemon exactly this command"
+    ],
+    "The thread was given a title when it was made": [
+      "daemon/tests/thread_titles.test.ts: when the title can't be had the first words name the thread, and a thread given a label, or not made to be named, is never sent for one"
+    ],
+    "The user asks for a new title": [
+      "daemon/tests/thread_titles.test.ts: asked to, the model renames a thread from its latest part, a typed name included, and the name is kept as the model's; a thread that isn't there, has nothing in it, or gets no name says why"
+    ],
+    "A new title can't be written": [
+      "daemon/tests/thread_titles.test.ts: asked to, the model renames a thread from its latest part, a typed name included, and the name is kept as the model's; a thread that isn't there, has nothing in it, or gets no name says why"
+    ],
+    "The title is taken away": [
+      "daemon/tests/dom/thread_dialogs.test.tsx: a thread with no name goes by its id, and a wake by what its reminder says",
+      "daemon/tests/cli_threads.test.ts: each thread command line sends the daemon exactly this command"
+    ]
+  },
+  "threads.feature": {
+    "Nobody has talked to the character yet": [
+      "daemon/tests/threads.test.ts: is main for a character with no threads yet, the one made first at a tie, and no longer whichever an older Shore called home"
+    ],
+    "The user makes a thread": [
+      "daemon/tests/threads.test.ts: makes its data folder, records a chosen model only when there is one, and refuses a second thread of the same id",
+      "daemon/tests/cli_threads.test.ts: each thread command line sends the daemon exactly this command"
+    ],
+    "An ID that can't be used is refused": [
+      "daemon/tests/threads.test.ts: accepts ordinary ids and rejects path-shaped ones"
+    ],
+    "The ID is taken by a live thread": [
+      "daemon/tests/threads.test.ts: makes its data folder, records a chosen model only when there is one, and refuses a second thread of the same id"
+    ],
+    "A thread that starts with a text gets its ID from the first five words": [
+      "daemon/tests/dom/new_thread.test.tsx: a new thread's id is its first five words made safe, or thread when there are none, and never one already taken",
+      "daemon/tests/reminder_clock.test.ts: opens a thread named from its note, made by the character and labelled from what it writes, and wakes the character there with the reminder's note, for the wake's time limit",
+      "daemon/tests/self_actions.test.ts: is named from its first words, opens with the character's message, made by the character, and is named again from its text by the titler"
+    ],
+    "The first five words are already the ID of another thread": [],
+    "The user opens a character without naming a thread": [
+      "daemon/tests/threads.test.ts: is the most recently active, by its messages or when it was made, passing over archived ones, and ones the character kept to itself unless only those are left"
+    ],
+    "A quiet wake is passed over": [
+      "daemon/tests/threads.test.ts: is the most recently active, by its messages or when it was made, passing over archived ones, and ones the character kept to itself unless only those are left"
+    ],
+    "The command line keeps to the thread the user chose": [
+      "daemon/tests/cli_threads.test.ts: switching thread saves it once the daemon serves it, and refuses one it doesn't",
+      "daemon/tests/cli_session.test.ts: without a character or thread on the line the saved ones are asked for"
+    ],
+    "The thread the command line kept to is gone": [
+      "daemon/tests/cli_session.test.ts: a stale saved thread falls back to the one served, says so and saves it"
+    ],
+    "A missing thread is asked for by name": [
+      "daemon/tests/cli_session.test.ts: a missing thread named with --thread is refused for a command that reads it, even when it matches the environment"
+    ],
+    "The threads are listed": [
+      "daemon/tests/thread_commands.test.ts: puts pinned threads first in the order they were pinned, then the rest newest first, then the archived, most recently archived first"
+    ],
+    "The model that answers in a thread": [
+      "daemon/tests/threads.test.ts: gives a thread without a model of its own its project's, and a thread with one or in a project without one keeps to its own or the character's"
+    ],
+    "The model and the effort come from different places": [
+      "daemon/tests/threads.test.ts: gives a thread without an effort of its own its project's, whichever model the thread runs, and a thread with one keeps it"
+    ]
+  },
+  "unread_and_hidden_threads.feature": {
+    "A reply comes to a thread the user is not reading": [
+      "daemon/tests/thread_unread.test.ts: a thread's unread count carries the reply that made it unread, and nothing for any other message",
+      "daemon/tests/thread_unread.test.ts: a thread's first reply starts its read mark just before it, so the reply counts as unread"
+    ],
+    "The user answers": [
+      "daemon/tests/thread_unread.test.ts: a thread's unread count carries the reply that made it unread, and nothing for any other message"
+    ],
+    "The thread is read on one device": [
+      "daemon/tests/thread_unread.test.ts: a reply already read or a mark of reading carries no reply, and what the character writes in a wake does"
+    ],
+    "A reply arrives just as the user reads the ones before it": [
+      "daemon/tests/thread_commands.test.ts: through a time leaves the replies after it unread, with no time marks every reply read, and a time that doesn't parse is refused"
+    ],
+    "A reply with tool calls in it": [
+      "daemon/tests/threads.test.ts: a reply is one unread message however many tool rounds it speaks across, and unread again when it goes on after being read"
+    ],
+    "A reply goes on after it was read": [
+      "daemon/tests/threads.test.ts: a reply is one unread message however many tool rounds it speaks across, and unread again when it goes on after being read"
+    ],
+    "A reply without words": [
+      "daemon/tests/thread_unread.test.ts: a thread's unread count carries the reply that made it unread, and nothing for any other message"
+    ],
+    "A hidden thread is still in use": [
+      "daemon/tests/browser/threads.e2e.ts: the sidebar's threads fold away and stay folded, a thread in a project says which project and folder, and a hidden thread leaves both layouts, is found under Hidden and comes back from there",
+      "daemon/tests/cli_threads.test.ts: each thread command line sends the daemon exactly this command"
+    ],
+    "A thread is either pinned or hidden": [
+      "daemon/tests/thread_commands.test.ts: keeps when it was hidden until it is shown again, and takes the place of its pin, as a pin does of it"
+    ],
+    "Both are asked for at once": [
+      "daemon/tests/cli_threads.test.ts: nothing to change, or a change and its opposite, is refused before anything is sent"
+    ],
+    "An archived thread can't be pinned or hidden": [
+      "daemon/tests/thread_listing.test.ts: an archived thread is kept to read: the character finds it marked archived in its chat logs, the user can't write in it or pin it, and unarchiving brings it back for every client",
+      "daemon/tests/thread_commands.test.ts: ends when it is archived, and is refused for an archived thread, one that isn't there, and without saying which way"
+    ]
+  }
+}

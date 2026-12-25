@@ -1,0 +1,175 @@
+{
+  "characters.feature": {
+    "The user makes a character": [
+      "daemon/tests/create_character.test.ts: its config folder and workspace are created, and an optional prompt writes SOUL.md",
+      "daemon/tests/cli_characters.test.ts: a new character names its config folder and workspace and where its prompt is laid out",
+      "daemon/tests/daemon_run.test.ts: makes a character by command that it can talk to at once, without waiting for the config watcher"
+    ],
+    "The user makes a character in the web client": [
+      "daemon/tests/dom/sidebar_dialogs.test.tsx: a new character is created under its trimmed name and chosen, the chat comes back and the dialog closes, and a refusal stays in the dialog until the next try"
+    ],
+    "The user adds a folder by hand while Shore is running": [
+      "daemon/tests/characters.test.ts: every folder in the config directory's characters folder is a character, whatever it holds, and nothing else is",
+      "daemon/tests/hot_reload.test.ts: waits half a second after a change unless told otherwise"
+    ],
+    "A name that can't be used is refused": [
+      "daemon/tests/create_character.test.ts: a name that would climb out of the characters dir is refused",
+      "daemon/tests/create_character.test.ts: a name that is missing or empty is refused as missing",
+      "daemon/tests/create_character.test.ts: an existing character folder is not taken over"
+    ],
+    "A picture for the character": [
+      "daemon/tests/character_navigation.test.ts: lists the active one first, each with the first avatar file that has something in it"
+    ],
+    "Which picture is used": [
+      "daemon/tests/character_navigation.test.ts: lists the active one first, each with the first avatar file that has something in it"
+    ],
+    "The user chooses a character": [
+      "daemon/tests/cli_characters.test.ts: switching character saves it once the daemon serves it, and refuses one it doesn't",
+      "daemon/tests/cli_session.test.ts: without a character or thread on the line the saved ones are asked for"
+    ],
+    "A command names its character": [
+      "daemon/tests/cli_session.test.ts: the character and thread asked for are the ones the daemon serves, so nothing is said or saved"
+    ],
+    "There is only one character": [
+      "daemon/tests/characters.test.ts: picking a character takes the one asked for and holds it, or the only one, or the one held, and refuses an unknown or unchosen one"
+    ],
+    "There are several and none was chosen": [
+      "daemon/tests/characters.test.ts: picking a character takes the one asked for and holds it, or the only one, or the one held, and refuses an unknown or unchosen one"
+    ],
+    "Another client has opened a character": [
+      "daemon/tests/characters.test.ts: picking a character takes the one asked for and holds it, or the only one, or the one held, and refuses an unknown or unchosen one"
+    ],
+    "There are none": [
+      "daemon/tests/characters.test.ts: with no characters, picking one says where a character's folder goes"
+    ],
+    "A character that is not there": [
+      "daemon/tests/cli_characters.test.ts: switching character saves it once the daemon serves it, and refuses one it doesn't"
+    ],
+    "A setting for one character": [
+      "daemon/tests/runtime.test.ts: follow each character's own config, and the main config for a character without one"
+    ],
+    "A mistake in a character's config": [
+      "daemon/tests/config_reloader.test.ts: a character overlay that won't load keeps the running config, names the character, and takes in no new .env either",
+      "daemon/tests/characters.test.ts: an invalid character overlay fails closed with the rejected field"
+    ],
+    "The user looks at a character": [
+      "daemon/tests/cli_characters.test.ts: character info shows each fact on its own row, the override warned about",
+      "daemon/tests/character_navigation.test.ts: describes the named character, or the active one when none is named, with the listed prompt files its workspace has"
+    ],
+    "The user deletes a character": [
+      "daemon/tests/delete_character.test.ts: takes every path that would re-seed it, and its database rows",
+      "daemon/tests/delete_character.test.ts: bea's data survives ada's deletion",
+      "daemon/tests/cli_characters.test.ts: on a terminal it deletes only when the name is typed back"
+    ],
+    "The user doesn't confirm": [
+      "daemon/tests/cli_characters.test.ts: on a terminal it deletes only when the name is typed back",
+      "daemon/tests/cli_characters.test.ts: without a terminal to confirm on, it asks for --yes and deletes nothing"
+    ],
+    "The user keeps a copy": [
+      "daemon/tests/cli_characters.test.ts: --export saves a copy first, without overwriting anything, and names it"
+    ],
+    "The copy can't be saved": [
+      "daemon/tests/cli_characters.test.ts: an export path must be new, in a folder that exists",
+      "daemon/tests/cli_characters.test.ts: an export the daemon keeps, or sends short, deletes nothing and leaves no file behind"
+    ],
+    "The deleted character was the one chosen": [
+      "daemon/tests/cli_characters.test.ts: deleting the saved character forgets it and its thread, and warns when the shell still names it"
+    ],
+    "The daemon starts": [
+      "daemon/tests/character_init.test.ts: each user's init script runs once, for the first of its characters, in its home, and is logged as started",
+      "daemon/tests/daemon_run.test.ts: starts each character's init script as its tools' user, and says when it can't"
+    ]
+  },
+  "system_prompt.feature": {
+    "The three kinds of parts": [
+      "daemon/tests/context.test.ts: the system prompt is the listed parts in the listed order: config files as templates, and workspace files under any name as written",
+      "daemon/tests/prompt_messages.test.ts: the system prompt has a block for each listed part that has something in it, in the order listed"
+    ],
+    "The parts Shore writes": [
+      "daemon/tests/overview.test.ts: says where the character is, and gives each list that has something in it, with when it was read",
+      "daemon/tests/context.test.ts: shell goes to one that has bash, on any model, and text_before_tools to one that has any tool, on a model that only summarizes text written before a tool call"
+    ],
+    "A part that isn't listed": [
+      "daemon/tests/context.test.ts: neither is sent when the list leaves it out, nor when its text is switched off"
+    ],
+    "A config from before the parts were separate": [
+      "daemon/tests/app.test.ts: reads a part under its old name as the parts it became, each for the models it was for: overview, once called thread, as everything Shore sent with it, and thread_pins as the project"
+    ],
+    "Names are only filled in where the user wrote the file": [
+      "daemon/tests/context.test.ts: the system prompt is the listed parts in the listed order: config files as templates, and workspace files under any name as written"
+    ],
+    "A part for some models only": [
+      "daemon/tests/context.test.ts: a part with a model pattern is sent only to models whose provider:model_id it matches somewhere, or that of the model a shorthand stands for, and its file is not read for the others"
+    ],
+    "A listed workspace file is missing or blank": [
+      "daemon/tests/prompt_messages.test.ts: the system prompt has a block for each listed part that has something in it, in the order listed",
+      "daemon/tests/thread_prompt.test.ts: leaves out a prompt file that was blank when it went in, as the request does, even once the file has text"
+    ],
+    "Without a usable prompt nothing is sent": [
+      "daemon/tests/context.test.ts: a config with no prompt list stops the request rather than sending no system prompt",
+      "daemon/tests/context.test.ts: a listed config file that can't be read stops the request and names the path"
+    ],
+    "A model that shows only what comes after its last tool call": [
+      "daemon/tests/claude_version.test.ts: the models that summarize text before a tool call are Fable from 5, Mythos from 5.1, and Opus and Sonnet from 5.5",
+      "daemon/tests/context.test.ts: shell goes to one that has bash, on any model, and text_before_tools to one that has any tool, on a model that only summarizes text written before a tool call"
+    ],
+    "What the lists have": [
+      "daemon/tests/overview.test.ts: says where the character is, and gives each list that has something in it, with when it was read"
+    ],
+    "What the lists leave out": [
+      "daemon/tests/overview.test.ts: names the thread it is written for and its project, lists the others but leaves out quiet, archived and archived projects' threads, and counts each live project's threads"
+    ],
+    "There is more than fits": [
+      "daemon/tests/overview.test.ts: lists at most fifteen threads and twelve reminders, and counts the rest"
+    ],
+    "A reminder that has trouble": [
+      "daemon/tests/overview.test.ts: says under a reminder when its check last failed and why, on one line of ninety characters, and nothing under one whose check works"
+    ],
+    "The character has no bash": [
+      "daemon/tests/context.test.ts: shell goes to one that has bash, on any model, and text_before_tools to one that has any tool, on a model that only summarizes text written before a tool call"
+    ],
+    "A workspace file changes between two messages": [
+      "daemon/tests/context.test.ts: a conversation under way keeps the workspace files it started with, and one with nothing in it yet starts from them as they are now",
+      "daemon/tests/thread_prompt.test.ts: keeps showing what a changed file said until it is refreshed, and says which files changed"
+    ],
+    "A config file changes between two messages": [
+      "daemon/tests/kept_prompt.test.ts: keeps the prompt it started with when it moves to another Claude model, while a new thread gets that model's own"
+    ],
+    "The thread moves to another Claude model": [
+      "daemon/tests/kept_prompt.test.ts: keeps the prompt it started with when it moves to another Claude model, while a new thread gets that model's own"
+    ],
+    "A thread on a model that isn't a Claude model": [
+      "daemon/tests/kept_prompt.test.ts: a thread on any other model still has its prompt refreshed by a long pause, with nothing added to the message",
+      "daemon/tests/thread_prompt.test.ts: once a thread has been quiet for the model's cache time, an hour unless the model says otherwise, shows what the next message refreshes it to"
+    ],
+    "A thread on a Claude model": [
+      "daemon/tests/kept_prompt.test.ts: keeps it after a long pause too, and is told once, with the next message, which lines of its files changed",
+      "daemon/tests/kept_prompt.test.ts: a thread on any other model still has its prompt refreshed by a long pause, with nothing added to the message"
+    ],
+    "Only the lists are different": [
+      "daemon/tests/kept_prompt.test.ts: has its prompt kept once, with its first message, and is told what changed after a pause from that first one on"
+    ],
+    "The same change is not told twice": [
+      "daemon/tests/kept_prompt.test.ts: keeps it after a long pause too, and is told once, with the next message, which lines of its files changed"
+    ],
+    "The message that told of the change is deleted": [
+      "daemon/tests/kept_prompt.test.ts: is told again when the message that told it is gone"
+    ],
+    "Keepalive has held the cache for the thread": [
+      "daemon/tests/thread_prompt.test.ts: is refreshed by a long pause like any other's, but not while keepalive holds its cache warm, when a file changed since stays marked changed"
+    ],
+    "The prompt is refreshed": [
+      "daemon/tests/thread_prompt.test.ts: refreshing the prompt of the thread the keepalive is warming rebuilds that thread's cached request, and of any other thread leaves it alone",
+      "daemon/tests/kept_prompt.test.ts: shows the prompt it really sends, marks what has changed since, and gets a new one when it is refreshed",
+      "daemon/tests/compact_command.test.ts: applies the prompt-file edits the conversation put off, so the next turn's prompt has them"
+    ],
+    "A workspace file is refreshed together with the config": [
+      "daemon/tests/config_commands.test.ts: applied, takes the fresh config in, and with refresh_prompts also takes the changed prompt files in and says so"
+    ],
+    "The user looks at the prompt": [
+      "daemon/tests/thread_prompt.test.ts: is shown part by part as the thread's next request sends it, before its first turn and after it",
+      "daemon/tests/thread_prompt.test.ts: runs no pinned command and writes nothing, and shows a command's output once a turn has run it",
+      "daemon/tests/cli_threads.test.ts: it shows each part of the system prompt and what each prompt file shows"
+    ]
+  }
+}

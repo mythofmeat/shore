@@ -1,0 +1,66 @@
+{
+  "desktop_app.feature": {
+    "The first start of the app": [
+      "desktop/tests/app.e2e.ts: first run asks for the daemon's address, then stays signed in"
+    ],
+    "Parts of the address can be left out": [
+      "desktop/tests/address.test.ts: a bare host gets http:// and the default web port",
+      "desktop/tests/address.test.ts: an explicit port is kept",
+      "desktop/tests/address.test.ts: an explicit scheme is kept without adding a port"
+    ],
+    "An address that can't be used": [
+      "desktop/tests/address.test.ts: empty, malformed and non-web addresses are refused with a reason"
+    ],
+    "The user changes to another daemon": [
+      "desktop/tests/app.e2e.ts: an unreachable daemon explains itself, retries, and the address can change",
+      "desktop/tests/settings.test.ts: valid fields are kept and the address is normalized"
+    ],
+    "A daemon on another machine without HTTPS": [
+      "desktop/tests/app.e2e.ts: plain HTTP to another host still gets a secure context and notifications"
+    ],
+    "What the user is told when Shore doesn't open": [
+      "desktop/tests/app.e2e.ts: a port that answers without speaking HTTP is recognized as not being Shore's listener",
+      "desktop/tests/app.e2e.ts: a starting daemon and a redirect elsewhere are explained"
+    ],
+    "How often the app tries again": [
+      "desktop/tests/app.e2e.ts: an unreachable daemon explains itself, retries, and the address can change"
+    ],
+    "The address leads to another one": [
+      "desktop/tests/app.e2e.ts: a starting daemon and a redirect elsewhere are explained"
+    ],
+    "The window is closed on Linux": [
+      "desktop/tests/app.e2e.ts: KWin draws the frame, closing keeps Shore running, and a notification click or second launch brings it back"
+    ],
+    "Closing the window ends the app when the user wants that": [],
+    "The window is closed on macOS": [
+      "desktop/tests/macos.e2e.ts: closing keeps Shore in the Dock, which brings the window back, and quitting ends it"
+    ],
+    "The app is started a second time": [
+      "desktop/tests/app.e2e.ts: KWin draws the frame, closing keeps Shore running, and a notification click or second launch brings it back"
+    ],
+    "The window opens as it was left": [
+      "desktop/tests/settings.test.ts: written settings read back, in a private file with no temporary left over"
+    ],
+    "Unread replies show on the icon": [
+      "desktop/tests/macos.e2e.ts: the page's notifications go to the main process, and the Dock badge follows the unread count"
+    ],
+    "A click on a notification brings the window back": [
+      "desktop/tests/app.e2e.ts: KWin draws the frame, closing keeps Shore running, and a notification click or second launch brings it back",
+      "daemon/tests/dom/state.test.ts: clicking a notification from another thread shows the chat and opens that thread, and one from another character opens it there"
+    ],
+    "A link in a reply opens outside the app": [
+      "desktop/tests/app.e2e.ts: links open in the system browser and the window stays on the daemon",
+      "desktop/tests/address.test.ts: web and mail links can leave the app"
+    ],
+    "Only web pages and mail addresses leave the app": [
+      "desktop/tests/address.test.ts: other schemes never reach the system opener"
+    ],
+    "The menu of a right click": [
+      "desktop/tests/menus.test.ts: links open in the system browser or copy their address",
+      "desktop/tests/app.e2e.ts: right-clicking selected reply text offers Quote, which puts it in the message box"
+    ],
+    "The file that the text editor works on": [
+      "desktop/tests/text_file.test.ts: the text is in a Markdown file only this user can read, ending in a newline unless it is empty"
+    ]
+  }
+}

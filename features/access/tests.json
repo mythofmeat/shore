@@ -1,0 +1,159 @@
+{
+  "connections.feature": {
+    "The address of a new installation": [
+      "daemon/tests/config_sections.test.ts: the web listener is on by default at 127.0.0.1:7340, takes 16 connections and 32 MiB a connection, and signs browsers in for 30 days"
+    ],
+    "The user opens it to the network": [
+      "daemon/tests/web.test.ts: LAN, Tailscale and arbitrary DNS hostnames and ports support authenticated HTTP and WebSocket"
+    ],
+    "The daemon was told to take no connections": [
+      "daemon/tests/config_sections.test.ts: [daemon] holds the web listener, on by default, and the cache forensics switch; a change to it needs a restart, and one to [notifications] doesn't"
+    ],
+    "The daemon serves HTTPS itself": [
+      "daemon/tests/web.test.ts: HTTPS serves a verified TLS connection and a host-only secure cookie for WSS"
+    ],
+    "A setting that can't work": [
+      "daemon/tests/web_policy.test.ts: TLS takes a certificate and a key together, and either one alone is refused",
+      "daemon/tests/web_policy.test.ts: a public origin is an exact HTTP or HTTPS origin, and an HTTPS one makes the listener secure",
+      "daemon/tests/config_sections.test.ts: the browser listener's address is checked only while it is on, and image settings that can't work are refused, each naming its key"
+    ],
+    "Another website tries": [
+      "daemon/tests/web.test.ts: cross-origin, missing-origin and mismatched-host requests are refused"
+    ],
+    "A proxy in front of Shore that keeps the address": [
+      "daemon/tests/web.test.ts: an HTTPS proxy that passes on the Host header needs no configuration, and other ports stay out"
+    ],
+    "A proxy that hides the address": [],
+    "Two clients on one thread": [
+      "daemon/tests/daemon_run.test.ts: a conversation change is pushed to everyone connected",
+      "daemon/tests/swp.test.ts: a conversation reaches only the sessions viewing that character and thread"
+    ],
+    "A client on another thread": [
+      "daemon/tests/swp.test.ts: a conversation reaches only the sessions viewing that character and thread",
+      "daemon/tests/swp.test.ts: a thread's unread count reaches every registered session, whatever character or thread it is on"
+    ],
+    "A client asks for a thread that isn't there": [
+      "daemon/tests/swp_handshake.test.ts: a history for a character opens the thread asked for when it has one, else its usual one, and names the model that thread uses"
+    ],
+    "The connection is lost in the middle of a reply": [
+      "daemon/tests/daemon_run.test.ts: a browser that opens the thread mid-reply, or switches into it, gets everything said so far and stays connected",
+      "daemon/tests/router.test.ts: disconnecting leaves every generation running"
+    ],
+    "A browser comes back": [
+      "daemon/tests/web.test.ts: a request that finished while its browser was away is told to the next socket, once",
+      "daemon/tests/router.test.ts: disconnecting stops the session's read-only commands, lets its changes finish, and forgets it as a viewer"
+    ],
+    "The daemon goes down before it has finished": [
+      "daemon/tests/web_requests.test.ts: a history written down before a restart comes back with a running request as uncertain, without what ran out to the millisecond, and without what no sign-in owns"
+    ],
+    "The daemon stops": [
+      "daemon/tests/web_socket.test.ts: stopping tells every socket the daemon is shutting down, closes it, and stops following its requests",
+      "daemon/tests/web_operations.test.ts: a follower hears the daemon stop, and nothing after it"
+    ],
+    "A client doesn't keep up": [
+      "daemon/tests/web.test.ts: gets a stream whole however far behind it is, but one that outgrows its queue is closed and told to reconnect",
+      "daemon/tests/local_peer.test.ts: a peer that falls behind on broadcasts is told how far, and cut off only if it has limits"
+    ],
+    "There are too many browsers": [
+      "daemon/tests/web.test.ts: is limited to the daemon's connections, answers in the page's protocol, needs an upgrade, and lets go when closed"
+    ]
+  },
+  "devices.feature": {
+    "The list on the command line": [
+      "daemon/tests/cli_access.test.ts: each device is a line with its id, name, kind and last use, and which one this is",
+      "daemon/tests/http_api.test.ts: the device list marks only the asker as this one, and leaves out when a device was used until it has been"
+    ],
+    "The name of a browser": [
+      "daemon/tests/devices.test.ts: a browser is named by what its user agent says it is and runs on"
+    ],
+    "A name that Shore refuses": [
+      "daemon/tests/devices.test.ts: a device's name is trimmed, and one that is blank, too long or holds a control character won't do"
+    ],
+    "The user signs out a lost laptop": [
+      "daemon/tests/cli_access.test.ts: a device is signed out by its id, and can't be used after",
+      "daemon/tests/devices.test.ts: a revoked device is gone from the list and the file, and revoking it again finds nothing"
+    ],
+    "A browser that is in use is signed out": [
+      "daemon/tests/web.test.ts: logout revokes active sockets and prevents cookie reuse"
+    ],
+    "No device has the id": [
+      "daemon/tests/http_api.test.ts: signing a device out needs to say which, and an unknown one is not found"
+    ],
+    "A restart signs nobody out": [
+      "daemon/tests/web.test.ts: a daemon that restarts keeps its browsers signed in and remembers their archive transfers",
+      "daemon/tests/http_api.test.ts: keys are kept on disk as digests, owner-only, and survive a restart of their store"
+    ],
+    "One more than there is room for": [
+      "daemon/tests/sign_in.test.ts: the oldest session gives way at capacity, and no capacity means no sessions"
+    ],
+    "The user makes a key": [
+      "daemon/tests/http_api.test.ts: keys are kept on disk as digests, owner-only, and survive a restart of their store"
+    ],
+    "The key is used": [
+      "daemon/tests/http_api.test.ts: a key that may send messages may send their files, another may not, and only an id's own address takes one"
+    ],
+    "Something else is asked for with the key": [
+      "daemon/tests/http_api.test.ts: an automation key runs the operations it was given, with no Origin header, and nothing else"
+    ],
+    "A key that may do nothing": [
+      "daemon/tests/http_api.test.ts: a key can't be made for nothing, for an operation that doesn't exist, or for one that only a connection can run"
+    ]
+  },
+  "signing_in.feature": {
+    "A daemon without a password": [
+      "daemon/tests/web.test.ts: is chosen on a first visit by whoever comes, once, and only a long enough one"
+    ],
+    "The password is too short": [
+      "daemon/tests/password.test.ts: must be at least eight characters, counted as characters rather than bytes"
+    ],
+    "The first password is chosen on the command line": [
+      "daemon/tests/cli_access.test.ts: on a terminal the first password is typed twice and must match, or nothing changes"
+    ],
+    "The password was forgotten": [
+      "daemon/tests/password.test.ts: changes in place, and deleting its file means none is set, without a restart",
+      "daemon/tests/web.test.ts: a password file Shore didn't write says to delete it, and deleting it lets a new one be chosen"
+    ],
+    "Changing the password takes the current one": [
+      "daemon/tests/web.test.ts: changes only with the current one, and then the old one no longer works"
+    ],
+    "Someone guesses": [
+      "daemon/tests/web.test.ts: is guessed at most so often a minute from one place, whichever door the guesses come through",
+      "daemon/tests/web.test.ts: too many failed attempts from one place are refused for a minute from the first, and a success forgets them"
+    ],
+    "The right password clears the count": [
+      "daemon/tests/web.test.ts: a right password forgives the wrong ones before it"
+    ],
+    "Everything that takes the password shares the count": [
+      "daemon/tests/web.test.ts: is guessed at most so often a minute from one place, whichever door the guesses come through"
+    ],
+    "A link is made on the command line": [
+      "daemon/tests/cli_access.test.ts: a sign-in link names the address a browser opens"
+    ],
+    "A link that no longer works": [
+      "daemon/tests/web.test.ts: a signed-in browser's code lasts five minutes and signs in one other browser, once",
+      "daemon/tests/web.test.ts: sign-in codes expire, and only the newest eight stay usable"
+    ],
+    "A browser that is used now and then": [
+      "daemon/tests/web.test.ts: signing in again from a browser already signed in ends its old sign-in, and renewing hands the cookie back"
+    ],
+    "A browser that isn't used": [
+      "daemon/tests/web_auth.test.ts: a sign-in ends the moment its time is up, however long or short its lifetime"
+    ],
+    "The daemon gets another address": [
+      "daemon/tests/web.test.ts: changing the origin invalidates old credentials and transfers before serving"
+    ],
+    "Signing in": [
+      "daemon/tests/cli_access.test.ts: on a terminal the password is asked for once, and the CLI goes by this computer's name unless named",
+      "daemon/tests/cli_local.test.ts: each address keeps its own sign-in, trimmed, in a file only its owner can read"
+    ],
+    "A script signs in": [
+      "daemon/tests/cli_access.test.ts: piped in, it is chosen first and then signed in with, the line ending dropped"
+    ],
+    "Two daemons": [
+      "daemon/tests/cli_access.test.ts: a sign-in for one address is kept beside those for others"
+    ],
+    "A command without a sign-in": [
+      "daemon/tests/cli_access.test.ts: a CLI that isn't signed in is told how, and sends nothing"
+    ]
+  }
+}

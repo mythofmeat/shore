@@ -29,6 +29,7 @@ jobs:
       - uses: ./.github/actions/daemon
       - run: bun run lint
       - run: bun run lint:comments
+      - run: bun run lint:spec
       - run: bun run lint:test-env
       - run: bun run mutate --list > /dev/null
       - run: bun run typecheck

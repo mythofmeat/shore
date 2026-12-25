@@ -1,0 +1,388 @@
+{
+  "budgets.feature": {
+    "A budget that gives only a sum is a daily one that warns": [
+      "daemon/tests/budget.test.ts: a budget given only a cost is a daily one, warns at 80% and 100%, and is numbered by its place",
+      "daemon/tests/config_sections.test.ts: [[budgets]], [plan_limits] and [usage] are read under the names in the file, and a budget given only a cost warns at 80% and 100% of a day's spend and holds compaction to it"
+    ],
+    "The user looks at the budgets": [
+      "daemon/tests/cli_usage.test.ts: a budget shows how much of its limit and its pace is spent",
+      "daemon/tests/cli_usage.test.ts: a plan comes first, set apart from the budgets, and with neither it says none are configured"
+    ],
+    "The end of a budget's period": [
+      "daemon/tests/ledger_budget.test.ts: hours, days, weeks and months start at their reset and end where the next one starts",
+      "daemon/tests/ledger_budget.test.ts: a monthly reset before this month's anchor goes back to last month's, across a year, and an anchor past the month's end lands on its last day"
+    ],
+    "Periods follow the clock of the host unless UTC is asked for": [
+      "daemon/tests/ledger_budget.test.ts: starts and ends at the configured reset hour, in the budget's own timezone",
+      "daemon/tests/ledger_budget.test.ts: a budget kept in local time says so, and one in UTC says utc"
+    ],
+    "A budget that can't work is refused with the config": [
+      "daemon/tests/config_sections.test.ts: a budget, a plan limit or a timezone that can't work is refused, naming the key as the file has it",
+      "daemon/tests/config_loader.test.ts: paced by a shorter period is accepted, and one paced by its own period or a longer one is refused"
+    ],
+    "A budget can be for some calls only": [
+      "daemon/tests/ledger_budget.test.ts: a filtered budget only blocks the calls its filter names",
+      "daemon/tests/budget.test.ts: a budget limited to usage kinds stops exactly the call types those kinds cover"
+    ],
+    "A call counts before its cost is known": [
+      "daemon/tests/budget.test.ts: pending and unresolved calls count toward the budget, and finished or earlier ones don't",
+      "daemon/tests/ledger_record.test.ts: an attempt is estimated from the recent calls of its kind, else of its model, and not from unpriced or endless costs"
+    ],
+    "A call that a subscription pays for is never held to a budget": [
+      "daemon/tests/budget.test.ts: a call a subscription pays for is never stopped"
+    ],
+    "What each action stops": [
+      "daemon/tests/ledger_budget.test.ts: each action stops the calls it names and nothing else"
+    ],
+    "A refused message says which budget is spent": [
+      "daemon/tests/budget_gate.test.ts: an over-budget chat turn never reaches the provider",
+      "daemon/tests/budget.test.ts: a budget over its limit says by how much and when it resets"
+    ],
+    "A budget is spent while the character is using its tools": [
+      "daemon/tests/llm_generate.test.ts: a tool loop whose spending crosses a budget is stopped before its next model call",
+      "daemon/tests/failed_reply.test.ts: a failed reply holds what streamed after the last round it kept, without calls it never kept or blank text"
+    ],
+    "A blocking budget can leave room for compaction": [
+      "daemon/tests/ledger_budget.test.ts: compaction is let through only when the budget allows it",
+      "daemon/tests/handover.test.ts: a handover that can't be used says why: no model, a refusal, a reply cut off at either kind of limit, and an empty one"
+    ],
+    "A new thread is still named while background calls are paused": [
+      "daemon/tests/thread_titles.test.ts: when the title can't be had the first words name the thread, and a thread given a label, or not made to be named, is never sent for one"
+    ],
+    "A repeating reminder comes due during the pause": [
+      "daemon/tests/reminder_clock.test.ts: again and again, whose wake fails, still looks for what was written, logs why, goes off next at its usual time, and doesn't stop the next reminder"
+    ],
+    "A reminder that goes off once comes due during the pause": [
+      "daemon/tests/reminder_clock.test.ts: waits longer after each failure and stops retrying after 5 failures"
+    ],
+    "The pause ends before the reminder is given up": [
+      "daemon/tests/reminder_wakes.test.ts: a reminder that goes off once is kept while the model can't be reached, and tried again in the same thread with one opening that says it is late, until a wake goes through"
+    ],
+    "A reminder's check runs although wakes are paused": [
+      "daemon/tests/reminder_clock.test.ts: wakes the character only when the check prints something, which the opening shows, and a quiet check moves the reminder on without a thread"
+    ],
+    "A reply passes two thresholds at once": [
+      "daemon/tests/budget.test.ts: each threshold is announced once, by the highest one just passed, with the reset in local time",
+      "daemon/tests/persistence.test.ts: each usage budget it crossed is sent to the one who asked and shown as a notification, its scope left out when it is the budget itself"
+    ],
+    "Spending goes on past the limit": [
+      "daemon/tests/budget.test.ts: a budget over its limit is announced at 100% every time once its thresholds have been"
+    ],
+    "Calls are held back before the limit": [
+      "daemon/tests/budget.test.ts: a warning that blocks names the highest threshold passed, whatever order they were given in"
+    ],
+    "What one day leaves or overspends changes what the next may cost": [
+      "daemon/tests/budget.test.ts: what earlier days leave unspent rolls over to today",
+      "daemon/tests/budget.test.ts: overspending one day is paid back over the days left, out of what later days leave unspent first"
+    ],
+    "The day's share is spent while the week has room": [
+      "daemon/tests/budget.test.ts: a spent pace stops a call although the budget has room"
+    ],
+    "The user is warned of the pace as they are of the budget": [
+      "daemon/tests/budget.test.ts: a pace that passes a threshold its budget hasn't is announced alone"
+    ],
+    "Calls are held back before the day's share is spent": [
+      "daemon/tests/budget.test.ts: a blocking pace warning stops a call once its threshold is reached, and not before"
+    ],
+    "A character's own budgets take the place of the main ones for its calls": [
+      "daemon/tests/config_sections.test.ts: a budget in a character's own config counts only that character's spend unless it names another, and a key's spending limit is a budget that blocks"
+    ],
+    "A character's own budget counts only what that character spends": [
+      "daemon/tests/config_sections.test.ts: a budget in a character's own config counts only that character's spend unless it names another, and a key's spending limit is a budget that blocks"
+    ],
+    "A key with a spending limit": [
+      "daemon/tests/config_sections.test.ts: a budget in a character's own config counts only that character's spend unless it names another, and a key's spending limit is a budget that blocks",
+      "daemon/tests/budget_gate.test.ts: a key at its own budget hands the call to the provider's next key"
+    ]
+  },
+  "cache_keepalive.feature": {
+    "Keepalive is not set for the model": [
+      "daemon/tests/keepalive.test.ts: off interval never pings",
+      "daemon/tests/config_keepalive.test.ts: the time a cache is kept warm is the interval times the pings, one ping when unsaid, in whole seconds, and none without an interval"
+    ],
+    "How many pings follow a reply": [
+      "daemon/tests/keepalive_wiring.test.ts: three pings are sent one interval apart, and then it stops"
+    ],
+    "The pings are set too far apart": [
+      "daemon/tests/cache_capability.test.ts: a keepalive no shorter than the model's cache TTL is warned about, and a shorter one or a model with no TTL is not"
+    ],
+    "What a ping sends": [
+      "daemon/tests/keepalive.test.ts: differs from the cached request only where it is allowed to",
+      "daemon/tests/cache_scenarios.test.ts: reads the prefix the turn wrote, rather than writing its own"
+    ],
+    "The character replies again after some pings": [
+      "daemon/tests/keepalive.test.ts: real activity gives the count back and resumes"
+    ],
+    "The user opens another thread while one is kept warm": [
+      "daemon/tests/cached_request_refresh.test.ts: the cache is invalidated and keepalive disarmed before refresh returns, and no rebuild has started",
+      "daemon/tests/daemon_run.test.ts: stops paying to keep the archived thread warm, and leaves another thread's cache slot alone"
+    ],
+    "A wake adds no pings": [
+      "daemon/tests/keepalive_wiring.test.ts: a wake is not a real turn, and gives nothing back"
+    ],
+    "The user changes the model while a cache is kept warm": [
+      "daemon/tests/keepalive.test.ts: switching away stops the old model's pings before any message",
+      "daemon/tests/keepalive.test.ts: the first message on the new model arms it, and only it"
+    ],
+    "A ping finds the cache cold": [
+      "daemon/tests/keepalive.test.ts: a cold ping disarms instead of retrying"
+    ],
+    "Two pings in a row find the cache cold": [
+      "daemon/tests/keepalive.test.ts: a second miss with nothing between stops that model's keepalives",
+      "daemon/tests/keepalive.test.ts: a real call that read from the missed model forgives the miss; one that read nothing does not",
+      "daemon/tests/cli_status.test.ts: adds what is pending, running, halted and indexed when there is any"
+    ],
+    "A ping can't be sent": [
+      "daemon/tests/keepalive.test.ts: a failed ping retries after 30 s, doubling each time up to 15 minutes, and a success starts over",
+      "daemon/tests/keepalive.test.ts: a failed ping gives up once the warm it was keeping is past the interval plus five minutes"
+    ],
+    "The user stops Shore while a cache is kept warm": [
+      "daemon/tests/keepalive.test.ts: sends nothing while Shore is stopped, and after a stop waits for a new reply to arm it again"
+    ],
+    "The provider keeps the conversation itself": [
+      "daemon/tests/keepalive.test.ts: is armed with no cadence, so a reply schedules no ping and none is ever sent, while the same request on another provider is pinged"
+    ],
+    "Keepalive is started without a message": [
+      "daemon/tests/session_activate.test.ts: a priming call that writes or reads the cache primes keepalive, saying whether it wrote",
+      "daemon/tests/cli_debug.test.ts: starting the keepalive says what priming the cache cost and when the next ping is"
+    ],
+    "Keepalive has nothing to start": [
+      "daemon/tests/session_activate.test.ts: with a ping already scheduled, keepalive resumes it without priming",
+      "daemon/tests/session_activate.test.ts: with a cached request that keeps no keepalive, keepalive is off"
+    ],
+    "The cache is tested with a single ping": [
+      "daemon/tests/keepalive_command.test.ts: on the cached request reports what it read and wrote, and that a read is what it is for",
+      "daemon/tests/cli_debug.test.ts: a keepalive ping says whether it read the cache and where it was sent from"
+    ],
+    "A ping asked for by hand is held to the budgets too": [
+      "daemon/tests/keepalive.test.ts: a prime a budget would stop is skipped and names the usage budget",
+      "daemon/tests/keepalive_command.test.ts: counts no tokens when the provider reports none, and keeps the reason a ping was skipped or failed"
+    ]
+  },
+  "call_history.feature": {
+    "The latest calls are listed": [
+      "daemon/tests/call_log.test.ts: the call log lists the character's newest twenty calls oldest first, or as many as asked for, all of them for zero",
+      "daemon/tests/cli_trace.test.ts: lists each call with its tokens, time and size"
+    ],
+    "Only one type of call is listed": [
+      "daemon/tests/call_log.test.ts: the call log can be narrowed to one type of call"
+    ],
+    "One call is shown with its request and response": [
+      "daemon/tests/cli_trace.test.ts: shows its request as JSON, and its streamed response with the deltas joined",
+      "daemon/tests/cli_trace.test.ts: a payload that is not JSON is shown as it is, and a long one is cut short"
+    ],
+    "More of a call is shown when it is asked for": [
+      "daemon/tests/call_log.test.ts: a call's detail shows its request and response decoded, and its wire exchanges with their bodies only when asked",
+      "daemon/tests/call_log.test.ts: a call compared with the one before it, or with one named, shows what changed in its request",
+      "daemon/tests/cli_trace.test.ts: --json prints what the daemon sent, for every trace"
+    ],
+    "A call that can't be shown": [
+      "daemon/tests/call_log.test.ts: asking for a call that isn't there, or that is of another type than expected, is refused",
+      "daemon/tests/call_log.test.ts: a comparison with no earlier call, or with a call that isn't there, is refused"
+    ],
+    "A call that failed is kept with its error": [
+      "daemon/tests/capture.test.ts: when it fails, with the error and any provider events, and the caller still sees it"
+    ],
+    "The key of a provider is left out": [
+      "daemon/tests/capture.test.ts: with its identity, the request without its key, every event, the final usage and how long it took"
+    ],
+    "The history is private to the user the daemon runs as": [
+      "daemon/tests/call_store.test.ts: a store on disk is readable only by its owner, keeps a write-ahead log and gives freed pages back a step at a time"
+    ],
+    "A picture is not kept with the call": [
+      "daemon/tests/call_store.test.ts: an inline image is kept as a reference, whether the payload came as text or as bytes"
+    ],
+    "A very long request is cut": [
+      "daemon/tests/call_store.test.ts: a payload over 32 MiB is cut to 32 MiB with a note of how much was kept, and one of exactly 32 MiB is kept whole"
+    ],
+    "A call turns 30 days old": [
+      "daemon/tests/retention.test.ts: one old capture goes with its payloads and chunks, and a sweep that finds nothing old leaves the stored captures alone",
+      "daemon/tests/retention.test.ts: once a sweep is done, the next one runs when it comes due"
+    ],
+    "A turn is purged from a thread": [
+      "daemon/tests/capture_purge.test.ts: purging a turn's captures takes its calls, their exchanges and transcripts, and every call from then on in its thread or with no thread, wipes what they held, and leaves the rest"
+    ],
+    "A character is deleted, and its calls with it": [
+      "daemon/tests/call_store.test.ts: removes its calls, transcripts and exchanges, says how many, and clears the payloads and chunks only they used"
+    ],
+    "A key was refused and the next one used": [
+      "daemon/tests/cli_trace.test.ts: lists errors and key fallbacks, with how many there were of each",
+      "daemon/tests/diagnostics.test.ts: report how many key fallbacks they hold and the latest ones asked for, keeping the last hundred"
+    ],
+    "The daemon restarts after a reply had to change keys": [],
+    "Something is logged while a character is replying": [
+      "daemon/tests/log_fields.test.ts: what Shore logs during a turn names the character and thread the turn is in",
+      "daemon/tests/log.test.ts: a line names the character and thread it was written for, inner fields adding to outer ones"
+    ],
+    "The user chooses how much is logged": [
+      "daemon/tests/log.test.ts: an unknown level is said once, as a warning, and info is used, and said again if it changes"
+    ],
+    "The log is written for a program to read": [
+      "daemon/tests/log.test.ts: in JSON a line is one object with the time, level, fields and the formatted message"
+    ]
+  },
+  "plan_limits.feature": {
+    "The windows are shown with the usage": [
+      "daemon/tests/cli_usage.test.ts: a Claude plan without logins of its own shows its windows",
+      "daemon/tests/ledger_usage.test.ts: the summary carries Claude's plan limits once they are known, and reads them again once the last reading is over a minute old"
+    ],
+    "A reply from Claude brings a newer reading": [
+      "daemon/tests/plan_limits.test.ts: a rate limit seen while a check is running wins over that check's older reading for the same window"
+    ],
+    "A call that Claude turns down shows that a window is full": [
+      "daemon/tests/plan_limits.test.ts: a refused call counts its window as fully used, whatever share it reports"
+    ],
+    "A window that has started over holds nothing back": [
+      "daemon/tests/plan_limits.test.ts: the login list shows each window that has a reading, and one past its reset as unused"
+    ],
+    "Claude's windows are remembered over a restart": [
+      "daemon/tests/plan_limits.test.ts: each signed-in login's cached readings come back on restart, while a login not signed in yet starts with none"
+    ],
+    "Only background calls wait for a new reading": [
+      "daemon/tests/ledger_record.test.ts: a background Claude call waits for plan limits five minutes old to be read again, while a foreground call never waits"
+    ],
+    "A window is full and the user has set nothing": [
+      "daemon/tests/ledger_budget.test.ts: each action stops the calls it names and nothing else",
+      "daemon/tests/keepalive.test.ts: a ping on the Claude subscription checks the plan first, and one past a plan limit is skipped and names it"
+    ],
+    "The user sets a lower limit that stops every call": [
+      "daemon/tests/plan_limits.test.ts: a Claude call over a plan limit that blocks is refused, naming the limit and when it resets"
+    ],
+    "Calls that the plan doesn't pay for go on": [
+      "daemon/tests/plan_limits.test.ts: a Claude call over a plan limit that blocks is refused, naming the limit and when it resets"
+    ],
+    "A window of agy's stops only the models that it is for": [
+      "daemon/tests/agy_plan_limits.test.ts: a group of agy's limits covers a model when the model's id names one of the group's families",
+      "daemon/tests/agy_plan_limits.test.ts: an agy call over a limit of its models' group that blocks is refused, naming the limit and when it resets"
+    ],
+    "A window passes its thresholds": [
+      "daemon/tests/plan_limits.test.ts: plan limit warnings fire once per threshold per window, the limit itself included once over it, and only for windows with a reset time"
+    ],
+    "The warning at the limit says what is held back": [
+      "daemon/tests/agy_plan_limits.test.ts: agy plan limit warnings fire once per threshold per window, for the reply's models only, and say what the limit does once over it"
+    ],
+    "What a reply costs with a NanoGPT subscription": [
+      "daemon/tests/ledger_store.test.ts: a NanoGPT subscription covers a model only while it is active, in good standing and fresh",
+      "daemon/tests/pricing.test.ts: through NanoGPT is priced from NanoGPT's catalog"
+    ],
+    "What is left of the week is shown with the usage": [
+      "daemon/tests/cli_usage.test.ts: a subscription in force is shown, with what is left of its week",
+      "daemon/tests/nanogpt_subscription_usage.test.ts: a subscription with a usable key is reported while it is active or in grace"
+    ]
+  },
+  "prompt_cache.feature": {
+    "Another message is sent while the cache is warm": [
+      "daemon/tests/cache_scenarios.test.ts: a second turn on the same prefix reads it",
+      "daemon/tests/cache_scenarios.test.ts: across three turns, each read equals every write before it"
+    ],
+    "The model is called again after a tool was used": [
+      "daemon/tests/cache_scenarios.test.ts: the second call reads the first call's write"
+    ],
+    "A reply is regenerated while the cache is warm": [
+      "daemon/tests/cache_scenarios.test.ts: reads the whole prefix and writes nothing"
+    ],
+    "Where the marks go": [
+      "daemon/tests/anthropic_adapter.test.ts: never exceeds the four-breakpoint provider limit",
+      "daemon/tests/cache_scenarios.test.ts: the adapter places breakpoints in both system and messages"
+    ],
+    "How long the cache is asked to last": [
+      "daemon/tests/cache_capability.test.ts: a cache TTL is sent only where the model can carry one, and one asked for elsewhere is dropped with a warning"
+    ],
+    "The log says when nothing is marked": [
+      "daemon/tests/cache_capability.test.ts: a model that could cache but has no cache TTL sends none, and warns once per sdk that every turn pays full price",
+      "daemon/tests/cache_scenarios.test.ts: an empty cache_ttl places no breakpoints at all",
+      "daemon/tests/cache_capability.test.ts: a cache TTL is sent only where the model can carry one, and one asked for elsewhere is dropped with a warning"
+    ],
+    "The provider takes in again what it had in its cache": [
+      "daemon/tests/cache_tracker.test.ts: is a rewrite only when it wrote at least a hundredth of what it read",
+      "daemon/tests/cli_usage.test.ts: lists each one, or says there are none"
+    ],
+    "A cold start for a reason is not reported": [
+      "daemon/tests/cache_tracker.test.ts: starts cold on another model, with thinking switched, or with other tools",
+      "daemon/tests/cache_tracker.test.ts: leaves the cache cold whatever it read, and forgets the last turn's read",
+      "daemon/tests/cache_tracker.test.ts: expires a second after its time to live, not sooner"
+    ],
+    "A cache that pings were to keep warm has gone cold": [
+      "daemon/tests/cache_tracker.test.ts: is a missed keepalive when the user was active within the keepalive window",
+      "daemon/tests/ledger_store.test.ts: a character's cache carries from call to call, so a lapse within the keepalive window is a missed keepalive"
+    ],
+    "The state of the caches is shown with the usage": [
+      "daemon/tests/cli_usage.test.ts: the cache line is a warning only when a character has gone cold",
+      "daemon/tests/ledger_usage.test.ts: a character's Anthropic cache counts as warm for just under an hour after its last read"
+    ],
+    "How well the cache served over a period": [
+      "daemon/tests/cli_usage.test.ts: shows coverage, each character's keepalive, and the anomalies",
+      "daemon/tests/ledger_query.test.ts: cache anomalies and cache states are counted with the tokens they read and wrote, commonest first"
+    ],
+    "What the log holds about a call": [
+      "daemon/tests/cache_forensics.test.ts: a call made with a forensics folder appends what it placed and what it used there, with its request id when it has one"
+    ],
+    "A cache is lost for no reason while its use is logged": [
+      "daemon/tests/ledger_record.test.ts: a cache anomaly on a call with a forensics folder raises a desktop notification naming the character and its cache use"
+    ]
+  },
+  "usage_reports.feature": {
+    "A reply in which the character uses tools": [
+      "daemon/tests/ledger_record.test.ts: each round of a tool loop is recorded against an attempt of its own, the later rounds as tool loops"
+    ],
+    "A call is recorded with what it was for": [
+      "daemon/tests/ledger_record.test.ts: a tool loop's next round is a tool loop of the same kind, and other calls keep their own kind"
+    ],
+    "A call that doesn't finish is recorded too": [
+      "daemon/tests/ledger_record.test.ts: a stream that breaks before anything is recorded is recorded as failed, or cancelled when aborted, with the output streamed so far"
+    ],
+    "A call that can't be recorded is not made": [
+      "daemon/tests/ledger_record.test.ts: a call whose ledger can't be opened is refused before it starts, and if it lands anyway it is skipped after one complaint"
+    ],
+    "Where a cost comes from": [
+      "daemon/tests/ledger_store.test.ts: a subscription call costs nothing whatever the provider reports, a reported cost is kept, and otherwise the catalog prices the call"
+    ],
+    "Whose price list is used": [
+      "daemon/tests/pricing.test.ts: through NanoGPT is priced from NanoGPT's catalog"
+    ],
+    "A provider that the user pays for by subscription": [
+      "daemon/tests/ledger_store.test.ts: subscription providers are the ones last set, with a character's own list taking over for that character"
+    ],
+    "A cache that lasts an hour costs more to write": [
+      "daemon/tests/pricing.test.ts: a 1h cache write costs 1.6× the catalog price"
+    ],
+    "A model that is not on the list": [
+      "daemon/tests/pricing.test.ts: on a model the catalog doesn't carry doesn't refetch the catalog every call"
+    ],
+    "The price list can't be reached": [
+      "daemon/tests/pricing.test.ts: tries a catalog that's down once every few minutes rather than on every call, and is priced again once it's back",
+      "daemon/tests/ledger_store.test.ts: catalog pricing prices calls until it is a day old",
+      "daemon/tests/ledger_usage.test.ts: a sweep prices only the calls that have no cost, and a forced one reprices every catalog-priced call but none the provider or a subscription priced"
+    ],
+    "The summary of what was spent": [
+      "daemon/tests/cli_usage.test.ts: totals the spend and says how the cache is doing"
+    ],
+    "The periods that can be asked for": [
+      "daemon/tests/ledger_usage.test.ts: a calendar period starts at midnight today, on Monday, or on the first of the month, in the usage timezone",
+      "daemon/tests/ledger_usage.test.ts: a count of hours, days, weeks or 30-day months reaches back that far from now",
+      "daemon/tests/ledger_usage.test.ts: 'all' covers every call, and a period the ledger doesn't know is refused, naming the forms it takes"
+    ],
+    "No period is asked for": [
+      "daemon/tests/ledger_usage.test.ts: with no period asked and no budget, the summary covers today and names no start",
+      "daemon/tests/budget.test.ts: is the one that started last, a pace's own window counting as its budget's"
+    ],
+    "A period that Shore doesn't know": [
+      "daemon/tests/ledger_usage.test.ts: 'all' covers every call, and a period the ledger doesn't know is refused, naming the forms it takes"
+    ],
+    "Only some of the calls are asked for": [
+      "daemon/tests/ledger_query.test.ts: a filter keeps only the calls in its time span and of its character, provider, key, model and call type",
+      "daemon/tests/cli_usage.test.ts: the character comes from SHORE_CHARACTER as well as --character"
+    ],
+    "The recorded calls are grouped another way": [
+      "daemon/tests/cli_usage.test.ts: each command line asks the daemon for what it shows"
+    ],
+    "The recorded calls are exported": [
+      "daemon/tests/cli_usage.test.ts: usage export prints the daemon's CSV rows as they are",
+      "daemon/tests/ledger_query.test.ts: an export opens with the column names and writes each call on a line of its own, with every cost in plain decimals"
+    ],
+    "The rate limits a provider reports": [
+      "daemon/tests/usage_command.test.ts: the usage report shows the rate limits the providers' last replies carried, and none without a call store",
+      "daemon/tests/cli_usage.test.ts: shows what is left of each limit the provider reported"
+    ]
+  }
+}

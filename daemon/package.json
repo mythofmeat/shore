@@ -10,6 +10,7 @@
     "generate": "bun run scripts/generate.ts",
     "typecheck": "bun run generate && tsc --noEmit && tsc --project src/browser/tsconfig.json && tsc --project tests/dom/tsconfig.json",
     "lint:comments": "bun run scripts/check_no_comments.ts",
+    "lint:spec": "bun run scripts/check_spec.ts",
     "lint": "bun run generate && oxlint --type-aware src tests scripts",
     "test": "bun test",
     "lint:test-env": "bun run scripts/check_test_env.ts",

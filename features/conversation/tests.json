@@ -1,0 +1,490 @@
+{
+  "attachments.feature": {
+    "The user sends a picture": [
+      "daemon/tests/picture_paths.test.ts: a picture the user sent is shown with the path of its file, which a command can copy until the file is evicted"
+    ],
+    "The user sends another kind of file": [
+      "daemon/tests/picture_paths.test.ts: a file the user sent that isn't a picture is not sent, only its name and path, which a command can read; showing it keeps it cached, and once evicted it is named as gone"
+    ],
+    "Which files are pictures": [
+      "daemon/tests/handler_images.test.ts: a name without one takes the extension its bytes show, or else the one its declared type names",
+      "daemon/tests/handler_images.test.ts: with neither, it is not a picture",
+      "daemon/tests/handler_images.test.ts: a picture too large to open at all isn't read to find that out, and goes as a file"
+    ],
+    "Two pictures have the same name": [
+      "daemon/tests/images.test.ts: different pictures with the same name are both kept"
+    ],
+    "Shore's copy is gone": [
+      "daemon/tests/picture_paths.test.ts: a picture the user sent is shown with the path of its file, which a command can copy until the file is evicted"
+    ],
+    "A large file takes a while": [
+      "daemon/tests/generation.test.ts: a message waits for the files sent apart from it before its reply begins, so meanwhile its thread is free, and lets go of them afterwards"
+    ],
+    "A file doesn't arrive": [
+      "daemon/tests/generation.test.ts: a message whose file doesn't arrive, or that is stopped or whose thread is archived meanwhile, isn't kept, and lets go of what did arrive",
+      "daemon/tests/attachment_uploads.test.ts: when the connection is cut, both sides are told, and nothing of it is kept",
+      "daemon/tests/attachment_uploads.test.ts: when nothing arrives for a minute it is given up, and the sender's stream is let go"
+    ],
+    "A file can't be read": [
+      "daemon/tests/cli_messages.test.ts: a file that can't be read, or one too many, is an error before anything is sent"
+    ],
+    "The message never follows its files": [
+      "daemon/tests/attachment_uploads.test.ts: a file that no message asks for is deleted after a day"
+    ],
+    "The user attaches 17 files": [
+      "daemon/tests/cli_messages.test.ts: a file that can't be read, or one too many, is an error before anything is sent"
+    ],
+    "The size of a file": [
+      "daemon/tests/attachment_uploads.test.ts: when it is bigger than the image cache it is refused, by the size it gives or else once it gets there",
+      "daemon/tests/attachment_uploads.test.ts: a small image cache still lets in what fits in a message",
+      "daemon/tests/image_cache.test.ts: by default holds 512 MiB of images before it lets the least recently used go"
+    ]
+  },
+  "editing_and_deleting_messages.feature": {
+    "The user edits a message of their own": [
+      "daemon/tests/message_store.test.ts: an assistant's first text takes the new words while its other blocks stay, a user's message becomes just the new words, and each gets a new version",
+      "daemon/tests/conversation.test.ts: an edit changes the message's words and says which message it was"
+    ],
+    "The user edits a reply": [
+      "daemon/tests/message_store.test.ts: an assistant's first text takes the new words while its other blocks stay, a user's message becomes just the new words, and each gets a new version"
+    ],
+    "The user edits a message in their own editor": [
+      "daemon/tests/cli_messages.test.ts: opens the message's text in the editor and sends what was saved",
+      "daemon/tests/cli_messages.test.ts: is VISUAL, then EDITOR, then vi, skipping blank ones"
+    ],
+    "The user leaves the editor without new words": [
+      "daemon/tests/cli_messages.test.ts: saving it unchanged leaves the message alone",
+      "daemon/tests/cli_messages.test.ts: closed unchanged or empty leaves the message alone"
+    ],
+    "A message can't be edited down to nothing": [
+      "daemon/tests/cli_messages.test.ts: an empty replacement, typed or piped, is refused before it reaches the daemon"
+    ],
+    "The user deletes a reply with tool calls": [
+      "daemon/tests/conversation.test.ts: deleting the last turn takes the whole tool loop, not just the assistant",
+      "daemon/tests/conversation.test.ts: a multi-round loop goes as one turn",
+      "daemon/tests/conversation_durability.test.ts: an edit or a deletion sets nothing aside"
+    ],
+    "The user deletes a message of their own": [
+      "daemon/tests/workspace_rewind_commands.test.ts: deleting only what the user said, before any reply, touches no files and reports nothing"
+    ],
+    "The user deletes several messages, and one of them isn't there": [
+      "daemon/tests/conversation.test.ts: one unknown ref means nothing at all is deleted"
+    ],
+    "The user names a message by its place": [
+      "daemon/tests/conversation.test.ts: a message is found by its place from either end, by its id, or as the last one"
+    ],
+    "A reply counts as one message, however many tools it used": [
+      "daemon/tests/conversation.test.ts: a message is found by its place from either end, by its id, or as the last one",
+      "daemon/tests/conversation.test.ts: two refs inside one tool loop delete it once"
+    ],
+    "There is no message in that place": [
+      "daemon/tests/conversation.test.ts: a place past either end, place zero, or an id nothing has is refused, and says why"
+    ]
+  },
+  "interrupted_and_failed_replies.feature": {
+    "The reply fails in the middle of its words": [
+      "daemon/tests/generation.test.ts: is kept in its thread, marked failed with why, holding the thinking and words it had streamed, as a reply that is seen",
+      "daemon/tests/router.test.ts: a failed reply tells everyone watching why, coded by the kind of failure, and its request finishes failed"
+    ],
+    "The reply fails before anything is written": [
+      "daemon/tests/generation.test.ts: that had streamed nothing, or was stopped, keeps nothing of itself"
+    ],
+    "The reply fails after a tool has run": [
+      "daemon/tests/generation.test.ts: after its tools ran keeps their rounds, answers a call that never returned, and holds only what it streamed after the last round",
+      "daemon/tests/generation.test.ts: a reply that fails with nothing of it kept, after a tool had already changed a file, is over only once Shore has finished looking at what the tool changed"
+    ],
+    "The reply fails in the middle of a tool call": [
+      "daemon/tests/generation.test.ts: is kept with the call it was still writing, which the next message never carries, even when that call is all there was",
+      "daemon/tests/failed_reply.test.ts: a call that was written but is in none of the rounds a failed reply kept never ran"
+    ],
+    "The user goes on after a failed reply": [
+      "daemon/tests/message_notes.test.ts: a reply that failed partway ends with a note that it was cut short there, recorded on it, and has none once that note is turned off"
+    ],
+    "The user stops a reply": [
+      "daemon/tests/router.test.ts: stopping a reply ends its stream under its own id and the stop's, and reaches a stopper who isn't watching",
+      "daemon/tests/generation.test.ts: a reply stopped before it was kept isn't kept, even when the model had already answered, and no picture in it is put with the ones sent"
+    ],
+    "The user stops a reply that has used a tool": [
+      "daemon/tests/generation.test.ts: a regenerate stopped after its tools ran keeps the reply it was to replace beside the rounds it had made",
+      "daemon/tests/generation.test.ts: a tool round is kept as it is made, and a call a stopped reply left unanswered is answered after a restart"
+    ],
+    "The user presses Ctrl+C in the command line": [
+      "daemon/tests/cli_streamed_replies.test.ts: by Ctrl+C is stopped at the daemon too, and Ctrl+C is let go of once a reply is over"
+    ],
+    "The user changes a thread in the middle of a reply": [
+      "daemon/tests/lifecycle.test.ts: stops the turn running there, even one that only started when the work ahead of it finished"
+    ],
+    "The daemon goes down in the middle of a reply": [
+      "daemon/tests/interrupted_reply.test.ts: gets a note in its thread when the thread next loads, once, which the user can see and the model reads"
+    ],
+    "The daemon goes down while a tool runs": [
+      "daemon/tests/interrupted_reply.test.ts: that stopped inside a tool call gets an error result for the call, then the note, and the daemon says how many calls it recovered"
+    ],
+    "The user has the character go on": [
+      "daemon/tests/interrupted_reply.test.ts: goes on from what was saved of it when the user continues, without a new message from them, whether or not a tool round was saved"
+    ]
+  },
+  "marking_replies.feature": {
+    "The user dislikes a reply and says why": [
+      "daemon/tests/reply_marks.test.ts: a mark is a like or dislike with an optional reason and tags, and can be changed and removed"
+    ],
+    "The user changes their mind": [
+      "daemon/tests/reply_marks.test.ts: a mark is a like or dislike with an optional reason and tags, and can be changed and removed"
+    ],
+    "The user marks some of the words": [
+      "daemon/tests/reply_marks.test.ts: a phrase is found in the attempt's text however it was formatted, and its mark leaves the whole reply unmarked"
+    ],
+    "The words aren't in the reply": [
+      "daemon/tests/reply_marks.test.ts: a phrase is found in the attempt's text however it was formatted, and its mark leaves the whole reply unmarked"
+    ],
+    "The user takes a mark back": [
+      "daemon/tests/reply_marks.test.ts: a mark is a like or dislike with an optional reason and tags, and can be changed and removed"
+    ],
+    "The user has written again since": [
+      "daemon/tests/reply_marks.test.ts: the latest reply is the default, even when a message of the user's comes after it, and a reply can be named by index"
+    ],
+    "The user marks another response": [
+      "daemon/tests/reply_marks.test.ts: a mark can go on any attempt of any reply, by position, and is listed with the reply's attempts"
+    ],
+    "The user marks a reply that has been archived": [
+      "daemon/tests/reply_marks.test.ts: a mark on an archived reply is still there after compaction, a fork, and an export and import"
+    ],
+    "The user gives a tag": [
+      "daemon/tests/reply_marks.test.ts: a mark is checked against its own kind's list, and an old mark keeps the tags it already has"
+    ],
+    "The config has no tags": [
+      "daemon/tests/reply_marks.test.ts: are two lists in the config, one for a like and one for a dislike, each tag 1 to 80 characters with no repeats"
+    ],
+    "The marked reply is archived": [
+      "daemon/tests/reply_marks.test.ts: a mark on an archived reply is still there after compaction, a fork, and an export and import"
+    ],
+    "The marked reply is in a fork": [
+      "daemon/tests/reply_marks.test.ts: a mark on an archived reply is still there after compaction, a fork, and an export and import"
+    ],
+    "The marked reply is deleted": [
+      "daemon/tests/reply_marks.test.ts: deleting a reply deletes its marks and its attempts' records, and leaves other replies' alone"
+    ],
+    "The user goes on after marking a reply": [
+      "daemon/tests/reply_marks.test.ts: a regenerate with a reason shows the earlier attempt and the reason, dislikes it with that reason, and the next message sees neither"
+    ],
+    "The user asks for another take of a marked reply": [
+      "daemon/tests/reply_marks.test.ts: another take shows every earlier attempt with its marks and asks for something different, without disliking anything"
+    ],
+    "The user looks at all marks": [
+      "daemon/tests/mark_report.test.ts: by model and effort, the most attempts first: attempts, those regenerated, and whole-attempt likes and dislikes",
+      "daemon/tests/cli_marks.test.ts: draws a row for each model and effort with each count and its share of the attempts, a total, then the tags given with dislikes and with likes"
+    ],
+    "The user narrows the report down": [
+      "daemon/tests/mark_report.test.ts: by the week the attempt was written in, Monday to Sunday in the zone asked for, oldest first",
+      "daemon/tests/mark_report.test.ts: only attempts written in the period, one character's when asked, and none from before attempts recorded how they were asked for",
+      "daemon/tests/cli_marks.test.ts: asks for the period, grouping and character given, and nothing else"
+    ],
+    "A mark on some of the words": [
+      "daemon/tests/mark_report.test.ts: by model and effort, the most attempts first: attempts, those regenerated, and whole-attempt likes and dislikes"
+    ]
+  },
+  "pictures.feature": {
+    "The user sends a large photo": [
+      "daemon/tests/image_settings.test.ts: with no images config, every picture goes at most 2000 pixels a side and 750 kB, in its own format, PNGs at zlib level 6 in full colour",
+      "daemon/tests/image_resolution.test.ts: a new picture too big for a model is taken in all the same, kept whole beside its smaller copy, and both are counted once"
+    ],
+    "The user chooses the size and the format": [
+      "daemon/tests/image_reduction.test.ts: a PNG asked for as WebP becomes one, and a JPEG asked for as PNG becomes one",
+      "daemon/tests/image_limits.test.ts: the long edge is brought down to the limit, never up, and no side goes below a pixel"
+    ],
+    "The user limits what a picture may cost or weigh": [
+      "daemon/tests/image_limits.test.ts: a token budget in the settings shrinks a picture to fit it, down to a single patch",
+      "daemon/tests/image_reduction.test.ts: lossy quality steps down by ten, down to the floor, before the size comes down at the last quality"
+    ],
+    "The user chooses how a PNG copy is made": [
+      "daemon/tests/image_reduction.test.ts: a PNG is written with a palette only when the settings ask for one"
+    ],
+    "A photo is small enough in pixels but not in bytes": [
+      "daemon/tests/image_reduction.test.ts: lossy quality steps down by ten, down to the floor, before the size comes down at the last quality"
+    ],
+    "The user sends an animated GIF": [
+      "daemon/tests/image_reduction.test.ts: a GIF goes as a PNG even when nothing else changes, and a PNG that fits as it is goes untouched"
+    ],
+    "No setting takes a picture past what its model reads": [
+      "daemon/tests/image_reduction.test.ts: a Claude agent's pictures go at most 2000 pixels a side, Claude's own at 3000 by any route, and other models' at 8000, at the tier the model reads"
+    ],
+    "The thread has more pictures than a request can carry": [
+      "daemon/tests/image_limits.test.ts: Claude's own API gets the room it really has, and any other route or an older Claude gets what every platform takes",
+      "daemon/tests/image_limits.test.ts: a cap drops the oldest pictures past its own count or size, and says which cap it was"
+    ],
+    "The same pictures stay out while more are added": [
+      "daemon/tests/image_limits.test.ts: the dropped prefix stays identical as history grows within a step, keeping the prompt cache valid"
+    ],
+    "The user sends a picture to it": [
+      "daemon/tests/generation.test.ts: a model said not to take pictures refuses a message with one before anything is kept, takes a message without, and one said to take them is sent them and told it may be"
+    ],
+    "The thread already has pictures": [
+      "daemon/tests/image_texts.test.ts: a model that reads only words gets the user's wording in place of each picture, in a message and in a tool's result, and its warning still says which model",
+      "daemon/tests/tool_images_policy.test.ts: a model known to take no pictures gets none, with a warning for each request that had some, and a request with none goes as it is"
+    ],
+    "Shore finds out that a model takes no pictures": [
+      "daemon/tests/tool_images_policy.test.ts: is asked again without them, said to have refused once, and from then on sent none",
+      "daemon/tests/generation.test.ts: once a model is remembered as taking no pictures, its later requests say so",
+      "daemon/tests/image_support.test.ts: a model's declared support comes first, then what discovery found, then what was learned"
+    ],
+    "The character shows a picture": [
+      "daemon/tests/embeds.test.ts: a message's picture embeds are its wikilink and local Markdown images, in the order written",
+      "daemon/tests/sent_media.test.ts: every picture in a message is sent, however many there are, and a link that names no file is left alone"
+    ],
+    "The picture is in another folder": [
+      "daemon/tests/message_pictures.test.ts: a picture in a message not found at the path it gives is looked for by its name elsewhere in the workspace"
+    ],
+    "The character writes about how to show a picture": [
+      "daemon/tests/embeds.test.ts: embeds in code, escaped embeds and plain links are left as text"
+    ],
+    "The file changes afterwards": [
+      "daemon/tests/sent_pictures.test.ts: only a file named by its hash in a sent folder is a sent picture, and only such a file that is a video is a sent video"
+    ],
+    "What a reply can show": [
+      "daemon/tests/message_pictures.test.ts: a picture in a message is looked up as a file that is a picture or video within its size limit, and refused with why otherwise",
+      "daemon/tests/sent_pictures.test.ts: a video of exactly 25 MiB is kept, and one byte more is refused",
+      "daemon/tests/sent_media.test.ts: an animated WebP is shown as it is up to the gif limit and refused past it, because it has no flat copy to fall back on",
+      "daemon/tests/sent_media.test.ts: only MP4 and WebM go through as videos, whatever the file is called"
+    ],
+    "The character is told of a picture that wasn't sent": [
+      "daemon/tests/prompt_messages.test.ts: pictures of the character's that weren't sent are named above the user's next message, once, and not on a tool's result"
+    ],
+    "The character's own pictures aren't sent back to it": [
+      "daemon/tests/picture_paths.test.ts: pictures the character sent go back to the model as a line saying one was sent, with its caption where there is one, and never as the picture"
+    ],
+    "The user changes the model": [
+      "daemon/tests/media_support.test.ts: what the model doesn't take is told in its place, in a tool's result or a message, and the rest stays",
+      "daemon/tests/media_support.test.ts: Gemini models on the Gemini API take both, other models there neither",
+      "daemon/tests/media_support.test.ts: OpenAI's audio models take MP3 and WAV, by name unless discovery says otherwise, and no video",
+      "daemon/tests/media_support.test.ts: NanoGPT and OpenRouter go by what their model lists say",
+      "daemon/tests/media_support.test.ts: Claude, the harnesses and the other providers take neither"
+    ],
+    "There is more sound and video than a request can carry": [
+      "daemon/tests/media_support.test.ts: only the newest sound and video that fit the request's budget go, older ones are told in their place"
+    ]
+  },
+  "purging_messages.feature": {
+    "A message of the user's is purged": [
+      "daemon/tests/purge.test.ts: your message goes with the replies to it, up to your next message"
+    ],
+    "A reply is purged": [
+      "daemon/tests/purge.test.ts: a reply goes with its sessions, their stored transcripts and Claude Code's files, its captures and the captures after it in its thread, and what it posted in other threads",
+      "daemon/tests/purge.test.ts: a sent picture goes with a purged reply or its other takes unless something kept still shows it, and its other takes' turns are swept too"
+    ],
+    "A segment is purged": [
+      "daemon/tests/purge.test.ts: a whole segment is emptied and kept out of search, and a rollback takes every turn from a time on in every thread, segments too",
+      "daemon/tests/purge.test.ts: a purge names the handovers written since the earliest it took in each thread, a segment it thins keeps its own, and one it empties loses it"
+    ],
+    "All that was said since a time is purged": [
+      "daemon/tests/purge.test.ts: a whole segment is emptied and kept out of search, and a rollback takes every turn from a time on in every thread, segments too",
+      "daemon/tests/purge.test.ts: a local time is read in the given zone, and a time with an offset as written"
+    ],
+    "The message is in other threads too": [
+      "daemon/tests/purge_runtime.test.ts: purging a message takes its copies in other threads and their segments, and empties what later lookups showed of it, so nothing the character can read still has it"
+    ],
+    "What goes with a purged reply": [
+      "daemon/tests/purge.test.ts: a reply goes with its sessions, their stored transcripts and Claude Code's files, its captures and the captures after it in its thread, and what it posted in other threads",
+      "daemon/tests/purge.test.ts: a sent picture goes with a purged reply or its other takes unless something kept still shows it, and its other takes' turns are swept too",
+      "daemon/tests/purge_runtime.test.ts: purging a reply takes the commit it made, the files it wrote with their kept copies, and the agy sessions it began, and a rollback takes every turn from a time on",
+      "daemon/tests/turn_commits.test.ts: undoing a turn's commits puts each branch back, newest first, deletes the branches it made, wipes the commits, and leaves what was pushed or has moved on since"
+    ],
+    "The character has looked the message up since": [
+      "daemon/tests/purge.test.ts: what later lookups showed of it is emptied, and nothing else in those messages, the threads without one or the segments without one"
+    ],
+    "A commit has been pushed": [
+      "daemon/tests/purge_undo.test.ts: a pushed commit is taken off its remote by pushing back where the branch was, only if the remote still has the commit",
+      "daemon/tests/purge.test.ts: a commit already pushed or changed since is left and listed, newest first, and a thread that can't be opened is passed over"
+    ],
+    "The branch has moved on since the commit": [
+      "daemon/tests/turn_commits.test.ts: a commit on the checked-out branch that has moved on since is left where it is",
+      "daemon/tests/cli_purge.test.ts: a purge that took only what was asked says just that, and a branch that moved on since is listed without a command"
+    ],
+    "What was purged may live on in what was written after it": [
+      "daemon/tests/purge_readers.test.ts: a later tool call reads what was purged when it names a purged message or turn, looks at a time inside it, or quotes its words",
+      "daemon/tests/purge.test.ts: a purge names the handovers written since the earliest it took in each thread, a segment it thins keeps its own, and one it empties loses it"
+    ],
+    "The user is asked first": [
+      "daemon/tests/cli_purge.test.ts: purge requires confirmation or --yes unless --dry-run is used"
+    ],
+    "There is no terminal to ask on": [
+      "daemon/tests/cli_purge.test.ts: purge requires confirmation or --yes unless --dry-run is used"
+    ],
+    "The user looks first": [
+      "daemon/tests/purge.test.ts: a dry run says what would go, copies elsewhere, what read it and the handovers since included, and takes nothing"
+    ]
+  },
+  "regenerating_replies.feature": {
+    "The user regenerates the last reply": [
+      "daemon/tests/reply_marks.test.ts: a plain reroll sends exactly what the attempt it replaces was sent",
+      "daemon/tests/message_store.test.ts: the newest reply takes the earlier alternatives and, last and shown, the whole new reply"
+    ],
+    "The user's last message has no reply": [
+      "daemon/tests/reply_marks.test.ts: a reason needs a reply to be about, while another take with none is just a first attempt"
+    ],
+    "The reply to be replaced used a tool": [
+      "daemon/tests/message_store.test.ts: the whole reply, without its calls, their results or blank text, becomes its one alternative, with its details"
+    ],
+    "The user says what was wrong": [
+      "daemon/tests/reply_marks.test.ts: a regenerate with a reason shows the earlier attempt and the reason, dislikes it with that reason, and the next message sees neither",
+      "daemon/tests/cli_messages.test.ts: regenerating sends the reason and tags it was given, or asks for another take"
+    ],
+    "The user asks for something else without a reason": [
+      "daemon/tests/reply_marks.test.ts: another take shows every earlier attempt with its marks and asks for something different, without disliking anything"
+    ],
+    "The earlier responses are in view for one response only": [
+      "daemon/tests/reply_marks.test.ts: the note stays in view through the new attempt's tool calls and no further"
+    ],
+    "A reason needs a reply to be about": [
+      "daemon/tests/reply_marks.test.ts: a reason needs a reply to be about, while another take with none is just a first attempt"
+    ],
+    "The new response is never written": [
+      "daemon/tests/generation.test.ts: a regenerate that fails puts the old reply's files back",
+      "daemon/tests/generation.test.ts: a reply stopped before it was kept isn't kept, even when the model had already answered, and no picture in it is put with the ones sent"
+    ],
+    "The new response fails partway": [
+      "daemon/tests/generation.test.ts: asked for again is kept as a new attempt beside the reply it was to replace, and the next attempt goes beside it in turn"
+    ],
+    "The user chooses a response of the last reply": [
+      "daemon/tests/conversation.test.ts: an alternate is chosen by index, by position, or by a direction from the one shown"
+    ],
+    "There is no response to go on to": [
+      "daemon/tests/conversation.test.ts: an alternate is chosen by index, by position, or by a direction from the one shown"
+    ],
+    "The user chooses a response that isn't there": [
+      "daemon/tests/conversation.test.ts: an alternate that isn't there is refused, and says what there is"
+    ],
+    "The user chooses a response of an earlier reply": [
+      "daemon/tests/message_store.test.ts: choosing an alternative of an earlier reply changes only that reply",
+      "daemon/tests/conversation.test.ts: an earlier reply's alternate is switched by naming it"
+    ]
+  },
+  "replies.feature": {
+    "A reply is shown as it comes": [
+      "daemon/tests/router.test.ts: a viewer whose connection fails is logged and the others still get the reply",
+      "daemon/tests/router.test.ts: a client that asked not to stream gets the reply when it ends while other viewers watch it stream"
+    ],
+    "The user opens a thread in the middle of a reply": [
+      "daemon/tests/router.test.ts: a session that arrives mid-reply first sees what was said so far, and one that arrives after the end sees nothing"
+    ],
+    "The user prefers to read whole replies": [
+      "daemon/tests/router.test.ts: a client that asked not to stream gets the reply when it ends while other viewers watch it stream"
+    ],
+    "The user closes the web client in the middle of a reply": [
+      "daemon/tests/router.test.ts: disconnecting leaves every generation running"
+    ],
+    "The character uses a tool before it answers": [
+      "daemon/tests/generation.test.ts: a tool round is kept as it is made, and a call a stopped reply left unanswered is answered after a restart"
+    ],
+    "The user changes the model between two replies": [
+      "daemon/tests/prompt_messages.test.ts: a message is sent with the model and key that wrote it, when it has them"
+    ],
+    "A long reply reaches the limit": [
+      "daemon/tests/cli_streamed_replies.test.ts: goes on after a round that ends in tool calls, and a reply cut off at the limit says so"
+    ],
+    "The limit comes in the middle of a tool call": [
+      "daemon/tests/stream_accumulator.test.ts: a reply that ends partway through one says what it had written, and keeps no such call among its blocks",
+      "daemon/tests/dom/message_row.test.tsx: a call that was cut off is shown open after the reply, before why it failed, and can be copied or folded away"
+    ]
+  },
+  "rewinding_the_workspace.feature": {
+    "The user removes a reply that changed files": [
+      "daemon/tests/workspace_turns.test.ts: undo puts back created, modified, and deleted files, and redo replays them",
+      "daemon/tests/workspace_rewind_commands.test.ts: an edited reply's file changes are still undone when the reply is deleted",
+      "daemon/tests/purge_runtime.test.ts: purging a reply takes the commit it made, the files it wrote with their kept copies, and the agy sessions it began, and a rollback takes every turn from a time on"
+    ],
+    "The user removes several replies": [
+      "daemon/tests/workspace_turns.test.ts: undoing several turns newest first walks back to before the oldest"
+    ],
+    "The user regenerates a reply that changed files": [
+      "daemon/tests/generation.test.ts: a regenerate undoes the old reply's files before the new reply runs"
+    ],
+    "The new response fails": [
+      "daemon/tests/generation.test.ts: a regenerate that fails puts the old reply's files back"
+    ],
+    "The user chooses another response of the last reply": [
+      "daemon/tests/workspace_rewind_commands.test.ts: switching the latest reply to another alternate swaps the files each one wrote"
+    ],
+    "The reply isn't the last one": [
+      "daemon/tests/workspace_rewind_commands.test.ts: deleting a turn with later turns after it keeps the files and says so",
+      "daemon/tests/workspace_rewind_commands.test.ts: switching an earlier reply's alternate leaves the files alone"
+    ],
+    "A file has been changed since the reply": [
+      "daemon/tests/workspace_rewind_commands.test.ts: a file changed after the reply is left alone and reported",
+      "daemon/tests/workspace_turns.test.ts: files changed after the turn are skipped, not overwritten"
+    ],
+    "Another reply changed the same file at the same time": [
+      "daemon/tests/workspace_turns.test.ts: undoing a reply leaves files another reply changed while its tool call ran"
+    ],
+    "What a rewind doesn't reach": [
+      "daemon/tests/workspace_turns.test.ts: a repository a reply made inside the workspace is left alone by undo, and reported as skipped"
+    ],
+    "The commit hasn't been pushed": [
+      "daemon/tests/workspace_turns.test.ts: undoing a turn that committed moves HEAD back, and redo moves it forward"
+    ],
+    "The commit has been pushed": [
+      "daemon/tests/workspace_turns.test.ts: undoing a pushed commit reverts it instead of rewriting history"
+    ],
+    "The branch can't be taken back safely": [
+      "daemon/tests/workspace_turns.test.ts: commits made after the turn keep HEAD where it is",
+      "daemon/tests/workspace_turns.test.ts: undoing a reply's commit after another branch was checked out leaves HEAD alone, and says so",
+      "daemon/tests/workspace_turns.test.ts: undoing a reply that switched branches leaves HEAD alone, and says so",
+      "daemon/tests/workspace_turns.test.ts: undoing a reply that made the workspace's first commit leaves HEAD alone, and says so"
+    ]
+  },
+  "sending_messages.feature": {
+    "The user sends a message": [
+      "daemon/tests/generation.test.ts: the one who sent a message is told once it is kept",
+      "daemon/tests/turn.test.ts: acceptance is confirmed only once the user turn is on disk, and never for a regen or an empty body"
+    ],
+    "The message stays when no reply comes": [
+      "daemon/tests/generation.test.ts: that had streamed nothing, or was stopped, keeps nothing of itself",
+      "daemon/tests/router.test.ts: a failed reply tells everyone watching why, coded by the kind of failure, and its request finishes failed"
+    ],
+    "Where the command line takes the message from": [
+      "daemon/tests/cli_streamed_replies.test.ts: a message piped in is sent, trimmed, and the reply streams back",
+      "daemon/tests/cli_messages.test.ts: a message written in the editor is sent"
+    ],
+    "Nothing typed and nothing attached": [
+      "daemon/tests/cli_messages.test.ts: nothing typed and nothing attached sends nothing",
+      "daemon/tests/dom/composer.test.tsx: nothing is sent from an empty box, while a reply is on its way, or away from the daemon"
+    ],
+    "The user sends a message from the command line in the middle of a reply": [
+      "daemon/tests/router.test.ts: a new message replaces the reply still running: its stream ends as cancelled and its request as superseded"
+    ],
+    "A reply in another thread goes on": [],
+    "What stops a message from being sent": [
+      "daemon/tests/router.test.ts: a message is refused with the reason and starts no generation, and once Shore is resumed one starts",
+      "daemon/tests/generation.test.ts: a turn with no model configured leaves the conversation untouched"
+    ],
+    "A message holds at most 1 MiB of text": [
+      "daemon/tests/swp.test.ts: %s is held to its byte limit, counted in bytes"
+    ],
+    "Whether a message comes with the time": [
+      "daemon/tests/prompt_messages.test.ts: left to Shore, a time is shown after half an hour's gap, once an hour has passed since the last one shown, and on the first message after earlier conversation that isn't shown"
+    ],
+    "A new thread doesn't open with the time": [
+      "daemon/tests/prompt_messages.test.ts: left to Shore, a time is shown after half an hour's gap, once an hour has passed since the last one shown, and on the first message after earlier conversation that isn't shown"
+    ],
+    "Part of the conversation is no longer sent to the model": [
+      "daemon/tests/side_threads.test.ts: a message a few minutes after the archived conversation still says the time, since the earlier conversation isn't shown"
+    ],
+    "The user has been writing in another thread": [
+      "daemon/tests/side_threads.test.ts: after a long session in another one, the gap marker says where the user was, from what the message recorded"
+    ],
+    "The user chooses how often messages tell the time": [
+      "daemon/tests/prompt_messages.test.ts: with times always shown every message of the user's says when it was, on its first block of text only, and nothing else does",
+      "daemon/tests/prompt_messages.test.ts: with times never shown no message says when it was, however long the gap"
+    ],
+    "The user adds an instruction": [
+      "daemon/tests/cli_conversation_daemon.test.ts: an instruction is injected, shown in the log, read back alone, edited and deleted",
+      "daemon/tests/conversation.test.ts: a system note goes at the end of the conversation"
+    ],
+    "The user adds an instruction in the middle of a reply": [
+      "daemon/tests/lifecycle.test.ts: started outside the one running waits for it to finish"
+    ],
+    "Part of a thread can't be read": [
+      "daemon/tests/conversation_durability.test.ts: the readable turns load and the unreadable one is quarantined",
+      "daemon/tests/message_store.test.ts: unreadable lines are set aside and reported, blank lines skipped, and the next write rewrites the file whole"
+    ]
+  }
+}

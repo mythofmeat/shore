@@ -1,0 +1,507 @@
+{
+  "bash.feature": {
+    "A command runs in the workspace": [
+      "daemon/tests/light_character.test.ts: bash makes a workspace that isn't there yet before running in it"
+    ],
+    "A command can name the folder it runs in": [],
+    "Nothing one command sets up is there for the next": [],
+    "A command that asks for input gets none": [
+      "daemon/tests/bash.test.ts: stdin is closed instead of waiting for user input"
+    ],
+    "A failing command still gives back what it printed": [
+      "daemon/tests/bash.test.ts: returns nonzero exit status and both output streams to the model"
+    ],
+    "A failure early in a pipeline fails the command": [
+      "daemon/tests/bash.test.ts: returns nonzero exit status and both output streams to the model"
+    ],
+    "A command that can't be run is refused": [
+      "daemon/tests/bash.test.ts: bash refuses a blank command, a NUL byte in the command or the workdir, and a character with no workspace"
+    ],
+    "Output past a mebibyte is dropped while the command runs on": [
+      "daemon/tests/bash.test.ts: bounds captured output while continuing to drain stdout and stderr"
+    ],
+    "A commit made in a command is the character's": [
+      "daemon/tests/native_tools.test.ts: the shell for a run carries the turn, the chat logs, the character's git name and the shore command ahead of the PATH"
+    ],
+    "A command can find the workspace": [
+      "daemon/tests/native_tools.test.ts: the shell for a run carries the turn, the chat logs, the character's git name and the shore command ahead of the PATH"
+    ],
+    "A command is stopped with the processes it started": [
+      "daemon/tests/bash.test.ts: timeout kills descendants and queues the edits to listed prompt files made before cancellation",
+      "daemon/tests/bash.test.ts: caller cancellation reaches the command and its child processes",
+      "daemon/tests/process.test.ts: stopping reaches everything the process started, even what ignores the polite stop"
+    ],
+    "The result says that a changed prompt file will be reloaded": [
+      "daemon/tests/bash.test.ts: queues the prompt reload and says so, for a listed file under any name and for no other",
+      "daemon/tests/tool_output.test.ts: a bash result says which prompt files it changed, and nothing of it when none were or the note is switched off"
+    ],
+    "A prompt file changed before a command timed out is still reloaded": [
+      "daemon/tests/bash.test.ts: timeout kills descendants and queues the edits to listed prompt files made before cancellation"
+    ],
+    "Changing any other file reloads nothing": [
+      "daemon/tests/bash.test.ts: queues the prompt reload and says so, for a listed file under any name and for no other"
+    ]
+  },
+  "chat_logs.feature": {
+    "What was said is found again": [
+      "daemon/tests/history_index.test.ts: each archived conversation's messages, thinking and tool calls with their results, in order, then the conversation going on now"
+    ],
+    "The logs hold more than messages": [
+      "daemon/tests/history_index.test.ts: holds the character's model calls from the ledger, and no other character's"
+    ],
+    "The words of thinking and tool calls aren't searched": [
+      "daemon/tests/history_index.test.ts: finds words in what was said, and not in thinking or tool calls"
+    ],
+    "A search takes accents off": [
+      "daemon/tests/history_index.test.ts: finds words in what was said, and not in thinking or tool calls"
+    ],
+    "A conversation the user has excluded from search is not in the logs": [
+      "daemon/tests/history_index.test.ts: leaves out excluded conversations, keeps what opened a wake as a wake, and marks what a wake said"
+    ],
+    "What the user purges is gone from the logs too": [
+      "daemon/tests/history_index.test.ts: a message that leaves the index leaves its words nowhere in the file, and a scrub takes its search terms out too"
+    ],
+    "The logs are the character's alone": [
+      "daemon/tests/history_index.test.ts: holds the character's model calls from the ledger, and no other character's"
+    ],
+    "What was just said is there": [
+      "daemon/tests/tool_deps.test.ts: a shell command first brings the character's chat logs up to date, and the deps of a Shore with no reading database skip it",
+      "daemon/tests/native_tools.test.ts: opening the harness shell does not wait for the history index, while running a bash command still syncs it"
+    ],
+    "A command doesn't wait long for the logs": [
+      "daemon/tests/history_index.test.ts: a command waits up to two seconds for its character's chat logs, then goes on, leaving no timer behind"
+    ],
+    "The logs are made again in a new time zone": [
+      "daemon/tests/history_index.test.ts: gives times in the zone asked for, and is made again when the zone changes"
+    ],
+    "Logs that can't be written are tried again": [
+      "daemon/tests/history_index_section.test.ts: a rebuild that failed shows its failures, its last error, and how many seconds until it is tried again",
+      "daemon/tests/history_index.test.ts: a rebuild that fails is tried again after a wait that doubles with each failure up to a minute, and one that then works clears the record"
+    ],
+    "The character tries to write to its chat logs": [
+      "daemon/tests/isolation.test.ts: copies a picture from the path it is shown with, and can open neither another character's pictures, nor a file still being sent, nor its own chat logs"
+    ]
+  },
+  "mcp_servers.feature": {
+    "A server that can't be reached as given is refused": [
+      "daemon/tests/mcp_config.test.ts: an MCP server has one transport, and headers and a bearer token only go with a URL"
+    ],
+    "A command's server gets little of the daemon's environment": [
+      "daemon/tests/mcp.test.ts: only PATH and HOME are inherited",
+      "daemon/tests/mcp.test.ts: configured env is added, and wins over the inherited pair",
+      "daemon/tests/mcp_client.test.ts: without a user of its own, it gets PATH, HOME and its own variables, in its own folder"
+    ],
+    "The folder that a command's server starts in": [
+      "daemon/tests/mcp_registry.test.ts: a command runs from its working folder under the plugins folder, and a bare command name is left to PATH"
+    ],
+    "A server at an address gets a token from the daemon's environment": [
+      "daemon/tests/runtime.test.ts: carry each server's headers, and a bearer token only when the variable it names is set",
+      "daemon/tests/app.test.ts: an MCP server's bearer token is the variable it names, and an empty or missing one is no token"
+    ],
+    "A command's server can run as a user of its own": [
+      "daemon/tests/isolation.test.ts: a stdio MCP server can run as a user of its own",
+      "daemon/tests/mcp_client.test.ts: with a user of its own, it runs as that user from its folder, its home or the root"
+    ],
+    "Each character has its own servers": [
+      "daemon/tests/mcp_registry.test.ts: a character sees and calls only the servers its own config defines, each as its own config defines it"
+    ],
+    "Every tool of a server can be granted by the server's name": [
+      "daemon/tests/config_sections.test.ts: [tools] holds the tools that are on, the limits for all of them, and a table of its own limits for any one tool",
+      "daemon/tests/mcp_config.test.ts: tools.mcp names servers one at a time, and a grant for a server with no definition is said to match nothing"
+    ],
+    "A grant for a server that isn't defined is warned about": [
+      "daemon/tests/mcp_config.test.ts: tools.mcp names servers one at a time, and a grant for a server with no definition is said to match nothing"
+    ],
+    "The other servers' tools are there": [
+      "daemon/tests/mcp_connect.test.ts: one unreachable server does not cost the reachable ones their tools"
+    ],
+    "A server that couldn't be reached is tried again until it answers": [
+      "daemon/tests/mcp_registry.test.ts: a retry waits a second, doubling with each failure up to a minute, give or take a fifth",
+      "daemon/tests/mcp_registry.test.ts: is retried with growing waits, shows when it is being tried, and offers its tools once it answers"
+    ],
+    "The status shows how each server stands": [
+      "daemon/tests/mcp_registry.test.ts: each server reports how it stands, and the tools of those that answered are offered in order"
+    ],
+    "A server at a web address is reached again for the next call": [
+      "daemon/tests/mcp_connect.test.ts: a server that fails to answer is marked unavailable and the failure passed on, and an HTTP server is reconnected so the next call goes through",
+      "daemon/tests/mcp_registry.test.ts: an HTTP server is reconnected on the spot, keeping the tools it had, and each old connection is closed"
+    ],
+    "A command's server is started again in the background": [
+      "daemon/tests/mcp_registry.test.ts: a command server is marked unavailable and retried in the background, not on the spot"
+    ],
+    "A call that runs out of time says whether it may still be running": [
+      "daemon/tests/tool_deadline.test.ts: on an MCP server that can't say the call was cancelled is a timeout not confirmed, and on one that can, confirmed",
+      "daemon/tests/mcp_client.test.ts: are listed with whether each may be repeated, which those that only read or are idempotent may"
+    ],
+    "Text and pictures go to the model": [
+      "daemon/tests/mcp_results.test.ts: answers with what the server sent and notes in the character's wording, and an error result as an error carrying the same"
+    ],
+    "A part the model can't take is named instead": [
+      "daemon/tests/mcp_results.test.ts: words each kind of content it can't pass on, in Shore's wording"
+    ],
+    "An error the tool reports goes to the model as an error": [
+      "daemon/tests/mcp_results.test.ts: answers with what the server sent and notes in the character's wording, and an error result as an error carrying the same"
+    ]
+  },
+  "reading_files.feature": {
+    "A short file is shown whole": [
+      "daemon/tests/read_tool.test.ts: shows the lines asked for under a heading, and says where to go on from or that the file ended"
+    ],
+    "A long file is read page by page": [
+      "daemon/tests/read_tool.test.ts: shows the lines asked for under a heading, and says where to go on from or that the file ended"
+    ],
+    "A page starts and ends where it is asked to": [
+      "daemon/tests/read_tool.test.ts: shows the lines asked for under a heading, and says where to go on from or that the file ended"
+    ],
+    "A page holds no more than a tool result can": [
+      "daemon/tests/read_tool.test.ts: stops at what a result can hold, shows at least the first line, and counts only the lines it shows"
+    ],
+    "A line of more than 2,000 characters is cut": [
+      "daemon/tests/read_tool.test.ts: a line longer than a read can show is cut with a note, counted in characters, not bytes"
+    ],
+    "A read that finds no lines says why": [
+      "daemon/tests/read_tool.test.ts: an empty file and an offset past the last line each have their own answer"
+    ],
+    "A file that can't be shown as text is refused": [
+      "daemon/tests/read_tool.test.ts: a file with a NUL byte or that isn't UTF-8 is refused",
+      "daemon/tests/file_access.test.ts: only a regular file is opened to read, and what isn't one is closed again and refused",
+      "daemon/tests/file_tools.test.ts: read rejects binaries, invalid UTF-8, corrupt and oversized images"
+    ],
+    "The one file of that name is read": [
+      "daemon/tests/read_tool.test.ts: a file that isn't there is found by its name elsewhere in the workspace, with a note saying so, and one with no match is refused with why"
+    ],
+    "A name that fits nothing offers close names": [
+      "daemon/tests/workspace_names.test.ts: a link nothing fits offers the five nearest names, nearest first, none further off than a third of its length",
+      "daemon/tests/read_tool.test.ts: a file that isn't there is found by its name elsewhere in the workspace, with a note saying so, and one with no match is refused with why"
+    ],
+    "A path outside the workspace is taken as it is": [
+      "daemon/tests/read_tool.test.ts: a file outside the workspace, or the workspace itself, is not looked for by name"
+    ],
+    "The tree is in name order and counts what is hidden": [
+      "daemon/tests/read_tool.test.ts: draws the tree in order, follows nothing, names links, counts folders and files, and counts what is hidden"
+    ],
+    "A long listing is cut": [
+      "daemon/tests/read_tool.test.ts: a listing stops at two thousand entries however much room is left, and a cut inside a subfolder ends the whole listing"
+    ],
+    "A name that a folder shares with a file means the file unless it ends in a slash": [
+      "daemon/tests/read_tool.test.ts: a folder named without a slash reads the file of its name when there is one, and lists the folder with one"
+    ],
+    "The program's reader is refused a file the character may not read": [
+      "daemon/tests/native_tools.test.ts: under a user of its own, a command is wrapped to run as that user in the run's shell, and a file that user can't read is refused"
+    ]
+  },
+  "reading_media.feature": {
+    "A picture is described and sent": [
+      "daemon/tests/read_tool.test.ts: describes it and sends it, refuses offset or limit, refuses original when it is off, and refuses original for text"
+    ],
+    "A picture can be read at its full resolution": [
+      "daemon/tests/read_tool.test.ts: describes it and sends it, refuses offset or limit, refuses original when it is off, and refuses original for text"
+    ],
+    "A file named as a picture that can't be sent as one is refused": [
+      "daemon/tests/read_image.test.ts: a picture bigger than 64 MiB is refused without being read",
+      "daemon/tests/file_tools.test.ts: read rejects binaries, invalid UTF-8, corrupt and oversized images"
+    ],
+    "Reading at full resolution can be turned off": [
+      "daemon/tests/read_tool.test.ts: describes it and sends it, refuses offset or limit, refuses original when it is off, and refuses original for text"
+    ],
+    "A sound goes to a model that hears, in a type it takes": [
+      "daemon/tests/read_tool.test.ts: it is refused as sound the model can't hear, whatever its name, and takes none of the text or picture options",
+      "daemon/tests/read_tool.test.ts: to a model that hears, a sound of a type it takes is sent as it is, up to 20 MiB, with what it is",
+      "daemon/tests/read_tool.test.ts: a sound of a type the model doesn't take, or bigger than 20 MiB, goes as an MP3 made of it, and is refused when ffmpeg can't make one or it is still too big"
+    ],
+    "A video goes whole or as its first frame": [
+      "daemon/tests/read_tool.test.ts: a video up to 20 MiB is sent whole, with what it is",
+      "daemon/tests/read_tool.test.ts: a bigger video, or one asked for at its original size, is sent as its first frame, and a picture stays a picture",
+      "daemon/tests/read_tool.test.ts: a video is described and its first frame sent, one whose frame can't be had is refused, and a picture asked for after a stop is not read"
+    ],
+    "An option that doesn't fit the file is refused": [
+      "daemon/tests/read_tool.test.ts: describes it and sends it, refuses offset or limit, refuses original when it is off, and refuses original for text",
+      "daemon/tests/read_tool.test.ts: offset, limit or original given for a folder is refused"
+    ],
+    "Each picture is sent after the line it is on": [
+      "daemon/tests/read_tool.test.ts: are sent after the line they are on, named by their alt text, once each"
+    ],
+    "A picture that can't be sent is left out with the reason": [
+      "daemon/tests/read_tool.test.ts: that can't be sent are named, three at most and how many more, in the user's wording or not at all",
+      "daemon/tests/read_tool.test.ts: past twenty in one read are counted, not sent",
+      "daemon/tests/read_tool.test.ts: a picture over what a model takes is made small enough, one that can't be is refused, a picture that can't be decoded is refused, and a file named as a picture in Markdown that isn't one is noted"
+    ],
+    "A picture on the web is left to the web": [
+      "daemon/tests/read_tool.test.ts: remote, protocol-relative, network and empty links are left alone, and the same file named twice is sent once"
+    ]
+  },
+  "shore_self.feature": {
+    "The user can't use it from their own terminal": [
+      "daemon/tests/cli_self.test.ts: shore self works only in a shell Shore started for a command"
+    ],
+    "It stops working when the command it was started from ends": [
+      "daemon/tests/cli_self.test.ts: a turn that has ended, a Shore that refuses and one that can't be reached are each told apart"
+    ],
+    "It isn't there in the other commands Shore runs for a character": [],
+    "What shore self can't do is told as an error": [
+      "daemon/tests/cli_self.test.ts: what Shore answers is printed as a line, and a failure goes to standard error and fails the command",
+      "daemon/tests/self_commands.test.ts: what the reminders and projects refuse is said in their own words, and anything else as an error"
+    ],
+    "The new thread opens with the character's message": [
+      "daemon/tests/self_actions.test.ts: is named from its first words, opens with the character's message, made by the character, and is named again from its text by the titler"
+    ],
+    "A thread that ada gives a label keeps it as its title": [
+      "daemon/tests/self_actions.test.ts: under a label is named from the label and kept so, and in a live project is put there"
+    ],
+    "A thread is started in a project": [
+      "daemon/tests/self_actions.test.ts: under a label is named from the label and kept so, and in a live project is put there"
+    ],
+    "The message can come from standard input": [
+      "daemon/tests/cli_self.test.ts: shore self thread new starts a thread with what it is given, or what is on standard input, in a project and under a label when asked"
+    ],
+    "A thread that can't start as asked isn't started": [
+      "daemon/tests/self_actions.test.ts: isn't started in an archived project, or with a picture that can't be sent",
+      "daemon/tests/self_commands.test.ts: shore self thread starts a thread with the message given, in a project and under a label when given, and needs a message"
+    ],
+    "A project is made with instructions and files": [
+      "daemon/tests/self_actions.test.ts: are made by the character with files that are there, and said to have changed"
+    ],
+    "Only what an edit names changes": [
+      "daemon/tests/self_actions.test.ts: are edited by name or id, adding and taking away files or replacing them all, and said to have changed only when something did"
+    ],
+    "An edit that changes nothing says so": [
+      "daemon/tests/self_commands.test.ts: shore self project edit names what changed, or says nothing did, and needs the project"
+    ],
+    "The list tells what each project has": [
+      "daemon/tests/self_actions.test.ts: are listed with how many of their threads aren't archived",
+      "daemon/tests/self_commands.test.ts: shore self project new makes a project and lists its files, list shows each with its threads, and says when there are none"
+    ],
+    "A project change that can't be made is refused": [
+      "daemon/tests/self_actions.test.ts: with a file that has gone can be renamed, but take on no file until it's taken away"
+    ]
+  },
+  "tool_access.feature": {
+    "The config names the tools, one by one or by pattern": [
+      "daemon/tests/mcp_registry.test.ts: tools are offered by pattern as definitions a model can be given",
+      "daemon/tests/file_tools.test.ts: tools enforce availability, dry run and host permissions"
+    ],
+    "A new installation turns on bash and read": [
+      "daemon/tests/default_config.test.ts: a first run writes a starter config that loads without a warning, with the shell and the reader on"
+    ],
+    "A character's own config chooses its tools": [
+      "daemon/tests/mcp_registry.test.ts: a character sees and calls only the servers its own config defines, each as its own config defines it"
+    ],
+    "A tool the character doesn't have is not run": [
+      "daemon/tests/self_commands.test.ts: a call to a tool the character isn't offered isn't run, whether Shore once had it or never did"
+    ],
+    "The model is told what is wrong with the arguments": [
+      "daemon/tests/tool_arg_wording.test.ts: an argument outside the schema is refused saying what it must be",
+      "daemon/tests/tool_args_rejected.test.ts: a call missing a required argument is refused before dispatch",
+      "daemon/tests/tool_args_rejected.test.ts: a call with the wrong declared type is refused before dispatch",
+      "daemon/tests/tool_args_rejected.test.ts: each built-in tool takes its bounded arguments up to their bounds and refuses them one past",
+      "daemon/tests/tool_args_rejected.test.ts: the built-in tools refuse an argument they don't take"
+    ],
+    "Every problem is named at once": [
+      "daemon/tests/validate.test.ts: names every problem, not just the first"
+    ],
+    "Arguments that were cut off are refused": [
+      "daemon/tests/tool_args_rejected.test.ts: a garbled read never reaches the tool and never lists the workspace root",
+      "daemon/tests/tool_args_rejected.test.ts: arguments that weren't JSON say why and how many characters arrived, none when that wasn't counted"
+    ],
+    "A tool runs for real and shows what it answers": [
+      "daemon/tests/run_tool.test.ts: a tool run reports what the tool said, whether it worked, and the raw output only when asked, with no pictures when it sent none"
+    ],
+    "A tool the character doesn't have still runs by hand": [
+      "daemon/tests/cli_debug.test.ts: says how it went and what was held back"
+    ],
+    "A tool Shore doesn't have is refused by name": [
+      "daemon/tests/run_tool.test.ts: a tool that doesn't exist is refused, naming the built-in or MCP tools there are, or saying no MCP tool is connected"
+    ]
+  },
+  "tool_results.feature": {
+    "The time limit is set for every tool or for one": [
+      "daemon/tests/tool_dispatch.test.ts: a tool's timeout is its own or the shared one, and none at all when that is zero"
+    ],
+    "A call that runs out of time is stopped and says so": [
+      "daemon/tests/bash.test.ts: a command that times out returns what it printed before it was stopped",
+      "daemon/tests/tool_deadline.test.ts: still running at its deadline is asked to stop, and one that stops within two seconds is a timeout in whole seconds that it confirmed"
+    ],
+    "A call that ends as it is being stopped keeps its result": [
+      "daemon/tests/tool_deadline.test.ts: that finishes as it is being stopped keeps its result"
+    ],
+    "A call that may still be running says so": [
+      "daemon/tests/tool_deadline.test.ts: not stopped two seconds after it was asked is a timeout it didn't confirm, and its late end is logged"
+    ],
+    "The start and the end of a long result are kept": [
+      "daemon/tests/bash.test.ts: a long result is cut once, on line breaks, and its note counts exactly what is missing"
+    ],
+    "The size limit is set for every tool or for one": [
+      "daemon/tests/tool_dispatch.test.ts: each tool's own limits are the ones set for it by name, and nothing is made up for a tool that has none"
+    ],
+    "The model learns why a call failed and goes on": [
+      "daemon/tests/tool_errors.test.ts: a failed call is told in the texts for its kind of failure, each given the reason"
+    ],
+    "A result sends up to 20 pictures": [
+      "daemon/tests/tool_media_attach.test.ts: at most twenty pictures go to the model in one result, and the rest are named"
+    ],
+    "The bytes of pictures in one result are limited": [
+      "daemon/tests/tool_media_attach.test.ts: pictures go to the model until their prepared bytes reach the limit, the limit itself included, and the rest are named",
+      "daemon/tests/tool_media_attach.test.ts: pictures switched off for a tool are all named as not sent, and say so"
+    ],
+    "A picture that can't be made ready for the model fails the call": [
+      "daemon/tests/tool_media_attach.test.ts: a picture that can't be prepared makes the result an error and says why, and one placed in the text goes where it was",
+      "daemon/tests/tool_run.test.ts: a tool's picture that can't be sent to the model makes its result an error"
+    ],
+    "A picture from an outside tool is kept": [
+      "daemon/tests/tool_media_attach.test.ts: a picture kept in the cache is sent to the user's screen, and its result says where its file is"
+    ],
+    "A picture ada reads in its workspace is shown from there": [
+      "daemon/tests/tool_images.test.ts: reading a workspace picture again and again keeps no copy of it in the image cache"
+    ],
+    "The saved pictures unused for longest make room for new ones": [
+      "daemon/tests/tool_media_attach.test.ts: a picture newly kept in the cache makes room by removing pictures not used for an hour once the cache is over its limit"
+    ]
+  },
+  "tools_user.feature": {
+    "A command runs as the daemon's user, without its special rights": [
+      "daemon/tests/isolation.test.ts: runs as the daemon's user, without the daemon's capabilities",
+      "daemon/tests/character_workspace.test.ts: drops the daemon's ambient capabilities from the commands it runs"
+    ],
+    "Commands run as that user, with no way to gain rights": [
+      "daemon/tests/isolation.test.ts: runs commands as that user with no capabilities and no way to gain any"
+    ],
+    "Files are read with that user's permissions": [
+      "daemon/tests/isolation.test.ts: reads files with the character's permissions"
+    ],
+    "Commands can't touch what belongs to the daemon": [
+      "daemon/tests/isolation.test.ts: cannot open, change or signal what belongs to the daemon"
+    ],
+    "A character can't reach another character's workspace": [
+      "daemon/tests/isolation.test.ts: cannot read another character's workspace"
+    ],
+    "The daemon's environment stays with the daemon": [
+      "daemon/tests/isolation.test.ts: gets its own identity and only the daemon's variables it is given",
+      "daemon/tests/character_user.test.ts: its environment has its own identity and only the daemon's locale and the variables it is given"
+    ],
+    "Shore's own git commands in the workspace run as that user too": [
+      "daemon/tests/isolation.test.ts: runs the workspace's git as the character, repository settings included"
+    ],
+    "Gaining rights can be allowed": [
+      "daemon/tests/isolation.test.ts: is on unless a character's own config turns it off",
+      "daemon/tests/isolation.test.ts: turned off drops only setpriv's --no-new-privs, and only for a user of the character's own",
+      "daemon/tests/character_workspace.test.ts: warns when it may raise privileges but the daemon itself runs with no_new_privs"
+    ],
+    "A user that can't be used stops the character's tools": [
+      "daemon/tests/character_user.test.ts: that can't be resolved says why",
+      "daemon/tests/character_user.test.ts: that can't switch users are explained, on Linux and elsewhere",
+      "daemon/tests/character_workspace.test.ts: is refused when the daemon cannot switch to that user, saying why",
+      "daemon/tests/bash.test.ts: bash is refused when the character's tools user can't be found, or bash can't be started, and says why"
+    ],
+    "Pictures and chat logs are out of the user's reach": [
+      "daemon/tests/isolation.test.ts: is told about at start when it cannot reach its pictures"
+    ],
+    "The daemon can't stop the user's commands": [
+      "daemon/tests/character_workspace.test.ts: gives the user it runs as, warning once if the daemon could not stop that user's commands"
+    ]
+  },
+  "whose_bash.feature": {
+    "Whose bash runs depends on the provider and its setting": [
+      "daemon/tests/harness.test.ts: claude_agent and agy are the harnesses: each runs a character's shell and file reader with tools of its own, and no other provider does",
+      "daemon/tests/context.test.ts: under ${sdk}, a provider set to use Shore's bash gets it as Shore describes it, and read stays the harness's; the shell part is sent once whoever runs bash, and another provider's setting changes nothing",
+      "daemon/tests/provider_admin.test.ts: a provider on Claude Code or agy says whose bash it uses and can be told to use Shore's, each on its own, and any other provider refuses the setting"
+    ],
+    "A provider with no bash of its own can't be given the setting": [
+      "daemon/tests/provider_admin.test.ts: a provider on Claude Code or agy says whose bash it uses and can be told to use Shore's, each on its own, and any other provider refuses the setting"
+    ],
+    "The program's own bash knows the character": [
+      "daemon/tests/native_tools.test.ts: the shell for a run carries the turn, the chat logs, the character's git name and the shore command ahead of the PATH",
+      "daemon/tests/native_tools.test.ts: opening the harness shell does not wait for the history index, while running a bash command still syncs it",
+      "daemon/tests/native_tools.test.ts: a command is shown as it starts and as it ends, runs as asked when no user is set, and a prompt file it changes is reloaded with a note"
+    ],
+    "The program's own bash runs as the character's user": [
+      "daemon/tests/native_tools.test.ts: under a user of its own, a command is wrapped to run as that user in the run's shell, and a file that user can't read is refused"
+    ],
+    "The time limit for bash holds whichever bash runs": [
+      "daemon/tests/native_tools.test.ts: for a harness that starts each command in a process of its own, the command carries the settings of the run's shell and stops at the time limit the shell was opened with"
+    ],
+    "The model learns of the chat logs and shore self the same way whoever runs its bash": [
+      "daemon/tests/context.test.ts: under ${sdk}, a provider set to use Shore's bash gets it as Shore describes it, and read stays the harness's; the shell part is sent once whoever runs bash, and another provider's setting changes nothing"
+    ]
+  },
+  "workspace.feature": {
+    "The workspace is in the config folder unless a folder for workspaces is given": [
+      "daemon/tests/dirs.test.ts: put the characters' workspaces where SHORE_WORKSPACE_DIR says, unless it is empty"
+    ],
+    "A missing workspace is made when a command needs it": [
+      "daemon/tests/light_character.test.ts: bash makes a workspace that isn't there yet before running in it"
+    ],
+    "A workspace that can't be made is told to the model": [
+      "daemon/tests/light_character.test.ts: a workspace that can't be made stops bash with where, as whom, and why"
+    ],
+    "Changes left in the workspace are committed as the character": [
+      "daemon/tests/archive_saves_workspace.test.ts: commits what was left uncommitted in the workspace, as the character"
+    ],
+    "Nothing is committed when nothing changed": [
+      "daemon/tests/archive_saves_workspace.test.ts: makes no commit when nothing was left uncommitted"
+    ],
+    "Nothing is committed over work in progress": [
+      "daemon/tests/archive_saves_workspace.test.ts: an archive leaves the workspace's git alone in the middle of"
+    ],
+    "A workspace inside another repository isn't committed to it": [
+      "daemon/tests/workspace.test.ts: commits nothing, and has no HEAD, where there is no repository of its own, even inside another"
+    ],
+    "A failed commit doesn't stop the conversation from being compacted": [
+      "daemon/tests/archive_saves_workspace.test.ts: still archives, and still pushes, when the commit can't be made"
+    ],
+    "A push follows the commit when git_push is on": [
+      "daemon/tests/archive_saves_workspace.test.ts: pushes what the character committed by itself",
+      "daemon/tests/archive_saves_workspace.test.ts: commits and does not push when git_push is off"
+    ],
+    "Large files go before the commits that name them": [
+      "daemon/tests/workspace.test.ts: uploads the branch's LFS objects to its push remote first, and says why when that fails",
+      "daemon/tests/workspace_git_push.test.ts: uploads the LFS objects of the commits it pushes, although hooks are off"
+    ],
+    "A repository without a remote is left alone": [
+      "daemon/tests/workspace_git_push.test.ts: a repo with no remote is skipped without noise"
+    ],
+    "A failed push doesn't stop the conversation from being compacted": [
+      "daemon/tests/workspace.test.ts: says why the push failed"
+    ],
+    "A pre-commit hook doesn't stop Shore's commit": []
+  },
+  "workspace_links.feature": {
+    "The name matches exactly, with or without its extension": [
+      "daemon/tests/read_tool.test.ts: a link reads the file it names, a folder's INDEX.md with the folder listed after it, and a link to nothing is refused"
+    ],
+    "Folders in a link narrow it down": [
+      "daemon/tests/workspace_names.test.ts: a link to a file in a folder fits it by any trailing run of its folders, or from the top when anchored"
+    ],
+    "A text file is meant before a picture of the same name": [
+      "daemon/tests/workspace_names.test.ts: among several files a link fits, the text ones win, judged by the start of each file"
+    ],
+    "The index is followed by a listing of the folder": [
+      "daemon/tests/read_tool.test.ts: a link reads the file it names, a folder's INDEX.md with the folder listed after it, and a link to nothing is refused"
+    ],
+    "A folder without an index is listed": [
+      "daemon/tests/read_tool.test.ts: a folder named without a slash reads the file of its name when there is one, and lists the folder with one"
+    ],
+    "Several files fit": [
+      "daemon/tests/workspace_names.test.ts: a link to a file in a folder fits it by any trailing run of its folders, or from the top when anchored",
+      "daemon/tests/workspace_links.test.ts: a link that more than one file or folder fits names the first few and counts the rest"
+    ],
+    "No file fits": [
+      "daemon/tests/workspace_links.test.ts: a link nothing fits says whether a file or a folder was looked for, and offers close names when there are any"
+    ],
+    "At most five near names are offered, nearest first": [
+      "daemon/tests/workspace_names.test.ts: a link nothing fits offers the five nearest names, nearest first, none further off than a third of its length"
+    ],
+    "Git's own files, hidden notes and other worktrees are left out": [
+      "daemon/tests/workspace_names.test.ts: the workspace's own git folder is not looked into",
+      "daemon/tests/workspace_names.test.ts: a git worktree inside the workspace offers neither its files nor itself, but a submodule and a nested clone do"
+    ],
+    "The picture is sent with the text": [
+      "daemon/tests/read_tool.test.ts: a wikilink is sent after its line, named by what follows its bar unless that is a size, and not when escaped or in code"
+    ],
+    "A picture link to a file that isn't a picture is told of": [
+      "daemon/tests/workspace_links.test.ts: a picture link to something that isn't one says what it is, and offers the one picture by that name"
+    ],
+    "The list leaves out pictures, videos, hidden files and what is outside the workspace": [
+      "daemon/tests/workspace_files.test.ts: the workspace listing stays inside the workspace and offers only what a thread can keep"
+    ]
+  }
+}

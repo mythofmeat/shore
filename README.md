@@ -51,7 +51,7 @@ bun run typecheck
 bun run lint
 ```
 
-What Shore does is written down in `features/`, as Gherkin. The scenarios are for reading; nothing runs them.
+What Shore does is written down in `features/`, as Gherkin. The scenarios are for reading; nothing runs them. `tests.json` in each folder names the tests behind each one, and `bun run lint:spec` checks that they are still there.
 
 Work lands on `dev`. `contrib/release.sh minor` (or `patch`, `major`) puts the next version there and opens a pull request from `dev` to `main`; merging it releases that version, with the pull request's description as the release notes.
 

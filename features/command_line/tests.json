@@ -1,0 +1,124 @@
+{
+  "command_line.feature": {
+    "The daemon that a command goes to": [
+      "daemon/tests/cli_local.test.ts: with no daemon registered the default address is used, with one its address, and with two it refuses to choose",
+      "daemon/tests/cli_local.test.ts: the client's own default wins over the registry, and a client.toml that can't be used is warned about and skipped",
+      "daemon/tests/cli_parse.test.ts: an option missing from the line comes from its environment variable, unless that is empty",
+      "daemon/tests/cli_session.test.ts: the address on the line is the one connected to"
+    ],
+    "Two daemons run on this computer": [
+      "daemon/tests/cli_local.test.ts: with no daemon registered the default address is used, with one its address, and with two it refuses to choose",
+      "daemon/tests/instances.test.ts: registering keeps one entry per id, latest last, as two-space JSON with no lock or handle left behind"
+    ],
+    "An address can be short": [
+      "daemon/tests/cli_local.test.ts: an address without a scheme means http, and without a port means the daemon's web port"
+    ],
+    "The first daemon that the user signs in to": [
+      "daemon/tests/cli_access.test.ts: the first daemon signed in to becomes the default, unless there is one or it is the usual address"
+    ],
+    "No daemon answers": [
+      "daemon/tests/cli_connection.test.ts: nothing answering names the port tried and suggests the daemon's own"
+    ],
+    "Where a command in that shell goes": [
+      "daemon/tests/cli_parse.test.ts: an option missing from the line comes from its environment variable, unless that is empty"
+    ],
+    "The user chooses another character in that shell": [
+      "daemon/tests/cli_characters.test.ts: switching character saves it once the daemon serves it, and refuses one it doesn't"
+    ],
+    "When the output has colour": [
+      "daemon/tests/cli_terminal.test.ts: a terminal is coloured and a pipe isn't, unless FORCE_COLOR says so, and NO_COLOR beats both"
+    ],
+    "What went wrong with a command stays out of its output": [
+      "daemon/tests/cli_terminal.test.ts: errors and warnings go to stderr, coloured only when stderr is a terminal"
+    ],
+    "The problems that a command was asked to find are its output": [
+      "daemon/tests/cli_config.test.ts: says where the models come from and lists any problems"
+    ],
+    "The reader of a pipe has seen enough": [
+      "daemon/tests/cli_main.test.ts: output the CLI can't write fails the run, unless whoever read it just stopped",
+      "daemon/tests/cli_main.test.ts: a broken pipe is quiet, and only the first other failure is said"
+    ],
+    "The exit status of a command": [
+      "daemon/tests/cli_main.test.ts: a usage mistake is named, with how the command is used, and exits 2",
+      "daemon/tests/cli_main.test.ts: a command that fails prints its error once and exits 1",
+      "daemon/tests/cli_main.test.ts: help asked for, or no command at all, prints help",
+      "daemon/tests/cli_streamed_replies.test.ts: says so on a line of its own and is no failure, however the stopping shows",
+      "daemon/tests/cli_streamed_replies.test.ts: sends its warnings to stderr, and an error ends it as a failure"
+    ],
+    "A command that isn't quite right": [
+      "daemon/tests/cli_mistakes.test.ts: a name given straight after a command that lists says to select it with use",
+      "daemon/tests/cli_mistakes.test.ts: a listing verb after a command that already lists says the bare command is the listing"
+    ],
+    "An option that the command doesn't have": [
+      "daemon/tests/cli_main.test.ts: a usage mistake is named, with how the command is used, and exits 2"
+    ],
+    "A value that the option doesn't take": [
+      "daemon/tests/cli_parse.test.ts: a value outside an option's or argument's choices is refused with the choices"
+    ],
+    "The user asks for the versions": [
+      "daemon/tests/cli_main.test.ts: names this client and the daemon it would connect to, without signing in",
+      "daemon/tests/cli_main.test.ts: says which side to upgrade when the versions differ"
+    ],
+    "The command line can't read an answer": [
+      "daemon/tests/cli_connection.test.ts: an answer this CLI can't read says so, and which side to upgrade"
+    ],
+    "No command is given": [
+      "daemon/tests/cli_main.test.ts: help asked for, or no command at all, prints help",
+      "daemon/tests/cli_help.test.ts: shore's own help lists its commands in groups, aligned across them, then every option, with no glossary"
+    ],
+    "The user asks for help in the middle of a command": [
+      "daemon/tests/cli_parse.test.ts: help asked for anywhere wins over what is missing or wrong after it",
+      "daemon/tests/cli_help.test.ts: a command's help says what it does, more if there is more, how to call it, then its arguments and options"
+    ],
+    "The user presses Tab": [
+      "daemon/tests/cli_completion.test.ts: completions prints the script a shell registers, which calls back for each completion",
+      "daemon/tests/cli_completion.test.ts: the characters are the ones the daemon says hello with",
+      "daemon/tests/cli_completion.test.ts: the threads come from the daemon named on the line, for the character named there",
+      "daemon/tests/cli_completion.test.ts: models come from the daemon",
+      "daemon/tests/cli_completion.test.ts: setting keys say their current value, and a key's values are its suggestions, for the target named on the line"
+    ],
+    "The user presses Tab while the daemon can't be reached": [
+      "daemon/tests/cli_completion.test.ts: a daemon that can't be reached or refuses offers nothing, and the flags instead"
+    ]
+  },
+  "reading_in_a_terminal.feature": {
+    "The user sends a message from a terminal": [
+      "daemon/tests/cli_streamed_replies.test.ts: streams its text, reasoning and tool calls as separate blocks"
+    ],
+    "The user waits for the first word": [
+      "daemon/tests/cli_streamed_replies.test.ts: on a terminal a spinner stands in for the daemon's phases, and is cleared before text and before an error",
+      "daemon/tests/cli_drawing.test.ts: its line names the phase, how long it has run, and the model"
+    ],
+    "The user asks for less": [
+      "daemon/tests/cli_messages.test.ts: msg send supports --content, --no-thinking, --no-tools, --quiet, and --json"
+    ],
+    "The reply goes into a file": [
+      "daemon/tests/cli_streamed_replies.test.ts: a message piped in is sent, trimmed, and the reply streams back"
+    ],
+    "The character looks at a picture before it answers": [
+      "daemon/tests/cli_streamed_replies.test.ts: shows the pictures it sends inline, and leaves what the daemon is doing to the spinner",
+      "daemon/tests/cli_drawing.test.ts: the terminal's picture protocol is the one asked for, else the one it is known to speak",
+      "daemon/tests/cli_drawing.test.ts: a picture is drawn from its data, else read from its file, else named"
+    ],
+    "A long thread": [
+      "daemon/tests/cli_log.test.ts: plain, prints each message under its speaker, with reasoning and tools when asked",
+      "daemon/tests/cli_log.test.ts: cut short counts the turns it shows and drops the since"
+    ],
+    "The user asks for something else": [
+      "daemon/tests/cli_log.test.ts: takes its length in turns, and no longer by a count",
+      "daemon/tests/cli_log.test.ts: shows one message drawn, plain, or as its words alone",
+      "daemon/tests/cli_log.test.ts: of every thread, names the thread each message is in",
+      "daemon/tests/cli_log.test.ts: plain, leaves out reasoning and tools and the messages made only of them",
+      "daemon/tests/latest_turns.test.ts: the latest turns of every thread come in the order they were written, from archived threads and compacted segments too, and only as many as asked for"
+    ],
+    "Something new is written": [
+      "daemon/tests/cli_log.test.ts: shows the reply as it streams, and messages only once it is done"
+    ],
+    "The daemon stops while a terminal follows": [
+      "daemon/tests/cli_streamed_replies.test.ts: as JSON prints each event but pings, ends when the daemon stops, and fails when another reader has it or the daemon is lost"
+    ],
+    "Another program follows": [
+      "daemon/tests/cli_log.test.ts: following with --json emits valid NDJSON lines and filters new messages by role"
+    ]
+  }
+}
