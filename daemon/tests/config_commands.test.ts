@@ -131,7 +131,7 @@ describe("[tools] and [notifications] in config output", () => {
     "[tools]", 'enabled = ["bash", "read", "nope"]', 'mcp = ["search", "gone"]', 'timeout = "90s"',
     "[tools.bash]", 'timeout = "10m"', "max_result_chars = 77",
     "[mcp.search]", 'command = "srch"', 'working_dir = "tools/search"',
-    "[notifications]", 'via = "ntfy"', 'events = ["usage_warning", "error"]', 'min_generation_duration = "30s"',
+    "[notifications]", 'via = "notify_send"', 'events = ["usage_warning", "error"]', 'min_generation_duration = "30s"',
     "[providers.anthropic]", 'api_key_env = "K"', "",
   ].join("\n");
 
@@ -143,10 +143,10 @@ describe("[tools] and [notifications] in config output", () => {
       bash: { max_result_chars: 77, timeout: "10m" },
     });
     expect(shown.mcp).toEqual({ search: { command: "srch", args: [], env: {}, working_dir: "tools/search", user: null, url: null, headers: {}, bearer_token_env: null } });
-    expect(shown.notifications).toMatchObject({ via: "ntfy", events: ["error", "usage_warning"], min_generation_duration: "30s", url: "https://ntfy.sh", topic: "" });
+    expect(shown.notifications).toEqual({ via: "notify_send", events: ["error", "usage_warning"], min_generation_duration: "30s", command: [] });
 
     expect(config(w.ctx, { key: "tools.bash.timeout" })).toMatchObject({ key: "tools.bash.timeout", config: "10m", defaults: null });
-    expect(config(w.ctx, { key: "notifications.via" })).toMatchObject({ config: "ntfy", defaults: "off" });
+    expect(config(w.ctx, { key: "notifications.via" })).toMatchObject({ config: "notify_send", defaults: "off" });
     expect(config(w.ctx, { key: "notifications.events" })).toMatchObject({ defaults: ["autonomous_message", "message_complete"] });
     expect(config(w.ctx, { key: "notifications.min_generation_duration" })).toMatchObject({ defaults: "0s" });
     expect(() => config(w.ctx, { key: "tools.per_tool" })).toThrow("Config section not found: tools.per_tool");
@@ -164,11 +164,11 @@ describe("[tools] and [notifications] in config output", () => {
     expect(rows.get("tools.bash")).toMatchObject({ kind: "table", settable: false });
     expect(rows.get("tools")).toMatchObject({ kind: "table", key_source: "tools" });
     expect(rows.get("tools.enabled")).toMatchObject({ kind: "list", item_kind: "string", source: "tools" });
-    expect(rows.get("notifications.via")).toMatchObject({ kind: "enum", values: ["off", "notify_send", "ntfy", "command"], settable: true, restart_required: false });
+    expect(rows.get("notifications.via")).toMatchObject({ kind: "enum", values: ["off", "notify_send", "command"], settable: true, restart_required: false });
     expect(rows.get("notifications.events")).toMatchObject({
       kind: "list", item_kind: "enum", settable: true, values: ["autonomous_message", "cache_warning", "error", "message_complete", "usage_warning"],
     });
-    expect([rows.get("daemon")?.restart_required, rows.get("notifications.topic")?.restart_required, rows.get("daemon.web.bind_addr")?.restart_required]).toEqual([true, false, true]);
+    expect([rows.get("daemon")?.restart_required, rows.get("notifications.command")?.restart_required, rows.get("daemon.web.bind_addr")?.restart_required]).toEqual([true, false, true]);
     expect([rows.get("tools.enabled")?.restart_required, rows.get("marks.like_tags")?.restart_required, rows.get("marks.dislike_tags")?.restart_required]).toEqual([false, false, false]);
   });
 
@@ -405,10 +405,6 @@ describe("a model's settings in the model commands", () => {
 
 describe("secrets in config output", () => {
   const SECRETS = `
-[notifications]
-url = "https://ntfy.example.com"
-topic = "shore"
-token_env = "NTFY_TOKEN"
 [mcp.weather]
 command = "weather-mcp"
 [mcp.weather.env]
@@ -440,8 +436,8 @@ Authorization = "Bearer hdr_do_not_leak"
 
   test("non-secret neighbours are still readable", async () => {
     const w = await build(undefined, SECRETS);
-    expect(config(w.ctx, { key: "notifications.url" })).toMatchObject({
-      config: "https://ntfy.example.com",
+    expect(config(w.ctx, { key: "mcp.remote.url" })).toMatchObject({
+      config: "https://mcp.example.com",
     });
     expect(config(w.ctx, { key: "mcp.weather.command" })).toMatchObject({
       config: "weather-mcp",

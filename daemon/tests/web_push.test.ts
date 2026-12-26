@@ -241,17 +241,17 @@ test("a push key that can't be made fails that push with its reason, and the nex
   expect(bytes(await pusher.publicKey())).toHaveLength(65);
 });
 
-const quietSink: NotificationSink = { notifySend: async () => {}, ntfy: async () => {}, command: async () => {} };
+const quietSink: NotificationSink = { notifySend: async () => {}, command: async () => {} };
 
 test("a notification the config's events include is pushed to subscribed browsers whatever the delivery is set to, and long words are cut as they are for the rest", async () => {
   const pushed: [string, string][] = [];
   const pushes = { push: async (title: string, body: string) => { pushed.push([title, body]); } };
   const off = new NotificationService(() => ({ ...defaultNotificationsConfig(), via: "off" }), quietSink, pushes);
-  const ntfy = new NotificationService(() => ({ ...defaultNotificationsConfig(), via: "ntfy", topic: "t" }), quietSink, pushes);
+  const command = new NotificationService(() => ({ ...defaultNotificationsConfig(), via: "command", command: ["say"] }), quietSink, pushes);
 
   off.notify("ada", "autonomous_message", "Shore - ada", "x".repeat(300));
   off.notify("ada", "usage_warning", "Shore usage warning", "near the limit");
-  ntfy.notify("bo", "message_complete", "Shore - bo", "done");
+  command.notify("bo", "message_complete", "Shore - bo", "done");
   await Bun.sleep(0);
 
   expect(pushed).toEqual([["Shore - ada", `${"x".repeat(200)}…`], ["Shore - bo", "done"]]);

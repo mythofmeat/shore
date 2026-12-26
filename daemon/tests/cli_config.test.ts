@@ -204,7 +204,7 @@ describe("the config view", () => {
 
   test("reading one credential directly is still redacted, and an empty one says unset", () => {
     expect(shown(configView(PLAIN, view("Bearer c78911b4d4502e957cbee6546", undefined, "mcp.whoop.headers.Authorization"), false))).toEqual(["── config · mcp.whoop.headers.Authorization", "Authorization (set, redacted)", "", HIDDEN]);
-    expect(shown(configView(PLAIN, view("", undefined, "notifications.ntfy.token"), false))).toEqual(["── config · notifications.ntfy.token", "token (unset)", "", HIDDEN]);
+    expect(shown(configView(PLAIN, view("", undefined, "mcp.house.token"), false))).toEqual(["── config · mcp.house.token", "token (unset)", "", HIDDEN]);
     expect(shown(configView(PLAIN, view(null, undefined, "providers.x.api_key"), false))[1]).toBe("api_key (unset)");
     expect(configView(COLOURED, view("sk", undefined, "a.token"), false)).toContain(`${ESC}[38;5;8m(set, redacted)${ESC}[0m`);
   });
@@ -282,14 +282,14 @@ describe("setting one value", () => {
   });
 
   test("a secret is never echoed back, and the old one is hidden too", () => {
-    const fresh = configView(PLAIN, setResult({ set: "notifications.ntfy.token", value: "tk_9f3c1d55aa", previous: "" }), false);
+    const fresh = configView(PLAIN, setResult({ set: "mcp.house.token", value: "tk_9f3c1d55aa", previous: "" }), false);
     expect(fresh).not.toContain("tk_9f3c1d55aa");
     expect(shown(fresh).slice(1, 3)).toEqual(["previous (unset)", "current (set, redacted)"]);
-    const replaced = configView(PLAIN, setResult({ set: "notifications.ntfy.token", value: "tk_new_value", previous: "tk_old_value" }), false);
+    const replaced = configView(PLAIN, setResult({ set: "mcp.house.token", value: "tk_new_value", previous: "tk_old_value" }), false);
     expect(replaced).not.toContain("tk_old_value");
     expect(replaced.split("(set, redacted)").length).toBe(3);
     expect(shown(configView(PLAIN, setResult({ set: "token", value: "a", previous: "a" }), false))[1]).toBe("unchanged (set, redacted)");
-    expect(shown(configView(PLAIN, setResult({ set: "ntfy.token", value: "tk_two_parts", previous: "" }), false))[2]).toBe("current (set, redacted)");
+    expect(shown(configView(PLAIN, setResult({ set: "house.token", value: "tk_two_parts", previous: "" }), false))[2]).toBe("current (set, redacted)");
   });
 });
 

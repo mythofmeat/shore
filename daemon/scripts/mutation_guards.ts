@@ -239,7 +239,6 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/cache/schedule.ts:CacheKeepalive.#epoch: #epoch = 「0 → 1」;",
   "src/daemon/instances.ts:lockAgeMs: 「return 0; → {}」",
   "src/daemon/instances.ts:lockAgeMs: return 「0 → 1」;",
-  "src/notifications.ts:ntfyAttachment: 「return false; → {}」",
   "src/storage/documents.ts:writeDocument: 「fsyncSync(fd); → {}」",
   "src/cli/sign_ins.ts:saveSignIn: …ignIns), { mode: 0o600, flush: 「true → false」 });",
   "src/llm/providers/agy_mcp.ts:AgyToolDesk.leave: 「slots.splice(at, 1); → {}」",

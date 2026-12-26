@@ -1,8 +1,8 @@
 Feature: Notifications
   Shore can tell the user outside of the web client that a character has written
   or that something needs them: with a notification on the computer that Shore
-  runs on, through ntfy, or with a command of the user's. The section
-  "[notifications]" of the config says how, and for which events.
+  runs on, or with a command of the user's. The section "[notifications]" of the
+  config says how, and for which events.
 
   Background:
     Given the character "ada"
@@ -20,15 +20,14 @@ Feature: Notifications
       Then <delivery>
 
       Examples:
-        | via         | delivery                                                                                      |
-        | notify_send | it is shown on the desktop of the computer that Shore runs on                                 |
-        | ntfy        | it is sent to "notifications.topic" at "notifications.url", which is ntfy.sh unless it is set |
-        | command     | "notifications.command" is run, with the title and the text filled in                         |
+        | via         | delivery                                                              |
+        | notify_send | it is shown on the desktop of the computer that Shore runs on         |
+        | command     | "notifications.command" is run, with the title and the text filled in |
 
-    Scenario: An ntfy server that needs a token
-      Given the config names the variable with the token in "notifications.token_env"
-      When Shore sends a notification through ntfy
-      Then it is sent with that token
+    Scenario: A config that still delivers through ntfy
+      Given the config sets "notifications.via" to "ntfy", which Shore no longer has
+      When Shore starts
+      Then notifications are delivered as if it were "off"
 
   Rule: The user chooses the events
 
@@ -62,7 +61,7 @@ Feature: Notifications
 
     Scenario: Each character has its own settings
       Given another character, "bea"
-      And "notifications.via" is "ntfy" in the main config and "off" in ada's own
+      And "notifications.via" is "notify_send" in the main config and "off" in ada's own
       When ada and bea each finish a reply
       Then the user is notified of bea's reply only
 
@@ -73,27 +72,18 @@ Feature: Notifications
       Then the title names ada
       And the text is the beginning of the message, up to 200 bytes
 
-    Scenario Outline: The message has a picture
-      Given notifications are delivered through <way>
+    Scenario: The message has a picture
+      Given "notifications.via" is "notify_send"
       When ada finishes a reply with a picture in it
-      Then the notification has the picture as its <place>
-
-      Examples:
-        | way         | place      |
-        | ntfy        | attachment |
-        | notify_send | icon       |
-
-    Scenario: The picture can't be delivered
-      Given the ntfy server refuses pictures
-      When ada finishes a reply with a picture in it
-      Then the notification is sent without the picture
+      Then the notification has the picture as its icon
 
   Rule: A notification that can't be delivered holds nothing up
 
-    Scenario: The ntfy server doesn't answer
-      When the ntfy server doesn't answer within 10 seconds
-      Then Shore gives up on that notification and logs why
-      And the reply that it was about isn't affected
+    Scenario: The command fails
+      Given "notifications.via" is "command"
+      When the command ends with an error
+      Then Shore logs why
+      And the reply that the notification was about isn't affected
 
   Rule: Browsers that the user allowed get the same events
 
@@ -104,6 +94,6 @@ Feature: Notifications
       Then the notification is pushed to that browser
 
       Examples:
-        | via  |
-        | off  |
-        | ntfy |
+        | via     |
+        | off     |
+        | command |

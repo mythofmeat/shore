@@ -21,73 +21,21 @@ export function expandArgv(argv: readonly string[], title: string, body: string)
   return argv.map((arg, i) => (i === 0 ? arg : fill(arg)));
 }
 
-export interface NtfyDelivery {
-  url: string;
-  topic: string;
-  token: string;
-}
-
-export function ntfyUrl(config: NtfyDelivery): string {
-  return `${config.url.replace(/\/+$/, "")}/${config.topic}`;
-}
-
-const HTTP_TIMEOUT_MS = 10_000;
-
 const SUMMARY_MAX_BYTES = 200;
 
-export interface NotificationPicture {
-  path: string;
-  name: string;
-}
-
 export interface NotificationSink {
-  notifySend(title: string, body: string, picture?: NotificationPicture): Promise<void>;
-  ntfy(config: NtfyDelivery, title: string, body: string, picture?: NotificationPicture): Promise<void>;
+  notifySend(title: string, body: string, picturePath?: string): Promise<void>;
   command(argv: readonly string[], title: string, body: string): Promise<void>;
 }
 
-export function headerText(text: string): string {
-  return /^[\x20-\x7E]*$/.test(text) ? text : `=?UTF-8?B?${Buffer.from(text).toString("base64")}?=`;
-}
-
-async function ntfyAttachment(config: NtfyDelivery, headers: Record<string, string>, body: string, picture: NotificationPicture): Promise<boolean> {
-  try {
-    const resp = await fetch(ntfyUrl(config), {
-      method: "PUT",
-      headers: { ...headers, Message: headerText(body), Filename: headerText(picture.name) },
-      body: Bun.file(picture.path),
-      signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
-    });
-    if (resp.ok) return true;
-    shoreLog.warn(`shore: ntfy refused the picture (${String(resp.status)}); sending the notification without it`);
-  } catch (e) {
-    shoreLog.warn(`shore: ntfy could not take the picture; sending the notification without it: ${String(e)}`);
-  }
-  return false;
-}
-
 export const realSink: NotificationSink = {
-  async notifySend(title, body, picture) {
-    const proc = Bun.spawn(["notify-send", "--app-name=shore", ...(picture === undefined ? [] : [`--icon=${picture.path}`]), title, body], {
+  async notifySend(title, body, picturePath) {
+    const proc = Bun.spawn(["notify-send", "--app-name=shore", ...(picturePath === undefined ? [] : [`--icon=${picturePath}`]), title, body], {
       stdin: "ignore",
       stdout: "ignore",
       stderr: "ignore",
     });
     await proc.exited;
-  },
-
-  async ntfy(config, title, body, picture) {
-    if (config.topic === "") throw new Error("ntfy topic is not configured");
-    const headers: Record<string, string> = { Title: headerText(title) };
-    if (config.token !== "") headers["Authorization"] = `Bearer ${config.token}`;
-    if (picture !== undefined && await ntfyAttachment(config, headers, body, picture)) return;
-    const resp = await fetch(ntfyUrl(config), {
-      method: "POST",
-      headers,
-      body,
-      signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
-    });
-    if (!resp.ok) throw new Error(`ntfy returned ${resp.status}`);
   },
 
   async command(argv, title, body) {
@@ -126,13 +74,13 @@ export class NotificationService {
     this.#suppressPush = suppressPush;
   }
 
-  notify(character: string, event: NotificationEvent, title: string, body: string, picture?: NotificationPicture, thread?: string, totalMs?: number): void {
+  notify(character: string, event: NotificationEvent, title: string, body: string, picturePath?: string, thread?: string, totalMs?: number): void {
     const config = this.#settings(character);
     if (!config.events.includes(event)) return;
     const via = config.via;
     const summary = truncateSummary(body, SUMMARY_MAX_BYTES);
     if (via !== "off") {
-      void this.#dispatch(config, via, title, summary, picture).catch((e: unknown) => {
+      void this.#dispatch(config, via, title, summary, picturePath).catch((e: unknown) => {
         shoreLog.warn(`shore: notification dispatch failed: ${String(e)}`);
       });
     }
@@ -143,9 +91,9 @@ export class NotificationService {
     }
   }
 
-  notifyMessageComplete(character: string, title: string, body: string, totalMs: number, picture?: NotificationPicture, thread?: string): void {
+  notifyMessageComplete(character: string, title: string, body: string, totalMs: number, picturePath?: string, thread?: string): void {
     if (!this.meetsGenerationThreshold(character, totalMs)) return;
-    this.notify(character, "message_complete", title, body, picture, thread, totalMs);
+    this.notify(character, "message_complete", title, body, picturePath, thread, totalMs);
   }
 
   meetsGenerationThreshold(character: string, totalMs: number): boolean {
@@ -153,16 +101,10 @@ export class NotificationService {
     return thresholdMs === 0n || BigInt(totalMs) >= thresholdMs;
   }
 
-  async #dispatch(config: NotificationsConfig, via: Delivery, title: string, body: string, picture: NotificationPicture | undefined): Promise<void> {
+  async #dispatch(config: NotificationsConfig, via: Delivery, title: string, body: string, picturePath: string | undefined): Promise<void> {
     switch (via) {
       case "notify_send":
-        return this.#sink.notifySend(title, body, picture);
-      case "ntfy":
-        return this.#sink.ntfy({
-          url: config.url,
-          topic: config.topic,
-          token: config.token_env === undefined ? "" : process.env[config.token_env] ?? "",
-        }, title, body, picture);
+        return this.#sink.notifySend(title, body, picturePath);
       case "command":
         return this.#sink.command(config.command, title, body);
     }

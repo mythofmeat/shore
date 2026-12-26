@@ -41,7 +41,6 @@ Feature: Settings from the command line
         | setting                         |
         | mcp.house.env.HOUSE_KEY         |
         | mcp.house.headers.Authorization |
-        | notifications.topic             |
 
   Rule: "shore config set" changes one value in the file and leaves the rest alone
 

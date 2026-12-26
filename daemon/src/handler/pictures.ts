@@ -1,11 +1,10 @@
-import { basename, extname } from "node:path";
+import { basename } from "node:path";
 
 import { embedsIn, type Embed } from "../engine/embeds.ts";
 import type { ContentBlock, ImageRef } from "../engine/types.ts";
 import { isSentVideo, keepSentPicture, keepSentVideo, shownPicturePath } from "../storage/sent_pictures.ts";
 import type { CharacterWorkspace } from "../tools/character_workspace.ts";
 import type { PictureLookup } from "../tools/message_pictures.ts";
-import type { NotificationPicture } from "../notifications.ts";
 import { imageMime } from "../tools/read_image.ts";
 import { videoMime } from "../tools/video.ts";
 
@@ -110,13 +109,6 @@ export function isSent(image: ImageRef): boolean {
   return image.embed !== undefined && image.problem === undefined && image.path !== "";
 }
 
-export function firstSentPicture(images: readonly ImageRef[]): NotificationPicture | undefined {
-  for (const image of images) {
-    if (!isSent(image)) continue;
-    const path = shownPicturePath(image.path);
-    if (isSentVideo(path)) continue;
-    const name = image.name ?? basename(path);
-    return { path, name: `${name.replace(/\.[^.]*$/, "")}${extname(path)}` };
-  }
-  return undefined;
+export function firstSentPicture(images: readonly ImageRef[]): string | undefined {
+  return images.filter(isSent).map((image) => shownPicturePath(image.path)).find((path) => !isSentVideo(path));
 }

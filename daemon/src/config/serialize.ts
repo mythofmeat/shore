@@ -37,7 +37,6 @@ export function serializeConfigValue(value: unknown): unknown {
 }
 
 const SECRET_CONFIG_PATHS: readonly string[] = [
-  "notifications.topic",
   "mcp.*.env.*",
   "mcp.*.headers.*",
 ];

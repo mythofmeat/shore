@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, symlink, truncate, writeFile } from "node:fs/promises";
-import { dirname, extname, join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { imageDataForPath } from "../src/engine/wire_images.ts";
 import { firstSentPicture, pictureProblems, sendPictures } from "../src/handler/pictures.ts";
@@ -97,7 +97,7 @@ test("a video's poster is what goes inline and what notifications show, so the p
   expect(poster).toEndWith(".webp");
   expect(existsSync(poster)).toBe(true);
   expect(imageDataForPath(video)).toBe((await readFile(poster)).toString("base64"));
-  expect(firstSentPicture([{ path: video, embed: "![[clip]]", name: "clip.mp4" }])).toEqual({ path: poster, name: "clip.webp" });
+  expect(firstSentPicture([{ path: video, embed: "![[clip]]", name: "clip.mp4" }])).toBe(poster);
   expect(await keepSentVideo(sent, Buffer.concat([mp4Header(), Buffer.alloc(64)]), "video/mp4", () => { throw new Error("the poster is already there"); })).toBe(video);
   const unreadable = await keepSentVideo(sent, Buffer.concat([mp4Header(), Buffer.alloc(65)]), "video/mp4", async () => Buffer.from("not a picture"));
   expect(shownPicturePath(unreadable)).toBe(unreadable);
@@ -276,5 +276,5 @@ test("a notification shows the first picture that was sent, passing over any tha
     { path: "", embed: "![[gone]]", problem: "it could not be found" },
     { path: join(sent, "odd.png"), embed: "![[odd]]", problem: "it could not be sent" },
     { path: kept, embed: "![[harbor.png]]", name: "harbor.png" },
-  ])).toEqual({ path: shownPicturePath(kept), name: `harbor${extname(shownPicturePath(kept))}` });
+  ])).toBe(shownPicturePath(kept));
 });

@@ -10,6 +10,7 @@ import type { StreamResult } from "../src/llm/stream.ts";
 import { shoreLog } from "../src/log.ts";
 import type { NotificationService } from "../src/notifications.ts";
 import type { ServerMessage } from "../src/protocol/server.ts";
+import { shownPicturePath } from "../src/storage/sent_pictures.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
 import { transparentPng } from "./support/test_images.ts";
 import { testTmp } from "./support/tmp.ts";
@@ -225,7 +226,9 @@ describe("a reply that is kept", () => {
       pictures: { workspace: new CharacterWorkspace(dir), dir: sent },
     }));
     expect(thread.kept.map((message) => message.images.map((image) => image.name))).toEqual([[], [], ["lamp.png"]]);
-    expect(completed.map((args) => [args[2], (args[4] as { name?: string } | undefined)?.name])).toEqual([["The lamp: [picture: lamp.png]", "lamp.png"]]);
+    const lamp = thread.kept.at(-1)?.images[0]?.path ?? "";
+    expect(lamp).toStartWith(sent);
+    expect(completed.map((args) => [args[2], args[4]])).toEqual([["The lamp: [picture: lamp.png]", shownPicturePath(lamp)]]);
   });
 });
 

@@ -5,12 +5,10 @@ import { REDACTED, redactSecrets, serializeConfigValue } from "../src/config/ser
 describe("redacting secrets from a config dump", () => {
   test("a secret of any kind is hidden wherever it sits unless it is empty or unset, and everything else is kept", () => {
     expect(redactSecrets({
-      notifications: { topic: "private-topic", push_topic: "" },
-      mcp: { search: { env: { KEY: "abc", PORT: 8080, LIST: ["a"], NONE: null }, headers: { Authorization: { bearer: "x" } }, command: "search" } },
+      mcp: { search: { env: { KEY: "abc", EMPTY: "", PORT: 8080, LIST: ["a"], NONE: null }, headers: { Authorization: { bearer: "x" } }, command: "search" } },
       chat: { model: "anthropic:claude" },
     })).toEqual({
-      notifications: { topic: REDACTED, push_topic: "" },
-      mcp: { search: { env: { KEY: REDACTED, PORT: REDACTED, LIST: REDACTED, NONE: null }, headers: { Authorization: REDACTED }, command: "search" } },
+      mcp: { search: { env: { KEY: REDACTED, EMPTY: "", PORT: REDACTED, LIST: REDACTED, NONE: null }, headers: { Authorization: REDACTED }, command: "search" } },
       chat: { model: "anthropic:claude" },
     });
     expect(redactSecrets(undefined, ["mcp", "search", "env", "KEY"])).toBeUndefined();

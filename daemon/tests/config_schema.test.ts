@@ -122,11 +122,11 @@ enabled_tools = [
   });
 
   test("a value containing a bracket does not confuse the scanner", () => {
-    const tricky = '[notifications.ntfy]\ntopic = "notify [shore] #1"\n';
-    const out = setTomlValue(tricky, ["notifications", "ntfy", "topic"], '"hi"');
+    const tricky = '[mcp.house]\nurl = "notify [shore] #1"\n';
+    const out = setTomlValue(tricky, ["mcp", "house", "url"], '"hi"');
     expect(out.action).toBe("replaced");
     expect(Bun.TOML.parse(out.text)).toMatchObject({
-      notifications: { ntfy: { topic: "hi" } },
+      mcp: { house: { url: "hi" } },
     });
   });
 });
@@ -362,11 +362,11 @@ test("a setting is described by what its section says of it, a user by the secti
   expect(described("mcp.weather.user")).toBe("Unix user for running this stdio MCP server (`name`, `uid`, or `uid:gid`). Requires CAP_SETUID and CAP_SETGID. Defaults to the daemon user.");
   expect(described("images.read.tell_model")).toBe("Include a note with original/resized dimensions, format, and token cost when a workspace image is resized.");
   expect(described("chat.model")).toBe("Fallback chat model (`provider:model_id`), overridden by character, project, or thread selections.");
-  expect(described("notifications.topic")).toBe("ntfy topic name on `notifications.url` (required when `via` is `ntfy`).");
+  expect(described("notifications.via")).toBe("Notification delivery backend besides browser pushes (`off` for none).");
   expect(described("notifications.min_generation_duration")).toBe("Minimum reply duration required to trigger a `message_complete` notification. Defaults to 0 (notify on all replies).");
   expect(described("usage.timezone")).toBe("Timezone used to bucket daily, weekly, and monthly usage (`local` or `utc`). Defaults to `local`.");
   expect(described('budgets."<index>".period')).toBe("period for budgets.");
-  expect([described("notifications.push_every"), described("wakes.wake_cooldown")]).toEqual([undefined, undefined]);
+  expect([described("notifications.push_every"), described("notifications.topic"), described("wakes.wake_cooldown")]).toEqual([undefined, undefined, undefined]);
 });
 
 test("every setting the configuration page lists says what it does, and a server's, a provider's, a model's or a tool's says it whatever the one it belongs to is called", () => {

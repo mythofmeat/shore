@@ -682,9 +682,18 @@ export function parseDayWindow(raw: string): { startMinute: number; endMinute: n
   return start === end ? undefined : { startMinute: start, endMinute: end };
 }
 
-export type NotificationVia = "off" | "notify_send" | "ntfy" | "command";
+export type NotificationVia = "off" | "notify_send" | "command";
 
-const NOTIFICATION_VIAS: readonly NotificationVia[] = ["off", "notify_send", "ntfy", "command"];
+const NOTIFICATION_VIAS: readonly NotificationVia[] = ["off", "notify_send", "command"];
+
+const RETIRED_NOTIFICATION_VIAS: readonly string[] = ["ntfy"];
+
+const readCurrentVia = readEnum(NOTIFICATION_VIAS);
+
+const readNotificationVia: Reader<NotificationVia> = typed(
+  (v) => (RETIRED_NOTIFICATION_VIAS.includes(v as string) ? { ok: "off" } : readCurrentVia(v)),
+  { kind: "enum", variants: NOTIFICATION_VIAS, retiredVariants: RETIRED_NOTIFICATION_VIAS },
+);
 
 export const NOTIFICATION_EVENTS = ["autonomous_message", "cache_warning", "error", "message_complete", "usage_warning"] as const;
 
@@ -705,9 +714,6 @@ export interface NotificationsConfig {
   via: NotificationVia;
   events: NotificationEvent[];
   min_generation_duration: ConfigDuration;
-  url: string;
-  topic: string;
-  token_env?: string;
   command: string[];
 }
 
@@ -715,8 +721,6 @@ export const defaultNotificationsConfig = (): NotificationsConfig => ({
   via: "off",
   events: ["autonomous_message", "message_complete"],
   min_generation_duration: ConfigDuration.fromSecs(0),
-  url: "https://ntfy.sh",
-  topic: "",
   command: [],
 });
 
@@ -724,15 +728,12 @@ const NOTIFICATIONS: StructSpec<NotificationsConfig> = {
   name: "NotificationsConfig",
   make: defaultNotificationsConfig,
   fields: {
-    via: readEnum(NOTIFICATION_VIAS),
+    via: readNotificationVia,
     events: readNotificationEvents,
     min_generation_duration: readDuration,
-    url: readString,
-    topic: readString,
-    token_env: optional(readString),
     command: readStringSeq,
   },
-  retired: ["push_topic", "push_every"],
+  retired: ["push_topic", "push_every", "url", "topic", "token_env"],
 };
 
 export type UsageBudgetPeriod = "hour" | "day" | "week" | "month";

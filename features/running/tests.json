@@ -356,11 +356,11 @@
       "daemon/tests/notifications.test.ts: a new install delivers nothing, and turning delivery on sends only the events that are selected"
     ],
     "The ways to deliver one": [
-      "daemon/tests/notifications.test.ts: ntfy delivery goes to the configured server and topic with the token from the named variable, and command delivery runs the configured command",
+      "daemon/tests/notifications.test.ts: command delivery runs the configured command",
       "daemon/tests/notifications.test.ts: runs notify-send as shore, with the picture as its icon, and finishes when it does"
     ],
-    "An ntfy server that needs a token": [
-      "daemon/tests/notifications.test.ts: ntfy delivery goes to the configured server and topic with the token from the named variable, and command delivery runs the configured command"
+    "A config that still delivers through ntfy": [
+      "daemon/tests/config_sections.test.ts: a config that still delivers notifications through ntfy loads as if it had no way to deliver them, and what it says of the ntfy server is passed over"
     ],
     "What each event is": [
       "daemon/tests/persistence.test.ts: each usage budget it crossed is sent to the one who asked and shown as a notification, its scope left out when it is the budget itself"
@@ -382,14 +382,11 @@
       "daemon/tests/notifications.test.ts: a body of more than 200 bytes is cut to 200, and one of exactly 200 is sent whole"
     ],
     "The message has a picture": [
-      "daemon/tests/notifications.test.ts: sends a picture as the message's attachment, and nothing else once it is taken",
       "daemon/tests/notifications.test.ts: runs notify-send as shore, with the picture as its icon, and finishes when it does"
     ],
-    "The picture can't be delivered": [
-      "daemon/tests/notifications.test.ts: sends the message without its picture when the picture is refused or can't be read"
-    ],
-    "The ntfy server doesn't answer": [
-      "daemon/tests/notifications.test.ts: gives up on a server that doesn't answer after ten seconds"
+    "The command fails": [
+      "daemon/tests/stream.test.ts: a non-zero exit is surfaced, not swallowed",
+      "daemon/tests/notifications.test.ts: a delivery that fails is logged with its reason, and nothing is thrown at what it is about"
     ],
     "Whatever way the config chooses": [
       "daemon/tests/web_push.test.ts: a notification the config's events include is pushed to subscribed browsers whatever the delivery is set to, and long words are cut as they are for the rest"

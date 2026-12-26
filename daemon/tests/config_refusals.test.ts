@@ -196,8 +196,8 @@ describe("the config as a whole", () => {
     expect(failure({ tools: { pass_env: ["HOME", 5] } })).toMatchObject({ message: "tools.pass_env[1]: invalid type: integer `5`, expected string" });
     expect(failure({ tools: { user: 5 } })).toMatchObject({ message: "tools.user: invalid type: integer `5`, expected string" });
     expect(failure({ mcp: { search: { command: "srch", env: 5 } } })).toMatchObject({ message: "mcp.search.env: invalid type: integer `5`, expected table of string" });
-    expect(failure({ notifications: { via: 5 } })).toMatchObject({ message: "notifications.via: invalid type: integer `5`, expected off | notify_send | ntfy | command" });
-    expect(failure({ notifications: { via: "pigeon" } })).toMatchObject({ message: "notifications.via: unknown variant `pigeon`, expected one of `off`, `notify_send`, `ntfy`, `command`" });
+    expect(failure({ notifications: { via: 5 } })).toMatchObject({ message: "notifications.via: invalid type: integer `5`, expected off | notify_send | command" });
+    expect(failure({ notifications: { via: "pigeon" } })).toMatchObject({ message: "notifications.via: unknown variant `pigeon`, expected one of `off`, `notify_send`, `command`" });
   });
 
   test("a config that still has a triggers section is refused like any section Shore doesn't know", () => {

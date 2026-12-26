@@ -11,7 +11,7 @@ test("notifications are read again on a reload, so changing them needs no restar
   expect([
     changes({ events: ["error"] }, { events: ["usage_warning"] }),
     changes({}, { via: "command", command: ["notify"] }),
-    changes({ token_env: "NTFY_TOKEN" }, {}),
+    changes({ min_generation_duration: "10s" }, {}),
   ]).toEqual([[], [], []]);
 });
 
