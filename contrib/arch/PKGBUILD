@@ -26,7 +26,7 @@ build() {
 
 package_shore() {
     pkgdesc="Persistent AI character engine — the shore command, both the CLI and the daemon"
-    depends=('gcc-libs' 'glibc' 'icu' 'git' 'util-linux')
+    depends=('glibc' 'icu' 'git' 'util-linux')
     optdepends=('rust: cargo for the characters'
         'curl: for the characters'
         'ffmpeg: for the characters'
