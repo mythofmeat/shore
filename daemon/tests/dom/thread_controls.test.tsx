@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 
 import type { ThreadView } from "../../src/protocol/operations.ts";
 import { useApp } from "./app.ts";
-import { LISTING } from "./daemon.ts";
+import { LISTING, replace } from "./daemon.ts";
 import { acting, button, click, mount, type } from "./dom.ts";
 
 const app = useApp();
@@ -68,6 +68,53 @@ test("the open thread is marked read when it opens, when the window gets focus, 
   await reply(5);
   await acting(() => { window.dispatchEvent(new Event("focus")); document.dispatchEvent(new Event("visibilitychange")); });
   expect(marked(), "nothing is marked once the chat is closed").toEqual([minute(0), minute(1), minute(2), minute(3)]);
+});
+
+test("a reply that comes in while nobody is at the computer stays unread until somebody is, and on a touch screen it is read at once", async () => {
+  const { Chat } = await import("../../src/browser/chat/Chat.tsx");
+  const { chromeOf } = await import("../../src/browser/chrome.ts");
+  const { workspace } = app.state();
+  let now = Date.now();
+  let touch = false;
+  const clock = spyOn(Date, "now").mockImplementation(() => now);
+  app.restores.push(() => { clock.mockRestore(); });
+  replace(app.restores, document, "hasFocus", () => true);
+  const media = globalThis.matchMedia.bind(globalThis);
+  replace(app.restores, globalThis, "matchMedia", (query: string) => query === "(hover: none)" ? { matches: touch } : media(query));
+  const arrives = async (timestamp: string) => {
+    await acting(() => {
+      app.socket().receive({ type: "history", messages: [{ msg_id: `m ${timestamp}`, role: "assistant", content: "hi", content_blocks: [], timestamp, images: [] }], config: {}, revision: 2, selected_character: "ada", selected_thread: "story" });
+      workspace.applyThreadListing({ ...LISTING, threads: LISTING.threads.map((thread) => ({ ...thread, unread: 1 })) });
+    });
+  };
+  const since = app.socket().sent.length;
+  const marked = () => asked(since, "mark_thread_read").map((args) => (args as { through: string }).through);
+  await mount(<Chat state={chromeOf(undefined, workspace.getSnapshot())} sidebarOpen toggleSidebar={() => {}} mobile={false} />);
+  now += 5_000;
+  await arrives("2026-11-26T10:00:00Z");
+  expect(marked()).toEqual([]);
+  await acting(() => { document.dispatchEvent(new WheelEvent("wheel")); });
+  expect(marked()).toEqual(["2026-11-26T10:00:00Z"]);
+  now += 600_000;
+  touch = true;
+  await arrives("2026-11-26T10:10:00Z");
+  expect(marked()).toEqual(["2026-11-26T10:00:00Z", "2026-11-26T10:10:00Z"]);
+});
+
+test("the form for a new thread leaves the thread that was open unread", async () => {
+  const { Chat } = await import("../../src/browser/chat/Chat.tsx");
+  const { chromeOf } = await import("../../src/browser/chrome.ts");
+  const { workspace } = app.state();
+  replace(app.restores, document, "hasFocus", () => true);
+  const since = app.socket().sent.length;
+  const view = await mount(<Chat state={chromeOf(undefined, workspace.getSnapshot())} sidebarOpen toggleSidebar={() => {}} mobile={false} fresh />);
+  await acting(() => {
+    workspace.applyThreadListing({ ...LISTING, threads: LISTING.threads.map((thread) => ({ ...thread, unread: 1 })) });
+    window.dispatchEvent(new Event("focus"));
+  });
+  expect(asked(since, "mark_thread_read")).toEqual([]);
+  await view.update(<Chat state={chromeOf(undefined, workspace.getSnapshot())} sidebarOpen toggleSidebar={() => {}} mobile={false} />);
+  expect(asked(since, "mark_thread_read"), "until it is shown").toHaveLength(1);
 });
 
 const field = (root: ParentNode, name: string) => [...root.querySelectorAll("input, textarea, select")].find((control) => (control.closest("label")?.textContent ?? "").startsWith(name));

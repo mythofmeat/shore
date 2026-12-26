@@ -30,14 +30,14 @@ test("the service worker takes over at once, shows each push with Shore's icon, 
   await fire("install");
   await fire("activate");
   const roof = "https://shore.example/workspace/ada/roof";
-  await fire("push", { data: { text: () => JSON.stringify({ web_push: 8030, notification: { title: "Shore - ada", body: "Good morning", navigate: roof } }) } });
+  await fire("push", { data: { text: () => JSON.stringify({ web_push: 8030, notification: { title: "Roof · ada", body: "Good morning", navigate: roof, tag: "/workspace/ada/roof" } }) } });
   await fire("push", { data: null });
   let closed = 0;
   for (const [, { data }] of shown) await fire("notificationclick", { notification: { data, close: () => { closed += 1; } } });
 
   expect(steps).toEqual(["skip waiting", "claim", `open ${roof}`, "open /workspace"]);
   expect(shown).toEqual([
-    ["Shore - ada", { body: "Good morning", icon: "/assets/shore-192.png", badge: "/assets/shore-192.png", tag: roof, renotify: true, data: roof }],
+    ["Roof · ada", { body: "Good morning", icon: "/assets/shore-192.png", badge: "/assets/shore-192.png", tag: "/workspace/ada/roof", renotify: true, data: roof }],
     ["Shore", { body: "", icon: "/assets/shore-192.png", badge: "/assets/shore-192.png", tag: "/workspace", renotify: true, data: "/workspace" }],
   ]);
   expect(closed).toBe(2);

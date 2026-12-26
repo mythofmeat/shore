@@ -363,10 +363,9 @@ test("a setting is described by what its section says of it, a user by the secti
   expect(described("images.read.tell_model")).toBe("Include a note with original/resized dimensions, format, and token cost when a workspace image is resized.");
   expect(described("chat.model")).toBe("Fallback chat model (`provider:model_id`), overridden by character, project, or thread selections.");
   expect(described("notifications.via")).toBe("Notification delivery backend besides browser pushes (`off` for none).");
-  expect(described("notifications.min_generation_duration")).toBe("Minimum reply duration required to trigger a `message_complete` notification. Defaults to 0 (notify on all replies).");
   expect(described("usage.timezone")).toBe("Timezone used to bucket daily, weekly, and monthly usage (`local` or `utc`). Defaults to `local`.");
   expect(described('budgets."<index>".period')).toBe("period for budgets.");
-  expect([described("notifications.push_every"), described("notifications.topic"), described("wakes.wake_cooldown")]).toEqual([undefined, undefined, undefined]);
+  expect([described("notifications.push_every"), described("notifications.min_generation_duration"), described("wakes.wake_cooldown")]).toEqual([undefined, undefined, undefined]);
 });
 
 test("every setting the configuration page lists says what it does, and a server's, a provider's, a model's or a tool's says it whatever the one it belongs to is called", () => {

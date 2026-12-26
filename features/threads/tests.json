@@ -57,7 +57,9 @@
     "The user writes in an archived thread": [
       "daemon/tests/thread_listing.test.ts: an archived thread is kept to read: the character finds it marked archived in its chat logs, the user can't write in it or pin it, and unarchiving brings it back for every client"
     ],
-    "A reply is being written in the thread": [],
+    "A reply is being written in the thread": [
+      "daemon/tests/daemon_run.test.ts: stops a reply that is being written in it, which isn't a failed one, so nobody is notified and nothing is left of the thread's folder"
+    ],
     "The thread is open when it is archived": [
       "daemon/tests/daemon_run.test.ts: moves everyone viewing it home, where they see the reply running and their next message lands in sight",
       "daemon/tests/thread_commands.test.ts: archives each of them once, at one time and as asked, leaves the others, and moves on from the open one to the most recently active left"
@@ -450,14 +452,14 @@
   },
   "unread_and_hidden_threads.feature": {
     "A reply comes to a thread the user is not reading": [
-      "daemon/tests/thread_unread.test.ts: a thread's unread count carries the reply that made it unread, and nothing for any other message",
+      "daemon/tests/thread_unread.test.ts: a thread's unread count goes out after each message: up for a reply, back to nothing for the user's own words, and the same for a reply without words",
       "daemon/tests/thread_unread.test.ts: a thread's first reply starts its read mark just before it, so the reply counts as unread"
     ],
     "The user answers": [
-      "daemon/tests/thread_unread.test.ts: a thread's unread count carries the reply that made it unread, and nothing for any other message"
+      "daemon/tests/thread_unread.test.ts: a thread's unread count goes out after each message: up for a reply, back to nothing for the user's own words, and the same for a reply without words"
     ],
     "The thread is read on one device": [
-      "daemon/tests/thread_unread.test.ts: a reply already read or a mark of reading carries no reply, and what the character writes in a wake does"
+      "daemon/tests/thread_unread.test.ts: a reply already read stays read, what the character writes in a wake is unread, and marking it read tells every client"
     ],
     "A reply arrives just as the user reads the ones before it": [
       "daemon/tests/thread_commands.test.ts: through a time leaves the replies after it unread, with no time marks every reply read, and a time that doesn't parse is refused"
@@ -469,7 +471,11 @@
       "daemon/tests/threads.test.ts: a reply is one unread message however many tool rounds it speaks across, and unread again when it goes on after being read"
     ],
     "A reply without words": [
-      "daemon/tests/thread_unread.test.ts: a thread's unread count carries the reply that made it unread, and nothing for any other message"
+      "daemon/tests/thread_unread.test.ts: a thread's unread count goes out after each message: up for a reply, back to nothing for the user's own words, and the same for a reply without words"
+    ],
+    "A reply that failed": [
+      "daemon/tests/thread_unread.test.ts: a reply that failed leaves its thread unread for every client until it is opened or written in",
+      "daemon/tests/threads.test.ts: a failed reply counts as one unread message where nothing else is unread, until the thread is read up to the user's last message or somebody writes in it"
     ],
     "A hidden thread is still in use": [
       "daemon/tests/browser/threads.e2e.ts: the sidebar's threads fold away and stay folded, a thread in a project says which project and folder, and a hidden thread leaves both layouts, is found under Hidden and comes back from there",

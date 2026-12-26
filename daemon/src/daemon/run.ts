@@ -240,8 +240,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
       providers: options.providers,
       env,
       diagnostics,
-      pushes: web?.pushes,
-      suppressPush: reads.seenAlready((character, thread) => server.sessionRouter.viewing(character, thread)),
+      browsers: web?.browsers,
       onHistory: (history) => server.broadcast({ type: "history", ...history }),
       emitEvent: broadcast,
       emit: (character, revision, msg, thread) =>
@@ -369,6 +368,7 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
           });
         }
         await bounded(idle, "running work", log, graceMs);
+        await bounded(runtime.notifier.settle(), "notifications", log);
         stop();
       })();
       return draining;

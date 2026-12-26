@@ -713,14 +713,12 @@ const readNotificationEvents: Reader<NotificationEvent[]> = typed(
 export interface NotificationsConfig {
   via: NotificationVia;
   events: NotificationEvent[];
-  min_generation_duration: ConfigDuration;
   command: string[];
 }
 
 export const defaultNotificationsConfig = (): NotificationsConfig => ({
   via: "off",
   events: ["autonomous_message", "message_complete"],
-  min_generation_duration: ConfigDuration.fromSecs(0),
   command: [],
 });
 
@@ -730,10 +728,9 @@ const NOTIFICATIONS: StructSpec<NotificationsConfig> = {
   fields: {
     via: readNotificationVia,
     events: readNotificationEvents,
-    min_generation_duration: readDuration,
     command: readStringSeq,
   },
-  retired: ["push_topic", "push_every", "url", "topic", "token_env"],
+  retired: ["push_topic", "push_every", "url", "topic", "token_env", "min_generation_duration"],
 };
 
 export type UsageBudgetPeriod = "hour" | "day" | "week" | "month";

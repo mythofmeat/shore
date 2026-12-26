@@ -306,10 +306,10 @@ describe("read marks", () => {
     return { workspace: fake as unknown as Workspace, marked, set: (next: Record<string, unknown>) => { snapshot = { ...snapshot, ...next }; } };
   }
 
-  test("a focused thread with unread messages is marked read through its latest message, once", () => {
+  test("an open thread with unread messages is marked read through its latest message, once, while somebody is there", () => {
     const view = workspaceWith({});
-    let focused = true;
-    const marks = new ReadMarks(view.workspace, () => focused);
+    let here = true;
+    const marks = new ReadMarks(view.workspace, () => here);
     marks.check();
     marks.check();
     expect(view.marked).toEqual([["mark_thread_read", { name: "main", through: "2026-11-10T09:00:00Z" }]]);
@@ -321,14 +321,27 @@ describe("read marks", () => {
     view.set({ status: "ready" });
     marks.check();
     expect(view.marked, "a reconnect sends it again").toHaveLength(3);
-    focused = false;
+    here = false;
     view.set({ messages: [{ timestamp: "2026-11-10T10:00:00Z" }] });
     marks.check();
     expect(view.marked).toHaveLength(3);
   });
 
-  test("nothing is marked without a conversation, while reading an old segment, with nothing unread or no messages", () => {
-    for (const state of [{ character: null }, { thread: null }, { segmentView: { segment: 1 } }, { threads: [{ id: "main", unread: 0 }] }, { threads: [] }, { messages: [] }, { status: "connecting" }]) {
+  test("a reply that failed is marked read again after the same message, and in a thread that has no messages", () => {
+    const view = workspaceWith({});
+    const marks = new ReadMarks(view.workspace, () => true);
+    marks.check();
+    view.set({ threads: [{ id: "main", unread: 0 }] });
+    marks.check();
+    view.set({ threads: [{ id: "main", unread: 1 }] });
+    marks.check();
+    view.set({ messages: [] });
+    marks.check();
+    expect(view.marked).toEqual(["2026-11-10T09:00:00Z", "2026-11-10T09:00:00Z", "1970-01-01T00:00:00.000Z"].map((through) => ["mark_thread_read", { name: "main", through }]));
+  });
+
+  test("nothing is marked without a conversation, while reading an old segment or with nothing unread", () => {
+    for (const state of [{ character: null }, { thread: null }, { segmentView: { segment: 1 } }, { threads: [{ id: "main", unread: 0 }] }, { threads: [] }, { status: "connecting" }]) {
       const view = workspaceWith(state);
       new ReadMarks(view.workspace, () => true).check();
       expect(view.marked, JSON.stringify(state)).toEqual([]);

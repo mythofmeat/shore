@@ -123,7 +123,7 @@ async function turnPersisted(sampler: SamplerSettings, clock: ReturnType<typeof 
     emitEvent: () => {},
     sendDirect: () => {},
     autonomy: turnAutonomy(bridge, cache),
-    notifier: { notifyMessageComplete: () => {} },
+    notifier: { notifyUnread: () => {} },
     diagnostics: { api_calls: { push: () => {} } },
     newlyCrossedUsageBudgetWarnings: () => Promise.resolve([]),
     newlyCrossedPlanLimitWarnings: () => Promise.resolve([]),
@@ -139,7 +139,6 @@ async function turnPersisted(sampler: SamplerSettings, clock: ReturnType<typeof 
     keepaliveIntervalMs: intervalMs,
     keepalivePings: pings,
     toolIntermediateMessages: [],
-    wallClockMs: 10,
   });
 
   return { service, sent, intervalMs, pings };

@@ -1,6 +1,5 @@
 import type { ChromeSnapshot } from "../workspace.ts";
 import { VIEW_CONTROLS, type ViewKey } from "../preferences.ts";
-import type { NotifyPermission } from "../notifications.ts";
 import type { PushStatus } from "../web_push.ts";
 import { FONT_SIZES } from "../font_size.ts";
 import { THEMES } from "../theme.ts";
@@ -20,30 +19,43 @@ const TOGGLES: readonly { key: ViewKey; description: string }[] = [
   { key: "notes", description: "Show system notes attached to messages for the model (such as timestamps and wake context)." },
 ];
 
-const NOTIFY_DESCRIPTION = "Show desktop notifications and an unread count for new replies, reminders, and errors while Shore is unfocused.";
-const NOTIFY_NOTES: Partial<Record<NotifyPermission, string>> = {
-  unavailable: "Desktop notifications require HTTPS or localhost.",
-  denied: "Notifications are blocked in your browser or system settings.",
-};
-const PUSH_DESCRIPTION = "Send encrypted push notifications to this browser even when Shore is closed. Signing out disables push notifications.";
+const NOTIFY = "Notify this device";
+const NOTIFY_DESCRIPTION = "Show desktop notifications for unread replies, reminders, and errors.";
+const NOTIFY_UNDECIDED = "Notification permission has not been granted yet. Toggle off and on again to prompt for permission.";
+const NOTIFY_DENIED = "Notifications are blocked in your browser or system settings.";
+const PUSH_DESCRIPTION = "Send push notifications to this browser for unread replies, reminders, and errors, even when Shore is closed. Signing out disables push notifications.";
 const PUSH_NOTES: Partial<Record<PushStatus, string>> = {
   unavailable: "Push notifications are unavailable here (requires HTTPS or localhost; on iOS/iPadOS, add Shore to the Home Screen).",
   blocked: "Notifications are blocked in browser settings.",
 };
-const NOTIFY_UNDECIDED = "Notification permission has not been granted yet. Toggle off and on again to prompt for permission.";
+
+function noted(description: string, note: string | undefined): string {
+  return note === undefined ? description : `${description} ${note}`;
+}
+
+function PushRow() {
+  const push = usePush();
+  return <SettingRow label={NOTIFY} description={noted(PUSH_DESCRIPTION, PUSH_NOTES[push.status])}>
+    <Switch label={NOTIFY} checked={push.status === "on"} disabled={push.busy || push.status === "unavailable"} change={(checked) => { perform(async () => { if (checked) await browserPush.enable(); else await browserPush.disable(); }); }} />
+  </SettingRow>;
+}
+
+function NotifyRow() {
+  const { enabled, permission } = useNotifications();
+  if (permission === "unavailable") return <PushRow />;
+  return <SettingRow label={NOTIFY} description={noted(NOTIFY_DESCRIPTION, permission === "denied" ? NOTIFY_DENIED : enabled && permission === "default" ? NOTIFY_UNDECIDED : undefined)}>
+    <Switch label={NOTIFY} checked={enabled} change={(checked) => { perform(async () => { if (checked) await notifier.enable(); else notifier.disable(); }); }} />
+  </SettingRow>;
+}
 
 export function AppearancePage(_: { state: ChromeSnapshot }) {
   const theme = useTheme();
   const fontSize = useFontSize();
   const values = useDisplay();
   const store = themes;
-  const desktop = isDesktopApp();
   const [stream, setStream] = useStoredFlag(STREAM_KEY, true);
-  const notify = useNotifications();
-  const push = usePush();
-  const note = notify.permission === "default" ? notify.enabled ? NOTIFY_UNDECIDED : undefined : NOTIFY_NOTES[notify.permission];
   return <>
-    <p className="settings-description">Theme, text size, and thread display settings sync across your devices. Notification settings apply to {desktop ? "this app" : "this browser"}.</p>
+    <p className="settings-description">Theme, text size, and thread display settings sync across your devices. Notification settings apply to {isDesktopApp() ? "this app" : "this browser"}.</p>
     <SettingsSection title="Theme">
       <div className="theme-grid" role="radiogroup" aria-label="Theme" onKeyDown={radioKeys}>
         {THEMES.map((item) => <button key={item.id} type="button" role="radio" aria-checked={theme === item.id} className={`theme-card ${theme === item.id ? "on" : ""}`} onClick={() => store.select(item.id)}>
@@ -73,12 +85,7 @@ export function AppearancePage(_: { state: ChromeSnapshot }) {
     </SettingsSection>
     <SettingsSection title="Notifications">
       <div className="rows">
-        <SettingRow label="Notify when unfocused" description={note === undefined ? NOTIFY_DESCRIPTION : `${NOTIFY_DESCRIPTION} ${note}`}>
-          <Switch label="Notify when unfocused" checked={notify.enabled} change={(checked) => { perform(async () => { if (checked) await notifier.enable(); else notifier.disable(); }); }} />
-        </SettingRow>
-        {desktop ? null : <SettingRow label="Push to this browser" description={push.status in PUSH_NOTES ? `${PUSH_DESCRIPTION} ${PUSH_NOTES[push.status] ?? ""}` : PUSH_DESCRIPTION}>
-          <Switch label="Push to this browser" checked={push.status === "on"} disabled={push.busy || push.status === "unavailable"} change={(checked) => { perform(async () => { if (checked) await browserPush.enable(); else await browserPush.disable(); }); }} />
-        </SettingRow>}
+        <NotifyRow />
       </div>
     </SettingsSection>
   </>;

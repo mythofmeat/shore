@@ -216,14 +216,14 @@ test("[mcp.<name>] is read under the names in the file, and a server starts in i
 test("[notifications] is read under the names in the file: how to deliver, which events, and a new install delivers nothing", async () => {
   const { load } = await sections();
   const read = async (toml: string): Promise<unknown[]> => {
-    const { via, events, min_generation_duration: least, command } = (await load(toml)).app.notifications;
-    return [via, events, least.asMillis(), command];
+    const { via, events, command } = (await load(toml)).app.notifications;
+    return [via, events, command];
   };
-  expect(await read("[notifications]\n")).toEqual(["off", ["autonomous_message", "message_complete"], 0, []]);
+  expect(await read("[notifications]\n")).toEqual(["off", ["autonomous_message", "message_complete"], []]);
   expect(await read([
-    "[notifications]", 'via = "command"', 'events = ["usage_warning", "error", "error"]', 'min_generation_duration = "30s"', 'command = ["say", "{title}"]',
+    "[notifications]", 'via = "command"', 'events = ["usage_warning", "error", "error"]', 'command = ["say", "{title}"]',
     'push_topic = "ada"', 'push_every = "2h"', "",
-  ].join("\n"))).toEqual(["command", ["error", "usage_warning"], 30_000, ["say", "{title}"]]);
+  ].join("\n"))).toEqual(["command", ["error", "usage_warning"], ["say", "{title}"]]);
   expect((await load('[notifications]\npush_topic = 5\npush_every = "2h"\n')).app.notifications).not.toHaveProperty("push_topic");
   expect((await read("[notifications]\nevents = []\n"))[1]).toEqual([]);
   expect((await read('[notifications]\nevents = ["compaction_complete", "error"]\n'))[1], "an event Shore no longer sends is passed over").toEqual(["error"]);
@@ -236,12 +236,12 @@ test("[notifications] is read under the names in the file: how to deliver, which
   expect(await outcomeOf(load('[notifications.ntfy]\ntopic = "shore"\n'))).toThrow("unknown field `notifications.ntfy`");
 });
 
-test("a config that still delivers notifications through ntfy loads as if it had no way to deliver them, and what it says of the ntfy server is passed over", async () => {
+test("a config that still delivers notifications through ntfy loads as if it had no way to deliver them, and what it says of the ntfy server or of how long a reply must take is passed over", async () => {
   const { load } = await sections();
   const { notifications } = (await load([
     "[notifications]", 'via = "ntfy"', 'min_generation_duration = "10s"', 'url = "https://ntfy.example"', 'topic = "shore"', 'token_env = "NTFY_TOKEN"', "",
   ].join("\n"))).app;
-  expect(notifications).toEqual({ via: "off", events: ["autonomous_message", "message_complete"], min_generation_duration: ConfigDuration.fromSecs(10), command: [] });
+  expect(notifications).toEqual({ via: "off", events: ["autonomous_message", "message_complete"], command: [] });
 });
 
 test("a config that still has an [image] or [image_generation] section is refused, naming the section", async () => {

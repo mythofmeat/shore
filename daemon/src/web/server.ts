@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
+import { basename } from "node:path";
 import { required } from "../util/required.ts";
+import { threadPath } from "../util/thread_address.ts";
 import type { WebConfig } from "../config/app.ts";
 import type { CharacterAvatar } from "../protocol/types.ts";
 import type { WebDevice, WebDeviceList, WebHello, WebProblem, WebSessionInfo, WebTransfer } from "../protocol/web.ts";
@@ -28,6 +30,7 @@ import { pictureDigest } from "../engine/linked_pictures.ts";
 import { ArchiveTransfers, ArchiveTransferError, type ArchiveTransferLimits } from "./archives.ts";
 import { WebRecovery, type WebRecoveryOptions } from "./recovery.ts";
 import { onPurge } from "../commands/purge_listeners.ts";
+import type { Browsers } from "../notifications.ts";
 import { RequestHistory, RequestHistoryError } from "./requests.ts";
 import { PreferenceError, PreferenceStore, PREFERENCE_LIMITS } from "./preferences.ts";
 
@@ -52,7 +55,7 @@ export interface RunningWebServer {
   readonly origin: string;
   readonly address: string;
   readonly port: number;
-  readonly pushes: WebPusher | undefined;
+  readonly browsers: Browsers;
   activate(): void;
   stop(): Promise<void>;
 }
@@ -408,7 +411,7 @@ export function startWebServer(options: WebServerOptions): RunningWebServer {
   origin = config.public_origin ?? server.url.origin;
   try {
     recovery = options.recovery === undefined ? undefined : new WebRecovery(options.recovery, origin);
-    pushes = recovery === undefined ? undefined : new WebPusher(options.dataDir, recovery, async (owner) => await peers.lookedAt(owner));
+    pushes = recovery === undefined ? undefined : new WebPusher(options.dataDir, recovery);
     sessions = new WebSessions(origin, config.max_connections * 2, options.sessionLifetimeMs ?? config.session_lifetime.asMillis(), recovery);
     closeSessions = () => sessions.close();
     archives = new ArchiveTransfers(options.server, () => active, options.archiveLimits, recovery);
@@ -425,7 +428,15 @@ export function startWebServer(options: WebServerOptions): RunningWebServer {
     origin,
     address: server.url.origin,
     port: server.port ?? binding.port,
-    pushes,
+    browsers: {
+      inFront: async (place) => await peers.inFront(place),
+      show: async ({ title, body, about, unread, picture }) => {
+        const path = about === undefined ? "/workspace" : threadPath(about.character, about.thread);
+        const shown = { title, body, path, tag: unread === true ? path : title };
+        peers.notify({ ...shown, ...(picture === undefined ? {} : { picture: `/api/pictures/${basename(picture)}` }) });
+        await pushes?.push(shown);
+      },
+    },
     activate() { if (stopping === undefined) active = true; },
     stop() {
       if (stopping !== undefined) return stopping;

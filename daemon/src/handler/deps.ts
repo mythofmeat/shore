@@ -285,6 +285,10 @@ const EXCLUSIVE_COMMANDS = new Set([
   "fork_thread",
 ]);
 
+function failedBecause(why: string): string {
+  return `Response failed: ${why}`;
+}
+
 export function buildMessageHandlerDeps(a: HandlerAssembly): MessageHandlerDeps {
   async function runGenerationInForeground(params: GenerationParams): Promise<void> {
     await a.runtime.snapshotGate.withActivity(async () => {
@@ -305,7 +309,13 @@ export function buildMessageHandlerDeps(a: HandlerAssembly): MessageHandlerDeps 
     commandChangesState,
     commandOnlyReads,
     halted: () => a.runtime.halt.halted,
-    notifier: a.runtime.notifier,
+    failures: {
+      reply: (character, thread, why) => {
+        a.reads?.replyFailed(character, thread);
+        a.runtime.notifier.notifyUnread(["message_complete", "error"], { character, thread, body: failedBecause(why) });
+      },
+      wake: (character, thread, why) => { a.runtime.notifier.notifyOf("error", { character, thread, body: failedBecause(why) }); },
+    },
     dispatchCommand: async (command, meta, signal) => {
       const run = async () => {
         signal.throwIfAborted();

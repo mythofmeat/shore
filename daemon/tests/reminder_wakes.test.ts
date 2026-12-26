@@ -17,7 +17,7 @@ afterEach(() => setSystemTime());
 
 test("a reminder going off wakes the character in a new thread named from its note, tells every client the reminders and that thread changed, and passes on what the character wrote there", async () => {
   await withCharacter(async ({ runtime, data, events, script }) => {
-    const notified = spyOn(NotificationService.prototype, "notify").mockImplementation(() => {});
+    const notified = spyOn(NotificationService.prototype, "notifyUnread").mockImplementation(() => {});
     try {
       script.aside = "Let me look at the beds.";
       writeReminders(data, "ada", { version: 1, next_id: 2, reminders: [{ id: 1, at: new Date(T0 - 60_000).toISOString(), note: "Water the beans", created_at: new Date(T0 - 3_600_000).toISOString(), created_by: "character" }] });
@@ -28,7 +28,7 @@ test("a reminder going off wakes the character in a new thread named from its no
       expect(events.flatMap((event) => event.type === "reminders_changed" || event.type === "threads_changed" ? [[event.type, event.character, "thread" in event ? event.thread : null]] : [])).toEqual([
         ["reminders_changed", "ada", null], ["threads_changed", "ada", "water-the-beans"], ["threads_changed", "ada", "water-the-beans"],
       ]);
-      expect(notified.mock.calls).toEqual([["ada", "autonomous_message", "Shore - ada", "Let me look at the beds.\n\nDone.", undefined, "water-the-beans"]]);
+      expect(notified.mock.calls).toEqual([[["autonomous_message"], { character: "ada", thread: "water-the-beans", body: "Let me look at the beds.\n\nDone." }]]);
       expect(runtime.registry.listThreads("ada").find((record) => record.id === thread)?.quiet).toBeUndefined();
     } finally {
       notified.mockRestore();
@@ -50,7 +50,7 @@ test("the first reply in a thread a wake opened sends everything the wake sent, 
 
 test("a wake that writes nothing tells no one, and leaves its thread marked as one the character kept to itself", async () => {
   await withCharacter(async ({ runtime, data, events, script }) => {
-    const notified = spyOn(NotificationService.prototype, "notify").mockImplementation(() => {});
+    const notified = spyOn(NotificationService.prototype, "notifyUnread").mockImplementation(() => {});
     try {
       script.closing = "";
       writeReminders(data, "ada", { version: 1, next_id: 2, reminders: [{ id: 1, at: new Date(T0 - 60_000).toISOString(), note: "Look at the sky", created_at: new Date(T0 - 3_600_000).toISOString(), created_by: "character" }] });
@@ -67,7 +67,7 @@ test("a wake that writes nothing tells no one, and leaves its thread marked as o
 
 test("each thread a repeating reminder starts is named from what the character wrote in it, by the model or else from its first words, and from the reminder's note only when it wrote nothing", async () => {
   await withCharacter(async ({ runtime, data, script }) => {
-    const notified = spyOn(NotificationService.prototype, "notify").mockImplementation(() => {});
+    const notified = spyOn(NotificationService.prototype, "notifyUnread").mockImplementation(() => {});
     const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
     try {
       const threads = () => runtime.registry.listThreads("ada");
@@ -132,7 +132,7 @@ test("a reminder that goes off once and whose check fails wakes the character, w
 test("a reminder that goes off once is kept while the model can't be reached, and tried again in the same thread with one opening that says it is late, until a wake goes through", async () => {
   await withCharacter(async ({ runtime, data, script, thread, command }) => {
     const ring = async (minutes: number) => { at(minutes); await runtime.reminders.ring("ada", Date.now()); };
-    const notified = spyOn(NotificationService.prototype, "notify").mockImplementation(() => {});
+    const notified = spyOn(NotificationService.prototype, "notifyUnread").mockImplementation(() => {});
     const logged = spyOn(shoreLog, "error").mockImplementation(() => {});
     try {
       const listed = async () => (await command("list_reminders", {}) as unknown as { data: { reminders: { id: number; at: string; wake_failed?: { text: string; thread: string } }[] } }).data.reminders;
@@ -156,7 +156,7 @@ test("a reminder that goes off once is kept while the model can't be reached, an
       expect(last.match(/The download is done, go tell Sam/gu)?.length).toBe(1);
       expect(last).toContain("no internet");
       expect(script.calls.filter((call) => call.startsWith("wake")).length).toBe(script.wakes.length);
-      expect(notified.mock.calls.filter(([, event]) => event === "autonomous_message")).toEqual([["ada", "autonomous_message", "Shore - ada", "Done.", undefined, TOLD]]);
+      expect(notified.mock.calls).toEqual([[["autonomous_message"], { character: "ada", thread: TOLD, body: "Done." }]]);
     } finally {
       logged.mockRestore();
       notified.mockRestore();
@@ -167,7 +167,7 @@ test("a reminder that goes off once is kept while the model can't be reached, an
 test("a wake cut off partway is carried on in its thread, after what it had done, and only what it writes then is passed on", async () => {
   await withCharacter(async ({ data, script, thread, runtime }) => {
     const ring = async (minutes: number) => { at(minutes); await runtime.reminders.ring("ada", Date.now()); };
-    const notified = spyOn(NotificationService.prototype, "notify").mockImplementation(() => {});
+    const notified = spyOn(NotificationService.prototype, "notifyUnread").mockImplementation(() => {});
     const logged = spyOn(shoreLog, "error").mockImplementation(() => {});
     try {
       writeReminders(data, "ada", { version: 1, next_id: 2, reminders: [once()] });
@@ -179,7 +179,7 @@ test("a wake cut off partway is carried on in its thread, after what it had done
       script.fails = new Error("no internet");
       beat.release.resolve();
       await rung;
-      expect(notified.mock.calls.map(([, , , body]) => body)).toEqual(["Let me look first."]);
+      expect(notified.mock.calls.map(([, { body }]) => body)).toEqual(["Let me look first."]);
       script.aside = undefined;
       await ring(1);
       expect(readReminders(data, "ada").reminders).toEqual([]);
@@ -187,7 +187,7 @@ test("a wake cut off partway is carried on in its thread, after what it had done
       const openings = (await thread(TOLD)).filter((message) => message.origin === "autonomous" && message.role === "user").map((message) => message.content);
       expect([openings.length, openings[0]?.includes("go tell Sam"), openings[1]?.includes("go tell Sam"), openings[1]?.includes("no internet")]).toEqual([2, true, false, true]);
       expect(required(script.wakes.at(-1)).messages.some((message) => message.content.some((block) => block.type === "text" && block.text.includes("Let me look first.")))).toBe(true);
-      expect(notified.mock.calls.map(([, , , body]) => body)).toEqual(["Let me look first.", "Done."]);
+      expect(notified.mock.calls.map(([, { body }]) => body)).toEqual(["Let me look first.", "Done."]);
     } finally {
       logged.mockRestore();
       notified.mockRestore();

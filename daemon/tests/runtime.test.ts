@@ -8,6 +8,7 @@ import { capturesPath, ZERO_USAGE } from "../src/call_store.ts";
 import { characterCacheDir, characterThreadsIndex, characterWorkspaceDir, pluginsDir } from "../src/config/dirs.ts";
 import { readReminders, writeReminders } from "../src/engine/reminders.ts";
 import { readProjects } from "../src/engine/projects.ts";
+import { markThreadRead } from "../src/engine/threads.ts";
 import { writeDocument } from "../src/storage/documents.ts";
 import { historyIndexPath } from "../src/memory/history_index.ts";
 import { loadConfig, type LoadedConfig } from "../src/config/loader.ts";
@@ -29,7 +30,9 @@ import { beginSignIn, pendingSignIn } from "../src/llm/sign_in.ts";
 import type { GenerateResponse, SidecarProvider, SidecarRequest } from "../src/llm/types.ts";
 import type { McpClient, McpServerSpec } from "../src/mcp/client.ts";
 import { shoreLog } from "../src/log.ts";
+import { realSink, type Notice } from "../src/notifications.ts";
 import { createRuntime, mcpConfigView, startRuntimeClocks, type RuntimeOptions, type ShoreRuntime } from "../src/runtime.ts";
+import { conversationOf, writeConversation } from "../src/storage/conversations.ts";
 import { OutdatedDatabaseError } from "../src/storage/database.ts";
 import { characterTexts, Texts } from "../src/texts/texts.ts";
 import * as characterWorkspaceModule from "../src/tools/character_workspace.ts";
@@ -435,10 +438,38 @@ describe("a runtime's MCP servers", () => {
 
 describe("a runtime's notifications", () => {
   test("follow each character's own config, and the main config for a character without one", async () => {
-    const config = await install('[notifications]\nmin_generation_duration = "20s"\n', ["ada", "bea"]);
-    await writeFile(join(config.dirs.config, "characters", "ada", "config.toml"), '[notifications]\nmin_generation_duration = "5s"\n');
+    const config = await install('[notifications]\nvia = "notify_send"\n', ["ada", "bea"]);
+    await writeFile(join(config.dirs.config, "characters", "ada", "config.toml"), '[notifications]\nvia = "off"\n');
     const runtime = await start(config);
-    expect([runtime.notifier.meetsGenerationThreshold("ada", 6_000), runtime.notifier.meetsGenerationThreshold("bea", 6_000), runtime.notifier.meetsGenerationThreshold("bea", 20_000)]).toEqual([true, false, true]);
+    const sent = spyOn(realSink, "notifySend").mockImplementation(async () => {});
+    try {
+      for (const character of ["ada", "bea"]) runtime.notifier.notify(character, "message_complete", character, "hello");
+      expect(sent.mock.calls).toEqual([["bea", "hello", undefined]]);
+    } finally {
+      sent.mockRestore();
+    }
+  });
+
+  test("are named by the thread's label, are of what its read mark leaves unread, and are dropped by a runtime that has shut down", async () => {
+    const notices: Notice[] = [];
+    const config = await install();
+    const runtime = await start(config, { browsers: { inFront: async () => false, show: async (notice) => { notices.push(notice); } } });
+    const said = (minute: number) => `${JSON.stringify({ msg_id: `m${String(minute)}`, role: "assistant", content: "hello", images: [], content_blocks: [{ type: "text", text: "hello" }], timestamp: `2026-12-26T10:0${String(minute)}:00.000Z` })}\n`;
+    const { data } = config.dirs;
+    for (const [thread, label] of [["garden", "The garden"], ["roof", undefined]] as const) {
+      await runtime.registry.createThread("ada", thread, label === undefined ? {} : { label });
+      writeConversation(conversationOf(data, "ada", thread), said(1) + said(3));
+      markThreadRead(data, "ada", thread, Date.parse("2026-12-26T10:02:00.000Z"));
+      runtime.notifier.notifyUnread(["message_complete"], { character: "ada", thread, body: "hello" });
+    }
+    runtime.notifier.notifyUnread(["message_complete"], { character: "ada", thread: "gone", body: "hello" });
+    markThreadRead(data, "ada", "roof", Date.parse("2026-12-26T10:03:00.000Z"));
+    await runtime.notifier.settle();
+    expect(notices).toEqual([{ title: "The garden · ada", body: "hello", about: { character: "ada", thread: "garden" }, unread: true }]);
+
+    const closing = spyOn(runtime.notifier, "close");
+    await stopped(runtime);
+    expect(closing).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 
+import type { NotifySnapshot } from "../../src/browser/notifications.ts";
 import type { PushSnapshot } from "../../src/browser/web_push.ts";
 import { HOLD, useApp } from "./app.ts";
 import { acting, button, click, mount } from "./dom.ts";
@@ -9,6 +10,10 @@ const app = useApp();
 const settle = async () => { await acting(() => Bun.sleep(5)); };
 
 const checked = (root: ParentNode, label: string) => root.querySelector(`[aria-label="${label}"]`)?.getAttribute("aria-checked");
+
+const NOTIFY = "Notify this device";
+
+const notifyDescription = (root: ParentNode) => root.querySelector(`.setting-row:has([aria-label='${NOTIFY}']) .setting-description`)?.textContent;
 
 describe("the appearance page", () => {
   test("chooses the theme and text size, showing which is on, and says when a choice could not be saved", async () => {
@@ -55,10 +60,10 @@ describe("the appearance page", () => {
     app.restores.push(() => { Object.defineProperty(state.display, "storage", { configurable: true, value: original }); state.display.reset(); state.kept.setItem(state.STREAM_KEY, "true"); });
     const view = await mount(<AppearancePage state={state.workspace.getSnapshot()} />);
     const labels = [...view.host.querySelectorAll("[role=switch]")].map((item) => item.getAttribute("aria-label"));
-    expect(labels).toEqual(["Stream replies", "Timestamps", "Reasoning", "Tool calls and results", "Inline images", "Message metadata", "Model notes", "Notify when unfocused", "Push to this browser"]);
+    expect(labels).toEqual(["Stream replies", "Timestamps", "Reasoning", "Tool calls and results", "Inline images", "Message metadata", "Model notes", NOTIFY]);
     expect([checked(view.host, "Stream replies"), checked(view.host, "Message metadata"), checked(view.host, "Timestamps")]).toEqual(["true", "false", "true"]);
-    const push = view.host.querySelector<HTMLButtonElement>("[aria-label='Push to this browser']");
-    expect([push?.disabled, checked(view.host, "Push to this browser")], "a page with no push support can't turn it on").toEqual([true, "false"]);
+    const notify = view.host.querySelector<HTMLButtonElement>(`[aria-label='${NOTIFY}']`);
+    expect([notify?.disabled, checked(view.host, NOTIFY)], "a page that can't notify can't turn it on").toEqual([true, "false"]);
     expect(view.host.textContent).toContain("Push notifications are unavailable here (requires HTTPS or localhost; on iOS/iPadOS, add Shore to the Home Screen).");
     await click(view.host.querySelector("[aria-label='Stream replies']"));
     await click(view.host.querySelector("[aria-label='Message metadata']"));
@@ -73,40 +78,34 @@ describe("the appearance page", () => {
     localStorage.clear();
   });
 
-  test("turns notifications on and off, explaining what the browser allows", async () => {
+  test("a device that shows notifications itself has one switch for them, which says when they are blocked or not yet allowed", async () => {
     const { AppearancePage } = await import("../../src/browser/settings/Appearance.tsx");
     const state = app.state();
-    const description = () => view.host.querySelector(".setting-row:has([aria-label='Notify when unfocused']) .setting-description")?.textContent ?? "";
-    const base = "Show desktop notifications and an unread count for new replies, reminders, and errors while Shore is unfocused.";
-    const view = await mount(<AppearancePage state={state.workspace.getSnapshot()} />);
-    expect(state.notifier.getSnapshot().permission, "no secure context in tests").toBe("unavailable");
-    expect(description()).toBe(`${base} Desktop notifications require HTTPS or localhost.`);
-    const enable = spyOn(state.notifier, "enable");
-    const disable = spyOn(state.notifier, "disable");
-    app.restores.push(() => { enable.mockRestore(); disable.mockRestore(); });
-    await click(view.host.querySelector("[aria-label='Notify when unfocused']"));
-    await acting(() => Bun.sleep(1));
-    expect([enable.mock.calls.length, checked(view.host, "Notify when unfocused")]).toEqual([1, "true"]);
-    await click(view.host.querySelector("[aria-label='Notify when unfocused']"));
-    expect(disable.mock.calls.length).toBe(1);
-    const permission = (value: string, enabled: boolean) => spyOn(state.notifier, "getSnapshot").mockReturnValue({ enabled, permission: value as never });
-    for (const [value, enabled, note] of [
+    let snapshot: NotifySnapshot = { enabled: false, permission: "granted" };
+    const read = spyOn(state.notifier, "getSnapshot").mockImplementation(() => snapshot);
+    const enable = spyOn(state.notifier, "enable").mockImplementation(async () => {});
+    const disable = spyOn(state.notifier, "disable").mockImplementation(() => {});
+    app.restores.push(() => { read.mockRestore(); enable.mockRestore(); disable.mockRestore(); });
+    const base = "Show desktop notifications for unread replies, reminders, and errors.";
+    for (const [permission, enabled, note] of [
+      ["granted", false, ""],
+      ["granted", true, ""],
       ["denied", false, " Notifications are blocked in your browser or system settings."],
       ["default", true, " Notification permission has not been granted yet. Toggle off and on again to prompt for permission."],
       ["default", false, ""],
-      ["granted", true, ""],
     ] as const) {
-      const snapshot = permission(value, enabled);
+      snapshot = { enabled, permission };
       const page = await mount(<AppearancePage state={state.workspace.getSnapshot()} />);
-      expect(page.host.querySelector(".setting-row:has([aria-label='Notify when unfocused']) .setting-description")?.textContent, `${value} ${String(enabled)}`).toBe(`${base}${note}`);
+      expect([checked(page.host, NOTIFY), notifyDescription(page.host)], `${permission} ${String(enabled)}`).toEqual([String(enabled), `${base}${note}`]);
+      const before = [enable.mock.calls.length, disable.mock.calls.length];
+      await click(page.host.querySelector(`[aria-label='${NOTIFY}']`));
+      await settle();
+      expect([enable.mock.calls.length, disable.mock.calls.length].map((calls, at) => calls - Number(before[at])), "turning it on or off").toEqual(enabled ? [0, 1] : [1, 0]);
       await page.unmount();
-      snapshot.mockRestore();
     }
-    await view.unmount();
-    localStorage.clear();
   });
 
-  test("the push switch turns pushes to this browser on and off, and is held while one is in hand", async () => {
+  test("in a browser the switch turns pushes to it on and off, and is held while one is in hand", async () => {
     const { AppearancePage } = await import("../../src/browser/settings/Appearance.tsx");
     const state = app.state();
     let snapshot: PushSnapshot = { status: "off", busy: false };
@@ -114,26 +113,26 @@ describe("the appearance page", () => {
     const enable = spyOn(state.browserPush, "enable").mockImplementation(async () => {});
     const disable = spyOn(state.browserPush, "disable").mockImplementation(async () => {});
     app.restores.push(() => { read.mockRestore(); enable.mockRestore(); disable.mockRestore(); });
-    const description = (root: ParentNode) => root.querySelector(".setting-row:has([aria-label='Push to this browser']) .setting-description")?.textContent ?? "";
     const view = await mount(<AppearancePage state={state.workspace.getSnapshot()} />);
-    const base = description(view.host);
-    await click(view.host.querySelector("[aria-label='Push to this browser']"));
+    const base = "Send push notifications to this browser for unread replies, reminders, and errors, even when Shore is closed. Signing out disables push notifications.";
+    expect([checked(view.host, NOTIFY), notifyDescription(view.host)]).toEqual(["false", base]);
+    await click(view.host.querySelector(`[aria-label='${NOTIFY}']`));
     await settle();
     expect([enable.mock.calls.length, disable.mock.calls.length]).toEqual([1, 0]);
     await view.unmount();
 
     snapshot = { status: "on", busy: false };
     const on = await mount(<AppearancePage state={state.workspace.getSnapshot()} />);
-    expect(checked(on.host, "Push to this browser")).toBe("true");
-    await click(on.host.querySelector("[aria-label='Push to this browser']"));
+    expect([checked(on.host, NOTIFY), notifyDescription(on.host)]).toEqual(["true", base]);
+    await click(on.host.querySelector(`[aria-label='${NOTIFY}']`));
     await settle();
     expect([enable.mock.calls.length, disable.mock.calls.length]).toEqual([1, 1]);
     await on.unmount();
 
     snapshot = { status: "blocked", busy: true };
     const blocked = await mount(<AppearancePage state={state.workspace.getSnapshot()} />);
-    expect(blocked.host.querySelector<HTMLButtonElement>("[aria-label='Push to this browser']")?.disabled).toBe(true);
-    expect(description(blocked.host).startsWith(`${base} `)).toBe(true);
+    expect(blocked.host.querySelector<HTMLButtonElement>(`[aria-label='${NOTIFY}']`)?.disabled).toBe(true);
+    expect(notifyDescription(blocked.host)).toBe(`${base} Notifications are blocked in browser settings.`);
     await blocked.unmount();
   });
 });

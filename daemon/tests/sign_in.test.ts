@@ -2,9 +2,9 @@ import { afterEach, describe, expect, jest, setSystemTime, test } from "bun:test
 import { Database } from "bun:sqlite";
 import { chmodSync, readdirSync, readlinkSync, realpathSync, mkdirSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
-import { findSentPicture, sentPicturesDir } from "../src/storage/sent_pictures.ts";
+import { displayCopyPath, findSentPicture, sentPicturesDir } from "../src/storage/sent_pictures.ts";
 import { LoginCodes, WebSessions, type WebSession } from "../src/web/auth.ts";
 import { required } from "../src/util/required.ts";
 import { pageOrigin, readSmallJson, WebBodyTooLarge } from "../src/web/policy.ts";
@@ -306,6 +306,11 @@ describe("what the daemon keeps on disk for browsers", () => {
     expect(findSentPicture(data, `${"b".repeat(64)}.png`)).toBeUndefined();
     writeFileSync(join(sentPicturesDir(data, "ada"), "notes.txt"), "not a picture");
     expect(findSentPicture(data, "notes.txt"), "a file beside the pictures that isn't named by its content").toBeUndefined();
+    const copy = displayCopyPath(join(sentPicturesDir(data, "ada"), name));
+    mkdirSync(dirname(copy));
+    writeFileSync(copy, "webp");
+    expect(findSentPicture(data, basename(copy)), "the smaller copy of it that is shown").toBe(copy);
+    expect(findSentPicture(data, `${"a".repeat(64)}.gif`), "never one kind of picture under the name of another").toBeUndefined();
     const unsent = mkdtempSync(join(tmpdir(), "shore-sign-in-no-pictures-"));
     expect(findSentPicture(unsent, name), "a daemon that has never sent a picture").toBeUndefined();
   });

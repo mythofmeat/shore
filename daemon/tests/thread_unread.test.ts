@@ -38,12 +38,12 @@ async function tracked(lines: Message[], readThrough: number) {
   return { tracker, sent, announced, data };
 }
 
-test("a thread's unread count carries the reply that made it unread, and nothing for any other message", async () => {
+test("a thread's unread count goes out after each message: up for a reply, back to nothing for the user's own words, and the same for a reply without words", async () => {
   const reply = said(2, "the beans are up");
   const mine = asked(3, "lovely");
   const quiet = said(4, "   ");
   const { announced } = await tracked([asked(1, "how is the garden?"), reply, mine, quiet], 1);
-  expect(await announced(reply)).toEqual([{ type: "thread_unread", character: "ada", thread: "garden", unread: 1, last_active: at(2), reply: "the beans are up" }]);
+  expect(await announced(reply)).toEqual([{ type: "thread_unread", character: "ada", thread: "garden", unread: 1, last_active: at(2) }]);
   expect(await announced(mine), "the user's own message").toEqual([{ type: "thread_unread", character: "ada", thread: "garden", unread: 0, last_active: at(3) }]);
   expect(await announced(quiet), "a reply with no words").toEqual([{ type: "thread_unread", character: "ada", thread: "garden", unread: 0, last_active: at(4) }]);
 });
@@ -59,7 +59,7 @@ test("a thread's first reply starts its read mark just before it, so the reply c
   const tracker = new ThreadUnreadTracker({ dataDir: data, broadcast: (message) => sent.push(message) });
   tracker.observe({ type: "new_message", revision: 1, character: "ada", thread: "garden", ...reply });
   await Bun.sleep(5);
-  expect(sent).toEqual([{ type: "thread_unread", character: "ada", thread: "garden", unread: 1, last_active: at(2), reply: "first words here" }]);
+  expect(sent).toEqual([{ type: "thread_unread", character: "ada", thread: "garden", unread: 1, last_active: at(2) }]);
 });
 
 test("only a new message with a character, a time and a thread that exists is followed, without a warning for the rest", async () => {
@@ -91,15 +91,13 @@ test("only a new message with a character, a time and a thread that exists is fo
   }
 });
 
-test("a reply already read or a mark of reading carries no reply, and what the character writes in a wake does", async () => {
+test("a reply already read stays read, what the character writes in a wake is unread, and marking it read tells every client", async () => {
   const read = said(2, "seen already");
   const opener = asked(5, "a wake", { origin: "autonomous" });
   const spoken = said(7, "the frost is coming");
   const { announced, tracker, sent } = await tracked([asked(1, "hi"), read, opener, spoken], 3);
-  const replies = (frames: ServerMessage[]) => frames.map((frame) => frame.type === "thread_unread" ? frame.reply ?? null : frame.type);
-  expect(replies(await announced(read))).toEqual([null]);
-  expect(replies(await announced(opener))).toEqual([null]);
-  expect(replies(await announced(spoken))).toEqual(["the frost is coming"]);
+  const unread = (frames: ServerMessage[]) => frames.map((frame) => frame.type === "thread_unread" ? frame.unread : frame.type);
+  expect([unread(await announced(read)), unread(await announced(opener)), unread(await announced(spoken))]).toEqual([[0], [0], [1]]);
   sent.length = 0;
   const left = { character: "ada", thread: "garden", unread: 0, last_active: at(7) };
   expect(tracker.markRead("ada", "garden", Date.parse(at(7)))).toEqual(left);
@@ -131,20 +129,18 @@ test("a thread a reminder started is unread once the character writes in it, and
   expect(await counts(silent)).toEqual([0, 0, 0, 0]);
 });
 
-test("a finished reply needs no push when it came quickly in a thread read within two minutes, or more quickly in one being viewed", async () => {
-  const { data } = await tracked([], 0);
-  let now = Date.parse(at(10));
-  const tracker = new ThreadUnreadTracker({ dataDir: data, broadcast: () => {}, now: () => now });
-  const viewed: string[] = [];
-  const seen = tracker.seenAlready((character, thread) => viewed.includes(`${character}/${thread}`));
-  const finished = (ms?: number, thread: string | undefined = "garden") => seen("ada", thread, "message_complete", ms);
-  expect(finished()).toBe(false);
-  tracker.markRead("ada", "garden", now);
-  expect([finished(), finished(29_999), finished(30_000), finished(0, "main"), seen("ada", undefined, "message_complete", 0), seen("ada", "garden", "error", 0)]).toEqual([true, true, false, false, false, false]);
-  now += 120_000;
-  expect(finished()).toBe(true);
-  now += 1;
-  expect(finished()).toBe(false);
-  viewed.push("ada/garden");
-  expect([finished(), finished(14_999), finished(15_000)]).toEqual([true, true, false]);
+test("a reply that failed leaves its thread unread for every client until it is opened or written in", async () => {
+  const mine = asked(1, "how is the garden?");
+  const again = asked(59, "hello?", { timestamp: "2026-11-27T10:59:30.000Z" });
+  const { announced, tracker, sent } = await tracked([mine, again], 0);
+  await announced(mine);
+  const failed = { type: "thread_unread" as const, character: "ada", thread: "garden", unread: 1, last_active: at(1) };
+  sent.length = 0;
+  tracker.replyFailed("ada", "garden");
+  expect(sent).toEqual([failed]);
+  expect(tracker.markRead("ada", "garden", Date.parse(at(1))).unread, "opening it shows up to the user's own message").toBe(0);
+  sent.length = 0;
+  tracker.replyFailed("ada", "garden");
+  expect(sent, "another failure is unread again").toEqual([failed]);
+  expect(await announced(again)).toEqual([{ ...failed, unread: 0, last_active: again.timestamp }]);
 });

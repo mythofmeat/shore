@@ -3,7 +3,7 @@ import { encodeServerMessage } from "../swp/outbound.ts";
 import type { ServerWebSocket } from "bun";
 import type { ClientMessage } from "../protocol/client.ts";
 import type { ServerMessage } from "../protocol/server.ts";
-import type { WebAttention, WebAttentionCheck } from "../protocol/web.ts";
+import type { WebAttention, WebAttentionCheck, WebNotification } from "../protocol/web.ts";
 import { admitClientMessage, sanitiseRid } from "../swp/admission.ts";
 import { SWP_V1 } from "../swp/handshake.ts";
 import { decodeClientMessage, rustTrim } from "../swp/framing.ts";
@@ -15,6 +15,7 @@ import { linkedAvatars, withPictureLinks } from "./picture_links.ts";
 import { WEB_LIMITS } from "./policy.ts";
 import { REQUEST_HISTORY_LIMITS, RequestHistory, RequestHistoryError, type SettledRequest } from "./requests.ts";
 import { required } from "../util/required.ts";
+import type { ThreadPlace } from "../util/thread_address.ts";
 
 function pageMessage(text: string): ClientMessage | WebAttention | undefined {
   try {
@@ -90,18 +91,26 @@ export class WebSocketPeers {
     this.#unannounced.set(owner, [...waiting, finished].slice(-REQUEST_HISTORY_LIMITS.perSession));
   }
 
-  async lookedAt(owner: string): Promise<boolean> {
-    const waiting = new Set([...this.#sockets].filter(({ data }) => data.auth.id === owner && data.phase === "ready"));
+  #ready(): ServerWebSocket<WebSocketState>[] {
+    return [...this.#sockets].filter(({ data }) => data.phase === "ready");
+  }
+
+  async inFront({ character, thread }: ThreadPlace): Promise<boolean> {
+    const waiting = new Set(this.#ready());
     if (waiting.size === 0) return false;
     const id = ++this.#lastCheck;
     const { promise, resolve } = Promise.withResolvers<boolean>();
     const silent = setTimeout(() => { resolve(false); }, ATTENTION_MS);
     this.#checks.set(id, { waiting, settle: resolve });
-    for (const socket of waiting) socket.send(JSON.stringify({ type: "attention_check", id } satisfies WebAttentionCheck));
+    for (const socket of waiting) socket.send(JSON.stringify({ type: "attention_check", id, character, thread } satisfies WebAttentionCheck));
     try { return await promise; } finally {
       clearTimeout(silent);
       this.#checks.delete(id);
     }
+  }
+
+  notify(notification: Omit<WebNotification, "type">): void {
+    for (const socket of this.#ready()) socket.send(JSON.stringify({ type: "notification", ...notification } satisfies WebNotification));
   }
 
   #answered(socket: ServerWebSocket<WebSocketState>, id: number, looking: boolean): void {

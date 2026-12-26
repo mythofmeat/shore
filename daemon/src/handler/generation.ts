@@ -151,7 +151,6 @@ export interface GenerationDeps {
   tools?: (charName: string, turn: ToolTurn) => ToolContextDeps;
   now?: () => string;
   newMessageId?: () => string;
-  monotonicMs?: () => number;
   sleep?: (ms: number) => Promise<void>;
   env?: NodeJS.ProcessEnv;
   log?: {
@@ -246,8 +245,6 @@ async function runGenerationCore(
 ): Promise<void> {
   const now = deps.now ?? defaultNow;
   const newMessageId = deps.newMessageId ?? defaultMessageId;
-  const clock = deps.monotonicMs ?? Date.now;
-  const startedAt = clock();
   const { charName, regen } = params;
 
   const config = deps.registry.effectiveConfig(charName);
@@ -477,7 +474,6 @@ async function runGenerationCore(
       keepalivePings: built.keepalive_pings,
       toolIntermediateMessages: intermediate,
       replaceGeneratedTail: intermediatePersisted,
-      wallClockMs: clock() - startedAt,
       wake: autonomous,
       ...(regenAlt === undefined ? {} : { regenAlt }),
       pictures: { workspace, dir: sentPicturesDir(deps.dataDir, charName) },

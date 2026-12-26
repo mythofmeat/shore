@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { MAX_THREAD_ID_LENGTH, noteContextTokens, threadContextTokens, unarchiveThread, archiveThread, assertThreadId, isValidThreadId, createThread, ensureThreads, firstUnreadReply, markThreadRead, readThreadsIndex, latestThread, latestThreadOf, setThreadEffort, setThreadPinned, threadActivityNow, threadChatChoice, threadChatModel, threadChoiceOf, threadModelOf, projectModelOf, threadReadMark, writeThreadsIndex, type ThreadRecord, type ThreadsIndex } from "../src/engine/threads.ts";
+import { MAX_THREAD_ID_LENGTH, noteContextTokens, threadContextTokens, unarchiveThread, archiveThread, assertThreadId, isValidThreadId, createThread, ensureThreads, firstUnreadReply, markThreadRead, readThreadsIndex, latestThread, latestThreadOf, setThreadEffort, setThreadPinned, threadActivityNow, threadChatChoice, threadChatModel, threadChoiceOf, threadModelOf, projectModelOf, threadReadMark, writeThreadsIndex, type ThreadRecord, type ThreadsIndex, noteReplyFailed, latestNews, startReadMarkBefore, unreadSince } from "../src/engine/threads.ts";
 import { projectFiles } from "../src/engine/projects.ts";
 import { readFileSync, readFile } from "./support/stored_files.ts";
 import { mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
@@ -723,6 +723,81 @@ describe("thread activity", () => {
       expect(readDocument(mark)).toBe(older);
       markThreadRead(data, "ada", "side", Date.parse(at(1)));
       expect(readDocument(mark)).toBe(`{"through":"${at(1)}"}\n`);
+    });
+  });
+
+  test("a failed reply counts as one unread message where nothing else is unread, until the thread is read up to the user's last message or somebody writes in it", async () => {
+    await scanned(async (data, file) => {
+      const unread = () => threadActivityNow(data, "ada", "side").unread;
+      const mark = threadDocument(data, "ada", "side", "read.json");
+      noteReplyFailed(data, "ada", "side", Date.parse(at(1)));
+      expect(unread(), "in a thread with nothing in it").toBe(1);
+      markThreadRead(data, "ada", "side", 0);
+      expect(unread()).toBe(0);
+
+      writeConversation(asConversation(file), asked(at(2)));
+      noteReplyFailed(data, "ada", "side", Date.parse(at(3)));
+      expect(unread()).toBe(1);
+      markThreadRead(data, "ada", "side", Date.parse(at(1)) + 1);
+      expect(unread(), "read by a page that didn't have the message yet").toBe(1);
+      markThreadRead(data, "ada", "side", Date.parse(at(2)));
+      expect([unread(), readDocument(mark)]).toEqual([0, `{"through":"${at(3)}","failed":"${at(3)}"}\n`]);
+
+      noteReplyFailed(data, "ada", "side", Date.parse(at(3)));
+      expect(unread(), "a failure is news even at the time the thread was read").toBe(1);
+      startConversation(asConversation(file), () => (readConversation(asConversation(file)) ?? ""));
+      appendConversationLine(asConversation(file), reply(at(4)));
+      expect(unread(), "the reply takes its place").toBe(1);
+      appendConversationLine(asConversation(file), asked(at(5)));
+      expect(unread()).toBe(0);
+    });
+  });
+
+  test("a failure is noted just after what is newest in the thread and what was read there, even by a clock that is behind", async () => {
+    await scanned(async (data, file) => {
+      const noted = (time: string) => {
+        noteReplyFailed(data, "ada", "side", Date.parse(time));
+        const { through, failed } = JSON.parse(readDocument(threadDocument(data, "ada", "side", "read.json")) ?? "") as { through: string; failed: string };
+        return [Date.parse(through), Date.parse(failed)];
+      };
+      const start = Date.parse(at(1)) - 1;
+      expect(noted(at(1))).toEqual([start, Date.parse(at(1))]);
+      writeConversation(asConversation(file), asked(at(3)));
+      expect(noted(at(2))).toEqual([start, Date.parse(at(3)) + 1]);
+      markThreadRead(data, "ada", "side", Date.parse(at(5)));
+      expect(noted(at(2))).toEqual([Date.parse(at(5)), Date.parse(at(5)) + 1]);
+    });
+  });
+
+  test("a thread nobody has read yet is read up to just before its first message, and one that was read stays as it is", async () => {
+    await scanned(async (data) => {
+      startReadMarkBefore(data, "ada", "side", Date.parse(at(1)));
+      startReadMarkBefore(data, "ada", "side", Date.parse(at(2)));
+      expect(threadReadMark(data, "ada", "side")).toBe(Date.parse(at(1)) - 1);
+    });
+  });
+
+  test("the news of a thread is its newest message or failure, unread until the thread is read past it or the user writes, whatever comes after", async () => {
+    await scanned(async (data, file) => {
+      const news = () => latestNews(data, "ada", "side");
+      const unread = (time: number) => unreadSince(data, "ada", "side", time);
+      expect([news(), unread(Date.parse(at(1)))]).toEqual([-Infinity, false]);
+      writeConversation(asConversation(file), asked(at(1)) + reply(at(2)));
+      startConversation(asConversation(file), () => (readConversation(asConversation(file)) ?? ""));
+      expect([news(), unread(news())], "nothing is unread in a thread without a read mark").toEqual([Date.parse(at(2)), false]);
+      markThreadRead(data, "ada", "side", Date.parse(at(1)));
+      const first = news();
+      expect(unread(first)).toBe(true);
+      markThreadRead(data, "ada", "side", first);
+      appendConversationLine(asConversation(file), reply(at(3), "and another thing"));
+      expect([unread(first), unread(news())]).toEqual([false, true]);
+      const second = news();
+      appendConversationLine(asConversation(file), asked(at(4)));
+      expect(unread(second)).toBe(false);
+      noteReplyFailed(data, "ada", "side", Date.parse(at(5)));
+      expect([news(), unread(second), unread(news())]).toEqual([Date.parse(at(5)), false, true]);
+      appendConversationLine(asConversation(file), reply(at(6), "   "));
+      expect([news(), unread(news())], "a reply without words is no news to notify of").toEqual([Date.parse(at(6)), false]);
     });
   });
 

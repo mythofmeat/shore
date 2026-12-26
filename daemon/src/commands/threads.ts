@@ -288,6 +288,7 @@ export async function threadModel(ctx: ThreadContext, args: Args): Promise<Threa
 
 export interface ThreadReads {
   markRead(character: string, thread: string, through: number): ThreadUnread;
+  replyFailed(character: string, thread: string): void;
 }
 
 export function markRead(ctx: ThreadContext, reads: ThreadReads | undefined, args: Args): ThreadUnread {

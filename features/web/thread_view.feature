@@ -58,6 +58,17 @@ Feature: The thread view
       When a reply arrives in "Garden"
       Then it stays unread until the user comes back to the window
 
+    Scenario: A reply that comes in while nobody is at the computer
+      Given the thread "Garden" is open in the window that has the focus
+      And nobody has touched the mouse or the keyboard for 5 seconds
+      When a reply arrives in "Garden"
+      Then it stays unread until somebody moves the mouse, scrolls or presses a key
+
+    Scenario: A reply that comes in on a phone
+      Given the thread "Garden" is open on the screen of the user's phone
+      When a reply arrives in "Garden"
+      Then it is marked as read
+
   Rule: A line above the messages of each day says which day it was
 
     Scenario Outline: How the day is named

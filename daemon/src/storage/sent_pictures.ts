@@ -110,8 +110,9 @@ export function findSentPicture(data: string, file: string): string | undefined 
     return undefined;
   }
   for (const character of characters.sort()) {
-    const path = join(sentPicturesDir(data, character), file);
-    if (existsSync(path)) return path;
+    const sent = join(sentPicturesDir(data, character), file);
+    const path = [sent, displayCopyPath(sent)].find((each) => basename(each) === file && existsSync(each));
+    if (path !== undefined) return path;
   }
   return undefined;
 }

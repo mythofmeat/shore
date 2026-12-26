@@ -1,5 +1,6 @@
 import { coreRequests } from "../operations/requests.ts";
 import { CharacterConfigError } from "../characters.ts";
+import { MAIN_THREAD } from "../config/dirs.ts";
 import { isTimeoutError } from "../llm/abort.ts";
 import type { WakeEnd } from "../engine/wake_standing.ts";
 import { HALTED_MESSAGE } from "../halt.ts";
@@ -121,14 +122,15 @@ export type RegenChoice =
   | { readonly kind: "reroll" | "another_take" }
   | { readonly kind: "with_reason"; readonly reason?: string; readonly tags: readonly string[] };
 
-export interface HandlerNotifier {
-  notify(character: string, event: "error", title: string, body: string, picture?: undefined, thread?: string): void;
+export interface FailureReports {
+  reply(character: string, thread: string, why: string): void;
+  wake(character: string, thread: string, why: string): void;
 }
 
 export interface MessageHandlerDeps {
   readonly router: SessionRouter;
   readonly registry: HandlerRegistry;
-  readonly notifier: HandlerNotifier;
+  readonly failures: FailureReports;
   readonly dispatchCommand: (
     cmd: Command,
     meta: RequestMeta,
@@ -147,6 +149,8 @@ export interface MessageHandlerDeps {
 }
 
 export { sanitiseRid } from "../swp/admission.ts";
+
+const FAILED_AT_WORK: ReadonlySet<ErrorCode> = new Set<ErrorCode>(["provider_error", "timeout", "internal_error"]);
 
 const UNQUEUED_COMMANDS: ReadonlySet<string> = new Set(["compact", "halt"]);
 
@@ -592,6 +596,7 @@ export class MessageHandler {
     this.#deps.generationsChanged?.();
     const send = generation.send;
 
+    let taken = false;
     const params: GenerationParams = {
       meta,
       body,
@@ -600,7 +605,10 @@ export class MessageHandler {
       rid,
       send,
       signal: controller.signal,
-      accepted: () => this.#acceptRequest(meta, rid),
+      accepted: async () => {
+        taken = true;
+        await this.#acceptRequest(meta, rid);
+      },
     };
 
     let failure: ProtocolError | undefined;
@@ -612,8 +620,9 @@ export class MessageHandler {
         if (controller.signal.aborted) return;
         const message = describeError(error);
         const retryAfterMs = retryAfterHint(error);
+        const code = generationErrorCode(error);
         failure = {
-          code: generationErrorCode(error), message,
+          code, message,
           ...(retryAfterMs === undefined ? {} : { retry_after_ms: retryAfterMs }),
         };
         generation.ended = { failure };
@@ -621,7 +630,7 @@ export class MessageHandler {
         try {
           await send(withRid({
             type: "error",
-            code: generationErrorCode(error),
+            code,
             message,
             ...(retryAfterMs === undefined ? {} : { retry_after_ms: retryAfterMs }),
           }, rid));
@@ -630,7 +639,10 @@ export class MessageHandler {
             error: sendError instanceof Error ? sendError.message : String(sendError),
           });
         }
-        if (wake !== "again") this.#deps.notifier.notify(charName, "error", `Shore - ${charName}`, message, undefined, thread ?? undefined);
+        const place = thread ?? MAIN_THREAD;
+        const cutOff = toLlmError(error).kind === "aborted";
+        if (wake === "first") this.#deps.failures.wake(charName, place, message);
+        else if (wake === undefined && !cutOff && (taken || FAILED_AT_WORK.has(code))) this.#deps.failures.reply(charName, place, message);
       } finally {
         if (this.#generations.get(scope) === generation) {
           this.#generations.delete(scope);

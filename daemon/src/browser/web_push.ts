@@ -1,5 +1,6 @@
 import type { WebPushTarget } from "../protocol/web.ts";
 import type { ConnectionUpdate } from "./connection.ts";
+import type { Seen } from "./notifications.ts";
 import type { PushClick } from "./push_worker.ts";
 
 export type PushStatus = "unavailable" | "blocked" | "off" | "on";
@@ -18,11 +19,14 @@ export interface PushManagerLike {
   subscribe(options: { userVisibleOnly: true; applicationServerKey: Uint8Array<ArrayBuffer> }): Promise<PushSubscriptionLike>;
 }
 
+interface ShownPush { readonly tag: string; close(): void }
+
 export interface PushPlatform {
   registered(): Promise<PushManagerLike | undefined>;
   register(): Promise<PushManagerLike>;
   permission(): Grant;
   requestPermission(): Promise<Grant>;
+  shown(): Promise<readonly ShownPush[]>;
   clicked(open: (url: string) => void): void;
 }
 
@@ -49,7 +53,7 @@ export function pushTarget(subscription: PushSubscriptionLike): WebPushTarget {
   return { endpoint: subscription.endpoint, keys: { p256dh: base64url(subscription.getKey("p256dh")), auth: base64url(subscription.getKey("auth")) } };
 }
 
-interface WorkerRegistrationLike { readonly pushManager: PushManagerLike }
+interface WorkerRegistrationLike { readonly pushManager: PushManagerLike; getNotifications(): Promise<readonly ShownPush[]> }
 interface WorkerContainerLike {
   readonly ready: Promise<WorkerRegistrationLike>;
   getRegistration(scope: string): Promise<WorkerRegistrationLike | undefined>;
@@ -73,6 +77,7 @@ export function browserPushPlatform(scope = PAGE): PushPlatform | null {
     },
     permission: () => api.permission,
     requestPermission: async () => await api.requestPermission(),
+    shown: async () => await (await workers.getRegistration("/"))?.getNotifications() ?? [],
     clicked: (open) => { workers.addEventListener("message", (event) => { open(event.data.open); }); },
   };
 }
@@ -97,7 +102,6 @@ export class BrowserPush {
 
   subscribe = (listener: () => void): (() => void) => { this.#listeners.add(listener); return () => { this.#listeners.delete(listener); }; };
   getSnapshot = (): PushSnapshot => this.#snapshot;
-  pushing = (): boolean => this.#snapshot.status === "on";
 
   #set(status: PushStatus, busy: boolean): void {
     this.#snapshot = { status, busy };
@@ -112,6 +116,10 @@ export class BrowserPush {
       this.#set(this.#snapshot.status, false);
       throw error;
     }
+  }
+
+  async close(seen: Seen): Promise<void> {
+    for (const shown of await this.#platform?.shown() ?? []) if (seen(shown.tag)) shown.close();
   }
 
   async load(): Promise<void> {

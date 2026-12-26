@@ -353,33 +353,74 @@
   },
   "notifications.feature": {
     "A new installation": [
-      "daemon/tests/notifications.test.ts: a new install delivers nothing, and turning delivery on sends only the events that are selected"
+      "daemon/tests/notifications.test.ts: a new install delivers nothing, and turning delivery on sends the events that are selected"
     ],
     "The ways to deliver one": [
       "daemon/tests/notifications.test.ts: command delivery runs the configured command",
       "daemon/tests/notifications.test.ts: runs notify-send as shore, with the picture as its icon, and finishes when it does"
     ],
     "A config that still delivers through ntfy": [
-      "daemon/tests/config_sections.test.ts: a config that still delivers notifications through ntfy loads as if it had no way to deliver them, and what it says of the ntfy server is passed over"
+      "daemon/tests/config_sections.test.ts: a config that still delivers notifications through ntfy loads as if it had no way to deliver them, and what it says of the ntfy server or of how long a reply must take is passed over"
+    ],
+    "What the user is notified of": [
+      "daemon/tests/notifications.test.ts: what is still unread 5 seconds after it came is notified of under the name its thread has by then, and what was read isn't",
+      "daemon/tests/router.test.ts: a failed reply tells everyone watching why, coded by the kind of failure, its request finishes failed, and the user is notified unless it was only refused",
+      "daemon/tests/daemon_run.test.ts: a shutdown first notifies of what nobody has read, a reply and one that failed, which leaves its thread unread",
+      "daemon/tests/generation.test.ts: what a reply leaves for keeping its cache warm holds the round its tool was called in and the id of the request that asked for it, and the user is notified of what it said",
+      "daemon/tests/reminder_wakes.test.ts: a reminder going off wakes the character in a new thread named from its note, tells every client the reminders and that thread changed, and passes on what the character wrote there"
+    ],
+    "A reply that was stopped": [
+      "daemon/tests/router.test.ts: a reply that a change to its thread cut off isn't a failed one, so the user isn't notified",
+      "daemon/tests/router.test.ts: a reply that fails because it was stopped reports the stop, not an error",
+      "daemon/tests/daemon_run.test.ts: stops a reply that is being written in it, which isn't a failed one, so nobody is notified and nothing is left of the thread's folder"
+    ],
+    "The user reads it in time": [
+      "daemon/tests/notifications.test.ts: what is still unread 5 seconds after it came is notified of under the name its thread has by then, and what was read isn't",
+      "daemon/tests/runtime.test.ts: are named by the thread's label, are of what its read mark leaves unread, and are dropped by a runtime that has shut down"
+    ],
+    "The user is reading another thread": [
+      "daemon/tests/notifications.test.ts: a thread that a page has in front gets a minute to be read, and any other only the 5 seconds",
+      "daemon/tests/dom/state.test.ts: a thread is in front while it is the one shown, on a page that is visible and has the focus, or that is only visible on a touch screen"
+    ],
+    "The thread is in front on a computer that nobody touches": [
+      "daemon/tests/notifications.test.ts: a thread that a page has in front gets a minute to be read, and any other only the 5 seconds",
+      "daemon/tests/dom/state.test.ts: a thread is in front while it is the one shown, on a page that is visible and has the focus, or that is only visible on a touch screen",
+      "daemon/tests/dom/thread_controls.test.tsx: a reply that comes in while nobody is at the computer stays unread until somebody is, and on a touch screen it is read at once",
+      "daemon/tests/web_socket.test.ts: every connected page is asked whether it has the thread in front, and one yes is enough"
+    ],
+    "Shore stops before the time is up": [
+      "daemon/tests/daemon_run.test.ts: a shutdown first notifies of what nobody has read, a reply and one that failed, which leaves its thread unread",
+      "daemon/tests/notifications.test.ts: a daemon that is stopping sends at once what is still unread, whoever has it in front, and waits until it is sent"
     ],
     "What each event is": [
-      "daemon/tests/persistence.test.ts: each usage budget it crossed is sent to the one who asked and shown as a notification, its scope left out when it is the budget itself"
+      "daemon/tests/notifications.test.ts: a new install delivers nothing, and turning delivery on sends the events that are selected",
+      "daemon/tests/persistence.test.ts: each usage budget it crossed is sent to the one who asked and shown as a notification, its scope left out when it is the budget itself",
+      "daemon/tests/daemon_run.test.ts: a wake that fails notifies the user of why, under the name of its thread, only the first time it is tried"
     ],
     "The events that are on by default": [
-      "daemon/tests/config_sections.test.ts: [notifications] is read under the names in the file: how to deliver, which events, and a new install delivers nothing"
+      "daemon/tests/config_sections.test.ts: [notifications] is read under the names in the file: how to deliver, which events, and a new install delivers nothing",
+      "daemon/tests/notifications.test.ts: a new install delivers nothing, and turning delivery on sends the events that are selected"
     ],
     "An event that Shore doesn't have": [
       "daemon/tests/config_sections.test.ts: [notifications] is read under the names in the file: how to deliver, which events, and a new install delivers nothing"
     ],
-    "Quick replies are kept quiet": [
-      "daemon/tests/notifications.test.ts: a finished reply is announced only when it took at least notifications.min_generation_duration, and a long body is cut short"
+    "A config that still leaves out quick replies": [
+      "daemon/tests/config_sections.test.ts: a config that still delivers notifications through ntfy loads as if it had no way to deliver them, and what it says of the ntfy server or of how long a reply must take is passed over"
     ],
     "Each character has its own settings": [
       "daemon/tests/notifications.test.ts: each character's notifications follow its own settings, read again for every one so a reload changes them at once",
       "daemon/tests/restart.test.ts: notifications are read again on a reload, so changing them needs no restart"
     ],
     "A character has written": [
-      "daemon/tests/notifications.test.ts: a body of more than 200 bytes is cut to 200, and one of exactly 200 is sent whole"
+      "daemon/tests/runtime.test.ts: are named by the thread's label, are of what its read mark leaves unread, and are dropped by a runtime that has shut down",
+      "daemon/tests/notifications.test.ts: a title or a body of more than 200 bytes is cut to 200, and one of exactly 200 is sent whole"
+    ],
+    "A reply with tool calls in it": [
+      "daemon/tests/persistence.test.ts: is notified of by what the character said last, before a tool call when it said nothing after",
+      "daemon/tests/persistence.test.ts: whose last round holds what a tool returned shows that too in the event, and the notification has only what the character said"
+    ],
+    "A reply has failed": [
+      "daemon/tests/daemon_run.test.ts: a shutdown first notifies of what nobody has read, a reply and one that failed, which leaves its thread unread"
     ],
     "The message has a picture": [
       "daemon/tests/notifications.test.ts: runs notify-send as shore, with the picture as its icon, and finishes when it does"
@@ -389,7 +430,8 @@
       "daemon/tests/notifications.test.ts: a delivery that fails is logged with its reason, and nothing is thrown at what it is about"
     ],
     "Whatever way the config chooses": [
-      "daemon/tests/web_push.test.ts: a notification the config's events include is pushed to subscribed browsers whatever the delivery is set to, and long words are cut as they are for the rest"
+      "daemon/tests/notifications.test.ts: a browser is shown the same whatever the delivery is set to, with the thread it is about, and only what waited to be read counts as unread",
+      "daemon/tests/web_push.test.ts: a page says whether a thread is in front in it, and what the daemon shows goes to the connected pages and the subscribed browsers alike, with where it leads and what takes its place"
     ]
   },
   "status.feature": {

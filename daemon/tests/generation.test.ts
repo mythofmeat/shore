@@ -83,7 +83,7 @@ function deps(config: LoadedConfig, engine: ReturnType<typeof generationEngine>,
       onUserMessage: () => {},
       notifyLastRequest: () => {},
     },
-    notifier: { notifyMessageComplete: () => {} } as unknown as GenerationDeps["notifier"],
+    notifier: { notifyUnread: () => {} } as unknown as GenerationDeps["notifier"],
     diagnostics: { key_fallbacks: { push: () => {} } },
     emitEvent: (m) => emitted.push(m),
     mcpRegistry: { toolDefsFiltered: () => [], call: async () => undefined },
@@ -91,7 +91,6 @@ function deps(config: LoadedConfig, engine: ReturnType<typeof generationEngine>,
     newlyCrossedPlanLimitWarnings: async () => [],
     now: () => "2026-01-01T00:00:00-05:00",
     newMessageId: () => `m_${crypto.randomUUID()}`,
-    monotonicMs: () => 0,
     sleep: async () => {},
   };
 }
@@ -1094,19 +1093,14 @@ describe("what a reply checks before it runs and leaves behind after", () => {
     expect(sent(run.dataDir)).toBe(0);
   });
 
-  test("what a reply leaves for keeping its cache warm holds the round its tool was called in and the id of the request that asked for it, and the user is told how long the reply took", async () => {
+  test("what a reply leaves for keeping its cache warm holds the round its tool was called in and the id of the request that asked for it, and the user is notified of what it said", async () => {
     const kept: Record<string, unknown>[] = [];
     const told: unknown[][] = [];
-    let asked = 0;
     const run = await runTurn({
       history: [], regen: false, rid: "r-1", events: answered, tools: ["read"], toolRound: read,
       adjust: (generation) => {
         generation.autonomy = { ...generation.autonomy, notifyLastRequest: (_character, request) => { kept.push(request as unknown as Record<string, unknown>); } };
-        generation.notifier = { notifyMessageComplete: (...args: unknown[]) => { told.push(args); } } as unknown as GenerationDeps["notifier"];
-        generation.monotonicMs = () => {
-          asked += 1;
-          return asked === 1 ? 1_000 : 1_700;
-        };
+        generation.notifier = { notifyUnread: (...args: unknown[]) => { told.push(args); } } as unknown as GenerationDeps["notifier"];
       },
     });
     expect(run.error).toBeUndefined();
@@ -1117,7 +1111,7 @@ describe("what a reply checks before it runs and leaves behind after", () => {
       ["assistant", ["tool_use"]],
       ["assistant", ["text"]],
     ]);
-    expect(told.map((args) => [args[0], args[3]])).toEqual([["ada", 700]]);
+    expect(told).toEqual([[["message_complete"], { character: "ada", thread: "main", body: "Here you go." }]]);
   });
 
   test("a reply whose last frame can't be delivered fails there, kept as it is", async () => {

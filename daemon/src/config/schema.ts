@@ -228,7 +228,6 @@ const SETTING_DESCRIPTIONS: Record<string, string> = {
   "daemon.web.max_connections": "Maximum concurrent WebSocket client connections and in-flight sign-ins (1-256). Defaults to 16.",
   "daemon.web.max_queued_bytes": "Maximum outbound buffer per browser connection (1 KiB to 128 MiB). Slow clients exceeding this limit are disconnected and resync on reconnect. Defaults to 32 MiB.",
   "daemon.web.session_lifetime": "Browser session TTL (1m to 365d), renewed automatically while open. Defaults to 30d.",
-  "notifications.min_generation_duration": "Minimum reply duration required to trigger a `message_complete` notification. Defaults to 0 (notify on all replies).",
   "notifications.command": "Command and arguments executed for each notification when `via` is `command` (`{title}` and `{body}` placeholders are substituted).",
   "tools.max_result_chars": "Maximum tool result characters sent to the model (oversized results are truncated from the middle; 0 = unlimited). Defaults to 50,000. On `agy`, capped at 9,000 bytes.",
   "tools.timeout": "Maximum runtime per tool call before termination (0 = unlimited). Defaults to 5m.",

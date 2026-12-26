@@ -11,8 +11,7 @@ test("notifications are read again on a reload, so changing them needs no restar
   expect([
     changes({ events: ["error"] }, { events: ["usage_warning"] }),
     changes({}, { via: "command", command: ["notify"] }),
-    changes({ min_generation_duration: "10s" }, {}),
-  ]).toEqual([[], [], []]);
+  ]).toEqual([[], []]);
 });
 
 test("a section that needs a restart has changed when a setting in a table inside it, a duration or a setting that was unset changes, and not when its default is written out another way", () => {

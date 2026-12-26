@@ -142,7 +142,7 @@ async function world(rounds: Round[], options: { tools?: string[]; history?: Mes
       ensureState: () => false, needsActivityBackfill: () => false, backfillActivity: () => {}, onUserMessage: () => {},
       notifyLastRequest: (_character, request) => { kept = structuredClone(request); },
     },
-    notifier: { notifyMessageComplete: () => {} } as unknown as GenerationDeps["notifier"],
+    notifier: { notifyUnread: () => {} } as unknown as GenerationDeps["notifier"],
     diagnostics: { key_fallbacks: { push: () => {} } },
     emitEvent: () => {},
     mcpRegistry: { toolDefsFiltered: () => [], call: async () => undefined },
@@ -150,7 +150,6 @@ async function world(rounds: Round[], options: { tools?: string[]; history?: Mes
     newlyCrossedPlanLimitWarnings: async () => [],
     now: () => NOW,
     newMessageId: () => `m_${crypto.randomUUID()}`,
-    monotonicMs: () => 0,
     sleep: async () => {},
   };
   const turn = async (text: string, regen: RegenChoice | undefined): Promise<void> => {

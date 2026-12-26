@@ -30,6 +30,7 @@ import { moveToProjects } from "./engine/move_to_projects.ts";
 import { adoptAlarms } from "./engine/reminders.ts";
 import { wakeStanding } from "./engine/wake_standing.ts";
 import { HISTORY_DB_FILE } from "./engine/history_store.ts";
+import { latestNews, unreadSince } from "./engine/threads.ts";
 import { mcpBearerToken, type McpServerConfig } from "./config/app.ts";
 import type { LoadedConfig } from "./config/loader.ts";
 import type { HistoryListener } from "./engine/conversation.ts";
@@ -56,7 +57,7 @@ import type { SidecarProvider, SidecarRequest } from "./llm/types.ts";
 import { installWireCapture } from "./llm/wire_capture.ts";
 import { prefixFingerprint } from "./cache/keepalive.ts";
 import { McpClient, type McpServerSpec } from "./mcp/client.ts";
-import { NotificationService, realSink, type BrowserPushes, type SuppressPush } from "./notifications.ts";
+import { NotificationService, type Browsers } from "./notifications.ts";
 import {
   McpRegistry,
   type McpRegistryOptions,
@@ -64,6 +65,7 @@ import {
 } from "./tools/mcp_registry.ts";
 import { McpHolder, mcpServerKey, type WantedMcpServer } from "./tools/mcp_holder.ts";
 import { compareByCodePoint } from "./util/sort.ts";
+import { threadLabel } from "./util/thread_names.ts";
 import { historyIndexPath } from "./memory/history_index.ts";
 import { HistoryIndexService } from "./memory/history_index_service.ts";
 import { SnapshotGate } from "./snapshot_gate.ts";
@@ -90,8 +92,7 @@ export interface RuntimeOptions {
   connectMcp?: ((spec: McpServerSpec) => Promise<McpClient>) | undefined;
   mcpRegistryOptions?: Omit<McpRegistryOptions, "onToolsChanged"> | undefined;
   diagnostics?: Diagnostics | undefined;
-  pushes?: BrowserPushes | undefined;
-  suppressPush?: SuppressPush | undefined;
+  browsers?: Browsers | undefined;
 }
 
 export interface ShoreRuntime {
@@ -130,7 +131,15 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
   evictCachedImages(config.dirs.cache);
   await moveCharactersToProjects(config);
 
-  const notifier = new NotificationService((character) => registry.effectiveConfig(character).app.notifications, realSink, options.pushes, options.suppressPush);
+  const notifier = new NotificationService({
+    settings: (character) => registry.effectiveConfig(character).app.notifications,
+    threads: {
+      name: ({ character, thread }) => threadLabel(registry.listThreads(character).find(({ id }) => id === thread) ?? { id: thread }),
+      latest: ({ character, thread }) => latestNews(config.dirs.data, character, thread),
+      unreadSince: ({ character, thread }, at) => unreadSince(config.dirs.data, character, thread, at),
+    },
+    browsers: options.browsers,
+  });
   const snapshotGate = new SnapshotGate();
   const callStore = openCallStore(config);
   const halt = Halt.load(config.dirs.data);
@@ -263,7 +272,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
     },
     notice: async (character, thread, wrote) => {
       await registry.noticeThread(character, thread);
-      notifier.notify(character, "autonomous_message", `Shore - ${character}`, wrote, undefined, thread);
+      notifier.notifyUnread(["autonomous_message"], { character, thread, body: wrote });
     },
     changed: (character, thread) => {
       if (thread === undefined) emitEvent?.({ type: "reminders_changed", character });
@@ -299,6 +308,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
       wake = next;
     },
     async shutdown() {
+      notifier.close();
       await cacheRefresh.stop();
       closeSignIns();
       closeAgy();

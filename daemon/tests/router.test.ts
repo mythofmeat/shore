@@ -56,7 +56,7 @@ function harness(
   const handler = new MessageHandler({
     router,
     registry: registryOf(characters),
-    notifier: { notify: (...told) => { notified.push(told); } },
+    failures: { reply: (...told) => { notified.push(["reply", ...told]); }, wake: (...told) => { notified.push(["wake", ...told]); } },
     dispatchCommand:
       dispatchCommand ??
       (() =>
@@ -591,7 +591,7 @@ function world(options: WorldOptions) {
     );
   };
   for (const spec of options.sessions) join(spec);
-  const notified: string[] = [];
+  const notified: string[][] = [];
   const logged: string[] = [];
   const started: GenerationParams[] = [];
   const changes: string[][] = [];
@@ -599,7 +599,7 @@ function world(options: WorldOptions) {
     router,
     generationsChanged: () => { changes.push(handler.activeGenerations().map((each) => `${each.character}/${each.thread ?? ""}`)); },
     registry: { ...registryOf(options.characters ?? ["ada"]), ...(options.resolveThread === undefined ? {} : { resolveThread: options.resolveThread }) },
-    notifier: { notify: (character, _event, title, body) => { notified.push(`${character} ${title}: ${body}`); } },
+    failures: { reply: (...told) => { notified.push(["reply", ...told]); }, wake: (...told) => { notified.push(["wake", ...told]); } },
     dispatchCommand: options.dispatchCommand ?? ((cmd) => Promise.resolve(commandOutput(cmd.name))),
     runGeneration: (params) => {
       started.push(params);
@@ -655,7 +655,7 @@ const usage = { input_tokens: 1, output_tokens: 1, cache_read_tokens: 0, cache_c
 const timing = { total_ms: 1, time_to_first_token_ms: 1 };
 
 describe("replies", () => {
-  test("a failed reply tells everyone watching why, coded by the kind of failure, and its request finishes failed", async () => {
+  test("a failed reply tells everyone watching why, coded by the kind of failure, its request finishes failed, and the user is notified unless it was only refused", async () => {
     const failures: Array<readonly [unknown, ErrorCode, string, number | undefined]> = [
       [new NoModelError("no model chosen"), "invalid_request", "no model chosen", undefined],
       [new ImagesUnsupportedError("chat.x", 2), "invalid_request", "chat.x does not accept images, so the 2 attachments were not sent. Switch to a vision-capable model and send again.", undefined],
@@ -678,8 +678,37 @@ describe("replies", () => {
       const failure = { code, message: text, ...(retry === undefined ? {} : { retry_after_ms: retry }) };
       expect(h.frames.get(1)).toEqual([{ type: "error", rid: "r1", ...failure }, { type: "request_finished", rid: "r1", outcome: "failed", error: failure }]);
       expect(h.frames.get(2)).toEqual([{ type: "error", rid: "r1", ...failure }]);
-      expect(h.notified).toEqual([`ada Shore - ada: ${text}`]);
+      expect(h.notified).toEqual(code === "invalid_request" ? [] : [["reply", "ada", "main", text]]);
       expect(h.handler.generationCount).toBe(0);
+    }
+  });
+
+  test("a reply that fails once its message was taken notifies the user whatever went wrong, with the thread it is in", async () => {
+    const h = world({
+      sessions: [{ id: 1, thread: "garden" }],
+      runGeneration: async (params) => {
+        await params.accepted?.();
+        throw new NoModelError("no model chosen");
+      },
+    });
+    await h.say(1, "r1");
+    await h.handler.drain();
+    expect(h.notified).toEqual([["reply", "ada", "garden", "no model chosen"]]);
+  });
+
+  test("a reply that a change to its thread cut off isn't a failed one, so the user isn't notified", async () => {
+    for (const error of [new DOMException("Conversation was rewritten", "AbortError"), { kind: "aborted", message: "Request was aborted" }]) {
+      const h = world({
+        sessions: [{ id: 1, lifecycle: true }],
+        runGeneration: async (params) => {
+          await params.accepted?.();
+          throw error;
+        },
+      });
+      await h.say(1, "r1");
+      await h.handler.drain();
+      expect(h.frames.get(1)?.at(-1)).toMatchObject({ type: "request_finished", outcome: "failed" });
+      expect(h.notified).toEqual([]);
     }
   });
 
@@ -1320,7 +1349,7 @@ describe("wakes", () => {
   test("a wake says why it failed, and the user is told about the first try only", async () => {
     const h = harness(["ada"], 1, async () => { throw new Error("no internet"); });
     expect(await h.handler.startWake("ada", "garden", "It's time", 60_000)).toEqual({ kind: "failed", problem: "no internet" });
-    expect(h.notified).toEqual([["ada", "error", "Shore - ada", "no internet", undefined, "garden"]]);
+    expect(h.notified).toEqual([["wake", "ada", "garden", "no internet"]]);
     expect(await h.handler.startWake("ada", "garden", "", 60_000, true)).toEqual({ kind: "failed", problem: "no internet" });
     expect(h.notified.length).toBe(1);
   });

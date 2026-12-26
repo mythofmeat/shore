@@ -84,7 +84,7 @@
   "interrupted_and_failed_replies.feature": {
     "The reply fails in the middle of its words": [
       "daemon/tests/generation.test.ts: is kept in its thread, marked failed with why, holding the thinking and words it had streamed, as a reply that is seen",
-      "daemon/tests/router.test.ts: a failed reply tells everyone watching why, coded by the kind of failure, and its request finishes failed"
+      "daemon/tests/router.test.ts: a failed reply tells everyone watching why, coded by the kind of failure, its request finishes failed, and the user is notified unless it was only refused"
     ],
     "The reply fails before anything is written": [
       "daemon/tests/generation.test.ts: that had streamed nothing, or was stopped, keeps nothing of itself"
@@ -438,7 +438,7 @@
     ],
     "The message stays when no reply comes": [
       "daemon/tests/generation.test.ts: that had streamed nothing, or was stopped, keeps nothing of itself",
-      "daemon/tests/router.test.ts: a failed reply tells everyone watching why, coded by the kind of failure, and its request finishes failed"
+      "daemon/tests/router.test.ts: a failed reply tells everyone watching why, coded by the kind of failure, its request finishes failed, and the user is notified unless it was only refused"
     ],
     "Where the command line takes the message from": [
       "daemon/tests/cli_streamed_replies.test.ts: a message piped in is sent, trimmed, and the reply streams back",

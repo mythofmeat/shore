@@ -589,18 +589,29 @@ describe("frames from the daemon", () => {
     link.connection.stop();
   });
 
-  test("tells the daemon whether the user is looking when it asks, and nobody else on the page", async () => {
-    let looking = true;
-    const link = await ready({ looking: () => looking });
+  test("tells the daemon whether a thread is in front when it asks, and nobody else on the page", async () => {
+    const link = await ready({ inFront: (character, thread) => `${character}/${thread}` === "ada/garden" });
     const [said, heard] = [link.socket.frames().length, link.updates.length];
-    link.socket.receive({ type: "attention_check", id: 7 });
-    looking = false;
-    link.socket.receive({ type: "attention_check", id: 8 });
+    link.socket.receive({ type: "attention_check", id: 7, character: "ada", thread: "garden" });
+    link.socket.receive({ type: "attention_check", id: 8, character: "ada", thread: "roof" });
     expect(link.socket.frames().slice(said)).toEqual([{ type: "attention", id: 7, looking: true }, { type: "attention", id: 8, looking: false }]);
     expect(link.updates).toHaveLength(heard);
     const unknown = await ready();
-    unknown.socket.receive({ type: "attention_check", id: 1 });
+    unknown.socket.receive({ type: "attention_check", id: 1, character: "ada", thread: "garden" });
     expect(unknown.socket.frames().at(-1), "a page that can't tell says no").toEqual({ type: "attention", id: 1, looking: false });
+  });
+
+  test("hands a notification of the daemon's to the page's notifier, and nobody else on the page", async () => {
+    const notified: unknown[] = [];
+    const link = await ready({ notified: (notification) => { notified.push(notification); } });
+    const heard = link.updates.length;
+    const notification = { type: "notification", title: "Garden · ada", body: "The beans are up", path: "/workspace/ada/garden", tag: "/workspace/ada/garden", picture: "/api/pictures/beans.png" };
+    link.socket.receive(notification);
+    expect(notified).toEqual([notification]);
+    expect(link.updates).toHaveLength(heard);
+    const unheard = await ready();
+    unheard.socket.receive(notification);
+    expect(unheard.connection.status, "a page without a notifier passes it over").toBe("ready");
   });
 
   test("drops stale conversation updates and refreshes at once when one was missed", async () => {

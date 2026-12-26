@@ -30,7 +30,7 @@ test("a browser can take pushes: the switch subscribes with the daemon's key and
   await page.addInitScript(await stubbedPushService());
   await signIn(page);
   await page.goto(`${new URL(page.url()).pathname}#settings/appearance`);
-  const toggle = page.getByRole("switch", { name: "Push to this browser" });
+  const toggle = page.getByRole("switch", { name: "Notify this device" });
   await expect(toggle).toHaveAttribute("aria-checked", "false");
 
   const subscribed = page.waitForResponse((response) => response.url().endsWith("/api/push/subscribe"));
@@ -46,12 +46,12 @@ test("a browser can take pushes: the switch subscribes with the daemon's key and
   await page.reload();
   await connected(page);
   expect((await resubscribed).status(), "a reload gives the daemon the subscription the browser kept").toBe(204);
-  await expect(page.getByRole("switch", { name: "Push to this browser" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("switch", { name: "Notify this device" })).toHaveAttribute("aria-checked", "true");
 
   const unsubscribed = page.waitForResponse((response) => response.url().endsWith("/api/push/unsubscribe"));
-  await page.getByRole("switch", { name: "Push to this browser" }).click();
+  await page.getByRole("switch", { name: "Notify this device" }).click();
   expect((await unsubscribed).status()).toBe(204);
-  await expect(page.getByRole("switch", { name: "Push to this browser" })).toHaveAttribute("aria-checked", "false");
+  await expect(page.getByRole("switch", { name: "Notify this device" })).toHaveAttribute("aria-checked", "false");
   expect(await page.evaluate("localStorage.getItem('shore.e2e.push')")).toBeNull();
   await finish();
 });
@@ -66,7 +66,7 @@ test("a push is shown while Shore is open, and a click on it opens its thread in
   const roof = page.url();
   await createThread(page, "ada", "the garden");
   await page.goto(`${new URL(page.url()).pathname}#settings/appearance`);
-  const toggle = page.getByRole("switch", { name: "Push to this browser" });
+  const toggle = page.getByRole("switch", { name: "Notify this device" });
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-checked", "true");
   const [worker] = context.serviceWorkers();
@@ -77,9 +77,9 @@ test("a push is shown while Shore is open, and a click on it opens its thread in
     browser.on("ServiceWorker.workerRegistrationUpdated", ({ registrations }) => { const [found] = registrations; if (found !== undefined) resolve(found.registrationId); });
   });
   await browser.send("ServiceWorker.enable");
-  const notification = { title: "Shore - ada", body: "The slates are on", navigate: roof, tag: new URL(roof).pathname };
+  const notification = { title: "the roof · ada", body: "The slates are on", navigate: roof, tag: new URL(roof).pathname };
   await browser.send("ServiceWorker.deliverPushMessage", { origin: new URL(roof).origin, registrationId: await registered, data: JSON.stringify({ web_push: 8030, notification }) });
-  await expect.poll(async () => await worker?.evaluate("shown")).toMatchObject([{ title: "Shore - ada", body: "The slates are on", data: roof }]);
+  await expect.poll(async () => await worker?.evaluate("shown")).toMatchObject([{ title: "the roof · ada", body: "The slates are on", data: roof }]);
 
   await worker?.evaluate("dispatchEvent(Object.assign(new Event('notificationclick'), { notification: { ...shown[0], close() {} }, waitUntil(work) { work.catch(() => {}); } }))");
   await expect(page.locator(".topbar-thread")).toHaveText("the roof");

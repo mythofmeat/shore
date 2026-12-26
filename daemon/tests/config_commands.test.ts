@@ -131,7 +131,7 @@ describe("[tools] and [notifications] in config output", () => {
     "[tools]", 'enabled = ["bash", "read", "nope"]', 'mcp = ["search", "gone"]', 'timeout = "90s"',
     "[tools.bash]", 'timeout = "10m"', "max_result_chars = 77",
     "[mcp.search]", 'command = "srch"', 'working_dir = "tools/search"',
-    "[notifications]", 'via = "notify_send"', 'events = ["usage_warning", "error"]', 'min_generation_duration = "30s"',
+    "[notifications]", 'via = "notify_send"', 'events = ["usage_warning", "error"]',
     "[providers.anthropic]", 'api_key_env = "K"', "",
   ].join("\n");
 
@@ -143,12 +143,11 @@ describe("[tools] and [notifications] in config output", () => {
       bash: { max_result_chars: 77, timeout: "10m" },
     });
     expect(shown.mcp).toEqual({ search: { command: "srch", args: [], env: {}, working_dir: "tools/search", user: null, url: null, headers: {}, bearer_token_env: null } });
-    expect(shown.notifications).toEqual({ via: "notify_send", events: ["error", "usage_warning"], min_generation_duration: "30s", command: [] });
+    expect(shown.notifications).toEqual({ via: "notify_send", events: ["error", "usage_warning"], command: [] });
 
     expect(config(w.ctx, { key: "tools.bash.timeout" })).toMatchObject({ key: "tools.bash.timeout", config: "10m", defaults: null });
     expect(config(w.ctx, { key: "notifications.via" })).toMatchObject({ config: "notify_send", defaults: "off" });
     expect(config(w.ctx, { key: "notifications.events" })).toMatchObject({ defaults: ["autonomous_message", "message_complete"] });
-    expect(config(w.ctx, { key: "notifications.min_generation_duration" })).toMatchObject({ defaults: "0s" });
     expect(() => config(w.ctx, { key: "tools.per_tool" })).toThrow("Config section not found: tools.per_tool");
 
     const plain = (config((await build(undefined, '[chat]\ndisplay_name = "eve"\n')).ctx, {}) as { config: Record<string, Record<string, unknown>>; defaults: Record<string, unknown> });

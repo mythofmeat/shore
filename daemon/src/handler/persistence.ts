@@ -2,6 +2,7 @@ import { shoreLog } from "../log.ts";
 
 import type { ServerMessage } from "../protocol/server.ts";
 import type { ContentBlock, Message, MessageOrigin, Role, UnfinishedCall } from "../engine/types.ts";
+import { MAIN_THREAD } from "../config/dirs.ts";
 import { pictureText } from "../engine/embeds.ts";
 import { deriveContentFromBlocks, MessageStore } from "../engine/message_store.ts";
 import type { PendingAlt } from "../engine/message_store.ts";
@@ -61,7 +62,6 @@ export interface PersistParams {
   keepalivePings?: number | undefined;
   toolIntermediateMessages: Message[];
   replaceGeneratedTail?: boolean;
-  wallClockMs: number;
   wake?: boolean;
   regenAlt?: PendingAlt;
   pictures?: PictureSender;
@@ -96,7 +96,7 @@ export async function persistAndNotify(
   if (params.attempt !== undefined) for (const message of generatedMessages) if (message.role === "assistant") message.attempt = params.attempt;
   if (params.pictures !== undefined) await attachSentPictures(generatedMessages, params.pictures);
   const sentImages = generatedMessages.flatMap((message) => message.images);
-  const notifyContent = pictureText(responseMessages.map((message) => message.content).join("\n"), sentImages);
+  const lastWords = generatedMessages.flatMap((message) => message.role === "assistant" ? [deriveContentFromBlocks(message.content_blocks, false)] : []).findLast((words) => words !== "") ?? "";
   const displayMessages = new Map(mergeToolLoopMessages(generatedMessages).map((message) => [message.msg_id, message]));
   for (const message of responseMessages) {
     message.images = displayMessages.get(message.msg_id)?.images ?? message.images;
@@ -114,7 +114,7 @@ export async function persistAndNotify(
       pings: params.keepalivePings,
       cachedTokens: cachedPrefixTokens(result.context_usage ?? result.usage),
     }, engine.thread);
-    ctx.notifier.notifyMessageComplete(charName, `Shore - ${charName}`, notifyContent, params.wallClockMs, firstSentPicture(sentImages), engine.thread);
+    ctx.notifier.notifyUnread(["message_complete"], { character: charName, thread: engine.thread ?? MAIN_THREAD, body: pictureText(lastWords, sentImages), picture: firstSentPicture(sentImages) });
   }
   await emitUsageBudgetWarnings(ctx, charName, request.rid);
   if (params.plan !== undefined) {

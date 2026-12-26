@@ -140,10 +140,6 @@ export class SessionRouter {
     return this.#clients.get(sessionId)?.thread ?? null;
   }
 
-  viewing(character: string, thread: string): boolean {
-    return [...this.#clients.values()].some((client) => client.character === character && (client.thread ?? "main") === thread);
-  }
-
   receivesAllCharacters(sessionId: number): boolean {
     return this.#clients.get(sessionId)?.capabilities.includes(ALL_CHARACTERS_CAPABILITY) ?? false;
   }

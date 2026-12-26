@@ -96,11 +96,21 @@ export type WebPushEndpoint = Static<typeof WebPushEndpoint>;
 export const WebPushKey = Type.Object({ public_key: Type.String() }, { additionalProperties: false });
 export type WebPushKey = Static<typeof WebPushKey>;
 
-export const WebAttentionCheck = Type.Object({ type: Type.Literal("attention_check"), id: U64() }, { additionalProperties: false });
+export const WebAttentionCheck = Type.Object({ type: Type.Literal("attention_check"), id: U64(), character: Type.String(), thread: Type.String() }, { additionalProperties: false });
 export type WebAttentionCheck = Static<typeof WebAttentionCheck>;
 
 export const WebAttention = Type.Object({ type: Type.Literal("attention"), id: U64(), looking: Type.Boolean() }, { additionalProperties: false });
 export type WebAttention = Static<typeof WebAttention>;
+
+export const WebNotification = Type.Object({
+  type: Type.Literal("notification"),
+  title: Type.String(),
+  body: Type.String(),
+  path: Type.String(),
+  tag: Type.String(),
+  picture: Type.Optional(Type.String()),
+}, { additionalProperties: false });
+export type WebNotification = Static<typeof WebNotification>;
 
 export const WebDeviceKind = Enum(["browser", "cli", "automation"]);
 export type WebDeviceKind = Static<typeof WebDeviceKind>;
@@ -169,6 +179,7 @@ export const webContracts = {
   push_key: WebPushKey,
   attention_check: WebAttentionCheck,
   attention: WebAttention,
+  notification: WebNotification,
   device_list: WebDeviceList,
   automation_key: WebAutomationKey,
   new_device: WebNewDevice,

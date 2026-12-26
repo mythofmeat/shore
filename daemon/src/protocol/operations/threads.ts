@@ -224,7 +224,6 @@ export const ThreadUnread = Type.Object({
   thread: Type.String(),
   unread: U64(),
   last_active: Omittable(Type.String()),
-  reply: Omittable(Type.String()),
 });
 export type ThreadUnread = Static<typeof ThreadUnread>;
 

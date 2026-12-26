@@ -40,7 +40,7 @@ export async function reliabilityGeneration(provider: SidecarProvider, thread = 
       ensureState: () => false, needsActivityBackfill: () => false, backfillActivity: () => {},
       onUserMessage: () => {}, notifyLastRequest: () => {},
     },
-    notifier: { notifyMessageComplete: () => {} } as unknown as GenerationDeps["notifier"],
+    notifier: { notifyUnread: () => {} } as unknown as GenerationDeps["notifier"],
     diagnostics: { key_fallbacks: { push: () => {} } }, emitEvent: (frame) => { frames.push(frame); },
     mcpRegistry: { toolDefsFiltered: () => [], call: async () => undefined },
     newlyCrossedUsageBudgetWarnings: async () => [], newlyCrossedPlanLimitWarnings: async () => [], env: { SHORE_RELIABILITY_KEY: "fixture" },

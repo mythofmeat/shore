@@ -1,6 +1,6 @@
 import { shoreLog } from "./log.ts";
 
-import type { NotificationEvent, NotificationVia, NotificationsConfig } from "./config/app.ts";
+import type { NotificationEvent, NotificationsConfig } from "./config/app.ts";
 import type { ThreadPlace } from "./util/thread_address.ts";
 
 export type { NotificationEvent };
@@ -51,62 +51,142 @@ export const realSink: NotificationSink = {
   },
 };
 
-type Delivery = Exclude<NotificationVia, "off">;
-
-export interface BrowserPushes {
-  push(title: string, body: string, about?: ThreadPlace): Promise<void>;
+export interface Notice {
+  readonly title: string;
+  readonly body: string;
+  readonly about?: ThreadPlace | undefined;
+  readonly unread?: boolean | undefined;
+  readonly picture?: string | undefined;
 }
 
-export type SuppressPush = (character: string, thread: string | undefined, event: NotificationEvent, totalMs?: number) => boolean;
+export interface ThreadNews extends ThreadPlace {
+  readonly body: string;
+  readonly picture?: string | undefined;
+}
+
+export interface Browsers {
+  inFront(place: ThreadPlace): Promise<boolean>;
+  show(notice: Notice): Promise<void>;
+}
+
+export interface NotifiedThreads {
+  name(place: ThreadPlace): string;
+  latest(place: ThreadPlace): number;
+  unreadSince(place: ThreadPlace, at: number): boolean;
+}
 
 export type NotificationSettings = (character: string) => NotificationsConfig;
 
+export interface NotificationParts {
+  readonly settings: NotificationSettings;
+  readonly threads: NotifiedThreads;
+  readonly sink?: NotificationSink | undefined;
+  readonly browsers?: Browsers | undefined;
+}
+
+const UNREAD_MS = 5_000;
+const IN_FRONT_MS = 60_000;
+
 export class NotificationService {
   readonly #settings: NotificationSettings;
+  readonly #threads: NotifiedThreads;
   readonly #sink: NotificationSink;
-  readonly #pushes: BrowserPushes | undefined;
-  readonly #suppressPush: SuppressPush | undefined;
+  readonly #browsers: Browsers | undefined;
+  readonly #waits = new Map<ReturnType<typeof setTimeout>, () => void>();
+  readonly #running = new Set<Promise<void>>();
+  #settling = false;
 
-  constructor(settings: NotificationSettings, sink: NotificationSink = realSink, pushes?: BrowserPushes, suppressPush?: SuppressPush) {
+  constructor({ settings, threads, sink = realSink, browsers }: NotificationParts) {
     this.#settings = settings;
+    this.#threads = threads;
     this.#sink = sink;
-    this.#pushes = pushes;
-    this.#suppressPush = suppressPush;
+    this.#browsers = browsers;
   }
 
-  notify(character: string, event: NotificationEvent, title: string, body: string, picturePath?: string, thread?: string, totalMs?: number): void {
+  notify(character: string, event: NotificationEvent, title: string, body: string): void {
+    const config = this.#wanted(character, [event]);
+    if (config !== undefined) this.#deliver(config, { title, body });
+  }
+
+  notifyOf(event: NotificationEvent, news: ThreadNews): void {
+    const config = this.#wanted(news.character, [event]);
+    if (config !== undefined) this.#deliver(config, this.#noticeOf(news));
+  }
+
+  notifyUnread(events: readonly NotificationEvent[], news: ThreadNews): void {
+    const config = this.#wanted(news.character, events);
+    if (config === undefined) return;
+    this.#track("could not tell whether to notify", async () => {
+      if (await this.#staysUnread(news)) this.#deliver(config, { ...this.#noticeOf(news), unread: true });
+    });
+  }
+
+  async settle(): Promise<void> {
+    this.#settling = true;
+    for (const [timer, end] of this.#waits) {
+      clearTimeout(timer);
+      end();
+    }
+    while (this.#running.size > 0) await Promise.all(this.#running);
+  }
+
+  close(): void {
+    for (const timer of this.#waits.keys()) clearTimeout(timer);
+  }
+
+  #wanted(character: string, events: readonly NotificationEvent[]): NotificationsConfig | undefined {
     const config = this.#settings(character);
-    if (!config.events.includes(event)) return;
-    const via = config.via;
-    const summary = truncateSummary(body, SUMMARY_MAX_BYTES);
-    if (via !== "off") {
-      void this.#dispatch(config, via, title, summary, picturePath).catch((e: unknown) => {
-        shoreLog.warn(`shore: notification dispatch failed: ${String(e)}`);
-      });
-    }
-    if (this.#suppressPush?.(character, thread, event, totalMs) !== true) {
-      this.#pushes?.push(title, summary, thread === undefined ? undefined : { character, thread }).catch((e: unknown) => {
-        shoreLog.warn(`shore: browser pushes failed: ${String(e)}`);
-      });
-    }
+    const reachable = config.via !== "off" || this.#browsers !== undefined;
+    return reachable && events.some((event) => config.events.includes(event)) ? config : undefined;
   }
 
-  notifyMessageComplete(character: string, title: string, body: string, totalMs: number, picturePath?: string, thread?: string): void {
-    if (!this.meetsGenerationThreshold(character, totalMs)) return;
-    this.notify(character, "message_complete", title, body, picturePath, thread, totalMs);
+  #noticeOf({ character, thread, body, picture }: ThreadNews): Notice {
+    const about = { character, thread };
+    return { title: `${this.#threads.name(about)} · ${character}`, body, about, picture };
   }
 
-  meetsGenerationThreshold(character: string, totalMs: number): boolean {
-    const thresholdMs = this.#settings(character).min_generation_duration.asMillisExact();
-    return thresholdMs === 0n || BigInt(totalMs) >= thresholdMs;
+  async #staysUnread({ character, thread }: ThreadPlace): Promise<boolean> {
+    const place = { character, thread };
+    const at = this.#threads.latest(place);
+    const unread = () => this.#threads.unreadSince(place, at);
+    await this.#wait(UNREAD_MS);
+    if (!unread()) return false;
+    if (!this.#settling && await this.#browsers?.inFront(place) === true) await this.#wait(IN_FRONT_MS - UNREAD_MS);
+    return unread();
   }
 
-  async #dispatch(config: NotificationsConfig, via: Delivery, title: string, body: string, picturePath: string | undefined): Promise<void> {
+  async #wait(ms: number): Promise<void> {
+    if (this.#settling) return;
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(() => {
+        this.#waits.delete(timer);
+        resolve();
+      }, ms);
+      this.#waits.set(timer, resolve);
+    });
+  }
+
+  #deliver(config: NotificationsConfig, notice: Notice): void {
+    const cut = { ...notice, title: truncateSummary(notice.title, SUMMARY_MAX_BYTES), body: truncateSummary(notice.body, SUMMARY_MAX_BYTES) };
+    this.#track("notification dispatch failed", async () => { await this.#dispatch(config, cut); });
+    this.#track("browser notifications failed", async () => { await this.#browsers?.show(cut); });
+  }
+
+  #track(failed: string, work: () => Promise<void>): void {
+    const tracked = work()
+      .catch((e: unknown) => { shoreLog.warn(`shore: ${failed}: ${String(e)}`); })
+      .finally(() => { this.#running.delete(tracked); });
+    this.#running.add(tracked);
+  }
+
+  async #dispatch({ via, command }: NotificationsConfig, { title, body, picture }: Notice): Promise<void> {
     switch (via) {
+      case "off":
+        return;
       case "notify_send":
-        return this.#sink.notifySend(title, body, picturePath);
+        return await this.#sink.notifySend(title, body, picture);
       case "command":
-        return this.#sink.command(config.command, title, body);
+        return await this.#sink.command(command, title, body);
     }
   }
 }

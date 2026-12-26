@@ -24,7 +24,7 @@ import { writeReminders } from "../src/engine/reminders.ts";
 import { threadActivityNow } from "../src/engine/threads.ts";
 import { shoreLog } from "../src/log.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
-import { resolveShoreDirs } from "../src/config/dirs.ts";
+import { resolveShoreDirs, threadDataDir } from "../src/config/dirs.ts";
 import { OutdatedDatabaseError } from "../src/storage/database.ts";
 import * as runtimeModule from "../src/runtime.ts";
 import * as turnModule from "../src/handler/turn.ts";
@@ -128,6 +128,15 @@ function scriptedProvider(text: string): SidecarProvider {
       throw new Error("this test never calls generate");
     },
   } as unknown as SidecarProvider;
+}
+
+const refusal = (): Error => Object.assign(new Error("the model went away"), { status: 400 });
+
+async function notifying(place: Awaited<ReturnType<typeof layout>>, config = ""): Promise<() => Promise<string[]>> {
+  const [script, notified] = [join(place.root, "notify.sh"), join(place.root, "notified")];
+  await writeFile(script, `printf '%s: %s\\n' "$1" "$2" >> '${notified}'\n`);
+  await writeFile(place.configPath, `${MODEL_CONFIG}[notifications]\nvia = "command"\ncommand = ["sh", "${script}", "{title}", "{body}"]\nevents = ["message_complete", "error"]\n${config}`);
+  return async () => existsSync(notified) ? (await readFile(notified, "utf8")).trim().split("\n").sort() : [];
 }
 
 function heldProvider(
@@ -277,6 +286,35 @@ describe("archiving a conversation", () => {
     }
   });
 
+  test("stops a reply that is being written in it, which isn't a failed one, so nobody is notified and nothing is left of the thread's folder", async () => {
+    const place = await layout();
+    const notified = await notifying(place);
+    const untilStopped = {
+      ...scriptedProvider(""),
+      async *stream(req: SidecarRequest, signal?: AbortSignal) {
+        yield { type: "start", model: req.model };
+        await new Promise((_resolve, reject) => { signal?.addEventListener("abort", () => { reject(signal.reason as Error); }, { once: true }); });
+      },
+    } as unknown as SidecarProvider;
+    const daemon = await start(place, [], { anthropic: untilStopped });
+    const client = await Client.open(daemon, "ada", ["request-lifecycle"]);
+    try {
+      await client.awaitFrame("history");
+      await runCommand(client, "create_thread", { name: "side" });
+      await runCommand(client, "switch_thread", { name: "side" });
+      client.send({ type: "message", rid: "cut off", text: "hi", stream: true, images: [] });
+      await client.awaitFrame("stream_start");
+      const folder = threadDataDir(daemon.runtime.config.dirs.data, "ada", "side");
+      expect(existsSync(folder)).toBe(true);
+      await runCommand(client, "archive_thread", { name: "side" });
+      await until(() => client.frames.some((frame) => frame["type"] === "request_finished" && frame["rid"] === "cut off"), "the reply being stopped");
+      await daemon.shutdown();
+      expect([await notified(), existsSync(folder)]).toEqual([[], false]);
+    } finally {
+      client.close();
+    }
+  });
+
   test("a running daemon labels the segment a compaction makes", async () => {
     const place = await layout(MODEL_CONFIG);
     const daemon = await start(place, [], { anthropic: scriptedProvider("Lamp talk") });
@@ -422,6 +460,19 @@ describe("what a client gets", () => {
     await daemon.runtime.reminders.ring("ada", now);
     const engine = await daemon.runtime.registry.getOrCreate("ada", "look-at-the-sky");
     expect(engine.messages().map((message) => [message.role, message.origin ?? null, message.role === "assistant" ? message.content : null])).toEqual([["user", "autonomous", null], ["assistant", null, "The sky is clear."]]);
+  });
+
+  test("a wake that fails notifies the user of why, under the name of its thread, only the first time it is tried", async () => {
+    const place = await layout();
+    const notified = await notifying(place, "\n[wakes]\nenabled = true\n");
+    let tries = 0;
+    const daemon = await start(place, [], { anthropic: { ...scriptedProvider(""), stream: () => { tries += 1; throw refusal(); } } });
+    const { config, reminders } = daemon.runtime;
+    const now = Date.now();
+    writeReminders(config.dirs.data, "ada", { version: 1, next_id: 2, reminders: [{ id: 1, at: new Date(now - 60_000).toISOString(), note: "Look at the sky", created_at: new Date(now - 3_600_000).toISOString(), created_by: "character" }] });
+    for (const later of [0, 3_600_000]) await reminders.ring("ada", now + later);
+    await daemon.shutdown();
+    expect([tries, await notified()]).toEqual([2, ["Look at the sky · ada: Response failed: the model went away"]]);
   });
 
   test("a chat turn is recorded in the call store", async () => {
@@ -709,6 +760,30 @@ describe("going down", () => {
       release();
     } finally {
       client.close();
+    }
+  });
+
+  test("a shutdown first notifies of what nobody has read, a reply and one that failed, which leaves its thread unread", async () => {
+    const place = await layout("", ["ada", "bea"]);
+    const notified = await notifying(place);
+    const answers = scriptedProvider("hello back");
+    const daemon = await start(place, [], {
+      anthropic: { ...answers, stream: (request, ...rest) => {
+        if (JSON.stringify(request.messages).includes("please fail")) throw refusal();
+        return answers.stream(request, ...rest);
+      } },
+    });
+    const [ada, bea] = [await Client.open(daemon, "ada"), await Client.open(daemon, "bea")];
+    try {
+      ada.send({ type: "message", text: "hi", stream: true, images: [] });
+      await ada.awaitFrame("stream_end");
+      bea.send({ type: "message", text: "please fail", stream: true, images: [] });
+      await until(() => bea.frames.some((frame) => frame["type"] === "thread_unread" && frame["character"] === "bea" && frame["unread"] === 1), "the failed reply counting as unread");
+      await daemon.shutdown();
+      expect(await notified()).toEqual(["main · ada: hello back", "main · bea: Response failed: the model went away"]);
+    } finally {
+      ada.close();
+      bea.close();
     }
   });
 

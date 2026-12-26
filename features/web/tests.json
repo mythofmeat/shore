@@ -421,65 +421,53 @@
   },
   "notifications.feature": {
     "The user turns notifications on": [
-      "daemon/tests/browser_notifications.test.ts: the setting is read from storage, and permission is asked for only when the browser has not decided",
-      "daemon/tests/dom/settings_pages.test.tsx: turns notifications on and off, explaining what the browser allows"
+      "daemon/tests/dom/settings_pages.test.tsx: in a browser the switch turns pushes to it on and off, and is held while one is in hand",
+      "daemon/tests/dom/settings_pages.test.tsx: a device that shows notifications itself has one switch for them, which says when they are blocked or not yet allowed",
+      "daemon/tests/browser_web_push.test.ts: turning them on asks for permission if the browser hasn't decided, subscribes with the daemon's key in place of any older subscription, and gives the daemon the result",
+      "daemon/tests/browser_notifications.test.ts: the setting is read from storage, and permission is asked for only when the browser has not decided"
     ],
-    "Notifications that can't be shown": [
-      "daemon/tests/dom/settings_pages.test.tsx: turns notifications on and off, explaining what the browser allows",
-      "daemon/tests/browser_notifications.test.ts: by default the page's own focus and window are used, and notifications only in a secure page"
-    ],
-    "A reply arrives while Shore is in the background": [
-      "daemon/tests/browser_notifications.test.ts: a reply or an error while the page is in the background, titled with its thread and character and tagged by its conversation"
-    ],
-    "A reply arrives in another thread": [
-      "daemon/tests/browser_notifications.test.ts: a reply that made another thread unread notifies from its count, while the open thread's own replies and counts with no reply don't"
-    ],
-    "An error is worth a notification too": [
-      "daemon/tests/browser_notifications.test.ts: a reply or an error while the page is in the background, titled with its thread and character and tagged by its conversation"
-    ],
-    "The user is looking at Shore": [
-      "daemon/tests/browser_notifications.test.ts: nothing for the user's own words, an empty reply, other frames, a focused page or notifications turned off"
-    ],
-    "Only the newest reply of a thread is announced": [
-      "daemon/tests/browser_notifications.test.ts: clicking an older notification leaves the newer one for its conversation to be closed"
-    ],
-    "The notifications go when the user comes back": [
-      "daemon/tests/dom/state.test.ts: notifies about replies while connected, and closes the notifications when the page gets focus",
-      "daemon/tests/browser_notifications.test.ts: clicking a notification brings the page forward and closes it, and the page getting focus closes the rest"
-    ],
-    "A click opens the thread": [
-      "daemon/tests/dom/state.test.ts: clicking a notification from another thread shows the chat and opens that thread, and one from another character opens it there"
-    ],
-    "The user turns pushes on": [
+    "How long they stay on in a browser": [
       "daemon/tests/browser/push.e2e.ts: a browser can take pushes: the switch subscribes with the daemon's key and gives the daemon the subscription, the service worker runs under the page's policy, a reload keeps it on, and switching off ends it",
-      "daemon/tests/web_push.test.ts: a notification the config's events include is pushed to subscribed browsers whatever the delivery is set to, and long words are cut as they are for the rest",
       "daemon/tests/web_push.test.ts: a browser's subscription gets pushes until it unsubscribes or signs out, another browser can't unsubscribe it, and what isn't a push service's subscription is refused"
     ],
-    "No reply is announced twice": [
-      "daemon/tests/browser_notifications.test.ts: the page shows no notification of its own, so a reply isn't announced twice, and shows them again once pushes stop"
-    ],
-    "A push while Shore is open in the browser it is for": [
-      "daemon/tests/web_push.test.ts: a page that says the user is looking at it keeps the push from its own browser only, until they look away",
-      "daemon/tests/dom/state.test.ts: the user is looking at a page that is visible and has the focus, or that is only visible on a touch screen",
-      "daemon/tests/web_socket.test.ts: the user isn't looking when every page says no, has gone, or has said nothing for two seconds"
-    ],
-    "Only the newest push of a thread stays": [
-      "daemon/tests/browser_web_push.test.ts: shows every push as a notification with Shore's icon, one for each thread, also while Shore is open"
-    ],
-    "A click on a push": [
-      "daemon/tests/browser/push.e2e.ts: a push is shown while Shore is open, and a click on it opens its thread in that window",
-      "daemon/tests/browser_web_push.test.ts: a click on a push tells an open Shore window what to open and brings it forward, or opens a new window there",
-      "daemon/tests/web_push.test.ts: a push names the thread it is about at the address its browser has Shore open at"
-    ],
-    "A click on a push that isn't about a thread": [
-      "daemon/tests/browser_service_worker.test.ts: the service worker takes over at once, shows each push with Shore's icon, and a click closes the notification and opens what it is about",
-      "daemon/tests/dom/state.test.ts: a click on a push shows the chat and opens its thread, one about no thread changes nothing, and a page that isn't connected loads the push's address"
-    ],
-    "A quick reply to someone who is right there isn't pushed": [
-      "daemon/tests/thread_unread.test.ts: a finished reply needs no push when it came quickly in a thread read within two minutes, or more quickly in one being viewed"
+    "Notifications that can't be shown": [
+      "daemon/tests/dom/settings_pages.test.tsx: in a browser the switch turns pushes to it on and off, and is held while one is in hand",
+      "daemon/tests/dom/settings_pages.test.tsx: a device that shows notifications itself has one switch for them, which says when they are blocked or not yet allowed",
+      "daemon/tests/dom/settings_pages.test.tsx: switches streaming and each part of a thread's display, and shows a display setting that could not be saved",
+      "daemon/tests/browser_web_push.test.ts: is there only on a secure page with service workers, PushManager and notifications",
+      "daemon/tests/browser_notifications.test.ts: uses the page's own window and notifications by default, the latter only in a secure page"
     ],
     "The daemon can't take the browser's pushes": [
       "daemon/tests/browser_web_push.test.ts: a daemon that can't take the subscription leaves the switch where it was, no longer busy, and says why"
+    ],
+    "Only the newest one of a thread stays": [
+      "daemon/tests/browser_web_push.test.ts: shows every push as a notification with Shore's icon, in place of the one before it about the same, also while Shore is open",
+      "daemon/tests/browser_notifications.test.ts: is shown as it was sent, with its picture, in place of the one before it about the same"
+    ],
+    "The thread is read while Shore is open on the device": [
+      "daemon/tests/dom/state.test.ts: shows what the daemon notifies of, unless its thread is in front, and takes it away once the thread is read on any device",
+      "daemon/tests/dom/state.test.ts: a browser that can take pushes shows none of its own and takes away those whose thread was read, also while Shore was closed there, and the desktop app shows its own",
+      "daemon/tests/browser_web_push.test.ts: a push goes once what it is about was seen, and the others stay",
+      "daemon/tests/browser_notifications.test.ts: goes once what it is about was seen, and any goes when notifications are turned off"
+    ],
+    "The thread was read elsewhere while Shore was closed on the device": [
+      "daemon/tests/dom/state.test.ts: a browser that can take pushes shows none of its own and takes away those whose thread was read, also while Shore was closed there, and the desktop app shows its own",
+      "daemon/tests/browser_notifications.test.ts: is every thread that the list of all of them doesn't give as unread, also one that is no longer there, and never what isn't about a thread"
+    ],
+    "It is about a thread": [
+      "daemon/tests/browser/push.e2e.ts: a push is shown while Shore is open, and a click on it opens its thread in that window",
+      "daemon/tests/browser_web_push.test.ts: a click on a push tells an open Shore window what to open and brings it forward, or opens a new window there",
+      "daemon/tests/web_push.test.ts: a push leads to what it is about at the address its browser has Shore open at",
+      "daemon/tests/dom/state.test.ts: clicking a notification from another thread shows the chat and opens that thread, and one from another character opens it there"
+    ],
+    "It isn't about a thread": [
+      "daemon/tests/browser_service_worker.test.ts: the service worker takes over at once, shows each push with Shore's icon, and a click closes the notification and opens what it is about",
+      "daemon/tests/dom/state.test.ts: a click on a push shows the chat and opens its thread, one about no thread changes nothing, and a page that isn't connected loads the push's address",
+      "daemon/tests/browser_notifications.test.ts: brings the page forward when clicked, opens the thread it is about if it is about one, and is gone"
+    ],
+    "The user has left the desktop app open": [
+      "daemon/tests/dom/state.test.ts: shows what the daemon notifies of, unless its thread is in front, and takes it away once the thread is read on any device",
+      "daemon/tests/notifications.test.ts: a thread that a page has in front gets a minute to be read, and any other only the 5 seconds"
     ]
   },
   "pages.feature": {
@@ -1048,6 +1036,14 @@
     "A reply that comes in while the user is elsewhere": [
       "daemon/tests/dom/thread_controls.test.tsx: the open thread is marked read when it opens, when the window gets focus, when the page is shown and when a reply comes in, but only with the window focused and never once the chat is closed",
       "daemon/tests/dom/sidebar_threads.test.tsx: the open thread shows its unread count while the window is in the background"
+    ],
+    "A reply that comes in while nobody is at the computer": [
+      "daemon/tests/dom/thread_controls.test.tsx: a reply that comes in while nobody is at the computer stays unread until somebody is, and on a touch screen it is read at once",
+      "daemon/tests/dom/presence.test.ts: is so for 5 seconds after each sign of them, and the first sign after that says that they are back"
+    ],
+    "A reply that comes in on a phone": [
+      "daemon/tests/dom/thread_controls.test.tsx: a reply that comes in while nobody is at the computer stays unread until somebody is, and on a touch screen it is read at once",
+      "daemon/tests/dom/presence.test.ts: a touch screen that shows the page needs no sign and no focus"
     ],
     "How the day is named": [
       "daemon/tests/browser_transcript.test.ts: a day reads as today or yesterday, then by weekday within a week, and with its year only when it differs"

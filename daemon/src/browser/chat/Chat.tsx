@@ -8,7 +8,7 @@ import { CharacterChoices } from "../sidebar/CharacterChoices.tsx";
 import { readOnlyThread, threadLabel } from "../sidebar/order.ts";
 import { SidebarToggle } from "../sidebar/SidebarToggle.tsx";
 import { threadMenuItems } from "../sidebar/ThreadRow.tsx";
-import { readMarks, useConversationActive, workspace } from "../app/state.ts";
+import { presence, readMarks, useConversationActive, workspace } from "../app/state.ts";
 import { unarchiveThread } from "./actions.ts";
 import { askPurge } from "./purge.tsx";
 import type { ThreadContextUse } from "../../protocol/operations.ts";
@@ -104,16 +104,10 @@ function NewThread({ state, character, mobile, project }: { state: ChromeSnapsho
 
 export function Chat({ state, sidebarOpen, toggleSidebar, mobile, fresh = false, project, newCharacter }: { state: ChromeSnapshot; sidebarOpen: boolean; toggleSidebar: () => void; mobile: boolean; fresh?: boolean; project?: string | undefined; newCharacter?: (() => void) | undefined }) {
   useEffect(() => {
-    readMarks.check();
-    const unsubscribe = workspace.subscribe(readMarks.check);
-    addEventListener("focus", readMarks.check);
-    document.addEventListener("visibilitychange", readMarks.check);
-    return () => {
-      unsubscribe();
-      removeEventListener("focus", readMarks.check);
-      document.removeEventListener("visibilitychange", readMarks.check);
-    };
-  }, []);
+    if (fresh) return undefined;
+    const stops = [workspace.subscribe(readMarks.check), presence.watch(readMarks.check)];
+    return () => { for (const stop of stops) stop(); };
+  }, [fresh]);
   const open = state.threads.find((thread) => thread.id === state.thread);
   const kept = readOnlyThread(open);
   const use = useContextUse(state, !fresh);

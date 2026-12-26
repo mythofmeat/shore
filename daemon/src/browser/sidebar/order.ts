@@ -1,7 +1,8 @@
 import type { ProjectView, RunningWork, ThreadView } from "../../protocol/operations.ts";
 import type { Route } from "../app/routing.ts";
-import { firstLine } from "../ui/words.ts";
 import type { ChromeSnapshot } from "../workspace.ts";
+
+export { threadLabel } from "../../util/thread_names.ts";
 
 export const NO_PROJECT = "";
 
@@ -9,15 +10,6 @@ export interface Looking { open: string | null; shown: string | null; focused: b
 export interface OneList { pinned: ThreadView[]; recent: ThreadView[] }
 export interface Folder { name: string; projects: ProjectView[] }
 export interface ProjectGroup { id: string; project: ProjectView | undefined; threads: ThreadView[] }
-
-const NOTE_LABEL = 60;
-
-export function threadLabel(thread: Pick<ThreadView, "id" | "label" | "auto_label" | "wake">): string {
-  if (thread.label !== undefined && thread.label !== "") return thread.label;
-  const note = firstLine(thread.wake?.note ?? "", NOTE_LABEL);
-  if (note !== "") return note;
-  return thread.auto_label === true ? "New thread" : thread.id;
-}
 
 export function readOnlyThread(thread: Pick<ThreadView, "archived"> | undefined): boolean {
   return thread?.archived !== undefined;

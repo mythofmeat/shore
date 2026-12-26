@@ -1,10 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
 import type { ConnectionUpdate } from "../src/browser/connection.ts";
-import { NOTIFY_KEY, Notifier, notificationBody, type NotificationApi } from "../src/browser/notifications.ts";
-
-const LIMIT = 200;
-import type { ImageRef } from "../src/protocol/types.ts";
+import { NOTIFY_KEY, Notifier, seenIn, type NotificationApi } from "../src/browser/notifications.ts";
+import type { WebNotification } from "../src/protocol/web.ts";
 
 interface Shown { title: string; options: { body: string; tag: string; renotify: boolean; icon?: string; image?: string }; closed: number; onclick: (() => void) | null; close(): void }
 
@@ -37,34 +35,23 @@ function storage(initial: Record<string, string> = {}) {
   };
 }
 
-function reply(content: string, overrides: Record<string, unknown> = {}): ConnectionUpdate {
-  return { kind: "frame", message: { type: "new_message", revision: 1, msg_id: "m_1", role: "assistant", content, images: [], content_blocks: [], timestamp: "2026-11-10T00:00:00Z", ...overrides } };
+const GARDEN = "/workspace/ada/garden";
+const ROOF = "/workspace/ada/roof";
+const USAGE: WebNotification = { type: "notification", title: "Shore usage warning", body: "90% used", path: "/workspace", tag: "Shore usage warning" };
+
+function about(path: string, body = "news from there"): WebNotification {
+  return { type: "notification", title: "Garden · ada", body, path, tag: path };
 }
 
-const selection = { character: "ada", thread: "main" };
-
-function elsewhere(thread: string, overrides: Record<string, unknown> = {}): ConnectionUpdate {
-  return { kind: "frame", message: { type: "thread_unread", character: "ada", thread, unread: 1, reply: "news from there", ...overrides } };
+function turnedOn(browser: ReturnType<typeof notifications>, options: ConstructorParameters<typeof Notifier>[0] = {}): Notifier {
+  return new Notifier({ storage: storage({ [NOTIFY_KEY]: "true" }), api: browser.api, focusWindow: () => {}, ...options });
 }
-
-describe("a notification's text", () => {
-  test("is trimmed, and a long one is cut to the limit by whole characters with an ellipsis", () => {
-    expect(notificationBody("  hello  ")).toBe("hello");
-    const exact = "a".repeat(LIMIT);
-    expect(notificationBody(exact)).toBe(exact);
-    expect(notificationBody(`${"a".repeat(LIMIT)}b`)).toBe(`${"a".repeat(LIMIT - 1)}…`);
-    expect(notificationBody(`${"a".repeat(LIMIT - 2)} ${"b".repeat(9)}`), "no space before the ellipsis").toBe(`${"a".repeat(LIMIT - 2)}…`);
-    const flags = "🇳🇿".repeat(LIMIT + 1);
-    expect(notificationBody(flags), "a flag is one character").toBe(`${"🇳🇿".repeat(LIMIT - 1)}…`);
-    expect(notificationBody("é".normalize("NFD").repeat(LIMIT))).toBe("é".normalize("NFD").repeat(LIMIT));
-  });
-});
 
 describe("turning notifications on and off", () => {
   test("the setting is read from storage, and permission is asked for only when the browser has not decided", async () => {
     const saved = storage({ [NOTIFY_KEY]: "true" });
     const browser = notifications("default", "granted");
-    const notifier = new Notifier({ storage: saved, api: browser.api, focused: () => false });
+    const notifier = new Notifier({ storage: saved, api: browser.api });
     expect(notifier.getSnapshot()).toEqual({ enabled: true, permission: "default" });
     await notifier.enable();
     expect(saved.values.get(NOTIFY_KEY)).toBe("true");
@@ -83,7 +70,7 @@ describe("turning notifications on and off", () => {
   test("a setting the browser cannot save still applies for now and says it will not last", async () => {
     const saved = storage();
     saved.break();
-    const notifier = new Notifier({ storage: saved, api: notifications().api, focused: () => false });
+    const notifier = new Notifier({ storage: saved, api: notifications().api });
     expect(notifier.getSnapshot().enabled, "unreadable storage reads as off").toBe(false);
     expect(await notifier.enable().then(() => "", (error: unknown) => String(error))).toContain("will reset on reload");
     expect(notifier.getSnapshot().enabled).toBe(true);
@@ -95,11 +82,11 @@ describe("turning notifications on and off", () => {
     expect(asked.getSnapshot()).toEqual({ enabled: true, permission: "denied" });
   });
 
-  test("a reload follows the stored setting, dropping what is shown when it was turned off elsewhere", () => {
+  test("a reload follows the stored setting and the browser's permission, dropping what is shown when it was turned off elsewhere", () => {
     const saved = storage({ [NOTIFY_KEY]: "true" });
     const browser = notifications();
-    const notifier = new Notifier({ storage: saved, api: browser.api, focused: () => false });
-    notifier.observe(reply("hi"), selection);
+    const notifier = new Notifier({ storage: saved, api: browser.api });
+    notifier.show(about(GARDEN));
     browser.setPermission("denied");
     notifier.reload();
     expect(notifier.getSnapshot()).toEqual({ enabled: true, permission: "denied" });
@@ -109,152 +96,98 @@ describe("turning notifications on and off", () => {
     expect(notifier.getSnapshot()).toEqual({ enabled: false, permission: "denied" });
     expect(browser.shown.map((item) => item.closed)).toEqual([1]);
   });
+
+  test("listeners hear each change once, and only real changes", () => {
+    const notifier = new Notifier({ storage: storage(), api: notifications().api });
+    let heard = 0;
+    const stop = notifier.subscribe(() => { heard += 1; });
+    notifier.disable();
+    expect(heard, "already off").toBe(0);
+    notifier.reload();
+    expect(heard, "nothing changed").toBe(0);
+    void notifier.enable();
+    expect(heard).toBe(1);
+    stop();
+    notifier.disable();
+    expect(heard).toBe(1);
+  });
 });
 
-describe("what gets a notification", () => {
-  test("a reply or an error while the page is in the background, titled with its thread and character and tagged by its conversation", () => {
+describe("a notification from the daemon", () => {
+  test("is shown as it was sent, with its picture, in place of the one before it about the same", () => {
     const browser = notifications();
-    const notifier = new Notifier({ storage: storage({ [NOTIFY_KEY]: "true" }), api: browser.api, focused: () => false });
-    const labelled = { ...selection, threads: [{ id: "main", label: "Home base" }, { id: "story" }, { id: "blank", label: "" }] };
-    notifier.observe(reply("  hello there  ", { character: "bo", thread: "story" }), labelled);
-    notifier.observe(reply("from the selected one"), labelled);
-    notifier.observe(reply("from a thread with no name", { thread: "blank" }), labelled);
-    notifier.observe(reply("before any thread is chosen", { thread: undefined }), { character: "ada", thread: null });
-    notifier.observe({ kind: "frame", message: { type: "error", code: "provider_error", message: "the provider is down" } }, { character: null, thread: null });
-    notifier.observe({ kind: "frame", message: { type: "error", code: "provider_error", message: "and again" } }, selection);
+    const notifier = turnedOn(browser);
+    notifier.show(about(GARDEN, "the beans are up"));
+    notifier.show({ ...about(ROOF), picture: "/api/pictures/leak.png" });
+    notifier.show(USAGE);
     expect(browser.shown.map((item) => [item.title, item.options])).toEqual([
-      ["story · bo", { body: "hello there", tag: "shore:bo/story", renotify: true }],
-      ["Home base · ada", { body: "from the selected one", tag: "shore:ada/main", renotify: true }],
-      ["blank · ada", { body: "from a thread with no name", tag: "shore:ada/blank", renotify: true }],
-      ["main · ada", { body: "before any thread is chosen", tag: "shore:ada/main", renotify: true }],
-      ["Shore", { body: "the provider is down", tag: "shore:/main", renotify: true }],
-      ["main · ada", { body: "and again", tag: "shore:ada/main", renotify: true }],
+      ["Garden · ada", { body: "the beans are up", tag: GARDEN, renotify: true }],
+      ["Garden · ada", { body: "news from there", tag: ROOF, renotify: true, icon: "/api/pictures/leak.png", image: "/api/pictures/leak.png" }],
+      ["Shore usage warning", { body: "90% used", tag: "Shore usage warning", renotify: true }],
     ]);
   });
 
-  test("a reply that made another thread unread notifies from its count, while the open thread's own replies and counts with no reply don't", () => {
-    const browser = notifications();
-    const notifier = new Notifier({ storage: storage({ [NOTIFY_KEY]: "true" }), api: browser.api, focused: () => false });
-    notifier.observe(elsewhere("garden", { reply: "the ![[beans.png]] are up" }), { ...selection, threads: [{ id: "garden", label: "Garden" }] });
-    notifier.observe(elsewhere("main"), selection);
-    notifier.observe(elsewhere("story"), { character: "ada", thread: null });
-    notifier.observe(elsewhere("garden", { reply: undefined }), selection);
-    notifier.observe(elsewhere("garden", { character: "bo" }), selection);
-    expect(browser.shown.map((item) => [item.title, item.options.body, item.options.tag])).toEqual([
-      ["Garden · ada", "the ![[beans.png]] are up", "shore:ada/garden"],
-      ["story · ada", "news from there", "shore:ada/story"],
-      ["garden · bo", "news from there", "shore:bo/garden"],
-    ]);
+  test("isn't shown when notifications are off here, not allowed or refused by the browser", () => {
+    const off = notifications();
+    const notifier = turnedOn(off);
+    notifier.disable();
+    notifier.show(about(GARDEN));
+    const denied = notifications("denied");
+    turnedOn(denied).show(about(GARDEN));
+    const refusing = notifications();
+    refusing.fail();
+    turnedOn(refusing).show(about(GARDEN));
+    expect([off.shown, denied.shown, refusing.shown]).toEqual([[], [], []]);
+    expect(() => { turnedOn(off, { api: null }).show(about(GARDEN)); }).not.toThrow();
   });
 
-  test("clicking a notification opens the thread it came from, and one for an error only brings the page forward", () => {
+  test("brings the page forward when clicked, opens the thread it is about if it is about one, and is gone", () => {
     const browser = notifications();
     const opened: [string, string][] = [];
     let forward = 0;
-    const notifier = new Notifier({ storage: storage({ [NOTIFY_KEY]: "true" }), api: browser.api, focused: () => false, focusWindow: () => { forward += 1; }, open: (character, thread) => { opened.push([character, thread]); } });
-    notifier.observe(elsewhere("garden"), selection);
-    notifier.observe({ kind: "frame", message: { type: "error", code: "provider_error", message: "down" } }, { character: null, thread: null });
+    const notifier = turnedOn(browser, { focusWindow: () => { forward += 1; }, open: (character, thread) => { opened.push([character, thread]); } });
+    notifier.show({ ...about("/workspace/a%20b/roof%2F2"), tag: "Roof · a b" });
+    notifier.show(USAGE);
     for (const shown of browser.shown) shown.onclick?.();
-    expect([opened, forward]).toEqual([[["ada", "garden"]], 2]);
-    expect(() => { new Notifier({ storage: storage({ [NOTIFY_KEY]: "true" }), api: browser.api, focused: () => false, focusWindow: () => {} }).observe(elsewhere("story"), selection); browser.shown.at(-1)?.onclick?.(); }, "with nowhere to open, a click still closes it").not.toThrow();
-    expect(browser.shown.at(-1)?.closed).toBe(1);
-  });
-
-  test("a reply's first sent picture becomes its image, and its text names the picture", () => {
-    const browser = notifications();
-    const notifier = new Notifier({ storage: storage({ [NOTIFY_KEY]: "true" }), api: browser.api, focused: () => false });
-    const images: ImageRef[] = [
-      { path: "/m/a.png", embed: "![[a.png]]", name: "a.png", data: "iVBORw0K", problem: "too large" },
-      { path: "/m/b.png", embed: "![[b.png]]", name: "b.png", data: "iVBORbbbb" },
-      { path: "/m/c.png", data: "iVBORcccc" },
-    ];
-    notifier.observe(reply("look ![[b.png]]", { images }), selection);
-    expect(browser.shown[0]?.options).toEqual({ body: "look [picture: b.png]", tag: "shore:ada/main", renotify: true, icon: "data:image/png;base64,iVBORbbbb", image: "data:image/png;base64,iVBORbbbb" });
-    notifier.observe(reply("no data", { images: [{ path: "/m/d.png", embed: "![[d.png]]", name: "d.png" }] }), selection);
-    expect(browser.shown[1]?.options.icon).toBeUndefined();
-  });
-
-  test("nothing for the user's own words, an empty reply, other frames, a focused page or notifications turned off", () => {
-    const browser = notifications();
-    let focused = false;
-    const notifier = new Notifier({ storage: storage({ [NOTIFY_KEY]: "true" }), api: browser.api, focused: () => focused });
-    notifier.observe(reply("mine", { role: "user" }), selection);
-    notifier.observe(reply("echoed", { origin: "user_input" }), selection);
-    notifier.observe(reply("   "), selection);
-    notifier.observe({ kind: "frame", message: { type: "ping" } }, selection);
-    notifier.observe({ kind: "status", status: "ready", detail: "" }, selection);
-    focused = true;
-    notifier.observe(reply("seen already"), selection);
-    focused = false;
+    expect([opened, forward, browser.shown.map((item) => item.closed)]).toEqual([[["a b", "roof/2"]], 2, [1, 1]]);
     notifier.disable();
-    notifier.observe(reply("muted"), selection);
-    expect(browser.shown).toEqual([]);
+    expect(browser.shown.map((item) => item.closed), "a clicked one is forgotten").toEqual([1, 1]);
+    const nowhere = notifications();
+    turnedOn(nowhere).show(about(GARDEN));
+    expect(() => { nowhere.shown[0]?.onclick?.(); }, "with nowhere to open, a click still closes it").not.toThrow();
+    expect(nowhere.shown[0]?.closed).toBe(1);
   });
 
-  test("without permission, or when the browser refuses, a reply shows nothing", () => {
-    const denied = notifications("denied");
-    const quiet = new Notifier({ storage: storage({ [NOTIFY_KEY]: "true" }), api: denied.api, focused: () => false });
-    quiet.observe(reply("hi"), selection);
-    expect(denied.shown).toEqual([]);
-    const refusing = notifications();
-    refusing.fail();
-    const failing = new Notifier({ storage: storage({ [NOTIFY_KEY]: "true" }), api: refusing.api, focused: () => false });
-    failing.observe(reply("hi"), selection);
-    expect(refusing.shown).toEqual([]);
-    expect(() => { new Notifier({ storage: storage({ [NOTIFY_KEY]: "true" }), api: null, focused: () => false }).observe(reply("hi"), selection); }).not.toThrow();
-  });
-
-  test("clicking a notification brings the page forward and closes it, and the page getting focus closes the rest", () => {
+  test("that is older leaves the newer one about the same to be closed", () => {
     const browser = notifications();
-    let focusedWindow = 0;
-    const notifier = new Notifier({ storage: storage({ [NOTIFY_KEY]: "true" }), api: browser.api, focused: () => false, focusWindow: () => { focusedWindow += 1; } });
-    notifier.observe(reply("first"), selection);
-    notifier.observe(reply("second"), selection);
-    notifier.observe(reply("elsewhere", { thread: "story" }), selection);
-    const [first, second, other] = browser.shown;
-    first?.onclick?.();
-    expect([focusedWindow, first?.closed]).toEqual([1, 1]);
-    second?.onclick?.();
-    expect(second?.closed).toBe(1);
-    browser.setPermission("denied");
-    notifier.pageFocused();
-    expect([first?.closed, second?.closed, other?.closed], "a clicked one is not closed again").toEqual([1, 1, 1]);
-    expect(notifier.getSnapshot().permission, "a permission changed while away shows on return").toBe("denied");
-    notifier.pageFocused();
-    expect(other?.closed, "a closed one is forgotten").toBe(1);
+    const notifier = turnedOn(browser);
+    notifier.show(about(GARDEN, "first"));
+    notifier.show(about(GARDEN, "second"));
+    browser.shown[0]?.onclick?.();
+    notifier.close();
+    expect(browser.shown.map((item) => item.closed)).toEqual([1, 1]);
   });
 
-  test("clicking an older notification leaves the newer one for its conversation to be closed", () => {
+  test("goes once what it is about was seen, and any goes when notifications are turned off", () => {
     const browser = notifications();
-    const notifier = new Notifier({ storage: storage({ [NOTIFY_KEY]: "true" }), api: browser.api, focused: () => false, focusWindow: () => {} });
-    notifier.observe(reply("first"), selection);
-    notifier.observe(reply("second"), selection);
-    const [first, second] = browser.shown;
-    first?.onclick?.();
-    notifier.pageFocused();
-    expect([first?.closed, second?.closed]).toEqual([1, 1]);
-  });
-
-  test("turning notifications off closes the ones showing", () => {
-    const browser = notifications();
-    const notifier = new Notifier({ storage: storage({ [NOTIFY_KEY]: "true" }), api: browser.api, focused: () => false });
-    notifier.observe(reply("hi"), selection);
+    const notifier = turnedOn(browser);
+    for (const path of [GARDEN, ROOF]) notifier.show(about(path));
+    notifier.show(USAGE);
+    notifier.close((tag) => tag === GARDEN);
+    expect(browser.shown.map((item) => item.closed)).toEqual([1, 0, 0]);
     notifier.disable();
-    expect(browser.shown.map((item) => item.closed)).toEqual([1]);
+    expect(browser.shown.map((item) => item.closed)).toEqual([1, 1, 1]);
   });
 
-  test("by default the page's own focus and window are used, and notifications only in a secure page", () => {
+  test("uses the page's own window and notifications by default, the latter only in a secure page", () => {
     const browser = notifications();
     const scope = globalThis as unknown as Record<string, unknown>;
-    const notifier = new Notifier({ storage: storage({ [NOTIFY_KEY]: "true" }), api: browser.api });
-    notifier.observe(reply("while focused"), selection);
-    expect(browser.shown, "with no page to ask, it counts as focused").toEqual([]);
     let focused = 0;
-    Object.assign(scope, { document: { hasFocus: () => false }, focus: () => { focused += 1; }, isSecureContext: true, Notification: browser.api });
+    Object.assign(scope, { focus: () => { focused += 1; }, isSecureContext: true, Notification: browser.api });
     try {
-      const background = new Notifier({ storage: storage({ [NOTIFY_KEY]: "true" }) });
-      expect(background.getSnapshot().permission).toBe("granted");
-      background.observe(reply("while away"), selection);
+      const notifier = new Notifier({ storage: storage({ [NOTIFY_KEY]: "true" }) });
+      expect(notifier.getSnapshot().permission).toBe("granted");
+      notifier.show(about(GARDEN, "while away"));
       expect(browser.shown.map((item) => item.options.body)).toEqual(["while away"]);
       browser.shown.at(-1)?.onclick?.();
       expect(focused).toBe(1);
@@ -264,36 +197,33 @@ describe("what gets a notification", () => {
       scope["Notification"] = undefined;
       expect(new Notifier().getSnapshot().permission).toBe("unavailable");
     } finally {
-      for (const key of ["document", "focus", "isSecureContext", "Notification"]) Reflect.deleteProperty(scope, key);
+      for (const key of ["focus", "isSecureContext", "Notification"]) Reflect.deleteProperty(scope, key);
     }
-  });
-
-  test("listeners hear each change once, and only real changes", () => {
-    const notifier = new Notifier({ storage: storage(), api: notifications().api, focused: () => false });
-    let heard = 0;
-    const stop = notifier.subscribe(() => { heard += 1; });
-    notifier.pageFocused();
-    expect(heard, "nothing changed").toBe(0);
-    notifier.disable();
-    expect(heard, "already off").toBe(0);
-    notifier.reload();
-    expect(heard).toBe(0);
-    void notifier.enable();
-    expect(heard).toBe(1);
-    stop();
-    notifier.disable();
-    expect(heard).toBe(1);
   });
 });
 
-describe("while this browser takes pushes", () => {
-  test("the page shows no notification of its own, so a reply isn't announced twice, and shows them again once pushes stop", () => {
-    const browser = notifications();
-    let pushing = true;
-    const notifier = new Notifier({ storage: storage({ [NOTIFY_KEY]: "true" }), api: browser.api, focused: () => false, quiet: () => pushing });
-    notifier.observe(reply("first"), selection);
-    pushing = false;
-    notifier.observe(reply("second"), selection);
-    expect(browser.shown.map((shown) => shown.options.body)).toEqual(["second"]);
+describe("what the user has seen", () => {
+  const frame = (message: Record<string, unknown>) => ({ kind: "frame", message }) as unknown as ConnectionUpdate;
+  const unread = (thread: string, count: number) => frame({ type: "thread_unread", character: "ada", thread, unread: count });
+  const listed = (data: unknown, name = "all_threads") => frame({ type: "command_output", name, success: true, data });
+  const thread = (id: string, count?: number) => ({ id, created_at: "2026-12-26T00:00:00Z", current: false, ...(count === undefined ? {} : { unread: count }) });
+  const seen = (update: ConnectionUpdate) => {
+    const has = seenIn(update);
+    return has === undefined ? undefined : [GARDEN, ROOF, "/workspace/b%20o/main", USAGE.tag].filter(has);
+  };
+
+  test("is a thread that is said to have nothing unread any more", () => {
+    expect(seen(unread("garden", 0))).toEqual([GARDEN]);
+    expect(seen(unread("garden", 1))).toBeUndefined();
+  });
+
+  test("is every thread that the list of all of them doesn't give as unread, also one that is no longer there, and never what isn't about a thread", () => {
+    expect(seen(listed({ characters: [{ character: "ada", threads: [thread("garden", 2), thread("roof", 0)] }, { character: "b o", threads: [thread("main")] }] }))).toEqual([ROOF, "/workspace/b%20o/main"]);
+    expect(seen(listed({ characters: [{ character: "ada", threads: [] }, { character: "b o", threads: [thread("main", 1)] }] }))).toEqual([GARDEN, ROOF]);
+  });
+
+  test("can't be told from anything else", () => {
+    const list = { characters: [] };
+    expect([seen(listed(list, "list_threads")), seen(listed({ characters: 5 })), seen(frame({ type: "ping" })), seen({ kind: "status", status: "ready", detail: "" })]).toEqual([undefined, undefined, undefined, undefined]);
   });
 });

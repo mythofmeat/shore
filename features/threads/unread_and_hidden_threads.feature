@@ -47,6 +47,17 @@ Feature: Unread, pinned and hidden threads
       When ada's reply in "Garden" ends without any words in it
       Then "Garden" has no unread replies
 
+    Scenario Outline: A reply that failed
+      Given "Garden" has no unread replies
+      When a reply that the user asked for in "Garden" fails
+      Then "Garden" counts as having 1 unread reply
+      And that lasts until <what the user does>
+
+      Examples:
+        | what the user does                       |
+        | the user opens "Garden"                  |
+        | the user sends a new message in "Garden" |
+
   Rule: A pinned thread comes first, and a hidden one is left out of the sidebar
 
     Scenario: A hidden thread is still in use

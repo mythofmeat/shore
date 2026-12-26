@@ -306,6 +306,7 @@ function checks(browser: Browser): number[] {
 }
 
 const answer = (id: number, looking: boolean) => ({ type: "attention", id, looking });
+const GARDEN = { character: "ada", thread: "garden" };
 
 async function settled(work: Promise<boolean>): Promise<boolean | "waiting"> {
   let result: boolean | "waiting" = "waiting";
@@ -314,47 +315,48 @@ async function settled(work: Promise<boolean>): Promise<boolean | "waiting"> {
   return result;
 }
 
-test("only the connected pages of a sign-in are asked whether the user is looking, and one yes is enough", async () => {
+test("every connected page is asked whether it has the thread in front, and one yes is enough", async () => {
   const f = fixture();
   const auth = required(f.sessions.create());
-  expect(await f.peers.lookedAt(auth.id), "no page is open").toBe(false);
+  expect(await f.peers.inFront(GARDEN), "no page is open").toBe(false);
   const first = await f.attached(f.open(auth));
   const second = await f.attached(f.open(auth));
   const silent = await f.attached(f.open(auth));
   const stranger = await f.attached();
   const greeting = f.open(auth);
-  const looked = f.peers.lookedAt(auth.id);
-  expect([first, second, silent, stranger, greeting].map(checks)).toEqual([[1], [1], [1], [], []]);
-  f.say(stranger, answer(1, true));
+  const looked = f.peers.inFront(GARDEN);
+  expect([first, second, silent, stranger, greeting].map(checks)).toEqual([[1], [1], [1], [1], []]);
+  expect(JSON.parse(first.offered.at(-1) ?? "")).toEqual({ type: "attention_check", id: 1, ...GARDEN });
   f.say(first, answer(1, false));
-  expect(await settled(looked), "another sign-in can't answer, and one no isn't the answer of all").toBe("waiting");
-  f.say(second, answer(1, true));
-  expect(await looked).toBe(true);
+  f.say(second, answer(1, false));
+  expect(await settled(looked), "a no isn't the answer of all").toBe("waiting");
+  f.say(stranger, answer(1, true));
+  expect(await looked, "another sign-in's page counts as well").toBe(true);
   f.say(silent, answer(1, false));
   expect([first, second, silent, stranger].flatMap((browser) => browser.closes), "a late or unasked answer changes nothing").toEqual([]);
 });
 
-test("the user isn't looking when every page says no, has gone, or has said nothing for two seconds", async () => {
+test("a thread isn't in front when every page says no, has gone, or has said nothing for two seconds", async () => {
   const f = fixture();
   const auth = required(f.sessions.create());
   const first = await f.attached(f.open(auth));
   const second = await f.attached(f.open(auth));
   jest.useFakeTimers();
-  const no = f.peers.lookedAt(auth.id);
+  const no = f.peers.inFront(GARDEN);
   for (const browser of [first, first, second]) {
     expect(await settled(no)).toBe("waiting");
     f.say(browser, answer(1, false));
   }
   expect([await settled(no), jest.getTimerCount()]).toEqual([false, 0]);
 
-  const silent = f.peers.lookedAt(auth.id);
+  const silent = f.peers.inFront(GARDEN);
   f.say(first, answer(2, false));
   jest.advanceTimersByTime(1_999);
   expect(await settled(silent)).toBe("waiting");
   jest.advanceTimersByTime(1);
   expect(await settled(silent)).toBe(false);
 
-  const gone = f.peers.lookedAt(auth.id);
+  const gone = f.peers.inFront(GARDEN);
   f.close(first);
   expect(await settled(gone)).toBe("waiting");
   f.close(second);
@@ -453,4 +455,15 @@ test("a browser gets links instead of avatars and pictures, and only messages bi
   await browser.until(() => browser.of("command_output").length === 2);
   expect(browser.of("command_output").map((output) => (output.data as { messages: unknown[] }).messages)).toEqual([[{ ...message(""), content_blocks: [linked] }], [{ ...message(""), content_blocks: [linked] }]]);
   expect(browser.offered.slice(-2).map((text) => [Buffer.byteLength(text), browser.compressed.includes(text)])).toEqual([[1023, false], [1024, true]]);
+});
+
+test("a notification is given to every connected page, whoever is signed in there, and to none that is still connecting", async () => {
+  const f = fixture();
+  const pages = [await f.attached(), await f.attached()];
+  const connecting = f.open();
+  const notification = { title: "Garden · ada", body: "The beans are up", path: "/workspace/ada/garden", tag: "/workspace/ada/garden" };
+  f.peers.notify(notification);
+  expect([...pages, connecting].map((browser) => browser.offered.map((text) => JSON.parse(text) as { type: string }).filter(({ type }) => type === "notification"))).toEqual([
+    [{ type: "notification", ...notification }], [{ type: "notification", ...notification }], [],
+  ]);
 });

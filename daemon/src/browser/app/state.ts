@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { threadInPath } from "../../util/thread_address.ts";
-import { BrowserConnection } from "../connection.ts";
+import { BrowserConnection, type ConnectionUpdate } from "../connection.ts";
+import type { WebNotification } from "../../protocol/web.ts";
 import { chromeOf } from "../chrome.ts";
 import { ConversationRequests, type ConversationScope } from "../chat/requests.ts";
 import { ReadMarks } from "../chat/read_marks.ts";
@@ -9,7 +10,9 @@ import { conversationCharacter, droppedNotice } from "../chat/sending.ts";
 import { UnsentMessages } from "../chat/unsent.ts";
 import { uploadAttachment } from "../upload.ts";
 import { daemonSettings, KeptSettings } from "../kept_settings.ts";
-import { Notifier, NOTIFY_KEY, type NotifySnapshot } from "../notifications.ts";
+import { Notifier, NOTIFY_KEY, seenIn, type NotifySnapshot } from "../notifications.ts";
+import { isDesktopApp } from "../platform.ts";
+import { lookedAt, Presence } from "../presence.ts";
 import { BrowserPush, browserPushPlatform, type PushSnapshot } from "../web_push.ts";
 import { DisplayPreferences, PREFERENCE_STORAGE_KEY, VIEW_KEYS, type ViewValues } from "../preferences.ts";
 import { listRequests } from "../request_history.ts";
@@ -38,12 +41,18 @@ function browserStorage(): Pick<Storage, "getItem" | "setItem"> {
   try { const storage = localStorage; storage.getItem("shore.probe"); return storage; } catch { return memoryStorage(); }
 }
 
-function lookedAt(): boolean {
-  return document.visibilityState === "visible" && (document.hasFocus() || matchMedia("(hover: none)").matches);
+function inFront(character: string, thread: string): boolean {
+  const now = workspace.getSnapshot();
+  return onChat() && now.segmentView === null && now.character === character && (now.thread ?? "main") === thread && lookedAt();
+}
+
+function notified(notification: WebNotification): void {
+  const about = threadInPath(notification.tag);
+  if (about === undefined || !inFront(about.character, about.thread)) notifier.show(notification);
 }
 
 export const workspace = new Workspace(new BrowserConnection({
-  origin: location.origin, contract: SHORE_WEB_CONTRACT, protocol: SHORE_WEB_PROTOCOL, looking: lookedAt, ...startingPlace(location.pathname, readStored(PLACE_KEY)),
+  origin: location.origin, contract: SHORE_WEB_CONTRACT, protocol: SHORE_WEB_PROTOCOL, inFront, notified, ...startingPlace(location.pathname, readStored(PLACE_KEY)),
 }), listRequests, (callback) => { requestAnimationFrame(callback); });
 
 function replyFailed({ character, thread }: ConversationScope, text: string): void {
@@ -55,7 +64,8 @@ function replyFailed({ character, thread }: ConversationScope, text: string): vo
 }
 
 export const conversation = new ConversationRequests(workspace.connection, uploadAttachment, replyFailed);
-export const readMarks = new ReadMarks(workspace, () => document.hasFocus());
+export const presence = new Presence();
+export const readMarks = new ReadMarks(workspace, presence.here);
 export const replyMarks = new ReplyMarkStore(async (name, input) => await workspace.actions.run(name, input));
 export const unsent = new UnsentMessages(workspace.connection, listRequests, (message, dropped) => {
   const character = conversationCharacter(message.conversation);
@@ -81,9 +91,9 @@ followStoredWrites(kept.wrote);
 export const themes = new ThemeStore(kept);
 export const fontSizes = new FontSizeStore(kept);
 export const display = new DisplayPreferences(kept);
-const pushPlatform = browserPushPlatform();
+const pushPlatform = isDesktopApp() ? null : browserPushPlatform();
 export const browserPush = new BrowserPush(pushPlatform, workspace.connection);
-export const notifier = new Notifier({ storage: kept, quiet: browserPush.pushing, open: openNotified });
+export const notifier = new Notifier({ storage: kept, open: openNotified, ...(pushPlatform === null ? {} : { api: null }) });
 pushPlatform?.clicked((url) => {
   const place = threadInPath(new URL(url, location.origin).pathname);
   if (place === undefined) return;
@@ -92,6 +102,7 @@ pushPlatform?.clicked((url) => {
 });
 
 function openNotified(character: string, thread: string): void {
+  presence.sign();
   navigate({ view: "chat" });
   perform(() => workspace.openThreadIn(character, thread));
 }
@@ -103,12 +114,19 @@ function reloadStored(): void {
 
 function syncKept(): void { kept.sync().catch(() => {}); }
 
+function closeSeen(update: ConnectionUpdate): void {
+  const seen = seenIn(update);
+  if (seen === undefined) return;
+  notifier.close(seen);
+  browserPush.close(seen).catch(() => {});
+}
+
 workspace.connection.subscribe((update) => {
-  notifier.observe(update, workspace.getSnapshot());
+  closeSeen(update);
   if (update.kind === "status") syncKept();
 });
 addEventListener("storage", reloadStored);
-addEventListener("focus", () => { notifier.pageFocused(); syncKept(); });
+addEventListener("focus", () => { notifier.reload(); syncKept(); });
 
 export function useWorkspace(): WorkspaceSnapshot {
   return useSyncExternalStore(workspace.subscribe, workspace.getSnapshot);
