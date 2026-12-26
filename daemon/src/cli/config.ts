@@ -352,7 +352,7 @@ export const CONFIG: CommandSpec = {
     {
       name: "set",
       about: "Update a setting in config.toml and apply it",
-      more: "Values are type-checked. Keys under [daemon] and [notifications] require a daemon restart.",
+      more: "Values are type-checked. Keys under [daemon] require a daemon restart.",
       examples: ["shore config set chat.model anthropic:claude-opus-4-5", "shore config set compaction.keep_recent_turns 4", "shore config set tools.enabled bash,search"],
       args: [
         { name: "KEY", help: "Dotted config key, e.g. wakes.enabled or compaction.keep_recent_turns", completes: "config-keys" },

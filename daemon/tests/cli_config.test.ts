@@ -6,6 +6,8 @@ import { candidates, daemonLookup } from "../src/cli/completion.ts";
 import { configCheck, configReloaded, configSchema, configToml, configView, textDetail, textList, toolAccess } from "../src/cli/config.ts";
 import type { Screen } from "../src/cli/drawing.ts";
 import { tomlDocument, tomlFrom, tomlKey, tomlNumber, tomlString, tomlValue, type TomlTable } from "../src/cli/toml_text.ts";
+import { appConfigShape } from "../src/config/app.ts";
+import { requiresRestart } from "../src/config/restart.ts";
 import type { ConfigCheckResult, ConfigResult, ConfigSchemaEntry, ConfigSetResult, TextEntry, ToolAccessResult } from "../src/protocol/operations.ts";
 import { captured, cliHome, shore, signInFile } from "./support/cli.ts";
 import { output, standIn, type Call, type StandIn } from "./support/cli_stand_in.ts";
@@ -622,6 +624,12 @@ describe("config help", () => {
     expect(get).toEndWith("Examples:\n  shore config get chat.model\n  shore config get compaction\n");
     expect((await daemon.run(["config", "reload", "--help"])).stdout).toContain("  -y, --yes   Apply modified prompt files without prompting\n");
     expect(daemon.calls).toEqual([]);
+  });
+
+  test("`config set` names the sections that wait for a restart, and no others", async () => {
+    const waiting = Object.keys(appConfigShape().fields).filter((section) => requiresRestart(section)).map((section) => `[${section}]`);
+    const help = (await answering(() => ({})).run(["config", "set", "--help"])).stdout;
+    expect(help).toContain(`\n\nValues are type-checked. Keys under ${waiting.join(" and ")} require a daemon restart.\n\n`);
   });
 });
 
