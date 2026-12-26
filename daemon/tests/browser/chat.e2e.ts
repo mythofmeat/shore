@@ -566,7 +566,7 @@ test("a thread's menu in the sidebar edits, pins and archives it without opening
   await threadIn(threads, "Everyday").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Archive" }).click();
   const everyday = page.getByRole("dialog", { name: "Archive “Everyday”?" });
-  await expect(everyday).toContainText("This thread will move to Archived. plover will no longer see it");
+  await expect(everyday).toContainText("This thread will move to Archived. Its messages remain searchable.");
   await everyday.getByRole("button", { name: "Archive", exact: true }).click();
   await expect(everyday).toBeHidden();
   await expect(threads.locator(".thread-row .sidebar-name")).toHaveText(["later"]);
