@@ -3,26 +3,37 @@ import { encodeServerMessage } from "../swp/outbound.ts";
 import type { ServerWebSocket } from "bun";
 import type { ClientMessage } from "../protocol/client.ts";
 import type { ServerMessage } from "../protocol/server.ts";
+import type { WebAttention, WebAttentionCheck } from "../protocol/web.ts";
 import { admitClientMessage, sanitiseRid } from "../swp/admission.ts";
 import { SWP_V1 } from "../swp/handshake.ts";
 import { decodeClientMessage, rustTrim } from "../swp/framing.ts";
 import type { LocalPeer, Server } from "../swp/server.ts";
 import { REQUEST_LIFECYCLE_CAPABILITY, sessionMetaOf } from "../swp/session.ts";
 import type { WebSession } from "./auth.ts";
+import { validWebAttention } from "./contracts.ts";
 import { linkedAvatars, withPictureLinks } from "./picture_links.ts";
 import { WEB_LIMITS } from "./policy.ts";
 import { REQUEST_HISTORY_LIMITS, RequestHistory, RequestHistoryError, type SettledRequest } from "./requests.ts";
 import { required } from "../util/required.ts";
 
-function clientMessage(text: string): ClientMessage | undefined {
-  try { return admitClientMessage(decodeClientMessage(JSON.parse(rustTrim(text)) as unknown)); } catch { return undefined; }
+function pageMessage(text: string): ClientMessage | WebAttention | undefined {
+  try {
+    const value = JSON.parse(rustTrim(text)) as unknown;
+    return validWebAttention(value) ? value : admitClientMessage(decodeClientMessage(value));
+  } catch { return undefined; }
 }
 
 const COMPRESSED_FROM_BYTES = 1024;
+const ATTENTION_MS = 2_000;
 
 interface PendingRequest {
   bytes: number;
   images?: Map<string, string>;
+}
+
+interface AttentionCheck {
+  readonly waiting: Set<ServerWebSocket<WebSocketState>>;
+  readonly settle: (looking: boolean) => void;
 }
 
 export interface WebSocketState {
@@ -52,6 +63,8 @@ export class WebSocketPeers {
   readonly #helloTimeout: number;
   readonly #drainTimeout: number;
   readonly #unannounced = new Map<string, ServerMessage[]>();
+  readonly #checks = new Map<number, AttentionCheck>();
+  #lastCheck = 0;
   readonly #stopObserving: () => void;
 
   constructor(server: Server, maxBytes: number, helloTimeout: number, drainTimeout: number, readonly history: RequestHistory) {
@@ -77,6 +90,25 @@ export class WebSocketPeers {
     this.#unannounced.set(owner, [...waiting, finished].slice(-REQUEST_HISTORY_LIMITS.perSession));
   }
 
+  async lookedAt(owner: string): Promise<boolean> {
+    const waiting = new Set([...this.#sockets].filter(({ data }) => data.auth.id === owner && data.phase === "ready"));
+    if (waiting.size === 0) return false;
+    const id = ++this.#lastCheck;
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    const silent = setTimeout(() => { resolve(false); }, ATTENTION_MS);
+    this.#checks.set(id, { waiting, settle: resolve });
+    for (const socket of waiting) socket.send(JSON.stringify({ type: "attention_check", id } satisfies WebAttentionCheck));
+    try { return await promise; } finally {
+      clearTimeout(silent);
+      this.#checks.delete(id);
+    }
+  }
+
+  #answered(socket: ServerWebSocket<WebSocketState>, id: number, looking: boolean): void {
+    const check = this.#checks.get(id);
+    if (check === undefined || !check.waiting.delete(socket)) return;
+    if (looking || check.waiting.size === 0) check.settle(looking);
+  }
 
   #track(work: Promise<void>): void {
     this.#work.add(work);
@@ -102,6 +134,7 @@ export class WebSocketPeers {
     state.drain?.();
     this.#sockets.delete(socket);
     socket.close(code, reason);
+    for (const id of this.#checks.keys()) this.#answered(socket, id, false);
     if (state.peer !== undefined) this.#track(state.peer.detach().catch(() => {}));
   }
 
@@ -207,7 +240,7 @@ export class WebSocketPeers {
     if (typeof text !== "string" || bytes > (state.phase === "hello" ? WEB_LIMITS.helloBytes : WEB_LIMITS.messageBytes) || state.bytesInWindow > WEB_LIMITS.messageBytes) {
       return [1009, "Expected a bounded JSON text message"];
     }
-    const message = clientMessage(text);
+    const message = pageMessage(text);
     if (message === undefined) return [1008, "Invalid client message"];
     if (state.phase === "hello") {
       if (message.type !== "hello" || message.client_type !== "web") return [1008, "Expected a browser hello after sign-in"];
@@ -219,6 +252,10 @@ export class WebSocketPeers {
     if (peer === undefined || message.type === "hello") return [1008, "Wait for the server hello before sending requests"];
     if (message.type === "cancel") {
       this.#track(peer.send(message).catch(() => { this.close(socket, 1011, "Request delivery failed"); }));
+      return undefined;
+    }
+    if (message.type === "attention") {
+      this.#answered(socket, message.id, message.looking);
       return undefined;
     }
     const rid = message.rid;

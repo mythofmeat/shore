@@ -74,13 +74,32 @@ Feature: Notifications from the web client
       When a reply arrives while the web client is open but does not have the focus
       Then the web client shows no notification of its own, and leaves it to the push
 
-    Scenario: A push while the user is looking at Shore
+    Scenario Outline: A push while Shore is open in the browser it is for
       Given Push to this browser is on
-      When a reply is announced while the web client has the focus in that browser
-      Then the browser shows no notification
+      And <state>
+      When a reply is announced
+      Then the user <outcome>
+
+      Examples:
+        | state                                               | outcome                              |
+        | the web client has the focus                        | is not notified                      |
+        | the web client is on the screen of the user's phone | is not notified                      |
+        | the web client is open, but does not have the focus | is notified                          |
+        | the phone has put the web client to sleep           | is notified, at most 2 seconds later |
+
+    Scenario: Only the newest push of a thread stays
+      Given the user has got a push about "Garden" and one about "Roof"
+      When another reply in "Garden" is pushed
+      Then its notification takes the place of the one about "Garden", if the browser can replace one
+      And the one about "Roof" stays
 
     Scenario: A click on a push
-      Given the user has got a push from Shore
+      Given the user has got a push about a reply in ada's thread "Roof"
+      When the user clicks it
+      Then an open Shore window comes to the front with "Roof" open, or a new one opens there if there is none
+
+    Scenario: A click on a push that isn't about a thread
+      Given the user has got a push that warns them about their usage
       When the user clicks it
       Then an open Shore window comes to the front, or Shore is opened if there is none
 

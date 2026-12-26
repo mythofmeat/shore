@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { threadInPath } from "../../util/thread_address.ts";
 import { BrowserConnection } from "../connection.ts";
 import { chromeOf } from "../chrome.ts";
 import { ConversationRequests, type ConversationScope } from "../chat/requests.ts";
@@ -37,8 +38,12 @@ function browserStorage(): Pick<Storage, "getItem" | "setItem"> {
   try { const storage = localStorage; storage.getItem("shore.probe"); return storage; } catch { return memoryStorage(); }
 }
 
+function lookedAt(): boolean {
+  return document.visibilityState === "visible" && (document.hasFocus() || matchMedia("(hover: none)").matches);
+}
+
 export const workspace = new Workspace(new BrowserConnection({
-  origin: location.origin, contract: SHORE_WEB_CONTRACT, protocol: SHORE_WEB_PROTOCOL, ...startingPlace(location.pathname, readStored(PLACE_KEY)),
+  origin: location.origin, contract: SHORE_WEB_CONTRACT, protocol: SHORE_WEB_PROTOCOL, looking: lookedAt, ...startingPlace(location.pathname, readStored(PLACE_KEY)),
 }), listRequests, (callback) => { requestAnimationFrame(callback); });
 
 function replyFailed({ character, thread }: ConversationScope, text: string): void {
@@ -76,8 +81,20 @@ followStoredWrites(kept.wrote);
 export const themes = new ThemeStore(kept);
 export const fontSizes = new FontSizeStore(kept);
 export const display = new DisplayPreferences(kept);
-export const browserPush = new BrowserPush(browserPushPlatform(), workspace.connection);
-export const notifier = new Notifier({ storage: kept, quiet: browserPush.pushing, open: (character, thread) => { navigate({ view: "chat" }); perform(() => workspace.openThreadIn(character, thread)); } });
+const pushPlatform = browserPushPlatform();
+export const browserPush = new BrowserPush(pushPlatform, workspace.connection);
+export const notifier = new Notifier({ storage: kept, quiet: browserPush.pushing, open: openNotified });
+pushPlatform?.clicked((url) => {
+  const place = threadInPath(new URL(url, location.origin).pathname);
+  if (place === undefined) return;
+  if (workspace.connection.live()) openNotified(place.character, place.thread);
+  else location.assign(url);
+});
+
+function openNotified(character: string, thread: string): void {
+  navigate({ view: "chat" });
+  perform(() => workspace.openThreadIn(character, thread));
+}
 
 function reloadStored(): void {
   themes.reload(); fontSizes.reload(); display.reload(); notifier.reload(); pinnedCharacters.reload(); pinnedProjects.reload(); pinnedFolders.reload(); collapsedProjects.reload();

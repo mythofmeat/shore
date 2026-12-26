@@ -589,6 +589,20 @@ describe("frames from the daemon", () => {
     link.connection.stop();
   });
 
+  test("tells the daemon whether the user is looking when it asks, and nobody else on the page", async () => {
+    let looking = true;
+    const link = await ready({ looking: () => looking });
+    const [said, heard] = [link.socket.frames().length, link.updates.length];
+    link.socket.receive({ type: "attention_check", id: 7 });
+    looking = false;
+    link.socket.receive({ type: "attention_check", id: 8 });
+    expect(link.socket.frames().slice(said)).toEqual([{ type: "attention", id: 7, looking: true }, { type: "attention", id: 8, looking: false }]);
+    expect(link.updates).toHaveLength(heard);
+    const unknown = await ready();
+    unknown.socket.receive({ type: "attention_check", id: 1 });
+    expect(unknown.socket.frames().at(-1), "a page that can't tell says no").toEqual({ type: "attention", id: 1, looking: false });
+  });
+
   test("drops stale conversation updates and refreshes at once when one was missed", async () => {
     jest.useFakeTimers();
     const link = await ready({ retryDelayMs: HOUR });

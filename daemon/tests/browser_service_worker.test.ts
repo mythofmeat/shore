@@ -25,19 +25,20 @@ async function fire(type: string, event: Record<string, unknown> = {}): Promise<
   await Promise.all(waited);
 }
 
-test("the service worker takes over at once, shows each push with Shore's icon, and a click closes the notification and opens Shore", async () => {
+test("the service worker takes over at once, shows each push with Shore's icon, and a click closes the notification and opens what it is about", async () => {
   expect([...listeners.keys()].sort()).toEqual(["activate", "install", "notificationclick", "push"]);
   await fire("install");
   await fire("activate");
-  await fire("push", { data: { text: () => JSON.stringify({ title: "Shore - ada", body: "Good morning" }) } });
+  const roof = "https://shore.example/workspace/ada/roof";
+  await fire("push", { data: { text: () => JSON.stringify({ web_push: 8030, notification: { title: "Shore - ada", body: "Good morning", navigate: roof } }) } });
   await fire("push", { data: null });
   let closed = 0;
-  await fire("notificationclick", { notification: { close: () => { closed += 1; } } });
+  for (const [, { data }] of shown) await fire("notificationclick", { notification: { data, close: () => { closed += 1; } } });
 
-  expect(steps).toEqual(["skip waiting", "claim", "open /workspace"]);
+  expect(steps).toEqual(["skip waiting", "claim", `open ${roof}`, "open /workspace"]);
   expect(shown).toEqual([
-    ["Shore - ada", { body: "Good morning", icon: "/assets/shore-192.png", badge: "/assets/shore-192.png", tag: "Shore - ada", renotify: true }],
-    ["Shore", { body: "", icon: "/assets/shore-192.png", badge: "/assets/shore-192.png", tag: "Shore", renotify: true }],
+    ["Shore - ada", { body: "Good morning", icon: "/assets/shore-192.png", badge: "/assets/shore-192.png", tag: roof, renotify: true, data: roof }],
+    ["Shore", { body: "", icon: "/assets/shore-192.png", badge: "/assets/shore-192.png", tag: "/workspace", renotify: true, data: "/workspace" }],
   ]);
-  expect(closed).toBe(1);
+  expect(closed).toBe(2);
 });

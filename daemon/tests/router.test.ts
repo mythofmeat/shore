@@ -51,7 +51,7 @@ function harness(
   }
 
   const started: GenerationParams[] = [];
-  const notified: string[][] = [];
+  const notified: unknown[][] = [];
 
   const handler = new MessageHandler({
     router,
@@ -1320,7 +1320,7 @@ describe("wakes", () => {
   test("a wake says why it failed, and the user is told about the first try only", async () => {
     const h = harness(["ada"], 1, async () => { throw new Error("no internet"); });
     expect(await h.handler.startWake("ada", "garden", "It's time", 60_000)).toEqual({ kind: "failed", problem: "no internet" });
-    expect(h.notified).toEqual([["ada", "error", "Shore - ada", "no internet"]]);
+    expect(h.notified).toEqual([["ada", "error", "Shore - ada", "no internet", undefined, "garden"]]);
     expect(await h.handler.startWake("ada", "garden", "", 60_000, true)).toEqual({ kind: "failed", problem: "no internet" });
     expect(h.notified.length).toBe(1);
   });

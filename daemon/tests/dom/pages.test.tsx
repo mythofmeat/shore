@@ -1175,7 +1175,7 @@ describe("every page", () => {
     const { workspace } = app.state();
     const opened = spyOn(workspace, "openThread").mockImplementation(async () => { await Promise.resolve(); });
     app.restores.push(() => { opened.mockRestore(); });
-    const { threadPath } = await import("../../src/browser/app/thread_url.ts");
+    const { threadPath } = await import("../../src/util/thread_address.ts");
     await acting(() => { openThreadNamed("lamp"); });
     const path = threadPath("ada", "lamp");
     expect([location.pathname, opened.mock.calls]).toEqual([path, [["lamp"]]]);

@@ -1,5 +1,6 @@
 import type { WebPushTarget } from "../protocol/web.ts";
 import type { ConnectionUpdate } from "./connection.ts";
+import type { PushClick } from "./push_worker.ts";
 
 export type PushStatus = "unavailable" | "blocked" | "off" | "on";
 export interface PushSnapshot { readonly status: PushStatus; readonly busy: boolean }
@@ -22,6 +23,7 @@ export interface PushPlatform {
   register(): Promise<PushManagerLike>;
   permission(): Grant;
   requestPermission(): Promise<Grant>;
+  clicked(open: (url: string) => void): void;
 }
 
 export interface PushDaemon {
@@ -52,6 +54,7 @@ interface WorkerContainerLike {
   readonly ready: Promise<WorkerRegistrationLike>;
   getRegistration(scope: string): Promise<WorkerRegistrationLike | undefined>;
   register(url: string): Promise<unknown>;
+  addEventListener(type: "message", listener: (event: { readonly data: PushClick }) => void): void;
 }
 interface NotificationLike { readonly permission: Grant; requestPermission(): Promise<Grant> }
 export interface PushScope { readonly isSecureContext?: boolean; readonly PushManager?: unknown; readonly Notification?: NotificationLike; readonly navigator?: { readonly serviceWorker?: WorkerContainerLike } }
@@ -70,6 +73,7 @@ export function browserPushPlatform(scope = PAGE): PushPlatform | null {
     },
     permission: () => api.permission,
     requestPermission: async () => await api.requestPermission(),
+    clicked: (open) => { workers.addEventListener("message", (event) => { open(event.data.open); }); },
   };
 }
 

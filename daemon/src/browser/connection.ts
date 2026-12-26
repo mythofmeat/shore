@@ -1,7 +1,7 @@
 import type { ClientMessage } from "../protocol/client.ts";
 import type { RequestFinished, ServerMessage } from "../protocol/server.ts";
-import type { WebDeviceList, WebLogin, WebLoginCode, WebNewDevice, WebPushTarget, WebSessionInfo, WebSignInState } from "../protocol/web.ts";
-import { validClientMessage, validWebDeviceList, validWebLoginCode, validWebNewDevice, validWebProblem, validWebPushKey, validWebSessionInfo, validWebSignInState } from "./validators.generated.js";
+import type { WebAttention, WebDeviceList, WebLogin, WebLoginCode, WebNewDevice, WebPushTarget, WebSessionInfo, WebSignInState } from "../protocol/web.ts";
+import { validClientMessage, validWebAttentionCheck, validWebDeviceList, validWebLoginCode, validWebNewDevice, validWebProblem, validWebPushKey, validWebSessionInfo, validWebSignInState } from "./validators.generated.js";
 import { SyncState, type SyncSnapshot } from "./sync.ts";
 import { parseServerFrame } from "./wire.ts";
 import { randomUUID } from "./platform.ts";
@@ -38,6 +38,7 @@ export interface BrowserConnectionOptions {
   thread?: string | null;
   fetch?: (url: string, options: RequestInit) => Promise<Response>;
   socket?: (url: string, subprotocol: string) => WebSocket;
+  looking?: () => boolean;
   retryDelayMs?: number;
   handshakeTimeoutMs?: number;
 }
@@ -296,7 +297,11 @@ export class BrowserConnection {
     this.#ran = Date.now();
     const parsed = parseServerFrame(text);
     if (parsed.kind === "invalid") { this.#lost("error", parsed.reason); return; }
-    if (parsed.kind === "future") { this.#emit(parsed); return; }
+    if (parsed.kind === "future") {
+      if (validWebAttentionCheck(parsed.message)) this.#socket?.send(JSON.stringify({ type: "attention", id: parsed.message.id, looking: this.#options.looking?.() ?? false } satisfies WebAttention));
+      else this.#emit(parsed);
+      return;
+    }
     const message = parsed.message;
     if (message.type === "shutdown") { this.#emit({ kind: "frame", message }); this.#lost("reconnecting", "Daemon is restarting"); return; }
     if (message.type === "hello") {

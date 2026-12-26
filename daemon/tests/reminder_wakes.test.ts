@@ -28,7 +28,7 @@ test("a reminder going off wakes the character in a new thread named from its no
       expect(events.flatMap((event) => event.type === "reminders_changed" || event.type === "threads_changed" ? [[event.type, event.character, "thread" in event ? event.thread : null]] : [])).toEqual([
         ["reminders_changed", "ada", null], ["threads_changed", "ada", "water-the-beans"], ["threads_changed", "ada", "water-the-beans"],
       ]);
-      expect(notified.mock.calls).toEqual([["ada", "autonomous_message", "Shore - ada", "Let me look at the beds.\n\nDone."]]);
+      expect(notified.mock.calls).toEqual([["ada", "autonomous_message", "Shore - ada", "Let me look at the beds.\n\nDone.", undefined, "water-the-beans"]]);
       expect(runtime.registry.listThreads("ada").find((record) => record.id === thread)?.quiet).toBeUndefined();
     } finally {
       notified.mockRestore();
@@ -156,7 +156,7 @@ test("a reminder that goes off once is kept while the model can't be reached, an
       expect(last.match(/The download is done, go tell Sam/gu)?.length).toBe(1);
       expect(last).toContain("no internet");
       expect(script.calls.filter((call) => call.startsWith("wake")).length).toBe(script.wakes.length);
-      expect(notified.mock.calls.filter(([, event]) => event === "autonomous_message")).toEqual([["ada", "autonomous_message", "Shore - ada", "Done."]]);
+      expect(notified.mock.calls.filter(([, event]) => event === "autonomous_message")).toEqual([["ada", "autonomous_message", "Shore - ada", "Done.", undefined, TOLD]]);
     } finally {
       logged.mockRestore();
       notified.mockRestore();

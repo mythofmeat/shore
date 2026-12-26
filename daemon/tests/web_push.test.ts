@@ -10,10 +10,13 @@ import { shoreLog } from "../src/log.ts";
 import { NotificationService, type NotificationSink } from "../src/notifications.ts";
 import { Server } from "../src/swp/server.ts";
 import { DEVICES_FILE } from "../src/web/devices.ts";
-import { encryptPush, loadServerKey, usablePushTarget, vapidAuthorization, WebPusher, type PushTarget } from "../src/web/push.ts";
+import { encryptPush, loadServerKey, usablePushTarget, vapidAuthorization, WebPusher, type PushTarget, type SavedPushTarget } from "../src/web/push.ts";
 import { sessionDigest } from "../src/web/recovery.ts";
 import { startWebServer } from "../src/web/server.ts";
+import type { ThreadPlace } from "../src/util/thread_address.ts";
+import { browserConnection } from "./support/browser_connection.ts";
 import { testTmp } from "./support/tmp.ts";
+import { until } from "./support/until.ts";
 
 const cleanups: (() => Promise<unknown> | void)[] = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
@@ -146,14 +149,20 @@ function logged(): { lines: string[]; restore: () => void } {
   return { lines, restore: () => { info.mockRestore(); warn.mockRestore(); } };
 }
 
+function pusherFor(data: string, targets: SavedPushTarget[], options: { lookedAt?: (owner: string) => Promise<boolean>; forgotten?: string[] } = {}): WebPusher {
+  return new WebPusher(data, { pushTargets: () => targets, savePushTarget: () => {}, forgetPushTarget: (endpoint) => { options.forgotten?.push(endpoint); } }, options.lookedAt ?? (async () => false));
+}
+
+const saved = (target: PushTarget, owner = "laptop", origin = "https://shore.example"): SavedPushTarget => ({ ...target, owner, origin });
+
 test("a push goes to every subscription as one encrypted, signed request; one the service says is gone or has ended is forgotten, and one it turns away is kept", async () => {
   const data = dataFolder();
   await mkdir(data, { recursive: true });
   const service = pushService([201, 404, 410, 500]);
   const readers = await Promise.all([browser(), browser(), browser(), browser()]);
-  const targets = readers.map((reader, i) => reader.target(service.url(`/push/${String(i)}`)));
+  const targets = readers.map((reader, i) => saved(reader.target(service.url(`/push/${String(i)}`))));
   const forgotten: string[] = [];
-  const pusher = new WebPusher(data, { pushTargets: () => targets, savePushTarget: () => {}, forgetPushTarget: (endpoint) => { forgotten.push(endpoint); } });
+  const pusher = pusherFor(data, targets, { forgotten });
   const log = logged();
   try {
     await pusher.push("ada · main", "Good morning");
@@ -166,7 +175,7 @@ test("a push goes to every subscription as one encrypted, signed request; one th
     expect(request.method).toBe("POST");
     expect([request.headers.get("content-encoding"), request.headers.get("content-type"), request.headers.get("ttl"), request.headers.get("urgency")]).toEqual(["aes128gcm", "application/octet-stream", "86400", "normal"]);
     await claims(request.headers.get("authorization") ?? "", service.url("/"), publicKey);
-    expect(JSON.parse(await reader?.read(request.body) ?? "")).toEqual({ title: "ada · main", body: "Good morning" });
+    expect(JSON.parse(await reader?.read(request.body) ?? "")).toEqual({ web_push: 8030, notification: { title: "ada · main", body: "Good morning", navigate: "https://shore.example/workspace", tag: "/workspace" } });
   }
   const origin = new URL(service.url("/")).origin;
   expect(forgotten.sort(), "the service answered the second and third requests it got with 404 and 410").toEqual([service.received[1]?.path, service.received[2]?.path].map((path) => service.url(path ?? "")).sort());
@@ -182,7 +191,7 @@ test("a push service that can't be reached is logged and the other subscriptions
   await mkdir(data, { recursive: true });
   const service = pushService([]);
   const reader = await browser();
-  const pusher = new WebPusher(data, { pushTargets: () => [reader.target("http://127.0.0.1:9/gone"), reader.target(service.url("/ok"))], savePushTarget: () => {}, forgetPushTarget: () => {} });
+  const pusher = pusherFor(data, [saved(reader.target("http://127.0.0.1:9/gone")), saved(reader.target(service.url("/ok")))]);
   const log = logged();
   try { await pusher.push("Shore", "hi"); } finally { log.restore(); }
   expect(service.received.map((request) => request.path)).toEqual(["/ok"]);
@@ -190,10 +199,43 @@ test("a push service that can't be reached is logged and the other subscriptions
   expect(log.lines[0]).toStartWith("warn: shore: could not push to http://127.0.0.1:9: ");
 });
 
+test("a push names the thread it is about at the address its browser has Shore open at", async () => {
+  const data = dataFolder();
+  await mkdir(data, { recursive: true });
+  const service = pushService([]);
+  const reader = await browser();
+  const pusher = pusherFor(data, [saved(reader.target(service.url("/laptop")), "laptop", "http://localhost:7432"), saved(reader.target(service.url("/phone")), "phone", "https://shore.example")]);
+  await pusher.push("Shore - a b", "The beans are up", { character: "a b", thread: "roof/2" });
+
+  const path = "/workspace/a%20b/roof%2F2";
+  const sent = await Promise.all(service.received.map(async (request) => [request.path, (JSON.parse(await reader.read(request.body)) as { notification: unknown }).notification]));
+  expect(Object.fromEntries(sent)).toEqual({
+    "/laptop": { title: "Shore - a b", body: "The beans are up", navigate: `http://localhost:7432${path}`, tag: path },
+    "/phone": { title: "Shore - a b", body: "The beans are up", navigate: `https://shore.example${path}`, tag: path },
+  });
+});
+
+test("a browser gets no push while the user is looking at Shore in it, and waiting for its answer holds up no other browser", async () => {
+  const data = dataFolder();
+  await mkdir(data, { recursive: true });
+  const service = pushService([]);
+  const reader = await browser();
+  const answer = Promise.withResolvers<boolean>();
+  const asked: string[] = [];
+  const pusher = pusherFor(data, ["laptop", "phone"].map((owner) => saved(reader.target(service.url(`/${owner}`)), owner)), {
+    lookedAt: async (owner) => { asked.push(owner); return owner === "laptop" ? await answer.promise : false; },
+  });
+  const pushing = pusher.push("Shore", "hi");
+  await until(() => service.received.length > 0, "the push to the phone");
+  answer.resolve(true);
+  await pushing;
+  expect([asked, service.received.map((request) => request.path)]).toEqual([["laptop", "phone"], ["/phone"]]);
+});
+
 test("a push key that can't be made fails that push with its reason, and the next push tries again", async () => {
   const data = dataFolder();
   mkdirSync(join(data, "web_push_key.json"), { recursive: true });
-  const pusher = new WebPusher(data, { pushTargets: () => [], savePushTarget: () => {}, forgetPushTarget: () => {} });
+  const pusher = pusherFor(data, []);
   expect(await pusher.publicKey().then(() => "made", (error: unknown) => String(error))).toContain("EISDIR");
   rmSync(join(data, "web_push_key.json"), { recursive: true });
   expect(bytes(await pusher.publicKey())).toHaveLength(65);
@@ -250,18 +292,19 @@ async function daemon(recovery = true) {
     const { code } = await (await fetch(`${web.origin}/api/login-code`, { method: "POST", headers: { authorization: `Bearer ${TOKEN}` } })).json() as { code: string };
     return (await post("/api/login", "", { code })).headers.get("set-cookie")?.split(";", 1)[0] ?? "";
   };
-  const pushedTo = async (status = 201): Promise<string[]> => {
-    const sent: string[] = [];
+  const pushed = async (status = 201, about?: ThreadPlace): Promise<{ to: string; body: Uint8Array }[]> => {
+    const sent: { to: string; body: Uint8Array }[] = [];
     const real = globalThis.fetch;
-    const fake = spyOn(globalThis, "fetch").mockImplementation((async (input: string | URL | Request) => {
-      sent.push(input instanceof Request ? input.url : input.toString());
+    const fake = spyOn(globalThis, "fetch").mockImplementation((async (to: string, { body }: { body: Uint8Array }) => {
+      sent.push({ to, body });
       return new Response(null, { status });
-    }) as typeof fetch);
-    try { await web.pushes?.push("Shore", "hi"); } finally { fake.mockRestore(); }
+    }) as unknown as typeof fetch);
+    try { await web.pushes?.push("Shore", "hi", about); } finally { fake.mockRestore(); }
     expect(globalThis.fetch).toBe(real);
-    return sent.sort();
+    return sent;
   };
-  return { web, dataDir, post, login, pushedTo };
+  const pushedTo = async (status?: number): Promise<string[]> => (await pushed(status)).map(({ to }) => to).sort();
+  return { web, dataDir, post, login, pushed, pushedTo };
 }
 
 test("a signed-in browser gets the daemon's push key, the same each time, and one that isn't signed in is turned away", async () => {
@@ -299,6 +342,26 @@ test("a browser's subscription gets pushes until it unsubscribes or signs out, a
   expect((await shore.post("/api/logout", second)).status).toBe(204);
   expect(await shore.pushedTo()).toEqual([]);
   expect((await shore.post("/api/push/nothing", first, {})).status).toBe(404);
+});
+
+test("a page that says the user is looking at it keeps the push from its own browser only, until they look away", async () => {
+  const shore = await daemon();
+  const [laptop, phone] = [await browser(), await browser()];
+  let looking = true;
+  const page = browserConnection(shore.web.origin, { looking: () => looking });
+  cleanups.push(() => { page.client.stop(); });
+  const { code } = await (await shore.post("/api/login-code", await shore.login())).json() as { code: string };
+  await page.client.signIn({ code });
+  await until(() => page.client.status === "ready", "the page to connect");
+  await page.client.subscribePush(laptop.target("https://push.example/laptop"));
+  await shore.post("/api/push/subscribe", await shore.login(), phone.target("https://push.example/phone"));
+  expect(await shore.pushedTo()).toEqual(["https://push.example/phone"]);
+
+  looking = false;
+  const sent = await shore.pushed(201, { character: "ada", thread: "roof" });
+  const toLaptop = sent.find(({ to }) => to === "https://push.example/laptop");
+  expect(JSON.parse(await laptop.read(toLaptop?.body ?? new Uint8Array()))).toMatchObject({ notification: { navigate: `${shore.web.origin}/workspace/ada/roof` } });
+  expect(sent).toHaveLength(2);
 });
 
 test("a subscription its push service says has ended is dropped from the daemon's store", async () => {

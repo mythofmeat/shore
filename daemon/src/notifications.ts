@@ -1,6 +1,7 @@
 import { shoreLog } from "./log.ts";
 
 import type { NotificationEvent, NotificationVia, NotificationsConfig } from "./config/app.ts";
+import type { ThreadPlace } from "./util/thread_address.ts";
 
 export type { NotificationEvent };
 
@@ -105,7 +106,7 @@ export const realSink: NotificationSink = {
 type Delivery = Exclude<NotificationVia, "off">;
 
 export interface BrowserPushes {
-  push(title: string, body: string): Promise<void>;
+  push(title: string, body: string, about?: ThreadPlace): Promise<void>;
 }
 
 export type SuppressPush = (character: string, thread: string | undefined, event: NotificationEvent, totalMs?: number) => boolean;
@@ -136,7 +137,7 @@ export class NotificationService {
       });
     }
     if (this.#suppressPush?.(character, thread, event, totalMs) !== true) {
-      this.#pushes?.push(title, summary).catch((e: unknown) => {
+      this.#pushes?.push(title, summary, thread === undefined ? undefined : { character, thread }).catch((e: unknown) => {
         shoreLog.warn(`shore: browser pushes failed: ${String(e)}`);
       });
     }

@@ -458,12 +458,22 @@
     "No reply is announced twice": [
       "daemon/tests/browser_notifications.test.ts: the page shows no notification of its own, so a reply isn't announced twice, and shows them again once pushes stop"
     ],
-    "A push while the user is looking at Shore": [
-      "daemon/tests/browser_web_push.test.ts: shows a push as a notification with Shore's icon, one per title, unless a Shore window has focus"
+    "A push while Shore is open in the browser it is for": [
+      "daemon/tests/web_push.test.ts: a page that says the user is looking at it keeps the push from its own browser only, until they look away",
+      "daemon/tests/dom/state.test.ts: the user is looking at a page that is visible and has the focus, or that is only visible on a touch screen",
+      "daemon/tests/web_socket.test.ts: the user isn't looking when every page says no, has gone, or has said nothing for two seconds"
+    ],
+    "Only the newest push of a thread stays": [
+      "daemon/tests/browser_web_push.test.ts: shows every push as a notification with Shore's icon, one for each thread, also while Shore is open"
     ],
     "A click on a push": [
-      "daemon/tests/browser_web_push.test.ts: a click on a notification brings an open Shore window forward, or opens one",
-      "daemon/tests/browser_service_worker.test.ts: the service worker takes over at once, shows each push with Shore's icon, and a click closes the notification and opens Shore"
+      "daemon/tests/browser/push.e2e.ts: a push is shown while Shore is open, and a click on it opens its thread in that window",
+      "daemon/tests/browser_web_push.test.ts: a click on a push tells an open Shore window what to open and brings it forward, or opens a new window there",
+      "daemon/tests/web_push.test.ts: a push names the thread it is about at the address its browser has Shore open at"
+    ],
+    "A click on a push that isn't about a thread": [
+      "daemon/tests/browser_service_worker.test.ts: the service worker takes over at once, shows each push with Shore's icon, and a click closes the notification and opens what it is about",
+      "daemon/tests/dom/state.test.ts: a click on a push shows the chat and opens its thread, one about no thread changes nothing, and a page that isn't connected loads the push's address"
     ],
     "A quick reply to someone who is right there isn't pushed": [
       "daemon/tests/thread_unread.test.ts: a finished reply needs no push when it came quickly in a thread read within two minutes, or more quickly in one being viewed"

@@ -52,6 +52,7 @@ export function browserValidators(): Record<string, string> {
     WebArchiveList: web.archive_list,
     WebPreferences: web.preferences,
     WebPushKey: web.push_key,
+    WebAttentionCheck: web.attention_check,
     WebDeviceList: web.device_list,
     WebNewDevice: web.new_device,
     WebSignInState: web.sign_in_state,

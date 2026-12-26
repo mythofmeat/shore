@@ -128,6 +128,48 @@ describe("the app's state", () => {
     expect(asked().slice(1)).toEqual([["switch_character", { name: "bo", thread: "notes" }]]);
   });
 
+  test("a click on a push shows the chat and opens its thread, one about no thread changes nothing, and a page that isn't connected loads the push's address", async () => {
+    const listeners: ((event: { data: { open: string } }) => void)[] = [];
+    swap(globalThis, "isSecureContext", true);
+    swap(globalThis, "PushManager", class {});
+    swap(globalThis, "Notification", { permission: "granted" });
+    swap(navigator, "serviceWorker", { getRegistration: async () => await Promise.resolve(undefined), addEventListener: (_type: string, listener: (event: { data: { open: string } }) => void) => { listeners.push(listener); } });
+    const visited: string[] = [];
+    swap(location, "assign", (url: string) => { visited.push(url); });
+    const state = await load();
+    const { navigate } = await import("../../src/browser/app/route.ts");
+    const click = async (open: string) => {
+      for (const listener of listeners) listener({ data: { open } });
+      await acting(() => Bun.sleep(5));
+    };
+    await click("http://shore.test:7340/workspace/ada/garden");
+    expect(visited).toEqual(["http://shore.test:7340/workspace/ada/garden"]);
+
+    const socket = await connected(state);
+    const asked = () => socket.sent.filter((request) => String(request["name"]).startsWith("switch_")).map((request) => [request["name"], request["args"]]);
+    navigate({ view: "settings", page: "usage" });
+    await click("http://shore.test:7340/workspace");
+    expect([asked(), location.hash]).toEqual([[], "#settings/usage"]);
+    await click("http://shore.test:7340/workspace/ada/garden");
+    expect([asked(), location.hash]).toEqual([[["switch_thread", { name: "garden", resync: true }]], ""]);
+    await click("/workspace/bo/a%20note");
+    expect(asked().slice(1), "an address without its host is one of Shore's").toEqual([["switch_character", { name: "bo", thread: "a note" }]]);
+    expect(visited).toHaveLength(1);
+  });
+
+  test("the user is looking at a page that is visible and has the focus, or that is only visible on a touch screen", async () => {
+    const socket = await connected(await load());
+    let id = 0;
+    for (const [visibility, focus, touch, looking] of [["visible", true, false, true], ["visible", false, false, false], ["visible", false, true, true], ["hidden", true, true, false]] as const) {
+      swap(document, "visibilityState", visibility);
+      swap(document, "hasFocus", () => focus);
+      swap(globalThis, "matchMedia", (query: string) => ({ matches: touch && query === "(hover: none)" }));
+      id += 1;
+      socket.receive({ type: "attention_check", id });
+      expect(socket.sent.at(-1), `${visibility}, focus ${String(focus)}, touch ${String(touch)}`).toEqual({ type: "attention", id, looking });
+    }
+  });
+
   test("a message that was not saved comes back with a notice naming its character and any pictures left out", async () => {
     const state = await load();
     const { toasts } = await import("../../src/browser/ui/toast.tsx");

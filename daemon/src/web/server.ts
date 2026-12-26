@@ -223,7 +223,7 @@ export function startWebServer(options: WebServerOptions): RunningWebServer {
     }
     return undefined;
   };
-  const push = async (path: string, request: Request, owner: string): Promise<Response> => {
+  const push = async (path: string, request: Request, owner: string, page: string): Promise<Response> => {
     if (pushes === undefined) return problem(503, "unavailable", "This daemon can’t send pushes");
     if (path === "/api/push/key") {
       try { return Response.json({ public_key: await pushes.publicKey() }, { headers: securityHeaders() }); } catch {
@@ -236,7 +236,7 @@ export function startWebServer(options: WebServerOptions): RunningWebServer {
     }
     if (path === "/api/push/subscribe") {
       if (!validWebPushTarget(body) || !usablePushTarget(body)) return problem(400, "invalid_request", "Give the subscription the browser’s push service made");
-      pushes.remember(owner, body);
+      pushes.remember({ ...body, owner, origin: page });
     } else if (path === "/api/push/unsubscribe") {
       if (!validWebPushEndpoint(body)) return problem(400, "invalid_request", "Give the subscription’s endpoint");
       pushes.forget(body.endpoint, owner);
@@ -366,7 +366,7 @@ export function startWebServer(options: WebServerOptions): RunningWebServer {
           return error instanceof PreferenceError ? problem(400, "invalid_request", error.message) : problem(503, "unavailable", "The daemon couldn’t save these settings");
         }
       }
-      if (url.pathname.startsWith("/api/push/") && request.method === "POST") return await push(url.pathname, request, session.id);
+      if (url.pathname.startsWith("/api/push/") && request.method === "POST") return await push(url.pathname, request, session.id, page.origin);
       if (url.pathname === "/api/logout" && request.method === "POST") {
         sessions.revoke(session);
         const headers = securityHeaders();
@@ -408,7 +408,7 @@ export function startWebServer(options: WebServerOptions): RunningWebServer {
   origin = config.public_origin ?? server.url.origin;
   try {
     recovery = options.recovery === undefined ? undefined : new WebRecovery(options.recovery, origin);
-    pushes = recovery === undefined ? undefined : new WebPusher(options.dataDir, recovery);
+    pushes = recovery === undefined ? undefined : new WebPusher(options.dataDir, recovery, async (owner) => await peers.lookedAt(owner));
     sessions = new WebSessions(origin, config.max_connections * 2, options.sessionLifetimeMs ?? config.session_lifetime.asMillis(), recovery);
     closeSessions = () => sessions.close();
     archives = new ArchiveTransfers(options.server, () => active, options.archiveLimits, recovery);

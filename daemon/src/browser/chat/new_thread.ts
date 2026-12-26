@@ -4,7 +4,7 @@ import { browserDraft } from "../drafts.ts";
 import { replaceRoute } from "../app/route.ts";
 import { parseRoute } from "../app/routing.ts";
 import { workspace } from "../app/state.ts";
-import { threadPath } from "../app/thread_url.ts";
+import { threadPath } from "../../util/thread_address.ts";
 import { restoredDraft } from "../request_forms.ts";
 import { threadIdFromText } from "../../util/thread_names.ts";
 

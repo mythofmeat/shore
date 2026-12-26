@@ -119,6 +119,26 @@ test("a daemon starts on saved web UI requests an older daemon wrote: one whose 
   }
 });
 
+test("a push subscription an older daemon saved is kept, and gets its browser's address once that browser gives it again", async () => {
+  const config = await recoveryOptions();
+  const before = start(config);
+  const { session } = signIn(before.sessions);
+  const other = signIn(before.sessions).session;
+  await before.close();
+  const db = new Database(before.path);
+  db.run(`DROP TABLE push_targets;
+    CREATE TABLE push_targets (endpoint TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE, p256dh TEXT NOT NULL, auth TEXT NOT NULL);`);
+  db.query("INSERT INTO push_targets VALUES (?, ?, ?, ?)").run("https://push.example/a", session.id, "key", "secret");
+  db.close();
+
+  const after = start(config);
+  expect(after.recovery.pushTargets()).toEqual([{ endpoint: "https://push.example/a", owner: session.id, keys: { p256dh: "key", auth: "secret" }, origin: "" }]);
+  const again = { endpoint: "https://push.example/a", owner: other.id, keys: { p256dh: "new key", auth: "new secret" }, origin: "https://shore.example" };
+  after.recovery.savePushTarget(again);
+  await after.close();
+  expect(start(config).recovery.pushTargets()).toEqual([again]);
+});
+
 test("a daemon starts on saved archive jobs an older daemon wrote: one whose result no longer fits is kept without it, and unreadable ones are dropped", async () => {
   const config = await recoveryOptions();
   const before = start(config);

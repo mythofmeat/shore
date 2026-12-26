@@ -2,7 +2,7 @@ import { Fragment, type ReactNode } from "react";
 import type { ChromeSnapshot } from "../workspace.ts";
 import { ConnectionBanner, HaltBanner } from "../app/banner.tsx";
 import { navigate, type Route } from "../app/route.ts";
-import { threadPath } from "../app/thread_url.ts";
+import { threadPath } from "../../util/thread_address.ts";
 import { perform, workspace } from "../app/state.ts";
 import { Avatar } from "../ui/avatar.tsx";
 import { ChooseCharacter } from "../sidebar/CharacterChoices.tsx";

@@ -1,4 +1,4 @@
-import { openShore, showPush, type WorkerScope } from "./push_worker.ts";
+import { openPushed, showPush, type WorkerScope } from "./push_worker.ts";
 
 declare const SHORE_PUSH_ICON: string;
 
@@ -8,7 +8,7 @@ interface ServiceWorker extends WorkerScope {
   readonly clients: WorkerScope["clients"] & { claim(): Promise<void> };
   addEventListener(type: "install" | "activate", listener: (event: Waiting) => void): void;
   addEventListener(type: "push", listener: (event: Waiting & { readonly data: { text(): string } | null }) => void): void;
-  addEventListener(type: "notificationclick", listener: (event: Waiting & { readonly notification: { close(): void } }) => void): void;
+  addEventListener(type: "notificationclick", listener: (event: Waiting & { readonly notification: { readonly data: string; close(): void } }) => void): void;
 }
 
 const worker = globalThis as unknown as ServiceWorker;
@@ -17,5 +17,5 @@ worker.addEventListener("activate", (event) => { event.waitUntil(worker.clients.
 worker.addEventListener("push", (event) => { event.waitUntil(showPush(worker, event.data?.text() ?? "", SHORE_PUSH_ICON)); });
 worker.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  event.waitUntil(openShore(worker));
+  event.waitUntil(openPushed(worker, event.notification.data));
 });

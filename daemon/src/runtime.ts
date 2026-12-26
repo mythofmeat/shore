@@ -263,7 +263,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
     },
     notice: async (character, thread, wrote) => {
       await registry.noticeThread(character, thread);
-      notifier.notify(character, "autonomous_message", `Shore - ${character}`, wrote);
+      notifier.notify(character, "autonomous_message", `Shore - ${character}`, wrote, undefined, thread);
     },
     changed: (character, thread) => {
       if (thread === undefined) emitEvent?.({ type: "reminders_changed", character });

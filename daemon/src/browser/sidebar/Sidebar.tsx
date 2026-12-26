@@ -8,7 +8,7 @@ import { Avatar } from "../ui/avatar.tsx";
 import { IconButton, Menu, type MenuItem } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { navigate, openSettings, type Route } from "../app/route.ts";
-import { threadPath } from "../app/thread_url.ts";
+import { threadPath } from "../../util/thread_address.ts";
 import { GROUP_BY_PROJECT_KEY, perform, useActiveRequests, usePinnedCharacters, workspace } from "../app/state.ts";
 import { pinnedAmong, sidebarCharacters } from "./characters.ts";
 import { foremost, runningIn, threadsByCharacter, totalUnread } from "./order.ts";

@@ -32,7 +32,8 @@ import { leaveSettings, navigate, openSettings, useRoute, type Route } from "./r
 import { selectedIn, stopSelecting } from "./selection.ts";
 import { ShortcutSheet } from "./ShortcutSheet.tsx";
 import { adjacent, currentBindings, globalAction, messageStep, nextUnread, writesText, type GlobalAction, type ThreadAction } from "./shortcuts.ts";
-import { threadPath, useThreadUrl } from "./thread_url.ts";
+import { useThreadUrl } from "./thread_url.ts";
+import { threadPath } from "../../util/thread_address.ts";
 import { conversation, errorText, groupsByProject, perform, pinnedProjects, streamReplies, workspace } from "./state.ts";
 
 export function pageTitle(route: Route, state: Pick<ChromeSnapshot, "projects">, place: string): string {

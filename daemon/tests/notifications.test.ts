@@ -54,7 +54,8 @@ test("a browser push is left out when it isn't wanted, while the other delivery 
   expect([pushed, sent.length, asked]).toEqual([[], 1, [["ada", "garden", "message_complete", 900]]]);
   unwanted = false;
   notifier.notify("ada", "message_complete", "Ada", "hello", undefined, "garden", 900);
-  expect([pushed, sent.length]).toEqual([[["Ada", "hello"]], 2]);
+  notifier.notify("ada", "message_complete", "Ada", "hello");
+  expect([pushed, sent.length], "the browser is told which thread it is about, when it is about one").toEqual([[["Ada", "hello", { character: "ada", thread: "garden" }], ["Ada", "hello", undefined]], 3]);
 });
 
 test("ntfy delivery goes to the configured server and topic with the token from the named variable, and command delivery runs the configured command", () => {

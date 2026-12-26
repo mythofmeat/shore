@@ -3,9 +3,11 @@ import { join } from "node:path";
 
 import { shoreLog } from "../log.ts";
 import { readDocument, writeDocument } from "../storage/documents.ts";
+import { threadPath, type ThreadPlace } from "../util/thread_address.ts";
 
 export interface PushKeys { readonly p256dh: string; readonly auth: string }
 export interface PushTarget { readonly endpoint: string; readonly keys: PushKeys }
+export interface SavedPushTarget extends PushTarget { readonly owner: string; readonly origin: string }
 export interface ServerKey { readonly publicKey: string; readonly privateKey: CryptoKey }
 
 const RECORD_SIZE = 4096;
@@ -14,6 +16,7 @@ const SEND_TIMEOUT_MS = 10_000;
 const TOKEN_HOURS = 12;
 const CONTACT = "https://github.com/mythofmeat/shore";
 const KEY_FILE = "web_push_key.json";
+const DECLARATIVE = 8030;
 const encoder = new TextEncoder();
 
 const base64url = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64url");
@@ -84,8 +87,8 @@ export async function loadServerKey(data: string): Promise<ServerKey> {
 }
 
 export interface PushTargets {
-  pushTargets(): PushTarget[];
-  savePushTarget(owner: string, target: PushTarget): void;
+  pushTargets(): SavedPushTarget[];
+  savePushTarget(target: SavedPushTarget): void;
   forgetPushTarget(endpoint: string, owner?: string): void;
 }
 
@@ -95,17 +98,20 @@ export function usablePushTarget(target: PushTarget): boolean {
   return url.protocol === "https:" && validPushKeys(target.keys);
 }
 
+type LookedAt = (owner: string) => Promise<boolean>;
 type PushFetch = (input: string, init: RequestInit) => Promise<Response>;
 
 export class WebPusher {
   readonly #data: string;
   readonly #targets: PushTargets;
+  readonly #lookedAt: LookedAt;
   readonly #fetch: PushFetch;
   #key: Promise<ServerKey> | undefined;
 
-  constructor(data: string, targets: PushTargets, fetcher: PushFetch = async (input, init) => await fetch(input, init)) {
+  constructor(data: string, targets: PushTargets, lookedAt: LookedAt, fetcher: PushFetch = async (input, init) => await fetch(input, init)) {
     this.#data = data;
     this.#targets = targets;
+    this.#lookedAt = lookedAt;
     this.#fetch = fetcher;
   }
 
@@ -113,17 +119,21 @@ export class WebPusher {
     return (await this.#serverKey()).publicKey;
   }
 
-  remember(owner: string, target: PushTarget): void {
-    this.#targets.savePushTarget(owner, target);
+  remember(target: SavedPushTarget): void {
+    this.#targets.savePushTarget(target);
   }
 
   forget(endpoint: string, owner: string): void {
     this.#targets.forgetPushTarget(endpoint, owner);
   }
 
-  async push(title: string, body: string): Promise<void> {
-    const payload = encoder.encode(JSON.stringify({ title, body }));
-    await Promise.all(this.#targets.pushTargets().map(async (target) => { await this.#send(target, payload); }));
+  async push(title: string, body: string, about?: ThreadPlace): Promise<void> {
+    const path = about === undefined ? "/workspace" : threadPath(about.character, about.thread);
+    await Promise.all(this.#targets.pushTargets().map(async (target) => {
+      if (await this.#lookedAt(target.owner)) return;
+      const notification = { title, body, navigate: `${target.origin}${path}`, tag: path };
+      await this.#send(target, encoder.encode(JSON.stringify({ web_push: DECLARATIVE, notification })));
+    }));
   }
 
   async #serverKey(): Promise<ServerKey> {

@@ -301,6 +301,66 @@ test("a socket takes its listener off its sign-in when it closes, and one whose 
   expect([left.closes, kept.closes, listening()]).toEqual([["1000 Connection closed"], ["4001 Sign in again"], before]);
 });
 
+function checks(browser: Browser): number[] {
+  return browser.offered.map((text) => JSON.parse(text) as { type: string; id: number }).filter(({ type }) => type === "attention_check").map(({ id }) => id);
+}
+
+const answer = (id: number, looking: boolean) => ({ type: "attention", id, looking });
+
+async function settled(work: Promise<boolean>): Promise<boolean | "waiting"> {
+  let result: boolean | "waiting" = "waiting";
+  void work.then((value) => { result = value; });
+  for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
+  return result;
+}
+
+test("only the connected pages of a sign-in are asked whether the user is looking, and one yes is enough", async () => {
+  const f = fixture();
+  const auth = required(f.sessions.create());
+  expect(await f.peers.lookedAt(auth.id), "no page is open").toBe(false);
+  const first = await f.attached(f.open(auth));
+  const second = await f.attached(f.open(auth));
+  const silent = await f.attached(f.open(auth));
+  const stranger = await f.attached();
+  const greeting = f.open(auth);
+  const looked = f.peers.lookedAt(auth.id);
+  expect([first, second, silent, stranger, greeting].map(checks)).toEqual([[1], [1], [1], [], []]);
+  f.say(stranger, answer(1, true));
+  f.say(first, answer(1, false));
+  expect(await settled(looked), "another sign-in can't answer, and one no isn't the answer of all").toBe("waiting");
+  f.say(second, answer(1, true));
+  expect(await looked).toBe(true);
+  f.say(silent, answer(1, false));
+  expect([first, second, silent, stranger].flatMap((browser) => browser.closes), "a late or unasked answer changes nothing").toEqual([]);
+});
+
+test("the user isn't looking when every page says no, has gone, or has said nothing for two seconds", async () => {
+  const f = fixture();
+  const auth = required(f.sessions.create());
+  const first = await f.attached(f.open(auth));
+  const second = await f.attached(f.open(auth));
+  jest.useFakeTimers();
+  const no = f.peers.lookedAt(auth.id);
+  for (const browser of [first, first, second]) {
+    expect(await settled(no)).toBe("waiting");
+    f.say(browser, answer(1, false));
+  }
+  expect([await settled(no), jest.getTimerCount()]).toEqual([false, 0]);
+
+  const silent = f.peers.lookedAt(auth.id);
+  f.say(first, answer(2, false));
+  jest.advanceTimersByTime(1_999);
+  expect(await settled(silent)).toBe("waiting");
+  jest.advanceTimersByTime(1);
+  expect(await settled(silent)).toBe(false);
+
+  const gone = f.peers.lookedAt(auth.id);
+  f.close(first);
+  expect(await settled(gone)).toBe("waiting");
+  f.close(second);
+  expect([await settled(gone), jest.getTimerCount()]).toEqual([false, 0]);
+});
+
 test("a request refused once its socket has closed sends nothing to the closed socket", async () => {
   const f = fixture();
   const browser = await f.attached();
