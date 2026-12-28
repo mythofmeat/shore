@@ -120,12 +120,12 @@ function Calls({ calls, errors }: { calls: CallLogResult | undefined; errors: Er
   return <SettingsSection title="Recent model calls" description="Most recent model calls across replies and wakes.">
     {listing?.enabled === false ? <p className="settings-empty">Call logging is disabled.</p> : null}
     {listing?.entries.length === 0 ? <p className="settings-empty">No calls yet.</p> : null}
-    {listing === undefined || listing.entries.length === 0 ? null : <div className="table-wrap"><table className="data-table">
+    {listing === undefined || listing.entries.length === 0 ? null : <div className="table-wrap stacking"><table className="data-table">
       <thead><tr><th>Time</th><th>Type</th><th>Model</th><th className="number">Duration</th><th>Status</th></tr></thead>
       <tbody>{listing.entries.map((entry) => <tr key={entry.id} className={entry.error === null ? "" : "bad-row"}>
-        <td className="moment">{formatTime(entry.ts)}</td><td>{entry.call_type === null ? "—" : callTypeLabel(entry.call_type)}</td><td className="mono">{entry.model ?? "—"}</td>
-        <td className="number">{entry.duration_ms === null ? "—" : seconds(entry.duration_ms)}</td>
-        <td className={entry.error === null ? "" : "form-error"}>{entry.error ?? ENDINGS[entry.finish_reason ?? ""] ?? entry.finish_reason ?? "—"}</td>
+        <td className="moment">{formatTime(entry.ts)}</td><td data-label="Type">{entry.call_type === null ? "—" : callTypeLabel(entry.call_type)}</td><td data-label="Model" className="mono wide">{entry.model ?? "—"}</td>
+        <td data-label="Duration" className="number">{entry.duration_ms === null ? "—" : seconds(entry.duration_ms)}</td>
+        <td data-label="Status" className={entry.error === null ? "wide" : "form-error wide"}>{entry.error ?? ENDINGS[entry.finish_reason ?? ""] ?? entry.finish_reason ?? "—"}</td>
       </tr>)}</tbody>
     </table></div>}
     {errors === undefined || errors.key_fallbacks.recent.length === 0 ? null : <div className="rows padded diagnosis">

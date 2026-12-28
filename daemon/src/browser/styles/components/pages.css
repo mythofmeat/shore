@@ -539,10 +539,16 @@ li.login + li.login {
   grid-column: 1 / -1;
 }
 
+.shell[data-layout="mobile"] .stacking td.wide {
+  grid-column: span 2;
+  overflow-wrap: anywhere;
+}
+
 .shell[data-layout="mobile"] .stacking td:not(:first-child)::before {
   content: attr(data-label);
   display: block;
   color: var(--text-3);
+  font-family: var(--font-ui);
   font-size: var(--text-xs);
 }
 

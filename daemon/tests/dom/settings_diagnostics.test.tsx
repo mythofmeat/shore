@@ -104,7 +104,9 @@ describe("the diagnostics page's answers", () => {
       ["", at(STARTED), "Subagent", "opus", "2.4 s", "Max tokens reached"],
       ["", at(STARTED), "Reply", "opus", "2.4 s", "Tool call"],
     ]);
-    expect(view.section("Recent model calls")?.querySelector("tr.bad-row td:last-child")?.className).toBe("form-error");
+    const [cells, heads] = ["tr.bad-row td", "th"].map((each) => [...(view.section("Recent model calls")?.querySelectorAll(each) ?? [])]);
+    expect(cells?.at(-1)?.className).toContain("form-error");
+    expect(cells?.slice(1).map((cell) => cell.getAttribute("data-label")), "on a phone each value stands under the name of its column").toEqual(heads?.slice(1).map((head) => head.textContent) ?? []);
     expect(view.lines("Recent model calls")).toEqual([[`${at(STARTED)}: anthropic key “main” failed for opus (it was over its limit). No fallback key available.`, ""]]);
     const empty = await diagnose({ ...report });
     expect([empty.section("Recent model calls")?.querySelector(".settings-empty")?.textContent, empty.lines("Recent model calls")]).toEqual(["No calls yet.", []]);
