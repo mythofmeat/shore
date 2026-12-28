@@ -40,7 +40,7 @@ import { imageBlobDir } from "../storage/image_blobs.ts";
 import { findLinkedPicture } from "../engine/linked_pictures.ts";
 import { characterMetadata } from "../commands/navigation.ts";
 import type { CharacterRegistry } from "../characters.ts";
-import { startCharacterInits } from "../tools/character_init.ts";
+import { characterInits } from "../tools/character_init.ts";
 import { sharePictureFolders } from "../tools/picture_access.ts";
 import { settleBackgroundPushes } from "../memory/compaction/background.ts";
 
@@ -53,7 +53,9 @@ async function registerKnownCharacters(
 ): Promise<void> {
   const characters = runtime.registry.availableCharacters();
   for (const character of characters) {
-    bridge.ensureState(character, runtime.registry.effectiveConfig(character));
+    bridge.ensureState(character, runtime.registry.globalConfig());
+    const problem = runtime.registry.configProblem(character);
+    if (problem !== undefined) shoreLog.warn(`shore: ${character} can't be used until its config is corrected: ${problem.message}`);
   }
   await Promise.all(characters.map((character) => bridge.settled(character)));
   if (characters.length > 0) {
@@ -77,7 +79,7 @@ async function seedActivity(
         { autonomy: bridge },
         engine,
         character,
-        runtime.registry.effectiveConfig(character),
+        runtime.registry.globalConfig(),
       );
       log?.info?.("Seeded activity from history", {
         character,
@@ -289,8 +291,15 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     await registerKnownCharacters(runtime, assembly.autonomy, log);
     const settling = performance.now();
     const seeded = seedActivity(runtime, assembly.autonomy, log);
-    await sharePictureFolders(runtime.config, runtime.registry.availableCharacters());
-    startCharacterInits(runtime.config, runtime.registry.availableCharacters(), log);
+    await sharePictureFolders(runtime.config, runtime.registry.configuredCharacters());
+    const startInits = characterInits(log);
+    const uninitialized = new Set(runtime.registry.availableCharacters());
+    const initCharacters = (): void => {
+      const ready = runtime.registry.configuredCharacters().filter((character) => uninitialized.has(character));
+      startInits(runtime.registry.globalConfig(), ready);
+      for (const character of ready) uninitialized.delete(character);
+    };
+    initCharacters();
     const clocks = startRuntimeClocks(runtime, options.clockIntervals ?? {});
     teardown.push(["clocks", () => clocks.stop()]);
 
@@ -315,8 +324,10 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
       : startConfigWatcher({
           configPath: startup.configPath,
           configDir: loaded.dirs.config,
-          reload: async (changedPaths) =>
-            await runtime.snapshotGate.withActivity(async () => await reloadConfig(changedPaths)),
+          reload: async (changedPaths) => {
+            await runtime.snapshotGate.withActivity(async () => await reloadConfig(changedPaths));
+            initCharacters();
+          },
           ...(log === undefined ? {} : { log }),
         });
     teardown.push(["config watcher", async () => await watcher?.stop()]);

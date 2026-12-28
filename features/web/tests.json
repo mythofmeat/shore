@@ -490,6 +490,10 @@
     "An address that names something Shore doesn't have": [
       "daemon/tests/dom/shell.test.tsx: an address naming a thread or character that isn't there says so once, and an address that names neither says nothing"
     ],
+    "An address whose character can't be used": [
+      "daemon/tests/local_peer.test.ts: whose conversation can't be loaded is attached without a character, and told why",
+      "daemon/tests/daemon_run.test.ts: one with a mistake in its own config is held back, with the reason, while the others work, and is there again once it is corrected"
+    ],
     "The tab's title says what is open and how much is unread": [
       "daemon/tests/dom/shell.test.tsx: the tab title names the thread and character, the new-thread page, Activity, Archived, a project's page or settings, counts the unread replies the daemon counts, and goes back to Shore when the shell closes"
     ],

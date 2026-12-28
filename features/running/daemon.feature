@@ -73,7 +73,7 @@ Feature: Running the daemon
       Examples:
         | problem                                  | reason                                            |
         | another program listens on its port      | which address it couldn't listen on               |
-        | the config has a mistake in it           | which file has the mistake, and what it is        |
+        | "config.toml" has a mistake in it        | which file has the mistake, and what it is        |
         | "--config" names a file that isn't there | that the file does not exist                      |
         | "--config" names a folder                | that it needs a config file, and not a folder     |
         | SHORE_WEB_ADDR is not a host and a port  | that SHORE_WEB_ADDR is invalid, and what it needs |

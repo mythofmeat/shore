@@ -128,6 +128,16 @@ describe("a local peer attaching", () => {
     expect((await w.attach({ character: "zed" })).session.selectedCharacter).toBeNull();
   });
 
+  test("whose conversation can't be loaded is attached without a character, and told why", async () => {
+    const w = await world((character, thread) => character === "ada" ? Promise.reject(new Error("ada's config has a mistake")) : Promise.resolve(snapshot(character, thread)));
+    const peer = await w.attach();
+    expect(peer.session.selectedCharacter).toBeNull();
+    expect(await take(peer, 2)).toMatchObject([{ type: "history", messages: [] }, { type: "error", code: "invalid_request", message: "ada's config has a mistake" }]);
+    expect(w.fetched).toEqual([["ada", "main"], [null, null]]);
+    const nobody = await world(() => Promise.reject(new Error("no history at all")));
+    expect(await rejectionOf(nobody.attach())).toMatchObject({ message: "no history at all" });
+  });
+
   test("with live limits, needs a positive whole number of messages and bytes", async () => {
     const w = await world();
     const seen = overflows();

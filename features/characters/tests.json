@@ -59,6 +59,14 @@
       "daemon/tests/config_reloader.test.ts: a character overlay that won't load keeps the running config, names the character, and takes in no new .env either",
       "daemon/tests/characters.test.ts: an invalid character overlay fails closed with the rejected field"
     ],
+    "Shore starts with a mistake in a character's config": [
+      "daemon/tests/daemon_run.test.ts: one with a mistake in its own config is held back, with the reason, while the others work, and is there again once it is corrected",
+      "daemon/tests/characters.test.ts: an invalid character overlay fails closed with the rejected field"
+    ],
+    "The mistake is corrected": [
+      "daemon/tests/daemon_run.test.ts: one with a mistake in its own config is held back, with the reason, while the others work, and is there again once it is corrected",
+      "daemon/tests/characters.test.ts: the characters whose config loads are told apart from those with a mistake in it, until it is corrected"
+    ],
     "The user looks at a character": [
       "daemon/tests/cli_characters.test.ts: character info shows each fact on its own row, the override warned about",
       "daemon/tests/character_navigation.test.ts: describes the named character, or the active one when none is named, with the listed prompt files its workspace has"
@@ -88,6 +96,9 @@
     "The daemon starts": [
       "daemon/tests/character_init.test.ts: each user's init script runs once, for the first of its characters, in its home, and is logged as started",
       "daemon/tests/daemon_run.test.ts: starts each character's init script as its tools' user, and says when it can't"
+    ],
+    "The daemon started with a mistake in the character's config": [
+      "daemon/tests/daemon_run.test.ts: starts the init script of one that was held back as soon as its config loads, and of nobody a second time"
     ]
   },
   "system_prompt.feature": {

@@ -5,7 +5,7 @@ import type { LoadedConfig } from "../config/loader.ts";
 import { configView, savedModelForCharacter } from "../config/preferences.ts";
 import { findEffectiveModel } from "../config/effective_catalog.ts";
 import type { ConversationEngine } from "../engine/conversation.ts";
-import { CharacterError } from "../characters.ts";
+import { CharacterConfigError, CharacterError } from "../characters.ts";
 import {
   commandFrame,
   isCharacterless,
@@ -119,7 +119,7 @@ export async function dispatchCommand(
   } catch (e) {
     if (optionalCharacter) return characterlessCommand(deps, cmd, sessionId, selected, rid, signal);
     const message = e instanceof Error ? e.message : String(e);
-    return frameWithRid(commandFrame(cmd.name, { err: internalError(message) }), rid);
+    return frameWithRid(commandFrame(cmd.name, { err: e instanceof CharacterConfigError ? invalidRequest(message) : internalError(message) }), rid);
   }
 
   const session = characterSession(deps, character, config, sessionId, rid, signal, engine.thread);

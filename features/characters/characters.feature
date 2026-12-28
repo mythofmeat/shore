@@ -122,6 +122,20 @@ Feature: Characters
       Then Shore keeps the settings it was using
       And it warns the user, naming ada, the file and the setting
 
+    Scenario: Shore starts with a mistake in a character's config
+      Given Shore has the characters "ada" and "bea"
+      And ada's own config has a setting that Shore does not know
+      When Shore starts
+      Then bea can be used
+      And ada can't, and whoever tries is told the file and the setting
+      And ada's reminders wait
+
+    Scenario: The mistake is corrected
+      Given Shore was started with a mistake in ada's own config
+      When the user corrects it
+      Then ada can be used without a restart
+      And its reminders that came due meanwhile go off
+
     Scenario: The user looks at a character
       Given Shore has a character "ada" with settings of its own
       When the user runs "shore character info"
@@ -171,3 +185,9 @@ Feature: Characters
       Given ada's tools run as the user "ada-tools", whose home folder has a script ".init.sh"
       When the daemon starts
       Then the script is run once as that user, and what it prints goes to ".init.log" beside it
+
+    Scenario: The daemon started with a mistake in the character's config
+      Given ada's tools run as the user "ada-tools", whose home folder has a script ".init.sh"
+      And the daemon was started with a mistake in ada's own config
+      When the user corrects it
+      Then the script is run then

@@ -182,17 +182,13 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
     for (const character of historyIndex?.registeredCharacters() ?? []) {
       if (!available.has(character)) historyIndex?.unregister(character);
     }
+    const { dirs } = registry.globalConfig();
     for (const character of available) {
-      const effective = registry.effectiveConfig(character);
       historyIndex?.register({
         character,
-        conversationDir: threadDataDir(
-          effective.dirs.data,
-          character,
-          MAIN_THREAD,
-        ),
-        dbPath: rustJoin(effective.dirs.data, HISTORY_DB_FILE),
-        indexPath: historyIndexPath(effective.dirs.cache, character),
+        conversationDir: threadDataDir(dirs.data, character, MAIN_THREAD),
+        dbPath: rustJoin(dirs.data, HISTORY_DB_FILE),
+        indexPath: historyIndexPath(dirs.cache, character),
       });
     }
   };
@@ -282,7 +278,9 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
     },
     env: options.env,
   });
-  const autonomy = new AutonomyService({ ringReminders: async (character, now) => { await reminders.ring(character, now); } });
+  const autonomy = new AutonomyService({
+    ringReminders: async (character, now) => { if (registry.configProblem(character) === undefined) await reminders.ring(character, now); },
+  });
   autonomy.attachKeepalive(keepalive);
   autonomy.pauseWhile(() => halt.halted);
 
@@ -480,12 +478,12 @@ export interface McpConnecting {
 
 export async function reconnectMcpServers(
   holder: McpHolder,
-  registry: Pick<CharacterRegistry, "globalConfig" | "availableCharacters" | "effectiveConfig">,
+  registry: Pick<CharacterRegistry, "globalConfig" | "configuredCharacters" | "effectiveConfig">,
   connecting: McpConnecting,
 ): Promise<boolean> {
   const global = registry.globalConfig();
   const wanted = wantedMcpServers(
-    [global, ...registry.availableCharacters().map((character) => registry.effectiveConfig(character))],
+    [global, ...registry.configuredCharacters().map((character) => registry.effectiveConfig(character))],
     connecting.env ?? process.env,
   );
   const running = holder.registries;
@@ -563,7 +561,7 @@ export function applySubscriptionProviders(registry: CharacterRegistry): void {
     }
     return providers;
   };
-  setSubscriptionProviders(policy(registry.globalConfig()), registry.availableCharacters().map(
+  setSubscriptionProviders(policy(registry.globalConfig()), registry.configuredCharacters().map(
     (character) => [character, policy(registry.effectiveConfig(character))] as const,
   ));
   const config = registry.globalConfig();

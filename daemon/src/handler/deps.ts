@@ -471,7 +471,7 @@ export async function applyReloadedConfig(
   config.adoptEnvironment?.();
   applySubscriptionProviders(a.runtime.registry);
   await a.runtime.refreshHistoryIndexes();
-  await sharePictureFolders(config, a.runtime.registry.availableCharacters());
+  await sharePictureFolders(config, a.runtime.registry.configuredCharacters());
   await reconnectMcpIfChanged(a, config);
   await pushHistorySnapshots(a);
   return {
@@ -604,7 +604,7 @@ function commandDeps(a: CommandAssembly): CommandDeps {
     ledgerPath,
     onCharacterCreated: async (character) => {
       await applyReloadedConfig(a, runtime.registry.globalConfig());
-      a.autonomy.ensureState(character, runtime.registry.effectiveConfig(character));
+      a.autonomy.ensureState(character, runtime.registry.globalConfig());
       await a.autonomy.settled(character);
     },
     archive: {

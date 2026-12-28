@@ -49,6 +49,12 @@ Feature: The pages beside the conversation
         | thread "Roof"   | thread    |
         | character "cal" | character |
 
+    Scenario: An address whose character can't be used
+      Given Shore was started with a mistake in ada's own config
+      When the user opens the address of ada's thread "Garden"
+      Then the user is told what is wrong
+      And can choose another character
+
     Scenario: The tab's title says what is open and how much is unread
       Given ada has 1 unread message in the thread "Roof" and bea has 2 in one of its threads
       When the user opens ada's thread "Garden"

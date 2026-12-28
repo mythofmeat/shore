@@ -1252,6 +1252,70 @@ describe("a daemon coming up with characters", () => {
     await until(() => lines.includes("warn: Could not start a character's init script"), "the init script failing to start");
   });
 
+  test("one with a mistake in its own config is held back, with the reason, while the others work, and is there again once it is corrected", async () => {
+    const place = await layout(`${MODEL_CONFIG}\n[wakes]\nenabled = true\n`, ["ada", "bo"]);
+    const own = join(dirname(place.configPath), "characters", "ada", "config.toml");
+    await writeFile(own, "[chat]\nmodle = \"x\"\n");
+    const why = `invalid config for character "ada": failed to parse config.toml: ${own}: unknown field \`chat.modle\``;
+    const [info, warn, error] = [spyOn(shoreLog, "info"), spyOn(shoreLog, "warn"), spyOn(shoreLog, "error")];
+    const logged = (level: typeof warn, text: string): string[] => level.mock.calls.map(([line]) => String(line)).filter((line) => line.includes(text));
+    try {
+      const daemon = await start(place, [], { anthropic: scriptedProvider("Here.") });
+      expect(logged(warn, "can't be used")).toEqual([`shore: ada can't be used until its config is corrected: ${why}`]);
+      const { config, autonomy, registry } = daemon.runtime;
+      const now = Date.now();
+      writeReminders(config.dirs.data, "ada", { version: 1, next_id: 2, reminders: [{ id: 1, at: new Date(now - 60_000).toISOString(), note: "Look at the sky", created_at: new Date(now - 3_600_000).toISOString(), created_by: "character" }] });
+
+      const say = async (character: string): Promise<unknown[]> => {
+        const client = await Client.open(daemon, character, ["request-lifecycle"]);
+        try {
+          client.send({ type: "message", rid: "said", text: "hello", stream: true, images: [] });
+          await client.awaitFrame("request_finished");
+          return client.frames.filter((frame) => frame["type"] === "stream_end").map((frame) => frame["content"]);
+        } finally { client.close(); }
+      };
+      expect(await say("bo")).toEqual(["Here."]);
+      const opening = await Client.open(daemon, "ada");
+      expect([opening.peer.session.selectedCharacter, (await opening.awaitFrame("error"))["message"]]).toEqual([null, why]);
+      opening.close();
+      const asking = await daemon.server.attachLocal({ clientType: "http", clientName: "test", history: false, broadcasts: false, character: "ada" });
+      await asking.send(decodeClientMessage({ type: "command", rid: "status", name: "status", args: {} }));
+      expect((await asking.events().next()).value).toMatchObject({ type: "error", code: "invalid_request", message: why });
+      await asking.detach();
+      await autonomy.runDue();
+      expect([registry.listThreads("ada").map((thread) => thread.id), logged(error, "ada")]).toEqual([["main"], []]);
+
+      await writeFile(own, "[chat]\nmax_retries = 1\n");
+      await until(() => logged(info, "config hot reload applied").length === 1, "the corrected config to be taken up");
+      expect(await say("ada")).toEqual(["Here."]);
+      await autonomy.runDue();
+      expect(registry.listThreads("ada").map((thread) => thread.id)).toContain("look-at-the-sky");
+    } finally {
+      for (const spy of [info, warn, error]) spy.mockRestore();
+    }
+  });
+
+  test("starts the init script of one that was held back as soon as its config loads, and of nobody a second time", async () => {
+    const place = await layout('[tools]\nuser = "nobody"\n', ["ada", "bo"]);
+    const own = join(dirname(place.configPath), "characters", "ada", "config.toml");
+    await writeFile(own, "[tools]\nusr = \"ada-tools\"\n");
+    const users: unknown[] = [];
+    const log: Logger = { warn: (message, given) => { if (message === "Could not start a character's init script") users.push(given?.["user"]); } };
+    const info = spyOn(shoreLog, "info");
+    const reloads = () => info.mock.calls.filter(([line]) => String(line).startsWith("shore: config hot reload applied")).length;
+    try {
+      running.push(await startDaemon({ argv: ["--config", place.configPath, "--addr", "127.0.0.1:0"], env: place.env, providers: {}, instancesPath: place.instancesPath, log, autoDiscovery: false }));
+      await until(() => users.length > 0, "bo's init script failing to start");
+      await writeFile(own, "[tools]\nuser = \"ada-tools\"\n");
+      await until(() => users.length > 1, "ada's init script failing to start");
+      await writeFile(own, "[tools]\nuser = \"other-tools\"\n");
+      await until(() => reloads() === 2, "the next change to be taken up");
+      await writeFile(own, "[tools]\nuser = \"ada-tools\"\n");
+      await until(() => reloads() === 3, "the last change to be taken up");
+      expect(users).toEqual(["nobody", "ada-tools"]);
+    } finally { info.mockRestore(); }
+  });
+
   test("registers every character's autonomy, and says so, before their activity has been read from history", async () => {
     const place = await layout("", ["ada", "bo"]);
     const { log, fields } = recorder();

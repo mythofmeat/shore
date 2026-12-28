@@ -196,6 +196,20 @@ export class CharacterRegistry {
     return this.#available.includes(name);
   }
 
+  configProblem(name: string): CharacterConfigError | undefined {
+    try {
+      this.effectiveConfig(name);
+      return undefined;
+    } catch (error) {
+      if (error instanceof CharacterConfigError) return error;
+      throw error;
+    }
+  }
+
+  configuredCharacters(): string[] {
+    return this.#available.filter((name) => this.configProblem(name) === undefined);
+  }
+
   threads(name: string): ThreadsIndex | undefined {
     return this.#threads.get(name);
   }

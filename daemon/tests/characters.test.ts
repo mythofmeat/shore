@@ -150,6 +150,21 @@ test("an invalid character overlay fails closed with the rejected field", async 
   expect(() => registry.effectiveConfig("Alice")).toThrow(
     `${join(configDir, "characters", "Alice", "config.toml")}: unknown field \`wakes.invalid_setting\``,
   );
+  expect(registry.configProblem("Alice")).toBeInstanceOf(CharacterConfigError);
+});
+
+test("the characters whose config loads are told apart from those with a mistake in it, until it is corrected", async () => {
+  const root = makeRoot();
+  const configDir = join(root, "config");
+  for (const name of ["ada", "bo"]) mkdirSync(join(configDir, "characters", name, "workspace"), { recursive: true });
+  writeFileSync(join(configDir, "config.toml"), "");
+  const own = join(configDir, "characters", "ada", "config.toml");
+  writeFileSync(own, "[wakes]\nenabled = \n");
+  const registry = await CharacterRegistry.create(configDir, join(root, "data"), loadFrom(join(configDir, "config.toml")));
+  expect([registry.availableCharacters(), registry.configuredCharacters(), registry.configProblem("bo")]).toEqual([["ada", "bo"], ["bo"], undefined]);
+  expect(registry.configProblem("ada")?.character).toBe("ada");
+  writeFileSync(own, "[wakes]\nenabled = false\n");
+  expect([registry.configuredCharacters(), registry.configProblem("ada")]).toEqual([["ada", "bo"], undefined]);
 });
 
 test("every folder in the config directory's characters folder is a character, whatever it holds, and nothing else is", () => {
