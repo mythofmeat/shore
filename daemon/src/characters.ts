@@ -197,13 +197,8 @@ export class CharacterRegistry {
   }
 
   configProblem(name: string): CharacterConfigError | undefined {
-    try {
-      this.effectiveConfig(name);
-      return undefined;
-    } catch (error) {
-      if (error instanceof CharacterConfigError) return error;
-      throw error;
-    }
+    const config = this.#ownConfig(name);
+    return config instanceof CharacterConfigError ? config : undefined;
   }
 
   configuredCharacters(): string[] {
@@ -505,14 +500,21 @@ export class CharacterRegistry {
   }
 
   effectiveConfig(name: string): LoadedConfig {
-    if (!this.#charConfigs.has(name)) {
-      try {
-        this.#charConfigs.set(name, loadCharacterConfig(this.#globalConfig, name));
-      } catch (e) {
-        throw new CharacterConfigError(name, e);
-      }
+    const config = this.#ownConfig(name);
+    if (config instanceof CharacterConfigError) throw config;
+    return config;
+  }
+
+  #ownConfig(name: string): LoadedConfig | CharacterConfigError {
+    const loaded = this.#charConfigs.get(name);
+    if (loaded !== undefined) return loaded;
+    try {
+      const config = loadCharacterConfig(this.#globalConfig, name) ?? this.#globalConfig;
+      this.#charConfigs.set(name, config);
+      return config;
+    } catch (error) {
+      return new CharacterConfigError(name, error);
     }
-    return this.#charConfigs.get(name) ?? this.#globalConfig;
   }
 
   setRuntimeEffectiveConfig(name: string, config: LoadedConfig): void {
