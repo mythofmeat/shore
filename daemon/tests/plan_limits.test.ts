@@ -295,6 +295,17 @@ test("a login that keeps its name while its folder is signed in as someone else 
   expect(claudePlanLimitsState("work")).toBeUndefined();
 });
 
+test("a login whose address can't be read for a while keeps its readings, before and after", () => {
+  const home = homeWith(A);
+  configure({ home, settings: settings([login("work", { dir: "a" })]) });
+  observeClaudeRateLimit({ status: "allowed", rateLimitType: "seven_day", utilization: 0.3 }, "work", T);
+  for (const text of ["{half written", JSON.stringify({ oauthAccount: { emailAddress: A } })]) {
+    writeFileSync(join(claudeAccountsRoot(home), "a", ".claude.json"), text);
+    rescanClaudeAccounts(T, true);
+    expect(claudePlanLimitsState("work")?.seven_day?.percent_used, text).toBe(0.3);
+  }
+});
+
 test("each signed-in login's cached readings come back on restart, while a login not signed in yet starts with none", () => {
   const home = homeWith(A);
   const cacheDir = scratch();
@@ -463,11 +474,16 @@ test("a login found signed out shows as signed out with the command to sign it b
   expect(entry?.login_command).toBe("shore provider auth login claude_agent subscription");
 });
 
-test("switching to a login that isn't there keeps the login in use, and without a cache folder the switch is only remembered in memory", () => {
+test("switching to a login that isn't there keeps the login in use, each real switch is logged with its reason, and without a cache folder it is only remembered in memory", () => {
   const home = homeWith(A, B);
   configure({ home });
-  useClaudeAccount(B, "test");
-  useClaudeAccount("nobody", "test");
+  const logged = spyOn(shoreLog, "info").mockImplementation(() => {});
+  try {
+    for (const name of [B, B, "nobody"]) useClaudeAccount(name, "chosen by hand");
+    expect(logged.mock.calls).toEqual([[`shore: Claude account ${A} → ${B}: chosen by hand`]]);
+  } finally {
+    logged.mockRestore();
+  }
   expect(claudeAccountInUse().name).toBe(B);
 });
 

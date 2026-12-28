@@ -209,7 +209,7 @@ describe("signing a login in", () => {
     const finished = await finishSignIn(w.ctx, { provider: "claude_agent", credential: "work", code: "the-code#state-1" });
     expect(finished.message).toBe('Signed in "work" (Work@Example.com, pro)');
     expect(finished.provider.credentials.map((login) => [login.name, login.standing, login.in_use])).toEqual([["work", "works", true]]);
-    expect(JSON.parse(readFileSync(join(dir, ".claude.json"), "utf8"))).toEqual({ firstStart: "long ago", oauthAccount: { emailAddress: "Work@Example.com" } });
+    expect(readFileSync(join(dir, ".claude.json"), "utf8")).toBe('{\n  "firstStart": "long ago",\n  "oauthAccount": {\n    "emailAddress": "Work@Example.com"\n  }\n}');
     expect(readFileSync(join(dir, ".credentials.json"), "utf8")).toContain("secret-token");
     expect([".claude.json", ".credentials.json"].map((file) => statSync(join(dir, file)).mode & 0o777)).toEqual([0o600, 0o600]);
     expect(readdirSync(dir).sort()).toEqual([".claude.json", ".credentials.json", "projects"]);
