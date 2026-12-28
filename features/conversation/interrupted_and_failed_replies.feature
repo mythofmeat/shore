@@ -52,6 +52,12 @@ Feature: Interrupted and failed replies
       When the user stops the reply
       Then the call and its result are kept, and what ada wrote after them is not
 
+    Scenario: The user stops a reply while a tool runs
+      Given ada has called two tools in a reply, and only the first is done
+      When the user stops the reply
+      Then both calls are kept, the first with its result
+      And the second has an error as its result, which says that the reply ended before it returned one
+
     Scenario: The user presses Ctrl+C in the command line
       Given the user has run "shore msg send Hello", and the reply is being printed
       When the user presses Ctrl+C

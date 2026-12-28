@@ -12,7 +12,7 @@ import { emptyCatalog, NO_CHAT_MODELS_MESSAGE } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
 import { ConfigDuration } from "../src/config/duration.ts";
 import type { LoadedConfig } from "../src/config/loader.ts";
-import type { SidecarProvider, SidecarRequest, StreamEvent } from "../src/llm/types.ts";
+import { toolResultText, type SidecarProvider, type SidecarRequest, type StreamEvent } from "../src/llm/types.ts";
 import { applyIntermediateMessages, generationEngine, OrderedDelivery, runGeneration, type GenerationDeps } from "../src/handler/generation.ts";
 import type { ImageUpload } from "../src/protocol/client.ts";
 import { imageSupportFor } from "../src/llm/image_support.ts";
@@ -195,6 +195,7 @@ async function readBack(dataDir: string): Promise<readonly Message[]> {
 
 const usage = { input_tokens: 10, output_tokens: 2, cache_read_tokens: 0, cache_creation_tokens: 0 };
 const timing = { total_ms: 10, time_to_first_token_ms: 2 };
+const cutOffByStop = "The reply failed before this tool returned a result.";
 
 describe("workspace turns", () => {
   const question: Message = {
@@ -258,7 +259,7 @@ describe("workspace turns", () => {
   });
 });
 
-test("a tool round is kept as it is made, and a call a stopped reply left unanswered is answered after a restart", async () => {
+test("a tool round is kept as it is made, and a call that a stopped reply left unanswered has an error as its result", async () => {
   const stop = new AbortController();
   const call: ContentBlock[] = [{ type: "tool_use", id: "tool_interrupted", name: "activity", input: {} }];
   const run = await runTurn({
@@ -287,21 +288,72 @@ test("a tool round is kept as it is made, and a call a stopped reply left unansw
   expect(run.error).toBeDefined();
   const raw = readConversation(conversationOf(run.dataDir, "ada", MAIN_THREAD)) ?? "";
   const durable = raw.trim().split("\n").map((line) => JSON.parse(line) as Message);
-  expect(durable.map((message) => message.role)).toEqual(["user", "assistant"]);
+  expect(durable.map((message) => message.role)).toEqual(["user", "assistant", "user"]);
   expect(durable[1]?.content_blocks).toEqual(call);
+  expect(durable[2]?.content_blocks).toEqual([{ type: "tool_result", tool_use_id: "tool_interrupted", content: cutOffByStop, is_error: true }]);
   const attempt = durable[1]?.attempt ?? "";
   expect(askedFor({ data: run.dataDir, character: "ada", thread: MAIN_THREAD }, [attempt])).toEqual(new Map([[attempt, "first"]]));
 
   const restarted = await ConversationEngine.load("ada", run.dataDir, undefined);
-  expect(await restarted.recoverInterruptedToolLoop("the daemon was restarted")).toBe(1);
-  const recovered = restarted.messages();
-  expect(recovered.map((message) => message.role)).toEqual(["user", "assistant", "user"]);
-  expect(recovered[2]?.content_blocks).toEqual([{
-    type: "tool_result",
-    tool_use_id: "tool_interrupted",
-    content: "the daemon was restarted",
-    is_error: true,
-  }]);
+  expect(await restarted.recoverInterruptedToolLoop("the daemon was restarted")).toBe(0);
+});
+
+test("a reply stopped while a command runs keeps the results it has, and the next message carries one for the call it cut off too", async () => {
+  const root = await mkdtemp(testTmp("shore-gen-stop-"));
+  const calls: StreamEvent[] = [
+    { type: "start", model: "claude-fixture" },
+    { type: "tool_use", id: "tool_quick", name: "bash", input: { command: "echo watered" } },
+    { type: "tool_use", id: "tool_slow", name: "bash", input: { command: "echo Bed 3; touch started; exec sleep 30" } },
+    { type: "done", content: "", finish_reason: "tool_use", usage, timing },
+  ];
+  const stop = new AbortController();
+  const stopped = runTurn({ history: [], regen: false, tools: ["bash"], events: calls, root, signal: stop.signal });
+  await until(() => existsSync(join(root, "config", "characters", "ada", "workspace", "started")), "the slow command to start");
+  stop.abort(new Error("stopped by the user"));
+  expect((await stopped).error).toBeDefined();
+
+  const seen: SidecarRequest[] = [];
+  const words: StreamEvent[] = [{ type: "text", text: "Bed 3 is next." }, { type: "done", content: "Bed 3 is next.", finish_reason: "end_turn", usage, timing }];
+  expect((await runTurn({ history: [], regen: false, tools: ["bash"], events: words, root, seen, text: "And now?" })).error).toBeUndefined();
+  const results = seen[0]?.messages.flatMap((message) => message.content.flatMap((block) => block.type === "tool_result" ? [[block.tool_use_id, toolResultText(block.content), block.is_error]] : []));
+  expect(results).toEqual([["tool_quick", expect.stringContaining("watered"), false], ["tool_slow", cutOffByStop, true]]);
+});
+
+test("a stopped reply ends as stopped when the result of the call it cut off can't be kept, and that is logged", async () => {
+  const stop = new AbortController();
+  const warned: unknown[][] = [];
+  const run = await runTurn({
+    history: [], regen: false, tools: ["*"], events: [], signal: stop.signal,
+    provider: {
+      async *stream() {
+        yield* [];
+        throw new Error("a tool reply streams with its tools");
+      },
+      generate: () => {
+        throw new Error("no turn here generates");
+      },
+      async *streamWithTools(_request, phase) {
+        yield { type: "start", model: "claude-fixture" };
+        await phase.recordTurn("assistant", [{ type: "tool_use", id: "tool_interrupted", name: "activity", input: {} }]);
+        stop.abort(new Error("stopped by the user"));
+        throw new Error("stopped");
+      },
+    },
+    adjust: (generation) => {
+      const registry = generation.registry;
+      generation.registry = { ...registry, getOrCreate: async (name, thread) => {
+        const engine = await registry.getOrCreate(name, thread);
+        return { ...engine, appendMessage: async (message) => {
+          if (message.content_blocks.some((block) => block.type === "tool_result")) throw new Error("the disk is full");
+          await engine.appendMessage(message);
+        } };
+      } };
+      generation.log = { warn: (...args) => { warned.push(args); } };
+    },
+  });
+  expect(run.error).toBe("stopped");
+  expect((await readBack(run.dataDir)).map((message) => message.role)).toEqual(["user", "assistant"]);
+  expect(warned).toEqual([["could not keep what a failed reply had streamed", { error: "the disk is full" }]]);
 });
 
 test("a regenerate stopped after its tools ran keeps the reply it was to replace beside the rounds it had made", async () => {
@@ -345,7 +397,10 @@ test("a regenerate stopped after its tools ran keeps the reply it was to replace
   expect(run.error).toBeDefined();
   const raw = readConversation(conversationOf(run.dataDir, "ada", MAIN_THREAD)) ?? "";
   const durable = raw.trim().split("\n").map((line) => JSON.parse(line) as Message);
-  expect(durable.map((message) => [message.role, message.content_blocks])).toEqual([["user", question.content_blocks], ["assistant", look], ["user", seen], ["assistant", again]]);
+  expect(durable.map((message) => [message.role, message.content_blocks])).toEqual([
+    ["user", question.content_blocks], ["assistant", look], ["user", seen], ["assistant", again],
+    ["user", [{ type: "tool_result", tool_use_id: "tool_again", content: cutOffByStop, is_error: true }]],
+  ]);
   expect(durable[1]?.alternatives).toBeUndefined();
   const latest = durable[3];
   expect([latest?.alt_index, latest?.alt_count]).toEqual([1, 2]);

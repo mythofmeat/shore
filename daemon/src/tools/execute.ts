@@ -128,7 +128,7 @@ export async function runToolUse(
     rawOutput = joinLines([formatToolOutput(exec.ctx.texts, toolUse.name, okValue), ...(payload?.extra ?? [])]);
     isError = toolUse.name === "bash" && (okValue as BashResult).exit_code !== 0;
   } catch (e) {
-    rawOutput = errorText(exec.ctx.texts, e);
+    rawOutput = exec.ctx.signal?.aborted === true ? exec.ctx.texts.always("reply_failed_tool") : errorText(exec.ctx.texts, e);
     isError = true;
   }
   const dispatchMs = clock() - startedAt;

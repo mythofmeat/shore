@@ -15,6 +15,7 @@ interface Queue {
 const queues = new Map<string, Queue>();
 const mutex = new KeyedMutex();
 const context = new AsyncLocalStorage<Scope>();
+const afterStop = new AsyncLocalStorage<true>();
 type Reader = { reload(): Promise<void> };
 const readers = new Map<string, WeakRef<Reader>[]>();
 
@@ -31,6 +32,10 @@ export function outsideConversation<T>(run: () => T): T {
   return context.exit(run);
 }
 
+export async function evenIfStopped<T>(run: () => Promise<T>): Promise<T> {
+  return await afterStop.run(true, run);
+}
+
 export async function withConversation<T>(
   path: string,
   kind: "turn" | "rewrite" | "update",
@@ -41,7 +46,7 @@ export async function withConversation<T>(
   const inherited = context.getStore();
   if (inherited?.key === key) {
     if (!inherited.live) throw new Error("Conversation operation has already finished");
-    inherited.signal.throwIfAborted();
+    if (afterStop.getStore() === undefined) inherited.signal.throwIfAborted();
     return await run(inherited.signal);
   }
   const queue = queues.get(key) ?? { epoch: 0, pending: 0 };

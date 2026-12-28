@@ -1,7 +1,7 @@
 import { noteTurnCommits } from "../tools/turn_commits.ts";
 import { turnOf } from "../storage/footprints.ts";
 import { withLogFields } from "../log.ts";
-import { withConversation } from "../engine/lifecycle.ts";
+import { evenIfStopped, withConversation } from "../engine/lifecycle.ts";
 import { markReplyRunning } from "../engine/interrupted_reply.ts";
 import { characterDataDir, threadDataDir } from "../config/dirs.ts";
 import { MessageStore } from "../engine/message_store.ts";
@@ -53,7 +53,7 @@ import {
   type PersistContext,
   type PersistEngine,
 } from "./persistence.ts";
-import { failedReplyBlocks, neverRan, unansweredToolResults } from "./failed_reply.ts";
+import { answersOpenCalls, failedReplyBlocks, neverRan, unansweredToolResults } from "./failed_reply.ts";
 import type { GenerationParams, RunGeneration } from "./router.ts";
 import { readProjects } from "../engine/projects.ts";
 import { awaitsAutoLabel, noteContextTokens, threadActivities, threadChoiceOf, threadsTheCharacterSees, type ThreadRecord } from "../engine/threads.ts";
@@ -374,19 +374,27 @@ async function runGenerationCore(
             attempt: plan.attempt,
           }
         : message;
-      if (regenAlt === undefined) {
-        await engine.appendMessage(persisted);
-      } else {
+      const keep = async (): Promise<void> => {
+        if (regenAlt === undefined) {
+          await engine.appendMessage(persisted);
+          return;
+        }
         const tail = structuredClone([...rounds, persisted]);
         MessageStore.attachGeneratedAlt(tail, regenAlt.alternatives);
         await engine.replaceAfterLastUserTurn(tail);
-      }
+      };
+      await (answersOpenCalls(persisted, rounds) ? evenIfStopped(keep) : keep());
       intermediatePersisted = true;
       rounds.push(persisted);
       noteAttempt();
     };
     let streamedBeforeFailing: ContentBlock[] = [];
     let written: WrittenCall[] = [];
+    const callsCutOff = (timestamp: string): Message[] =>
+      unansweredToolResults(rounds, Texts.of(config).always("reply_failed_tool"), { msg_id: newMessageId(), timestamp });
+    const closeCallsCutOff = async (): Promise<void> => {
+      for (const unanswered of callsCutOff(now())) await persistIntermediate(unanswered);
+    };
     const keepFailedReply = async (error: unknown): Promise<void> => {
       const blocks = failedReplyBlocks(streamedBeforeFailing, rounds);
       const cut = neverRan(written, rounds);
@@ -394,22 +402,17 @@ async function runGenerationCore(
       const failed: Message = {
         ...messageFromResponse({ now, newMessageId }, { role: "assistant", content_blocks: blocks }, resolved.providerKey, request.model),
         attempt: plan.attempt,
-        failed: params.signal.aborted ? "Stopped" : describeError(error),
+        failed: describeError(error),
         ...cutOff(cut),
       };
-      try {
-        const unanswered = unansweredToolResults(rounds, Texts.of(config).always("reply_failed_tool"), { msg_id: newMessageId(), timestamp: failed.timestamp });
-        await applyGeneratedMessagesToEngine(engine, [...rounds, ...unanswered, failed], {
-          regenAlt,
-          responseEventIds: [failed.msg_id],
-          emitEvent: deps.emitEvent,
-          charName,
-          replaceGeneratedTail: intermediatePersisted,
-        });
-        noteAttempt();
-      } catch (lost) {
-        deps.log?.warn?.("could not keep what a failed reply had streamed", { error: describeError(lost) });
-      }
+      await applyGeneratedMessagesToEngine(engine, [...rounds, ...callsCutOff(failed.timestamp), failed], {
+        regenAlt,
+        responseEventIds: [failed.msg_id],
+        emitEvent: deps.emitEvent,
+        charName,
+        replaceGeneratedTail: intermediatePersisted,
+      });
+      noteAttempt();
     };
 
     const streamed = await streamTurn(deps, {
@@ -432,7 +435,11 @@ async function runGenerationCore(
         recordImageRejection(config.dirs.cache, resolved.providerKey, resolved.modelId);
         error = new ImagesUnsupportedError(resolved.qualifiedName, countImageBlocks(request.messages));
       }
-      await keepFailedReply(error);
+      try {
+        await (params.signal.aborted ? closeCallsCutOff() : keepFailedReply(error));
+      } catch (lost) {
+        deps.log?.warn?.("could not keep what a failed reply had streamed", { error: describeError(lost) });
+      }
       throw error;
     });
     result = streamed.result;

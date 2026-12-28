@@ -105,8 +105,11 @@
       "daemon/tests/generation.test.ts: a reply stopped before it was kept isn't kept, even when the model had already answered, and no picture in it is put with the ones sent"
     ],
     "The user stops a reply that has used a tool": [
-      "daemon/tests/generation.test.ts: a regenerate stopped after its tools ran keeps the reply it was to replace beside the rounds it had made",
-      "daemon/tests/generation.test.ts: a tool round is kept as it is made, and a call a stopped reply left unanswered is answered after a restart"
+      "daemon/tests/generation.test.ts: a regenerate stopped after its tools ran keeps the reply it was to replace beside the rounds it had made"
+    ],
+    "The user stops a reply while a tool runs": [
+      "daemon/tests/generation.test.ts: a reply stopped while a command runs keeps the results it has, and the next message carries one for the call it cut off too",
+      "daemon/tests/generation.test.ts: a tool round is kept as it is made, and a call that a stopped reply left unanswered has an error as its result"
     ],
     "The user presses Ctrl+C in the command line": [
       "daemon/tests/cli_streamed_replies.test.ts: by Ctrl+C is stopped at the daemon too, and Ctrl+C is let go of once a reply is over"
@@ -373,7 +376,7 @@
       "daemon/tests/router.test.ts: disconnecting leaves every generation running"
     ],
     "The character uses a tool before it answers": [
-      "daemon/tests/generation.test.ts: a tool round is kept as it is made, and a call a stopped reply left unanswered is answered after a restart"
+      "daemon/tests/generation.test.ts: a tool round is kept as it is made, and a call that a stopped reply left unanswered has an error as its result"
     ],
     "The user changes the model between two replies": [
       "daemon/tests/prompt_messages.test.ts: a message is sent with the model and key that wrote it, when it has them"
