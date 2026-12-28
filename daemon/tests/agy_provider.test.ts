@@ -158,9 +158,9 @@ test("an agy that stops answering while the model is chosen fails the turn as un
   const provider = new AgyProvider({ connection: new AgyConnection({ agy: agyOnPath, run: noAgyRuns, serve: noAgyServe, start: fake.start, root: () => root, env: () => ({}), answerWithinMs: 50 }) });
   const error = await rejectionOf(events(provider.stream(request({ model: "gemini-5-helium" }))));
   expect(error).toBeInstanceOf(AgyUnavailable);
-  expect((error as Error).message).toBe(`agy did not answer Shore's session/set_config_option request, so Shore starts it afresh once no other reply is running on it. agy's log is at ${agyPaths(root).log}`);
+  expect((error as Error).message).toBe(`agy did not answer Shore's session/set_config_option request, so Shore starts it afresh. agy's log is at ${agyPaths(root).log}`);
   expect(fake.kills).toBe(1);
-  expect(fake.received.map((message) => message.method)).toEqual(["initialize", "session/new", "session/set_config_option", "session/close"]);
+  expect(fake.received.map((message) => message.method)).toEqual(["initialize", "session/new", "session/set_config_option"]);
 });
 
 test("a reader slower than agy still gets every chunk, the ones that arrived after the turn ended included", async () => {

@@ -69,7 +69,7 @@ async function turnOfTheLoop(): Promise<void> {
 }
 
 function unanswered(method: string, root: string): string {
-  return `agy did not answer Shore's ${method} request, so Shore starts it afresh once no other reply is running on it. agy's log is at ${agyPaths(root).log}`;
+  return `agy did not answer Shore's ${method} request, so Shore starts it afresh. agy's log is at ${agyPaths(root).log}`;
 }
 
 test("the first session starts agy once in its own folder with the environment given, says hello as a client that reads no files and runs no terminals, and later sessions reuse the process", async () => {
@@ -1200,13 +1200,31 @@ test("an agy that stalled keeps a copy of its log and is stopped at once when no
   }
 });
 
-test("an agy that stalled or left a request unanswered goes on until the last reply on it is over, and the one started after it isn't stopped", async () => {
+test("an agy that has said nothing at all since a request it leaves unanswered is stopped at once, whatever runs on it, and the next session starts it again", async () => {
+  const script: FakeAcpScript = {};
+  const { connection, fake, root } = open(script, 20);
+  connection.begin();
+  const { client } = await connection.session({ systemPrompt: "x" });
+  script.silent = ["session/new"];
+  connection.begin();
+  expect(await rejectionOf(connection.session({ systemPrompt: "x" }))).toMatchObject({ message: unanswered("session/new", root) });
+  script.silent = [];
+  expect((await connection.session({ systemPrompt: "x" })).client).not.toBe(client);
+  expect([fake.kills, fake.started.length]).toEqual([1, 2]);
+  connection.over();
+  connection.over();
+  await turnOfTheLoop();
+  expect(fake.kills).toBe(1);
+});
+
+test("an agy that stalled, or left a request unanswered but answered others, goes on until the last reply on it is over, and the one started after it isn't stopped", async () => {
   const script: FakeAcpScript = { silent: ["session/close"] };
   const { connection, fake } = open(script, 20);
   const faults: (() => Promise<unknown>)[] = [
     () => Promise.resolve(connection.stalled()),
     async () => {
       connection.unload((await connection.session({ systemPrompt: "x" })).session.sessionId);
+      await connection.session({ systemPrompt: "x" });
       await Bun.sleep(40);
     },
   ];

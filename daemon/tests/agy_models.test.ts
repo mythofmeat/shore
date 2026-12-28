@@ -90,7 +90,7 @@ test("an agy that is not signed in, or stops answering while its models are read
   expect(await discoverAgy("google", stuck.connection)).toEqual({
     err: {
       kind: "unavailable", provider: "google",
-      message: `agy did not answer Shore's session/set_config_option request, so Shore starts it afresh once no other reply is running on it. agy's log is at ${agyPaths(stuck.root).log}`,
+      message: `agy did not answer Shore's session/set_config_option request, so Shore starts it afresh. agy's log is at ${agyPaths(stuck.root).log}`,
     },
   });
   expect(stuck.fake.kills).toBe(1);

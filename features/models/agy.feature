@@ -91,9 +91,14 @@ Feature: Antigravity (agy)
       And agy is stopped once bob's reply is finished
 
       Examples:
-        | trouble                                                                |
-        | agy has sent nothing for ada's reply for 10 minutes                    |
-        | agy hasn't answered 30 seconds after it was asked to open ada's thread |
+        | trouble                                                                                       |
+        | agy has sent nothing for ada's reply for 10 minutes                                           |
+        | agy goes on with bob's reply, but hasn't opened ada's thread 30 seconds after it was asked to |
+
+    Scenario: agy sends nothing for any reply
+      Given bob is writing a reply on agy too
+      When agy hasn't opened ada's thread 30 seconds after it was asked to, and has sent nothing for bob's reply since
+      Then agy is stopped, and both replies fail
 
     Scenario: A long tool call is not taken for silence
       Given ada is running a command in a reply

@@ -71,6 +71,7 @@ export class AcpClient {
   readonly finished: Promise<AcpClosed>;
   readonly #quiet: (quiet: boolean) => void;
   #nextId = 1;
+  #heard = 0;
   #closed: AcpClosed | undefined;
   #forcing: ReturnType<typeof setTimeout> | undefined;
 
@@ -82,6 +83,10 @@ export class AcpClient {
 
   get inFlight(): number {
     return this.#waiters.size;
+  }
+
+  get heard(): number {
+    return this.#heard;
   }
 
   request<T>(method: string, params: unknown): Promise<T> {
@@ -160,6 +165,7 @@ export class AcpClient {
   }
 
   #receive(line: string): void {
+    this.#heard += 1;
     try {
       this.#dispatch(JSON.parse(line) as Incoming);
     } catch (error) {
