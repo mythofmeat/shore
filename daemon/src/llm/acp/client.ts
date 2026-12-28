@@ -71,7 +71,7 @@ export class AcpClient {
   readonly finished: Promise<AcpClosed>;
   readonly #quiet: (quiet: boolean) => void;
   #nextId = 1;
-  #heard = 0;
+  #latest: Incoming | undefined;
   #closed: AcpClosed | undefined;
   #forcing: ReturnType<typeof setTimeout> | undefined;
 
@@ -85,8 +85,8 @@ export class AcpClient {
     return this.#waiters.size;
   }
 
-  get heard(): number {
-    return this.#heard;
+  get latest(): unknown {
+    return this.#latest;
   }
 
   request<T>(method: string, params: unknown): Promise<T> {
@@ -165,9 +165,10 @@ export class AcpClient {
   }
 
   #receive(line: string): void {
-    this.#heard += 1;
     try {
-      this.#dispatch(JSON.parse(line) as Incoming);
+      const message = JSON.parse(line) as Incoming;
+      this.#latest = message;
+      this.#dispatch(message);
     } catch (error) {
       shoreLog.warn(`acp: could not handle a line from the agent: ${String(error)}`);
     }
