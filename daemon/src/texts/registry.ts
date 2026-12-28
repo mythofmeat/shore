@@ -292,8 +292,8 @@ const EXACT = "formatted duration from the exact_length template";
 
 export const MESSAGE_TEXTS: readonly TextSpec[] = [
   text("picture", messages__picture, "Inserted before an attached user image (naming its file path) and used as its placeholder in chat logs.", { path: "image file path, or filename in chat logs once evicted from cache" }),
-  text("embed_sent", messages__embed_sent, "Placeholder in chat logs for an image or video embedded in a character reply.", { name: "filename", video: "set for videos" }),
-  text("embed_not_sent", messages__embed_not_sent, "Placeholder in chat logs for an embedded image or video that failed to send.", { name: "filename from the message", video: "set for videos" }),
+  text("embed_sent", messages__embed_sent, "Placeholder in chat logs for an image, video, or audio file embedded in a character reply.", { name: "filename", video: "set for videos", audio: "set for audio" }),
+  text("embed_not_sent", messages__embed_not_sent, "Placeholder in chat logs for an embedded image, video, or audio file that failed to send.", { name: "filename from the message", video: "set for videos", audio: "set for audio" }),
   must("attachment", messages__attachment, "Inserted before a user message for each non-image file attachment (path only; file contents are not sent inline).", { name: "original filename", path: "cached file path (omitted in chat logs once evicted)" }),
   must("attachment_gone", messages__attachment_gone, "Replaces attachment once the cached file has been evicted.", { name: "original filename" }),
   must("picture_gone", messages__picture_gone, "Replaces an attached user image or tool-result image once the cached file has been evicted.", { name: "image filename" }),
@@ -522,7 +522,7 @@ export const FILE_TEXTS: readonly TextSpec[] = [
 export const PICTURE_SEND_TEXTS: readonly TextSpec[] = [
   must("picture_send_unreadable", t__messages__sending__unreadable, "Failure reason when an embedded image in a character reply cannot be read."),
   must("picture_send_too_big", t__messages__sending__too_big, "Failure reason when an embedded image or video exceeds the size limit.", { bytes: "actual size in bytes", limit: "maximum allowed bytes", video: "set for videos" }),
-  must("picture_send_type", t__messages__sending__type, "Failure reason when an embedded file is not a supported image or video format."),
+  must("picture_send_type", t__messages__sending__type, "Failure reason when an embedded file is not a supported image, video, or audio format."),
   must("picture_send_unsearched", t__messages__sending__unsearched, "Failure reason when workspace search fails while resolving embedded media.", { error: "error message" }),
   must("picture_send_failed", t__messages__sending__failed, "Failure reason when a resolved embed cannot be stored or sent.", { error: "error message" }),
   must("picture_send_problem", t__messages__sending__problem, "Line format for each failed embed in pictures_not_sent and start_refused.", { picture: "embed reference from the message", problem: "failure reason" }),

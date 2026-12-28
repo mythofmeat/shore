@@ -12,6 +12,7 @@ import type { ResultMeasure } from "./result_measure.ts";
 import { listedWorkspaceFiles } from "./workspace_names.ts";
 import { mediaBytes } from "./media_size.ts";
 import { lookUpPictures, type PictureLookup, type PictureTarget } from "./message_pictures.ts";
+import { playableSound } from "./sound.ts";
 import { firstVideoFrame } from "./video.ts";
 import { indexTree, type IndexedEntry } from "./tree_index.ts";
 
@@ -23,6 +24,7 @@ export interface WorkspaceOpTable {
   read: (args: { input: Record<string, unknown>; workspaceDir: string; texts: TextOverrides; maxChars?: number; measure?: ResultMeasure | undefined; maxImageBytes?: number; images?: ImagesConfig; media?: MediaSupport | undefined }, signal?: AbortSignal) => Promise<EncodedToolValue>;
   pictures: (args: { workspaceDir: string; targets: PictureTarget[]; texts: TextOverrides }, signal?: AbortSignal) => Promise<PictureLookup[]>;
   firstFrame: (args: { path: string }, signal?: AbortSignal) => Promise<string | null>;
+  playableSound: (args: { path: string; texts: TextOverrides }, signal?: AbortSignal) => Promise<{ mime: string; data: string }>;
   locateFiles: (args: { workspaceDir: string; files: string[]; texts: TextOverrides }, signal?: AbortSignal) => Promise<{ paths: string[]; problems: string[] }>;
   listFiles: (args: { workspaceDir: string }, signal?: AbortSignal) => Promise<string[]>;
   readFiles: (args: { paths: string[] }) => Promise<FileRead[]>;
@@ -68,6 +70,10 @@ export const WORKSPACE_OPS: WorkspaceOpTable = {
     encodeToolValue(await handleRead(input, workspaceDir, Texts.from(texts), signal, maxChars, maxImageBytes, images, measure, media)),
   pictures: async (args, signal) => await lookUpPictures(args, signal),
   firstFrame: async ({ path }, signal) => (await firstVideoFrame(path, signal))?.toString("base64") ?? null,
+  playableSound: async ({ path, texts }, signal) => {
+    const { mime, data } = await playableSound(Texts.from(texts), path, signal);
+    return { mime, data: data.toString("base64") };
+  },
   locateFiles: async ({ workspaceDir, files, texts }, signal) => await locateWorkspaceFiles(Texts.from(texts), files, workspaceDir, signal),
   listFiles: async ({ workspaceDir }, signal) => await listedWorkspaceFiles(workspaceDir, signal),
   readFiles: async ({ paths }) => await Promise.all(paths.map(async (path): Promise<FileRead> => {

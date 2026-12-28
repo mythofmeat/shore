@@ -1,6 +1,7 @@
 import type { Nodes, Root, Text } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 
+import { mediaKind, type MediaKind } from "../util/media_kind.ts";
 import { required } from "../util/required.ts";
 
 const WITHOUT_HTML_BLOCKS = { extensions: [{ disable: { null: ["htmlFlow"] } }] };
@@ -94,12 +95,6 @@ export function embedsIn(text: string): Embed[] {
   return found;
 }
 
-const VIDEO_FILE = /\.(?:mp4|webm)$/i;
-
-export function isVideoFile(path: string): boolean {
-  return VIDEO_FILE.test(path);
-}
-
 export interface Sent {
   path?: string | null | undefined;
   embed?: string | null | undefined;
@@ -115,15 +110,14 @@ export function embedName(embed: Embed): string {
   return embed.target.split(/[\\/]/).filter((part) => part !== "").at(-1) ?? embed.target;
 }
 
-
 export interface EmbedLabel {
   name: string;
-  video: boolean;
+  kind: MediaKind;
   sent: boolean;
 }
 
-function plainLabel({ name, video, sent }: EmbedLabel): string {
-  return `[${video ? "video" : "picture"}${sent ? "" : " not sent"}: ${name}]`;
+function plainLabel({ name, kind, sent }: EmbedLabel): string {
+  return `[${kind}${sent ? "" : " not sent"}: ${name}]`;
 }
 
 export function pictureText(text: string, images: readonly Sent[], label: (embed: EmbedLabel) => string = plainLabel): string {
@@ -134,8 +128,8 @@ export function pictureText(text: string, images: readonly Sent[], label: (embed
     const image = sentFor(sent, embed);
     if (image === undefined || embed.at < cursor) continue;
     result += text.slice(cursor, embed.at) + (typeof image.name === "string" && (image.problem === undefined || image.problem === null)
-      ? label({ name: image.name, video: isVideoFile(image.path ?? ""), sent: true })
-      : label({ name: embedName(embed), video: isVideoFile(embedName(embed)), sent: false }));
+      ? label({ name: image.name, kind: mediaKind(image.path ?? ""), sent: true })
+      : label({ name: embedName(embed), kind: mediaKind(embedName(embed)), sent: false }));
     cursor = embed.at + embed.source.length;
   }
   return result + text.slice(cursor);

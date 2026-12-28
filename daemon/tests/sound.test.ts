@@ -1,7 +1,12 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { mkdir, truncate, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 
-import { soundAsMp3, soundMime } from "../src/tools/sound.ts";
+import { MAX_SENT_AUDIO_BYTES } from "../src/storage/sent_pictures.ts";
+import { Texts } from "../src/texts/texts.ts";
+import { playableSound, soundAsMp3, soundMime } from "../src/tools/sound.ts";
 import { rejectionOf } from "./support/outcome.ts";
+import { testTmp } from "./support/tmp.ts";
 
 const header = (...parts: (string | number[])[]): Buffer => Buffer.concat(parts.map((part) => typeof part === "string" ? Buffer.from(part, "latin1") : Buffer.from(part)));
 
@@ -87,6 +92,58 @@ describe("a sound made into an MP3", () => {
       const stop = new AbortController();
       stop.abort(new Error("the reply was stopped"));
       expect(await rejectionOf(soundAsMp3("voice.ogg", stop.signal))).toBe(stop.signal.reason);
+    } finally {
+      spawn.mockRestore();
+    }
+  });
+});
+
+describe("a sound for browsers to play", () => {
+  const HEADS = {
+    "song.mp3": header("ID3", [4, 0, 0]), "song.m4a": header([0, 0, 0, 32], "ftypM4A "), "song.wav": header("RIFF", [1, 2, 3, 4], "WAVEfmt "), "song.flac": header("fLaC"),
+    "song.ogg": header("OggS"), "song.aiff": header("FORM", [0, 0, 0, 9], "AIFF"), "song.aac": header([0xff, 0xf1, 0x50]),
+  };
+
+  async function folder(): Promise<string> {
+    const dir = testTmp(`sounds-${crypto.randomUUID()}`);
+    await mkdir(dir, { recursive: true });
+    return dir;
+  }
+
+  test("is the file itself when it is an MP3, M4A, WAV or FLAC of at most 64 MiB, and else an MP3 made from it", async () => {
+    const dir = await folder();
+    for (const [name, head] of Object.entries(HEADS)) await writeFile(join(dir, name), head);
+    for (const [name, size] of [["limit.wav", MAX_SENT_AUDIO_BYTES], ["over.wav", MAX_SENT_AUDIO_BYTES + 1]] as const) {
+      await writeFile(join(dir, name), HEADS["song.wav"]);
+      await truncate(join(dir, name), size);
+    }
+    const spawn = spyOn(Bun, "spawn").mockImplementation((() => ({ stdout: new Response("mp3!").body, exited: Promise.resolve(0) })) as never);
+    try {
+      const played = async (name: string) => {
+        const { mime, data } = await playableSound(new Texts(), join(dir, name));
+        return [mime, data.length === 4 ? data.toString() : data.length];
+      };
+      expect(await Promise.all([...Object.keys(HEADS), "limit.wav", "over.wav"].map(played))).toEqual([
+        ["audio/mpeg", 6], ["audio/mp4", 12], ["audio/wav", 16], ["audio/flac", "fLaC"],
+        ["audio/mpeg", "mp3!"], ["audio/mpeg", "mp3!"], ["audio/mpeg", "mp3!"],
+        ["audio/wav", MAX_SENT_AUDIO_BYTES], ["audio/mpeg", "mp3!"],
+      ]);
+    } finally {
+      spawn.mockRestore();
+    }
+  });
+
+  test("is refused when it can't be made into an MP3, or when the file holds no sound after all", async () => {
+    const dir = await folder();
+    await writeFile(join(dir, "song.ogg"), HEADS["song.ogg"]);
+    await writeFile(join(dir, "words.mp3"), "just some words");
+    const spawn = spyOn(Bun, "spawn").mockImplementation(() => { throw new Error("ffmpeg: not found"); });
+    try {
+      const refusal = async (name: string) => String(await rejectionOf(playableSound(new Texts(), join(dir, name))));
+      expect([await refusal("song.ogg"), await refusal("words.mp3")]).toEqual([
+        `Error: ${join(dir, "song.ogg")}: audio/ogg, 4 bytes; failed to transcode to MP3 (ffmpeg missing or decode failed)`,
+        "Error: unsupported format (expected PNG, JPEG, GIF, WebP, MP4, WebM, or audio)",
+      ]);
     } finally {
       spawn.mockRestore();
     }

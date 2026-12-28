@@ -938,6 +938,23 @@ button.chip:hover {
   white-space: nowrap;
 }
 
+.sent-audio {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: 420px;
+  margin: 10px 0;
+}
+
+.sent-audio .picture-name {
+  border-style: solid;
+}
+
+.sent-audio audio {
+  width: 100%;
+}
+
 .attached-files {
   display: flex;
   flex-wrap: wrap;

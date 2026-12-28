@@ -8,6 +8,7 @@ import { firstSentPicture, pictureProblems, sendPictures } from "../src/handler/
 import { displayCopyPath, keepSentPicture, keepSentVideo, MAX_SENT_VIDEO_BYTES, shownPicturePath } from "../src/storage/sent_pictures.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
 import { toolMediaOf } from "../src/tools/media.ts";
+import * as sounds from "../src/tools/sound.ts";
 import * as videoFrames from "../src/tools/video.ts";
 import { handleRead } from "../src/tools/read.ts";
 import * as workspaceNames from "../src/tools/workspace_names.ts";
@@ -189,7 +190,7 @@ test("a picture whose file turns out not to be one, or can't be read and says no
   }) as never);
   const notPicture = read([{ data: Buffer.from("plain text here").toString("base64") }]);
   try {
-    expect((await sendPictures(["![[harbor]]"], sender)).map(({ problem }) => problem)).toEqual(["it could not be sent: unsupported format (expected PNG, JPEG, GIF, WebP, MP4, or WebM)"]);
+    expect((await sendPictures(["![[harbor]]"], sender)).map(({ problem }) => problem)).toEqual(["it could not be sent: unsupported format (expected PNG, JPEG, GIF, WebP, MP4, WebM, or audio)"]);
   } finally {
     notPicture.mockRestore();
   }
@@ -216,6 +217,27 @@ test("an animated PNG can go by the name its tools give it", async () => {
   expect(loop?.path).toEndWith(".png");
 });
 
+test("audio in a message is kept by its hash, as an MP3 where browsers might not play it, and its bytes never go inline", async () => {
+  const { dir, sender } = await world();
+  await writeFile(join(dir, "song.mp3"), Buffer.concat([Buffer.from("ID3"), Buffer.alloc(4096)]));
+  await writeFile(join(dir, "memo.ogg"), Buffer.concat([Buffer.from("OggS"), Buffer.alloc(4096)]));
+  await writeFile(join(dir, "broken.ogg"), Buffer.concat([Buffer.from("OggS"), Buffer.alloc(16)]));
+  const made = spyOn(sounds, "soundAsMp3").mockImplementation(async (path) => path.endsWith("memo.ogg") ? Buffer.from("ID3 made from the memo") : undefined);
+  try {
+    const [song, memo, broken] = await sendPictures(["![[song]] ![a note to you](memo.ogg) ![[broken.ogg]]"], sender);
+    expect(song).toMatchObject({ embed: "![[song]]", name: "song.mp3" });
+    expect(await readFile(song?.path ?? "")).toEqual(await readFile(join(dir, "song.mp3")));
+    expect(memo).toMatchObject({ embed: "![a note to you](memo.ogg)", name: "memo.ogg", caption: "a note to you" });
+    expect(memo?.path).toMatch(/\/sent\/[0-9a-f]{64}\.mp3$/);
+    expect(await readFile(memo?.path ?? "", "utf8")).toBe("ID3 made from the memo");
+    expect(broken).toEqual({ path: "", embed: "![[broken.ogg]]", problem: `it could not be sent: ${join(dir, "broken.ogg")}: audio/ogg, 20 bytes; failed to transcode to MP3 (ffmpeg missing or decode failed)` });
+    expect(imageDataForPath(song?.path ?? "")).toBeUndefined();
+    expect(firstSentPicture([song ?? { path: "" }])).toBeUndefined();
+  } finally {
+    made.mockRestore();
+  }
+});
+
 test("only MP4 and WebM go through as videos, whatever the file is called", async () => {
   const { dir, sender } = await world();
   await writeFile(join(dir, "quicktime.mp4"), Buffer.concat([mp4Header("qt  "), Buffer.alloc(64)]));
@@ -223,8 +245,8 @@ test("only MP4 and WebM go through as videos, whatever the file is called", asyn
   await writeFile(join(dir, "matroska.webm"), Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x82, 0x88]), Buffer.from("matroska"), Buffer.alloc(64)]));
   await writeFile(join(dir, "clip.txt"), "not a video");
   const images = await sendPictures(["![[quicktime.mp4]] ![[still.mp4]] ![[matroska.webm]] ![[clip.txt]]"], sender);
-  for (const image of images.slice(0, 3)) expect(image.problem).toContain("unsupported format (expected PNG, JPEG, GIF, WebP, MP4, or WebM)");
-  expect(images[3]?.problem).toBe("clip.txt is not a picture or video");
+  for (const image of images.slice(0, 3)) expect(image.problem).toContain("unsupported format (expected PNG, JPEG, GIF, WebP, MP4, WebM, or audio)");
+  expect(images[3]?.problem).toBe("clip.txt is not a picture, video, or audio file");
 });
 
 test("reading a note shows pictures only: a video it embeds is reported, not read", async () => {

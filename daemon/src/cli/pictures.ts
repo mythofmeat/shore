@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import type { ImageRef } from "../protocol/types.ts";
+import { mediaKind } from "../util/media_kind.ts";
 import type { Env } from "./terminal.ts";
 
 export type Protocol = "kitty" | "iterm2";
@@ -63,14 +64,11 @@ export function picture(env: Env, path: string, caption: string | null | undefin
   return protocol === "kitty" ? kitty(bytes) : iterm2(bytes, label);
 }
 
-function isVideo(image: ImageRef): boolean {
-  return typeof image.embed === "string" && /\.(?:mp4|webm)$/i.test(image.path);
-}
-
 export function pictures(env: Env, images: readonly ImageRef[]): string {
   return images.filter((image) => (image.problem ?? undefined) === undefined && image.path !== "").map((image) => {
     const label = image.caption ?? image.name ?? undefined;
     if (image.file === true) return `[file: ${label ?? image.path}]\n`;
-    return isVideo(image) ? `[video: ${label ?? image.path}]\n` : picture(env, image.path, label, image.data);
+    const kind = typeof image.embed === "string" ? mediaKind(image.path) : "picture";
+    return kind === "picture" ? picture(env, image.path, label, image.data) : `[${kind}: ${label ?? image.path}]\n`;
   }).join("");
 }

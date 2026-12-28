@@ -1,7 +1,7 @@
 Feature: Pictures, sound and video
   Models differ in the pictures, sound and video they take. Shore makes a
   picture small enough before a model sees it, and tells the model in words
-  what it can't be sent. The character can put pictures in its replies too.
+  what it can't be sent. The character can put all three in its replies too.
 
   Background:
     Given the character "ada"
@@ -149,6 +149,8 @@ Feature: Pictures, sound and video
         | file                                               | outcome                              |
         | a PNG, JPEG, GIF or WebP picture of at most 64 MiB | it is sent with the reply            |
         | an MP4 or WebM video of at most 25 MiB             | it is sent with the reply            |
+        | an MP3, M4A, WAV or FLAC sound of at most 64 MiB   | it is sent with the reply            |
+        | a larger sound, or one in another format           | it is sent with the reply as an MP3  |
         | a larger picture or video                          | it isn't sent, and the user sees why |
         | an animated WebP picture of more than 8 MiB        | it isn't sent, and the user sees why |
         | a file of another kind                             | it isn't sent, and the user sees why |

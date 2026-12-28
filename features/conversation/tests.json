@@ -252,13 +252,15 @@
       "daemon/tests/embeds.test.ts: embeds in code, escaped embeds and plain links are left as text"
     ],
     "The file changes afterwards": [
-      "daemon/tests/sent_pictures.test.ts: only a file named by its hash in a sent folder is a sent picture, and only such a file that is a video is a sent video"
+      "daemon/tests/sent_pictures.test.ts: only a file named by its hash in a sent folder is a sent picture, and only such a file that is a video or audio is sent media"
     ],
     "What a reply can show": [
-      "daemon/tests/message_pictures.test.ts: a picture in a message is looked up as a file that is a picture or video within its size limit, and refused with why otherwise",
+      "daemon/tests/message_pictures.test.ts: a picture in a message is looked up as a file that is a picture or video within its size limit, or audio of any size, and refused with why otherwise",
       "daemon/tests/sent_pictures.test.ts: a video of exactly 25 MiB is kept, and one byte more is refused",
       "daemon/tests/sent_media.test.ts: an animated WebP is shown as it is up to the gif limit and refused past it, because it has no flat copy to fall back on",
-      "daemon/tests/sent_media.test.ts: only MP4 and WebM go through as videos, whatever the file is called"
+      "daemon/tests/sent_media.test.ts: only MP4 and WebM go through as videos, whatever the file is called",
+      "daemon/tests/sound.test.ts: is the file itself when it is an MP3, M4A, WAV or FLAC of at most 64 MiB, and else an MP3 made from it",
+      "daemon/tests/sent_media.test.ts: audio in a message is kept by its hash, as an MP3 where browsers might not play it, and its bytes never go inline"
     ],
     "The character is told of a picture that wasn't sent": [
       "daemon/tests/prompt_messages.test.ts: pictures of the character's that weren't sent are named above the user's next message, once, and not on a tool's result"

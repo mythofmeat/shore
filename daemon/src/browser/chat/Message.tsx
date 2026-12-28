@@ -22,7 +22,7 @@ import { requestQuote } from "./QuoteButton.tsx";
 import { shownAttempt } from "./reply_marks.ts";
 import { editsIn, messageText } from "./text_editor.ts";
 import { INTERRUPTED_REPLY_NOTE } from "../../engine/interrupted_note.ts";
-import { isVideoFile } from "../../engine/embeds.ts";
+import { mediaKind } from "../../util/media_kind.ts";
 import { EndFollower } from "./end_follower.ts";
 import { activityHeadline, blockViews, bodyItems, chatLogMessageId, cutOffText, formatToolInput, isChatLogTool, messageCopyLabel, swipeState, timeLabel, toolSummary, type BlockView, type StepView } from "./transcript.ts";
 import { showWorkspaceNote, swipe as swipeTo } from "./actions.ts";
@@ -190,7 +190,7 @@ export function MessageBody({ message, display, openImage, live = false, writing
     })}
     <Images images={images} open={openImage} shown={showImages} />
     {files.length === 0 ? null : <div className="attached-files">{files.map((image, index) => <AttachedFile key={index} image={image} />)}</div>}
-    {showImages ? unplaced.map((image) => <SentPicture key={image.embed ?? image.path} image={image} open={openImage} />) : <PictureNames pictures={unplaced.map((image) => ({ caption: image.name ?? pictureCaption(image), video: isVideoFile(image.path) }))} />}
+    {showImages ? unplaced.map((image) => <SentPicture key={image.embed ?? image.path} image={image} open={openImage} />) : <PictureNames pictures={unplaced.map((image) => ({ caption: image.name ?? pictureCaption(image), kind: mediaKind(image.path) }))} />}
   </>;
   return embeds ? <Pictures.Provider value={pictures}>{body}</Pictures.Provider> : body;
 }

@@ -3,8 +3,9 @@ import { resolve } from "node:path";
 import { MAX_LISTED_MEDIA_NOTES } from "./media.ts";
 import { openRegularFile } from "./file_access.ts";
 import { imageMime, MAX_READ_IMAGE_BYTES } from "./read_image.ts";
+import { soundMime } from "./sound.ts";
 import { MEDIA_HEADER_BYTES, videoMime } from "./video.ts";
-import { embeddedPicture, PICTURES_AND_VIDEOS, workspaceNames, type WorkspaceNames } from "./workspace_names.ts";
+import { embeddedPicture, SENT_FILES, workspaceNames, type WorkspaceNames } from "./workspace_names.ts";
 import { MAX_SENT_VIDEO_BYTES } from "../storage/sent_pictures.ts";
 import { Texts, type TextOverrides } from "../texts/texts.ts";
 
@@ -13,13 +14,15 @@ export interface PictureTarget {
   wikilink: boolean;
 }
 
-export type PictureLookup = { path: string } | { problem: string } | null;
+export interface FoundPicture { path: string; sound?: true }
+
+export type PictureLookup = FoundPicture | { problem: string } | null;
 
 async function exists(path: string): Promise<boolean> {
   return await stat(path).then(() => true, () => false);
 }
 
-async function checked(texts: Texts, path: string): Promise<{ path: string }> {
+async function checked(texts: Texts, path: string): Promise<FoundPicture> {
   const file = await openRegularFile(path);
   if (file === undefined) throw new Error(texts.always("file_not_regular", { path }));
   try {
@@ -27,6 +30,7 @@ async function checked(texts: Texts, path: string): Promise<{ path: string }> {
     const header = Buffer.alloc(MEDIA_HEADER_BYTES);
     const head = await file.read(header, 0, header.length, 0);
     const sniffed = header.subarray(0, head.bytesRead);
+    if (soundMime(sniffed) !== undefined) return { path, sound: true };
     const video = videoMime(sniffed) !== undefined;
     const limit = video ? MAX_SENT_VIDEO_BYTES : MAX_READ_IMAGE_BYTES;
     if (size > limit) throw new Error(texts.always("picture_send_too_big", { bytes: String(size), limit: String(limit), video: video ? "yes" : undefined }));
@@ -53,7 +57,7 @@ export async function lookUpPictures(
         results.push(await checked(texts, requested));
         continue;
       }
-      const path = await embeddedPicture(texts, await found(), target, MAX_LISTED_MEDIA_NOTES, PICTURES_AND_VIDEOS);
+      const path = await embeddedPicture(texts, await found(), target, MAX_LISTED_MEDIA_NOTES, SENT_FILES);
       results.push(path === undefined ? null : await checked(texts, path));
     } catch (error) {
       signal?.throwIfAborted();

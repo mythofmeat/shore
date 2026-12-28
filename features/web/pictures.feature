@@ -1,7 +1,7 @@
 Feature: Pictures and files in a thread
-  Messages can carry pictures, videos and other files: those the user attached,
-  and those the character sent from its workspace. The web client shows what a
-  browser can show, and names the rest.
+  Messages can carry pictures, videos, sound and other files: those the user
+  attached, and those the character sent from its workspace. The web client
+  shows what a browser can show, and names the rest.
 
   Background:
     Given the web client is open on the character "ada"
@@ -36,10 +36,21 @@ Feature: Pictures and files in a thread
       Then the video plays on its own, over and over, without sound
       And the user can pause it and turn the sound on
 
-    Scenario: A video that the browser can't play
-      Given ada has sent a video in a format the browser can't play
+    Scenario: A sound in a reply
+      Given ada has sent a sound
       When the user looks at the reply
-      Then the video is named, with the reason
+      Then the sound is named, with a player below its name
+      And it plays only once the user starts it
+
+    Scenario Outline: A video or a sound that the browser can't play
+      Given ada has sent <file> in a format the browser can't play
+      When the user looks at the reply
+      Then it is named, with the reason
+
+      Examples:
+        | file    |
+        | a video |
+        | a sound |
 
   Rule: A picture can be seen in full and downloaded
 

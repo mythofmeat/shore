@@ -35,6 +35,7 @@ const ICONS = {
   people: stroke(<><circle cx="9" cy="8.5" r="3" /><path d="M3.5 19c.9-2.8 3-4.3 5.5-4.3s4.6 1.5 5.5 4.3" /><circle cx="16.5" cy="9.5" r="2.5" /><path d="M15.8 14.7c2.1.1 3.8 1.5 4.7 4.3" /></>),
   pin: stroke(<path d="M9 4h6M10 4v5.5L7 13h10l-3-3.5V4M12 13v7" />),
   image: stroke(<><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" /><circle cx="9" cy="10" r="1.8" /><path d="M20.5 16l-5-5-9 8.5" /></>),
+  audio: stroke(<><path d="M4.5 9.5v5H8l4.5 4v-13L8 9.5z" /><path d="M16 9.2a4 4 0 0 1 0 5.6M18.6 6.6a7.6 7.6 0 0 1 0 10.8" /></>),
   video: stroke(<><rect x="3.5" y="5.5" width="17" height="13" rx="2.5" /><path d="M10 9.5v5l4.5-2.5z" /></>),
   folder: stroke(<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />),
   folders: stroke(<><path d="M7.5 6a2 2 0 0 1 2-2h2.8l1.8 2h4.4a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2z" /><path d="M3.5 9v9a2 2 0 0 0 2 2h11" /></>),

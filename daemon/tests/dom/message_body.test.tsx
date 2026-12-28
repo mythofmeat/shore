@@ -301,9 +301,10 @@ test("pictures a reply sent are drawn where its words put them, the rest after i
   expect(placed.opened).toEqual([["/api/pictures/abc.png", "cat.png"]]);
 
   const clip: ImageRef = { path: "/data/media/ada/sent/fed.mp4", embed: "![[clip.mp4]]", caption: "a clip", data: PNG };
-  const named = await body(words, { images: [...SENT, clip], embeds: true, display: { images: "off" } });
-  expect([has(named.host, "button.picture"), texts(named.host, ".prose .picture-name"), hiddenNames(named.host)]).toEqual([false, ["cat.png"], ["dog.png", "a clip"]]);
-  expect(await iconsIn(named.host)).toEqual(["image 14", "image 14", "video 14"]);
+  const song: ImageRef = { path: "/data/media/ada/sent/ace.mp3", embed: "![[song.mp3]]", name: "song.mp3" };
+  const named = await body(words, { images: [...SENT, clip, song], embeds: true, display: { images: "off" } });
+  expect([has(named.host, "button.picture"), has(named.host, "audio"), texts(named.host, ".prose .picture-name"), hiddenNames(named.host)]).toEqual([false, false, ["cat.png"], ["dog.png", "a clip", "song.mp3"]]);
+  expect(await iconsIn(named.host)).toEqual(["image 14", "image 14", "video 14", "audio 14"]);
 
   const asked = await body(words, { images: SENT });
   expect([has(asked.host, "button.picture"), texts(asked.host, ":scope > .prose"), [...asked.host.querySelectorAll(".image-thumb")].map((thumb) => thumb.getAttribute("aria-label"))]).toEqual([false, ["Look: ![[cat.png]]"], ["Open cat.png", "Open dog.png"]]);

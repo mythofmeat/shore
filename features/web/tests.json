@@ -644,8 +644,12 @@
     "A video in a reply": [
       "daemon/tests/browser/chat.e2e.ts: a sent video plays in the browser's own player at a size its controls fit however small the clip, a click pauses it and the next reply leaves it paused where it was, and it keeps inside the column on the narrowest phone and under the height of a short window"
     ],
-    "A video that the browser can't play": [
-      "daemon/tests/dom/pictures.test.tsx: a sent video the browser cannot play gives way to its name, with the video icon and the reason"
+    "A sound in a reply": [
+      "daemon/tests/browser/chat.e2e.ts: sent audio waits under its name to be started, plays on when the next reply comes, and keeps inside the column on the narrowest phone"
+    ],
+    "A video or a sound that the browser can't play": [
+      "daemon/tests/dom/pictures.test.tsx: a sent video the browser cannot play gives way to its name, with the video icon and the reason",
+      "daemon/tests/dom/pictures.test.tsx: sent audio is named above a player that waits to be started, and the name alone is left, with the reason, when the browser can't play it"
     ],
     "Opening a picture": [
       "daemon/tests/dom/pictures.test.tsx: a full picture fits the window until it is clicked, then shows at its own size until it is clicked again",
@@ -654,7 +658,7 @@
     "The pictures and videos of a thread": [
       "daemon/tests/dom/gallery.test.tsx: the images dialog shows each picture and video in the current context, and leaves out a picture it has nothing to show for",
       "daemon/tests/dom/gallery.test.tsx: an image opens large with a way to download it, Previous and Next step through the rest, and Close goes back to all of them before closing the dialog",
-      "daemon/tests/browser_media.test.ts: lists attached pictures with their best caption, sent ones with their full size, then inline and live ones"
+      "daemon/tests/browser_media.test.ts: lists attached pictures with their best caption, sent ones with their full size, then inline and live ones, and no audio"
     ],
     "The pictures of an earlier segment": [
       "daemon/tests/dom/gallery.test.tsx: in an archived segment the dialog shows only the segment's images, and loads earlier ones a page at a time"

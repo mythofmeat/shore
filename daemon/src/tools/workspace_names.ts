@@ -3,8 +3,8 @@ import { readdir, readFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { openRegularFile } from "./file_access.ts";
 import { IMAGE_EXTENSIONS } from "./read_image.ts";
-import { VIDEO_EXTENSIONS } from "./video.ts";
 import type { Texts } from "../texts/texts.ts";
+import { mediaKind } from "../util/media_kind.ts";
 import { required } from "../util/required.ts";
 
 interface NamedFile {
@@ -41,7 +41,7 @@ const TEXT_PROBE_BYTES = 8192;
 
 const isPicture = (file: string) => IMAGE_EXTENSIONS.has(extname(file).toLowerCase());
 
-const isVideo = (file: string) => VIDEO_EXTENSIONS.has(extname(file).toLowerCase());
+const isVideo = (file: string) => mediaKind(file) === "video";
 
 export interface Embeddable {
   shows: (file: string) => boolean;
@@ -50,7 +50,7 @@ export interface Embeddable {
 
 const PICTURES: Embeddable = { shows: isPicture, kind: "names_picture" };
 
-export const PICTURES_AND_VIDEOS: Embeddable = { shows: (file) => isPicture(file) || isVideo(file), kind: "names_picture_or_video" };
+export const SENT_FILES: Embeddable = { shows: (file) => isPicture(file) || isVideo(file) || mediaKind(file) === "audio", kind: "names_picture_or_video" };
 
 const isNote = (file: string) => file.endsWith(".md");
 

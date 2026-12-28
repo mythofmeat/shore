@@ -758,7 +758,7 @@ test("the usage display refreshes after a reply and otherwise leaves the daemon 
   await check();
 });
 
-interface Player { controls: boolean; muted: boolean; paused: boolean; currentTime: number }
+interface Player { controls: boolean; muted: boolean; paused: boolean; currentTime: number; duration: number }
 interface Boxed { getBoundingClientRect: () => { left: number; right: number; width: number; height: number } }
 
 test("a sent video plays in the browser's own player at a size its controls fit however small the clip, a click pauses it and the next reply leaves it paused where it was, and it keeps inside the column on the narrowest phone and under the height of a short window", async ({ page }) => {
@@ -810,6 +810,36 @@ test("a sent video plays in the browser's own player at a size its controls fit 
   await page.setViewportSize({ width: 1440, height: 300 });
   const short = await expectInsideColumn("desktop");
   expect(short[0]?.height).toBeLessThanOrEqual(210);
+  await finish();
+});
+
+test("sent audio waits under its name to be started, plays on when the next reply comes, and keeps inside the column on the narrowest phone", async ({ page }) => {
+  const finish = await watchPage(page);
+  await signIn(page);
+  await createCharacter(page, "plover");
+  await send(page, "send audio fixture");
+  const reply = page.locator("article.message.assistant", { has: page.locator("audio") });
+  const player = reply.locator("audio");
+  await expect(player).toHaveCount(1);
+  await expect(reply.locator(".sent-audio .picture-name")).toHaveText("a rather long name for a song of thirty quiet seconds");
+  await expect(reply.locator(".picture-name", { hasText: "broken.ogg" })).toHaveAttribute("title", /failed to transcode to MP3/);
+  const state = () => player.evaluate((audio: Player) => [audio.paused, audio.currentTime > 0]);
+  await expect.poll(() => player.evaluate((audio: Player) => Math.round(audio.duration))).toBe(30);
+  expect(await state()).toEqual([true, false]);
+
+  await player.click({ position: { x: 24, y: 27 } });
+  await expect.poll(state).toEqual([false, true]);
+  await send(page, "words over the song");
+  expect(await state()).toEqual([false, true]);
+
+  await page.setViewportSize({ width: 280, height: 653 });
+  await expect(page.locator(".shell")).toHaveAttribute("data-layout", "mobile");
+  const [column, name, box] = [await reply.locator(".message-body").boundingBox(), await reply.locator(".sent-audio .picture-name").boundingBox(), await player.boundingBox()];
+  if (column === null || name === null || box === null) throw new Error("the reply, the name or the player is not on the page");
+  for (const part of [name, box]) {
+    expect(part.x).toBeGreaterThanOrEqual(column.x);
+    expect(part.x + part.width).toBeLessThanOrEqual(column.x + column.width);
+  }
   await finish();
 });
 

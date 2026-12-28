@@ -1,1 +1,1 @@
-[{{#if video}}video{{else}}picture{{/if}}: {{name}}]
+[{{#if video}}video{{else}}{{#if audio}}audio{{else}}picture{{/if}}{{/if}}: {{name}}]

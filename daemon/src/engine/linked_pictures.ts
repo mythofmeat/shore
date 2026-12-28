@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { extensionForMediaType, sniffMediaType } from "../handler/images.ts";
-import { isSentVideo } from "../storage/sent_pictures.ts";
+import { isSentMedia } from "../storage/sent_pictures.ts";
 import { fileSha256, pictureFileMatches, sha256Hex } from "./picture_files.ts";
 import type { ContentBlock, ImageRef, Message } from "./types.ts";
 import { shownPath } from "./wire_images.ts";
@@ -48,7 +48,7 @@ function attachedPicture(image: ImageRef, digest: string): Buffer | undefined {
   if (image.file === true || image.path === "") return undefined;
   try {
     const path = shownPath(image.path);
-    return !isSentVideo(path) && fileSha256(path) === digest && pictureFileMatches(image) ? readFileSync(path) : undefined;
+    return !isSentMedia(path) && fileSha256(path) === digest && pictureFileMatches(image) ? readFileSync(path) : undefined;
   } catch {
     return undefined;
   }
