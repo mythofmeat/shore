@@ -762,7 +762,8 @@
   "retries.feature": {
     "A failure that may pass": [
       "daemon/tests/llm_decisions.test.ts: a transient one is",
-      "daemon/tests/llm_decisions.test.ts: a server error and a rate limit are, a client mistake is not"
+      "daemon/tests/llm_decisions.test.ts: a server error and a rate limit are, a client mistake is not",
+      "daemon/tests/provider_failures.test.ts: is also an answer from %s that ends without saying that it is finished"
     ],
     "A failure that won't pass": [
       "daemon/tests/llm_decisions.test.ts: a server error and a rate limit are, a client mistake is not",
@@ -795,7 +796,8 @@
     "The reply breaks off after it has begun": [
       "daemon/tests/generic_loop.test.ts: a call that already showed output is not retried",
       "daemon/tests/llm_tool_loop.test.ts: a failure after text, a turn, a tool run or a run of the harness's own tool is not retried, and the turn and tools still reach the caller's phase",
-      "daemon/tests/llm_generate.test.ts: does not replay or rotate credentials after a ${effect} effect"
+      "daemon/tests/llm_generate.test.ts: does not replay or rotate credentials after a ${effect} effect",
+      "daemon/tests/provider_failures.test.ts: is also an answer from %s that ends without saying that it is finished"
     ],
     "A call fails after tools have run": [
       "daemon/tests/generic_loop.test.ts: each model call gets a fresh retry budget without replaying a completed tool",

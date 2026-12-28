@@ -515,6 +515,7 @@ describe("timing a streamed reply", () => {
       [140, { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "hi" } }],
       [150, { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: " there" } }],
       [160, { type: "content_block_stop", index: 1 }],
+      [170, { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: {} }],
     ], 200);
     const out = await collect(anthropicStreamEvents("m", chunks, clock));
     expect(out.map((event) => event.type)).toEqual(["start", "thinking_signature", "text", "text", "done"]);
@@ -523,15 +524,14 @@ describe("timing a streamed reply", () => {
 
   test("a reply that says nothing counts its whole time to the first token, and usage it never reported is zero", async () => {
     const zero = { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0 };
-    const silent = timedChunks<RawMessageStreamEvent>(100, [[110, { type: "message_start", message: { usage: {} } }]], 160);
+    const silent = timedChunks<RawMessageStreamEvent>(100, [
+      [110, { type: "message_start", message: { usage: {} } }],
+      [120, { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: {} }],
+    ], 160);
     expect(await collect(anthropicStreamEvents("m", silent.chunks, silent.clock))).toStrictEqual([
       { type: "start", model: "m" },
       { type: "done", content: "", finish_reason: "end_turn", usage: zero, timing: { total_ms: 60, time_to_first_token_ms: 60 } },
     ]);
-    const empty = timedChunks<RawMessageStreamEvent>(100, [], 130);
-    expect((await collect(anthropicStreamEvents("m", empty.chunks, empty.clock))).at(-1)).toStrictEqual(
-      { type: "done", content: "", finish_reason: "end_turn", usage: zero, timing: { total_ms: 30, time_to_first_token_ms: 30 } },
-    );
   });
 
   test("a stream that breaks ends with an error carrying what was used and when, and nothing after it", async () => {

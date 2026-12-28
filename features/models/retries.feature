@@ -15,6 +15,7 @@ Feature: Trying a call again
         | the provider can't be reached                        |
         | the provider doesn't answer in time                  |
         | the connection breaks before the model said anything |
+        | the answer ends before the model said anything       |
         | the provider has an error of its own                 |
         | the provider is overloaded                           |
         | the provider is called too often                     |
@@ -88,13 +89,14 @@ Feature: Trying a call again
 
     Scenario Outline: The reply breaks off after it has begun
       Given the user has seen the start of <what>
-      When the connection to the provider breaks
+      When <cause>
       Then the reply fails and isn't started over
 
       Examples:
-        | what           |
-        | ada's words    |
-        | ada's thinking |
+        | what           | cause                                              |
+        | ada's words    | the connection to the provider breaks              |
+        | ada's thinking | the connection to the provider breaks              |
+        | ada's words    | the answer ends without saying that it is finished |
 
     Scenario: A call fails after tools have run
       Given ada has run two tools in a reply, with a model that Shore calls itself

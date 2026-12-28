@@ -26,8 +26,16 @@ async function reasonFor(sdk: ApiSdk, given: Response): Promise<string> {
 }
 
 const PAGE = "<!DOCTYPE html>\n<html>\n<head><title>502 Bad Gateway</title></head>\n<body><center>nginx</center></body>\n</html>\n";
-const event = (name: string | undefined, data: unknown): Response =>
-  new Response(`${name === undefined ? "" : `event: ${name}\n`}data: ${JSON.stringify(data)}\n\n`, { headers: { "content-type": "text/event-stream" } });
+const streamed = (body: string): Response => new Response(body, { headers: { "content-type": "text/event-stream" } });
+const event = (name: string | undefined, data: unknown): string => `${name === undefined ? "" : `event: ${name}\n`}data: ${JSON.stringify(data)}\n\n`;
+const CUT_OFF: Partial<Record<ApiSdk, string>> = {
+  anthropic: [
+    { type: "message_start", message: { id: "m", type: "message", role: "assistant", model: "lamp", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 3, output_tokens: 1 } } },
+    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+    { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Water the" } },
+  ].map((data) => event(data.type, data)).join(""),
+};
+const CUT_OFF_CHUNK = event(undefined, { id: "c", object: "chat.completion.chunk", created: 1, model: "lamp", choices: [{ index: 0, delta: { role: "assistant", content: "Water the" }, finish_reason: null }] });
 
 describe("a provider's failure, as its own library reports it", () => {
   test.each<ApiSdk>(["anthropic", "openai", "zai", "nanogpt", "gemini", "openrouter", "deepseek", "moonshot"])("reads as what %s said", async (sdk) => {
@@ -44,9 +52,15 @@ describe("a provider's failure, as its own library reports it", () => {
   });
 
   test("reads the same when it comes inside the stream", async () => {
-    expect(await reasonFor("anthropic", event("error", { type: "error", error: { type: "overloaded_error", message: "Overloaded" }, request_id: "req_1" }))).toBe("Overloaded");
-    expect(await reasonFor("openai", event(undefined, { error: { message: "The server had an error", type: "server_error" } }))).toBe("The server had an error");
-    expect(await reasonFor("gemini", event(undefined, { error: { code: 503, message: "The model is overloaded.", status: "UNAVAILABLE" } }))).toBe("HTTP 503: The model is overloaded.");
-    expect(await reasonFor("openrouter", event(undefined, { error: { code: 502, message: "Provider disconnected" } }))).toBe("HTTP 502: Provider disconnected");
+    expect(await reasonFor("anthropic", streamed(event("error", { type: "error", error: { type: "overloaded_error", message: "Overloaded" }, request_id: "req_1" })))).toBe("Overloaded");
+    expect(await reasonFor("openai", streamed(event(undefined, { error: { message: "The server had an error", type: "server_error" } })))).toBe("The server had an error");
+    expect(await reasonFor("gemini", streamed(event(undefined, { error: { code: 503, message: "The model is overloaded.", status: "UNAVAILABLE" } })))).toBe("HTTP 503: The model is overloaded.");
+    expect(await reasonFor("openrouter", streamed(event(undefined, { error: { code: 502, message: "Provider disconnected" } })))).toBe("HTTP 502: Provider disconnected");
+  });
+
+  test.each<ApiSdk>(["anthropic", "openai", "nanogpt", "openrouter", "deepseek", "moonshot"])("is also an answer from %s that ends without saying that it is finished", async (sdk) => {
+    for (const body of [CUT_OFF[sdk] ?? CUT_OFF_CHUNK, "", PAGE]) {
+      expect(await reasonFor(sdk, streamed(body))).toBe("The model stream ended unexpectedly before finishing.");
+    }
   });
 });

@@ -28,6 +28,7 @@ import type {
   WireMessage,
 } from "../types.ts";
 import { REASONING_OFF, streamErrorEvent, withStopDetails } from "../types.ts";
+import type { LlmError } from "../errors.ts";
 import {
   ANTHROPIC_CACHE_CONTROL_LIMIT,
   recordCacheCall,
@@ -118,13 +119,14 @@ type AccumState =
 
 export interface TurnAccumulator {
   text: string;
+  stopped: boolean;
   stopReason: string;
   stopDetails?: object | null;
   usage: Usage;
 }
 
 export function newTurnAccumulator(): TurnAccumulator {
-  return { text: "", stopReason: "end_turn", usage: emptyUsage() };
+  return { text: "", stopped: false, stopReason: "end_turn", usage: emptyUsage() };
 }
 
 export async function* anthropicContentEvents(
@@ -177,6 +179,7 @@ export async function* anthropicContentEvents(
       }
     } else if (event.type === "message_delta") {
       if (event.delta.stop_reason) {
+        acc.stopped = true;
         acc.stopReason = event.delta.stop_reason;
         acc.stopDetails = event.delta.stop_details;
       }
@@ -204,6 +207,7 @@ export async function* anthropicStreamEvents(
       if (firstTokenAt === 0 && marksFirstToken(event)) firstTokenAt = now();
       yield event;
     }
+    if (!acc.stopped) throw { kind: "incomplete_stream" } satisfies LlmError;
   } catch (err) {
     yield streamErrorEvent(err, acc.usage, startedAt, firstTokenAt, now);
     return;

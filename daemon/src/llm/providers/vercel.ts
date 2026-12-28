@@ -37,7 +37,10 @@ import { systemToText, toolResultImages, toolResultText, toTurn } from "../types
 import { replayableMessages } from "../replay.ts";
 import { mediaFromTool, toolResultMedia } from "../media_support.ts";
 import { foldInlineSystemMessages, translatesToAnthropic } from "../inline_system.ts";
+import type { LlmError } from "../errors.ts";
 import { REASONING_OFF } from "../types.ts";
+
+const UNFINISHED: ReadonlySet<string> = new Set(["interrupted", "other"]);
 
 export class VercelProvider implements SidecarProvider {
   constructor(private readonly customFetch?: typeof fetch) {}
@@ -86,6 +89,7 @@ export class VercelProvider implements SidecarProvider {
           yield { type: "tool_use", id: part.toolCallId, name: part.toolName, input: part.input };
           break;
         case "finish-step": {
+          if (part.rawFinishReason === undefined && UNFINISHED.has(part.finishReason)) throw { kind: "incomplete_stream" } satisfies LlmError;
           yield* carry(part.providerMetadata);
           const total = Date.now() - startedAt;
           yield {
