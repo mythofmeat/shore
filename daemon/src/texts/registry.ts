@@ -299,7 +299,7 @@ export const MESSAGE_TEXTS: readonly TextSpec[] = [
   must("picture_gone", messages__picture_gone, "Replaces an attached user image or tool-result image once the cached file has been evicted.", { name: "image filename" }),
   text("time", messages__time, "Timestamp prepended to a user message when chat.user_timestamps triggers.", { now: WHEN }),
   text("time_later", messages__time_later, "Timestamp prepended to a user message after an idle gap of at least 30 minutes.", {
-    gap: "elapsed time from the length template (e.g. about an hour, 3 hours, about a day)",
+    gap: "elapsed time from the length template (e.g. 42 minutes, 3 hours, about a day)",
     now: WHEN,
     last_thread: "ID of the previous thread the user was active in, if different",
     last_length: `elapsed time since activity in that thread: ${LENGTH}`,
@@ -329,7 +329,7 @@ export const VALUE_TEXTS: readonly TextSpec[] = [
   text("length", values__length, "Rounded relative duration used in timestamps and status summaries. Exactly one bucket variable is set.", {
     a_minute: "set when rounded to 1 minute or less",
     minutes: "rounded minutes (2 to 59)",
-    about_an_hour: "set for 1 to 1.5 hours (or from 30 minutes in time_later gaps)",
+    about_an_hour: "set for 1 to 1.5 hours",
     hours: "rounded hours (2 to 18)",
     about_a_day: "set for 18 to 36 hours",
     days: "rounded days (36+ hours)",

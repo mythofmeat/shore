@@ -222,10 +222,6 @@ export function estimateHistoryTokens(
   return messages.reduce((total, message) => total + estimateMessageTokens(message, tier), 0);
 }
 
-function gapPhrase(texts: Texts, gapSecs: number): string {
-  return lengthPhrase(texts, Math.max(gapSecs, SECS_PER_HOUR));
-}
-
 function lengthUnit(gapSecs: number): TextValues {
   if (gapSecs < SECS_PER_HOUR) {
     const minutes = Math.round(gapSecs / 60);
@@ -257,7 +253,7 @@ function formatTimeMarker(
 ): string | undefined {
   const now = formatWallClock(texts, instantMs, timeZone);
   if (gapSecs === undefined || gapSecs < TIME_GAP_THRESHOLD_SECS) return texts.render("time", { now });
-  return texts.render("time_later", { gap: gapPhrase(texts, gapSecs), now, ...lastElsewhere(texts, elsewhere, instantMs) });
+  return texts.render("time_later", { gap: lengthPhrase(texts, gapSecs), now, ...lastElsewhere(texts, elsewhere, instantMs) });
 }
 
 export function quoted(text: string): string {
