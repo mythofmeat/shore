@@ -8,7 +8,7 @@ import { Markdown } from "../markdown.tsx";
 import { Avatar, UserAvatar } from "../ui/avatar.tsx";
 import { Dialog, Spinner } from "../ui/controls.tsx";
 import { Icon } from "../ui/icons.tsx";
-import { AttachedFile, FullPicture } from "../pictures.tsx";
+import { AttachedFile, FullPicture, PictureNames } from "../pictures.tsx";
 import { conversation, perform, replyMarks, useActiveRequests, useDisplay, useWorkspace, workspace } from "../app/state.ts";
 import { isPicture, LocalPicture } from "./attachments.tsx";
 import { markScope } from "./marks.tsx";
@@ -48,7 +48,7 @@ function streamedMessage(stream: LiveTurn, saved: Message | undefined): Message 
 function OutgoingMessage({ message, mobile }: { message: Outgoing; mobile: boolean }) {
   const percent = useSyncExternalStore(conversation.subscribe, () => message.percent);
   const display = useDisplay();
-  const pictures = display.images === "off" ? [] : message.files.filter(isPicture);
+  const pictures = message.files.filter(isPicture);
   const files = message.files.filter((file) => !isPicture(file));
   const time = timeLabel(message.at);
   const uploading = message.files.length > 0;
@@ -58,7 +58,7 @@ function OutgoingMessage({ message, mobile }: { message: Outgoing; mobile: boole
       <div className="message-meta"><span className="message-name">You</span>{uploading ? <span className="responding">{`uploading… ${String(percent)}%`}</span> : display.timestamps === "off" ? null : <time dateTime={message.at}>{time}</time>}</div>
       <div className="message-body">
         <Markdown text={message.text} className="prose" />
-        {pictures.length === 0 ? null : <div className="images">{pictures.map((picture, index) => <span key={index} className="image-thumb"><LocalPicture picture={picture} /></span>)}</div>}
+        {display.images === "off" ? <PictureNames pictures={pictures.map(({ filename }) => ({ caption: filename }))} /> : pictures.length === 0 ? null : <div className="images">{pictures.map((picture, index) => <span key={index} className="image-thumb"><LocalPicture picture={picture} /></span>)}</div>}
         {files.length === 0 ? null : <div className="attached-files">{files.map(({ filename }, index) => <AttachedFile key={index} image={{ name: filename, path: filename }} />)}</div>}
       </div>
     </div>

@@ -333,7 +333,8 @@
       "daemon/tests/dom/message_row.test.tsx: a reply that failed partway says so, with why, and the list of responses tags each one that failed"
     ],
     "Responses wait for a reply on its way": [
-      "daemon/tests/dom/message_row.test.tsx: a reply with more than one response can be stepped through, and the arrows wait while the reply is busy or a step is being taken"
+      "daemon/tests/dom/message_row.test.tsx: a reply with more than one response can be stepped through, and the arrows wait while the reply is busy or a step is being taken",
+      "daemon/tests/dom/message_row.test.tsx: the list of responses can be read while a reply is on its way, but none can be picked until it is done"
     ],
     "Choosing Like on a reply": [
       "daemon/tests/dom/reply_marks.test.tsx: a reply's like and dislike show its mark, liking it opens a place to say why, and the reason is kept with tags"
@@ -621,7 +622,7 @@
   },
   "pictures.feature": {
     "What the user attached": [
-      "daemon/tests/dom/message_body.test.tsx: pictures that came with a message are shown after it by caption or file name, and open full size",
+      "daemon/tests/dom/message_body.test.tsx: pictures that came with a message are shown after it by caption or file name, open full size, and leave their names when pictures are off",
       "daemon/tests/dom/message_body.test.tsx: files that came with a message are named after it, pictures turned off or not, and never drawn as pictures"
     ],
     "Pictures the character sent": [
@@ -800,7 +801,9 @@
       "daemon/tests/browser_transcript.test.ts: an activity says what is happening while live and sums up the tools once done"
     ],
     "Pictures are turned off": [
-      "daemon/tests/dom/message_body.test.tsx: pictures a reply sent are drawn where its words put them, the rest after it, and by name alone when pictures are off"
+      "daemon/tests/dom/message_body.test.tsx: pictures a reply sent are drawn where its words put them, the rest after it, and by name alone when pictures are off",
+      "daemon/tests/dom/message_body.test.tsx: pictures that came with a message are shown after it by caption or file name, open full size, and leave their names when pictures are off",
+      "daemon/tests/dom/message_body.test.tsx: a picture a tool returned is shown in the opened call, or named there when pictures are off"
     ],
     "Details of each reply are turned on": [
       "daemon/tests/dom/message_row.test.tsx: a row says when it was sent unless timestamps are off, and with metadata on, the reply's numbers or else the model it came from"

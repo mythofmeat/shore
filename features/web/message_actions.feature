@@ -102,7 +102,7 @@ Feature: What can be done to a message
     Scenario: Responses wait for a reply on its way
       Given ada is writing a reply, and an earlier reply in "Garden" has 2 responses
       When the user looks at the earlier reply
-      Then the arrows and the arrow keys don't go to its other response until ada has finished
+      Then the arrows, the arrow keys and the list of responses don't go to its other response until ada has finished
 
   Rule: The user can say what they think of a reply, or of words in it
 

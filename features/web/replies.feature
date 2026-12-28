@@ -50,10 +50,17 @@ Feature: Replies in the thread view
 
   Rule: The user chooses how much of the thread's detail is shown
 
-    Scenario: Pictures are turned off
+    Scenario Outline: Pictures are turned off
       Given the user has turned off "Inline images" on the Appearance page
-      When the user opens a reply that has a picture among its words
+      When the user looks at <what has a picture>
       Then the picture's name stands in its place
+
+      Examples:
+        | what has a picture                               |
+        | a message that they sent with a picture          |
+        | a reply that has a picture among its words       |
+        | a reply with a picture that its words don't name |
+        | the opened call of a tool that returned one      |
 
     Scenario: Details of each reply are turned on
       Given the user has turned on "Message metadata" on the Appearance page

@@ -90,12 +90,12 @@ Feature: Settings in the web client
       Then no thread shows <part> any more
 
       Examples:
-        | switch                 | part                                  |
-        | Timestamps             | the time next to its messages         |
-        | Reasoning              | what the model thought before a reply |
-        | Tool calls and results | the tools that were used              |
-        | Inline images          | the images attached to messages       |
-        | Model notes            | the notes Shore added for the model   |
+        | switch                 | part                                       |
+        | Timestamps             | the time next to its messages              |
+        | Reasoning              | what the model thought before a reply      |
+        | Tool calls and results | the tools that were used                   |
+        | Inline images          | a picture, in a message or from a tool     |
+        | Model notes            | the notes Shore added for the model        |
 
   Rule: The settings page Models shows which model is used where, and why
 

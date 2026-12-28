@@ -61,6 +61,10 @@ function NamedPicture({ name, title, video }: { name: string; title: string; vid
   return <span className="picture-name" title={title}><Icon name={video ? "video" : "image"} size={14} /><span>{name}</span></span>;
 }
 
+export function PictureNames({ pictures }: { pictures: readonly { caption: string; video?: boolean }[] }) {
+  return pictures.length === 0 ? null : <div className="attached-files">{pictures.map(({ caption, video = false }, index) => <NamedPicture key={index} name={caption} title={caption} video={video} />)}</div>;
+}
+
 export function EmbeddedPicture({ embed }: { embed: Embed }): ReactNode {
   const pictures = useContext(Pictures);
   if (pictures === null) return embed.wikilink ? embed.source : embed.label ?? embed.target;
