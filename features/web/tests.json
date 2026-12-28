@@ -890,6 +890,10 @@
     "A system prompt is saved when the user says so": [
       "daemon/tests/dom/settings_people.test.tsx: edits the shown character's system prompt, keeping what is typed until it is saved or discarded, and takes none in while it saves"
     ],
+    "No character has been chosen yet": [
+      "daemon/tests/dom/settings_people.test.tsx: shows a fresh character's plainer details, and a failure to load them",
+      "daemon/tests/daemon_run.test.ts: can be looked at and have its prompt changed while no character is chosen, if it is named"
+    ],
     "Changed prompt files that a thread doesn't have yet": [
       "daemon/tests/dom/settings_people.test.tsx: lists the characters, marks the active one, and shows the chosen one's details",
       "daemon/tests/character_navigation.test.ts: describes the named character, or the active one when none is named, with the listed prompt files its workspace has and the edits that wait in its threads"

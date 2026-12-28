@@ -118,6 +118,11 @@ Feature: Settings in the web client
       Then nothing changes until the user chooses Save prompt
       And Discard brings back the prompt as it was saved
 
+    Scenario: No character has been chosen yet
+      Given this browser has yet to open a character
+      When the user opens the settings page Characters
+      Then the first character's details and system prompt are there, and can be changed
+
     Scenario: Changed prompt files that a thread doesn't have yet
       Given ada's prompt file "MEMORY.md" was changed in "Garden", and isn't in that thread's prompt yet
       When the user looks at ada on the settings page Characters

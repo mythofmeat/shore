@@ -16,7 +16,7 @@ import {
 } from "../commands/dispatch.ts";
 import { internalError, invalidRequest } from "../commands/errors.ts";
 import type { ConfigRuntime } from "../commands/config.ts";
-import { runRegisteredOperation, isRegisteredOperation, commandOperations, commandCatalogue } from "../commands/registry.ts";
+import { runRegisteredOperation, isRegisteredOperation, commandCatalogue, needsCharacter } from "../commands/registry.ts";
 import { operationPolicy } from "../operations/policy.ts";
 import { HALTED_MESSAGE, type Halt } from "../halt.ts";
 import { parseOperationInput, parseOperationResult } from "../operations/contracts.ts";
@@ -101,7 +101,7 @@ export async function dispatchCommand(
   }
 
   let character: string;
-  const optionalCharacter = isRegisteredOperation(cmd.name) && commandOperations[cmd.name].presentation.scope === "optional_character";
+  const optionalCharacter = isRegisteredOperation(cmd.name) && !isCharacterless(cmd.name) && !needsCharacter(cmd.name, cmd.args);
   try {
     character = deps.registry.resolveCharacter(selected);
   } catch (e) {

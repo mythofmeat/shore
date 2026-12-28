@@ -221,6 +221,13 @@ async function runCommand(client: Client, name: string, args: unknown): Promise<
   return await client.awaitFrame("command_output");
 }
 
+async function answer(client: Client, name: string, args: unknown): Promise<Record<string, unknown>> {
+  client.frames.length = 0;
+  client.send({ type: "command", name, args });
+  await until(() => client.frames.some((frame) => frame["type"] === "command_output" || frame["type"] === "error"), `an answer to ${name}`);
+  return required(client.frames.find((frame) => frame["type"] === "command_output" || frame["type"] === "error"));
+}
+
 async function finishTurn(client: Client, text: string): Promise<void> {
   client.frames.length = 0;
   client.send({ type: "message", rid: text, text, stream: true, images: [] });
@@ -589,8 +596,8 @@ describe("a browser opening a thread", () => {
       const history = await browser.frame("history") as Extract<ServerMessage, { type: "history" }>;
       const block = history.messages[0]?.content_blocks[1];
       const get = async (path: string | undefined) => {
-        const answer = await fetch(`${origin}${required(path)}`, { headers: { cookie } });
-        return answer.ok ? sha256Hex(new Uint8Array(await answer.arrayBuffer())) : answer.status;
+        const found = await fetch(`${origin}${required(path)}`, { headers: { cookie } });
+        return found.ok ? sha256Hex(new Uint8Array(await found.arrayBuffer())) : found.status;
       };
       const link = block?.type === "image" ? required(block.source.url) : "";
       expect(await get(link)).toBe(sha256Hex(open));
@@ -1381,6 +1388,21 @@ describe("a daemon coming up with characters", () => {
     }
   });
 
+  test("can be looked at and have its prompt changed while no character is chosen, if it is named", async () => {
+    const place = await layout(MODEL_CONFIG, ["ada", "bo"]);
+    const daemon = await start(place, []);
+    const client = await Client.open(daemon, null);
+    try {
+      expect(await answer(client, "character_info", { name: "bo" })).toMatchObject({ data: { name: "bo", active: false, prompt_files: ["SOUL.md"], pending_deferred_edits: [] } });
+      expect(await answer(client, "character_prompt", { name: "bo", content: "You are Bo." })).toMatchObject({ data: { character: "bo", exists: true } });
+      expect(await answer(client, "character_prompt", { name: "bo" })).toMatchObject({ data: { character: "bo", content: "You are Bo." } });
+      for (const name of ["character_info", "character_prompt"]) {
+        expect(await answer(client, name, { name: "" })).toMatchObject({ type: "error", message: 'multiple characters available (["ada", "bo"]) — specify one with --character or SHORE_CHARACTER' });
+      }
+      expect(await answer(client, "character_info", { name: "cy" })).toMatchObject({ type: "error", message: "Character not found: cy" });
+    } finally { client.close(); }
+  });
+
   test("starts the init script of one that was held back as soon as its config loads, and of nobody a second time", async () => {
     const place = await layout('[tools]\nuser = "nobody"\n', ["ada", "bo"]);
     const own = join(dirname(place.configPath), "characters", "ada", "config.toml");
@@ -1575,13 +1597,6 @@ describe("stopping everything", () => {
       },
       generate: () => { throw new Error("this test never calls generate"); },
     } as unknown as SidecarProvider;
-  }
-
-  async function answer(client: Client, name: string, args: unknown): Promise<Record<string, unknown>> {
-    client.frames.length = 0;
-    client.send({ type: "command", name, args });
-    await until(() => client.frames.some((frame) => frame["type"] === "command_output" || frame["type"] === "error"), `an answer to ${name}`);
-    return required(client.frames.find((frame) => frame["type"] === "command_output" || frame["type"] === "error"));
   }
 
   test("cuts off a reply mid-stream and tells every client, then no message or command reaches a model, through a restart, until it is resumed", async () => {

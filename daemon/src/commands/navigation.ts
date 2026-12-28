@@ -61,15 +61,17 @@ export function listCharacters(
 export interface CharacterInfoContext {
   configDir: string;
   dataDir: string;
-  active: string;
+  active: string | undefined;
   workspaceFor: (name: string) => CharacterWorkspace;
   threadsOf: (name: string) => readonly string[];
 }
 
+function characterAsked(ctx: CharacterInfoContext, args: Args): string {
+  return ctx.active === undefined || asStr(args["name"]) ? requestedCharacterName(args) : ctx.active;
+}
+
 export async function characterInfo(ctx: CharacterInfoContext, args: Args): Promise<CharacterDetails> {
-  const requested = asStr(args["name"]);
-  const name = requested === undefined || requested === "" ? ctx.active : requested;
-  requireUsableCharacterName(name);
+  const name = characterAsked(ctx, args);
 
   const charDir = characterConfigDir(ctx.configDir, name);
   if (!pathExists(charDir) && name !== ctx.active) {
@@ -103,9 +105,7 @@ function requestedCharacterName(args: Args): string {
 }
 
 export async function characterPrompt(ctx: CharacterInfoContext, args: Args): Promise<CharacterPromptView> {
-  const requested = asStr(args["name"]);
-  const name = requested === undefined || requested === "" ? ctx.active : requested;
-  requireUsableCharacterName(name);
+  const name = characterAsked(ctx, args);
   const charDir = characterConfigDir(ctx.configDir, name);
   if (!pathExists(charDir) && name !== ctx.active) {
     throw notFound(`Character not found: ${name}`);

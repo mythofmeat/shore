@@ -78,13 +78,12 @@ function workspaceTurnsOf(context: CommandOperationContext): WorkspaceTurns {
 }
 
 function characterInfoContext(context: CommandOperationContext): CharacterInfoContext {
-  const { registry, character } = threadContext(context.deps, engineOf(context));
   return {
     configDir: context.session.config.dirs.config,
     dataDir: context.session.dataDir,
-    active: character,
+    active: context.engine?.characterName,
     workspaceFor: (name) => characterWorkspace(context.session.config, name),
-    threadsOf: (name) => threadsTheCharacterSees(registry.listThreads(name)).map((thread) => thread.id),
+    threadsOf: (name) => threadsTheCharacterSees(context.deps.threads?.listThreads(name) ?? []).map((thread) => thread.id),
   };
 }
 
@@ -699,13 +698,19 @@ const prerequisiteAvailable: Record<OperationPrerequisite, (context: CommandOper
   session_activation: (context) => context.deps.activate !== undefined,
 };
 
+export function needsCharacter(name: OperationName, args: unknown): boolean {
+  const { scope, fields } = commandOperations[name].presentation;
+  const named = "name" in fields && fields.name.choices === "characters" && (args as { name?: string } | undefined)?.name;
+  return scope === "character" && !named;
+}
+
 export function runRegisteredOperation<N extends OperationName>(
   name: N,
   context: CommandOperationContext,
   args: unknown,
 ): OperationResult<N> | Promise<OperationResult<N>> {
   const registration = commandOperations[name];
-  if (registration.presentation.scope === "character") engineOf(context);
+  if (needsCharacter(name, args)) engineOf(context);
   for (const requirement of registration.presentation.prerequisites) {
     if (prerequisiteAvailable[requirement](context)) continue;
     if (requirement === "ledger") throw internalError(LEDGER_UNAVAILABLE);
