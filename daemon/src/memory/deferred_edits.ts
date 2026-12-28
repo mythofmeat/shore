@@ -150,21 +150,6 @@ export async function queueDeferredEdit(
   withStorage(data, (db) => db.query("INSERT OR IGNORE INTO deferred_edits(character, thread, path) VALUES (?1, ?2, ?3)").run(character, thread, path));
 }
 
-export async function changedPromptFiles(
-  characterDataDir: string,
-  workspace: CharacterWorkspace,
-  thread = MAIN_THREAD,
-): Promise<string[]> {
-  if (!(await activePromptSnapshotExists(characterDataDir, thread))) return [];
-  const changed: string[] = [];
-  for (const path of workspace.promptFiles) {
-    const canonical = await effectiveContent(workspace, path);
-    const active = activeContent(characterDataDir, path, thread);
-    if (canonical !== active) changed.push(path);
-  }
-  return changed;
-}
-
 async function liveOverview(characterDataDir: string, thread: string): Promise<Overview> {
   const { data, character } = characterScope(characterDataDir);
   return await overviewOf(data, character, thread, Date.now());

@@ -184,8 +184,13 @@
       "daemon/tests/kept_prompt.test.ts: shows the prompt it really sends, marks what has changed since, and gets a new one when it is refreshed",
       "daemon/tests/compact_command.test.ts: applies the prompt-file edits the conversation put off, so the next turn's prompt has them"
     ],
-    "A workspace file is refreshed together with the config": [
-      "daemon/tests/config_commands.test.ts: applied, takes the fresh config in, and with refresh_prompts also takes the changed prompt files in and says so"
+    "A file is refreshed together with the config": [
+      "daemon/tests/config_commands.test.ts: applied, takes the fresh config in, and with refresh_prompts also takes the changed prompt files in and says so",
+      "daemon/tests/config_commands.test.ts: are those a thread on a Claude model isn't sent as they are now, in the config folder too, and also after a note told of the edit, but not one that only another model gets",
+      "daemon/tests/daemon_run.test.ts: a reload that is told to takes an edited prompt file of the config folder into a thread on a Claude model, which otherwise keeps the prompt it started with"
+    ],
+    "The character has already been told of the change": [
+      "daemon/tests/config_commands.test.ts: are those a thread on a Claude model isn't sent as they are now, in the config folder too, and also after a note told of the edit, but not one that only another model gets"
     ],
     "The user looks at the prompt": [
       "daemon/tests/thread_prompt.test.ts: is shown part by part as the thread's next request sends it, before its first turn and after it",

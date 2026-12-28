@@ -6,7 +6,8 @@ import { readFileSync } from "node:fs";
 
 import { config, configReload, configSchemaCommand, schemaOf, tools, type ConfigContext, type ConfigRuntime } from "../src/commands/config.ts";
 import { ALL_TOOLS } from "../src/tools/registry.ts";
-import { ensureActivePromptSnapshot, loadActivePromptFile } from "../src/memory/deferred_edits.ts";
+import { applyDeferredEdits, ensureActivePromptSnapshot, loadActivePromptFile } from "../src/memory/deferred_edits.ts";
+import { keepPrompt } from "../src/memory/kept_prompt.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { characterWorkspace } from "../src/tools/character_workspace.ts";
 import { outcomeOf } from "./support/outcome.ts";
@@ -450,7 +451,7 @@ Authorization = "Bearer hdr_do_not_leak"
 });
 
 describe("reloading the config", () => {
-  const PROMPT = '[[prompt]]\nworkspace = "SOUL.md"\n';
+  const PROMPT = '[[prompt]]\nworkspace = "SOUL.md"\n[providers.anthropic]\napi_key_env = "K"\n';
 
   async function reloadable(character: string | undefined): Promise<World & { workspace: string; data: string }> {
     const world = await build(character, `${PROMPT}[chat]\nmodel = "anthropic:first"\n`, [["config/characters/ada/workspace/SOUL.md", "Ada, first."]]);
@@ -530,6 +531,70 @@ describe("reloading the config", () => {
     await mkdir(join(failing.workspace, "SOUL.md"));
     expect(await outcomeOf(configReload(failing.ctx, { apply: true, refresh_prompts: true }))).toThrow("Failed to refresh active prompt snapshot: ");
     expect(failing.calls).toEqual([]);
+  });
+});
+
+describe("the prompt files a reload names", () => {
+  const MODEL = '[chat]\nmodel = "anthropic:claude-opus-4-8"\n[providers.anthropic]\napi_key_env = "K"\n[providers.openrouter]\napi_key_env = "K"\n';
+  const listed = (...parts: string[]): string => parts.map((part) => `[[prompt]]\n${part}\n`).join("") + MODEL;
+
+  async function started(toml: string, files: Record<string, string>) {
+    const world = await build("ada", toml, Object.entries(files).map(([path, text]) => [join("config", path), text]));
+    const data = join(world.ctx.config.dirs.data, "ada");
+    await mkdir(data, { recursive: true });
+    initializeDatabase(world.ctx.config.dirs.data);
+    writeConversation(asConversation(join(data, "threads", "main", "active.jsonl")), `${JSON.stringify({ msg_id: "m1", role: "user", content: "hi", images: [], content_blocks: [{ type: "text", text: "hi" }], timestamp: "2026-11-22T00:00:00Z" })}\n`);
+    return {
+      ...world, data,
+      write: async (path: string, text: string) => { await writeFile(join(world.root, "config", path), text); },
+      named: async (more: Partial<ConfigContext> = {}) => (await configReload({ ...world.ctx, ...more }, {})).changed_prompt_files,
+      workspace: characterWorkspace(world.ctx.config, "ada"),
+    };
+  }
+
+  test("are none before a thread has a prompt, and then the listed ones that were edited since it was made, under any name", async () => {
+    const own = "characters/ada/workspace";
+    const w = await started(listed('workspace = "SOUL.md"', 'workspace = "notes/MAP.md"'), { [`${own}/SOUL.md`]: "Ada.", [`${own}/notes/MAP.md`]: "- places", [`${own}/notes/other.md`]: "not listed" });
+    expect(await w.named()).toEqual([]);
+    await ensureActivePromptSnapshot(w.data, w.workspace);
+    expect(await w.named()).toEqual([]);
+    await w.write(`${own}/notes/MAP.md`, "- more places");
+    await w.write(`${own}/notes/other.md`, "edited, but not listed");
+    expect(await w.named()).toEqual(["notes/MAP.md"]);
+    await rm(join(w.workspace.dir, "SOUL.md"));
+    expect(await w.named()).toEqual(["SOUL.md", "notes/MAP.md"]);
+  });
+
+  test("are those a thread on a Claude model isn't sent as they are now, in the config folder too, and also after a note told of the edit, but not one that only another model gets", async () => {
+    const soul = "characters/ada/workspace/SOUL.md";
+    const parts = ['file = "TOOLS.md"', 'file = "older.md"\nmodel = "opus-4-7"', 'file = "newer.md"\nmodel = "opus-4-8"', 'workspace = "SOUL.md"', 'shore = "shell"'];
+    const w = await started(listed(...parts), { "TOOLS.md": "Tools, first.", "older.md": "Older.", "newer.md": "Newer.", [soul]: "Ada, first." });
+    await ensureActivePromptSnapshot(w.data, w.workspace);
+    keepPrompt(w.data, "main", { providerKey: "anthropic" }, {
+      written: "2026-11-22T00:00:00Z",
+      parts: [{ label: "TOOLS.md", content: "Tools, first." }, { label: "older.md", content: "Older." }, { label: "SOUL.md", content: "Ada, first." }, { label: "shell", content: "Shore's words, as they were." }],
+    });
+    expect(await w.named()).toEqual([]);
+    await w.write("TOOLS.md", "Tools, second.");
+    expect(await w.named()).toEqual(["TOOLS.md"]);
+    await w.write(soul, "Ada, second.");
+    await applyDeferredEdits(w.data, w.workspace, "main", true);
+    expect(await loadActivePromptFile(w.data, "SOUL.md")).toBe("Ada, second.");
+    expect(await w.named()).toEqual(["TOOLS.md", "SOUL.md"]);
+    await w.write("config.toml", listed(...parts, 'file = "extra.md"'));
+    await w.write("extra.md", "New in the list.");
+    expect(await w.named()).toEqual(["TOOLS.md", "SOUL.md", "extra.md"]);
+    expect(await w.named({ threadModel: "openrouter:acme/large" }), "any other model reads the config folder at every message").toEqual([]);
+
+    expect((await configReload(w.ctx, { apply: true, refresh_prompts: true })).prompts_refreshed).toBe(true);
+    expect(await w.named()).toEqual([]);
+  });
+
+  test("can't be told when one of them can't be read, and the reload says which, and are none without a model to send them to", async () => {
+    const w = await started(listed('file = "TOOLS.md"'), {});
+    expect(await outcomeOf(w.named())).toThrow(`prompt file "TOOLS.md" could not be read at ${join(w.root, "config", "TOOLS.md")}`);
+    await w.write("config.toml", '[[prompt]]\nfile = "TOOLS.md"\n');
+    expect(await w.named()).toEqual([]);
   });
 });
 

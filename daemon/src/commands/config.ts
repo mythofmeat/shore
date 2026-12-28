@@ -2,7 +2,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { atomicWriteSync } from "../engine/atomic.ts";
 import { join } from "node:path";
 
-import { discoverCharacters, type Env } from "../config/dirs.ts";
+import { discoverCharacters, MAIN_THREAD, type Env } from "../config/dirs.ts";
 import {
   ConfigError,
   loadCharacterConfig,
@@ -24,10 +24,12 @@ import {
   TomlEditError,
 } from "../config/toml_edit.ts";
 import { restartRequiredChanges } from "../config/restart.ts";
-import { applyDeferredEdits, changedPromptFiles } from "../memory/deferred_edits.ts";
+import { previewThreadPrompt } from "../handler/context.ts";
+import { applyDeferredEdits } from "../memory/deferred_edits.ts";
 import { characterWorkspace } from "../tools/character_workspace.ts";
 import { ALL_TOOLS, toolEnabled } from "../tools/registry.ts";
 import { internalError, invalidRequest, notFound } from "./errors.ts";
+import { effectiveChatModel, sessionThread, type ModelsContext } from "./models.ts";
 import { credentialEntry } from "../handler/tool_context.ts";
 import { isCredentialBudget } from "../config/providers.ts";
 import { describeCandidateSource, isKeylessSdk, keyCandidatesFor, readCandidateEnv } from "../llm/credentials.ts";
@@ -43,7 +45,7 @@ export interface ConfigRuntime {
   notifyPromptSnapshotRefreshed(character: string): void;
 }
 
-export interface ConfigContext {
+export interface ConfigContext extends Pick<ModelsContext, "threadModel" | "projectModel"> {
   thread?: string;
   config: LoadedConfig;
   configPath: string;
@@ -454,6 +456,18 @@ function preferredModelMask(ctx: ConfigContext, key: string): string | null {
 const loaderOptions = (ctx: ConfigContext): { env?: Env; deferEnvironment: boolean } =>
   ({ ...(ctx.env === undefined ? {} : { env: ctx.env }), deferEnvironment: true });
 
+async function editedPromptFiles(ctx: ConfigContext, fresh: LoadedConfig, character: string): Promise<string[]> {
+  const own = loadCharacterConfig(fresh, character, () => {}) ?? fresh;
+  const resolved = effectiveChatModel(own, character, sessionThread(ctx));
+  if (resolved === undefined) return [];
+  const params = { character, characterDataDir: join(ctx.config.dirs.data, character), config: own, resolved, thread: ctx.thread ?? MAIN_THREAD, refreshing: false };
+  try {
+    return [...(await previewThreadPrompt(params)).editedFiles];
+  } catch (e) {
+    throw invalidRequest(message(e));
+  }
+}
+
 export async function configReload(ctx: ConfigContext, args: OperationInput<"config_reload">): Promise<OperationResult<"config_reload">> {
   const apply = args.apply === true;
   const refreshPrompts = args.refresh_prompts === true;
@@ -476,7 +490,7 @@ export async function configReload(ctx: ConfigContext, args: OperationInput<"con
   const restart = restartRequiredChanges(ctx.runtime.globalConfig?.() ?? ctx.config, fresh);
   const character = ctx.characterName;
   const scope = character === undefined ? undefined : { character, dataDir: join(ctx.config.dirs.data, character), workspace: characterWorkspace(fresh, character) };
-  const changed = scope === undefined ? [] : await changedPromptFiles(scope.dataDir, scope.workspace, ctx.thread);
+  const changed = character === undefined ? [] : await editedPromptFiles(ctx, fresh, character);
 
   if (!apply) {
     return {

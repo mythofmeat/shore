@@ -18,12 +18,12 @@ import { NO_PRIOR_CONTEXT } from "../src/engine/segments.ts";
 import { projectFiles, readProjects, withNewProject, writeProjects } from "../src/engine/projects.ts";
 import { createThread } from "../src/engine/threads.ts";
 import type { Message } from "../src/engine/types.ts";
-import { buildChatShapeRequestFromDisk, loadThreadSystem } from "../src/handler/context.ts";
+import { buildChatShapeRequestFromDisk, loadThreadSystem, previewThreadPrompt } from "../src/handler/context.ts";
 import { selfActions } from "../src/handler/self_actions.ts";
 import { buildGenerationRequest } from "../src/handler/setup.ts";
 import { buildToolContext } from "../src/handler/tool_context.ts";
 import { systemToText } from "../src/llm/types.ts";
-import { applyDeferredEdits, changedPromptFiles } from "../src/memory/deferred_edits.ts";
+import { applyDeferredEdits } from "../src/memory/deferred_edits.ts";
 import { initializeDatabase } from "../src/storage/database.ts";
 import { CharacterWorkspace, characterWorkspace } from "../src/tools/character_workspace.ts";
 import { exactLength } from "../src/tools/pinned_command.ts";
@@ -312,7 +312,8 @@ describe("a thread's prompt snapshot", () => {
     await refresh();
     await writeFile(join(workspace, "SOUL.md"), "Frank, changed.");
 
-    expect(await changedPromptFiles(characterDataDir(dirs.data, "frank"), characterWorkspace(config, "frank"), "story")).toEqual(["SOUL.md"]);
+    const preview = await previewThreadPrompt({ character: "frank", characterDataDir: characterDataDir(dirs.data, "frank"), config, resolved, thread: "story", refreshing: false });
+    expect(preview.editedFiles).toEqual(["SOUL.md"]);
   });
 });
 

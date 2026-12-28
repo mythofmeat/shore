@@ -6,7 +6,7 @@ import { shoreLog } from "../log.ts";
 import { MAIN_THREAD } from "../config/dirs.ts";
 import type { LoadedConfig } from "../config/loader.ts";
 import { resolveDisplayName } from "../config/app.ts";
-import { anyToolEnabled, promptPartsFor, type ShorePromptPart } from "../config/app.ts";
+import { anyToolEnabled, promptPartsFor, SHORE_PROMPT_PARTS, type PromptPart, type ShorePromptPart } from "../config/app.ts";
 import {
   modelNames,
   resolvedReasoningReplay,
@@ -135,9 +135,12 @@ async function snapshotSystem(params: ThreadSystemParams, snapshot: ReadonlyMap<
   return buildSystemBlocks({ thread: prompt, character_name: character, display_name: resolveDisplayName(config.app.chat), sections, texts });
 }
 
+function contentsOf(parts: readonly PromptPartText[]): Map<string, string> {
+  return new Map(parts.map(({ label, content }) => [label, content]));
+}
+
 function changesBetween(before: readonly PromptPartText[], after: readonly PromptPartText[], labels: ReadonlySet<string>): string {
-  const old = new Map(before.map(({ label, content }) => [label, content]));
-  const now = new Map(after.map(({ label, content }) => [label, content]));
+  const [old, now] = [contentsOf(before), contentsOf(after)];
   return [...labels].flatMap((label) => {
     const changes = lineChanges(old.get(label) ?? "", now.get(label) ?? "");
     return changes === undefined ? [] : [`${label}:\n${changes}`];
@@ -164,7 +167,16 @@ export interface ThreadPromptPreview {
   kept: boolean;
   system: AssembledPrompt["system"];
   changed: ReadonlySet<string>;
+  editedFiles: readonly string[];
   pins: PinPreview[];
+}
+
+function editedFiles(before: ReadonlyMap<string, string>, now: ReadonlyMap<string, string>, parts: readonly PromptPart[]): string[] {
+  const forSomeModels = new Set(parts.filter((part) => part.model !== undefined).map((part) => "file" in part ? part.file : "workspace" in part ? part.workspace : part.shore));
+  return [...new Set([...before.keys(), ...now.keys()])].filter((label) =>
+    before.get(label) !== now.get(label)
+    && !(SHORE_PROMPT_PARTS as readonly string[]).includes(label)
+    && ((before.has(label) && now.has(label)) || !forSomeModels.has(label)));
 }
 
 export async function previewThreadPrompt(params: {
@@ -195,9 +207,14 @@ export async function previewThreadPrompt(params: {
     kept?.written,
   );
   const system = buildSystemBlocks({ thread: prompt, character_name: character, display_name: resolveDisplayName(config.app.chat), sections, texts });
-  if (kept === undefined) return { kept: keepsItsPrompt(params.resolved), system, changed, pins: prompt.pins };
-  const now = new Map(system.map(({ label, content }) => [label, content]));
-  return { kept: true, system: kept.parts, changed: new Set(kept.parts.flatMap(({ label, content }) => now.get(label) === content ? [] : [label])), pins: prompt.pins };
+  if (kept === undefined) return { kept: keepsItsPrompt(params.resolved), system, changed, editedFiles: [...changed], pins: prompt.pins };
+  const [before, now] = [contentsOf(kept.parts), contentsOf(system)];
+  return {
+    kept: true, system: kept.parts,
+    changed: new Set([...before].flatMap(([label, content]) => now.get(label) === content ? [] : [label])),
+    editedFiles: editedFiles(before, now, config.app.prompt),
+    pins: prompt.pins,
+  };
 }
 
 function harnessRunsBash(config: LoadedConfig, resolved: Pick<ResolvedModel, "sdk" | "providerKey">): boolean {

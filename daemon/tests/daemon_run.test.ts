@@ -651,6 +651,32 @@ describe("hot reload", () => {
     }
   }
 
+  test("a reload that is told to takes an edited prompt file of the config folder into a thread on a Claude model, which otherwise keeps the prompt it started with", async () => {
+    const place = await layout(`${MODEL_CONFIG}\n[[prompt]]\nfile = "house.md"\n`);
+    const house = join(place.root, "config", "house.md");
+    await writeFile(house, "House, first.");
+    const systems: string[] = [];
+    const daemon = await start(place, [], { anthropic: {
+      ...scriptedProvider(""),
+      stream: (request: SidecarRequest) => { systems.push(JSON.stringify(request.system)); return scriptedProvider("Hello.").stream(request); },
+    } });
+    const client = await Client.open(daemon, "ada", ["request-lifecycle"]);
+    try {
+      await client.awaitFrame("history");
+      await finishTurn(client, "hi");
+      await writeFile(house, "House, second.");
+      await finishTurn(client, "still there?");
+      const reload = async (args: object) => (await runCommand(client, "config_reload", args))["data"];
+      expect(await reload({})).toMatchObject({ applied: false, changed_prompt_files: ["house.md"] });
+      expect(await reload({ apply: true, refresh_prompts: true })).toMatchObject({ applied: true, changed_prompt_files: ["house.md"], prompts_refreshed: true });
+      await finishTurn(client, "and now?");
+      expect(systems.map((system) => /House, (first|second)/.exec(system)?.[1])).toEqual(["first", "first", "second"]);
+      expect(await reload({})).toMatchObject({ changed_prompt_files: [] });
+    } finally {
+      client.close();
+    }
+  });
+
   test("a config that will not parse changes nothing", async () => {
     const place = await layout();
     const daemon = await start(place);

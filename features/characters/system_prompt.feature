@@ -191,11 +191,20 @@ Feature: The system prompt
         | the user runs "shore thread prompt garden --refresh" |
         | the user compacts "Garden"                           |
 
-    Scenario: A workspace file is refreshed together with the config
-      Given ada's prompt has the workspace file MEMORY.md
-      And MEMORY.md was changed a minute ago, while "Garden" was in use
+    Scenario Outline: A file is refreshed together with the config
+      Given <a file> in ada's prompt was changed since "Garden" was started
       When the user runs "shore --thread garden config reload --yes"
       Then the next message in "Garden" is sent with the text the file has now, on any model
+
+      Examples:
+        | a file                      |
+        | a workspace file            |
+        | a file of the config folder |
+
+    Scenario: The character has already been told of the change
+      Given ada was told in "Garden" that MEMORY.md changed
+      When the user runs "shore --thread garden config reload --yes"
+      Then the next message in "Garden" is sent with the text that MEMORY.md has now in the prompt
 
     Scenario: The user looks at the prompt
       Given "Garden" is answered by a Claude model
