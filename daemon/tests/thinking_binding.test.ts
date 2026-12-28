@@ -1,10 +1,14 @@
 import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 
+import Anthropic from "@anthropic-ai/sdk";
+import type { MessageCreateParams } from "@anthropic-ai/sdk/resources/messages";
+
 import type { ContentBlock } from "../src/engine/types.ts";
 import { shoreLog } from "../src/log.ts";
 import { base64ImageDimensions } from "../src/llm/image_dimensions.ts";
 import { AnthropicProvider } from "../src/llm/providers/anthropic.ts";
+import { withValidThinking } from "../src/llm/providers/thinking_binding.ts";
 import type { CallContext, SidecarRequest, WireMessage } from "../src/llm/types.ts";
 import { required } from "../src/util/required.ts";
 import { rejectionOf } from "./support/outcome.ts";
@@ -180,6 +184,20 @@ describe("a conversation whose past changed under Claude's thinking", () => {
       await new AnthropicProvider().generate({ ...changed, provider_options: { reasoning_effort: "high" } });
       expect(server.seen.at(-1)).toMatchObject({ beta: "thinking-binding-controls-2026-08-01", status: 200, body: { thinking: { type: "adaptive" } } });
     }
+  });
+
+  test("keeps its messages of plain text as they are when thinking is off", async () => {
+    const sent: MessageCreateParams[] = [];
+    const params: MessageCreateParams = {
+      model: "claude-opus-5-6", max_tokens: 4096, thinking: { type: "disabled" },
+      messages: [{ role: "user", content: "after" }, { role: "assistant", content: [{ type: "thinking", thinking: "hm", signature: "s" }, { type: "text", text: "Hello" }] }, { role: "user", content: "and now?" }],
+    };
+    await withValidThinking(request("", [], { context: context() }), params, async (attempt) => {
+      sent.push(attempt);
+      if (sent.length === 1) throw new Anthropic.BadRequestError(400, undefined, REFUSAL, new Headers());
+      return await Promise.resolve();
+    });
+    expect(sent).toEqual([params, { ...params, messages: [{ role: "user", content: "after" }, { role: "assistant", content: [{ type: "text", text: "Hello" }] }, { role: "user", content: "and now?" }] }]);
   });
 
   test("isn't refused again on later requests, while other threads and models start out as usual", async () => {

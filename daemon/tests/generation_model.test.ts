@@ -43,6 +43,16 @@ test("a reply's model is the one the config names even when its provider hides i
   expect(await refusal(empty)).toBe('EffectiveCatalogError: model "nowhere:m" not found in static catalog or discovered models');
 });
 
+test("a reply isn't made when the config names its model without the provider and two have it, though one of them hides it", async () => {
+  const config = await configWith(['[providers.openrouter]', 'api_key_env = "K"', "discover = true", 'ignore_models = ["m"]', "[providers.nanogpt]", 'api_key_env = "K"', "discover = true"], ["m"]);
+  await writeCache(cachePath(config.dirs.cache, "nanogpt"), {
+    version: CACHE_VERSION, provider_key: "nanogpt", fetched_at: "2026-11-12T10:00:00Z",
+    models: [{ provider_key: "nanogpt", model_id: "m", sdk: "nanogpt", discovered_at: "2026-11-12T10:00:00Z" }],
+  });
+  config.app.chat.model = "m";
+  expect(await refusal(config)).toBe('EffectiveCatalogError: model name "m" is ambiguous across providers: nanogpt:m, openrouter:m');
+});
+
 test("a reply's model, when it is the first chat model and the config gives it no context size, takes the one its provider reported", async () => {
   const config = await configWith(["[providers.agy]", '[chat."agy:carbon"]']);
   config.app.chat.model = undefined;
