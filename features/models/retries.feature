@@ -108,6 +108,17 @@ Feature: Trying a call again
 
   Rule: A failure is told in the provider's own words where it has any
 
-    Scenario: The provider says what was wrong
-      When a call fails for good with a message from the provider
-      Then the user is told that message
+    Scenario Outline: The provider says what was wrong
+      When a call fails for good because the provider answers with status <status> and <answer>
+      Then the user is told "<reason>"
+
+      Examples:
+        | status | answer                                    | reason                        |
+        | 529    | JSON in which "Overloaded" is the message | HTTP 529: Overloaded          |
+        | 503    | the plain text "no healthy upstream"      | HTTP 503: no healthy upstream |
+        | 502    | a web page                                | HTTP 502: Bad gateway         |
+        | 403    | nothing                                   | HTTP 403                      |
+
+    Scenario: OpenRouter passes on what the provider behind it said
+      When a call fails for good because OpenRouter answers with status 400, and with "too long" from the provider "Lamp"
+      Then the user is told "HTTP 400: [Lamp] too long"

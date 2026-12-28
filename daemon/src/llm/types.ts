@@ -1,6 +1,7 @@
 import type { ContentBlock } from "../engine/types.ts";
 import type { UsageConfig } from "../ledger/budget.ts";
 import { isAbortError, isTimeoutError } from "./abort.ts";
+import { describeError } from "./errors.ts";
 import { retryAfterMsFromError } from "./retry_after.ts";
 import type { Texts } from "../texts/texts.ts";
 import type { MediaSupport } from "./media_support.ts";
@@ -225,7 +226,7 @@ export function streamErrorEvent(
   const retryAfter = retryAfterMsFromError(err, now);
   return {
     type: "error",
-    message: err instanceof Error ? err.message : String(err),
+    message: describeError(err),
     usage,
     timing: {
       total_ms: now() - startedAt,

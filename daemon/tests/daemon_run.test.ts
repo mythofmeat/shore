@@ -472,7 +472,7 @@ describe("what a client gets", () => {
     writeReminders(config.dirs.data, "ada", { version: 1, next_id: 2, reminders: [{ id: 1, at: new Date(now - 60_000).toISOString(), note: "Look at the sky", created_at: new Date(now - 3_600_000).toISOString(), created_by: "character" }] });
     for (const later of [0, 3_600_000]) await reminders.ring("ada", now + later);
     await daemon.shutdown();
-    expect([tries, await notified()]).toEqual([2, ["Look at the sky · ada: Response failed: the model went away"]]);
+    expect([tries, await notified()]).toEqual([2, ["Look at the sky · ada: Response failed: HTTP 400: the model went away"]]);
   });
 
   test("a chat turn is recorded in the call store", async () => {
@@ -780,7 +780,7 @@ describe("going down", () => {
       bea.send({ type: "message", text: "please fail", stream: true, images: [] });
       await until(() => bea.frames.some((frame) => frame["type"] === "thread_unread" && frame["character"] === "bea" && frame["unread"] === 1), "the failed reply counting as unread");
       await daemon.shutdown();
-      expect(await notified()).toEqual(["main · ada: hello back", "main · bea: Response failed: the model went away"]);
+      expect(await notified()).toEqual(["main · ada: hello back", "main · bea: Response failed: HTTP 400: the model went away"]);
     } finally {
       ada.close();
       bea.close();

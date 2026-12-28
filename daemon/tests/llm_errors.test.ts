@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { AbortError } from "../src/llm/abort.ts";
-import { describeLlmError, isLlmError, toLlmError, type LlmError } from "../src/llm/errors.ts";
+import { describeError, describeLlmError, isLlmError, toLlmError, type LlmError } from "../src/llm/errors.ts";
 
 function circular(): Record<string, unknown> {
   const self: Record<string, unknown> = {};
@@ -30,16 +30,18 @@ describe("describing a failure", () => {
     for (const [error, text] of cases) expect(describeLlmError(error), error.kind).toBe(text);
   });
 
-  test("a web page in place of an answer reads as what its status means", () => {
-    const page = (status: number) => describeLlmError({ kind: "http_status", status, body: "\n<html><body>nginx</body></html>" });
-    expect([403, 499, 500, 502, 503, 504, 529, 530].map(page)).toEqual([
-      "HTTP 403: HTTP error", "HTTP 499: HTTP error", "HTTP 500: Upstream server error", "HTTP 502: Bad gateway", "HTTP 503: Service unavailable",
-      "HTTP 504: Gateway timeout", "HTTP 529: Provider overloaded", "HTTP 530: Upstream server error",
-    ]);
+  const said = (status: number, body: unknown) => describeLlmError({ kind: "http_status", status, body: typeof body === "string" ? body : JSON.stringify(body) });
+
+  test("a web page or nothing at all in place of an answer reads as what its status means", () => {
+    for (const nothing of ["\n<html><body>nginx</body></html>", "<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0 Strict//EN\"><html></html>", " \n", { error: { message: "<!doctype html>\n<html></html>", code: 502 } }, { error: { message: "" } }]) {
+      expect([403, 499, 500, 502, 503, 504, 529, 530].map((status) => said(status, nothing)), JSON.stringify(nothing)).toEqual([
+        "HTTP 403", "HTTP 499", "HTTP 500: Upstream server error", "HTTP 502: Bad gateway", "HTTP 503: Service unavailable",
+        "HTTP 504: Gateway timeout", "HTTP 529: Provider overloaded", "HTTP 530: Upstream server error",
+      ]);
+    }
   });
 
-  test("an HTTP failure's body reads as the first message in it, else as it came, on one line of up to 300 characters", () => {
-    const said = (body: unknown) => describeLlmError({ kind: "http_status", status: 400, body: typeof body === "string" ? body : JSON.stringify(body) });
+  test("an HTTP failure's body reads as the first message in it, else as it came, on one line", () => {
     const cases: [unknown, string][] = [
       [{ error: { message: " Invalid model " }, message: "second" }, "Invalid model"],
       [{ error: { message: 7 }, message: "second" }, "second"],
@@ -49,12 +51,44 @@ describe("describing a failure", () => {
       [{ error: "invalid_grant", detail: "third" }, "third"],
       [{ error: "invalid_grant" }, "invalid_grant"],
       [{ error: { message: " " }, detail: "third" }, "third"],
+      [{ error: { message: JSON.stringify({ error: { code: 429, message: "Your credits are\nused up." } }, null, 2), code: 429 } }, "Your credits are used up."],
       [{ error: { code: 7 } }, '{"error":{"code":7}}'],
-      ["null", "null"], ['"busy"', '"busy"'], ["not\n  JSON", "not JSON"],
-      ["a".repeat(300), "a".repeat(300)], [`b${"a".repeat(300)}`, `b${"a".repeat(296)}…`],
+      ["null", "null"], ["42", "42"], ['"busy"', "busy"], ["not\n  JSON", "not JSON"], ["the tag <html> is not allowed", "the tag <html> is not allowed"],
+      ["a".repeat(900), "a".repeat(900)],
     ];
-    for (const [body, text] of cases) expect(said(body), JSON.stringify(body)).toBe(`HTTP 400: ${text}`);
-    expect(said(" \n")).toBe("HTTP 400");
+    for (const [body, text] of cases) expect(said(400, body), JSON.stringify(body)).toBe(`HTTP 400: ${text}`);
+  });
+
+  test("a failure that a router passes on reads as what the provider behind it said, with that provider's name", () => {
+    const passedOn = (raw: unknown) => said(400, { error: { message: "Provider returned error", code: 400, metadata: { provider_name: "Lamp", raw } } });
+    expect(passedOn(JSON.stringify({ error: { message: "too long" } }))).toBe("HTTP 400: [Lamp] too long");
+    expect(passedOn({ message: "too long" })).toBe("HTTP 400: [Lamp] too long");
+    expect(passedOn("too long")).toBe("HTTP 400: [Lamp] too long");
+    for (const nothing of ["<html></html>", "", { code: 7 }, null, undefined]) expect(passedOn(nothing), JSON.stringify(nothing)).toBe("HTTP 400: [Lamp] Provider returned error");
+    expect(said(400, { error: { message: "too long", metadata: { provider_name: null } } })).toBe("HTTP 400: too long");
+    expect(said(502, { error: { message: "", metadata: { provider_name: "Lamp" } } })).toBe("HTTP 502: Bad gateway");
+  });
+
+  test("an error of a provider's library reads as what the provider said, and any other error as its own message", () => {
+    const page = "<html><body>nginx</body></html>";
+    const cases: [string, Record<string, unknown>, string][] = [
+      [`502 ${page}`, { status: 502 }, "HTTP 502: Bad gateway"],
+      [`502 ${page} (request_id: req_1, path: /v1/messages)`, { status: 502 }, "HTTP 502: Bad gateway"],
+      ["503 no healthy upstream (path: /v1/messages)", { status: 503 }, "HTTP 503: no healthy upstream"],
+      ["500 status code (no body)", { status: 500 }, "HTTP 500: Upstream server error"],
+      ["500 status code (no body) (path: /v1/messages)", { status: 500 }, "HTTP 500: Upstream server error"],
+      ["404 pages were left out (see below)", { status: 400 }, "HTTP 400: 404 pages were left out (see below)"],
+      ['got status: UNAVAILABLE. {"error":{"message":"The model is overloaded."}}', { status: 503 }, "HTTP 503: The model is overloaded."],
+      ["Bad Gateway", { statusCode: 502, responseBody: page }, "HTTP 502: Bad gateway"],
+      ["Internal Server Error", { statusCode: 500, responseBody: "" }, "HTTP 500: Internal Server Error"],
+      ["Overloaded (request_id: req_1, path: /v1/messages, type: overloaded_error)", { error: { type: "error", error: { message: "Overloaded" } } }, "Overloaded"],
+      ["socket hang up", { error: { code: "ECONNRESET" } }, "socket hang up"],
+      ["socket hang up", { error: "" }, "socket hang up"],
+      ["socket hang up", {}, "socket hang up"],
+    ];
+    for (const [message, fields, text] of cases) expect(describeError(Object.assign(new Error(message), fields)), message).toBe(text);
+    expect(describeError({ kind: "provider", message: "no" })).toBe("Provider error: no");
+    expect(describeError("gave up")).toBe("gave up");
   });
 });
 
@@ -101,7 +135,8 @@ describe("turning anything thrown into a failure", () => {
     };
     expect(body({ responseBody: "upstream down", body: "not read" })).toBe("upstream down");
     expect(body({ responseBody: null, body: "x" })).toBe("x");
-    expect(body({ body: "" })).toBe('""');
+    expect(body({ responseBody: " ", body: "x" })).toBe("x");
+    expect(body({ body: "" })).toBe("server said no");
     expect(body({ body: { reason: "busy" } })).toBe('{"reason":"busy"}');
     expect(body({ error: { type: "overloaded_error" } })).toBe('{"type":"overloaded_error"}');
     expect(body({ responseBody: circular(), body: "not read" })).toBe("server said no");

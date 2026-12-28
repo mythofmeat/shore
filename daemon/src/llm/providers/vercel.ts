@@ -50,7 +50,7 @@ export class VercelProvider implements SidecarProvider {
       if (firstTokenAt === 0) firstTokenAt = Date.now();
     };
 
-    const result = streamText(buildCall(req, signal, this.customFetch));
+    const result = streamText({ ...buildCall(req, signal, this.customFetch), onError: () => undefined });
     yield { type: "start", model: req.model };
 
     let textAccum = "";

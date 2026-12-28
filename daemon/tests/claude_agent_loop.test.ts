@@ -1000,7 +1000,7 @@ describe("an account that refuses partway through a tool turn", () => {
   ] satisfies [string, FakeScript["rounds"]][])("%s, ends the turn with the refusal and lets the login go, without trying another", async (_name, rounds) => {
     await twoAccounts();
     const { events, agent } = await drive([{ rounds }, { rounds: [{ blocks: [{ kind: "text", text: "Never said." }] }] }], phase(), request({ context: { character: "ada", call_type: "message", thinking_enabled: false } }));
-    expect(failure(events).message).toBe("claude_agent: usage limit reached: You've hit your limit.");
+    expect(failure(events).message).toBe("HTTP 429: usage limit reached: You've hit your limit.");
     expect(failure(events).cause).toMatchObject({ name: "ClaudeAccountRefusal", status: 429 });
     expect(events.filter((event) => event.type === "provider_warning")).toEqual([]);
     expect(agent.calls).toHaveLength(1);
@@ -1035,7 +1035,7 @@ describe("an account that refuses partway through a tool turn", () => {
       return events;
     };
     expect(done(await turn({ rounds: [{ blocks: [], toolCalls: [{ name: "read" }] }, { blocks: [{ kind: "text", text: "Done." }] }], modelUsage: usage(1_000_000) })).content).toBe("Done.");
-    expect(failure(await turn({ rounds: [REFUSED], modelUsage: usage(300_000) })).message).toBe("claude_agent: usage limit reached: You've hit your limit.");
+    expect(failure(await turn({ rounds: [REFUSED], modelUsage: usage(300_000) })).message).toBe("HTTP 429: usage limit reached: You've hit your limit.");
     expect(sizes).toStrictEqual([["claude_agent", "claude-opus-5", 1_000_000], ["claude_agent", "claude-opus-5", 300_000]]);
   });
 });

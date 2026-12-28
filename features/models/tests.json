@@ -756,7 +756,14 @@
       "daemon/tests/generic_loop.test.ts: a call that fails while a tool call is still being written is tried again, and one that had said something isn't"
     ],
     "The provider says what was wrong": [
-      "daemon/tests/llm_errors.test.ts: an HTTP failure's body reads as the first message in it, else as it came, on one line of up to 300 characters"
+      "daemon/tests/llm_errors.test.ts: an HTTP failure's body reads as the first message in it, else as it came, on one line",
+      "daemon/tests/provider_failures.test.ts: reads as what %s said",
+      "daemon/tests/llm_errors.test.ts: a web page or nothing at all in place of an answer reads as what its status means",
+      "daemon/tests/llm_errors.test.ts: an error of a provider's library reads as what the provider said, and any other error as its own message"
+    ],
+    "OpenRouter passes on what the provider behind it said": [
+      "daemon/tests/llm_errors.test.ts: a failure that a router passes on reads as what the provider behind it said, with that provider's name",
+      "daemon/tests/provider_failures.test.ts: reads as what %s said"
     ]
   },
   "signing_in.feature": {

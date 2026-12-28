@@ -552,7 +552,7 @@ describe("an account that refuses the call", () => {
   ])("a %s refusal ends the turn with an error that says so and carries the API's status", async (apiError, said, status, type, reason) => {
     const { events } = await collect({ rounds: [{ blocks: said === undefined ? [] : [{ kind: "text", text: said }], apiError }] });
     const error = failure(events);
-    expect(error.message).toBe(`claude_agent: ${reason}`);
+    expect(error.message).toBe(`HTTP ${String(status)}: ${reason}`);
     expect(error.cause).toMatchObject({ name: "ClaudeAccountRefusal", status, body: JSON.stringify({ type: "error", error: { type, message: reason } }) });
     expect(events.filter((event) => event.type === "text")).toEqual([]);
   });
@@ -576,7 +576,7 @@ describe("an account that refuses the call", () => {
       wholeMessage("m1", [{ type: "tool_use", id: "toolu_x", name: "read", input: {} }], { error: "rate_limit" }),
     ] });
     expect(events.filter((event) => event.type === "tool_use")).toEqual([]);
-    expect(failure(events).message).toBe("claude_agent: usage limit reached");
+    expect(failure(events).message).toBe("HTTP 429: usage limit reached");
   });
 });
 
