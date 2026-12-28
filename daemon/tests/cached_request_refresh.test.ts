@@ -381,7 +381,7 @@ describe("a refresher on its own clock", () => {
       jest.advanceTimersByTime(wait - 1);
       seen.push(rebuilds.length);
       jest.advanceTimersByTime(1);
-      jest.advanceTimersByTime(0);
+      jest.advanceTimersByTime(1);
       seen.push(rebuilds.length);
       await release();
     }

@@ -620,25 +620,27 @@ describe("thread activity", () => {
   test("a rewrite, an edit or a regenerated reply that stores in as many bytes as before still shows on the next read", async () => {
     await scanned(async (data, file) => {
       const activity = () => threadActivityNow(data, "ada", "side");
-      const said = (minute: string) => reply(`2026-10-01T11:${minute}:00.000Z`).replace(/"msg_id":"[^"]+"/, '"msg_id":"m1"');
-      expect(new Set(["01", "04", "05", "07", "08"].map((minute) => pack(said(minute)).length)).size, "every version packs to the same size").toBe(1);
+      const said = (at: string) => reply(at).replace(/"msg_id":"[^"]+"/, '"msg_id":"m1"');
+      const times = Array.from({ length: 60 }, (_, minute) => `2026-10-01T11:${String(minute).padStart(2, "0")}:00.000Z`);
+      const alike = [...Map.groupBy(times, (at) => pack(said(at)).length).values()].find((group) => group.length > 5);
+      const version = (index: number) => required(alike?.[index]);
 
-      writeConversation(asConversation(file), said("01"));
-      expect(activity().last_active).toBe("2026-10-01T11:01:00.000Z");
+      writeConversation(asConversation(file), said(version(0)));
+      expect(activity().last_active).toBe(version(0));
       forgetThreadState(data, "ada", "side");
-      writeConversation(asConversation(file), said("04"));
-      expect(activity().last_active).toBe("2026-10-01T11:04:00.000Z");
-      writeConversation(asConversation(file), said("05"));
-      expect(activity().last_active).toBe("2026-10-01T11:05:00.000Z");
+      writeConversation(asConversation(file), said(version(1)));
+      expect(activity().last_active).toBe(version(1));
+      writeConversation(asConversation(file), said(version(2)));
+      expect(activity().last_active).toBe(version(2));
 
       startConversation(asConversation(file), () => (readConversation(asConversation(file)) ?? ""));
-      expect(activity().last_active).toBe("2026-10-01T11:05:00.000Z");
-      updateConversationLine(asConversation(file), 0, said("07"));
-      expect(activity().last_active).toBe("2026-10-01T11:07:00.000Z");
-      replaceConversationSuffix(asConversation(file), 0, [said("08")]);
-      expect(activity().last_active).toBe("2026-10-01T11:08:00.000Z");
-      appendConversationLine(asConversation(file), said("09"));
-      expect(activity().last_active).toBe("2026-10-01T11:09:00.000Z");
+      expect(activity().last_active).toBe(version(2));
+      updateConversationLine(asConversation(file), 0, said(version(3)));
+      expect(activity().last_active).toBe(version(3));
+      replaceConversationSuffix(asConversation(file), 0, [said(version(4))]);
+      expect(activity().last_active).toBe(version(4));
+      appendConversationLine(asConversation(file), said(version(5)));
+      expect(activity().last_active).toBe(version(5));
 
       forgetThreadState(data, "ada", "side");
       expect(activity()).toEqual({ turns: 0, user_turns: 0, unread: 0 });

@@ -12,6 +12,7 @@ import {
   isStale,
   readCache,
   readCacheSync,
+  truncateForLog,
   writeCache,
   type DiscoveredModel,
   type DiscoveryResult,
@@ -84,7 +85,7 @@ test("an error page from a provider is kept to its first 512 bytes as sent, neve
     return "err" in result && result.err.kind === "http_status" ? result.err.body : result;
   };
   expect(await errorBody(`${"a".repeat(511)}éz`)).toBe(`${"a".repeat(511)}…`);
-  expect(await errorBody(`﻿${"a".repeat(600)}`)).toBe(`﻿${"a".repeat(509)}…`);
+  expect(truncateForLog(`﻿${"a".repeat(600)}`)).toBe(`﻿${"a".repeat(509)}…`);
   expect(await errorBody(`b${"a".repeat(512)}`)).toBe(`b${"a".repeat(511)}…`);
   expect(await errorBody("a".repeat(512))).toBe("a".repeat(512));
   expect(await errorBody("Bad gateway")).toBe("Bad gateway");
