@@ -80,7 +80,7 @@ export interface RebuildDeps {
   newId?: () => string;
   now?: () => string;
   timeZone?: string;
-  thread?: string;
+  thread?: string | undefined;
 }
 
 export async function threadRequest(

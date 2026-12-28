@@ -237,11 +237,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
     character,
     config.dirs.data,
     registry.effectiveConfig(character),
-    {
-      mcpRegistry: mcp,
-      ...(thread === undefined ? {} : { thread }),
-      ...(options.env === undefined ? {} : { env: options.env }),
-    },
+    { mcpRegistry: mcp, thread, env: options.env },
   );
 
   const cacheRefresh = new CachedRequestRefresher({
