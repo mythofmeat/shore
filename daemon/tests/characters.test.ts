@@ -153,6 +153,23 @@ test("an invalid character overlay fails closed with the rejected field", async 
   expect(registry.configProblem("Alice")).toBeInstanceOf(CharacterConfigError);
 });
 
+test("a character's config that loaded is the one in use until the next reload, whatever becomes of its file", async () => {
+  const root = makeRoot();
+  const configDir = join(root, "config");
+  mkdirSync(join(configDir, "characters", "ada"), { recursive: true });
+  writeFileSync(join(configDir, "config.toml"), "");
+  const own = join(configDir, "characters", "ada", "config.toml");
+  writeFileSync(own, "[wakes]\nenabled = true\n");
+  const main = loadFrom(join(configDir, "config.toml"));
+  const registry = await CharacterRegistry.create(configDir, join(root, "data"), main);
+  const enabled = (): boolean => registry.effectiveConfig("ada").app.wakes.enabled;
+  expect(enabled()).toBe(true);
+  writeFileSync(own, "[wakes]\nenabled = false\n");
+  expect(enabled()).toBe(true);
+  registry.setGlobalConfig(main);
+  expect(enabled()).toBe(false);
+});
+
 test("the characters whose config loads are told apart from those with a mistake in it, until it is corrected", async () => {
   const root = makeRoot();
   const configDir = join(root, "config");
