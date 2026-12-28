@@ -2,7 +2,8 @@ import { expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { AgyAccounts, agyProfileIn, emailSignedIn, isSignedIn, sameName } from "../src/llm/providers/agy_accounts.ts";
+import { AgyAccounts, agyProfileIn, emailSignedIn, isSignedIn } from "../src/llm/providers/agy_accounts.ts";
+import { sameName } from "../src/llm/sign_in.ts";
 import { shoreLog } from "../src/log.ts";
 import { AGY_CACHE, AGY_TOKEN, agyTokenIn, signAgyIn } from "./support/agy_logins.ts";
 import { testTmp } from "./support/tmp.ts";

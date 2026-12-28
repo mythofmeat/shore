@@ -7,8 +7,8 @@ import { shellWord } from "../llm/claude_accounts.ts";
 import { OWN_SIGN_IN_PROVIDER } from "../llm/credentials.ts";
 import type { SignInFlow } from "../llm/claude_sign_in.ts";
 import { describeError } from "../llm/errors.ts";
-import { beginSignIn, cancelSignIn, pendingSignIn, takeSignIn } from "../llm/sign_in.ts";
-import { AGY_UNNAMED_LOGIN, emailSignedIn, isSignedIn, sameName, type AgyLoginState } from "../llm/providers/agy_accounts.ts";
+import { beginSignIn, cancelSignIn, otherAccountText, pendingSignIn, sameName, takeSignIn } from "../llm/sign_in.ts";
+import { AGY_UNNAMED_LOGIN, emailSignedIn, isSignedIn, type AgyLoginState } from "../llm/providers/agy_accounts.ts";
 import type { AgyLogins } from "../llm/providers/agy_connection.ts";
 import { AGY_SIGNED_OUT, type AgyAccount, type AgyLimit } from "../llm/providers/agy_usage.ts";
 import type { OperationInput, OperationResult } from "../operations/types.ts";
@@ -185,7 +185,7 @@ export async function startAgyLogin(provider: string, args: OperationInput<"star
 async function kept(provider: string, logins: AgyLogins, { staging, name, renews }: SignInDetail): Promise<string> {
   const email = emailSignedIn(staging);
   if (renews?.email !== undefined && email !== undefined && !sameName(email, renews.email)) {
-    throw invalidRequest(`Signed in to ${email}, but "${renews.name}" is ${renews.email}; no changes made. Choose ${renews.email} on Google's page, or add ${email} as another login`);
+    throw invalidRequest(otherAccountText(email, { name: renews.name, email: renews.email }, "Google"));
   }
   const twin = renews ?? known().find((login) => sameName(login.email, email));
   if (twin === undefined) return await logins.add(staging, name);

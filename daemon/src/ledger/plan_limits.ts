@@ -122,7 +122,7 @@ let cacheDir: string | undefined;
 let fetcher: ClaudePlanFetcher | undefined;
 let plans: AccountPlan[] = [freshPlan({ name: DEFAULT_CLAUDE_ACCOUNT })];
 let managed = false;
-let inUse = DEFAULT_CLAUDE_ACCOUNT;
+let inUse: ClaudeAccount = { name: DEFAULT_CLAUDE_ACCOUNT };
 let home: string | undefined;
 let scannedAt = Number.NEGATIVE_INFINITY;
 let settingsOf: () => ClaudeLoginSettings = () => NO_SETTINGS;
@@ -161,9 +161,8 @@ export function configureClaudePlanLimits(options: ClaudePlanLimitsOptions = {})
   signInStarter = options.signIn;
   plans = [];
   holds.clear();
+  inUse = rememberedInUse();
   scanClaudeAccounts(Date.now());
-  const remembered = cacheDir === undefined ? undefined : readAccountInUse(claudeAccountInUsePath(cacheDir));
-  inUse = plans.find((plan) => plan.account.name === remembered)?.account.name ?? firstUsable().name;
 }
 
 function firstUsable(): ClaudeAccount {
@@ -195,12 +194,31 @@ function scanClaudeAccounts(now: number): void {
   managed = accounts.some((account) => account.configDir !== undefined);
   const dir = cacheDir;
   plans = accounts.map((account) => {
-    const kept = plans.find((plan) => plan.account.name === account.name && plan.account.configDir === account.configDir);
-    if (kept === undefined) return freshPlan(account, dir === undefined || account.missing === true ? undefined : readClaudePlanLimits(claudePlanLimitsPath(dir, account.name)));
-    kept.account = account;
-    return kept;
+    const before = plans.find((plan) => plan.account.configDir === account.configDir);
+    if (before === undefined) return freshPlan(account, dir === undefined || account.missing === true ? undefined : readClaudePlanLimits(claudePlanLimitsPath(dir, account.name)));
+    if (!isSameAccount(before.account, account)) return freshPlan(account);
+    before.account = account;
+    return before;
   });
-  if (planOf(inUse) === undefined) inUse = firstUsable().name;
+  followInUse();
+}
+
+function isSameAccount(before: ClaudeAccount, after: ClaudeAccount): boolean {
+  return before.email === undefined || after.email === undefined ? before.name === after.name : before.email === after.email;
+}
+
+function followInUse(): void {
+  const { name, folder } = inUse;
+  const found = planOf(name) ?? plans.find((plan) => folder !== undefined && plan.account.folder === folder);
+  const account = found?.account ?? firstUsable();
+  if (account.name !== name) logChange(name, account.name, found === undefined ? `"${name}" is no longer listed` : `"${name}" was renamed`);
+  inUse = account;
+  const lost = found === undefined && name !== DEFAULT_CLAUDE_ACCOUNT;
+  if (!lost && (account.name !== name || account.folder !== folder)) rememberInUse();
+}
+
+function logChange(from: string, to: string, reason: string): void {
+  shoreLog.info(`shore: Claude account ${from} → ${to}: ${reason}`);
 }
 
 export function rescanClaudeAccounts(now: number = Date.now(), force = false): void {
@@ -232,21 +250,36 @@ export function renameClaudeAccount(from: string, to: string): void {
   const plan = planOf(from);
   if (plan === undefined || from === to) return;
   plan.account = { ...plan.account, name: to };
-  if (inUse === from) useClaudeAccount(to, `"${from}" was renamed`);
+  if (inUse.name === from) useClaudeAccount(to, `"${from}" was renamed`);
   void persist(plan);
 }
 
-function readAccountInUse(path: string): string | undefined {
+function rememberedInUse(): ClaudeAccount {
+  if (cacheDir === undefined) return { name: DEFAULT_CLAUDE_ACCOUNT };
+  const path = claudeAccountInUsePath(cacheDir);
   try {
-    return readFileSync(path, "utf8").trim();
+    const [name, folder] = readFileSync(path, "utf8").trim().split("\n");
+    return { name: required(name), ...(folder === undefined ? {} : { folder }) };
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") shoreLog.warn(`shore: could not read ${path}: ${String(e)}`);
-    return undefined;
+    return { name: DEFAULT_CLAUDE_ACCOUNT };
+  }
+}
+
+function rememberInUse(): void {
+  if (cacheDir === undefined) return;
+  const path = claudeAccountInUsePath(cacheDir);
+  try {
+    makeProviderCacheFolderSync(path);
+    writeFileSync(`${path}.tmp`, inUse.folder === undefined ? `${inUse.name}\n` : `${inUse.name}\n${inUse.folder}\n`);
+    renameSync(`${path}.tmp`, path);
+  } catch (e) {
+    shoreLog.warn(`shore: could not remember the Claude account in use: ${String(e)}`);
   }
 }
 
 function planOf(account: string | undefined): AccountPlan | undefined {
-  return plans.find((plan) => plan.account.name === (account ?? inUse));
+  return plans.find((plan) => plan.account.name === (account ?? inUse.name));
 }
 
 export function claudeAccounts(): ClaudeAccount[] {
@@ -255,12 +288,11 @@ export function claudeAccounts(): ClaudeAccount[] {
 
 export function claudeConfigDirs(): string[] {
   const own = process.env.CLAUDE_CONFIG_DIR ?? join(process.env.HOME ?? homedir(), ".claude");
-  return [...new Set([own, ...plans.flatMap((plan) => (plan.account.configDir === undefined || plan.account.missing === true ? [] : [plan.account.configDir]))])];
+  return [...new Set([own, ...plans.flatMap(({ account }) => account.configDir ?? [])])];
 }
 
 export function claudeAccountInUse(): ClaudeAccount {
-  const plan = planOf(inUse);
-  return plan === undefined || plan.account.missing === true ? firstUsable() : plan.account;
+  return inUse.missing === true ? firstUsable() : inUse;
 }
 
 export function claudeAccountNamed(name: string | undefined): ClaudeAccount | undefined {
@@ -272,7 +304,7 @@ export function claudePlanLimitsState(account?: string): ClaudePlanLimitsState |
 }
 
 export function claudePlanLimitsKnown(): boolean {
-  return managed || planOf(inUse)?.state !== undefined;
+  return managed || planOf(inUse.name)?.state !== undefined;
 }
 
 function standingOf(plan: AccountPlan): ClaudeAccountStanding {
@@ -290,17 +322,16 @@ function signedOut(plan: AccountPlan): boolean {
 
 export function claudeLoginForCalls(now: number = Date.now()): ClaudeAccount {
   rescanClaudeAccounts(now);
-  const { account } = required(planOf(inUse));
-  if (account.missing === true) throw new Error(`Claude login "${account.name}" is not signed in yet; sign it in with \`${claudeLoginCommand(account, settingsOf().provider)}\``);
-  return account;
+  if (inUse.missing === true) throw new Error(`Claude login "${inUse.name}" is not signed in yet; sign it in with \`${claudeLoginCommand(inUse, settingsOf().provider)}\``);
+  return inUse;
 }
 
 export function claudeAccountRemoved(name: string, now: number = Date.now()): string | undefined {
-  const others = inUse === name ? plans.filter((plan) => plan.account.name !== name && plan.account.missing !== true) : [];
+  const others = inUse.name === name ? plans.filter((plan) => plan.account.name !== name && plan.account.missing !== true) : [];
   const other = others.find((plan) => !signedOut(plan)) ?? others[0];
   if (other !== undefined) useClaudeAccount(other.account.name, `"${name}" was removed`);
   rescanClaudeAccounts(now, true);
-  return inUse === name ? undefined : inUse;
+  return inUse.name === name ? undefined : inUse.name;
 }
 
 export function claudeAccountSignedOut(name: string): void {
@@ -309,19 +340,11 @@ export function claudeAccountSignedOut(name: string): void {
 }
 
 export function useClaudeAccount(name: string, reason: string): void {
-  if (name === inUse || planOf(name) === undefined) return;
-  shoreLog.info(`shore: Claude account ${inUse} → ${name}: ${reason}`);
-  inUse = name;
-  const dir = cacheDir;
-  if (dir === undefined) return;
-  const path = claudeAccountInUsePath(dir);
-  try {
-    makeProviderCacheFolderSync(path);
-    writeFileSync(`${path}.tmp`, `${name}\n`);
-    renameSync(`${path}.tmp`, path);
-  } catch (e) {
-    shoreLog.warn(`shore: could not remember the Claude account in use: ${String(e)}`);
-  }
+  const chosen = planOf(name)?.account;
+  if (name === inUse.name || chosen === undefined) return;
+  logChange(inUse.name, name, reason);
+  inUse = chosen;
+  rememberInUse();
 }
 
 export async function refreshClaudePlanLimits(maxAgeMs: number, now: number = Date.now()): Promise<void> {
@@ -570,7 +593,7 @@ export function claudeLogins(now: number = Date.now()): ClaudeLoginReport[] {
       account: plan.account,
       email: plan.email ?? plan.account.email ?? null,
       plan: plan.state?.subscription_type ?? null,
-      in_use: plan.account.name === inUse,
+      in_use: plan.account.name === inUse.name,
       busy: claudeAccountBusy(plan.account),
       signed_out: signedOut(plan),
       state: standing.state,

@@ -197,7 +197,7 @@ test("calls stay on the login in use whatever its limits, move only when another
   useClaudeAccount("soon@example.com", "chosen by hand");
   expect(claudeLoginForCalls(now).name).toBe("soon@example.com");
   expect(claudePlanLimitsReport(undefined, now)?.account).toBe("soon@example.com");
-  expect((await readFile(claudeAccountInUsePath(home), "utf8")).trim()).toBe("soon@example.com");
+  expect(await readFile(claudeAccountInUsePath(home), "utf8")).toBe("soon@example.com\nx1\n");
 
   await signIn(home, "new", "fresh");
   expect(claudeLoginForCalls(now + DAY).name).toBe("soon@example.com");

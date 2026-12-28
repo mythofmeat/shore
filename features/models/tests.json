@@ -300,6 +300,7 @@
       "daemon/tests/agy_accounts.test.ts: picking the login in use again takes back a switch that hasn't been made yet"
     ],
     "The chosen login outlasts a restart": [
+      "daemon/tests/plan_limits.test.ts: a restart goes back to the login that was in use, as the cache remembers it, or else the first",
       "daemon/tests/agy_accounts.test.ts: names, the login in use and the one to switch to are remembered",
       "daemon/tests/agy_accounts.test.ts: a switch that was cut short is finished at the next start, wherever it stopped"
     ],
@@ -333,6 +334,8 @@
     ],
     "The login in use is removed and no other is signed in": [
       "daemon/tests/claude_logins.test.ts: the last login hands over to the daemon's own, which itself isn't shore's to remove",
+      "daemon/tests/claude_logins.test.ts: removing the only login that is signed in moves calls to the daemon's own, beside those that aren't signed in",
+      "daemon/tests/plan_limits.test.ts: removing the login in use when every other login is signed out moves to the first of them that is signed in at all",
       "daemon/tests/agy_sign_in.test.ts: with no login left that is signed in, a removal leaves nobody in use, and signing in again without a name means the first"
     ],
     "Another login is signed in while the one in use is signed out": [
@@ -346,6 +349,15 @@
     "The folder of the Claude login in use is deleted by hand": [
       "daemon/tests/plan_limits.test.ts: when the login in use leaves the disk, the first login left takes over",
       "daemon/tests/plan_limits.test.ts: logins added on disk show up once the last look is thirty seconds old, or at once when the login settings change"
+    ],
+    "The folder of the Claude login that the user chose is found again": [
+      "daemon/tests/plan_limits.test.ts: a login chosen by hand is used again once it is back, after the first login stood in for it while it couldn't be found"
+    ],
+    "The name of the Claude login in use changes outside Shore": [
+      "daemon/tests/plan_limits.test.ts: the login in use is still in use under another name, given to it in the config or by a sign-in of its folder as someone else, also when that was done while shore wasn't running"
+    ],
+    "A Claude login is added that comes before the one in use by name": [
+      "daemon/tests/plan_limits.test.ts: the first login added is still in use after a restart, though one added later comes before it"
     ]
   },
   "managing_logins.feature": {
@@ -354,6 +366,10 @@
     ],
     "There is no Claude login, only Claude Code's own sign-in": [
       "daemon/tests/claude_accounts_choice.test.ts: a home with no logins folder has only the daemon's own login"
+    ],
+    "None of the Claude logins is signed in": [
+      "daemon/tests/claude_accounts_choice.test.ts: folders with no sign-in in them leave the daemon's own login in place, until one of them is signed in",
+      "daemon/tests/claude_logins.test.ts: a folder that isn't signed in leaves the daemon's own login in use, signs in where it is, and shore can't be sent outside its logins folder"
     ],
     "Two folders are signed in to the same Claude account": [
       "daemon/tests/claude_accounts_choice.test.ts: two folders signed in to the same Claude account give one login, the first, and say so"
@@ -381,7 +397,9 @@
     "A login that is being used isn't removed": [
       "daemon/tests/claude_logins.test.ts: a login something is running on isn't removed"
     ],
-    "The login \"subscription\" is signed in again": [],
+    "The login \"subscription\" is signed in again": [
+      "daemon/tests/claude_logins.test.ts: the daemon's own login is signed in again where Claude Code keeps it, as whichever account is chosen"
+    ],
     "The user tries to change the login \"subscription\"": [
       "daemon/tests/claude_logins.test.ts: the last login hands over to the daemon's own, which itself isn't shore's to remove"
     ]
@@ -834,7 +852,7 @@
       "daemon/tests/agy_login.test.ts: an agy that prints no link in time is stopped, and the sign-in fails saying so"
     ],
     "A login is signed in again": [
-      "daemon/tests/claude_logins.test.ts: a signed-out login signs back in where it is, and shore can't be sent outside its logins folder",
+      "daemon/tests/claude_logins.test.ts: signing a login in again renews its sign-in, and leaves its name and the rest of its folder as they are",
       "daemon/tests/claude_logins.test.ts: a login the config names but whose folder is gone shows as signed out, gets no calls, and signs back in to the same folder",
       "daemon/tests/agy_sign_in.test.ts: a login is signed in again by its name or address, or the one in use when none is named, and only with the account it is"
     ],
@@ -842,7 +860,8 @@
       "daemon/tests/claude_logins.test.ts: signing in an existing login needs its name, and one there isn't is refused saying how to add it",
       "daemon/tests/agy_sign_in.test.ts: a login is signed in again by its name or address, or the one in use when none is named, and only with the account it is"
     ],
-    "An agy login can't be signed in as another account": [
+    "A login can't be signed in as another account": [
+      "daemon/tests/claude_logins.test.ts: a login can't be signed in again as another account, and stays as it was",
       "daemon/tests/agy_sign_in.test.ts: a login is signed in again by its name or address, or the one in use when none is named, and only with the account it is"
     ],
     "Adding an agy account whose login is signed out signs that login in": [

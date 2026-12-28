@@ -126,11 +126,12 @@ Feature: The login a provider uses
       Then <outcome>
 
       Examples:
-        | provider     | others                                              | outcome                                                            |
-        | claude_agent | has no other login                                  | claude_agent uses the Claude Code sign-in of the daemon's own user |
-        | claude_agent | its only other login, "old", is signed out          | claude_agent uses "old"                                            |
-        | agy          | has no other login                                  | nobody is signed in to agy                                         |
-        | agy          | the sign-in of its only other login, "old", is gone | nobody is signed in to agy                                         |
+        | provider     | others                                                         | outcome                                                            |
+        | claude_agent | has no other login                                             | claude_agent uses the Claude Code sign-in of the daemon's own user |
+        | claude_agent | the folder of its only other login, "old", has no sign-in      | claude_agent uses the Claude Code sign-in of the daemon's own user |
+        | claude_agent | the sign-in of its only other login, "old", is no longer valid | claude_agent uses "old"                                            |
+        | agy          | has no other login                                             | nobody is signed in to agy                                         |
+        | agy          | the sign-in of its only other login, "old", is gone            | nobody is signed in to agy                                         |
 
     Scenario Outline: Another login is signed in while the one in use is signed out
       Given <provider> uses "work", which is signed out
@@ -157,3 +158,23 @@ Feature: The login a provider uses
       And it also has the logins "private" and "roof"
       When the user deletes the folder of "garden@example.com"
       Then calls made more than 30 seconds later use "private", the first of the others by name
+
+    Scenario: The folder of the Claude login that the user chose is found again
+      Given claude_agent uses "private" because the folder of "work", which the user chose, can't be found
+      When the folder is back, and the daemon restarts
+      Then claude_agent uses "work"
+
+    Scenario Outline: The name of the Claude login in use changes outside Shore
+      Given claude_agent uses the login garden@example.com, which the config doesn't name, and also has "alder"
+      When the user <change>, whether the daemon is running or not
+      Then calls are still made with the same folder, and its login is listed as <name>
+
+      Examples:
+        | change                                                                     | name             |
+        | calls the login "work" in the config                                       | "work"           |
+        | signs its folder in as roof@example.com with Claude Code itself, not Shore | roof@example.com |
+
+    Scenario: A Claude login is added that comes before the one in use by name
+      Given claude_agent uses "work", its first login, which nobody had to choose
+      When the user adds the login "garden", and the daemon restarts
+      Then claude_agent still uses "work"

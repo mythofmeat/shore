@@ -26,6 +26,12 @@ Feature: Managing logins
       Then only the login "subscription" is listed
       And it is the Claude Code sign-in of the user that the daemon runs as
 
+    Scenario: None of the Claude logins is signed in
+      Given "~/.claude-accounts" has only the folder "login-1", which isn't signed in
+      When the user runs "shore provider show claude_agent"
+      Then "login-1" is listed as signed out, and "subscription" beside it
+      And calls are made with "subscription"
+
     Scenario: Two folders are signed in to the same Claude account
       Given "~/.claude-accounts" has the folders "a" and "b", both signed in as garden@example.com
       And the config names neither

@@ -148,11 +148,16 @@ Feature: Signing in to Claude and agy accounts
         | claude_agent | Shore refuses because it has to be told which login              |
         | agy          | the command prints the address of a page to sign "private" in on |
 
-    Scenario: An agy login can't be signed in as another account
-      Given the login "work" of agy belongs to garden@example.com
+    Scenario Outline: A login can't be signed in as another account
+      Given the login "work" of <provider> belongs to garden@example.com
       When the user signs "work" in again, but as roof@example.com
       Then Shore refuses because "work" belongs to garden@example.com
       And nothing changes
+
+      Examples:
+        | provider     |
+        | claude_agent |
+        | agy          |
 
     Scenario: Adding an agy account whose login is signed out signs that login in
       Given the login "work" of agy belongs to garden@example.com, and is signed out
