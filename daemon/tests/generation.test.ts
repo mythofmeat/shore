@@ -310,8 +310,10 @@ test("a reply stopped while a command runs keeps the results it has, and the nex
     { type: "done", content: "", finish_reason: "tool_use", usage, timing },
   ];
   const stop = new AbortController();
-  const stopped = runTurn({ history: [], regen: false, tools: ["bash"], events: calls, root, signal: stop.signal });
+  const sent: ServerMessage[] = [];
+  const stopped = runTurn({ history: [], regen: false, tools: ["bash"], events: calls, root, signal: stop.signal, sent });
   await until(() => existsSync(join(root, "config", "characters", "ada", "workspace", "started")), "the slow command to start");
+  await until(() => sent.some((frame) => frame.type === "tool_result" && frame.tool_id === "tool_quick"), "the quick command's result");
   stop.abort(new Error("stopped by the user"));
   expect((await stopped).error).toBeDefined();
 

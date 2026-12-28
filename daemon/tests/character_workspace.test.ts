@@ -73,7 +73,7 @@ describe("a character's workspace without a user of its own", () => {
 
   test("gives a command who and where the daemon's user is, the locale and what its config names, and nothing else the daemon holds", async () => {
     daemonCapabilities(NO_CAPABILITIES);
-    const held = { PATH: "/usr/bin:/bin", HOME: "/home/peggy", USER: "peggy", LOGNAME: "peggy", SHELL: "/bin/zsh", XDG_RUNTIME_DIR: "/run/user/1000", LANG: "de_DE.UTF-8", LANGUAGE: "de", LC_TIME: "C", TZ: "UTC", SHORE_NAMED_PROBE: "named" };
+    const held = { PATH: "/usr/bin:/bin", HOME: "/home/peggy", USER: "peggy", LOGNAME: "peggy", SHELL: "/bin/zsh", XDG_RUNTIME_DIR: await tmp("run"), LANG: "de_DE.UTF-8", LANGUAGE: "de", LC_TIME: "C", TZ: "UTC", SHORE_NAMED_PROBE: "named" };
     for (const [name, value] of Object.entries({ ...held, OPENROUTER_API_KEY: "sk-980", GIT_DIR: "/outer/.git" })) setTestEnv(name, value);
     const workspace = new CharacterWorkspace(await tmp("dir"), { ...toolsAs(undefined), passEnv: ["SHORE_NAMED_PROBE", "SHORE_ABSENT_PROBE"] });
     const settings = (text: string): Record<string, string> => Object.fromEntries(text.trim().split("\n").map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)] as const).filter(([name]) => !["PWD", "SHLVL"].includes(name)));

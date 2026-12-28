@@ -299,7 +299,7 @@ describe("character archives", () => {
       await writeFile(join(target.config, "config.toml"), there);
       const receiving = spooling(target, new Set(), "desktop");
       const { restored, kept } = await importArchive(receiving, { transfer: await uploaded(receiving, await legacyBackup(target, [], { "config/config.toml": backedUp, "config/conf.d/config.toml": backedUp })) });
-      return [restored, kept, await readFile(join(target.config, "config.toml"), "utf8"), await readdir(target.config)];
+      return [restored, kept, await readFile(join(target.config, "config.toml"), "utf8"), (await readdir(target.config)).toSorted()];
     };
     const there = ["conf.d", "config.toml"];
     expect(await restoring(DEFAULT_CONFIG_TOML, own)).toEqual([["config/conf.d/config.toml", "config/config.toml"], [], own, there]);
@@ -1065,7 +1065,7 @@ describe("a character whose tools run as its own user", () => {
     expect(existsSync(ada.folder)).toBe(false);
     await ada.made();
     await importCharacter(ada.ctx(["ada"]), { archive: output });
-    expect([await readdir(ada.folder), await readFile(join(ada.workspace.dir, "SOUL.md"), "utf8"), ada.released]).toEqual([["config.toml", "workspace"], "You are ada.\n", ["ada"]]);
+    expect([(await readdir(ada.folder)).toSorted(), await readFile(join(ada.workspace.dir, "SOUL.md"), "utf8"), ada.released]).toEqual([["config.toml", "workspace"], "You are ada.\n", ["ada"]]);
     expect(await outcomeOf(importCharacter(ada.ctx(["ada"]), { archive: output }))).toThrow("Refusing to overwrite existing character 'ada'");
 
     const failing = await inside("inside-failing");
@@ -1081,10 +1081,11 @@ describe("a character whose tools run as its own user", () => {
     await writeFile(join(pictured.folder, "avatar.png"), "mine");
     const daemons = await inside("inside-daemons", false);
     await daemons.made();
+    const held = async (folder: string): Promise<string[]> => (await readdir(folder, { recursive: true })).toSorted();
     for (const each of [used, pictured, daemons]) {
-      const before = await readdir(each.folder, { recursive: true });
+      const before = await held(each.folder);
       expect(await outcomeOf(importCharacter(each.ctx(["ada"]), { archive: output }))).toThrow("Refusing to overwrite existing character 'ada'");
-      expect([await readdir(each.folder, { recursive: true }), each.released]).toEqual([before, []]);
+      expect([await held(each.folder), each.released]).toEqual([before, []]);
     }
 
     const elsewhere = await root("inside-elsewhere");
