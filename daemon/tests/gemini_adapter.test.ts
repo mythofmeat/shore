@@ -129,8 +129,8 @@ describe("stream edges", () => {
     ]);
   });
 
-  test("a stream with nothing in it times its first token at the end", async () => {
-    expect(await run([])).toStrictEqual([
+  test("a blocked prompt is an answer with nothing in it, which times its first token at the end", async () => {
+    expect(await run([{ promptFeedback: { blockReason: "PROHIBITED_CONTENT" } }])).toStrictEqual([
       { type: "start", model: "g" },
       { type: "done", content: "", finish_reason: "end_turn", usage: empty, timing: { total_ms: 10, time_to_first_token_ms: 10 } },
     ]);
@@ -141,7 +141,7 @@ describe("stream edges", () => {
       { text: "one", thought: true },
       { text: "two", thought: true, thoughtSignature: "" },
       { text: "three", thought: true, thoughtSignature: "s" },
-    ] } }] }]);
+    ] }, finishReason: "STOP" }] }]);
     expect(events.slice(1, -1)).toStrictEqual([
       { type: "thinking", text: "one" },
       { type: "thinking", text: "two" },
@@ -159,7 +159,7 @@ describe("stream edges", () => {
   });
 
   test("a call without an id or signature is numbered by its place and sent bare", async () => {
-    const events = await run([{ candidates: [{ content: { parts: [{ functionCall: { name: "search", args: {} } }, { functionCall: { name: "read" } }] } }] }]);
+    const events = await run([{ candidates: [{ content: { parts: [{ functionCall: { name: "search", args: {} } }, { functionCall: { name: "read" } }] }, finishReason: "STOP" }] }]);
     expect(events.slice(1, -1)).toStrictEqual([
       { type: "tool_use", id: "gemini_call_0", name: "search", input: {} },
       { type: "tool_use", id: "gemini_call_1", name: "read", input: {} },

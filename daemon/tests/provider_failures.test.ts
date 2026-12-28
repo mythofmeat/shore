@@ -34,6 +34,7 @@ const CUT_OFF: Partial<Record<ApiSdk, string>> = {
     { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
     { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Water the" } },
   ].map((data) => event(data.type, data)).join(""),
+  gemini: event(undefined, { candidates: [{ content: { role: "model", parts: [{ text: "Water the" }] } }], usageMetadata: { promptTokenCount: 3, candidatesTokenCount: 1 } }),
 };
 const CUT_OFF_CHUNK = event(undefined, { id: "c", object: "chat.completion.chunk", created: 1, model: "lamp", choices: [{ index: 0, delta: { role: "assistant", content: "Water the" }, finish_reason: null }] });
 
@@ -58,8 +59,8 @@ describe("a provider's failure, as its own library reports it", () => {
     expect(await reasonFor("openrouter", streamed(event(undefined, { error: { code: 502, message: "Provider disconnected" } })))).toBe("HTTP 502: Provider disconnected");
   });
 
-  test.each<ApiSdk>(["anthropic", "openai", "nanogpt", "openrouter", "deepseek", "moonshot"])("is also an answer from %s that ends without saying that it is finished", async (sdk) => {
-    for (const body of [CUT_OFF[sdk] ?? CUT_OFF_CHUNK, "", PAGE]) {
+  test.each<ApiSdk>(["anthropic", "openai", "nanogpt", "gemini", "openrouter", "deepseek", "moonshot"])("is also an answer from %s that ends without saying that it is finished", async (sdk) => {
+    for (const body of [CUT_OFF[sdk] ?? CUT_OFF_CHUNK, "", ...(sdk === "gemini" ? [] : [PAGE])]) {
       expect(await reasonFor(sdk, streamed(body))).toBe("The model stream ended unexpectedly before finishing.");
     }
   });
