@@ -1,5 +1,5 @@
 export const RETIRED_TEXTS: readonly string[] = [
-  "arg_action", "arg_misplaced", "arg_thread_id", "asked_exchange", "digest_cut", "digest_first", "digest_left_out", "digest_nothing_since",
+  "arg_action", "arg_misplaced", "arg_thread_id", "asked_exchange", "bash_background", "digest_cut", "digest_first", "digest_left_out", "digest_nothing_since",
   "digest_nothing_yet", "digest_since", "digest_user", "digest_you", "digest_you_wake", "feed_replies", "feed_reply", "fired_added", "fired_asked",
   "fired_by_hand", "fired_schedule", "fired_seal", "guide_index", "guide_messages", "guide_no_topic", "guide_schedules", "guide_threads",
   "guide_unavailable", "guide_wakes", "last_wake_failed", "last_wake_interrupted", "last_wake_rounds", "last_wake_time", "last_wake_user",

@@ -506,7 +506,6 @@ export function nativeTools(exec: ToolExecution, keep: (id: string, pictures: Im
 
   const bash = async (toolUse: ToolUseEvent, input: Record<string, unknown>): Promise<NativeStart> => {
     if (ctx.dryRun === true) return refuse(toolUse, ctx.texts.always("tool_dry_run", { tool: "bash" }));
-    if (input["run_in_background"] === true) return refuse(toolUse, ctx.texts.always("bash_background"));
     try {
       await ctx.historyUpToDate?.();
     } catch (error) {

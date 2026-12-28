@@ -127,7 +127,6 @@ import t__tools__results__timed_out from "../../prompts/tools/results/timed_out.
 import t__tools__results__timed_out_unconfirmed from "../../prompts/tools/results/timed_out_unconfirmed.md" with { type: "text" };
 import t__tools__results__stderr from "../../prompts/tools/results/stderr.md" with { type: "text" };
 import t__tools__results__rejected from "../../prompts/tools/results/rejected.md" with { type: "text" };
-import t__tools__results__background from "../../prompts/tools/results/background.md" with { type: "text" };
 import t__tools__results__unreadable from "../../prompts/tools/results/unreadable.md" with { type: "text" };
 import t__tools__results__not_offered from "../../prompts/tools/results/not_offered.md" with { type: "text" };
 import t__tools__results__purged from "../../prompts/tools/results/purged.md" with { type: "text" };
@@ -538,7 +537,6 @@ export const TOOL_RESULT_TEXTS: readonly TextSpec[] = [
   text("tool_stderr", t__tools__results__stderr, "Header before stderr output in bash results and tool_timed_out.", { stderr: "stderr text" }),
   must("tool_rejected", t__tools__results__rejected, "Error returned when Shore rejects a tool call before execution.", { tool: "tool name", reason: "rejection reason from tool_arg_* or tool_not_offered" }),
   must("tool_budget_spent", tools__results__tool_budget_spent, "Message sent on claude_agent and agy when a turn reaches its max_tool_rounds limit."),
-  must("bash_background", t__tools__results__background, "Refusal message when run_in_background is requested on claude_agent's Bash tool.", {}),
   must("read_unreadable", t__tools__results__unreadable, "Refusal message when a harness file reader requests a file the character's tool user cannot read.", { path: "requested file path" }),
   must("tool_not_offered", t__tools__results__not_offered, "Rejection reason when the model calls a disabled tool."),
   must("purged_output", t__tools__results__purged, "Replaces a tool result that showed a message which was later purged."),

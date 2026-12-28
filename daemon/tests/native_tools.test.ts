@@ -90,16 +90,13 @@ test("a command's workspace write is tracked from before it starts until Claude 
   });
 });
 
-test("a command is refused in a dry run, and one asked to run in the background, without running", async () => {
+test("a command is refused in a dry run, without running", async () => {
   await withWorkspace(async (_dir, make) => {
     const dry = make({ dryRun: true });
     expect(await nativeTools(dry.exec).begin({ id: "toolu_1", name: "bash", input: { command: "touch made" } })).toEqual({
       refused: new Texts().always("tool_dry_run", { tool: "bash" }),
     });
     expect(dry.frames.map((frame) => [frame["type"], frame["is_error"]])).toEqual([["tool_call", undefined], ["tool_result", true]]);
-    const { exec } = make();
-    const background = await nativeTools(exec).begin({ id: "toolu_2", name: "bash", input: { command: "sleep 100", run_in_background: true } });
-    expect(background).toEqual({ refused: expect.stringContaining("run_in_background") as string });
   });
 });
 
