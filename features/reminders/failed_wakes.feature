@@ -36,10 +36,15 @@ Feature: Wakes that fail
       Then the reminder is taken off the list
       And the failure is logged as an error
 
-    Scenario: The user is told of the first failure and not of each retry
+    Scenario Outline: The user is told of the first failure and not of each retry
       Given the user has asked to be notified of errors
-      When the wake fails three times
+      When <the wake fails> three times
       Then the user is notified of the failure once
+
+      Examples:
+        | the wake fails                                           |
+        | the model refuses the wake's call                        |
+        | the wake runs out of time before the model has answered  |
 
     Scenario: A wake the model's safeguards refuse is not tried again
       When the wake fails because the model's safeguards flagged it

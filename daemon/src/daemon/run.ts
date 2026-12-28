@@ -304,9 +304,13 @@ export async function startDaemon(options: DaemonOptions): Promise<RunningDaemon
     const clocks = startRuntimeClocks(runtime, options.clockIntervals ?? {});
     teardown.push(["clocks", () => clocks.stop()]);
 
-    handler = new MessageHandler(buildMessageHandlerDeps(assembly));
+    const handlerDeps = buildMessageHandlerDeps(assembly);
+    handler = new MessageHandler(handlerDeps);
     const wakes = handler;
-    runtime.wakeWith(async (character, thread, text, limitMs, again) => await wakes.startWake(character, thread, text, limitMs, again));
+    runtime.wakeWith({
+      wake: async (character, thread, text, limitMs, again) => await wakes.startWake(character, thread, text, limitMs, again),
+      failed: (character, thread, why) => { handlerDeps.failures.wake(character, thread, why); },
+    });
     runtime.halt.onChange((state) => {
       broadcast({ type: "halt_changed", ...state });
       if (state.halted) void handler?.cancelAllGenerations("Shore was paused");

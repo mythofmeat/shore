@@ -42,7 +42,7 @@ async function world(options: { enabled?: boolean; checkLimitMs?: number } = {})
   await mkdir(join(workspace, "garden"), { recursive: true });
   const taken: string[] = ["main"];
   const pause: { why: string | undefined } = { why: undefined };
-  const seen = { gated: [] as ModelledThread[], made: [] as [string, NewThread][], woken: [] as [string, string, number][], agains: [] as boolean[], readied: [] as [string, string][], notices: [] as [string, string][], changed: [] as string[], asked: [] as string[] };
+  const seen = { gated: [] as ModelledThread[], made: [] as [string, NewThread][], woken: [] as [string, string, number][], agains: [] as boolean[], failed: [] as [string, string][], readied: [] as [string, string][], notices: [] as [string, string][], changed: [] as string[], asked: [] as string[] };
   const wrote: Record<string, string> = {};
   const archived = new Set<string>();
   const quiet = new Set<string>();
@@ -62,6 +62,7 @@ async function world(options: { enabled?: boolean; checkLimitMs?: number } = {})
       if (end instanceof Error) throw end;
       return end;
     },
+    failed: (_character, thread, why) => { seen.failed.push([thread, why]); },
     ready: async (_character, thread, opener) => { seen.readied.push([thread, opener]); return standings[thread] ?? "unanswered"; },
     standing: async (_character, thread) => standings[thread] ?? "unanswered",
     wrote: async (_character, thread) => { seen.asked.push(thread); return wrote[thread]; },
@@ -170,6 +171,31 @@ describe("a reminder going off", () => {
       expect([w.seen.woken.map(([thread]) => thread), w.seen.notices, w.left()]).toEqual([["first", "second"], [["first", "Half a thought."]], [reminder(1, "2026-11-19T09:00:00.000Z", "First", { every: "1d" })]]);
       expect(logged.mock.calls.map(([line]) => String(line))).toEqual(["shore: reminder 1 for ada failed: Error: the model fell over"]);
       expect(w.seen.agains, "each is a first try").toEqual([false, false]);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("again and again, whose wake fails or runs out of time, says so in the log under its number, and the user is told of one that ran out before the character had done anything", async () => {
+    const why = "Timed out before the character responded";
+    const logged = spyOn(shoreLog, "error").mockImplementation(() => {});
+    try {
+      const rows: [WakeEnd, WakeStanding, string[], [string, string][]][] = [
+        [{ kind: "failed", problem: "no internet" }, "unanswered", ["shore: reminder 1 for ada failed: no internet"], []],
+        [{ kind: "out_of_time" }, "unanswered", [`shore: reminder 1 for ada failed: ${why}`], [["water", why]]],
+        [{ kind: "out_of_time" }, "cut_off", [], []],
+        [{ kind: "over" }, "answered", [], []],
+      ];
+      for (const [end, standing, lines, told] of rows) {
+        logged.mockClear();
+        const w = await world();
+        w.reminders([reminder(1, "2026-11-18T09:00:00.000Z", "Water", { every: "1d" })]);
+        w.endWith("water", end);
+        w.standings["water"] = standing;
+        await w.clock.ring("ada", NOW);
+        expect([end, standing, logged.mock.calls.map(([said]) => String(said)), w.seen.failed]).toEqual([end, standing, lines, told]);
+        expect(w.left()).toEqual([reminder(1, "2026-11-19T09:00:00.000Z", "Water", { every: "1d" })]);
+      }
     } finally {
       logged.mockRestore();
     }
@@ -350,15 +376,18 @@ describe("a reminder that goes off once", () => {
     });
   });
 
-  test("stopped at the wake's time limit is done with once the character had got anywhere, and kept when it hadn't", async () => {
+  test("stopped at the wake's time limit is done with once the character had got anywhere, and kept when it hadn't, which the user is told of the first time", async () => {
+    const why = "Timed out before the character responded";
     await quietly(async () => {
       for (const [standing, left] of [["unopened", 1], ["unanswered", 1], ["cut_off", 0], ["answered", 0]] as const) {
         const w = await world();
         w.reminders([reminder(1, ISO, "Water")]);
-        w.endWith("water", { kind: "out_of_time" });
+        w.endWith("water", { kind: "out_of_time" }, { kind: "out_of_time" });
         w.standings["water"] = standing;
         await w.clock.ring("ada", NOW);
-        expect([standing, w.left().length, w.left()[0]?.waking?.failed?.text]).toEqual([standing, left, left === 0 ? undefined : "Timed out before the character responded"]);
+        expect([standing, w.left().length, w.left()[0]?.waking?.failed?.text]).toEqual([standing, left, left === 0 ? undefined : why]);
+        await w.clock.ring("ada", later(2));
+        expect([standing, w.seen.agains, w.seen.failed]).toEqual([standing, left === 0 ? [false] : [false, true], left === 0 ? [] : [["water", why]]]);
       }
     });
   });

@@ -96,6 +96,8 @@ export interface RuntimeOptions {
   browsers?: Browsers | undefined;
 }
 
+type Waker = Pick<ReminderClockDeps, "wake" | "failed">;
+
 export interface ShoreRuntime {
   readonly config: LoadedConfig;
   readonly configPath: string;
@@ -116,7 +118,7 @@ export interface ShoreRuntime {
   refreshHistoryIndexes(): Promise<void>;
   refreshMcpCaches(): Promise<void>;
   reconnectMcp(): Promise<boolean>;
-  wakeWith(wake: ReminderClockDeps["wake"]): void;
+  wakeWith(waker: Waker): void;
   shutdown(): Promise<void>;
 }
 
@@ -247,7 +249,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
     rebuild: async (character, thread) => await snapshotGate.withActivity(async () => await reprime(character, thread)),
   });
 
-  let wake: ReminderClockDeps["wake"] | undefined;
+  let waker: Waker | undefined;
   const emitEvent = options.emitEvent;
   const reminders = new ReminderClock({
     config: (character) => registry.effectiveConfig(character),
@@ -255,9 +257,10 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
     createThread: async (character, id, threadOptions) => { await registry.createThread(character, id, threadOptions); },
     paused: async (character, thread) => await wakePause(registry.effectiveConfig(character), character, thread, options.env),
     wake: async (character, thread, text, limitMs, again) => {
-      if (wake === undefined) throw new Error("Shore can't start a wake before it takes messages");
-      return await wake(character, thread, text, limitMs, again);
+      if (waker === undefined) throw new Error("Shore can't start a wake before it takes messages");
+      return await waker.wake(character, thread, text, limitMs, again);
     },
+    failed: (character, thread, why) => { waker?.failed(character, thread, why); },
     ready: async (character, thread, opener) => await (await registry.getOrCreate(character, thread)).readyForAnotherWake(opener),
     standing: async (character, thread) => wakeStanding((await registry.getOrCreate(character, thread)).messages()),
     wrote: async (character, thread) => {
@@ -304,7 +307,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
     refreshMcpCaches,
     reconnectMcp,
     wakeWith(next) {
-      wake = next;
+      waker = next;
     },
     async shutdown() {
       notifier.close();

@@ -482,6 +482,30 @@ describe("what a client gets", () => {
     expect([tries, await notified()]).toEqual([2, ["Look at the sky · ada: Response failed: HTTP 400: the model went away"]]);
   });
 
+  test("a wake that runs out of time before the model has answered notifies the user as one that fails does, and is listed among the errors", async () => {
+    const place = await layout();
+    const notified = await notifying(place, '\n[wakes]\nenabled = true\ntime_limit = "1s"\n');
+    const daemon = await start(place, [], { anthropic: {
+      ...scriptedProvider(""),
+      async *stream(request: SidecarRequest, signal?: AbortSignal) {
+        yield { type: "start", model: request.model };
+        await new Promise((_resolve, reject) => { signal?.addEventListener("abort", () => { reject(new DOMException("stopped", "AbortError")); }); });
+      },
+    } });
+    const client = await Client.open(daemon, "ada");
+    try {
+      await client.awaitFrame("history");
+      const now = Date.now();
+      writeReminders(daemon.runtime.config.dirs.data, "ada", { version: 1, next_id: 2, reminders: [{ id: 1, at: new Date(now - 60_000).toISOString(), note: "Look at the sky", created_at: new Date(now - 3_600_000).toISOString(), created_by: "character", every: "1d" }] });
+      await daemon.runtime.reminders.ring("ada", now);
+      expect((await runCommand(client, "error_log", {}))["data"]).toMatchObject({ errors: { count: 1, recent: [{ error_type: "wake", message: "Timed out before the character responded", context: "ada/look-at-the-sky" }] } });
+    } finally {
+      client.close();
+    }
+    await daemon.shutdown();
+    expect(await notified()).toEqual(["Look at the sky · ada: Response failed: Timed out before the character responded"]);
+  });
+
   test("a reply that fails and a wake that does are listed among the errors until the daemon restarts, with where and why, and one that was stopped isn't", async () => {
     const place = await layout(`${MODEL_CONFIG}\n[wakes]\nenabled = true\n`);
     const nothing = { errors: { count: 0, recent: [] }, key_fallbacks: { count: 0, recent: [] } };

@@ -96,3 +96,10 @@ Feature: Waking a character
       And the model has not answered
       When the wake reaches its time limit
       Then the wake has failed and is tried again later
+
+    Scenario: Time runs out in the wake for a repeating reminder
+      Given ada is awake for a reminder that repeats every day
+      And the model has not answered
+      When the wake reaches its time limit
+      Then the wake has failed, which is logged as an error
+      And the reminder is next due at its usual time tomorrow

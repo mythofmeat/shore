@@ -37,7 +37,9 @@
       "daemon/tests/reminder_clock.test.ts: waits longer after each failure and stops retrying after 5 failures"
     ],
     "The user is told of the first failure and not of each retry": [
-      "daemon/tests/router.test.ts: a wake says why it failed, and the user is told about the first try only"
+      "daemon/tests/router.test.ts: a wake says why it failed, and the user is told about the first try only",
+      "daemon/tests/reminder_clock.test.ts: stopped at the wake's time limit is done with once the character had got anywhere, and kept when it hadn't, which the user is told of the first time",
+      "daemon/tests/daemon_run.test.ts: a wake that runs out of time before the model has answered notifies the user as one that fails does, and is listed among the errors"
     ],
     "A wake the model's safeguards refuse is not tried again": [
       "daemon/tests/reminder_clock.test.ts: isn't retried after a safeguard block"
@@ -65,7 +67,8 @@
       "daemon/tests/reminder_clock.test.ts: already answered in its thread isn't woken for again, and what was written there is passed on if it hadn't been"
     ],
     "The wake for a repeating reminder fails": [
-      "daemon/tests/reminder_clock.test.ts: again and again, whose wake fails, still looks for what was written, logs why, goes off next at its usual time, and doesn't stop the next reminder"
+      "daemon/tests/reminder_clock.test.ts: again and again, whose wake fails, still looks for what was written, logs why, goes off next at its usual time, and doesn't stop the next reminder",
+      "daemon/tests/reminder_clock.test.ts: again and again, whose wake fails or runs out of time, says so in the log under its number, and the user is told of one that ran out before the character had done anything"
     ]
   },
   "reminder_checks.feature": {
@@ -210,10 +213,13 @@
       "daemon/tests/reminder_wakes.test.ts: reminders that come due while a spent budget pauses wakes open no thread and call no model, are listed with why they wait, and each wakes the character once when the budget starts over"
     ],
     "Time runs out after the character has written or used a tool": [
-      "daemon/tests/reminder_clock.test.ts: stopped at the wake's time limit is done with once the character had got anywhere, and kept when it hadn't"
+      "daemon/tests/reminder_clock.test.ts: stopped at the wake's time limit is done with once the character had got anywhere, and kept when it hadn't, which the user is told of the first time"
     ],
     "Time runs out before the character has done anything": [
-      "daemon/tests/reminder_clock.test.ts: stopped at the wake's time limit is done with once the character had got anywhere, and kept when it hadn't"
+      "daemon/tests/reminder_clock.test.ts: stopped at the wake's time limit is done with once the character had got anywhere, and kept when it hadn't, which the user is told of the first time"
+    ],
+    "Time runs out in the wake for a repeating reminder": [
+      "daemon/tests/reminder_clock.test.ts: again and again, whose wake fails or runs out of time, says so in the log under its number, and the user is told of one that ran out before the character had done anything"
     ]
   }
 }
