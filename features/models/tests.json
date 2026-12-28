@@ -572,6 +572,12 @@
       "daemon/tests/claude_agent_injected_context.test.ts: the character's bash and read are Claude Code's own, run in the workspace with the turn's shore command, recorded as the model saw them, and a prompt file a command changes is reloaded with a note the model sees",
       "daemon/tests/agy_tool_loop.test.ts: a character's shell and file reader on agy are agy's own run_command and read_file: Shore's hook is asked before each call and hands agy the command line to run, takes what the call came to when agy has it, and every call and result is recorded as bash and read"
     ],
+    "A call that Claude Code doesn't run is shown with the reason": [
+      "daemon/tests/claude_agent_loop.test.ts: a spent budget stops further calls but still lets the turn answer",
+      "daemon/tests/claude_agent_loop.test.ts: a call that is turned down has the reason as its result, beside those of the calls that ran",
+      "daemon/tests/claude_agent_loop.test.ts: a command Claude Code turns down after Shore let it through is closed as failed, with Claude Code's reason as its result",
+      "daemon/tests/claude_agent_bypass.test.ts: records its own refusal of a command as the command's result, as the model was told it"
+    ],
     "Any other tool on Claude Code or agy is run by Shore": [
       "daemon/tests/claude_agent_loop.test.ts: stand in for Shore's bash and read, with the turn's shell set up for each run, while Shore's server keeps its other tools",
       "daemon/tests/agy_tool_loop.test.ts: every tool Shore serves a character reaches agy through Shore, whichever MCP server it is from: Shore runs each in agy's order, hands on text, pictures and failures as they are, and the next turn in the thread does the same"

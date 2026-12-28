@@ -27,6 +27,7 @@ interface FakeToolCall {
   invokedWith?: Record<string, unknown>;
   id?: string;
   invokedAs?: string;
+  turnedDown?: string;
 }
 
 interface FakeRound {
@@ -389,9 +390,9 @@ async function beforeCall(name: string, id: string, input: Record<string, unknow
   return (await runHooks(options, "PreToolUse", { tool_name: name, tool_input: input }, id)).map((output) => output.hookSpecificOutput ?? {});
 }
 
-async function callNative(name: string, id: string, input: Record<string, unknown>, options: Options, outcomes: FakeToolOutcome[]): Promise<unknown> {
+async function callNative(name: string, id: string, input: Record<string, unknown>, options: Options, outcomes: FakeToolOutcome[], turnedDown?: string): Promise<unknown> {
   const before = await beforeCall(name, id, input, options);
-  const refusal = refused(name, options, before);
+  const refusal = refused(name, options, before) ?? turnedDown;
   if (refusal !== undefined) {
     outcomes.push({ name, allowed: false, denial: refusal });
     return { type: "tool_result", tool_use_id: id, content: refusal, is_error: true };
@@ -419,7 +420,7 @@ async function callTools(
     const id = call.id ?? `toolu_${String(index)}_${String(n)}`;
     const input = call.input ?? {};
     const native = nativeName(call.name, options);
-    if (native !== undefined) return await callNative(native, call.invokedAs ?? id, call.invokedWith ?? input, options, outcomes);
+    if (native !== undefined) return await callNative(native, call.invokedAs ?? id, call.invokedWith ?? input, options, outcomes, call.turnedDown);
     if (client === undefined) throw new Error(`the fake agent has no shore server for ${call.name}`);
     const wire = wireName(call.name);
     const refusal = refused(wire, options, await beforeCall(wire, id, input, options));

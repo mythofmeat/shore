@@ -509,10 +509,6 @@ class ClaudeAccountRefusal extends Error {
   }
 }
 
-function neverParsed(input: unknown): boolean {
-  return typeof input === "object" && input !== null && "__unparsedToolInput" in input;
-}
-
 function accountRefusal(error: SDKAssistantMessageError, message: BetaMessage): ClaudeAccountRefusal | undefined {
   const refusal = ACCOUNT_REFUSALS[error];
   if (refusal === undefined) return undefined;
@@ -532,7 +528,7 @@ interface SdkTurnFacts {
   warnedNested?: boolean;
   refusal?: ClaudeAccountRefusal;
   declined?: boolean;
-  onUnreadInput?: (answer: ContentBlock) => Promise<void>;
+  onFailedCall?: (id: string, reason: string) => Promise<void>;
   onThinkingDropped?: (blocks: number) => void;
   onSession?: (sessionId: string) => void;
   onContextWindow?: (size: number | undefined) => void;
@@ -672,7 +668,6 @@ async function* rawEventsOf(
   const toolStarts = new Map<string, Extract<RawMessageStreamEvent, { type: "content_block_start" }>>();
   const streamedToolIndexes = new Set<number>();
   const startedMessages = new Set<string>();
-  const unread = new Set<string>();
   async function* emit(event: RawMessageStreamEvent): AsyncIterable<RawMessageStreamEvent> {
     if (endsATurn(event)) seen.sawStopReason = true;
     if (event.type === "message_delta" && event.delta.stop_reason === "refusal") seen.declined = true;
@@ -716,7 +711,6 @@ async function* rawEventsOf(
         const start = toolStarts.get(block.id);
         if (start === undefined) continue;
         toolStarts.delete(block.id);
-        if (neverParsed(block.input)) unread.add(block.id);
         yield start;
         yield {
           type: "content_block_delta", index: start.index,
@@ -728,9 +722,8 @@ async function* rawEventsOf(
 
     if (msg.type === "user" && typeof msg.message.content !== "string") {
       for (const block of msg.message.content) {
-        if (block.type !== "tool_result" || !unread.delete(block.tool_use_id)) continue;
-        const content = typeof block.content === "string" ? block.content : JSON.stringify(block.content);
-        await seen.onUnreadInput?.({ type: "tool_result", tool_use_id: block.tool_use_id, content, is_error: true });
+        if (block.type !== "tool_result" || block.is_error !== true) continue;
+        await seen.onFailedCall?.(block.tool_use_id, typeof block.content === "string" ? block.content : JSON.stringify(block.content));
       }
     }
 
@@ -1212,7 +1205,7 @@ class RoundLog {
   #assembler = new BlockAssembler();
   #results: ContentBlock[] = [];
   #claimed = new Set<string>();
-  readonly #unread: ContentBlock[] = [];
+  readonly #failed: { id: string; reason: string }[] = [];
   readonly #running = new Map<string, Extract<NativeStart, { finish: unknown }>>();
   #turn: GenerateResponse | undefined;
   #finished = false;
@@ -1257,7 +1250,7 @@ class RoundLog {
           assistantRound,
         });
         this.#recordedAssistantRounds = this.#assistantRounds;
-        await this.#settleUnread();
+        await this.#settleFailed();
       }
     } catch (error) {
       this.#failure = error;
@@ -1302,13 +1295,17 @@ class RoundLog {
     }
   }
 
-  async unreadInput(answer: ContentBlock): Promise<void> {
-    this.#unread.push(answer);
-    if (this.#turn !== undefined) await this.#settleUnread();
+  async failedCall(id: string, reason: string): Promise<void> {
+    this.#failed.push({ id, reason });
+    if (this.#turn !== undefined) await this.#settleFailed();
   }
 
-  async #settleUnread(): Promise<void> {
-    for (const answer of this.#unread.splice(0)) await this.#settle(answer);
+  async #settleFailed(): Promise<void> {
+    for (const { id, reason } of this.#failed.splice(0)) {
+      if (this.#results.some((result) => result.type === "tool_result" && result.tool_use_id === id)) continue;
+      if (this.#running.has(id)) await this.nativeFinish(id, { output: reason, isError: true });
+      else await this.#settle({ type: "tool_result", tool_use_id: id, content: reason, is_error: true });
+    }
   }
 
   async nativeBegin(native: NativeTools, id: string, bare: string, input: unknown, signal: AbortSignal): Promise<NativeStart> {
@@ -1460,7 +1457,7 @@ export async function* claudeAgentToolLoopEvents(
   const served = servedTools(defs, native !== undefined);
   const notes: SystemNote[] = [];
   const round = new RoundLog(tools, req, notes);
-  seen.onUnreadInput = (answer) => round.unreadInput(answer);
+  seen.onFailedCall = (id, reason) => round.failedCall(id, reason);
   const cap = req.max_tool_rounds;
 
   let toolFailure: unknown;

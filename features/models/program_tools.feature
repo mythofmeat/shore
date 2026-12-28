@@ -22,6 +22,18 @@ Feature: Tools on Claude Code and agy
         | agy          | runs a command | agy         | bash |
         | agy          | reads a file   | agy         | read |
 
+    Scenario Outline: A call that Claude Code doesn't run is shown with the reason
+      Given ada's model is on claude_agent
+      When ada makes a call that <isn't run>
+      Then the thread has the call, with the reason as its result
+      And the reply goes on
+
+      Examples:
+        | isn't run                                   |
+        | is one more than max_tool_rounds allows     |
+        | is of a tool that ada doesn't have          |
+        | Claude Code turns down by a rule of its own |
+
     Scenario Outline: Any other tool on Claude Code or agy is run by Shore
       Given ada's model is on <provider>, and ada has the tools of an MCP server
       When ada calls one of those tools

@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { query } from "@anthropic-ai/claude-agent-sdk";
+import { query, type Options } from "@anthropic-ai/claude-agent-sdk";
 import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { ContentBlock } from "../src/engine/types.ts";
 import { ClaudeAgentProvider } from "../src/llm/providers/claude_agent.ts";
 import type { SidecarRequest, ToolDefinition } from "../src/llm/types.ts";
 import { startMockAnthropic, type MockAnthropicOptions } from "../src/testing/mock_anthropic.ts";
@@ -19,7 +20,7 @@ const def = (name: string, ...fields: string[]): ToolDefinition => ({
 });
 const TOOLS = [def("bash", "command"), def("read", "file_path"), def("lamp", "state")];
 
-async function claudeCode(script: (dir: string) => NonNullable<MockAnthropicOptions["script"]>) {
+async function claudeCode(script: (dir: string) => NonNullable<MockAnthropicOptions["script"]>, own: Options = {}) {
   const dir = await mkdtemp(join(tmpdir(), "shore-bypass-"));
   cleanups.push(() => rm(dir, { recursive: true, force: true }));
   const mock = await startMockAnthropic({ script: script(dir) });
@@ -29,14 +30,15 @@ async function claudeCode(script: (dir: string) => NonNullable<MockAnthropicOpti
     runQuery: (params) => {
       const options = required(params.options);
       return query({ ...params, options: {
-        ...options,
+        ...options, ...own,
         env: { ...options.env, HOME: dir, CLAUDE_CONFIG_DIR: dir, CLAUDE_SECURESTORAGE_CONFIG_DIR: dir, CLAUDE_CODE_OAUTH_TOKEN: "test-oauth-token" },
       } });
     },
   });
   const ran: string[] = [];
+  const recorded: ContentBlock[] = [];
   const phase: ToolPhase = {
-    messages: [], recordTurn: () => {},
+    messages: [], recordTurn: (_role, blocks) => { recorded.push(...blocks); },
     runTool: (use) => { ran.push(use.name); return Promise.resolve({ type: "tool_result", tool_use_id: use.id, content: "the lamp is on" }); },
     native: {
       shell: () => Promise.resolve({ env: {}, close: () => {} }),
@@ -51,7 +53,7 @@ async function claudeCode(script: (dir: string) => NonNullable<MockAnthropicOpti
   const turn = async (more?: Partial<SidecarRequest>) => { for await (const _ of provider.streamWithTools(request(more), phase, AbortSignal.timeout(30_000))); };
   const answers = (index: number) => (required(mock.requests[index]).body.messages as { content: unknown }[]).flatMap(({ content }) => Array.isArray(content) ? content as Record<string, unknown>[] : [])
     .filter((block) => block["type"] === "tool_result").map((block) => typeof block["content"] === "string" ? block["content"] : JSON.stringify(block["content"]));
-  return { dir, mock, ran, provider, request, turn, answers };
+  return { dir, mock, ran, recorded, provider, request, turn, answers };
 }
 
 const touch = (dir: string, name: string) => ({ name: "Bash", input: { command: `echo made > ${join(dir, name)}` } });
@@ -78,6 +80,18 @@ describe("Claude Code run in bypass mode", () => {
     await agent.turn({ max_tool_rounds: 1 });
     expect([existsSync(join(agent.dir, "first")), existsSync(join(agent.dir, "second")), agent.ran]).toEqual([true, false, ["bash"]]);
     expect(agent.answers(2).slice(1).map((answer) => answer.includes("Tool call limit reached"))).toEqual([true, true]);
+  }, 60_000);
+
+  test("records its own refusal of a command as the command's result, as the model was told it", async () => {
+    const agent = await claudeCode((dir) => [
+      { toolUses: [{ id: "toolu_denied", ...touch(dir, "denied") }, { id: "toolu_lamp", name: "mcp__shore__lamp", input: { state: "on" } }] },
+      { text: "Only the lamp." },
+    ], { disallowedTools: ["Bash(echo made:*)"] });
+    await agent.turn();
+    expect([existsSync(join(agent.dir, "denied")), agent.ran]).toEqual([false, ["bash", "lamp"]]);
+    const results = agent.recorded.filter((block) => block.type === "tool_result");
+    expect(results.map((block) => [block.tool_use_id, block.is_error])).toEqual([["toolu_denied", true], ["toolu_lamp", undefined]]);
+    expect(results[0]?.content).toBe(required(agent.answers(1)[0]));
   }, 60_000);
 
   test("sends a command to Shore when Shore is set to run bash, has no Bash of its own then, and still reads files itself", async () => {
