@@ -40,7 +40,8 @@
       "daemon/tests/agy_connection.test.ts: an agy that stalled, or left a request unanswered but answered others, goes on until the last reply on it is over, and the one started after it isn't stopped"
     ],
     "agy sends nothing for any reply": [
-      "daemon/tests/agy_connection.test.ts: an agy that has said nothing at all since a request it leaves unanswered is stopped at once, whatever runs on it, and the next session starts it again"
+      "daemon/tests/agy_connection.test.ts: an agy that has said nothing at all since a request it leaves unanswered is stopped at once, whatever runs on it, and the next session starts it again",
+      "daemon/tests/agy_connection.test.ts: another request that an agy being stopped left unanswered doesn't stop the agy started after it"
     ],
     "A long tool call is not taken for silence": [
       "daemon/tests/agy_stall.test.ts: while a tool runs, silence is no stall however long it lasts, and once the tool is done the turn stalls at the next check",

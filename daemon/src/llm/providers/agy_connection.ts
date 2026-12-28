@@ -447,10 +447,13 @@ export class AgyConnection implements AgyLogins {
   async request<T>(client: AcpClient, method: string, params: unknown): Promise<T> {
     let late: ReturnType<typeof setTimeout> | undefined;
     const { heard } = client;
+    const live = this.#live;
     const silence = new Promise<never>((_resolve, reject) => {
       late = setTimeout(() => {
-        if (client.heard === heard) this.restart();
-        else this.#restartWhenFree();
+        if (this.#live === live) {
+          if (client.heard === heard) this.restart();
+          else this.#restartWhenFree();
+        }
         reject(new AgyUnavailable(`agy did not answer Shore's ${method} request, so Shore starts it afresh. agy's log is at ${this.paths.log}`));
       }, this.#answerWithinMs);
     });

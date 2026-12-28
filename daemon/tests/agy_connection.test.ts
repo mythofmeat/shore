@@ -1217,6 +1217,43 @@ test("an agy that has said nothing at all since a request it leaves unanswered i
   expect(fake.kills).toBe(1);
 });
 
+test("another request that an agy being stopped left unanswered doesn't stop the agy started after it", async () => {
+  const script: FakeAcpScript = {};
+  const fake = fakeAcp(script);
+  const root = fresh();
+  const [ends, stopped]: [(() => void)[], number[]] = [[], []];
+  const connection = new AgyConnection({
+    agy: agyOnPath, run: noAgyRuns, serve: noAgyServe, root: () => root, env: () => ({}),
+    start: (command) => {
+      const wire = fake.start(command);
+      const nth = ends.push(() => {
+        wire.kill();
+      });
+      return { ...wire, kill: () => { stopped.push(nth); } };
+    },
+  });
+  const { client } = await connection.session({ systemPrompt: "x" });
+  script.silent = ["session/set_config_option"];
+  const ask = (): Promise<unknown> => rejectionOf(connection.request(client, "session/set_config_option", {}));
+  jest.useFakeTimers();
+  try {
+    const first = ask();
+    jest.advanceTimersByTime(10_000);
+    const second = ask();
+    jest.advanceTimersByTime(20_000);
+    expect(await first).toBeInstanceOf(AgyUnavailable);
+    const next = connection.session({ systemPrompt: "x" });
+    jest.advanceTimersByTime(10_000);
+    expect(await second).toBeInstanceOf(AgyUnavailable);
+    required(ends[0])();
+    expect((await next).client).not.toBe(client);
+    await turnOfTheLoop();
+    expect(new Set(stopped)).toEqual(new Set([1]));
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 test("an agy that stalled, or left a request unanswered but answered others, goes on until the last reply on it is over, and the one started after it isn't stopped", async () => {
   const script: FakeAcpScript = { silent: ["session/close"] };
   const { connection, fake } = open(script, 20);
