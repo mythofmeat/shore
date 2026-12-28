@@ -607,6 +607,14 @@ export async function checkKey(provider: string, entry: ProviderEntry, secret: s
   return fromDiscovery(provider, models, (list) => list.length);
 }
 
+async function checkedKey(ctx: ProviderAdminContext, name: string, entry: ProviderEntry, secret: string, to: "save" | "replace"): Promise<Check> {
+  const check = await checkKey(name, entry, secret, ctx.fetchImpl);
+  const kept = `key not ${to}d. Pass --no-check to ${to} without validating.`;
+  if (check.standing === "invalid" || check.standing === "over_quota") throw invalidRequest(`${name} ${check.detail}; ${kept}`);
+  if (!check.conclusive && check.detail.startsWith("check failed")) throw invalidRequest(`${check.detail}; ${kept}`);
+  return check;
+}
+
 function cleanSecret(raw: string): string {
   const secret = raw.trim();
   if (secret === "") throw invalidRequest("API key cannot be empty");
@@ -642,9 +650,7 @@ export async function addCredential(ctx: ProviderAdminContext, args: OperationIn
   const value = secret ?? process.env[env ?? ""]?.trim();
   let check: Check | undefined;
   if (args.no_check !== true && value !== undefined && value !== "") {
-    check = await checkKey(name, entry, value, ctx.fetchImpl);
-    if (check.standing === "invalid" || check.standing === "over_quota") throw invalidRequest(`${name} ${check.detail}; key not saved. Pass --no-check to save without validating.`);
-    if (!check.conclusive && check.detail.startsWith("check failed")) throw invalidRequest(`${check.detail}; key not saved. Pass --no-check to save without validating.`);
+    check = await checkedKey(ctx, name, entry, value, "save");
   }
   const store = secretStoreFor(ctx.config.config.dirs.data);
   const file = providerFile(ctx.config, name);
@@ -708,10 +714,7 @@ export async function updateCredential(ctx: ProviderAdminContext, args: Operatio
   if (args.secret !== undefined) {
     if (!key.stored) throw invalidRequest(`"${key.name}" uses environment variable ${key.apiKeyEnv}; update it in the daemon environment, or remove this entry and add a stored key`);
     replacement = cleanSecret(args.secret);
-    if (args.no_check !== true) {
-      check = await checkKey(name, entry, replacement, ctx.fetchImpl);
-      if (check.standing === "invalid" || check.standing === "over_quota") throw invalidRequest(`${name} ${check.detail}; key not replaced. Pass --no-check to replace without validating.`);
-    }
+    if (args.no_check !== true) check = await checkedKey(ctx, name, entry, replacement, "replace");
     said.push(`key replaced (${String(lastFour(replacement))}) · ${described(check)}`);
   }
   if (said.length === 0) throw invalidRequest("No changes specified");

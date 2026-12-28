@@ -90,10 +90,12 @@
     ],
     "What the check finds decides whether the key is saved": [
       "daemon/tests/provider_admin.test.ts: a key the provider rejects is not saved",
-      "daemon/tests/provider_admin.test.ts: a key over its quota or its budget is recorded as such, one only rate-limited still works, and an outage leaves it unchecked"
+      "daemon/tests/provider_admin.test.ts: a key over its quota or its budget is recorded as such, one only rate-limited still works, and an outage leaves it unchecked",
+      "daemon/tests/provider_admin.test.ts: a key isn't added or replaced while its provider can't be reached to check it, unless the check is skipped"
     ],
     "The user doesn't want the key checked": [
-      "daemon/tests/provider_admin.test.ts: removing a key forgets its saved value and what was known of it, so a key added again under its name starts unchecked"
+      "daemon/tests/provider_admin.test.ts: removing a key forgets its saved value and what was known of it, so a key added again under its name starts unchecked",
+      "daemon/tests/provider_admin.test.ts: a key isn't added or replaced while its provider can't be reached to check it, unless the check is skipped"
     ],
     "Something that can't be a key is refused before anyone is asked": [
       "daemon/tests/provider_admin.test.ts: a key that is blank or has spaces in it is refused before anything is asked or saved",
@@ -109,8 +111,9 @@
     "A key gets another name": [
       "daemon/tests/provider_admin.test.ts: renaming a stored key keeps its value, and disabling the pinned key unpins it"
     ],
-    "A stored key is replaced by one that doesn't work": [
-      "daemon/tests/provider_admin.test.ts: a replaced key is checked unless told not to, and what is known of it follows the check"
+    "A stored key is only replaced by one that works": [
+      "daemon/tests/provider_admin.test.ts: a replaced key is checked unless told not to, and what is known of it follows the check",
+      "daemon/tests/provider_admin.test.ts: a key isn't added or replaced while its provider can't be reached to check it, unless the check is skipped"
     ],
     "A key in the environment can't be replaced by Shore": [
       "daemon/tests/provider_admin.test.ts: a provider with no keys of its own says which variable it reads, and a key that reads a variable says to change it there"

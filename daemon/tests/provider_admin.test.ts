@@ -364,6 +364,19 @@ describe("keys", () => {
     expect(secretStoreFor(rejecting.session.config.dirs.data).get("openrouter", "work")).toBe(SECRET);
   });
 
+  test("a key isn't added or replaced while its provider can't be reached to check it, unless the check is skipped", async () => {
+    const w = await world("[providers.openrouter]\n", { answer: () => { throw new Error("connection reset"); } });
+    const add = async (more: { no_check?: boolean } = {}) => (await addCredential(w.ctx, { provider: "openrouter", name: "work", secret: SECRET, ...more })).message;
+    const replace = async (more: { no_check?: boolean } = {}) => (await updateCredential(w.ctx, { provider: "openrouter", credential: "work", secret: `${SECRET}2`, ...more })).message;
+    const stored = () => secretStoreFor(w.session.config.dirs.data).get("openrouter", "work");
+    expect(await outcomeOf(add())).toThrow("check failed: connection reset; key not saved. Pass --no-check to save without validating.");
+    expect(stored()).toBeUndefined();
+    await add({ no_check: true });
+    expect(await outcomeOf(replace())).toThrow("check failed: connection reset; key not replaced. Pass --no-check to replace without validating.");
+    expect(stored()).toBe(SECRET);
+    expect([await replace({ no_check: true }), stored()]).toEqual(['openrouter key "work": key replaced (…XYZ2) · not checked', `${SECRET}2`]);
+  });
+
   test("a spend limit is a budget for that key alone, and stays out of the reported budgets", async () => {
     const w = await world("[providers.openrouter]\ndiscover = true\n");
     await addCredential(w.ctx, { provider: "openrouter", name: "work", secret: SECRET, no_check: true });

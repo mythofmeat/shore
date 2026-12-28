@@ -118,10 +118,15 @@ Feature: API keys
 
   Rule: A key can be replaced, limited and removed
 
-    Scenario: A stored key is replaced by one that doesn't work
+    Scenario Outline: A stored key is only replaced by one that works
       Given the provider "openrouter" has the stored key "work"
-      When the user runs "shore provider auth replace openrouter work" and types a key that OpenRouter rejects
+      When the user runs "shore provider auth replace openrouter work" and types a key, and <answer>
       Then the command fails, and "work" is still the old key
+
+      Examples:
+        | answer                      |
+        | OpenRouter rejects it       |
+        | OpenRouter can't be reached |
 
     Scenario: A key in the environment can't be replaced by Shore
       Given the key "work" of the provider "openrouter" is read from WORK_KEY
