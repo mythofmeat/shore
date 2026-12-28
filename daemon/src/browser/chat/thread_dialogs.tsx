@@ -71,7 +71,7 @@ function MoveDialog({ state, thread, close }: { state: ChromeSnapshot; thread: T
       {live.map((each) => <option key={each.id} value={each.id}>{each.name}</option>)}
     </select></label>
     <button type="button" className="link-button" onClick={() => setMaking(true)}>New project…</button>
-    <p className="form-hint">Project instructions and pinned files apply to all threads in this project starting on the next message.</p>
+    <p className="form-hint">Project instructions and pinned files apply to all threads in this project. A thread in use gets the change after its prompt cache expires, when it is compacted, or when you refresh its system prompt.</p>
   </Form>
   {making ? <ProjectDialog state={state} folders={folderNames(state.projects)} made={setProject} close={() => setMaking(false)} /> : null}</>;
 }

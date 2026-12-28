@@ -188,6 +188,7 @@ test("moving a thread offers the live projects, and the archived one it is in, w
   const moved = await threadDialog("move", "side", await chrome());
   expect([moved.title(), options(), (field("Project") as HTMLSelectElement | undefined)?.value, submit()?.disabled]).toEqual(["Move “By the lamp”", [["", "No project"], ["stories", "Stories"], ["work", "Work"]], "", true]);
   expect(document.body.querySelectorAll("dialog").length).toBe(1);
+  expect(document.body.querySelector("dialog .form-hint")?.textContent).toBe("Project instructions and pinned files apply to all threads in this project. A thread in use gets the change after its prompt cache expires, when it is compacted, or when you refresh its system prompt.");
   await type(field("Project"), "stories");
   expect(submit()?.disabled).toBe(false);
   let since = app.socket().sent.length;

@@ -53,6 +53,7 @@ Feature: A thread's menu
     Scenario: Choosing Move to project
       When the user opens the dialog that moves "Garden"
       Then it offers the projects that aren't archived, no project, and to make a new one
+      And it says that a thread in use gets a project's instructions and files after a pause, or when its prompt is refreshed
 
     Scenario: Choosing Archive
       Given the thread "Garden" is open
