@@ -19,17 +19,22 @@ interface Daemon {
   readonly hellos: string[];
 }
 
-function standIn(serving: string | null = "ada"): Daemon {
+type Serving = string | null | ((asked: string | null) => string | null);
+
+function standIn(served: Serving = "ada"): Daemon {
   const hellos: string[] = [];
   const fetcher: Fetch = async (url) => {
     const query = new URL(url).searchParams;
     const thread = query.get("thread");
     hellos.push(`${query.get("character") ?? "-"}/${thread ?? "-"}`);
+    const serving = typeof served === "function" ? served(query.get("character")) : served;
     const selected = serving === null ? null : thread !== null && THREADS.has(thread) ? thread : "home";
     return Response.json({ server_name: "shore", server_version: "1.0.0", characters: [], selected_character: serving, selected_thread: selected });
   };
   return { fetcher, hellos };
 }
+
+const adaAndBo = (usedLast: string | null): Serving => (asked) => asked === null ? usedLast : ["ada", "bo"].includes(asked) ? asked : null;
 
 function home(saved: { character?: string; thread?: string } = {}): Record<string, string> {
   const env = cliHome();
@@ -77,21 +82,42 @@ describe("connecting for a command", () => {
     expect(daemon.hellos).toEqual(["bo/porch"]);
   });
 
-  test("the character shown is the one the daemon serves, else the one asked for, else Assistant", async () => {
+  test("the character shown is the one the daemon serves, else the one named, else Assistant", async () => {
     const plain = invoked(home(), {});
     expect((await connect(plain, standIn().fetcher)).character).toBe("ada");
     expect(plain.terminal.stderr).toBe("");
-    expect((await connect(invoked(home({ character: "cy" }), {}), standIn(null).fetcher)).character).toBe("cy");
-    expect((await connect(invoked(home(), { character: "cy" }), standIn(null).fetcher)).character).toBe("cy");
+    expect((await connect(invoked(home(), { character: "cy" }, WRITES), standIn(null).fetcher)).character).toBe("cy");
     expect((await connect(invoked(home(), {}), standIn(null).fetcher)).character).toBe("Assistant");
     expect((await connect(invoked(home(), {}), standIn("").fetcher)).character).toBe("Assistant");
   });
 
-  test("a character asked for on the line that the daemon doesn't serve is refused", async () => {
-    const run = invoked(home(), { character: "zed" });
-    expect((await rejectionOf(connect(run, standIn().fetcher)) as Error).message).toBe("character \"zed\" not found; run `shore character` to list available characters");
-    expect((await connect(invoked(home(), { character: "" }), standIn().fetcher)).character).toBe("ada");
-    expect((await connect(invoked(home({ character: "zed" }), {}), standIn().fetcher)).character).toBe("ada");
+  test("a character named on the line that isn't there is refused by a command that reads a thread, and any other command goes on naming it to the daemon", async () => {
+    for (const serving of [adaAndBo("ada"), adaAndBo(null), "ada"]) {
+      const daemon = standIn(serving);
+      expect((await rejectionOf(connect(invoked(home(), { character: "zed" }), daemon.fetcher)) as Error).message).toBe("character \"zed\" not found; run `shore character` to list available characters");
+      const run = invoked(home(), { character: "zed", thread: "porch" }, WRITES);
+      const session = await connect(run, daemon.fetcher);
+      expect([session.character, session.connection.character, run.terminal.stderr]).toEqual(["zed", "zed", ""]);
+      expect(daemon.hellos).toEqual(["zed/-", "zed/porch"]);
+    }
+    expect((await connect(invoked(home({ character: "bo" }), { character: "" }), standIn(adaAndBo("ada")).fetcher)).character).toBe("ada");
+  });
+
+  test("a saved character that is gone counts as none, and the one the command goes to instead is named", async () => {
+    const env = home({ character: "zed", thread: "attic" });
+    const daemon = standIn(adaAndBo("bo"));
+    const run = invoked(env, {});
+    const session = await connect(run, daemon.fetcher);
+    expect(daemon.hellos).toEqual(["zed/attic", "-/-"]);
+    expect([session.character, session.connection.character, session.connection.thread]).toEqual(["bo", "bo", "home"]);
+    expect(run.terminal.stderr).toBe("character \"zed\" not found; falling back to \"bo\"\n");
+    expect(savedThread(env, "zed"), "nothing is saved over it").toBe("attic");
+    const elsewhere = invoked(env, { thread: "porch" });
+    expect((await connect(elsewhere, standIn(adaAndBo("bo")).fetcher)).connection.thread, "the thread on the line still counts").toBe("porch");
+
+    const undecided = invoked(env, {});
+    const left = await connect(undecided, standIn(adaAndBo(null)).fetcher);
+    expect([left.character, left.connection.character, undecided.terminal.stderr], "the daemon then says that one has to be chosen").toEqual(["Assistant", undefined, ""]);
   });
 
   test("a stale saved thread falls back to the one served, says so and saves it", async () => {

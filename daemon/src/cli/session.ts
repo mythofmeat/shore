@@ -1,9 +1,9 @@
 import type { WebHello } from "../protocol/web.ts";
 import { chosenAddress } from "./address.ts";
 import { Connection, type Fetch } from "./connection.ts";
-import { leafOf, type Invocation } from "./spec.ts";
+import { leafOf, type Invocation, type Leading } from "./spec.ts";
 import { readActiveCharacter, readActiveThread, writeActiveThread } from "./state.ts";
-import { printError, Reported } from "./terminal.ts";
+import { printError, Reported, type Terminal } from "./terminal.ts";
 
 export interface Session {
   readonly connection: Connection;
@@ -15,6 +15,10 @@ const quoted = (text: string): string => JSON.stringify(text);
 
 function filled(text: string | null | undefined): string | undefined {
   return text === null || text === undefined || text === "" ? undefined : text;
+}
+
+export function characterNotFound(name: string): Error {
+  return new Error(`character ${quoted(name)} not found; run \`shore character\` to list available characters`);
 }
 
 function unresolvedThread(invocation: Invocation, requested: string, serving: string, character: string): Reported {
@@ -33,19 +37,37 @@ function unresolvedThread(invocation: Invocation, requested: string, serving: st
   return new Reported(problem);
 }
 
+interface Opened {
+  readonly connection: Connection;
+  readonly hello: WebHello;
+  readonly thread: string | undefined;
+  readonly missing?: string;
+}
+
+export async function openChosen(addr: string, terminal: Terminal, named: Pick<Leading, "character" | "thread">, fetcher: Fetch = fetch): Promise<Opened> {
+  const asked = named.character ?? readActiveCharacter(terminal.env);
+  const thread = named.thread ?? (asked === undefined ? undefined : readActiveThread(terminal.env, asked));
+  const opened = await Connection.open(addr, terminal, asked, thread, fetcher);
+  const missing = filled(asked);
+  if (missing === undefined || opened.hello.selected_character === missing) return { ...opened, thread };
+  if (named.character === undefined) return { ...(await Connection.open(addr, terminal, undefined, named.thread, fetcher)), thread: named.thread, missing };
+  opened.connection.character = missing;
+  return { ...opened, thread, missing };
+}
+
 export async function connect(invocation: Invocation, fetcher: Fetch = fetch): Promise<Session> {
   const { terminal, leading } = invocation;
   const addr = chosenAddress(leading.addr, terminal);
-  const asked = leading.character ?? readActiveCharacter(terminal.env);
-  const thread = leading.thread ?? (asked === undefined ? undefined : readActiveThread(terminal.env, asked));
-  let { connection, hello } = await Connection.open(addr, terminal, asked, thread, fetcher);
-  const character = filled(hello.selected_character) ?? filled(asked) ?? "Assistant";
-  const requested = filled(leading.character);
-  const servingCharacter = filled(hello.selected_character);
-  if (requested !== undefined && servingCharacter !== undefined && servingCharacter !== requested) {
-    throw new Error(`character ${quoted(requested)} not found; run \`shore character\` to list available characters`);
+  const opened = await openChosen(addr, terminal, leading, fetcher);
+  const { missing } = opened;
+  let { connection, hello } = opened;
+  const character = filled(connection.character) ?? "Assistant";
+  if (missing !== undefined && leading.character !== undefined) {
+    if (leafOf(invocation.path).readsThread === true) throw characterNotFound(missing);
+    return { connection, hello, character };
   }
-  const wanted = filled(thread);
+  if (missing !== undefined && connection.character !== undefined) terminal.err(`character ${quoted(missing)} not found; falling back to ${quoted(character)}\n`);
+  const wanted = filled(opened.thread);
   const serving = filled(hello.selected_thread);
   if (wanted === undefined || serving === undefined || serving === wanted) return { connection, hello, character };
   if (leading.thread !== undefined && !leading.threadFromEnv) {

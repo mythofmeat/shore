@@ -45,6 +45,13 @@
     "A character that is not there": [
       "daemon/tests/cli_characters.test.ts: switching character saves it once the daemon serves it, and refuses one it doesn't"
     ],
+    "A command names a character that is not there": [
+      "daemon/tests/http_api.test.ts: a request for a character that doesn't exist is refused, whichever one was used last, unless it is about no character",
+      "daemon/tests/cli_session.test.ts: a character named on the line that isn't there is refused by a command that reads a thread, and any other command goes on naming it to the daemon"
+    ],
+    "The character that was chosen is not there any more": [
+      "daemon/tests/cli_session.test.ts: a saved character that is gone counts as none, and the one the command goes to instead is named"
+    ],
     "A setting for one character": [
       "daemon/tests/runtime.test.ts: follow each character's own config, and the main config for a character without one"
     ],
@@ -74,6 +81,9 @@
     ],
     "The deleted character was the one chosen": [
       "daemon/tests/cli_characters.test.ts: deleting the saved character forgets it and its thread, and warns when the shell still names it"
+    ],
+    "The deleted character is open in another window": [
+      "daemon/tests/daemon_run.test.ts: deleting a character leaves another browser that has it open without one, and what is still sent from there goes to nobody else"
     ],
     "The daemon starts": [
       "daemon/tests/character_init.test.ts: each user's init script runs once, for the first of its characters, in its home, and is logged as started",

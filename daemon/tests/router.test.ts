@@ -1051,6 +1051,16 @@ describe("replies", () => {
     expect(h.started).toEqual([]);
   });
 
+  test("stopping for a character that doesn't exist stops nobody else's reply", async () => {
+    const h = world({ sessions: [{ id: 1, lifecycle: true }, { id: 2, character: "zed" }] });
+    await h.say(1, "r1");
+    await h.stop(2);
+    expect([h.handler.generationCount, required(h.started[0]).signal.aborted]).toEqual([1, false]);
+    await h.stop(1);
+    await h.handler.drain();
+    expect(h.handler.generationCount).toBe(0);
+  });
+
   test("a hello or a command reaching the reply handler starts nothing", async () => {
     const h = world({ sessions: [{ id: 1 }] });
     await h.handler.handleEngine({ type: "hello", client_type: "tui", client_name: "t", capabilities: [] }, h.metaOf(1, null));

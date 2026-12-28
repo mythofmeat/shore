@@ -170,8 +170,8 @@ export class Server {
 
   async selection(character: string | null | undefined, thread: string | undefined): Promise<Selection & { readonly characters: readonly CharacterInfo[] }> {
     const provider = this.#handshake ?? DEFAULT_HANDSHAKE;
-    const { characters } = await provider.hello();
-    const resolved = character === null ? null : resolveHandshakeCharacter(character ?? null, characters);
+    const { characters, selected } = await provider.hello();
+    const resolved = character === null ? null : resolveHandshakeCharacter(character ?? selected ?? null, characters);
     return { characters, ...await provider.select(resolved, thread ?? null) };
   }
 
@@ -209,7 +209,7 @@ export class Server {
       clientName: options.clientName,
       capabilities,
       ...(options.owner === undefined ? {} : { owner: options.owner }),
-      character: selection.character,
+      character: selection.character ?? (history === undefined ? options.character ?? null : null),
       thread: selection.thread,
     };
 

@@ -214,7 +214,9 @@ describe("choosing and archiving threads", () => {
     expect(saved(daemon, "active_thread/ada")).toBe("garden");
     expect(await daemon.run(["thread", "use", "nowhere"])).toEqual({ code: 1, stdout: "", stderr: "error: thread \"nowhere\" not found for ada; run `shore thread` to list available threads\n" });
     expect(saved(daemon, "active_thread/ada")).toBe("garden");
-    expect(daemon.calls).toEqual([]);
+    const gone = answering(() => ({}), { character: null, thread: null });
+    expect(await gone.run(["-c", "cal", "thread", "use", "garden"]), "the character is what is missing").toEqual({ code: 1, stdout: "", stderr: "error: character \"cal\" not found; run `shore character` to list available characters\n" });
+    expect([...daemon.calls, ...gone.calls]).toEqual([]);
   });
 
   test("a saved thread that can't be forgotten after archiving it is reported", async () => {

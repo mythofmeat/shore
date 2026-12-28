@@ -351,11 +351,12 @@ describe("the status command", () => {
     expect(await daemon.run(["status"])).toEqual({ code: 1, stdout: "", stderr: "error: no such thing\n" });
   });
 
-  test("a character the daemon is not serving is refused before anything is asked", async () => {
-    const daemon = answering(() => report());
-    const ran = await daemon.run(["--character", "bo", "status"]);
-    expect([ran.code, ran.stderr]).toEqual([1, "error: character \"bo\" not found; run `shore character` to list available characters\n"]);
-    expect(daemon.calls).toEqual([]);
+  test("a character that isn't there is still the one asked about, and the daemon's refusal is the answer", async () => {
+    const refusal = 'character "bo" not found (available: ["ada"])';
+    const daemon = standIn(() => [{ type: "error", code: "invalid_request", message: refusal }], { character: null, thread: null });
+    running.push(daemon);
+    expect(await daemon.run(["--character", "bo", "status"])).toEqual({ code: 1, stdout: "", stderr: `error: ${refusal}\n` });
+    expect(daemon.calls.map((call) => [call.name, call.query])).toEqual([["status", { character: "bo" }]]);
   });
 
   test("one section is shown alone, or printed as JSON", async () => {

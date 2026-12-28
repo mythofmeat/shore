@@ -588,9 +588,6 @@ async function releaseCharacter(a: CommandAssembly, character: string): Promise<
   await runtime.autonomy.unregister(character);
   runtime.cache.invalidate(character, "character_deleted");
   runtime.callStore?.forgetCharacter(character);
-  for (const [sessionId, selected] of a.router.sessions()) {
-    if (selected === character) a.router.setSelectedCharacter(sessionId, null);
-  }
 }
 
 function commandDeps(a: CommandAssembly): CommandDeps {

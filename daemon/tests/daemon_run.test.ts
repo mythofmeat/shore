@@ -1270,6 +1270,36 @@ describe("a daemon coming up with characters", () => {
 });
 
 describe("the web UI while a long reply runs", () => {
+  test("deleting a character leaves another browser that has it open without one, and what is still sent from there goes to nobody else", async () => {
+    const place = await layout(`${MODEL_CONFIG}[daemon.web]\nenabled = true\nbind_addr = "127.0.0.1:0"\n`, ["ada", "bo"]);
+    const daemon = await start(place, [], { anthropic: scriptedProvider("noted") });
+    const origin = required(daemon.web).origin;
+    const authorization = `Bearer ${await signedInCli(origin)}`;
+    const request = async (path: string, body: unknown = {}): Promise<unknown> =>
+      await (await fetch(`${origin}${path}`, { method: "POST", headers: { authorization, "content-type": "application/json" }, body: JSON.stringify(body) })).json();
+    const { code } = await request("/api/login-code") as { code: string };
+    const cookie = (await fetch(`${origin}/api/login`, { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify({ code }) }))
+      .headers.get("set-cookie")?.split(";", 1)[0] ?? "";
+    const here = new BrowserSocket(origin, cookie);
+    const elsewhere = new BrowserSocket(origin, cookie);
+    try {
+      for (const browser of [here, elsewhere]) await browser.attach("bo", "main", ["history-deltas", "request-lifecycle"]);
+      await request("/api/op/message?character=ada", { text: "for ada", stream: false });
+      here.send({ type: "command", rid: "delete", name: "delete_character", args: { character: "bo", confirm: "bo" } });
+      expect(await here.frame("request_finished", "delete")).toMatchObject({ outcome: "completed" });
+      await until(() => elsewhere.messages.some((frame) => frame.type === "history" && frame.selected_character === undefined), "the other browser to hear that its character is gone");
+
+      elsewhere.send({ type: "message", rid: "late", text: "for bo", stream: true, images: [] });
+      expect(await elsewhere.frame("request_finished", "late")).toMatchObject({ outcome: "failed", error: { message: 'character "bo" not found (available: ["ada"])' } });
+      elsewhere.send({ type: "command", rid: "settings", name: "config", args: {} });
+      expect(await elsewhere.frame("request_finished", "settings"), "its settings still open").toMatchObject({ outcome: "completed" });
+      const kept = await request("/api/op/log?character=ada") as { messages: { content: string }[] };
+      expect(kept.messages.map((message) => message.content)).toEqual(["for ada", "noted"]);
+    } finally {
+      for (const browser of [here, elsewhere]) await browser.close();
+    }
+  });
+
   test("a browser that opens the thread mid-reply, or switches into it, gets everything said so far and stays connected", async () => {
     const place = await layout(`${MODEL_CONFIG}[daemon.web]\nenabled = true\nbind_addr = "127.0.0.1:0"\n`);
     let parked = (): void => {};

@@ -87,6 +87,25 @@ Feature: Characters
       Then the command fails because there is no character "cal"
       And the user's choice stays as it was
 
+    Scenario Outline: A command names a character that is not there
+      Given the user has chosen the character "bea"
+      When the user runs "<command>"
+      Then the command fails because there is no character "cal"
+      And nothing has changed for bea
+
+      Examples:
+        | command                                  |
+        | shore --character cal msg delete last    |
+        | shore --character cal model use large    |
+        | SHORE_CHARACTER=cal shore msg send Hello |
+
+    Scenario: The character that was chosen is not there any more
+      Given the user has chosen the character "cal", and cal's folder has been removed since
+      And the user has opened bea in the web client
+      When the user runs "shore msg send Hello"
+      Then "Hello" is sent to bea, as if the user had chosen none
+      And the user is told that there is no character "cal", and that bea is used instead
+
   Rule: A character can have settings of its own
 
     Scenario: A setting for one character
@@ -139,6 +158,12 @@ Feature: Characters
       Given the user has chosen the character "ada"
       When the user deletes ada
       Then the user has no character chosen any more
+
+    Scenario: The deleted character is open in another window
+      Given the user has ada open in two browser windows
+      When the user deletes ada in one of them
+      Then the other window has no character open any more
+      And nothing that is sent from it goes to another character
 
   Rule: A character that runs its tools as its own user can prepare that account
 

@@ -120,6 +120,14 @@ describe("a local peer attaching", () => {
     expect(characterless.session.selectedCharacter).toBeNull();
   });
 
+  test("for one request keeps the name of a character that isn't there, so that nobody else is taken for it, and with a history has none", async () => {
+    const w = await world();
+    expect((await w.attach({ history: false, character: "zed" })).session.selectedCharacter).toBe("zed");
+    expect(w.selected).toEqual([[null, "main"]]);
+    expect((await w.attach({ history: false, character: undefined })).session.selectedCharacter).toBeNull();
+    expect((await w.attach({ character: "zed" })).session.selectedCharacter).toBeNull();
+  });
+
   test("with live limits, needs a positive whole number of messages and bytes", async () => {
     const w = await world();
     const seen = overflows();

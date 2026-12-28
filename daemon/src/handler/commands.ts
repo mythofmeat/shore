@@ -105,7 +105,7 @@ export async function dispatchCommand(
   try {
     character = deps.registry.resolveCharacter(selected);
   } catch (e) {
-    if (optionalCharacter) return characterlessCommand(deps, cmd, sessionId, selected, rid, signal);
+    if (optionalCharacter && (selected === undefined || meta.session.clientType === "web")) return characterlessCommand(deps, cmd, sessionId, selected, rid, signal);
     const message = e instanceof CharacterError ? e.message : String(e);
     return frameWithRid(commandFrame(cmd.name, { err: invalidRequest(message) }), rid);
   }

@@ -3,7 +3,7 @@ import type { OperationInput, OperationName, OperationResult } from "../operatio
 import { required } from "../util/required.ts";
 import { helloDeadline, type Connection } from "./connection.ts";
 import { screenOf, textLines, type Screen } from "./drawing.ts";
-import { connect } from "./session.ts";
+import { characterNotFound, connect } from "./session.ts";
 import { clearable, cleared, flag, switched, text, toggle, U32_MAX, wholeNumber, type ArgSpec, type CommandSpec, type Invocation, type OptionSpec } from "./spec.ts";
 import { clearActiveThread, readActiveThread, writeActiveThread } from "./state.ts";
 import { printError, printJson, printWarning, type Terminal } from "./terminal.ts";
@@ -133,6 +133,7 @@ async function choose(invocation: Invocation): Promise<void> {
   const name = named(invocation);
   const { connection, character } = await connect(invocation);
   const hello = await connection.hello(character, name, helloDeadline());
+  if (hello.selected_character !== character) throw characterNotFound(character);
   if (hello.selected_thread !== name) throw new Error(`thread ${JSON.stringify(name)} not found for ${character}; run \`shore thread\` to list available threads`);
   writeActiveThread(terminal.env, character, name);
   terminal.out(`Active thread set to ${name}\n`);
