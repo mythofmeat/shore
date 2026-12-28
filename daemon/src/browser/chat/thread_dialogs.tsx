@@ -22,7 +22,7 @@ async function saveThread(thread: ThreadView, typed: string | null, { model, eff
     const label = typed.trim();
     if (label !== (thread.label ?? "")) await workspace.actions.run("thread_label", { name, label: label === "" ? null : label });
   }
-  if (model !== (thread.chat_model ?? null) || effort !== (thread.reasoning_effort ?? null)) await workspace.actions.run("thread_model", { name, model, effort });
+  if (model !== (thread.chat_model ?? null) || effort !== (thread.reasoning_effort ?? null)) await workspace.actions.run("thread_model", { name, model, include_hidden: true, effort });
   await workspace.refreshThreads();
   return undefined;
 }

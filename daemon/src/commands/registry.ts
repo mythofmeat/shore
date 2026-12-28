@@ -13,7 +13,7 @@ import { callLog } from "./call_log.ts";
 import { keepalivePingNowCommand } from "./keepalive.ts";
 import { sessionActivateCommand } from "./activate.ts";
 import type { OperationPrerequisite } from "../protocol/operations.ts";
-import { effectiveChatModel, listModels, favoriteModel, modelInfo, modelSettings, qualifiedModelName, resetModel, sessionThread, setModelSetting, switchModel, effortFits, effortValue } from "./models.ts";
+import { effectiveChatModel, listModels, favoriteModel, modelInfo, modelSettings, chosenModelName, resetModel, sessionThread, setModelSetting, switchModel, effortFits, effortValue } from "./models.ts";
 import type { ConversationEngine } from "../engine/conversation.ts";
 import type { OperationInput, OperationName, OperationResult } from "../operations/contracts.ts";
 import { defineOperation, discoverOperations, type OperationPresentation, type OperationRegistry } from "../operations/registry.ts";
@@ -214,11 +214,11 @@ const projectModelField = (hint: string) => ({ label: "Chat model", choices: "mo
 
 const projectEffortField = (hint: string) => ({ label: "Reasoning effort", hint: `Default reasoning effort for threads in this project; ${hint}` } as const);
 
-function withProjectChoices<T extends { model?: string | null; effort?: string | null }>(session: CommandSession, args: T, saved?: ProjectRecord): T {
-  const name = args.model?.trim() ?? "";
+function withProjectChoices<T extends { model?: string | null; include_hidden?: boolean | null; effort?: string | null }>(session: CommandSession, args: T, saved?: ProjectRecord): T {
+  const chosen = chosenModelName(session, args);
   const asked = args.effort?.trim() ?? "";
-  const named = name === "" ? args : { ...args, model: qualifiedModelName(session, name) };
-  const model = args.model === undefined ? saved?.chat_model : named.model?.trim() || undefined;
+  const named = chosen === undefined ? args : { ...args, model: chosen };
+  const model = args.model === undefined ? saved?.chat_model : chosen;
   if (asked !== "") return { ...named, effort: effortValue(session, model, asked, "project") };
   const kept = args.model === undefined || args.effort !== undefined ? undefined : saved?.reasoning_effort;
   return kept === undefined || effortFits(session, model, kept) ? named : { ...named, effort: null };
@@ -563,9 +563,9 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
       name: { label: "New thread ID" }, label: { label: "Label" },
       auto_label: { label: "Name from first message", hint: "Auto-generate thread title from the first message if no label is provided" },
       project: { ...projectField, hint: "Project ID (omit for none)" },
-      model: { label: "Chat model", choices: "models" },
+      model: { label: "Chat model", choices: "models" }, include_hidden: modelHiddenField,
     },
-  }, async (context, args) => newThread(await threadListingContext(context.deps, engineOf(context), context.session), args)),
+  }, async (context, args) => newThread(await threadListingContext(context.deps, engineOf(context), context.session), { ...args, model: chosenModelName(context.session, args) })),
   archive_thread: register("archive_thread", {
     ...threadPresentation, label: "Archive thread", effects: ["history_write"], confirmation: "archive",
     fields: {
@@ -630,7 +630,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
       name: { label: "Name" }, folder: { label: "Folder", hint: "Folder name for grouping (omit for none)" },
       instructions: { label: "Instructions", multiline: true, hint: "Included in the system prompt of all threads in this project" },
       files: { label: "Files", hint: "Workspace paths or !commands included in the system prompt of all threads in this project" },
-      model: projectModelField("omit to inherit character default"),
+      model: projectModelField("omit to inherit character default"), include_hidden: modelHiddenField,
       effort: projectEffortField("omit to inherit character setting"),
     },
   }, async (context, args) => await createProject(projectsContext(context), withProjectChoices(context.session, args))),
@@ -641,7 +641,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
       folder: { label: "Folder", hint: "Folder name (omit to keep current, empty to remove from folder)" },
       instructions: { label: "Instructions", multiline: true, hint: "Omit to keep current; empty clears instructions" },
       files: { label: "Files", hint: "Replacement file list (omit to keep current)" },
-      model: projectModelField("omit to keep current; empty inherits character default"),
+      model: projectModelField("omit to keep current; empty inherits character default"), include_hidden: modelHiddenField,
       effort: projectEffortField("omit to keep current, unless a new model doesn't support it; empty inherits character setting"),
       archived: { label: "Archived", hint: "Archive the project and every thread in it, or bring back the project and the threads archived with it" },
     },
@@ -658,9 +658,9 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   }, async (context, args) => await renameProjectFolder(projectsContext(context), args)),
   thread_model: register("thread_model", {
     ...threadPresentation, label: "Set thread model", effects: ["model_selection"],
-    fields: { name: threadName, model: { label: "Chat model", choices: "models", hint: "Leave empty to inherit the character default" }, effort: { label: "Reasoning effort", hint: "Reasoning effort supported by the model; null inherits the project or character setting, and omitting it keeps the thread's own" } },
+    fields: { name: threadName, model: { label: "Chat model", choices: "models", hint: "Leave empty to inherit the character default" }, include_hidden: modelHiddenField, effort: { label: "Reasoning effort", hint: "Reasoning effort supported by the model; null inherits the project or character setting, and omitting it keeps the thread's own" } },
   }, async (context, args) => {
-    const model = typeof args.model === "string" && args.model !== "" ? qualifiedModelName(context.session, args.model) : undefined;
+    const model = chosenModelName(context.session, args);
     const listing = await threadListingContext(context.deps, engineOf(context), context.session);
     const asked = args.effort?.trim() ?? "";
     if (asked === "") return threadModel(listing, { ...args, model, ...(args.effort === undefined ? {} : { effort: null }) });

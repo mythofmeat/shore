@@ -223,7 +223,7 @@ test("the new thread page offers the character's default model and its effort, n
   await type(view.box(), FIRST);
   await click(view.send());
   await until(() => asked(since, "switch_thread").length === 1, "the new thread opening");
-  expect([asked(since, "create_thread"), asked(since, "thread_effort")]).toEqual([[{ name: ID, auto_label: true, model: "anthropic:haiku" }], [{ name: ID, effort: "medium" }]]);
+  expect([asked(since, "create_thread"), asked(since, "thread_effort")]).toEqual([[{ name: ID, auto_label: true, model: "anthropic:haiku", include_hidden: true }], [{ name: ID, effort: "medium" }]]);
   expect(newThreadChoices.of("ada")).toEqual({});
   await view.unmount();
 });

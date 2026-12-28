@@ -92,10 +92,17 @@ Feature: The models on offer
         | ["*", "!acme/*"] | other/large    | hidden  |
         | ["!acme/*", "*"] | acme/large     | hidden  |
 
-    Scenario: A hidden model is asked for by name
+    Scenario Outline: A hidden model is asked for by name
       Given ignore_models of the provider "openrouter" hides "acme/tiny:free"
-      When the user runs "shore model use openrouter:acme/tiny:free"
+      When the user runs "<command> openrouter:acme/tiny:free"
       Then the command fails and says that ignore_models of "openrouter" hides the model
+
+      Examples:
+        | command                         |
+        | shore model use                 |
+        | shore -t roof model use         |
+        | shore thread new beds --model   |
+        | shore project set house --model |
 
     Scenario: The model a character uses gets hidden
       Given ada's model is "openrouter:acme/large"

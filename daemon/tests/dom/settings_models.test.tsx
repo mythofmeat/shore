@@ -255,7 +255,7 @@ describe("the models page", () => {
     await click(button(view.host.querySelector("dialog footer") ?? view.host, "Save"));
     await settle();
     expect([dialog(), app.state().workspace.getSnapshot().config]).toMatchObject([null, { active_model: "anthropic:haiku" }]);
-    expect(named(before, "switch_model")).toEqual([{ name: "anthropic:haiku", include_hidden: false, effort: "low" }]);
+    expect(named(before, "switch_model")).toEqual([{ name: "anthropic:haiku", include_hidden: true, effort: "low" }]);
     expect(named(before, "model_info").length, "the details follow the new listing").toBe(1);
     expect([row()?.textContent, toasts()]).toEqual(["anthropic:haiku · low", [["ada’s default now uses haiku · low", "info"]]]);
   });

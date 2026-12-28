@@ -290,7 +290,7 @@ describe("a project's page", () => {
     await click(button(document, "Choose"));
     await until(() => document.querySelectorAll("dialog").length === 1, "the picker closing");
     expect(button(dialog() ?? document, "Model: ada’s default. Change model").textContent).toBe("ada’s default");
-    expect(await save()).toEqual([{ id: "garden", name: "Garden", folder: null, instructions: null, files: [], model: null }]);
+    expect(await save()).toEqual([{ id: "garden", name: "Garden", folder: null, instructions: null, files: [], model: null, include_hidden: true }]);
   });
 
   test("says which model and effort its threads use, and its dialog has one button for both, which sends each only when it changes", async () => {
@@ -321,9 +321,9 @@ describe("a project's page", () => {
     };
     const sent = { id: "garden", name: "Garden", folder: null, instructions: null, files: [] };
     expect(await change("anthropic:fable · high", undefined, "low", "fable · low")).toEqual([{ ...sent, effort: "low" }]);
-    expect(await change("anthropic:fable · high", "anthropic:opus", undefined, "opus · max")).toEqual([{ ...sent, model: "anthropic:opus", effort: "max" }]);
-    expect(await change("anthropic:fable · high", "anthropic:plain", undefined, "plain"), "a model without levels takes none").toEqual([{ ...sent, model: "anthropic:plain", effort: null }]);
-    expect(await change("anthropic:fable · high", "Use ada’s default", undefined, "ada’s default")).toEqual([{ ...sent, model: null, effort: null }]);
+    expect(await change("anthropic:fable · high", "anthropic:opus", undefined, "opus · max")).toEqual([{ ...sent, model: "anthropic:opus", include_hidden: true, effort: "max" }]);
+    expect(await change("anthropic:fable · high", "anthropic:plain", undefined, "plain"), "a model without levels takes none").toEqual([{ ...sent, model: "anthropic:plain", include_hidden: true, effort: null }]);
+    expect(await change("anthropic:fable · high", "Use ada’s default", undefined, "ada’s default")).toEqual([{ ...sent, model: null, include_hidden: true, effort: null }]);
     await view.rerender({ projects: [project("garden", "Garden", { reasoning_effort: "low" })] });
     expect(view.text(".pg-sub"), "an effort can be all it has").toEqual([`Created ${day(AT)}. Default reasoning effort: low.`]);
     expect(await change("ada’s default · low", undefined, "max", "ada’s default · max")).toEqual([{ ...sent, effort: "max" }]);
@@ -528,7 +528,7 @@ describe("a new project", () => {
     const since = app.socket().sent.length;
     await click(button(document, "Create"));
     await until(() => closed.length === 1, "the dialog closing");
-    expect(asked(since, "create_project")).toEqual([{ name: "Lawn", instructions: "", files: [], model: "anthropic:fable" }]);
+    expect(asked(since, "create_project")).toEqual([{ name: "Lawn", instructions: "", files: [], model: "anthropic:fable", include_hidden: true }]);
   });
 
   test("is given an effort, which is sent with it", async () => {

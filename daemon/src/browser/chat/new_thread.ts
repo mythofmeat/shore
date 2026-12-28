@@ -69,7 +69,7 @@ export function newThreadId(text: string, taken: readonly string[]): string {
   return threadIdFromText(text, taken);
 }
 
-async function createThread(text: string, taken: readonly string[], options: { project?: string; model?: string }): Promise<string> {
+async function createThread(text: string, taken: readonly string[], options: { project?: string; model?: string; include_hidden?: boolean }): Promise<string> {
   const create = async (id: string): Promise<string> => {
     await workspace.actions.run("create_thread", { name: id, auto_label: true, ...options });
     return id;
@@ -85,7 +85,7 @@ async function createThread(text: string, taken: readonly string[], options: { p
 
 export async function startThread(character: string, draft: DraftContent, taken: readonly string[], project?: string): Promise<void> {
   const choice = newThreadChoices.of(character);
-  const id = await createThread(draft.text, taken, { ...(project === undefined ? {} : { project }), ...(choice.model === undefined ? {} : { model: choice.model }) });
+  const id = await createThread(draft.text, taken, { ...(project === undefined ? {} : { project }), ...(choice.model === undefined ? {} : { model: choice.model, include_hidden: true }) });
   if (choice.effort !== undefined) await workspace.actions.run("thread_effort", { name: id, effort: choice.effort });
   newThreadChoices.set(character, {});
   const conversation = JSON.stringify([character, id]);

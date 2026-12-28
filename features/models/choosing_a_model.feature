@@ -34,7 +34,20 @@ Feature: Choosing a model
     Scenario: The user takes the choice back
       Given the user has chosen "openrouter:acme/large" for ada
       When the user runs "shore model reset"
-      Then ada uses chat.model of the config again
+      Then ada uses chat.model of the config again, and the command names that model
+
+    Scenario Outline: The user names a model that Shore can't find
+      Given no provider has a model "acme/larg"
+      When the user runs "<command> acme/larg"
+      Then the command fails and says that the model was not found
+      And nothing is changed, and no thread or project is made
+
+      Examples:
+        | command                        |
+        | shore model use                |
+        | shore -t roof model use        |
+        | shore thread new beds --model  |
+        | shore project new Beds --model |
 
   Rule: A choice for one thread holds in that thread only
 

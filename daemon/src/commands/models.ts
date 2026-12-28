@@ -376,8 +376,9 @@ function loadPreferencesFor(
   }
 }
 
-export function qualifiedModelName(ctx: ModelsContext, name: string): string {
-  return resolve(ctx, name, true).qualifiedName;
+export function chosenModelName(ctx: ModelsContext, { model, include_hidden: hidden }: { model?: string | null; include_hidden?: boolean | null }): string | undefined {
+  const name = model?.trim() ?? "";
+  return name === "" ? undefined : resolve(ctx, name, hidden === true).qualifiedName;
 }
 
 export function switchModel(ctx: ModelsContext, args: OperationInput<"switch_model">): OperationResult<"switch_model"> {
@@ -423,7 +424,7 @@ export function resetModel(ctx: ModelsContext, _args: OperationInput<"reset_mode
     target: "character",
     previous_provider: previous.provider ?? null,
     previous_model_id: previous.modelId ?? null,
-    active: null,
+    active: effectiveChatModel(ctx.config, character)?.qualifiedName ?? null,
     reset_to: "config default",
   };
 }

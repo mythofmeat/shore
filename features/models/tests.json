@@ -150,7 +150,12 @@
       "daemon/tests/model_selection.test.ts: choosing a model without naming a thread sets the character's model, even from a side thread, and a named thread keeps its own"
     ],
     "The user takes the choice back": [
-      "daemon/tests/cli_models.test.ts: resetting says what the model is now, or each role's own default"
+      "daemon/tests/cli_models.test.ts: resetting says what the model is now, or each role's own default",
+      "daemon/tests/model_selection.test.ts: choosing a model without naming a thread sets the character's model, even from a side thread, and a named thread keeps its own"
+    ],
+    "The user names a model that Shore can't find": [
+      "daemon/tests/model_selection.test.ts: a hidden model, or one there is none of, is refused for a thread or a project as it is for the character, and a client that shows hidden ones can have it",
+      "daemon/tests/model_commands.test.ts: is refused as not found, one that two providers answer to as needing a provider, and one the catalog can't read as an internal error"
     ],
     "The user chooses a model for one thread": [
       "daemon/tests/cli_models.test.ts: a model used in a named thread is pinned to that thread",
@@ -444,7 +449,8 @@
       "daemon/tests/effective_catalog.test.ts: the models on offer are the ones written in the config and the ones a provider with discover on has found, less those its ignore_models hides"
     ],
     "A hidden model is asked for by name": [
-      "daemon/tests/effective_catalog.test.ts: a model asked for by provider and id is found unless ignore_models hides it, and ignore_models counts only while discover is on"
+      "daemon/tests/effective_catalog.test.ts: a model asked for by provider and id is found unless ignore_models hides it, and ignore_models counts only while discover is on",
+      "daemon/tests/model_selection.test.ts: a hidden model, or one there is none of, is refused for a thread or a project as it is for the character, and a client that shows hidden ones can have it"
     ],
     "The model a character uses gets hidden": [
       "daemon/tests/preferences.test.ts: is the one saved, as its provider's list has it even when ignore_models hides it, everyone's when the character's names no model, and none when the saved ones can't be read"

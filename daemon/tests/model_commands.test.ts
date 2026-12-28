@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 
 import { CommandError } from "../src/commands/errors.ts";
 import {
-  favoriteModel, listModels, modelInfo, modelSettings, qualifiedModelName, setModelSetting, switchModel, effortFits, effortValue, type ModelsContext,
+  favoriteModel, listModels, modelInfo, modelSettings, chosenModelName, setModelSetting, switchModel, effortFits, effortValue, type ModelsContext,
 } from "../src/commands/models.ts";
 import { loadConfig } from "../src/config/loader.ts";
 import { addFavorite, characterPreferencesPath, emptyPreferences, globalPreferencesPath, loadPreferences, saveGlobalPreferences } from "../src/config/preferences.ts";
@@ -227,8 +227,11 @@ describe("inspecting a model", () => {
 });
 
 describe("naming a model", () => {
-  test("a model is qualified as the catalog knows it, hidden or not", async () => {
-    expect(qualifiedModelName(await world(), "claude-z")).toBe("anthropic:claude-z");
+  test("a model is qualified as the catalog knows it, a hidden one only when hidden ones are asked for, and no name or a blank one is none", async () => {
+    const ctx = await world();
+    expect([chosenModelName(ctx, { model: " claude-x " }), chosenModelName(ctx, { model: "claude-z", include_hidden: true })]).toEqual(["anthropic:claude-x", "anthropic:claude-z"]);
+    expect([{ model: "claude-z" }, { model: "claude-z", include_hidden: null }].map((args) => refusal(() => chosenModelName(ctx, args)).code)).toEqual(["not_found", "not_found"]);
+    expect([{}, { model: null }, { model: "  " }].map((args) => chosenModelName(ctx, args))).toEqual([undefined, undefined, undefined]);
   });
 });
 

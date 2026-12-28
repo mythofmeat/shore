@@ -9,6 +9,7 @@ import type { LoadedConfig } from "../src/config/loader.ts";
 import { emptyCatalog } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
 import { Diagnostics } from "../src/diagnostics.ts";
+import { readProjects } from "../src/engine/projects.ts";
 import { dispatchCommand } from "../src/handler/commands.ts";
 import { buildCommandPathDeps } from "../src/handler/deps.ts";
 import type { ServerMessage } from "../src/protocol/server.ts";
@@ -39,7 +40,7 @@ async function withAda(check: (runtime: ShoreRuntime, run: Run) => Promise<void>
     });
   }
   const config: LoadedConfig = {
-    app, models, providers: ProviderRegistry.empty(), rawTable: undefined,
+    app, models, providers: ProviderRegistry.fromSection({ openrouter: { discover: true, ignore_models: ["*:free"] } }), rawTable: undefined,
     dirs: { config: join(root, "config"), data: join(root, "data"), cache: join(root, "cache"), runtime: join(root, "runtime") },
   };
   const workspace = join(config.dirs.config, "characters", "ada", "workspace");
@@ -80,9 +81,43 @@ test("choosing a model without naming a thread sets the character's model, even 
     expect((await run("thread_model", { name: "side", model: "no-such-model" }, "main")).type).toBe("error");
     expect(pins(runtime)).toEqual({ main: undefined, side: "anthropic:claude-fixture" });
 
-    expect((await run("reset_model", {}, "side")).type).toBe("command_output");
+    expect(await run("reset_model", {}, "side")).toMatchObject({ type: "command_output", data: { active: "anthropic:claude-fixture", previous_model_id: "claude-pinned" } });
     expect(pins(runtime)).toEqual({ main: undefined, side: "anthropic:claude-fixture" });
     expect(effectiveChatModel(runtime.config, "ada")?.modelId).toBe("claude-fixture");
+  });
+});
+
+test("a hidden model, or one there is none of, is refused for a thread or a project as it is for the character, and a client that shows hidden ones can have it", async () => {
+  await withAda(async (runtime, run) => {
+    await runtime.registry.createThread("ada", "side");
+    await run("create_project", { name: "House" }, "main");
+    const choosing = (model: string, more: Record<string, unknown> = {}): [string, Record<string, unknown>][] => [
+      ["switch_model", { name: model, ...more }],
+      ["thread_model", { name: "side", model, ...more }],
+      ["create_thread", { name: "roof", model, ...more }],
+      ["edit_project", { id: "house", model, ...more }],
+      ["create_project", { name: "Shed", model, ...more }],
+    ];
+    const refusals = async (model: string): Promise<string[]> => {
+      const said: string[] = [];
+      for (const [name, args] of choosing(model)) {
+        const answered = await run(name, args, "main");
+        said.push(answered.type === "error" ? `${answered.code}: ${answered.message}` : answered.type);
+      }
+      return [...new Set(said)];
+    };
+    const chosen = () => [effectiveChatModel(runtime.config, "ada")?.qualifiedName, pins(runtime), readProjects(runtime.config.dirs.data, "ada").projects.map((project) => [project.name, project.chat_model])];
+    const before = chosen();
+
+    expect(await refusals("openrouter:acme/tiny:free")).toEqual([
+      'not_found: model "openrouter:acme/tiny:free" is hidden by providers.openrouter.ignore_models; pass include_hidden=true or update the ignore rules to allow it',
+    ]);
+    expect(await refusals("fixtrue")).toEqual(['not_found: model "fixtrue" not found in static catalog or discovered models']);
+    expect(chosen()).toEqual(before);
+
+    const HIDDEN = "openrouter:acme/tiny:free";
+    for (const [name, args] of choosing(HIDDEN, { include_hidden: true })) expect((await run(name, args, "main")).type).toBe("command_output");
+    expect(chosen()).toEqual([HIDDEN, { main: undefined, side: HIDDEN, roof: HIDDEN }, [["House", HIDDEN], ["Shed", HIDDEN]]]);
   });
 });
 

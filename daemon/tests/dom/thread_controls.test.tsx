@@ -262,7 +262,7 @@ test("saving an edited thread sends each change: a cleared name, and going back 
 
   expect(app.sent(since).filter((request) => String(request["name"]).startsWith("thread_")).map((request) => [request["name"], request["args"]])).toEqual([
     ["thread_label", { name: "kept", label: null }],
-    ["thread_model", { name: "kept", model: null, effort: null }],
+    ["thread_model", { name: "kept", model: null, include_hidden: true, effort: null }],
   ]);
   await view.unmount();
   await quiet();
