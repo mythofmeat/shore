@@ -10,6 +10,7 @@ import { configureClaudePlanLimits } from "../src/ledger/plan_limits.ts";
 import { isSubscriptionCall, setNanoGptSubscription } from "../src/ledger/store.ts";
 import { recordContextSize } from "../src/llm/context_sizes.ts";
 import { CACHE_VERSION, cachePath, readCacheSync, writeCache } from "../src/llm/discovery.ts";
+import { recordImageRejection } from "../src/llm/image_support.ts";
 import { AgyConnection } from "../src/llm/providers/agy_connection.ts";
 import type { ClaudeAgentModelQuery } from "../src/llm/providers/claude_agent_models.ts";
 import { shoreLog } from "../src/log.ts";
@@ -142,6 +143,24 @@ test("a provider's model list gives a model the context size it was found with, 
     said.mockRestore();
   }
   expect(sizes()).toEqual([["open-a", 1_048_576], ["open-b", 32_000], ["tucked-away", 1_048_576]]);
+});
+
+test("a provider's model list says that a model takes no pictures once it has refused one, whatever it was found with", async () => {
+  const w = await world(PROVIDERS);
+  const found: Record<string, boolean | undefined> = { sees: true, blind: false, unsaid: undefined, "sees-too": true };
+  await writeCache(cachePath(w.config.dirs.cache, "on"), {
+    version: CACHE_VERSION, provider_key: "on", fetched_at: "2026-11-12T10:00:00Z",
+    models: Object.entries(found).map(([id, takes]) => ({ provider_key: "on", model_id: id, sdk: "openai", discovered_at: "2026-11-12T10:00:00Z", ...(takes === undefined ? {} : { supports_images: takes }) })),
+  });
+  const takes = (): unknown[] => listProviderModels({ config: w.config }, { provider: "on" }).discovered.map((model) => [model.model_id, model.supports_images]);
+  expect(takes()).toEqual([["sees", true], ["blind", false], ["unsaid", null], ["sees-too", true]]);
+  const said = spyOn(shoreLog, "warn").mockImplementation(() => {});
+  try {
+    for (const id of ["sees", "unsaid"]) recordImageRejection(w.config.dirs.cache, "on", id);
+  } finally {
+    said.mockRestore();
+  }
+  expect(takes()).toEqual([["sees", false], ["blind", false], ["unsaid", false], ["sees-too", true]]);
 });
 
 test("a provider's model list gives a model with a table of its own the output limit it was found with where the table sets none", async () => {

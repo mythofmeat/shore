@@ -16,7 +16,8 @@ import { toolResultText, type SidecarProvider, type SidecarRequest, type StreamE
 import { applyIntermediateMessages, generationEngine, OrderedDelivery, runGeneration, type GenerationDeps } from "../src/handler/generation.ts";
 import type { ImageUpload } from "../src/protocol/client.ts";
 import { AbortError } from "../src/llm/abort.ts";
-import { imageSupportFor } from "../src/llm/image_support.ts";
+import { CACHE_VERSION, cachePath, writeCache } from "../src/llm/discovery.ts";
+import { readLearnedImageSupport } from "../src/llm/image_support.ts";
 import { sentPicturesDir } from "../src/storage/sent_pictures.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
 import { sizedImage } from "./support/sized_image.ts";
@@ -935,6 +936,16 @@ describe("what a reply checks before it runs and leaves behind after", () => {
   const read: ContentBlock[] = [{ type: "tool_use", id: "tool_read", name: "read", input: { file_path: "SOUL.md" } }];
   const NOT_SENT = "chat.fixture does not accept images, so the attachment was not sent. Switch to a vision-capable model and send again.";
   const lamp = async (): Promise<ImageUpload> => ({ filename: "lamp.png", mime_type: "image/png", data: (await sizedImage(8, 8)).toString("base64") });
+  const turnsDown = (): SidecarProvider => ({
+    async *stream() {
+      yield* [];
+      throw new Error("this model does not support image input");
+    },
+    generate: () => {
+      throw new Error("no turn here generates");
+    },
+  });
+  const learned = (dataDir: string): boolean | undefined => readLearnedImageSupport(join(dataDir, "..", "cache"), "anthropic")["claude-fixture"];
 
   test("the one who sent a message is told once it is kept", async () => {
     let told = 0;
@@ -1007,16 +1018,6 @@ describe("what a reply checks before it runs and leaves behind after", () => {
   });
 
   test("a model that turns pictures down when sent one is remembered as taking none, whatever it was said to take, and the sender is told the picture wasn't sent", async () => {
-    const turnsDown = (): SidecarProvider => ({
-      async *stream() {
-        yield* [];
-        throw new Error("this model does not support image input");
-      },
-      generate: () => {
-        throw new Error("no turn here generates");
-      },
-    });
-    const learned = (dataDir: string): boolean | undefined => imageSupportFor({ providerKey: "anthropic", modelId: "claude-fixture" }, join(dataDir, "..", "cache"));
     const unknown = await runTurn({ history: [], regen: false, events: [], provider: turnsDown(), pictures: [await lamp()] });
     expect(unknown.error).toBe(NOT_SENT);
     expect(learned(unknown.dataDir)).toBe(false);
@@ -1043,34 +1044,35 @@ describe("what a reply checks before it runs and leaves behind after", () => {
       },
     });
     expect(run.error).toBe(NOT_SENT);
-    expect(imageSupportFor({ providerKey: "anthropic", modelId: "claude-fixture" }, join(run.dataDir, "..", "cache"))).toBe(false);
+    expect(learned(run.dataDir)).toBe(false);
   });
 
-  test("once a model is remembered as taking no pictures, its later requests say so", async () => {
+  test("a model that turns a picture down though its provider lists it as taking them is sent no other: the next one is refused before anything is kept, and a message without one says what the model takes", async () => {
     const root = await mkdtemp(testTmp("shore-gen-"));
-    const refused = await runTurn({
-      root, history: [], regen: false, events: [], pictures: [await lamp()],
-      provider: {
-        async *stream() {
-          yield* [];
-          throw new Error("this model does not support image input");
-        },
-        generate: () => {
-          throw new Error("no turn here generates");
-        },
-      },
+    await writeCache(cachePath(join(root, "cache"), "anthropic"), {
+      version: CACHE_VERSION, provider_key: "anthropic", fetched_at: "2026-01-01T00:00:00Z",
+      models: [{ provider_key: "anthropic", model_id: "claude-seer", sdk: "anthropic", supports_images: true, discovered_at: "2026-01-01T00:00:00Z" }],
     });
-    expect(refused.error).toBe(NOT_SENT);
+    const listed = (config: LoadedConfig): void => {
+      config.providers = ProviderRegistry.fromSection({ anthropic: { api_key_env: MODEL_KEY_ENV, discover: true } });
+      config.app.chat.model = "anthropic:claude-seer";
+    };
+    const notSent = NOT_SENT.replace("chat.fixture", "anthropic:claude-seer");
+    const first = await runTurn({ root, history: [], regen: false, events: [], configure: listed, provider: turnsDown(), pictures: [await lamp()] });
+    expect(first.error).toBe(notSent);
+    const kept = await readBack(first.dataDir);
 
     const seen: SidecarRequest[] = [];
-    const later = await runTurn({ root, history: [], regen: false, events: answered, seen });
-    expect(later.error).toBeUndefined();
-    expect(seen.map((request) => request.supports_images)).toEqual([false]);
+    const next = await runTurn({ root, history: [], regen: false, events: answered, configure: listed, pictures: [await lamp()], seen });
+    expect([next.error, seen, await readBack(next.dataDir)]).toEqual([notSent, [], kept]);
+    const plain = await runTurn({ root, history: [], regen: false, events: answered, configure: listed, seen });
+    expect([plain.error, seen.map((request) => request.supports_images)]).toEqual([undefined, [false]]);
+  });
 
-    const fresh: SidecarRequest[] = [];
-    const never = await runTurn({ history: [], regen: false, events: answered, seen: fresh });
-    expect(never.error).toBeUndefined();
-    expect(fresh.map((request) => "supports_images" in request)).toEqual([false]);
+  test("a request says nothing of pictures when nothing says whether its model takes them", async () => {
+    const seen: SidecarRequest[] = [];
+    const run = await runTurn({ history: [], regen: false, events: answered, seen });
+    expect([run.error, seen.map((request) => "supports_images" in request)]).toEqual([undefined, [false]]);
   });
 
   test("a reply asked for again says which messages it takes the place of, and isn't taken for the user arriving after a pause", async () => {

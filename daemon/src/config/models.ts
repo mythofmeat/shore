@@ -378,6 +378,7 @@ export interface ModelSources {
   table?: ModelConfigFields | undefined;
   listed?: DiscoveredModel | undefined;
   refused?: readonly string[];
+  takesImages?: boolean | undefined;
 }
 
 export function modelOf(
@@ -385,7 +386,7 @@ export function modelOf(
   entry: ProviderRegistryEntry | undefined,
   modelId: string,
   catalog: Pick<ModelCatalog, "warned">,
-  { table = {}, listed, refused = [] }: ModelSources = {},
+  { table = {}, listed, refused = [], takesImages = listed?.supports_images }: ModelSources = {},
 ): ResolvedModel {
   const known = hardcodedProviderDefaults(providerKey).fields;
   const sdk: Sdk =
@@ -419,7 +420,7 @@ export function modelOf(
     sdk,
     fields,
     withoutRefusedEfforts(sdk, listed?.support, refused),
-    listed?.supports_images,
+    takesImages,
     discoveredMediaInputs(listed?.raw_provider_metadata),
     warnOnce(catalog),
   );

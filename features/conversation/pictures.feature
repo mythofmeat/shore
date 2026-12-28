@@ -98,11 +98,21 @@ Feature: Pictures, sound and video
       When the user sends their next message
       Then the model is told, where the picture was, that it takes no pictures
 
-    Scenario: Shore finds out that a model takes no pictures
-      Given Shore doesn't know whether ada's model takes pictures
+    Scenario Outline: Shore finds out that a model takes no pictures
+      Given <what is known>
       When the model refuses a message because of a picture
       Then Shore asks it again without the picture, and warns the user of that
       And it knows from then on that the model takes no pictures
+
+      Examples:
+        | what is known                                        |
+        | nothing says whether ada's model takes pictures      |
+        | the provider's list says that ada's model takes them |
+
+    Scenario: The user says that the model takes pictures after all
+      Given Shore has found out that ada's model takes no pictures
+      When the user runs "shore model setting supports_images true"
+      Then the model is sent pictures again
 
   Rule: A picture that a reply points to is sent with the reply
 

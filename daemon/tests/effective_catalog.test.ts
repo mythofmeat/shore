@@ -4,12 +4,13 @@ import { join } from "node:path";
 
 import { findEffectiveModel, listEffectiveModels } from "../src/config/effective_catalog.ts";
 import { loadConfig } from "../src/config/loader.ts";
-import { toRequestModel, type ResolvedModel } from "../src/config/models.ts";
+import { effectiveSupportsImages, toRequestModel, type ResolvedModel } from "../src/config/models.ts";
 import { mediaSupportFor } from "../src/llm/media_support.ts";
 import { buildRequestWithResolvedKey } from "../src/llm/request.ts";
 import { Texts } from "../src/texts/texts.ts";
 import { recordContextSize } from "../src/llm/context_sizes.ts";
 import { CACHE_VERSION, cachePath, writeCache, type DiscoveredModel } from "../src/llm/discovery.ts";
+import { recordImageRejection } from "../src/llm/image_support.ts";
 import { shoreLog } from "../src/log.ts";
 import { recordRefusedThinkingLevel } from "../src/llm/thinking_levels.ts";
 import { testTmp } from "./support/tmp.ts";
@@ -20,6 +21,7 @@ async function catalog(toml: string[], discovered: Record<string, (string | Part
   list: (includeHidden?: boolean) => unknown[];
   subscriptions: () => unknown[];
   contexts: () => unknown[];
+  pictures: () => unknown[];
   cache: string;
 }> {
   const root = await mkdtemp(testTmp("shore-effective-catalog-"));
@@ -40,6 +42,7 @@ async function catalog(toml: string[], discovered: Record<string, (string | Part
     list: (includeHidden = false) => listEffectiveModels(config, config.dirs.cache, includeHidden).map((model) => [model.resolved.qualifiedName, model.source, model.hidden]),
     subscriptions: () => listEffectiveModels(config, config.dirs.cache, false).map((model) => [model.resolved.qualifiedName, "subscriptionIncluded" in model, model.subscriptionIncluded]),
     contexts: () => listEffectiveModels(config, config.dirs.cache, false).map((model) => [model.resolved.qualifiedName, model.source, model.resolved.maxContextTokens]),
+    pictures: () => listEffectiveModels(config, config.dirs.cache, false).map((model) => [model.resolved.modelId, effectiveSupportsImages(model.resolved)]),
     cache: config.dirs.cache,
   };
 }
@@ -283,6 +286,25 @@ test("a thinking level a model has refused is no longer offered for it when it h
   } finally {
     warned.mockRestore();
   }
+});
+
+test("a model that has refused a picture takes none, whatever its provider's list says of it, unless the config says that it does", async () => {
+  const { model, pictures, cache } = await catalog(
+    ["[providers.openrouter]", 'api_key_env = "K"', "discover = true", '[chat."openrouter:tabled"]', "max_tool_rounds = 3", '[chat."openrouter:told"]', "supports_images = true"],
+    { openrouter: [{ model_id: "listed", supports_images: true }, { model_id: "tabled", supports_images: true }, { model_id: "told", supports_images: true }, "unsaid"] },
+  );
+  const ids = ["tabled", "told", "listed", "unsaid", "unlisted"];
+  const looked = () => ids.map((id) => effectiveSupportsImages(model(`openrouter:${id}`)));
+  expect(looked()).toEqual([true, true, true, undefined, undefined]);
+  const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+  try {
+    for (const id of ids) recordImageRejection(cache, "openrouter", id);
+  } finally {
+    warned.mockRestore();
+  }
+  expect(looked()).toEqual([false, true, false, false, false]);
+  expect(effectiveSupportsImages(model("listed"))).toBe(false);
+  expect(pictures()).toEqual([["tabled", false], ["told", true], ["listed", false], ["unsaid", false]]);
 });
 
 test("a setting that a model doesn't take is said to be left out once for as long as the config stays as it is, however often the model is looked up", async () => {

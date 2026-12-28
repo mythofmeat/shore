@@ -28,7 +28,7 @@ interface Seen {
   warnings: string[];
 }
 
-function world(script: ((req: SidecarRequest) => AsyncIterable<StreamEvent>)[], support?: boolean): { wrapped: SidecarProvider; seen: Seen } {
+function world(script: ((req: SidecarRequest) => AsyncIterable<StreamEvent>)[]): { wrapped: SidecarProvider; seen: Seen } {
   const seen: Seen = { calls: [], rejected: [], warnings: [] };
   const provider: SidecarProvider = {
     stream: (req) => {
@@ -42,7 +42,7 @@ function world(script: ((req: SidecarRequest) => AsyncIterable<StreamEvent>)[], 
       return Promise.resolve(done);
     },
   };
-  const policy: ImagePolicy = { support: () => support, rejected: (req) => seen.rejected.push(req), warn: (message) => seen.warnings.push(message) };
+  const policy: ImagePolicy = { rejected: (req) => seen.rejected.push(req), warn: (message) => seen.warnings.push(message) };
   return { wrapped: withToolImages(provider, policy), seen };
 }
 
@@ -102,10 +102,10 @@ describe("pictures on their way to a provider", () => {
   });
 
   test("a model known to take no pictures gets none, with a warning for each request that had some, and a request with none goes as it is", async () => {
-    const { wrapped, seen } = world([], false);
-    await wrapped.generate(request());
+    const { wrapped, seen } = world([]);
+    await wrapped.generate({ ...request(), supports_images: false });
     expect(images(seen.calls[0])).toBe(0);
-    const plain = request([{ role: "user", content: [{ type: "text", text: "hi" }] }]);
+    const plain: SidecarRequest = { ...request([{ role: "user", content: [{ type: "text", text: "hi" }] }]), supports_images: false };
     await wrapped.generate(plain);
     expect(seen.calls[1]).toBe(plain);
     expect(seen.warnings).toEqual(["local/m does not accept images; 1 image(s) omitted from this request. Original images remain in conversation history."]);
@@ -175,14 +175,14 @@ describe("a provider's own tool loop", () => {
         yield { type: "text", text: "done" };
       },
     };
-    const wrapped = withToolImages(provider, { support: () => false, rejected: () => {}, warn: () => {} });
+    const wrapped = withToolImages(provider, { rejected: () => {}, warn: () => {} });
     const plain: ContentBlock = { type: "text", text: "noted" };
     const phase: ToolPhase = {
       messages: [],
       runTool: (use) => Promise.resolve(use.id === "t1" ? result : plain),
       recordTurn: (_role, blocks) => { recorded.push(blocks); },
     };
-    expect(await collect(required(wrapped.streamWithTools?.bind(wrapped))(request(), phase))).toEqual([{ type: "text", text: "done" }]);
+    expect(await collect(required(wrapped.streamWithTools?.bind(wrapped))({ ...request(), supports_images: false }, phase))).toEqual([{ type: "text", text: "done" }]);
     expect(sent[0]).toMatchObject({ type: "tool_result", tool_use_id: "t1", is_error: true });
     expect((sent[0] as { content: ContentBlock[] }).content.map((block) => block.type)).toEqual(["text", "text"]);
     expect(sent[1]).toBe(plain);

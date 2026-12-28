@@ -10,12 +10,7 @@ import { keepaliveWindowSecs } from "../config/keepalive.ts";
 
 import type { LoadedConfig } from "../config/loader.ts";
 import { effectiveSupportsImages, type ResolvedModel } from "../config/models.ts";
-import {
-  countImageBlocks,
-  imageSupportFor,
-  isImageRejection,
-  recordImageRejection,
-} from "../llm/image_support.ts";
+import { countImageBlocks, isImageRejection, recordImageRejection } from "../llm/image_support.ts";
 import type { ConversationEngine } from "../engine/conversation.ts";
 import type { ContentBlock, Message } from "../engine/types.ts";
 import type { FallbackEvent } from "../llm/fallback.ts";
@@ -276,16 +271,7 @@ async function runGenerationCore(
 
   const resolved = modelFor(config, charName, threadChoiceOf(deps.registry.listThreads(charName), engine.thread, readProjects(deps.dataDir, charName).projects));
 
-  const declaredImageSupport = effectiveSupportsImages(resolved);
-  const imageSupport = imageSupportFor(
-    {
-      ...(declaredImageSupport === undefined ? {} : { declared: declaredImageSupport }),
-      providerKey: resolved.providerKey,
-      modelId: resolved.modelId,
-    },
-    config.dirs.cache,
-  );
-
+  const imageSupport = effectiveSupportsImages(resolved);
   const incomingImages = body.image_data.length;
   if (imageSupport === false && incomingImages > 0 && !regen) {
     throw new ImagesUnsupportedError(resolved.qualifiedName, incomingImages);
@@ -355,7 +341,6 @@ async function runGenerationCore(
     });
     const request: SidecarRequest = {
       ...built.request,
-      ...(imageSupport === undefined ? {} : { supports_images: imageSupport }),
       messages: withAttemptNote(built.request.messages, plan.note),
       context: { ...callContext(deps, config, charName, engine.thread, params.rid, autonomous, keepaliveWindowSecs(built.keepalive_interval_ms, built.keepalive_pings), (built.request.provider_options === undefined
           ? {}

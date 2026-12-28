@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 
 import { withToolImages } from "./tool_images.ts";
-import { imageSupportFor, recordImageRejection } from "./image_support.ts";
+import { recordImageRejection } from "./image_support.ts";
 import { noteRefusedThinkingLevel } from "./thinking_levels.ts";
 import { withCallCapture, type CallRecorder } from "./capture.ts";
 import { toolLoopEvents } from "./tool_loop.ts";
@@ -220,14 +220,7 @@ export async function runGeneration(
         message.type === "tool_result" || message.type === "send_image") replaySafe = false;
     options.sink?.(message);
   };
-  const model = resolveModelForRequest(deps.config, request);
-  const declaredImages = request.supports_images ?? model?.supportsImages;
   const provider = withToolImages(providerFor(request, deps), {
-    support: (call) => imageSupportFor({
-      ...(declaredImages === undefined ? {} : { declared: declaredImages }),
-      ...(model?.discoveredSupportsImages === undefined ? {} : { discovered: model.discoveredSupportsImages }),
-      providerKey: call.provider_key ?? call.sdk, modelId: call.model,
-    }, deps.config.dirs.cache),
     rejected: (call) => recordImageRejection(deps.config.dirs.cache, call.provider_key ?? call.sdk, call.model),
     warn: (message) => sink({ type: "provider_warning", rid: options.rid ?? null, message }),
   });

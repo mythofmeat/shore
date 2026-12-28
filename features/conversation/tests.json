@@ -234,8 +234,11 @@
     ],
     "Shore finds out that a model takes no pictures": [
       "daemon/tests/tool_images_policy.test.ts: is asked again without them, said to have refused once, and from then on sent none",
-      "daemon/tests/generation.test.ts: once a model is remembered as taking no pictures, its later requests say so",
-      "daemon/tests/image_support.test.ts: a model's declared support comes first, then what discovery found, then what was learned"
+      "daemon/tests/generation.test.ts: a model that turns a picture down though its provider lists it as taking them is sent no other: the next one is refused before anything is kept, and a message without one says what the model takes",
+      "daemon/tests/effective_catalog.test.ts: a model that has refused a picture takes none, whatever its provider's list says of it, unless the config says that it does"
+    ],
+    "The user says that the model takes pictures after all": [
+      "daemon/tests/effective_catalog.test.ts: a model that has refused a picture takes none, whatever its provider's list says of it, unless the config says that it does"
     ],
     "The character shows a picture": [
       "daemon/tests/embeds.test.ts: a message's picture embeds are its wikilink and local Markdown images, in the order written",

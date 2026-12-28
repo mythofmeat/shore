@@ -1,8 +1,9 @@
-import { canonicalModelName, CatalogError, findModel, modelOf, providerIsOff, type ModelCatalog, type ResolvedModel } from "./models.ts";
+import { canonicalModelName, CatalogError, findModel, modelOf, providerIsOff, type ModelCatalog, type ModelSources, type ResolvedModel } from "./models.ts";
 import { isVisible } from "./providers.ts";
 import type { LoadedConfigView } from "./preferences.ts";
 import { withLearnedContextSize } from "../llm/context_sizes.ts";
 import { cachePath, readCacheSync, type DiscoveredModel } from "../llm/discovery.ts";
+import { readLearnedImageSupport } from "../llm/image_support.ts";
 import { readRefusedThinkingLevels } from "../llm/thinking_levels.ts";
 
 export type EffectiveCatalogErrorKind = "not_found" | "ambiguous" | "hidden";
@@ -102,7 +103,7 @@ function findConfiguredOrDiscovered(
     if (disc === undefined) continue;
     hits.push({
       provider: providerKey,
-      resolved: modelOf(providerKey, entry, name, config.models, { listed: disc, refused: refusedLevels(cacheDir, providerKey, name) }),
+      resolved: modelOf(providerKey, entry, name, config.models, { listed: disc, ...learnedFrom(cacheDir, providerKey)(name) }),
       hidden: !isVisible(entry.ignoreModels, disc.model_id),
     });
   }
@@ -139,14 +140,14 @@ export function listEffectiveModels(
     if (cache === undefined) continue;
 
     const discovered = [...cache.models].sort((a, b) => compareBytes(a.model_id, b.model_id));
-    const refused = readRefusedThinkingLevels(cacheDir, providerKey);
+    const learned = learnedFrom(cacheDir, providerKey);
     for (const disc of discovered) {
       if (findStaticByUpstream(config.models, providerKey, disc.model_id) !== undefined) continue;
       const hidden = !isVisible(entry.ignoreModels, disc.model_id);
       if (hidden && !includeHidden) continue;
       out.push({
         source: "discovered",
-        resolved: modelOf(providerKey, entry, disc.model_id, config.models, { listed: disc, refused: refused[disc.model_id] ?? [] }),
+        resolved: modelOf(providerKey, entry, disc.model_id, config.models, { listed: disc, ...learned(disc.model_id) }),
         hidden,
         ...optionalSubscription(disc),
       });
@@ -169,8 +170,10 @@ function compareBytes(a: string, b: string): number {
   return Buffer.compare(ab, bb);
 }
 
-function refusedLevels(cacheDir: string, providerKey: string, modelId: string): string[] {
-  return readRefusedThinkingLevels(cacheDir, providerKey)[modelId] ?? [];
+function learnedFrom(cacheDir: string, providerKey: string): (modelId: string) => Pick<ModelSources, "refused" | "takesImages"> {
+  const levels = readRefusedThinkingLevels(cacheDir, providerKey);
+  const images = readLearnedImageSupport(cacheDir, providerKey);
+  return (modelId) => ({ refused: levels[modelId] ?? [], takesImages: images[modelId] });
 }
 
 function readProviderDiscovery(
@@ -206,14 +209,14 @@ function resolveProviderPrefixed(
       if (!isVisible(entry.ignoreModels, disc.model_id) && !includeHidden) {
         return EffectiveCatalogError.hidden(name, provider);
       }
-      return modelOf(provider, entry, modelId, config.models, { listed: disc, refused: refusedLevels(cacheDir, provider, modelId) });
+      return modelOf(provider, entry, modelId, config.models, { listed: disc, ...learnedFrom(cacheDir, provider)(modelId) });
     }
     if (!isVisible(entry.ignoreModels, modelId) && !includeHidden) {
       return EffectiveCatalogError.hidden(name, provider);
     }
   }
 
-  return modelOf(provider, entry, modelId, config.models, { refused: refusedLevels(cacheDir, provider, modelId) });
+  return modelOf(provider, entry, modelId, config.models, learnedFrom(cacheDir, provider)(modelId));
 }
 
 function findStaticByUpstream(
@@ -235,6 +238,6 @@ export function configuredModel(config: LoadedConfigView, cacheDir: string, mode
   return modelOf(providerKey, entry, modelId, config.models, {
     table,
     listed: entry?.discover === true ? readProviderDiscovery(cacheDir, providerKey, modelId) : undefined,
-    refused: refusedLevels(cacheDir, providerKey, modelId),
+    ...learnedFrom(cacheDir, providerKey)(modelId),
   });
 }

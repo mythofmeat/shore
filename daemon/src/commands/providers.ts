@@ -205,7 +205,7 @@ function discoveredToJson(m: DiscoveredModel, learned: Record<string, boolean>, 
     context_length: m.context_length ?? sizes[m.model_id] ?? null,
     max_output_tokens: m.max_output_tokens ?? null,
     supports_tools: m.supports_tools ?? null,
-    supports_images: m.supports_images ?? learned[m.model_id] ?? null,
+    supports_images: learned[m.model_id] ?? m.supports_images ?? null,
     supports_reasoning: m.supports_reasoning ?? null,
     supports_prompt_cache: m.supports_prompt_cache ?? null,
     ...(m.subscription_included === undefined
