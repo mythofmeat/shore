@@ -11,11 +11,12 @@ import { SettingRow, SettingsSection } from "./layout.tsx";
 import { LimitLine, LoginLimits, useProviderList } from "./logins.tsx";
 import { downloadText, formatCost, formatNumber, formatTime, Loading, useAction, useOperation } from "./shared.tsx";
 import { callTypeLabel, costSourceLabel } from "./format.ts";
+import { firstLine, NOTE_LABEL } from "../../util/thread_names.ts";
 
 const PERIODS = [["today", "Today"], ["week", "This week"], ["month", "This month"], ["7d", "Last 7 days"], ["30d", "Last 30 days"], ["all", "All time"]] as const;
 const DIMENSIONS: readonly [UsageDimension, string, string][] = [
   ["model", "Model", "By model"], ["provider", "Provider", "By provider"], ["call_type", "Type", "By call type"], ["kind", "Kind", "By call kind"],
-  ["api_key", "API key", "By API key"], ["cost_source", "Pricing source", "By pricing source"],
+  ["api_key", "API key", "By API key"], ["cost_source", "Pricing source", "By pricing source"], ["reminder", "Reminder", "By reminder"],
 ];
 
 function BudgetBar({ budget }: { budget: UsageBudget }) {
@@ -57,11 +58,12 @@ const ANOMALIES: Readonly<Record<string, string>> = {
 const FILTERS = [["provider", "Provider"], ["model", "Model"], ["api_key", "API key"], ["call_type", "Type"], ["character", "Character"]] as const;
 type FilterKey = (typeof FILTERS)[number][0];
 
-function groupLabel(dimension: UsageDimension, value: string): ReactNode {
+function groupLabel(dimension: UsageDimension, value: string, note?: string): ReactNode {
   if (dimension === "call_type" || dimension === "kind") return callTypeLabel(value);
   if (dimension === "cost_source") return costSourceLabel(value);
-  if (dimension === "api_key" && value === "unknown") return "Not recorded";
-  return <span className="mono">{value}</span>;
+  if ((dimension === "api_key" || dimension === "reminder") && value === "unknown") return "Not recorded";
+  if (dimension === "reminder" && value === "none") return "No reminder";
+  return <><span className="mono">{value}</span>{note === undefined ? null : ` ${firstLine(note, NOTE_LABEL)}`}</>;
 }
 
 function filterLabel(key: FilterKey, value: string): string {
@@ -175,7 +177,7 @@ export function UsagePage({ state }: { state: ChromeSnapshot }) {
         <Filters state={state} filters={filters} change={setFilters} />
       </div>
       <Loading error={grouped.error} ready={breakdown !== undefined}>
-        {breakdown === undefined ? null : <Table head={[DIMENSIONS.find(([key]) => key === breakdown.dimension)?.[1] ?? breakdown.dimension, ...TOTAL_HEAD]} rows={breakdown.summary.map((row) => [groupLabel(breakdown.dimension, row.group), ...totals(row)])} />}
+        {breakdown === undefined ? null : <Table head={[DIMENSIONS.find(([key]) => key === breakdown.dimension)?.[1] ?? breakdown.dimension, ...TOTAL_HEAD]} rows={breakdown.summary.map((row) => [groupLabel(breakdown.dimension, row.group, row.note), ...totals(row)])} />}
       </Loading>
     </SettingsSection>
     {summary === undefined ? null : <Problems state={state} result={summary} args={args} />}

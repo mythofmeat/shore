@@ -9,7 +9,7 @@ import { count, empty, Meter, money, note, Rows, section, Table, type RowExtra }
 
 const DOT = " · ";
 const SPEND_COUNTS = ["call_count", "total_input", "total_output", "total_cache_read", "total_cache_write"] as const;
-const DIMENSIONS: readonly UsageDimension[] = ["model", "provider", "call_type", "kind", "api_key", "cost_source"];
+const DIMENSIONS: readonly UsageDimension[] = ["model", "provider", "call_type", "kind", "api_key", "cost_source", "reminder"];
 
 const BUDGET_ACTIONS: ReadonlyMap<string, string> = new Map([
   ["block", "blocks"],
@@ -173,7 +173,7 @@ export function summaryView(screen: Screen, data: unknown): string {
 
 export function breakdownView(screen: Screen, data: unknown): string {
   const dimension = spaced(text(data, "dimension"));
-  return section(screen, `usage by ${dimension}`, periodOf(data)) + spendTable(screen, data, dimension, (row) => text(row, "group"));
+  return section(screen, `usage by ${dimension}`, periodOf(data)) + spendTable(screen, data, dimension, (row) => `${text(row, "group")} ${text(row, "note")}`.trimEnd());
 }
 
 export function budgetsView(screen: Screen, data: unknown): string {
@@ -295,7 +295,7 @@ export const USAGE: CommandSpec = {
   commands: [
     {
       name: "by",
-      about: "Group usage by model, provider, key, or call type",
+      about: "Group usage by model, provider, key, call type, or reminder",
       args: [{ name: "DIMENSION", help: "Grouping dimension", choices: DIMENSIONS.map(kebab) }],
       options: FILTERED,
       run: showUsage("by", (invocation) => optional("groupBy", DIMENSIONS.find((dimension) => kebab(dimension) === given(invocation, "dimension")))),

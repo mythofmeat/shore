@@ -11,6 +11,7 @@ import {
   queryAnomalies,
   recentCallCost,
   usageCostEntries,
+  usageSummaryBy,
   usageTotals,
   warmStreak,
 } from "../src/ledger/query.ts";
@@ -107,6 +108,37 @@ test("cache anomalies and cache states are counted with the tokens they read and
     { state: "unclassified", reason: "provider does not expose cache usage", calls: 2, cache_read_tokens: 5, cache_write_tokens: 0 },
     { state: "warm", reason: null, calls: 1, cache_read_tokens: 40, cache_write_tokens: 50 },
   ]);
+});
+
+test("grouped by reminder, each character's wakes are under the reminder that caused them, those from when that wasn't recorded are together, and so is all else", () => {
+  const db = ledgerWith(
+    { call_type: "wake", wake_trigger: "#3", total_cost: 2 },
+    { call_type: "wake_tool_loop", wake_trigger: "#3", total_cost: 3 },
+    { call_type: "wake", wake_trigger: "#3", character: "bea", total_cost: 4 },
+    { call_type: "wake", wake_trigger: "free-time", total_cost: 1 },
+    { call_type: "wake", total_cost: 0.5 },
+    { call_type: "wake_tool_loop", total_cost: 0.25 },
+    { call_type: "message", total_cost: 0.125 },
+    { call_type: "label", total_cost: 0.125 },
+  );
+  expect(usageSummaryBy(db, {}, "reminder").map((row) => [row.group, row.call_count, row.total_cost])).toEqual([
+    ["ada #3", 2, 5], ["bea #3", 1, 4], ["ada free-time", 1, 1], ["unknown", 2, 0.75], ["none", 2, 0.25],
+  ]);
+});
+
+test("groups come costliest first, those that cost the same, as on a subscription, by their tokens, and then by name", () => {
+  const db = ledgerWith(
+    { provider: "cheap", total_cost: 0, input_tokens: 10, output_tokens: 10 },
+    { provider: "cheap", total_cost: 0, input_tokens: 10, output_tokens: 10 },
+    { provider: "read", total_cost: 0, cache_read_tokens: 200 },
+    { provider: "wrote", total_cost: 0, cache_write_tokens: 100 },
+    { provider: "said", total_cost: 0, output_tokens: 90 },
+    { provider: "told", total_cost: 0, input_tokens: 80 },
+    { provider: "b", total_cost: 0 },
+    { provider: "a", total_cost: 0 },
+    { provider: "paid", total_cost: 0.01 },
+  );
+  expect(usageSummaryBy(db, {}, "provider").map((row) => row.group)).toEqual(["paid", "read", "wrote", "said", "told", "cheap", "a", "b"]);
 });
 
 test("a filter by usage kind keeps only calls of the kinds named, even when it names just one", () => {

@@ -347,6 +347,9 @@
     "A call is recorded with what it was for": [
       "daemon/tests/ledger_record.test.ts: a tool loop's next round is a tool loop of the same kind, and other calls keep their own kind"
     ],
+    "A wake is recorded with the reminder that caused it": [
+      "daemon/tests/reminder_wakes.test.ts: every call of a wake is recorded with the reminder that caused it, also when it is tried again, and a reply in the wake's thread is not"
+    ],
     "A call that doesn't finish is recorded too": [
       "daemon/tests/ledger_record.test.ts: a stream that breaks before anything is recorded is recorded as failed, or cancelled when aborted, with the output streamed so far"
     ],
@@ -394,6 +397,17 @@
     ],
     "The recorded calls are grouped another way": [
       "daemon/tests/cli_usage.test.ts: each command line asks the daemon for what it shows"
+    ],
+    "The wakes are grouped by reminder": [
+      "daemon/tests/ledger_query.test.ts: grouped by reminder, each character's wakes are under the reminder that caused them, those from when that wasn't recorded are together, and so is all else",
+      "daemon/tests/cli_usage.test.ts: puts each reminder's note after its number, cut to fit",
+      "daemon/tests/dom/settings_usage.test.tsx: the split names what it was for, the kind of call and where the price came from in words, a model or key as it is, and a reminder with the first line of its note"
+    ],
+    "The reminder is gone": [
+      "daemon/tests/usage_command.test.ts: usage by reminder gives each reminder's note as it is now, or as it was at the last wake of one that is gone, and nothing where there is none, nor for a key that is named like one"
+    ],
+    "Groups that cost the same, as they do on a subscription": [
+      "daemon/tests/ledger_query.test.ts: groups come costliest first, those that cost the same, as on a subscription, by their tokens, and then by name"
     ],
     "The recorded calls are exported": [
       "daemon/tests/cli_usage.test.ts: usage export prints the daemon's CSV rows as they are",

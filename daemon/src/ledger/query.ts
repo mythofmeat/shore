@@ -119,6 +119,7 @@ function rowFromSqlite(r: Record<string, unknown>): CallRow {
     thinking_dropped: count(r["thinking_dropped"]),
     cache_state_reason: optText(r["cache_state_reason"]),
     attempt: optText(r["attempt"]),
+    wake_trigger: optText(r["wake_trigger"]),
     stop_details: optText(r["stop_details"]),
   };
 }
@@ -269,6 +270,11 @@ const DIMENSION_EXPR: Record<UsageDimension, string> = {
   kind: USAGE_KIND_EXPR,
   api_key: "provider || ' ' || COALESCE(api_key_name, 'unknown')",
   cost_source: "COALESCE(cost_source, 'unknown')",
+  reminder: `CASE
+    WHEN wake_trigger IS NOT NULL THEN character || ' ' || wake_trigger
+    WHEN (${USAGE_KIND_EXPR}) = 'wake' THEN 'unknown'
+    ELSE 'none'
+END`,
 };
 
 export function isUsageDimension(value: string): value is UsageDimension {
@@ -293,7 +299,7 @@ export function usageSummaryBy(
                   ${where}
              )
             GROUP BY grp
-            ORDER BY total_cost DESC, call_count DESC, grp ASC`;
+            ORDER BY total_cost DESC, total_input + total_output + total_cache_read + total_cache_write DESC, grp ASC`;
   return rows(db, sql, values).map((r) => ({
     group: text(r["grp"]),
     ...totalsFrom(r),

@@ -267,7 +267,7 @@ describe("the usage page", () => {
       empty: null,
     });
     expect(view.options("Group by")).toEqual([
-      ["model", "By model"], ["provider", "By provider"], ["call_type", "By call type"], ["kind", "By call kind"], ["api_key", "By API key"], ["cost_source", "By pricing source"],
+      ["model", "By model"], ["provider", "By provider"], ["call_type", "By call type"], ["kind", "By call kind"], ["api_key", "By API key"], ["cost_source", "By pricing source"], ["reminder", "By reminder"],
     ]);
     await type(view.host.querySelector("select[aria-label='Group by']"), "cost_source");
     await settle();
@@ -357,13 +357,14 @@ describe("the usage page", () => {
     expect([model?.value, [...model?.querySelectorAll("option") ?? []].map((option) => option.getAttribute("value"))]).toEqual(["opus", ["", "opus"]]);
   });
 
-  test("the split names what it was for, the kind of call and where the price came from in words, and a model or key as it is", async () => {
+  test("the split names what it was for, the kind of call and where the price came from in words, a model or key as it is, and a reminder with the first line of its note", async () => {
     serve({ grouped: (args) => ({ mode: "summary_by", dimension: args["group_by"], period: "day", summary: ({
       model: [{ group: "anthropic opus", ...totals }],
       call_type: [{ group: "tool_loop", ...totals }, { group: "mystery", ...totals }],
       kind: [{ group: "message_with_tools", ...totals }],
       cost_source: [{ group: "provider_reported", ...totals }],
       api_key: [{ group: "unknown", ...totals }, { group: "main", ...totals }],
+      reminder: [{ group: "ada #3", note: "Water the beans,\nall of them", ...totals }, { group: "ada #4", note: "n".repeat(61), ...totals }, { group: "ada #5", ...totals }, { group: "unknown", ...totals }, { group: "none", ...totals }],
     } as Record<string, unknown[]>)[String(args["group_by"])] ?? [] }) });
     const view = await page();
     const first = async (dimension: string) => {
@@ -376,6 +377,7 @@ describe("the usage page", () => {
     expect(await first("kind")).toEqual([["Reply (with tools)", false]]);
     expect(await first("cost_source")).toEqual([["Provider-reported", false]]);
     expect(await first("api_key")).toEqual([["Not recorded", false], ["main", true]]);
+    expect(await first("reminder")).toEqual([["ada #3 Water the beans,", true], [`ada #4 ${"n".repeat(59)}…`, true], ["ada #5", true], ["Not recorded", false], ["No reminder", false]]);
   });
 
   test("worth a look says which calls cost more than they should have, which may be missing from the costs, which caches stay cold, and how much each rate limit allows", async () => {

@@ -1,8 +1,8 @@
 import { Type, type Static } from "typebox";
-import { Enum, F64, Nullable, OneOf, Ref, Tagged, Usize } from "../schema.ts";
+import { Enum, F64, Nullable, Omittable, OneOf, Ref, Tagged, Usize } from "../schema.ts";
 import { PayloadVersion1 } from "./catalogue.ts";
 
-export const UsageDimension = Enum(["model", "provider", "call_type", "kind", "api_key", "cost_source"]);
+export const UsageDimension = Enum(["model", "provider", "call_type", "kind", "api_key", "cost_source", "reminder"]);
 export type UsageDimension = Static<typeof UsageDimension>;
 
 export const UsageBudgetPeriod = Enum(["hour", "day", "week", "month"]);
@@ -51,7 +51,7 @@ export type UsageTotals = Static<typeof UsageTotals>;
 export const UsageSummaryRow = Type.Object({ provider: Type.String(), model: Type.String(), ...UsageTotals.properties });
 export type UsageSummaryRow = Static<typeof UsageSummaryRow>;
 
-export const GroupedUsageRow = Type.Object({ group: Type.String(), ...UsageTotals.properties });
+export const GroupedUsageRow = Type.Object({ group: Type.String(), note: Omittable(Type.String()), ...UsageTotals.properties });
 export type GroupedUsageRow = Static<typeof GroupedUsageRow>;
 
 export const UsageCostSource = Type.Object({ cost_source: Type.String(), calls: Usize(), unpriced_calls: Usize(), total_cost: F64() });

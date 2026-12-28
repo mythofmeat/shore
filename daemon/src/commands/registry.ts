@@ -256,7 +256,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     const agyPlanLimits = args.budget === true
       ? chatModel?.sdk === "agy" ? { model: chatModel.modelId } : undefined
       : runsOnAgy(session.config) ? {} : undefined;
-    return usage({ ledger: required(deps.ledgerPath), nanoGptSubscription: () => reportedNanoGptSubscription(session.config), usage: usageConfigView(session.config.app), callStore: deps.callStore, claudePlanLimits: chatModel?.sdk === "claude_agent", agyPlanLimits }, args);
+    return usage({ ledger: required(deps.ledgerPath), nanoGptSubscription: () => reportedNanoGptSubscription(session.config), usage: usageConfigView(session.config.app), callStore: deps.callStore, claudePlanLimits: chatModel?.sdk === "claude_agent", agyPlanLimits, dataDir: session.dataDir }, args);
   }),
   mark_report: register("mark_report", { category: "Usage", scope: "optional_character", prerequisites: ["ledger"], effects: ["read"], confirmation: "none", label: "Reply feedback report", fields: {
     last: { label: "Period", hint: "today, week, month, all, or a duration such as 4h, 7d, 2w, 1M; omit for all time" },

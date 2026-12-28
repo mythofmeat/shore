@@ -36,7 +36,7 @@ export function firstLine(text: string, most: number): string {
   return line.length <= most ? line.join("") : `${line.slice(0, most - 1).join("")}…`;
 }
 
-const NOTE_LABEL = 60;
+export const NOTE_LABEL = 60;
 
 export function threadLabel(thread: Pick<ThreadView, "id" | "label" | "auto_label" | "wake">): string {
   if (thread.label !== undefined && thread.label !== "") return thread.label;

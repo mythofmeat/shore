@@ -689,11 +689,13 @@ function callContext(
 ): CallContext {
   const forensics = config.app.daemon.cache_forensics ? config.dirs.cache : undefined;
   const effort = resolvedReasoningEffort(call.options);
+  const wake = autonomous ? deps.registry.listThreads(charName).find((each) => each.id === thread)?.wake : undefined;
   return {
     ...(deps.ledgerPath === undefined ? {} : { ledger: deps.ledgerPath }),
     character: charName,
     thread,
     call_type: autonomous ? "wake" : "message",
+    ...(wake === undefined ? {} : { trigger: `#${String(wake.reminder)}` }),
     thinking_enabled: thinkingEnabled(call.options),
     ...(call.options?.cache_ttl === undefined ? {} : { cache_ttl: call.options.cache_ttl }),
     ...(effort === undefined ? {} : { reasoning_effort: effort }),

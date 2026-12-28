@@ -26,6 +26,12 @@ Feature: Usage reports
         | a thread or a segment is given a name              | label          |
         | a ping keeps ada's prompt cache warm               | keepalive      |
 
+    Scenario: A wake is recorded with the reminder that caused it
+      Given reminder #3 has woken ada in a new thread
+      When ada uses a tool there and then writes something
+      Then both calls are recorded with reminder #3
+      But the call for a reply to the user in that thread is recorded without a reminder
+
     Scenario Outline: A call that doesn't finish is recorded too
       Given part of ada's reply has arrived
       When <event>
@@ -148,6 +154,24 @@ Feature: Usage reports
         | kind        | kind of use, such as messages with tools or wakes |
         | api-key     | key, by its provider and name                     |
         | cost-source | cost source                                       |
+        | reminder    | reminder that woke a character                    |
+
+    Scenario: The wakes are grouped by reminder
+      Given reminder #3 has the note "Water the beans" and has woken ada twice
+      When the user runs "shore usage by reminder"
+      Then the calls of both wakes are together on the line "ada #3 Water the beans"
+      And wakes recorded without their reminder are together on the line "unknown"
+      And the calls that were for no wake are together on the line "none"
+
+    Scenario: The reminder is gone
+      Given reminder #3 has woken ada and is no longer on her list
+      When the user runs "shore usage by reminder"
+      Then its line has the note that the reminder had at its last wake
+
+    Scenario: Groups that cost the same, as they do on a subscription
+      When the user groups the calls
+      Then the costliest group comes first
+      And of groups that cost the same, the one with the most tokens comes first
 
     Scenario: The recorded calls are exported
       When the user runs "shore usage export --last month > calls.csv"

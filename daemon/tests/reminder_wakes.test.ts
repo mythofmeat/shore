@@ -38,6 +38,28 @@ test("a reminder going off wakes the character in a new thread named from its no
   });
 });
 
+test("every call of a wake is recorded with the reminder that caused it, also when it is tried again, and a reply in the wake's thread is not", async () => {
+  await withCharacter(async ({ runtime, data, script, say, command }) => {
+    const failing = spyOn(shoreLog, "error").mockImplementation(() => {});
+    try {
+      writeReminders(data, "ada", { version: 1, next_id: 9, reminders: [once({ id: 8 })] });
+      script.fails = new Error("no internet");
+      await runtime.reminders.ring("ada", T0);
+      at(2);
+      await runtime.reminders.ring("ada", T0 + 120_000);
+    } finally {
+      failing.mockRestore();
+    }
+    await say("thanks", TOLD);
+    const db = openLedger(join(data, "shore.db"), { readonly: true });
+    const recorded = db.query("SELECT call_type, finish_reason, wake_trigger FROM calls WHERE call_type != 'label' ORDER BY id").values();
+    db.close();
+    expect(recorded).toEqual([["wake", "error", "#8"], ["wake", "tool_use", "#8"], ["wake_tool_loop", "end_turn", "#8"], ["message", "end_turn", null]]);
+    const report = await command("usage", { last: "all", group_by: "reminder" }) as unknown as { data: { summary: { group: string; note?: string; call_count: number }[] } };
+    expect(report.data.summary.find((row) => row.group === "ada #8")).toMatchObject({ note: "The download is done, go tell Sam", call_count: 3 });
+  });
+});
+
 test("the first reply in a thread a wake opened sends everything the wake sent, word for word, before the new message", async () => {
   await withCharacter(async ({ runtime, data, script, say }) => {
     writeReminders(data, "ada", { version: 1, next_id: 2, reminders: [{ id: 1, at: new Date(T0 - 60_000).toISOString(), note: "Water the beans", created_at: new Date(T0 - 3_600_000).toISOString(), created_by: "character" }] });
