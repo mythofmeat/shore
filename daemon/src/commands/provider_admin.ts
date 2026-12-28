@@ -23,6 +23,7 @@ import {
   unsetTomlArrayTableValue,
   unsetTomlValue,
 } from "../config/toml_edit.ts";
+import { readProjects } from "../engine/projects.ts";
 import { classifyCredentialFailure, defaultApiKeyEnv, isKeylessSdk, OWN_SIGN_IN_PROVIDER, usesOwnSignIn } from "../llm/credentials.ts";
 import { AGY_ACCOUNT_REFRESH_MS, AGY_OTHER_ACCOUNTS_REFRESH_MS, refreshAgyAccounts } from "../llm/agy_account.ts";
 import { credentialStanding, forgetCredentialStanding, noteCredentialStanding } from "../llm/credential_standing.ts";
@@ -450,6 +451,9 @@ export function providerUsers(ctx: ProviderAdminContext, name: string): string[]
       }
     } catch {
       users.push(`${character}'s model preferences (unreadable)`);
+    }
+    for (const project of readProjects(global.dirs.data, character).projects) {
+      if (project.archived === undefined && uses(own, project.chat_model)) users.push(`${character}'s project ${project.name} (${String(project.chat_model)})`);
     }
     for (const thread of ctx.threads?.listThreads(character) ?? []) {
       if (thread.archived === undefined && uses(own, thread.chat_model)) users.push(`${character}'s thread ${thread.id} (${String(thread.chat_model)})`);

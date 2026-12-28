@@ -144,17 +144,12 @@ Feature: Providers
       And nothing changes
 
       Examples:
-        | what                                      |
-        | chat.model in the config                  |
-        | chat.model in ada's own config            |
-        | the model chosen for ada                  |
-        | the model of a thread that isn't archived |
-
-    Scenario: The model of a project doesn't keep its provider
-      Given the model of ada's project "House" is of the provider "openrouter", which nothing else uses
-      When the user runs "shore provider remove openrouter --yes"
-      Then the provider is removed
-      And ada answers in the threads of "House" with its own model
+        | what                                       |
+        | chat.model in the config                   |
+        | chat.model in ada's own config             |
+        | the model chosen for ada                   |
+        | the model of a thread that isn't archived  |
+        | the model of a project that isn't archived |
 
     Scenario: What goes with a provider that is removed
       Given nothing but an archived thread uses the provider "openrouter"

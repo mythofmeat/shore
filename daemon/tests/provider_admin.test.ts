@@ -10,6 +10,7 @@ import {
 } from "../src/commands/provider_admin.ts";
 import { loadConfig } from "../src/config/loader.ts";
 import { characterPreferencesPath, emptyPreferences, globalPreferencesPath, saveCharacterPreferences, saveGlobalPreferences } from "../src/config/preferences.ts";
+import { writeProjects, type ProjectRecord } from "../src/engine/projects.ts";
 import { closeLedgers } from "../src/ledger/record.ts";
 import { Ledger } from "../src/ledger/store.ts";
 import { toCredentialsEntry } from "../src/config/providers.ts";
@@ -492,7 +493,7 @@ describe("removing providers", () => {
     expect(() => removeProvider(w.ctx, { provider: "openrouter" })).toThrow("chat.model (openrouter:anthropic/claude)");
   });
 
-  test("what uses a provider is every config, character overlay, character's pick, live thread and default pick that names it, each once, and anything that can't be read", async () => {
+  test("what uses a provider is every config, character overlay, character's pick, live project or thread and default pick that names it, each once, and anything that can't be read", async () => {
     const w = await world('[chat]\nmodel = "x:y"\n\n[wakes]\nmodel = "openrouter:t"\n\n[providers.openrouter]\ndiscover = true\n');
     const configDir = w.session.config.dirs.config;
     const data = w.session.config.dirs.data;
@@ -515,10 +516,16 @@ describe("removing providers", () => {
       dee: [{ id: "ring", chat_model: "openrouter:r" }],
     };
     const ctx = { ...w.ctx, threads: { listThreads: (character: string) => threads[character] ?? [] } };
+    const project = (name: string, more: Partial<ProjectRecord> = {}): ProjectRecord => ({ id: name.toLowerCase(), name, created_at: "2026-11-27T10:00:00Z", created_by: "user", history: [], ...more });
+    writeProjects(data, "ada", { version: 1, projects: [
+      project("House", { chat_model: "openrouter:h" }), project("Roof", { chat_model: "deepseek:chat" }), project("Garden"),
+      project("Shed", { chat_model: "openrouter:s", archived: "2026-11-27T10:00:00Z" }),
+    ] });
 
     expect(providerUsers(ctx, "openrouter")).toEqual([
       "ada's chat.model (openrouter:a)",
       "ada's model (openrouter:m)",
+      "ada's project House (openrouter:h)",
       "ada's thread story (openrouter:s)",
       "cy's config (unreadable)",
       "cy's thread lamp (openrouter:c)",

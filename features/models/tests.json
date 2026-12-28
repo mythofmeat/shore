@@ -732,10 +732,9 @@
       "daemon/tests/provider_admin.test.ts: a change a provider can't take says why"
     ],
     "What keeps a provider from being removed": [
-      "daemon/tests/provider_admin.test.ts: what uses a provider is every config, character overlay, character's pick, live thread and default pick that names it, each once, and anything that can't be read",
+      "daemon/tests/provider_admin.test.ts: what uses a provider is every config, character overlay, character's pick, live project or thread and default pick that names it, each once, and anything that can't be read",
       "daemon/tests/provider_admin.test.ts: a provider still in use is not removed, and the refusal names what uses it"
     ],
-    "The model of a project doesn't keep its provider": [],
     "What goes with a provider that is removed": [
       "daemon/tests/provider_admin.test.ts: removing a provider takes its tables, keys and limits with it and leaves the rest of the file alone",
       "daemon/tests/cli_providers.test.ts: removing a provider counts the keys and limits that went with it"
