@@ -21,9 +21,19 @@ Feature: Editing and deleting messages
       Then the reply has the new words, and still has its thinking and tool call
       And the model is sent the new words with later messages
 
+    Scenario Outline: The user edits a reply that was written around a tool call
+      Given ada wrote "Let me look", called a tool, and then wrote "In the south bed"
+      When the user changes the reply's words to <new words>
+      Then <before> is before the tool call, and <after> after it
+
+      Examples:
+        | new words                          | before        | after              |
+        | "Let me look" and "In the hothouse" | "Let me look" | "In the hothouse" |
+        | "Let me see" and "In the hothouse"  | "Let me see"  | "In the hothouse" |
+        | "In the hothouse"                   | nothing       | "In the hothouse" |
+
     Scenario: The user edits a message in their own editor
       Given VISUAL or EDITOR names the user's editor
-      And ada used no tools in its last reply
       When the user runs "shore msg edit last" without the new words
       Then the reply opens in that editor
       And the reply gets the words that the user saves

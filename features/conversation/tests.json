@@ -42,11 +42,16 @@
   },
   "editing_and_deleting_messages.feature": {
     "The user edits a message of their own": [
-      "daemon/tests/message_store.test.ts: an assistant's first text takes the new words while its other blocks stay, a user's message becomes just the new words, and each gets a new version",
+      "daemon/tests/message_store.test.ts: a user's message becomes just the new words, with a new version",
       "daemon/tests/conversation.test.ts: an edit changes the message's words and says which message it was"
     ],
     "The user edits a reply": [
-      "daemon/tests/message_store.test.ts: an assistant's first text takes the new words while its other blocks stay, a user's message becomes just the new words, and each gets a new version"
+      "daemon/tests/message_store.test.ts: a reply's words are changed where they stand around its tool calls, and what it thought and did stays"
+    ],
+    "The user edits a reply that was written around a tool call": [
+      "daemon/tests/message_store.test.ts: a reply's words are changed where they stand around its tool calls, and what it thought and did stays",
+      "daemon/tests/reply_words.test.ts: each go where the words they replace stood: %s",
+      "daemon/tests/reply_words.test.ts: still end the reply: %s"
     ],
     "The user edits a message in their own editor": [
       "daemon/tests/cli_messages.test.ts: opens the message's text in the editor and sends what was saved",
@@ -365,6 +370,9 @@
     "The user chooses a response of an earlier reply": [
       "daemon/tests/message_store.test.ts: choosing an alternative of an earlier reply changes only that reply",
       "daemon/tests/conversation.test.ts: an earlier reply's alternate is switched by naming it"
+    ],
+    "An edited response keeps its new words": [
+      "daemon/tests/message_store.test.ts: an edited response is still the edited one after another was chosen, among the responses and in the thread"
     ]
   },
   "replies.feature": {

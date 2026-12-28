@@ -204,6 +204,7 @@ export async function edit(engine: ConversationEngine, args: Args, turns?: Works
   if (rawRef === undefined) throw invalidRequest("Missing required argument: ref");
   const content = asStr(args["content"]);
   if (content === undefined) throw invalidRequest("Missing required argument: content");
+  if (content.trim() === "") throw invalidRequest("Cannot replace a message with empty text; delete it instead");
 
   const merged = mergeToolLoopMessages([...engine.messages()]);
   const msgId = resolveRef(merged, rawRef);

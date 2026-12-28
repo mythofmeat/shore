@@ -105,3 +105,8 @@ Feature: Regenerating replies
       When the user makes its other response active
       Then the model is sent that response with the next message
       And everything after the reply stays as it was
+
+    Scenario: An edited response keeps its new words
+      Given ada's last reply has 2 responses, and the user has edited the active one
+      When the user makes the other one active, and then the edited one again
+      Then the reply has the words of the edit

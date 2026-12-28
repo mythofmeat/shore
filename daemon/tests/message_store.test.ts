@@ -257,27 +257,44 @@ async function reloaded(path: string): Promise<readonly Message[]> {
 }
 
 describe("editing a message", () => {
-  test("an assistant's first text takes the new words while its other blocks stay, a user's message becomes just the new words, and each gets a new version", async () => {
-    const { store, path } = await storeWith([
-      message("q", "user", [text("go"), text("now")], { version: "mv_asked" }),
-      message("a", "assistant", [thought, text("first"), use("t1"), text("second")], { version: "mv_said" }),
-    ]);
-    await store.edit("a", "rewritten");
+  const around = (): Message[] => [
+    message("q", "user", [text("go"), text("now")], { version: "mv_asked" }),
+    message("a1", "assistant", [thought, text("Let me look."), use("t1")], { version: "mv_looked" }),
+    message("r1", "user", [result("t1")], { version: "mv_seen" }),
+    message("a2", "assistant", [text("In the south bed.")], { version: "mv_said", alt_index: 1, alternatives: [option("Somewhere."), option("In the south bed.")] }),
+    message("q2", "user", [text("thanks")], { version: "mv_thanked" }),
+  ];
+  const versions = (store: MessageStore) => store.messages().map((each) => each.version);
+  const other = (version: string): string => expect.stringMatching(new RegExp(`^mv_(?!${version.slice("mv_".length)})`)) as string;
+
+  test("a user's message becomes just the new words, with a new version", async () => {
+    const { store, path } = await storeWith(around());
     await store.edit("q", "asked again");
-    const [asked, said] = store.messages();
-    expect(said?.content_blocks).toEqual([thought, text("rewritten"), use("t1")]);
-    expect(said?.content).toBe("rewritten");
-    expect(asked?.content_blocks).toEqual([text("asked again")]);
-    expect([asked?.version, said?.version]).not.toContain("mv_asked");
-    expect([asked?.version, said?.version]).not.toContain("mv_said");
-    expect(said?.version).toStartWith("mv_");
+    expect(store.messages()[0]).toMatchObject({ content: "asked again", content_blocks: [text("asked again")] });
+    expect(versions(store)).toEqual([other("mv_asked"), "mv_looked", "mv_seen", "mv_said", "mv_thanked"]);
     expect(await reloaded(path)).toEqual(store.messages());
   });
 
-  test("an assistant's message with no text gets the new words after its other blocks", async () => {
-    const { store } = await storeWith([message("q", "user", [text("go")]), message("a", "assistant", [use("t1")])]);
-    await store.edit("a", "said after all");
-    expect(store.messages()[1]?.content_blocks).toEqual([use("t1"), text("said after all")]);
+  test("a reply's words are changed where they stand around its tool calls, and what it thought and did stays", async () => {
+    const { store, path } = await storeWith(around());
+    await store.edit("a2", "Let me look.\nIn the north bed.");
+    expect(store.messages().slice(1, 4).map((each) => each.content_blocks)).toEqual([[thought, text("Let me look."), use("t1")], [result("t1")], [text("In the north bed.")]]);
+    expect(versions(store)).toEqual(["mv_asked", "mv_looked", "mv_seen", other("mv_said"), "mv_thanked"]);
+
+    await store.edit("a2", "Let me see.\nIn the north bed.");
+    expect(store.messages().slice(1, 4).map((each) => each.content)).toEqual(["Let me see.", "result of t1", "In the north bed."]);
+    expect(versions(store)).toEqual(["mv_asked", other("mv_looked"), "mv_seen", other("mv_said"), "mv_thanked"]);
+    expect(await reloaded(path)).toEqual(store.messages());
+  });
+
+  test("an edited response is still the edited one after another was chosen, among the responses and in the thread", async () => {
+    const { store } = await storeWith(around().slice(0, 4));
+    await store.edit("a2", "Let me look.\nIn the north bed.");
+    const [first, second] = store.messages()[3]?.alternatives ?? [];
+    expect([first?.content, second?.content]).toEqual(["Somewhere.", "Let me look.\nIn the north bed."]);
+    expect(second?.version).toBe(required(store.messages()[3]?.version));
+    await store.selectAlt("a2", 0);
+    expect((await store.selectAlt("a2", 1)).content).toBe("Let me look.\nIn the north bed.");
   });
 
   test("editing or deleting a message that isn't there is refused as not found, and changes nothing", async () => {
