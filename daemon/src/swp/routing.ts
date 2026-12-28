@@ -50,7 +50,6 @@ const UNCONDITIONAL_EVENTS = new Set([
   "hello",
   "shutdown",
   "ping",
-  "cache_warning",
   "config_warning",
   "halt_changed",
 ]);

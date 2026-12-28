@@ -52,7 +52,6 @@ export class SyncState {
       case "tool_call":
       case "tool_result":
       case "send_image":
-      case "cache_warning":
       case "provider_warning":
       case "provider_fallback_warning":
       case "threads_changed":

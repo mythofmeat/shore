@@ -705,12 +705,12 @@ describe("going down", () => {
       const reader = required(events.body).pipeThrough(new TextDecoderStream()).getReader();
       let text = "";
       const told = () => text.split("\n").filter((line) => line !== "").map((line) => (JSON.parse(line) as Record<string, unknown>)["type"]);
-      daemon.server.broadcast({ type: "cache_warning", message: "cold", expected_tokens: 1 });
-      while (!told().includes("cache_warning")) text += (await reader.read()).value ?? "";
+      daemon.server.broadcast({ type: "config_warning", path: "chat.model", message: "gone" });
+      while (!told().includes("config_warning")) text += (await reader.read()).value ?? "";
       daemon.stop();
       await daemon.done;
       for (let next = await reader.read(); !next.done; next = await reader.read()) text += next.value;
-      expect(told()).toEqual(["ping", "cache_warning", "shutdown"]);
+      expect(told()).toEqual(["ping", "config_warning", "shutdown"]);
       expect(await instances(place)).toEqual([]);
       expect(
         existsSync(join(daemon.runtime.config.dirs.data, DATA_DIRECTORY_LEASE_FILE)),

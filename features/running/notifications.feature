@@ -109,7 +109,7 @@ Feature: Notifications
     Scenario: An event that Shore doesn't have
       Given "notifications.events" has the event "message_read"
       When Shore starts
-      Then Shore refuses to start, and says that "notifications.events" has an unknown event
+      Then Shore refuses to start, and says that it doesn't have "message_read" and which events it has
 
     Scenario: A config that still leaves out quick replies
       Given the config sets "notifications.min_generation_duration" to "30s", which Shore no longer has

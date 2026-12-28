@@ -121,9 +121,6 @@ export const SendImage = Type.Object({
 });
 export type SendImage = Static<typeof SendImage>;
 
-export const CacheWarning = Type.Object({ expected_tokens: U32(), message: Type.String() });
-export type CacheWarning = Static<typeof CacheWarning>;
-
 export const ThreadsChanged = Type.Object({ character: Type.String(), thread: Type.String() });
 export type ThreadsChanged = Static<typeof ThreadsChanged>;
 
@@ -207,7 +204,6 @@ export const ServerMessage = OneOf([
   Tagged("type", "tool_call", ToolCall),
   Tagged("type", "tool_result", ToolResult),
   Tagged("type", "send_image", SendImage),
-  Tagged("type", "cache_warning", CacheWarning),
   Tagged("type", "provider_warning", ProviderWarning),
   Tagged("type", "provider_fallback_warning", ProviderFallbackWarning),
   Tagged("type", "usage_warning", UsageWarning),

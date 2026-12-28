@@ -695,16 +695,21 @@ const readNotificationVia: Reader<NotificationVia> = typed(
   { kind: "enum", variants: NOTIFICATION_VIAS, retiredVariants: RETIRED_NOTIFICATION_VIAS },
 );
 
-export const NOTIFICATION_EVENTS = ["autonomous_message", "cache_warning", "error", "message_complete", "usage_warning"] as const;
+export const NOTIFICATION_EVENTS = ["autonomous_message", "error", "message_complete", "usage_warning"] as const;
 
-const RETIRED_NOTIFICATION_EVENTS: readonly string[] = ["compaction_complete"];
+const RETIRED_NOTIFICATION_EVENTS: readonly string[] = ["cache_warning", "compaction_complete"];
 
 export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
+
+const readNotificationEvent = readEnum(NOTIFICATION_EVENTS);
 
 const readNotificationEvents: Reader<NotificationEvent[]> = typed(
   (v) => {
     if (!Array.isArray(v)) return { err: invalidType(v, typeWords({ kind: "list", item: { kind: "enum", variants: NOTIFICATION_EVENTS } })) };
-    if (v.some((event) => ![...NOTIFICATION_EVENTS, ...RETIRED_NOTIFICATION_EVENTS].includes(event as string))) return { err: "notifications.events contains an unknown event" };
+    for (const event of v.filter((each) => !RETIRED_NOTIFICATION_EVENTS.includes(each as string))) {
+      const read = readNotificationEvent(event);
+      if ("err" in read) return read;
+    }
     return { ok: NOTIFICATION_EVENTS.filter((event) => v.includes(event)) };
   },
   { kind: "list", item: { kind: "enum", variants: NOTIFICATION_EVENTS, retiredVariants: RETIRED_NOTIFICATION_EVENTS } },

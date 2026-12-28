@@ -1122,7 +1122,7 @@ describe("a browser's socket, once it is in", () => {
     const streamed = () => browser.messages.filter((frame) => frame.type === "stream_chunk").map((frame) => frame.type === "stream_chunk" ? frame.text : "").join("");
     await until(() => streamed().length === 600, "the whole stream");
     expect(browser.socket.readyState).toBe(WebSocket.OPEN);
-    for (let sent = 0; sent < 300; sent += 1) f.swp.broadcast({ type: "cache_warning", message: "x".repeat(1500), expected_tokens: sent });
+    for (let sent = 0; sent < 300; sent += 1) f.swp.broadcast({ type: "config_warning", path: `chat.${String(sent)}`, message: "x".repeat(1500) });
     expect([(await browser.closed).code, browser.closeDetail]).toEqual([1013, "1013 Outgoing limit reached; reconnect to refresh history"]);
   });
 

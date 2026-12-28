@@ -114,7 +114,7 @@ describe("an operation's answer", () => {
     const w = world({ status: async (rid) => { await new Promise<void>((resolve) => { release = resolve; }); return [output(rid, "done"), finished(rid)]; } });
     const answering = w.call("status");
     await until(() => w.seen.length === 1, "the request to reach the daemon");
-    for (let sent = 0; sent < 300; sent += 1) w.server.broadcast({ type: "cache_warning", message: "x".repeat(1500), expected_tokens: sent });
+    for (let sent = 0; sent < 300; sent += 1) w.server.broadcast({ type: "config_warning", path: `chat.${String(sent)}`, message: "x".repeat(1500) });
     release();
     const answered = await answering;
     expect([answered.status, await answered.json()]).toEqual([200, "done"]);
@@ -302,7 +302,7 @@ describe("following events", () => {
   test("a reader that falls behind is told to follow again instead of missing events quietly", async () => {
     const w = world({});
     const response = await eventResponse(new Request("http://desk/api/events?character=ada"), { server: w.server, clientName: "test", owner: "owner", queuedBytes: 2048, holdOpen: () => {} });
-    for (let sent = 0; sent < 4; sent += 1) w.server.broadcast({ type: "cache_warning", message: "x".repeat(1500), expected_tokens: sent });
+    for (let sent = 0; sent < 4; sent += 1) w.server.broadcast({ type: "config_warning", path: `chat.${String(sent)}`, message: "x".repeat(1500) });
     const told = await lines(response);
     expect(told[0]).toEqual({ type: "ping" });
     expect(told.at(-1)).toEqual({ type: "error", code: "busy", message: "This reader fell behind the daemon's events; follow again" });

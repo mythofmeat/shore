@@ -226,11 +226,12 @@ test("[notifications] is read under the names in the file: how to deliver, which
   ].join("\n"))).toEqual(["command", ["error", "usage_warning"], ["say", "{title}"]]);
   expect((await load('[notifications]\npush_topic = 5\npush_every = "2h"\n')).app.notifications).not.toHaveProperty("push_topic");
   expect((await read("[notifications]\nevents = []\n"))[1]).toEqual([]);
-  expect((await read('[notifications]\nevents = ["compaction_complete", "error"]\n'))[1], "an event Shore no longer sends is passed over").toEqual(["error"]);
+  expect((await read('[notifications]\nevents = ["compaction_complete", "cache_warning", "error"]\n'))[1], "the events Shore no longer has are passed over").toEqual(["error"]);
 
   expect(await outcomeOf(load('[notifications]\nvia = "pigeon"\n'))).toThrow("notifications.via must be off, notify_send, command");
-  expect(await outcomeOf(load('[notifications]\nevents = ["error", "nope"]\n'))).toThrow("notifications.events contains an unknown event");
-  expect(await outcomeOf(load('[notifications]\nevents = "error"\n'))).toThrow('notifications.events: invalid type: string "error", expected list of autonomous_message | cache_warning | error | message_complete | usage_warning');
+  expect(await outcomeOf(load('[notifications]\nevents = ["error", "message_read"]\n'))).toThrow("notifications.events: unknown variant `message_read`, expected one of `autonomous_message`, `error`, `message_complete`, `usage_warning`");
+  expect(await outcomeOf(load("[notifications]\nevents = [5]\n"))).toThrow("notifications.events: invalid type: integer `5`, expected autonomous_message | error | message_complete | usage_warning");
+  expect(await outcomeOf(load('[notifications]\nevents = "error"\n'))).toThrow('notifications.events: invalid type: string "error", expected list of autonomous_message | error | message_complete | usage_warning');
   expect(await outcomeOf(load("[notifications.events]\nerror = true\n"))).toThrow("notifications.events: invalid type: map, expected list of ");
   expect(await outcomeOf(load("[notifications]\nenabled = true\n"))).toThrow("unknown field `notifications.enabled`");
   expect(await outcomeOf(load('[notifications.ntfy]\ntopic = "shore"\n'))).toThrow("unknown field `notifications.ntfy`");

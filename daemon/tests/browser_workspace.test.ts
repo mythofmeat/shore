@@ -1100,7 +1100,7 @@ describe("other frames", () => {
     link.workspace.dismissError();
     link.frame({ type: "error", rid: "asked", message: "said by whoever asked" });
     expect(link.state().error).toBe("");
-    const kinds = ["command_output", "cache_warning", "provider_warning", "request_accepted", "provider_fallback_warning", "usage_warning", "plan_limit_warning", "config_warning", "shutdown", "phase"];
+    const kinds = ["command_output", "provider_warning", "request_accepted", "provider_fallback_warning", "usage_warning", "plan_limit_warning", "config_warning", "shutdown", "phase"];
     for (const type of kinds) link.frame({ type, rid: "r_x" });
     link.emit({ kind: "future", message: { type: "from_the_future" } });
     link.frame(chunk("r_y", "x"));
@@ -1110,7 +1110,7 @@ describe("other frames", () => {
     link.frame({ type: "stream_start", rid: "r_z", regen: false });
     const recent = link.state().activity.slice(start);
     expect(recent.map((item) => item.type)).toEqual(["error", "error", ...kinds, "Future event: from_the_future", "tool_call", "tool_result", "stream_end", "stream_start"]);
-    expect(link.state().activity.map((item) => item.id)).toEqual(Array.from({ length: start + 17 }, (_, index) => index + 1));
+    expect(link.state().activity.map((item) => item.id)).toEqual(Array.from({ length: start + 16 }, (_, index) => index + 1));
     const before = link.notified();
     link.frame({ type: "ping" });
     expect(link.notified()).toBe(before);

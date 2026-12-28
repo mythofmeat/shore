@@ -165,7 +165,7 @@ describe("[tools] and [notifications] in config output", () => {
     expect(rows.get("tools.enabled")).toMatchObject({ kind: "list", item_kind: "string", source: "tools" });
     expect(rows.get("notifications.via")).toMatchObject({ kind: "enum", values: ["off", "notify_send", "command"], settable: true, restart_required: false });
     expect(rows.get("notifications.events")).toMatchObject({
-      kind: "list", item_kind: "enum", settable: true, values: ["autonomous_message", "cache_warning", "error", "message_complete", "usage_warning"],
+      kind: "list", item_kind: "enum", settable: true, values: ["autonomous_message", "error", "message_complete", "usage_warning"],
     });
     expect([rows.get("daemon")?.restart_required, rows.get("notifications.command")?.restart_required, rows.get("daemon.web.bind_addr")?.restart_required]).toEqual([true, false, true]);
     expect([rows.get("tools.enabled")?.restart_required, rows.get("marks.like_tags")?.restart_required, rows.get("marks.dislike_tags")?.restart_required]).toEqual([false, false, false]);
