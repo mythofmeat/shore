@@ -312,7 +312,7 @@ function describeOption(path: readonly string[]): string {
     reasoning_budget_tokens: "Maximum reasoning token budget where supported by the SDK.",
     max_tool_rounds: "Maximum tool-call rounds per turn (positive integer; unset = unlimited).",
     max_inline_image_bytes: "Maximum total resized image bytes per tool result (defaults to 5 MiB; 0 disables inline images). On `agy`, images over 9,000 bytes also send an inline preview alongside the saved full file.",
-    pass_env: "Daemon environment variables forwarded to characters running with `tools.user` (only locale and timezone are forwarded by default).",
+    pass_env: "Daemon environment variables forwarded to a character's commands (by default only `PATH`, locale, timezone, and the user's name, home, and shell).",
     no_new_privs: "Run commands under `no_new_privs` when using `tools.user` (prevents setuid privilege escalation). Defaults to true.",
     image_cache_bytes: "Maximum shared image cache size across all characters (LRU eviction; images used in the last hour are retained). Defaults to 512 MiB.",
     shutdown_grace: "Maximum wait for in-flight replies, wakes, and compactions during daemon shutdown (second signal forces immediate exit). Defaults to 29m.",

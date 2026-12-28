@@ -2,24 +2,6 @@ import { spawn } from "node:child_process";
 
 import { shoreLog } from "../log.ts";
 
-const INHERITED_GIT_LOCATION_VARS: readonly string[] = [
-  "GIT_DIR",
-  "GIT_WORK_TREE",
-  "GIT_COMMON_DIR",
-  "GIT_INDEX_FILE",
-  "GIT_OBJECT_DIRECTORY",
-  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-  "GIT_NAMESPACE",
-  "GIT_PREFIX",
-  "GIT_CEILING_DIRECTORIES",
-];
-
-export function envWithoutInheritedGitRepo(): NodeJS.ProcessEnv {
-  const env = { ...process.env };
-  for (const name of INHERITED_GIT_LOCATION_VARS) delete env[name];
-  return env;
-}
-
 export interface ProcessStreams {
   stdout: string;
   stderr: string;

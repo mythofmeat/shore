@@ -16,6 +16,14 @@ Feature: The system user a character's tools run as
       Then the result is the user that the daemon runs as
       And the command has none of the Linux capabilities the daemon was given
 
+    Scenario: A command gets little of the daemon's environment
+      Given the config names no user for ada's tools
+      And the daemon's environment has a secret "API_KEY" and a setting "GARDEN_ZONE"
+      And ada's config has pass_env = ["GARDEN_ZONE"] under [tools]
+      When ada runs "env"
+      Then the result has GARDEN_ZONE, and the daemon's PATH, HOME and USER
+      And the result doesn't have API_KEY
+
   Rule: With a user of its own, a character can do what that user may do and no more
 
     Background:

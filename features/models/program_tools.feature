@@ -65,9 +65,11 @@ Feature: Tools on Claude Code and agy
         | agy          | agy         |
 
     Scenario Outline: A command run by the program gets little of the daemon's environment
-      Given ada's model is on <provider>, and the daemon's environment has a secret "API_KEY"
+      Given ada's model is on <provider>
+      And the daemon's environment has a secret "API_KEY" and a setting "GARDEN_ZONE"
+      And ada's config has pass_env = ["GARDEN_ZONE"] under [tools]
       When ada runs "env"
-      Then the result has the daemon's PATH and HOME, but not API_KEY
+      Then the result has GARDEN_ZONE, and the daemon's PATH and HOME, but not API_KEY
 
       Examples:
         | provider     |

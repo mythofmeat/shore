@@ -214,6 +214,9 @@
     "The daemon's own API key isn't used on Claude Code": [
       "daemon/tests/claude_agent_stream.test.ts: the daemon's own Anthropic key is not inherited, so a subscription turn stays one"
     ],
+    "A key that ada's commands get isn't used on Claude Code": [
+      "daemon/tests/native_tools.test.ts: what a character's config passes on to its commands reaches them, and not the program that runs them"
+    ],
     "Shore's tools keep their names on Claude Code": [
       "daemon/tests/claude_agent_wire_names.test.ts: the model is offered Shore's tools under their own names, and a call it makes runs whether it arrives in a response that isn't streamed or in one split byte by byte"
     ],
@@ -596,7 +599,9 @@
     "A command run by the program gets little of the daemon's environment": [
       "daemon/tests/native_tools.test.ts: only the locale and who is running pass from the daemon's environment to a command",
       "daemon/tests/claude_agent_stream.test.ts: nothing else of the daemon's environment leaks in",
-      "daemon/tests/agy_profile.test.ts: agy is given where to find programs, the home folder its sign-in lives under, the host's time zone and how full a conversation may get before agy compacts it, and nothing else the daemon holds"
+      "daemon/tests/agy_profile.test.ts: agy is given where to find programs, the home folder its sign-in lives under, the host's time zone and how full a conversation may get before agy compacts it, and nothing else the daemon holds",
+      "daemon/tests/native_tools.test.ts: what a character's config passes on to its commands reaches them, and not the program that runs them",
+      "daemon/tests/character_workspace.test.ts: gives a command who and where the daemon's user is, the locale and what its config names, and nothing else the daemon holds"
     ],
     "A call that Shore refuses is never run by the program": [
       "daemon/tests/claude_agent_loop.test.ts: a call Shore refuses never runs, and the refusal is its answer",

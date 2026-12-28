@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { restoreTestEnv, setTestEnv } from "./support/env.ts";
 
 import { ensureWorkspaceGitRepo, gitCommitAll, gitPushWorkspace } from "../src/tools/workspace.ts";
-import { envWithoutInheritedGitRepo } from "../src/tools/process.ts";
+import { daemonUserEnv } from "../src/tools/character_user.ts";
 
 function tempDir(): string {
   return mkdtempSync(join(tmpdir(), "shore-git-push-"));
@@ -33,7 +33,7 @@ async function gitLfsAvailable(): Promise<boolean> {
 async function git(cwd: string, ...args: string[]): Promise<void> {
   const proc = Bun.spawn(["git", ...args], {
     cwd,
-    env: envWithoutInheritedGitRepo(),
+    env: daemonUserEnv(process.env, []),
     stdout: "ignore",
     stderr: "pipe",
   });
@@ -45,7 +45,7 @@ async function git(cwd: string, ...args: string[]): Promise<void> {
 async function gitOutput(cwd: string, ...args: string[]): Promise<string> {
   const proc = Bun.spawn(["git", ...args], {
     cwd,
-    env: envWithoutInheritedGitRepo(),
+    env: daemonUserEnv(process.env, []),
     stdout: "pipe",
     stderr: "ignore",
   });

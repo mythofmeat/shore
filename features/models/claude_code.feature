@@ -62,6 +62,11 @@ Feature: Claude Code
       When the user sends a message
       Then the reply is made with the Claude login in use, and not with the key
 
+    Scenario: A key that ada's commands get isn't used on Claude Code
+      Given ada's config passes the daemon's ANTHROPIC_API_KEY on to ada's commands
+      When the user sends a message
+      Then the reply is made with the Claude login in use, and not with the key
+
     Scenario: Shore's tools keep their names on Claude Code
       Given ada has the tools of an MCP server
       When the user sends a message

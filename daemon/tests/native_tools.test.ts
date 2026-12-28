@@ -328,6 +328,25 @@ test("only the locale and who is running pass from the daemon's environment to a
   });
 });
 
+test("what a character's config passes on to its commands reaches them, and not the program that runs them", async () => {
+  await withWorkspace(async (dir, make) => {
+    daemonCapabilities(NO_CAPABILITIES);
+    setTestEnv("ANTHROPIC_API_KEY", "sk-passed-on");
+    const { exec } = make({ workspace: new CharacterWorkspace(dir, { user: undefined, passEnv: ["ANTHROPIC_API_KEY"], noNewPrivs: true, checkLimitMs: 60_000 }) });
+    const tools = nativeTools(exec);
+    const shell = await tools.shell();
+    try {
+      expect(shell.env).not.toHaveProperty("ANTHROPIC_API_KEY");
+      const start = finishing(await tools.begin({ id: "toolu_1", name: "bash", input: { command: "echo \"$ANTHROPIC_API_KEY $SHORE_TURN\"" } }));
+      const ran = Bun.spawnSync(["bash", "-c", required(start.command)], { cwd: dir, env: { ...shell.env, PATH: process.env["PATH"] } });
+      expect(ran.stdout.toString()).toBe(`sk-passed-on ${String(shell.env["SHORE_TURN"])}\n`);
+      await start.finish({ output: "", isError: false });
+    } finally {
+      shell.close();
+    }
+  });
+});
+
 test.skipIf(process.platform !== "linux")("under a user of its own, a command is wrapped to run as that user in the run's shell, and a file that user can't read is refused", async () => {
   await withWorkspace(async (dir, make) => {
     daemonCapabilities(CAN_SWITCH_USERS);

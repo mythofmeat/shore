@@ -4,8 +4,7 @@ import { readFileSync } from "node:fs";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { envWithoutInheritedGitRepo, KILL_GRACE_MS, OUTPUT_LIMIT_BYTES, runProcess } from "../src/tools/process.ts";
-import { setTestEnv } from "./support/env.ts";
+import { KILL_GRACE_MS, OUTPUT_LIMIT_BYTES, runProcess } from "../src/tools/process.ts";
 import { testTmp } from "./support/tmp.ts";
 import { untilAsync } from "./support/until.ts";
 
@@ -152,18 +151,5 @@ describe("runProcess", () => {
     const stop = new AbortController();
     await runProcess("true", [], { signal: stop.signal });
     expect(getEventListeners(stop.signal, "abort")).toEqual([]);
-  });
-});
-
-describe("envWithoutInheritedGitRepo", () => {
-  test("git run for a workspace doesn't inherit the location of an outer repository", () => {
-    const outer = ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_CEILING_DIRECTORIES"];
-    for (const name of outer) setTestEnv(name, `/outer/${name}`);
-    setTestEnv("GIT_AUTHOR_NAME", "Ada");
-    const env = envWithoutInheritedGitRepo();
-    for (const name of outer) expect(env[name]).toBeUndefined();
-    expect(env["GIT_AUTHOR_NAME"]).toBe("Ada");
-    expect(env["PATH"]).toBe(process.env["PATH"]);
-    expect(process.env["GIT_DIR"]).toBe("/outer/GIT_DIR");
   });
 });

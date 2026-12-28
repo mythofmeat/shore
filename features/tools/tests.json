@@ -362,6 +362,9 @@
       "daemon/tests/isolation.test.ts: runs as the daemon's user, without the daemon's capabilities",
       "daemon/tests/character_workspace.test.ts: drops the daemon's ambient capabilities from the commands it runs"
     ],
+    "A command gets little of the daemon's environment": [
+      "daemon/tests/character_workspace.test.ts: gives a command who and where the daemon's user is, the locale and what its config names, and nothing else the daemon holds"
+    ],
     "Commands run as that user, with no way to gain rights": [
       "daemon/tests/isolation.test.ts: runs commands as that user with no capabilities and no way to gain any"
     ],
