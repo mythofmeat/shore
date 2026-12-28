@@ -33,16 +33,12 @@ describe("call routing", () => {
 });
 
 describe("childEnvironment", () => {
-  test("only PATH and HOME are inherited", () => {
-    const env = childEnvironment(
-      {},
-      { PATH: "/bin", HOME: "/root", ANTHROPIC_API_KEY: "sk-secret", TAVILY_KEY: "t" },
-    );
-    expect(env).toEqual({ PATH: "/bin", HOME: "/root" });
-    expect(env["ANTHROPIC_API_KEY"]).toBeUndefined();
+  test("only what MCP servers are commonly given is inherited, never a key", () => {
+    const common = { HOME: "/root", LOGNAME: "root", PATH: "/bin", SHELL: "/bin/sh", TERM: "xterm", USER: "root" };
+    expect(childEnvironment({}, { ...common, ANTHROPIC_API_KEY: "sk-secret", TAVILY_KEY: "t", LANG: "C" })).toStrictEqual(common);
   });
 
-  test("configured env is added, and wins over the inherited pair", () => {
+  test("configured env is added, and wins over what is inherited", () => {
     const env = childEnvironment({ TOKEN: "x", PATH: "/custom" }, { PATH: "/bin", HOME: "/root" });
     expect(env).toEqual({ PATH: "/custom", HOME: "/root", TOKEN: "x" });
   });

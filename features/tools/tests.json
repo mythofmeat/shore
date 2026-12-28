@@ -87,9 +87,10 @@
       "daemon/tests/mcp_config.test.ts: an MCP server has one transport, and headers and a bearer token only go with a URL"
     ],
     "A command's server gets little of the daemon's environment": [
-      "daemon/tests/mcp.test.ts: only PATH and HOME are inherited",
-      "daemon/tests/mcp.test.ts: configured env is added, and wins over the inherited pair",
-      "daemon/tests/mcp_client.test.ts: without a user of its own, it gets PATH, HOME and its own variables, in its own folder"
+      "daemon/tests/mcp.test.ts: only what MCP servers are commonly given is inherited, never a key",
+      "daemon/tests/mcp.test.ts: configured env is added, and wins over what is inherited",
+      "daemon/tests/mcp_client.test.ts: without a user of its own, it gets few of the daemon's variables and its own, in its own folder",
+      "daemon/tests/mcp_client.test.ts: a command gets the variables it is given, and few of the daemon's"
     ],
     "The folder that a command's server starts in": [
       "daemon/tests/mcp_registry.test.ts: a command runs from its working folder under the plugins folder, and a bare command name is left to PATH"

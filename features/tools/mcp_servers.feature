@@ -75,6 +75,7 @@ Feature: Tools from MCP servers
         """
       When Shore starts the server
       Then the server runs as the user "garden"
+      And HOME, LOGNAME, SHELL and USER in its environment are that user's
 
   Rule: A character sees and calls only the servers its own config defines
 
