@@ -328,7 +328,9 @@
       "daemon/tests/cli_purge.test.ts: purge requires confirmation or --yes unless --dry-run is used"
     ],
     "The user looks first": [
-      "daemon/tests/purge.test.ts: a dry run says what would go, copies elsewhere, what read it and the handovers since included, and takes nothing"
+      "daemon/tests/purge.test.ts: a dry run says all that would go, what would be left and what read it, and takes nothing",
+      "daemon/tests/purge_runtime.test.ts: purging the last replies wipes the commits they made in the workspace's own repository, and one that was pushed is off its branch and listed as pushed only",
+      "daemon/tests/cli_purge.test.ts: purge requires confirmation or --yes unless --dry-run is used"
     ]
   },
   "regenerating_replies.feature": {

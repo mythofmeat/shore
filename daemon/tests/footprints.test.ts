@@ -79,6 +79,7 @@ test("Claude Code's files for a session go from every config folder and its temp
   mkdirSync(join(config ?? "", "projects", "-empty"), { recursive: true });
   const odd = join(config ?? "", "projects", "-workspace-ada", "notes");
   mkdirSync(odd, { recursive: true });
+  expect([removeClaudeCodeFiles(SESSION(1), [config ?? "", other ?? ""], temp, true), gone.filter(existsSync)]).toEqual([4, gone]);
   expect(removeClaudeCodeFiles(SESSION(1), [config ?? "", other ?? ""], temp)).toBe(4);
   expect([gone.filter(existsSync), kept.filter(existsSync)]).toEqual([[], kept]);
   expect(removeClaudeCodeFiles(SESSION(1), [config ?? ""], temp)).toBe(0);
@@ -103,11 +104,16 @@ test("purging a thread's Claude Code sessions drops every book entry of the thre
     db.query("INSERT INTO agent_retired_sessions(session_id, character, retired_at) VALUES (?1, 'ada', 1), (?2, 'bo', 1)").run(SESSION(7), SESSION(4));
   });
   const files = claudeFiles(config, temp, SESSION(5));
-  expect(purgeClaudeSessions(data, "ada", "main", [SESSION(5), SESSION(7)], [config], temp)).toEqual({ sessions: 5, entries: 4, files: 4 });
+  const purging = (thread: string, ids: string[], dryRun?: boolean) => purgeClaudeSessions(data, { character: "ada", noted: new Map([[thread, ids]]), configDirs: [config], temp }, dryRun);
+  const kept = () => [readBook(bookPathIn(data)), withStorage(data, (db) => [db.query("SELECT * FROM agent_transcripts").values(), db.query("SELECT * FROM agent_retired_sessions").values()]), files.filter(existsSync)];
+  const before = kept();
+  expect(purging("main", [SESSION(5), SESSION(7)], true)).toEqual({ sessions: 5, entries: 4, files: 4 });
+  expect(kept()).toEqual(before);
+  expect(purging("main", [SESSION(5), SESSION(7)])).toEqual({ sessions: 5, entries: 4, files: 4 });
   expect(Object.keys(readBook(bookPathIn(data)))).toEqual(["ada\u0000shore.db\u0000garden", "bo\u0000shore.db"]);
   expect(withStorage(data, (db) => [db.query("SELECT session_id FROM agent_transcripts ORDER BY session_id").values().flat(), db.query("SELECT session_id FROM agent_retired_sessions").values().flat()])).toEqual([[SESSION(4), SESSION(6), SESSION(7)], [SESSION(4)]]);
   expect(files.filter(existsSync)).toEqual([]);
-  expect(purgeClaudeSessions(data, "ada", "nowhere", [], [config], temp)).toEqual({ sessions: 0, entries: 0, files: 0 });
+  expect(purging("nowhere", [])).toEqual({ sessions: 0, entries: 0, files: 0 });
 });
 
 test("purging agy sessions ends each one holding the turn, kept copies too, from the earliest point noted for it, and leaves the store alone when nothing goes", async () => {
@@ -121,6 +127,8 @@ test("purging agy sessions ends each one holding the turn, kept copies too, from
   const ended: string[] = [];
   const holder = { path, end: (id: string) => { ended.push(id); } };
   const noted = [agyTurnFootprint("one", 3), agyTurnFootprint("one", 2), agyTurnFootprint("two", 2), agyTurnFootprint("four", 0), "broken"];
+  const whole = readFileSync(path, "utf8");
+  expect([purgeAgySessions(holder, noted, true), ended, readFileSync(path, "utf8") === whole]).toEqual([3, [], true]);
   expect(purgeAgySessions(holder, noted)).toBe(3);
   expect(ended).toEqual(["live", "at-three", "at-four"]);
   expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({

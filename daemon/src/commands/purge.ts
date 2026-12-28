@@ -1,6 +1,7 @@
 import { existsSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 
+import type { CapturePurge } from "../call_store.ts";
 import { archiveKey, threadOfArchiveKey } from "../config/dirs.ts";
 import type { ConversationEngine } from "../engine/conversation.ts";
 import { attemptsIn, forgetAttempts } from "../engine/marks.ts";
@@ -20,7 +21,7 @@ import { unpack, withStorage } from "../storage/store.ts";
 import { characterTexts } from "../texts/texts.ts";
 import { parseCommit, undoCommits, type TurnCommit } from "../tools/turn_commits.ts";
 import { pruneTurns, type WorkspaceTurns } from "../tools/workspace_turns.ts";
-import { resolveRef, rewindDeleted } from "./conversation.ts";
+import { repliesGone, resolveRef, rewindDeleted } from "./conversation.ts";
 import { announcePurge } from "./purge_listeners.ts";
 import { findReaders, readingCalls, type PurgedSpan, type ThreadMessages } from "./purge_readers.ts";
 import { engineError, invalidRequest, notFound } from "./errors.ts";
@@ -34,14 +35,14 @@ export interface PurgeContext {
   archived: readonly string[];
   engineFor: (thread: string) => Promise<ConversationEngine>;
   turns: WorkspaceTurns;
-  captures?: { purgeTurns(scope: { character: string; thread: string; turns: readonly string[]; since: Date }): number } | undefined;
+  captures?: { purgeTurns(scopes: readonly CapturePurge[], dryRun?: boolean): number } | undefined;
   claudeConfigDirs: () => readonly string[];
   agy?: AgySessionHolder | undefined;
   refreshIndex?: (rewritten: readonly string[]) => Promise<void>;
   zone: string;
 }
 
-type Taken = { thread: string; messages: Message[] } & ({ engine: ConversationEngine } | { key: string; segment: number });
+type Taken = { thread: string; messages: Message[] } & ({ engine: ConversationEngine } | { key: string; segment: number; whole: boolean });
 
 type Args = OperationInput<"purge">;
 
@@ -100,7 +101,13 @@ function refTarget(ctx: PurgeContext, raw: readonly Message[], chosen: number): 
 function segmentTargets(ctx: PurgeContext, store: HistoryStore, idx: number): Taken[] {
   const key = archiveKey(ctx.character, ctx.engine.thread);
   if (store.entry(key, idx) === undefined) throw notFound(`segment ${String(idx)} not found in "${ctx.engine.thread}"`);
-  return [{ thread: ctx.engine.thread, segment: idx, key, messages: store.readSegment(key, idx) }];
+  return [{ thread: ctx.engine.thread, segment: idx, key, whole: true, messages: store.readSegment(key, idx) }];
+}
+
+function inSegment(store: HistoryStore, key: string, segment: number, thread: string, pick: (messages: readonly Message[]) => Message[]): Taken {
+  const all = store.readSegment(key, segment);
+  const messages = pick(all);
+  return { thread, segment, key, messages, whole: messages.length === all.length };
 }
 
 async function sinceTargets(ctx: PurgeContext, store: HistoryStore, since: number): Promise<Taken[]> {
@@ -115,7 +122,7 @@ async function sinceTargets(ctx: PurgeContext, store: HistoryStore, since: numbe
   }
   for (const thread of [...ctx.threads, ...ctx.archived]) {
     const key = archiveKey(ctx.character, thread);
-    for (const entry of store.entries(key)) taken.push({ thread, segment: entry.idx, key, messages: after(store.readSegment(key, entry.idx)) });
+    for (const { idx: segment } of store.entries(key)) taken.push(inSegment(store, key, segment, thread, after));
   }
   return taken;
 }
@@ -137,8 +144,16 @@ async function picked(ctx: PurgeContext, store: HistoryStore, args: Args): Promi
   return await sinceTargets(ctx, store, sinceOf(String(args.since), ctx.zone));
 }
 
+function segmentPlace(key: string, segment: number): string {
+  return `${key}\u0000${String(segment)}`;
+}
+
 function placeOf(taken: Taken): string {
-  return "key" in taken ? `${taken.key}\u0000${String(taken.segment)}` : taken.thread;
+  return "key" in taken ? segmentPlace(taken.key, taken.segment) : taken.thread;
+}
+
+function spotOf(place: string, msgId: string): string {
+  return `${place}\u0000${msgId}`;
 }
 
 async function withCopies(ctx: PurgeContext, store: HistoryStore, taken: readonly Taken[]): Promise<Taken[]> {
@@ -149,9 +164,9 @@ async function withCopies(ctx: PurgeContext, store: HistoryStore, taken: readonl
     const engine = await openThread(ctx, thread);
     if (engine !== undefined) copies.push({ thread, engine, messages: engine.messages().filter((message) => ids.has(message.msg_id)) });
   }
-  const segments = new Map(store.archivedCopies(ctx.character, [...ids]).map((copy) => [`${copy.archiveKey}\u0000${String(copy.segment)}`, copy]));
+  const segments = new Map(store.archivedCopies(ctx.character, [...ids]).map((copy) => [segmentPlace(copy.archiveKey, copy.segment), copy]));
   for (const [place, { archiveKey: key, segment }] of segments) {
-    if (!places.has(place)) copies.push({ thread: threadOfArchiveKey(ctx.character, key), segment, key, messages: store.readSegment(key, segment).filter((message) => ids.has(message.msg_id)) });
+    if (!places.has(place)) copies.push(inSegment(store, key, segment, threadOfArchiveKey(ctx.character, key), (messages) => messages.filter((message) => ids.has(message.msg_id))));
   }
   return [...taken, ...copies.filter((each) => each.messages.length > 0)];
 }
@@ -187,6 +202,27 @@ function spanOf(taken: Taken): PurgedSpan {
   };
 }
 
+interface Preview {
+  threads: PurgedThread[];
+  putBack: ReadonlySet<string>;
+}
+
+function previewed(taken: readonly Taken[]): Preview {
+  const gone = new Map<string, Set<string>>();
+  const putBack = new Set<string>();
+  const threads = taken.map((each) => {
+    const before = gone.get(placeOf(each)) ?? new Set<string>();
+    const messages = each.messages.filter((message) => !before.has(message.msg_id));
+    const deleted = messages.map((message) => message.msg_id);
+    if ("engine" in each && repliesGone(each.engine.messages().filter((message) => !before.has(message.msg_id)), new Set(deleted)).last) {
+      for (const { attempt } of messages) if (attempt !== undefined) putBack.add(attempt);
+    }
+    gone.set(placeOf(each), new Set([...before, ...deleted]));
+    return { thread: each.thread, deleted, segment: "segment" in each ? each.segment : null };
+  });
+  return { threads, putBack };
+}
+
 async function removeTaken(ctx: PurgeContext, store: HistoryStore, taken: Taken): Promise<PurgedThread> {
   const ids = taken.messages.map((message) => message.msg_id);
   if ("key" in taken) {
@@ -212,17 +248,30 @@ function pictureNames(messages: readonly Message[]): string[] {
   return [...new Set(paths.filter(isSentPicture))];
 }
 
-function stillShown(ctx: PurgeContext, store: HistoryStore, path: string): boolean {
-  const name = basename(path);
-  return store.imagesNamed(ctx.character, name) || withStorage(ctx.data, (db) => (db.query("SELECT content FROM conversation_lines WHERE character = ?1").iterate(ctx.character) as IteratorObject<{ content: Uint8Array }>)
-    .some((row) => unpack(row.content).includes(name)));
+function msgIdOf(line: string): string | undefined {
+  try {
+    return (JSON.parse(line) as { msg_id?: string } | null)?.msg_id;
+  } catch {
+    return undefined;
+  }
 }
 
-function removePictures(ctx: PurgeContext, store: HistoryStore, messages: readonly Message[]): number {
+function stillShown(ctx: PurgeContext, store: HistoryStore, path: string, gone: ReadonlySet<string>): boolean {
+  const name = basename(path);
+  if (store.messagesWithImage(ctx.character, name).some((each) => !gone.has(spotOf(segmentPlace(each.archiveKey, each.segment), each.msg_id)))) return true;
+  return withStorage(ctx.data, (db) => (db.query("SELECT thread, content FROM conversation_lines WHERE character = ?1").iterate(ctx.character) as IteratorObject<{ thread: string; content: Uint8Array }>)
+    .some((row) => {
+      const line = unpack(row.content);
+      return line.includes(name) && !gone.has(spotOf(row.thread, msgIdOf(line) ?? ""));
+    }));
+}
+
+function removePictures(ctx: PurgeContext, store: HistoryStore, messages: readonly Message[], gone: ReadonlySet<string>, dryRun: boolean): number {
   let removed = 0;
   for (const path of pictureNames(messages)) {
-    if (stillShown(ctx, store, path)) continue;
+    if (stillShown(ctx, store, path, gone)) continue;
     if (existsSync(path)) removed += 1;
+    if (dryRun) continue;
     rmSync(path, { force: true });
     rmSync(displayCopyPath(path), { force: true });
   }
@@ -235,38 +284,48 @@ interface Swept {
   moved: PurgeCommit[];
 }
 
-async function sweepFootprints(ctx: PurgeContext, refs: readonly TurnRef[], since: ReadonlyMap<string, number>, removed: PurgeRemoved): Promise<{ pushed: TurnCommit[]; moved: TurnCommit[] }> {
-  const commits: { at: string; commit: TurnCommit }[] = [];
-  const left = { pushed: [] as TurnCommit[], moved: [] as TurnCommit[] };
+async function sweepFootprints(ctx: PurgeContext, refs: readonly TurnRef[], since: ReadonlyMap<string, number>, removed: PurgeRemoved, gone: Set<string>, preview: Preview | undefined): Promise<Omit<Swept, "removed">> {
+  const { data, character } = ctx;
+  const dryRun = preview !== undefined;
+  const commits: { at: string; turn: string; commit: TurnCommit }[] = [];
+  const swept = new Map<string, string[]>();
+  const noted = new Map<string, string[]>();
+  const agy: string[] = [];
+  const captures: CapturePurge[] = [{ character, thread: null, turns: [], since: new Date(Math.min(...since.values())) }];
   for (const [thread, from] of since) {
     const turns = [...new Set(refs.filter((ref) => ref.thread === thread).map((ref) => ref.turn))];
-    const found: Footprint[] = footprintsOf(ctx.data, { character: ctx.character, thread, turns, since: new Date(from).toISOString() });
+    const found: Footprint[] = footprintsOf(data, { character, thread, turns, since: new Date(from).toISOString() });
     const own = found.filter((footprint) => turns.includes(footprint.turn));
     for (const footprint of own.filter((each) => each.kind === "message")) {
       const [elsewhere, msgId] = footprintParts(footprint.value);
       const engine = await openThread(ctx, elsewhere);
-      if (engine?.messages().some((message) => message.msg_id === msgId) === true) {
-        await engine.deleteMessages([msgId]);
-        removed.messages += 1;
-      }
+      const spot = spotOf(elsewhere, msgId);
+      if (engine === undefined || gone.has(spot) || !engine.messages().some((message) => message.msg_id === msgId)) continue;
+      gone.add(spot);
+      removed.messages += 1;
+      if (!dryRun) await engine.deleteMessages([msgId]);
     }
-    for (const footprint of own.filter((each) => each.kind === "commit")) {
-      const commit = parseCommit(footprint.value);
-      if (commit !== undefined) commits.push({ at: footprint.at, commit });
+    for (const { at, turn, value } of own.filter((each) => each.kind === "commit")) {
+      const commit = parseCommit(value);
+      if (commit !== undefined) commits.push({ at, turn, commit });
     }
-    const sessions = purgeClaudeSessions(ctx.data, ctx.character, thread, found.filter((each) => each.kind === "session").map((each) => each.value), ctx.claudeConfigDirs());
-    removed.sessions += sessions.sessions;
-    removed.transcript_entries += sessions.entries;
-    removed.claude_code_files += sessions.files;
-    if (ctx.agy !== undefined) removed.sessions += purgeAgySessions(ctx.agy, own.filter((each) => each.kind === "agy").map((each) => each.value));
-    removed.captures += ctx.captures?.purgeTurns({ character: ctx.character, thread, turns, since: new Date(from) }) ?? 0;
-    forgetFootprints(ctx.data, ctx.character, thread, turns);
+    swept.set(thread, turns);
+    noted.set(thread, found.filter((each) => each.kind === "session").map((each) => each.value));
+    agy.push(...own.filter((each) => each.kind === "agy").map((each) => each.value));
+    captures.push({ character, thread, turns, since: new Date(from) });
   }
-  const undone = await undoCommits(ctx.turns, commits.toSorted((a, b) => a.at.localeCompare(b.at)).map((each) => each.commit));
+  const sessions = purgeClaudeSessions(data, { character, noted, configDirs: ctx.claudeConfigDirs() }, dryRun);
+  removed.sessions += sessions.sessions;
+  removed.transcript_entries += sessions.entries;
+  removed.claude_code_files += sessions.files;
+  if (ctx.agy !== undefined) removed.sessions += purgeAgySessions(ctx.agy, agy, dryRun);
+  removed.captures += ctx.captures?.purgeTurns(captures, dryRun) ?? 0;
+  const ordered = commits.toSorted((a, b) => a.at.localeCompare(b.at));
+  const putBack = ordered.filter(({ commit, turn }) => commit.repo === ctx.turns.workspace && preview?.putBack.has(turn) === true).map(({ commit }) => commit);
+  const undone = await undoCommits(ctx.turns, ordered.map(({ commit }) => commit), dryRun ? { putBack: new Set(putBack) } : undefined);
   removed.commits += undone.undone.length;
-  left.pushed.push(...undone.pushed);
-  left.moved.push(...undone.moved);
-  return left;
+  if (!dryRun) for (const [thread, turns] of swept) forgetFootprints(data, character, thread, turns);
+  return { pushed: undone.pushed, moved: undone.moved };
 }
 
 function withoutOutputs(messages: readonly Message[], calls: ReadonlySet<string>, text: string): { messages: Message[]; cleared: number } {
@@ -283,7 +342,7 @@ function withoutOutputs(messages: readonly Message[], calls: ReadonlySet<string>
   return { messages: changed, cleared };
 }
 
-async function clearOutputs(ctx: PurgeContext, store: HistoryStore, spans: readonly PurgedSpan[]): Promise<{ cleared: number; rewritten: string[] }> {
+async function clearOutputs(ctx: PurgeContext, store: HistoryStore, spans: readonly PurgedSpan[], dryRun: boolean): Promise<{ cleared: number; rewritten: string[] }> {
   const reading = readingCalls(spans, ctx.zone);
   const text = characterTexts(ctx.character).always("purged_output");
   const since = Math.min(...spans.map((span) => span.from));
@@ -294,8 +353,9 @@ async function clearOutputs(ctx: PurgeContext, store: HistoryStore, spans: reado
     const calls = engine === undefined ? new Set<string>() : reading(engine.messages());
     if (engine === undefined || calls.size === 0) continue;
     const cut = withoutOutputs(engine.messages(), calls, text);
-    await engine.replaceMessages(cut.messages);
     cleared += cut.cleared;
+    if (dryRun) continue;
+    await engine.replaceMessages(cut.messages);
     rewritten.push(thread);
   }
   for (const key of store.archiveKeys(ctx.character)) {
@@ -304,8 +364,8 @@ async function clearOutputs(ctx: PurgeContext, store: HistoryStore, spans: reado
       const calls = reading(messages);
       if (calls.size === 0) continue;
       const cut = withoutOutputs(messages, calls, text);
-      store.replaceSegmentMessages(key, entry.idx, cut.messages);
       cleared += cut.cleared;
+      if (!dryRun) store.replaceSegmentMessages(key, entry.idx, cut.messages);
     }
   }
   return { cleared, rewritten };
@@ -335,23 +395,25 @@ async function liveThreads(ctx: PurgeContext): Promise<ThreadMessages[]> {
   return found;
 }
 
-async function sweep(ctx: PurgeContext, store: HistoryStore, taken: readonly Taken[], removed: PurgeRemoved): Promise<Swept> {
+async function sweep(ctx: PurgeContext, store: HistoryStore, taken: readonly Taken[], removed: PurgeRemoved, preview: Preview | undefined): Promise<Swept> {
   const refs = taken.flatMap(turnsOf);
+  const gone = new Set(taken.flatMap((each) => each.messages.map((message) => spotOf(placeOf(each), message.msg_id))));
   const since = new Map<string, number>();
   for (const each of taken) {
     const from = spanOf(each).from;
     for (const thread of new Set([each.thread, ...turnsOf(each).map((ref) => ref.thread)])) since.set(thread, Math.min(since.get(thread) ?? from, from));
   }
-  const left = await sweepFootprints(ctx, refs, since, removed);
-  removed.pictures += removePictures(ctx, store, taken.flatMap((each) => each.messages));
+  const left = await sweepFootprints(ctx, refs, since, removed, gone, preview);
+  removed.pictures += removePictures(ctx, store, taken.flatMap((each) => each.messages), gone, preview !== undefined);
   return { removed, ...left };
 }
 
 function handoversSince(store: HistoryStore, character: string, taken: readonly Taken[]): PurgeHandover[] {
   const since = new Map<string, number>();
   for (const { thread, from } of taken.map(spanOf)) since.set(thread, Math.min(since.get(thread) ?? from, from));
+  const emptied = new Set(taken.filter((each) => "key" in each && each.whole).map(placeOf));
   return [...since].flatMap(([thread, from]) => store.entries(archiveKey(character, thread))
-    .filter((entry) => entry.handover !== undefined && Date.parse(entry.compacted_at) >= from)
+    .filter((entry) => entry.handover !== undefined && Date.parse(entry.compacted_at) >= from && !emptied.has(segmentPlace(archiveKey(character, thread), entry.idx)))
     .map((entry) => ({ thread, segment: entry.idx })));
 }
 
@@ -363,25 +425,19 @@ export async function purge(ctx: PurgeContext, args: Args): Promise<OperationRes
   try {
     const taken = await targets(here, store, args);
     if (taken.length === 0) throw notFound("No matching messages to purge");
-    if (args.dry_run === true) {
-      const threads: PurgedThread[] = taken.map((each) => ({
-        thread: each.thread,
-        deleted: each.messages.map((message) => message.msg_id),
-        segment: "segment" in each ? each.segment : null,
-      }));
-      const readers = findReaders(await liveThreads(here), taken.map(spanOf), ctx.zone);
-      return { dry_run: true, threads, removed: removedFrom(threads), pushed: [], moved: [], readers, handovers: handoversSince(store, ctx.character, taken) };
-    }
-    const threads: PurgedThread[] = [];
-    for (const each of taken) threads.push(await removeTaken(here, store, each));
-    const swept = await sweep(here, store, taken, removedFrom(threads));
+    const preview = args.dry_run === true ? previewed(taken) : undefined;
+    const threads = preview?.threads ?? [];
+    if (preview === undefined) for (const each of taken) threads.push(await removeTaken(here, store, each));
+    const swept = await sweep(here, store, taken, removedFrom(threads), preview);
     const readers = findReaders(await liveThreads(here), taken.map(spanOf), ctx.zone);
-    const outputs = await clearOutputs(here, store, taken.map(spanOf));
+    const outputs = await clearOutputs(here, store, taken.map(spanOf), preview !== undefined);
     swept.removed.outputs = outputs.cleared;
+    const result = { threads, removed: swept.removed, pushed: swept.pushed, moved: swept.moved, readers, handovers: handoversSince(store, ctx.character, taken) };
+    if (preview !== undefined) return { dry_run: true, ...result };
     await ctx.refreshIndex?.(outputs.rewritten);
     scrubStorage(ctx.data);
     announcePurge(ctx.character);
-    return { threads, removed: swept.removed, pushed: swept.pushed, moved: swept.moved, readers, handovers: handoversSince(store, ctx.character, taken) };
+    return result;
   } finally {
     store.close();
   }

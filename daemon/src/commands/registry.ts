@@ -490,7 +490,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
     since: { label: "Since", hint: "Timestamp; purges all messages from this time onward across all threads" },
     thread: { label: "Thread", choices: "threads", hint: "Target thread for refs or segment (omit for active thread)" },
     dry_run: { label: "Dry run", hint: "Preview what would be purged without deleting anything" },
-  } }, (context, args) => purge(purgeContext(context), args)),
+  }, policies: [{ condition: { kind: "equals", field: "dry_run", value: true }, effects: ["read"], confirmation: "none" }] }, (context, args) => purge(purgeContext(context), args)),
   list_alternatives: register("list_alternatives", { ...conversationPresentation, label: "Browse alternative responses", fields: { ref: { ...messageRef, hint: "Omit for the latest assistant message" } } },
     (context, args) => listAlternatives(engineOf(context), args)),
   alt: register("alt", { ...conversationPresentation, label: "Select alternative response", effects: ["history_write", "workspace_write"], fields: {

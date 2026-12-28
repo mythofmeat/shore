@@ -18,6 +18,7 @@ export interface CommitsUndone {
 }
 
 const REMOTE = "refs/remotes/";
+const ABSENT = "0".repeat(40);
 const REFLOG_LINE = /^([^\t]+)\t(refs\/[^\t]+)\t([^\t]+)\t([^\t]+)$/;
 
 const REFLOGS = String.raw`since=$1; shift
@@ -79,24 +80,39 @@ async function git(access: CharacterWorkspace, repo: string, args: readonly stri
   return output.code === 0 ? output.stdout.trim() : undefined;
 }
 
-async function undoOne(access: CharacterWorkspace, commit: TurnCommit, earlier: readonly TurnCommit[]): Promise<boolean> {
+interface DryRun {
+  putBack: ReadonlySet<TurnCommit>;
+  stands: Map<string, string>;
+}
+
+async function undoOne(access: CharacterWorkspace, commit: TurnCommit, earlier: readonly TurnCommit[], dryRun: DryRun | undefined): Promise<boolean> {
   const { repo, ref, from, to } = commit;
-  const at = await git(access, repo, ["rev-parse", "--verify", "--quiet", ref]);
+  const branch = `${repo}\t${ref}`;
+  const at = dryRun?.stands.get(branch) ?? await git(access, repo, ["rev-parse", "--verify", "--quiet", ref]);
   if ([commit, ...earlier].some((each) => each.repo === repo && each.ref === ref && each.from === at)) return true;
   if (at !== to) return false;
   const current = await git(access, repo, ["symbolic-ref", "--quiet", "HEAD"]);
+  if (dryRun !== undefined) {
+    const possible = current === ref
+      ? dryRun.putBack.has(commit) || await git(access, repo, ["read-tree", "--dry-run", "-m", "-u", "HEAD", from]) !== undefined
+      : from === ABSENT || await git(access, repo, ["cat-file", "-e", from]) !== undefined;
+    if (possible) dryRun.stands.set(branch, from);
+    return possible;
+  }
   if (current === ref) return await git(access, repo, ["reset", "--keep", "--quiet", from]) !== undefined;
   return await git(access, repo, ["update-ref", "-m", "shore: purged a turn", ref, from, to]) !== undefined;
 }
 
-export async function undoCommits(turns: WorkspaceTurns, commits: readonly TurnCommit[]): Promise<CommitsUndone> {
+export async function undoCommits(turns: WorkspaceTurns, commits: readonly TurnCommit[], preview?: { putBack: ReadonlySet<TurnCommit> }): Promise<CommitsUndone> {
   const access = accessOf(turns);
+  const dryRun = preview === undefined ? undefined : { putBack: preview.putBack, stands: new Map<string, string>() };
   const done: CommitsUndone = { undone: [], pushed: [], moved: [] };
   for (const [index, commit] of [...commits.entries()].reverse()) {
     if (commit.ref.startsWith(REMOTE)) done.pushed.push(commit);
-    else if (await undoOne(access, commit, commits.slice(0, index))) done.undone.push(commit);
+    else if (await undoOne(access, commit, commits.slice(0, index), dryRun)) done.undone.push(commit);
     else done.moved.push(commit);
   }
+  if (dryRun !== undefined) return done;
   for (const repo of new Set(done.undone.map((commit) => commit.repo))) {
     const refs = done.undone.filter((commit) => commit.repo === repo).map((commit) => commit.ref);
     await git(access, repo, ["reflog", "expire", "--expire=never", "--expire-unreachable=now", "HEAD", ...new Set(refs)]);

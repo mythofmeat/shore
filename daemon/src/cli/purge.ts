@@ -56,7 +56,7 @@ export function purgedText(screen: Screen, data: Purged): string {
   const elsewhere = data.removed.messages - data.threads.reduce((sum, each) => sum + each.deleted.length, 0);
   if (elsewhere > 0) lines.push(`${verb} ${many(elsewhere, "message", "messages")} cross-posted in other threads\n`);
   const also = REMOVED.filter(([key]) => data.removed[key] > 0).map(([key, one, more]) => many(data.removed[key], one, more));
-  if (also.length > 0) lines.push(`Also removed ${also.join(", ")}\n`);
+  if (also.length > 0) lines.push(`${data.dry_run === true ? "Would also remove" : "Also removed"} ${also.join(", ")}\n`);
   if (data.pushed.length > 0) lines.push(section(screen, "Pushed commits left in place", "run the command under each to revert on remote"), ...data.pushed.map(pushedLines));
   if (data.moved.length > 0) lines.push(section(screen, "Modified commits left in place"), ...data.moved.map(commitLine));
   if (data.readers.length > 0) lines.push(section(screen, "Subsequent turns referencing purged messages"), ...data.readers.map(readerLine));

@@ -93,5 +93,6 @@ Feature: Purging messages
     Scenario: The user looks first
       When the user runs "shore msg purge --dry-run -1"
       Then the command says how many messages would go from each thread and segment
-      And it lists the later replies that read them and the handovers written since
+      And it says how many sessions, pictures, commits and other things would go with them
+      And it lists the commits that would be left, the later replies that read the messages and the handovers written since
       And nothing is purged

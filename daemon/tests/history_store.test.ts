@@ -380,8 +380,9 @@ test("a sent picture is still shown while any archived message or response of th
   const reply = { ...message("a1", "look"), images: [picture("one.png")], alt_index: 0, alt_count: 2, alternatives: [{ content: "look", images: [picture("two.png")], content_blocks: [], timestamp: "2026-08-13T10:00:00+10:00" }, { content: "or", images: [], content_blocks: [], timestamp: "2026-08-13T10:00:00+10:00" }] };
   store.putSegment("ada/garden", 0, { file: HISTORY_DB_FILE, compacted_at: "2026-08-13T11:00:00+10:00" }, [reply]);
   store.putSegment("bo", 0, { file: HISTORY_DB_FILE, compacted_at: "2026-08-13T11:00:00+10:00" }, [{ ...message("a9", "mine"), images: [picture("three.png")] }]);
-  expect(["one.png", "two.png", "three.png", "four.png"].map((name) => store.imagesNamed("ada", name))).toEqual([true, true, false, false]);
-  expect(store.imagesNamed("bo", "three.png")).toBe(true);
+  const shown = { archiveKey: "ada/garden", segment: 0, msg_id: "a1" };
+  expect(["one.png", "two.png", "three.png", "four.png"].map((name) => store.messagesWithImage("ada", name))).toEqual([[shown], [shown], [], []]);
+  expect(store.messagesWithImage("bo", "three.png")).toEqual([{ archiveKey: "bo", segment: 0, msg_id: "a9" }]);
 });
 
 test("a database made before handovers gains a place for them, and keeps what it holds", () => {

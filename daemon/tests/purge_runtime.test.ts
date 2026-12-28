@@ -49,6 +49,16 @@ function purged(reply: ServerMessage): Purged {
   return reply.data as Purged;
 }
 
+type Command = (name: string, args: Record<string, unknown>, thread?: string) => Promise<ServerMessage>;
+
+async function purging(command: Command, args: Record<string, unknown>, thread?: string): Promise<Purged> {
+  const foreseen = purged(await command("purge", { ...args, dry_run: true }, thread));
+  const done = purged(await command("purge", args, thread));
+  const threads = done.threads.map(({ workspace: _files, ...each }) => each);
+  expect(foreseen, "a dry run says beforehand what the purge then does").toEqual({ dry_run: true, ...done, threads });
+  return done;
+}
+
 function blobsWith(data: string, marker: string): Buffer[] {
   return withStorage(data, (db) => [
     ...db.query("SELECT content FROM conversation_lines WHERE character = 'ada'").all() as { content: Uint8Array }[],
@@ -88,7 +98,7 @@ test("purging a wake takes what it wrote in its thread, with the commit it made 
     const before = { main: (await thread("main")).length, woken: (await thread(woken)).length };
 
     const opening = required((await thread(woken)).find(isWakeOpener));
-    const result = purged(await command("purge", { refs: opening.msg_id }, woken));
+    const result = await purging(command, { refs: opening.msg_id }, woken);
     expect(result.threads.map((each) => [each.thread, each.deleted.length, each.segment])).toEqual([[woken, before.woken, null]]);
     expect(result.removed).toMatchObject({ messages: before.woken, commits: 1 });
     expect([result.pushed, result.moved]).toEqual([[], []]);
@@ -133,14 +143,14 @@ test("purging a reply takes the commit it made, the files it wrote with their ke
     noteFootprint(data, { character: "ada", thread: "main", turn: attempt }, "agy", agyTurnFootprint("agy-main", 1), reply.timestamp);
     const ended: string[] = [];
     const agy = spyOn(agyConnectionModule, "sharedAgyConnection").mockReturnValue({ paths: { sessions }, end: (id: string) => { ended.push(id); } } as unknown as AgyConnection);
-    const result = purged(await command("purge", { refs: reply.msg_id }));
+    const result = await purging(command, { refs: reply.msg_id });
     agy.mockRestore();
     expect([result.removed.commits, result.removed.sessions, git(repo, ["rev-parse", "main"])]).toEqual([1, 1, start]);
     expect([ended, readAgyStore(sessions).threads, existsSync(join(workspace, "cat.md")), kept()]).toEqual([["agy-after"], {}, false, false]);
     expect((await thread("main")).map((message) => message.content).filter((text) => text !== "")).toEqual(["hello", "reply to: hello", "write the cat down"]);
     at(20);
     await say("one more");
-    const rolled = purged(await command("purge", { since: new Date(T0 + 15 * MINUTE).toISOString() }));
+    const rolled = await purging(command, { since: new Date(T0 + 15 * MINUTE).toISOString() });
     expect(rolled.threads.map((each) => [each.thread, each.deleted.length])).toEqual([["main", 2]]);
     expect((await thread("main")).map((message) => message.content)).toEqual(["hello", "reply to: hello", "write the cat down"]);
   });
@@ -173,7 +183,7 @@ test("purging the last replies wipes the commits they made in the workspace's ow
     script.replyTool = committing("cat.md");
     await say("write the cat down");
     const cat = head();
-    const one = purged(await command("purge", { refs: await lastReply() }));
+    const one = await purging(command, { refs: await lastReply() });
     expect([one.removed.commits, one.pushed, one.moved, head(), existsSync(join(workspace, "cat.md")), holds(workspace, cat)]).toEqual([1, [], [], start, false, false]);
 
     at(10);
@@ -184,8 +194,16 @@ test("purging the last replies wipes the commits they made in the workspace's ow
     script.replyTool = committing("bird.md");
     await say("and the bird");
     const bird = head();
-    const both = purged(await command("purge", { since: new Date(T0 + 9 * MINUTE).toISOString() }));
+    const both = await purging(command, { since: new Date(T0 + 9 * MINUTE).toISOString() });
     expect([both.removed.commits, both.pushed, both.moved, head(), [dog, bird].map((sha) => holds(workspace, sha))]).toEqual([2, [], [], start, [false, false]]);
+
+    at(17);
+    script.replyTool = committing("keeper.md");
+    await say("and the keeper");
+    writeFileSync(join(workspace, "keeper.md"), "Mara and Pip\n");
+    const changed = await purging(command, { refs: await lastReply() });
+    expect([changed.removed.commits, changed.moved, head(), readFileSync(join(workspace, "keeper.md"), "utf8")], "a file changed since stays as it is, and its commit goes").toEqual([1, [], start, "Mara and Pip\n"]);
+    writeFileSync(join(workspace, "keeper.md"), "Mara\n");
 
     const remote = join(dirname(data), "remote.git");
     execFileSync("git", ["init", "--quiet", "--bare", remote]);
@@ -195,7 +213,7 @@ test("purging the last replies wipes the commits they made in the workspace's ow
     script.replyTool = committing("fish.md", " && git push --quiet origin main");
     await say("and the fish");
     const fish = head();
-    const out = purged(await command("purge", { refs: await lastReply() }));
+    const out = await purging(command, { refs: await lastReply() });
     expect([out.removed.commits, out.pushed.map((each) => [each.ref, each.to]), out.moved, head(), existsSync(join(workspace, "fish.md"))]).toEqual([1, [["refs/remotes/origin/main", fish]], [], start, false]);
   });
 });
@@ -234,7 +252,7 @@ test("purging a message takes its copies in other threads and their segments, an
     ]);
 
     const said = required((await thread("main")).find((message) => message.content === secret));
-    const result = purged(await command("purge", { refs: said.msg_id }));
+    const result = await purging(command, { refs: said.msg_id });
     expect(result.threads.map((each) => [each.thread, each.deleted.length, each.segment])).toEqual([["main", 2, null], ["copy", 2, 0]]);
     expect(result.removed.outputs).toBe(2);
     expect([...await thread("main"), ...await thread("copy")]).toEqual([]);

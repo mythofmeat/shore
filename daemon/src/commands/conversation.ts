@@ -266,6 +266,12 @@ export async function deleteMessages(engine: ConversationEngine, args: Args, wor
   return workspace === undefined ? { deleted } : { deleted, workspace };
 }
 
+export function repliesGone(before: readonly Message[], gone: ReadonlySet<string>): { replies: Message[]; last: boolean } {
+  const all = mergeToolLoopMessages([...before]).filter((m) => m.role === "assistant");
+  const replies = all.filter((m) => gone.has(m.msg_id));
+  return { replies, last: all.slice(all.length - replies.length).every((m) => gone.has(m.msg_id)) };
+}
+
 export async function rewindDeleted(
   engine: ConversationEngine,
   turns: WorkspaceTurns,
@@ -273,10 +279,9 @@ export async function rewindDeleted(
   gone: ReadonlySet<string>,
   options: UndoOptions = {},
 ): Promise<WorkspaceRewind | undefined> {
-  const replies = mergeToolLoopMessages([...before]).filter((m) => m.role === "assistant");
-  const doomed = replies.filter((m) => gone.has(m.msg_id));
-  const versions = doomed.flatMap((m) => versionOf(m) ?? []);
-  if (!replies.slice(replies.length - doomed.length).every((m) => gone.has(m.msg_id))) {
+  const { replies, last } = repliesGone(before, gone);
+  const versions = replies.flatMap((m) => versionOf(m) ?? []);
+  if (!last) {
     const recorded = await recordedTurns(turns, engine.thread, versions);
     return recorded.length === 0 ? undefined : { restored: [], skipped: [], kept: "later_turns" };
   }

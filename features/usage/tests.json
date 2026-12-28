@@ -229,7 +229,7 @@
       "daemon/tests/retention.test.ts: once a sweep is done, the next one runs when it comes due"
     ],
     "A turn is purged from a thread": [
-      "daemon/tests/capture_purge.test.ts: purging a turn's captures takes its calls, their exchanges and transcripts, and every call from then on in its thread or with no thread, wipes what they held, and leaves the rest"
+      "daemon/tests/capture_purge.test.ts: purging a turn's captures takes its calls, their exchanges and transcripts, and every call from then on in its thread or with no thread, wipes what they held, and leaves the rest, while a dry run only counts them"
     ],
     "A character is deleted, and its calls with it": [
       "daemon/tests/call_store.test.ts: removes its calls, transcripts and exchanges, says how many, and clears the payloads and chunks only they used"

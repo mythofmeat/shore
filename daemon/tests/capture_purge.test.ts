@@ -19,7 +19,7 @@ function blobs(store: CallStore): Map<string, Uint8Array> {
   return new Map((store.database.query("SELECT hash, data FROM capture_blobs").all() as { hash: string; data: Uint8Array }[]).map((row) => [row.hash, row.data]));
 }
 
-test("purging a turn's captures takes its calls, their exchanges and transcripts, and every call from then on in its thread or with no thread, wipes what they held, and leaves the rest", async () => {
+test("purging a turn's captures takes its calls, their exchanges and transcripts, and every call from then on in its thread or with no thread, wipes what they held, and leaves the rest, while a dry run only counts them", async () => {
   const path = join(await mkdtemp(testTmp("shore-capture-purge-")), "captures.db");
   const store = CallStore.open(path);
   const call = (call_id: string, minute: number, thread: string | null, turn: string | null, character = "ada", body = `{"call":"${call_id}"}`): void => {
@@ -36,15 +36,18 @@ test("purging a turn's captures takes its calls, their exchanges and transcripts
   oldTranscript(store, { ts: at(1), source: "wake", character: "ada", thread: "main", turn: "at_2", iteration: 0, entry_json: "{}" });
   oldTranscript(store, { ts: at(0), source: "wake", character: "ada", thread: "main", turn: "at_1", iteration: 0, entry_json: "{}" });
   const before = blobs(store);
-  expect(store.purgeTurns({ character: "ada", thread: "main", turns: ["at_2"], since: at(5) })).toBe(7);
   const ids = (table: string): string[] => (store.database.query(`SELECT call_id FROM ${table} ORDER BY id`).all() as { call_id: string }[]).map((row) => row.call_id);
+  const all = [ids("capture_calls"), ids("capture_http_calls")];
+  const scopes = [{ character: "ada", thread: "main", turns: ["at_2"], since: at(5) }, { character: "ada", thread: null, turns: [], since: at(5) }];
+  expect([store.purgeTurns(scopes, true), ids("capture_calls"), ids("capture_http_calls"), blobs(store).size]).toEqual([7, ...all, before.size]);
+  expect(store.purgeTurns(scopes)).toBe(7);
   expect([ids("capture_calls"), ids("capture_http_calls"), store.database.query("SELECT turn FROM capture_transcripts").values().flat()]).toEqual([
     ["before", "garden", "early", "other"], ["before", "garden", "early", "other"], ["at_1"],
   ]);
   const after = blobs(store);
   const gone = [...before].filter(([hash]) => !after.has(hash)).map(([, data]) => data);
   expect([gone.reduce((sum, data) => sum + data.length, 0) > 30_000, gone.filter((data) => held(path, data)).length, statSync(`${path}-wal`).size, store.database.query("PRAGMA secure_delete").get()]).toEqual([true, 0, 0, { secure_delete: 2 }]);
-  expect(store.purgeTurns({ character: "ada", thread: "main", turns: [], since: at(30) })).toBe(0);
+  expect(store.purgeTurns([{ character: "ada", thread: "main", turns: [], since: at(30) }])).toBe(0);
   store.close();
 });
 
