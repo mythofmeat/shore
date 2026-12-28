@@ -152,11 +152,10 @@ export class ReminderClock {
     return there;
   }
 
-  async #wakeOnce(ringing: Ringing, { paused: _paused, ...waited }: ReminderWaking, now: number): Promise<void> {
+  async #wakeOnce(ringing: Ringing, waking: ReminderWaking, now: number): Promise<void> {
     if (!await this.#moveOn(ringing, now)) return;
-    const waking = { ...waited, rang: new Date(now).toISOString() };
     const thread = this.#freshThread(ringing);
-    await this.#open(ringing, thread, waking.rang);
+    await this.#open(ringing, thread, now);
     const end = await this.#wake(ringing, thread, this.#openerOf(ringing, waking, now), false);
     if (end.kind === "failed") shoreLog.error(`shore: reminder ${String(ringing.reminder.id)} for ${ringing.character} failed: ${end.problem}`);
   }
@@ -200,7 +199,7 @@ export class ReminderClock {
   async #wakeIn(ringing: Ringing, waking: ReminderWaking, thread: string, kept: ThreadRecord | undefined, now: number): Promise<WakeResult> {
     const { character, config, reminder } = ringing;
     const opener = this.#openerOf(ringing, waking, now);
-    if (kept === undefined) await this.#open(ringing, thread, waking.rang);
+    if (kept === undefined) await this.#open(ringing, thread, now);
     const told = kept === undefined || kept.quiet === true ? undefined : await this.#deps.wrote(character, thread);
     const standing = kept === undefined ? "unopened" : await this.#deps.ready(character, thread, opener);
     if (standing === "answered") {
@@ -239,14 +238,14 @@ export class ReminderClock {
     });
   }
 
-  async #open(ringing: Ringing, thread: string, at: string): Promise<void> {
+  async #open(ringing: Ringing, thread: string, now: number): Promise<void> {
     const { character, reminder } = ringing;
     const project = this.#project(ringing);
     await this.#deps.createThread(character, thread, {
       auto_label: true,
       created_by: "character",
       ...(project === undefined ? {} : { project: project.id }),
-      wake: { reminder: reminder.id, note: reminder.note, at, set: reminder.created_at, ...(reminder.every === undefined ? {} : { every: reminder.every }), ...(reminder.created_in === undefined ? {} : { from: reminder.created_in }) },
+      wake: { reminder: reminder.id, note: reminder.note, at: new Date(now).toISOString(), set: reminder.created_at, ...(reminder.every === undefined ? {} : { every: reminder.every }), ...(reminder.created_in === undefined ? {} : { from: reminder.created_in }) },
     });
     this.#deps.changed(character, thread);
   }

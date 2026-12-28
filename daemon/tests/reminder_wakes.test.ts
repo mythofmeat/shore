@@ -209,9 +209,10 @@ test("reminders that come due while a spent budget pauses wakes open no thread a
     await say("hello");
     expect(script.replies.length, "the user is still answered").toBe(1);
     await ring(12 * 60);
-    expect(threads()).toEqual([[TOLD, new Date(T0).toISOString()], ["water-the-beans", new Date(T0 + 12 * 60 * 60_000).toISOString()]]);
+    const woken = new Date(T0 + 12 * 60 * 60_000).toISOString();
+    expect(threads()).toEqual([[TOLD, woken], ["water-the-beans", woken]]);
     const late = script.wakes.map(textOf).filter((text) => text.includes(`waking you failed until now (${why}).`));
-    expect([late.length > 0, late.filter((text) => text.includes("Water the beans"))], "only the one that goes off once says it is late").toEqual([true, []]);
+    expect(["go tell Sam", "Water the beans"].map((note) => late.some((text) => text.includes(note))), "both say that they are late, and why").toEqual([true, true]);
     expect((await listed()).map((reminder) => [reminder.id, reminder.at, reminder.wake_paused])).toEqual([[2, new Date(T0 + (12 * 60 + 59) * 60_000).toISOString(), undefined]]);
   }, (app) => {
     app.usage = { timezone: "utc" };

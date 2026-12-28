@@ -158,7 +158,7 @@ Feature: Budgets
         | block            |
 
     Scenario: The pause ends
-      Given a reminder of ada's that does not repeat has come due during the pause
+      Given a reminder of ada's has come due during the pause
       When the budget starts over, or the user raises it
       Then ada wakes for the reminder
       And the thread's opening says that the wake is late and why

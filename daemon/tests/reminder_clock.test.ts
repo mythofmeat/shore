@@ -439,10 +439,10 @@ describe("a reminder that comes due while wakes are paused", () => {
     w.pause.why = undefined;
     await w.clock.ring("ada", later(150));
     expect(w.seen.woken).toEqual([["water", opening({ id: 1, note: "Water", late: `It is now Wednesday 2026-11-18 · 5:00 PM; waking you failed until now (${FULL}).` }), 90_000]]);
-    expect([w.seen.made.map(([, made]) => made.wake?.at), w.seen.agains, w.left()]).toEqual([[ISO], [false], []]);
+    expect([w.seen.made.map(([, made]) => made.wake?.at), w.seen.agains, w.left()]).toEqual([["2026-11-18T17:00:00.000Z"], [false], []]);
   });
 
-  test("again and again waits too, wakes the character once however often it would have gone off, as if it had only just come due, and goes off next at its usual time", async () => {
+  test("again and again waits too, wakes the character once however often it would have gone off, saying it is late and why, and goes off next at its usual time", async () => {
     const w = await world();
     const set = reminder(1, "2026-11-18T14:00:00.000Z", "Water", { every: "1h" });
     w.reminders([set]);
@@ -452,7 +452,7 @@ describe("a reminder that comes due while wakes are paused", () => {
     w.pause.why = undefined;
     await w.clock.ring("ada", later(150));
     await w.clock.ring("ada", later(150));
-    expect(w.seen.woken.map(([thread, text]) => [thread, text])).toEqual([["water", opening({ id: 1, every: "1h", note: "Water" }).replace("2:30 PM", "5:00 PM")]]);
+    expect(w.seen.woken.map(([thread, text]) => [thread, text])).toEqual([["water", opening({ id: 1, every: "1h", note: "Water", late: `It is now Wednesday 2026-11-18 · 5:00 PM; waking you failed until now (${FULL}).` })]]);
     expect([w.left(), w.seen.agains, w.seen.changed.slice(1, 3)]).toEqual([[{ ...set, at: "2026-11-18T18:00:00.000Z" }], [false], ["the list", "water"]]);
     expect(w.seen.made.map(([, made]) => made.wake?.at)).toEqual(["2026-11-18T17:00:00.000Z"]);
   });
@@ -483,7 +483,7 @@ describe("a reminder that comes due while wakes are paused", () => {
     await w.clock.ring("ada", later(10));
     const late = `It is now Wednesday 2026-11-18 · 2:40 PM; waking you failed until now (${FULL}).`;
     expect(w.seen.woken.map(([, text]) => text)).toEqual([
-      opening({ id: 2, every: "1h", note: "Prints", output: "1" }).replace("2:30 PM", "2:40 PM"),
+      opening({ id: 2, every: "1h", note: "Prints", output: "1", late }),
       opening({ id: 3, note: "Prints once", output: "1", late }),
       opening({ id: 5, note: "Fails once", check: "exit 3", failed: "exited with status 3", late }),
     ]);

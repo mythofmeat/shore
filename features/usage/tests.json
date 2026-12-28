@@ -59,11 +59,12 @@
     ],
     "The pause ends": [
       "daemon/tests/reminder_clock.test.ts: that goes off once waits on the list, with why and without a thread, until they no longer are, and then wakes the character, saying it is late and why",
+      "daemon/tests/reminder_clock.test.ts: again and again waits too, wakes the character once however often it would have gone off, saying it is late and why, and goes off next at its usual time",
       "daemon/tests/reminder_wakes.test.ts: reminders that come due while a spent budget pauses wakes open no thread and call no model, are listed with why they wait, and each wakes the character once when the budget starts over",
       "daemon/tests/wake_pause.test.ts: a character's wakes are paused while a budget that stops them is spent, which it names, and no longer once the budget has room"
     ],
     "A repeating reminder would have gone off several times during the pause": [
-      "daemon/tests/reminder_clock.test.ts: again and again waits too, wakes the character once however often it would have gone off, as if it had only just come due, and goes off next at its usual time"
+      "daemon/tests/reminder_clock.test.ts: again and again waits too, wakes the character once however often it would have gone off, saying it is late and why, and goes off next at its usual time"
     ],
     "A wake that has failed is not tried again during the pause": [
       "daemon/tests/reminder_clock.test.ts: and whose wake had failed waits without using up a try, and is then tried again in its thread"
