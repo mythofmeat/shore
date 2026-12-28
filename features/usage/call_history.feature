@@ -1,8 +1,8 @@
 Feature: The history of calls
   Shore keeps what it sent to a model and what came back, call by call, so that
   the user can find out later what a model was really told. "shore trace" shows
-  the calls, and what went wrong with a provider's keys. What Shore does
-  otherwise is in the daemon's log.
+  the calls, and which replies and keys have failed. What Shore does otherwise
+  is in the daemon's log.
 
   Background:
     Given the character "ada"
@@ -94,17 +94,27 @@ Feature: The history of calls
       When the user deletes ada
       Then every call that was made for ada is removed from the history
 
-  Rule: A reply that had to change keys can be looked up until the daemon restarts
+  Rule: What went wrong with a reply can be looked up until the daemon restarts
+
+    Scenario Outline: A reply or a wake fails
+      Given <what> in the thread "Garden" has failed because the provider refused the request
+      When the user runs "shore trace errors"
+      Then the command lists a <kind> of ada's in "Garden", with when it failed and what the provider said
+
+      Examples:
+        | what                  | kind  |
+        | a reply of ada's      | reply |
+        | a wake for a reminder | wake  |
 
     Scenario: A key was refused and the next one used
       Given the provider refused the first key for a reply, and Shore went on with the second
       When the user runs "shore trace errors"
       Then the command says when that was, which keys they were and why the first was given up
 
-    Scenario: The daemon restarts after a reply had to change keys
-      Given a reply had to change keys
+    Scenario: The daemon restarts after replies went wrong
+      Given one reply has failed, and another had to change keys
       When the daemon restarts
-      Then "shore trace errors" says nothing of it
+      Then "shore trace errors" says nothing of either
 
   Rule: The log says what Shore is doing, and for which thread
 

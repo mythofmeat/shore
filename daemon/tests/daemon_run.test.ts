@@ -475,6 +475,48 @@ describe("what a client gets", () => {
     expect([tries, await notified()]).toEqual([2, ["Look at the sky · ada: Response failed: HTTP 400: the model went away"]]);
   });
 
+  test("a reply that fails and a wake that does are listed among the errors until the daemon restarts, with where and why, and one that was stopped isn't", async () => {
+    const place = await layout(`${MODEL_CONFIG}\n[wakes]\nenabled = true\n`);
+    const nothing = { errors: { count: 0, recent: [] }, key_fallbacks: { count: 0, recent: [] } };
+    const daemon = await start(place, [], { anthropic: {
+      ...scriptedProvider(""),
+      async *stream(request: SidecarRequest, signal?: AbortSignal) {
+        yield { type: "start", model: request.model };
+        if (!JSON.stringify(request.messages.at(-1)).includes("take your time")) throw refusal();
+        await new Promise((_resolve, reject) => { signal?.addEventListener("abort", () => { reject(new DOMException("stopped", "AbortError")); }); });
+      },
+    } });
+    const client = await Client.open(daemon, "ada", ["request-lifecycle"]);
+    try {
+      await client.awaitFrame("history");
+      const listed = async () => (await runCommand(client, "error_log", {}))["data"];
+      expect(await listed()).toEqual(nothing);
+      client.send({ type: "message", rid: "stopped", text: "take your time", stream: true, images: [] });
+      await client.awaitFrame("stream_start");
+      client.send({ type: "cancel", rid: "stopped" });
+      await client.awaitFrame("request_finished");
+      await finishTurn(client, "hi");
+      const now = Date.now();
+      writeReminders(daemon.runtime.config.dirs.data, "ada", { version: 1, next_id: 2, reminders: [{ id: 1, at: new Date(now - 60_000).toISOString(), note: "Look at the sky", created_at: new Date(now - 3_600_000).toISOString(), created_by: "character" }] });
+      await daemon.runtime.reminders.ring("ada", now);
+      expect(await listed()).toMatchObject({ errors: { count: 2, recent: [
+        { error_type: "reply", message: "HTTP 400: the model went away", context: "ada/main" },
+        { error_type: "wake", message: "HTTP 400: the model went away", context: "ada/look-at-the-sky" },
+      ] } });
+    } finally {
+      client.close();
+    }
+    daemon.stop();
+    await daemon.done;
+    const later = await Client.open(await start(place, [], { anthropic: scriptedProvider("") }), "ada");
+    try {
+      await later.awaitFrame("history");
+      expect((await runCommand(later, "error_log", {}))["data"]).toEqual(nothing);
+    } finally {
+      later.close();
+    }
+  });
+
   test("a chat turn is recorded in the call store", async () => {
     const place = await layout(MODEL_CONFIG);
     const daemon = await start(place, [], { anthropic: scriptedProvider("hello back") });

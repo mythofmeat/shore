@@ -128,9 +128,8 @@ function Calls({ calls, errors }: { calls: CallLogResult | undefined; errors: Er
         <td className={entry.error === null ? "" : "form-error"}>{entry.error ?? ENDINGS[entry.finish_reason ?? ""] ?? entry.finish_reason ?? "—"}</td>
       </tr>)}</tbody>
     </table></div>}
-    {errors === undefined || errors.errors.recent.length + errors.key_fallbacks.recent.length === 0 ? null : <div className="rows padded diagnosis">
-      {errors.errors.recent.map((entry, index) => <p key={`e:${String(index)}`} className="status-text bad">{formatTime(entry.timestamp)}: {entry.message}</p>)}
-      {errors.key_fallbacks.recent.map((entry, index) => <p key={`k:${String(index)}`}>{formatTime(entry.timestamp)}: {entry.provider} key “{entry.from_key}” failed for {entry.model} ({entry.reason}). {entry.to_key === undefined ? "No fallback key available." : `Fell back to “${entry.to_key}”.`}</p>)}
+    {errors === undefined || errors.key_fallbacks.recent.length === 0 ? null : <div className="rows padded diagnosis">
+      {errors.key_fallbacks.recent.map((entry, index) => <p key={index}>{formatTime(entry.timestamp)}: {entry.provider} key “{entry.from_key}” failed for {entry.model} ({entry.reason}). {entry.to_key === undefined ? "No fallback key available." : `Fell back to “${entry.to_key}”.`}</p>)}
     </div>}
   </SettingsSection>;
 }

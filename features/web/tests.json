@@ -80,7 +80,7 @@
     ],
     "The latest model calls": [
       "daemon/tests/dom/settings_diagnostics.test.tsx: the page asks for the status, the last ten calls and the last five problems, refreshes them together, and asks again for the status when the thread changes",
-      "daemon/tests/dom/settings_diagnostics.test.tsx: the recent calls say what each was for, how long it took and how it ended, with failures and problems marked"
+      "daemon/tests/dom/settings_diagnostics.test.tsx: the recent calls say what each was for, how long it took and how it ended, with failures marked and keys given up on, and each failure is there once"
     ],
     "What this browser asked for": [
       "daemon/tests/dom/settings_diagnostics.test.tsx: say who and where each was for and what became of it, and one that is over can be put away"

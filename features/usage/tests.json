@@ -234,11 +234,17 @@
     "A character is deleted, and its calls with it": [
       "daemon/tests/call_store.test.ts: removes its calls, transcripts and exchanges, says how many, and clears the payloads and chunks only they used"
     ],
+    "A reply or a wake fails": [
+      "daemon/tests/daemon_run.test.ts: a reply that fails and a wake that does are listed among the errors until the daemon restarts, with where and why, and one that was stopped isn't",
+      "daemon/tests/cli_trace.test.ts: lists errors and key fallbacks, with how many there were of each"
+    ],
     "A key was refused and the next one used": [
       "daemon/tests/cli_trace.test.ts: lists errors and key fallbacks, with how many there were of each",
       "daemon/tests/diagnostics.test.ts: report how many key fallbacks they hold and the latest ones asked for, keeping the last hundred"
     ],
-    "The daemon restarts after a reply had to change keys": [],
+    "The daemon restarts after replies went wrong": [
+      "daemon/tests/daemon_run.test.ts: a reply that fails and a wake that does are listed among the errors until the daemon restarts, with where and why, and one that was stopped isn't"
+    ],
     "Something is logged while a character is replying": [
       "daemon/tests/log_fields.test.ts: what Shore logs during a turn names the character and thread the turn is in",
       "daemon/tests/log.test.ts: a line names the character and thread it was written for, inner fields adding to outer ones"

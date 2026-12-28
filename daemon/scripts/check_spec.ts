@@ -4,7 +4,7 @@ import { Glob } from "bun";
 
 const REPO = join(import.meta.dir, "..", "..");
 const SPEC = join(REPO, "features");
-const UNTESTED = 13;
+const UNTESTED = 12;
 
 type Listed = Record<string, Record<string, string[]>>;
 

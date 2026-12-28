@@ -84,7 +84,7 @@ describe("the diagnostics page's answers", () => {
     expect(unknown.lines("Current status")).toEqual([["Idle (no active replies, wakes, or compactions).", ""], ["No reminders scheduled.", ""]]);
   });
 
-  test("the recent calls say what each was for, how long it took and how it ended, with failures and problems marked", async () => {
+  test("the recent calls say what each was for, how long it took and how it ended, with failures marked and keys given up on, and each failure is there once", async () => {
     const view = await diagnose({ ...report }, {
       calls: { enabled: true, entries: [
         call(1), call(2, { call_type: "tool_loop", finish_reason: "tool_use", duration_ms: 61_000 }), call(3, { call_type: "wake", finish_reason: "max_tokens", duration_ms: null }),
@@ -105,7 +105,7 @@ describe("the diagnostics page's answers", () => {
       ["", at(STARTED), "Reply", "opus", "2.4 s", "Tool call"],
     ]);
     expect(view.section("Recent model calls")?.querySelector("tr.bad-row td:last-child")?.className).toBe("form-error");
-    expect(view.lines("Recent model calls")).toEqual([[`${at(STARTED)}: The provider was down`, "status-text bad"], [`${at(STARTED)}: anthropic key “main” failed for opus (it was over its limit). No fallback key available.`, ""]]);
+    expect(view.lines("Recent model calls")).toEqual([[`${at(STARTED)}: anthropic key “main” failed for opus (it was over its limit). No fallback key available.`, ""]]);
     const empty = await diagnose({ ...report });
     expect([empty.section("Recent model calls")?.querySelector(".settings-empty")?.textContent, empty.lines("Recent model calls")]).toEqual(["No calls yet.", []]);
     const off = await diagnose({ ...report }, { calls: { enabled: false, entries: [] }, errors: { errors: { count: 0, recent: [] }, key_fallbacks: { count: 1, recent: [{ timestamp: STARTED, provider: "openai", model: "gpt", character: "ada", from_key: "a", to_key: "b", kind: "quota", reason: "full" }] } } });

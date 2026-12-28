@@ -301,6 +301,10 @@ export function buildMessageHandlerDeps(a: HandlerAssembly): MessageHandlerDeps 
     });
   }
 
+  const noteFailure = (what: "reply" | "wake", character: string, thread: string, why: string): void => {
+    a.diagnostics.errors.push({ timestamp: new Date().toISOString(), error_type: what, message: why, context: `${character}/${thread}` });
+  };
+
   const runGeneration = buildRunGeneration(a);
   const dispatchCommand = makeDispatchCommand(buildCommandPathDeps(a));
   return {
@@ -311,10 +315,14 @@ export function buildMessageHandlerDeps(a: HandlerAssembly): MessageHandlerDeps 
     halted: () => a.runtime.halt.halted,
     failures: {
       reply: (character, thread, why) => {
+        noteFailure("reply", character, thread, why);
         a.reads?.replyFailed(character, thread);
         a.runtime.notifier.notifyUnread(["message_complete", "error"], { character, thread, body: failedBecause(why) });
       },
-      wake: (character, thread, why) => { a.runtime.notifier.notifyOf("error", { character, thread, body: failedBecause(why) }); },
+      wake: (character, thread, why) => {
+        noteFailure("wake", character, thread, why);
+        a.runtime.notifier.notifyOf("error", { character, thread, body: failedBecause(why) });
+      },
     },
     dispatchCommand: async (command, meta, signal) => {
       const run = async () => {
