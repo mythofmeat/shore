@@ -796,14 +796,38 @@ describe("signing in and out", () => {
     expect(link.statuses().at(-1)).toBe("stopped: Connection stopped");
   });
 
-  test("signing out ends the server session, or says it could not", async () => {
+  test("signing out ends the server session first and the connection after it, with nothing to say about it", async () => {
     const link = await ready();
-    await link.connection.signOut();
+    let release: (response: Response) => void = () => {};
+    link.answer("/api/logout", async () => await new Promise<Response>((resolve) => { release = resolve; }));
+    const leaving = link.connection.signOut();
+    await settle();
     expect(link.calls.at(-1)?.path).toBe("/api/logout");
     expect(link.calls.at(-1)?.init.signal).toBeInstanceOf(AbortSignal);
-    expect(link.statuses().slice(-2)).toEqual(["stopped: Connection stopped", "signed_out: "]);
-    link.answer("/api/logout", () => problem(500));
-    expect(await link.connection.signOut().then(() => "", (error: unknown) => (error as Error).message)).toBe("Could not end server session. Try signing out again.");
+    expect([link.connection.status, link.socket.closed]).toEqual(["ready", false]);
+    release(new Response(null, { status: 204 }));
+    await leaving;
+    expect([link.statuses().slice(-2), link.socket.closed]).toEqual([["ready: ", "signed_out: "], true]);
+
+    const told = await ready();
+    told.answer("/api/logout", () => { told.socket.fire("close", { code: 4001, reason: "Sign in again" }); return new Response(null, { status: 204 }); });
+    await told.connection.signOut();
+    expect(new Set(told.statuses().slice(-2)), "the daemon's own word that the session is over isn't news").toEqual(new Set(["signed_out: "]));
+
+    const over = await ready();
+    over.answer("/api/logout", () => problem(401));
+    await over.connection.signOut();
+    expect(over.connection.status, "a session that was over already").toBe("signed_out");
+  });
+
+  test("a sign-out that didn't reach the server session says so and leaves the connection as it was", async () => {
+    const link = await ready();
+    const failure = async () => await link.connection.signOut().then(() => "", (error: unknown) => (error as Error).message);
+    link.answer("/api/logout", () => problem(500), () => Promise.reject(new TypeError("Failed to fetch")));
+    expect([await failure(), await failure()]).toEqual(["Could not end server session. Try signing out again.", "Could not end server session. Try signing out again."]);
+    expect([link.statuses().at(-1), link.socket.closed]).toEqual(["ready: ", false]);
+    link.socket.fire("close", { code: 4001, reason: "Sign in again" });
+    expect(link.statuses().at(-1), "a session that ends later is news again").toBe("signed_out: Sign in again");
   });
 
   test("each sign-in request has a deadline, ten seconds unless told otherwise", async () => {

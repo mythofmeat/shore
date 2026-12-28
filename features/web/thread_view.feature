@@ -91,6 +91,11 @@ Feature: The thread view
       When the user presses Copy on the block
       Then the code is copied without the numbers that stand before its lines
 
+    Scenario: The browser can't copy
+      Given the browser doesn't let a page copy anything
+      When the user presses Copy on a block of code or on a message
+      Then the user is told so
+
     Scenario: A picture from elsewhere on the web
       Given ada's reply shows a picture by its address on another website
       When the user looks at the reply

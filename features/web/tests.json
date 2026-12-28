@@ -206,7 +206,11 @@
       "daemon/tests/dom/app_sign_in.test.tsx: signs in with the link's code, takes it out of the address bar, and lands on the sign-in page saying why when the code is spent"
     ],
     "The user signs out": [
-      "daemon/tests/browser_connection.test.ts: signing out ends the server session, or says it could not"
+      "daemon/tests/browser_connection.test.ts: signing out ends the server session first and the connection after it, with nothing to say about it"
+    ],
+    "Signing out fails": [
+      "daemon/tests/browser_connection.test.ts: a sign-out that didn't reach the server session says so and leaves the connection as it was",
+      "daemon/tests/dom/settings_pages.test.tsx: lists every page by group, marks the open one, and moves between them and back to the chat"
     ],
     "The daemon restarts under an open web client": [
       "daemon/tests/browser_connection.test.ts: passes on frames it does not know yet, and a shutdown before reconnecting"
@@ -1059,8 +1063,12 @@
       "daemon/tests/browser_transcript.test.ts: a day reads as today or yesterday, then by weekday within a week, and with its year only when it differs"
     ],
     "A code block": [
-      "daemon/tests/dom/markdown_deep.test.tsx: the copy button of a code block says so for a second and a half after the last copy, and says nothing when there is no copying",
+      "daemon/tests/dom/markdown_deep.test.tsx: the copy button of a code block says so for a second and a half after the last copy, also without a clipboard, and says why when it can't copy",
       "daemon/tests/browser/chat.e2e.ts: a long line in a code block wraps beside its number, and selecting the code leaves the numbers out"
+    ],
+    "The browser can't copy": [
+      "daemon/tests/dom/markdown_deep.test.tsx: the copy button of a code block says so for a second and a half after the last copy, also without a clipboard, and says why when it can't copy",
+      "daemon/tests/dom/clipboard.test.ts: says how to copy by hand when the browser refuses, and still cleans up"
     ],
     "A picture from elsewhere on the web": [
       "daemon/tests/dom/markdown.test.tsx: a remote picture without words is a link named by its address, a reference link shows its words, and an escaped embed stays plain text"

@@ -66,6 +66,7 @@ export class BrowserConnection {
   #generation = 0;
   #retries = 0;
   #wanted = false;
+  #leaving = false;
   #hello!: boolean;
   #session: WebSessionInfo | undefined;
 
@@ -181,12 +182,11 @@ export class BrowserConnection {
   }
 
   async signOut(): Promise<void> {
-    this.stop();
-    const generation = this.#generation;
-    const response = await this.#post("/api/logout", undefined, AbortSignal.timeout(this.#options.handshakeTimeoutMs ?? 10_000));
-    if (generation !== this.#generation) return;
-    if (!response.ok) throw new Error("Could not end server session. Try signing out again.");
-    this.#setStatus("signed_out");
+    this.#leaving = true;
+    const ended = await this.#post("/api/logout", undefined, AbortSignal.timeout(this.#options.handshakeTimeoutMs ?? 10_000)).then(({ ok, status }) => ok || status === 401, () => false);
+    this.#leaving = false;
+    if (!ended) throw new Error("Could not end server session. Try signing out again.");
+    if (this.#status !== "stopped") this.#lost("signed_out", "");
   }
 
   connect(): void {
@@ -268,7 +268,8 @@ export class BrowserConnection {
       });
       socket.addEventListener("close", (event) => {
         if (generation !== this.#generation) return;
-        this.#lost(event.code === 4001 ? "signed_out" : event.code === 1008 || event.code === 1009 ? "error" : "reconnecting", event.reason || "Connection interrupted; refreshing state");
+        if (event.code === 4001 && this.#leaving) this.#lost("signed_out", "");
+        else this.#lost(event.code === 4001 ? "signed_out" : event.code === 1008 || event.code === 1009 ? "error" : "reconnecting", event.reason || "Connection interrupted; refreshing state");
       });
       socket.addEventListener("error", () => {
         if (generation === this.#generation) this.#lost("reconnecting", "Could not connect to the daemon");

@@ -1,58 +1,12 @@
 import { expect, test } from "bun:test";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { chromeOf } from "../src/browser/chrome.ts";
 import { liveTurn, type WorkspaceSnapshot } from "../src/browser/workspace.ts";
-import { Markdown, safeHref } from "../src/browser/markdown.tsx";
 import { imageFilename, mediaSource } from "../src/browser/media.ts";
-import { Pictures, unplacedPictures } from "../src/browser/pictures.tsx";
 import { runInNewContext } from "node:vm";
 
 function emptySnapshot(): WorkspaceSnapshot {
   return { characters: [], threads: [], operations: [], requests: [], messages: [], metadata: {}, streams: [], media: [], mediaLimited: false, activity: [], config: {}, error: "", status: "ready", detail: "", character: "ada", thread: "main", previousSegment: null, handover: null, segmentView: null, uncertain: [], opening: null, spendingRequestsFinished: 0, allThreads: [], halt: null, projects: [], reminders: [], running: [] };
 }
-
-test("markdown renders formatting but never raw HTML, unsafe links or remote images", () => {
-  const html = renderToStaticMarkup(createElement(Markdown, { text: "*waves* **hi** `code`\n\n- one\n- two\n\n<img src=x onerror=alert(1)>\n\n[ok](https://example.com) [bad](javascript:alert(1)) ![pic](https://example.com/p.png)" }));
-  expect(html).toContain("<em>waves</em>");
-  expect(html).toContain("<strong>hi</strong>");
-  expect(html).toContain("<code>code</code>");
-  expect(html).toContain("<li>one</li>");
-  expect(html).not.toContain("<img");
-  expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
-  expect(html).toContain('href="https://example.com" target="_blank" rel="noopener noreferrer"');
-  expect(html).not.toContain("javascript:");
-  expect(html).toContain(">pic</a>");
-  expect(safeHref(" mailto:a@b.c ")).toBe("mailto:a@b.c");
-  expect(safeHref("data:text/html,x")).toBeUndefined();
-  expect(renderToStaticMarkup(createElement(Markdown, { text: "# Title" }))).toContain("<h3>Title</h3>");
-});
-
-test("a sent picture inside a block-level tag shows in place, once, with the text around it formatted and the tag shown as text", () => {
-  const text = "<sendMessage>\nThe *lamp* tonight\n![[lamp.png]]\n</sendMessage>";
-  const images = [{ path: "/data/media/ada/sent/abc.png", embed: "![[lamp.png]]", name: "lamp.png" }];
-  const html = renderToStaticMarkup(createElement(Pictures.Provider, { value: { images, open: () => {}, live: false, shown: true } }, createElement(Markdown, { text })));
-  expect(html).toContain('src="/api/pictures/abc.png"');
-  expect(html).toContain("<em>lamp</em>");
-  expect(html).toContain("&lt;sendMessage&gt;");
-  expect(html).not.toContain("![[");
-  expect(unplacedPictures(images, [text])).toEqual([]);
-});
-
-test("a sent video has the browser's own player controls and loops inline without sound, which is what lets a phone start it without being asked", () => {
-  const text = "![[clip.mp4]]";
-  const images = [{ path: "/data/media/ada/sent/abc.mp4", embed: "![[clip.mp4]]", name: "clip.mp4", data: "UklGR123" }];
-  const html = renderToStaticMarkup(createElement(Pictures.Provider, { value: { images, open: () => {}, live: false, shown: true } }, createElement(Markdown, { text })));
-  const video = /<video[^>]*>/.exec(html)?.[0] ?? "";
-  expect(video).toContain('src="/api/pictures/abc.mp4"');
-  expect(video).toContain('poster="data:image/webp;base64,UklGR123"');
-  for (const attribute of ["controls", "autoPlay", "loop", "muted", "playsInline"]) expect(video.toLowerCase()).toContain(attribute.toLowerCase());
-  expect(html).not.toContain("<img");
-  expect(html, "a button around the player would take the clicks meant for its controls").not.toContain("<button");
-  const hidden = renderToStaticMarkup(createElement(Pictures.Provider, { value: { images, open: () => {}, live: false, shown: false } }, createElement(Markdown, { text })));
-  expect(hidden).not.toContain("<video");
-  expect(hidden).toContain("clip.mp4");
-});
 
 const png = "iVBORw0K";
 

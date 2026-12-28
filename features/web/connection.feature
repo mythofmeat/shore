@@ -32,6 +32,11 @@ Feature: Signing in to the web client and staying connected
       Then the web client shows the sign-in page
       And opening Shore in this browser again takes the password or a new link
 
+    Scenario: Signing out fails
+      Given the daemon doesn't answer
+      When the user signs out in the settings
+      Then the user is told that it failed, and the web client stays as it is
+
   Rule: A lost connection comes back without the user
 
     Background:
