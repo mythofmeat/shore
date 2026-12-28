@@ -142,6 +142,15 @@ Feature: Usage reports
       When the user runs "shore -c ada usage --provider openrouter --api-key spare"
       Then the report covers only ada's calls through OpenRouter with the key named "spare"
 
+    Scenario Outline: The calls to one model are asked for
+      When the user runs "shore usage --model <model>"
+      Then the report covers only <calls>
+
+      Examples:
+        | model              | calls                                   |
+        | kimi-k3            | the calls to kimi-k3, on any provider   |
+        | openrouter:kimi-k3 | the calls to kimi-k3 through OpenRouter |
+
     Scenario Outline: The recorded calls are grouped another way
       When the user runs "shore usage by <dimension>"
       Then the report has a line for each <group>

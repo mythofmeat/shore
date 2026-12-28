@@ -6,7 +6,7 @@ import type { Database } from "bun:sqlite";
 import type { AppConfig, PlanLimitsConfig } from "../config/app.ts";
 
 import { isSubscriptionCall } from "./store.ts";
-import { usageCostEntries, usageTotals, type QueryFilter } from "./query.ts";
+import { namesModel, usageCostEntries, usageTotals, type QueryFilter } from "./query.ts";
 import {
   atHour,
   daysFromMonday,
@@ -615,7 +615,10 @@ function pendingAttemptCost(
   add("character", "character", budget.character);
   add("provider", "provider", budget.provider);
   add("api_key_name", "api_key", budget.api_key);
-  add("model", "model", budget.model);
+  if (budget.model !== null && budget.model !== undefined) {
+    clauses.push(namesModel("$model"));
+    bindings["$model"] = budget.model;
+  }
   add("call_type", "call_type", budget.call_type);
   const kinds = budgetUsageKind(budget);
   if (kinds.length > 0) {
@@ -982,7 +985,7 @@ function budgetMatchesCall(
   if (mismatched(budget.provider, call.provider)) {
     return false;
   }
-  if (mismatched(budget.model, call.model)) {
+  if (mismatched(budget.model, call.model) && budget.model !== `${call.provider}:${call.model}`) {
     return false;
   }
   if (mismatched(budget.call_type, call.call_type)) {

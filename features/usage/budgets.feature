@@ -74,13 +74,14 @@ Feature: Budgets
       And <not covered> goes ahead
 
       Examples:
-        | filter                   | covered                           | not covered                       |
-        | character = "ada"        | a message to ada                  | a message to bea                  |
-        | provider = "openrouter"  | a call through OpenRouter         | a call through any other provider |
-        | api_key = "spare"        | a call with the key named "spare" | a call with any other key         |
-        | model = "kimi-k3"        | a call to the model kimi-k3       | a call to any other model         |
-        | call_type = "compaction" | the writing of a handover         | a message to ada                  |
-        | usage_kinds = ["wake"]   | every call a wake makes           | a message to ada                  |
+        | filter                       | covered                              | not covered                                  |
+        | character = "ada"            | a message to ada                     | a message to bea                             |
+        | provider = "openrouter"      | a call through OpenRouter            | a call through any other provider            |
+        | api_key = "spare"            | a call with the key named "spare"    | a call with any other key                    |
+        | model = "kimi-k3"            | a call to kimi-k3, on any provider   | a call to any other model                    |
+        | model = "openrouter:kimi-k3" | a call to kimi-k3 through OpenRouter | a call to kimi-k3 through any other provider |
+        | call_type = "compaction"     | the writing of a handover            | a message to ada                             |
+        | usage_kinds = ["wake"]       | every call a wake makes              | a message to ada                             |
 
     Scenario: A call counts before its cost is known
       Given a budget of $5 with limit_action = "block", of which $4.90 is spent

@@ -367,6 +367,8 @@ describe("which calls a budget covers and stops", () => {
     ["character", { character: "aria" }, {}, { character: "kai" }],
     ["provider", { provider: "anthropic" }, {}, { provider: "openai" }],
     ["model", { model: "claude-opus-4-6" }, {}, { model: "claude-haiku-4-5" }],
+    ["model of one provider", { model: "anthropic:claude-opus-4-6" }, {}, { model: "claude-haiku-4-5" }],
+    ["model of a provider that isn't the only one to have it", { model: "anthropic:claude-opus-4-6" }, {}, { provider: "openrouter" }],
     ["call type", { call_type: "message" }, {}, { call_type: "wake" }],
     ["api key", { api_key: "default" }, {}, { api_key_name: "spare" }],
     ["usage kind", { usage_kinds: ["wake"] }, { call_type: "wake", character: "kai" }, { call_type: "message" }],

@@ -25,6 +25,8 @@ END`;
 
 type Bindable = string | number;
 
+export const namesModel = (name: string): string => `${name} IN (model, provider || ':' || model)`;
+
 function buildWhere(filter: QueryFilter): {
   where: string;
   values: Bindable[];
@@ -51,7 +53,10 @@ function buildWhere(filter: QueryFilter): {
   eq("character", filter.character);
   eq("provider", filter.provider);
   eq("COALESCE(api_key_name, 'unknown')", filter.api_key_name);
-  eq("model", filter.model);
+  if (filter.model !== undefined) {
+    values.push(filter.model);
+    clauses.push(namesModel(`?${values.length}`));
+  }
   eq("call_type", filter.call_type);
 
   if (filter.usage_kinds !== undefined && filter.usage_kinds.length > 0) {

@@ -72,6 +72,7 @@ test("a filter keeps only the calls in its time span and of its character, provi
   expect(calls({ provider: "deepseek" })).toBe(1);
   expect(calls({ api_key_name: "unknown" })).toBe(1);
   expect(calls({ model: "claude-haiku-4-5" })).toBe(1);
+  expect([calls({ model: "claude-opus-4-6" }), calls({ model: "anthropic:claude-opus-4-6" }), calls({ model: "deepseek:claude-opus-4-6" })]).toEqual([5, 4, 1]);
   expect(calls({ call_type: "wake" })).toBe(1);
   expect(calls({ character: "ada", model: "claude-opus-4-6", call_type: "message" })).toBe(3);
 });

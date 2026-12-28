@@ -22,7 +22,9 @@
     ],
     "A budget can be for some calls only": [
       "daemon/tests/ledger_budget.test.ts: a filtered budget only blocks the calls its filter names",
-      "daemon/tests/budget.test.ts: a budget limited to usage kinds stops exactly the call types those kinds cover"
+      "daemon/tests/budget.test.ts: a budget limited to usage kinds stops exactly the call types those kinds cover",
+      "daemon/tests/ledger_budget.test.ts: a budget filtered by %s stops only the calls it names",
+      "daemon/tests/budget.test.ts: a budget filtered by %s counts only the calls in flight it names"
     ],
     "A call counts before its cost is known": [
       "daemon/tests/budget.test.ts: pending and unresolved calls count toward the budget, and finished or earlier ones don't",
@@ -407,6 +409,9 @@
     "Only some of the calls are asked for": [
       "daemon/tests/ledger_query.test.ts: a filter keeps only the calls in its time span and of its character, provider, key, model and call type",
       "daemon/tests/cli_usage.test.ts: the character comes from SHORE_CHARACTER as well as --character"
+    ],
+    "The calls to one model are asked for": [
+      "daemon/tests/ledger_query.test.ts: a filter keeps only the calls in its time span and of its character, provider, key, model and call type"
     ],
     "The recorded calls are grouped another way": [
       "daemon/tests/cli_usage.test.ts: each command line asks the daemon for what it shows"
