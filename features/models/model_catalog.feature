@@ -54,12 +54,12 @@ Feature: The models on offer
       When the daemon starts
       Then Shore asks OpenRouter for its models
 
-    Scenario: The lists are looked at again every 24 hours
-      Given the daemon has been running for 24 hours
-      When Shore looks at the lists again
-      Then it fetches the ones that are a day old or older, and leaves the others
+    Scenario: A list is a day old
+      Given Shore has fetched the list of "openrouter" a day ago, and that of "nanogpt" this morning
+      When Shore looks at the lists, as it does when the daemon starts and every hour after that
+      Then it fetches the list of "openrouter" again, and leaves the other
 
-    Scenario: The daily look at the lists comes while Shore is stopped
+    Scenario: A list becomes a day old while Shore is stopped
       Given Shore is stopped
       When the lists are due to be looked at
       Then no provider is asked for its models
@@ -68,7 +68,7 @@ Feature: The models on offer
       Given Shore has found models at the provider "openrouter"
       When Shore can't fetch its list again a day later
       Then the models found before are still on offer
-      And the failure is logged
+      And the failure is logged, and Shore tries again after another day
 
     Scenario: The user has the lists fetched
       Given the user has the providers "openrouter", "local" and "xai"
