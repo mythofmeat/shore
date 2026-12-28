@@ -226,6 +226,10 @@ describe("forking a thread", () => {
     const open = handlesUnder(root);
     await forkThread(root, "ada", "main", "spin", { now: () => NOW });
     expect(handlesUnder(root)).toBe(open);
+    await archiveThread(root, "ada", "spin", { now: () => NOW });
+    const archived = handlesUnder(root);
+    await forkThread(root, "ada", "spin", "spun", { now: () => NOW });
+    expect(handlesUnder(root)).toBe(archived);
     expect(await outcomeOf(forkThread(root, "ada", "main", "cut", { now: () => NOW, failAfter: "provenance" }))).toThrow(/injected/);
     const before = handlesUnder(root);
     await recoverForks(root, "ada");
