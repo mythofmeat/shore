@@ -20,6 +20,7 @@ import {
   newUsageBudget,
 } from "./app.ts";
 import {
+  ENV_FILE,
   rustJoin,
   resolveShoreDirs,
   type Env,
@@ -110,7 +111,7 @@ function loadDotenv(
   target: Record<string, string | undefined>,
   onWarn: ConfigWarn,
 ): (() => void) | undefined {
-  const path = rustJoin(configDir, ".env");
+  const path = rustJoin(configDir, ENV_FILE);
   try {
     const candidate = prepareDotenv(path, target);
     return () => {

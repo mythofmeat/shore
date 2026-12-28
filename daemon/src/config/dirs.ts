@@ -82,6 +82,9 @@ function resolveXdgDir(
   return rustJoin(base, "shore");
 }
 
+export const ENV_FILE = ".env";
+export const SIGN_INS_FILE = "sign-ins.toml";
+
 export function resolveShoreDirs(env: Env = process.env, home: HomeLookup = passwdHome): ShoreDirs {
   const one = (
     overrideVar: string,

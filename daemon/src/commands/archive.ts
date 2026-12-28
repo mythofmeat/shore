@@ -21,6 +21,7 @@ import {
   characterDataDir,
   characterWorkspaceDir,
   isUsableCharacterName,
+  SIGN_INS_FILE,
 } from "../config/dirs.ts";
 import type { CharacterWorkspace } from "../tools/character_workspace.ts";
 import { isolatedTurnsRepo } from "../tools/workspace_turns.ts";
@@ -215,7 +216,7 @@ export async function importArchive(ctx: ArchiveContext, args: Args): Promise<Ar
 async function restoreBackup(ctx: ArchiveContext, stage: string, manifest: BackupManifest, scratch: string): Promise<ArchiveImported> {
   const restored: string[] = [];
   const kept: string[] = [];
-  await restoreMissing(join(stage, "config"), ctx.dirs.config, "config", restored, kept);
+  await restoreMissing(join(stage, "config"), ctx.dirs.config, "config", restored, kept, new Set([SIGN_INS_FILE]));
   await restoreMissing(join(stage, "data"), ctx.dirs.data, "data", restored, kept);
   return await restoreCharacters(ctx, manifest.characters, scratch, restored, kept, async (name, inner) => {
     await extractArchive(await backedUpArchive(stage, name), inner, ctx.limits);
@@ -260,7 +261,7 @@ async function restoreTree(ctx: ArchiveContext, stage: string, manifest: TreeMan
   if (!await exists(join(stage, DATABASE_ENTRY))) throw invalidRequest(`Backup is missing ${DATABASE_ENTRY}`);
   const restored: string[] = [];
   const kept: string[] = [];
-  await restoreMissing(join(stage, "config"), ctx.dirs.config, "config", restored, kept, new Set(["characters"]));
+  await restoreMissing(join(stage, "config"), ctx.dirs.config, "config", restored, kept, new Set(["characters", SIGN_INS_FILE]));
   for (const name of BACKUP_DATA) {
     const source = join(stage, "data", name);
     if (!await exists(source)) continue;

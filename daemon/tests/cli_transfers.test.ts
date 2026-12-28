@@ -163,7 +163,7 @@ describe("shore export and import", () => {
       code: 0, stderr: "",
       stdout: `Backed up ada and global configuration to ${folder}\n`
         + "Full backup downloaded (5.0 KB); subsequent exports to this directory are incremental\n"
-        + "Provider API keys were excluded; pass --include-secrets to include them in plaintext\n",
+        + "Provider API keys and .env were excluded; pass --include-secrets to include them in plaintext\n",
     });
     expect(sent(first)).toEqual([["export_backup", {}]]);
     expect(first.uploads).toEqual([]);
@@ -227,7 +227,7 @@ describe("shore export and import", () => {
   test("an import names what arrived, what was left alone and what the backup lacked", () => {
     expect(importText({ characters: ["ada", "bo"], skipped: [], restored: ["config/shore.toml"], kept: ["config/prompts.toml"], secrets_left_out: true }, "b")).toBe(
       "Imported character ada\nImported character bo\nRestored:\n  config/shore.toml\nKept existing daemon files:\n  config/prompts.toml\n"
-        + "Provider API keys were excluded from this backup; add them with `shore provider auth add <provider>`\n",
+        + "Provider API keys and .env were excluded from this backup; add keys with `shore provider auth add <provider>`\n",
     );
     expect(importText({ characters: [], skipped: ["ada", "bo"], restored: [], kept: [] }, "ada.tar")).toBe("Skipped (already exists): ada, bo\nNothing to import: all items in ada.tar already exist\n");
     expect(importText({ characters: [], skipped: [], restored: ["config/shore.toml"], kept: [] }, "b")).toBe("Restored:\n  config/shore.toml\n");

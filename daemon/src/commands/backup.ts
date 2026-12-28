@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { entries as readTar } from "tar";
 
 import type { ShoreDirs } from "../config/dirs.ts";
-import { characterWorkspaceDir, isUsableCharacterName } from "../config/dirs.ts";
+import { characterWorkspaceDir, ENV_FILE, isUsableCharacterName, SIGN_INS_FILE } from "../config/dirs.ts";
 import { DATA_DIRECTORY_LEASE_FILE, DATA_DIRECTORY_LOCK_FILE } from "../daemon/data_directory_lease.ts";
 import { freezeDatabase, type FrozenDatabase } from "../storage/frozen_database.ts";
 import { attachmentCacheDir } from "../storage/image_cache.ts";
@@ -118,7 +118,7 @@ export async function captureTree(sources: TreeSources, writer: TarWriter, base?
         blocksSent += 1;
       }
     }
-    const leftOut = sources.includeSecrets !== true && existsSync(secretStorePath(dirs.data));
+    const leftOut = sources.includeSecrets !== true && [secretStorePath(dirs.data), join(dirs.config, ENV_FILE)].some((secrets) => existsSync(secrets));
     const manifest: TreeManifest = {
       format: BACKUP_FORMAT,
       version: TREE_VERSION,
@@ -155,7 +155,7 @@ function treeSources(dirs: ShoreDirs, characters: readonly string[], isolated: (
   const data = resolve(dirs.data);
   const live = ["shore.db", "shore.db-wal", "shore.db-shm", "shore.db-journal", DATA_DIRECTORY_LEASE_FILE, DATA_DIRECTORY_LOCK_FILE, `${DATA_DIRECTORY_LOCK_FILE}-journal`];
   return [
-    { prefix: "config", root: config, skip: nested(config) },
+    { prefix: "config", root: config, skip: [...nested(config), join(config, SIGN_INS_FILE), ...(includeSecrets ? [] : [join(config, ENV_FILE)])] },
     { prefix: "data", root: data, skip: [...nested(data), ...live.map((name) => join(data, name)), join(data, AGY_DATA_FOLDER), ...(includeSecrets ? [] : [join(data, SECRET_STORE_FILE)])] },
     ...workspaces.map((workspace) => ({ prefix: `workspace/${workspace.name}`, root: workspace.root, skip: [], workspace: isolated(workspace.name) })),
     ...characters.flatMap((name) => [

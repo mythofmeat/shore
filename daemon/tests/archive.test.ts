@@ -295,6 +295,29 @@ describe("character archives", () => {
     finally { history.close(); }
   });
 
+  test("a backup leaves out the config's .env unless asked, says so also when it holds the only keys, and never has the command line's sign-in", async () => {
+    const source = await root("env-source"); await seedCharacter(source, "ada", "ada history");
+    await writeFile(join(source.config, "notes.txt"), "kept\n");
+    await writeFile(join(source.config, ".env"), "OPENAI_API_KEY=sk-envvalue1234\n", { mode: 0o600 });
+    await writeFile(join(source.config, "sign-ins.toml"), "\"http://localhost:8080\" = \"signintoken1234\"\n", { mode: 0o600 });
+    const sending = spooling(source, new Set(["ada"]), "laptop");
+    const plain = await exportBackup(sending);
+    const plainTar = await tarEntries(await download(sending, plain.transfer));
+    expect([...plainTar.values()].filter((bytes) => /sk-envvalue1234|signintoken1234/.test(bytes.toString()))).toEqual([]);
+    expect([plainTar.has("config/notes.txt"), plain.secrets_left_out]).toEqual([true, true]);
+
+    const withKeys = await exportBackup(sending, { include_secrets: true });
+    const target = await root("env-included");
+    const receiving = spooling(target, new Set(), "desktop");
+    const taken = Object.fromEntries(await tarEntries(await download(sending, withKeys.transfer)));
+    expect(Object.keys(taken).filter((path) => path.startsWith("config/")).sort()).toEqual(["config/.env", "config/characters/ada/config.toml", "config/notes.txt"]);
+    const older = await packed(source, { ...taken, "config/sign-ins.toml": "\"http://localhost:8080\" = \"signintoken1234\"\n" });
+    const imported = await importArchive(receiving, { transfer: await uploaded(receiving, await readFile(older)) });
+    expect([withKeys.secrets_left_out, imported.secrets_left_out]).toEqual([undefined, undefined]);
+    expect(await readFile(join(target.config, ".env"), "utf8")).toBe("OPENAI_API_KEY=sk-envvalue1234\n");
+    expect(existsSync(join(target.config, "sign-ins.toml"))).toBe(false);
+  });
+
   test("a backup leaves stored provider keys out unless asked, and importing it says so", async () => {
     const source = await root("secrets-source"); await seedCharacter(source, "ada", "ada history");
     await writeFile(join(source.data, "provider_secrets.json"), JSON.stringify({ version: 1, providers: { openrouter: { work: "sk-or-v1-secretvalue1234" } } }), { mode: 0o600 });
@@ -547,7 +570,7 @@ function context(
   };
 }
 
-async function packed(dirs: ShoreDirs, files: Record<string, string>): Promise<string> {
+async function packed(dirs: ShoreDirs, files: Record<string, string | Buffer>): Promise<string> {
   const stage = await mkdtemp(join(dirs.runtime, "stage-"));
   for (const [path, text] of Object.entries(files)) {
     await mkdir(dirname(join(stage, path)), { recursive: true });
@@ -1259,6 +1282,13 @@ describe("older backups", () => {
     const receiving = spooling(dirs, new Set(), "desktop");
     const bytes = await legacyBackup(dirs, ["ada"], { "characters/ada.shore.tar": await exportOf("legacy-both-source", "ada"), "characters/ada.shore.tar.gz": "not gzip at all" });
     expect((await importArchive(receiving, { transfer: await uploaded(receiving, bytes) })).characters).toEqual(["ada"]);
+  });
+
+  test("one holding the command line's sign-in doesn't bring it back", async () => {
+    const dirs = await root("legacy-sign-in");
+    const receiving = spooling(dirs, new Set(), "desktop");
+    const bytes = await legacyBackup(dirs, ["ada"], { "characters/ada.shore.tar": await exportOf("legacy-sign-in-ada", "ada"), "config/sign-ins.toml": "", "config/notes.txt": "kept" });
+    expect((await importArchive(receiving, { transfer: await uploaded(receiving, bytes) })).restored).toEqual(["config/notes.txt"]);
   });
 
   test("restoring several characters fills folders already there, makes the empty ones it holds, and stages one character at a time", async () => {

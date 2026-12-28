@@ -231,7 +231,7 @@ export const commandOperations: OperationRegistry<CommandOperationContext> = {
   }, policies: [{ condition: { kind: "absent", field: "output" }, effects: ["read"], confirmation: "none" }] }, (context, args) => exportCharacter(archiveContext(context), args)),
   export_backup: register("export_backup", { ...characterPresentation, prerequisites: ["archive"], label: "Export full backup", fields: {
     base: { label: "Previous backup", hint: "Transfer ID of an uploaded manifest.json from a previous backup for incremental export." },
-    include_secrets: { label: "Include stored API keys", hint: "Omitted by default; when enabled, stored API keys are included in plain text" },
+    include_secrets: { label: "Include API keys", hint: "Omitted by default; when enabled, stored API keys and .env are included in plain text" },
   } }, (context, args) => exportBackup(archiveContext(context), args)),
   import_archive: register("import_archive", { ...characterPresentation, prerequisites: ["archive"], effects: ["workspace_write", "history_write", "config_write", "runtime_write"], label: "Import uploaded archive", fields: {
     transfer: { label: "Upload", hint: "Transfer ID from /api/transfers containing a character export or backup. Existing characters and files are preserved." },

@@ -30,10 +30,15 @@
       "daemon/tests/snapshot_gate.test.ts: a snapshot waits for activity and blocks work queued behind it"
     ],
     "They are left out": [
-      "daemon/tests/archive.test.ts: a backup leaves stored provider keys out unless asked, and importing it says so"
+      "daemon/tests/archive.test.ts: a backup leaves stored provider keys out unless asked, and importing it says so",
+      "daemon/tests/archive.test.ts: a backup leaves out the config's .env unless asked, says so also when it holds the only keys, and never has the command line's sign-in"
     ],
     "The user wants them included": [
-      "daemon/tests/archive.test.ts: a backup leaves stored provider keys out unless asked, and importing it says so"
+      "daemon/tests/archive.test.ts: a backup leaves stored provider keys out unless asked, and importing it says so",
+      "daemon/tests/archive.test.ts: a backup leaves out the config's .env unless asked, says so also when it holds the only keys, and never has the command line's sign-in"
+    ],
+    "The command line's sign-in is always left out": [
+      "daemon/tests/archive.test.ts: a backup leaves out the config's .env unless asked, says so also when it holds the only keys, and never has the command line's sign-in"
     ],
     "The sign-ins of agy are always left out": [
       "daemon/tests/backup.test.ts: leaves out agy's sign-in and sessions in the data folder, even when it takes the provider keys"

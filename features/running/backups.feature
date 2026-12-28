@@ -65,18 +65,33 @@ Feature: Backups of everything
       Then the backup is made as soon as the reply is finished
       And a message sent meanwhile is answered when Shore's data has been read
 
-  Rule: Keys that Shore stores are only in a backup when the user asks for them
+  Rule: Keys are only in a backup when the user asks for them
 
-    Scenario: They are left out
-      Given an API key was saved with Shore
+    Scenario Outline: They are left out
+      Given an API key <is kept>
       When the user runs "shore export --all"
       Then the key is not in the backup
       And the user is told so, and how to include it
 
-    Scenario: The user wants them included
-      Given an API key was saved with Shore
+      Examples:
+        | is kept                   |
+        | was saved with Shore      |
+        | is in the config's ".env" |
+
+    Scenario Outline: The user wants them included
+      Given an API key <is kept>
       When the user runs "shore export --all --include-secrets"
       Then the key is in the backup, in plain text
+
+      Examples:
+        | is kept                   |
+        | was saved with Shore      |
+        | is in the config's ".env" |
+
+    Scenario: The command line's sign-in is always left out
+      Given the command line is signed in to Shore on the computer that Shore runs on
+      When the user runs "shore export --all --include-secrets"
+      Then the backup doesn't have that sign-in
 
     Scenario: The sign-ins of agy are always left out
       Given agy is signed in
