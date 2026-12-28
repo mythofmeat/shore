@@ -5,6 +5,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ConversationEngine } from "../src/engine/conversation.ts";
 import { MAIN_THREAD, threadDataDir } from "../src/config/dirs.ts";
+import { INTERRUPTED_REPLY_NOTE } from "../src/engine/interrupted_note.ts";
 import type { ContentBlock, Message } from "../src/engine/types.ts";
 import type { ServerMessage } from "../src/protocol/server.ts";
 
@@ -435,6 +436,83 @@ test("a regenerate stopped after its tools ran keeps the reply it was to replace
   const restarted = await ConversationEngine.load("ada", run.dataDir, undefined);
   await restarted.selectAlt(latest?.msg_id ?? "", 0);
   expect(restarted.messages().map((message) => [message.role, message.content])).toEqual([["user", "Leave me a note"], ["assistant", "Done."]]);
+});
+
+describe("a reply in a thread that has more than the user's message and its answer", () => {
+  const said = (msg_id: string, role: Message["role"], words: string): Message => ({
+    msg_id, role, content: words, images: [], content_blocks: [{ type: "text", text: words }], timestamp: "2026-01-01T10:00:00-05:00",
+  });
+  const asked = said("m_asked", "user", "Which bed is dry?");
+  const answered = said("m_answered", "assistant", "The south bed.");
+  const instruction = said("m_instruction", "system", "Answer in one line.");
+  const cutOff: Message[] = [
+    { ...said("m_looked", "assistant", "Let me look."), content_blocks: [{ type: "text", text: "Let me look." }, { type: "tool_use", id: "tool_look", name: "read", input: { path: "beds.md" } }] },
+    { ...said("m_found", "user", ""), content_blocks: [{ type: "tool_result", tool_use_id: "tool_look", content: "bed 3" }] },
+    said("m_cut", "system", INTERRUPTED_REPLY_NOTE),
+  ];
+  const calling: StreamEvent[] = [
+    { type: "text", text: "Checking." },
+    { type: "tool_use", id: "tool_new", name: "bash", input: { command: "echo dry" } },
+    { type: "done", content: "Checking.", finish_reason: "tool_use", usage, timing },
+  ];
+  const blocks = (message: Pick<Message, "content_blocks">): string[] => message.content_blocks.map((block) => block.type === "text" ? block.text : block.type);
+
+  async function replying(history: Message[], { regen, usesTool = false, fails = false }: { regen: boolean; usesTool?: boolean; fails?: boolean }) {
+    const requests: string[][] = [];
+    const sent: ServerMessage[] = [];
+    const run = await runTurn({
+      history, regen, text: "", tools: ["bash"], events: [], sent,
+      provider: {
+        async *stream(request) {
+          requests.push(request.messages.flatMap((message) => blocks({ content_blocks: message.content })));
+          if (usesTool && requests.length === 1) { yield* calling; return; }
+          yield { type: "text", text: "Bed 3." };
+          if (fails) throw new Error("the model went away");
+          yield { type: "done", content: "Bed 3.", finish_reason: "end_turn", usage, timing };
+        },
+        generate: () => { throw new Error("no turn here generates"); },
+      },
+    });
+    const messages = await readBack(run.dataDir);
+    return { error: run.error, request: requests[0], kept: messages.map((message) => history.some((each) => each.msg_id === message.msg_id) ? message.msg_id : blocks(message)), messages, sent };
+  }
+
+  test("asked for again is sent what the first one was and takes its place, with an instruction added since kept after it, tools or not", async () => {
+    const plain = await replying([asked, answered, instruction], { regen: true });
+    expect([plain.error, plain.request, plain.kept]).toEqual([undefined, ["Which bed is dry?"], ["m_asked", ["Bed 3."], "m_instruction"]]);
+    expect(plain.messages[1]?.alternatives?.map((alternative) => alternative.content)).toEqual(["The south bed.", "Bed 3."]);
+    expect(plain.sent.flatMap((frame) => frame.type === "stream_start" ? [frame.replaces] : [])).toEqual([["m_answered", "m_instruction"]]);
+    expect(plain.sent.flatMap((frame) => frame.type === "stream_end" ? [frame.msg_id] : [])).toEqual([plain.messages[1]?.msg_id]);
+
+    const looking = await replying([asked, answered, instruction], { regen: true, usesTool: true });
+    expect(looking.kept).toEqual(["m_asked", ["Checking.", "tool_use"], ["tool_result"], ["Bed 3."], "m_instruction"]);
+    const failing = await replying([asked, answered, instruction], { regen: true, usesTool: true, fails: true });
+    expect([failing.error, failing.kept]).toEqual(["the model went away", ["m_asked", ["Checking.", "tool_use"], ["tool_result"], ["Bed 3."], "m_instruction"]]);
+  });
+
+  test("asked for when there was none is sent the instruction that follows the user's message, and comes after it", async () => {
+    const run = await replying([asked, instruction], { regen: true, usesTool: true });
+    expect([run.request, run.kept]).toEqual([["Which bed is dry?", "Answer in one line."], ["m_asked", "m_instruction", ["Checking.", "tool_use"], ["tool_result"], ["Bed 3."]]]);
+    const again = await replying([asked, instruction, answered], { regen: true });
+    expect([again.request, again.kept]).toEqual([["Which bed is dry?", "Answer in one line."], ["m_asked", "m_instruction", ["Bed 3."]]]);
+  });
+
+  test("that goes on from one a restart cut off comes after what was kept of that one, with the tools it uses and also when it fails", async () => {
+    const whole = ["Which bed is dry?", "Let me look.", "tool_use", "tool_result", INTERRUPTED_REPLY_NOTE];
+    const kept = ["m_asked", "m_looked", "m_found", "m_cut"];
+    const plain = await replying([asked, ...cutOff], { regen: false });
+    expect([plain.request, plain.kept]).toEqual([whole, [...kept, ["Bed 3."]]]);
+    const looking = await replying([asked, ...cutOff], { regen: false, usesTool: true });
+    expect([looking.request, looking.kept]).toEqual([whole, [...kept, ["Checking.", "tool_use"], ["tool_result"], ["Bed 3."]]]);
+    const failing = await replying([asked, ...cutOff], { regen: false, usesTool: true, fails: true });
+    expect([failing.error, failing.kept]).toEqual(["the model went away", [...kept, ["Checking.", "tool_use"], ["tool_result"], ["Bed 3."]]]);
+  });
+
+  test("asked for again after going on from one a restart cut off replaces all of it, and the words of both parts are kept as the earlier response", async () => {
+    const run = await replying([asked, ...cutOff, answered, instruction], { regen: true });
+    expect([run.request, run.kept]).toEqual([["Which bed is dry?"], ["m_asked", ["Bed 3."], "m_instruction"]]);
+    expect(run.messages[1]?.alternatives?.map((alternative) => alternative.content)).toEqual(["Let me look.\nThe south bed.", "Bed 3."]);
+  });
 });
 
 describe("a reply that fails partway", () => {

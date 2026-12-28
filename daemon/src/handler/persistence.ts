@@ -27,6 +27,7 @@ export interface PersistEngine {
   readonly thread?: string;
   appendMessage(msg: Message): Promise<void>;
   replaceAfterLastUserTurn(newMessages: Message[]): Promise<number>;
+  replaceFrom(msgId: string, newMessages: Message[]): Promise<void>;
   currentRevision(): number;
 }
 
@@ -61,7 +62,7 @@ export interface PersistParams {
   keepaliveIntervalMs: number | undefined;
   keepalivePings?: number | undefined;
   toolIntermediateMessages: Message[];
-  replaceGeneratedTail?: boolean;
+  keptFrom?: string | undefined;
   wake?: boolean;
   regenAlt?: PendingAlt;
   pictures?: PictureSender;
@@ -106,7 +107,7 @@ export async function persistAndNotify(
     responseEventIds,
     emitEvent: ctx.emitEvent,
     charName,
-    replaceGeneratedTail: params.replaceGeneratedTail === true,
+    keptFrom: params.keptFrom,
   });
   if (params.wake !== true) {
     ctx.autonomy.notifyLastRequest(charName, lastRequestWithResponse({ ...request, messages: request.messages.filter((message) => message.attempt_only !== true) }, completedMessages), {
@@ -147,19 +148,20 @@ export async function applyGeneratedMessagesToEngine(
     responseEventIds: string[];
     emitEvent: (message: ServerMessage) => void;
     charName: string;
-    replaceGeneratedTail?: boolean;
+    keptFrom?: string | undefined;
   },
 ): Promise<void> {
-  const { regenAlt, responseEventIds, emitEvent, charName, replaceGeneratedTail } = options;
+  const { regenAlt, responseEventIds, emitEvent, charName, keptFrom } = options;
 
-  if (regenAlt !== undefined || replaceGeneratedTail === true) {
+  if (regenAlt !== undefined || keptFrom !== undefined) {
     if (regenAlt !== undefined) {
       MessageStore.attachGeneratedAlt(generatedMessages, regenAlt.alternatives);
     }
     const eventMessages = generatedMessages
       .filter((msg) => responseEventIds.includes(msg.msg_id))
       .map((msg) => structuredClone(msg));
-    await engine.replaceAfterLastUserTurn(generatedMessages);
+    if (regenAlt === undefined && keptFrom !== undefined) await engine.replaceFrom(keptFrom, generatedMessages);
+    else await engine.replaceAfterLastUserTurn(generatedMessages);
     const revision = engine.currentRevision();
     for (const msg of eventMessages) {
       emitNewMessageEvent(emitEvent, charName, "assistant_reply", revision, msg, engine.thread);

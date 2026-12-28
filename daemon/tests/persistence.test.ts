@@ -20,15 +20,19 @@ const NOW = "2026-12-02T10:00:00.000Z";
 class Thread {
   readonly thread = "main";
   readonly kept: Message[] = [];
-  readonly replaced: Message[][] = [];
+  readonly replaced: { from?: string; messages: Message[] }[] = [];
 
   appendMessage(message: Message): Promise<void> {
     this.kept.push(structuredClone(message));
     return Promise.resolve();
   }
   replaceAfterLastUserTurn(messages: Message[]): Promise<number> {
-    this.replaced.push(structuredClone(messages));
+    this.replaced.push({ messages: structuredClone(messages) });
     return Promise.resolve(messages.length);
+  }
+  replaceFrom(from: string, messages: Message[]): Promise<void> {
+    this.replaced.push({ from, messages: structuredClone(messages) });
+    return Promise.resolve();
   }
   currentRevision(): number {
     return 7;
@@ -169,13 +173,18 @@ describe("a reply that is kept", () => {
     expect(events.flatMap((event) => event.type === "new_message" ? [[event.msg_id, event.images]] : [])).toEqual([["m_reply_1", [shown]]]);
   });
 
-  test("asked for again replaces what came after the user's message and is announced at the revision it made", async () => {
-    const thread = new Thread();
-    const { ctx, events } = world();
-    await persistAndNotify(ctx, thread, params({ replaceGeneratedTail: true }));
-    expect(thread.replaced.map((messages) => messages.map((message) => message.msg_id))).toEqual([["m_reply_1"]]);
-    expect(thread.kept).toEqual([]);
-    expect(events.flatMap((event) => event.type === "new_message" ? [[event.msg_id, event.revision, event.origin]] : [])).toEqual([["m_reply_1", 7, "assistant_reply"]]);
+  test("asked for again replaces the reply to the user's message, one with rounds already kept replaces only those, and each is announced at the revision it made", async () => {
+    const replacing = async (over: Partial<PersistParams>) => {
+      const thread = new Thread();
+      const { ctx, events } = world();
+      await persistAndNotify(ctx, thread, params(over));
+      expect(thread.kept).toEqual([]);
+      expect(events.flatMap((event) => event.type === "new_message" ? [[event.msg_id, event.revision, event.origin]] : [])).toEqual([["m_reply_1", 7, "assistant_reply"]]);
+      return thread.replaced.map(({ from, messages }) => [from, messages.map((message) => message.msg_id)]);
+    };
+    expect(await replacing({ regenAlt: { alternatives: [] } })).toEqual([[undefined, ["m_reply_1"]]]);
+    expect(await replacing({ keptFrom: "m_round" })).toEqual([["m_round", ["m_reply_1"]]]);
+    expect(await replacing({ regenAlt: { alternatives: [] }, keptFrom: "m_round" })).toEqual([[undefined, ["m_reply_1"]]]);
   });
 
   test("whose last round holds what a tool returned shows that too in the event, and the notification has only what the character said", async () => {

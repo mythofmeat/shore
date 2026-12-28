@@ -90,7 +90,7 @@ Feature: Replies in the thread view
   Rule: A message that has no reply can be answered at any time
 
     Scenario: A message was left without a reply
-      Given the last message in "Garden" is the user's, and no reply to it is on its way
+      Given the user's last message in "Garden" has no reply, and none is on its way
       When the user looks at the end of the thread
       Then "Generate reply" is offered
 

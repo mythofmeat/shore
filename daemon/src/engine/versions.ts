@@ -21,7 +21,7 @@ export function alternativeVersionOf(
   return isMessageVersion(alternative.version) ? alternative.version : undefined;
 }
 
-export function isRealUserTurn(message: Message): boolean {
+export function isRealUserTurn(message: { role: string; content_blocks: readonly { type: string }[] }): boolean {
   if (message.role !== "user") return false;
   const blocks = message.content_blocks;
   return blocks.length === 0 || !blocks.every((block) => block.type === "tool_result");

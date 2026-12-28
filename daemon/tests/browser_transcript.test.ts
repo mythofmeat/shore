@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
+import { INTERRUPTED_REPLY_NOTE } from "../src/engine/interrupted_note.ts";
 import type { SegmentSummary } from "../src/protocol/operations.ts";
 import type { ContentBlock, Message } from "../src/protocol/types.ts";
 import {
   activityHeadline,
+  awaitsReply,
   beingWritten,
   blockViews,
   bodyItems,
@@ -34,6 +36,8 @@ import {
 function message(msgId: string, role: Message["role"], blocks: ContentBlock[] = [], timestamp = "2026-11-10T10:00:00"): Message {
   return { msg_id: msgId, role, content: "", images: [], content_blocks: blocks, timestamp };
 }
+
+const cutOffNote = (msgId: string, timestamp?: string): Message => ({ ...message(msgId, "system", [], timestamp), content: INTERRUPTED_REPLY_NOTE });
 
 const text = (value: string): ContentBlock => ({ type: "text", text: value });
 const thinking = (value: string): ContentBlock => ({ type: "thinking", thinking: value });
@@ -76,21 +80,22 @@ describe("dates and times", () => {
     expect(timeLabel("not a time")).toBe("");
   });
 
-  test("the transcript gets a day line wherever the day changes, and its last turn is marked, as is a note after it while nothing follows the note", () => {
+  test("the transcript gets a day line wherever the day changes, and its last turn is marked, as is the note about a cut-off reply while no more than instructions follow it", () => {
     const messages = [
       message("m_1", "user", [], "2026-11-09T22:00:00"),
       message("m_2", "assistant", [], "2026-11-09T23:00:00"),
       message("m_3", "user", [], "2026-11-10T08:00:00"),
       message("m_4", "assistant", [], "not a time"),
-      message("m_5", "system", [], "2026-11-10T09:00:00"),
+      cutOffNote("m_5", "2026-11-10T09:00:00"),
+      message("m_instruction", "system", [], "2026-11-10T09:30:00"),
     ];
     const items = transcriptItems(messages, new Date(2026, 10, 10, 12));
     expect(items.map((item) => item.kind === "day" ? `day ${item.label}` : `${item.message.msg_id}${item.last ? " last" : ""}`)).toEqual([
-      "day Yesterday", "m_1", "m_2", "day Today", "m_3", "m_4 last", "m_5 last",
+      "day Yesterday", "m_1", "m_2", "day Today", "m_3", "m_4 last", "m_5 last", "m_instruction",
     ]);
     expect(transcriptItems([...messages, message("m_6", "user", [], "2026-11-10T10:00:00")], new Date(2026, 10, 10, 12)).flatMap((item) => item.kind === "message" && item.last ? [item.message.msg_id] : [])).toEqual(["m_6"]);
     expect(items.filter((item) => item.kind === "day").map((item) => item.key)).toEqual(["day:2026-10-9:m_1", "day:2026-10-10:m_3"]);
-    expect(items.flatMap((item) => item.kind === "message" ? [item.index] : [])).toEqual([0, 1, 2, 3, 4]);
+    expect(items.flatMap((item) => item.kind === "message" ? [item.index] : [])).toEqual([0, 1, 2, 3, 4, 5]);
     expect(lastTurnIndex(messages)).toBe(3);
     expect(lastTurnIndex([message("m_9", "system")])).toBe(-1);
   });
@@ -275,6 +280,7 @@ describe("a reply still arriving", () => {
     expect(replySaved(live, [asked, message("m_2", "system", [text("a note")])])).toBe(false);
     expect(replySaved(live, [message("m_0", "assistant", [text("earlier")]), asked])).toBe(false);
     expect(replySaved(live, [])).toBe(false);
+    expect(replySaved(live, [...answered, message("m_3", "system", [text("Speak softly.")])]), "an instruction stays after the reply it followed").toBe(true);
   });
 
   test("a saved tool round, or the reply that was newest when the stream started, keeps the stream's row", () => {
@@ -295,8 +301,20 @@ describe("a reply still arriving", () => {
     ];
     expect(optimisticRegenReplaces(messages)).toEqual(["m_2", "m_3", "m_4"]);
     expect(optimisticRegenReplaces([message("m_1", "user")]), "an empty user turn still counts as real").toEqual([]);
+    expect(optimisticRegenReplaces([...messages, message("m_5", "system")]), "an instruction after the reply comes after the new one too").toEqual(["m_2", "m_3", "m_4", "m_5"]);
+    expect(optimisticRegenReplaces([message("m_1", "user"), message("m_2", "system"), message("m_3", "assistant")]), "one before it stays in view").toEqual(["m_3"]);
     expect(regenReplaces(messages, [{ replaces: ["m_4"] }, {}], false)).toEqual(["m_4"]);
     expect(regenReplaces(messages, [{ replaces: ["m_4"] }], true)).toEqual(["m_4", "m_2", "m_3"]);
+  });
+
+  test("a thread awaits a reply while its last message is the user's, whatever instructions follow it, but not after a reply, the note about one that was cut off, or a wake", () => {
+    const asked = message("m_1", "user", [text("hi")]);
+    const instruction = message("m_2", "system");
+    expect([[asked], [asked, instruction], [message("m_0", "assistant"), asked]].map(awaitsReply)).toEqual([true, true, true]);
+    expect([
+      [], [instruction], [asked, message("m_3", "assistant")], [asked, message("m_3", "assistant"), instruction], [asked, cutOffNote("m_3")],
+      [{ ...asked, origin: "autonomous" as const }], [{ ...asked, origin: "autonomous" as const }, instruction],
+    ].map(awaitsReply)).toEqual([false, false, false, false, false, false, false]);
   });
 });
 

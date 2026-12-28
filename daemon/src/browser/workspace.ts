@@ -9,6 +9,7 @@ import { MAX_LIVE_TEXT, MAX_LIVE_BLOCKS, MAX_LIVE_BLOCK_CHARS, recentText, recen
 import { BrowserConnection, type ConnectionUpdate } from "./connection.ts";
 import { OperationClient } from "./operations.ts";
 import { changesState } from "../operations/policy.ts";
+import { lastTurnIndex } from "./chat/transcript.ts";
 
 const SECRET_ARGS: Readonly<Record<string, string>> = { config: "value", add_credential: "secret", update_credential: "secret", finish_sign_in: "code" };
 
@@ -316,7 +317,7 @@ export class Workspace {
   #stream(message: Extract<ServerMessage, { type: "stream_start" | "stream_chunk" | "stream_end" | "tool_input" | "tool_call" | "tool_result" }>): void {
     const manual = this.actions.pendingOperation(message.rid) === "run_tool";
     const key = liveKey(message.rid ?? null);
-    const current: LiveTurn = this.#state.streams.find((stream) => stream.key === key) ?? liveTurn(key, message.rid ?? null, this.#state.messages.at(-1)?.msg_id);
+    const current: LiveTurn = this.#state.streams.find((stream) => stream.key === key) ?? liveTurn(key, message.rid ?? null, this.#state.messages[lastTurnIndex(this.#state.messages)]?.msg_id);
     const next = { ...current };
     let media = this.#state.media;
     let mediaLimited = this.#state.mediaLimited;

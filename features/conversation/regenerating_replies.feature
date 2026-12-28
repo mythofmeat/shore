@@ -26,6 +26,23 @@ Feature: Regenerating replies
       When the user regenerates the reply
       Then the earlier response is kept with its thinking and words, but without the tool call
 
+    Scenario: The reply to be replaced was continued after a restart
+      Given a restart cut off ada's last reply after "Let me look", and ada then went on with "Bed 3"
+      When the user regenerates the reply
+      Then the earlier response is kept with both "Let me look" and "Bed 3"
+
+    Scenario: An instruction was added after the reply
+      Given the user has added the instruction "Answer in French" since ada's last reply
+      When the user regenerates the reply
+      Then the model is sent what it was sent for the first response, without the instruction
+      And the instruction is kept after the new response, for the user's next message
+
+    Scenario: An instruction was added to a message that has no reply
+      Given the user stopped the reply to their last message, and has then added the instruction "Answer in French"
+      When the user regenerates
+      Then the model is sent the message and the instruction
+      And ada's response comes after them
+
   Rule: The user can say how the next response is to differ
 
     Scenario Outline: The user says what was wrong
@@ -105,6 +122,11 @@ Feature: Regenerating replies
       When the user makes its other response active
       Then the model is sent that response with the next message, and not the tool call
       And everything after the reply stays as it was
+
+    Scenario: An instruction was added after the last reply
+      Given ada's last reply has 2 responses, and the user has added an instruction since
+      When the user makes the other response active
+      Then the instruction is still there after the reply
 
     Scenario: An edited response keeps its new words
       Given ada's last reply has 2 responses, and the user has edited the active one

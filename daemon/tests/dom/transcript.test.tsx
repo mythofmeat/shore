@@ -15,7 +15,7 @@ const present = (found: Element | null | undefined): boolean => found !== null &
 const settle = async (ms = 5) => { await acting(() => Bun.sleep(ms)); };
 let revision = Date.now();
 const AT = "2026-11-12T10:00:00.000Z";
-const message = (id: string, role: "user" | "assistant" = "assistant", extra: Partial<Message> = {}): Message => ({ msg_id: id, role, content: `said ${id}`, content_blocks: [{ type: "text", text: `said ${id}` }], images: [], timestamp: AT, ...extra });
+const message = (id: string, role: Message["role"] = "assistant", extra: Partial<Message> = {}): Message => ({ msg_id: id, role, content: `said ${id}`, content_blocks: [{ type: "text", text: `said ${id}` }], images: [], timestamp: AT, ...extra });
 const talk = (count: number): Message[] => Array.from({ length: count }, (_, index) => message(`m_${String(index + 1)}`, index % 2 === 0 ? "user" : "assistant"));
 const META = { model: "opus", tokens: { input: 1, output: 2, cache_read: 0, cache_write: 0 }, timing: { total_ms: 10, ttft_ms: 5 } };
 const segment = (index: number, label: string | null = null): SegmentSummary => ({ index, first_message_at: AT, last_message_at: AT, compacted_at: AT, turn_count: 2, excluded: false, label, note: null, memory_before: null, memory_after: null, handover: null });
@@ -245,6 +245,19 @@ test("a regenerate waiting to start hides the replies it will replace, and a str
   expect(view.ids()).toEqual(["m_1", "m_2", "m_3"]);
   await frame({ type: "stream_start", rid: "r_regen", regen: true, replaces: ["m_2"] });
   expect(view.ids(), "the stream names what it replaces").toEqual(["m_1", "m_3"]);
+});
+
+test("an instruction after the reply is out of view while the reply is written again, and stands below the new one", async () => {
+  const view = await transcript();
+  const [asked, old, instruction] = [message("m_1", "user"), message("m_2"), message("s_3", "system", { content: "Speak softly." })];
+  const seen = () => [view.ids(), view.host.querySelectorAll(".message.streaming").length, view.host.querySelector(".system-note")?.textContent ?? null];
+  await history([asked, old, instruction]);
+  expect([seen(), view.last()]).toEqual([[["m_1", "m_2"], 0, "Speak softly."], ["m_2"]]);
+  await frame({ type: "stream_start", rid: "r_1", regen: true, replaces: ["m_2", "s_3"] });
+  await frame({ type: "stream_chunk", rid: "r_1", text: "better", content_type: "text" });
+  expect(seen()).toEqual([["m_1"], 1, null]);
+  await history([asked, message("m_4", "assistant", { content_blocks: [{ type: "text", text: "better" }] }), instruction]);
+  expect([seen(), view.last()], "saved, before its stream ends").toEqual([[["m_1", "m_4"], 0, "Speak softly."], ["m_4"]]);
 });
 
 test("a reply saved while its stream still runs is shown once, as the stream", async () => {

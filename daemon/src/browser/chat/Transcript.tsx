@@ -16,7 +16,7 @@ import type { Outgoing } from "./requests.ts";
 import { navigate } from "../app/route.ts";
 import { MessageRow, type OpenImage } from "./Message.tsx";
 import { EndFollower } from "./end_follower.ts";
-import { beingWritten, landed, regenReplaces, replyBlocks, replyKeys, savedPart, segmentDetail, segmentName, timeLabel, transcriptItems, visibleStreams } from "./transcript.ts";
+import { awaitsReply, beingWritten, landed, regenReplaces, replyBlocks, replyKeys, savedPart, segmentDetail, segmentName, timeLabel, transcriptItems, visibleStreams } from "./transcript.ts";
 import { AddHandover, HandoverCard } from "./handover.tsx";
 import { NoReply } from "./no_reply.tsx";
 import { runningIn } from "../sidebar/order.ts";
@@ -169,9 +169,8 @@ export function Transcript({ character, mobile, readOnly }: { character: string;
   }
   const replies = [...streams.map((stream, index) => ({ stream, saved: savedParts[index] })), ...(waiting === undefined ? [] : [{ stream: liveTurn(liveKey(waiting), waiting), saved: undefined }])];
   const quiet = live && !readOnly && !busy && replies.length === 0 && outgoing === undefined && state.opening === null && !runningIn(state.running, state.character).has(state.thread ?? "main");
-  const newest = shown.at(-1);
   const failure = quiet ? conversation.failure(scope) : undefined;
-  const unanswered = quiet && newest?.role === "user" && newest.origin !== "autonomous";
+  const unanswered = quiet && awaitsReply(shown);
   const info = state.characters.find((item) => item.name === character);
   const openImage = useCallback<OpenImage>((source, caption) => setImage({ source, caption }), []);
   const loadEarlier = (segment: SegmentView) => {

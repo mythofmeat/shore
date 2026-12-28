@@ -179,8 +179,7 @@ export function emitPostPersistStreamEnd(
   rid: string | undefined,
   result: StreamResult,
 ): void {
-  const messages = engine.messages();
-  const last = messages[messages.length - 1];
+  const last = engine.messages().findLast((message) => message.role === "assistant");
   emitStreamEnd(ctx.sendDirect, result, {
     isFinal: true,
     ...(rid === undefined ? {} : { rid }),

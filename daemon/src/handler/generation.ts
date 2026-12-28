@@ -92,6 +92,7 @@ export function generationEngine(engine: ConversationEngine): GenerationEngine {
     segments: () => engine.segments(),
     appendMessage: (msg) => engine.appendMessage(msg),
     replaceAfterLastUserTurn: (msgs) => engine.replaceAfterLastUserTurn(msgs),
+    replaceFrom: (msgId, msgs) => engine.replaceFrom(msgId, msgs),
     currentRevision: () => engine.currentRevision(),
     userTurnCount: () => engine.userTurnCount(),
     pendingRegenAlt: () => engine.pendingRegenAlt(),
@@ -349,7 +350,6 @@ async function runGenerationCore(
 
     await engine.saveNotes(withAttemptNoted(built.sent, plan.note));
 
-    let intermediatePersisted = false;
     const rounds: Message[] = [];
     const persistIntermediate = async (message: Message): Promise<void> => {
       const persisted = message.role === "assistant"
@@ -370,7 +370,6 @@ async function runGenerationCore(
         await engine.replaceAfterLastUserTurn(tail);
       };
       await (answersOpenCalls(persisted, rounds) ? evenIfStopped(keep) : keep());
-      intermediatePersisted = true;
       rounds.push(persisted);
       noteAttempt();
     };
@@ -384,7 +383,7 @@ async function runGenerationCore(
     const keepFailedReply = async (error: unknown): Promise<void> => {
       const blocks = failedReplyBlocks(streamedBeforeFailing, rounds);
       const cut = neverRan(written, rounds);
-      if (blocks.length === 0 && cut.length === 0 && !intermediatePersisted) return;
+      if (blocks.length === 0 && cut.length === 0 && rounds.length === 0) return;
       const failed: Message = {
         ...messageFromResponse({ now, newMessageId }, { role: "assistant", content_blocks: blocks }, resolved.providerKey, request.model),
         attempt: plan.attempt,
@@ -396,7 +395,7 @@ async function runGenerationCore(
         responseEventIds: [failed.msg_id],
         emitEvent: deps.emitEvent,
         charName,
-        replaceGeneratedTail: intermediatePersisted,
+        keptFrom: rounds[0]?.msg_id,
       });
       noteAttempt();
     };
@@ -457,7 +456,7 @@ async function runGenerationCore(
       keepaliveIntervalMs: built.keepalive_interval_ms,
       keepalivePings: built.keepalive_pings,
       toolIntermediateMessages: intermediate,
-      replaceGeneratedTail: intermediatePersisted,
+      keptFrom: rounds[0]?.msg_id,
       wake: autonomous,
       ...(regenAlt === undefined ? {} : { regenAlt }),
       pictures: { workspace, dir: sentPicturesDir(deps.dataDir, charName) },

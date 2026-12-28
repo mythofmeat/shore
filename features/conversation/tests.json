@@ -131,7 +131,8 @@
       "daemon/tests/interrupted_reply.test.ts: that stopped inside a tool call gets an error result for the call, then the note, and the daemon says how many calls it recovered"
     ],
     "The user has the character go on": [
-      "daemon/tests/interrupted_reply.test.ts: goes on from what was saved of it when the user continues, without a new message from them, whether or not a tool round was saved"
+      "daemon/tests/interrupted_reply.test.ts: goes on from what was saved of it when the user continues, without a new message from them, whether or not a tool round was saved",
+      "daemon/tests/generation.test.ts: that goes on from one a restart cut off comes after what was kept of that one, with the tools it uses and also when it fails"
     ]
   },
   "marking_replies.feature": {
@@ -341,6 +342,17 @@
     "The reply to be replaced used a tool": [
       "daemon/tests/message_store.test.ts: the whole reply, without its calls, their results or blank text, becomes its one alternative, with its details"
     ],
+    "The reply to be replaced was continued after a restart": [
+      "daemon/tests/generation.test.ts: asked for again after going on from one a restart cut off replaces all of it, and the words of both parts are kept as the earlier response",
+      "daemon/tests/message_store.test.ts: a reply that was cut off and continued becomes one alternative with the words of all its parts, beside those that any part had"
+    ],
+    "An instruction was added after the reply": [
+      "daemon/tests/generation.test.ts: asked for again is sent what the first one was and takes its place, with an instruction added since kept after it, tools or not",
+      "daemon/tests/dom/transcript.test.tsx: an instruction after the reply is out of view while the reply is written again, and stands below the new one"
+    ],
+    "An instruction was added to a message that has no reply": [
+      "daemon/tests/generation.test.ts: asked for when there was none is sent the instruction that follows the user's message, and comes after it"
+    ],
     "The user says what was wrong": [
       "daemon/tests/reply_marks.test.ts: a regenerate with a reason shows the earlier attempt and the reason, dislikes it with that reason, and the next message sees neither",
       "daemon/tests/cli_messages.test.ts: regenerating sends the reason and tags it was given, or asks for another take"
@@ -374,6 +386,9 @@
       "daemon/tests/message_store.test.ts: choosing an alternative of an earlier reply changes only that reply",
       "daemon/tests/conversation.test.ts: an earlier reply's alternate is switched by naming it",
       "daemon/tests/message_store.test.ts: choosing an alternative of an earlier reply that used tools replaces its tool calls and their results too"
+    ],
+    "An instruction was added after the last reply": [
+      "daemon/tests/message_store.test.ts: choosing another alternative of the newest reply leaves the instructions before and after it where they are"
     ],
     "An edited response keeps its new words": [
       "daemon/tests/message_store.test.ts: an edited response is still the edited one after another was chosen, among the responses and in the thread"

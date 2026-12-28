@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { INTERRUPTED_REPLY_NOTE } from "../src/engine/interrupted_note.ts";
 import { InvalidAlt, MessageNotFound, MessageStore, normalizeMessage, serializeMessages, withoutOrphanToolResults } from "../src/engine/message_store.ts";
 import { quarantineDirFor } from "../src/engine/quarantine.ts";
 import type { ContentBlock, ImageRef, Message, MessageAlternative, Role } from "../src/engine/types.ts";
@@ -37,6 +38,9 @@ const result = (id: string, content = `result of ${id}`): ContentBlock => ({ typ
 function message(id: string, role: Role, blocks: ContentBlock[], extra: Partial<Message> = {}): Message {
   return normalizeMessage({ msg_id: id, role, content: id, images: [], content_blocks: blocks, timestamp: "2026-08-27T00:00:00Z", ...extra });
 }
+
+const instruction = (id: string): Message => message(id, "system", [text("Speak softly.")], { content: "Speak softly." });
+const cutOffNote = (id: string): Message => message(id, "system", [text(INTERRUPTED_REPLY_NOTE)], { content: INTERRUPTED_REPLY_NOTE });
 
 const lines = (messages: readonly Message[]): string => messages.map((m) => `${JSON.stringify(m)}\n`).join("");
 
@@ -92,6 +96,13 @@ describe("recovering a tool loop a restart cut short", () => {
     expect(recovered?.content_blocks).toEqual([{ type: "tool_result", tool_use_id: "call_0", content: INTERRUPTED, is_error: true }]);
     expect(recovered?.content).toContain(INTERRUPTED);
     expect((await MessageStore.load(asConversation(path))).messages().at(-1)?.msg_id).toBe("m_recovered");
+  });
+
+  test("the interrupted result comes straight after its call, before an instruction that was added since", async () => {
+    const { store, path } = await storeWith([message("q", "user", [text("go")]), message("a", "assistant", [use("t1")]), instruction("s")]);
+    expect(await store.recoverInterruptedToolLoop("m_recovered", "2026-08-27T00:05:00Z", INTERRUPTED)).toBe(1);
+    expect(ids(store.messages())).toEqual(["q", "a", "m_recovered", "s"]);
+    expect(ids(await reloaded(path))).toEqual(["q", "a", "m_recovered", "s"]);
   });
 
   test("nothing is added, and the file is left alone, when the newest reply's calls are answered, it called no tools, or there is no reply yet", async () => {
@@ -332,6 +343,21 @@ describe("where the last user turn falls", () => {
       expect([ids(store.messagesThroughLastUserTurn()), ids(store.messagesAfterLastUserTurn())]).toEqual([through, after]);
     }
   });
+
+  test("an instruction goes with the user turn when no reply had begun, and otherwise comes after the reply, while the note about a cut-off reply is part of it", async () => {
+    const asked = message("q", "user", [text("go")]);
+    const cases: [Message[], string[], string[]][] = [
+      [[asked, instruction("s")], ["q", "s"], []],
+      [[asked, instruction("s"), message("a", "assistant", [text("hi")])], ["q", "s"], ["a"]],
+      [[asked, message("a", "assistant", [text("hi")]), instruction("s1"), instruction("s2")], ["q"], ["a", "s1", "s2"]],
+      [[asked, instruction("s1"), message("a", "assistant", [use("t1")]), message("r", "user", [result("t1")]), cutOffNote("n"), instruction("s2"), message("b", "assistant", [text("done")])], ["q", "s1"], ["a", "r", "n", "b", "s2"]],
+      [[asked, cutOffNote("n")], ["q"], ["n"]],
+    ];
+    for (const [history, through, after] of cases) {
+      const { store } = await storeWith(history);
+      expect([ids(store.messagesThroughLastUserTurn()), ids(store.messagesAfterLastUserTurn())]).toEqual([through, after]);
+    }
+  });
 });
 
 describe("when a conversation started", () => {
@@ -368,6 +394,30 @@ describe("replacing the reply in progress", () => {
     expect(await store.replaceAfterLastUserTurn([message("b", "assistant", [text("better")])])).toBe(2);
     expect(ids(store.messages())).toEqual(["q1", "a1", "q2", "b"]);
     expect(ids(await reloaded(path))).toEqual(["q1", "a1", "q2", "b"]);
+  });
+
+  test("an instruction keeps its place before or after the reply that is replaced", async () => {
+    const before = [message("q", "user", [text("go")]), instruction("s1"), message("a", "assistant", [use("t1")]), message("r", "user", [result("t1")]), cutOffNote("n"), instruction("s2"), message("b", "assistant", [text("done")]), instruction("s3")];
+    const { store, path } = await storeWith(before);
+    expect(await store.replaceAfterLastUserTurn([message("c", "assistant", [use("t2")]), message("rc", "user", [result("t2")])])).toBe(4);
+    expect(ids(store.messages())).toEqual(["q", "s1", "c", "rc", "s2", "s3"]);
+    expect(await store.replaceAfterLastUserTurn([message("d", "assistant", [text("better")])])).toBe(2);
+    expect(ids(store.messages())).toEqual(["q", "s1", "d", "s2", "s3"]);
+    expect(ids(await reloaded(path))).toEqual(["q", "s1", "d", "s2", "s3"]);
+
+    const unanswered = await storeWith([message("q", "user", [text("go")]), instruction("s")]);
+    expect(await unanswered.store.replaceAfterLastUserTurn([message("a", "assistant", [text("hi")])])).toBe(0);
+    expect(ids(unanswered.store.messages())).toEqual(["q", "s", "a"]);
+  });
+
+  test("what comes from one message on is replaced, and what comes before it stays, but not from a message that isn't there", async () => {
+    const { store, path } = await storeWith([message("q", "user", [text("go")]), message("a", "assistant", [use("t1")]), message("r", "user", [result("t1")]), cutOffNote("n"), message("b", "assistant", [text("on")], { version: "mv_on" }), message("c", "assistant", [text("half")])]);
+    await store.replaceFrom("b", [required(store.messages()[4]), message("d", "assistant", [text("whole")])]);
+    expect(ids(store.messages())).toEqual(["q", "a", "r", "n", "b", "d"]);
+    expect(store.messages()[4]?.version).toBe("mv_on");
+    expect(ids(await reloaded(path))).toEqual(["q", "a", "r", "n", "b", "d"]);
+    expect(await rejectionOf(store.replaceFrom("gone", [message("e", "assistant", [text("lost")])]))).toBeInstanceOf(MessageNotFound);
+    expect(ids(store.messages())).toEqual(["q", "a", "r", "n", "b", "d"]);
   });
 
   test("a reply given back the same but for its version keeps the version it had", async () => {
@@ -464,6 +514,22 @@ describe("regenerating the reply in progress", () => {
     });
   });
 
+  test("a reply that was cut off and continued becomes one alternative with the words of all its parts, beside those that any part had", async () => {
+    const lamp: ImageRef = { path: "/pictures/lamp.png" };
+    const parts = (first: Partial<Message> = {}): Message[] => [
+      message("q", "user", [text("go")]),
+      message("a1", "assistant", [text("looking"), use("t1")], { images: [lamp], ...first }),
+      message("r1", "user", [result("t1")]),
+      cutOffNote("n"),
+      instruction("s"),
+      message("a2", "assistant", [text("found it")], { model: "claude-lamp" }),
+    ];
+    const read = async (messages: Message[]) => (await storeWith(messages)).store.pendingRegenAlt()?.alternatives.map((alt) => [alt.content, alt.images, alt.model]);
+    expect(await read(parts())).toEqual([["looking\nfound it", [lamp], "claude-lamp"]]);
+    expect(await read(parts({ alternatives: [option("earlier"), option("looking")], alt_index: 1 }))).toEqual([["earlier", [], undefined], ["looking\nfound it", [lamp], "claude-lamp"]]);
+    expect(await read([message("q", "user", [text("go")]), cutOffNote("n")])).toBeUndefined();
+  });
+
   test("the reply as it stands takes the place of the alternative it shows, or of the last one when it doesn't say", async () => {
     const shown = await storeWith([message("q", "user", [text("go")]), message("a", "assistant", [text("x now")], { alternatives: [option("x"), option("y")], alt_index: 0 })]);
     expect(shown.store.pendingRegenAlt()?.alternatives.map((alt) => alt.content)).toEqual(["x now", "y"]);
@@ -533,6 +599,14 @@ describe("choosing an alternative", () => {
     expect((await store.selectAlt("a2", 0)).content).toBe("first");
     const first = required(store.messages()[1]);
     expect([first.provider_key, first.model, first.timestamp, first.version, first.attempt]).toEqual(["openai", "gpt", "2026-08-27T00:01:00Z", "mv_first", "at_first"]);
+  });
+
+  test("choosing another alternative of the newest reply leaves the instructions before and after it where they are", async () => {
+    const [asked, ...reply] = toolLoop();
+    const { store, path } = await storeWith([required(asked), instruction("s1"), ...reply, instruction("s2")]);
+    expect((await store.selectAlt("a2", 1)).content).toBe("second");
+    expect(ids(store.messages())).toEqual(["q", "s1", "a2", "s2"]);
+    expect(await reloaded(path)).toEqual(store.messages());
   });
 
   test("an attempt that failed partway says so wherever it is shown, and one that didn't says nothing of it", async () => {

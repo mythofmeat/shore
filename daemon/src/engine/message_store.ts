@@ -10,6 +10,7 @@ import {
   describeAlternativeDefects,
   type AlternativeDefect,
 } from "./alt_audit.ts";
+import { lastReply } from "./last_reply.ts";
 import { mergeToolLoopMessages, toolLoopGroups, turnMsgIds } from "./merge";
 import { replyWithWords } from "./reply_words.ts";
 import { quarantineLines } from "./quarantine.ts";
@@ -251,10 +252,10 @@ function alternativeFromMessage(msg: Message): MessageAlternative {
   };
 }
 
-function responsesWith(active: Message): MessageAlternative[] {
-  const responses = [...(active.alternatives ?? [])];
+function responsesWith(active: Message, { alternatives = [], alt_index }: Pick<Message, "alternatives" | "alt_index"> = active): MessageAlternative[] {
+  const responses = [...alternatives];
   const last = Math.max(responses.length - 1, 0);
-  responses[Math.min(active.alt_index ?? last, last)] = alternativeFromMessage(active);
+  responses[Math.min(alt_index ?? last, last)] = alternativeFromMessage(active);
   return responses;
 }
 
@@ -385,11 +386,13 @@ export class MessageStore {
   }
 
   messagesThroughLastUserTurn(): Message[] {
-    return this.#messages.slice(0, this.#keepIndex());
+    const { start, before } = lastReply(this.#messages);
+    return [...this.#messages.slice(0, start), ...before];
   }
 
   messagesAfterLastUserTurn(): Message[] {
-    return this.#messages.slice(this.#keepIndex());
+    const { reply, later } = lastReply(this.#messages);
+    return [...reply, ...later];
   }
 
   async append(msg: Message): Promise<void> {
@@ -401,8 +404,7 @@ export class MessageStore {
 
   async recoverInterruptedToolLoop(msgId: string, timestamp: string, reason: string): Promise<number> {
     return this.#mutate((messages) => {
-      const tail = messages.slice(this.#keepIndex(messages));
-      const missing = unansweredTailToolUseIds(tail);
+      const missing = unansweredTailToolUseIds(lastReply(messages).reply);
       if (missing.length === 0) return unchanged(0);
       const blocks: ContentBlock[] = missing.map((toolUseId) => ({
         type: "tool_result",
@@ -410,7 +412,7 @@ export class MessageStore {
         content: reason,
         is_error: true,
       }));
-      messages.push({
+      messages.splice(messages.findLastIndex((message) => message.role !== "system") + 1, 0, {
         msg_id: msgId,
         role: "user",
         content: deriveContentFromBlocks(blocks, true),
@@ -460,11 +462,21 @@ export class MessageStore {
   }
 
   async replaceAfterLastUserTurn(newMessages: Message[]): Promise<number> {
+    const { start, before, reply, later } = lastReply(this.#messages);
+    this.#replaceFrom(start, [...before, ...newMessages, ...later]);
+    return reply.length;
+  }
+
+  async replaceFrom(msgId: string, newMessages: Message[]): Promise<void> {
+    const start = this.#messages.findIndex((message) => message.msg_id === msgId);
+    if (start === -1) throw new MessageNotFound(msgId);
+    this.#replaceFrom(start, newMessages);
+  }
+
+  #replaceFrom(start: number, newMessages: Message[]): void {
     const replacements = structuredClone(newMessages).map(versioned);
-    const keep = this.#keepIndex();
-    const removed = this.#messages.length - keep;
     const candidates = new Map(replacements.map(message => [message.msg_id, message]));
-    for (const previous of this.#messages.slice(keep)) {
+    for (const previous of this.#messages.slice(start)) {
       const replacement = candidates.get(previous.msg_id);
       if (replacement === undefined || previous.version === undefined) continue;
       const { version: _beforeVersion, ...before } = previous;
@@ -472,10 +484,9 @@ export class MessageStore {
       if (serializeForStorage(before) === serializeForStorage(after)) replacement.version = previous.version;
     }
     this.#prepareRows();
-    replaceConversationSuffix(this.#conversation, keep, replacements.map(message => `${serializeForStorage(message)}\n`));
-    this.#messages.length = keep;
+    replaceConversationSuffix(this.#conversation, start, replacements.map(message => `${serializeForStorage(message)}\n`));
+    this.#messages.length = start;
     this.#messages.push(...replacements);
-    return removed;
   }
 
   async replace(replacements: readonly Message[]): Promise<void> {
@@ -506,10 +517,11 @@ export class MessageStore {
   }
 
   pendingRegenAlt(): PendingAlt | undefined {
-    const tail = this.#messages.slice(this.#keepIndex());
-    const merged = mergeToolLoopMessages(tail);
-    const active = [...merged].reverse().find((m) => m.role === "assistant");
-    return active === undefined ? undefined : { alternatives: responsesWith(active) };
+    const parts = mergeToolLoopMessages(lastReply(this.#messages).reply).filter((message) => message.role === "assistant");
+    const last = parts.at(-1);
+    if (last === undefined) return undefined;
+    const whole = { ...last, images: parts.flatMap((part) => part.images), content_blocks: parts.flatMap((part) => part.content_blocks) };
+    return { alternatives: responsesWith(whole, parts.find((part) => part.alternatives !== undefined && part.alternatives.length > 0)) };
   }
 
   static attachGeneratedAlt(messages: Message[], prior: MessageAlternative[]): void {
@@ -574,14 +586,11 @@ export class MessageStore {
       const selected = messageFromAlternative(target, index);
       if (selected === undefined) throw outOfRange();
 
-      const keep = this.#keepIndex(messages);
-      const tailMerged = mergeToolLoopMessages(messages.slice(keep));
-      const isCurrentTail =
-        [...tailMerged].reverse().find((m) => m.role === "assistant")?.msg_id === msgId;
+      const { start, before, reply, later } = lastReply(messages);
+      const isCurrentTail = mergeToolLoopMessages(reply).findLast((m) => m.role === "assistant")?.msg_id === msgId;
 
       if (isCurrentTail) {
-        messages.length = keep;
-        messages.push(selected);
+        messages.splice(start, Infinity, ...before, selected, ...later);
       } else {
         const replaced = turnMsgIds(messages, msgId);
         messages.splice(messages.findIndex((m) => replaced.includes(m.msg_id)), replaced.length, selected);
@@ -594,13 +603,6 @@ export class MessageStore {
         content: selected.content,
       });
     });
-  }
-
-  #keepIndex(messages: readonly Message[] = this.#messages): number {
-    for (let i = messages.length - 1; i >= 0; i--) {
-      if (isRealUserTurn(required(messages[i]))) return i + 1;
-    }
-    return 0;
   }
 
   #prepareRows(): void {

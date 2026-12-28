@@ -96,3 +96,4 @@ Feature: Interrupted and failed replies
       When the user clicks "Continue response"
       Then the model is sent the thread as it was kept, with the note at its end
       And no message is added for the user
+      And what ada writes and the tools it uses are added after the note

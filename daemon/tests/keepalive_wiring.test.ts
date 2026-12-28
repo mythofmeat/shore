@@ -74,6 +74,9 @@ class CountingEngine {
   replaceAfterLastUserTurn(): Promise<number> {
     return Promise.resolve(0);
   }
+  replaceFrom(): Promise<void> {
+    return Promise.resolve();
+  }
   currentRevision(): number {
     return this.messages.length;
   }
