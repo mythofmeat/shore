@@ -338,13 +338,15 @@
     ],
     "The login in use is removed": [
       "daemon/tests/claude_logins.test.ts: removing the login in use moves calls to a login that is signed in, passing over one that is signed out",
-      "daemon/tests/agy_sign_in.test.ts: a login is removed with its sign-in, and when it was in use the next one that is signed in takes over, or nobody"
+      "daemon/tests/agy_sign_in.test.ts: a login is removed with its sign-in, and when it was in use the next one that is signed in takes over, or nobody",
+      "daemon/tests/agy_sign_in.test.ts: removing the login in use passes over one that Google wants signed in again, unless there is no other"
     ],
     "The login in use is removed and no other is signed in": [
       "daemon/tests/claude_logins.test.ts: the last login hands over to the daemon's own, which itself isn't shore's to remove",
       "daemon/tests/claude_logins.test.ts: removing the only login that is signed in moves calls to the daemon's own, beside those that aren't signed in",
       "daemon/tests/plan_limits.test.ts: removing the login in use when every other login is signed out moves to the first of them that is signed in at all",
-      "daemon/tests/agy_sign_in.test.ts: with no login left that is signed in, a removal leaves nobody in use, and signing in again without a name means the first"
+      "daemon/tests/agy_sign_in.test.ts: with no login left that is signed in, a removal leaves nobody in use, and signing in again without a name means the first",
+      "daemon/tests/agy_sign_in.test.ts: removing the login in use passes over one that Google wants signed in again, unless there is no other"
     ],
     "Another login is signed in while the one in use is signed out": [
       "daemon/tests/claude_logins.test.ts: a login signed in takes over from the daemon's own, or from a login in use that is signed out, and otherwise calls stay where they are",

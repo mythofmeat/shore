@@ -127,7 +127,8 @@ export async function removeAgyLogin(provider: string, credential: string): Prom
   const login = requireLogin(provider, credential);
   const logins = required(agyLogins());
   if (login.inUse && logins.running > 0) throw busy(`"${login.name}" is in use; remove it when ${doing(logins.running)}`);
-  const instead = login.inUse ? known().find((other) => other.id !== login.id && other.signedIn) : undefined;
+  const others = login.inUse ? known().filter((other) => other.id !== login.id && other.signedIn) : [];
+  const instead = others.find((other) => credentialOf(provider, other).standing !== "signed_out") ?? others[0];
   cancelSignIn(OWN_SIGN_IN_PROVIDER, login.name);
   await logins.remove(login.id, instead?.id);
   forgetAgyAccount(login.id);

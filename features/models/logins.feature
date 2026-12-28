@@ -116,9 +116,10 @@ Feature: The login a provider uses
       Then <provider> uses "private"
 
       Examples:
-        | provider     | state                 |
-        | claude_agent | which is signed out   |
-        | agy          | whose sign-in is gone |
+        | provider     | state                              |
+        | claude_agent | which is signed out                |
+        | agy          | whose sign-in is gone              |
+        | agy          | which Google wants signed in again |
 
     Scenario Outline: The login in use is removed and no other is signed in
       Given <provider> uses "work", and <others>
@@ -132,6 +133,7 @@ Feature: The login a provider uses
         | claude_agent | the sign-in of its only other login, "old", is no longer valid | claude_agent uses "old"                                            |
         | agy          | has no other login                                             | nobody is signed in to agy                                         |
         | agy          | the sign-in of its only other login, "old", is gone            | nobody is signed in to agy                                         |
+        | agy          | the sign-in of its only other login, "old", is no longer valid | agy uses "old"                                                     |
 
     Scenario Outline: Another login is signed in while the one in use is signed out
       Given <provider> uses "work", which is signed out
