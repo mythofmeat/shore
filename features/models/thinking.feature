@@ -38,7 +38,6 @@ Feature: Thinking
 
     Scenario: A Gemini model refuses an effort
       Given ada's model is a model of the provider "gemini", with the effort xhigh
-      And the config has no table for the model
       When Google answers that the model doesn't support this level
       Then the reply fails with what Google said
       And xhigh is no longer among the efforts to choose from for that model

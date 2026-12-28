@@ -238,6 +238,10 @@ function vendor(owner: Sdk) {
   return (sdk: Sdk): SettingApplicability => sdk === owner ? "honored" : "ignored";
 }
 
+function openrouterRoutingApplicability(sdk: Sdk, _support?: DiscoveredModelSupport, modelId?: string): SettingApplicability {
+  return sdk === "openrouter" || (sdk === "anthropic" && modelId?.startsWith("anthropic/") === true) ? "honored" : "ignored";
+}
+
 function cacheTtlApplicability(sdk: Sdk, _support?: DiscoveredModelSupport, modelId?: string): SettingApplicability {
   return acceptsCacheTtl(sdk, modelId) ? "honored" : "ignored";
 }
@@ -272,7 +276,7 @@ export const SETTING_DEFINITIONS: readonly SettingDefinition[] = [
   { key: "sdk", field: "sdk", kind: "string", suggestions: SDK_VARIANTS, allowCustom: false, applicability: always, parse: (value) => { const raw = parseString("sdk")(value); if ("error" in raw) return raw; const sdk = sdkFromWire(raw.value as string); return sdk === undefined ? { error: `sdk must be one of ${SDK_VARIANTS.map(show).join(", ")}; got ${show(raw.value)}` } : { value: raw.value }; } },
   { key: "reasoning_replay", field: "reasoningReplay", kind: "string", suggestions: ["all", "none"], allowCustom: false, applicability: always, parse: parseReplay },
   { key: "max_tool_rounds", field: "maxToolRounds", kind: "u32", suggestions: ["8", "16", "32", "64"], allowCustom: true, applicability: always, parse: (value) => { const parsed = parseU32("max_tool_rounds")(value); return "error" in parsed || parsed.value !== 0 ? parsed : { error: "max_tool_rounds must be >= 1; unset it (null) for unlimited" }; } },
-  { key: "openrouter_routing", field: "openrouterRouting", kind: "json_object", suggestions: [], allowCustom: true, applicability: vendor("openrouter"), parse: parseJsonObject },
+  { key: "openrouter_routing", field: "openrouterRouting", kind: "json_object", suggestions: [], allowCustom: true, applicability: openrouterRoutingApplicability, parse: parseJsonObject },
   { key: "gemini_thinking_mode", field: "geminiThinkingMode", kind: "string", suggestions: GEMINI_THINKING_MODES, allowCustom: false, applicability: vendor("gemini"), parse: parseGeminiMode },
   { key: "zai_clear_reasoning", field: "zaiClearReasoning", kind: "boolean", suggestions: ["true", "false"], allowCustom: false, applicability: vendor("zai"), parse: parseBoolean("zai_clear_reasoning") },
   { key: "supports_images", field: "supportsImages", kind: "boolean", suggestions: ["true", "false"], allowCustom: false, applicability: always, parse: parseBoolean("supports_images") },

@@ -158,6 +158,15 @@ test("a cache TTL is honored by anthropic, claude_agent and NanoGPT's Claude mod
   ]).toEqual(["honored", "honored", "honored", "ignored", "honored", "ignored"]);
 });
 
+test("OpenRouter's routing preferences are honored for every model there, its Claude models that go over Anthropic's sdk among them, and ignored everywhere else", () => {
+  const routing = (sdk: Sdk, modelId?: string): string => settingApplicability(sdk, "openrouter_routing", undefined, modelId);
+
+  expect([
+    routing("openrouter"), routing("openrouter", "acme/large"), routing("anthropic", "anthropic/claude-x"),
+    routing("anthropic", "claude-x"), routing("anthropic"), routing("nanogpt", "anthropic/claude-x"), routing("openai"),
+  ]).toEqual(["honored", "honored", "honored", "ignored", "ignored", "ignored", "ignored"]);
+});
+
 test("a reasoning effort is refused only for a model with no effort levels and no adaptive thinking on an sdk that can't turn reasoning off", () => {
   const levelless = { effort: { supported: false, levels: [] } };
 

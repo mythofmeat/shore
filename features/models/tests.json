@@ -181,7 +181,7 @@
       "daemon/tests/preferences.test.ts: for a thread put the thread's own effort over the character's, say so, and leave it out quietly when the model doesn't offer it"
     ],
     "The provider of the chosen model is turned off": [
-      "daemon/tests/preferences.test.ts: pinned by provider and id is made from that provider's settings when its found models can't be read, and only for a provider that is on"
+      "daemon/tests/preferences.test.ts: is the next choice when the provider of the one chosen is off, whether that was chosen for the thread, saved, or named in the config, and whether or not the model has a table"
     ],
     "The user chooses a model by its shorthand": [
       "daemon/tests/effective_catalog.test.ts: a Claude Code shorthand is found as the model it stands for and keeps its shorthand, and a name with a [1m] that changes nothing is the model's plain name"
@@ -386,6 +386,9 @@
     "Where the models on offer come from": [
       "daemon/tests/effective_catalog.test.ts: the models on offer are the ones written in the config and the ones a provider with discover on has found, less those its ignore_models hides"
     ],
+    "A model is in the config and on the provider's list": [
+      "daemon/tests/effective_catalog.test.ts: a model with a table of its own is as its provider and the provider's list have it wherever the table says nothing, and what the table says comes first"
+    ],
     "A model that isn't on the list is asked for": [
       "daemon/tests/effective_catalog.test.ts: a model asked for by provider and id is found unless ignore_models hides it, and ignore_models counts only while discover is on"
     ],
@@ -438,7 +441,8 @@
     ],
     "The user looks a model up": [
       "daemon/tests/cli_models.test.ts: lists where a model comes from and how much it holds",
-      "daemon/tests/cli_models.test.ts: shows unset values as unset and only the token limits it knows"
+      "daemon/tests/cli_models.test.ts: shows unset values as unset and only the token limits it knows",
+      "daemon/tests/model_commands.test.ts: names the variable that its provider's first key is read from, whether or not the model has a table, and none where no variable is read"
     ],
     "The provider reports another size during a reply": [
       "daemon/tests/effective_catalog.test.ts: a Claude model's window guessed from its names, the [1m] it is offered under included, gives way to the one Claude Code reported, and one from the config or from what was found does not, the provider's config before all",
@@ -480,7 +484,8 @@
     ],
     "The config has a setting that the model refuses": [
       "daemon/tests/config_models.test.ts: a setting the provider refuses for the model is dropped and said once, and one left unset says nothing",
-      "daemon/tests/anthropic_adapter.test.ts: temperature and top_p never reach the wire"
+      "daemon/tests/anthropic_adapter.test.ts: temperature and top_p never reach the wire",
+      "daemon/tests/effective_catalog.test.ts: a setting that a model doesn't take is said to be left out once for as long as the config stays as it is, however often the model is looked up"
     ],
     "The config has preferences for OpenRouter": [
       "daemon/tests/vercel_adapter.test.ts: routing preferences go in OpenRouter's snake case, all the way down"
@@ -687,7 +692,7 @@
       "daemon/tests/provider_admin.test.ts: a provider that isn't configured is refused with the names of those that are"
     ],
     "A provider is turned off": [
-      "daemon/tests/effective_catalog.test.ts: a model under a provider that is off, under one never configured or with no id is not found, even when another provider has found one of that id"
+      "daemon/tests/effective_catalog.test.ts: a model under a provider that is off, under one never configured or with no id is not found, even when another provider has found one of that id, and one with a table of its own isn't on offer either"
     ],
     "The user's own server needs no key": [
       "daemon/tests/openai.test.ts: a key is sent as a bearer token, and a provider with no key sends no Authorization header at all",
@@ -845,7 +850,8 @@
     ],
     "A Gemini model refuses an effort": [
       "daemon/tests/llm_generate.test.ts: a thinking level Google says the model doesn't take fails the call as Google said, and is remembered against that model",
-      "daemon/tests/thinking_levels.test.ts: a Gemini model that refused xhigh and minimal is offered only the levels left, keeps the rest of what is known about it, and a saved xhigh no longer passes"
+      "daemon/tests/thinking_levels.test.ts: a Gemini model that refused xhigh and minimal is offered only the levels left, keeps the rest of what is known about it, and a saved xhigh no longer passes",
+      "daemon/tests/effective_catalog.test.ts: a thinking level a model has refused is no longer offered for it when it has a table of its own either, and the table's choice of that level is left off"
     ],
     "The user turns thinking off": [
       "daemon/tests/anthropic_adapter.test.ts: no thinking opts → nothing",

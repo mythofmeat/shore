@@ -9,15 +9,12 @@ import {
   canonicalModelId,
   canonicalModelName,
   firstChatModel,
-  hardcodedProviderDefaults,
-  defaultSdk,
   keepaliveToString,
+  modelOf,
   parseCacheKeepalive,
-  resolvedModelFromParts,
   sdkFromWire,
   type CacheKeepaliveSetting,
   type ModelCatalog,
-  type ModelConfigFields,
   type ResolvedModel,
 } from "./models.ts";
 import { invalidType } from "./models.ts";
@@ -391,17 +388,6 @@ export function resolveSamplerScopes(
   return scopesFromLayers(staticDefault, preferenceLayers(global, character, provider, modelId, thread));
 }
 
-export function findStaticModel(
-  catalog: ModelCatalog,
-  provider: string,
-  modelId: string,
-): ResolvedModel | undefined {
-  for (const model of catalog.chat.values()) {
-    if (model.providerKey === provider && model.modelId === modelId) return model;
-  }
-  return undefined;
-}
-
 export interface LoadedConfigView {
   models: ModelCatalog;
   providers: ProviderRegistry;
@@ -426,38 +412,14 @@ function resolveProviderModel(
   modelId: string,
   findEffective: FindEffectiveModel,
 ): ResolvedModel | undefined {
-  const staticMatch = findStaticModel(config.models, provider, modelId);
-  if (staticMatch !== undefined) return withLearnedContextSize(config.dirs.cache, staticMatch);
-
+  const name = canonicalModelName(`${provider}:${modelId}`);
   try {
-    return findEffective(config, config.dirs.cache, `${provider}:${modelId}`, true);
+    return findEffective(config, config.dirs.cache, name, true);
   } catch {
-    const made = synthesizeSelectedProviderModel(config, provider, modelId);
-    return made === undefined ? undefined : withLearnedContextSize(config.dirs.cache, made);
+    const entry = config.providers.get(provider);
+    if (entry?.enabled !== true) return undefined;
+    return withLearnedContextSize(config.dirs.cache, modelOf(provider, entry, modelId, config.models.warned, { table: config.models.tables.get(name) }));
   }
-}
-
-function synthesizeSelectedProviderModel(
-  config: LoadedConfigView,
-  provider: string,
-  modelId: string,
-): ResolvedModel | undefined {
-  const entry = config.providers.get(provider);
-  if (entry === undefined || !entry.enabled) return undefined;
-
-  const fields: ModelConfigFields = { ...hardcodedProviderDefaults(provider).fields };
-  if (entry.sdk !== undefined) fields.sdk = entry.sdk;
-  if (entry.baseUrl !== undefined) fields.baseUrl = entry.baseUrl;
-
-  return resolvedModelFromParts(
-    modelId,
-    `${provider}:${modelId}`,
-    "chat",
-    provider,
-    modelId,
-    defaultSdk(provider),
-    fields,
-  );
 }
 
 function selectedForCharacter(
@@ -511,8 +473,8 @@ export function resolveActiveForCharacter(
     }
   }
 
-  const first = firstChatModel(config.models);
-  return first === undefined ? undefined : withLearnedContextSize(config.dirs.cache, first);
+  const first = firstChatModel(config);
+  return first === undefined ? undefined : resolveProviderModel(config, first.providerKey, first.modelId, findEffective);
 }
 
 export function applySamplerOverlay(

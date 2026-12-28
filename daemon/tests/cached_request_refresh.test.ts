@@ -254,8 +254,8 @@ test("a rebuild that starts the moment a turn arms its keepalive finds the turn'
 
 test("a message sent right after a model change uses the new model, with the rebuild not yet done", async () => {
   await withAda(async (config, env) => {
-    config.models.chat.set("chat.other", {
-      name: "other", qualifiedName: "chat.other", category: "chat", providerKey: "anthropic",
+    config.models.chat.set("anthropic:claude-other", {
+      name: "other", qualifiedName: "anthropic:claude-other", category: "chat", providerKey: "anthropic",
       sdk: "anthropic", modelId: "claude-other", apiKeyEnv: KEY_ENV,
       maxContextTokens: 200_000, maxOutputTokens: 4096,
     });

@@ -21,6 +21,16 @@ Feature: The models on offer
       When the user runs "shore model"
       Then the list has "acme-small" of openai, and "acme/large" and "acme/tiny" of openrouter
 
+    Scenario: A model is in the config and on the provider's list
+      Given OpenRouter's list says that "acme/large" takes 1,000,000 tokens of context, and at most 64,000 in a reply
+      And the config has:
+        """
+        [chat."openrouter:acme/large"]
+        max_tool_rounds = 8
+        """
+      When ada uses "openrouter:acme/large"
+      Then a reply can go back to using tools 8 times, and the rest is as the list says
+
     Scenario: A model that isn't on the list is asked for
       Given Shore hasn't found "acme/new" at the provider "openrouter"
       When the user runs "shore model use openrouter:acme/new"

@@ -1,24 +1,8 @@
-import {
-  canonicalModelName,
-  defaultSdk,
-  findModel,
-  hardcodedProviderDefaults,
-  knownContextWindow,
-  mergeFrom,
-  resolvedModelFromParts,
-  sdkFromWire,
-  type ModelCatalog,
-  type ModelConfigFields,
-  type ResolvedModel,
-  type Sdk,
-} from "./models.ts";
-import { CatalogError } from "./models.ts";
-import { isVisible, type ProviderEntry } from "./providers.ts";
+import { canonicalModelName, CatalogError, findModel, modelOf, providerIsOff, type ModelCatalog, type ResolvedModel } from "./models.ts";
+import { isVisible } from "./providers.ts";
 import type { LoadedConfigView } from "./preferences.ts";
 import { withLearnedContextSize } from "../llm/context_sizes.ts";
 import { cachePath, readCacheSync, type DiscoveredModel } from "../llm/discovery.ts";
-import { discoveredMediaInputs } from "../llm/media_support.ts";
-import { withoutRefusedEfforts } from "../llm/settings.ts";
 import { readRefusedThinkingLevels } from "../llm/thinking_levels.ts";
 
 export type EffectiveCatalogErrorKind = "not_found" | "ambiguous" | "hidden";
@@ -81,8 +65,8 @@ function findConfiguredOrDiscovered(
 ): ResolvedModel {
   try {
     const model = findModel(config.models, name);
-    if (config.providers.get(model.providerKey)?.enabled === false) throw EffectiveCatalogError.notFound(name);
-    return model;
+    if (providerIsOff(config.providers, model.providerKey)) throw EffectiveCatalogError.notFound(name);
+    return configuredModel(config, cacheDir, model);
   } catch (e) {
     if (!(e instanceof CatalogError)) throw e;
   }
@@ -109,7 +93,7 @@ function findConfiguredOrDiscovered(
 
     const staticMatch = findStaticByUpstream(config.models, providerKey, name);
     if (staticMatch !== undefined) {
-      hits.push({ provider: providerKey, resolved: staticMatch, hidden: false });
+      hits.push({ provider: providerKey, resolved: configuredModel(config, cacheDir, staticMatch), hidden: false });
       continue;
     }
     if (!entry.discover) continue;
@@ -118,7 +102,7 @@ function findConfiguredOrDiscovered(
     if (disc === undefined) continue;
     hits.push({
       provider: providerKey,
-      resolved: buildResolvedFromProvider(providerKey, entry, name, disc, refusedLevels(cacheDir, providerKey, name)),
+      resolved: modelOf(providerKey, entry, name, config.models.warned, { listed: disc, refused: refusedLevels(cacheDir, providerKey, name) }),
       hidden: !isVisible(entry.ignoreModels, disc.model_id),
     });
   }
@@ -142,11 +126,11 @@ export function listEffectiveModels(
   cacheDir: string,
   includeHidden: boolean,
 ): EffectiveModel[] {
-  const out: EffectiveModel[] = [...config.models.chat.values()].map((resolved) => ({
+  const out: EffectiveModel[] = [...config.models.chat.values()].filter((model) => !providerIsOff(config.providers, model.providerKey)).map((model) => ({
     source: "static" as const,
-    resolved,
+    resolved: configuredModel(config, cacheDir, model),
     hidden: false,
-    ...optionalSubscription(readProviderDiscovery(cacheDir, resolved.providerKey, resolved.modelId)),
+    ...optionalSubscription(readProviderDiscovery(cacheDir, model.providerKey, model.modelId)),
   }));
 
   for (const [providerKey, entry] of config.providers.entries()) {
@@ -162,7 +146,7 @@ export function listEffectiveModels(
       if (hidden && !includeHidden) continue;
       out.push({
         source: "discovered",
-        resolved: buildResolvedFromProvider(providerKey, entry, disc.model_id, disc, refused[disc.model_id] ?? []),
+        resolved: modelOf(providerKey, entry, disc.model_id, config.models.warned, { listed: disc, refused: refused[disc.model_id] ?? [] }),
         hidden,
         ...optionalSubscription(disc),
       });
@@ -222,14 +206,14 @@ function resolveProviderPrefixed(
       if (!isVisible(entry.ignoreModels, disc.model_id) && !includeHidden) {
         return EffectiveCatalogError.hidden(name, provider);
       }
-      return buildResolvedFromProvider(provider, entry, modelId, disc, refusedLevels(cacheDir, provider, modelId));
+      return modelOf(provider, entry, modelId, config.models.warned, { listed: disc, refused: refusedLevels(cacheDir, provider, modelId) });
     }
     if (!isVisible(entry.ignoreModels, modelId) && !includeHidden) {
       return EffectiveCatalogError.hidden(name, provider);
     }
   }
 
-  return buildResolvedFromProvider(provider, entry, modelId, undefined, refusedLevels(cacheDir, provider, modelId));
+  return modelOf(provider, entry, modelId, config.models.warned, { refused: refusedLevels(cacheDir, provider, modelId) });
 }
 
 function findStaticByUpstream(
@@ -243,67 +227,14 @@ function findStaticByUpstream(
   return undefined;
 }
 
-function buildResolvedFromProvider(
-  providerKey: string,
-  entry: ProviderEntry,
-  modelId: string,
-  disc: DiscoveredModel | undefined,
-  refused: readonly string[],
-): ResolvedModel {
-  const providerDefaults = hardcodedProviderDefaults(providerKey).fields;
-
-  const sdk: Sdk =
-    entry.sdk ??
-    (providerKey === "nanogpt" ? providerDefaults.sdk : undefined) ??
-    (modelId.startsWith("anthropic/") ? "anthropic" : undefined) ??
-    providerDefaults.sdk ??
-    (disc === undefined ? undefined : sdkFromWire(disc.sdk)) ??
-    defaultSdk(providerKey);
-
-  const baseUrl = entry.baseUrl ?? disc?.base_url ?? providerDefaults.baseUrl;
-  const reported = asU32(disc?.context_length);
-  const upstream = upstreamModelId(modelId, disc);
-  const known = reported === undefined ? knownContextWindow(sdk, modelId, upstream) : undefined;
-  const maxContextTokens = reported ?? known ?? providerDefaults.maxContextTokens;
-  const maxOutputTokens = asU32(disc?.max_output_tokens) ?? providerDefaults.maxOutputTokens;
-
-  const fields: ModelConfigFields = { sdk };
-  if (baseUrl !== undefined) fields.baseUrl = baseUrl;
-  if (maxContextTokens !== undefined) fields.maxContextTokens = maxContextTokens;
-  if (maxOutputTokens !== undefined) fields.maxOutputTokens = maxOutputTokens;
-  if (providerDefaults.zaiClearReasoning !== undefined) {
-    fields.zaiClearReasoning = providerDefaults.zaiClearReasoning;
-  }
-
-  mergeFrom(fields, entry.defaults);
-
-  const sdkFallback = fields.sdk ?? sdk;
-
-  const resolved = resolvedModelFromParts(
-    modelId,
-    `${providerKey}:${modelId}`,
-    "chat",
-    providerKey,
-    modelId,
-    sdkFallback,
-    fields,
-    withoutRefusedEfforts(sdkFallback, disc?.support, refused),
-    disc?.supports_images,
-    discoveredMediaInputs(disc?.raw_provider_metadata),
-  );
-  const named = upstream === resolved.modelId ? resolved : { ...resolved, upstreamModelId: upstream };
-  const guessed = known !== undefined && entry.defaults.maxContextTokens === undefined;
-  return guessed ? { ...named, contextWindowGuessed: true } : named;
-}
-
-function upstreamModelId(modelId: string, disc: DiscoveredModel | undefined): string {
-  const metadata = disc?.raw_provider_metadata;
-  if (typeof metadata !== "object" || metadata === null) return modelId;
-  const resolved = (metadata as { resolvedModel?: unknown }).resolvedModel;
-  return typeof resolved === "string" && resolved !== "" ? resolved : modelId;
-}
-
-function asU32(value: number | undefined | null): number | undefined {
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 0xffff_ffff) return undefined;
-  return value;
+export function configuredModel(config: LoadedConfigView, cacheDir: string, model: ResolvedModel): ResolvedModel {
+  const table = config.models.tables.get(model.qualifiedName);
+  if (table === undefined) return model;
+  const { providerKey, modelId } = model;
+  const entry = config.providers.get(providerKey);
+  return modelOf(providerKey, entry, modelId, config.models.warned, {
+    table,
+    listed: entry?.discover === true ? readProviderDiscovery(cacheDir, providerKey, modelId) : undefined,
+    refused: refusedLevels(cacheDir, providerKey, modelId),
+  });
 }

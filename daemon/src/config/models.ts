@@ -1,9 +1,9 @@
 import { shoreLog } from "../log.ts";
 import { MODEL_FIELDS } from "./surface.ts";
 
-import { settingApplicability, validateSetting } from "../llm/settings.ts";
-import type { DiscoveredModelSupport } from "../llm/discovery.ts";
-import { mediaSupportFor, type MediaInputs } from "../llm/media_support.ts";
+import { settingApplicability, validateSetting, withoutRefusedEfforts } from "../llm/settings.ts";
+import type { DiscoveredModel, DiscoveredModelSupport } from "../llm/discovery.ts";
+import { discoveredMediaInputs, mediaSupportFor, type MediaInputs } from "../llm/media_support.ts";
 import { isGeminiThinkingMode, SDK_VARIANTS, sdkFromWire, type GeminiThinkingMode, type Sdk } from "../llm/types.ts";
 import type { ParseResult } from "./duration.ts";
 import { placed, within } from "./failure.ts";
@@ -75,25 +75,13 @@ const FIELD_KEYS = [
   "supportsImages",
 ] as const satisfies readonly (keyof ModelConfigFields)[];
 
-export function mergeFrom(target: ModelConfigFields, overlay: ModelConfigFields): void {
+function mergeFrom(target: ModelConfigFields, overlay: { readonly [K in keyof ModelConfigFields]?: ModelConfigFields[K] | undefined }): void {
   for (const key of FIELD_KEYS) {
     const value = overlay[key];
     if (value !== undefined) {
       (target as Record<string, unknown>)[key] = value;
     }
   }
-}
-
-export function orFallback(
-  self: ModelConfigFields,
-  fallback: ModelConfigFields,
-): ModelConfigFields {
-  const out: ModelConfigFields = {};
-  for (const key of FIELD_KEYS) {
-    const value = self[key] ?? fallback[key];
-    if (value !== undefined) (out as Record<string, unknown>)[key] = value;
-  }
-  return out;
 }
 
 export interface ProviderConfig {
@@ -181,6 +169,8 @@ function keepaliveString(setting: CacheKeepaliveSetting | undefined): string | u
   return setting.kind === "off" ? "off" : setting.interval.toString();
 }
 
+type Warn = (message: string) => void;
+
 export function resolvedModelFromParts(
   name: string,
   qualifiedName: string,
@@ -192,6 +182,7 @@ export function resolvedModelFromParts(
   support?: DiscoveredModelSupport,
   discoveredSupportsImages?: boolean,
   discoveredMedia?: MediaInputs,
+  warn: Warn = shoreLog.warn,
 ): ResolvedModel {
   name = canonicalModelId(name);
   qualifiedName = canonicalModelName(qualifiedName);
@@ -207,12 +198,12 @@ export function resolvedModelFromParts(
     if (sdk === "anthropic") merged.cacheTtl = "1h";
   }
 
-  stripRejectedSampler(sdk, modelId, "temperature", merged, "temperature", support);
-  stripRejectedSampler(sdk, modelId, "top_p", merged, "topP", support);
-  stripRejectedSampler(sdk, modelId, "reasoning_budget_tokens", merged, "reasoningBudgetTokens", support);
-  stripRejectedSampler(sdk, modelId, "reasoning_effort", merged, "reasoningEffort", support);
+  stripRejectedSampler(sdk, modelId, "temperature", merged, "temperature", support, warn);
+  stripRejectedSampler(sdk, modelId, "top_p", merged, "topP", support, warn);
+  stripRejectedSampler(sdk, modelId, "reasoning_budget_tokens", merged, "reasoningBudgetTokens", support, warn);
+  stripRejectedSampler(sdk, modelId, "reasoning_effort", merged, "reasoningEffort", support, warn);
 
-  warnIgnoredFields(sdk, modelId, merged, support);
+  warnIgnoredFields(sdk, modelId, merged, support, warn);
 
   const resolved: ResolvedModel = {
     name,
@@ -258,6 +249,7 @@ function stripRejectedSampler(
   fields: ModelConfigFields,
   key: "temperature" | "topP" | "reasoningBudgetTokens" | "reasoningEffort",
   support: DiscoveredModelSupport | undefined,
+  warn: Warn,
 ): void {
   const value = fields[key];
   if (value === undefined) return;
@@ -265,7 +257,7 @@ function stripRejectedSampler(
   const closedReasoning = settingKey === "reasoning_effort" &&
     validateSetting(sdk, settingKey, value, support) !== undefined;
   if (!rejected && !closedReasoning) return;
-  shoreLog.warn(
+  warn(
     `shore: dropping \`${settingKey}\` for model ${modelId} (sdk ${sdk}): the ` +
       `provider reports that this model does not accept it`,
   );
@@ -276,7 +268,8 @@ function warnIgnoredFields(
   sdk: Sdk,
   modelId: string,
   fields: ModelConfigFields,
-  support?: DiscoveredModelSupport,
+  support: DiscoveredModelSupport | undefined,
+  warn: Warn,
 ): void {
   const checks: readonly [string, boolean][] = [
     ["cache_ttl", fields.cacheTtl !== undefined],
@@ -286,7 +279,7 @@ function warnIgnoredFields(
   ];
   for (const [field, present] of checks) {
     if (present && settingApplicability(sdk, field, support, modelId) === "ignored") {
-      shoreLog.warn(
+      warn(
         `shore: ignoring \`${field}\` for model ${modelId}: the \`${sdk}\` sdk does not honor it`,
       );
     }
@@ -295,10 +288,12 @@ function warnIgnoredFields(
 
 export interface ModelCatalog {
   chat: Map<string, ResolvedModel>;
+  tables: Map<string, ModelConfigFields>;
+  warned: Set<string>;
 }
 
 export function emptyCatalog(): ModelCatalog {
-  return { chat: new Map() };
+  return { chat: new Map(), tables: new Map(), warned: new Set() };
 }
 
 export type CatalogErrorKind =
@@ -346,16 +341,96 @@ export interface ProviderRegistryView {
 }
 
 export interface ProviderRegistryEntry {
+  enabled?: boolean;
   sdk?: Sdk;
   baseUrl?: string;
   defaults: ModelConfigFields;
 }
 
-export function catalogFromSections(
-  chat: Record<string, unknown> | undefined,
-  providers?: ProviderRegistryView,
-): ModelCatalog {
-  return { chat: chat === undefined ? new Map<string, ResolvedModel>() : parseCategory("chat", chat, providers) };
+export function catalogFromSections(chat: Record<string, unknown> = {}, providers?: ProviderRegistryView): ModelCatalog {
+  const catalog = emptyCatalog();
+  for (const key of sortedKeys(chat)) {
+    const [provider = "", ...rest] = key.split(":");
+    const modelId = rest.join(":");
+    const value = chat[key];
+    if (provider === "" || modelId === "" || !isTable(value)) throw CatalogError.parseEntry("chat", provider, modelId, "expected a provider:model_id settings table");
+    if (value.model_id !== undefined || value.api_key_env !== undefined || value.base_url !== undefined) throw CatalogError.parseEntry("chat", provider, modelId, "model identity belongs in the table key; credentials and base_url belong in providers");
+    const parsed = readModelConfigFields(value);
+    if ("err" in parsed) throw new CatalogError("parse_entry", placed(parsed, ["chat", key]));
+    const model = modelOf(provider, providers?.get(provider), modelId, catalog.warned, { table: parsed.ok });
+    catalog.chat.set(key, model);
+    if (!catalog.tables.has(model.qualifiedName)) catalog.tables.set(model.qualifiedName, parsed.ok);
+  }
+  return catalog;
+}
+
+export interface ModelSources {
+  table?: ModelConfigFields | undefined;
+  listed?: DiscoveredModel | undefined;
+  refused?: readonly string[];
+}
+
+export function modelOf(
+  providerKey: string,
+  entry: ProviderRegistryEntry | undefined,
+  modelId: string,
+  warned: Set<string>,
+  { table = {}, listed, refused = [] }: ModelSources = {},
+): ResolvedModel {
+  const known = hardcodedProviderDefaults(providerKey).fields;
+  const sdk: Sdk =
+    table.sdk ??
+    entry?.sdk ??
+    (providerKey === NANOGPT_PROVIDER ? known.sdk : undefined) ??
+    (modelId.startsWith("anthropic/") ? "anthropic" : undefined) ??
+    known.sdk ??
+    (listed === undefined ? undefined : sdkFromWire(listed.sdk)) ??
+    defaultSdk(providerKey);
+  const upstream = upstreamModelId(modelId, listed);
+  const reported = asU32(listed?.context_length);
+  const window = reported === undefined ? knownContextWindow(sdk, modelId, upstream) : undefined;
+
+  const fields: ModelConfigFields = { ...known };
+  mergeFrom(fields, {
+    sdk,
+    baseUrl: entry?.baseUrl ?? listed?.base_url,
+    maxContextTokens: reported ?? window,
+    maxOutputTokens: asU32(listed?.max_output_tokens),
+  });
+  mergeFrom(fields, entry?.defaults ?? {});
+  mergeFrom(fields, table);
+
+  const made = resolvedModelFromParts(
+    modelId,
+    `${providerKey}:${modelId}`,
+    "chat",
+    providerKey,
+    modelId,
+    sdk,
+    fields,
+    withoutRefusedEfforts(sdk, listed?.support, refused),
+    listed?.supports_images,
+    discoveredMediaInputs(listed?.raw_provider_metadata),
+    (message) => {
+      if (!warned.has(message)) shoreLog.warn(message);
+      warned.add(message);
+    },
+  );
+  const named = upstream === made.modelId ? made : { ...made, upstreamModelId: upstream };
+  const guessed = window !== undefined && entry?.defaults.maxContextTokens === undefined && table.maxContextTokens === undefined;
+  return guessed ? { ...named, contextWindowGuessed: true } : named;
+}
+
+function upstreamModelId(modelId: string, listed: DiscoveredModel | undefined): string {
+  const metadata = listed?.raw_provider_metadata;
+  if (typeof metadata !== "object" || metadata === null) return modelId;
+  const resolved = (metadata as { resolvedModel?: unknown }).resolvedModel;
+  return typeof resolved === "string" && resolved !== "" ? resolved : modelId;
+}
+
+function asU32(value: number | undefined | null): number | undefined {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 0xffff_ffff) return undefined;
+  return value;
 }
 
 export function findModel(catalog: ModelCatalog, name: string): ResolvedModel {
@@ -373,44 +448,12 @@ export const NO_CHAT_MODELS_MESSAGE =
   "No chat models configured. Add a [providers.*] entry and set " +
   "chat.model to a provider:model_id.";
 
-export function firstChatModel(catalog: ModelCatalog): ResolvedModel | undefined {
-  for (const model of catalog.chat.values()) return model;
-  return undefined;
+export function providerIsOff(providers: ProviderRegistryView, name: string): boolean {
+  return providers.get(name)?.enabled === false;
 }
 
-function parseCategory(
-  category: string,
-  section: Record<string, unknown>,
-  providers: ProviderRegistryView | undefined,
-): Map<string, ResolvedModel> {
-  const models: [string, ResolvedModel][] = [];
-
-  for (const providerKey of sortedKeys(section)) {
-    if (providerKey.includes(":")) {
-      const colon = providerKey.indexOf(":");
-      const provider = providerKey.slice(0, colon);
-      const modelId = providerKey.slice(colon + 1);
-      const value = section[providerKey];
-      if (provider === "" || modelId === "" || !isTable(value)) throw CatalogError.parseEntry(category, provider, modelId, "expected a provider:model_id settings table");
-      if (value.model_id !== undefined || value.api_key_env !== undefined || value.base_url !== undefined) throw CatalogError.parseEntry(category, provider, modelId, "model identity belongs in the table key; credentials and base_url belong in providers");
-      const parsed = readModelConfigFields(value);
-      if ("err" in parsed) throw new CatalogError("parse_entry", placed(parsed, [category, providerKey]));
-      const defaults = hardcodedProviderDefaults(provider).fields;
-      const entry = providers?.get(provider);
-      if (entry?.sdk !== undefined) defaults.sdk = entry.sdk;
-      if (entry?.baseUrl !== undefined) defaults.baseUrl = entry.baseUrl;
-      const window = knownContextWindow(defaults.sdk ?? defaultSdk(provider), modelId);
-      if (window !== undefined) defaults.maxContextTokens = window;
-      if (entry !== undefined) mergeFrom(defaults, entry.defaults);
-      const resolved = resolvedModelFromParts(modelId, providerKey, category, provider, modelId, defaultSdk(provider), orFallback(parsed.ok, defaults));
-      const guessed = window !== undefined && parsed.ok.maxContextTokens === undefined && entry?.defaults.maxContextTokens === undefined;
-      models.push([providerKey, guessed ? { ...resolved, contextWindowGuessed: true } : resolved]);
-      continue;
-    }
-    throw CatalogError.parseEntry(category, providerKey, "", "expected a provider:model_id settings table");
-  }
-
-  return new Map(models);
+export function firstChatModel({ models, providers }: { models: ModelCatalog; providers: ProviderRegistryView }): ResolvedModel | undefined {
+  return [...models.chat.values()].find((model) => !providerIsOff(providers, model.providerKey));
 }
 
 function baseProviderDefaults(): ModelConfigFields {

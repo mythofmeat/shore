@@ -23,6 +23,7 @@ import { defaultBaseUrl } from "../llm/request.ts";
 import { readLearnedContextSizes } from "../llm/context_sizes.ts";
 import { readLearnedImageSupport } from "../llm/image_support.ts";
 import { toRfc3339 } from "../ledger/zoned.ts";
+import { configuredModel } from "../config/effective_catalog.ts";
 import { defaultSdk } from "../config/models.ts";
 import type { LoadedConfig } from "../config/loader.ts";
 import { isVisible, toCredentialsEntry, type ProviderEntry } from "../config/providers.ts";
@@ -242,6 +243,7 @@ export function listProviderModels(ctx: ProvidersContext, args: OperationInput<"
 
   const staticModels = [...ctx.config.models.chat.values()]
     .filter((m) => m.providerKey === provider)
+    .map((m) => configuredModel(ctx.config, ctx.config.dirs.cache, m))
     .map((m): ProviderStaticModel => ({
       source: "static",
       name: m.name,

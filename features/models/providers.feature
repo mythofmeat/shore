@@ -119,7 +119,7 @@ Feature: Providers
     Scenario: A provider is turned off
       Given Shore has found models at the provider "openrouter"
       When the user runs "shore provider set openrouter --disable"
-      Then the models found there are no longer offered
+      Then the models of that provider are no longer offered, even those with a table in the config
       And choosing one of them by name is refused because Shore doesn't find it
       And the provider and its keys are still in the config
 

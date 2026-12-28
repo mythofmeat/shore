@@ -91,16 +91,16 @@ Feature: Choosing a model
   Rule: A chosen model whose provider is turned off gives way to the next choice
 
     Scenario Outline: The provider of the chosen model is turned off
-      Given <choice> is a model that Shore found at the provider "xai"
+      Given <choice> is a model of the provider "xai"
       And the provider "xai" is disabled
       When the user sends a message in the thread "Roof"
       Then the message is answered by <model>
 
       Examples:
-        | choice                         | model                                      |
-        | the model of the thread "Roof" | the model of the character                 |
-        | the model chosen for ada       | chat.model of the config                   |
-        | chat.model of the config       | the first model with a table in the config |
+        | choice                         | model                                                           |
+        | the model of the thread "Roof" | the model of the character                                      |
+        | the model chosen for ada       | chat.model of the config                                        |
+        | chat.model of the config       | the first model with a table in the config whose provider is on |
 
   Rule: A shorthand of Claude Code stands for the model it means
 

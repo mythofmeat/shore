@@ -20,7 +20,6 @@ import { characterDataDir } from "../config/dirs.ts";
 import { resolvedReasoningReplay } from "../config/models.ts";
 import type { PriorContext } from "../engine/segments.ts";
 import type { Message } from "../engine/types.ts";
-import { withLearnedContextSize } from "../llm/context_sizes.ts";
 import { buildRequestWithResolvedKey, type BuiltRequest } from "../llm/request.ts";
 import type { McpTools } from "../tools/mcp_holder.ts";
 import { prepareChatContext } from "./context.ts";
@@ -78,9 +77,9 @@ export function resolveGenerationModel(
     if (name !== undefined) {
       base = findEffectiveModel(configView(config), config.dirs.cache, name, true);
     } else {
-      const first = firstChatModel(config.models);
+      const first = firstChatModel(config);
       if (first === undefined) throw new NoModelError(NO_CHAT_MODELS_MESSAGE);
-      base = withLearnedContextSize(config.dirs.cache, first);
+      base = findEffectiveModel(configView(config), config.dirs.cache, first.qualifiedName, true);
     }
   }
 

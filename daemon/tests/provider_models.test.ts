@@ -144,6 +144,15 @@ test("a provider's model list gives a model the context size it was found with, 
   expect(sizes()).toEqual([["open-a", 1_048_576], ["open-b", 32_000], ["tucked-away", 1_048_576]]);
 });
 
+test("a provider's model list gives a model with a table of its own the output limit it was found with where the table sets none", async () => {
+  const w = await world([...PROVIDERS, '[chat."on:open-a"]', "max_tool_rounds = 3", '[chat."on:open-b"]', "max_output_tokens = 200"]);
+  await writeCache(cachePath(w.config.dirs.cache, "on"), {
+    version: CACHE_VERSION, provider_key: "on", fetched_at: "2026-11-12T10:00:00Z",
+    models: ["open-a", "open-b"].map((id) => ({ provider_key: "on", model_id: id, sdk: "openai", discovered_at: "2026-11-12T10:00:00Z", max_output_tokens: 64_000 })),
+  });
+  expect(listProviderModels({ config: w.config }, { provider: "on" }).static.map((model) => [model.model_id, model.max_output_tokens])).toEqual([["open-a", 64_000], ["open-b", 200]]);
+});
+
 test("refreshing one provider says how many models it found and where it keeps them, and needs a provider that is configured", async () => {
   const w = await world(PROVIDERS);
   const refreshed = await refreshProviderModels({ config: w.config, fetchImpl: w.fetchImpl }, { provider: "on" });
