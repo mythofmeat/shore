@@ -358,7 +358,10 @@
       "daemon/tests/ledger_query.test.ts: cache anomalies and cache states are counted with the tokens they read and wrote, commonest first"
     ],
     "What the log holds about a call": [
-      "daemon/tests/cache_forensics.test.ts: a call made with a forensics folder appends what it placed and what it used there, with its request id when it has one"
+      "daemon/tests/cache_forensics.test.ts: a call made with a forensics folder appends what it placed and what it used there, with its request id when it has one",
+      "daemon/tests/generation.test.ts: what the call is told about itself carries the request's id when there is one, the model's reasoning effort, off when its thinking is turned off, and where cache forensics go when they are on",
+      "daemon/tests/in_process.test.ts: a label's and a handover's call say where the use of caches is logged when it is",
+      "daemon/tests/runtime.test.ts: says in each ping where that is, also when the request it keeps warm didn't"
     ],
     "A cache is lost for no reason while its use is logged": [
       "daemon/tests/ledger_record.test.ts: a cache anomaly on a call with a forensics folder raises a desktop notification naming the character and its cache use"

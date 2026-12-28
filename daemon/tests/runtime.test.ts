@@ -489,6 +489,19 @@ describe("a runtime's keepalive", () => {
   });
 });
 
+describe("a runtime's keepalive when the use of caches is logged", () => {
+  test("says in each ping where that is, also when the request it keeps warm didn't", async () => {
+    for (const logged of [false, true]) {
+      const config = await install(`[daemon]\ncache_forensics = ${String(logged)}\n`);
+      const sent: SidecarRequest[] = [];
+      const runtime = await start(config, { providers: { anthropic: recording(sent) }, env: { ANTHROPIC_API_KEY: "sk-from-env" } });
+      runtime.keepalive.arm(cachedPrefix("ada", "anthropic"), true);
+      expect((await runtime.keepalive.pingNow("ada")).status).toBe("sent");
+      expect(sent.map(({ context }) => [context?.call_type, context?.forensics_dir])).toEqual([["keepalive", logged ? config.dirs.cache : undefined]]);
+    }
+  });
+});
+
 describe("a runtime's keepalive for a character with its own provider key", () => {
   test("pings with the key the character's own config names, and the main config's for the others", async () => {
     const config = await install('[providers.anthropic]\napi_key_env = "SHORE_MAIN_KEY"\n', ["ada", "bea"]);

@@ -53,7 +53,7 @@ import { closeAgy } from "./llm/providers/agy_connection.ts";
 import { configureSecretStore } from "./llm/secret_store.ts";
 import { configureCredentialStanding } from "./llm/credential_standing.ts";
 import { captureProviders } from "./llm/capture.ts";
-import { withResolvedCredential, withWorkspaceDir } from "./llm/generate.ts";
+import { logCacheUse, withResolvedCredential, withWorkspaceDir } from "./llm/generate.ts";
 import type { SidecarProvider, SidecarRequest } from "./llm/types.ts";
 import { installWireCapture } from "./llm/wire_capture.ts";
 import { prefixFingerprint } from "./cache/keepalive.ts";
@@ -203,6 +203,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<ShoreRunti
       if (!provider) throw new Error(`unsupported sdk: ${req.sdk}`);
       const character = req.context?.character;
       const settings = character === undefined ? registry.globalConfig() : registry.effectiveConfig(character);
+      logCacheUse(req, settings);
       return provider.generate(
         withResolvedCredential(withWorkspaceDir(req, settings), settings, options.env ?? process.env),
       );

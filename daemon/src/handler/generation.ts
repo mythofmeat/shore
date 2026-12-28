@@ -679,7 +679,6 @@ function callContext(
   keepaliveWindow: number,
   call: { options?: ProviderOptions },
 ): CallContext {
-  const forensics = config.app.daemon.cache_forensics ? config.dirs.cache : undefined;
   const effort = call.options?.reasoning_effort;
   const wake = autonomous ? deps.registry.listThreads(charName).find((each) => each.id === thread)?.wake : undefined;
   return {
@@ -692,7 +691,6 @@ function callContext(
     ...(call.options?.cache_ttl === undefined ? {} : { cache_ttl: call.options.cache_ttl }),
     ...(effort === undefined ? {} : { reasoning_effort: effort }),
     keepalive_window_secs: keepaliveWindow,
-    ...(forensics === undefined ? {} : { forensics_dir: forensics }),
     ...(rid === null ? {} : { rid }),
   };
 }

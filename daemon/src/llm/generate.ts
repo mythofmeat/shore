@@ -116,6 +116,10 @@ export function resolveModelForRequest(
   return undefined;
 }
 
+export function logCacheUse({ context }: SidecarRequest, config: LoadedConfig): void {
+  if (context !== undefined && config.app.daemon.cache_forensics) context.forensics_dir = config.dirs.cache;
+}
+
 function ensureCallContext(request: SidecarRequest, deps: Pick<GenerateDeps, "config">): void {
   const character = request.context?.character;
   request.context ??= {
@@ -127,6 +131,7 @@ function ensureCallContext(request: SidecarRequest, deps: Pick<GenerateDeps, "co
   };
   request.context.ledger ??= rustJoin(deps.config.dirs.data, "shore.db");
   request.context.usage ??= usageConfigView(deps.config.app);
+  logCacheUse(request, deps.config);
   if (isHarness(request.sdk) && character !== undefined && request.context.workspace_dir === undefined) {
     const dir = existingWorkspaceDir(deps.config, character);
     if (dir !== undefined) request.context.workspace_dir = dir;

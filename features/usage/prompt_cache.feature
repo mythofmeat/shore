@@ -107,16 +107,23 @@ Feature: The prompt cache
       Then the command shows how many of the week's calls found the cache warm and how many cold
       And it shows the tokens they read from the cache and wrote to it
 
-  Rule: The user can have it logged how replies, wakes and pings use Anthropic's cache
+  Rule: The user can have it logged how each call uses Anthropic's cache
 
     Background:
       Given daemon.cache_forensics is true
       And ada's model is on Anthropic's API
 
-    Scenario: What the log holds about a call
-      When ada replies
+    Scenario Outline: What the log holds about a call
+      When <a call is made>
       Then "cache_forensics.jsonl" in the cache folder gains a line for the call
       And the line has where the marks were placed and the tokens read and written
+
+      Examples:
+        | a call is made                |
+        | ada replies                   |
+        | a ping keeps ada's cache warm |
+        | a thread gets its title       |
+        | a thread is compacted         |
 
     Scenario: A cache is lost for no reason while its use is logged
       When ada replies and its cache is lost for no reason

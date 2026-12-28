@@ -3,7 +3,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { compactionGenerate } from "../src/autonomy/in_process.ts";
+import { compactionGenerate, handoverGenerate } from "../src/autonomy/in_process.ts";
 import type { LoadedConfig } from "../src/config/loader.ts";
 import { emptyCatalog } from "../src/config/models.ts";
 import { ProviderRegistry } from "../src/config/providers.ts";
@@ -30,6 +30,7 @@ function respond(request: SidecarRequest): GenerateResponse {
 interface World {
   runtime: ShoreRuntime;
   config: LoadedConfig;
+  sent: SidecarRequest[];
   ledger: () => Record<string, unknown>[];
 }
 
@@ -52,7 +53,8 @@ async function withWorld(check: (w: World) => Promise<void>): Promise<void> {
   const workspace = join(config.dirs.config, "characters", "ada", "workspace");
   await mkdir(workspace, { recursive: true });
   await writeFile(join(workspace, "SOUL.md"), "Ada");
-  const providers: Record<string, SidecarProvider> = { anthropic: { generate: async (request) => respond(request), stream: async function* (request) { yield* eventsForResponse(respond(request)); } } };
+  const sent: SidecarRequest[] = [];
+  const providers: Record<string, SidecarProvider> = { anthropic: { generate: async (request) => respond(request), stream: async function* (request) { sent.push(request); yield* eventsForResponse(respond(request)); } } };
   const env = { [KEY_ENV]: "fixture-key" };
   const runtime = await createRuntime({ config, providers, env });
   const ledger = (): Record<string, unknown>[] => {
@@ -64,7 +66,7 @@ async function withWorld(check: (w: World) => Promise<void>): Promise<void> {
     }
   };
   try {
-    await check({ runtime, config, ledger });
+    await check({ runtime, config, sent, ledger });
   } finally {
     await runtime.autonomy.shutdown();
     await runtime.shutdown();
@@ -87,4 +89,18 @@ test("a segment label is on the ledger as the character's label call, made with 
     ]);
     expect(asked).toEqual(["ada", "ada", "ada"]);
   });
+});
+
+test("a label's and a handover's call say where the use of caches is logged when it is", async () => {
+  for (const logged of [false, true]) {
+    await withWorld(async ({ runtime, config, sent }) => {
+      config.app.daemon.cache_forensics = logged;
+      const deps = { providers: runtime.providers, config: () => config, env: { [KEY_ENV]: "fixture-key" } };
+      const request = (): SidecarRequest => ({ sdk: "anthropic", model: "claude-sonnet-4-5", api_key: "", messages: [{ role: "user", content: [{ type: "text", text: "sum this up" }] }], max_tokens: 64, reasoning_replay: "all" });
+      await compactionGenerate(deps)(request(), { provider_key: "anthropic", api_key_env: KEY_ENV }, "ada");
+      await handoverGenerate(deps)(request(), { providerKey: "anthropic", apiKeyEnv: KEY_ENV }, "ada", {});
+      const place = logged ? config.dirs.cache : undefined;
+      expect(sent.map(({ context }) => [context?.call_type, context?.forensics_dir])).toEqual([["label", place], ["compaction", place]]);
+    });
+  }
 });
