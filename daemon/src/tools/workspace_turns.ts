@@ -68,6 +68,10 @@ interface WriteWindow {
 
 type Direction = "undo" | "redo";
 
+export interface UndoOptions {
+  dropPushed?: boolean;
+}
+
 interface Change {
   path: string;
   fromMode: string;
@@ -292,8 +296,8 @@ async function ownSnapshot(turns: WorkspaceTurns, before: Taken, own: readonly C
   return label === "" ? tree : (await git(turns, ["commit-tree", tree, "-m", label], { env: SNAPSHOT_IDENTITY })).trim();
 }
 
-export async function undoTurns(turns: WorkspaceTurns, thread: string, versions: readonly string[], options: { dropPushed?: boolean } = {}): Promise<WorkspaceRewind> {
-  return await replay(turns, thread, versions, "undo", options.dropPushed === true);
+export async function undoTurns(turns: WorkspaceTurns, thread: string, versions: readonly string[], options: UndoOptions = {}): Promise<WorkspaceRewind> {
+  return await replay(turns, thread, versions, "undo", options);
 }
 
 export async function redoTurns(turns: WorkspaceTurns, thread: string, versions: readonly string[]): Promise<WorkspaceRewind> {
@@ -342,7 +346,7 @@ async function replay(
   thread: string,
   versions: readonly string[],
   direction: Direction,
-  dropPushed = false,
+  options: UndoOptions = {},
 ): Promise<WorkspaceRewind> {
   const total: WorkspaceRewind = { restored: [], skipped: [] };
   if (versions.length === 0) return total;
@@ -365,7 +369,7 @@ async function replay(
         for (const chain of direction === "undo" ? [...chains].reverse() : chains) {
           const [from, to] = direction === "undo" ? [chain.after, chain.before] : [chain.before, chain.after];
           if (from.head !== to.head || from.branch !== to.branch) head = true;
-          await moveHead(turns, chain, from, to, direction, dropPushed);
+          await moveHead(turns, chain, from, to, direction, options);
         }
       }
       const skipped = new Set(total.skipped);
@@ -486,7 +490,7 @@ async function emptySnapshot(turns: WorkspaceTurns): Promise<Taken> {
   return { id: output.stdout.trim(), label: "" };
 }
 
-async function moveHead(turns: WorkspaceTurns, record: CompleteSegment, from: Snapshot, to: Snapshot, direction: Direction, dropPushed: boolean): Promise<void> {
+async function moveHead(turns: WorkspaceTurns, record: CompleteSegment, from: Snapshot, to: Snapshot, direction: Direction, options: UndoOptions): Promise<void> {
   if (from.head === to.head && from.branch === to.branch) return;
   const leave = (reason: string): void => {
     shoreLog.warn(`shore: left HEAD alone in ${turns.workspace} while ${direction === "undo" ? "undoing" : "redoing"} a reply's workspace changes: ${reason}`);
@@ -503,7 +507,7 @@ async function moveHead(turns: WorkspaceTurns, record: CompleteSegment, from: Sn
   if (currentTree !== fromTree) return leave("HEAD has moved since");
   const dropped = await workspaceGit(turns, ["rev-list", "--count", current, "--not", to.head]);
   const unpushed = await workspaceGit(turns, ["rev-list", "--count", current, "--not", to.head, "--remotes"]);
-  const droppable = (dropPushed && current === from.head) || (dropped !== undefined && dropped === unpushed);
+  const droppable = (options.dropPushed === true && current === from.head) || (dropped !== undefined && dropped === unpushed);
   const target = droppable ? to.head : await headCommit(turns, record, current, toTree, direction);
   if (target === undefined) return leave("git commit-tree failed");
   if ((await workspaceGit(turns, ["reset", "--quiet", target])) === undefined) leave("git reset failed");

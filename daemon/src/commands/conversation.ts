@@ -19,7 +19,7 @@ import { embedImageData, embedMessagesImageData } from "../engine/wire_images.ts
 import { localRfc3339 } from "../util/time.ts";
 import { engineError, invalidRequest, notFound } from "./errors.ts";
 import { versionOf } from "../engine/versions.ts";
-import { aliasTurn, recordedTurns, redoTurns, undoTurns, type WorkspaceTurns } from "../tools/workspace_turns.ts";
+import { aliasTurn, recordedTurns, redoTurns, undoTurns, type UndoOptions, type WorkspaceTurns } from "../tools/workspace_turns.ts";
 
 const DEFAULT_LOG_TURNS = 64;
 
@@ -270,7 +270,7 @@ export async function rewindDeleted(
   turns: WorkspaceTurns,
   before: readonly Message[],
   gone: ReadonlySet<string>,
-  options: { dropPushed?: boolean } = {},
+  options: UndoOptions = {},
 ): Promise<WorkspaceRewind | undefined> {
   const replies = mergeToolLoopMessages([...before]).filter((m) => m.role === "assistant");
   const doomed = replies.filter((m) => gone.has(m.msg_id));
