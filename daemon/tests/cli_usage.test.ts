@@ -352,7 +352,7 @@ describe("running shore usage", () => {
       const args = call.body;
       if (args["group_by"] !== null) return { mode: "summary_by", dimension: args["group_by"], period: "today", summary: [] };
       if (args["budget"] === true) return { mode: "budget", timezone: "UTC", budgets: [], call_attempts: { pending: 0, unresolved: 0, estimated_cost_at_risk: 0 } };
-      if (args["anomalies"] === true) return { mode: "anomalies", anomalies: [] };
+      if (args["anomalies"] === true) return { mode: "anomalies", period: "7d", anomalies: [] };
       return summaryReport(CACHE);
     });
     const first = async (argv: readonly string[]): Promise<string | undefined> => shown((await daemon.run(argv)).stdout)[0];
@@ -360,8 +360,17 @@ describe("running shore usage", () => {
     expect(await first(["usage", "by", "kind"])).toBe("── usage by kind · today");
     expect(await first(["usage", "budgets"])).toBe("── budgets");
     expect(await first(["usage", "cache"])).toBe("── cache · 7d");
-    expect(await first(["usage", "anomalies"])).toBe("── cache anomalies");
+    expect(await first(["usage", "anomalies"])).toBe("── cache anomalies · 7d");
     expect(await first(["usage", "limits"])).toBe("── provider limits");
+  });
+
+  test("the help says which period each view covers when none is asked for", async () => {
+    const daemon = answering(() => ({}));
+    const defaults = async (argv: readonly string[]) => /--last <PERIOD>[^(]*\(default: ([^)]*)\)/.exec(shown((await daemon.run([...argv, "--help"])).stdout).join(" "))?.[1];
+    const window = "budget window if set, otherwise today";
+    for (const [argv, covered] of [[["usage"], window], [["usage", "by"], window], [["usage", "cache"], window], [["usage", "export"], window], [["usage", "anomalies"], "7d"]] as const) {
+      expect([argv, await defaults(argv)]).toEqual([argv, covered]);
+    }
   });
 
   test("--json prints the report as the daemon sent it, from any view", async () => {

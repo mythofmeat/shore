@@ -276,13 +276,14 @@ function showUsage(view: UsageView, choose: (invocation: Invocation) => { readon
   };
 }
 
-const FILTERS: readonly OptionSpec[] = [
-  { long: "last", value: "PERIOD", suggests: ["today", "week", "month", "all"], help: "Time window: today, week, month, all, or a duration like 4h, 7d, 2w, 1M (default: budget window if set, otherwise today)" },
+const lastOption = (unasked: string): OptionSpec => ({ long: "last", value: "PERIOD", suggests: ["today", "week", "month", "all"], help: `Time window: today, week, month, all, or a duration like 4h, 7d, 2w, 1M (default: ${unasked})` });
+const SCOPES: readonly OptionSpec[] = [
   { long: "provider", value: "PROVIDER", completes: "usage-providers", help: "Filter by provider" },
   { long: "api-key", value: "NAME", completes: "usage-api-keys", help: "Filter by API key name ('unknown' matches calls recorded before key tracking)" },
   { long: "model", value: "MODEL", completes: "usage-models", help: "Filter by model" },
   { long: "call-type", value: "CALL_TYPE", completes: "call-types", help: "Filter by call type, e.g. message, wake, or compaction" },
 ];
+const FILTERS: readonly OptionSpec[] = [lastOption("budget window if set, otherwise today"), ...SCOPES];
 const JSON_OPTION: OptionSpec = { long: "json", help: "Output raw JSON" };
 const FILTERED: readonly OptionSpec[] = [...FILTERS, JSON_OPTION];
 
@@ -302,7 +303,7 @@ export const USAGE: CommandSpec = {
     },
     { name: "budgets", about: "Show configured budgets, current spend, and reset times", options: [JSON_OPTION], run: showUsage("budgets") },
     { name: "cache", about: "Show prompt cache hit rates and keepalive status", options: FILTERED, run: showUsage("cache") },
-    { name: "anomalies", about: "List unexpected prompt cache misses", options: FILTERED, run: showUsage("anomalies") },
+    { name: "anomalies", about: "List unexpected prompt cache misses", options: [lastOption("7d"), ...SCOPES, JSON_OPTION], run: showUsage("anomalies") },
     { name: "limits", about: "Show provider rate limits from recent responses", options: [JSON_OPTION], run: showUsage("limits") },
     {
       name: "export",

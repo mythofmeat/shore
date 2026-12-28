@@ -88,6 +88,15 @@ Feature: The prompt cache
       When ada replies within that time and finds the cache cold
       Then the call is listed by "shore usage anomalies" as a miss of the keepalive
 
+    Scenario Outline: How far back the list of these calls goes
+      When the user runs "<command>"
+      Then the command lists the ones since <start>
+
+      Examples:
+        | command                            | start      |
+        | shore usage anomalies              | 7 days ago |
+        | shore usage anomalies --last today | midnight   |
+
     Scenario: The state of the caches is shown with the usage
       Given ada's cache is cold, and a cache was lost for no reason twice in the last 7 days
       When the user runs "shore usage"

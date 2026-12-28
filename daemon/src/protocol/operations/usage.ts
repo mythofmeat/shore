@@ -232,7 +232,7 @@ export const UsageBudgetReport = Type.Object({
 });
 export type UsageBudgetReport = Static<typeof UsageBudgetReport>;
 
-export const UsageAnomaliesReport = Type.Object({ anomalies: Type.Array(Ref(UsageAnomaly)) });
+export const UsageAnomaliesReport = Type.Object({ period: Type.String(), anomalies: Type.Array(Ref(UsageAnomaly)) });
 export type UsageAnomaliesReport = Static<typeof UsageAnomaliesReport>;
 
 export const UsageExportReport = Type.Object({ data: Type.String() });

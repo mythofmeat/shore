@@ -388,7 +388,7 @@ describe("the usage page", () => {
       cost_sources: [{ cost_source: "catalog", calls: 10, unpriced_calls: 0, total_cost: 1.5 }, { cost_source: "estimate", calls: 2, unpriced_calls: 1, total_cost: 0 }, { cost_source: "guess", calls: 4, unpriced_calls: 3, total_cost: 0 }],
       cache_health: [{ character: "ada", state: "warm", streak: 5 }, { character: "bo", state: "cold", streak: 2 }, { character: "cy", state: "cold", streak: 1 }],
       rate_limits: [{ host: "api.example", observed_at: DAY, requests_remaining: 40, requests_limit: 50, resets_at: DAY }, { host: "other", observed_at: DAY, requests_remaining: 5 }, { host: "quiet", observed_at: DAY }],
-    }), anomalies: () => ({ mode: "anomalies", anomalies: [
+    }), anomalies: () => ({ mode: "anomalies", period: "7d", anomalies: [
       { ts: DAY, character: "ada", model: "opus", call_type: "message", anomaly: "unexpected_write", cache_read_tokens: 1000, cache_write_tokens: 2 },
       { ts: DAY, character: "bo", model: "haiku", call_type: "wake", anomaly: "strange", cache_read_tokens: 0, cache_write_tokens: 5 },
       { ts: DAY, character: "bo", model: "haiku", call_type: "keepalive", anomaly: null, cache_read_tokens: 0, cache_write_tokens: 0 },

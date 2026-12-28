@@ -346,6 +346,9 @@
       "daemon/tests/cache_tracker.test.ts: is a missed keepalive when the user was active within the keepalive window",
       "daemon/tests/ledger_store.test.ts: a character's cache carries from call to call, so a lapse within the keepalive window is a missed keepalive"
     ],
+    "How far back the list of these calls goes": [
+      "daemon/tests/ledger_usage.test.ts: anomalies reach back a week when no period is asked, whatever the budgets, and otherwise cover the period asked, today too, and the report says which"
+    ],
     "The state of the caches is shown with the usage": [
       "daemon/tests/cli_usage.test.ts: the cache line is a warning only when a character has gone cold",
       "daemon/tests/ledger_usage.test.ts: a character's Anthropic cache counts as warm for just under an hour after its last read"
