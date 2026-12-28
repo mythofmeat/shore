@@ -182,7 +182,7 @@ describe("firing", () => {
     expect(required(h.sent[0]).max_tokens).toBe(1);
   });
 
-  test("sends nothing while Shore is stopped, and after a stop waits for a new reply to arm it again", async () => {
+  test("sends nothing while Shore is paused, and after a stop waits for a new reply to arm it again", async () => {
     let stopped = true;
     const h = harness([], response(2200, 0), { paused: () => stopped });
     armWarm(h);
@@ -1194,7 +1194,7 @@ describe("a schedule restored after a restart", () => {
     }
   });
 
-  test("is refused while Shore is stopped, and lets go of its thread when it is dropped", () => {
+  test("is refused while Shore is paused, and lets go of its thread when it is dropped", () => {
     const saved = { ...KEPT, model: MODEL, interval: INTERVAL_MS, last_warm_at: T0, last_active_at: T0 };
     const stopped = harness([], response(2200, 0), { paused: () => true });
     expect([stopped.service.restore(CHARACTER, saved), stopped.service.nextPingAt(CHARACTER), stopped.service.warmThread(CHARACTER)]).toEqual([false, undefined, undefined]);

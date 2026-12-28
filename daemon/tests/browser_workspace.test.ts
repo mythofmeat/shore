@@ -190,7 +190,7 @@ describe("the workspace", () => {
     });
   });
 
-  test("whether Shore is stopped is asked once a connection is ready, every change the daemon announces replaces it, and each is noted once", async () => {
+  test("whether Shore is paused is asked once a connection is ready, every change the daemon announces replaces it, and each is noted once", async () => {
     const link = rig({ halt: () => ({ halted: false }) });
     expect(link.state().halt).toBeNull();
     link.setStatus("ready");
@@ -207,7 +207,7 @@ describe("the workspace", () => {
     expect(link.calls.filter((call) => call.name === "halt")).toHaveLength(1);
   });
 
-  test("an answer on whether Shore is stopped that comes after the daemon announced a change, or after the connection dropped, is not used, and its failure is reported only when it is current", async () => {
+  test("an answer on whether Shore is paused that comes after the daemon announced a change, or after the connection dropped, is not used, and its failure is reported only when it is current", async () => {
     const asked = (link: ReturnType<typeof rig>) => required(link.calls.findLast((call) => call.name === "halt"));
     const overtaken = rig({ halt: null });
     overtaken.setStatus("ready");

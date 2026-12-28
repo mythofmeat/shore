@@ -106,8 +106,8 @@ Feature: Keeping a prompt cache warm
       Then it is tried again after 30 seconds, and then after twice as long each time
       And it is given up once a try fails 5 minutes or more after the ping was due
 
-    Scenario: The user stops Shore while a cache is kept warm
-      Given Shore is stopped, and the cache of "Garden" was kept warm until then
+    Scenario: The user pauses Shore while a cache is kept warm
+      Given Shore is paused, and the cache of "Garden" was kept warm until then
       When the user resumes Shore
       Then no ping is sent until ada has replied again
 

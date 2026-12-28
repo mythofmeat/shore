@@ -79,7 +79,7 @@ Feature: Compacting a thread
         | the model refuses                               |
         | the answer is cut off at the output token limit |
         | the model's answer is empty                     |
-        | the user stops Shore before the model answers   |
+        | the user pauses Shore before the model answers  |
 
     Scenario: The user writes in the thread meanwhile
       Given ada is writing the handover for "Garden"
@@ -112,8 +112,8 @@ Feature: Compacting a thread
       Then the thread opens with no handover
       And the earlier one can still be read as the handover of segment 0
 
-    Scenario: It works while Shore is stopped
-      Given Shore is stopped
+    Scenario: It works while Shore is paused
+      Given Shore is paused
       When the user compacts "Garden" without a handover
       Then the older turns move into a segment
 

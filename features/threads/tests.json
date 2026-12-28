@@ -137,7 +137,7 @@
     "The handover the thread had goes with the turns": [
       "daemon/tests/compact_command.test.ts: without a handover asks no model, isn't announced as under way, and starts the thread with neither a new handover nor the one it had"
     ],
-    "It works while Shore is stopped": [
+    "It works while Shore is paused": [
       "daemon/tests/halt.test.ts: a command calls a model as its arguments make it, an unknown one calls none, and arguments that aren't an object count as none given"
     ],
     "A prompt file changed since the thread began": [

@@ -459,8 +459,8 @@
     "Reminders wait while wakes are paused": [
       "daemon/tests/cli_status.test.ts: the row counts the reminders and says when the next one rings, and how many wait while wakes are paused"
     ],
-    "Shore is stopped": [
-      "daemon/tests/cli_status.test.ts: says first when shore is stopped, and how to start it again"
+    "Shore is paused": [
+      "daemon/tests/cli_status.test.ts: says first when shore is paused, and how to resume it"
     ],
     "Something needs the user's attention": [
       "daemon/tests/cli_status.test.ts: adds what is pending, running, halted and indexed when there is any",
@@ -494,12 +494,12 @@
       "daemon/tests/cli_status.test.ts: draws the daemon's report for the character it serves, or prints it as JSON"
     ]
   },
-  "stopping_and_resuming.feature": {
-    "A reply is under way when Shore is stopped": [
+  "pausing_and_resuming.feature": {
+    "A reply is under way when Shore is paused": [
       "daemon/tests/halt.test.ts: stopping cuts off a call already under way through the signal its provider was handed, and calls after a resume get a signal of their own"
     ],
-    "A wake is under way when Shore is stopped": [
-      "daemon/tests/router.test.ts: a wake cut off because Shore was stopped failed, and one the user stopped or wrote over is over"
+    "A wake is under way when Shore is paused": [
+      "daemon/tests/router.test.ts: a wake cut off because Shore was paused failed, and one the user stopped or wrote over is over"
     ],
     "A client that shows something else learns of it too": [
       "daemon/tests/daemon_run.test.ts: cuts off a reply mid-stream and tells every client, then no message or command reaches a model, through a restart, until it is resumed"
@@ -513,18 +513,18 @@
       "daemon/tests/halt.test.ts: a command calls a model as its arguments make it, an unknown one calls none, and arguments that aren't an object count as none given"
     ],
     "The API key isn't blamed for a call that was cut off": [
-      "daemon/tests/halt.test.ts: while stopped a provider refuses every kind of call before it reaches the model, as an abort that is neither retried nor blamed on the key"
+      "daemon/tests/halt.test.ts: while Shore is paused a provider refuses every kind of call before it reaches the model, as an abort that is neither retried nor blamed on the key"
     ],
     "A restart doesn't start Shore again": [
-      "daemon/tests/halt.test.ts: Shore runs until it is stopped, and stays stopped from the same moment through a restart until it is resumed",
-      "daemon/tests/halt.test.ts: Shore that comes up stopped says so in its log, and one that comes up running says nothing"
+      "daemon/tests/halt.test.ts: Shore runs until it is paused, and stays paused from the same moment through a restart until it is resumed",
+      "daemon/tests/halt.test.ts: Shore that comes up paused says so in its log, and one that comes up running says nothing"
     ],
-    "Stopping twice changes nothing": [
-      "daemon/tests/halt.test.ts: Shore runs until it is stopped, and stays stopped from the same moment through a restart until it is resumed"
+    "Pausing twice changes nothing": [
+      "daemon/tests/halt.test.ts: Shore runs until it is paused, and stays paused from the same moment through a restart until it is resumed"
     ],
-    "When in doubt, Shore starts stopped": [
-      "daemon/tests/halt.test.ts: a stop Shore can't make sense of on disk still starts it stopped, rather than letting it run",
-      "daemon/tests/halt.test.ts: when Shore can't read whether it was stopped, it starts stopped"
+    "When in doubt, Shore starts paused": [
+      "daemon/tests/halt.test.ts: a pause Shore can't make sense of on disk still starts it paused, rather than letting it run",
+      "daemon/tests/halt.test.ts: when Shore can't read whether it was paused, it starts paused"
     ],
     "The user resumes Shore": [
       "daemon/tests/daemon_run.test.ts: cuts off a reply mid-stream and tells every client, then no message or command reaches a model, through a restart, until it is resumed"

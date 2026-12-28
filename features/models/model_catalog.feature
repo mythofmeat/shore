@@ -59,8 +59,8 @@ Feature: The models on offer
       When Shore looks at the lists, as it does when the daemon starts and every hour after that
       Then it fetches the list of "openrouter" again, and leaves the other
 
-    Scenario: A list becomes a day old while Shore is stopped
-      Given Shore is stopped
+    Scenario: A list becomes a day old while Shore is paused
+      Given Shore is paused
       When the lists are due to be looked at
       Then no provider is asked for its models
 

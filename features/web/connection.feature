@@ -84,18 +84,18 @@ Feature: Signing in to the web client and staying connected
       When the daemon comes back in a version that the open page doesn't fit
       Then the user is told that Shore was updated, and is offered to reload the page
 
-  Rule: Every page says so while Shore is stopped
+  Rule: Every page says so while Shore is paused
 
-    Scenario: The banner while Shore is stopped
-      Given Shore is stopped
+    Scenario: The banner while Shore is paused
+      Given Shore is paused
       When the user opens any page of the web client
       Then it says that Shore is paused, and since when
       And it says that there are no model calls and no reminders until the user resumes
       And the user can resume Shore there
 
-    Scenario: Shore is stopped from somewhere else
+    Scenario: Shore is paused from somewhere else
       Given the web client is open
-      When the user stops Shore from the command line
+      When the user pauses Shore from the command line
       Then the web client says so without a reload
 
   Rule: Each tab is on its own

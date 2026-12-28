@@ -179,11 +179,13 @@ function halted(halt: unknown): string {
   return `keepalive halted for ${who}${reason === "" ? "" : `: ${reason}`}`;
 }
 
+const UNTIL_RESUMED = "model calls and reminders won’t run until `shore resume`";
+
 export function statusView(screen: Screen, data: unknown, character: string, now: Date): string {
   const name = character === "" ? text(data, "character") : character;
   const rows = new Rows();
   const since = field(data, "halted_since");
-  if (typeof since === "string") rows.add("stopped", `since ${localTimestamp(since)}: model calls and reminders paused until \`shore resume\``, { tone: "bad" });
+  if (typeof since === "string") rows.add("paused", `since ${localTimestamp(since)}: ${UNTIL_RESUMED}`, { tone: "bad" });
   const model = text(data, "active_model");
   rows.add("model", model === "" ? "(none set)" : model, { tone: model === "" ? "warn" : "plain" });
   rows.add("session", sessionLine(data));
@@ -246,7 +248,7 @@ export function statusSection(screen: Screen, data: unknown, name: string): stri
 export function haltText(data: unknown): string {
   if (field(data, "halted") !== true) return "Running: model calls and reminders enabled";
   const at = field(data, "since");
-  return `Stopped${typeof at === "string" ? ` since ${localTimestamp(at)}` : ""}: model calls and reminders paused until \`shore resume\``;
+  return `Paused${typeof at === "string" ? ` since ${localTimestamp(at)}` : ""}: ${UNTIL_RESUMED}`;
 }
 
 async function showStatus(invocation: Invocation): Promise<void> {

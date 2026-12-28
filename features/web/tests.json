@@ -233,11 +233,11 @@
       "daemon/tests/browser_connection.test.ts: a session for another build, or one that makes no sense, stops with a reason",
       "daemon/tests/dom/settings_shared.test.tsx: the connection banner offers a reload after an upgrade, and a retry otherwise"
     ],
-    "The banner while Shore is stopped": [
-      "daemon/tests/dom/halt_banner.test.tsx: while Shore is stopped a banner says so and since when, and its Resume asks the daemon to start again"
+    "The banner while Shore is paused": [
+      "daemon/tests/dom/halt_banner.test.tsx: while Shore is paused a banner says so and since when, and its Resume asks the daemon to start again"
     ],
-    "Shore is stopped from somewhere else": [
-      "daemon/tests/browser_workspace.test.ts: whether Shore is stopped is asked once a connection is ready, every change the daemon announces replaces it, and each is noted once"
+    "Shore is paused from somewhere else": [
+      "daemon/tests/browser_workspace.test.ts: whether Shore is paused is asked once a connection is ready, every change the daemon announces replaces it, and each is noted once"
     ],
     "Two tabs show two threads": [],
     "The user installs Shore": [

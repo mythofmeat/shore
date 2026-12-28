@@ -58,7 +58,7 @@ Feature: Sending messages
 
       Examples:
         | state                   | reason                                       |
-        | Shore is stopped        | no model is called until the user resumes it |
+        | Shore is paused         | no model is called until the user resumes it |
         | no chat model is set up | there is no model to answer                  |
 
     Scenario: A message holds at most 1 MiB of text

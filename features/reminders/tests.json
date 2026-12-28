@@ -206,7 +206,7 @@
     ],
     "A reminder that comes due while wakes are held back waits": [
       "daemon/tests/reminder_clock.test.ts: does nothing while wakes are off",
-      "daemon/tests/autonomy_service.test.ts: while Shore is stopped no reminder rings, and the next look after it is resumed rings them",
+      "daemon/tests/autonomy_service.test.ts: while Shore is paused no reminder rings, and the next look after it is resumed rings them",
       "daemon/tests/reminder_wakes.test.ts: reminders that come due while a spent budget pauses wakes open no thread and call no model, are listed with why they wait, and each wakes the character once when the budget starts over"
     ],
     "Time runs out after the character has written or used a tool": [

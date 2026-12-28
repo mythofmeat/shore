@@ -68,7 +68,7 @@ test("each look rings the character's reminders at the time it is", async () => 
   expect(rang).toEqual([T0 + HOUR, T0 + 2 * HOUR]);
 });
 
-test("while Shore is stopped no reminder rings, and the next look after it is resumed rings them", async () => {
+test("while Shore is paused no reminder rings, and the next look after it is resumed rings them", async () => {
   const { service, rang, clock } = await world();
   let stopped = true;
   service.pauseWhile(() => stopped);

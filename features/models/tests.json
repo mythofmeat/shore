@@ -428,8 +428,8 @@
       "daemon/tests/provider_models.test.ts: the models found on their own are fetched again only for enabled providers with discover on whose list is missing or a day old",
       "daemon/tests/discovery.test.ts: a catalog goes stale a full day after it was fetched, and one whose fetch time can't be read is always stale"
     ],
-    "A list becomes a day old while Shore is stopped": [
-      "daemon/tests/provider_models.test.ts: auto-discovery takes no pass while Shore is stopped, and takes one again once it is resumed"
+    "A list becomes a day old while Shore is paused": [
+      "daemon/tests/provider_models.test.ts: auto-discovery takes no pass while Shore is paused, and takes one again once it is resumed"
     ],
     "A provider can't be asked for its models": [
       "daemon/tests/provider_models.test.ts: when Google's model list can't be fetched or read, refreshing says which and keeps the list it had",

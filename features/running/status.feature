@@ -20,8 +20,8 @@ Feature: The status of Shore
       When the user runs "shore status"
       Then it says that one of the two is paused, and when the other is due
 
-    Scenario: Shore is stopped
-      Given Shore is stopped
+    Scenario: Shore is paused
+      Given Shore is paused
       When the user runs "shore status"
       Then the first line under ada's name says so, since when, and how to resume it
 

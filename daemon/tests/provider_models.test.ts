@@ -398,7 +398,7 @@ test("auto-discovery looks at once and then every interval, never runs two passe
   }
 });
 
-test("auto-discovery takes no pass while Shore is stopped, and takes one again once it is resumed", async () => {
+test("auto-discovery takes no pass while Shore is paused, and takes one again once it is resumed", async () => {
   const w = await world(PROVIDERS);
   const finished = Promise.withResolvers<void>();
   let passes = 0;

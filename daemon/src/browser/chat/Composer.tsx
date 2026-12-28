@@ -246,7 +246,7 @@ export function Composer({ state, character, mobile, fresh = false, project }: {
         <MessageHints />
         <span className="composer-status">{unsaved ? "Draft not saved locally" : ""}</span>
         {streaming ? <button type="button" className="stop" disabled={stopping} onClick={() => { setStopping(true); conversation.cancel(); }}>{stopping ? <><span className="spinner chip-spinner" aria-hidden="true" />Stopping…</> : <><Icon name="stop" size={14} />Stop</>}</button>
-          : <button type="button" className="send" aria-label={sending ? "Sending" : "Send"} title={halted ? "Shore is stopped" : "Send"} disabled={empty || !ready || sending} onClick={() => void send()}>{sending ? <span className="spinner chip-spinner" aria-hidden="true" /> : <Icon name="send" />}</button>}
+          : <button type="button" className="send" aria-label={sending ? "Sending" : "Send"} title={halted ? "Shore is paused" : "Send"} disabled={empty || !ready || sending} onClick={() => void send()}>{sending ? <span className="spinner chip-spinner" aria-hidden="true" /> : <Icon name="send" />}</button>}
       </div>
     </div>
   </div>;

@@ -15,7 +15,7 @@ const ESC = String.fromCharCode(27);
 const TONES = { muted: 8, heading: 15, active: 14, good: 10, warn: 11, bad: 9, thinking: 13 } as const;
 const NOW = new Date(1_795_521_600_000);
 const SPREAD = Array.from({ length: 24 }, (_, hour) => [0, 1, 2, 4, 8][hour] ?? 0);
-const STOPPED = "Stopped since this morning: model calls and reminders paused until `shore resume`\n";
+const PAUSED = "Paused since this morning: model calls and reminders won’t run until `shore resume`\n";
 
 afterEach(async () => {
   await Promise.all(running.splice(0).map((daemon) => daemon.stop()));
@@ -68,12 +68,12 @@ const statusShown = (data: unknown, character = ""): string[] => words(statusVie
 const sectionShown = (data: unknown, name: string): string[] => words(statusSection(PLAIN, data, name) ?? "").slice(1);
 
 describe("the status view", () => {
-  test("says first when shore is stopped, and how to start it again", () => {
+  test("says first when shore is paused, and how to resume it", () => {
     expect(statusShown({ character: "ada", turn_count: 1, halted_since: "this morning" }).slice(1, 3)).toEqual([
-      "stopped since this morning: model calls and reminders paused until `shore resume`",
+      "paused since this morning: model calls and reminders won’t run until `shore resume`",
       "model (none set)",
     ]);
-    expect(statusView(COLOURED, { character: "ada", halted_since: "now" }, "", NOW)).toContain(toned("bad", "since now: model calls and reminders paused until `shore resume`"));
+    expect(statusView(COLOURED, { character: "ada", halted_since: "now" }, "", NOW)).toContain(toned("bad", "since now: model calls and reminders won’t run until `shore resume`"));
   });
 
   test("names the character and says what it runs and how much history it holds", () => {
@@ -321,10 +321,10 @@ describe("times", () => {
 describe("stop and resume", () => {
   test("stop asks the daemon to stop everything, and says since when and how to start again", async () => {
     const daemon = answering(() => ({ halted: true, since: "this morning" }));
-    expect(await daemon.run(["stop"])).toEqual({ code: 0, stdout: STOPPED, stderr: "" });
+    expect(await daemon.run(["stop"])).toEqual({ code: 0, stdout: PAUSED, stderr: "" });
     expect(sent(daemon)).toEqual([["halt", { on: true }]]);
-    expect(haltText({ halted: true, since: new Date(2026, 10, 17, 9, 5).toISOString() })).toStartWith("Stopped since 2026-11-17 09:05: ");
-    expect(haltText({ halted: true })).toBe(STOPPED.replace(" since this morning", "").trimEnd());
+    expect(haltText({ halted: true, since: new Date(2026, 10, 17, 9, 5).toISOString() })).toStartWith("Paused since 2026-11-17 09:05: ");
+    expect(haltText({ halted: true })).toBe(PAUSED.replace(" since this morning", "").trimEnd());
   });
 
   test("resume asks the daemon to start again, and JSON prints what it answered", async () => {

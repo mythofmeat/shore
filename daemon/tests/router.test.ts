@@ -277,7 +277,7 @@ describe("routed messages", () => {
   });
 });
 
-describe("while Shore is stopped", () => {
+describe("while Shore is paused", () => {
   test("a message is refused with the reason and starts no generation, and once Shore is resumed one starts", async () => {
     let stopped = true;
     const h = harness(["Alice"], 1, undefined, undefined, undefined, () => stopped);
@@ -1371,12 +1371,12 @@ describe("wakes", () => {
     expect(h.notified.length).toBe(1);
   });
 
-  test("a wake cut off because Shore was stopped failed, and one the user stopped or wrote over is over", async () => {
+  test("a wake cut off because Shore was paused failed, and one the user stopped or wrote over is over", async () => {
     const stopped = harness(["ada"], 1);
     const cut = stopped.handler.startWake("ada", "garden", "It's time", 60_000);
     await Bun.sleep(5);
-    await stopped.handler.cancelAllGenerations("Shore was stopped");
-    expect(await cut).toEqual({ kind: "failed", problem: "Shore was stopped" });
+    await stopped.handler.cancelAllGenerations("Shore was paused");
+    expect(await cut).toEqual({ kind: "failed", problem: "Shore was paused" });
 
     const written = harness(["ada"], 1);
     const over = written.handler.startWake("ada", "garden", "It's time", 60_000);

@@ -33,7 +33,7 @@ Feature: The message box
         | state                                     |
         | the message box has no words and no files |
         | the web client has no connection to Shore |
-        | Shore is stopped                          |
+        | Shore is paused                           |
 
     Scenario: A file is enough
       Given the user has attached a picture and typed nothing

@@ -164,9 +164,9 @@
       "daemon/tests/keepalive.test.ts: a failed ping retries after 30 s, doubling each time up to 15 minutes, and a success starts over",
       "daemon/tests/keepalive.test.ts: a failed ping gives up once the warm it was keeping is past the interval plus five minutes"
     ],
-    "The user stops Shore while a cache is kept warm": [
-      "daemon/tests/keepalive.test.ts: sends nothing while Shore is stopped, and after a stop waits for a new reply to arm it again",
-      "daemon/tests/keepalive.test.ts: is refused while Shore is stopped, and lets go of its thread when it is dropped"
+    "The user pauses Shore while a cache is kept warm": [
+      "daemon/tests/keepalive.test.ts: sends nothing while Shore is paused, and after a stop waits for a new reply to arm it again",
+      "daemon/tests/keepalive.test.ts: is refused while Shore is paused, and lets go of its thread when it is dropped"
     ],
     "The provider keeps the conversation itself": [
       "daemon/tests/keepalive.test.ts: is armed with no cadence, so a reply schedules no ping and none is ever sent, while the same request on another provider is pinged"
