@@ -276,16 +276,18 @@ describe("character archives", () => {
     const target = await root("half-file");
     const bytes = await legacyBackup(target, [], { "config/notes.txt": "all of the notes\n" });
     const receiving = spooling(target, new Set(), "desktop");
-    const copying = spyOn(fsPromises, "cp").mockImplementation(async (_from, to) => {
-      await writeFile(String(to), "all of");
-      throw new Error("ENOSPC: no space left on device");
-    });
-    try {
-      expect(await outcomeOf(importArchive(receiving, { transfer: await uploaded(receiving, bytes) }))).toThrow("ENOSPC");
-    } finally {
-      copying.mockRestore();
+    for (const written of ["all of", undefined]) {
+      const copying = spyOn(fsPromises, "cp").mockImplementation(async (_from, to) => {
+        if (written !== undefined) await writeFile(String(to), written);
+        throw new Error("ENOSPC: no space left on device");
+      });
+      try {
+        expect(await outcomeOf(importArchive(receiving, { transfer: await uploaded(receiving, bytes) }))).toThrow("ENOSPC");
+      } finally {
+        copying.mockRestore();
+      }
+      expect(await readdir(target.config)).toEqual([]);
     }
-    expect(await readdir(target.config)).toEqual([]);
     expect((await importArchive(receiving, { transfer: await uploaded(receiving, bytes) })).restored).toEqual(["config/notes.txt"]);
     expect(await readFile(join(target.config, "notes.txt"), "utf8")).toBe("all of the notes\n");
   });
@@ -1085,11 +1087,25 @@ describe("a character whose tools run as its own user", () => {
       expect([await readdir(each.folder, { recursive: true }), each.released]).toEqual([before, []]);
     }
 
-    const backup = async (each: Awaited<ReturnType<typeof inside>>) => {
+    const elsewhere = await root("inside-elsewhere");
+    await seedCharacter(elsewhere, "ada", "x");
+    await mkdir(join(elsewhere.config, "characters", "ada", "workspace"));
+    await writeFile(join(elsewhere.config, "characters", "ada", "workspace", "old.md"), "from before");
+    const twice = join(elsewhere.runtime, "ada.tar");
+    await exportCharacter(context(elsewhere, new Set(["ada"])), { character: "ada", output: twice });
+    const clashing = await inside("inside-clashing");
+    await clashing.made();
+    expect(await outcomeOf(importCharacter(clashing.ctx(["ada"]), { archive: twice }))).toThrow("Refusing to overwrite existing character 'ada'");
+    expect(await readdir(clashing.folder, { recursive: true }), "its config folder has one of that name too").toEqual(["workspace"]);
+
+    const backup = async (each: Awaited<ReturnType<typeof inside>>, archive?: Buffer) => {
       const receiving = { ...each.ctx(["ada"]), spool: new ArchiveSpool(join(each.dirs.cache, "archive-transfers")), owner: "desktop" };
-      const { characters, skipped } = await importArchive(receiving, { transfer: await uploaded(receiving, await legacyBackup(each.dirs, ["ada"], { "characters/ada.shore.tar": Buffer.from(await Bun.file(output).bytes()) })) });
+      const { characters, skipped } = await importArchive(receiving, { transfer: await uploaded(receiving, await legacyBackup(each.dirs, ["ada"], { "characters/ada.shore.tar": archive ?? Buffer.from(await Bun.file(output).bytes()) })) });
       return [characters, skipped];
     };
+    const damaged = await inside("inside-damaged");
+    await damaged.made();
+    expect(await outcomeOf(backup(damaged, Buffer.from("not an archive")))).toThrow("TAR");
     const ready = await inside("inside-ready");
     await ready.made();
     expect(await backup(ready)).toEqual([["ada"], []]);

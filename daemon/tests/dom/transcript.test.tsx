@@ -6,6 +6,8 @@ import type { Attachment } from "../../src/browser/request_forms.ts";
 import { HOLD, useApp } from "./app.ts";
 import { daemonRequests, FakeSocket, FakeUpload, HELLO, replace } from "./daemon.ts";
 import { acting, button, click, mount } from "./dom.ts";
+import { iconsIn } from "./icons.tsx";
+import { required } from "../../src/util/required.ts";
 
 const app = useApp();
 const present = (found: Element | null | undefined): boolean => found !== null && found !== undefined;
@@ -133,7 +135,7 @@ test("a message with files stands in the thread while they upload, as it will lo
   await history([message("m_1", "user"), message("m_2")]);
   expect([view.last(), [...view.host.querySelectorAll("article.message")].indexOf(row() as HTMLElement)], "it is the newest, so the reply before it can't be taken again").toEqual([[], 2]);
   await showing("images", "off");
-  expect([looks(), names()], "pictures are named as in any message").toEqual([["uploading… 25%", [], ["notes\\2.txt"]], ["a.png", "b.webp"]]);
+  expect([looks(), names(), await iconsIn(required(row()?.querySelector(".attached-files")))], "pictures are named as in any message").toEqual([["uploading… 25%", [], ["notes\\2.txt"]], ["a.png", "b.webp"], ["image 14", "image 14"]]);
   expect(shownFiles.size, "and let go of").toBe(0);
   await acting(() => { workspace.closeSegment(); });
 

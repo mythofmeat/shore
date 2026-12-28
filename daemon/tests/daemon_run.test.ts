@@ -21,7 +21,7 @@ import { DATA_DIRECTORY_LEASE_FILE } from "../src/daemon/data_directory_lease.ts
 import type { InstanceInfo } from "../src/daemon/instances.ts";
 import type { SidecarProvider, SidecarRequest } from "../src/llm/types.ts";
 import { writeReminders } from "../src/engine/reminders.ts";
-import { threadActivityNow } from "../src/engine/threads.ts";
+import { readThreadsIndex, threadActivityNow } from "../src/engine/threads.ts";
 import { shoreLog } from "../src/log.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
 import { resolveShoreDirs, threadDataDir } from "../src/config/dirs.ts";
@@ -780,7 +780,7 @@ describe("going down", () => {
     try {
       client.send({ type: "message", text: "hi", stream: true, images: [] });
       await client.awaitFrame("stream_start");
-      expect(settled, "the turn is parked mid-stream before the daemon stops").toBe(false);
+      expect([settled, daemon.leftWorkRunning()], "the turn is parked mid-stream before the daemon stops").toEqual([false, false]);
 
       void daemon.shutdown();
       setTimeout(release, 100);
@@ -791,6 +791,34 @@ describe("going down", () => {
     } finally {
       client.close();
     }
+  });
+
+  test("a command that is under way is finished first, though no work is running and the daemon is told to stop at once", async () => {
+    const place = await layout();
+    const daemon = await start(place);
+    const client = await Client.open(daemon, "ada");
+    const taking = Promise.withResolvers<void>();
+    const taken = Promise.withResolvers<void>();
+    const snapshot = daemon.runtime.snapshotGate.withSnapshot(async () => {
+      taking.resolve();
+      await taken.promise;
+    });
+    await taking.promise;
+    let stopped = false;
+    try {
+      await client.peer.send(decodeClientMessage({ type: "command", name: "create_thread", args: { name: "Garden" } }));
+      daemon.stop();
+      void daemon.done.then(() => { stopped = true; });
+      await Bun.sleep(300);
+      expect(stopped).toBe(false);
+    } finally {
+      taken.resolve();
+      await snapshot;
+      await daemon.done;
+      running.length = 0;
+      client.close();
+    }
+    expect((await readThreadsIndex(daemon.runtime.config.dirs.data, "ada"))?.threads.map(({ id }) => id)).toEqual(["main", "Garden"]);
   });
 
   test("a shutdown stops anyway once the grace period runs out", async () => {

@@ -4,18 +4,21 @@ import { dirname, join } from "node:path";
 
 import { configCheck, type ConfigRuntime } from "../src/commands/config.ts";
 import { DEFAULT_CONFIG_TOML, loadCharacterConfig, loadConfig } from "../src/config/loader.ts";
+import { cachePath } from "../src/llm/discovery.ts";
+import { outcomeOf } from "./support/outcome.ts";
 import { testTmp } from "./support/tmp.ts";
 
 const NO_MODELS = "No chat models configured. Add a [providers.*] entry and set chat.model to a provider:model_id.";
 const NO_DEFAULT = "No default model set. First chat model will be used.";
 
-async function checked(toml: string, env: Record<string, string> = {}) {
+async function checked(toml: string, env: Record<string, string> = {}, prepare?: (cache: string) => Promise<unknown>) {
   const root = await mkdtemp(testTmp("shore-config-check-"));
   const configPath = join(root, "config", "config.toml");
   await mkdir(dirname(configPath), { recursive: true });
   await writeFile(configPath, toml);
   const dirs = { XDG_CONFIG_HOME: root, XDG_DATA_HOME: join(root, "data"), XDG_CACHE_HOME: join(root, "cache"), XDG_RUNTIME_DIR: join(root, "run") };
   const config = loadConfig(configPath, { env: dirs, onWarn: () => {} });
+  await prepare?.(config.dirs.cache);
   const runtime: ConfigRuntime = { adoptGlobalConfig: () => {}, notifyPromptSnapshotRefreshed: () => {} };
   const report = configCheck({ config, configPath, characterName: undefined, activeModel: undefined, runtime }, env);
   expect([report.config_dir, report.data_dir, report.cache_dir]).toEqual([config.dirs.config, config.dirs.data, config.dirs.cache]);
@@ -60,6 +63,12 @@ test("the default model's key is looked for whether or not the model has a table
   expect(await checked(DEFAULT_CONFIG_TOML, { ANTHROPIC_API_KEY: "key" })).toMatchObject({ valid: true, warnings: [] });
   expect((await checked(`${DEFAULT_CONFIG_TOML}[chat."anthropic:claude-opus-4-8"]\nmax_output_tokens = 4000\n`)).warnings).toEqual([NOT_SET]);
   expect((await checked('[chat]\nmodel = "sub:opus"\n[providers.sub]\nsdk = "claude_agent"\n')).warnings).toEqual([]);
+  expect(await checked('[chat]\nmodel = "sub:opus"\n[providers.sub]\nsdk = "claude_agent"\ndiscover = true\nignore_models = ["*"]\n')).toMatchObject({ warnings: [], info: [expect.anything(), "Default model: sub:opus"] });
+});
+
+test("a provider's model list that can't be read is what is wrong, and not that the default model isn't there", async () => {
+  const unreadable = async (cache: string) => await mkdir(cachePath(cache, "anthropic"), { recursive: true });
+  expect(await outcomeOf(checked(`${DEFAULT}${ANTHROPIC}discover = true\n`, { K: "key" }, unreadable))).toThrow("EISDIR");
 });
 
 test("a model on a subscription needs no key", async () => {

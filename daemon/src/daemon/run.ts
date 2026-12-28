@@ -472,16 +472,17 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     warn: (msg, fields) => { shoreLog.log("warn", msg, fields); },
     error: (msg, fields) => { shoreLog.log("error", msg, fields); },
   };
-  let exitAfterMs = SHUTDOWN_TIMEOUT_MS;
+  let ended: { leftWork: boolean };
   try {
-    const { leftWork } = await runDaemon({ argv, providers: DEFAULT_PROVIDERS, log });
-    if (leftWork) exitAfterMs = 0;
+    ended = await runDaemon({ argv, providers: DEFAULT_PROVIDERS, log });
   } catch (e) {
     shoreLog.error(e instanceof StartupError ? e.message : String(e));
     // eslint-disable-next-line unicorn/no-process-exit
     process.exit(1);
   }
-  exitIfStillRunning(log, exitAfterMs);
+  // eslint-disable-next-line unicorn/no-process-exit
+  if (ended.leftWork) process.exit(0);
+  exitIfStillRunning(log, SHUTDOWN_TIMEOUT_MS);
 }
 
 if (import.meta.main) await main();
