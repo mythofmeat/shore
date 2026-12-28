@@ -96,18 +96,25 @@ test("a default model the catalog lacks is found by the provider named before it
     .toEqual(["Default model: x:claude-x", DISCOVERY, DISCOVERY, DISCOVERY, DISCOVERY]);
 });
 
-test("a character's config that sets what only the main config can is named, with each such setting", async () => {
+test("every character's own config is looked at, whichever character is asked for: one that sets what only the main config can is named with each such setting, and one that can't be read with why", async () => {
   const root = await mkdtemp(testTmp("shore-config-check-"));
   const configPath = join(root, "config", "config.toml");
-  await mkdir(join(root, "config", "characters", "ada"), { recursive: true });
+  const own = (name: string) => join(root, "config", "characters", name, "config.toml");
+  for (const [name, toml] of [["ada", '[daemon.web]\nbind_addr = "127.0.0.1:1"\n[mcp.notes]\ncommand = "notes"\n'], ["bo", '[chat]\nmodle = "x"\n'], ["cy", '[chat]\nmax_retries = 1\n']] as const) {
+    await mkdir(dirname(own(name)), { recursive: true });
+    await writeFile(own(name), toml);
+  }
+  await mkdir(join(root, "config", "characters", "dee"));
   await writeFile(configPath, ANTHROPIC);
-  await writeFile(join(root, "config", "characters", "ada", "config.toml"), '[daemon.web]\nbind_addr = "127.0.0.1:1"\n[mcp.notes]\ncommand = "notes"\n');
   const dirs = { XDG_CONFIG_HOME: root, XDG_DATA_HOME: join(root, "data"), XDG_CACHE_HOME: join(root, "cache"), XDG_RUNTIME_DIR: join(root, "run") };
   const global = loadConfig(configPath, { env: dirs, onWarn: () => {} });
-  const config = loadCharacterConfig(global, "ada", () => {}) ?? global;
-  const runtime: ConfigRuntime = { adoptGlobalConfig: () => {}, notifyPromptSnapshotRefreshed: () => {} };
-  const report = configCheck({ config, configPath, characterName: "ada", activeModel: undefined, runtime }, {});
-  expect([report.valid, report.warnings]).toEqual([false, [
-    `${join(root, "config", "characters", "ada", "config.toml")} sets daemon.web.bind_addr, which only the main config.toml can set, so there it does nothing`,
-  ]]);
+  const runtime: ConfigRuntime = { adoptGlobalConfig: () => {}, notifyPromptSnapshotRefreshed: () => {}, globalConfig: () => global };
+  for (const characterName of ["ada", "cy", undefined]) {
+    const config = characterName === undefined ? global : loadCharacterConfig(global, characterName, () => {}) ?? global;
+    const report = configCheck({ config, configPath, characterName, activeModel: undefined, runtime }, {});
+    expect([report.valid, report.warnings.length]).toEqual([false, 2]);
+    expect(report.warnings[0]).toBe(`${own("ada")} sets daemon.web.bind_addr, which only the main config.toml can set, so there it does nothing`);
+    expect(report.warnings[1]).toStartWith(`invalid config for character "bo": `);
+    expect(report.warnings[1]).toContain("unknown field `chat.modle`");
+  }
 });

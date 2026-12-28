@@ -2,6 +2,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { atomicWriteSync } from "../engine/atomic.ts";
 import { join } from "node:path";
 
+import { CharacterConfigError } from "../characters.ts";
 import { discoverCharacters, MAIN_THREAD, type Env } from "../config/dirs.ts";
 import {
   ConfigError,
@@ -103,6 +104,17 @@ function modelNamed(ctx: ConfigContext, name: string): ResolvedModel | undefined
   }
 }
 
+function characterWarnings(main: LoadedConfig): string[] {
+  return discoverCharacters(main.dirs.config).flatMap((name) => {
+    try {
+      const mainOnly = loadCharacterConfig(main, name, () => {})?.mainOnly;
+      return mainOnly === undefined ? [] : [mainOnlyWarning(mainOnly)];
+    } catch (e) {
+      return [new CharacterConfigError(name, e).message];
+    }
+  });
+}
+
 export function configCheck(ctx: ConfigContext, env: NodeJS.ProcessEnv = process.env): OperationResult<"config_check"> {
   const warnings: string[] = [];
   const info: string[] = [];
@@ -149,7 +161,7 @@ export function configCheck(ctx: ConfigContext, env: NodeJS.ProcessEnv = process
     }
   }
 
-  if (ctx.config.mainOnly !== undefined) warnings.push(mainOnlyWarning(ctx.config.mainOnly));
+  warnings.push(...characterWarnings(ctx.runtime.globalConfig?.() ?? ctx.config));
   const checked: OperationResult<"config_check"> = {
     valid: warnings.length === 0,
     warnings,

@@ -116,13 +116,14 @@ Feature: Settings from the command line
       Then it warns about <what>
 
       Examples:
-        | problem                                                                     | what                                       |
-        | no model and no provider in the config                                      | the missing models                         |
-        | a "chat.model" that can't be found                                          | the default model by its name              |
-        | a "chat.model" whose API key isn't set                                      | the key and the model that needs it        |
-        | a model with a table of its own under "chat", whose API key isn't set       | the key and the model that needs it        |
-        | an MCP server whose bearer token isn't set                                  | the variable and the server                |
-        | a "[daemon]" setting in the own config of the character the user has chosen | the file and the setting that does nothing |
+        | problem                                                               | what                                       |
+        | no model and no provider in the config                                | the missing models                         |
+        | a "chat.model" that can't be found                                    | the default model by its name              |
+        | a "chat.model" whose API key isn't set                                | the key and the model that needs it        |
+        | a model with a table of its own under "chat", whose API key isn't set | the key and the model that needs it        |
+        | an MCP server whose bearer token isn't set                            | the variable and the server                |
+        | a "[daemon]" setting in the own config of any character               | the file and the setting that does nothing |
+        | a mistake in the own config of any character                          | the character and what is wrong            |
 
     Scenario: Nothing is in the way
       Given a config without any of those problems
