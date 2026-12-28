@@ -112,6 +112,7 @@ Feature: The thread view
       When the user opens "Garden"
       Then a bar in place of the message box says that it can only be read
       And its messages can be copied, and its replies liked or disliked, but none edited or deleted
+      And its menu doesn't offer to compact it or to roll it back
 
     Scenario: Unarchiving the thread that is open
       Given the thread "Garden" is archived and open

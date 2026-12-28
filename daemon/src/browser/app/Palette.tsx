@@ -117,7 +117,7 @@ export function Palette({ state, view = "chat", page: about, close, act, newRemi
       ...(writing ? [dialog("model")] : []),
       ...(writing && textEditor() !== undefined ? [shortcut("text-editor", { icon: "edit", keywords: "external text draft write compose" }, "Thread")] : []),
       ...filing,
-      ...(inChat ? [dialog("compact")] : []),
+      ...(readOnly || !inChat ? [] : [dialog("compact")]),
       ...(current === null ? [] : [threadDialog("fork", current), threadDialog("edit", current)]),
       ...(inChat ? [dialog("gallery")] : []),
       ...(readOnly || !inChat ? [] : [dialog("system")]),

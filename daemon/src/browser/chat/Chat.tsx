@@ -51,8 +51,10 @@ function ChatTopbar({ state, use, sidebarOpen, toggleSidebar, mobile, fresh, pro
   const threadId = thread?.id ?? state.thread ?? "";
   const items: MenuItem[] = [
     { label: "Images…", icon: "image", onSelect: () => setDialog("gallery") },
-    { label: "Compact…", icon: "compact", onSelect: () => setDialog("compact"), disabled: !ready || busy },
-    { label: "Roll back…", icon: "clock", onSelect: () => askPurge({ kind: "rollback" }), disabled: !ready || busy, danger: true },
+    ...(readOnlyThread(thread) ? [] : [
+      { label: "Compact…", icon: "compact" as const, onSelect: () => setDialog("compact"), disabled: !ready || busy },
+      { label: "Roll back…", icon: "clock" as const, onSelect: () => askPurge({ kind: "rollback" }), disabled: !ready || busy, danger: true },
+    ]),
     ...(thread === undefined ? [] : ["separator" as const, ...threadMenuItems(thread, ready)]),
   ];
   return <header className="topbar">
@@ -110,7 +112,7 @@ export function Chat({ state, sidebarOpen, toggleSidebar, mobile, fresh = false,
   }, [fresh]);
   const open = state.threads.find((thread) => thread.id === state.thread);
   const kept = readOnlyThread(open);
-  const use = useContextUse(state, !fresh);
+  const use = useContextUse(state, !fresh && !kept);
   if (fresh) return <>
     <ChatTopbar state={state} sidebarOpen={sidebarOpen} toggleSidebar={toggleSidebar} mobile={mobile} fresh project={project} />
     <ConnectionBanner state={state} />

@@ -51,7 +51,7 @@ Feature: The command palette and the keyboard
       Examples:
         | place                                | commands                                                            |
         | in a thread that isn't archived      | what can be done to the thread, its model and its last reply        |
-        | in an archived thread                | to unarchive it, and neither a new model nor another take           |
+        | in an archived thread                | to unarchive, edit or fork it, and nothing that adds to it          |
         | on the page for a new thread         | to choose the new thread's model, and nothing for the thread before |
         | on the page of a project or a folder | everything in its menu, and nothing for the thread left behind      |
 

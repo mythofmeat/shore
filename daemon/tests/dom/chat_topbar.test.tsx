@@ -105,7 +105,7 @@ test("an archived thread opens to read, with one bar that unarchives it, and a m
     true,
   ]);
   const labels = (await view.menu()).map(([label, disabled, danger]) => [label, disabled, danger]);
-  expect(labels.filter(([label]) => ["Another take", "Regenerate with a reason…", "Make home", "Archive…", "Unarchive"].includes(String(label)))).toEqual([["Unarchive", false, false]]);
+  expect(labels, "nothing that changes what was said, or files it").toEqual([["Images…", false, false], ["Edit thread…", false, false], ["Fork…", false, false], ["Unarchive", false, false]]);
   const since = app.socket().sent.length;
   await click(button(view.host, "Unarchive"));
   await click(button(view.host, "Thread options"));
@@ -118,13 +118,15 @@ test("an archived thread opens to read, with one bar that unarchives it, and a m
   expect([notice() === null, view.host.querySelector(".composer-note") === null]).toEqual([true, true]);
 });
 
-test("a full thread asks to be compacted, unless it is archived and nothing can be written in it", async () => {
+test("a full thread asks to be compacted and says how full it is, unless it is archived and nothing can be written in it", async () => {
   app.answer((request) => request["name"] === "context_use" ? { thread: "side", turns: 12, message_tokens: 120_000, message_budget: 108_000, room: "none" } : undefined);
+  const asks = (view: Awaited<ReturnType<typeof chat>>) => [[...view.host.querySelectorAll(".banner")].filter((banner) => /Context is full/.test(banner.textContent ?? "")).length, view.host.querySelector(".topbar .budget-chip")?.textContent];
   const view = await chat(await chrome({ thread: "side" }));
-  const asks = () => [...view.host.querySelectorAll(".banner")].filter((banner) => /Context is full/.test(banner.textContent ?? "")).length;
-  expect(asks()).toBe(1);
-  await view.rerender(await chrome({ thread: "side", threads: [HOME, { ...SIDE, archived: "2026-11-27T10:00:00Z" }] }));
-  expect(asks()).toBe(0);
+  expect(asks(view)).toEqual([1, "Context 100%"]);
+  const archived = await chrome({ thread: "side", threads: [HOME, { ...SIDE, archived: "2026-11-27T10:00:00Z" }] });
+  await view.rerender(archived);
+  expect(asks(view), "archived while it is open").toEqual([0, undefined]);
+  expect(asks(await chat(archived))).toEqual([0, undefined]);
 });
 
 test("the thread menu pins the open thread or unpins it, edits it, moves it to a project and hides it from the sidebar, only edits an archived thread, and offers none of these for one not in the list", async () => {

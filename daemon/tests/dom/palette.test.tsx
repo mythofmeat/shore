@@ -334,10 +334,10 @@ test("Settings opens the page last looked at", async () => {
 });
 
 test("the open thread can be pinned, unpinned and unarchived, and an archived one offers nothing that writes to it or files it", async () => {
-  const writes = ["Another take", "Choose a model", "Move thread to project", "Pin thread", "Unpin thread", "Hide thread", "Unhide thread", "Archive thread", "Add system message", "Unarchive thread"];
+  const writes = ["Another take", "Compact thread", "Choose a model", "Move thread to project", "Pin thread", "Unpin thread", "Hide thread", "Unhide thread", "Archive thread", "Add system message", "Unarchive thread"];
   const view = await palette(await chrome());
   const offered = () => view.labels().filter((label) => writes.includes(label));
-  expect(offered()).toEqual(["Another take", "Choose a model", "Move thread to project", "Pin thread", "Hide thread", "Archive thread", "Add system message"]);
+  expect(offered()).toEqual(["Another take", "Choose a model", "Move thread to project", "Pin thread", "Hide thread", "Archive thread", "Compact thread", "Add system message"]);
   const since = app.socket().sent.length;
   await view.choose("Pin thread");
   await view.rerender(await chrome({ threads: [{ ...HOME, pinned: "2026-11-03T00:00:00Z" }, ...LAMPS] }));
@@ -353,11 +353,11 @@ test("the open thread can be pinned, unpinned and unarchived, and an archived on
   expect(asked(since, "thread_hide")).toEqual([{ name: "story", hidden: true }, { name: "story", hidden: false }]);
   await view.rerender(await chrome({ threads: [{ ...HOME, archived: "2026-11-03T00:00:00Z" }, ...LAMPS] }));
   expect(offered()).toEqual(["Unarchive thread"]);
-  expect(view.labels().slice(3, 9)).toEqual(["New thread", "Unarchive thread", "Compact thread", "Fork thread", "Edit thread", "Images"]);
+  expect(view.labels().slice(3, 8)).toEqual(["New thread", "Unarchive thread", "Fork thread", "Edit thread", "Images"]);
   await view.choose("Unarchive thread");
   expect(asked(since, "unarchive_thread")).toEqual([{ name: "story" }]);
   await view.rerender(await chrome({ thread: null }));
-  expect(offered(), "with no thread open there is none to file").toEqual(["Another take", "Choose a model", "Add system message"]);
+  expect(offered(), "with no thread open there is none to file").toEqual(["Another take", "Choose a model", "Compact thread", "Add system message"]);
 });
 
 test("what a shortcut does can be chosen from the palette, which leaves the doing to the shell, and with no character only the sidebar and the list of shortcuts are left", async () => {
