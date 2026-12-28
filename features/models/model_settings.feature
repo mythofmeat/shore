@@ -81,6 +81,13 @@ Feature: Model settings
       Then the request has no temperature
       And it is logged that Shore left the temperature out
 
+    Scenario: A setting was saved before Shore knew that the model refuses it
+      Given the temperature 0.8 is saved for "openrouter:acme/large"
+      And OpenRouter's list has come to say that "acme/large" doesn't take a temperature
+      When a message goes to that model
+      Then the request has no temperature
+      And it is logged that Shore left the temperature out
+
   Rule: openrouter_routing says which providers OpenRouter may pass a request to
 
     Scenario: The config has preferences for OpenRouter

@@ -41,6 +41,7 @@ Feature: Thinking
       When Google answers that the model doesn't support this level
       Then the reply fails with what Google said
       And xhigh is no longer among the efforts to choose from for that model
+      And the next reply uses the effort in the config instead, or else the model's default
 
   Rule: The effort or the budget reaches each provider in its own terms
 

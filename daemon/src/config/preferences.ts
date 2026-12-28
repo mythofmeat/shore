@@ -10,12 +10,15 @@ import {
   canonicalModelName,
   firstChatModel,
   keepaliveToString,
+  leftOut,
   modelOf,
   parseCacheKeepalive,
   sdkFromWire,
+  warnOnce,
   type CacheKeepaliveSetting,
   type ModelCatalog,
   type ResolvedModel,
+  type Warn,
 } from "./models.ts";
 import { invalidType } from "./models.ts";
 import { parseKeepalivePings } from "./keepalive.ts";
@@ -247,6 +250,7 @@ export function saveGlobalPreferences(dataDir: string, prefs: ModelPreferences):
 function settingsFromLayers(
   staticDefault: ResolvedModel | undefined,
   layers: readonly PreferenceLayer[],
+  warn: Warn,
 ): SamplerSettings {
   const effective: SamplerSettings =
     staticDefault === undefined ? {} : samplerFromResolvedModel(staticDefault);
@@ -254,29 +258,25 @@ function settingsFromLayers(
   for (const layer of layers) {
     applyOverlay(effective, sanitizePersistedOverlay(layer.sampler));
   }
-  return sanitizeForModel(effective, staticDefault);
+  return sanitizeForModel(effective, staticDefault, warn);
 }
 
 function sanitizeForModel(
   sampler: SamplerSettings,
   model: ResolvedModel | undefined,
-  warn = true,
+  warn: Warn,
 ): SamplerSettings {
   if (model === undefined) return sampler;
+  const sdk = sdkFromWire(sampler.sdk ?? model.sdk) ?? model.sdk;
   const cleaned: SamplerSettings = { ...sampler };
   for (const [field, key] of SETTING_STORAGE_FIELDS) {
     const value = cleaned[field];
     if (value === undefined) continue;
-    const rejected = settingApplicability(model.sdk, key, model.support) === "rejected";
+    const rejected = settingApplicability(sdk, key, model.support) === "rejected";
     const closedReasoning = key === "reasoning_effort" &&
-      validateSetting(model.sdk, key, value, model.support) !== undefined;
+      validateSetting(sdk, key, value, model.support) !== undefined;
     if (!rejected && !closedReasoning) continue;
-    if (warn) {
-      shoreLog.warn(
-        `shore: dropping \`${key}\` for model ${model.modelId} (sdk ${model.sdk}): the ` +
-          "provider reports that this model does not accept it",
-      );
-    }
+    warn(leftOut(key, sdk, model.modelId));
     delete cleaned[field];
   }
   return cleaned;
@@ -289,10 +289,12 @@ export function resolveSamplerSettings(
   modelId: string,
   staticDefault: ResolvedModel | undefined,
   thread: SamplerSettings = {},
+  warn: Warn = shoreLog.warn,
 ): SamplerSettings {
   return settingsFromLayers(
     staticDefault,
     preferenceLayers(global, character, provider, modelId, thread),
+    warn,
   );
 }
 
@@ -370,7 +372,7 @@ function scopesFromLayers(
   const effective: SamplerSettings =
     staticDefault === undefined ? {} : samplerFromResolvedModel(staticDefault);
   for (const layer of layers) applyOverlay(effective, sanitizePersistedOverlay(layer.sampler));
-  const sanitized = sanitizeForModel(effective, staticDefault, false);
+  const sanitized = sanitizeForModel(effective, staticDefault, () => {});
   for (const [field] of SETTING_STORAGE_FIELDS) {
     if (sanitized[field] === undefined) delete scopes[field];
   }
@@ -418,7 +420,7 @@ function resolveProviderModel(
   } catch {
     const entry = config.providers.get(provider);
     if (entry?.enabled !== true) return undefined;
-    return withLearnedContextSize(config.dirs.cache, modelOf(provider, entry, modelId, config.models.warned, { table: config.models.tables.get(name) }));
+    return withLearnedContextSize(config.dirs.cache, modelOf(provider, entry, modelId, config.models, { table: config.models.tables.get(name) }));
   }
 }
 
@@ -582,36 +584,9 @@ export function resolveChatModelForCharacter(
     resolved.modelId,
     resolved,
     threadSampler(thread, resolved),
+    warnOnce(config.models),
   );
   return applySamplerOverlay(resolved, overlay);
-}
-
-export function resolveActiveModelAndOverlay(
-  config: LoadedConfigView,
-  character: string,
-  findEffective: FindEffectiveModel,
-  thread: ThreadChoice = {},
-): { model: ResolvedModel | undefined; overlay: SamplerSettings } {
-  const { global, charPrefs, resolved } = activeSelection(
-    config,
-    character,
-    findEffective,
-    "resolve_active_model",
-    thread.model,
-  );
-  if (resolved === undefined) return { model: undefined, overlay: {} };
-
-  return {
-    model: resolved,
-    overlay: resolveSamplerSettings(
-      global,
-      charPrefs,
-      resolved.providerKey,
-      resolved.modelId,
-      undefined,
-      threadSampler(thread, resolved),
-    ),
-  };
 }
 
 function activeSelection(

@@ -2,19 +2,11 @@ import type { LoadedConfig } from "../config/loader.ts";
 import type { ErrorCode } from "../protocol/types.ts";
 import { findEffectiveModel } from "../config/effective_catalog.ts";
 import {
-  firstChatModel,
   NO_CHAT_MODELS_MESSAGE,
   toRequestModel,
   type ResolvedModel,
 } from "../config/models.ts";
-import {
-  applySamplerOverlay,
-  configView,
-  resolveActiveModelAndOverlay,
-  samplerIsEmpty,
-  type SamplerSettings,
-  type ThreadChoice,
-} from "../config/preferences.ts";
+import { configView, resolveChatModelForCharacter, type ThreadChoice } from "../config/preferences.ts";
 import { toolGrants } from "../config/app.ts";
 import { characterDataDir } from "../config/dirs.ts";
 import { resolvedReasoningReplay } from "../config/models.ts";
@@ -64,31 +56,12 @@ export class ArchivedThreadError extends Error {
   }
 }
 
-export function resolveGenerationModel(
-  activeModel: ResolvedModel | undefined,
-  config: LoadedConfig,
-  overlay: SamplerSettings,
-): ResolvedModel {
-  let base: ResolvedModel;
-  if (activeModel !== undefined) {
-    base = activeModel;
-  } else {
-    const name = config.app.chat.model;
-    if (name !== undefined) {
-      base = findEffectiveModel(configView(config), config.dirs.cache, name, true);
-    } else {
-      const first = firstChatModel(config);
-      if (first === undefined) throw new NoModelError(NO_CHAT_MODELS_MESSAGE);
-      base = findEffectiveModel(configView(config), config.dirs.cache, first.qualifiedName, true);
-    }
-  }
-
-  return samplerIsEmpty(overlay) ? base : applySamplerOverlay(base, overlay);
-}
-
 export function modelFor(config: LoadedConfig, character: string, choice: ThreadChoice): ResolvedModel {
-  const { model, overlay } = resolveActiveModelAndOverlay(configView(config), character, findEffectiveModel, choice);
-  return resolveGenerationModel(model, config, overlay);
+  const view = configView(config);
+  const chosen = resolveChatModelForCharacter(view, character, findEffectiveModel, choice);
+  if (chosen !== undefined) return chosen;
+  if (config.app.chat.model === undefined) throw new NoModelError(NO_CHAT_MODELS_MESSAGE);
+  return findEffectiveModel(view, config.dirs.cache, config.app.chat.model, true);
 }
 
 export interface BuildGenerationRequestParams {

@@ -9,7 +9,7 @@ import {
   listEffectiveModels,
   type EffectiveModel,
 } from "../config/effective_catalog.ts";
-import { firstChatModel, resolvedModelToWire, sdkFromWire, type ResolvedModel, type Sdk } from "../config/models.ts";
+import { firstChatModel, resolvedModelToWire, sdkFromWire, warnOnce, type ResolvedModel, type Sdk } from "../config/models.ts";
 import { toCredentialsEntry } from "../config/providers.ts";
 import type { LoadedConfig } from "../config/loader.ts";
 import {
@@ -354,7 +354,7 @@ export function modelInfo(ctx: ModelsContext, args: OperationInput<"model_info">
   const settings = modelSettingsDetail(prepared, args, target);
   const [global, savedCharacter] = prepared.preferences;
   const charPrefs = prepared.characterName === undefined ? undefined : savedCharacter;
-  const data = resolvedModelToWire(applySamplerOverlay(target.model, targetSampler(target, global, charPrefs)));
+  const data = resolvedModelToWire(applySamplerOverlay(target.model, targetSampler(prepared, target, global, charPrefs)));
   data["api_key_env"] = keyVariable(prepared.config, target.model);
   data["effective_sampler"] = settings.effective_sampler;
   data["scopes"] = Object.fromEntries(INFO_SCOPE_FIELDS.map(([key]) => [key, settings.scopes[key] ?? null]));
@@ -476,7 +476,7 @@ export function setModelSetting(ctx: ModelsContext, args: OperationInput<"set_mo
     character === undefined ? loadGlobalPreferences(ctx) : loadCharacterPreferences(ctx, character);
   const global = character === undefined ? prefs : loadGlobalPreferences(ctx);
   const charPrefs = character === undefined ? undefined : prefs;
-  const current = targetSampler(target, global, charPrefs);
+  const current = targetSampler(ctx, target, global, charPrefs);
   const sdk = sdkFromWire(current.sdk ?? model.sdk) ?? model.sdk;
   const failure = capabilityCheck(sdk, key, value, model.support, model.modelId);
   if (failure !== undefined) throw failure;
@@ -550,12 +550,13 @@ function preferenceEntryFor(
 }
 
 function targetSampler(
+  ctx: ModelsContext,
   target: SettingTarget,
   global: ModelPreferences,
   charPrefs: ModelPreferences | undefined,
 ): SamplerSettings {
   const { model } = target;
-  return resolveSamplerSettings(global, charPrefs, model.providerKey, model.modelId, model, target.thread);
+  return resolveSamplerSettings(global, charPrefs, model.providerKey, model.modelId, model, target.thread, warnOnce(ctx.config.models));
 }
 
 function targetScopes(
@@ -639,7 +640,7 @@ function modelSettingsDetail(ctx: ModelsContext, args: OperationInput<"model_set
   const [global, savedCharacter] = prepared.preferences;
   const charPrefs = character === undefined ? undefined : savedCharacter;
 
-  const sampler = targetSampler(target, global, charPrefs);
+  const sampler = targetSampler(ctx, target, global, charPrefs);
   const scopes = targetScopes(target, global, charPrefs);
   const saved = (prefs: ModelPreferences | undefined): Record<string, unknown> | null => {
     if (prefs === undefined) return null;

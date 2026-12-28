@@ -102,7 +102,7 @@ function findConfiguredOrDiscovered(
     if (disc === undefined) continue;
     hits.push({
       provider: providerKey,
-      resolved: modelOf(providerKey, entry, name, config.models.warned, { listed: disc, refused: refusedLevels(cacheDir, providerKey, name) }),
+      resolved: modelOf(providerKey, entry, name, config.models, { listed: disc, refused: refusedLevels(cacheDir, providerKey, name) }),
       hidden: !isVisible(entry.ignoreModels, disc.model_id),
     });
   }
@@ -146,7 +146,7 @@ export function listEffectiveModels(
       if (hidden && !includeHidden) continue;
       out.push({
         source: "discovered",
-        resolved: modelOf(providerKey, entry, disc.model_id, config.models.warned, { listed: disc, refused: refused[disc.model_id] ?? [] }),
+        resolved: modelOf(providerKey, entry, disc.model_id, config.models, { listed: disc, refused: refused[disc.model_id] ?? [] }),
         hidden,
         ...optionalSubscription(disc),
       });
@@ -206,14 +206,14 @@ function resolveProviderPrefixed(
       if (!isVisible(entry.ignoreModels, disc.model_id) && !includeHidden) {
         return EffectiveCatalogError.hidden(name, provider);
       }
-      return modelOf(provider, entry, modelId, config.models.warned, { listed: disc, refused: refusedLevels(cacheDir, provider, modelId) });
+      return modelOf(provider, entry, modelId, config.models, { listed: disc, refused: refusedLevels(cacheDir, provider, modelId) });
     }
     if (!isVisible(entry.ignoreModels, modelId) && !includeHidden) {
       return EffectiveCatalogError.hidden(name, provider);
     }
   }
 
-  return modelOf(provider, entry, modelId, config.models.warned, { refused: refusedLevels(cacheDir, provider, modelId) });
+  return modelOf(provider, entry, modelId, config.models, { refused: refusedLevels(cacheDir, provider, modelId) });
 }
 
 function findStaticByUpstream(
@@ -232,7 +232,7 @@ export function configuredModel(config: LoadedConfigView, cacheDir: string, mode
   if (table === undefined) return model;
   const { providerKey, modelId } = model;
   const entry = config.providers.get(providerKey);
-  return modelOf(providerKey, entry, modelId, config.models.warned, {
+  return modelOf(providerKey, entry, modelId, config.models, {
     table,
     listed: entry?.discover === true ? readProviderDiscovery(cacheDir, providerKey, modelId) : undefined,
     refused: refusedLevels(cacheDir, providerKey, modelId),

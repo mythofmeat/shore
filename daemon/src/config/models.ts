@@ -169,7 +169,18 @@ function keepaliveString(setting: CacheKeepaliveSetting | undefined): string | u
   return setting.kind === "off" ? "off" : setting.interval.toString();
 }
 
-type Warn = (message: string) => void;
+export type Warn = (message: string) => void;
+
+export function warnOnce({ warned }: Pick<ModelCatalog, "warned">): Warn {
+  return (message) => {
+    if (!warned.has(message)) shoreLog.warn(message);
+    warned.add(message);
+  };
+}
+
+export function leftOut(settingKey: string, sdk: Sdk, modelId: string): string {
+  return `shore: dropping \`${settingKey}\` for model ${modelId} (sdk ${sdk}): the provider reports that this model does not accept it`;
+}
 
 export function resolvedModelFromParts(
   name: string,
@@ -257,10 +268,7 @@ function stripRejectedSampler(
   const closedReasoning = settingKey === "reasoning_effort" &&
     validateSetting(sdk, settingKey, value, support) !== undefined;
   if (!rejected && !closedReasoning) return;
-  warn(
-    `shore: dropping \`${settingKey}\` for model ${modelId} (sdk ${sdk}): the ` +
-      `provider reports that this model does not accept it`,
-  );
+  warn(leftOut(settingKey, sdk, modelId));
   delete fields[key];
 }
 
@@ -357,7 +365,7 @@ export function catalogFromSections(chat: Record<string, unknown> = {}, provider
     if (value.model_id !== undefined || value.api_key_env !== undefined || value.base_url !== undefined) throw CatalogError.parseEntry("chat", provider, modelId, "model identity belongs in the table key; credentials and base_url belong in providers");
     const parsed = readModelConfigFields(value);
     if ("err" in parsed) throw new CatalogError("parse_entry", placed(parsed, ["chat", key]));
-    const model = modelOf(provider, providers?.get(provider), modelId, catalog.warned, { table: parsed.ok });
+    const model = modelOf(provider, providers?.get(provider), modelId, catalog, { table: parsed.ok });
     catalog.chat.set(key, model);
     if (!catalog.tables.has(model.qualifiedName)) catalog.tables.set(model.qualifiedName, parsed.ok);
   }
@@ -374,7 +382,7 @@ export function modelOf(
   providerKey: string,
   entry: ProviderRegistryEntry | undefined,
   modelId: string,
-  warned: Set<string>,
+  catalog: Pick<ModelCatalog, "warned">,
   { table = {}, listed, refused = [] }: ModelSources = {},
 ): ResolvedModel {
   const known = hardcodedProviderDefaults(providerKey).fields;
@@ -411,10 +419,7 @@ export function modelOf(
     withoutRefusedEfforts(sdk, listed?.support, refused),
     listed?.supports_images,
     discoveredMediaInputs(listed?.raw_provider_metadata),
-    (message) => {
-      if (!warned.has(message)) shoreLog.warn(message);
-      warned.add(message);
-    },
+    warnOnce(catalog),
   );
   const named = upstream === made.modelId ? made : { ...made, upstreamModelId: upstream };
   const guessed = window !== undefined && entry?.defaults.maxContextTokens === undefined && table.maxContextTokens === undefined;

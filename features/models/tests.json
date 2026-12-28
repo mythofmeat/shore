@@ -144,7 +144,7 @@
       "daemon/tests/preferences.test.ts: is chat.model when nothing is saved, even when ignore_models hides it, and the first model configured when chat.model isn't set"
     ],
     "There is no model at all": [
-      "daemon/tests/generation_model.test.ts: a reply's model is the one the config names even when its provider hides it, else the first chat model, and without any it says there is none"
+      "daemon/tests/generation_model.test.ts: a reply's model is the one the config names even when its provider hides it, else the first chat model, and without any it says there is none, or that the one named isn't found"
     ],
     "The user chooses a character's model": [
       "daemon/tests/model_selection.test.ts: choosing a model without naming a thread sets the character's model, even from a side thread, and a named thread keeps its own"
@@ -486,6 +486,11 @@
       "daemon/tests/config_models.test.ts: a setting the provider refuses for the model is dropped and said once, and one left unset says nothing",
       "daemon/tests/anthropic_adapter.test.ts: temperature and top_p never reach the wire",
       "daemon/tests/effective_catalog.test.ts: a setting that a model doesn't take is said to be left out once for as long as the config stays as it is, however often the model is looked up"
+    ],
+    "A setting was saved before Shore knew that the model refuses it": [
+      "daemon/tests/generation_model.test.ts: a reply leaves out a saved setting that its model doesn't take, an effort that Google has refused among them, and says so once for as long as the config stays as it is",
+      "daemon/tests/preferences.test.ts: leave out a setting the model refuses, said once when the model runs and not when asked where its settings came from",
+      "daemon/tests/preferences.test.ts: are checked against the sdk that is saved for the model, when one is"
     ],
     "The config has preferences for OpenRouter": [
       "daemon/tests/vercel_adapter.test.ts: routing preferences go in OpenRouter's snake case, all the way down"
@@ -851,7 +856,8 @@
     "A Gemini model refuses an effort": [
       "daemon/tests/llm_generate.test.ts: a thinking level Google says the model doesn't take fails the call as Google said, and is remembered against that model",
       "daemon/tests/thinking_levels.test.ts: a Gemini model that refused xhigh and minimal is offered only the levels left, keeps the rest of what is known about it, and a saved xhigh no longer passes",
-      "daemon/tests/effective_catalog.test.ts: a thinking level a model has refused is no longer offered for it when it has a table of its own either, and the table's choice of that level is left off"
+      "daemon/tests/effective_catalog.test.ts: a thinking level a model has refused is no longer offered for it when it has a table of its own either, and the table's choice of that level is left off",
+      "daemon/tests/generation_model.test.ts: a reply leaves out a saved setting that its model doesn't take, an effort that Google has refused among them, and says so once for as long as the config stays as it is"
     ],
     "The user turns thinking off": [
       "daemon/tests/anthropic_adapter.test.ts: no thinking opts → nothing",

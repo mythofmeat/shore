@@ -16,7 +16,6 @@ import {
   loadPreferences,
   pinnedModel,
   removeFavorite,
-  resolveActiveModelAndOverlay,
   resolveChatModelForCharacter,
   resolveSamplerScopes,
   resolveSamplerSettings,
@@ -252,6 +251,18 @@ describe("the settings a model runs with", () => {
     ]);
   });
 
+  test("are checked against the sdk that is saved for the model, when one is", async () => {
+    const toOpenai = await preferences('[models."anthropic:claude-x"]\nsdk = "openai"\ntemperature = 0.4\n');
+    const toAnthropic = await preferences('[models."openai:gpt-x"]\nsdk = "anthropic"\ntemperature = 0.4\n');
+    expect(quietly(() => [
+      resolveSamplerSettings(toOpenai, undefined, "anthropic", "claude-x", model("anthropic:claude-x")).temperature,
+      resolveSamplerSettings(toAnthropic, undefined, "openai", "gpt-x", model("openai:gpt-x")).temperature,
+    ])).toEqual([
+      [0.4, undefined],
+      ["shore: dropping `temperature` for model gpt-x (sdk anthropic): the provider reports that this model does not accept it"],
+    ]);
+  });
+
   test("set aside a saved sdk that isn't one and a cap of no rounds, which means no cap", async () => {
     const gpt = model("openai:gpt-x");
     const unusable = await preferences('[defaults.sampler]\nsdk = "pigeon"\nmax_tool_rounds = 0\n');
@@ -348,13 +359,8 @@ describe("the model a character runs", () => {
       const resolved = resolveChatModelForCharacter(view, CHARACTER, find, thread);
       return [resolved?.qualifiedName, resolved?.reasoningEffort];
     };
-    const active = (thread?: ThreadChoice) => {
-      const { model: resolved, overlay } = resolveActiveModelAndOverlay(view, CHARACTER, find, thread);
-      return [resolved?.qualifiedName, overlay.reasoningEffort];
-    };
-    expect([chat(), chat({ effort: "high" }), chat({ model: "relay:m" }), chat({ model: "relay:m", effort: "max" }), active(), active({ effort: "high" }), active({ model: "relay:m", effort: "max" })]).toEqual([
+    expect([chat(), chat({ effort: "high" }), chat({ model: "relay:m" }), chat({ model: "relay:m", effort: "max" })]).toEqual([
       ["anthropic:claude-x", "low"], ["anthropic:claude-x", "high"], ["relay:m", "medium"], ["relay:m", "max"],
-      ["anthropic:claude-x", "low"], ["anthropic:claude-x", "high"], ["relay:m", "max"],
     ]);
   });
 
@@ -367,7 +373,7 @@ describe("the model a character runs", () => {
     recordContextSize(view.dirs.cache, "agy", "carbon", 1_048_576);
     recordContextSize(view.dirs.cache, "r", "m", 400_000);
     const sizes = [
-      resolveActiveModelAndOverlay(view, CHARACTER, find, { model: "agy:carbon" }).model,
+      resolveChatModelForCharacter(view, CHARACTER, find, { model: "agy:carbon" }),
       pinnedModel(view, "agy:carbon", find),
       resolveChatModelForCharacter(view, CHARACTER, find),
       pinnedModel(view, "r:m", find),
