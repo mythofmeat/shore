@@ -222,9 +222,11 @@ describe("compacting from a command", () => {
   });
 
   test("a dry run only reads and asks nothing first, while compacting for real asks for the archive to be confirmed", () => {
-    const operation = required(commandCatalogue().find((each) => each.name === "compact"));
-    expect(operationPolicy(operation, { dry_run: true })).toMatchObject({ effects: ["read"], confirmation: "none" });
-    expect([operationPolicy(operation, { dry_run: false }).confirmation, operationPolicy(operation, {}).confirmation]).toEqual(["archive", "archive"]);
+    for (const [name, confirmation] of [["compact", "archive"], ["purge", "delete"]] as const) {
+      const operation = required(commandCatalogue().find((each) => each.name === name));
+      expect(operationPolicy(operation, { dry_run: true })).toMatchObject({ effects: ["read"], confirmation: "none" });
+      expect([operationPolicy(operation, { dry_run: false }).confirmation, operationPolicy(operation, {}).confirmation]).toEqual([confirmation, confirmation]);
+    }
   });
 });
 

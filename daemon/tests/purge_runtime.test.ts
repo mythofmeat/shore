@@ -205,6 +205,17 @@ test("purging the last replies wipes the commits they made in the workspace's ow
     expect([changed.removed.commits, changed.moved, head(), readFileSync(join(workspace, "keeper.md"), "utf8")], "a file changed since stays as it is, and its commit goes").toEqual([1, [], start, "Mara and Pip\n"]);
     writeFileSync(join(workspace, "keeper.md"), "Mara\n");
 
+    at(18);
+    script.replyTool = committing("keeper.md");
+    await say("the keeper once more");
+    const [earlier, kept] = [await lastReply(), head()];
+    script.replyTool = undefined;
+    await say("thanks");
+    writeFileSync(join(workspace, "keeper.md"), "Mara and Pip\n");
+    const left = await purging(command, { refs: earlier });
+    expect([left.removed.commits, left.moved.map((each) => each.to), head(), readFileSync(join(workspace, "keeper.md"), "utf8")], "one from before the last reply stays while a file it wrote is changed").toEqual([0, [kept], kept, "Mara and Pip\n"]);
+    git(workspace, ["reset", "--quiet", "--hard", start]);
+
     const remote = join(dirname(data), "remote.git");
     execFileSync("git", ["init", "--quiet", "--bare", remote]);
     git(workspace, ["remote", "add", "origin", remote]);

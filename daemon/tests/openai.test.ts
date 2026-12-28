@@ -339,6 +339,14 @@ describe("what comes back", () => {
     expect((await new OpenAIProvider().generate(call(brief.url))).content_blocks).toEqual([{ type: "thinking", thinking: "r" }, { type: "text", text: "k" }]);
   });
 
+  test("an answer that reports its usage is finished, though it gives no reason for its end", async () => {
+    const events = await collect(openAIStreamEvents("m", fakeChunks([
+      { choices: [{ index: 0, delta: { content: "hi" }, finish_reason: null }] },
+      { choices: [], usage: { prompt_tokens: 5, completion_tokens: 1 } },
+    ]), tickingClock()));
+    expect(events.at(-1)).toMatchObject({ type: "done", content: "hi", finish_reason: "end_turn", usage: { input_tokens: 5, output_tokens: 1 } });
+  });
+
   test("a stream that never sends a token counts the whole time as waiting, and ignores empty deltas", async () => {
     const events = await collect(openAIStreamEvents("m", fakeChunks([
       { choices: [{ index: 0, delta: { content: "", reasoning_content: "" }, finish_reason: null }] },

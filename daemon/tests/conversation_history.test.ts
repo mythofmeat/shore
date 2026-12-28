@@ -122,6 +122,10 @@ describe("updates sent as a conversation grows", () => {
     expect(deltas(histories)).toEqual([[["a3"], { base_revision: 0, after: "n1" }]]);
     expect(histories[0]?.messages[0]?.content_blocks).toEqual([use("t2"), result("t2"), text("done")]);
     expect(engine.currentRevision()).toBe(1);
+
+    const told = await reopened([said("u1", "user", "hello"), said("a1", "assistant", "hi"), said("s1", "system", "Speak softly.")]);
+    await told.engine.replaceFrom("a1", [said("b1", "assistant", "hi there"), said("s2", "system", "Speak softly.")]);
+    expect(deltas(told.histories)).toEqual([[["b1", "s2"], { base_revision: 0, after: "u1" }]]);
   });
 });
 

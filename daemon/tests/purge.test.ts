@@ -316,7 +316,11 @@ test("a sent picture goes with a purged reply or its other takes unless somethin
   const store = HistoryStore.open(join(w.data, HISTORY_DB_FILE));
   store.putSegment("ada", 0, { file: "0", compacted_at: minute(0) }, [user("o1", 0, "old"), { ...reply("o2", 1, "older"), images: [inSegment] }]);
   store.close();
-  withStorage(w.data, (db) => db.query("INSERT INTO conversation_lines VALUES ('ada', 'garden', 0, ?1)").run(pack(JSON.stringify({ images: [inThread] }))));
+  withStorage(w.data, (db) => {
+    const line = db.query("INSERT INTO conversation_lines VALUES ('ada', 'garden', ?1, ?2)");
+    line.run(0, pack(JSON.stringify({ images: [inThread] })));
+    line.run(1, pack(JSON.stringify({ msg_id: "g2", images: [only] })));
+  });
   const take = { content: "other", images: [otherTake], content_blocks: words("other"), timestamp: minute(3), attempt: "at_alt" };
   const main = fake("main", [user("u1", 2, "draw"), { ...reply("r1", 3, "here", "at_1"), images: [only, inSegment, inThread, { path: elsewhere }, noCopy, gone], alternatives: [take] }], w.data);
   const garden = fake("garden", [user("g1", 0, "seeds"), reply("g2", 4, "posted by the other take")], w.data);
@@ -326,6 +330,17 @@ test("a sent picture goes with a purged reply or its other takes unless somethin
   const files = (ref: ImageRef): boolean[] => [existsSync(ref.path), existsSync(join(sent, "display", `${ref.path.slice(-68, -4)}.webp`))];
   expect([only, inSegment, inThread, otherTake, noCopy].map(files)).toEqual([[false, false], [true, true], [true, true], [false, false], [false, false]]);
   expect([existsSync(elsewhere), garden.engine.messages().map((message) => message.msg_id)]).toEqual([true, ["g1"]]);
+});
+
+test("what a reply posted in another thread is counted once when both are taken, and one posted in a thread that is gone is passed over", async () => {
+  const w = await world();
+  const main = fake("main", [user("u1", 0, "hello"), reply("r1", 1, "hi", "at_1")], w.data);
+  const garden = fake("garden", [user("g1", 0, "seeds"), reply("g2", 2, "posted by the reply")], w.data);
+  for (const [thread, posted] of [["garden", "g2"], ["shed", "s1"]] as const) noteFootprint(w.data, { character: "ada", thread: "main", turn: "at_1" }, "message", messageFootprint(thread, posted), minute(2));
+  const warned = spyOn(shoreLog, "warn").mockImplementation(() => {});
+  const result = await purge(w.ctx(main, [main, garden]), { since: minute(0) });
+  warned.mockRestore();
+  expect([result.removed.messages, result.threads.map((each) => each.deleted)]).toEqual([4, [["u1", "r1"], ["g1", "g2"]]]);
 });
 
 test("a commit already pushed or changed since is left and listed, newest first, and a thread that can't be opened is passed over", async () => {

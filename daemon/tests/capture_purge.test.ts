@@ -39,7 +39,8 @@ test("purging a turn's captures takes its calls, their exchanges and transcripts
   const ids = (table: string): string[] => (store.database.query(`SELECT call_id FROM ${table} ORDER BY id`).all() as { call_id: string }[]).map((row) => row.call_id);
   const all = [ids("capture_calls"), ids("capture_http_calls")];
   const scopes = [{ character: "ada", thread: "main", turns: ["at_2"], since: at(5) }, { character: "ada", thread: null, turns: [], since: at(5) }];
-  expect([store.purgeTurns(scopes, true), ids("capture_calls"), ids("capture_http_calls"), blobs(store).size]).toEqual([7, ...all, before.size]);
+  const unwritten = statSync(`${path}-wal`).size;
+  expect([store.purgeTurns(scopes, true), ids("capture_calls"), ids("capture_http_calls"), blobs(store).size, unwritten > 0, statSync(`${path}-wal`).size]).toEqual([7, ...all, before.size, true, unwritten]);
   expect(store.purgeTurns(scopes)).toBe(7);
   expect([ids("capture_calls"), ids("capture_http_calls"), store.database.query("SELECT turn FROM capture_transcripts").values().flat()]).toEqual([
     ["before", "garden", "early", "other"], ["before", "garden", "early", "other"], ["at_1"],

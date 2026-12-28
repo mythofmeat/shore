@@ -105,6 +105,7 @@ export const DAEMON_EQUIVALENTS: readonly string[] = [
   "src/engine/reply_words.ts:replacedLines: const width = after.length + 「1 → 2」;",
   "src/engine/reply_words.ts:replacedLines: … Float64Array((before.length + 「1 → 2」) * width);",
   "src/engine/message_store.ts:MessageStore.edit: …Blocks(message.content_blocks, 「true → false」), version: newMessageVersion(),",
+  "src/engine/message_store.ts:MessageStore.pendingRegenAlt: … && part.alternatives.length > 「0 → 1」)) };",
   "src/util/line_changes.ts:middleSteps: const width = after.length + 「1 → 2」;",
   "src/util/line_changes.ts:middleSteps: …w Uint32Array((before.length + 「1 → 2」) * width);",
   "src/util/line_changes.ts:middleSteps: …n] ? at(row + 1, column + 1) + 「1 → 2」 : Math.max(at(row + 1, column)…",

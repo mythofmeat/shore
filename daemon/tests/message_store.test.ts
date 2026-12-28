@@ -527,6 +527,11 @@ describe("regenerating the reply in progress", () => {
     const read = async (messages: Message[]) => (await storeWith(messages)).store.pendingRegenAlt()?.alternatives.map((alt) => [alt.content, alt.images, alt.model]);
     expect(await read(parts())).toEqual([["looking\nfound it", [lamp], "claude-lamp"]]);
     expect(await read(parts({ alternatives: [option("earlier"), option("looking")], alt_index: 1 }))).toEqual([["earlier", [], undefined], ["looking\nfound it", [lamp], "claude-lamp"]]);
+    const cutOff = (first: Partial<Message>, last: Partial<Message>): Message[] => [
+      message("q", "user", [text("go")]), message("a1", "assistant", [text("looking"), use("t1")], first), message("r1", "user", [result("t1")]), cutOffNote("n"), message("a2", "assistant", [text("found it")], last),
+    ];
+    expect(await read(cutOff({ alternatives: [] }, { alternatives: [option("only")], alt_index: 0 })), "one is enough to count as having them, and none is not").toEqual([["looking\nfound it", [], undefined]]);
+    expect(await read(cutOff({ alternatives: [] }, { alternatives: [option("earlier"), option("found it")], alt_index: 1 }))).toEqual([["earlier", [], undefined], ["looking\nfound it", [], undefined]]);
     expect(await read([message("q", "user", [text("go")]), cutOffNote("n")])).toBeUndefined();
   });
 
@@ -606,6 +611,14 @@ describe("choosing an alternative", () => {
     const { store, path } = await storeWith([required(asked), instruction("s1"), ...reply, instruction("s2")]);
     expect((await store.selectAlt("a2", 1)).content).toBe("second");
     expect(ids(store.messages())).toEqual(["q", "s1", "a2", "s2"]);
+    expect(await reloaded(path)).toEqual(store.messages());
+  });
+
+  test("choosing another alternative at the end of a reply that was cut off and continued puts it in place of every part of the reply", async () => {
+    const [asked, call, results, last] = toolLoop().map((each) => required(each));
+    const { store, path } = await storeWith([asked, call, results, cutOffNote("n"), last].map((each) => required(each)));
+    expect((await store.selectAlt("a2", 1)).content).toBe("second");
+    expect(ids(store.messages())).toEqual(["q", "a2"]);
     expect(await reloaded(path)).toEqual(store.messages());
   });
 

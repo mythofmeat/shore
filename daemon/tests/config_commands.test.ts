@@ -567,12 +567,12 @@ describe("the prompt files a reload names", () => {
 
   test("are those a thread on a Claude model isn't sent as they are now, in the config folder too, and also after a note told of the edit, but not one that only another model gets", async () => {
     const soul = "characters/ada/workspace/SOUL.md";
-    const parts = ['file = "TOOLS.md"', 'file = "older.md"\nmodel = "opus-4-7"', 'file = "newer.md"\nmodel = "opus-4-8"', 'workspace = "SOUL.md"', 'shore = "shell"'];
+    const parts = ['file = "TOOLS.md"', 'file = "older.md"\nmodel = "opus-4-7"', 'file = "newer.md"\nmodel = "opus-4-8"', 'workspace = "older/MAP.md"\nmodel = "opus-4-7"', 'workspace = "SOUL.md"', 'shore = "shell"'];
     const w = await started(listed(...parts), { "TOOLS.md": "Tools, first.", "older.md": "Older.", "newer.md": "Newer.", [soul]: "Ada, first." });
     await ensureActivePromptSnapshot(w.data, w.workspace);
     keepPrompt(w.data, "main", { providerKey: "anthropic" }, {
       written: "2026-11-22T00:00:00Z",
-      parts: [{ label: "TOOLS.md", content: "Tools, first." }, { label: "older.md", content: "Older." }, { label: "SOUL.md", content: "Ada, first." }, { label: "shell", content: "Shore's words, as they were." }],
+      parts: [{ label: "TOOLS.md", content: "Tools, first." }, { label: "older.md", content: "Older." }, { label: "older/MAP.md", content: "Older places." }, { label: "SOUL.md", content: "Ada, first." }, { label: "shell", content: "Shore's words, as they were." }],
     });
     expect(await w.named()).toEqual([]);
     await w.write("TOOLS.md", "Tools, second.");
