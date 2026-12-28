@@ -43,6 +43,12 @@ describe("the words of a reply that called tools, edited as one text", () => {
     ["a line added at the end", `${WORDS}\nAnything else?`, [`${LOOK}${CALL}`, `${DRY}${CALL}`, `${DONE}\nAnything else?`]],
     ["blank lines added between the parts", [LOOK, "", DRY, "", DONE].join("\n"), [`${LOOK}${CALL}`, `${DRY}${CALL}`, DONE]],
     ["a line for each line it had", "a\nb\nc\nd\ne\nf", [`a${CALL}`, `b\nc${CALL}`, "d\ne\nf"]],
+    ["the opening taken out, the line after it changed at its start, and a line added", ["Your bed by the wall is dry.", "I'll water it now.", "One moment.", DONE].join("\n"), [CALL, `Your bed by the wall is dry.\nI'll water it now.\nOne moment.${CALL}`, DONE]],
+    ["the opening taken out, both lines after it changed, and a line added", ["The beds by the wall are dry.", "I'll water them now.", "One moment.", DONE].join("\n"), [CALL, `The beds by the wall are dry.\nI'll water them now.\nOne moment.${CALL}`, DONE]],
+    ["a change in the first and last part, and a line added", ["Let me see.", "One moment.", DRY, DONE.replace("south", "north")].join("\n"), [`Let me see.\nOne moment.${CALL}`, `${DRY}${CALL}`, DONE.replace("south", "north")]],
+    ["a line that grew, between two that were taken out", ["The bed by the wall is dry, and so is the one by the shed.", DONE].join("\n"), [CALL, `The bed by the wall is dry, and so is the one by the shed.${CALL}`, DONE]],
+    ["a line split in two", WORDS.replace("the wall is", "the wall\nis"), [`${LOOK}${CALL}`, `${DRY.replace("the wall is", "the wall\nis")}${CALL}`, DONE]],
+    ["two lines joined", WORDS.replace("dry.\nI'll", "dry. I'll"), [`${LOOK}${CALL}`, `${DRY.replace("\n", " ")}${CALL}`, DONE]],
   ])("each go where the words they replace stood: %s", (_, words, expected) => {
     const before = watering();
     const after = replyWithWords(before, words);
@@ -65,6 +71,7 @@ describe("the words of a reply that called tools, edited as one text", () => {
   test("stay before the call that a reply was cut off after", () => {
     expect(rounds(replyWithWords(reply(`${LOOK}${CALL}`), "Let me see."))).toEqual([`Let me see.${CALL}`]);
     expect(rounds(replyWithWords(reply(CALL, `${LOOK}${CALL}`), "Seeing now, then."))).toEqual([CALL, `Seeing now, then.${CALL}`]);
+    expect(rounds(replyWithWords(reply(`${LOOK}${CALL}`, `${DRY}${CALL}`), LOOK))).toEqual([`${LOOK}${CALL}`, CALL]);
   });
 
   test("come last in a reply that had none", () => {
@@ -82,7 +89,22 @@ describe("the words of a reply that called tools, edited as one text", () => {
 
   test("keep their parts within one message too", () => {
     const thought: ContentBlock = { type: "thinking", thinking: "hmm" };
-    const [after] = replyWithWords([message("assistant", [thought, { type: "text", text: LOOK }, thought, { type: "text", text: DONE }])], [LOOK, "All done."].join("\n"));
-    expect(after?.content_blocks).toEqual([thought, { type: "text", text: LOOK }, thought, { type: "text", text: "All done." }]);
+    const call: ContentBlock = { type: "tool_use", id: "t1", name: "bash", input: {} };
+    const words = (text: string): ContentBlock => ({ type: "text", text });
+    const edited = (blocks: ContentBlock[], ...lines: string[]) => replyWithWords([message("assistant", blocks)], lines.join("\n"))[0]?.content_blocks;
+    expect(edited([thought, words(LOOK), thought, words(DONE)], LOOK, "All done.")).toEqual([thought, words(LOOK), thought, words("All done.")]);
+    expect(edited([words(LOOK), call, words(DONE)], LOOK)).toEqual([call, words(LOOK)]);
+    expect(edited([words(LOOK), words(DONE), call], LOOK)).toEqual([words(LOOK), call]);
+  });
+
+  test("are all kept, in the order of the edit, whatever it is", () => {
+    const upTo = (length: number, lines: readonly string[]): string[][] => length === 0 ? [[]] : [...upTo(length - 1, lines), ...upTo(length - 1, lines).filter((text) => text.length === length - 1).flatMap((text) => lines.map((line) => [...text, line]))];
+    for (const edit of upTo(4, ["dig", "dog", "sow", ""])) {
+      if (edit.every((line) => line === "")) continue;
+      for (const before of [reply(`dig${CALL}`, "dug"), reply(`dig${CALL}`, `sow\ndig${CALL}`), reply(`dog\n\nsow${CALL}`, CALL, "dig\nsow")]) {
+        const after = rounds(replyWithWords(before, edit.join("\n")));
+        expect(after.join("\n").replaceAll(CALL, "").split("\n").filter((line) => line !== ""), JSON.stringify([rounds(before), edit])).toEqual(edit.filter((line) => line !== ""));
+      }
+    }
   });
 });

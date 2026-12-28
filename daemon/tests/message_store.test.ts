@@ -297,6 +297,16 @@ describe("editing a message", () => {
     expect((await store.selectAlt("a2", 1)).content).toBe("Let me look.\nIn the north bed.");
   });
 
+  test("an edited reply that has one response still has one, with the new words, and one that has none gets none", async () => {
+    const alone = (alternatives: MessageAlternative[]) => storeWith([message("q", "user", [text("go")]), message("a", "assistant", [text("first")], { alternatives })]);
+    const { store: one } = await alone([option("first")]);
+    await one.edit("a", "rewritten");
+    expect(one.messages()[1]?.alternatives?.map((each) => each.content)).toEqual(["rewritten"]);
+    const { store: none } = await alone([]);
+    await none.edit("a", "rewritten");
+    expect(none.messages()[1]?.alternatives ?? []).toEqual([]);
+  });
+
   test("editing or deleting a message that isn't there is refused as not found, and changes nothing", async () => {
     const { store, path } = await storeWith([message("q", "user", [text("go")]), message("a", "assistant", [text("hi")])]);
     const editing = await rejectionOf(store.edit("gone", "words"));

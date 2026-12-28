@@ -1,6 +1,17 @@
 import { expect, test } from "bun:test";
 
-import { lineChanges } from "../src/util/line_changes.ts";
+import { lineChanges, sharedEnds } from "../src/util/line_changes.ts";
+
+test("what two texts share at their ends is counted once, and from the start first", () => {
+  const cases: [string, string, [number, number]][] = [
+    ["", "", [0, 0]], ["", "bed", [0, 0]], ["bed", "bed", [3, 0]], ["bed", "bud", [1, 1]], ["bed", "beds", [3, 0]], ["abed", "bed", [0, 3]],
+    ["south bed", "north bed", [0, 6]], ["aa", "aaaa", [2, 0]], ["aba", "aa", [1, 1]], ["bed", "pot", [0, 0]],
+  ];
+  for (const [before, after, shared] of cases) {
+    expect(sharedEnds(before, after), `${before} ${after}`).toEqual(shared);
+    expect(sharedEnds(before.split(""), after.split("")), `${before} ${after}`).toEqual(shared);
+  }
+});
 
 test("only the lines that changed are given, each run of them after the line it follows", () => {
   expect(lineChanges("a\nb\nc\nd\ne", "a\nB\nc\nd\ne\nf")).toBe("  a\n- b\n+ B\n  e\n+ f");

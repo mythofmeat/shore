@@ -1,27 +1,14 @@
+import { sharedEnds } from "../util/line_changes.ts";
 import { required } from "../util/required.ts";
 import type { ContentBlock, Message } from "./types.ts";
 
-interface Part {
-  message: number;
-  block: number;
-  words: string;
-}
-
 const blank = (words: string): boolean => words.trim() === "";
-
-function sharedEnds(before: ArrayLike<string>, after: ArrayLike<string>): [start: number, end: number] {
-  const shorter = Math.min(before.length, after.length);
-  let start = 0;
-  while (start < shorter && before[start] === after[start]) start += 1;
-  let end = 0;
-  while (end < shorter - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end += 1;
-  return [start, end];
-}
 
 function difference(before: string, after: string): number {
   if (before === after) return 0;
   const [start, end] = sharedEnds(before, after);
-  return 1 - (start + end) / Math.max(before.length, after.length);
+  const shared = start + end;
+  return shared === 0 ? 2 : 2 - shared / before.length - shared / after.length;
 }
 
 function replacedLines(before: readonly string[], after: readonly string[]): number[] {
@@ -65,24 +52,23 @@ function sharedOut(parts: readonly string[], words: string): string[] {
 }
 
 export function replyWithWords(messages: readonly Message[], words: string): Message[] {
-  const parts = messages.flatMap((message, at): Part[] => message.role !== "assistant" ? [] : message.content_blocks.flatMap((block, index) =>
-    block.type === "text" && !blank(block.text) ? [{ message: at, block: index, words: block.text.trim() }] : []));
-  const last = parts.at(-1);
-  if (last === undefined) {
-    const holder = messages.findLastIndex((message) => message.role === "assistant");
-    return messages.map((message, at) => at !== holder ? message : { ...message, content_blocks: [...message.content_blocks.filter((block) => block.type !== "text"), { type: "text", text: words }] });
+  const said = messages.flatMap((message) => message.role === "assistant" ? message.content_blocks : [])
+    .filter((block) => block.type === "tool_use" || (block.type === "text" && !blank(block.text)));
+  const parts = said.filter((block) => block.type === "text");
+  if (parts.length === 0) {
+    const holder = messages.findLast((message) => message.role === "assistant");
+    return messages.map((message) => message !== holder ? message : { ...message, content_blocks: [...message.content_blocks.filter((block) => block.type !== "text"), { type: "text", text: words }] });
   }
-  const shares = sharedOut(parts.map((part) => part.words), words);
-  const closing = messages.slice(last.message).every((message, at) => !message.content_blocks.slice(at === 0 ? last.block : 0).some((block) => block.type === "tool_use"));
-  if (closing && blank(required(shares.at(-1)))) shares.push(...shares.splice(shares.findLastIndex((share) => !blank(share)), 1));
-  const rewritten = (at: number, index: number): ContentBlock[] | undefined => {
-    const part = parts.findIndex((each) => each.message === at && each.block === index);
-    const share = shares[part];
-    if (share === undefined || share.trim() === parts[part]?.words) return undefined;
+  const shares = sharedOut(parts.map((part) => part.text.trim()), words);
+  if (said.at(-1)?.type === "text" && blank(required(shares.at(-1)))) shares.push(...shares.splice(shares.findLastIndex((share) => !blank(share)), 1));
+  const now = new Map<ContentBlock, string>(parts.map((part, index) => [part, required(shares[index])]));
+  const rewritten = (block: ContentBlock): ContentBlock[] => {
+    const share = now.get(block);
+    if (share === undefined || (block.type === "text" && share.trim() === block.text.trim())) return [block];
     return blank(share) ? [] : [{ type: "text", text: share }];
   };
-  return messages.map((message, at) => {
-    const blocks = message.content_blocks.map((_, index) => rewritten(at, index));
-    return blocks.every((block) => block === undefined) ? message : { ...message, content_blocks: message.content_blocks.flatMap((block, index) => blocks[index] ?? [block]) };
+  return messages.map((message) => {
+    const content_blocks = message.content_blocks.flatMap(rewritten);
+    return content_blocks.length === message.content_blocks.length && content_blocks.every((block, index) => block === message.content_blocks[index]) ? message : { ...message, content_blocks };
   });
 }
