@@ -2,9 +2,10 @@ import { describe, expect, test } from "bun:test";
 
 import { afterCommand, type DispatchContext } from "../src/handler/command_dispatch.ts";
 import { CharacterConfigError } from "../src/characters.ts";
+import { ConversationRewritten } from "../src/engine/lifecycle.ts";
 import { ArchivedThreadError, ImagesUnsupportedError, NoModelError } from "../src/handler/setup.ts";
 import { NothingToReplaceError, UnknownTagError } from "../src/handler/attempts.ts";
-import { MessageHandler, withRid, type GenerationParams, type HandlerRegistry, type MessageHandlerDeps } from "../src/handler/router.ts";
+import { MessageHandler, withRid, type GenerationParams, type HandlerRegistry, type MessageHandlerDeps, type RunGeneration } from "../src/handler/router.ts";
 import type { ClientMessage, Command } from "../src/protocol/client.ts";
 import type { ServerMessage } from "../src/protocol/server.ts";
 import type { ErrorCode } from "../src/protocol/types.ts";
@@ -696,20 +697,26 @@ describe("replies", () => {
     expect(h.notified).toEqual([["reply", "ada", "garden", "no model chosen"]]);
   });
 
-  test("a reply that a change to its thread cut off isn't a failed one, so the user isn't notified", async () => {
-    for (const error of [new DOMException("Conversation was rewritten", "AbortError"), { kind: "aborted", message: "Request was aborted" }]) {
-      const h = world({
-        sessions: [{ id: 1, lifecycle: true }],
-        runGeneration: async (params) => {
-          await params.accepted?.();
-          throw error;
-        },
-      });
-      await h.say(1, "r1");
-      await h.handler.drain();
-      expect(h.frames.get(1)?.at(-1)).toMatchObject({ type: "request_finished", outcome: "failed" });
-      expect(h.notified).toEqual([]);
-    }
+  const acceptedThen = (error: unknown): RunGeneration => async (params) => {
+    await params.accepted?.();
+    throw error;
+  };
+
+  test("a reply that a change to its thread cut off ends as stopped, for everyone watching, and the user isn't notified", async () => {
+    const h = world({ sessions: [{ id: 1, lifecycle: true }, { id: 2 }], runGeneration: acceptedThen(new ConversationRewritten()) });
+    await h.say(1, "r1");
+    await h.handler.drain();
+    expect(h.frames.get(1)).toEqual([{ type: "request_accepted", rid: "r1" }, cancelledEnd("r1"), { type: "request_finished", rid: "r1", outcome: "cancelled" }]);
+    expect(h.frames.get(2)).toEqual([cancelledEnd("r1")]);
+    expect([h.notified, h.handler.generationCount]).toEqual([[], 0]);
+  });
+
+  test("a reply whose model call was given up by something else says so, but the user isn't notified", async () => {
+    const h = world({ sessions: [{ id: 1, lifecycle: true }], runGeneration: acceptedThen({ kind: "aborted", message: "Request was aborted" }) });
+    await h.say(1, "r1");
+    await h.handler.drain();
+    expect(h.frames.get(1)?.at(-1)).toMatchObject({ type: "request_finished", outcome: "failed" });
+    expect(h.notified).toEqual([]);
   });
 
   test("a reply sent without a request id fails without one and reports no request", async () => {
@@ -1378,6 +1385,12 @@ describe("wakes", () => {
     expect(await over).toEqual({ kind: "over" });
     await written.handler.cancelAllGenerations("done");
     await next;
+  });
+
+  test("a wake that a change to its thread cut off failed, so that it is tried again, but the user isn't told of it", async () => {
+    const h = harness(["ada"], 1, async () => { throw new ConversationRewritten(); });
+    expect(await h.handler.startWake("ada", "garden", "It's time", 60_000)).toEqual({ kind: "failed", problem: "Request cancelled: Conversation was rewritten" });
+    expect(h.notified).toEqual([]);
   });
 
   test("another try at a wake leaves a reply already being written in its thread alone", async () => {

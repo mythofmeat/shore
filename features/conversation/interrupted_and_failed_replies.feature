@@ -67,6 +67,7 @@ Feature: Interrupted and failed replies
       Given ada is writing a reply in "Garden", and the reply before it has 2 responses
       When the user runs "<command>"
       Then the reply is stopped, and what ada was writing isn't kept
+      And whoever was watching it sees that it was stopped, not that it failed
       And the change is made
 
       Examples:

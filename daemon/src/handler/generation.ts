@@ -227,6 +227,7 @@ async function runTurn(deps: GenerationDeps, params: GenerationParams): Promise<
         error: lost instanceof Error ? lost.message : String(lost),
       });
     }
+    signal.throwIfAborted();
     throw error;
   } finally {
     finished();

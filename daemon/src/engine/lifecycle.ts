@@ -17,6 +17,13 @@ const mutex = new KeyedMutex();
 const context = new AsyncLocalStorage<Scope>();
 const afterStop = new AsyncLocalStorage<true>();
 type Reader = { reload(): Promise<void> };
+
+export class ConversationRewritten extends DOMException {
+  constructor() {
+    super("Conversation was rewritten", "AbortError");
+  }
+}
+
 const readers = new Map<string, WeakRef<Reader>[]>();
 
 export function registerConversation(path: string, reader: Reader): void {
@@ -46,14 +53,14 @@ export async function withConversation<T>(
   const inherited = context.getStore();
   if (inherited?.key === key) {
     if (!inherited.live) throw new Error("Conversation operation has already finished");
-    if (afterStop.getStore() === undefined) inherited.signal.throwIfAborted();
+    if (afterStop.getStore() !== true) inherited.signal.throwIfAborted();
     return await run(inherited.signal);
   }
   const queue = queues.get(key) ?? { epoch: 0, pending: 0 };
   queues.set(key, queue);
   if (kind === "rewrite") {
     queue.epoch += 1;
-    queue.active?.abort(new DOMException("Conversation was rewritten", "AbortError"));
+    queue.active?.abort(new ConversationRewritten());
   }
   const epoch = queue.epoch;
   queue.pending += 1;

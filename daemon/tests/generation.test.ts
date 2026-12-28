@@ -15,6 +15,7 @@ import type { LoadedConfig } from "../src/config/loader.ts";
 import { toolResultText, type SidecarProvider, type SidecarRequest, type StreamEvent } from "../src/llm/types.ts";
 import { applyIntermediateMessages, generationEngine, OrderedDelivery, runGeneration, type GenerationDeps } from "../src/handler/generation.ts";
 import type { ImageUpload } from "../src/protocol/client.ts";
+import { AbortError } from "../src/llm/abort.ts";
 import { imageSupportFor } from "../src/llm/image_support.ts";
 import { sentPicturesDir } from "../src/storage/sent_pictures.ts";
 import { CharacterWorkspace } from "../src/tools/character_workspace.ts";
@@ -23,7 +24,7 @@ import { testTmp } from "./support/tmp.ts";
 import { createThread } from "../src/engine/threads.ts";
 import { recordedTurns, WorkspaceRecorder, workspaceTurnsFor, type WorkspaceTurns } from "../src/tools/workspace_turns.ts";
 import { outcomeOf, rejectionOf } from "./support/outcome.ts";
-import { withConversation } from "../src/engine/lifecycle.ts";
+import { outsideConversation, withConversation } from "../src/engine/lifecycle.ts";
 import { sha256Hex } from "../src/engine/picture_files.ts";
 import type { AttachmentUploads } from "../src/handler/attachment_uploads.ts";
 import { until } from "./support/until.ts";
@@ -319,6 +320,28 @@ test("a reply stopped while a command runs keeps the results it has, and the nex
   expect(results).toEqual([["tool_quick", expect.stringContaining("watered"), false], ["tool_slow", cutOffByStop, true]]);
 });
 
+test("a reply that a change to its thread cuts off ends for that reason, whatever its provider makes of it, before the change is made", async () => {
+  const root = await mkdtemp(testTmp("shore-gen-rewrite-"));
+  let change: Promise<string[]> | undefined;
+  const run = await runTurn({
+    history: [], regen: false, events: [], root,
+    provider: {
+      async *stream(_request, signal) {
+        yield { type: "start", model: "claude-fixture" };
+        yield { type: "text", text: "Water the" };
+        change = outsideConversation(async () => await withConversation(threadDataDir(join(root, "data"), "ada", MAIN_THREAD), "rewrite", async () => (await readBack(join(root, "data"))).map((message) => message.content)));
+        expect(signal?.aborted).toBe(true);
+        throw new AbortError();
+      },
+      generate: () => {
+        throw new Error("no turn here generates");
+      },
+    },
+  });
+  expect(run.error).toBe("Conversation was rewritten");
+  expect(await change).toEqual(["Leave me a note"]);
+});
+
 test("a stopped reply ends as stopped when the result of the call it cut off can't be kept, and that is logged", async () => {
   const stop = new AbortController();
   const warned: unknown[][] = [];
@@ -351,7 +374,7 @@ test("a stopped reply ends as stopped when the result of the call it cut off can
       generation.log = { warn: (...args) => { warned.push(args); } };
     },
   });
-  expect(run.error).toBe("stopped");
+  expect(run.error).toBe("stopped by the user");
   expect((await readBack(run.dataDir)).map((message) => message.role)).toEqual(["user", "assistant"]);
   expect(warned).toEqual([["could not keep what a failed reply had streamed", { error: "the disk is full" }]]);
 });

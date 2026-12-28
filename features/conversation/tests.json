@@ -115,7 +115,9 @@
       "daemon/tests/cli_streamed_replies.test.ts: by Ctrl+C is stopped at the daemon too, and Ctrl+C is let go of once a reply is over"
     ],
     "The user changes a thread in the middle of a reply": [
-      "daemon/tests/lifecycle.test.ts: stops the turn running there, even one that only started when the work ahead of it finished"
+      "daemon/tests/lifecycle.test.ts: stops the turn running there, even one that only started when the work ahead of it finished",
+      "daemon/tests/generation.test.ts: a reply that a change to its thread cuts off ends for that reason, whatever its provider makes of it, before the change is made",
+      "daemon/tests/router.test.ts: a reply that a change to its thread cut off ends as stopped, for everyone watching, and the user isn't notified"
     ],
     "The daemon goes down in the middle of a reply": [
       "daemon/tests/interrupted_reply.test.ts: gets a note in its thread when the thread next loads, once, which the user can see and the model reads"

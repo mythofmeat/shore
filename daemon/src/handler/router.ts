@@ -2,9 +2,10 @@ import { coreRequests } from "../operations/requests.ts";
 import { CharacterConfigError } from "../characters.ts";
 import { MAIN_THREAD } from "../config/dirs.ts";
 import { isTimeoutError } from "../llm/abort.ts";
+import { ConversationRewritten } from "../engine/lifecycle.ts";
 import type { WakeEnd } from "../engine/wake_standing.ts";
 import { HALTED_MESSAGE } from "../halt.ts";
-import { describeError, toLlmError } from "../llm/errors.ts";
+import { describeError, describeLlmError, toLlmError } from "../llm/errors.ts";
 import { retryAfterHint } from "../llm/fallback.ts";
 import type { ClientMessage, Command, ImageUpload } from "../protocol/client.ts";
 import type { Error as ProtocolError, RequestOutcome, ServerMessage } from "../protocol/server.ts";
@@ -619,6 +620,21 @@ export class MessageHandler {
       } catch (error) {
         if (controller.signal.aborted) return;
         const message = describeError(error);
+        const deliver = async (frame: ServerMessage): Promise<void> => {
+          try {
+            await send(frame);
+          } catch (sendError) {
+            this.#deps.log?.error?.("failed to deliver how a generation ended", {
+              error: sendError instanceof Error ? sendError.message : String(sendError),
+            });
+          }
+        };
+        if (error instanceof ConversationRewritten) {
+          generation.outcome = "cancelled";
+          generation.cutOff = describeLlmError(toLlmError(error));
+          await deliver(cancelledStreamEnd(rid));
+          return;
+        }
         const retryAfterMs = retryAfterHint(error);
         const code = generationErrorCode(error);
         failure = {
@@ -627,18 +643,12 @@ export class MessageHandler {
         };
         generation.ended = { failure };
         this.#deps.log?.error?.("error processing engine message", { error: message });
-        try {
-          await send(withRid({
-            type: "error",
-            code,
-            message,
-            ...(retryAfterMs === undefined ? {} : { retry_after_ms: retryAfterMs }),
-          }, rid));
-        } catch (sendError) {
-          this.#deps.log?.error?.("failed to deliver generation error", {
-            error: sendError instanceof Error ? sendError.message : String(sendError),
-          });
-        }
+        await deliver(withRid({
+          type: "error",
+          code,
+          message,
+          ...(retryAfterMs === undefined ? {} : { retry_after_ms: retryAfterMs }),
+        }, rid));
         const place = thread ?? MAIN_THREAD;
         const cutOff = toLlmError(error).kind === "aborted";
         if (wake === "first") this.#deps.failures.wake(charName, place, message);

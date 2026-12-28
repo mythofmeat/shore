@@ -370,7 +370,7 @@
       "daemon/tests/reminder_wakes.test.ts: a reminder going off wakes the character in a new thread named from its note, tells every client the reminders and that thread changed, and passes on what the character wrote there"
     ],
     "A reply that was stopped": [
-      "daemon/tests/router.test.ts: a reply that a change to its thread cut off isn't a failed one, so the user isn't notified",
+      "daemon/tests/router.test.ts: a reply that a change to its thread cut off ends as stopped, for everyone watching, and the user isn't notified",
       "daemon/tests/router.test.ts: a reply that fails because it was stopped reports the stop, not an error",
       "daemon/tests/daemon_run.test.ts: stops a reply that is being written in it, which isn't a failed one, so nobody is notified and nothing is left of the thread's folder"
     ],
