@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { configCheck, type ConfigRuntime } from "../src/commands/config.ts";
-import { loadCharacterConfig, loadConfig } from "../src/config/loader.ts";
+import { DEFAULT_CONFIG_TOML, loadCharacterConfig, loadConfig } from "../src/config/loader.ts";
 import { testTmp } from "./support/tmp.ts";
 
 const NO_MODELS = "No chat models configured. Add a [providers.*] entry and set chat.model to a provider:model_id.";
@@ -33,7 +33,7 @@ test("a config with no models and no providers is not valid, and says so", async
 
 test("a provider with no models listed gets its models from discovery, and a default model on it is found", async () => {
   expect(await checked(ANTHROPIC)).toEqual({ valid: true, warnings: [], info: ["1 provider(s) configured; models come from discovery"], chat_models: 0, providers: 1 });
-  expect(await checked(`${DEFAULT}${ANTHROPIC}`)).toEqual({
+  expect(await checked(`${DEFAULT}${ANTHROPIC}`, { K: "key" })).toEqual({
     valid: true, warnings: [], info: ["1 provider(s) configured; models come from discovery", "Default model: anthropic:claude-x"], chat_models: 0, providers: 1,
   });
 });
@@ -49,7 +49,17 @@ test("a model whose key isn't set is named with the keys it could use, stored or
   expect((await checked(`${DEFAULT}${ANTHROPIC}${MODEL}`)).warnings).toEqual(["API key $K not set (needed by model anthropic:claude-x)"]);
   const keys = '[providers.anthropic]\n[[providers.anthropic.keys]]\nname = "work"\n[[providers.anthropic.keys]]\nname = "home"\napi_key_env = "H"\n';
   expect((await checked(`${DEFAULT}${keys}${MODEL}`)).warnings).toEqual(['API key stored key "work", $H not set (needed by model anthropic:claude-x)']);
-  expect((await checked(`${DEFAULT}[providers.anthropic]\nenabled = false\n${MODEL}`)).warnings).toEqual(["Provider 'anthropic' has no enabled keys (needed by model anthropic:claude-x)"]);
+  expect((await checked(`${DEFAULT}[providers.anthropic]\nenabled = false\n${MODEL}`)).warnings).toEqual([
+    'Default model "anthropic:claude-x" not found in catalog', "Provider 'anthropic' has no enabled keys (needed by model anthropic:claude-x)",
+  ]);
+});
+
+test("the default model's key is looked for whether or not the model has a table, and is named once", async () => {
+  const NOT_SET = "API key $ANTHROPIC_API_KEY not set (needed by model anthropic:claude-opus-4-8)";
+  expect(await checked(DEFAULT_CONFIG_TOML)).toMatchObject({ valid: false, warnings: [NOT_SET] });
+  expect(await checked(DEFAULT_CONFIG_TOML, { ANTHROPIC_API_KEY: "key" })).toMatchObject({ valid: true, warnings: [] });
+  expect((await checked(`${DEFAULT_CONFIG_TOML}[chat."anthropic:claude-opus-4-8"]\nmax_output_tokens = 4000\n`)).warnings).toEqual([NOT_SET]);
+  expect((await checked('[chat]\nmodel = "sub:opus"\n[providers.sub]\nsdk = "claude_agent"\n')).warnings).toEqual([]);
 });
 
 test("a model on a subscription needs no key", async () => {

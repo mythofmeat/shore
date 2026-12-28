@@ -119,6 +119,7 @@ Feature: Settings from the command line
         | problem                                                                     | what                                       |
         | no model and no provider in the config                                      | the missing models                         |
         | a "chat.model" that can't be found                                          | the default model by its name              |
+        | a "chat.model" whose API key isn't set                                      | the key and the model that needs it        |
         | a model with a table of its own under "chat", whose API key isn't set       | the key and the model that needs it        |
         | an MCP server whose bearer token isn't set                                  | the variable and the server                |
         | a "[daemon]" setting in the own config of the character the user has chosen | the file and the setting that does nothing |

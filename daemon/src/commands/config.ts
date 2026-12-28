@@ -7,12 +7,11 @@ import {
   ConfigError,
   loadCharacterConfig,
   loadConfig,
-  modelRefResolves,
   mainOnlyWarning,
   type LoadedConfig,
 } from "../config/loader.ts";
-import { NO_CHAT_MODELS_MESSAGE } from "../config/models.ts";
-import { findEffectiveModel } from "../config/effective_catalog.ts";
+import { NO_CHAT_MODELS_MESSAGE, type ResolvedModel } from "../config/models.ts";
+import { EffectiveCatalogError, findEffectiveModel } from "../config/effective_catalog.ts";
 import { configView } from "../config/preferences.ts";
 import { isSecretConfigPath, REDACTED, redactSecrets, serializeAppConfig, serializeConfigValue } from "../config/serialize.ts";
 import { chatModelProfiles, defaultAppConfig, mcpBearerToken } from "../config/app.ts";
@@ -93,14 +92,23 @@ export function tools(ctx: ConfigContext, mcpTools: readonly string[] = []): Ope
   return { tools: toolRows, mcp: [...mcpTools].sort(), warnings };
 }
 
+function modelNamed(ctx: ConfigContext, name: string): ResolvedModel | undefined {
+  try {
+    return findEffectiveModel(configView(ctx.config), ctx.config.dirs.cache, name, true);
+  } catch (e) {
+    if (e instanceof EffectiveCatalogError) return undefined;
+    throw e;
+  }
+}
+
 export function configCheck(ctx: ConfigContext, env: NodeJS.ProcessEnv = process.env): OperationResult<"config_check"> {
   const warnings: string[] = [];
   const info: string[] = [];
 
   const defaultModel = ctx.config.app.chat.model;
-  const defaultResolves =
-    defaultModel !== undefined &&
-    modelRefResolves(ctx.config.models, ctx.config.providers, defaultModel);
+  const used = defaultModel === undefined ? undefined : modelNamed(ctx, defaultModel);
+  const listed = [...ctx.config.models.chat.values()];
+  const needKeys = used === undefined || listed.some(({ qualifiedName }) => qualifiedName === used.qualifiedName) ? listed : [...listed, used];
 
   const providerCount = ctx.config.providers.size;
 
@@ -108,12 +116,12 @@ export function configCheck(ctx: ConfigContext, env: NodeJS.ProcessEnv = process
     info.push(`${ctx.config.models.chat.size} chat model(s) configured`);
   } else if (providerCount > 0) {
     info.push(`${providerCount} provider(s) configured; models come from discovery`);
-  } else if (!defaultResolves) {
+  } else if (used === undefined) {
     warnings.push(NO_CHAT_MODELS_MESSAGE);
   }
 
   if (defaultModel !== undefined) {
-    if (defaultResolves) info.push(`Default model: ${defaultModel}`);
+    if (used !== undefined) info.push(`Default model: ${defaultModel}`);
     else {
       warnings.push(`Default model "${defaultModel}" not found in catalog`);
     }
@@ -121,7 +129,7 @@ export function configCheck(ctx: ConfigContext, env: NodeJS.ProcessEnv = process
     warnings.push("No default model set. First chat model will be used.");
   }
 
-  for (const model of ctx.config.models.chat.values()) {
+  for (const model of needKeys) {
     if (isKeylessSdk(model.sdk)) continue;
     const entry = ctx.config.providers.get(model.providerKey);
     const candidates = keyCandidatesFor(model.sdk, model.providerKey, entry === undefined ? undefined : credentialEntry(entry), model.apiKeyEnv);

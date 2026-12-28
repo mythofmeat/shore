@@ -187,7 +187,8 @@
       "daemon/tests/config_check.test.ts: a default model the catalog lacks is found by the provider named before its colon, when that provider is on",
       "daemon/tests/config_check.test.ts: a model whose key isn't set is named with the keys it could use, stored or in the environment, and one whose provider is off has none",
       "daemon/tests/config_check.test.ts: an MCP server whose bearer token isn't set is named, and one that needs none or has it set is not",
-      "daemon/tests/config_check.test.ts: a character's config that sets what only the main config can is named, with each such setting"
+      "daemon/tests/config_check.test.ts: a character's config that sets what only the main config can is named, with each such setting",
+      "daemon/tests/config_check.test.ts: the default model's key is looked for whether or not the model has a table, and is named once"
     ],
     "Nothing is in the way": [
       "daemon/tests/cli_config.test.ts: says where the models come from and lists any problems"

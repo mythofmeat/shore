@@ -621,16 +621,6 @@ function catalogHas(catalog: ModelCatalog, name: string): boolean {
   return true;
 }
 
-export function modelRefResolves(
-  catalog: ModelCatalog,
-  providers: ProviderRegistry,
-  name: string,
-): boolean {
-  if (catalogHas(catalog, name)) return true;
-  const providerKey = refProvider(name);
-  return providerKey === undefined ? false : providers.get(providerKey)?.enabled ?? false;
-}
-
 function warnOnUnresolvableModelRef(
   catalog: ModelCatalog,
   providers: ProviderRegistry,
