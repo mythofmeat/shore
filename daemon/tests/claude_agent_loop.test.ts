@@ -483,7 +483,10 @@ describe("a turn that runs tools", () => {
     for (const answered of [true, false]) {
       const tools = phase();
       await drive({ rounds: [
-        { blocks: [{ kind: "tool_use", id: "toolu_lost", name: "mcp__shore__read", input: { path: "b" } }], toolCalls: [{ name: "read" }] },
+        {
+          blocks: [{ kind: "tool_use", id: "toolu_lost", name: "mcp__shore__read", input: { path: "b" } }], toolCalls: [{ name: "read" }],
+          frames: [{ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_lost", content: "never ran here" }] }, parent_tool_use_id: null, uuid: "answered", session_id: "session-fake" }],
+        },
         ...(answered ? [{ blocks: [{ kind: "text" as const, text: "Only read." }] }] : []),
       ] }, tools);
       expect(tools.recorded).toEqual([

@@ -82,6 +82,16 @@ describe("Claude Code run in bypass mode", () => {
     expect(agent.answers(2).slice(1).map((answer) => answer.includes("Tool call limit reached"))).toEqual([true, true]);
   }, 60_000);
 
+  test("a command that fails has one result, and those of the calls after it are waited for", async () => {
+    const agent = await claudeCode(() => [
+      { toolUses: [{ id: "toolu_fails", name: "Bash", input: { command: "echo no; exit 3" } }, { id: "toolu_after", name: "Bash", input: { command: "sleep 0.5; echo yes" } }] },
+      { text: "One failed." },
+    ]);
+    await agent.turn();
+    const results = agent.recorded.filter((block) => block.type === "tool_result");
+    expect(results.map((block) => [block.tool_use_id, block.is_error, block.content])).toEqual([["toolu_fails", true, "Exit code 3\nno"], ["toolu_after", undefined, "yes"]]);
+  }, 60_000);
+
   test("records its own refusal of a command as the command's result, as the model was told it", async () => {
     const agent = await claudeCode((dir) => [
       { toolUses: [{ id: "toolu_denied", ...touch(dir, "denied") }, { id: "toolu_lamp", name: "mcp__shore__lamp", input: { state: "on" } }] },
